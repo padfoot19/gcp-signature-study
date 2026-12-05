@@ -12797,3 +12797,50 @@ The epochs and the merge plan are written with their inputs' hashes. They are co
 - `docs/phase6_diagnostics.md` 2026-07-10 — **unaffected**. Its §7.8-D2 harness subsection draws its own eras and windows, and nothing here changes what it measured.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-05.
+
+## 2026-12-05 (third entry) — §6.9.3: the second rater is a language model, its codes sealed before the owner submits, and the limit it brings is stated beside κ
+
+**Status of analysis at time of amendment:** none on the archive. No event has been coded by either rater: the two coding sheets (`data/auxiliary/event_category_coding_2026-11-20/`, 510 events, rubric `c45ebb65…`) are empty, and no κ has been read.
+- **Found by:** the owner, on 2026-12-05. No second person can be found to code before registration.
+- **Decided:** by the owner on 2026-12-05. They code as rater A, and Claude codes as rater B.
+
+**The gap.** §6.9.3 asks for "two independent raters", and §9.4 reads their κ on the tuning events. Neither names the raters. The rubric did: "the owner, and a second person the owner names" (the owner, 2026-11-20), with two sessions of one language model ruled out, since their κ would measure one model's agreement with itself. With no second person to be had, the double-coding §6.9.3 requires could not be done, and §6.9.3 would have gone to §10's contingency. A person and a model, coding apart from the same rubric, are not the case that was ruled out: their κ measures how well two coders agree, which is what §9.4 reads.
+
+**Sections affected:**
+- `pre_registration.md` §6.9.3, the assignment paragraph: one sentence names the raters, and states the procedure and the limit.
+- `pre_registration.md` §11, the event-categories row of the auxiliary-data table: what is recorded for the model rater.
+- `configs/event_category_rubric.md` §5, its first bullet, which named the raters. Its SHA-256 moves from `c45ebb65…` to `6496090e…`. §5 is a list of references to the locked protocol, so §§2–4, the rules a rater applies, are unchanged.
+- New: `docs/auxiliary/event_category_model_rater.md`, the model rater's procedure and prompt, fixed before it codes, and the table of its sealed codes.
+- **No cascade into `proposal_v2.tex`:** its battery paragraph does not describe the raters.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-12-05):
+1. **The raters.**
+   - Rater A is the protocol owner.
+   - Rater B is a language model, Claude (`claude-opus-5-5`), run as a fresh agent whose context holds only the recorded prompt, the rubric and the coding sheet. It sees no project conversation and none of rater A's codes.
+2. **Independence, by order and by hash.**
+   - B writes each stage's codes to one file outside the repository, and its SHA-256 is committed before rater A submits the same events.
+   - A's codes stay in a private store, unreadable by anyone else, until A submits.
+   - B's file is not opened until A has submitted that stage.
+3. **What B may use.**
+   - The rubric and the sheet's input columns, and public facts about each world event from its own knowledge and from general reference sources.
+   - No page of the Global Consciousness Project and nothing about its results.
+4. **The stages are unchanged.** The 42 tuning events are coded first and κ is read on them; the main set follows. If κ < 0.6, the rubric is sharpened and both raters recode once (§9.4, §10), B under the same prompt.
+
+**The limit, stated where κ is reported.** B's blindness to outcomes cannot be established: the text it was trained on may include GCP's published per-event results, and no instruction can show that it set them aside. Two things bound what such knowledge could do:
+- **The disagreement rule.** A disagreement resolves to `unclassifiable` (§6.9.3). So B can take an event out of the test, but cannot place an event in a category that A did not also choose.
+- **The report.** It names B, its model and this limit beside κ.
+
+**Why this option.** Without a second rater, §6.9.3 is single-coded, κ cannot be read, and the primary test stands on one person's judgement or leaves the battery. A model rater keeps the double-coding and the reliability gate. Its one weakness, unestablished blindness, can only remove events from the test, and it is disclosed.
+
+**The new text** (§6.9.3, after "Inter-rater agreement (Cohen's κ) is reported."):
+> The two raters are the protocol owner and a language model, Claude (`claude-opus-5-5`), run as a fresh agent that is given only the rubric and the coding sheet. Its codes for each stage are sealed by SHA-256 in a commit before the owner submits the same events, and its prompt and model are recorded (`docs/auxiliary/event_category_model_rater.md`). Its blindness to outcomes cannot be established, since the text it was trained on may include GCP's published results. A disagreement resolves to `unclassifiable`, so it can take an event out of this test but cannot place one in a category the owner did not also choose, and the report states this limit beside κ. *(Amendment 2026-12-05, third entry: no second person could be found before registration. Until then the raters were not named here, and the rubric named the owner and a second person.)*
+
+**The new text** (§11, the event-categories row, its provenance cell):
+> double-coded from registry (§6.9.3); raters + date recorded, and for the model rater its model, its prompt and its sealed codes' SHA-256 (amendment 2026-12-05, third entry)
+
+**The original text:** §6.9.3: none is replaced; the sentence is inserted. §11's cell read "double-coded from registry (§6.9.3); raters + date recorded".
+
+**Measurements affected:** none. No recorded measurement read an event category or a rater's code.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-05.

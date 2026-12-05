@@ -592,7 +592,7 @@ The *sign* of β (positive = more effect near population, the EMI prediction; ne
 - `scheduled_low_broadcast` — anticipated events without intense simultaneous live broadcast (eclipses, global meditations, distributed religious observances).
 - `unclassifiable` — events not cleanly assignable; **excluded** from §6.9.3, retained in §6.1–§6.7.
 
-Assignment is **double-coded by two independent raters** from registry metadata before main-set unblinding, disagreements resolved by a pre-specified default (assign to `unclassifiable`), the result frozen in `data/auxiliary/event_category_locked.csv`. Inter-rater agreement (Cohen's κ) is reported. Coding rubric fixed in `configs/event_category_rubric.md`. Provenance per §11.
+Assignment is **double-coded by two independent raters** from registry metadata before main-set unblinding, disagreements resolved by a pre-specified default (assign to `unclassifiable`), the result frozen in `data/auxiliary/event_category_locked.csv`. Inter-rater agreement (Cohen's κ) is reported. The two raters are the protocol owner and a language model, Claude (`claude-opus-5-5`), run as a fresh agent that is given only the rubric and the coding sheet. Its codes for each stage are sealed by SHA-256 in a commit before the owner submits the same events, and its prompt and model are recorded (`docs/auxiliary/event_category_model_rater.md`). Its blindness to outcomes cannot be established, since the text it was trained on may include GCP's published results. A disagreement resolves to `unclassifiable`, so it can take an event out of this test but cannot place one in a category the owner did not also choose, and the report states this limit beside κ. *(Amendment 2026-12-05, third entry: no second person could be found before registration. Until then the raters were not named here, and the rubric named the owner and a second person.)* Coding rubric fixed in `configs/event_category_rubric.md`. Provenance per §11.
 
 **Test statistic.** For each category c with ≥ 30 events, the Test A statistic (§6.1, all locked parameters unchanged) restricted to that category's events and their matched baselines:
 
@@ -1144,7 +1144,7 @@ This calibration runs on synthetic data at §9.4's geometry, before any main-set
 |---|---|---|---|
 | Egg-host metadata | `data/auxiliary/egghosts_locked.csv` | GCP egghosts table; retrieval URL + date recorded | SHA-256 committed |
 | Population count | `data/auxiliary/gpw_v4_population_count_adjusted_to_2015_unwpp_country_totals_rev11_2015_2pt5_min.tif` | CIESIN/SEDAC GPW v4.11 UN WPP-adjusted, 2015, 2.5 arc-min; DOI 10.7927/H4PN93PB recorded | SHA-256 committed |
-| Event categories | `data/auxiliary/event_category_locked.csv` | double-coded from registry (§6.9.3); raters + date recorded | SHA-256 committed; κ reported |
+| Event categories | `data/auxiliary/event_category_locked.csv` | double-coded from registry (§6.9.3); raters + date recorded, and for the model rater its model, its prompt and its sealed codes' SHA-256 (amendment 2026-12-05, third entry) | SHA-256 committed; κ reported |
 | Device-family map | `configs/device_family_mapping.yaml` | fixed enumeration mapping (§6.9.1) | committed at lock-in *(pre-lock: not yet present — status below)* |
 | Event-category rubric | `configs/event_category_rubric.md` | fixed coding rubric (§6.9.3) | committed at lock-in *(pre-lock: in preparation — status below)* |
 

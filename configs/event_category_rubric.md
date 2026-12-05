@@ -127,10 +127,15 @@ This rubric is applied under the protocol locked in §6.9.3 and §9.4; it does n
 restate or modify it:
 
 - **Two independent raters** code every event from registry metadata **before
-  main-set unblinding**: the owner, and a second person the owner names (the
-  owner, 2026-11-20; two sessions of one language model were ruled out, since
-  their κ would measure one model's agreement with itself). Each codes alone,
-  without seeing the other's codes; the result is frozen in
+  main-set unblinding**: the owner (rater A), and a language model, Claude
+  (rater B), run as a fresh agent given only this rubric and the coding sheet,
+  its codes sealed by SHA-256 before the owner submits the same events
+  (`docs/amendments.md` 2026-12-05, third entry;
+  `docs/auxiliary/event_category_model_rater.md`). *(It read "a second person
+  the owner names" (the owner, 2026-11-20) until no second person could be
+  found before registration. Two sessions of one language model stay ruled
+  out, since their κ would measure one model's agreement with itself.)* Each
+  codes alone, without seeing the other's codes; the result is frozen in
   `data/auxiliary/event_category_locked.csv` (§6.9.3, §11).
 - **Disagreements** are resolved by the pre-specified default: **assign to
   `unclassifiable`** (§6.9.3). Raters do **not** negotiate a substantive

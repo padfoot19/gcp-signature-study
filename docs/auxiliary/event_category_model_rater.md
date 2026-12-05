@@ -1,0 +1,66 @@
+# §6.9.3's second rater: the language model, its procedure and its prompt
+
+`docs/amendments.md` 2026-12-05 (third entry). This file fixes how the model rater codes **before it codes any event**, and records the hash of each set of codes it seals. The pre-registration's §6.9.3 states the rule. This file holds its operation.
+
+## The raters
+
+- **Rater A:** the protocol owner. They code on their own page, where their codes stay in a private store that nobody else can read until they submit a stage.
+- **Rater B:** Claude, model `claude-opus-5-5`. It runs as a fresh agent started from a Claude Code session, so no project conversation is in its context: it has only the prompt below and the two files that prompt names.
+
+## The procedure
+
+1. **Stages.**
+   - The 42 tuning events are coded first, and κ is read on them (§9.4).
+   - The 468 main-set events are coded after that, by the same rubric.
+   - If κ < 0.6, the rubric is sharpened and both raters recode once (§9.4, §10). B's recode is round 2, under the same prompt with the sharpened rubric.
+2. **What B reads.**
+   - The rubric, `configs/event_category_rubric.md`, at the commit that runs it.
+   - The coding sheet `data/auxiliary/event_category_coding_2026-11-20/rater_b.csv`, of which it uses only `event_id`, `description`, `windows_utc`, `recipe` and `statistic`.
+   - Nothing else of the repository or of `data/`.
+3. **What B may look up.** Public facts about the world event, from its own general knowledge and from general reference sources found by web search: what happened, when, and whether there was a scheduled moment with a mass live audience. It opens no page of the Global Consciousness Project and no page reporting its results.
+4. **Sealing.**
+   - B writes its codes to one file outside the repository, `~/.claude/jobs/event_coding/rater_b_<stage>_round<k>.json`.
+   - It reports only the file's path, its SHA-256 and its count. No code it chose appears in its reply.
+   - The session records the SHA-256 below in a commit, **before rater A submits the same stage**.
+   - The file is not opened until A has submitted that stage.
+5. **After both.**
+   - κ on the tuning events, from the two frozen sheets, as the battery runner reads it (`kappa_entry`; the owner's decision of 2026-12-05, `docs/preregistration_design_notes.md` 2026-12-05, fourth entry).
+   - The locked file `data/auxiliary/event_category_locked.csv` is built from A's submission and B's sealed file, with a disagreement resolving to `unclassifiable` (§6.9.3).
+   - B's sheet is frozen beside A's, under §11's manifest.
+
+## The limit, and what bounds it
+
+**B's blindness to outcomes cannot be established.** The text it was trained on may include GCP's published per-event results. The prompt tells it to set any such recollection aside, but no instruction can show that it did. Two things bound what such knowledge could do:
+
+1. **The disagreement rule.** A disagreement resolves to `unclassifiable`. So B can take an event out of §6.9.3, but it cannot place an event in a category that A did not also choose.
+2. **The report.** It names B, its model and this limit beside κ (§6.9.3's Reporting).
+
+## The prompt (verbatim; `{…}` filled per stage)
+
+> You are rater B in a double-coding of event categories for a pre-registered statistical study. Code each event listed below into exactly one of four categories, using only the rubric.
+>
+> Read exactly two files:
+> 1. The rubric, `{REPO}/configs/event_category_rubric.md`. Its sections 2–4 are the rules, and its open questions are settled.
+> 2. The coding sheet, `{DATA}/event_category_coding_2026-11-20/rater_b.csv`. Use only its columns `event_id`, `description`, `windows_utc`, `recipe` and `statistic`, and only for the event ids listed below.
+>
+> Read no other file.
+>
+> You may establish public facts about each world event from your own general knowledge, and from general reference sources found by web search, such as encyclopedias and news archives. The facts you need are what happened, when, and whether there was a scheduled moment with a mass simultaneous live global audience.
+>
+> You must not open, search for or use anything about the Global Consciousness Project's results. That means no page on global-mind.org or noosphere.princeton.edu, no per-event Z-score or p-value, no "significant events" list, and nothing about how GCP's data behaved during an event. If a search result is about the Global Consciousness Project, do not open it. If you recall anything about GCP's result for an event, set it aside: the category depends only on the world event.
+>
+> Apply rules 1–4 in order; the first match wins. When you are unsure, or a case is genuinely balanced, code `unclassifiable`. A multi-window event takes one category only if every window meets the same rule.
+>
+> Events to code: {IDS}. That is {N} events, the {STAGE} set, round {K}.
+>
+> Write one JSON file to `{OUT}`, creating its directory if needed, of this form:
+> `{"rater": "B", "model": "<your model id>", "stage": "{STAGE}", "round": {K}, "rubric_sha256": "<sha256 of the rubric file as you read it>", "codes": {"<event_id>": {"category": "<one of the four>", "rule": <1-4>, "justification": "<one line, the facts used, at most 280 characters>"}}}`
+> Code every listed event exactly once.
+>
+> Do not print any category or justification in your messages or in any command's output. Your final reply must be only the file's path, its SHA-256 (from `sha256sum`) and the number of events coded. This keeps rater A blind to your codes.
+
+## Sealed codes
+
+| stage | round | file | SHA-256 | events | sealed (commit) |
+|---|---|---|---|---|---|
+| tuning | 1 | — | — | 42 | not yet coded |
