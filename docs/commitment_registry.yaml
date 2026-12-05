@@ -220,11 +220,12 @@ coverage:
                  #   cuts fixed; >= 80% of §9.2(e) in region at lock   s1-level-locus-lock-check
                  #   shares at the locked c and c = 1 (+ c = 0.5)       s1-test-b-dual-c-level-shares
                  #   neither / borderline reported with the profile     s1-level-locus-reporting (implemented)
-                 #   conditional specificity at rho*                    s1-level-locus-conditional-specificity (absent)
-                 #   random-sign push rate                              s1-level-locus-random-sign-push (absent)
+                 #   conditional specificity at rho*                    s1-level-locus-conditional-specificity (built, run owed)
+                 #   random-sign push rate                              s1-level-locus-random-sign-push (built, run owed)
                  #   loci routed to Outcomes 1/4/6/12; neither refused  s1-base-outcome-assembly
-                 # The two still `absent` are owed with the Phase-3 report and one follow-up Atlas
-                 # run, all reported and gating nothing (the reporting was built 2026-12-04).
+                 # The two once `absent` were built 2026-12-05 in one harness with
+                 # s1-lag-reading-removed-population (branch s1-level-locus-followup); its run is
+                 # owed, all reported and gating nothing (the reporting was built 2026-12-04).
                  "7.6",
                  # Reconciled 2026-10-07, clause by clause against the lock-in gate
                  # (aggregator.py), the runners and controls/synthetic.py, after controls/runners/'s
@@ -6956,6 +6957,15 @@ commitments:
       - src/gcpsig/supervised/main_set_outcome.py
       - src/gcpsig/supervised/phase3/driver.py
     note: >
+      PERIOD-RULE MEASUREMENT BUILT 2026-12-05 (branch s1-level-locus-followup), run owed. The
+      follow-up harness's period arm (level_locus_followup.measure_period, its own seed
+      2026120501; docs/preregistration_design_notes.md 2026-12-05, second entry) reads the sixteen
+      1009207[] cells through the period rule's construction on the pinned main-set calendar: 464
+      admitted events, their 23,235 tiles and five shadow schedules each, one row a schedule, Test
+      B as period_locus_result reads it (tested equal on every quantity read). The summary gives
+      each cell's reading counts as that verification read them centrally, with the four criteria
+      applied to them as a report. It shares one job with the central cells. This entry's status is
+      unchanged.
       WIRED 2026-12-04 (the main-set outcome composer). The Phase-3 record now carries
       lag_excess_covariance in every Test B block (driver._test_b), and test_b_carrying_locus, the
       carrying rule's Test B at c = 0.5, the one §7.6 reads (the central's or the period rule's on
@@ -7072,11 +7082,32 @@ commitments:
       among the replicates where Test A rejects, is measured for generator (ii) at the §9.2
       operating point ρ* and for the sign-mixed push at the matching size, at the production
       geometry, and reported. It gates nothing.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.level_locus_followup.conditional_rates
+      - gcpsig.controls.runners.level_locus_followup.measure_central
+      - gcpsig.controls.runners.level_locus_followup.clopper_pearson
+      - gcpsig.controls.runners.level_locus_followup.summarise
+      - gcpsig.controls.runners.level_locus_followup.run_task
+      - gcpsig.controls.runners.level_locus_verification.level_permutation
+    exercised_by:
+      - tests/controls/runners/test_level_locus_followup.py
+      - tests/controls/runners/test_level_locus_followup_driver.py
+    wired_into:
+      - scripts/study1_level_locus_followup.py
     note: >
+      BUILT 2026-12-05 (branch s1-level-locus-followup), run owed. The follow-up harness
+      (controls/runners/level_locus_followup.py, its own seed 2026120501; the design fixed before
+      any replicate in docs/preregistration_design_notes.md 2026-12-05, second entry) records, for
+      every central replicate of generator (ii) at rho* and of the sign-mixed push at the matching
+      size (200 each, M = 465, 4,650 baselines), Test A's p at each c of §9.1's grid from one level
+      permutation at B = 10,000 beside §7.6's reading at c = 0.5 and tau_s = 3. conditional_rates
+      reads the directional count among replicates with p < alpha, at each c and at alpha = 0.05
+      and 0.025, headline c = 0.5 (an open fork until K locks c), with Clopper-Pearson intervals.
+      Test A's p is tested equal to the reference permutation test on the phi-scaled features at
+      the replicate's own child seed. The status is the precedent's for a built measurement
+      (s1-genuineness-gate-validation-period): the driver is its production path; the rate itself is
+      not yet measured, and nothing is submitted until the owner approves a branch push.
       FILED 2026-10-01 (controls/runners/ chunk 5, commitments lens, K4; the owner's decision).
       The persistence verification (Atlas 1008810[], code e120f59, the adopted combined rule)
       recorded generator (ii) at rho* = 4.11e-4 as directional on 4 of 198 live replicates
@@ -7098,11 +7129,28 @@ commitments:
       event window's sign is an independent fair coin rather than an exactly balanced split, is
       measured at the netvar-matched size and at the production geometry, and reported. It gates
       nothing.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.level_locus_followup.random_sign_push_trial_sums
+      - gcpsig.controls.runners.level_locus_followup.central_event_trial_sums
+      - gcpsig.controls.runners.level_locus_followup.conditional_rates
+      - gcpsig.controls.runners.level_locus_followup.summarise
+      - gcpsig.controls.runners.level_locus_followup.run_task
+    exercised_by:
+      - tests/controls/runners/test_level_locus_followup.py
+      - tests/controls/runners/test_level_locus_followup_driver.py
+    wired_into:
+      - scripts/study1_level_locus_followup.py
     note: >
+      BUILT 2026-12-05 (branch s1-level-locus-followup), run owed. The follow-up harness's cell
+      random_sign_push_netvar_matched: each event window's sign is drawn first, an independent fair
+      coin, and the windows raised and lowered are generator (i) at plus and minus the
+      netvar-matched delta (0.0229 SD), 200 replicates at M = 465. Reported as
+      s1-level-locus-conditional-specificity's rates (live and where Test A rejects, at every c),
+      with the live replicates' odd-share quantiles and the rising-window count's quantiles. Tested:
+      each window's mean z reads its own sign back at 1 SD, and the rising count spreads as
+      binomial(n, 1/2), not a balanced split. Same harness, seed and design entry as
+      s1-level-locus-conditional-specificity.
       FILED 2026-10-01 (controls/runners/ chunk 5, claims lens, C2; the owner's decision "reword +
       measure random signs"). The verification's sign-mixed cell (1008732[]) split its events
       exactly half up, half down; under the unbiased estimator that makes the odd part's
@@ -7121,11 +7169,29 @@ commitments:
       removes (the 2026-08-24 correlation region holds and persistence share >= 0.5) are measured on
       the seven push-like cells of the lag verification, at the production geometry, and reported.
       It gates nothing.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.level_locus_followup.removed_by_the_conjunct
+      - gcpsig.controls.runners.level_locus_followup.removed_population
+      - gcpsig.controls.runners.level_locus_followup.removed_population_labels
+      - gcpsig.controls.runners.level_locus_followup.summarise
+      - gcpsig.controls.runners.level_locus_followup.run_task
+      - gcpsig.controls.runners.lag_structure_verification.lag_fields
+    exercised_by:
+      - tests/controls/runners/test_level_locus_followup.py
+      - tests/controls/runners/test_level_locus_followup_driver.py
+    wired_into:
+      - scripts/study1_level_locus_followup.py
     note: >
+      BUILT 2026-12-05 (branch s1-level-locus-followup), run owed. The follow-up harness re-runs
+      the seven FLAT cells of 1009207[] (removed_population_labels, read off the lag plan) at
+      M = 465 with every record carrying the 2026-08-24 region with its cuts frozen
+      (retired_region_2026_08_24) beside level_share_region and the persistence share.
+      removed_by_the_conjunct reads the statement's predicate on the frozen region (the region
+      holds and persistence share >= 0.5), and removed_population counts the lag reading among
+      them, per cell and pooled, with the replicates where the live predicate and the frozen region
+      disagree (zero while the cuts are 0.25 / 0.15). Tested at the boundary (share exactly 0.5 and
+      0.5 - 2^-20). Same harness, seed and design entry as s1-level-locus-conditional-specificity.
       FILED 2026-10-01 (controls/runners/ chunk 5, claims lens, C1; the owner's decision "restate +
       measure"). The lag verification (1009207[]) counted persistence share >= 0.5 over every
       replicate (lag_structure_verification.summarise_cell, n_persistent) and recorded only the
