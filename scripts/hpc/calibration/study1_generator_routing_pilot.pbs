@@ -1,0 +1,146 @@
+#!/bin/bash
+# ===========================================================================
+# The generator routing at the zones, the pre-R pilot (NUS Vanda, PBS Pro): a dated measurement,
+# eight of the lock-in run's tasks at a seed of their own
+#
+# WHY: the owner's decision of 2026-12-05 (docs/preregistration_design_notes.md 2026-12-05, sixth
+#   entry). The lock-in job (scripts/hpc/lockin/study1_generator_routing.pbs) refuses until R. Its
+#   price is assembled from another run's parts, and the two 10,000-resample event bootstraps each
+#   generator replicate runs have never been timed. This pilot measures each task's wall time, CPU
+#   time and peak memory, by arm, and each piece's wall time, and checks that every record passes
+#   the composer's own record audit. Two replicates an arm: no p, power or routing count is read.
+#   It gates nothing, writes no routing, and draws none of the lock-in run's streams.
+# WHAT: scripts/study1_generator_routing.py's measurement mode, by STEP:
+#   STEP=task (this job, 8 cores): the lock-in plan's tasks 0 1 800 801 1600 1601 2500 2501,
+#     replicates 0 and 1 of the null arm, (ii), (iii) and (v), all at once, each single-threaded
+#     under /usr/bin/time -v (its log OUTDIR/logs/task_<i>.log), at c = 0.5 and the seed
+#     2026120503. Each record is written once to OUTDIR/records with its seed, commit, wall and
+#     CPU seconds, peak memory and each piece's wall seconds; a recorded task is skipped, so a
+#     resubmitted job runs only what is missing. When all eight have run, the audit below runs.
+#   STEP=audit (light): every record read by the composer's record audit; the failures and each
+#     arm's cost and pieces written once to OUTDIR/pilot_audit.json. It reads no p.
+# SEED: 2026120503 (generator_routing.MEASUREMENT_SEED), fixed in code before any replicate and
+#   recorded in every record; the lock-in run draws from RNG_SEED. The driver refuses any other.
+# c: 0.5, typed: no event-set verdict exists before R. c does not move the cost.
+# COST: the lock-in header's parts (the tree pilot, Vanda 1560785, 450 events): at most 90 core-s
+#   for the draws with Tests A and B and Phase 5, 154 for Test C, 18 for the locus, so about 262 a
+#   generator replicate, about 280 after the growth to 465 events. The bootstraps are unmeasured;
+#   each is a loop over a 465 x 465 Gram, about a second each at the unit tests' geometry. The
+#   longest task is expected at about 5 minutes. Eight tasks on eight cores are one round: about
+#   0.7 core-hours of work, and a debit of 8 cores x the 20-minute walltime, about 2.7 core-hours,
+#   on personal-e1353371.
+# MEMORY: 1.10 GB a task at peak in the tree pilot. The lock-in header sizes 3 GB a task; this asks
+#   the same, 24 GB for eight, so the pilot reads that sizing. Vanda's batch_cpu grants about
+#   6.9 GB a core whatever is asked.
+# WALLTIME: 20 minutes, about 4 times the expected 5. Not a flat 24 h: a Vanda job killed at its
+#   walltime can leave its last debit held (2026-11-30). A resubmitted job skips what is recorded.
+# CORES: 8, one a task. On 2026-11-29 batch_cpu requests under 24 cores failed to launch
+#   (system-held after 21 failed attempts, each acquiring a debit, the last never released;
+#   study2_market_coherence_window_vanda.pbs). If this one fails to launch, check its ledger
+#   (amgr report transaction -i <id>.stdct-mgmt-02 -l -r) and resubmit with
+#   -l select=1:ncpus=24:mem=72gb, which changes nothing the pilot reads.
+#
+# PRECOMMIT_SHA is the commit holding the measurement mode; the job refuses any other src/ or
+# driver. Run it from a clone checked out at the commit that added this file, whose src/ and
+# driver are PRECOMMIT_SHA's. Nothing is fetched at run time.
+# ENVIRONMENT: a Vanda clone's Python is its own .venv, built from the lock by `uv sync` (RHEL 9
+#   allows it; uv was installed with `pip --user`): CAL_VENV's default. CAL_VENV may instead name
+#   another clone's uv-locked .venv; gcpsig is imported from this clone either way (PYTHONPATH,
+#   then checked).
+#
+# SUBMIT (on Vanda, after the branch is pushed; nothing submitted until then)
+#   R=$HOME/gcpsig-routing-pilot
+#   git clone -q git@github-gcpsig:padfoot19/gcp-signature-reanalysis.git $R
+#   cd $R && git checkout --detach <this file's commit> && uv sync --frozen --python 3.11
+#   J=$R/scripts/hpc/calibration/study1_generator_routing_pilot.pbs
+#   OUT=/scratch/e1353371/s1_routing_pilot && mkdir -p "$OUT/logs" && cd "$OUT/logs"
+#   qsub -v STEP=task,REPO=$R,OUTDIR=$OUT "$J"
+#   The audit again, by hand, only if the job's own did not run (it reads eight small files, so
+#   the login node will do, as the second line runs it, if a one-core job will not launch):
+#   qsub -l select=1:ncpus=1:mem=4gb -l walltime=00:10:00 -v STEP=audit,REPO=$R,OUTDIR=$OUT "$J"
+#   cd $R && PYTHONPATH=$R/src $R/.venv/bin/python scripts/study1_generator_routing.py audit \
+#     --records $OUT/records --out $OUT/pilot_audit.json
+#   Read: $OUT/pilot_audit.json (record_failures; each arm's cost, cpu_s and piece_wall_s) and each
+#   task's /usr/bin/time -v lines (Maximum resident set size, Elapsed, User and System time) in
+#   $OUT/logs/task_<i>.log. Record them in docs/phase6_diagnostics.md, dated, with the seed.
+# ===========================================================================
+#PBS -P personal-e1353371
+#PBS -l select=1:ncpus=8:mem=24gb
+#PBS -l walltime=00:20:00
+#PBS -j oe
+#PBS -N s1routePilot
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STEP:?STEP not set (task or audit)}"
+CAL_VENV="${CAL_VENV:-$REPO/.venv}"
+PRECOMMIT_SHA="92cee29"
+DRIVER=scripts/study1_generator_routing.py
+# The pilot's tasks, seed and c, fixed in the design note before any replicate.
+INDICES="0 1 800 801 1600 1601 2500 2501"
+SEED=2026120503
+C_PHI=0.5
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/routing_pilot_${STEP}.log"
+
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit" | tee -a "$LOG"; exit 3
+fi
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+
+{
+  echo "=== generator routing pilot (a dated measurement), step $STEP ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+
+# The code that runs must be the pin's: src/ and the driver unchanged since it, nothing
+# uncommitted, and no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || ! git diff --quiet HEAD -- src "$DRIVER" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER")" ]; then
+  echo "FATAL: src/ or $DRIVER differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+
+case "$STEP" in
+  task)
+    mkdir -p "$OUTDIR/records"
+    echo "tasks: $INDICES, all at once, c = $C_PHI, seed $SEED" | tee -a "$LOG"
+    export PY DRIVER SEED C_PHI
+    # Each task single-threaded under the memory timer, its own log; xargs exits nonzero if any
+    # task did, and then the audit does not run.
+    if ! printf '%s\n' $INDICES | xargs -P 8 -I{} sh -c \
+      '/usr/bin/time -v "$PY" "$DRIVER" task --index "$1" --c-phi "$C_PHI" --measurement-seed "$SEED" --out "$0/records" > "$0/logs/task_$1.log" 2>&1' \
+      "$OUTDIR" {}; then
+      echo "FATAL: a task failed (OUTDIR/logs/task_<i>.log); no audit" | tee -a "$LOG"; exit 1
+    fi
+    ;;
+  audit)
+    ;;
+  *)
+    echo "FATAL: STEP must be task or audit; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+"$PY" "$DRIVER" audit --records "$OUTDIR/records" --out "$OUTDIR/pilot_audit.json" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"

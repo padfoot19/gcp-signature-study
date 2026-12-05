@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import subprocess
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -740,3 +742,205 @@ class TestTheJob:
     def test_another_step_runs_nothing(self, pinned: PinnedJob) -> None:
         code, calls = pinned.run(STEP="fetch")
         assert code == 2 and calls == []
+
+
+# ------------------------------------------------------------------------------- the pilot's job
+
+_PILOT_JOB = _ROOT / "scripts" / "hpc" / "calibration" / "study1_generator_routing_pilot.pbs"
+_PIN = re.compile(r'^PRECOMMIT_SHA="([0-9a-f]{7,40})"$', re.M)
+#: The design note's eight tasks (2026-12-05, sixth entry), written out by hand.
+PILOT_TASKS = [0, 1, 800, 801, 1600, 1601, 2500, 2501]
+
+
+def _pilot_code() -> str:
+    return "\n".join(
+        line
+        for line in _PILOT_JOB.read_text(encoding="utf-8").splitlines()
+        if not line.lstrip().startswith("#")
+    )
+
+
+def _stand_in_pilot(
+    tmp_path: Path, *, package: bool = True, real_import: bool = False
+) -> PinnedJob:
+    """The pilot's job at a stand-in clone, its pin replaced by the clone's commit.
+
+    The stand-in interpreter records each call, and fails a task when ``FAIL_TASK`` is set. It
+    answers the import-root check with 0, or, with ``real_import``, hands it to this test's own
+    interpreter, which imports ``gcpsig`` from the job's ``PYTHONPATH`` first. ``package=False``
+    leaves the clone's ``src/gcpsig`` without an ``__init__.py``, so ``gcpsig`` resolves elsewhere.
+    """
+    repo = tmp_path / "repo"
+    (repo / "src" / "gcpsig").mkdir(parents=True)
+    (repo / "src" / "gcpsig" / ("__init__.py" if package else "README")).write_text("")
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "study1_generator_routing.py").write_text("# stand-in\n")
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "pin"]):
+        _git(repo, tmp_path, *args)
+    sha = _git(repo, tmp_path, "rev-parse", "HEAD")
+    text = _PILOT_JOB.read_text(encoding="utf-8")
+    (pin,) = _PIN.finditer(text)
+    job = tmp_path / "job.pbs"
+    job.write_text(text.replace(pin.group(0), f'PRECOMMIT_SHA="{sha}"'))
+    calls = tmp_path / "calls"
+    venv = tmp_path / "venv" / "bin"
+    venv.mkdir(parents=True)
+    check = f'exec {sys.executable} "$@"' if real_import else "exit 0"
+    (venv / "python").write_text(
+        "#!/bin/sh\n"
+        f'if [ "$1" = "-c" ]; then {check}; fi\n'
+        f"printf '%s\\n' \"$*\" >> {calls}\n"
+        'if [ "$2" = "task" ] && [ -n "${FAIL_TASK:-}" ]; then exit 1; fi\n'
+    )
+    (venv / "python").chmod(0o755)
+    return PinnedJob(job=job, calls=calls, tmp=tmp_path, repo=repo)
+
+
+@pytest.fixture
+def pilot(tmp_path: Path) -> PinnedJob:
+    return _stand_in_pilot(tmp_path)
+
+
+def _option(call: list[str], name: str) -> str:
+    return call[call.index(name) + 1]
+
+
+class TestThePilotsJob:
+    """``scripts/hpc/calibration/study1_generator_routing_pilot.pbs``: the design note's eight tasks
+    at its seed and c, then the audit, under the calibration jobs' guards, at a stand-in clone.
+    Oracle: the arguments a stand-in interpreter is given, the pinned commit's own files, and the
+    real driver's task table."""
+
+    def test_the_job_carries_the_guards(self) -> None:
+        code = _pilot_code()
+        assert "set -euo pipefail" in code
+        for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+            assert f"export {var}=1" in code
+        assert 'export PYTHONPATH="$REPO/src"' in code
+        assert 'git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD' in code
+        assert 'git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER"' in code
+        assert 'git diff --quiet HEAD -- src "$DRIVER"' in code
+        assert 'git status --porcelain --untracked-files=all -- src "$DRIVER"' in code
+        assert "realpath('$REPO/src') + os.sep" in code
+        assert "DRIVER=scripts/study1_generator_routing.py" in code
+        assert code.index('mkdir -p "$OUTDIR/logs"') < code.index("tee ")
+        assert '/usr/bin/time -v "$PY" "$DRIVER" task' in code
+
+    def test_the_header_asks_what_the_owner_set(self) -> None:
+        """The personal allocation; one task a core, as many workers as cores; and a walltime of
+        minutes, not a flat day (a Vanda job killed at its walltime can keep its last debit)."""
+        text = _PILOT_JOB.read_text(encoding="utf-8")
+        assert "#PBS -P personal-e1353371" in text.splitlines()
+        (cores,) = re.findall(r"^#PBS -l select=1:ncpus=(\d+):mem=\d+gb$", text, re.M)
+        assert int(cores) == len(PILOT_TASKS)
+        assert re.search(rf"xargs -P {cores} ", _pilot_code())
+        (hours, minutes) = re.findall(r"^#PBS -l walltime=(\d\d):(\d\d):00$", text, re.M)[0]
+        assert 0 < 60 * int(hours) + int(minutes) <= 60
+
+    def test_the_pin_holds_the_measurement_mode(self) -> None:
+        """The pinned commit's runner carries the pilot's seed and its driver the pilot's steps."""
+        (pin,) = _PIN.finditer(_PILOT_JOB.read_text(encoding="utf-8"))
+
+        def at_pin(path: str) -> str:
+            done = subprocess.run(
+                ["git", "-C", str(_ROOT), "show", f"{pin.group(1)}:{path}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if done.returncode != 0:
+                pytest.skip(f"the pin {pin.group(1)} is not in this checkout's history")
+            return done.stdout
+
+        runner = at_pin("src/gcpsig/controls/runners/generator_routing.py")
+        assert "MEASUREMENT_SEED: Final[int] = 2026120503" in runner
+        driver = at_pin("scripts/study1_generator_routing.py")
+        assert '"--measurement-seed"' in driver and '"audit"' in driver
+
+    def test_the_tasks_are_two_replicates_of_each_arm(self) -> None:
+        """Through the real driver's task table at the pilot's seed: the job's INDICES are the
+        design note's eight, replicates 0 and 1 of the null arm, (ii), (iii) and (v)."""
+        (indices,) = re.findall(r'^INDICES="([0-9 ]+)"$', _pilot_code(), re.M)
+        assert [int(i) for i in indices.split()] == PILOT_TASKS
+        table = _driver().tasks(0.5, 2026120503)
+        assert [table[i] for i in PILOT_TASKS] == [
+            (arm, r) for arm in ("null", "ii", "iii", "v") for r in (0, 1)
+        ]
+
+    def test_the_task_step_runs_the_eight_at_the_pilots_seed_then_audits(
+        self, pilot: PinnedJob
+    ) -> None:
+        code, calls = pilot.run(STEP="task")
+        out = pilot.tmp / "out"
+        assert code == 0
+        tasks = [c for c in calls if c[1] == "task"]
+        assert sorted(int(_option(c, "--index")) for c in tasks) == PILOT_TASKS
+        for call in tasks:
+            assert _option(call, "--c-phi") == "0.5"
+            assert _option(call, "--measurement-seed") == "2026120503"
+            assert _option(call, "--out") == str(out / "records")
+        assert calls[-1] == [
+            "scripts/study1_generator_routing.py",
+            "audit",
+            "--records",
+            str(out / "records"),
+            "--out",
+            str(out / "pilot_audit.json"),
+        ]
+        assert len(calls) == len(PILOT_TASKS) + 1
+
+    def test_a_failed_task_leaves_the_audit_unrun(self, pilot: PinnedJob) -> None:
+        code, calls = pilot.run(STEP="task", FAIL_TASK="1")
+        assert code != 0
+        assert [c[1] for c in calls] == ["task"] * len(PILOT_TASKS)
+
+    def test_the_audit_step_audits_alone(self, pilot: PinnedJob) -> None:
+        code, calls = pilot.run(STEP="audit")
+        assert code == 0 and [c[1] for c in calls] == ["audit"]
+
+    @pytest.mark.parametrize("step", ["compose", "check", "plan", None])
+    def test_another_step_runs_nothing(self, pilot: PinnedJob, step: str | None) -> None:
+        code, calls = pilot.run(**({} if step is None else {"STEP": step}))
+        assert code != 0 and calls == []
+
+    def test_a_pin_that_is_not_a_commit_runs_nothing(self, pilot: PinnedJob) -> None:
+        text = pilot.job.read_text(encoding="utf-8")
+        (pin,) = _PIN.finditer(text)
+        pilot.job.write_text(text.replace(pin.group(0), 'PRECOMMIT_SHA="HEAD"'))
+        code, calls = pilot.run(STEP="task")
+        assert code == 3 and calls == []
+
+    @pytest.mark.parametrize("package", [True, False], ids=["this-clone", "another-tree"])
+    def test_the_import_root_is_read_by_a_real_interpreter(
+        self, tmp_path: Path, package: bool
+    ) -> None:
+        """The check run for real: the clone's ``gcpsig`` passes it and the job runs; a clone
+        whose ``src/gcpsig`` is no package leaves ``gcpsig`` to another tree, or to none, and the
+        job stops before any task."""
+        job = _stand_in_pilot(tmp_path, package=package, real_import=True)
+        code, calls = job.run(STEP="task")
+        if package:
+            assert code == 0 and len(calls) == len(PILOT_TASKS) + 1
+        else:
+            assert code == 3 and calls == []
+
+    def test_a_clone_not_descended_from_the_pin_runs_nothing(self, pilot: PinnedJob) -> None:
+        """HEAD on another line whose tree is the pin's: src/ and the driver equal and clean, so
+        only the ancestry guard refuses it."""
+        _git(pilot.repo, pilot.tmp, "checkout", "-q", "--orphan", "elsewhere")
+        _git(pilot.repo, pilot.tmp, "commit", "-q", "-m", "the pin's tree, not its history")
+        code, calls = pilot.run(STEP="task")
+        assert code == 3 and calls == []
+
+    @pytest.mark.parametrize("change", ["tracked", "untracked", "committed"])
+    def test_code_that_moved_since_the_pin_runs_nothing(
+        self, pilot: PinnedJob, change: str
+    ) -> None:
+        if change == "untracked":
+            (pilot.repo / "src" / "gcpsig" / "shadow.py").write_text("")
+        else:
+            (pilot.repo / "scripts" / "study1_generator_routing.py").write_text("# moved\n")
+        if change == "committed":
+            _git(pilot.repo, pilot.tmp, "commit", "-q", "-am", "after the pin")
+        code, calls = pilot.run(STEP="task")
+        assert code == 3 and calls == []
