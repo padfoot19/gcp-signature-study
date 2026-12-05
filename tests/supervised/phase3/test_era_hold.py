@@ -11,7 +11,9 @@ Where a step stopped is read as in ``test_phase1_hold.py`` (``docs/testing_instr
 the archive's first read (``build_archive_index``) raises :class:`_ReachedError`, so a refusal is an
 exit before it and a release reaches it; the epochs handed on are read by a spy standing at
 ``prepare_phase3`` and at ``run_phase3``. The Phase-1 hold is released by a reproduced verdict at
-``HEAD``. Oracles: the hold's conditions as the amendment and §10 give them, one cell each, each
+``HEAD``, and the check that the archive is the cleaning that verdict names, which a real run meets
+between the two holds, is stood in as passed (it has its own tests, ``test_phase1_hold.py``): the
+freeze here reads no parquet, so the archive holds none for a cleaning record to list. Oracles: the hold's conditions as the amendment and §10 give them, one cell each, each
 with the faithful verdict as its mirror; the freeze's merged epochs computed by hand.
 """
 
@@ -103,6 +105,7 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Run:
     monkeypatch.setattr(drv, "start_state", lambda _driver: HEAD)
     monkeypatch.setattr(drv, "committed_freeze", lambda _repo: data)
     monkeypatch.setattr(drv, "load_event_registry", lambda _path: SimpleNamespace())
+    monkeypatch.setattr(drv, "read_released_cleaning", lambda *_a, **_k: {})
 
     def reached(*_a: object, **_k: object) -> Any:
         raise _ReachedError

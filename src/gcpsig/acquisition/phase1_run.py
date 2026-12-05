@@ -79,12 +79,24 @@ hold as the real-archive drivers of Phases 3-5 call it, before their first read 
 file: it admits a verdict file only when :func:`phase1_verdict_failures` finds nothing wrong with
 it, it reads ``reproduced``, it was written at the caller's own commit, and the archive it read
 covers the main set (:data:`gcpsig.config.MAIN_SET`), and refuses anything else with
-:class:`Phase1HoldError`, every reason listed (:func:`phase1_hold_failures`). Its callers: the real Phase-3 run
-(``scripts/study1_phase3_run.py``, through :func:`gcpsig.supervised.phase3.driver.
-admit_archive_run`) and the real Phase-4 fit (:func:`gcpsig.controls.phase4_run.fit_run`). Phase
-5's real-run driver is on another branch and calls it when it lands. A dry run on a synthetic
-archive, and the main-set clone's Phase-4 run, which the protocol puts before check 2, take no
-verdict.
+:class:`Phase1HoldError`, every reason listed (:func:`phase1_hold_failures`). Its callers: the real
+Phase-3 and Phase-5 runs (``scripts/study1_phase3_run.py``, ``scripts/study1_phase5_run.py``),
+the supplementaries' and the battery's (``scripts/study1_supplementaries_run.py``,
+``scripts/study1_battery_run.py``), each through :func:`gcpsig.supervised.phase3.driver.
+admit_archive_run`, and the real Phase-4 fit (:func:`gcpsig.controls.phase4_run.fit_run`). A dry
+run on a synthetic archive, and the main-set clone's Phase-4 run, which the protocol puts before
+check 2, take no verdict.
+
+**The cleaning the verdict names.** The verdict names the cleaning its two checks read, by its
+record's sha256 (``clean_record_sha256``, written by :func:`reproduce`).
+:func:`read_released_cleaning` reads a released run's archive as Phase 1's primary cleaning of the
+whole span at the run's commit (:func:`read_clean_record`) and refuses it unless its record is the
+one the releasing verdict names (:func:`released_cleaning`), so a run reads the very cleaning
+Phase 1 reproduced on and not another valid one. Its callers, each after the hold and before the
+archive's first read, exempting a dry run as the hold does: the real Phase-4 fit
+(:func:`gcpsig.controls.phase4_run.fit_run`, whose scan and compose then hold the archive to the
+record the fit read), and the real Phase-3 and Phase-5 runs, at each step that reads the archive
+(Phase 3's ``prepare`` and ``record``; Phase 5's one step).
 
 What this does not check
 ------------------------
@@ -92,9 +104,11 @@ That K's hash was filed on OSF (an attestation, recorded); which bytes GCP analy
 (``docs/phase1_diagnostics.md`` 2026-11-07); and that nothing outside these steps read a file
 (the order checked is these steps'). The hold reads a verdict file its caller names: that the file
 is the one this driver wrote for the archive the caller reads is not checked by the hold beyond its
-commit and its span, and a run that names no file is refused, not traced. Phase 4's real fit checks
-it further: the archive's clean record must be the one the verdict names
-(``clean_record_sha256``; :func:`gcpsig.controls.phase4_run.fit_run`). Phases 3 and 5 do not.
+commit and its span, and a run that names no file is refused, not traced. The real Phase-3,
+Phase-4 and Phase-5 runs check it further (:func:`read_released_cleaning`). The supplementaries'
+and the battery's runs do not: they hold their Phase-3 and Phase-5 records to the verdict their
+own hold released them on, and read their own archive by path. Neither Phase 3 nor Phase 5
+records the cleaning's sha256 in its record.
 
 References
 ----------
@@ -1483,6 +1497,86 @@ def require_reproduced(verdict: Path | None, *, git_head: str) -> dict[str, Any]
         "git_commit": str(envelope["git_commit"]),
         "first_day": reading.first_day.isoformat(),
         "last_day": reading.last_day.isoformat(),
+    }
+
+
+def clean_record_sha256(archive: Path) -> str | None:
+    """Return the sha256 of the Phase-1 clean record in ``archive``; ``None`` where it has none."""
+    path = Path(archive) / CLEAN_RECORD
+    return _sha256(path) if path.is_file() else None
+
+
+def released_cleaning(phase1_seen: Mapping[str, Any]) -> str:
+    """Return the sha256 of the cleaning's record the Phase-1 verdict that released a run names.
+
+    Phase 1 names it among its verdict's inputs (``clean_record_sha256``, written by
+    :func:`reproduce`): the record of the cleaning its two checks read. The verdict is read again at
+    the path the hold resolved, and must be the bytes the hold released the run on, by sha256
+    (``phase1_seen``, what :func:`require_reproduced` returned), so the name read is the released
+    verdict's. Moved here from :mod:`gcpsig.controls.phase4_run` on 2026-12-06, unchanged, so that
+    Phases 3 and 5 read it too.
+
+    Raises
+    ------
+    ValueError
+        If the verdict's bytes are not the ones the hold released the run on, or it names no
+        cleaning record by sha256.
+    """
+    path = Path(str(phase1_seen.get("verdict")))
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != phase1_seen.get("sha256"):
+        raise ValueError(f"{path} is not the Phase-1 verdict the hold released the run on")
+    result = json.loads(data).get("result")
+    inputs = result.get("inputs") if isinstance(result, dict) else None
+    named = inputs.get("clean_record_sha256") if isinstance(inputs, dict) else None
+    if not isinstance(named, str) or _SHA256_HEX.fullmatch(named) is None:
+        raise ValueError(f"the Phase-1 verdict {path} names no cleaning record: {named!r}")
+    return named
+
+
+def read_released_cleaning(
+    archive: Path, *, git_head: str, phase1_seen: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Read a released run's archive as the cleaning Phase 1 reproduced on; what a record carries.
+
+    The archive a real run of Phases 3-5 reads is the one Phase 1 cleans for the primary analysis:
+    the whole §4.1 span under §4.2's list (:func:`clean_span` with ``span="archive"`` and
+    ``arm="primary"``), at ``git_head``, its parquet the parquet its record lists, by name and
+    sha256 (:func:`read_clean_record`). And it is the cleaning Phase 1 reproduced on: its record is
+    the one the Phase-1 verdict that released the run names, by sha256 (:func:`released_cleaning`),
+    so a valid cleaning other than that one is refused too. Called after the hold
+    (:func:`require_reproduced`) and before the archive's first read; a dry run, which the hold lets
+    through without a verdict, is not called for. Moved here from
+    :func:`gcpsig.controls.phase4_run._phase1_cleaning_seen` on 2026-12-06, unchanged.
+
+    Returns
+    -------
+    dict
+        What a record carries of the cleaning: its record's sha256, its span, arm, commit and days.
+
+    Raises
+    ------
+    ValueError
+        If the archive holds no cleaning record, or one :func:`read_clean_record` refuses: not
+        complete, of another span, arm or commit, under another list, or beside parquet it does not
+        list; or if the record is not the one the releasing verdict names, or that verdict names
+        none, or is not the bytes the hold released the run on.
+    """
+    record = read_clean_record(archive, span="archive", git_head=git_head, arm="primary")
+    record_sha256 = clean_record_sha256(archive)
+    named = released_cleaning(phase1_seen)
+    if record_sha256 != named:
+        raise ValueError(
+            f"{archive}'s cleaning record is {record_sha256!r}, and the Phase-1 verdict that released "
+            f"the run reproduced on the cleaning whose record is {named}"
+        )
+    return {
+        "record_sha256": record_sha256,
+        "span": record["span"],
+        "arm": record["arm"],
+        "git_head": record["git_head"],
+        "first_day": record.get("first_day"),
+        "last_day": record.get("last_day"),
     }
 
 

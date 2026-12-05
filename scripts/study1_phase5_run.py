@@ -25,7 +25,11 @@ Phase-1 verdict (``--phase1-verdict``) and is refused, before it reads any archi
 verdict reads ``reproduced``, was written at this commit and covers the main set
 (:func:`gcpsig.supervised.phase3.driver.admit_archive_run`, Phase 3's own admission, through
 :func:`gcpsig.acquisition.phase1_run.require_reproduced`); the hold's refusal exits 3, any other
-refusal 1. A dry run takes no verdict. The record names the run's kind and the verdict it was
+refusal 1. Released, its archive (``--processed``) must be Phase 1's primary cleaning of the whole
+span at this commit, and the very cleaning the verdict reproduced on, by its record's sha256
+(:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`, as Phase 3's and the real Phase-4
+fit's): another cleaning, or none, is refused before the archive is read, exiting 1, and nothing is
+written. A dry run takes no verdict. The record names the run's kind and the verdict it was
 released on.
 
 Usage::
@@ -45,7 +49,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from gcpsig.acquisition.phase1_run import Phase1HoldError
+from gcpsig.acquisition.phase1_run import Phase1HoldError, read_released_cleaning
 from gcpsig.acquisition.registry import load_event_registry
 from gcpsig.config import MAIN_SET
 from gcpsig.controls.runners._verdict import start_state
@@ -60,7 +64,12 @@ ORDER_REFUSED = 3
 
 
 def _admit(args: argparse.Namespace) -> dict[str, Any] | None:
-    """Pass the Phase-1 hold, before any archive file is read; the verdict seen, or ``None``."""
+    """Pass the Phase-1 hold, before any archive file is read; the verdict seen, or ``None``.
+
+    Released, a real run's archive must be the cleaning the verdict reproduced on, by its record's
+    sha256 (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`); any other exits 1. A dry
+    run takes no verdict and reads no record.
+    """
     stand_in = bool(args.synthetic_stand_in)
     commit: str | None = None
     if not stand_in:
@@ -70,12 +79,20 @@ def _admit(args: argparse.Namespace) -> dict[str, Any] | None:
             raise SystemExit(f"FATAL: {exc}") from None
     verdict = Path(args.phase1_verdict) if args.phase1_verdict else None
     try:
-        return admit_archive_run(verdict, synthetic_stand_in=stand_in, git_head=commit)
+        hold = admit_archive_run(verdict, synthetic_stand_in=stand_in, git_head=commit)
     except Phase1HoldError as held:
         print(f"refused by the Phase-1 hold: {held}", file=sys.stderr)
         raise SystemExit(ORDER_REFUSED) from None
     except ValueError as refused:
         raise SystemExit(f"refused: {refused}") from None
+    if stand_in:
+        return hold
+    assert commit is not None and hold is not None
+    try:
+        read_released_cleaning(Path(args.processed), git_head=commit, phase1_seen=hold)
+    except (OSError, ValueError) as refused:
+        raise SystemExit(f"refused: the archive's cleaning: {refused}") from None
+    return hold
 
 
 def main() -> int:

@@ -9588,6 +9588,8 @@ commitments:
       - gcpsig.acquisition.phase1_run.require_reproduced
       - gcpsig.acquisition.phase1_run.phase1_hold_failures
       - gcpsig.acquisition.phase1_run.Phase1HoldError
+      - gcpsig.acquisition.phase1_run.read_released_cleaning
+      - gcpsig.acquisition.phase1_run.released_cleaning
       - gcpsig.supervised.phase3.driver.admit_archive_run
     exercised_by:
       - tests/acquisition/test_reproduction.py
@@ -9605,6 +9607,23 @@ commitments:
       - scripts/study1_phase4_run.py
       - scripts/study1_phase5_run.py
     note: >
+      2026-12-06 (branch s1-battery-audit): PHASES 3 AND 5 READ THE CLEANING THE VERDICT NAMES, as
+      the real Phase-4 fit has since earlier the same day. Agent 13's two helpers moved unchanged
+      from controls.phase4_run to acquisition.phase1_run (released_cleaning, clean_record_sha256)
+      with the reading they made (read_released_cleaning: read_clean_record at span "archive", arm
+      "primary" and the run's commit, then the record's sha256 against the
+      result.inputs.clean_record_sha256 of the verdict bytes the hold released the run on);
+      phase4_run calls them, its behaviour unchanged. scripts/study1_phase3_run.py (prepare and
+      record, in _admit, after the Phase-1 hold and before the era check's) and
+      scripts/study1_phase5_run.py (_admit, after the hold) call read_released_cleaning on
+      --processed for a real run: another cleaning, a verdict naming none, an archive with no record
+      or one read_clean_record refuses exits 1 before the archive's first read, nothing written. A
+      dry run reads no record. Tested through each script's main
+      (tests/supervised/phase3/test_phase1_hold.py, tests/network/test_phase5_run.py), each break
+      beside its mirror; deleting either call site fails its tests. Not recorded: neither record
+      names the cleaning's sha256, and the supplementaries' and battery's runs, which also call the
+      hold, hold their Phase-3 and Phase-5 records to the verdict but read their own --processed by
+      path.
       2026-11-30 (branch s1-fold-2015): PHASE 5 HOLDS TOO, so the consequence is built for all
       three real-archive phases and the status is implemented. scripts/study1_phase5_run.py states
       --real or --synthetic-stand-in; a real run passes Phase 3's own admission
@@ -15035,7 +15054,9 @@ commitments:
       archive whose clean record is not the one the Phase-1 verdict that released the run names by
       sha256 (result.inputs.clean_record_sha256, which reproduce writes), read off the verdict's
       bytes the hold released the run on (phase4_run._released_cleaning, in
-      _phase1_cleaning_seen), after the clone and before the fit, exit 1 with nothing written; a
+      _phase1_cleaning_seen; moved unchanged to acquisition.phase1_run.released_cleaning and
+      read_released_cleaning on 2026-12-06, which Phases 3 and 5 now call too), after the clone
+      and before the fit, exit 1 with nothing written; a
       verdict naming none is refused too; (b) the scan and compose steps hold a real run's archive
       to the fit's by that record's sha256 as well as by path (_require_the_cleaning_read against
       phase1_cleaning_seen.record_sha256), before a chunk is scanned or a score read. Tested through
@@ -15045,8 +15066,8 @@ commitments:
       between fit and scan and between scan and compose; the mirrors are the unbroken fit, scan and
       compose, whose fixtures' verdicts now name their cleaning as reproduce does. The parquet are
       hashed against the record at the fit alone: a parquet rewritten between the steps under an
-      unchanged record is not seen. Phases 3 and 5 do not compare their archive's record with the
-      verdict. A hand-cleaned clone, unlabelled, is now refused by a real fit for want of the
+      unchanged record is not seen. Phases 3 and 5 did not compare their archive's record with the
+      verdict until 2026-12-06 (s1-phase1-integrity-gate's note). A hand-cleaned clone, unlabelled, is now refused by a real fit for want of the
       record, not for being a clone. §7.8-D3: the real-run path reaches no anchor. To make it so the recall plant's
       strength, which is anchor-derived, moved from phase4_scan_run to phase4_control_run, and
       start_state, unmoved and run_provenance moved to _verdict and the main-set calendar's pin and

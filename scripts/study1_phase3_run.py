@@ -26,9 +26,14 @@ archive, and each states its kind: ``--real``, the cleaned archive after lock-in
 (``--phase1-verdict``) and is refused, before it reads any archive file, unless that verdict reads
 ``reproduced``, was written at this commit and covers the main set
 (:func:`gcpsig.supervised.phase3.driver.admit_archive_run`); the hold's refusal exits 3, any other
-refusal 1. A dry run takes no verdict. The record names the run's kind and the verdict it was
-released on, and the registry file it read by its sha256, which the post-lock outcome reading
-checks against §4.1's pinned snapshot (:mod:`gcpsig.supervised.main_set_outcome`).
+refusal 1. Released, its archive (``--processed``) must be Phase 1's primary cleaning of the whole
+span at this commit, and the very cleaning the verdict reproduced on, by its record's sha256
+(:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`, as the real Phase-4 fit reads its
+own): another cleaning, or none, is refused before the archive is read, exiting 1. ``prepare`` and
+``record`` each read the archive, and each checks it. A dry run takes no verdict. The record names
+the run's kind and the verdict it was released on, and the registry file it read by its sha256,
+which the post-lock outcome reading checks against §4.1's pinned snapshot
+(:mod:`gcpsig.supervised.main_set_outcome`).
 
 The era check
 -------------
@@ -74,7 +79,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from gcpsig.acquisition.phase1_run import Phase1HoldError
+from gcpsig.acquisition.phase1_run import Phase1HoldError, read_released_cleaning
 from gcpsig.acquisition.registry import load_event_registry
 from gcpsig.config import MAIN_SET
 from gcpsig.controls.era_freeze import (
@@ -132,7 +137,9 @@ def _admit(
 
     A real run names the commit its record carries (:func:`start_state`, which refuses a tree that
     cannot vouch for a run), must be released by its Phase-1 verdict (:func:`admit_archive_run`),
-    and then by the era check's verdict (:func:`gcpsig.controls.era_freeze.admit_era_verdict`),
+    must read the cleaning that verdict reproduced on, by its record's sha256
+    (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`; any other exits 1), and then is
+    released by the era check's verdict (:func:`gcpsig.controls.era_freeze.admit_era_verdict`),
     fail closed: a missing or invalid one holds the run, exiting 3. A dry run takes neither.
 
     Returns
@@ -159,7 +166,12 @@ def _admit(
         if args.era_verdict is not None:
             raise SystemExit("refused: a dry run takes no era verdict; it runs §4.5's match")
         return hold, None
-    assert commit is not None
+    assert commit is not None and hold is not None
+    # The archive is the cleaning the releasing verdict reproduced on, by its record's sha256.
+    try:
+        read_released_cleaning(Path(args.processed), git_head=commit, phase1_seen=hold)
+    except (OSError, ValueError) as refused:
+        raise SystemExit(f"refused: the archive's cleaning: {refused}") from None
     try:
         era = admit_era_verdict(
             Path(args.era_verdict) if args.era_verdict else None,

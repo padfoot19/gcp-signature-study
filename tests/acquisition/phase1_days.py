@@ -205,6 +205,43 @@ def write_phase1_verdict(path: Path, git_commit: str, **changes: Any) -> Path:
     return path
 
 
+def write_primary_cleaning(
+    directory: Path, git_head: str, *, stand_in_year: bytes | None = b"a year"
+) -> str:
+    """Leave ``directory`` as Phase 1's primary cleaning of the whole span at ``git_head`` leaves it,
+    for a run that reads past the record; return the record's sha256.
+
+    ``stand_in_year`` is written as ``2000.parquet``, standing in for the cleaned years where the
+    archive's reads are stubbed (its bytes are read for their digest alone); ``None`` lists the
+    parquet already there, an archive a test reads. The record carries the fields
+    :func:`~gcpsig.acquisition.phase1_run.read_clean_record` reads, as
+    :func:`~gcpsig.acquisition.phase1_run.clean_span` writes them: complete, the ``archive`` span,
+    the ``primary`` arm, its list's sha256 as it stands, the commit, and every parquet by sha256.
+    :func:`clean_whole_span` makes the archive and its record by Phase 1's own code.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    if stand_in_year is not None:
+        (directory / "2000.parquet").write_bytes(stand_in_year)
+    spec = phase1_run.CLEAN_ARMS["primary"]
+    record = {
+        "complete": True,
+        "span": "archive",
+        "arm": "primary",
+        "rotten_egg_spec": {
+            "path": str(spec),
+            "sha256": hashlib.sha256(spec.read_bytes()).hexdigest(),
+        },
+        "git_head": git_head,
+        "parquet_sha256": {
+            f.name: hashlib.sha256(f.read_bytes()).hexdigest()
+            for f in sorted(directory.glob("*.parquet"))
+        },
+    }
+    path = directory / phase1_run.CLEAN_RECORD
+    path.write_text(json.dumps(record, indent=1) + "\n")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def clean_whole_span(
     raw_csv_dir: Path,
     out: Path,

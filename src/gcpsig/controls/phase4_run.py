@@ -84,8 +84,9 @@ A real run's :func:`fit_run` reads its archive as Phase 1 reads the archive it r
 by sha256 (:func:`gcpsig.acquisition.phase1_run.read_clean_record`). Its record must be the one the
 Phase-1 verdict that released the run names by sha256 (``clean_record_sha256``, which Phase 1 writes
 beside its reproduction), so the fit reads the very cleaning Phase 1 reproduced on, and not another
-valid one (:func:`_released_cleaning`). It refuses any other before it fits, after the clone it waits
-for, and records the cleaning's record by sha256. The scan and compose steps then hold the archive to
+valid one (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`, the reading the real Phase-3
+and Phase-5 runs make too). It refuses any other before it fits, after the clone it waits for, and
+records the cleaning's record by sha256. The scan and compose steps then hold the archive to
 the fit's by path and by that record's sha256 (:func:`_require_the_cleaning_read`), so an archive
 cleaned again or replaced under the same path between the steps is refused. §8's out-of-bound arm
 reads the primary's archive (:mod:`gcpsig.controls.phase4_arms`), so it reads a checked one, and
@@ -652,42 +653,6 @@ def _phase1_verdict_seen(
     return require_reproduced(phase1_verdict, git_head=git_head)
 
 
-def _released_cleaning(phase1_seen: Mapping[str, Any]) -> str:
-    """Return the sha256 of the cleaning's record the Phase-1 verdict that released the run names.
-
-    Phase 1 names it among its verdict's inputs (``clean_record_sha256``, written by
-    :func:`gcpsig.acquisition.phase1_run.reproduce`): the record of the cleaning its two checks
-    read. The verdict is read again at the path the hold resolved, and must be the bytes the hold
-    released the run on, by sha256 (``phase1_seen``, :func:`_phase1_verdict_seen`), so the name read
-    is the released verdict's.
-
-    Raises
-    ------
-    ValueError
-        If the verdict's bytes are not the ones the hold released the run on, or it names no
-        cleaning record by sha256.
-    """
-    path = Path(str(phase1_seen.get("verdict")))
-    data = path.read_bytes()
-    if hashlib.sha256(data).hexdigest() != phase1_seen.get("sha256"):
-        raise ValueError(f"{path} is not the Phase-1 verdict the hold released the run on")
-    result = json.loads(data).get("result")
-    inputs = result.get("inputs") if isinstance(result, dict) else None
-    named = inputs.get("clean_record_sha256") if isinstance(inputs, dict) else None
-    if not isinstance(named, str) or _SHA256_HEX.fullmatch(named) is None:
-        raise ValueError(f"the Phase-1 verdict {path} names no cleaning record: {named!r}")
-    return named
-
-
-def _clean_record_sha256(archive: Path) -> str | None:
-    """Return the sha256 of the Phase-1 clean record in ``archive``; ``None`` where it has none."""
-    # Imported here, as require_reproduced is: phase1_run imports this module.
-    from gcpsig.acquisition.phase1_run import CLEAN_RECORD
-
-    path = Path(archive) / CLEAN_RECORD
-    return _sha256(path) if path.is_file() else None
-
-
 def _require_the_cleaning_read(archive: Path, recorded: object, *, by: str) -> None:
     """Refuse a step unless ``archive``'s Phase-1 clean record is still the one a fit read.
 
@@ -702,7 +667,10 @@ def _require_the_cleaning_read(archive: Path, recorded: object, *, by: str) -> N
     ValueError
         If ``recorded`` is not a sha256, or the archive holds no record or another.
     """
-    found = _clean_record_sha256(archive)
+    # Imported here, as require_reproduced is: phase1_run imports this module.
+    from gcpsig.acquisition.phase1_run import clean_record_sha256
+
+    found = clean_record_sha256(archive)
     if not isinstance(recorded, str) or _SHA256_HEX.fullmatch(recorded) is None:
         raise ValueError(f"{by} names no Phase-1 clean record it read: {recorded!r}")
     if found != recorded:
@@ -727,8 +695,10 @@ def _phase1_cleaning_seen(
     lists, by name and sha256. It is read as Phase 1's reproduction reads its archive and as §8's
     error-list arm reads its own (:func:`gcpsig.acquisition.phase1_run.read_clean_record`). And it
     is the cleaning Phase 1 reproduced on: its record is the one the Phase-1 verdict that released
-    the run names, by sha256 (:func:`_released_cleaning`), so a valid cleaning other than that one is
-    refused too. The main-set clone's run and a dry run read another archive and take no record.
+    the run names, by sha256 (:func:`gcpsig.acquisition.phase1_run.released_cleaning`), so a valid
+    cleaning other than that one is refused too. The reading is Phase 1's own, shared with the real
+    Phase-3 and Phase-5 runs (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`). The
+    main-set clone's run and a dry run read another archive and take no record.
 
     Returns
     -------
@@ -745,7 +715,7 @@ def _phase1_cleaning_seen(
         is not the one the releasing verdict names, or that verdict names none.
     """
     # Imported here, as require_reproduced is: phase1_run imports this module.
-    from gcpsig.acquisition.phase1_run import read_clean_record
+    from gcpsig.acquisition.phase1_run import read_released_cleaning
 
     if plan.synthetic_stand_in or plan.pseudorandom_clone:
         return None
@@ -753,22 +723,7 @@ def _phase1_cleaning_seen(
         raise ValueError(
             "a real run's cleaning is read against the Phase-1 verdict that released it"
         )
-    record = read_clean_record(archive, span="archive", git_head=git_head, arm="primary")
-    record_sha256 = _clean_record_sha256(archive)
-    named = _released_cleaning(phase1_seen)
-    if record_sha256 != named:
-        raise ValueError(
-            f"{archive}'s cleaning record is {record_sha256!r}, and the Phase-1 verdict that released "
-            f"the run reproduced on the cleaning whose record is {named}"
-        )
-    return {
-        "record_sha256": record_sha256,
-        "span": record["span"],
-        "arm": record["arm"],
-        "git_head": record["git_head"],
-        "first_day": record.get("first_day"),
-        "last_day": record.get("last_day"),
-    }
+    return read_released_cleaning(archive, git_head=git_head, phase1_seen=phase1_seen)
 
 
 def fit_run(

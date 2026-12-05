@@ -17,6 +17,14 @@ Oracles: the hold's four conditions as the protocol gives them (the verdicts are
 :func:`tests.acquisition.phase1_days.write_phase1_verdict`, each failing one condition), the verdict
 file hashed here for the record, and, for the job file, the arguments a stand-in interpreter
 records.
+
+Released, a real run's archive must be the cleaning its verdict reproduced on, by its record's
+sha256 (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`, 2026-12-06). The fixture's
+archive is Phase 1's primary cleaning at ``HEAD`` (:func:`tests.acquisition.phase1_days.
+write_primary_cleaning`) and its verdict names that record, so a releasing verdict reaches the
+archive; :class:`TestTheArchiveIsTheCleaningTheVerdictNames` breaks one of the two at a time. Its
+oracle is the record's sha256 hashed here and the verdict's ``clean_record_sha256``, the field
+Phase 1's ``reproduce`` names its cleaning by.
 """
 
 from __future__ import annotations
@@ -33,11 +41,11 @@ from typing import Any
 
 import pytest
 
-from gcpsig.acquisition.phase1_run import Phase1HoldError
+from gcpsig.acquisition.phase1_run import CLEAN_RECORD, Phase1HoldError
 from gcpsig.controls.era_freeze import EraDecision
 from gcpsig.supervised.phase3.driver import admit_archive_run
 from tests._system_path import SYSTEM_PATH
-from tests.acquisition.phase1_days import HEAD, write_phase1_verdict
+from tests.acquisition.phase1_days import HEAD, write_phase1_verdict, write_primary_cleaning
 from tests.test_registered import _document, _written
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -101,7 +109,9 @@ ERA_RELEASED = EraDecision(adopted=False, epochs=None, record={"stood_in": True}
 def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Run:
     """A dry run's registered values, a releasing verdict at ``HEAD``, and the archive stubbed.
 
-    The era check's hold, which a real run passes after this one, is stood in as released.
+    The archive is Phase 1's primary cleaning at ``HEAD`` and the verdict names its record, as
+    Phase 1's ``reproduce`` names the cleaning it read. The era check's hold, which a real run
+    passes after this one, is stood in as released.
     """
     monkeypatch.setattr(drv, "start_state", lambda _driver: HEAD)
     monkeypatch.setattr(drv, "committed_freeze", lambda _repo: b"")
@@ -110,9 +120,12 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Run:
     monkeypatch.setattr(drv, "build_archive_index", _reached)
     # The registry file the run hashes for its record; the parse is stubbed above.
     (tmp_path / "registry.html").write_bytes(b"<html>a registry stand-in</html>")
+    named = write_primary_cleaning(tmp_path / "processed", HEAD)
     return Run(
         registered=_written(_document(), tmp_path),
-        verdict=write_phase1_verdict(tmp_path / "p1" / "phase1_reproduction.json", HEAD),
+        verdict=write_phase1_verdict(
+            tmp_path / "p1" / "phase1_reproduction.json", HEAD, clean_record_sha256=named
+        ),
         tmp=tmp_path,
     )
 
@@ -168,6 +181,56 @@ class TestTheRealRunIsHeld:
         """The driver's commit moves, and the same verdict no longer releases it."""
         monkeypatch.setattr(drv, "start_state", lambda _driver: "e" * 40)
         assert _exit_code(setup.argv(step)) == HOLD_REFUSED
+
+
+class TestTheArchiveIsTheCleaningTheVerdictNames:
+    """A released real run reads the cleaning its verdict reproduced on, at each step that reads.
+
+    Each case breaks the archive or the verdict's name for it alone, and the step stops before the
+    archive's first read with the driver's refusal, 1, not the hold's 3; its mirror, the fixture as
+    built, reaches the read (:class:`TestTheRealRunIsHeld`). A dry run reads no record.
+    """
+
+    @pytest.mark.parametrize("step", STEPS)
+    @pytest.mark.parametrize(
+        "broken", ["another_cleaning", "names_none", "no_record", "parquet_rewritten"]
+    )
+    def test_an_archive_the_verdict_does_not_name_is_refused_before_it_is_read(
+        self, setup: Run, tmp_path: Path, step: str, broken: str
+    ) -> None:
+        archive = tmp_path / "processed"
+        record = archive / CLEAN_RECORD
+        verdict = setup.verdict
+        if broken == "another_cleaning":
+            # A valid cleaning, but not the one the verdict reproduced on: it names another record.
+            other = hashlib.sha256(b"another cleaning's record").hexdigest()
+            verdict = write_phase1_verdict(
+                tmp_path / "other" / "phase1_reproduction.json", HEAD, clean_record_sha256=other
+            )
+        elif broken == "names_none":
+            verdict = write_phase1_verdict(tmp_path / "none" / "phase1_reproduction.json", HEAD)
+        elif broken == "no_record":
+            record.unlink()
+        else:
+            (archive / "2000.parquet").write_bytes(b"a year cleaned again")
+        argv = [*setup.argv(step, verdict=False), "--phase1-verdict", str(verdict)]
+        assert _exit_code(argv) == 1
+
+    @pytest.mark.parametrize("step", STEPS)
+    def test_the_record_read_is_the_archive_s_own(self, setup: Run, step: str) -> None:
+        """The verdict names the archive's record by the sha256 of its bytes: the same record
+        rewritten, its fields unchanged but its bytes not, is another record."""
+        record = setup.tmp / "processed" / CLEAN_RECORD
+        record.write_text(record.read_text() + "\n")
+        assert _exit_code(setup.argv(step)) == 1
+
+    @pytest.mark.parametrize("step", STEPS)
+    def test_a_dry_run_reads_no_record(self, setup: Run, step: str) -> None:
+        """The archive with no record at all: a real run is refused (``no_record`` above), a dry
+        run reaches the archive."""
+        (setup.tmp / "processed" / CLEAN_RECORD).unlink()
+        with pytest.raises(_ReachedError):
+            drv.main(setup.argv(step, kind="--synthetic-stand-in"))
 
 
 class TestADryRunTakesNoVerdict:

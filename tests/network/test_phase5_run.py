@@ -592,9 +592,14 @@ class TestThePhase1Hold:
     def test_a_real_run_names_its_commit_to_the_hold_and_records_what_released_it(
         self, setup: dict[str, Any], archive: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The hold set at the call site, so the run's own wiring is what is tested."""
+        """The hold set at the call site, so the run's own wiring is what is tested. The archive is
+        a copy of the fixture's, made Phase 1's primary cleaning at the run's commit, and the
+        verdict the hold hands on names its record, so the run reads it (2026-12-06)."""
         import json
+        import shutil
         import sys
+
+        from tests.acquisition.phase1_days import write_phase1_verdict, write_primary_cleaning
 
         module = _job()
         monkeypatch.setattr(module, "load_event_registry", lambda _: setup["registry"])
@@ -602,20 +607,135 @@ class TestThePhase1Hold:
         monkeypatch.setattr(
             run.Phase5Config, "from_registered", staticmethod(lambda values: setup["config"])
         )
+        cleaned = tmp_path / "cleaned"
+        shutil.copytree(archive, cleaned)
+        named = write_primary_cleaning(cleaned, "c" * 40, stand_in_year=None)
+        verdict = write_phase1_verdict(
+            tmp_path / "phase1_reproduction.json", "c" * 40, clean_record_sha256=named
+        )
+        released = {
+            "verdict": str(verdict),
+            "sha256": hashlib.sha256(verdict.read_bytes()).hexdigest(),
+            "git_commit": "c" * 40,
+        }
         seen: list[tuple[Any, ...]] = []
 
         def hold(verdict: Path | None, *, synthetic_stand_in: bool, git_head: str | None) -> Any:
             seen.append((verdict, synthetic_stand_in, git_head))
-            return {"verdict": str(verdict), "git_commit": git_head}
+            return dict(released)
 
         monkeypatch.setattr(module, "admit_archive_run", hold)
-        verdict = tmp_path / "phase1_reproduction.json"
         argv = self._argv(tmp_path, "--real", "--phase1-verdict", str(verdict))
-        argv[argv.index("--processed") + 1] = str(archive)
+        argv[argv.index("--processed") + 1] = str(cleaned)
         argv += ["--first", FIRST.isoformat(), "--last", LAST.isoformat()]
         monkeypatch.setattr(sys, "argv", argv)
         assert module.main() == 0
         assert seen == [(verdict, False, "c" * 40)]
         doc = json.loads((tmp_path / "out" / "phase5_record.json").read_text(encoding="utf-8"))
         assert doc["synthetic_stand_in"] is False
-        assert doc["phase1_verdict"] == {"verdict": str(verdict), "git_commit": "c" * 40}
+        assert doc["phase1_verdict"] == released
+
+
+class _ReachedError(Exception):
+    """Raised at the run's first read after its admission: every guard before it passed."""
+
+
+class TestTheArchiveIsTheCleaningTheVerdictNames:
+    """A released real run reads the cleaning its Phase-1 verdict reproduced on (2026-12-06).
+
+    Through the script's ``main``, the hold real (:func:`gcpsig.acquisition.phase1_run.
+    require_reproduced` on a verdict written at the run's commit) and the reads after it stubbed:
+    the registry's parse and the archive's index raise :class:`_ReachedError`. The archive is Phase
+    1's primary cleaning at that commit (:func:`tests.acquisition.phase1_days.write_primary_cleaning`)
+    and the verdict names its record by sha256, the field ``reproduce`` names its cleaning by. Each
+    case breaks one of the two, and the run stops before the read with the driver's refusal (a
+    message, status 1), not the hold's 3; its mirror reaches the read. Nothing is written.
+    """
+
+    COMMIT = "a" * 40
+
+    def _run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *kind: str
+    ) -> SystemExit | None:
+        import sys
+
+        from tests.test_registered import _document, _written
+
+        module = _job()
+
+        def reached(*a: Any, **kw: Any) -> Any:
+            raise _ReachedError
+
+        monkeypatch.setattr(module, "load_event_registry", reached)
+        monkeypatch.setattr(module, "build_archive_index", reached)
+        monkeypatch.setattr(module, "start_state", lambda _: self.COMMIT)
+        registered = _written(_document(), tmp_path)
+        argv = [
+            "x",
+            "--processed",
+            str(tmp_path / "processed"),
+            "--registry",
+            str(tmp_path / "registry.html"),
+            "--registered",
+            str(registered),
+            "--out",
+            str(tmp_path / "out"),
+            *kind,
+        ]
+        (tmp_path / "registry.html").write_bytes(b"a planted registry")
+        monkeypatch.setattr(sys, "argv", argv)
+        try:
+            module.main()
+        except SystemExit as stopped:
+            return stopped
+        raise AssertionError("main returned without reading or refusing")
+
+    def _verdict(self, tmp_path: Path, named: str | None) -> Path:
+        from tests.acquisition.phase1_days import write_phase1_verdict
+
+        extra = {} if named is None else {"clean_record_sha256": named}
+        return write_phase1_verdict(
+            tmp_path / "p1" / "phase1_reproduction.json", self.COMMIT, **extra
+        )
+
+    def test_the_cleaning_the_verdict_names_reaches_the_read(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from tests.acquisition.phase1_days import write_primary_cleaning
+
+        named = write_primary_cleaning(tmp_path / "processed", self.COMMIT)
+        verdict = self._verdict(tmp_path, named)
+        with pytest.raises(_ReachedError):
+            self._run(tmp_path, monkeypatch, "--real", "--phase1-verdict", str(verdict))
+
+    @pytest.mark.parametrize(
+        "broken", ["another_cleaning", "names_none", "no_record", "another_commit", "parquet"]
+    )
+    def test_an_archive_the_verdict_does_not_name_is_refused_before_it_is_read(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: str
+    ) -> None:
+        from gcpsig.acquisition.phase1_run import CLEAN_RECORD
+        from tests.acquisition.phase1_days import write_primary_cleaning
+
+        archive = tmp_path / "processed"
+        commit = "b" * 40 if broken == "another_commit" else self.COMMIT
+        named: str | None = write_primary_cleaning(archive, commit)
+        if broken == "another_cleaning":
+            named = hashlib.sha256(b"another cleaning's record").hexdigest()
+        elif broken == "names_none":
+            named = None
+        elif broken == "no_record":
+            (archive / CLEAN_RECORD).unlink()
+        elif broken == "parquet":
+            (archive / "2000.parquet").write_bytes(b"a year cleaned again")
+        verdict = self._verdict(tmp_path, named)
+        stopped = self._run(tmp_path, monkeypatch, "--real", "--phase1-verdict", str(verdict))
+        assert stopped is not None and isinstance(stopped.code, str)
+        assert not (tmp_path / "out").exists()
+
+    def test_a_dry_run_reads_no_record(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / "processed").mkdir()
+        with pytest.raises(_ReachedError):
+            self._run(tmp_path, monkeypatch, "--synthetic-stand-in")
