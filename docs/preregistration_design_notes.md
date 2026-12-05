@@ -2548,3 +2548,18 @@ at R, drawn from `RNG_SEED`, at the event-set verdict's c.
 measurement mode, from a fresh clone at that pin (`~/gcpsig-routing-pilot`), output under
 `/scratch/e1353371/s1_routing_pilot`. The submit lines are in the job's header. The result goes in
 `docs/phase6_diagnostics.md` as a dated entry, with the seed.
+
+## 2026-12-06 — §8's Phase-4 arms: the holdout fit refitted on each arm, as recommended; three fixes to build
+
+*The owner's decision of 2026-12-06* ("take the refit fork and build the three fixes"), on the arms built 2026-12-05 (`288d43a3`, merged into main `3e26e2d7`, not run).
+
+1. **The arm's holdout fit (`phase4_arms.ARM_HOLDOUT_FIT`): `"refit"`, as recommended.** Each arm refits the scan's 10% holdout fit on its own trials, at the primary run's holdout positions, and scans and composes on that fit. §8 removes an arm's trials "from the windows and their baselines alike", and the holdout corpus is the scan's baseline; a corpus keeping the removed trials would score the arm's windows against the primary's data. Priced in `scripts/hpc/phase4/study1_phase4_arms.pbs` from `docs/phase4_diagnostics.md` 2026-09-26 (third entry): both arms ≈1,157–1,561 core-hours, against ≈1,107–1,485 had the primary's fit been reused; ≈51–95 h wall at the four-job cap. The constant already held this value and refuses any other; nothing in the code changes but the record of the decision.
+
+2. **Three fixes, owed by the build and not protocol changes:**
+   - *The primary Phase-4 fit checks its archive against Phase 1.* `src/gcpsig/controls/phase4_run.py` (about line 703) checks only that the archive is a directory and is not labelled a clone; it never reads Phase 1's clean record of it, so the out-of-bound arm, whose archive is the primary's, inherits an unverified one. The registry already says "NOT ENFORCED: which archive ran".
+   - *A refused arm leaves a record.* A refused arm writes no verdict, so the composer reports the generic not-run reason and cannot tell an arm refused under §8's rule from one never submitted.
+   - *The outcome report's schema version moves to 2.* `main_set_outcome.OUTCOME_REPORT_SCHEMA_VERSION` stayed at 1 while the arms changed the report's shape (`arms.not_run.phase4` a dict, `phase4_rows` and `phase4_rules` added, `ArmsTableRow.p_value` and `headline_p` optional, `band` and `headline_statistic` added).
+
+   With them, the registry's stale "(absent)" for `s1-phase4-run-driver` (three places) is corrected.
+
+**Not decided here:** the build's four open readings (a window the removal leaves partly complete is refused; §6.6's row read at §6.6's 0.01; the Q row without a p, rejecting above the band; §6.6's own sensitivity arms not re-run on §8's arms) stay as built and open, listed in the registry entry `s1-phase4-section8-arms`.

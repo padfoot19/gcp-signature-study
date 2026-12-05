@@ -40,7 +40,7 @@
 #   out-of-bound trials, the primary's cost. The error-list arm reads two windows (the primary's,
 #   for which windows §6.6 scores, and its own), so ≥ the primary's and ≤ the primary's with the
 #   second read priced at the whole 0.90 s: 2.215 s a scanned window, 1.08 s a holdout window.
-#   The fork (gcpsig.controls.phase4_arms.ARM_HOLDOUT_FIT):
+#   The fork (gcpsig.controls.phase4_arms.ARM_HOLDOUT_FIT), decided "refit" by the owner 2026-12-06:
 #   | option                      | out-of-bound arm | error-list arm  | both arms        |
 #   |-----------------------------|------------------|-----------------|------------------|
 #   | "refit" (built, recommended)| ≈579 core-h      | ≈579–982 core-h | ≈1,157–1,561     |

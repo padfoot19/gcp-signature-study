@@ -49,7 +49,9 @@ left uncounted (:data:`SENSITIVITY_ARMS_NOT_RERUN`).
 The fork: the arm's holdout fit
 -------------------------------
 :data:`ARM_HOLDOUT_FIT`, built at its recommended value and refusing any other
-(:func:`require_built_holdout_fit`). See its comment for both options, their prices and the reason.
+(:func:`require_built_holdout_fit`), and decided at that value by the owner on 2026-12-06
+(``docs/preregistration_design_notes.md`` 2026-12-06). See its comment for both options, their
+prices and the reason.
 
 Steps
 -----
@@ -203,8 +205,9 @@ SECTION_8_ARMS: Final[tuple[str, ...]] = ("out_of_bound_excluded", "error_list")
 #: recomposed on it, its corpus holding trials the arm removes. Priced from recorded measurements in
 #: ``scripts/hpc/phase4/study1_phase4_arms.pbs``: the refit adds the holdout fit's ≈25 core-hours to
 #: the out-of-bound arm and ≈25-50 to the error-list arm, of ≈579 and ≈579-982 an arm in all; both
-#: arms ≈1,157-1,561 core-hours refitted against ≈1,107-1,485 reused. OPEN: the owner's to decide;
-#: no run has been made.
+#: arms ≈1,157-1,561 core-hours refitted against ≈1,107-1,485 reused. DECIDED by the owner on
+#: 2026-12-06, "refit", as recommended (``docs/preregistration_design_notes.md`` 2026-12-06); no run
+#: has been made.
 ARM_HOLDOUT_FIT: Final[str] = "refit"
 #: The holdout fits an arm could be built with; only :data:`ARM_HOLDOUT_FIT`'s is.
 HOLDOUT_FIT_OPTIONS: Final[tuple[str, ...]] = ("refit", "reuse_primary")

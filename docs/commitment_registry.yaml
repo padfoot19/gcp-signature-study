@@ -14869,9 +14869,10 @@ commitments:
       unscored counts, and enters two rows an arm (phase4_arm_rows): §6.6's min-p beside the
       primary's at §6.6's 0.01, and Q against 18.42 beside the primary's Q; an arm not given is
       listed not run. Every guard is tested through the driver or compose_outcome_report, each
-      with its unbroken mirror. THE FORK (ARM_HOLDOUT_FIT, OPEN, the owner's): built "refit", the
-      arm's own holdout fit at the primary's positions; the alternative "reuse_primary", the
-      primary's fit kept, is refused; both priced in the job's header from
+      with its unbroken mirror. THE FORK (ARM_HOLDOUT_FIT), DECIDED "refit" by the owner on
+      2026-12-06 as recommended (docs/preregistration_design_notes.md 2026-12-06): the arm's own
+      holdout fit at the primary's positions; the alternative "reuse_primary", the primary's fit
+      kept, is refused; both priced in the job's header from
       docs/phase4_diagnostics.md 2026-09-26 (third entry): an arm ≈579 core-hours refitted
       (error-list ≤ 982, its second window read priced at the whole per-window cost), ≈553 (≤ 932)
       reused; both arms ≈1,157-1,561 against ≈1,107-1,485. OPEN READINGS, for the owner: a window
