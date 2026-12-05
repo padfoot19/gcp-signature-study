@@ -852,6 +852,30 @@ class TestTheGuardsBeforeTheArchive:
             held.main(_argv(world, tmp_path / "out", phase5_record=other))
         assert refused.value.code not in (0, None, 3)
 
+    @pytest.mark.parametrize(
+        ("where", "spelled"),
+        [(("synthetic_stand_in",), 1), (("provenance", "config", "B"), 99.0)],
+        ids=["kind-as-int", "count-as-float"],
+    )
+    def test_a_phase5_record_whose_values_are_spelled_as_another_type_is_refused_before_the_archive(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, where: tuple[str, ...], spelled: Any
+    ) -> None:
+        """The record's values are read by type as well as by value (2026-12-06, the battery run's
+        own parsing): this dry run's kind spelled ``1`` for ``True``, and Phase 5's B, a count,
+        spelled ``99.0`` for ``99``. Python's ``==`` reads each as the value it spells, and the
+        record as this run's. The mirror is :meth:`test_the_unchanged_inputs_reach_the_archive`."""
+        doc = json.loads(world["phase5"]["central"].read_text(encoding="utf-8"))
+        node = doc
+        for key in where[:-1]:
+            node = node[key]
+        assert node[where[-1]] == spelled and type(node[where[-1]]) is not type(spelled)
+        node[where[-1]] = spelled
+        other = tmp_path / "phase5_record.json"
+        other.write_text(json.dumps(doc), encoding="utf-8")
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", phase5_record=other))
+        assert refused.value.code not in (0, None, 3)
+
     def test_a_real_run_without_a_releasing_verdict_exits_3_before_the_phase3_record(
         self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

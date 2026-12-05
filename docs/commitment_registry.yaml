@@ -8304,6 +8304,15 @@ commitments:
       UNDEFINED_READING''s "stands" did not say: an open fork for the owner. DECIDED 2026-12-06 by
       the owner, as recommended: §7.5, by §7.7 rule 4; UNDEFINED_READING and the 2026-12-05 design
       note now say so (docs/preregistration_design_notes.md 2026-12-06, second entry, fork A).
+      2026-12-06, later (branch s1-battery-audit): the Phase-5 record''s values are read by type,
+      as main_set_outcome reads a record''s numbers and counts. phase5_record_failures compares
+      the kind and the clean flag by identity and the config through main_set_outcome._json_equal,
+      exact by type, so a kind spelled 0 or 1, a count spelled as a float, a number as text or a
+      clean flag spelled 1 is refused; no code changed, the tests now say so: each through the
+      reader (tests/alternatives/test_battery_run.py) and the first two through the driver''s main,
+      refused before the archive (tests/alternatives/test_battery_run_driver.py). Turning each
+      check into Python''s == fails a test. Every writer''s form passes: the driver''s own records,
+      the mirror.
 
       2026-12-03: specified (amendment 2026-12-03, the owner''s decisions in three rounds). THE
       COORDINATE IS BUILT (gcpsig.alternatives.mask_family): each pair''s event excess, the classes,

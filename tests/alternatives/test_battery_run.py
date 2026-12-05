@@ -551,6 +551,29 @@ class TestThePhase5RecordIsThisRuns:
     def test_each_field_changed_alone_is_refused(self, change: dict[str, Any]) -> None:
         assert len(_failures(_phase5_doc(**change))) == 1
 
+    @pytest.mark.parametrize(
+        ("where", "spelled"),
+        [
+            (("synthetic_stand_in",), 0),
+            (("provenance", "config", "B"), 99.0),
+            (("provenance", "config", "effect_floor"), "0.001"),
+            (("provenance", "import_manifest", "clean"), 1),
+        ],
+        ids=["kind-as-int", "count-as-float", "number-as-text", "clean-as-int"],
+    )
+    def test_a_value_spelled_as_another_type_is_refused(
+        self, where: tuple[str, ...], spelled: Any
+    ) -> None:
+        """Each value is read by its type, as the main-set composer reads a record's numbers and
+        counts: a bool is not ``0`` or ``1``, a count not a float, a number not its text. ``==``
+        reads the first two as the value they spell; ``float()`` would read the third."""
+        doc = _phase5_doc()
+        node = doc
+        for key in where[:-1]:
+            node = node[key]
+        node[where[-1]] = spelled
+        assert len(_failures(doc)) == 1
+
     def test_other_registered_values_or_a_dirty_tree_are_refused(self) -> None:
         from dataclasses import asdict, replace
 
