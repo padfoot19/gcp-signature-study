@@ -26,6 +26,13 @@ from typing import Any
 import numpy as np
 import pytest
 
+import gcpsig.alternatives.battery_eval as be
+import gcpsig.alternatives.population_density as pd_
+from gcpsig.alternatives.attribution import BatteryVerdicts, Coordinate, attribute
+from gcpsig.alternatives.stratified import run_stratified_test
+from gcpsig.registered import PROVISIONAL_MINIMUMS
+from gcpsig.supervised.outcome import BaseOutcome
+
 _PATH = Path(__file__).parents[2] / "scripts" / "study1_battery_calibration.py"
 
 
@@ -199,13 +206,13 @@ def test_a_battery_record_reads_its_verdicts_through_section_7_7(
     assert record["event_category"]["matched"] == "underpowered"
     assert record["population_density"] == "underpowered"
     assert record["timing_archive"] == "not_supported" and record["timing_p"] == 1.0
-    verdicts = bc.BatteryVerdicts(
+    verdicts = BatteryVerdicts(
         bc._coordinate(record["device_family"]["matched"]),
-        bc.Coordinate.UNDERPOWERED,
-        bc.Coordinate.UNDERPOWERED,
-        bc.Coordinate.NOT_SUPPORTED,
+        Coordinate.UNDERPOWERED,
+        Coordinate.UNDERPOWERED,
+        Coordinate.NOT_SUPPORTED,
     )
-    expected = bc.attribute(bc.BaseOutcome.STRONG_CONFIRMATION, verdicts)
+    expected = attribute(BaseOutcome.STRONG_CONFIRMATION, verdicts)
     assert record["attribution"]["rule"] == expected.rule
 
 
@@ -764,14 +771,14 @@ class TestTheLevelsAndMinimums:
             "event_category": record["event_category"]["matched"],
             "timing_archive": record["timing_archive"],
         }
-        assert record["minimums"] == dict(bc.PROVISIONAL_MINIMUMS)
+        assert record["minimums"] == dict(PROVISIONAL_MINIMUMS)
 
     def test_at_the_fallback_level_each_test_is_production_s_at_0_0125(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         g, data, record = self._record(monkeypatch)
         boot = int(bc._seed(0, 1, 0, 1).generate_state(1)[0])
-        want = bc.run_stratified_test(
+        want = run_stratified_test(
             bc.family_strata(data),
             data.event_ids,
             control_id="§6.9.1",
@@ -782,13 +789,13 @@ class TestTheLevelsAndMinimums:
             alpha=0.0125,
         )
         assert record["levels"]["0.0125"]["device_family"] == want.verdict
-        effects, _ = bc.pd_.site_effects_from_squares(data.squares, g.site_of())
-        population = bc.pd_.run_population_density_test(effects, g.log_population, alpha=0.0125)
+        effects, _ = pd_.site_effects_from_squares(data.squares, g.site_of())
+        population = pd_.run_population_density_test(effects, g.log_population, alpha=0.0125)
         assert record["levels"]["0.0125"]["population_density"] == population.verdict
         assert record["levels"]["0.0125"]["timing_archive"] == "not_supported"
 
     def test_raised_minimums_reach_the_tests(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        raised = {**bc.PROVISIONAL_MINIMUMS, "events_per_family": 41}
+        raised = {**PROVISIONAL_MINIMUMS, "events_per_family": 41}
         _, _, record = self._record(monkeypatch, minimums=raised)
         # Every family holds 40 events: at 41 each is under the minimum, at both levels.
         assert record["device_family"]["matched"] == "underpowered"
@@ -807,7 +814,7 @@ class TestTheLevelsAndMinimums:
             return real(*a, **kw)
 
         monkeypatch.setattr(bc, "simulate", spy)
-        raised = {**bc.PROVISIONAL_MINIMUMS, "eggs_per_family_per_event": 5}
+        raised = {**PROVISIONAL_MINIMUMS, "eggs_per_family_per_event": 5}
         task = {"geometry": "toy", "cell": "null", "first": 0, "last": 1, "minimums": raised}
         record = bc.run_block(_toy_plan(4), {}, task)[0]
         assert seen == [5] and record["minimums"] == raised
@@ -832,15 +839,15 @@ class TestTheLevelsAtTheCallSite:
             return SimpleNamespace(verdict=verdict, slope=None, contributing_eggs=())
 
         monkeypatch.setattr(bc, "N_BOOT", 50)
-        monkeypatch.setattr(bc, "run_stratified_test", stratified)
-        monkeypatch.setattr(bc.pd_, "run_population_density_test", population)
-        monkeypatch.setattr(bc, "artefact_free", lambda data: False)
+        monkeypatch.setattr(be, "run_stratified_test", stratified)
+        monkeypatch.setattr(pd_, "run_population_density_test", population)
+        monkeypatch.setattr(be, "artefact_free", lambda data: False)
         monkeypatch.setattr(bc, "timing_joint_linear_p", lambda *a, **kw: 0.03)
-        monkeypatch.setattr(bc, "_coordinate", lambda v: bc.Coordinate.NOT_SUPPORTED)
+        monkeypatch.setattr(be, "coordinate", lambda v: Coordinate.NOT_SUPPORTED)
         g = _geometry(40)
         data = bc.simulate(g, 0, bc.Cell("null"), 0.0, 0, t_seconds=60)
         mins = {
-            **bc.PROVISIONAL_MINIMUMS,
+            **PROVISIONAL_MINIMUMS,
             "events_per_family": 31,
             "events_per_category": 32,
             "events_per_egg": 33,
@@ -956,7 +963,7 @@ class TestAStepRunsAtItsPlansValues:
             seen.append(c_phi)
             return float(real(stratum, depth=depth, c_phi=c_phi))
 
-        monkeypatch.setattr(bc, "stratum_mmd2", recording)
+        monkeypatch.setattr(be, "stratum_mmd2", recording)
         argv = ["x", "task", "--plan", str(tmp_path / "plan.json"), "--sized"]
         monkeypatch.setattr(
             sys,

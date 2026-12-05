@@ -103,17 +103,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import study1_battery_calibration as cal
 import study1_period_rule as period_driver
 
-import gcpsig.alternatives.event_category as ec
-import gcpsig.alternatives.population_density as pd_
+import gcpsig.alternatives.battery_eval as be
 from gcpsig.alternatives import period_battery as pb
-from gcpsig.alternatives.attribution import BatteryVerdicts, Coordinate, attribute
 from gcpsig.alternatives.device_family import FAMILIES, MIN_FAMILY_EGGS
 from gcpsig.controls.phase4_control_run import load_main_set_calendar, run_provenance, start_state
 from gcpsig.controls.phase4_scan_run import write_exclusive
 from gcpsig.paths.window import Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised import period_rule as pr
-from gcpsig.supervised.outcome import BaseOutcome
 
 F64 = npt.NDArray[np.float64]
 
@@ -340,98 +337,24 @@ def evaluate(
 ) -> dict[str, Any]:
     """Run the period battery and §7.7's rules on one cell's accumulated replicate.
 
-    ``minimums`` are §9.4's, the provisional ones unless a ladder step raises them
-    (registered.yaml's names; ``eggs_per_family_per_event`` reaches the tiles' reading,
-    :func:`_reader`). ``levels`` records each primary test's verdict at each of the central
-    driver's :data:`study1_battery_calibration.LEVELS`, α and §7.7's α/4 (amendment 2026-11-30,
-    second entry).
+    The battery is the shared one (:func:`gcpsig.alternatives.battery_eval.evaluate_period`), so
+    §9.4 calibrates the battery the archive runs. ``minimums`` are §9.4's, the provisional ones
+    unless a ladder step raises them (registered.yaml's names; ``eggs_per_family_per_event``
+    reaches the tiles' reading, :func:`_reader`).
     """
-    mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
-    boot_seed = int(_seed(*seed_parts, 1).generate_state(1)[0])
-    timing_seed = int(_seed(*seed_parts, 2).generate_state(1)[0])
-    network = acc.network(RUN["c_phi"])
-    n = len(acc.event_ids)
-    keep = pb.period_stratum_statistic(
-        pb.PeriodStratum("network", tuple(range(n)), network), HALF, depth=DEPTH
+    return be.evaluate_period(
+        acc,
+        coding={e.event_id: e.category for e in geometry.events},
+        log_population=geometry.geometry.log_population,
+        c_phi=RUN["c_phi"],
+        boot_seed=int(_seed(*seed_parts, 1).generate_state(1)[0]),
+        timing_seed=int(_seed(*seed_parts, 2).generate_state(1)[0]),
+        half=HALF,
+        depth=DEPTH,
+        n_boot=N_BOOT,
+        b_timing=B_TIMING,
+        minimums=minimums,
     )
-    families, _ = acc.family_strata(RUN["c_phi"])
-    coding = {e.event_id: e.category for e in geometry.events}
-    categories = pb.category_period_strata(acc.event_ids, network, coding, ec.CATEGORIES)
-    effects, unsited = acc.site_effects()
-
-    def stratified(strata: Any, control: str, minimum: str, alpha: float) -> Any:
-        return pb.run_period_stratified_test(
-            strata,
-            n,
-            control_id=control,
-            half=HALF,
-            c_phi=RUN["c_phi"],
-            seed=boot_seed,
-            n_boot=N_BOOT,
-            min_events=mins[minimum],
-            alpha=alpha,
-        )
-
-    def population_at(alpha: float) -> Any:
-        return pd_.run_population_density_test(
-            effects,
-            geometry.geometry.log_population,
-            min_events=mins["events_per_egg"],
-            min_eggs=mins["contributing_eggs"],
-            alpha=alpha,
-        )
-
-    alpha, fallback = cal.LEVELS
-    device = stratified(families, "§6.9.1", "events_per_family", alpha)
-    category = stratified(categories, "§6.9.3", "events_per_category", alpha)
-    population = population_at(alpha)
-    timing = pb.run_period_timing_test(
-        acc.timing_vectors(), n_permutations=B_TIMING, seed=timing_seed
-    )
-    timing_verdict = "consistent" if timing.rejected else "not_supported"
-    verdicts = BatteryVerdicts(
-        cal._coordinate(device.verdict),
-        cal._coordinate(population.verdict),
-        cal._coordinate(category.verdict),
-        Coordinate.CONSISTENT if timing.rejected else Coordinate.NOT_SUPPORTED,
-    )
-    attribution = attribute(BaseOutcome.STRONG_CONFIRMATION, verdicts)
-    levels = {
-        str(alpha): {
-            "device_family": device.verdict,
-            "population_density": population.verdict,
-            "event_category": category.verdict,
-            "timing_archive": timing_verdict,
-        },
-        str(fallback): {
-            "device_family": stratified(families, "§6.9.1", "events_per_family", fallback).verdict,
-            "population_density": population_at(fallback).verdict,
-            "event_category": stratified(
-                categories, "§6.9.3", "events_per_category", fallback
-            ).verdict,
-            "timing_archive": "consistent" if timing.joint_p < fallback else "not_supported",
-        },
-    }
-    return {
-        "minimums": mins,
-        "levels": levels,
-        "blocks": n,
-        "events_left": len(acc.left),
-        "network_keep": keep,
-        "device_family": device.verdict,
-        "device_family_events": dict(device.contributing_events),
-        "event_category": category.verdict,
-        "population_density": population.verdict,
-        "population_units": len(population.contributing_eggs),
-        "population_unsited": sum(unsited.values()),
-        "timing_archive": timing_verdict,
-        "timing_p": timing.joint_p,
-        "attribution": {
-            "rule": attribution.rule,
-            "outcome": attribution.outcome,
-            "mechanism": attribution.mechanism,
-        },
-    }
 
 
 def run_shared(
