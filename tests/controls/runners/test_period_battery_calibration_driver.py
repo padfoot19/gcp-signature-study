@@ -19,7 +19,11 @@ from typing import Any
 import numpy as np
 import pytest
 
+import gcpsig.alternatives.battery_eval as be
+import gcpsig.alternatives.population_density as pd_
 from gcpsig.alternatives import period_battery as pb
+from gcpsig.alternatives.attribution import Coordinate
+from gcpsig.registered import PROVISIONAL_MINIMUMS
 
 _PATH = Path(__file__).parents[3] / "scripts" / "study1_period_battery_calibration.py"
 
@@ -296,7 +300,7 @@ class TestTheLevelsAndMinimums:
             t: record[t]
             for t in ("device_family", "population_density", "event_category", "timing_archive")
         }
-        assert record["minimums"] == dict(driver.PROVISIONAL_MINIMUMS)
+        assert record["minimums"] == dict(PROVISIONAL_MINIMUMS)
 
     def test_at_the_fallback_level_each_test_is_production_s_at_0_0125(self) -> None:
         geometry = _geometry()
@@ -317,7 +321,7 @@ class TestTheLevelsAndMinimums:
             alpha=0.0125,
         )
         effects, _ = acc.site_effects()
-        population = driver.pd_.run_population_density_test(
+        population = pd_.run_population_density_test(
             effects, geometry.geometry.log_population, alpha=0.0125
         )
         timing = pb.run_period_timing_test(
@@ -343,7 +347,7 @@ class TestTheLevelsAndMinimums:
 
         monkeypatch.setattr(driver, "_reader", spy)
         raised = {
-            **driver.PROVISIONAL_MINIMUMS,
+            **PROVISIONAL_MINIMUMS,
             "events_per_family": 7,
             "eggs_per_family_per_event": 5,
         }
@@ -378,12 +382,12 @@ class TestTheLevelsAtTheCallSite:
 
         geometry = _geometry()
         acc = _null_acc(geometry, 0)
-        monkeypatch.setattr(driver.pb, "run_period_stratified_test", stratified)
-        monkeypatch.setattr(driver.pd_, "run_population_density_test", population)
-        monkeypatch.setattr(driver.pb, "run_period_timing_test", timing)
-        monkeypatch.setattr(driver.cal, "_coordinate", lambda v: driver.Coordinate.NOT_SUPPORTED)
+        monkeypatch.setattr(pb, "run_period_stratified_test", stratified)
+        monkeypatch.setattr(pd_, "run_population_density_test", population)
+        monkeypatch.setattr(pb, "run_period_timing_test", timing)
+        monkeypatch.setattr(be, "coordinate", lambda v: Coordinate.NOT_SUPPORTED)
         mins = {
-            **driver.PROVISIONAL_MINIMUMS,
+            **PROVISIONAL_MINIMUMS,
             "events_per_family": 31,
             "events_per_category": 32,
             "events_per_egg": 33,

@@ -1,0 +1,21 @@
+# §11's locked auxiliary datasets, each by the SHA-256 of its frozen file, committed at R.
+#
+# The owner's decision of 2026-12-05 (docs/preregistration_design_notes.md 2026-12-05,
+# battery-runner forks, item 2), read by gcpsig.alternatives.auxiliary. A dataset not yet frozen
+# reads null: a run treats it as a dataset that cannot be obtained, and §10 demotes the tests that
+# read it. Each value is written once, when its file is frozen, before R; never after.
+#
+#   egghosts               data/auxiliary/egghosts_locked.csv        §6.9.1, §6.9.2, §6.9.9
+#   raster                 data/auxiliary/gpw_v4_population_count_adjusted_to_2015_unwpp_country_totals_rev11_2015_2pt5_min.tif
+#                                                                    §6.9.2
+#   event_category         data/auxiliary/event_category_locked.csv  §6.9.3
+#   event_category_first   the first rater's returned sheet          §6.9.3
+#   event_category_second  the second rater's returned sheet         §6.9.3
+#
+# The raster's is gcpsig.alternatives.population_density.GPW_SHA256, frozen 2026-06-15
+# (docs/auxiliary/gpw_v4_2015_unwpp_provenance.md); a test holds the two equal.
+egghosts: null
+raster: c5cfb61df2b783ef320e54c9ec2cccec9b023c245210e6b2d7d187e61f35ec96
+event_category: null
+event_category_first: null
+event_category_second: null

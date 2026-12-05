@@ -145,19 +145,16 @@ from typing import Any, Final
 import numpy as np
 import numpy.typing as npt
 
+import gcpsig.alternatives.battery_eval as be
 import gcpsig.alternatives.device_family as df
 import gcpsig.alternatives.event_category as ec
 import gcpsig.alternatives.population_density as pd_
 import gcpsig.alternatives.timing_archive as ta
 from gcpsig.alternatives.attribution import (
-    ALPHA,
-    FALLBACK_DIVISOR,
-    BatteryVerdicts,
     Coordinate,
-    attribute,
 )
 from gcpsig.alternatives.egghosts import EggSite
-from gcpsig.alternatives.stratified import StratumContrast, run_stratified_test, stratum_mmd2
+from gcpsig.alternatives.stratified import StratumContrast, stratum_mmd2
 from gcpsig.controls.runners.event_set_calibration import (
     fast_linear_level_permutation_test,
     wilson_ci,
@@ -167,14 +164,9 @@ from gcpsig.mmd.permutation import _resolve_rng
 from gcpsig.paths.features import (
     N_CHANNELS,
     SUBPATH_TAU_HEADLINE,
-    NoCompleteSubpathError,
-    stack_window_features,
-    window_feature,
 )
 from gcpsig.paths.signature import HEADLINE_DEPTH, _level_offsets
 from gcpsig.paths.window import Window
-from gcpsig.registered import PROVISIONAL_MINIMUMS
-from gcpsig.supervised.outcome import BaseOutcome
 
 F64 = npt.NDArray[np.float64]
 
@@ -182,7 +174,7 @@ SEED: Final[int] = 2026112030
 #: The levels a record reads every primary test at: §9.4's α and §7.7's fallback α/4
 #: (amendment 2026-11-30, second entry), so the fallback's power and joint rate are read off the
 #: same replicates.
-LEVELS: Final[tuple[float, float]] = (ALPHA, ALPHA / FALLBACK_DIVISOR)
+LEVELS: Final[tuple[float, float]] = be.LEVELS
 T_SECONDS: Final[int] = 900
 TAU: Final[int] = SUBPATH_TAU_HEADLINE
 DEPTH: Final[int] = HEADLINE_DEPTH
@@ -220,12 +212,7 @@ TARGET_B: Final[int] = 10_000
 #: §6.9.3's categories, in proportions: thirds (model choice 3).
 CATEGORY_SPLIT: Final[Mapping[str, float]] = dict.fromkeys(ec.CATEGORIES, 1.0 / 3.0)
 #: The bootstrap's four readings; the first is the text's, the verdict's.
-READINGS: Final[tuple[tuple[str, bool], ...]] = (
-    ("matched", False),
-    ("matched", True),
-    ("fixed", False),
-    ("fixed", True),
-)
+READINGS: Final[tuple[tuple[str, bool], ...]] = be.READINGS
 #: The radii §6.9.2 reports, and the one its verdict and the population injection read.
 RADII_KM: Final[tuple[float, ...]] = pd_.ROBUSTNESS_RADII_KM
 _TRIAL_MEAN, _TRIAL_SD = 100.0, math.sqrt(50.0)
@@ -511,22 +498,8 @@ def mask_window(window: Window, cell: Cell, rate: float, seq: np.random.SeedSequ
     )
 
 
-@dataclass
-class ReplicateData:
-    """What a replicate's battery reads, gathered event by event."""
-
-    event_ids: list[int]
-    baseline_owners: list[int]
-    network_events: list[F64]
-    network_baselines: list[F64]
-    families: dict[str, dict[str, list[Any]]]
-    squares: list[tuple[str, datetime, dict[int, float]]]
-    artefact_events: list[ta.ArtefactWindow]
-    artefact_baselines: list[ta.ArtefactWindow]
-    #: Events left out because an arm left their window no complete sub-path, as admission would.
-    dropped: list[int]
-    #: Baselines a missing-data null left no complete sub-path, left out as matching would.
-    baselines_dropped: int = 0
+#: What a replicate's battery reads: the shared battery's (gcpsig.alternatives.battery_eval).
+ReplicateData = be.BatteryData
 
 
 def simulate(
@@ -547,17 +520,7 @@ def simulate(
     """
     family_of = geometry.family_of()
     x_map = geometry.log_population.get(100.0, {})
-    data = ReplicateData(
-        [],
-        [],
-        [],
-        [],
-        {f: {"ids": [], "ev": [], "own": [], "bl": []} for f in df.FAMILIES},
-        [],
-        [],
-        [],
-        [],
-    )
+    data = be.new_battery_data()
     slot = cell_slot(cell)
     for k, spec in enumerate(geometry.events):
         x100 = [x_map.get(u, 0.0) if u is not None else 0.0 for u in spec.units]
@@ -589,88 +552,43 @@ def simulate(
             # no baseline has nothing to be contrasted with.
             data.dropped.append(spec.event_id)
             continue
-        data.event_ids.append(spec.event_id)
-        data.baseline_owners.extend([spec.event_id] * len(baselines))
-        if "network" in views:
-            features = stack_window_features(windows, tau=TAU, depth=DEPTH)
-            data.network_events.append(features[0])
-            data.network_baselines.extend(list(features[1:]))
-        if "families" in views:
-            contrasts, _ = df.family_contrasts(
-                [(spec.event_id, event)],
-                [(spec.event_id, b) for b in baselines],
-                family_of,
-                tau=TAU,
-                depth=DEPTH,
-                min_eggs=min_family_eggs,
-            )
-            for c in contrasts:
-                held = data.families[c.name]
-                held["ids"].extend(c.event_ids)
-                held["ev"].extend(list(c.events))
-                held["own"].extend(c.baseline_event_ids)
-                held["bl"].extend(list(c.baselines))
-        if "squares" in views:
-            data.squares.append(("event", spec.t_start, pd_.window_mean_squares(event)))
-            data.squares.extend(
-                ("baseline", spec.t_start, pd_.window_mean_squares(b)) for b in baselines
-            )
-        if "artefacts" in views:
-            data.artefact_events.append(ta.from_window(event))
-            data.artefact_baselines.extend(ta.from_window(b) for b in baselines)
+        be.add_event(
+            data,
+            spec.event_id,
+            spec.t_start,
+            event,
+            baselines,
+            family_of,
+            tau=TAU,
+            depth=DEPTH,
+            min_family_eggs=min_family_eggs,
+            views=views,
+        )
     return data
 
 
 def has_subpath(window: Window) -> bool:
     """Whether a window has a complete sub-path, so §5.1 gives it a feature."""
-    try:
-        window_feature(window, tau=TAU, depth=DEPTH)
-    except NoCompleteSubpathError:
-        return False
-    return True
+    return be.has_subpath(window, tau=TAU, depth=DEPTH)
 
 
 def _matrix(rows: Sequence[F64]) -> F64:
-    dim = sum(4**n for n in range(1, DEPTH + 1))
-    return np.asarray(rows, dtype=np.float64).reshape(-1, dim)
+    return be.matrix(rows, DEPTH)
 
 
 def family_strata(data: ReplicateData) -> list[StratumContrast]:
     """Return each family's contrast from a replicate's gathered rows."""
-    return [
-        StratumContrast(
-            name=f,
-            event_ids=tuple(data.families[f]["ids"]),
-            baseline_event_ids=tuple(data.families[f]["own"]),
-            events=_matrix(data.families[f]["ev"]),
-            baselines=_matrix(data.families[f]["bl"]),
-        )
-        for f in df.FAMILIES
-    ]
+    return be.family_strata(data, depth=DEPTH)
 
 
 def network_stratum(data: ReplicateData) -> StratumContrast:
     """Return the headline contrast as one stratum."""
-    return StratumContrast(
-        name="network",
-        event_ids=tuple(data.event_ids),
-        baseline_event_ids=tuple(data.baseline_owners),
-        events=_matrix(data.network_events),
-        baselines=_matrix(data.network_baselines),
-    )
+    return be.network_stratum(data, depth=DEPTH)
 
 
 def category_strata(data: ReplicateData, geometry: Geometry) -> list[StratumContrast]:
     """Return each category's contrast from the replicate's network rows."""
-    coding = {e.event_id: e.category for e in geometry.events}
-    contrasts, _ = ec.category_contrasts(
-        data.event_ids,
-        data.baseline_owners,
-        _matrix(data.network_events),
-        _matrix(data.network_baselines),
-        coding,
-    )
-    return contrasts
+    return be.category_strata(data, {e.event_id: e.category for e in geometry.events}, depth=DEPTH)
 
 
 SIZING_RULES: Final[tuple[str, ...]] = ("stratum", "headline")
@@ -713,12 +631,7 @@ def target_statistic(
 
 def artefact_free(data: ReplicateData) -> bool:
     """Whether no window of a replicate misses a trial, flags one or loses a roster egg."""
-    return all(
-        bool(w.valid_mask.all())
-        and not w.out_of_bound.any()
-        and w.valid_mask.shape[1] == w.roster_width
-        for w in (*data.artefact_events, *data.artefact_baselines)
-    )
+    return be.artefact_free(data)
 
 
 def timing_joint_linear_p(
@@ -765,11 +678,7 @@ def timing_joint_linear_p(
 
 
 def _coordinate(verdict: str) -> Coordinate:
-    return {
-        "consistent": Coordinate.CONSISTENT,
-        "not_supported": Coordinate.NOT_SUPPORTED,
-        "underpowered": Coordinate.UNDERPOWERED,
-    }[verdict]
+    return be.coordinate(verdict)
 
 
 def target_test_a(stratum: StratumContrast, seed: int, B: int) -> dict[str, float | None]:  # noqa: N803
@@ -802,136 +711,38 @@ def evaluate(
 ) -> dict[str, Any]:
     """Run the whole primary battery and §7.7's rules on a replicate, and return its record.
 
-    ``target`` (a test and a stratum) adds that stratum's own Test A to the record, the
-    follow-up's diagnostic of whether a stratified test's shortfall is the stratum's or the
-    contrast's. ``minimums`` are §9.4's, the provisional ones unless a ladder step raises them
-    (registered.yaml's names; ``eggs_per_family_per_event`` reaches the draw, :func:`simulate`).
-    ``levels`` records each primary test's verdict at each of :data:`LEVELS` on the registered
-    reading, the matched baselines.
+    The battery is the shared one (:func:`gcpsig.alternatives.battery_eval.evaluate_central`), so
+    §9.4 calibrates the battery the archive runs. ``target`` (a test and a stratum) adds that
+    stratum's own Test A to the record, the follow-up's diagnostic of whether a stratified test's
+    shortfall is the stratum's or the contrast's. ``minimums`` are §9.4's, the provisional ones
+    unless a ladder step raises them (registered.yaml's names; ``eggs_per_family_per_event``
+    reaches the draw, :func:`simulate`). §6.9.4 decides on :func:`timing_joint_linear_p`, which
+    equals production's ``joint_linear_p``.
     """
-    mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
-    boot_seed = int(_seed(*seed_parts, 1).generate_state(1)[0])
-    record: dict[str, Any] = {
-        "network_mmd2": stratum_mmd2(network_stratum(data), depth=DEPTH, c_phi=RUN["c_phi"]),
-        "events_dropped": len(data.dropped),
-        "baselines_dropped": data.baselines_dropped,
-    }
-    for name, strata in (
-        ("device_family", family_strata(data)),
-        ("event_category", category_strata(data, geometry)),
-    ):
-        if target is not None and target[0] == name:
-            own = next(s for s in strata if s.name == target[1])
-            seed = int(_seed(*seed_parts, 3).generate_state(1)[0])
-            record["target"] = {"stratum": target[1], **target_test_a(own, seed, TARGET_B)}
-        readings = {}
-        for baselines, corrected in READINGS:
-            result = run_stratified_test(
-                strata,
-                data.event_ids,
-                control_id=df.CONTROL_ID if name == "device_family" else ec.CONTROL_ID,
-                depth=DEPTH,
-                c_phi=RUN["c_phi"],
-                seed=boot_seed,
-                n_boot=N_BOOT,
-                baselines=baselines,  # type: ignore[arg-type]
-                tie_corrected=corrected,
-                min_events=mins[
-                    "events_per_family" if name == "device_family" else "events_per_category"
-                ],
-            )
-            readings[f"{baselines}{'_corrected' if corrected else ''}"] = result.verdict
-            if (baselines, corrected) == READINGS[0]:
-                record[f"{name}_mmd2"] = dict(result.mmd2)
-                record[f"{name}_events"] = dict(result.contributing_events)
-                record[f"{name}_pairs"] = [
-                    [
-                        q.first,
-                        q.second,
-                        q.delta,
-                        None if q.interval is None else list(q.interval),
-                        q.status,
-                    ]
-                    for q in result.pairs
-                ]
-        record[name] = readings
-    effects, unsited = pd_.site_effects_from_squares(data.squares, geometry.site_of())
-    population = pd_.run_population_density_test(
-        effects,
-        geometry.log_population,
-        min_events=mins["events_per_egg"],
-        min_eggs=mins["contributing_eggs"],
-    )
-    record["population_density"] = population.verdict
-    record["population_slope"] = None if population.slope is None else population.slope.beta
-    record["population_units"] = len(population.contributing_eggs)
-    record["population_unsited"] = sum(unsited.values())
-    if artefact_free(data):
-        # Every window delivers every trial of its roster and flags none: each window's three
-        # metrics are zero, every permutation ties, and p = 1 (model choice 4).
-        record["timing_archive"], record["timing_p"] = "not_supported", 1.0
-    else:
-        p = timing_joint_linear_p(
-            data.artefact_events,
-            data.artefact_baselines,
+
+    def timing(d: be.BatteryData) -> float:
+        return timing_joint_linear_p(
+            d.artefact_events,
+            d.artefact_baselines,
             seed=int(_seed(*seed_parts, 2).generate_state(1)[0]),
         )
-        record["timing_archive"] = "consistent" if p < ta.DEFAULT_ALPHA else "not_supported"
-        record["timing_p"] = p
-    record["minimums"] = mins
-    record["levels"] = {
-        str(LEVELS[0]): {
-            "device_family": record["device_family"]["matched"],
-            "population_density": record["population_density"],
-            "event_category": record["event_category"]["matched"],
-            "timing_archive": record["timing_archive"],
-        }
-    }
-    fallback = LEVELS[1]
-    at_fallback = {}
-    for name, strata in (
-        ("device_family", family_strata(data)),
-        ("event_category", category_strata(data, geometry)),
-    ):
-        at_fallback[name] = run_stratified_test(
-            strata,
-            data.event_ids,
-            control_id=df.CONTROL_ID if name == "device_family" else ec.CONTROL_ID,
-            depth=DEPTH,
-            c_phi=RUN["c_phi"],
-            seed=boot_seed,
-            n_boot=N_BOOT,
-            baselines=READINGS[0][0],  # type: ignore[arg-type]
-            tie_corrected=READINGS[0][1],
-            min_events=mins[
-                "events_per_family" if name == "device_family" else "events_per_category"
-            ],
-            alpha=fallback,
-        ).verdict
-    at_fallback["population_density"] = pd_.run_population_density_test(
-        effects,
-        geometry.log_population,
-        min_events=mins["events_per_egg"],
-        min_eggs=mins["contributing_eggs"],
-        alpha=fallback,
-    ).verdict
-    at_fallback["timing_archive"] = (
-        "consistent" if float(record["timing_p"]) < fallback else "not_supported"
+
+    def own(stratum: StratumContrast) -> dict[str, float | None]:
+        return target_test_a(stratum, int(_seed(*seed_parts, 3).generate_state(1)[0]), TARGET_B)
+
+    return be.evaluate_central(
+        data,
+        coding={e.event_id: e.category for e in geometry.events},
+        site_of=geometry.site_of(),
+        log_population=geometry.log_population,
+        c_phi=RUN["c_phi"],
+        boot_seed=int(_seed(*seed_parts, 1).generate_state(1)[0]),
+        timing_p=timing,
+        depth=DEPTH,
+        n_boot=N_BOOT,
+        minimums=minimums,
+        target=None if target is None else be.Target(target[0], target[1], own),
     )
-    record["levels"][str(fallback)] = at_fallback
-    verdicts = BatteryVerdicts(
-        _coordinate(record["device_family"]["matched"]),
-        _coordinate(record["population_density"]),
-        _coordinate(record["event_category"]["matched"]),
-        _coordinate(record["timing_archive"]),
-    )
-    attribution = attribute(BaseOutcome.STRONG_CONFIRMATION, verdicts)
-    record["attribution"] = {
-        "rule": attribution.rule,
-        "outcome": attribution.outcome,
-        "mechanism": attribution.mechanism,
-    }
-    return record
 
 
 # ---------------------------------------------------------------------------

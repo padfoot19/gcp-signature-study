@@ -1,0 +1,1074 @@
+"""The battery's archive run through its driver (``scripts/study1_battery_run.py``).
+
+The archive is the supplementaries' pseudo-archive (Phase 5's, ``tests/network/test_phase5_run.py``):
+four eggs over six weeks of 2010, fourteen events in the hours three eggs report. The driver runs
+end to end on it once for each rule Test A may be carried by, a dry run, with production's
+``prepare_phase3`` run once (the slow step, about two minutes) and handed to the second run. Each
+run's Phase-5 record names the other rule as Phase 5's carrier, so §6.9.9 is read on both.
+
+Oracles, by part:
+
+- **What the run read**: the shared battery (:mod:`gcpsig.alternatives.battery_eval`) called here
+  directly, on windows built here from the same prepared matches and period blocks
+  (:func:`gcpsig.paths.window.build_window`, §4.2's unsynchronised eggs absent), at K's file's c and
+  minimums, the carrying half the Phase-3 record names, a log population computed here cell by
+  cell through ``population_within``, the raters' coding reconciled here, and seeds drawn here from
+  the root seed on the streams the record names. Equal as JSON: the driver adds nothing and drops
+  nothing. §6.9.4 on the central rule is production's ``run_timing_archive_test``. §6.9.9 is
+  production's ``run_mask_family_test`` on the excesses ``mask_family.carrying_excesses`` gives on
+  Phase 5's own prepare, rebuilt here, at B = 10,000 on the record's stream.
+- **The record**: K's battery keys read from the file with plain ``yaml``; every input by the
+  sha256 of its bytes; the agreed entries against K's surviving tests (§6.9.2 demoted here).
+- **The guards**: each through the entry point, one change at a time, the rest unchanged, and
+  each refusal before what it must precede (the hold, or the record's writing).
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import importlib.util
+import json
+import math
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import asdict, replace
+from datetime import UTC, date
+from pathlib import Path
+from typing import Any, ClassVar
+
+import numpy as np
+import pytest
+import rasterio
+import yaml
+from rasterio.transform import from_origin
+
+import gcpsig.alternatives.battery_eval as be
+import gcpsig.alternatives.battery_run as br
+import gcpsig.alternatives.day_of_week as dow
+import gcpsig.alternatives.egghosts as eh
+import gcpsig.alternatives.mask_family as mf
+import gcpsig.alternatives.population_density as pd_
+import gcpsig.alternatives.spectral_band as sb
+import gcpsig.alternatives.timing_archive as ta
+from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
+from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.alternatives import period_battery as pb
+from gcpsig.alternatives.device_family import FAMILIES
+from gcpsig.alternatives.event_category import CATEGORIES, UNCLASSIFIABLE, cohens_kappa
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.synthetic import PseudoArchiveEmitter
+from gcpsig.eventset.index import build_archive_index
+from gcpsig.network import phase5_run as p5
+from gcpsig.network.inputs import central_windows
+from gcpsig.paths.window import build_window
+from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised.phase3 import record as rec
+from gcpsig.supervised.phase3.driver import PreparedPhase3
+from gcpsig.supervised.phase3.period import prepare_period_blocks
+from gcpsig.supervised.phase3.run import Phase3Config
+from tests.network.test_phase5_run import EVENTS, FIRST, LAST, _event, _WithExtremes
+from tests.supervised import main_set_records as recs
+from tests.test_registered import _document, _written
+
+REASON = "unit test of the battery's archive driver"
+_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "study1_battery_run.py"
+HOLD = {
+    "verdict": "/runs/p1/phase1_reproduction.json",
+    "sha256": "d" * 64,
+    "git_commit": "c" * 40,
+    "first_day": "2000-01-01",
+    "last_day": "2015-12-31",
+}
+CONFIG = Phase3Config(
+    c_phi=0.5,
+    effect_threshold=1e-3,
+    auc_floor=0.54,
+    period_floor_keep=4.5e-6,
+    period_floor_flip=7.4e-6,
+    period_auc_floor=0.52,
+    B=20,
+    exploratory_reason=REASON,
+)
+CONFIG5 = p5.Phase5Config(
+    effect_floor=1e-3,
+    period_floor=1.437e-3,
+    B=99,
+    bootstrap_resamples=99,
+    null_draws=30,
+    exploratory_reason=REASON,
+)
+#: Test A's carrier in each run, and Phase 5's: each the other, so §6.9.9 reads both rules.
+PHASE5_CARRIER = {"period": "central", "central": "period"}
+#: Each egg's family and site, the whole span.
+HOSTS = {
+    1: ("Orion", 10.5, 20.5),
+    2: ("Orion", 40.5, -70.5),
+    3: ("PEAR_portable", -30.5, 150.5),
+    4: ("Mindsong", 55.5, 12.5),
+}
+
+
+def _job() -> Any:
+    spec = importlib.util.spec_from_file_location("study1_battery_run", _SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class _ReachedError(Exception):
+    """The run passed every guard before its first archive read."""
+
+
+def _sheet(path: Path, coding: dict[int, str]) -> Path:
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(("event_id", "category"))
+        writer.writerows(sorted(coding.items()))
+    return path
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _manifest(path: Path, files: dict[str, Path], **frozen: str | None) -> Path:
+    """A manifest freezing each file's bytes as they are, ``frozen`` overriding any dataset's."""
+    values = {name: _sha(f) for name, f in files.items()} | frozen
+    path.write_text(yaml.safe_dump(values), encoding="utf-8")
+    return path
+
+
+def _phase3_record(directory: Path, carrier: str, events: tuple[int, ...], registry: Path) -> Path:
+    body = recs.phase3_body(
+        config=CONFIG,
+        carrier=carrier,
+        period_half="flip",
+        period_events=events,
+        decision={"statistic": 2.5e-6},
+    )
+    body.update(
+        span={"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()},
+        synthetic_stand_in=True,
+        phase1_verdict=None,
+        registry={
+            "path": str(registry.resolve()),
+            "sha256": hashlib.sha256(registry.read_bytes()).hexdigest(),
+        },
+    )
+    path = directory / carrier / "phase3_record.json"
+    path.parent.mkdir(parents=True)
+    rec.write_phase3_record(body, path, config=CONFIG)
+    return path
+
+
+def _phase5_record(directory: Path, carrier: str, registry: Path) -> Path:
+    """A dry Phase-5 record carrying ``carrier``, written by Phase 5's writer; only what §6.9.9's
+    reader checks is filled in."""
+    body = {
+        "primary": {"reading": {"carrier": carrier}},
+        "synthetic_stand_in": True,
+        "phase1_verdict": None,
+        "span": {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()},
+        "registry": {
+            "path": str(registry.resolve()),
+            "sha256": hashlib.sha256(registry.read_bytes()).hexdigest(),
+        },
+    }
+    path = directory / f"p5-{carrier}" / "phase5_record.json"
+    path.parent.mkdir(parents=True)
+    p5.write_phase5_record(body, path, config=CONFIG5)
+    return path
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The archive and its registry, a dry Phase-3 record for each rule, and the frozen inputs."""
+    tmp = tmp_path_factory.mktemp("battery")
+    archive = tmp / "processed"
+    archive.mkdir()
+    offline = np.ones((86_400, 4), dtype=bool)
+    offline[3_600:18_000] = False
+    offline[:, 3] = False
+    PseudoArchiveEmitter(out_dir=archive, egg_ids=(1, 2, 3, 4), offline=offline).emit(
+        FIRST, LAST, _WithExtremes(), seed=11
+    )
+    registry = EventRegistry(events=tuple(_event(*e) for e in EVENTS))
+    index = build_archive_index(archive, FIRST, LAST)
+    blocks = prepare_period_blocks(
+        archive,
+        registry,
+        [i + 1 for i, _, _ in EVENTS],
+        index=index,
+        first_day=FIRST,
+        last_day=LAST,
+        tau=3,
+    )
+    registry_file = tmp / "registry.html"
+    registry_file.write_bytes(b"a planted registry")
+    events = tuple(blocks.event_ids)
+    periods = [
+        eh.Period(egg, family, None, None, lat, lon, row=egg, basis="planted")
+        for egg, (family, lat, lon) in HOSTS.items()
+    ]
+    egghosts = tmp / "egghosts_locked.csv"
+    eh.write_locked(periods, egghosts)
+    raster = tmp / "population.tif"
+    with rasterio.open(
+        raster,
+        "w",
+        driver="GTiff",
+        height=180,
+        width=360,
+        count=1,
+        dtype="float32",
+        crs="EPSG:4326",
+        transform=from_origin(-180.0, 90.0, 1.0, 1.0),
+        nodata=-9999.0,
+    ) as out:
+        out.write(np.arange(180 * 360, dtype=np.float32).reshape(180, 360) % 97 + 1.0, 1)
+    first = {e: CATEGORIES[e % 3] for e in range(1, 15)}
+    second = {**first, 2: CATEGORIES[0] if first[2] != CATEGORIES[0] else CATEGORIES[1]}
+    # K raises two minimums above the provisional ones, so a run reading any other is seen.
+    document = _document()
+    document["battery"]["minimums"]["eggs_per_family_per_event"] += 1
+    document["battery"]["minimums"]["events_per_category"] += 1
+    # §6.9.9 survives here, so its verdict is read; §6.9.2 is demoted.
+    document["battery"]["surviving_tests"] = ["§6.9.1", "§6.9.3", "§6.9.4", "§6.9.9"]
+    demoted = _document()
+    demoted["battery"]["surviving_tests"] = ["§6.9.1", "§6.9.4"]
+    sheets = {
+        "event_category": _sheet(tmp / "locked.csv", {**first, 2: UNCLASSIFIABLE}),
+        "event_category_first": _sheet(tmp / "first.csv", first),
+        "event_category_second": _sheet(tmp / "second.csv", second),
+    }
+    files = {"egghosts": egghosts, "raster": raster, **sheets}
+    return {
+        "tmp": tmp,
+        "archive": archive,
+        "registry": registry,
+        "registry_file": registry_file,
+        "blocks": blocks,
+        "periods": periods,
+        "egghosts": egghosts,
+        "raster": raster,
+        "locked": sheets["event_category"],
+        "first": sheets["event_category_first"],
+        "second": sheets["event_category_second"],
+        "first_coding": first,
+        "second_coding": second,
+        "coding": {**first, 2: UNCLASSIFIABLE},
+        "files": files,
+        "manifest": _manifest(tmp / "manifest.yaml", files),
+        "phase3": {
+            carrier: _phase3_record(tmp, carrier, events, registry_file)
+            for carrier in ("period", "central")
+        },
+        "phase5": {
+            carrier: _phase5_record(tmp, carrier, registry_file)
+            for carrier in ("central", "period")
+        },
+        "index": index,
+        "registered": _written(document, tmp),
+        "registered_demoted": _written(demoted, tmp),
+    }
+
+
+def _argv(
+    world: dict[str, Any], out: Path, *kind: str, carrier: str = "period", **change: Any
+) -> list[str]:
+    values = {
+        "--processed": world["archive"],
+        "--registry": world["registry_file"],
+        "--registered": world["registered"],
+        "--phase3-record": world["phase3"][carrier],
+        "--phase5-record": world["phase5"][PHASE5_CARRIER[carrier]],
+        "--egghosts": world["egghosts"],
+        "--raster": world["raster"],
+        "--auxiliary-manifest": world["manifest"],
+        "--coding-locked": world["locked"],
+        "--coding-first": world["first"],
+        "--coding-second": world["second"],
+        "--first": FIRST.isoformat(),
+        "--last": LAST.isoformat(),
+        "--out": out,
+        **{f"--{k.replace('_', '-')}": v for k, v in change.items()},
+    }
+    argv = [x for k, v in values.items() if v is not None for x in (k, str(v))]
+    return [*argv, *(kind or ("--synthetic-stand-in",))]
+
+
+def _setup(mp: pytest.MonkeyPatch, module: Any, world: dict[str, Any]) -> None:
+    """This suite's Phase-3 configuration (K's B = 10,000 is too slow here) and the planted
+    registry. The planted datasets are frozen in the world's own manifest (``--auxiliary-manifest``),
+    so every input is checked and read as in a run."""
+    mp.setattr(Phase3Config, "from_registered", staticmethod(lambda values: CONFIG))
+    mp.setattr(p5.Phase5Config, "from_registered", staticmethod(lambda values: CONFIG5))
+    mp.setattr(module, "load_event_registry", lambda _: world["registry"])
+
+
+@pytest.fixture(scope="module")
+def e2e(world: dict[str, Any]) -> dict[str, Any]:
+    """The driver end to end on each rule, a dry run: what it prepared, and the records it wrote."""
+    module = _job()
+    seen: dict[str, Any] = {}
+    real = module.prepare_phase3
+
+    def prepare(*a: Any, **kw: Any) -> PreparedPhase3:
+        if "prepared" not in seen:
+            seen["prepared"] = real(*a, **kw)
+        return seen["prepared"]  # type: ignore[no-any-return]
+
+    eggs: list[int] = []
+    central, period = br.central_battery_data, br.period_accumulator
+
+    def central_seen(*a: Any, min_family_eggs: int) -> Any:
+        eggs.append(min_family_eggs)
+        return central(*a, min_family_eggs=min_family_eggs)
+
+    def period_seen(*a: Any, min_family_eggs: int) -> Any:
+        eggs.append(min_family_eggs)
+        return period(*a, min_family_eggs=min_family_eggs)
+
+    docs = {}
+    with pytest.MonkeyPatch.context() as mp:
+        _setup(mp, module, world)
+        mp.setattr(module, "prepare_phase3", prepare)
+        mp.setattr(br, "central_battery_data", central_seen)
+        mp.setattr(br, "period_accumulator", period_seen)
+        for carrier in ("period", "central"):
+            out = world["tmp"] / f"e2e-{carrier}"
+            assert module.main(_argv(world, out, carrier=carrier)) == 0
+            docs[carrier] = json.loads((out / br.RECORD_FILE).read_text(encoding="utf-8"))
+    return {**seen, "docs": docs, "eggs": eggs}
+
+
+# ----------------------------------------------------------------------------- what it read
+
+
+def _k(world: dict[str, Any]) -> dict[str, Any]:
+    return yaml.safe_load(Path(world["registered"]).read_text(encoding="utf-8"))  # type: ignore[no-any-return]
+
+
+def _seed(stream: int) -> int:
+    return int(np.random.SeedSequence(RNG_SEED, spawn_key=(stream,)).generate_state(1)[0])
+
+
+def _seeds() -> tuple[int, int]:
+    return _seed(6_951), _seed(6_952)
+
+
+def _log_population(world: dict[str, Any]) -> dict[float, dict[Any, float]]:
+    out: dict[float, dict[Any, float]] = {}
+    with rasterio.open(world["raster"]) as dataset:
+        for radius in (50.0, 100.0, 200.0):
+            out[radius] = {}
+            for egg, (_, lat, lon) in HOSTS.items():
+                out[radius][(egg, lat, lon)] = math.log10(
+                    pd_.population_within(dataset, lat, lon, radius)
+                )
+    return out
+
+
+def _window(world: dict[str, Any], start: Any, seconds: int) -> Any:
+    return build_window(world["archive"], start, seconds, excluded_eggs=UNSYNCHRONISED_EGGS)
+
+
+def _as_json(value: Any) -> Any:
+    return json.loads(json.dumps(value, sort_keys=True))
+
+
+def _unattributed(evaluation: dict[str, Any]) -> dict[str, Any]:
+    """The evaluation as the record holds it: §7.7's rules read at the base outcome by the
+    composer, so not the calibration's strong-confirmation attribution."""
+    assert "attribution" in evaluation
+    return {k: v for k, v in evaluation.items() if k != "attribution"}
+
+
+class TestWhatTheRunRead:
+    def test_the_period_rule_s_battery_is_the_shared_one_on_its_blocks(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        k = _k(world)
+        mins = k["battery"]["minimums"]
+        family_of = eh.family_of(world["periods"])
+        acc = pb.PeriodAccumulator(site_of=eh.site_of(world["periods"]))
+        blocks = e2e["prepared"].period
+        assert tuple(blocks.event_ids) == tuple(world["blocks"].event_ids)
+        for event_id, starts, weeks, kept in zip(
+            blocks.event_ids, blocks.tile_starts, blocks.weeks, blocks.kept, strict=True
+        ):
+            positions = []
+            for i, start in enumerate(starts):
+                if not kept[i]:
+                    continue
+                at = [start, *(pr.moved(starts, w)[i] for w in weeks)]
+                positions.append(
+                    [
+                        pb.read_tile(
+                            _window(world, t, pr.TILE_SECONDS),
+                            family_of,
+                            tau=3,
+                            depth=5,
+                            families=FAMILIES,
+                            min_eggs=mins["eggs_per_family_per_event"],
+                        )
+                        for t in at
+                    ]
+                )
+            acc.add_block(event_id, positions)
+        boot, timing = _seeds()
+        want = be.evaluate_period(
+            acc,
+            coding=world["coding"],
+            log_population=_log_population(world),
+            c_phi=k["c_phi"],
+            boot_seed=boot,
+            timing_seed=timing,
+            half="flip",
+            depth=5,
+            n_boot=10_000,
+            b_timing=10_000,
+            minimums=mins,
+        )
+        doc = e2e["docs"]["period"]
+        assert doc["reading"] == {"carrier": "period", "carrying_half": "flip"}
+        assert doc["evaluation"] == _as_json(_unattributed(want))
+
+    def test_the_central_rule_s_battery_is_the_shared_one_on_its_matches(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        k = _k(world)
+        mins = k["battery"]["minimums"]
+        data = be.new_battery_data()
+        for planned, match in e2e["prepared"].headline_matched:
+            be.add_event(
+                data,
+                planned.event_id,
+                planned.t_start,
+                _window(world, planned.t_start, planned.duration_seconds),
+                [_window(world, s, match.duration_seconds) for s in match.baselines],
+                eh.family_of(world["periods"]),
+                tau=3,
+                depth=5,
+                min_family_eggs=mins["eggs_per_family_per_event"],
+            )
+        boot, timing = _seeds()
+        asked: list[int] = []
+
+        def timing_p(d: be.BatteryData) -> float:
+            asked.append(1)
+            result = ta.run_timing_archive_test(
+                d.artefact_events, d.artefact_baselines, B=10_000, seed=timing
+            )
+            return float(result.joint_linear_p)
+
+        want = be.evaluate_central(
+            data,
+            coding=world["coding"],
+            site_of=eh.site_of(world["periods"]),
+            log_population=_log_population(world),
+            c_phi=k["c_phi"],
+            boot_seed=boot,
+            timing_p=timing_p,
+            depth=5,
+            n_boot=10_000,
+            minimums=mins,
+        )
+        doc = e2e["docs"]["central"]
+        # Some window misses a trial, so §6.9.4's p is computed and the comparison binds on it.
+        assert asked == [1]
+        assert doc["reading"]["carrier"] == "central"
+        assert doc["evaluation"] == _as_json(_unattributed(want))
+
+
+@pytest.mark.parametrize("carrier", ["period", "central"])
+def test_sections_6_9_5_and_6_9_6_read_the_headline_windows_whichever_rule_carried(
+    e2e: dict[str, Any], world: dict[str, Any], carrier: str
+) -> None:
+    """Oracle: production's two functions called here on the headline matches' windows, at K's c,
+    10,000 resamples and each section's stream; the composition counted from the events' UTC
+    weekdays and the reconciled coding."""
+    k = _k(world)
+    matched = e2e["prepared"].headline_matched
+    windows = [_window(world, p.t_start, p.duration_seconds) for p, _ in matched]
+    groups = [[_window(world, s, m.duration_seconds) for s in m.baselines] for _, m in matched]
+    entries = e2e["docs"][carrier]["exploratory"]
+    dow_entry, spectral_entry = entries["§6.9.5"], entries["§6.9.6"]
+    assert dow_entry["refused"] is None and spectral_entry["refused"] is None
+    for scheme in ("weekday_weekend", "seven_way"):
+        want = dow.run_day_of_week_analysis(
+            windows,
+            groups,
+            depth=5,
+            c_phi=k["c_phi"],
+            scheme=scheme,
+            n_boot=10_000,
+            seed=_seed(6_955),
+        )
+        assert dow_entry["schemes"][scheme] == _as_json(asdict(want))
+    spectral = sb.run_spectral_band_analysis(
+        windows, [w for g in groups for w in g], n_boot=10_000, seed=_seed(6_956)
+    )
+    assert spectral_entry["result"] == _as_json(asdict(spectral))
+    weekend = Counter(
+        world["coding"][p.event_id] for p, _ in matched if p.t_start.astimezone(UTC).weekday() >= 5
+    )
+    weekday = Counter(
+        world["coding"][p.event_id] for p, _ in matched if p.t_start.astimezone(UTC).weekday() < 5
+    )
+    assert dow_entry["composition"]["weekend"] == dict(weekend)
+    assert dow_entry["composition"]["weekday"] == dict(weekday)
+    assert sum(sum(c.values()) for c in (weekday, weekend)) == len(matched) > 0
+
+
+# ---------------------------------------------------------------------------------- the record
+
+
+@pytest.mark.parametrize("carrier", ["period", "central"])
+def test_section_6_9_9_is_the_mask_family_test_on_phase5_s_carrying_reading(
+    e2e: dict[str, Any], world: dict[str, Any], carrier: str
+) -> None:
+    phase5_carrier = PHASE5_CARRIER[carrier]
+    prepared5 = p5.prepare_phase5(
+        world["registry"],
+        e2e["prepared"].period,
+        index=world["index"],
+        first_day=FIRST,
+        last_day=LAST,
+        config=CONFIG5,
+    )
+    window_of = p5.window_source(world["archive"])
+    excesses = mf.carrying_excesses(
+        phase5_carrier,
+        central=central_windows(world["archive"], prepared5.matched),
+        period=prepared5.period,
+        window_of=window_of,
+        family_of=eh.family_of(world["periods"]),
+    )
+    result = mf.run_mask_family_test(excesses, seed=_seed(6_959), exploratory_reason=REASON)
+    doc = e2e["docs"][carrier]
+    entry = doc["mask_family"]
+    assert entry["undefined"] is None and entry["demoted"] is None
+    assert entry["verdict"] == result.verdict.value
+    assert (entry["sign_tier"], entry["p"]) == (result.sign_tier, result.p_value)
+    assert entry["result"] == _as_json({**asdict(result), "verdict": result.verdict.value})
+    assert doc["phase5_record"] == {
+        "path": str(world["phase5"][phase5_carrier].resolve()),
+        "sha256": hashlib.sha256(world["phase5"][phase5_carrier].read_bytes()).hexdigest(),
+        "carrier": phase5_carrier,
+    }
+
+
+def test_each_rule_reads_families_at_k_s_eggs_a_family_an_event(
+    e2e: dict[str, Any], world: dict[str, Any]
+) -> None:
+    raised = _k(world)["battery"]["minimums"]["eggs_per_family_per_event"]
+    assert e2e["eggs"] == [raised, raised]
+
+
+class TestTheRecord:
+    def test_k_s_battery_values_are_echoed_as_the_file_holds_them(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        k = _k(world)
+        for doc in e2e["docs"].values():
+            assert doc["registered"] == {
+                "c_phi": k["c_phi"],
+                "minimums": k["battery"]["minimums"],
+                "surviving_tests": k["battery"]["surviving_tests"],
+                "fallback_adopted": k["battery"]["fallback_adopted"],
+                "joint_false_positive_rate": k["battery"]["joint_false_positive_rate"],
+            }
+
+    def test_every_input_is_named_by_the_sha256_of_its_bytes(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        def sha(path: Path) -> str:
+            return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+        for carrier, doc in e2e["docs"].items():
+            assert doc["phase3_record"] == {
+                "path": str(world["phase3"][carrier].resolve()),
+                "sha256": sha(world["phase3"][carrier]),
+                "carrier": carrier,
+                "carrying_half": "flip",
+            }
+            inputs = doc["inputs"]
+            assert inputs["auxiliary"] == {
+                name: {
+                    "path": str(Path(f).resolve()),
+                    "sha256": sha(f),
+                    "frozen": sha(f),
+                    "failure": None,
+                }
+                for name, f in world["files"].items()
+            }
+            assert inputs["auxiliary_failures"] == {} and inputs["coding_note"] is None
+            assert doc["registry"]["sha256"] == sha(world["registry_file"])
+
+    def test_kappa_is_reported_from_the_two_raters_sheets(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        # By hand: the sheets differ on event 2 alone of 14, so p_o = 13/14; and κ is the raters',
+        # not the locked coding's against either (which would read another value).
+        want = cohens_kappa(world["first_coding"], world["second_coding"])
+        assert want != cohens_kappa(world["coding"], world["second_coding"])
+        for doc in e2e["docs"].values():
+            assert doc["inputs"]["kappa"] == {"kappa": want, "undefined": None}
+
+    def test_the_entries_read_k_s_surviving_tests_and_level(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        # K here: §6.9.1, §6.9.3 and §6.9.4 survive, no fallback.
+        for doc in e2e["docs"].values():
+            primary = doc["primary"]
+            assert primary["population_density"]["verdicts"] is None
+            assert "§9.4" in primary["population_density"]["demoted"]
+            for test in ("device_family", "event_category", "timing_archive"):
+                assert set(primary[test]["verdicts"]) == {"0.05"}
+                assert (
+                    primary[test]["verdicts"]["0.05"] == doc["evaluation"]["levels"]["0.05"][test]
+                )
+            assert primary["timing_archive"]["p"] == doc["evaluation"]["timing_p"]
+
+    def test_the_run_states_its_kind_its_seeds_and_what_it_did_not_read(
+        self, e2e: dict[str, Any]
+    ) -> None:
+        for doc in e2e["docs"].values():
+            assert (doc["synthetic_stand_in"], doc["phase1_verdict"]) == (True, None)
+            assert doc["span"] == {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()}
+            provenance = doc["provenance"]
+            assert provenance["streams"] == {
+                "boot": 6_951,
+                "timing": 6_952,
+                "mask": 6_959,
+                "day_of_week": 6_955,
+                "spectral": 6_956,
+            }
+            assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
+            assert set(doc["not_run"]) == {"§6.9.7", "§6.9.8"}
+            assert (doc["schema_version"], doc["control_id"]) == (1, br.CONTROL_ID)
+
+
+# --------------------------------------------------------------------- guards before reading
+
+
+@pytest.fixture
+def held(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any]) -> Iterator[Any]:
+    """The script with its first archive read raising :class:`_ReachedError`."""
+    module = _job()
+    _setup(monkeypatch, module, world)
+
+    def reached(*a: Any, **kw: Any) -> Any:
+        raise _ReachedError
+
+    monkeypatch.setattr(module, "load_event_registry", reached)
+    monkeypatch.setattr(module, "build_archive_index", reached)
+    monkeypatch.setattr(module, "prepare_phase3", reached)
+    yield module
+
+
+def _unheld(module: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    def unheld(*a: Any, **kw: Any) -> Any:
+        raise AssertionError("the hold was asked")
+
+    monkeypatch.setattr(module, "admit_archive_run", unheld)
+
+
+class TestTheGuardsBeforeTheArchive:
+    def test_the_unchanged_inputs_reach_the_archive(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        with pytest.raises(_ReachedError):
+            held.main(_argv(world, tmp_path / "out"))
+
+    def test_an_existing_record_is_refused_before_anything_is_read(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        out = tmp_path / "out"
+        out.mkdir()
+        (out / br.RECORD_FILE).write_text("{}", encoding="utf-8")
+
+        def unread(path: Path) -> Any:
+            raise AssertionError("the egg-host file was read")
+
+        monkeypatch.setattr(eh, "read_locked", unread)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, out))
+        assert refused.value.code not in (0, None, 3)
+
+    def test_a_manifest_that_is_not_the_datasets_is_refused_before_the_hold(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        foreign = tmp_path / "manifest.yaml"
+        foreign.write_text(yaml.safe_dump({"raster": None}), encoding="utf-8")
+        _unheld(held, monkeypatch)
+        for manifest in (foreign, tmp_path / "absent.yaml"):
+            with pytest.raises(SystemExit) as refused:
+                held.main(_argv(world, tmp_path / "out", auxiliary_manifest=manifest))
+            assert refused.value.code not in (0, None, 3)
+
+    def test_the_repository_s_manifest_is_read_by_default(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gcpsig.alternatives.auxiliary as aux
+
+        read: list[Path] = []
+        real = aux.read_manifest
+
+        def seen(path: Path) -> dict[str, str | None]:
+            read.append(path)
+            return real(path)
+
+        monkeypatch.setattr(aux, "read_manifest", seen)
+        # The repository's freezes none of the planted files: each fails, none is refused.
+        with pytest.raises(_ReachedError):
+            held.main(_argv(world, tmp_path / "out", auxiliary_manifest=None))
+        assert read == [aux.DEFAULT_MANIFEST_PATH]
+
+    def test_a_frozen_egg_host_file_the_reader_cannot_read_is_refused_before_the_hold(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A file that passed its hash and is not in the locked columns is a defect to see, not
+        §10's contingency: the frozen bytes are the ones the reader fails on."""
+        bad = tmp_path / "egghosts.csv"
+        text = Path(world["egghosts"]).read_text(encoding="utf-8")
+        bad.write_text(text.replace("device_family", "family", 1), encoding="utf-8")
+        manifest = _manifest(tmp_path / "m.yaml", {**world["files"], "egghosts": bad})
+        _unheld(held, monkeypatch)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", egghosts=bad, auxiliary_manifest=manifest))
+        assert refused.value.code not in (0, None, 3)
+
+    @pytest.mark.parametrize("left", ["coding_locked", "coding_first", "coding_second"])
+    def test_a_coding_file_left_out_of_the_three_is_refused_before_the_hold(
+        self,
+        held: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        left: str,
+    ) -> None:
+        _unheld(held, monkeypatch)
+        without: dict[str, Any] = {left: None}
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", **without))
+        assert refused.value.code not in (0, None, 3)
+
+    NONE: ClassVar[dict[str, Any]] = dict.fromkeys(
+        ("coding_locked", "coding_first", "coding_second")
+    )
+
+    def test_no_coding_is_refused_where_one_is_frozen_and_k_keeps_section_6_9_3(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _unheld(held, monkeypatch)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", **self.NONE))
+        assert refused.value.code not in (0, None, 3)
+
+    def test_no_coding_reaches_the_archive_where_k_demoted_section_6_9_3(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        argv = _argv(world, tmp_path / "out", registered=world["registered_demoted"], **self.NONE)
+        with pytest.raises(_ReachedError):
+            held.main(argv)
+
+    def test_no_coding_reaches_the_archive_where_none_is_frozen(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """§10, not a refusal: a coding never frozen cannot be obtained, and §6.9.3 is demoted."""
+        manifest = _manifest(tmp_path / "m.yaml", world["files"], event_category=None)
+        argv = _argv(world, tmp_path / "out", auxiliary_manifest=manifest, **self.NONE)
+        with pytest.raises(_ReachedError):
+            held.main(argv)
+
+    def test_a_phase5_record_of_another_kind_is_refused_before_the_archive(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        doc = json.loads(world["phase5"]["central"].read_text(encoding="utf-8"))
+        doc["synthetic_stand_in"] = False
+        other = tmp_path / "phase5_record.json"
+        other.write_text(json.dumps(doc), encoding="utf-8")
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", phase5_record=other))
+        assert refused.value.code not in (0, None, 3)
+
+    def test_a_phase5_record_at_other_registered_values_is_refused_before_the_archive(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        other = replace(CONFIG5, B=100)
+        monkeypatch.setattr(p5.Phase5Config, "from_registered", staticmethod(lambda values: other))
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out"))
+        assert refused.value.code not in (0, None, 3)
+
+    def test_a_phase5_record_whose_carrier_is_neither_rule_is_refused_before_the_archive(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        doc = json.loads(world["phase5"]["central"].read_text(encoding="utf-8"))
+        doc["primary"]["reading"]["carrier"] = "combined"
+        other = tmp_path / "phase5_record.json"
+        other.write_text(json.dumps(doc), encoding="utf-8")
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", phase5_record=other))
+        assert refused.value.code not in (0, None, 3)
+
+    def test_a_real_run_without_a_releasing_verdict_exits_3_before_the_phase3_record(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gcpsig.supervised import supplementaries_run as sr
+
+        def unread(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("the Phase-3 record was read before the hold")
+
+        monkeypatch.setattr(sr, "read_carrying_reading", unread)
+        monkeypatch.setattr(held, "start_state", lambda _driver: "c" * 40)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", "--real"))
+        assert refused.value.code == held.ORDER_REFUSED == 3
+
+    def test_a_real_run_from_a_dirty_tree_is_refused_before_the_hold(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def dirty(_driver: Path) -> str:
+            raise RuntimeError("src/ is dirty")
+
+        monkeypatch.setattr(held, "start_state", dirty)
+        _unheld(held, monkeypatch)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", "--real", phase1_verdict="v"))
+        assert refused.value.code not in (0, None, 3)
+
+
+# ----------------------------------------------------------------------- guards after reading
+
+
+@pytest.fixture
+def prepared_once(
+    e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> Any:
+    """The script with the end-to-end run's prepare standing in for its own."""
+    module = _job()
+    _setup(monkeypatch, module, world)
+    monkeypatch.setattr(module, "prepare_phase3", lambda *a, **kw: e2e["prepared"])
+    return module
+
+
+class TestTheGuardsAfterTheArchive:
+    def test_period_blocks_that_are_not_the_phase3_record_s_events_are_refused(
+        self,
+        prepared_once: Any,
+        e2e: dict[str, Any],
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        prepared = e2e["prepared"]
+        moved = replace(
+            prepared, period=replace(prepared.period, event_ids=prepared.period.event_ids[::-1])
+        )
+        monkeypatch.setattr(prepared_once, "prepare_phase3", lambda *a, **kw: moved)
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(_argv(world, tmp_path / "out"))
+        assert refused.value.code not in (0, None, 3)
+        assert not (tmp_path / "out" / br.RECORD_FILE).exists()
+
+    def test_a_headline_event_outside_the_period_reading_is_coded_or_demotes_section_6_9_3(
+        self,
+        prepared_once: Any,
+        e2e: dict[str, Any],
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """§6.9.5 reads every headline event's category, carrier or not. The period rule leaves
+        out an event with fewer than five weeks or no kept position, so a headline event can be
+        outside its reading; the coding is held to it too, and a coding that leaves it out fails
+        §6.9.3's check: §10 demotes §6.9.3, §6.9.5 reports no composition, the run goes on. Here a
+        headline match under an event id (99) neither the period blocks nor the coding hold."""
+        prepared = e2e["prepared"]
+        planned, match = prepared.headline_matched[0]
+        extra = (replace(planned, event_id=99), match)
+        assert 99 not in prepared.period.event_ids
+        more = replace(prepared, headline_matched=(*prepared.headline_matched, extra))
+        monkeypatch.setattr(prepared_once, "prepare_phase3", lambda *a, **kw: more)
+        assert prepared_once.main(_argv(world, tmp_path / "out")) == 0
+        doc = json.loads((tmp_path / "out" / br.RECORD_FILE).read_text(encoding="utf-8"))
+        failure = doc["inputs"]["auxiliary_failures"]["event_category"]
+        assert "[99]" in failure
+        assert failure in doc["primary"]["event_category"]["demoted"]
+        assert doc["primary"]["event_category"]["verdicts"] is None
+        assert doc["exploratory"]["§6.9.5"]["composition"] is None
+
+    def test_a_real_run_whose_tree_moved_writes_no_record(
+        self,
+        prepared_once: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from gcpsig.supervised import supplementaries_run as sr
+
+        asked: list[str] = []
+
+        def moved(commit: str, driver: Path) -> None:
+            asked.append(commit)
+            raise RuntimeError("src/ moved")
+
+        doc = json.loads(world["phase3"]["period"].read_text(encoding="utf-8"))
+        monkeypatch.setattr(prepared_once, "start_state", lambda _driver: "c" * 40)
+        monkeypatch.setattr(prepared_once, "admit_archive_run", lambda *a, **kw: dict(HOLD))
+        monkeypatch.setattr(
+            sr,
+            "read_carrying_reading",
+            lambda *a, **kw: sr.CarryingReading(
+                carrier="period",
+                carrying_half="flip",
+                period_event_ids=tuple(doc["period_rule"]["event_ids"]),
+                statistic=2.5e-6,
+                path=str(world["phase3"]["period"]),
+                sha256="e" * 64,
+            ),
+        )
+        monkeypatch.setattr(
+            br,
+            "read_phase5_carrier",
+            lambda *a, **kw: br.Phase5Carrying(
+                carrier="central", path=str(world["phase5"]["central"]), sha256="f" * 64
+            ),
+        )
+        monkeypatch.setattr(prepared_once, "unmoved", moved)
+        argv = _argv(world, tmp_path / "out", "--real", phase1_verdict="v")
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(argv)
+        assert refused.value.code not in (0, None, 3)
+        assert asked == ["c" * 40]
+        assert not (tmp_path / "out" / br.RECORD_FILE).exists()
+
+
+# ----------------------------------------------------------------------- §10: only its readers
+
+#: Each failure run: the rule that carries, the dataset that fails, and how (the manifest's frozen
+#: value for it, or a locked coding that is not the sheets' reconciliation, frozen as it is).
+FAILURES: dict[str, tuple[str, str]] = {
+    "raster": ("period", "raster"),
+    "egghosts-period": ("period", "egghosts"),
+    "egghosts-central": ("central", "egghosts"),
+    "locked-hash": ("period", "event_category"),
+    "locked-not-reconciled": ("central", "event_category"),
+    "coding-never-frozen": ("period", "event_category"),
+}
+#: The primary tests each dataset is read by, written out from §6.9's "Auxiliary data" paragraphs.
+READ_BY: dict[str, set[str]] = {
+    "raster": {"population_density"},
+    "egghosts": {"device_family", "population_density", "mask_family"},
+    "event_category": {"event_category"},
+}
+
+
+@pytest.fixture(scope="module")
+def failed(e2e: dict[str, Any], world: dict[str, Any]) -> dict[str, Any]:
+    """The driver end to end once per failure, the end-to-end run's prepare standing in for its
+    own, and the failed dataset's reader made to fail loudly if it is called: its record."""
+    module = _job()
+    tmp = world["tmp"]
+    unreconciled = _sheet(
+        tmp / "unreconciled.csv", {**world["coding"], 2: world["first_coding"][2]}
+    )
+    docs: dict[str, Any] = {}
+    for case, (carrier, dataset) in FAILURES.items():
+        change: dict[str, Any] = {}
+        files = dict(world["files"])
+        frozen: dict[str, str | None] = {dataset: "0" * 64}
+        if case == "locked-not-reconciled":
+            files["event_category"], frozen = unreconciled, {}
+            change["coding_locked"] = unreconciled
+        if case == "coding-never-frozen":
+            # Nothing frozen for the coding and none given: §10's "cannot be obtained".
+            frozen = {"event_category": None}
+            change |= dict.fromkeys(("coding_locked", "coding_first", "coding_second"))
+
+        def unread(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("a dataset that failed its check was read")
+
+        with pytest.MonkeyPatch.context() as mp:
+            _setup(mp, module, world)
+            mp.setattr(module, "prepare_phase3", lambda *a, **kw: e2e["prepared"])
+            if dataset == "raster":
+                mp.setattr(rasterio, "open", unread)
+            if dataset == "egghosts":
+                mp.setattr(eh, "read_locked", unread)
+                mp.setattr(br, "mask_family_excesses", unread)
+            if case in ("locked-hash", "coding-never-frozen"):
+                mp.setattr(module, "read_coding_sheet", unread)
+            manifest = _manifest(tmp / f"manifest-{case}.yaml", files, **frozen)
+            out = tmp / f"failed-{case}"
+            argv = _argv(world, out, carrier=carrier, auxiliary_manifest=manifest, **change)
+            assert module.main(argv) == 0
+        docs[case] = json.loads((out / br.RECORD_FILE).read_text(encoding="utf-8"))
+    return docs
+
+
+class TestAFailedDatasetDemotesOnlyItsReaders:
+    """§10 as the owner read it on 2026-12-05: a dataset that cannot be obtained or fails its §11
+    hash is not read, the tests that read it carry no verdict and §10's reason, and every other
+    test's entry is the one the clean run wrote."""
+
+    @pytest.mark.parametrize("case", list(FAILURES))
+    def test_its_readers_are_demoted_and_every_other_entry_is_the_clean_run_s(
+        self, failed: dict[str, Any], e2e: dict[str, Any], case: str
+    ) -> None:
+        carrier, dataset = FAILURES[case]
+        doc, clean = failed[case], e2e["docs"][carrier]
+        failure = doc["inputs"]["auxiliary_failures"]
+        assert set(failure) == {dataset}
+        readers = READ_BY[dataset]
+        for test, entry in doc["primary"].items():
+            if test in readers:
+                assert entry["verdicts"] is None and entry["demoted"].count("§10") == 1
+                assert failure[dataset] in entry["demoted"]
+            else:
+                assert entry == clean["primary"][test]
+        if "mask_family" in readers:
+            mask = doc["mask_family"]
+            assert mask["verdict"] == "demoted" and "result" not in mask
+            assert failure[dataset] in mask["demoted"]
+        else:
+            assert doc["mask_family"] == clean["mask_family"]
+        assert doc["exploratory"]["§6.9.6"] == clean["exploratory"]["§6.9.6"]
+        dow_now, dow_clean = doc["exploratory"]["§6.9.5"], clean["exploratory"]["§6.9.5"]
+        assert dow_now["schemes"] == dow_clean["schemes"]
+        if dataset == "event_category":
+            assert (
+                dow_now["composition"] is None and failure[dataset] in dow_now["composition_unread"]
+            )
+            assert doc["inputs"]["coding_note"]
+        else:
+            assert dow_now["composition"] == dow_clean["composition"]
+        # κ is the sheets': none where they were not read, the clean run's wherever they were.
+        if case in ("locked-hash", "coding-never-frozen"):
+            assert doc["inputs"]["kappa"] is None
+        else:
+            assert doc["inputs"]["kappa"] == clean["inputs"]["kappa"] is not None
+
+    def test_the_check_that_failed_is_in_the_record(self, failed: dict[str, Any]) -> None:
+        for case, (_, dataset) in FAILURES.items():
+            if case == "coding-never-frozen":
+                # None was given, so none was checked; the failure is the run's own.
+                assert dataset not in failed[case]["inputs"]["auxiliary"]
+                assert "not frozen" in failed[case]["inputs"]["auxiliary_failures"][dataset]
+                continue
+            checked = failed[case]["inputs"]["auxiliary"][dataset]
+            if case == "locked-not-reconciled":
+                # Its hash passed; §6.9.3's own check failed it.
+                assert checked["failure"] is None
+                assert "reconciled" in failed[case]["inputs"]["auxiliary_failures"][dataset]
+            else:
+                assert checked["frozen"] == "0" * 64 and checked["failure"] is not None
+
+
+def test_the_dates_are_the_pseudo_archive_s() -> None:
+    assert (FIRST, LAST) == (date(2010, 1, 4), date(2010, 2, 14))

@@ -1,0 +1,820 @@
+r"""§6.9's battery on the main set after lock: the primary tests on their carrying readings.
+
+What this is
+------------
+The archive half of the one battery (the owner's decision of 2026-12-05): the cleaned archive's
+windows handed to :mod:`gcpsig.alternatives.battery_eval`, the same evaluation §9.4's lock-in run
+calibrated, at the minimums K locked. The driver, ``scripts/study1_battery_run.py``, admits the run
+(the Phase-1 hold), reads the carrying reading from the Phase-3 record and K's battery keys, and
+writes the record the main-set outcome composer applies §7.7's overlay from.
+
+- :func:`headline_events`: Test A's central windows at the headline T and their matched
+  baselines, from :func:`gcpsig.supervised.phase3.driver.prepare_phase3`'s headline matches, each
+  built as the primary contrast builds it (:func:`gcpsig.paths.window.build_window` on the cleaned
+  archive, §4.2's unsynchronised eggs read as absent), read once.
+  :func:`central_battery_data` hands them to the evaluation.
+- :func:`period_accumulator`: the period rule's kept tiles and their five shadow schedules, from
+  the same prepare's blocks, each tile so built and read by
+  :func:`gcpsig.alternatives.period_battery.read_tile`.
+- :func:`run_primary`: the carrying reading's battery, §6.9.4 decided by production's
+  :func:`gcpsig.alternatives.timing_archive.run_timing_archive_test` on the central reading (the
+  calibration decides on the shortcut that equals its ``joint_linear_p``).
+- :func:`primary_entries`: each primary test in the record's agreed form: its verdict at each level
+  the composer may read (α, and α/4 where the fallback is adopted), its statistic, and apart, the
+  reason it is underpowered or demoted. The base outcome, and so the level, is the composer's
+  (:func:`gcpsig.alternatives.attribution.per_test_alpha`).
+- :func:`mask_family_entry`: §6.9.9, the coordinate a base Outcome 8 is attributed by, on Phase 5's
+  carrying reading (:func:`mask_family_excesses`; the Phase-5 record read by
+  :func:`read_phase5_carrier`).
+- :func:`exploratory_entries`: §6.9.5's day-of-week stratification, under both of its schemes,
+  with each stratum's event-category composition, and §6.9.6's band-share comparison, each on the
+  headline windows and their own matched baselines. Both are descriptive and enter no verdict
+  (§6.9.5, §6.9.6: "No verdict enters the §7.7 signature mapping").
+
+§6.9.7 and §6.9.8 are deferred and not built (``s1-battery-local-time-and-distance``); the record
+says so (:data:`NOT_RUN`).
+
+The auxiliary datasets
+----------------------
+Each locked dataset is checked against its SHA-256 frozen at R (:mod:`gcpsig.alternatives.auxiliary`)
+before it is read. One that fails is not read, and §10 demotes the tests that read it and no other:
+their entries carry no verdict and §10's reason (``auxiliary`` in :func:`primary_entries` and
+:func:`mask_family_entry`). Its stand-in is the empty reading, never a made-up one: no egg-host
+period puts no egg in a §6.9.1 family and no egg at a site; no raster gives no population; no coding
+reads every event ``unclassifiable``, §6.9.3's default, and §6.9.5 reports no composition. The
+locked coding is read where it and the two raters' sheets pass, and fails §6.9.3's own checks
+(:func:`coding_failure`) where it is not their reconciliation or leaves out an event the run reads.
+κ is reported from the sheets (:func:`kappa_entry`).
+
+References
+----------
+- ``docs/pre_registration.md`` §6.9.1–§6.9.6, §6.9.9, §7.7, §9.4, §10, §5.3 (the carrying
+  reading).
+- ``docs/amendments.md`` 2026-11-26 (second entry: the battery stratifies the carrying reading),
+  2026-11-30 (second entry), 2026-12-04.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Final
+
+import numpy as np
+
+import gcpsig.alternatives.battery_eval as be
+import gcpsig.alternatives.day_of_week as dow
+import gcpsig.alternatives.mask_family as mf
+import gcpsig.alternatives.population_density as pd_
+import gcpsig.alternatives.spectral_band as sb
+import gcpsig.alternatives.timing_archive as ta
+from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
+from gcpsig.alternatives import period_battery as pb
+from gcpsig.alternatives.attribution import Coordinate, MaskFamily
+from gcpsig.alternatives.device_family import FAMILIES
+from gcpsig.alternatives.egghosts import EggSite
+from gcpsig.alternatives.event_category import UNCLASSIFIABLE, cohens_kappa, reconcile
+from gcpsig.config import RNG_SEED
+from gcpsig.mmd.permutation import B_PREREG
+from gcpsig.network.inputs import central_windows
+from gcpsig.network.phase5_run import Phase5Config, PreparedPhase5
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.signature import HEADLINE_DEPTH
+from gcpsig.paths.window import Window, build_window
+from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised.phase3.driver import PreparedPhase3
+from gcpsig.supervised.phase3.period import PERIOD_DEPTH, PeriodBlocks
+
+#: The primary tests of §6.9.1–§6.9.4 by the name a battery record reads them under, in section order.
+SECTIONS: Final[dict[str, str]] = {
+    "device_family": "§6.9.1",
+    "population_density": "§6.9.2",
+    "event_category": "§6.9.3",
+    "timing_archive": "§6.9.4",
+}
+#: The bootstrap draws of §6.9.1's and §6.9.3's paired bootstrap, and §6.9.4's permutations.
+N_BOOT: Final[int] = 10_000
+B_TIMING: Final[int] = 10_000
+#: The record's name in the run's output directory, and its layout's version.
+RECORD_FILE: Final[str] = "battery_record.json"
+SCHEMA_VERSION: Final[int] = 1
+CONTROL_ID: Final[str] = "§6.9 battery (archive)"
+#: §6.9.9's primary test, read on Phase 5's carrying reading for a base Outcome 8 (§7.7).
+MASK_SECTION: Final[str] = "§6.9.9"
+#: Why a test K demoted carries no verdict.
+K_DEMOTED: Final[str] = "§9.4: not among K's surviving tests (registered.yaml battery)"
+#: How §6.9.9 reads where its statistic is undefined (no event holds a read pair of one class): the
+#: protocol is silent, and the owner decided it reads demoted, as §10 reads a test that cannot be
+#: evaluated (``docs/preregistration_design_notes.md`` 2026-12-05, battery-runner forks, item 1).
+UNDEFINED_READING: Final[str] = (
+    "§6.9.9 not evaluable: its statistic is undefined on this reading, so a base Outcome 8 stands "
+    "with no mask-route attribution (the owner's decision of 2026-12-05)"
+)
+#: The run's seeds, each drawn from the root seed on its own stream: the stratified tests' paired
+#: bootstrap, §6.9.4's permutations, §6.9.9's permutations and bootstrap, and the bootstraps of
+#: §6.9.5 (its per-stratum offsets taken from this base) and §6.9.6 (its per-band spawns).
+STREAMS: Final[dict[str, int]] = {
+    "boot": 6_951,
+    "timing": 6_952,
+    "mask": 6_959,
+    "day_of_week": 6_955,
+    "spectral": 6_956,
+}
+#: What the record says of a §6.9 section this run does not read.
+NOT_RUN: Final[dict[str, str]] = {
+    "§6.9.7": "not built: deferred (s1-battery-local-time-and-distance)",
+    "§6.9.8": "not built: deferred (s1-battery-local-time-and-distance)",
+}
+#: What §6.9.5 and §6.9.6 read, whichever rule carried Test A.
+EXPLORATORY_READING: Final[str] = (
+    "Test A's central windows at the headline T, each event against its own §4.5-matched baselines"
+)
+#: §6.9.5's two schemes. Its section lets either be chosen and has both reported; the
+#: weekday/weekend contrast is the headline descriptive comparison under each.
+DAY_OF_WEEK_SCHEMES: Final[tuple[dow.Scheme, ...]] = ("weekday_weekend", "seven_way")
+
+FamilyOf = Callable[[int, datetime], str]
+SiteOf = Callable[[int, datetime], EggSite | None]
+
+
+def _window(processed_dir: Path, start: datetime, seconds: int) -> Window:
+    return build_window(processed_dir, start, seconds, excluded_eggs=UNSYNCHRONISED_EGGS)
+
+
+@dataclass(frozen=True)
+class HeadlineEvent:
+    """One headline event as Test A's central rule reads it: its window and its matched baselines."""
+
+    event_id: int
+    t_start: datetime
+    window: Window
+    baselines: tuple[Window, ...]
+
+
+def headline_events(processed_dir: Path | str, prepared: PreparedPhase3) -> list[HeadlineEvent]:
+    """Return each headline match's event window and baselines, read from the archive once."""
+    directory = Path(processed_dir)
+    return [
+        HeadlineEvent(
+            event_id=planned.event_id,
+            t_start=planned.t_start,
+            window=_window(directory, planned.t_start, planned.duration_seconds),
+            baselines=tuple(_window(directory, s, match.duration_seconds) for s in match.baselines),
+        )
+        for planned, match in prepared.headline_matched
+    ]
+
+
+def central_battery_data(
+    events: Sequence[HeadlineEvent],
+    family_of: FamilyOf,
+    *,
+    min_family_eggs: int,
+) -> be.BatteryData:
+    """Return the central reading's battery data: each headline event and its matched baselines."""
+    data = be.new_battery_data()
+    for event in events:
+        be.add_event(
+            data,
+            event.event_id,
+            event.t_start,
+            event.window,
+            list(event.baselines),
+            family_of,
+            tau=SUBPATH_TAU_HEADLINE,
+            depth=HEADLINE_DEPTH,
+            min_family_eggs=min_family_eggs,
+        )
+    return data
+
+
+def period_accumulator(
+    processed_dir: Path | str,
+    blocks: PeriodBlocks,
+    family_of: FamilyOf,
+    site_of: SiteOf,
+    *,
+    min_family_eggs: int,
+) -> pb.PeriodAccumulator:
+    """Return the period reading's accumulated blocks: each kept tile and its shadows, read."""
+    directory = Path(processed_dir)
+    acc = pb.PeriodAccumulator(site_of=site_of)
+
+    def read(start: datetime) -> pb.TileReading:
+        return pb.read_tile(
+            _window(directory, start, pr.TILE_SECONDS),
+            family_of,
+            tau=SUBPATH_TAU_HEADLINE,
+            depth=PERIOD_DEPTH,
+            families=FAMILIES,
+            min_eggs=min_family_eggs,
+        )
+
+    for event_id, starts, weeks, kept in zip(
+        blocks.event_ids, blocks.tile_starts, blocks.weeks, blocks.kept, strict=True
+    ):
+        schedules = [starts, *(pr.moved(starts, k) for k in weeks)]
+        positions = [[read(s[i]) for s in schedules] for i in range(len(starts)) if kept[i]]
+        acc.add_block(event_id, positions)
+    return acc
+
+
+def log_population(
+    units: Iterable[EggSite], population: Callable[[float, float, float], float]
+) -> dict[float, dict[EggSite, float]]:
+    """Return each site's log₁₀ population within each of §6.9.2's radii; none where it is zero.
+
+    ``population(latitude, longitude, radius_km)`` reads the locked raster
+    (:func:`gcpsig.alternatives.population_density.population_within`).
+    """
+    out: dict[float, dict[EggSite, float]] = {r: {} for r in pd_.ROBUSTNESS_RADII_KM}
+    for u in sorted(set(units)):
+        for r in pd_.ROBUSTNESS_RADII_KM:
+            pop = population(u[1], u[2], r)
+            if pop > 0.0:
+                out[r][u] = math.log10(pop)
+    return out
+
+
+def production_timing_p(seed: int) -> Callable[[be.BatteryData], float]:
+    """Return §6.9.4's deciding p as production computes it on a set's archive windows."""
+
+    def p(data: be.BatteryData) -> float:
+        result = ta.run_timing_archive_test(
+            data.artefact_events, data.artefact_baselines, B=B_TIMING, seed=seed
+        )
+        return float(result.joint_linear_p)
+
+    return p
+
+
+def run_primary(
+    carrier: str,
+    *,
+    central: be.BatteryData | None,
+    period: pb.PeriodAccumulator | None,
+    coding: Mapping[int, str],
+    site_of: SiteOf,
+    log_pop: Mapping[float, Mapping[EggSite, float]],
+    c_phi: float,
+    minimums: Mapping[str, int],
+    seeds: Mapping[str, int],
+    half: pr.Half,
+) -> dict[str, Any]:
+    """Return the carrying reading's battery record (:mod:`gcpsig.alternatives.battery_eval`).
+
+    Raises
+    ------
+    ValueError
+        If ``carrier`` is neither rule, or its reading's data was not given.
+    """
+    if carrier == "central":
+        if central is None:
+            raise ValueError("the central reading carried, and its data was not given")
+        return be.evaluate_central(
+            central,
+            coding=coding,
+            site_of=site_of,
+            log_population=log_pop,
+            c_phi=c_phi,
+            boot_seed=seeds["boot"],
+            timing_p=production_timing_p(seeds["timing"]),
+            depth=HEADLINE_DEPTH,
+            n_boot=N_BOOT,
+            minimums=minimums,
+        )
+    if carrier == "period":
+        if period is None:
+            raise ValueError("the period rule carried, and its accumulated blocks were not given")
+        return be.evaluate_period(
+            period,
+            coding=coding,
+            log_population=log_pop,
+            c_phi=c_phi,
+            boot_seed=seeds["boot"],
+            timing_seed=seeds["timing"],
+            half=half,
+            depth=PERIOD_DEPTH,
+            n_boot=N_BOOT,
+            b_timing=B_TIMING,
+            minimums=minimums,
+        )
+    raise ValueError(f"the carrier {carrier!r} is neither rule")
+
+
+def _value(verdict: str) -> str:
+    """Return a verdict as attribution's ``Coordinate`` value, refusing any other."""
+    return Coordinate(verdict).value
+
+
+def primary_entries(
+    record: Mapping[str, Any],
+    *,
+    surviving_tests: Sequence[str],
+    fallback_adopted: bool,
+    minimums: Mapping[str, int],
+    auxiliary: Mapping[str, str],
+) -> dict[str, dict[str, Any]]:
+    """Return each primary test's entry in the battery record's agreed form.
+
+    A test K demoted (§9.4: not among ``surviving_tests``) carries no verdict, and its reason; so
+    does one a failed auxiliary dataset demoted (§10: ``auxiliary``, each such test's reason by
+    section, :func:`gcpsig.alternatives.auxiliary.demotions`), and one both did carries both
+    reasons. Every other carries its verdict at α, and at α/4 where the fallback is adopted, as
+    attribution's ``Coordinate`` values; one ``underpowered`` at α carries the minimums it fell
+    short of, apart.
+    """
+    keys = [str(be.LEVELS[0]), *([str(be.LEVELS[1])] if fallback_adopted else [])]
+    statistics = {
+        "device_family": record.get("device_family_mmd2"),
+        "population_density": record.get("population_slope"),
+        "event_category": record.get("event_category_mmd2"),
+        "timing_archive": record.get("timing_p"),
+    }
+    out: dict[str, dict[str, Any]] = {}
+    for test, section in SECTIONS.items():
+        reasons = [
+            *([K_DEMOTED] if section not in surviving_tests else []),
+            *([auxiliary[section]] if section in auxiliary else []),
+        ]
+        if reasons:
+            out[test] = {"section": section, "verdicts": None, "demoted": "; ".join(reasons)}
+            continue
+        verdicts = {k: _value(record["levels"][k][test]) for k in keys}
+        if test == "timing_archive" and Coordinate.UNDERPOWERED.value in verdicts.values():
+            raise ValueError("§6.9.4 has no underpowered verdict")
+        entry: dict[str, Any] = {
+            "section": section,
+            "verdicts": verdicts,
+            "statistic": statistics[test],
+            "demoted": None,
+            "underpowered": None,
+        }
+        if test == "timing_archive":
+            entry["p"] = record.get("timing_p")
+        if verdicts[keys[0]] == Coordinate.UNDERPOWERED.value:
+            needed = {
+                "device_family": ("events_per_family", "eggs_per_family_per_event"),
+                "population_density": ("events_per_egg", "contributing_eggs"),
+                "event_category": ("events_per_category",),
+            }[test]
+            entry["underpowered"] = {
+                "reason": "fewer strata or units than the battery's locked minimums allow",
+                "minimums": {k: int(minimums[k]) for k in needed},
+            }
+        out[test] = entry
+    return out
+
+
+def run_seeds(root_seed: int = RNG_SEED) -> dict[str, int]:
+    """Return the run's seeds, each from ``SeedSequence(root_seed, (stream,))``."""
+    return {
+        name: int(np.random.SeedSequence(root_seed, spawn_key=(stream,)).generate_state(1)[0])
+        for name, stream in STREAMS.items()
+    }
+
+
+def coding_refusal(
+    given: Sequence[bool], *, frozen: bool, surviving_tests: Sequence[str]
+) -> str | None:
+    """Return why the coding files given cannot be read, before any archive file is; or ``None``.
+
+    ``given`` says which of the locked coding and the two raters' sheets were given; ``frozen``,
+    whether a locked coding is frozen at R. §6.9.3's coding is the three files, all or none. None
+    may be given where no coding is frozen (§10 then demotes §6.9.3, :mod:`~gcpsig.alternatives.
+    auxiliary`) or where K demoted §6.9.3; a frozen coding left out of a run that reads §6.9.3 is
+    refused, since a run cannot demote a test for a file its operator did not pass.
+    """
+    if len(set(given)) > 1:
+        return (
+            "§6.9.3's coding is the locked file and the two raters' sheets: give all three or none"
+        )
+    if not any(given) and frozen and SECTIONS["event_category"] in surviving_tests:
+        return (
+            "a coding is frozen at R and §6.9.3 survives K's power calibration, and none was given"
+        )
+    return None
+
+
+def unread_coding(event_ids: Iterable[int]) -> dict[int, str]:
+    """Return the coding a run reads where it reads none: every event ``unclassifiable``.
+
+    §6.9.3's pre-specified default, so §6.9.3's evaluation runs as it always does; its verdict is
+    demoted and not read.
+    """
+    return dict.fromkeys(sorted(set(event_ids)), UNCLASSIFIABLE)
+
+
+def coding_failure(
+    locked: Mapping[int, str],
+    first: Mapping[int, str],
+    second: Mapping[int, str],
+    event_ids: Iterable[int],
+) -> str | None:
+    """Return how the locked coding fails §6.9.3's own checks on this run, or ``None``.
+
+    The locked coding must be the two raters' sheets reconciled (:func:`gcpsig.alternatives.
+    event_category.reconcile`: their category where they agree, ``unclassifiable`` where they do
+    not), and must code every event the run reads. A failure is §10's: the coding is not read and
+    §6.9.3 is demoted, as for a failed hash.
+    """
+    try:
+        reconciled = reconcile(first, second)
+    except ValueError as refused:
+        return f"cannot be checked: the raters' sheets do not reconcile ({refused})"
+    differ = sorted(e for e in set(locked) | set(reconciled) if locked.get(e) != reconciled.get(e))
+    if differ:
+        return f"is not the two raters' sheets reconciled (events {differ[:5]})"
+    uncoded = sorted(set(event_ids) - set(locked))
+    if uncoded:
+        return f"leaves out events {uncoded[:5]} this run reads"
+    return None
+
+
+def kappa_entry(first: Mapping[int, str], second: Mapping[int, str]) -> dict[str, Any]:
+    """Return §6.9.3's inter-rater agreement as reported: Cohen's κ, or why it is undefined."""
+    try:
+        return {"kappa": cohens_kappa(first, second), "undefined": None}
+    except ValueError as undefined:
+        return {"kappa": None, "undefined": str(undefined)}
+
+
+class Phase5RecordRefused(ValueError):  # noqa: N818 -- a refusal, as the other drivers name theirs
+    """The Phase-5 record cannot be read as this run's, with every reason found."""
+
+    def __init__(self, failures: Sequence[str]) -> None:
+        super().__init__("; ".join(failures))
+        self.failures = tuple(failures)
+
+
+@dataclass(frozen=True)
+class Phase5Carrying:
+    """What §6.9.9 reads from the Phase-5 record: the rule that carried Phase 5, and the file."""
+
+    carrier: str
+    path: str
+    sha256: str
+
+
+def phase5_record_failures(
+    doc: Mapping[str, Any],
+    *,
+    synthetic_stand_in: bool,
+    phase1_verdict: Mapping[str, Any] | None,
+    span: Mapping[str, str],
+    registry_sha256: str,
+    config: Phase5Config,
+) -> list[str]:
+    """Return every reason ``doc`` is not the Phase-5 record of the run this one rebuilds.
+
+    The checks of :func:`gcpsig.supervised.supplementaries_run.phase3_record_failures`, read where
+    Phase 5's record holds them: its **kind**; the **Phase-1 verdict** its hold released it on, by
+    sha256 and commit (a dry run's none); its **span** and **registry** by sha256; its
+    **configuration** (``provenance.config``, where Phase 5's writer puts it, its exploratory
+    reason among its fields) K's registered values as this run reads them, compared exactly; a real
+    run's **import manifest** clean; and its primary reading's **carrier** a rule.
+    """
+    from gcpsig.supervised.main_set_outcome import _json_equal
+
+    failures: list[str] = []
+    kind = doc.get("synthetic_stand_in")
+    if kind is not synthetic_stand_in:
+        failures.append(
+            f"the Phase-5 record's synthetic_stand_in reads {kind!r}, this run's {synthetic_stand_in}"
+        )
+    seen = doc.get("phase1_verdict")
+    if phase1_verdict is None:
+        if seen is not None:
+            failures.append(
+                f"the Phase-5 record names a Phase-1 verdict, this dry run none: {seen!r}"
+            )
+    elif not isinstance(seen, dict) or any(
+        seen.get(key) != phase1_verdict.get(key) for key in ("sha256", "git_commit")
+    ):
+        failures.append(
+            "the Phase-5 record was released on another Phase-1 verdict or at another commit: "
+            f"{seen!r}, this run's {dict(phase1_verdict)!r}"
+        )
+    if doc.get("span") != dict(span):
+        failures.append(f"the Phase-5 record read the span {doc.get('span')!r}, this run {span}")
+    registry = doc.get("registry")
+    recorded_sha = registry.get("sha256") if isinstance(registry, dict) else None
+    if recorded_sha != registry_sha256:
+        failures.append(
+            f"the Phase-5 record read the registry {recorded_sha!r}, this run {registry_sha256}"
+        )
+    provenance = doc.get("provenance")
+    if not isinstance(provenance, dict):
+        failures.append("the Phase-5 record carries no provenance")
+    else:
+        if not _json_equal(provenance.get("config"), asdict(config)):
+            failures.append(
+                "the Phase-5 record's configuration is not this run's registered values"
+            )
+        manifest = provenance.get("import_manifest")
+        if not synthetic_stand_in and not (
+            isinstance(manifest, dict) and manifest.get("clean") is True
+        ):
+            failures.append("the Phase-5 record was written from a tree that was not clean")
+    try:
+        carrier = doc["primary"]["reading"]["carrier"]
+    except (KeyError, TypeError) as unreadable:
+        failures.append(f"the Phase-5 record's carrying reading cannot be read: {unreadable!r}")
+    else:
+        if carrier not in ("central", "period"):
+            failures.append(f"the Phase-5 record's carrier {carrier!r} is neither rule")
+    return failures
+
+
+def read_phase5_carrier(
+    path: Path,
+    *,
+    synthetic_stand_in: bool,
+    phase1_verdict: Mapping[str, Any] | None,
+    span: Mapping[str, str],
+    registry_sha256: str,
+    config: Phase5Config,
+) -> Phase5Carrying:
+    """Read the Phase-5 record's carrying rule, refusing a record that is not this run's.
+
+    Raises
+    ------
+    Phase5RecordRefused
+        If the file cannot be read as JSON, or :func:`phase5_record_failures` finds anything.
+    """
+    try:
+        data = Path(path).read_bytes()
+        doc = json.loads(data)
+    except (OSError, ValueError) as unreadable:
+        raise Phase5RecordRefused([f"the Phase-5 record cannot be read: {unreadable}"]) from None
+    if not isinstance(doc, dict):
+        raise Phase5RecordRefused([f"the Phase-5 record {path} is not a JSON object"])
+    failures = phase5_record_failures(
+        doc,
+        synthetic_stand_in=synthetic_stand_in,
+        phase1_verdict=phase1_verdict,
+        span=span,
+        registry_sha256=registry_sha256,
+        config=config,
+    )
+    if failures:
+        raise Phase5RecordRefused(failures)
+    return Phase5Carrying(
+        carrier=str(doc["primary"]["reading"]["carrier"]),
+        path=str(Path(path).resolve()),
+        sha256=hashlib.sha256(data).hexdigest(),
+    )
+
+
+def mask_family_excesses(
+    carrier: str,
+    prepared: PreparedPhase5,
+    window_of: mf.WindowSource,
+    family_of: FamilyOf,
+) -> list[mf.BlockExcess]:
+    """Return §6.9.9's pair excesses on the windows of the Phase-5 reading that carried.
+
+    :func:`gcpsig.alternatives.mask_family.carrying_excesses`' reading, with only the carrying
+    rule's windows built: Phase 5's central windows and their own baselines
+    (:func:`gcpsig.network.inputs.central_windows` on its matches), or the period rule's kept
+    tiles against their shadows.
+
+    Raises
+    ------
+    ValueError
+        If ``carrier`` is neither rule.
+    """
+    if carrier == "central":
+        central = central_windows(None, prepared.matched, window_of=window_of)
+        return mf.central_excesses(central, family_of)
+    if carrier == "period":
+        return mf.period_excesses(prepared.period, window_of, family_of)
+    raise ValueError(f"Phase 5's carrier is 'central' or 'period'; got {carrier!r}")
+
+
+def mask_family_entry(
+    excesses: Sequence[mf.BlockExcess],
+    *,
+    surviving_tests: Sequence[str],
+    seed: int,
+    exploratory_reason: str | None,
+    auxiliary: str | None,
+) -> dict[str, Any]:
+    """Return §6.9.9's entry: its verdict as attribution's ``MaskFamily`` value, tier and p.
+
+    The test is read at B = 10,000 in every case. A §6.9.9 K demoted reads ``demoted``, its result
+    kept beside the reason. Where no event holds a read pair of one class the statistic is
+    undefined, and the entry reads ``demoted`` too, with the reason: §6.9.9 not evaluable, so a base
+    Outcome 8 stands with no mask-route attribution and no claim that it survived §6.9.9
+    (:data:`UNDEFINED_READING`). Where the egg-host file failed (``auxiliary``, §10's reason) the
+    test is not run, since no egg is read in a family, and the entry reads ``demoted``. Every reason
+    that applies is given.
+    """
+    k_demoted = [] if MASK_SECTION in surviving_tests else [K_DEMOTED]
+    demoted = "; ".join(k_demoted) or None
+    if auxiliary is not None:
+        return {
+            "section": MASK_SECTION,
+            "verdict": MaskFamily.DEMOTED.value,
+            "demoted": "; ".join([*k_demoted, auxiliary]),
+            "undefined": None,
+            "n_events": None,
+        }
+    try:
+        result = mf.run_mask_family_test(
+            excesses, seed=seed, n_permutations=B_PREREG, exploratory_reason=exploratory_reason
+        )
+    except ValueError as undefined:
+        return {
+            "section": MASK_SECTION,
+            "verdict": MaskFamily.DEMOTED.value,
+            "demoted": "; ".join([*k_demoted, UNDEFINED_READING]),
+            "undefined": str(undefined),
+            "n_events": len(excesses),
+        }
+    return {
+        "section": MASK_SECTION,
+        "verdict": MaskFamily.DEMOTED.value if demoted else result.verdict.value,
+        "demoted": demoted,
+        "undefined": None,
+        "sign_tier": result.sign_tier,
+        "p": result.p_value,
+        "result": {**asdict(result), "verdict": result.verdict.value},
+    }
+
+
+def stratum_composition(
+    events: Sequence[HeadlineEvent], coding: Mapping[int, str]
+) -> dict[str, dict[str, int]]:
+    """Return each §6.9.5 stratum's event-category composition, by category.
+
+    §6.9.5 reports it "to expose the §6.9.3 confound". The strata are the stratification's own:
+    weekday and weekend, and each weekday, by the event window's UTC start
+    (:func:`gcpsig.alternatives.day_of_week._weekday_index`).
+    """
+    day = [dow._weekday_index(e.window) for e in events]
+
+    def count(keep: Callable[[int], bool]) -> dict[str, int]:
+        tally = Counter(coding[e.event_id] for e, d in zip(events, day, strict=True) if keep(d))
+        return dict(sorted(tally.items()))
+
+    composition = {"weekday": count(lambda d: d < 5), "weekend": count(lambda d: d >= 5)}
+    for index, name in enumerate(dow._WEEKDAY_NAMES):
+        composition[name] = count(index.__eq__)
+    return composition
+
+
+def exploratory_entries(
+    events: Sequence[HeadlineEvent],
+    *,
+    coding: Mapping[int, str],
+    coding_unread: str | None,
+    c_phi: float,
+    seeds: Mapping[str, int],
+) -> dict[str, dict[str, Any]]:
+    """Return §6.9.5's and §6.9.6's entries, each read on the headline windows.
+
+    §6.9.5 runs :func:`gcpsig.alternatives.day_of_week.run_day_of_week_analysis` under both
+    schemes, at the headline depth and the locked c, each stratum's composition beside it;
+    §6.9.6 runs :func:`gcpsig.alternatives.spectral_band.run_spectral_band_analysis` on the event
+    windows against their matched baselines, pooled, at the provisional bands it reports. Both
+    bootstraps draw 10,000 resamples. A section its function refuses (no events, or a window with no
+    power outside DC) carries the reason and no result: §6.9.6 has such a window excluded
+    deliberately and reported, never dropped. Where no coding is read (``coding_unread``, why) the
+    composition is ``None`` beside the reason, not every event ``unclassifiable``.
+    """
+    windows = [e.window for e in events]
+    groups = [list(e.baselines) for e in events]
+    entries: dict[str, dict[str, Any]] = {}
+    try:
+        schemes = {
+            scheme: dow.run_day_of_week_analysis(
+                windows,
+                groups,
+                depth=HEADLINE_DEPTH,
+                c_phi=c_phi,
+                scheme=scheme,
+                n_boot=N_BOOT,
+                seed=seeds["day_of_week"],
+            )
+            for scheme in DAY_OF_WEEK_SCHEMES
+        }
+    except ValueError as refused:
+        entries["§6.9.5"] = {"reading": EXPLORATORY_READING, "refused": str(refused)}
+    else:
+        entries["§6.9.5"] = {
+            "reading": EXPLORATORY_READING,
+            "refused": None,
+            "schemes": {name: asdict(result) for name, result in schemes.items()},
+            "composition": None if coding_unread else stratum_composition(events, coding),
+            "composition_unread": coding_unread,
+        }
+    try:
+        spectral = sb.run_spectral_band_analysis(
+            windows,
+            [w for group in groups for w in group],
+            n_boot=N_BOOT,
+            seed=seeds["spectral"],
+        )
+    except ValueError as refused:
+        entries["§6.9.6"] = {"reading": EXPLORATORY_READING, "refused": str(refused)}
+    else:
+        entries["§6.9.6"] = {
+            "reading": EXPLORATORY_READING,
+            "refused": None,
+            "result": asdict(spectral),
+        }
+    return entries
+
+
+def battery_body(
+    evaluation: Mapping[str, Any],
+    *,
+    carrier: str,
+    carrying_half: str,
+    phase3_record: Mapping[str, str],
+    phase5_record: Mapping[str, str],
+    mask_family: Mapping[str, Any],
+    exploratory: Mapping[str, Any],
+    registered: Mapping[str, Any],
+    inputs: Mapping[str, Any],
+    auxiliary: Mapping[str, str],
+) -> dict[str, Any]:
+    """Return the record's body: the agreed entries, the evaluation, its ties and K's echo.
+
+    ``auxiliary`` holds the primary tests a failed auxiliary dataset demoted, each with §10's
+    reason (:func:`gcpsig.alternatives.auxiliary.demotions`).
+
+    ``mask_family`` is §6.9.9's entry (:func:`mask_family_entry`), read on the reading the
+    Phase-5 record (``phase5_record``) names; ``exploratory`` holds §6.9.5's and §6.9.6's
+    (:func:`exploratory_entries`).
+
+    ``registered`` holds K's battery keys as locked (``minimums``, ``surviving_tests``,
+    ``fallback_adopted``, ``joint_false_positive_rate``) and ``c_phi``.
+
+    The evaluation is recorded without its ``attribution``: :mod:`~gcpsig.alternatives.battery_eval`
+    reads §7.7's rules against a strong confirmation, the calibration's question. On the archive
+    the base outcome, and with it the level and the rules' reading, is the composer's.
+    """
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "control_id": CONTROL_ID,
+        "reading": {"carrier": carrier, "carrying_half": carrying_half},
+        "phase3_record": dict(phase3_record),
+        "phase5_record": dict(phase5_record),
+        "registered": dict(registered),
+        "primary": primary_entries(
+            evaluation,
+            surviving_tests=registered["surviving_tests"],
+            fallback_adopted=registered["fallback_adopted"],
+            minimums=registered["minimums"],
+            auxiliary=auxiliary,
+        ),
+        "mask_family": dict(mask_family),
+        "exploratory": dict(exploratory),
+        "evaluation": {k: v for k, v in evaluation.items() if k != "attribution"},
+        "inputs": dict(inputs),
+        "not_run": dict(NOT_RUN),
+    }
+
+
+def write_battery_record(
+    body: Mapping[str, Any], path: Path, *, root_seed: int, exploratory_reason: str | None
+) -> dict[str, Any]:
+    """Write the record once, under the provenance the other run records carry; return it.
+
+    The provenance is the import manifest
+    (:func:`gcpsig.controls.runners._verdict.import_manifest`), the root seed, the streams and
+    the run's exploratory reason. A run that is not exploratory refuses a tree the manifest does
+    not call clean, since such a record could not be tied to R.
+
+    Raises
+    ------
+    RuntimeError
+        If the tree is not clean and the run is not exploratory.
+    FileExistsError
+        If ``path`` exists.
+    """
+    from gcpsig.controls.runners._verdict import import_manifest
+
+    manifest = import_manifest()
+    if not manifest.get("clean") and exploratory_reason is None:
+        raise RuntimeError("the code tree is not clean, so the record cannot be tied to R")
+    doc = {
+        **body,
+        "provenance": {
+            "import_manifest": manifest,
+            "root_seed": root_seed,
+            "streams": dict(STREAMS),
+            "exploratory_reason": exploratory_reason,
+        },
+    }
+    with open(path, "x", encoding="utf-8") as handle:
+        json.dump(doc, handle, indent=2, sort_keys=True)
+    return doc

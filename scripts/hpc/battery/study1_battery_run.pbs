@@ -1,0 +1,113 @@
+#!/bin/bash
+#PBS -N s1battery
+#PBS -P personal-e1353371
+#PBS -l select=1:ncpus=1:mem=32gb
+#PBS -l walltime=168:00:00
+#PBS -j oe
+#
+# Study 1's §6.9 primary battery on the cleaned archive: §6.9.1-§6.9.4 on Test A's carrying
+# reading, at K's minimums and level, §6.9.9 on Phase 5's, and §6.9.5-§6.9.6 descriptively on Test
+# A's headline windows (scripts/study1_battery_run.py;
+# gcpsig.alternatives.battery_run, through the same evaluation §9.4 calibrated,
+# gcpsig.alternatives.battery_eval). Runs after K and after Phase 3's and Phase 5's record steps,
+# from a clone pinned at the registration commit R, once, from $OUT with this file copied there:
+#   qsub -v KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,PHASE3_RECORD=<P3OUT>/phase3_record.json,PHASE5_RECORD=<P5OUT>/phase5_record.json,EGGHOSTS=<locked egg-host file>,RASTER=<GPW raster>,CODING_LOCKED=<locked coding>,CODING_FIRST=<sheet>,CODING_SECOND=<sheet> <this file>
+# THE PHASE-1 HOLD (proposal_v2.tex, Phase 1: "On failure: a Phase 1 hold"; it covers the
+# real-archive Phases 3-5, amendment 2026-11-29, eighth entry, and this job reads the archive as
+# they do): a real run (KIND=real) is refused before it reads a file unless PHASE1_VERDICT is the
+# Phase-1 verdict, reproduced at this commit, on an archive covering the main set. The job refuses
+# an unset or empty PHASE1_VERDICT itself, before the interpreter runs. PHASE3_RECORD is the
+# Phase-3 record of the same kind, released on the same verdict at the same commit: the battery
+# reads the rule that carried Test A from it, and the driver refuses one that is not this run's.
+# PHASE5_RECORD is Phase 5's record, held to the same, from which §6.9.9 reads the rule that carried
+# Phase 5.
+# EGGHOSTS and RASTER are §11's locked datasets; CODING_LOCKED is §6.9.3's locked coding and
+# CODING_FIRST and CODING_SECOND the two raters' sheets it reconciles, all three or none, none only
+# where no coding is frozen or K demoted §6.9.3. The driver checks each against the SHA-256 frozen
+# at R (configs/auxiliary_manifest.yaml); one that fails is not read, and §10 demotes only the tests
+# that read it. KIND=dry is a dry run on a synthetic archive
+# (--synthetic-stand-in), which takes no verdict and reads REGISTERED, a scratch file; a real run
+# reads K's file only.
+# Cost: Phase 3's prepare is about 40 h single-threaded (docs/phase3_diagnostics.md, the
+# supplementaries' entry of 2026-12-04); the battery's own features (each window's network and
+# three family readings, the archive-integrity metrics and §6.9.4's 10,000 permutations) are
+# unmeasured at archive scale. The headline windows are held for §6.9.5-§6.9.6: about 5,100 (each
+# event and its ten baselines), near 2 GB at 70 eggs. The walltime is the cap; 32 GB is a
+# placeholder to replace from a first run's peak.
+#
+# PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
+# lesson). Until then the job refuses to run. The values are K's configs/registered.yaml in the
+# clone, which must be committed and unmodified there; REGISTERED names another file only for a dry
+# run.
+set -euo pipefail
+
+PRECOMMIT_SHA="set-at-R"
+REPO="${REPO:?set REPO to the clone pinned at R}"
+OUT="${OUT:-$PWD}"
+DRIVER=scripts/study1_battery_run.py
+PROCESSED="${PROCESSED:?set PROCESSED to the cleaned archive}"
+REGISTRY="${REGISTRY:?set REGISTRY to the registry snapshot}"
+REGISTERED="${REGISTERED:-configs/registered.yaml}"
+KIND="${KIND:-}"
+
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file"; exit 3
+fi
+: "${PHASE3_RECORD:?set PHASE3_RECORD to the Phase-3 record the battery reads its carrying rule from}"
+: "${PHASE5_RECORD:?set PHASE5_RECORD to the Phase-5 record section 6.9.9 reads its carrying rule from}"
+: "${EGGHOSTS:?set EGGHOSTS to the locked egg-host file}"
+: "${RASTER:?set RASTER to the frozen GPW population raster}"
+CODING_ARGS=()
+if [ -n "${CODING_LOCKED:-}" ] && [ -n "${CODING_FIRST:-}" ] && [ -n "${CODING_SECOND:-}" ]; then
+  CODING_ARGS=(--coding-locked "$CODING_LOCKED" --coding-first "$CODING_FIRST" --coding-second "$CODING_SECOND")
+elif [ -n "${CODING_LOCKED:-}" ] || [ -n "${CODING_FIRST:-}" ] || [ -n "${CODING_SECOND:-}" ]; then
+  echo "FATAL: set the locked coding and both raters' sheets, CODING_LOCKED, CODING_FIRST and CODING_SECOND, or none"; exit 3
+fi
+cd "$REPO"
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="$REPO/.venv/bin/python"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || ! git diff --quiet HEAD -- src "$DRIVER" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER")" ]; then
+  echo "FATAL: src/ or $DRIVER differs from $PRECOMMIT_SHA"; exit 3
+fi
+if [ "$REGISTERED" = "configs/registered.yaml" ]; then
+  if ! git ls-files --error-unmatch configs/registered.yaml >/dev/null 2>&1 \
+     || ! git diff --quiet HEAD -- configs/registered.yaml; then
+    echo "FATAL: configs/registered.yaml is not K's committed file"; exit 3
+  fi
+fi
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+
+case "$KIND" in
+  real)
+    : "${PHASE1_VERDICT:?set PHASE1_VERDICT to the Phase-1 verdict (the Phase-1 hold)}"
+    if [ "$REGISTERED" != "configs/registered.yaml" ]; then
+      echo "FATAL: a real run reads K's configs/registered.yaml, not $REGISTERED"; exit 3
+    fi
+    KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT") ;;
+  dry)
+    if [ -n "${PHASE1_VERDICT:-}" ]; then
+      echo "FATAL: a dry run takes no Phase-1 verdict"; exit 3
+    fi
+    KIND_ARGS=(--synthetic-stand-in) ;;
+  *) echo "FATAL: set KIND to real or dry; got '$KIND'"; exit 3 ;;
+esac
+
+echo "battery: start $(date -u +%FT%TZ) on $(hostname), clone at $(git rev-parse --short HEAD)"
+# The span is the script's default, config.MAIN_SET (2000-2015, amendment 2026-11-15).
+/usr/bin/time -v "$PY" "$DRIVER" --processed "$PROCESSED" --registry "$REGISTRY" \
+  --registered "$REGISTERED" --phase3-record "$PHASE3_RECORD" --phase5-record "$PHASE5_RECORD" \
+  --egghosts "$EGGHOSTS" \
+  --raster "$RASTER" ${CODING_ARGS[@]+"${CODING_ARGS[@]}"} --out "$OUT" "${KIND_ARGS[@]}"
+echo "battery: done $(date -u +%FT%TZ)"
