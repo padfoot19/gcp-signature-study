@@ -55,6 +55,7 @@ from gcpsig.controls.runners.directional_cells_trigger import (
     trigger_cells,
 )
 from gcpsig.controls.runners.event_set_calibration import (
+    GENERATOR_I_CONTROL_ID,
     GENERATOR_III_CONTROL_ID,
     GENERATOR_IV_CONTROL_ID,
 )
@@ -433,10 +434,10 @@ def _real_outcome8_set() -> dict[str, Any]:
 
 @functools.cache
 def _real_generator(generator: str) -> dict[str, Any]:
-    """``asdict`` of a real tiny set-level ``GeneratorBatteryResult`` for (iii) or (iv)."""
+    """``asdict`` of a real tiny set-level ``GeneratorBatteryResult`` for (i), (iii) or (iv)."""
     from gcpsig.controls.runners.event_set_calibration import run_generator_battery
 
-    grid = (1.05, 2.0) if generator == "iii" else (0.1, 0.8)
+    grid = {"i": (0.05, 0.5), "iii": (1.05, 2.0), "iv": (0.1, 0.8)}[generator]
     result = run_generator_battery(
         generator=generator,  # type: ignore[arg-type]
         c_phi=0.5,
@@ -963,13 +964,24 @@ def _outcome8_set_result(*, profile: str = "clean", **echo_overrides: Any) -> di
 #: §6.8 item 3's (iii) and (iv) grids, written from their registered rules (amendment 2026-09-27,
 #: third entry) rather than read from the producer: s = 1 + (N − 1)ρ over the §6.8.7 bracket, and
 #: ω = 0.8·2⁻ᵏ for k = 7 … 0.
+#: (i)'s is built, not registered (design notes 2026-12-05, third entry), and is typed here from
+#: the rule it was built on, δ = (N − 1)ρ/√(2N) over the same bracket.
 _GEN_GRID: dict[str, list[float]] = {
+    "i": [29 * rho / math.sqrt(60) for rho in bracket_grid(n_eggs=30, T_w_seconds=900.0)],
     "iii": [1.0 + 29 * rho for rho in bracket_grid(n_eggs=30, T_w_seconds=900.0)],
     "iv": [0.8 / 2**k for k in range(7, -1, -1)],
 }
-_GEN_N: dict[str, int] = {"iii": 900, "iv": 800}
-_GEN_ID: dict[str, str] = {"iii": GENERATOR_III_CONTROL_ID, "iv": GENERATOR_IV_CONTROL_ID}
-_GEN_INJECTION: dict[str, str] = {"iii": "variance_inflation", "iv": "shared_volatility"}
+_GEN_N: dict[str, int] = {"i": 800, "iii": 900, "iv": 800}
+_GEN_ID: dict[str, str] = {
+    "i": GENERATOR_I_CONTROL_ID,
+    "iii": GENERATOR_III_CONTROL_ID,
+    "iv": GENERATOR_IV_CONTROL_ID,
+}
+_GEN_INJECTION: dict[str, str] = {
+    "i": "mean_shift",
+    "iii": "variance_inflation",
+    "iv": "shared_volatility",
+}
 
 
 def _counts(n: int, *ks: int) -> tuple[float, ...]:
@@ -1060,6 +1072,48 @@ _GEN_PROFILES: dict[str, dict[str, tuple[tuple[float, ...], tuple[float, ...], d
             {"informative": False, "a_mono": True, "p5_mono": True, "separation": None},
         ),
     },
+    # (i) on its 11 points at 800: read as (iv) is, without D⁽²⁾ (built 2026-12-05). The
+    # significance cells are Bonferroni over the 22 points of both curves, 0.05/22, for liveness,
+    # and over Phase 5's 11, 0.05/11, for Phase 5 detecting (i).
+    "i": {
+        # Test A sees (i) and Phase 5 stays at its null rate, as a correlation matrix should.
+        "pass": (
+            _counts(800, 40, 40, 40, 40, 48, 80, 200, 520, 600, 800, 800),
+            _counts(800, *([40] * 11)),
+            {"informative": True, "a_mono": True, "p5_mono": True, "separation": None},
+        ),
+        # Test A steps down 41/800 at the eighth point, one past the 40/800 allowance.
+        "a_not_monotone": (
+            _counts(800, 40, 40, 40, 40, 48, 80, 200, 159, 600, 800, 800),
+            _counts(800, *([40] * 11)),
+            {"informative": True, "a_mono": False, "p5_mono": True, "separation": None},
+        ),
+        # As "a_not_monotone" with the step at exactly the allowance, 40/800: it passes.
+        "a_on_allowance": (
+            _counts(800, 40, 40, 40, 40, 48, 80, 200, 160, 600, 800, 800),
+            _counts(800, *([40] * 11)),
+            {"informative": True, "a_mono": True, "p5_mono": True, "separation": None},
+        ),
+        # Phase 5 steps down 41/800 from 55, which is not significant at 0.05/11 = 0.0045
+        # (P(X ≥ 55) for Binomial(800, 0.05) is 0.012), so the only finding is the step.
+        "p5_not_monotone": (
+            _counts(800, 40, 40, 40, 40, 48, 80, 200, 520, 600, 800, 800),
+            _counts(800, 40, 40, 40, 40, 55, 14, 40, 40, 40, 40, 40),
+            {"informative": True, "a_mono": True, "p5_mono": False, "separation": None},
+        ),
+        # Phase 5 detects (i): a reported finding, and not what M_b is expected to do.
+        "p5_detects": (
+            _counts(800, 40, 40, 40, 40, 48, 80, 200, 520, 600, 800, 800),
+            _counts(800, 40, 40, 40, 40, 40, 40, 48, 80, 200, 600, 800),
+            {"informative": True, "a_mono": True, "p5_mono": True, "separation": None},
+        ),
+        # Neither curve above α anywhere: flat, so monotone, and the harness measured nothing.
+        "dead": (
+            _counts(800, *([40] * 11)),
+            _counts(800, *([40] * 11)),
+            {"informative": False, "a_mono": True, "p5_mono": True, "separation": None},
+        ),
+    },
 }
 
 
@@ -1070,7 +1124,7 @@ def _generator_result(
     positive_power: float | None = 0.9,
     **echo_overrides: Any,
 ) -> dict[str, Any]:
-    """A set-level (iii) or (iv) verdict at the registered geometry, built on the real shape.
+    """A set-level (i), (iii) or (iv) verdict at the registered geometry, on the real shape.
 
     Its curve is one of :data:`_GEN_PROFILES` on the registered grid, and the stored flags are the
     ones that curve gives, from the profile's hand-derived table; the gate re-derives them. For
@@ -1319,7 +1373,8 @@ def verdict_dir(tmp_path: Path) -> Path:
     event_set = _event_set_result()
     _write(d / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, event_set))
     _write(d / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, _outcome8_set_result()))
-    for generator in ("iii", "iv"):
+    # §6.8 item 3's (i) at set level joined on 2026-12-05 (reported, demoting nothing).
+    for generator in ("i", "iii", "iv"):
         _write(
             d / f"generator_{generator}.json",
             _envelope(_GEN_ID[generator], _generator_result(generator)),
@@ -1435,7 +1490,7 @@ class TestAllPass:
         # (§6.9.9) is unbuilt, (iv)'s D⁽²⁾ reading, reported on every (iv) verdict (S4),
         # §6.8(v)(a)'s per-summary breakdown, reported on every set-level §6.8(v) verdict (amendment
         # 2026-10-07), and the import tie not read before registration (amendment 2026-11-13, third
-        # entry). Otherwise the set-level §6.8(v), §6.8.5 and (iii) controls are present and
+        # entry). Otherwise the set-level §6.8(v), §6.8.5, (i) and (iii) controls are present and
         # passed, so they add nothing. The eighth is §6.8.7's period reading, which gates nothing
         # and is reported whenever it reads (amendment 2026-11-30, third entry).
         warnings = _warnings(verdict)
@@ -1448,7 +1503,7 @@ class TestAllPass:
         (breakdown,) = [w for w in warnings if "per-summary breakdown" in w]
         assert "offdiagonal_mean" in breakdown, breakdown
         assert not any(
-            "§6.8.5" in w or "§6.8(v)" in w or "generator (iii)" in w
+            "§6.8.5" in w or "§6.8(v)" in w or "generator (iii)" in w or "generator (i) " in w
             for w in warnings
             if w != breakdown
         )
@@ -1464,8 +1519,8 @@ class TestAllPass:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert isinstance(verdict, LockInVerdict)
         # The period floors' joined on 2026-11-30, and §6.8.6's period arm and §6.8.7's period
-        # reading the same day; §9.4's battery on 2026-12-05.
-        assert len(verdict.verdict_files_read) == 14
+        # reading the same day; §9.4's battery on 2026-12-05, and §6.8 item 3's (i) the same day.
+        assert len(verdict.verdict_files_read) == 15
 
     def test_verdicts_keyed_by_control_id(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -1476,6 +1531,7 @@ class TestAllPass:
             SHUFFLED_EVENT_CONTROL_ID,
             XOR_ABLATION_CONTROL_ID,
             PHASE4_ENRICHMENT_CONTROL_ID,
+            GENERATOR_I_CONTROL_ID,
             GENERATOR_III_CONTROL_ID,
             GENERATOR_IV_CONTROL_ID,
             GENUINENESS_VALIDATION_CONTROL_ID,
@@ -2234,6 +2290,11 @@ class TestTheProducerDefaultsAreTheRegisteredValues:
             (
                 GENERATOR_IV_CONTROL_ID,
                 esc.run_generator_battery(generator="iv", c_phi=c),
+                esc.write_generator_battery_verdict,
+            ),
+            (
+                GENERATOR_I_CONTROL_ID,
+                esc.run_generator_battery(generator="i", c_phi=c),
                 esc.write_generator_battery_verdict,
             ),
         ]
@@ -3822,6 +3883,150 @@ class TestTheGeneratorBatteries:
         assert any(_GEN_ID[generator] in r for r in _refusals(verdict)), _refusals(verdict)
 
 
+class TestGeneratorIMonotone:
+    """§6.8 item 3's "power monotone in each generator's magnitude", read for (i) at lock-in.
+
+    Built 2026-12-05 (``s1-synthetic-injection-monotone-each-generator``): (i) had no set-level
+    curve and nothing read its monotonicity. Oracle: §10's map, "§6.8.3 generators (i) and (iv) |
+    none: (i) is a reference" (amendment 2026-09-25, fourth entry), so a failure is acted on as
+    (iv)'s are: a reported finding in the lock-in record that demotes nothing and refuses nothing,
+    beside a missing verdict, an unreadable curve and a dead harness, any of which would leave the
+    monotone requirement unread. The registered step allowance is 0.05, exact on the counts.
+    """
+
+    @pytest.mark.parametrize(
+        ("profile", "fragment"),
+        [
+            ("a_not_monotone", "Test A power not monotone in the magnitude"),
+            ("p5_not_monotone", "Phase 5 power not monotone in the magnitude"),
+            ("dead", "measured nothing"),
+            ("p5_detects", "M_b joint detects (i)"),
+            (None, "is missing"),
+            ("unreadable", "does not record Test-A and Phase-5 power"),
+        ],
+    )
+    def test_each_finding_is_reported_and_demotes_nothing(
+        self, verdict_dir: Path, config_path: Path, profile: str | None, fragment: str
+    ) -> None:
+        baseline = aggregate_verdicts(verdict_dir, config_path)
+        if profile is None:
+            (verdict_dir / "generator_i.json").unlink()
+        else:
+            d = _generator_result("i", profile="pass" if profile == "unreadable" else profile)
+            if profile == "unreadable":
+                d["curve"]["points"][4]["phase5_joint_power"] = None
+            _write(verdict_dir / "generator_i.json", _envelope(GENERATOR_I_CONTROL_ID, d))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert verdict.reachable_outcomes == baseline.reachable_outcomes
+        assert verdict.demoted_by == baseline.demoted_by
+        assert not any(
+            GENERATOR_I_CONTROL_ID in key for keys in verdict.demoted_by.values() for key in keys
+        )
+        (finding,) = [w for w in _warnings(verdict) if GENERATOR_I_CONTROL_ID in w]
+        assert fragment in finding and "demoting nothing" in finding, finding
+        assert not any(GENERATOR_I_CONTROL_ID in w for w in _warnings(baseline))
+
+    @pytest.mark.parametrize("profile", ["pass", "a_on_allowance"])
+    def test_a_monotone_live_curve_adds_nothing(
+        self, verdict_dir: Path, config_path: Path, profile: str
+    ) -> None:
+        """A step of exactly 40/800 is within the 0.05 allowance, as §6.8 item 3 registers it."""
+        _write(
+            verdict_dir / "generator_i.json",
+            _envelope(GENERATOR_I_CONTROL_ID, _generator_result("i", profile=profile)),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted
+        assert not any(GENERATOR_I_CONTROL_ID in w for w in _warnings(verdict))
+
+    def test_the_gate_reads_the_curve_not_the_stored_flags(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """A record claiming both curves monotone over a curve that steps down is reported.
+
+        Oracle: the gate re-derives the flags from ``curve.points`` (``_generator_battery_flags``),
+        as it does for (iii), (iv) and §6.8(v); the stored flags are reports.
+        """
+        d = _generator_result("i", profile="a_not_monotone")
+        d.update(test_a_monotonic=True, phase5_monotonic=True)
+        _write(verdict_dir / "generator_i.json", _envelope(GENERATOR_I_CONTROL_ID, d))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        (finding,) = [w for w in _warnings(verdict) if GENERATOR_I_CONTROL_ID in w]
+        assert "Test A power not monotone" in finding
+
+    def test_both_curves_failing_name_both(self, verdict_dir: Path, config_path: Path) -> None:
+        d = _generator_result("i", profile="a_not_monotone")
+        for point, p5 in zip(
+            d["curve"]["points"], _GEN_PROFILES["i"]["p5_not_monotone"][1], strict=True
+        ):
+            point["phase5_joint_power"] = p5
+        _write(verdict_dir / "generator_i.json", _envelope(GENERATOR_I_CONTROL_ID, d))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        (finding,) = [w for w in _warnings(verdict) if GENERATOR_I_CONTROL_ID in w]
+        assert "Test A and Phase 5 power not monotone" in finding
+
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"config_echo.grid": [g * 1.01 for g in _GEN_GRID["i"]]},
+            {"curve.points.3.rho": 1e-3},
+            {"config_echo.injection": "inter_egg_correlation"},
+            {"curve.config_echo.injection": "variance_inflation"},
+            {"config_echo.generator": "iv"},
+            {"config_echo.c_phi": 1.0},
+            {"curve.c_phi": 1.0},
+            {"config_echo.n_replicates": 799},
+            {"curve.points.0.n_replicates": 799},
+            {"config_echo.phase5_null_bar": 0.1},
+            {"config_echo.with_d2": True},
+            {"curve.config_echo.monotonic_tolerance": 0.1},
+            {"config_echo.m_events": 450},
+        ],
+    )
+    def test_a_run_off_the_built_configuration_is_refused(
+        self, verdict_dir: Path, config_path: Path, changes: dict[str, Any]
+    ) -> None:
+        """The (i) verdict is held to the geometry, generator, grid, c and floor it was built for.
+
+        Oracle: the battery's registered rows (§6.8.7's geometry at M = 465, the §9.1 c, the 800
+        floor from the 0.05 step allowance) and (i)'s built grid and injection, each moved alone.
+        A run on another grid or generator would read another curve's monotonicity as (i)'s.
+        """
+        result = _set_paths(_generator_result("i"), changes)
+        _write(verdict_dir / "generator_i.json", _envelope(GENERATOR_I_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert any(GENERATOR_I_CONTROL_ID in r for r in _refusals(verdict)), _refusals(verdict)
+
+    def test_the_real_writers_file_is_read_under_its_id(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """A verdict the real runner and writer produce, at a tiny geometry, reaches the reader.
+
+        Oracle: the control id. The tiny geometry is refused by the audit, so this reads only that
+        the writer files (i) under the id the reader looks up: a writer filing it under another id
+        leaves the (i) verdict "missing" (or two verdicts under one id, refused).
+        """
+        from gcpsig.controls.runners.event_set_calibration import (
+            run_generator_battery,
+            write_generator_battery_verdict,
+        )
+
+        result = run_generator_battery(
+            generator="i", c_phi=0.5, grid=(0.05, 0.5), n_replicates=2, seed=17, n_workers=1,
+            **_TINY,
+        )  # fmt: skip
+        path = verdict_dir / "generator_i.json"
+        path.unlink()
+        write_generator_battery_verdict(result, path, git_commit="0" * 40)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert GENERATOR_I_CONTROL_ID in verdict.verdicts
+        assert not any(
+            GENERATOR_I_CONTROL_ID in w and "is missing" in w for w in _warnings(verdict)
+        )
+
+
 def _set_paths(result: dict[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
     """Apply dotted-path changes, e.g. ``{"selection.B": 100, "curve.points.0.rho": 1.0}``."""
     for path, value in changes.items():
@@ -4397,6 +4602,7 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
             else set()
         )
         for control_id, generator in (
+            (GENERATOR_I_CONTROL_ID, "i"),
             (GENERATOR_III_CONTROL_ID, "iii"),
             (GENERATOR_IV_CONTROL_ID, "iv"),
         )
@@ -6877,6 +7083,7 @@ class TestExactM:
     FILES: tuple[tuple[str, str], ...] = (
         ("event_set.json", EVENT_SET_CONTROL_ID),
         ("outcome8_set.json", OUTCOME8_SET_CONTROL_ID),
+        ("generator_i.json", GENERATOR_I_CONTROL_ID),
         ("generator_iii.json", GENERATOR_III_CONTROL_ID),
         ("generator_iv.json", GENERATOR_IV_CONTROL_ID),
         ("genuineness_validation.json", GENUINENESS_VALIDATION_CONTROL_ID),

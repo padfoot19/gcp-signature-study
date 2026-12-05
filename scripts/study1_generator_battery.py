@@ -1,4 +1,4 @@
-r"""Run §6.8 item 3's generators (iii) and (iv) through the set-level battery, and write their verdicts.
+r"""Run §6.8 item 3's generators (i), (iii) and (iv) through the set-level battery; write their verdicts.
 
 Why this exists
 ---------------
@@ -6,15 +6,19 @@ The K4 build (``docs/preregistration_design_notes.md`` 2026-09-24; amendment 202
 entry). §6.8 item 3 requires power monotone in each generator's magnitude, and that the sweep
 confirm Phase 5 separates (ii) from (iii). For (iii) variance inflation and (iv) shared volatility,
 the owner's reading is verdict-level power through the full battery at the §6.8.7 set geometry: the
-instrument of the §6.8(v) set-scale control.
+instrument of the §6.8(v) set-scale control. Generator (i), the network mean shift, runs through
+the same battery since 2026-12-05, on a grid that is built and not registered
+(:func:`~gcpsig.controls.runners.event_set_calibration.generator_i_grid`; design notes 2026-12-05,
+third entry): until then (i)'s monotone requirement had no set-level curve to read.
 
 What it runs
 ------------
 :func:`gcpsig.controls.runners.event_set_calibration.run_generator_battery` at its registered
 defaults, once per generator, and :func:`write_generator_battery_verdict` for each. The defaults are
-M = 450 events, 10:1 baselines, N = 30, T = 900 s, τ_s = 3, depth 5 and B = 10,000, on each
-generator's registered grid at its replicate floor (900 for (iii), 800 for (iv)). (iii) also runs
-its generator-(ii) Phase-5 positive control at ρ_w (amendment 2026-09-28, fourth entry).
+M = 465 events (the main set since 2015 was folded in, 2026-11-15; this said 450), 10:1 baselines,
+N = 30, T = 900 s, τ_s = 3, depth 5 and B = 10,000, on each generator's grid at its replicate floor
+(900 for (iii), 800 for (i) and (iv)). (iii) also runs its generator-(ii) Phase-5 positive control
+at ρ_w (amendment 2026-09-28, fourth entry).
 ``--c-phi`` is the §9.1-selected c; the lock-in gate refuses any other. Nothing here reads real
 GCP data.
 
@@ -27,11 +31,12 @@ a multi-hour run, so a commit landing mid-run was stamped on results the old cod
 no dirty check at all (review, chunk 4, I7).
 
 Timing (the lead, 2026-09-24): the runs go to Atlas after ``controls/runners/`` chunk 4's fixes,
-batched with any §9 re-runs that chunk requires.
+batched with any §9 re-runs that chunk requires. The lock-in runs, one generator per job, are
+``scripts/hpc/lockin/study1_generator_battery.pbs``, pinned at the registration commit R.
 
 Usage::
 
-    python scripts/study1_generator_battery.py --out DIR --c-phi 0.5 --workers 12 [--only iii]
+    python scripts/study1_generator_battery.py --out DIR --c-phi 0.5 --workers 12 [--only i]
 """
 
 from __future__ import annotations
@@ -54,6 +59,8 @@ from gcpsig.controls.runners.event_set_calibration import (
 _REPO = Path(__file__).resolve().parents[1]
 #: This driver stamps what it writes, so an edit to it is dirt too (review, chunk 4, S6).
 _DRIVER = (Path(__file__),)
+#: The generators the driver runs, in order, when ``--only`` is not given.
+GENERATORS: tuple[str, ...] = ("i", "iii", "iv")
 
 
 def verdict_path(out: Path, generator: str) -> Path:
@@ -85,11 +92,11 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--c-phi", type=float, required=True)
     parser.add_argument("--workers", type=int, default=1)
-    parser.add_argument("--only", choices=("iii", "iv"), default=None)
+    parser.add_argument("--only", choices=GENERATORS, default=None)
     args = parser.parse_args()
     start = _start_state()
     args.out.mkdir(parents=True, exist_ok=True)
-    generators = ("iii", "iv") if args.only is None else (args.only,)
+    generators = GENERATORS if args.only is None else (args.only,)
     # Checked before any battery runs: the writer refused an existing verdict only after its
     # battery had run, so a resubmission after a walltime kill during (iv) re-ran (iii) in full,
     # raised, and never reached (iv) (review, chunk 4, linear LB6).
