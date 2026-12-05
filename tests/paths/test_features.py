@@ -158,26 +158,36 @@ class TestOnlyCompleteSubPathsEnterTheFeature:
         """Every sub-path of a ``tau``-periodic series is the same path, so the mean is that path.
 
         With a third of the series unreported and carried as zeros, the mean over the complete
-        sub-paths is still that one signature. Read as increments, the zeros pull the level-2
-        energy down, which is the artefact §4.5 said coverage does not cost.
+        sub-paths is still that one signature, on every draw. Read as increments, the zeros pull
+        the level-2 energy down, which is the artefact §4.5 said coverage does not cost.
+
+        The pull is a tendency, not a law of every draw: at tau = 3 one draw in about 26 leaves
+        the level-2 norm above 0.9 of the true one (20,000 draws, 2026-12-06, max 0.999; at
+        tau = 15 none, max 0.741). So the contrast is read as the mean over 64 draws (median
+        about 0.70 at either scale), from a generator of the test's own: drawn from the module's
+        shared generator, the period depended on which tests ran first, and xdist's grouping of
+        2026-12-06 handed it a draw at 0.905 (Vanda gate job 1699693).
         """
-        period = _RNG.standard_normal(tau)
-        net = np.tile(period, 12)
-        one = subpath_expected_signature(period, tau=tau, depth=4)
-        reported = np.ones(net.size, dtype=bool)
-        reported[4 * tau : 8 * tau] = False
-        outage = net.copy()
-        outage[~reported] = 0.0  # what Window.network_z_series carries there
-        np.testing.assert_allclose(
-            subpath_expected_signature(outage, tau=tau, depth=4, reported=reported),
-            one,
-            rtol=1e-12,
-            atol=1e-12,
-        )
+        rng = np.random.default_rng(20261206 + tau)
         start, end = _level_offsets(4, 4)[1]
-        imputed = subpath_expected_signature(outage, tau=tau, depth=4)
-        ratio = np.linalg.norm(imputed[start:end]) / np.linalg.norm(one[start:end])
-        assert ratio < 0.9
+        ratios = []
+        for _ in range(64):
+            period = rng.standard_normal(tau)
+            net = np.tile(period, 12)
+            one = subpath_expected_signature(period, tau=tau, depth=4)
+            reported = np.ones(net.size, dtype=bool)
+            reported[4 * tau : 8 * tau] = False
+            outage = net.copy()
+            outage[~reported] = 0.0  # what Window.network_z_series carries there
+            np.testing.assert_allclose(
+                subpath_expected_signature(outage, tau=tau, depth=4, reported=reported),
+                one,
+                rtol=1e-12,
+                atol=1e-12,
+            )
+            imputed = subpath_expected_signature(outage, tau=tau, depth=4)
+            ratios.append(np.linalg.norm(imputed[start:end]) / np.linalg.norm(one[start:end]))
+        assert np.mean(ratios) < 0.9
 
     def test_a_series_with_no_complete_sub_window_has_no_feature(self) -> None:
         net = _RNG.standard_normal(60)
