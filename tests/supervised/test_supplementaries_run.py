@@ -13,8 +13,17 @@ Oracles, by part:
   windows are Test A's (their mean sub-path signature is Test A's feature row, §5.1), A1's events
   are Phase 5's own matches on blocks built apart from Phase 3's prepare, and C1 on the central
   rule sums to Test A's headline MMD² (§6.1);
+- **A1's period half** (the owner's decision of 2026-12-05): its tiles are the period rule's
+  schedule written out by hand on blocks built apart from Phase 3's prepare, each tile's triple
+  :func:`gcpsig.network.lagged.lag_augmented_triple` on the window Phase 5 reads there, and the
+  means ``Σ_b √n_b m_b / Σ_b √n_b`` written out; the tiles are the very seconds Phase 5's own
+  ``period_triples`` reads; and the record is byte-identical over one worker and two;
 - **the guards**: each through the script's entry point, one change at a time, against the
   unchanged inputs (the end-to-end run, or the same call reaching the first archive read).
+
+The dry Phase-5 record every run reads is the real Phase-5 script's (``scripts/study1_phase5_run.py``)
+on the same archive, at this suite's configuration: its period reading carries there, so the
+end-to-end run exercises the period half.
 """
 
 from __future__ import annotations
@@ -22,10 +31,13 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import sys
 from collections.abc import Callable, Iterator
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, replace
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
@@ -38,9 +50,13 @@ from gcpsig.controls.synthetic import PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.mmd.permutation import ProtocolViolationError
 from gcpsig.network import phase5_run as p5
-from gcpsig.network.inputs import central_windows
-from gcpsig.network.lagged import LAGGED_NULL_STREAM, run_lagged_correlation
-from gcpsig.paths.window import build_window
+from gcpsig.network.inputs import central_windows, period_triples
+from gcpsig.network.lagged import (
+    LAGGED_NULL_STREAM,
+    lag_augmented_triple,
+    run_lagged_correlation,
+)
+from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3.driver import PreparedPhase3
@@ -59,6 +75,7 @@ from tests.test_registered import _document, _written
 
 REASON = "unit test of the supplementaries' driver"
 _SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "study1_supplementaries_run.py"
+_PHASE5_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "study1_phase5_run.py"
 HOLD = {
     "verdict": "/runs/p1/phase1_reproduction.json",
     "sha256": "d" * 64,
@@ -68,8 +85,8 @@ HOLD = {
 }
 
 
-def _job() -> Any:
-    spec = importlib.util.spec_from_file_location("study1_supplementaries_run", _SCRIPT)
+def _job(script: Path = _SCRIPT) -> Any:
+    spec = importlib.util.spec_from_file_location(script.stem, script)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -153,6 +170,10 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     phase3 = tmp / "p3" / "phase3_record.json"
     phase3.parent.mkdir()
     rec.write_phase3_record(body, phase3, config=CONFIG)
+    registered = _written(_document(), tmp)
+    phase5 = _phase5_dry_record(tmp / "p5", archive, registry, registry_file, registered)
+    doc5 = json.loads(phase5.read_text(encoding="utf-8"))
+    assert doc5["primary"]["reading"]["carrier"] == "period", "the period half would not run"
     return {
         "tmp": tmp,
         "archive": archive,
@@ -161,16 +182,52 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         "index": index,
         "blocks": blocks,
         "phase3": phase3,
-        "registered": _written(_document(), tmp),
+        "phase5": phase5,
+        "registered": registered,
     }
 
 
-def _argv(world: dict[str, Any], out: Path, *kind: str, phase3: Path | None = None) -> list[str]:
+def _phase5_dry_record(
+    out: Path, archive: Path, registry: EventRegistry, registry_file: Path, registered: Path
+) -> Path:
+    """The real Phase-5 script's dry record on the archive, at this suite's configuration."""
+    module = _job(_PHASE5_SCRIPT)
+    argv = [
+        str(_PHASE5_SCRIPT),
+        "--processed", str(archive),
+        "--registry", str(registry_file),
+        "--registered", str(registered),
+        "--first", FIRST.isoformat(),
+        "--last", LAST.isoformat(),
+        "--out", str(out),
+        "--synthetic-stand-in",
+    ]  # fmt: skip
+    with pytest.MonkeyPatch.context() as mp:
+        _configs(mp)
+        mp.setattr(module, "load_event_registry", lambda _: registry)
+        mp.setattr(sys, "argv", argv)
+        assert module.main() == 0
+    return out / "phase5_record.json"
+
+
+def _argv(
+    world: dict[str, Any],
+    out: Path,
+    *kind: str,
+    phase3: Path | None = None,
+    phase5: Path | None = None,
+    given5: bool = True,
+    workers: int | None = None,
+) -> list[str]:
+    """The script's arguments: the dry Phase-5 record unless another is named, or none where
+    ``given5`` is false; ``--workers`` only where named."""
     return [
         "--processed", str(world["archive"]),
         "--registry", str(world["registry_file"]),
         "--registered", str(world["registered"]),
         "--phase3-record", str(phase3 or world["phase3"]),
+        *(["--phase5-record", str(phase5 or world["phase5"])] if given5 else []),
+        *([] if workers is None else ["--workers", str(workers)]),
         "--first", FIRST.isoformat(),
         "--last", LAST.isoformat(),
         "--out", str(out),
@@ -351,7 +408,18 @@ class TestTheRecord:
             "path": str(phase3.resolve()),
             "sha256": hashlib.sha256(phase3.read_bytes()).hexdigest(),
         }
-        assert doc["windows"] == {"lagged_correlation": "central", "sub_window_scan": "central"}
+        assert doc["windows"] == {"lagged_correlation": "both", "sub_window_scan": "central"}
+        phase5 = world["phase5"]
+        doc5 = json.loads(phase5.read_text(encoding="utf-8"))
+        assert doc["phase5_record"] == {
+            "carrier": "period",
+            "event_ids": doc5["events"],
+            "period_event_ids": doc5["period_events"],
+            "path": str(phase5.resolve()),
+            "sha256": hashlib.sha256(phase5.read_bytes()).hexdigest(),
+        }
+        assert doc["lagged_correlation_period"]["not_run"] is None
+        assert doc["lagged_correlation_period"]["result"]["n_blocks"] == 14
         assert doc["not_run"] == sr.NOT_RUN
         assert set(sr.RUN) <= set(doc) and not set(sr.RUN) & set(doc["not_run"])
 
@@ -370,6 +438,9 @@ class TestTheRecord:
         parsed = mso.read_supplementaries_record(doc, config=CONFIG, phase5_config=CONFIG5)
         run: sr.SupplementariesRun = e2e["run"]
         assert parsed.lagged_correlation == run.lagged.result
+        assert run.lagged.period.result is not None
+        assert parsed.lagged_correlation_period == run.lagged.period.result
+        assert parsed.phase5_carrier == "period" and parsed.lagged_period_not_run is None
         assert parsed.sub_window_scan == run.scan
         assert parsed.per_event_distribution == run.per_event
         assert parsed.not_run == sr.NOT_RUN
@@ -394,18 +465,24 @@ class TestTheRecord:
 # ---------------------------------------------------------------------- guards before reading
 
 
-def _record(world: dict[str, Any], change: Callable[[dict[str, Any]], Any], name: str) -> Path:
-    """The dry Phase-3 record with one change, as a new file."""
-    doc = json.loads(world["phase3"].read_text(encoding="utf-8"))
+def _record(
+    world: dict[str, Any],
+    change: Callable[[dict[str, Any]], Any],
+    name: str,
+    source: str = "phase3",
+) -> Path:
+    """The dry Phase-3 record (or, with ``source="phase5"``, the dry Phase-5 record) with one
+    change, as a new file."""
+    doc = json.loads(world[source].read_text(encoding="utf-8"))
     change(doc)
-    path = Path(world["tmp"]) / "variants" / f"{name}.json"
+    path = Path(world["tmp"]) / "variants" / f"{source}-{name}.json"
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(doc), encoding="utf-8")
     return path
 
 
 def _real(doc: dict[str, Any]) -> None:
-    """The record as the real run at :data:`HOLD` writes it: released on it, from a clean tree."""
+    """A record as the real run at :data:`HOLD` writes it: released on it, from a clean tree."""
     doc.update(synthetic_stand_in=False, phase1_verdict=dict(HOLD))
     doc["provenance"]["import_manifest"]["clean"] = True
 
@@ -447,7 +524,10 @@ class TestThePhase3RecordIsThisRuns:
     ) -> None:
         monkeypatch.setattr(held, "admit_archive_run", held.hold)
         real = _record(world, _real, "real")
-        argv = _argv(world, tmp_path / "out", "--real", "--phase1-verdict", "v", phase3=real)
+        real5 = _record(world, _real, "real", source="phase5")
+        argv = _argv(
+            world, tmp_path / "out", "--real", "--phase1-verdict", "v", phase3=real, phase5=real5
+        )
         with pytest.raises(_ReachedError):
             held.main(argv)
 
@@ -527,7 +607,10 @@ class TestThePhase3RecordIsThisRuns:
             change(doc)
 
         variant = _record(world, real_then, "real-" + request.node.callspec.id)
-        argv = _argv(world, tmp_path / "out", "--real", "--phase1-verdict", "v", phase3=variant)
+        real5 = _record(world, _real, "real", source="phase5")
+        argv = _argv(
+            world, tmp_path / "out", "--real", "--phase1-verdict", "v", phase3=variant, phase5=real5
+        )
         with pytest.raises(SystemExit) as refused:
             held.main(argv)
         assert refused.value.code not in (0, None, 3)
@@ -542,6 +625,115 @@ class TestThePhase3RecordIsThisRuns:
         assert refused.value.code not in (0, None, 3)
 
 
+class TestThePhase5RecordIsThisRuns:
+    """The Phase-5 record is read for A1's carrier only if it is the Phase-5 run this run rebuilds,
+    checked as the Phase-3 record is, before the archive is read."""
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            pytest.param(lambda d: d.update(synthetic_stand_in=False), id="a-real-run-s"),
+            pytest.param(lambda d: d.update(phase1_verdict=dict(HOLD)), id="released-on-a-verdict"),
+            pytest.param(lambda d: d["span"].update(first_day="2010-01-05"), id="another-span"),
+            pytest.param(lambda d: d["registry"].update(sha256="1" * 64), id="another-registry"),
+            pytest.param(
+                lambda d: d["provenance"]["config"].update(null_draws=31), id="another-draw-count"
+            ),
+            pytest.param(
+                lambda d: d["provenance"]["config"].update(period_floor=1e-3), id="another-floor"
+            ),
+            pytest.param(
+                lambda d: d["provenance"]["config"].update(exploratory_reason="another"),
+                id="another-exploratory-reason",
+            ),
+            pytest.param(lambda d: d["provenance"].pop("config"), id="no-config"),
+            pytest.param(lambda d: d.pop("provenance"), id="no-provenance"),
+            pytest.param(
+                lambda d: d["primary"]["reading"].update(carrier="both"), id="no-such-carrier"
+            ),
+            pytest.param(lambda d: d["primary"].update(reading=[]), id="a-reading-not-an-object"),
+            pytest.param(lambda d: d["events"].__setitem__(0, "x"), id="an-event-not-an-id"),
+            pytest.param(lambda d: d.pop("period_events"), id="no-period-events"),
+        ],
+    )
+    def test_a_dry_run_refuses_a_record_that_is_not_its_own_before_reading(
+        self,
+        change: Callable[[dict[str, Any]], Any],
+        held: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        request: pytest.FixtureRequest,
+    ) -> None:
+        """Mirror: the unchanged dry record reaches the archive
+        (``TestThePhase3RecordIsThisRuns``, whose arguments name it)."""
+        variant = _record(world, change, request.node.callspec.id, source="phase5")
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", phase5=variant))
+        assert refused.value.code not in (0, None, 3)
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            pytest.param(lambda d: d.update(synthetic_stand_in=True), id="a-dry-run-s"),
+            pytest.param(
+                lambda d: d["phase1_verdict"].update(sha256="e" * 64),
+                id="released-on-another-verdict",
+            ),
+            pytest.param(
+                lambda d: d["phase1_verdict"].update(git_commit="f" * 40), id="at-another-commit"
+            ),
+            pytest.param(
+                lambda d: d["provenance"]["import_manifest"].update(clean=False),
+                id="from-an-unclean-tree",
+            ),
+        ],
+    )
+    def test_a_real_run_refuses_a_record_that_is_not_its_own_before_reading(
+        self,
+        change: Callable[[dict[str, Any]], Any],
+        held: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        request: pytest.FixtureRequest,
+    ) -> None:
+        """Each change is made to the real record the real run's mirror reaches the archive with."""
+        monkeypatch.setattr(held, "admit_archive_run", held.hold)
+
+        def real_then(doc: dict[str, Any]) -> None:
+            _real(doc)
+            change(doc)
+
+        real = _record(world, _real, "real")
+        variant = _record(world, real_then, "real-" + request.node.callspec.id, source="phase5")
+        argv = _argv(
+            world, tmp_path / "out", "--real", "--phase1-verdict", "v", phase3=real, phase5=variant
+        )
+        with pytest.raises(SystemExit) as refused:
+            held.main(argv)
+        assert refused.value.code not in (0, None, 3)
+
+    def test_a_record_that_is_not_json_is_refused(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        bad = tmp_path / "phase5_record.json"
+        bad.write_text("not a record", encoding="utf-8")
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", phase5=bad))
+        assert refused.value.code not in (0, None, 3)
+
+    def test_fewer_than_one_worker_is_refused_before_reading(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def unread(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("a record was read")
+
+        monkeypatch.setattr(sr, "read_carrying_reading", unread)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", workers=0))
+        assert refused.value.code not in (0, None, 3)
+
+
 class TestTheHoldAndTheTree:
     """§11's hold (amendment 2026-11-29, eighth entry) and the run's own commit, at the entry."""
 
@@ -552,6 +744,7 @@ class TestTheHoldAndTheTree:
             raise AssertionError("the Phase-3 record was read before the hold")
 
         monkeypatch.setattr(sr, "read_carrying_reading", unread)
+        monkeypatch.setattr(sr, "read_phase5_carrier", unread)
         with pytest.raises(SystemExit) as refused:
             held.main(_argv(world, tmp_path / "out", "--real"))
         assert refused.value.code == held.ORDER_REFUSED == 3
@@ -567,7 +760,10 @@ class TestTheHoldAndTheTree:
 
         monkeypatch.setattr(held, "admit_archive_run", hold)
         real = _record(world, _real, "real-named")
-        argv = _argv(world, tmp_path / "out", "--real", "--phase1-verdict", "v1", phase3=real)
+        real5 = _record(world, _real, "real", source="phase5")
+        argv = _argv(
+            world, tmp_path / "out", "--real", "--phase1-verdict", "v1", phase3=real, phase5=real5
+        )
         with pytest.raises(_ReachedError):
             held.main(argv)
         assert seen == [(Path("v1"), False, "c" * 40)]
@@ -625,12 +821,28 @@ def prepared_once(
     monkeypatch.setattr(module, "start_state", lambda _driver: "c" * 40)
     monkeypatch.setattr(module, "admit_archive_run", lambda *a, **kw: dict(HOLD))
     module.real_record = _record(world, _real, "real-after")
+    module.real_record5 = _record(world, _real, "real-after", source="phase5")
     return module
 
 
+def _no_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A2's scan, which runs before A1 and is not what a test of A1's guards reads, left out."""
+    monkeypatch.setattr(sr, "sub_window_scan", lambda *a, **kw: (None, ()))
+
+
 class TestAfterTheArchiveIsRead:
-    def _argv(self, world: dict[str, Any], out: Path, phase3: Path) -> list[str]:
-        return _argv(world, out, "--real", "--phase1-verdict", "v", phase3=phase3)
+    def _argv(
+        self, world: dict[str, Any], out: Path, phase3: Path, phase5: Path | None = None
+    ) -> list[str]:
+        return _argv(
+            world,
+            out,
+            "--real",
+            "--phase1-verdict",
+            "v",
+            phase3=phase3,
+            phase5=phase5 or _record(world, _real, "real-after", source="phase5"),
+        )
 
     def test_a_real_run_whose_code_did_not_move_writes_its_record(
         self,
@@ -685,9 +897,270 @@ class TestAfterTheArchiveIsRead:
         assert refused.value.code not in (0, None, 3)
         assert not (out / sr.RECORD_FILE).exists()
 
+    def test_phase5_period_events_otherwise_than_the_blocks_write_no_record(
+        self,
+        prepared_once: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Refused before Phase 5's matches are drawn. Mirror: the end-to-end run, whose Phase-5
+        record names the rebuilt blocks' events."""
+
+        def other(d: dict[str, Any]) -> None:
+            _real(d)
+            d["period_events"].reverse()
+
+        def undrawn(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("Phase 5's matches were drawn")
+
+        monkeypatch.setattr(sr, "prepare_phase5", undrawn)
+        _no_scan(monkeypatch)
+        variant = _record(world, other, "period-reversed", source="phase5")
+        out = tmp_path / "out"
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(self._argv(world, out, prepared_once.real_record, variant))
+        assert refused.value.code not in (0, None, 3)
+        assert not (out / sr.RECORD_FILE).exists()
+
+    def test_phase5_events_otherwise_than_its_matches_write_no_record(
+        self,
+        prepared_once: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Refused once Phase 5's matches are drawn, before a window is read. Mirror: the
+        end-to-end run, whose Phase-5 record names the matches' events."""
+
+        def other(d: dict[str, Any]) -> None:
+            _real(d)
+            d["events"].reverse()
+
+        def unread(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("a window was read")
+
+        monkeypatch.setattr(sr, "_lagged_central", unread)
+        _no_scan(monkeypatch)
+        variant = _record(world, other, "events-reversed", source="phase5")
+        out = tmp_path / "out"
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(self._argv(world, out, prepared_once.real_record, variant))
+        assert refused.value.code not in (0, None, 3)
+        assert not (out / sr.RECORD_FILE).exists()
+
+
+# ------------------------------------------------------------------- A1's period half, gated
+
+
+@pytest.fixture
+def dry_once(e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The script, a dry run, with the end-to-end run's Phase-3 prepare and A2 scan standing in for
+    its own: neither is what these tests read, and the two are the run's slow steps."""
+    module = _job()
+    _configs(monkeypatch)
+    monkeypatch.setattr(module, "load_event_registry", lambda _: world["registry"])
+    monkeypatch.setattr(module, "prepare_phase3", lambda *a, **kw: e2e["prepared"])
+    monkeypatch.setattr(
+        sr, "sub_window_scan", lambda *a, **kw: (e2e["run"].scan, e2e["run"].scan_event_ids)
+    )
+    return module
+
+
+class TestThePeriodHalfRunsOnlyWherePhase5sPeriodReadingCarried:
+    """Through the script: the period half reads no tile unless the Phase-5 record's carrier is
+    the period reading, and records why. Mirror: the end-to-end run, on the dry record whose
+    period reading carried, whose period half ran."""
+
+    @pytest.mark.parametrize(
+        ("carrier", "why"),
+        [
+            pytest.param("central", sr.NOT_RUN_A1_PERIOD_CENTRAL_CARRIED, id="central-carried"),
+            pytest.param(None, sr.NOT_RUN_A1_PERIOD_NO_CARRIER, id="no-carrier"),
+        ],
+    )
+    def test_another_carrier_records_it_not_run_and_reads_no_tile(
+        self,
+        carrier: str | None,
+        why: str,
+        dry_once: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def unread(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("a period tile was read")
+
+        monkeypatch.setattr(sr, "lagged_period_triples", unread)
+        variant = _record(
+            world,
+            lambda d: d["primary"]["reading"].update(carrier=carrier),
+            f"carrier-{carrier}",
+            source="phase5",
+        )
+        out = tmp_path / "out"
+        assert dry_once.main(_argv(world, out, phase5=variant)) == 0
+        doc = json.loads((out / sr.RECORD_FILE).read_text(encoding="utf-8"))
+        assert doc["lagged_correlation_period"] == {"result": None, "not_run": why}
+        assert doc["phase5_record"]["carrier"] == carrier
+        assert doc["phase5_record"]["sha256"] == hashlib.sha256(variant.read_bytes()).hexdigest()
+        assert "lagged_correlation" in doc, "the central half is unchanged"
+
+    def test_no_phase5_record_records_it_not_run_and_reads_no_tile(
+        self, dry_once: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def unread(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("a period tile was read")
+
+        monkeypatch.setattr(sr, "lagged_period_triples", unread)
+        out = tmp_path / "out"
+        assert dry_once.main(_argv(world, out, given5=False)) == 0
+        doc = json.loads((out / sr.RECORD_FILE).read_text(encoding="utf-8"))
+        assert doc["lagged_correlation_period"] == {
+            "result": None,
+            "not_run": sr.NOT_RUN_A1_PERIOD_NO_PHASE5,
+        }
+        assert doc["phase5_record"] is None
+        assert "lagged_correlation" in doc, "the central half is unchanged"
+
+
+class _SpyPool(ProcessPoolExecutor):
+    """The pool, recording how it was made."""
+
+    made: ClassVar[list[dict[str, Any]]] = []
+
+    def __init__(self, *a: Any, **kw: Any) -> None:
+        _SpyPool.made.append(dict(kw))
+        super().__init__(*a, **kw)
+
+
+class TestTheWorkers:
+    def test_one_worker_and_two_write_byte_identical_records(
+        self, dry_once: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Oracle: the record's bytes, the import manifest fixed (it lists the modules this test
+        process happens to have imported, not what the run computed). Two workers spawn one pool,
+        once, with no task limit (a recycling pool hangs on Python 3.11)."""
+        monkeypatch.setattr(
+            verdict_module, "import_manifest", lambda: {"files": {}, "clean": False}
+        )
+        monkeypatch.setattr(sr, "ProcessPoolExecutor", _SpyPool)
+        _SpyPool.made.clear()
+        written = []
+        for workers in (1, 2):
+            out = tmp_path / f"w{workers}"
+            assert dry_once.main(_argv(world, out, workers=workers)) == 0
+            written.append((out / sr.RECORD_FILE).read_bytes())
+        assert len(_SpyPool.made) == 1 and _SpyPool.made[0]["max_workers"] == 2
+        assert "max_tasks_per_child" not in _SpyPool.made[0]
+        assert json.loads(written[0])["lagged_correlation_period"]["result"] is not None
+        assert written[0] == written[1]
+
+
+class TestThePeriodHalfRead:
+    def _tiles(self, blocks: Any) -> list[list[list[datetime]]]:
+        """§5.3's schedules written out: each block's kept tile starts, then the same moved by
+        each of its five shadow weeks, seven days a week."""
+        out = []
+        for starts, weeks, keep in zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True):
+            kept = [t for t, k in zip(starts, keep, strict=True) if k]
+            out.append([kept, *([t + timedelta(days=7 * k) for t in kept] for k in weeks)])
+        return out
+
+    def _by_hand(self, archive: Path, blocks: Any) -> tuple[Any, Any, list[int]]:
+        """Each tile's triple :func:`lag_augmented_triple` at Phase 5's draws on the window Phase 5
+        reads there, at the tiles written out, and the means ``Σ_b √n_b m_b / Σ_b √n_b``."""
+        source = p5.window_source(archive)
+        triples = [
+            np.stack(
+                [
+                    np.stack([lag_augmented_triple(source(t, 900), null_draws=30) for t in tiles])
+                    for tiles in schedules
+                ]
+            )
+            for schedules in self._tiles(blocks)
+        ]
+        n = [t.shape[1] for t in triples]
+        root = np.sqrt(np.asarray(n, dtype=np.float64))
+        event = sum(r * t[0].mean(axis=0) for r, t in zip(root, triples, strict=True)) / root.sum()
+        shadow = (
+            sum(r * t[1:].mean(axis=(0, 1)) for r, t in zip(root, triples, strict=True))
+            / root.sum()
+        )
+        return event, shadow, n
+
+    def _agree(self, got: dict[str, Any], event: Any, shadow: Any) -> None:
+        for k, summary in enumerate(got["summaries"]):
+            assert summary["event_mean"] == pytest.approx(float(event[k]), rel=1e-12)
+            assert summary["shadow_mean"] == pytest.approx(float(shadow[k]), rel=1e-12)
+            assert summary["difference"] == pytest.approx(float(event[k] - shadow[k]), rel=1e-9)
+
+    def test_the_end_to_end_run_s_is_the_lag_augmented_triple_on_each_tile(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        """Oracle: the blocks built apart from Phase 3's prepare, read by hand (:meth:`_by_hand`).
+        Every block here holds one tile, so the weights are equal; the next test's are not."""
+        blocks = world["blocks"]
+        assert tuple(blocks.event_ids) == e2e["prepared"].period.event_ids
+        event, shadow, n = self._by_hand(world["archive"], blocks)
+        got = e2e["doc"]["lagged_correlation_period"]["result"]
+        assert got["event_ids"] == list(blocks.event_ids)
+        assert got["n_tiles"] == n and got["n_blocks"] == len(n) == 14
+        assert got["null_draws"] == 30
+        self._agree(got, event, shadow)
+
+    def test_blocks_of_unequal_tile_counts_weigh_each_tile_by_its_block_s_count(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        """Oracle: :meth:`_by_hand`, on the archive's blocks lengthened to one, two and three tiles
+        (a middle tile dropped from each three), read over two workers."""
+        base = world["blocks"]
+        starts, kept = [], []
+        for b, (first,) in enumerate(base.tile_starts):
+            length = 1 + b % 3
+            starts.append(tuple(first + timedelta(seconds=900 * i) for i in range(length)))
+            kept.append(np.asarray([True, False, True] if length == 3 else [True] * length))
+        blocks = replace(base, tile_starts=tuple(starts), kept=tuple(kept))
+        reading = sr.lagged_period(
+            world["archive"], blocks, phase5=e2e["run"].phase5, config=CONFIG5, workers=2
+        )
+        assert reading.result is not None, reading.not_run
+        event, shadow, n = self._by_hand(world["archive"], blocks)
+        assert set(n) == {1, 2} and list(reading.result.n_tiles) == n
+        self._agree(json.loads(json.dumps(asdict(reading.result))), event, shadow)
+
+    def test_its_tiles_are_the_seconds_phase_5s_period_triples_reads(
+        self, e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Oracle: Phase 5's own ``period_triples`` on the same blocks, its window source spied."""
+        blocks = e2e["prepared"].period
+        source = p5.window_source(world["archive"])
+        read5: list[tuple[datetime, int]] = []
+        read_a1: list[tuple[datetime, int]] = []
+
+        def spying(into: list[tuple[datetime, int]]) -> Callable[[datetime, int], Window]:
+            def window_of(start: datetime, seconds: int) -> Window:
+                into.append((start, seconds))
+                return source(start, seconds)
+
+            return window_of
+
+        period_triples(
+            None, blocks, null_draws=None, exploratory_reason=REASON, window_of=spying(read5)
+        )
+        monkeypatch.setattr(sr, "window_source", lambda _dir: spying(read_a1))
+        sr.lagged_period_triples(world["archive"], blocks, null_draws=None, workers=1)
+        assert read_a1 == read5 and read5
+        expected = [
+            (t, 900) for block in self._tiles(world["blocks"]) for tiles in block for t in tiles
+        ]
+        assert read5 == expected
+
 
 class TestA1sRefusal:
-    def _lagged(self, e2e: dict[str, Any], world: dict[str, Any]) -> sr.LaggedReading:
+    def _lagged(
+        self, e2e: dict[str, Any], world: dict[str, Any], config: p5.Phase5Config = CONFIG5
+    ) -> sr.LaggedReading:
         return sr.lagged_correlation(
             world["archive"],
             world["registry"],
@@ -695,7 +1168,8 @@ class TestA1sRefusal:
             index=world["index"],
             first_day=FIRST,
             last_day=LAST,
-            config=CONFIG5,
+            config=config,
+            phase5=e2e["run"].phase5,
         )
 
     def test_a_window_the_construction_refuses_is_recorded_not_run_with_the_refusal(
@@ -727,15 +1201,56 @@ class TestA1sRefusal:
         with pytest.raises(ProtocolViolationError):
             self._lagged(e2e, world)
 
-
-class TestTheWindowRulesBuilt:
-    """Only the central windows are built for A1 and A2 (both FORKs open): another value is
-    refused before a window is read, not silently read as the central."""
-
-    def test_a1_under_another_rule_is_refused(
+    def test_a_period_tile_the_construction_refuses_is_recorded_not_run_with_the_refusal(
         self, e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(sr, "A1_WINDOWS", "carrying")
+        """Mirror: the end-to-end run, whose period half ran."""
+        assert e2e["run"].lagged.period.not_run is None
+        monkeypatch.setattr(sr, "run_lagged_correlation", lambda *a, **kw: e2e["run"].lagged.result)
+
+        def refused(*a: Any, **kw: Any) -> Any:
+            raise ValueError("egg 2 has no valid second on a lag-shifted span")
+
+        monkeypatch.setattr(sr, "lag_augmented_triple", refused)
+        reading = self._lagged(e2e, world)
+        assert reading.result == e2e["run"].lagged.result
+        assert reading.period.result is None
+        assert "egg 2 has no valid second" in str(reading.period.not_run)
+        body = sr.supplementaries_body(
+            replace(e2e["run"], lagged=reading), config=CONFIG, phase5_config=CONFIG5
+        )
+        assert body["lagged_correlation_period"] == {
+            "result": None,
+            "not_run": reading.period.not_run,
+        }
+
+    def test_too_few_draws_for_the_period_half_is_a_protocol_violation_raised(
+        self, e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Phase 5's 30 draws a tile with no exploratory reason: the period half's own check
+        raises before any tile, the central half standing in, so no other check reaches it."""
+        monkeypatch.setattr(sr, "run_lagged_correlation", lambda *a, **kw: e2e["run"].lagged.result)
+        monkeypatch.setattr(sr, "prepare_phase5", lambda *a, **kw: e2e["prepared5"])
+        with pytest.raises(ProtocolViolationError):
+            self._lagged(e2e, world, replace(CONFIG5, exploratory_reason=None))
+
+
+class TestTheWindowRulesBuilt:
+    """A1 reads both window sets (the owner's decision of 2026-12-05) and A2 the central windows:
+    another value is refused before a window is read, not silently read as the built one."""
+
+    def test_a1_reads_both_window_sets(self) -> None:
+        assert sr.A1_WINDOWS == "both"
+
+    @pytest.mark.parametrize("rule", ["central", "carrying"])
+    def test_a1_under_another_rule_is_refused(
+        self,
+        rule: str,
+        e2e: dict[str, Any],
+        world: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(sr, "A1_WINDOWS", rule)
 
         def unread(*a: Any, **kw: Any) -> Any:
             raise AssertionError("Phase 5's matches were drawn")
@@ -821,5 +1336,11 @@ def test_the_job_carries_the_post_lock_guards() -> None:
     assert ': "${PHASE1_VERDICT:?set PHASE1_VERDICT' in code
     assert ': "${PHASE3_RECORD:?set PHASE3_RECORD' in code
     assert '--phase3-record "$PHASE3_RECORD"' in code
+    assert ': "${PHASE5_RECORD:?set PHASE5_RECORD' in code
+    assert '--phase5-record "$PHASE5_RECORD"' in code
+    # A1's period half over eight workers, one pool (the owner's decision of 2026-12-05).
+    text = job.read_text(encoding="utf-8")
+    assert "#PBS -l select=1:ncpus=8:" in text and "#PBS -l walltime=168:00:00" in text
+    assert '--workers "$NCPUS"' in code
     assert 'KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT")' in code
     assert "KIND_ARGS=(--synthetic-stand-in)" in code and '"${KIND_ARGS[@]}"' in code

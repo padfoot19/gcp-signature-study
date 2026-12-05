@@ -10,6 +10,10 @@ Oracles, named per test:
 - **A planted lagged coupling** (synthetic, its lag and size known) for what the analysis is for:
   coupling at a lag M_b cannot see.
 - **The real document** for the lag set (``docs/testing_instructions.md`` §2.8).
+- **The period half's weighted means written out**: a tile of block b weighs ``n_b ** −½``, so
+  each mean is ``Σ_b √n_b m_b / Σ_b √n_b`` over the blocks' own means ``m_b`` (Phase 5's period
+  statistic's ``mean_x`` and ``mean_y``, :func:`gcpsig.supervised.period_rule.group_statistics`),
+  on blocks built so the tile-weighted, the plain tile and the block-equal means all differ.
 """
 
 from __future__ import annotations
@@ -32,12 +36,14 @@ from gcpsig.network.lagged import (
     lag_augmented_triple,
     lagged_null_moments,
     lagged_null_seed,
+    lagged_period_reading,
     run_lagged_correlation,
 )
 from gcpsig.network.phase5 import NULL_DRAWS, SUMMARY_NAMES, registered_triple, window_null_seed
 from gcpsig.network.statistics import correlation_matrix
 from gcpsig.paths.transforms import z_score
 from gcpsig.paths.window import Window
+from gcpsig.supervised import period_rule as pr
 
 _PREREG = Path(__file__).resolve().parents[2] / "docs" / "pre_registration.md"
 _T0 = datetime(2001, 1, 1, tzinfo=timezone.utc)
@@ -311,3 +317,131 @@ class TestTheRun:
     def test_an_empty_arm_is_refused(self) -> None:
         with pytest.raises(ValueError):
             run_lagged_correlation([], [_null(2)], null_draws=None, exploratory_reason=_REASON)
+
+
+def _blocks(
+    event: tuple[float, float], shadows: tuple[float, float]
+) -> list[npt.NDArray[np.float64]]:
+    """Two blocks, of one tile and of four, every tile of a schedule holding one value.
+
+    Block 0's event tiles hold ``event[0]`` and its shadows ``shadows[0]``; block 1's ``event[1]``
+    and ``shadows[1]``. Each coordinate of the triple holds the same value times 1, 2 and −3, so a
+    summary read from the wrong coordinate differs.
+    """
+    out = []
+    for n, e, sh in ((1, event[0], shadows[0]), (4, event[1], shadows[1])):
+        values = np.array([e, sh, sh, sh, sh, sh], dtype=np.float64)
+        out.append(values[:, None, None] * np.ones((6, n, 1)) * np.array([1.0, 2.0, -3.0]))
+    return out
+
+
+class TestThePeriodHalf:
+    """§7.8-A1 on Phase 5's period tiles (the owner's decision of 2026-12-05): each summary's
+    event-schedule and shadow means, a tile weighing its block's tile count to −½ as Phase 5's
+    period statistic weighs it, and no p."""
+
+    def test_a_tile_weighs_its_block_s_count_to_minus_a_half(self) -> None:
+        """Oracle: ``Σ_b √n_b m_b / Σ_b √n_b`` written out. Event tiles hold 1 in the one-tile
+        block and 0 in the four-tile one: (√1·1 + √4·0)/(√1 + √4) = 1/3, where every tile equal
+        would read 1/5 and every block equal 1/2."""
+        result = lagged_period_reading(
+            _blocks(event=(1.0, 0.0), shadows=(0.0, 0.0)), event_ids=(7, 9), null_draws=1_000
+        )
+        names = [s.name for s in result.summaries]
+        assert names == list(SUMMARY_NAMES)
+        for summary, scale in zip(result.summaries, (1.0, 2.0, -3.0), strict=True):
+            assert summary.event_mean == pytest.approx(scale / 3.0, rel=1e-15)
+            assert summary.shadow_mean == 0.0
+            assert summary.difference == pytest.approx(scale / 3.0, rel=1e-15)
+
+    def test_the_shadow_mean_reads_every_shadow_schedule_of_every_block(self) -> None:
+        """Oracle: the same weights over the five shadow schedules, each holding the block's
+        shadow value: (√1·2 + √4·5)/(√1 + √4) = 4; the difference is event less shadow."""
+        result = lagged_period_reading(
+            _blocks(event=(0.5, 0.5), shadows=(2.0, 5.0)), event_ids=(7, 9), null_draws=1_000
+        )
+        first = result.summaries[0]
+        assert first.event_mean == pytest.approx(0.5, rel=1e-15)
+        assert first.shadow_mean == pytest.approx(4.0, rel=1e-15)
+        assert first.difference == pytest.approx(-3.5, rel=1e-15)
+
+    def test_each_shadow_schedule_counts_and_the_event_schedule_is_the_first(self) -> None:
+        """Oracle: one shadow schedule moved alone moves the shadow mean by a fifth of its move,
+        and the event mean not at all; a move to the event schedule moves only the event mean."""
+        base = _blocks(event=(0.0, 0.0), shadows=(0.0, 0.0))
+        for j in range(1, 6):
+            moved = [b.copy() for b in base]
+            moved[0][j] += 5.0  # the one-tile block's shadow j, every coordinate
+            got = lagged_period_reading(moved, event_ids=(7, 9), null_draws=1_000).summaries[0]
+            assert got.event_mean == 0.0
+            assert got.shadow_mean == pytest.approx(5.0 / 5.0 / 3.0, rel=1e-15)
+        moved = [b.copy() for b in base]
+        moved[1][0] += 3.0
+        got = lagged_period_reading(moved, event_ids=(7, 9), null_draws=1_000).summaries[0]
+        assert got.event_mean == pytest.approx(2.0, rel=1e-15) and got.shadow_mean == 0.0
+
+    @pytest.mark.parametrize(("power", "expected"), [(0.0, 1.0 / 5.0), (-1.0, 1.0 / 2.0)])
+    def test_the_weight_is_the_period_rule_s_constant_read_at_call_time(
+        self, monkeypatch: pytest.MonkeyPatch, power: float, expected: float
+    ) -> None:
+        """The power is :data:`gcpsig.supervised.period_rule.TILE_WEIGHT_POWER`, not a copy: set to 0
+        every tile weighs the same (1/5), set to −1 every block does (1/2)."""
+        monkeypatch.setattr(pr, "TILE_WEIGHT_POWER", power)
+        result = lagged_period_reading(
+            _blocks(event=(1.0, 0.0), shadows=(0.0, 0.0)), event_ids=(7, 9), null_draws=1_000
+        )
+        assert result.summaries[0].event_mean == pytest.approx(expected, rel=1e-15)
+
+    def test_it_records_the_blocks_their_tiles_and_the_draws_and_no_p(self) -> None:
+        result = lagged_period_reading(
+            _blocks(event=(1.0, 0.0), shadows=(0.0, 0.0)), event_ids=(7, 9), null_draws=40
+        )
+        assert (result.event_ids, result.n_blocks, result.n_tiles) == ((7, 9), 2, (1, 4))
+        assert result.null_draws == 40 and result.lags_seconds == LAGS_SECONDS
+        assert result.maximum == lagged.LAG_MAXIMUM
+        assert not any("p" == f or f.startswith("p_") for f in result.__dataclass_fields__)
+
+    def test_it_reads_lag_augmented_triples_as_the_tiles_give_them(self) -> None:
+        """Oracle: the means of :func:`lag_augmented_triple` on real windows, weighted by hand: a
+        block of one tile and a block of two, six schedules each."""
+        windows = [[_null(10 * b + j) for j in range(6 * n)] for b, n in enumerate((1, 2))]
+        triples = [
+            np.stack(
+                [
+                    np.stack(
+                        [lag_augmented_triple(w, null_draws=None) for w in ws[j * n : (j + 1) * n]]
+                    )
+                    for j in range(6)
+                ]
+            )
+            for ws, n in zip(windows, (1, 2), strict=True)
+        ]
+        got = lagged_period_reading(triples, event_ids=(1, 2), null_draws=None)
+        root = np.sqrt([1.0, 2.0])
+        means = np.stack([t.mean(axis=1) for t in triples])  # (blocks, 6, 3)
+        event = (root[:, None] * means[:, 0]).sum(axis=0) / root.sum()
+        shadow = (root[:, None] * means[:, 1:].mean(axis=1)).sum(axis=0) / root.sum()
+        for k, summary in enumerate(got.summaries):
+            assert summary.event_mean == pytest.approx(float(event[k]), rel=1e-12)
+            assert summary.shadow_mean == pytest.approx(float(shadow[k]), rel=1e-12)
+
+    @pytest.mark.parametrize(
+        "blocks",
+        [
+            pytest.param([], id="no-block"),
+            pytest.param([np.zeros((5, 1, 3))], id="five-schedules"),
+            pytest.param([np.zeros((6, 0, 3))], id="no-tile"),
+            pytest.param([np.zeros((6, 1, 2))], id="a-pair-not-a-triple"),
+        ],
+    )
+    def test_a_block_that_is_not_six_schedules_of_triples_is_refused(
+        self, blocks: list[npt.NDArray[np.float64]]
+    ) -> None:
+        with pytest.raises(ValueError):
+            lagged_period_reading(blocks, event_ids=tuple(range(len(blocks))), null_draws=None)
+
+    def test_events_that_are_not_one_a_block_are_refused(self) -> None:
+        with pytest.raises(ValueError):
+            lagged_period_reading(
+                _blocks(event=(1.0, 0.0), shadows=(0.0, 0.0)), event_ids=(7,), null_draws=None
+            )

@@ -13,7 +13,8 @@ both from the archive, for :func:`gcpsig.network.phase5.run_phase5` and
   :meth:`CentralWindows.shortfall_reason` is §6.7's flag, declared exactly when one did.
 - :func:`period_triples` builds each block's ``(6, kept tiles, 3)`` M_b triples, each tile read
   against its own null (amendment 2026-11-27), the event's schedule first, its shadows in their
-  weeks' order.
+  weeks' order. Its tiles are :func:`block_tile_starts`' and are read by :func:`block_triples`,
+  which §7.8-A1's period half reads its tiles through too.
 
 The windows are held whole for the central reading, as :func:`run_phase5` reads them; the tiles
 are read one at a time and only their triples kept.
@@ -27,8 +28,9 @@ References
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -128,6 +130,50 @@ def central_windows(
     )
 
 
+def block_tile_starts(
+    starts: Sequence[datetime], weeks: Sequence[int], keep: npt.NDArray[np.bool_]
+) -> tuple[tuple[datetime, ...], ...]:
+    """Return one block's kept tile starts, schedule by schedule: the event's, then its shadows'.
+
+    The period rule's tiles (:func:`gcpsig.supervised.phase3.period.prepare_period_blocks`): the
+    event's schedule ``starts``, then the schedule moved by each of ``weeks`` in their order
+    (:func:`gcpsig.supervised.period_rule.moved`), each read at the kept positions ``keep``. Phase
+    5's period reading (:func:`period_triples`) and §7.8-A1's period half
+    (:func:`gcpsig.supervised.supplementaries_run.lagged_period_triples`) both read their tiles
+    from here, so the two read the same seconds.
+
+    Raises
+    ------
+    ValueError
+        If ``keep`` is not one flag a position of the schedule.
+    """
+    schedules = [tuple(starts), *(pr.moved(starts, k) for k in weeks)]
+    return tuple(
+        tuple(t for t, kept in zip(schedule, keep, strict=True) if kept) for schedule in schedules
+    )
+
+
+def block_triples(
+    window_of: WindowSource,
+    tiles: Sequence[Sequence[datetime]],
+    triple: Callable[[Window], npt.NDArray[np.float64]],
+) -> npt.NDArray[np.float64]:
+    """Return one block's ``(schedules, kept tiles, 3)`` triples, one tile's window held at a time.
+
+    ``tiles`` is :func:`block_tile_starts`'s; each tile's window is built from ``window_of`` at
+    :data:`gcpsig.supervised.period_rule.TILE_SECONDS`, read by ``triple``, and dropped before the
+    next is built, so only the triples are kept.
+
+    Raises
+    ------
+    ValueError
+        If a schedule holds no tile, or as ``triple`` raises on a window.
+    """
+    return np.stack(
+        [np.stack([triple(window_of(t, pr.TILE_SECONDS)) for t in schedule]) for schedule in tiles]
+    )
+
+
 def period_triples(
     processed_dir: Path | str | None,
     blocks: PeriodBlocks,
@@ -141,10 +187,10 @@ def period_triples(
     """Return each block's ``(6, kept tiles, 3)`` tile triples, read from the archive.
 
     The tiles are the period rule's: each block's kept positions on the event's schedule and its
-    five shadows (``blocks``, from :func:`gcpsig.supervised.phase3.period.prepare_period_blocks`),
-    so the two readings of the period rule read the same seconds. ``null_draws`` and
-    ``null_table`` are §6.7's (:func:`gcpsig.network.period.tile_triple`); ``window_of`` is where
-    the trials come from in place of ``processed_dir``.
+    five shadows (``blocks``, from :func:`gcpsig.supervised.phase3.period.prepare_period_blocks`;
+    :func:`block_tile_starts`), so the two readings of the period rule read the same seconds.
+    ``null_draws`` and ``null_table`` are §6.7's (:func:`gcpsig.network.period.tile_triple`);
+    ``window_of`` is where the trials come from in place of ``processed_dir``.
 
     Raises
     ------
@@ -155,26 +201,16 @@ def period_triples(
         two active eggs.
     """
     window = _source(processed_dir, excluded_eggs, window_of)
-    out: list[npt.NDArray[np.float64]] = []
-    for starts, weeks, keep in zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True):
-        schedules = [starts, *(pr.moved(starts, k) for k in weeks)]
-        out.append(
-            np.stack(
-                [
-                    np.stack(
-                        [
-                            tile_triple(
-                                window(t, pr.TILE_SECONDS),
-                                null_draws=null_draws,
-                                exploratory_reason=exploratory_reason,
-                                null_table=null_table,
-                            )
-                            for t, kept in zip(schedule, keep, strict=True)
-                            if kept
-                        ]
-                    )
-                    for schedule in schedules
-                ]
-            )
+
+    def triple(tile: Window) -> npt.NDArray[np.float64]:
+        return tile_triple(
+            tile,
+            null_draws=null_draws,
+            exploratory_reason=exploratory_reason,
+            null_table=null_table,
         )
-    return out
+
+    return [
+        block_triples(window, block_tile_starts(starts, weeks, keep), triple)
+        for starts, weeks, keep in zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True)
+    ]

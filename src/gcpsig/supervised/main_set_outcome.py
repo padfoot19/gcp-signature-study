@@ -68,8 +68,12 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   commit, released on the Phase-1 verdict given here, tied to R, its span the main set, its
   registry the pinned snapshot, its two configurations K's), and tied to the other inputs: the
   Phase-3 record it read the carrying rule from is the one given here, by sha256, and A1's events
-  are the Phase-5 record's (:func:`supplementaries_tie_failures`). A1, A2 and C1 then enter the
-  ledger from it, and each supplementary it did not run is listed with its reason.
+  are the Phase-5 record's (:func:`supplementaries_tie_failures`). A1's period half (the owner's
+  decision of 2026-12-05) ran only where Phase 5's period reading carried: the Phase-5 record it
+  read its carrier from is the one given here, by sha256, and its blocks are that record's
+  period-rule events; a period half run when the central reading carried is refused, and one not
+  run states why, which is reported. A1's two halves, A2 and C1 then enter the ledger from it, and
+  each supplementary it did not run is listed with its reason.
 
 What it does not do
 -------------------
@@ -124,7 +128,12 @@ from gcpsig.controls.phase4_run import (
 )
 from gcpsig.eventset.plan import LOCKED_DURATIONS
 from gcpsig.mmd.bootstrap import interval_above_zero
-from gcpsig.network.lagged import LaggedCorrelationResult, SummaryComparison
+from gcpsig.network.lagged import (
+    LaggedCorrelationResult,
+    LaggedPeriodResult,
+    ShadowComparison,
+    SummaryComparison,
+)
 from gcpsig.network.phase5_run import INTERVAL_P, Phase5Config
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, SUBPATH_TAU_ROBUSTNESS
 from gcpsig.paths.signature import LOCKED_DEPTHS
@@ -212,8 +221,9 @@ NOT_RUN_BATTERY_LEDGER: Final[str] = (
 #: Why §7.8's five supplementaries are not run when no supplementaries' record is given.
 NOT_RUN_SUPPLEMENTARIES: Final[str] = (
     "Not run: no supplementaries' record was given (scripts/study1_supplementaries_run.py). A1, A2 "
-    "and C1 read contrasts rebuilt from the cleaned archive (Phase 5's central windows; Test A's "
-    "central windows and matched baselines; the carrying rule's contrast), which only that run "
+    "and C1 read contrasts rebuilt from the cleaned archive (Phase 5's central windows, and its "
+    "period tiles where its period reading carried; Test A's central windows and matched "
+    "baselines; the carrying rule's contrast), which only that run "
     "rebuilds, and the Phase-3 record saves none of them. C2 needs a valence coding and B1 §6.9.8's "
     "origin coding, neither of which exists."
 )
@@ -1512,6 +1522,13 @@ class SupplementariesReading:
     per_event_distribution: PerEventContributions | None
     #: Every supplementary the record did not run, with its reason.
     not_run: dict[str, str]
+    #: The Phase-5 record A1's period half read its carrier from, by sha256, and that carrier;
+    #: both ``None`` where the run was given no Phase-5 record.
+    phase5_record_sha256: str | None
+    phase5_carrier: str | None
+    #: A1's period half, or why it was not run: exactly one is set.
+    lagged_correlation_period: LaggedPeriodResult | None
+    lagged_period_not_run: str | None
 
 
 def _block(value: object, keys: Sequence[str], where: str) -> Mapping[str, Any]:
@@ -1582,6 +1599,67 @@ def _lagged_block(value: object) -> tuple[LaggedCorrelationResult, tuple[int, ..
             f"A1 names {block['n_baselines']!r} baselines and read {result.n_baseline_windows}"
         )
     return result, event_ids
+
+
+def _phase5_read_block(value: object) -> tuple[str | None, str | None]:
+    """Return the Phase-5 record's sha256 and carrier as the run read them; ``None`` twice if none."""
+    if value is None:
+        return None, None
+    block = _block(
+        value, ("carrier", "event_ids", "period_event_ids", "path", "sha256"), "phase5_record"
+    )
+    sha = block["sha256"]
+    if not isinstance(sha, str) or not _SHA256.fullmatch(sha):
+        raise ValueError(f"the Phase-5 record read is named by no sha256: {sha!r}")
+    carrier = block["carrier"]
+    if carrier not in (None, "central", "period"):
+        raise ValueError(f"the Phase-5 record's carrier {carrier!r} is neither rule")
+    _ids(block["event_ids"], "the Phase-5 record's events")
+    _ids(block["period_event_ids"], "the Phase-5 record's period-rule events")
+    return sha, carrier
+
+
+def _lagged_period_block(value: object) -> tuple[LaggedPeriodResult | None, str | None]:
+    """Return A1's period half or why it was not run, exactly one of the two."""
+    block = _block(value, ("result", "not_run"), "lagged_correlation_period")
+    raw, why = block["result"], block["not_run"]
+    if (raw is None) == (why is None):
+        raise ValueError(
+            "A1's period half is either a result or a reason it was not run, exactly one"
+        )
+    if raw is None:
+        if not isinstance(why, str) or not why.strip():
+            raise ValueError(f"A1's period half is not run with no reason: {why!r}")
+        return None, why
+    r = _block(raw, _names(LaggedPeriodResult), "lagged_correlation_period.result")
+    summaries = []
+    for i, entry in enumerate(r["summaries"]):
+        s = _block(entry, _names(ShadowComparison), f"lagged_correlation_period.summaries[{i}]")
+        summaries.append(
+            ShadowComparison(
+                name=str(s["name"]),
+                event_mean=_real(s["event_mean"], "a period summary's event mean"),
+                shadow_mean=_real(s["shadow_mean"], "a period summary's shadow mean"),
+                difference=_real(s["difference"], "a period summary's difference"),
+            )
+        )
+    result = LaggedPeriodResult(
+        lags_seconds=_ints(r["lags_seconds"], "the period half's lags"),
+        summaries=tuple(summaries),
+        event_ids=_ids(r["event_ids"], "A1's period blocks' events"),
+        n_blocks=_count(r["n_blocks"]),
+        n_tiles=_ints(r["n_tiles"], "the period blocks' tile counts"),
+        null_draws=None if r["null_draws"] is None else _count(r["null_draws"]),
+        maximum=str(r["maximum"]),
+    )
+    if not (len(result.event_ids) == len(result.n_tiles) == result.n_blocks >= 1):
+        raise ValueError(
+            f"A1's period half names {len(result.event_ids)} events and {len(result.n_tiles)} tile "
+            f"counts for {result.n_blocks} blocks"
+        )
+    if any(n < 1 for n in result.n_tiles):
+        raise ValueError(f"a period block holds no tile: {list(result.n_tiles)!r}")
+    return result, None
 
 
 def _scan_block(value: object) -> SubWindowScanResult:
@@ -1661,6 +1739,10 @@ def _parse_supplementaries(doc: Mapping[str, Any]) -> SupplementariesReading:
     if not isinstance(phase3["sha256"], str) or not _SHA256.fullmatch(phase3["sha256"]):
         raise ValueError(f"the Phase-3 record read is named by no sha256: {phase3['sha256']!r}")
     lagged = None if "lagged_correlation" in not_run else _lagged_block(doc["lagged_correlation"])
+    phase5_sha, phase5_carrier = _phase5_read_block(doc["phase5_record"])
+    period, period_not_run = _lagged_period_block(doc["lagged_correlation_period"])
+    if period is not None and phase5_sha is None:
+        raise ValueError("A1's period half ran, but the run read no Phase-5 record")
     seen = doc.get("phase1_verdict") or {}
     return SupplementariesReading(
         commit=str(seen.get("git_commit")),
@@ -1680,6 +1762,10 @@ def _parse_supplementaries(doc: Mapping[str, Any]) -> SupplementariesReading:
             else _per_event_block(doc["per_event_distribution"])
         ),
         not_run={str(k): str(v) for k, v in not_run.items()},
+        phase5_record_sha256=phase5_sha,
+        phase5_carrier=phase5_carrier,
+        lagged_correlation_period=period,
+        lagged_period_not_run=period_not_run,
     )
 
 
@@ -1695,7 +1781,7 @@ def supplementaries_record_failures(
     - its **span** is the main set, and its **registry** the pinned snapshot, as Phase 3's;
     - its **form** is this version's: every supplementary run or listed not run with a reason,
       once, each run one's result readable;
-    - A1, where run, drew **§6.7's count** of null draws a window, K's.
+    - A1, where run, drew **§6.7's count** of null draws a window, K's, in each half.
 
     Its ties to the other inputs are :func:`supplementaries_tie_failures`'.
     """
@@ -1728,6 +1814,12 @@ def supplementaries_record_failures(
         failures.append(
             f"A1 drew {lagged.null_draws} null draws a window, not §6.7's {phase5_config.null_draws}"
         )
+    period = parsed.lagged_correlation_period
+    if period is not None and period.null_draws != phase5_config.null_draws:
+        failures.append(
+            f"A1's period half drew {period.null_draws} null draws a tile, not §6.7's "
+            f"{phase5_config.null_draws}"
+        )
     return failures
 
 
@@ -1755,6 +1847,9 @@ def supplementaries_tie_failures(
     phase3_carrier: str,
     phase3_carrying_half: str | None,
     phase5_event_ids: Sequence[int],
+    phase5_sha256: str,
+    phase5_carrier: str,
+    phase5_period_event_ids: Sequence[int],
 ) -> list[str]:
     """Return why the supplementaries' record is not tied to the Phase-3 and Phase-5 records given.
 
@@ -1762,7 +1857,14 @@ def supplementaries_tie_failures(
       the rule and half that record states (``phase3_carrying_half`` is ``None`` where its period
       rule has no event, and is then not compared); C1 decomposes that reading;
     - A1 read **the Phase-5 record's events**, in its order: Phase 5's matches on the same span,
-      registry and stream, so its windows are the ones the reported Phase 5 read.
+      registry and stream, so its windows are the ones the reported Phase 5 read;
+    - A1's period half read its carrier from **the Phase-5 record given here**, by its sha256,
+      where it read one, and that record's carrier;
+    - A1's period half **ran only where Phase 5's period reading carried**: one run when the
+      central reading carried is refused; one not run when the period reading carried is read with
+      the reason the record states (the record's form requires one,
+      :func:`supplementaries_record_failures`);
+    - where it ran, its blocks are **the Phase-5 record's period-rule events**, in block order.
     """
     failures = []
     if reading.phase3_record_sha256 != phase3_sha256:
@@ -1791,6 +1893,25 @@ def supplementaries_tie_failures(
             "A1 read other events than the Phase-5 record's: its matches on the same span, "
             "registry and stream would be Phase 5's"
         )
+    if reading.phase5_record_sha256 is not None and (
+        reading.phase5_record_sha256 != phase5_sha256 or reading.phase5_carrier != phase5_carrier
+    ):
+        failures.append(
+            f"A1's period half read the {reading.phase5_carrier} carrier from the Phase-5 record "
+            f"{reading.phase5_record_sha256}, not the {phase5_carrier} carrier of the one given "
+            f"({phase5_sha256})"
+        )
+    period = reading.lagged_correlation_period
+    if period is not None and phase5_carrier != "period":
+        failures.append(
+            f"A1's period half ran, but Phase 5's {phase5_carrier} reading carried: it runs only "
+            "where the period reading carries (docs/preregistration_design_notes.md 2026-12-05, "
+            "item 1)"
+        )
+    if period is not None and period.event_ids != tuple(phase5_period_event_ids):
+        failures.append(
+            "A1's period half read other blocks than the Phase-5 record's period-rule events"
+        )
     return failures
 
 
@@ -1813,6 +1934,17 @@ def supplementaries_report(reading: SupplementariesReading | None) -> dict[str, 
     }
     if reading.lagged_correlation is not None:
         out["lagged_correlation"] = _plain(asdict(reading.lagged_correlation))
+    # A1's period half, beside its central half: the reading Phase 5's carrier decided, and why it
+    # was not run where it was not.
+    out["lagged_correlation_period"] = {
+        "phase5_carrier": reading.phase5_carrier,
+        "result": (
+            None
+            if reading.lagged_correlation_period is None
+            else _plain(asdict(reading.lagged_correlation_period))
+        ),
+        "not_run": reading.lagged_period_not_run,
+    }
     if reading.sub_window_scan is not None:
         out["sub_window_scan"] = _plain(asdict(reading.sub_window_scan))
     if reading.per_event_distribution is not None:
@@ -1824,7 +1956,7 @@ def supplementaries_report(reading: SupplementariesReading | None) -> dict[str, 
 
 
 def _supplementaries_of(
-    inputs: MainSetInputs, phase3: Phase3RecordReading
+    inputs: MainSetInputs, phase3: Phase3RecordReading, phase5: Phase5RecordReading
 ) -> SupplementariesReading | None:
     """Read and tie the supplementaries' record given, or ``None`` where none is.
 
@@ -1852,6 +1984,9 @@ def _supplementaries_of(
         phase3_carrier=phase3.carrier,
         phase3_carrying_half=phase3.period.carrying_half,
         phase5_event_ids=phase5_events,
+        phase5_sha256=inputs.phase5.sha256,
+        phase5_carrier=phase5.primary.carrier,
+        phase5_period_event_ids=phase5.period_event_ids,
     )
     if tied:
         raise OutcomeInputError("supplementaries", tied)
@@ -2982,7 +3117,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                 "one helper from one span and registry, so one of them read another"
             ],
         )
-    supplementaries = _supplementaries_of(inputs, phase3)
+    supplementaries = _supplementaries_of(inputs, phase3, phase5)
 
     reported = assemble_reported_outcome(
         OutcomeInputs(
@@ -3004,6 +3139,9 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         day_of_week=None,
         spectral_band=None,
         lagged_correlation=None if supplementaries is None else supplementaries.lagged_correlation,
+        lagged_correlation_period=None
+        if supplementaries is None
+        else supplementaries.lagged_correlation_period,
         sub_window_scan=None if supplementaries is None else supplementaries.sub_window_scan,
         per_category_level1=None,
         per_event_distribution=None

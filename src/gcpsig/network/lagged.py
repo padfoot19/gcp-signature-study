@@ -27,6 +27,14 @@ beside the zero-lag Phase 5 result as robustness against finite-propagation coup
    (:data:`LAGGED_STANDARDISED`).
 5. Event against baseline is each summary's event mean, baseline mean and their difference over
    the pooled samples, as §6.7 contrasts them (:data:`LAGGED_COMPARISON`).
+6. **The period half** (the owner's decision of 2026-12-05, ``docs/preregistration_design_notes.md``
+   2026-12-05, item 1): where Phase 5's period reading carries, the same construction is read on
+   Phase 5's period tiles, each block's kept positions on the event's schedule and its five
+   shadows, each tile against its own lagged null. Each summary's event mean is a weighted mean
+   over every block's event-schedule tiles, its shadow mean one over every block's five shadow
+   schedules' tiles, a tile of block b weighing ``n_tiles[b] ** TILE_WEIGHT_POWER`` as Phase 5's
+   period statistic weighs it (:func:`gcpsig.supervised.period_rule.group_statistics`), and the
+   difference is event less shadow (:func:`lagged_period_reading`).
 
 **Choices the text leaves open** are the module constants below, each with the value
 recommended and why. The owner chose every recommended value on 2026-11-29, and that A2's
@@ -37,8 +45,11 @@ References
 ----------
 - ``docs/pre_registration.md`` §7.8 (A1 and the lagged-correlation supplementary), §6.7 (M_b,
   its summaries, their standardisation), §5.1 (the z-increments), §12.1 (the ledger).
-- ``docs/amendments.md`` 2026-10-08 (second entry: the supplementary lags M_b), 2026-11-27 (each
-  window's triple against its own null), 2026-11-28 (sixth entry: no p where no test is named).
+- ``docs/amendments.md`` 2026-10-08 (second entry: the supplementary lags M_b), 2026-11-25 (the
+  period rule's tiles and shadows), 2026-11-27 (each window's triple against its own null),
+  2026-11-28 (sixth entry: no p where no test is named).
+- ``docs/preregistration_design_notes.md`` 2026-12-05, item 1 (A1 on both window sets);
+  ``docs/phase3_diagnostics.md`` 2026-12-05 (its price).
 - Pearson correlation of de-meaned series, as :func:`numpy.corrcoef` computes it.
 """
 
@@ -56,6 +67,7 @@ from gcpsig.network.phase5 import NULL_DRAWS, SUMMARY_NAMES, require_null_draws
 from gcpsig.network.statistics import matrix_summary_triple
 from gcpsig.paths.transforms import z_score
 from gcpsig.paths.window import Window
+from gcpsig.supervised import period_rule as pr
 
 F64 = npt.NDArray[np.float64]
 
@@ -278,6 +290,36 @@ def lag_augmented_triple(window: Window, *, null_draws: int | None = LAGGED_NULL
     return np.asarray((raw - moments[0]) / moments[1], dtype=np.float64)
 
 
+def require_lagged_reading(
+    null_draws: int | None, *, context: str, exploratory_reason: str | None
+) -> None:
+    """Refuse a lagged reading the module's decided constants do not build.
+
+    With :data:`LAGGED_STANDARDISED` set, fewer null draws than §6.7's, or the raw triple, need a
+    reason (:func:`gcpsig.network.phase5.require_null_draws`); with it off, ``null_draws`` is
+    ``None``. Only :data:`LAGGED_COMPARISON`'s mean difference is built. Both halves of A1 read
+    through it: :func:`run_lagged_correlation` and the period half's caller.
+
+    Raises
+    ------
+    gcpsig.mmd.ProtocolViolationError
+        If fewer draws than §6.7's are read without a reason.
+    ValueError
+        If ``null_draws`` disagrees with :data:`LAGGED_STANDARDISED`, or
+        :data:`LAGGED_COMPARISON` is not the mean difference.
+    """
+    if LAGGED_STANDARDISED:
+        require_null_draws(null_draws, context=context, exploratory_reason=exploratory_reason)
+    elif null_draws is not None:
+        raise ValueError(
+            "LAGGED_STANDARDISED is off: the raw triple is read, so null_draws is None"
+        )
+    if LAGGED_COMPARISON != "mean_difference":
+        raise ValueError(
+            f"LAGGED_COMPARISON is {LAGGED_COMPARISON!r}; only the mean difference is built"
+        )
+
+
 def _lag_maximum() -> LagMaximum:
     if LAG_MAXIMUM not in _LAG_MAXIMA:
         raise ValueError(f"LAG_MAXIMUM is {LAG_MAXIMUM!r}; expected one of {_LAG_MAXIMA}")
@@ -354,20 +396,11 @@ def run_lagged_correlation(
             f"the comparison needs event and baseline windows; got {len(event_windows)} and "
             f"{len(baseline_windows)}"
         )
-    if LAGGED_STANDARDISED:
-        require_null_draws(
-            null_draws,
-            context="§7.8 lagged-correlation supplementary",
-            exploratory_reason=exploratory_reason,
-        )
-    elif null_draws is not None:
-        raise ValueError(
-            "LAGGED_STANDARDISED is off: the raw triple is read, so null_draws is None"
-        )
-    if LAGGED_COMPARISON != "mean_difference":
-        raise ValueError(
-            f"LAGGED_COMPARISON is {LAGGED_COMPARISON!r}; only the mean difference is built"
-        )
+    require_lagged_reading(
+        null_draws,
+        context="§7.8 lagged-correlation supplementary",
+        exploratory_reason=exploratory_reason,
+    )
     events = np.vstack([lag_augmented_triple(w, null_draws=null_draws) for w in event_windows])
     baselines = np.vstack(
         [lag_augmented_triple(w, null_draws=null_draws) for w in baseline_windows]
@@ -387,6 +420,113 @@ def run_lagged_correlation(
         ),
         n_event_windows=len(event_windows),
         n_baseline_windows=len(baseline_windows),
+        null_draws=null_draws,
+        maximum=_lag_maximum(),
+    )
+
+
+@dataclass(frozen=True)
+class ShadowComparison:
+    """One summary of the lag-augmented matrix on the period tiles, event schedule against shadows."""
+
+    name: str
+    #: The weighted mean over every block's event-schedule tiles.
+    event_mean: float
+    #: The weighted mean over every block's five shadow schedules' tiles.
+    shadow_mean: float
+    #: ``event_mean − shadow_mean``.
+    difference: float
+
+
+@dataclass(frozen=True)
+class LaggedPeriodResult:
+    """§7.8-A1's period half: Phase 5's period tiles against their shadows, no p (§12.1)."""
+
+    lags_seconds: tuple[int, ...]
+    #: The three summaries in §6.7's order (:data:`gcpsig.network.phase5.SUMMARY_NAMES`).
+    summaries: tuple[ShadowComparison, ...]
+    #: The period rule's events, in block order.
+    event_ids: tuple[int, ...]
+    n_blocks: int
+    #: Each block's kept tiles, which each of its six schedules holds.
+    n_tiles: tuple[int, ...]
+    #: The null draws each tile's triple was read against; ``None`` where the raw triple was.
+    null_draws: int | None
+    #: :data:`LAG_MAXIMUM` as the run read it.
+    maximum: str
+
+
+def lagged_period_reading(
+    block_triples: Sequence[F64],
+    *,
+    event_ids: Sequence[int],
+    null_draws: int | None,
+) -> LaggedPeriodResult:
+    """Return the period half's reading: each summary's event-schedule and shadow means, weighted.
+
+    Parameters
+    ----------
+    block_triples
+        Each block's ``(6, kept tiles, 3)`` lag-augmented triples, the event's schedule first and
+        its five shadows after, as :func:`gcpsig.network.inputs.block_triples` reads them with
+        :func:`lag_augmented_triple`.
+    event_ids
+        The period rule's events, one a block, in block order.
+    null_draws
+        The draws each tile's triple was read against, recorded as read.
+
+    Returns
+    -------
+    LaggedPeriodResult
+        For each summary: over every block b and its ``n_b`` kept tiles, a tile weighing
+        ``w_b = n_b ** TILE_WEIGHT_POWER``, the event mean
+        ``Σ_b w_b Σ_t x_{b,0,t} / Σ_b w_b n_b``, the shadow mean
+        ``Σ_b w_b Σ_{j≥1} Σ_t x_{b,j,t} / (5 Σ_b w_b n_b)``, and their difference. These are the
+        means :func:`gcpsig.supervised.period_rule.group_statistics` forms at its observed row
+        (``mean_x`` and ``mean_y``), read on the lagged triple. No p.
+
+    Raises
+    ------
+    ValueError
+        If there is no block, a block is not ``(6, n ≥ 1, 3)``, the events are not one a block,
+        or a mean is not finite.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §7.8 (A1), §5.3 (the period rule's tiles and shadows), §6.7.
+    - ``docs/preregistration_design_notes.md`` 2026-12-05, item 1.
+    """
+    blocks = [np.asarray(b, dtype=np.float64) for b in block_triples]
+    if not blocks:
+        raise ValueError("the period half needs at least one block")
+    for b in blocks:
+        if b.ndim != 3 or b.shape[0] != pr.SCHEDULES_PER_BLOCK or b.shape[1] < 1 or b.shape[2] != 3:
+            raise ValueError(f"a block's lagged triples are (6, n >= 1, 3); got {b.shape}")
+    if len(event_ids) != len(blocks):
+        raise ValueError(f"{len(event_ids)} events name {len(blocks)} blocks")
+    n_tiles = np.asarray([b.shape[1] for b in blocks], dtype=np.int64)
+    weights = n_tiles.astype(np.float64) ** pr.TILE_WEIGHT_POWER
+    total = float(weights @ n_tiles)
+    sums = np.stack([b.sum(axis=1) for b in blocks])  # (blocks, 6, 3)
+    weighted = (sums * weights[:, None, None]).sum(axis=0)  # (6, 3)
+    event_means = weighted[0] / total
+    shadow_means = weighted[1:].sum(axis=0) / (pr.N_SHADOWS * total)
+    if not (np.isfinite(event_means).all() and np.isfinite(shadow_means).all()):
+        raise ValueError("non-finite period means: check the tiles' lagged triples")
+    return LaggedPeriodResult(
+        lags_seconds=LAGS_SECONDS,
+        summaries=tuple(
+            ShadowComparison(
+                name=name,
+                event_mean=float(event_means[k]),
+                shadow_mean=float(shadow_means[k]),
+                difference=float(event_means[k] - shadow_means[k]),
+            )
+            for k, name in enumerate(SUMMARY_NAMES)
+        ),
+        event_ids=tuple(int(e) for e in event_ids),
+        n_blocks=len(blocks),
+        n_tiles=tuple(int(n) for n in n_tiles),
         null_draws=null_draws,
         maximum=_lag_maximum(),
     )
