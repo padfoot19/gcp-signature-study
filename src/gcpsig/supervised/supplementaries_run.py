@@ -93,26 +93,30 @@ RECORD_FILE: Final[str] = "supplementaries_record.json"
 #: The record's form; a record of another version is not this module's.
 SCHEMA_VERSION: Final[int] = 1
 
-#: Which windows A1 reads. FORK (open), recommended ``"central"``: Phase 5's central windows and
+#: Which windows A1 reads. A fork, decided below; recommended ``"central"``: Phase 5's central windows and
 #: their matched baselines, the input :func:`gcpsig.network.lagged.run_lagged_correlation` names,
 #: and the reading §6.7's other two exploratory entries, D² and 1/IPR, are read from (the primary
 #: arm's central block; :class:`gcpsig.supervised.ledger.Phase5LedgerValues`). §7.8 reports A1
 #: "alongside the zero-lag Phase 5 result", which since amendment 2026-11-25 has a period reading
 #: of its own, and §5.3's carrying-reading rule names Test A's readings, not Phase 5's or §7.8's.
 #: Alternatives: ``"carrying"``, Phase 5's period tiles and their shadows where its period reading
-#: carries (about 27 times the windows, each tile against its own lagged null); ``"both"``. Only
-#: ``"central"`` is built; the owner has not decided it.
+#: carries (about 27 times the windows, each tile against its own lagged null); ``"both"``.
+#: DECIDED 2026-12-05 by the owner: ``"both"``, the central windows always and Phase 5's period
+#: tiles against their shadows when Phase 5's period reading carries
+#: (``docs/preregistration_design_notes.md`` 2026-12-05, item 1; priced in
+#: ``docs/phase3_diagnostics.md`` 2026-12-05). Only the central half is built, so the value stays
+#: ``"central"`` until the period half is: the post-lock run owes that half before it runs.
 A1_WINDOWS: Final[str] = "central"
 
-#: Which windows A2 scans. FORK (open), recommended ``"central"``: Test A's central windows at the
+#: Which windows A2 scans. A fork, decided below; recommended ``"central"``: Test A's central windows at the
 #: headline T and their matched baselines, the input
 #: :func:`gcpsig.supervised.supplementary.run_sub_window_scan` names and §7.8-A2's own frame ("a
 #: 60 s burst in a 900 s window is averaged ≈15:1"). The scan's statistic is a sub-window against
 #: the rest of its window, not Test A read on the event set, so §5.3's carrying-reading rule does
 #: not reach it. Alternative: ``"carrying"``, each event's kept tiles scanned where the period rule
 #: carries, its maximum over all of them against each shadow schedule's maximum, which the built
-#: function cannot take (it reads one window an event). Only ``"central"`` is built; the owner has
-#: not decided it.
+#: function cannot take (it reads one window an event). DECIDED 2026-12-05 by the owner:
+#: ``"central"``, as recommended (``docs/preregistration_design_notes.md`` 2026-12-05, item 2).
 A2_WINDOWS: Final[str] = "central"
 
 #: Why C2 is not run.

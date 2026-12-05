@@ -2539,7 +2539,7 @@ ARM_OTHER_WINDOWS: Final[str] = "§6.1's other windows"
 #: §8's "Window robustness: Test D, full curve": each of §6.4's twelve perturbations, a row under
 #: each window rule that has a reading.
 ARM_WINDOW: Final[str] = "window robustness"
-#: Which p a Test D row is read beside by §8's rule. FORK (open), recommended ``"own_rule"``: the
+#: Which p a Test D row is read beside by §8's rule. A fork, decided below; recommended ``"own_rule"``: the
 #: unperturbed p of the rule the perturbation moves, the central rule's ``central_p`` or the period
 #: rule's pair p. §6.4 reads a perturbation on its own rule ("The criterion reads the carrying
 #: rule's own p under the four smallest perturbations"), and §6.1's combinations and §8's strata
@@ -2548,8 +2548,9 @@ ARM_WINDOW: Final[str] = "window robustness"
 #: (twice the smaller, §5.3), which the out-of-bound and error-list arms' rows are read beside
 #: because they re-run the decision (``reports.arm_rows_two_rules``). §8 says an arm is read
 #: against "the headline" and does not say which p that is for a perturbation of one rule. The
-#: carrying rule's four smallest are §6.4's criterion's either way. Only ``"own_rule"`` is built;
-#: the owner has not decided it.
+#: carrying rule's four smallest are §6.4's criterion's either way. DECIDED 2026-12-05 by the
+#: owner: ``"own_rule"``, as recommended (``docs/preregistration_design_notes.md`` 2026-12-05,
+#: item 8).
 TEST_D_ROWS_BESIDE: Final[str] = "own_rule"
 #: The reading of each of the carrying rule's four smallest perturbations, the rows of the one arm
 #: that gates (§8: "Window robustness is the one exception: Test D gates the verdict through §7.2,
