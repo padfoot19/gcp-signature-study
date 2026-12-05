@@ -47,6 +47,7 @@ from gcpsig.controls.runners import null_control_records as store
 from gcpsig.controls.runners.era_check import EpochReplicate
 from gcpsig.paths.features import N_CHANNELS
 from gcpsig.paths.signature import HEADLINE_DEPTH
+from tests._system_path import SYSTEM_PATH
 from tests.acquisition.phase1_days import AFTER_K, AFTER_R, DRAFT, HEAD
 from tests.controls import era_records as er
 from tests.test_registered import _document, _written
@@ -695,7 +696,7 @@ class PinnedJob:
         import subprocess
 
         base = {
-            "PATH": "/usr/bin:/bin",
+            "PATH": SYSTEM_PATH,
             "HOME": str(self.tmp),
             "GIT_CONFIG_NOSYSTEM": "1",
             "REPO": str(self.repo),
@@ -727,7 +728,7 @@ def _pinned(tmp: Path, *, pin: bool = True) -> PinnedJob:
     (repo / "configs" / "registered.yaml").write_text("# K's file, a stand-in\n")
     (repo / ".gitignore").write_text(".venv/\n")
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp), "GIT_CONFIG_NOSYSTEM": "1"}
+    env = {"PATH": SYSTEM_PATH, "HOME": str(tmp), "GIT_CONFIG_NOSYSTEM": "1"}
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "R"]):
         subprocess.run([*git, *args], env=env, check=True, capture_output=True, timeout=60)
     sha = subprocess.run(
