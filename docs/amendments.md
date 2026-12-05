@@ -12686,3 +12686,114 @@ The central stream's rejection did not replicate, so it is read as the line's ow
 **Measurements affected:** none. No recorded measurement read a bare `Yes?`, and the one hedged row of the snapshot every measurement read parses as it did.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-05.
+
+## 2026-12-05 (second entry) — §7.8-D2's roster epochs: each daily file's header roster, cut where it changes most, their number set at calibration (§9.5); a pseudo-event moves within its epoch and draws its baselines from the whole main set
+
+**Status of analysis at time of amendment:** none on the archive. Read for it: the egg-host snapshot (2026-11-20) and the registry snapshot (2026-09-26). No archive file was read, and no RNG value.
+- **Found by:** the build of the era check's driver (2026-12-05). It stopped at its first step: §7.8-D2 names no source for the up/down metadata, and no granularity for an epoch.
+- **Decided:** by the owner on 2026-12-05, four recommendations accepted together.
+
+**The gap.**
+- **No source and no granularity.** D2 freezes roster epochs "from egg up/down metadata only, before any RNG values are read" and cites Study 2's §15 line, which names "status pages / file headers". It says neither which metadata Study 1 reads nor how fine an epoch is.
+- **Every up/down instant is useless.** The project's only epoch builder, Study 2's `epochs_from_metadata`, places a boundary at every up or down instant.
+  - On the egg-host table that gives 108 to 130 boundaries inside the main set. After D2's merge rule there are 63 to 72 epochs, with a median of 5 events each (`docs/phase6_diagnostics.md` 2026-12-05, second entry).
+  - Each epoch is read unadjusted, and a calibrated epoch fails with probability 0.0924 (`docs/phase6_diagnostics.md` 2026-10-01, third entry). So a clean archive would adopt (ii) with probability 0.998 to 0.999, and the check would decide nothing.
+  - D2's own disclosure prices 5 to 10 epochs (0.38 and 0.61): it assumed a handful.
+- **Two further questions the build met:**
+  - whether the valid-cell index, which the merge rule's baseline floors need, counts as reading RNG values;
+  - where a pseudo-event's baselines come from once its placement is confined to its epoch.
+
+**Sections affected:**
+- `pre_registration.md` §7.8-D2: the epoch freeze, the placement and the pool; two stale passages corrected.
+- `pre_registration.md` §9: a new §9.5, the calibration of the epoch count.
+- `pre_registration.md` Appendix A: the §7.8-D2 row, and a new row for E.
+- **`proposal_v2.tex` §4 (Data Description and Access)**, its roster paragraph: the epochs' source and how they are cut. Its PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-12-05):
+1. **The source is each daily file's header roster.**
+   - An egg is on a day's roster when that day's type-12 header line lists it.
+   - Removed from it: the eggs §4.2 removes from Phases 3–5, and an egg GCP's published error list (§4.2) removes for the whole of that day.
+   - A reader that stops at the file's ninth line reads no trial value. An egg the header lists counts whether or not it reports a second that day, because the rule reads no cell. (On the one real day the repository holds, 1998-08-21, all four listed eggs report.)
+   - The egg-host table is not the source. 137 of its 142 egg IDs have no end date, and its own provenance says it cannot give the active roster (`docs/auxiliary/egghosts_provenance.md`).
+2. **Epochs are coarse.**
+   - The main set's days are cut into E contiguous epochs. The cut minimises the roster's total disagreement with each epoch's best constant roster: summed over epochs and eggs, the smaller of the number of the epoch's days that list the egg and the number that do not.
+   - A day with no file counts nothing. The minimum is found exactly by dynamic programming, and a tie goes to the earliest cut. Each epoch starts at 00:00 UTC.
+   - E is set by §9.5's calibration and written to `configs/registered.yaml` at the calibration commit K.
+   - D2's merge rule then applies as written.
+3. **The valid-cell index is metadata.**
+   - §4.5's match reads each of the index's cells for null-ness alone, and amendment 2026-10-01 (fifth entry) already holds that its criteria read no RNG value.
+   - The merge rule's baseline floors need §4.5 matches, so the freeze reads the index, and nothing of a trial value beyond its null-ness.
+4. **A pseudo-event moves within its epoch, and draws its baselines from the whole main set.**
+   - Each pseudo-event's date is drawn within its epoch's span.
+   - Its §4.5 baselines are drawn as a main-set event's are, from the whole main set (§4.5). The check therefore tests the match the headline uses, and the per-event era audit compares each pseudo-event's epoch with its baselines' epochs.
+   - The rest is §6.8.2's construction as amended 2026-11-29 (tenth entry), its redraw included: a pseudo-event with no §4.5 baseline is drawn again, so every set keeps its epoch's registered count. This closes the no-match question that `s1-era-uniformity-check`'s registry note left open.
+
+**When the freeze runs.** It runs after R and K, on the fetched archive:
+1. the header rosters and the cut;
+2. the cleaned archive's valid-cell index, then the merge plan.
+
+The epochs and the merge plan are written with their inputs' hashes. They are committed before Phase 1 computes any statistic of a trial value (§11's reproduction included) and before any window feature is built. Cleaning writes trial values and counts the invalid ones, and computes no statistic of them.
+
+**Why these options.**
+- **The source:** a header is the file's own statement of which eggs report that day. It is the "file headers" option D2's citation names, and it is read without one trial value.
+- **Coarse epochs:** epochs at every instant would make adoption all but certain on a clean archive. A count set by calibration weighs a false adoption against a missed era imbalance, instead of a number chosen by hand.
+- **The index:** without it, the merge rule's baseline floors cannot be computed at the freeze. Null-ness is already metadata under the 2026-10-01 fifth entry.
+- **The pool:** baselines confined to the epoch would make the check test the era-augmented match, (ii), rather than §4.5, and leave the era audit nothing to find.
+
+**The new text.**
+
+(a) §7.8-D2. After "Roster-epoch boundaries are first frozen from egg up/down metadata only, before any RNG values are read (the §15 metadata-before-values unblinding line).", insert:
+> The metadata is each main-set daily file's header roster: the eggs its type-12 line lists, less those §4.2 removes from Phases 3–5 and those GCP's published error list removes for the whole day. A listed egg counts whether or not it reports that day, and a reader that stops at the header reads no trial value. The main set's days are cut into E contiguous epochs where that roster changes most. The cut minimises, summed over epochs and eggs, the smaller of the epoch's days that list the egg and those that do not. It is exact by dynamic programming, a tie goes to the earliest cut, and a day with no file counts nothing. E is set by §9.5's calibration. The merge rule below reads the cleaned archive's valid-cell index for null-ness alone, which reads no RNG value (amendment 2026-10-01, fifth entry). The epochs and the merge plan are written with their inputs' hashes and committed before Phase 1 computes any statistic of a trial value. *(Amendment 2026-12-05, second entry: D2 named no source and no granularity, and a boundary at every up/down instant gave 63 to 72 epochs on the egg-host table, under which a clean archive adopts (ii) with probability 0.998.)*
+
+(b) §7.8-D2. "pseudo-event sets matched to baselines by the §4.5 rule —" becomes:
+> pseudo-event sets matched to baselines by the §4.5 rule, each pseudo-event placed within its epoch, its §4.5 baselines drawn, as a main-set event's are, from the whole main set, and a pseudo-event with no §4.5 baseline drawn again (§6.8.2; amendment 2026-12-05, second entry) —
+
+(c) §7.8-D2, the main-set span. "(2000–2014 for the main set, to which §4.5 confines a main-set event's pool; amendment 2026-11-11, second entry)" becomes:
+> (2000–2015 for the main set, to which §4.5 confines a main-set event's pool; amendment 2026-11-11, second entry; 2015 joined it by amendment 2026-11-15, whose cascade stopped short of this parenthesis)
+
+(d) §7.8-D2, the harness status. "Building those replicates on real data needs the §6.8.2 shuffled-event construction, the §4.5 match and the metadata-only epoch freezing, none yet built; the real measurement remains archive-gated." becomes:
+> Building those replicates on real data needs the §6.8.2 shuffled-event construction and the §4.5 match, both built, and the epoch freeze and the driver that composes them, not yet built (2026-12-05); the real measurement remains archive-gated.
+
+(e) A new section after §9.4:
+> ### 9.5 Era-check epoch count
+>
+> This calibration runs on synthetic data at §9.4's geometry, before any main-set file is read, alongside §9.1–§9.4. It sets E, the number of §7.8-D2's roster epochs before its merge rule *(added by amendment 2026-12-05, second entry)*.
+> - **Grid:** E ∈ {1, 2, …, 10}.
+> - **Rosters:** §9.4's, each egg with a period open on the day in the egg-host locked file, cut by §7.8-D2's rule at each E. The real freeze cuts the header rosters at the selected E.
+> - **Two archives:** a clean one, and one with a planted era imbalance at which the headline's pooled Test A Type-I on the synthetic main set is 0.10, twice nominal. The planted mechanism, its placement and the replicate counts are fixed in a design note before any replicate.
+> - **Read:** at each E, the check as §7.8-D2 runs it, with the merge rule, 200 replicates per epoch and both conjuncts unadjusted across epochs. The quantity read is P(adopt) on each archive.
+> - **Selection:** the E that maximises P(adopt | planted) − P(adopt | clean), with a tie going to the smaller E. It is written to `configs/registered.yaml` at K.
+> - **Reported:** both rates at every E, and the real freeze's epoch count after the merge.
+
+(f) Appendix A.
+- In the §7.8-D2 row, prepend to the value:
+  > epochs: E contiguous runs of the main set's daily-file header rosters, cut at least disagreement (E from §9.5); each pseudo-event placed within its epoch, its baselines drawn from the whole main set;
+- Add a row:
+  > | Era-check epoch count | E | _selected at §9.5 calibration from {1, …, 10}_ _(2026-12-05, second entry)_ | §7.8, §9.5 |
+
+(g) `proposal_v2.tex` §4, in the roster paragraph. "within each roster epoch, frozen from egg metadata before any value is read, the shuffled-event null on non-event windows must pass" becomes:
+> within each roster epoch --- cut where the roster each daily file's header lists changes most, their number set by a synthetic calibration, and frozen from that metadata before any value is read (amendment 2026-12-05, second entry) --- the shuffled-event null on non-event windows, its pseudo-events placed within the epoch and their baselines drawn from the whole main set, must pass
+
+**The original text:** sentence (a) is inserted, and nothing is replaced there. The originals of (b), (c), (d) and (g) are quoted above. §9.5 and Appendix A's new row are new.
+
+**In the same commit:**
+- **The registry.**
+  - `s1-era-uniformity-check`: its statement and source cite this entry.
+  - Two stale notes are corrected: "OPEN for the producer's build … before s1-shuffled-event-control is built" (that control has been built with the redraw since 2026-11-29), and, in `s1-era-augmented-matching`, "§4.5 itself is s1-baseline-matching (absent)" (it is implemented).
+  - A new commitment `s1-era-epoch-count-calibration` (§9.5), absent.
+  - `coverage.section_scope` classifies §9.5 as reconciled, its one commitment registered.
+- **The measurement this entry cites:** `docs/phase6_diagnostics.md` 2026-12-05 (second entry), the count at every instant.
+- **The registered-values schema:** E has no key in `configs/registered.yaml`'s schema yet. Appendix A's new row is listed in `gcpsig.registered.NOT_REGISTERED`, marked OWED. The build adds the key, with a producer that refuses as not built until §9.5 runs, so K cannot be written without E, and the row then leaves that table.
+- **The proposal:** `proposal_v2.pdf` rebuilt.
+- **Reading copies:** `pre_registration.md`, `amendments.md` and `proposal_v2.pdf` refreshed, and their md5s checked.
+
+**Not in this commit:** the build. That is the freeze and its header reader, the cut, the per-epoch producer, the pool-span parameter on §6.8.2's placement (its default leaves §6.8.2's own output unchanged), the driver and its job, the Phase-3 consumer, and the §9.5 run with its design note. The stale code comments at `era_uniformity.py:18` and `:627–628` go with the build.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-12-05 (second entry) — **basis**. The count of epochs at every instant that this entry cites.
+- `docs/phase6_diagnostics.md` 2026-10-01 (third entry) — **basis**. The per-epoch failure rate of 0.0924 and the adoption probabilities by E. §9.5 reads the same rule, which is unchanged.
+- `docs/phase6_diagnostics.md` 2026-10-01 (fourth entry) — **unaffected**. The K–S conjunct at small permutation groups. The merge rule's floor on labelings stands.
+- `docs/phase6_diagnostics.md` 2026-07-10 — **unaffected**. Its §7.8-D2 harness subsection draws its own eras and windows, and nothing here changes what it measured.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-05.

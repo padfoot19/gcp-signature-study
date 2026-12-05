@@ -5716,3 +5716,39 @@ specification, with the scheme's open question recorded there: the pooled interv
 **What it moves.** No request. Both measured peaks are below their sizing, and every measured time sits inside its budget. The two job headers' estimates now cite this entry beside the workstation figures they were sized from.
 
 **What follows.** The lock-in jobs stay as sized. They run at R, from `RNG_SEED`, as the 2026-12-03 entry fixed. Both pilots' outputs stay on Atlas's `/hpctmp`, and the summaries are copied into no repository path.
+
+## 2026-12-05 (second entry) — §7.8-D2's epochs with a boundary at every up/down instant: 63 to 72 on the main set, so a clean archive would adopt the era-augmented match with probability 0.998
+
+**Status of analysis at time of measurement:** none on the archive. The inputs are three metadata files:
+- the egg-host snapshot, `data/auxiliary/egghosts_raw_2026-11-20/markers.xml` (sha256 `55518bd2…`);
+- its draft mapping, `configs/device_family_mapping.yaml` (`28810f4d…`);
+- the registry snapshot, `data/registry/pred_formal_2026-09-26.html` (`ee5479c1…`).
+
+No archive file and no RNG value was read.
+- **Found by:** the build of the era check's driver, which stopped on it (2026-12-05).
+- **Re-run here** from the same inputs: scratchpad script, md5 `31e34eb0…`; the steps are below.
+
+**What ran.**
+- **Periods:** `gcpsig.alternatives.egghosts.build_periods(parse_markers(markers.xml), load_mapping(mapping))`. That gives 142 egg IDs, 137 of them with an open-ended period.
+- **Up and down, two readings:**
+  - (a) each egg's first `valid_from` (none: 1998-08-01) and last `valid_to` (none if any period is open);
+  - (b) every period's own edges, device changes included.
+- **Boundaries:** Study 2's `gcpsig.study2.gdelt.sweep.roster.epochs_from_metadata`, which makes a boundary at every distinct instant. Kept: those strictly inside [2000-01-01, 2016-01-01).
+- **Events:** `plan_event_windows(load_event_registry(snapshot), durations=(900,))`, the main set's 468 T = 900 s windows, 3 of them Include-rejected. Every count below is the same with those 3 or without them.
+- **Merge:** each epoch's count of window starts, then `merge_small_epochs` on the event-count floor alone. The baseline floors need the valid-cell index, so they are not applied.
+
+**Result.**
+
+| up/down reading | boundaries in 2000–2015 | epochs | after the event-count merge | events an epoch (median, min–max) | P(adopt) on a clean archive, 1 − (1 − 0.0924)^E |
+|---|---|---|---|---|---|
+| (a) first up, last down | 108 | 109 | 63 | 5, 2–27 | 0.998 |
+| (b) every period edge | 130 | 131 | 72 | 5, 2–27 | 0.999 |
+
+The per-epoch failure rate 0.0924 is the 2026-10-01 third entry's. That entry gives 0.384 at 5 epochs and 0.621 at 10, the figures D2's disclosure quotes.
+
+**What it does not establish.**
+- **The count is a floor.** The table records almost no down dates, so the archive's own rosters would show more instants than this, not fewer.
+- **The baseline floors would merge little more.** A 2-event set with ten baselines a pseudo-event has C(22, 2) = 231 labelings, above the floor of 45.
+- **Short epochs.** It does not measure how few distinct placements an epoch of a few weeks allows. The §6.8.2 overlap study covered 518 days and 41 events.
+
+**What it moves.** Nothing registered. It is the basis of the owner's decision of 2026-12-05 to cut coarse epochs (amendment 2026-12-05, second entry).

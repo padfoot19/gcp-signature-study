@@ -491,6 +491,10 @@ coverage:
                  #                                                        s1-battery-local-time-and-distance
                  #   §6.9.9's validation is self-contained               s1-battery-mask-family-pairwise (absent)
                  "9.3", "9.4",
+                 # §9.5, created and reconciled together 2026-12-05 (amendment 2026-12-05,
+                 # second entry): its one commitment is registered.
+                 #   E selected on synthetic data at §9.4's geometry   s1-era-epoch-count-calibration (absent)
+                 "9.5",
                  # §4.1, §4.2 and §4.4, reconciled together 2026-10-08 against the 2026-09-26
                  # registry snapshot. Six E1s, all decided by the owner (amendments.md 2026-10-08,
                  # sixth entry); seven earlier filings had recorded them as open. Their separable
@@ -7210,11 +7214,19 @@ commitments:
     source: >
       docs/pre_registration.md §7.8 (item D2, mitigation (i), as pre-committed by
       docs/amendments.md 2026-10-01, second entry) and §10 (the D2 bullet); §4.5's
-      exchangeability-scope sentence
+      exchangeability-scope sentence; the epochs' source, cut and timing, and the placement and
+      pool, by docs/amendments.md 2026-12-05 (second entry)
     statement: >
       After OSF registration and before the first headline run, roster-epoch boundaries are
-      frozen from egg up/down metadata alone; within each epoch the §6.8.2 shuffled-event
-      construction is applied to main-set-era non-event windows, and Test A's pooled-permutation
+      frozen from egg up/down metadata alone: each main-set daily file's header roster (the eggs
+      its type-12 line lists, less §4.2's removals), cut into E contiguous epochs at least
+      disagreement, E set by §9.5's calibration (s1-era-epoch-count-calibration), the merge rule
+      reading the cleaned archive's valid-cell index for null-ness alone, and the epochs and merge
+      plan committed with their inputs' hashes before Phase 1 computes any statistic of a trial
+      value (amendment 2026-12-05, second entry); within each epoch the §6.8.2 shuffled-event
+      construction is applied to main-set-era non-event windows, each pseudo-event placed within
+      its epoch, its §4.5 baselines drawn from the whole main set and a pseudo-event with no
+      baseline drawn again, and Test A's pooled-permutation
       p-values pass the §6.8.1/§6.8.2 rule (K-S against U(0, 1) at alpha = 0.05 and the binomial
       Type-I rate conjunct) at no fewer than 200 replicates per epoch, unadjusted across epochs;
       each pseudo-event set has its epoch's registered event count, and an epoch with fewer than
@@ -7289,7 +7301,9 @@ commitments:
       in roster labels. OPEN for the producer's build: §4.5 excludes an event with zero matches,
       while §7.8-D2 fixes each set at its epoch's registered count, so a pseudo-event with no
       match needs a rule (redraw its date, or shrink the set) before s1-shuffled-event-control is
-      built; the check refuses a short set until then. era_imbalance_audit takes int tags, the
+      built; the check refuses a short set until then. (CLOSED: §6.8.2's construction redraws a
+      pseudo-event with no §4.5 baseline, amendment 2026-11-29, tenth entry, and amendment
+      2026-12-05, second entry, applies that redraw here.) era_imbalance_audit takes int tags, the
       check string labels; the per-epoch audit runner, when built, maps one to the other.
       ROUND 6 (conformance, 2026-10-01): the K-S conjunct assumes continuous p-values, and a
       small permutation group breaks it (a calibrated Test A failed 60/60 epochs at 6 labelings,
@@ -7322,8 +7336,40 @@ commitments:
       (iii) block null fails as the pooled one does (Type-I 0.40 / 0.41) and the era-augmented
       match closes both to 0.04 (docs/phase6_diagnostics.md 2026-07-10, its §7.8-D2 era subsection). The within-epoch-block
       permutation alternative is not the mechanical response. §4.5 itself is
-      s1-baseline-matching (absent).
+      s1-baseline-matching (absent when this was filed; implemented since). AMENDED 2026-12-05
+      (second entry): the epoch it adds is the frozen header-roster epoch of
+      s1-era-uniformity-check, cut at least disagreement into §9.5's E epochs and merged.
 
+  - id: s1-era-epoch-count-calibration
+    study: 1
+    source: >
+      docs/pre_registration.md §9.5 and §7.8 (item D2), added by docs/amendments.md 2026-12-05
+      (second entry); Appendix A's era-check epoch count row
+    statement: >
+      On synthetic data at §9.4's geometry, before any main-set file is read, E (the number of
+      §7.8-D2's roster epochs before its merge rule) is selected from {1, ..., 10}: §9.4's
+      egg-host rosters are cut by D2's least-disagreement rule at each E, and the check is run
+      as D2 runs it (merge rule, 200 replicates per epoch, both conjuncts unadjusted) on a clean
+      synthetic archive and on one with a planted era imbalance at which the headline's pooled
+      Test A Type-I is 0.10; the E maximising P(adopt | planted) - P(adopt | clean), ties to the
+      smaller E, is written to configs/registered.yaml at K. Both rates at every E and the real
+      freeze's epoch count after the merge are reported. The planted mechanism, its placement and
+      the replicate counts are fixed in a design note before any replicate.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-12-05 with the amendment that creates §9.5. Nothing is built: not the cut, the
+      synthetic archives, the planted imbalance or the selection. Its design note, with a price,
+      is owed before any replicate; the one-run lower bound for the real check is about 2,580
+      workstation core-hours (the 2026-12-05 driver build's estimate from recorded figures), and
+      §9.5 runs the check at ten values of E on two archives, so it needs a cheaper estimator of
+      each epoch's failure rate than repeated whole checks. OWED WITH THE BUILD: E has no key
+      in configs/registered.yaml's schema yet. Appendix A's row sits in
+      gcpsig.registered.NOT_REGISTERED marked OWED, so the K writer would not refuse without
+      it; the build adds the key with a producer that refuses as not built, and the row leaves
+      NOT_REGISTERED.
   - id: s1-era-block-restricted-null
     study: 1
     source: >

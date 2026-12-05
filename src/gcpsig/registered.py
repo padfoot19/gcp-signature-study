@@ -594,6 +594,11 @@ NOT_REGISTERED: Final[dict[str, str]] = {
         "is open, and they are not held"
     ),
     "Battery calibration geometry": "the calibration's input, not an output",
+    "Era-check epoch count": (
+        "OWED: amendment 2026-12-05 (second entry) writes E at K; its key, with a producer that "
+        "refuses as not built (s1-era-epoch-count-calibration), joins this schema with §9.5's "
+        "build, and this row then leaves this table"
+    ),
     "Battery minimums ladder": (
         "a rule §9.4's calibration applies (amendment 2026-11-30, second entry); what it locks is "
         "battery.minimums, and a test it demotes leaves battery.surviving_tests"
