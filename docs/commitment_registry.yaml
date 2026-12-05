@@ -213,7 +213,7 @@ coverage:
                  # by the owner (amendments.md 2026-10-06): §9.2(e) read at the selected c while
                  # §7.6 reads c = 0.5 (R1), and cuts called "§9-calibrated" with no rule (R2; now
                  # fixed, with a lock check). Its separable commitments and where each landed:
-                 #   read only after Test A rejects                     s1-level-locus-rule (locus_for; uncalled, 2026-11-13 K3)
+                 #   read only after Test A rejects                     s1-level-locus-rule (locus_for; called by phase3_verdict since 2026-11-14)
                  #   three readings, cuts, both -> neither              s1-level-locus-rule
                  #   read at c = 0.5, tau_s = 3, L = 5; others refused  s1-level-locus-rule
                  #   odd share and persistence share as defined        s1-level-locus-rule
@@ -6376,6 +6376,17 @@ commitments:
       - src/gcpsig/supervised/phase3/run.py
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-06, CALLERS RESTATED. The RE-AUDIT of 2026-12-04 below calls the §7.4 assembly that
+      reads the locus unwired; s1-base-outcome-assembly was wired the same day by the main-set
+      outcome composer (scripts/study1_outcome.py). So the locus runs scripts/study1_phase3_run.py
+      -> driver.run_phase3 -> phase3.run.phase3_verdict -> outcome.locus_for ->
+      classify_level_locus into the Phase-3 record, and the composer reads it from there, re-reads
+      it from the record's own quantities through LocusQuantities (locus_profile_failures) and
+      passes it to the assembly. level_locus.py's and locus_for's docstrings, which still said
+      locus_for had no caller, say so now. The same day the composer's parse of the record's
+      quantities (main_set_outcome._locus_profile and _levels) refuses text or a bool where the
+      driver writes a number, which float() and int() had read as one
+      (tests/supervised/test_main_set_outcome.py, TestTheLocusBlockStatesNumbers).
       2026-12-05, ONE COPY OF THE RULE. The four functions each applied the cuts themselves;
       they now read level_locus.LocusQuantities, a classifier over the total, the level shares,
       the odd share and the persistence share, and level_share_region_rate reads its level-share
