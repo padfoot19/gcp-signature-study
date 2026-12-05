@@ -42,6 +42,22 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help="collect Study 2's tests too (tests/study2); a plain run leaves them out",
     )
+    parser.addoption(
+        "--network",
+        action="store_true",
+        default=False,
+        help="run the tests marked network, which contact a live external endpoint; a plain run "
+        "skips them, and so does any -m that does not name network",
+    )
+
+
+def _network_requested(config: pytest.Config) -> bool:
+    """Whether this run asked for the live-endpoint tests: ``--network``, or ``-m network``.
+
+    An ``-m`` expression naming the marker opts in, whatever it says of it: ``-m "not network"``
+    deselects those tests anyway, so only an expression that selects them can run them.
+    """
+    return bool(config.getoption("network")) or "network" in (config.getoption("markexpr") or "")
 
 
 def _study2_requested(config: pytest.Config) -> bool:
@@ -94,17 +110,29 @@ def _shared_setup_group(item: pytest.Item) -> str | None:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Mark each test whose fixtures are shared across a module or class with its group.
+    """Skip the live-endpoint tests unless asked for, and group shared-fixture tests for xdist.
+
+    Each test whose fixtures are shared across a module or class is marked with its group.
 
     ``tryfirst`` so the mark is in place before xdist's own hook reads it under ``loadgroup``.
     A test already carrying an ``xdist_group`` keeps its own.
     """
+    network = _network_requested(config)
     for item in items:
+        if not network and item.get_closest_marker("network") is not None:
+            item.add_marker(pytest.mark.skip(reason=_NETWORK_SKIP))
         if item.get_closest_marker("xdist_group") is not None:
             continue
         group = _shared_setup_group(item)
         if group is not None:
             item.add_marker(pytest.mark.xdist_group(group))
+
+
+#: Why a plain run skips a network test. pyproject.toml's marker said "skipped by default" from the
+#: start, and nothing made it so: only CI's explicit ``-m "not network"`` did. On 2026-12-06 a build
+#: agent's run of tests/acquisition on Vanda, without it, sent a HEAD to GCP's daily route and
+#: fetched GCP's two error-list pages (no trial value read).
+_NETWORK_SKIP = "contacts a live endpoint: run with --network or an -m that names network"
 
 
 @pytest.fixture(scope="session")
