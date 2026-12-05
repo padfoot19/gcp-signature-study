@@ -29,13 +29,15 @@ Steps
   refuses one that is not the main-set clone's; a real run is held until it is given a Phase-1
   verdict that reads reproduced at this commit on an archive covering the main set
   (``--phase1-verdict``, the Phase-1 hold), and reads only Phase 1's primary cleaning of the whole
-  span at this commit, by its clean record (``scripts/study1_phase1_run.py clean --span archive``)
-  — then fit the scorer on the 10% holdout and write the fit and its record. ``--synthetic-stand-in`` makes a dry run on a synthetic archive, any span
+  span at this commit, by its clean record (``scripts/study1_phase1_run.py clean --span archive``),
+  and that record the one the Phase-1 verdict names by sha256 (``clean_record_sha256``) — then fit the scorer on the 10% holdout and write the fit and its record. ``--synthetic-stand-in`` makes a dry run on a synthetic archive, any span
   and calendar; one of the three is required.
 - ``blocks``: print the scan array's table.
 - ``scan --index K``: one block of chunks, each saved with its record as it finishes; a resubmitted
-  block scans only what is missing.
-- ``compose``: the fit's and every chunk's record must name this commit and the fit's archive; the
+  block scans only what is missing. A real run's archive must still hold the clean record its fit
+  read, by sha256.
+- ``compose``: the fit's and every chunk's record must name this commit and the fit's archive (for a
+  real run, still holding the clean record its fit read, by sha256); the
   §6.6 test, its three sensitivity arms, Outcome 5's Q and the seasonal amplitude are run on the
   chunks' field, and the verdict is written once. A real run's ``compose`` takes the clone's run
   directory (``--clone-run``) and refuses before reading a score unless its verdict admits it. A
@@ -61,10 +63,11 @@ Usage::
     python scripts/study1_phase4_run.py compose --calendar C --out OUT --clone-run COUT
     python scripts/study1_phase4_run.py status --out OUT
 
-What this does not do: past the fit, it compares the archive by path (the scan and compose steps do
-not read its cleaning record again), and it does not compare the cleaning with the one the Phase-1
-verdict reproduced on. A real run refuses an archive the clone step labelled, and an archive Phase
-1's primary cleaning did not write. Nor does it check that the clone's build was the first read of
+What this does not do: past the fit, it compares the archive by path and by its clean record's
+sha256, not by its parquet's (the fit alone hashes them against the record), so a parquet rewritten
+between the steps under an unchanged record is not seen. A real run refuses an archive the clone
+step labelled, an archive Phase 1's primary cleaning did not write, and one whose cleaning is not
+the one the Phase-1 verdict reproduced on. Nor does it check that the clone's build was the first read of
 the main set's files after K: only that the clone's scan was recorded before the real one's result.
 """
 

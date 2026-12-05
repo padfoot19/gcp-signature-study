@@ -149,15 +149,19 @@ def phase1_envelope(
     reproduced: bool = True,
     first_day: date = ARCHIVE_START,
     last_day: date = ARCHIVE_END,
+    clean_record_sha256: str | None = None,
 ) -> dict[str, Any]:
     """A Phase-1 verdict envelope in :func:`~gcpsig.acquisition.phase1_run.reproduce`'s form.
 
     Check 1 passes; check 2 passes when ``reproduced``, so ``reproduced`` is the two checks'
     passes combined, as the reader re-derives it. Two events are compared, each fully covered. The
     pins are read from :mod:`gcpsig.acquisition.phase1_run` at call time, so a test that moves them
-    gets a verdict on its own.
+    gets a verdict on its own. ``clean_record_sha256``, where given, names the cleaning the checks
+    read, by its record's sha256, as ``reproduce`` names it; the hold does not read it, and a real
+    Phase-4 fit does (:func:`gcpsig.controls.phase4_run.fit_run`).
     """
     pin = load_published_correspondence(phase1_run.CORRESPONDENCE_PATH).snapshot_sha256
+    named = {} if clean_record_sha256 is None else {"clean_record_sha256": clean_record_sha256}
     return {
         "schema_version": "1",
         "control_id": phase1_run.CONTROL_ID,
@@ -169,6 +173,7 @@ def phase1_envelope(
                 "registry_sha256": phase1_run.REGISTRY_SNAPSHOT_SHA256,
                 "published_sha256": pin,
                 "span": {"first_day": first_day.isoformat(), "last_day": last_day.isoformat()},
+                **named,
             },
             "reproduction": {
                 "reproduced": reproduced,

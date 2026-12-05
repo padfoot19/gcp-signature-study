@@ -48,6 +48,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
+from gcpsig.acquisition.phase1_run import CLEAN_RECORD
 from gcpsig.anomaly.enrichment import AggregateScoreField, EventWindow, cross_day_structure
 from gcpsig.anomaly.scan import build_window_starts
 from gcpsig.config import RNG_SEED
@@ -306,7 +307,14 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> Built:
             calendar,
             "--real",
             clone_archive=clone_archive,
-            phase1_verdict=write_phase1_verdict(root / "phase1" / "phase1_reproduction.json", HEAD),
+            # Phase 1's verdict, naming the cleaning it read as Phase 1's reproduction names it.
+            phase1_verdict=write_phase1_verdict(
+                root / "phase1" / "phase1_reproduction.json",
+                HEAD,
+                clean_record_sha256=hashlib.sha256(
+                    (archive / CLEAN_RECORD).read_bytes()
+                ).hexdigest(),
+            ),
             clone_run=str(clone_out),
         )
     return Built(

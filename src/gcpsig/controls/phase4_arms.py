@@ -99,9 +99,12 @@ primary's.
 
 What this does not check
 ------------------------
-As the primary run: which archive ran is a path, recorded and compared between steps. The
-out-of-bound arm's archive is the primary's by path; the error-list arm's is Phase 1's error-list
-cleaning by its record, at this commit, which lists its parquet by sha256.
+As the primary run: which archive ran is a path and a Phase-1 clean record, recorded and compared
+between steps. The out-of-bound arm's archive is the primary's by path, and holds the clean record
+the primary's fit read, by sha256; the error-list arm's is Phase 1's error-list cleaning by its
+record, at this commit, which lists its parquet by sha256. Each step after an arm's fit holds the
+archive to the record that fit read (``archive_clean_record_sha256``), not to its parquet: a parquet
+rewritten between the steps under an unchanged record is not seen.
 
 References
 ----------
@@ -166,9 +169,11 @@ from gcpsig.controls.phase4_run import (
     _clone_label_of,
     _commit_failures,
     _count,
+    _fit_cleaning,
     _fit_commit,
     _number,
     _registered_value_failures,
+    _require_the_cleaning_read,
     _require_the_clone_the_fit_saw,
     _run_field,
     _sha256,
@@ -569,8 +574,9 @@ def fit_arm(
     5. the holdout draw is the primary's (:func:`_primary_draw`);
     6. the arm's directory is not the primary's, and holds no arm's fit and no refusal record;
     7. the archive is a directory, and the arm's: the primary's for the out-of-bound arm (which the
-       primary's fit read as Phase 1's primary cleaning, by its record); for the error-list arm
-       another, Phase 1's error-list cleaning of the whole span at ``git_head``
+       primary's fit read as Phase 1's primary cleaning, by its record, and which must still hold
+       that record, by sha256: :func:`~gcpsig.controls.phase4_run._require_the_cleaning_read`); for
+       the error-list arm another, Phase 1's error-list cleaning of the whole span at ``git_head``
        (:func:`gcpsig.acquisition.phase1_run.read_clean_record`); and not labelled a pseudorandom
        clone (:func:`~gcpsig.controls.phase4_run._clone_label_of`, as a real run's fit refuses);
     8. the main-set clone is built (``clone_archive``,
@@ -581,7 +587,9 @@ def fit_arm(
     Then the scorer is fitted as the primary's is, at the production defaults, on the arm's features
     (:class:`ArmWindowFeatures`), and the fit must have read the copied draw (a cache hit, the same
     key and windows) and fitted on as many holdout windows as the primary's, since which are fitted
-    is read on the primary's cells. The record is written last, after ``before_record``.
+    is read on the primary's cells. The record is written last, after ``before_record``; it names
+    the archive's Phase-1 clean record by sha256 (``archive_clean_record_sha256``), which the arm's
+    scan and compose hold the archive to.
 
     A holdout window the primary fits that the arm's removal leaves short refuses the arm's run
     (:class:`ArmWindowLeftShortError`): the refusal is recorded beside the primary's verdict
@@ -644,6 +652,13 @@ def fit_arm(
     failures, cleaning = _arm_archive_failures(arm, archive, primary_archive, git_head=git_head)
     if failures:
         raise ValueError(f"{archive} is not the {arm} arm's archive: " + "; ".join(failures))
+    if cleaning is None:
+        # The out-of-bound arm reads the primary's archive on the primary fit's check of Phase 1's
+        # cleaning, so the archive's record must still be the one that fit read.
+        _require_the_cleaning_read(archive, _fit_cleaning(primary_doc), by="the primary's fit")
+        read_record_sha256 = str(_fit_cleaning(primary_doc))
+    else:
+        read_record_sha256 = str(cleaning["record_sha256"])
     _clone_label_of(archive, plan, git_head=git_head)
     clone_seen = _clone_archive_seen(clone_archive, plan, git_head=git_head)
     primary_clone = _seen_sha(primary_doc, "clone_archive_seen", "label_sha256")
@@ -708,6 +723,9 @@ def fit_arm(
         "primary_run": str(primary_out.resolve()),
         "primary_fit_record_sha256": _sha256(run_dir(primary_out) / FIT_RECORD),
         "error_list_cleaning": cleaning,
+        # The Phase-1 clean record of the archive this arm reads, which its scan and compose hold
+        # the archive to: the primary's cleaning, or the error-list cleaning.
+        "archive_clean_record_sha256": read_record_sha256,
         "calendar_sha256": events_digest(events),
         "rejected_sha256": events_digest(rejected_events),
         "clone_archive_seen": clone_seen,
@@ -758,8 +776,9 @@ def scan_arm_block(
         If the arm's run is refused already (its refusal record): nothing more is scanned.
     ValueError
         If ``index`` is not a block of the plan, ``archive_dir`` is not the archive the arm was
-        fitted on, or the fit was made at another commit than ``git_head``; and if a refusal under
-        §8 cannot be recorded.
+        fitted on (by path, and by the Phase-1 clean record its fit read, by sha256:
+        :func:`~gcpsig.controls.phase4_run._require_the_cleaning_read`), or the fit was made at
+        another commit than ``git_head``; and if a refusal under §8 cannot be recorded.
     ArmWindowLeftShortError
         A ``ValueError``: if a scored window is left short by the arm's removal, once its refusal is
         recorded.
@@ -776,6 +795,9 @@ def scan_arm_block(
     archive = Path(archive_dir)
     if archive.resolve() != Path(str(fit_doc.get("archive"))).resolve():
         raise ValueError(f"the arm was fitted on {fit_doc.get('archive')!r}, not on {archive}")
+    _require_the_cleaning_read(
+        archive, fit_doc.get("archive_clean_record_sha256"), by="the arm's fit"
+    )
     features = _features_of(fit_doc)
     fit = load_fit(run_dir(out_dir) / ARM_FIT_PICKLE)
     started, t0 = datetime.now(timezone.utc), time.perf_counter()
@@ -1031,7 +1053,9 @@ def compose_arm(
        own reading (:func:`~gcpsig.controls.phase4_run.read_phase4_verdict`: real, the registered
        constants, the main set, the registered calendar, its counts and zone), names ``git_head``,
        and read the archive the arm's primary fit read; its sha256 is kept, so the composer ties
-       the arm to the verdict it reads.
+       the arm to the verdict it reads;
+    4. the arm's archive still holds the Phase-1 clean record its fit read, by sha256
+       (:func:`~gcpsig.controls.phase4_run._require_the_cleaning_read`).
 
     Then the arm's records and chunks are read as the primary's are
     (:func:`~gcpsig.controls.phase4_run._run_field`: every record at ``git_head``, every chunk's on
@@ -1059,6 +1083,11 @@ def compose_arm(
     _require_the_clone_the_fit_saw(fit_doc, clone_verdict)
     envelope, primary = _primary_verdict_seen(
         Path(str(fit_doc.get("primary_run"))), fit_doc.get("primary_archive"), git_head=git_head
+    )
+    _require_the_cleaning_read(
+        Path(str(fit_doc.get("archive"))),
+        fit_doc.get("archive_clean_record_sha256"),
+        by="the arm's fit",
     )
     run = _run_field(out_dir, fit_doc, plan, events, rejected_events, git_head=git_head)
     echo = envelope["result"]["config_echo"]

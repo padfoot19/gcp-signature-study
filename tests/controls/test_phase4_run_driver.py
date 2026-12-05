@@ -186,7 +186,9 @@ class Setup:
         """Clean the fixture's raw days into ``archive`` as Phase 1 cleans the whole span for the
         primary analysis, by Phase 1's own fetch and cleaning, after the main-set clone and at its
         commit (:func:`tests.acquisition.phase1_days.clean_whole_span`): the archive a real fit
-        reads, its record Phase 1's. Once; the clone must be built."""
+        reads, its record Phase 1's. Once; the clone must be built. The Phase-1 verdict then names
+        that cleaning (:meth:`name_the_cleaning`), as Phase 1's reproduction, which runs after the
+        cleaning, names the cleaning it read."""
         if not (self.archive / CLEAN_RECORD).exists():
             label = json.loads((self.clone_archive / CLONE_MARKER_NAME).read_text())
             clean_whole_span(
@@ -197,7 +199,15 @@ class Setup:
                 clone_archive=self.clone_archive,
                 git_head=label["git_head"],
             )
+            self.name_the_cleaning(self.archive)
         return self
+
+    def name_the_cleaning(self, archive: Path) -> None:
+        """Have the Phase-1 verdict name ``archive``'s clean record by sha256
+        (``clean_record_sha256``, :func:`gcpsig.acquisition.phase1_run.reproduce`'s input), editing
+        the verdict in place, so its commit and whatever else a test wrote there stay."""
+        sha = _sha256(archive / CLEAN_RECORD)
+        _edit(self.phase1_verdict, lambda d: d["result"]["inputs"].update(clean_record_sha256=sha))
 
     def clone_args(self, *, archive: Path | None = None) -> list[str]:
         where = self.clone_archive if archive is None else archive
@@ -922,8 +932,13 @@ class TestTheRealFitReadsPhase1sCleaning:
     def test_an_archive_that_is_not_phase1s_primary_cleaning_is_refused_writing_nothing(
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
     ) -> None:
+        """The verdict names each broken record (where there is one), so the record's reader is
+        what refuses it, not the comparison with the verdict (``docs/testing_instructions.md``
+        §2.6; that comparison has tests of its own, below)."""
         setup.built()
         archive = _CLEANING_BREAKS[name](setup, tmp_path)
+        if (archive / CLEAN_RECORD).exists():
+            setup.name_the_cleaning(archive)
         _stop_at_the_fit(monkeypatch)
         assert _exit_code(setup.fit_args(archive=archive)) == 1
         assert setup.fits == []
@@ -933,6 +948,72 @@ class TestTheRealFitReadsPhase1sCleaning:
         """``fit_run`` itself, not only the command line, reads the record."""
         setup.built()
         (setup.archive / CLEAN_RECORD).unlink()
+        plan = run.Phase4RunPlan(grid=run.main_set_grid(), synthetic_stand_in=False)
+        with pytest.raises(ValueError):
+            run.fit_run(
+                setup.archive,
+                setup.out,
+                plan,
+                EVENTS,
+                REJECTED,
+                git_head=HEAD,
+                clone_archive=setup.clone_archive,
+                phase1_verdict=setup.phase1_verdict,
+            )
+        assert setup.fits == []
+
+    @pytest.mark.parametrize("named", ["another_record", "no_record"])
+    def test_a_verdict_that_names_another_cleaning_is_refused_writing_nothing(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, named: str
+    ) -> None:
+        """The archive is Phase 1's primary cleaning, valid by its record, and the verdict that
+        releases the run names another cleaning's record, or none: the fit would read a cleaning
+        Phase 1 did not reproduce on. Exit 1 (a refusal, not the hold's 3), nothing fitted, the
+        run's directory empty. Mirror: ``test_phase1s_primary_cleaning_reaches_the_fit``, whose
+        verdict names the archive's record. Oracle: the verdict's own ``clean_record_sha256``, the
+        field Phase 1's ``reproduce`` writes."""
+        setup.built()
+
+        def rename(d: dict[str, Any]) -> None:
+            inputs = d["result"]["inputs"]
+            if named == "no_record":
+                inputs.pop("clean_record_sha256")
+            else:
+                inputs["clean_record_sha256"] = hashlib.sha256(b"another cleaning").hexdigest()
+
+        _edit(setup.phase1_verdict, rename)
+        _stop_at_the_fit(monkeypatch)
+        assert _exit_code(setup.fit_args()) == 1
+        assert setup.fits == []
+        assert _tree(setup.out) == []
+
+    def test_a_verdict_replaced_after_the_hold_read_it_is_refused(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The cleaning is read off the verdict the hold released the run on, by its bytes: a
+        verdict replaced between the hold's read and the cleaning's, naming the same cleaning, is
+        refused. The replacement is made by wrapping the hold the fit calls."""
+        setup.built()
+        real = phase1_run.require_reproduced
+
+        def then_replaced(verdict: Path | None, *, git_head: str) -> dict[str, Any]:
+            seen = real(verdict, git_head=git_head)
+            assert verdict is not None
+            _edit(Path(verdict), lambda d: d.update(notes="replaced after the hold read it"))
+            return seen
+
+        monkeypatch.setattr(phase1_run, "require_reproduced", then_replaced)
+        _stop_at_the_fit(monkeypatch)
+        assert _exit_code(setup.fit_args()) == 1
+        assert setup.fits == []
+
+    def test_the_library_refuses_a_verdict_naming_another_cleaning(self, setup: Setup) -> None:
+        """``fit_run`` itself, not only the command line, compares the two."""
+        setup.built()
+        _edit(
+            setup.phase1_verdict,
+            lambda d: d["result"]["inputs"].update(clean_record_sha256="0" * 64),
+        )
         plan = run.Phase4RunPlan(grid=run.main_set_grid(), synthetic_stand_in=False)
         with pytest.raises(ValueError):
             run.fit_run(
@@ -1110,6 +1191,28 @@ class TestTheScanStep:
         monkeypatch.setattr(drv, "start_state", lambda _driver: "d" * 40)
         with pytest.raises(SystemExit):
             drv.main(setup.scan_args(0))
+
+    @pytest.mark.parametrize("change", ["rewritten", "gone_and_unnamed"])
+    def test_an_archive_cleaned_again_since_the_fit_is_refused_before_the_scan(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, change: str
+    ) -> None:
+        """The scan holds the archive to the fit's by its clean record, not by its path alone.
+        ``rewritten``: the record written again with the same fields in another layout, a record
+        Phase 1's reader still passes, under the same path; ``gone_and_unnamed``: no record, and a
+        fit record naming none. Exit 1, no chunk scanned. Mirror:
+        ``test_the_fitted_archive_reaches_the_scan``. Oracle: the record's bytes, hashed."""
+        setup.built()
+        assert drv.main(setup.fit_args()) == 0
+        record = setup.archive / CLEAN_RECORD
+        if change == "rewritten":
+            _edit(record, lambda d: None)
+            assert phase1_run.read_clean_record(setup.archive, span="archive", git_head=HEAD)
+        else:
+            record.unlink()
+            _edit(run_dir(setup.out) / FIT_RECORD, lambda d: d.update(phase1_cleaning_seen=None))
+        _stop_at_the_scan(monkeypatch)
+        assert _exit_code(setup.scan_args(0)) == 1
+        assert not list(run_dir(setup.out).glob("chunk_*"))
 
     @pytest.mark.parametrize("index", [-1, 3])
     def test_a_block_outside_the_plan_is_refused(
@@ -1506,6 +1609,18 @@ class TestTheRealRunIsComposedAfterTheClone:
         _stop_at_the_first_score(monkeypatch)
         with pytest.raises(SystemExit):
             drv.main(scanned.setup.real_compose_args())
+
+    def test_an_archive_cleaned_again_since_the_scan_is_refused_before_a_score_is_read(
+        self, scanned: Scanned, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The composition holds the archive to the fit's by its clean record: the record written
+        again between the scan and the compose (the same fields, another layout) is refused before
+        a score is read, and no verdict is written. Mirror:
+        ``test_the_clones_verdict_admits_the_real_composition``."""
+        _edit(scanned.setup.archive / CLEAN_RECORD, lambda d: None)
+        _stop_at_the_first_score(monkeypatch)
+        assert _exit_code(scanned.setup.real_compose_args()) == 1
+        assert not (scanned.out / VERDICT_FILE).exists()
 
     def test_a_clone_composed_at_another_commit_is_refused(
         self, scanned: Scanned, monkeypatch: pytest.MonkeyPatch

@@ -14954,11 +14954,24 @@ commitments:
       the record lists), checked after the clone and before the fit, refused otherwise with nothing
       written; the fit record names it (phase1_cleaning_seen, the record's sha256). The test
       fixtures' archives are made by Phase 1's own fetch_span and clean_span
-      (tests/acquisition/phase1_days.clean_whole_span). STILL NOT ENFORCED: the scan and compose
-      steps compare the archive with the fit's by path and do not read its record again; and the
-      cleaning is not compared with the one the Phase-1 verdict reproduced on (the verdict's
-      clean_record_sha256). A hand-cleaned clone, unlabelled, is now refused by a real fit for want
-      of the record, not for being a clone. §7.8-D3: the real-run path reaches no anchor. To make it so the recall plant's
+      (tests/acquisition/phase1_days.clean_whole_span). ENFORCED 2026-12-06, later (branch
+      s1-input-hardening), the two gaps this note had left open: (a) the real fit refuses an
+      archive whose clean record is not the one the Phase-1 verdict that released the run names by
+      sha256 (result.inputs.clean_record_sha256, which reproduce writes), read off the verdict's
+      bytes the hold released the run on (phase4_run._released_cleaning, in
+      _phase1_cleaning_seen), after the clone and before the fit, exit 1 with nothing written; a
+      verdict naming none is refused too; (b) the scan and compose steps hold a real run's archive
+      to the fit's by that record's sha256 as well as by path (_require_the_cleaning_read against
+      phase1_cleaning_seen.record_sha256), before a chunk is scanned or a score read. Tested through
+      scripts/study1_phase4_run.py's main: a verdict naming another record or none (exit 1, the
+      run's directory empty), a verdict replaced after the hold read it, the library's fit_run, and
+      the record rewritten (the same fields, another layout, which read_clean_record still passes)
+      between fit and scan and between scan and compose; the mirrors are the unbroken fit, scan and
+      compose, whose fixtures' verdicts now name their cleaning as reproduce does. The parquet are
+      hashed against the record at the fit alone: a parquet rewritten between the steps under an
+      unchanged record is not seen. Phases 3 and 5 do not compare their archive's record with the
+      verdict. A hand-cleaned clone, unlabelled, is now refused by a real fit for want of the
+      record, not for being a clone. §7.8-D3: the real-run path reaches no anchor. To make it so the recall plant's
       strength, which is anchor-derived, moved from phase4_scan_run to phase4_control_run, and
       start_state, unmoved and run_provenance moved to _verdict and the main-set calendar's pin and
       loaders to phase4_enrichment_control, all re-exported by phase4_control_run;
@@ -15090,7 +15103,15 @@ commitments:
       one commit and tied to R, one an arm, none beside a verdict of the same arm, tied to the
       Phase-4 verdict by sha256, and reports such an arm under arms.refused.phase4 with its reason,
       step, block, window, counts and rule, apart from not_run, and with no row; it decides
-      nothing.
+      nothing. 2026-12-06, later (branch s1-input-hardening), THE ARCHIVE BY ITS RECORD: the
+      out-of-bound arm's fit holds the primary's archive to the clean record the primary's fit
+      read (phase1_cleaning_seen.record_sha256; phase4_run._require_the_cleaning_read), so an
+      archive cleaned again since the primary's fit is refused; each arm's fit record names its
+      archive's record (archive_clean_record_sha256: the primary's, or the error-list cleaning's),
+      and its scan and compose hold the archive to it by sha256 as well as by path, before a chunk
+      is scanned or a score read. Tested through scripts/study1_phase4_arms.py's main
+      (tests/controls/test_phase4_arms.py: a fit break, the scan for both arms, a compose break),
+      beside the unbroken steps.
 
   - id: s1-phase4-scan-construction
     study: 1

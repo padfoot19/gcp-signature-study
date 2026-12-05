@@ -529,6 +529,14 @@ class TestTheFit:
             )
         else:
             assert record["error_list_cleaning"] is None
+        # The clean record the arm's scan and compose hold its archive to: the archive's own, which
+        # for the out-of-bound arm is the one the primary's fit read.
+        assert record["archive_clean_record_sha256"] == _sha256(a.archive(arm) / CLEAN_RECORD)
+        if arm == OOB:
+            assert (
+                record["archive_clean_record_sha256"]
+                == primary["phase1_cleaning_seen"]["record_sha256"]
+            )
 
     def test_a_second_fit_is_refused(self, arms_setup: Arms) -> None:
         arms_setup.fitted(OOB)
@@ -805,6 +813,16 @@ def _break_an_error_list_archive_labelled_a_clone(a: Arms, mp: pytest.MonkeyPatc
 
 
 @_fit_break()
+def _break_the_primarys_archive_cleaned_again(a: Arms, mp: pytest.MonkeyPatch) -> list[str]:
+    """The out-of-bound arm reads the primary's archive on the primary fit's check of its cleaning:
+    the record written again since (the same fields, another layout, a record Phase 1's reader
+    still passes) is not the one that fit read."""
+    _edit(a.s.archive / CLEAN_RECORD, lambda d: None)
+    assert read_clean_record(a.s.archive, span="archive", git_head=HEAD, arm="primary")
+    return a.fit_args(OOB)
+
+
+@_fit_break()
 def _break_a_primary_archive_labelled_a_clone(a: Arms, mp: pytest.MonkeyPatch) -> list[str]:
     (a.s.archive / CLONE_MARKER_NAME).write_text("{}")
     return a.fit_args(OOB)
@@ -963,6 +981,20 @@ class TestTheScan:
         argv = breaker(a)
         _stop_at_the_arm_scan(monkeypatch)
         assert isinstance(_refused(argv), str)
+
+    @pytest.mark.parametrize("arm", SECTION_8_ARMS)
+    def test_an_archive_cleaned_again_since_the_fit_stops_before_the_scan(
+        self, arms_setup: Arms, monkeypatch: pytest.MonkeyPatch, arm: str
+    ) -> None:
+        """The scan holds the arm's archive to its fit's by the Phase-1 clean record the fit read,
+        not by its path alone: the record written again since (the same fields, another layout)
+        is refused, and no chunk is scanned. Mirrors: ``test_the_unbroken_scan_reaches_the_scan``
+        and ``test_every_block_is_scanned_with_the_arms_features``."""
+        a = arms_setup.fitted(arm)
+        _edit(a.archive(arm) / CLEAN_RECORD, lambda d: None)
+        _stop_at_the_arm_scan(monkeypatch)
+        assert isinstance(_refused(a.scan_args(arm, 0)), str)
+        assert not list(run_dir(a.out(arm)).glob("chunk_*"))
 
     def test_the_primary_driver_finds_no_fit_in_an_arms_directory(self, arms_setup: Arms) -> None:
         a = arms_setup.fitted(OOB)
@@ -1146,6 +1178,13 @@ class TestTheCompose:
                     a.compose_args(OOB),
                 )[1],
                 id="an_arm_that_is_not_section_8s",
+            ),
+            pytest.param(
+                lambda a: (
+                    _edit(a.s.archive / CLEAN_RECORD, lambda d: None),
+                    a.compose_args(OOB),
+                )[1],
+                id="the_archive_cleaned_again_since_the_scan",
             ),
         ],
     )

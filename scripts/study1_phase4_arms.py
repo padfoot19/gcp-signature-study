@@ -22,14 +22,17 @@ Steps
   at this commit), a Phase-1 verdict that does not
   release a real run or is not the one that released the primary (``--phase1-verdict``; the hold
   exits 3), a holdout draw that is not the primary's, an archive that is not the arm's (the
-  out-of-bound arm's is the primary's; the error-list arm's is Phase 1's error-list cleaning,
+  out-of-bound arm's is the primary's, still holding the clean record the primary's fit read, by
+  sha256; the error-list arm's is Phase 1's error-list cleaning,
   ``scripts/study1_phase1_run.py clean --arm error_list``), an archive labelled a clone, and a
   main-set clone that is not the one the primary waited for (``--clone-archive``); then fit the
   arm's scorer on the primary's holdout draw and write the fit and its record.
 - ``blocks``: print the scan array's table.
-- ``scan --index K``: one block of the arm's chunks, each saved with its record as it finishes.
+- ``scan --index K``: one block of the arm's chunks, each saved with its record as it finishes,
+  the archive still holding the clean record the arm's fit read, by sha256.
 - ``compose``: refuse before reading a score unless the main-set clone's verdict admits it
-  (``--clone-run``) and the primary run's verdict reads, at this commit; then the arm's §6.6 test and
+  (``--clone-run``), the primary run's verdict reads, at this commit, and the arm's archive still
+  holds the clean record its fit read, by sha256; then the arm's §6.6 test and
   Q, its counts the primary's, written once and read back
   (:func:`gcpsig.controls.phase4_arms.read_arm_verdict`).
 - ``status``: the arm's progress.

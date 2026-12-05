@@ -81,17 +81,22 @@ The archive's cleaning
 A real run's :func:`fit_run` reads its archive as Phase 1 reads the archive it reproduces on: Phase
 1's primary cleaning of the whole span (:func:`gcpsig.acquisition.phase1_run.clean_span`,
 ``span="archive"``, ``arm="primary"``), at the same commit, its parquet the parquet its record lists
-by sha256 (:func:`gcpsig.acquisition.phase1_run.read_clean_record`). It refuses any other before it
-fits, after the clone it waits for, and records the cleaning's record by sha256. §8's out-of-bound
-arm reads the primary's archive (:mod:`gcpsig.controls.phase4_arms`), so it reads a checked one.
+by sha256 (:func:`gcpsig.acquisition.phase1_run.read_clean_record`). Its record must be the one the
+Phase-1 verdict that released the run names by sha256 (``clean_record_sha256``, which Phase 1 writes
+beside its reproduction), so the fit reads the very cleaning Phase 1 reproduced on, and not another
+valid one (:func:`_released_cleaning`). It refuses any other before it fits, after the clone it waits
+for, and records the cleaning's record by sha256. The scan and compose steps then hold the archive to
+the fit's by path and by that record's sha256 (:func:`_require_the_cleaning_read`), so an archive
+cleaned again or replaced under the same path between the steps is refused. §8's out-of-bound arm
+reads the primary's archive (:mod:`gcpsig.controls.phase4_arms`), so it reads a checked one, and
+holds it to the record the primary's fit read.
 
 What this does not check
 ------------------------
-Which cleaning ran, beyond its record: the scan and compose steps compare the archive by path to the
-fit's, and do not read its record again. That the cleaning is the one the Phase-1 verdict reproduced
-on: the verdict names its cleaning's record by sha256 (``clean_record_sha256``), and the fit does not
-compare the two. The runner's own archive is a path, as before (its ``synthetic_stand_in`` flag is
-self-declared). The clone's label is the clone step's: a clone cleaned by hand, unlabelled, is
+Which cleaning ran, beyond its record: the parquet are hashed against the record at the fit alone;
+the steps after it compare the record's sha256, not the parquet's, so a parquet rewritten between the
+steps under an unchanged record is not seen. The runner's own archive is a path, as before (its
+``synthetic_stand_in`` flag is self-declared). The clone's label is the clone step's: a clone cleaned by hand, unlabelled, is
 refused by a real run's fit for want of Phase 1's cleaning record, not for being a clone. And the
 order checked is this driver's: the clone built before the real fit,
 and its scan recorded before the real scan's result is read (the owner's decision on the clone-arm
@@ -647,17 +652,83 @@ def _phase1_verdict_seen(
     return require_reproduced(phase1_verdict, git_head=git_head)
 
 
+def _released_cleaning(phase1_seen: Mapping[str, Any]) -> str:
+    """Return the sha256 of the cleaning's record the Phase-1 verdict that released the run names.
+
+    Phase 1 names it among its verdict's inputs (``clean_record_sha256``, written by
+    :func:`gcpsig.acquisition.phase1_run.reproduce`): the record of the cleaning its two checks
+    read. The verdict is read again at the path the hold resolved, and must be the bytes the hold
+    released the run on, by sha256 (``phase1_seen``, :func:`_phase1_verdict_seen`), so the name read
+    is the released verdict's.
+
+    Raises
+    ------
+    ValueError
+        If the verdict's bytes are not the ones the hold released the run on, or it names no
+        cleaning record by sha256.
+    """
+    path = Path(str(phase1_seen.get("verdict")))
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != phase1_seen.get("sha256"):
+        raise ValueError(f"{path} is not the Phase-1 verdict the hold released the run on")
+    result = json.loads(data).get("result")
+    inputs = result.get("inputs") if isinstance(result, dict) else None
+    named = inputs.get("clean_record_sha256") if isinstance(inputs, dict) else None
+    if not isinstance(named, str) or _SHA256_HEX.fullmatch(named) is None:
+        raise ValueError(f"the Phase-1 verdict {path} names no cleaning record: {named!r}")
+    return named
+
+
+def _clean_record_sha256(archive: Path) -> str | None:
+    """Return the sha256 of the Phase-1 clean record in ``archive``; ``None`` where it has none."""
+    # Imported here, as require_reproduced is: phase1_run imports this module.
+    from gcpsig.acquisition.phase1_run import CLEAN_RECORD
+
+    path = Path(archive) / CLEAN_RECORD
+    return _sha256(path) if path.is_file() else None
+
+
+def _require_the_cleaning_read(archive: Path, recorded: object, *, by: str) -> None:
+    """Refuse a step unless ``archive``'s Phase-1 clean record is still the one a fit read.
+
+    A fit reads its archive's cleaning by its record and records the record's sha256; the steps
+    after it name the archive by path. An archive cleaned again, or replaced, under that path
+    between the steps would otherwise be scanned or composed as the one the fit read. Called by
+    the real run's :func:`scan_block` and :func:`compose_run`, and by §8's arms
+    (:mod:`gcpsig.controls.phase4_arms`) on the archive each arm's fit read.
+
+    Raises
+    ------
+    ValueError
+        If ``recorded`` is not a sha256, or the archive holds no record or another.
+    """
+    found = _clean_record_sha256(archive)
+    if not isinstance(recorded, str) or _SHA256_HEX.fullmatch(recorded) is None:
+        raise ValueError(f"{by} names no Phase-1 clean record it read: {recorded!r}")
+    if found != recorded:
+        raise ValueError(
+            f"{archive}'s Phase-1 clean record is {found!r}, not the one {by} read ({recorded}): "
+            "the archive was cleaned again or replaced since"
+        )
+
+
 def _phase1_cleaning_seen(
-    archive: Path, plan: Phase4RunPlan, *, git_head: str
+    archive: Path,
+    plan: Phase4RunPlan,
+    *,
+    git_head: str,
+    phase1_seen: Mapping[str, Any] | None,
 ) -> dict[str, Any] | None:
-    """Read a real run's archive as Phase 1's primary cleaning of the whole span; ``None`` otherwise.
+    """Read a real run's archive as the cleaning Phase 1 reproduced on; ``None`` otherwise.
 
     The archive a real run reads is the one Phase 1 cleans for the primary analysis: the whole §4.1
     span under §4.2's list (:func:`gcpsig.acquisition.phase1_run.clean_span` with
     ``span="archive"`` and ``arm="primary"``), at ``git_head``, its parquet the parquet its record
     lists, by name and sha256. It is read as Phase 1's reproduction reads its archive and as §8's
-    error-list arm reads its own (:func:`gcpsig.acquisition.phase1_run.read_clean_record`). The
-    main-set clone's run and a dry run read another archive and take no record.
+    error-list arm reads its own (:func:`gcpsig.acquisition.phase1_run.read_clean_record`). And it
+    is the cleaning Phase 1 reproduced on: its record is the one the Phase-1 verdict that released
+    the run names, by sha256 (:func:`_released_cleaning`), so a valid cleaning other than that one is
+    refused too. The main-set clone's run and a dry run read another archive and take no record.
 
     Returns
     -------
@@ -670,16 +741,28 @@ def _phase1_cleaning_seen(
     ValueError
         For a real run, if the archive holds no cleaning record, or one
         :func:`~gcpsig.acquisition.phase1_run.read_clean_record` refuses: not complete, of another
-        span, arm or commit, under another list, or beside parquet it does not list.
+        span, arm or commit, under another list, or beside parquet it does not list; or if the record
+        is not the one the releasing verdict names, or that verdict names none.
     """
     # Imported here, as require_reproduced is: phase1_run imports this module.
-    from gcpsig.acquisition.phase1_run import CLEAN_RECORD, read_clean_record
+    from gcpsig.acquisition.phase1_run import read_clean_record
 
     if plan.synthetic_stand_in or plan.pseudorandom_clone:
         return None
+    if phase1_seen is None:  # pragma: no cover -- the hold refused a real run without a verdict
+        raise ValueError(
+            "a real run's cleaning is read against the Phase-1 verdict that released it"
+        )
     record = read_clean_record(archive, span="archive", git_head=git_head, arm="primary")
+    record_sha256 = _clean_record_sha256(archive)
+    named = _released_cleaning(phase1_seen)
+    if record_sha256 != named:
+        raise ValueError(
+            f"{archive}'s cleaning record is {record_sha256!r}, and the Phase-1 verdict that released "
+            f"the run reproduced on the cleaning whose record is {named}"
+        )
     return {
-        "record_sha256": _sha256(archive / CLEAN_RECORD),
+        "record_sha256": record_sha256,
         "span": record["span"],
         "arm": record["arm"],
         "git_head": record["git_head"],
@@ -725,8 +808,10 @@ def fit_run(
     the clone's run refuses one that is not the main-set clone's cleaned archive, built at
     ``git_head`` (:func:`read_clone_label`). After the clone it waits for, a real run's archive must
     be Phase 1's primary cleaning of the whole span at ``git_head``, by its clean record
-    (:func:`_phase1_cleaning_seen`, :func:`gcpsig.acquisition.phase1_run.read_clean_record`), so §8's
-    out-of-bound arm, which reads the primary's archive, reads a checked one. The fit is the
+    (:func:`_phase1_cleaning_seen`, :func:`gcpsig.acquisition.phase1_run.read_clean_record`), and
+    that record the one the releasing Phase-1 verdict names by sha256 (``clean_record_sha256``), so
+    the fit reads the cleaning Phase 1 reproduced on, and §8's out-of-bound arm, which reads the
+    primary's archive, reads a checked one. The fit is the
     runner's call at the production defaults (holdout seed, fraction, ``k``, window, stride). The
     record names the plan, the archive (resolved), the calendar's two digests, the clone's label
     (``None`` for another kind), the cleaning's record (``None`` for another kind), the fit's values
@@ -740,8 +825,9 @@ def fit_run(
         As :func:`check_phase4_inputs`, before the fit; ``ValueError`` too for an archive of another
         kind than the run's, a real run given no clone archive or one that is not the main-set
         clone's built archive, a real run's archive that is not Phase 1's primary cleaning of the
-        whole span at ``git_head`` (:func:`_phase1_cleaning_seen`), and a dry or clone run given a
-        clone archive or a Phase-1 verdict.
+        whole span at ``git_head`` or not the cleaning its Phase-1 verdict names
+        (:func:`_phase1_cleaning_seen`), and a dry or clone run given a clone archive or a Phase-1
+        verdict.
     Phase1HoldError
         For a real run whose Phase-1 verdict is missing or does not release it
         (:class:`gcpsig.acquisition.phase1_run.Phase1HoldError`), before the archive is touched.
@@ -763,7 +849,7 @@ def fit_run(
         raise FileNotFoundError(f"archive_dir does not exist: {archive}")
     clone_label = _clone_label_of(archive, plan, git_head=git_head)
     clone_seen = _clone_archive_seen(clone_archive, plan, git_head=git_head)
-    cleaning_seen = _phase1_cleaning_seen(archive, plan, git_head=git_head)
+    cleaning_seen = _phase1_cleaning_seen(archive, plan, git_head=git_head, phase1_seen=phase1_seen)
     rep = run_dir(out_dir)
     if (rep / FIT_RECORD).exists():
         raise FileExistsError(f"the run is fitted already: {rep / FIT_RECORD}")
@@ -811,6 +897,12 @@ def _fit_commit(fit_doc: Mapping[str, Any]) -> object:
     return provenance.get("git_head") if isinstance(provenance, dict) else None
 
 
+def _fit_cleaning(fit_doc: Mapping[str, Any]) -> object:
+    """Return the sha256 of the clean record a real run's fit read (``phase1_cleaning_seen``)."""
+    seen = fit_doc.get("phase1_cleaning_seen")
+    return seen.get("record_sha256") if isinstance(seen, dict) else None
+
+
 def scan_block(
     archive_dir: Path,
     out_dir: Path,
@@ -828,14 +920,18 @@ def scan_block(
     after ``before_record``, carries the block's provenance: wall time and peak memory, which the
     run's job files are sized from.
 
+    A real run's archive is held to the fit's by path and by its Phase-1 clean record, which must
+    be the one the fit read (:func:`_require_the_cleaning_read`): an archive cleaned again or
+    replaced under the same path is not scanned on this fit.
+
     Raises
     ------
     FileNotFoundError
         If the run is not fitted.
     ValueError
         If ``index`` is not a block of the plan, ``archive_dir`` is not the archive the run was
-        fitted on, or the fit was made at another commit than ``git_head``: chunks scanned there
-        could never be composed with it.
+        fitted on (by path, and for a real run by its clean record's sha256), or the fit was made at
+        another commit than ``git_head``: chunks scanned there could never be composed with it.
     """
     fit_doc = read_fit_record(out_dir)
     plan = plan_from_record(fit_doc)
@@ -847,6 +943,8 @@ def scan_block(
     archive = Path(archive_dir)
     if archive.resolve() != Path(str(fit_doc.get("archive"))).resolve():
         raise ValueError(f"the run was fitted on {fit_doc.get('archive')!r}, not on {archive}")
+    if plan.kind == "real":
+        _require_the_cleaning_read(archive, _fit_cleaning(fit_doc), by="the run's fit")
     fit = load_fit(run_dir(out_dir) / FIT_PICKLE)
     started, t0 = datetime.now(timezone.utc), time.perf_counter()
     skipped = scan_and_save_chunks(
@@ -1009,8 +1107,10 @@ def compose_run(
     """Compose the run's chunks into the §6.6 result, as the one-process runner composes its scan.
 
     A real run is composed only after the main-set clone's scan, whose verdict is ``clone_verdict``
-    (:func:`require_clone_verdict`), checked before anything else is read; a dry run takes none. The
-    clone's own run is composed by :func:`compose_clone_run`.
+    (:func:`require_clone_verdict`), checked before anything else is read; a dry run takes none. A
+    real run's archive must still hold the Phase-1 clean record its fit read, by sha256
+    (:func:`_require_the_cleaning_read`), before a score is read. The clone's own run is composed by
+    :func:`compose_clone_run`.
 
     The fit's record and every planned chunk's own record must name ``git_head``, the composing
     commit, so the verdict's commit names the code that computed every part; and every chunk's
@@ -1027,7 +1127,9 @@ def compose_run(
         If the run is not fitted.
     ValueError
         If the run is the clone's; a real run's clone verdict is missing or not admitted, or is not
-        the clone's whose archive the real fit waited for; or a dry run is given one; a record names another commit or archive, a planned chunk has no record of
+        the clone's whose archive the real fit waited for; or a dry run is given one; a real run's
+        archive no longer holds the clean record its fit read; a record names another commit or
+        archive, a planned chunk has no record of
         its own, a chunk record's counts are not counts, the events are not the fit's, the chunk
         files are not the plan's (:func:`~gcpsig.controls.phase4_scan_run.replicate_field`), or the
         runner's composition refuses.
@@ -1046,6 +1148,9 @@ def compose_run(
             clone_verdict, git_head=git_head, real_archive=Path(str(fit_doc.get("archive")))
         )
         _require_the_clone_the_fit_saw(fit_doc, clone_verdict)
+        _require_the_cleaning_read(
+            Path(str(fit_doc.get("archive"))), _fit_cleaning(fit_doc), by="the run's fit"
+        )
     run = _run_field(out_dir, fit_doc, plan, events, rejected_events, git_head=git_head)
     return _compose_field(run, fit_doc, plan, events, rejected_events)
 

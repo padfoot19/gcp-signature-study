@@ -91,8 +91,10 @@ What this does not check
 That K's hash was filed on OSF (an attestation, recorded); which bytes GCP analysed
 (``docs/phase1_diagnostics.md`` 2026-11-07); and that nothing outside these steps read a file
 (the order checked is these steps'). The hold reads a verdict file its caller names: that the file
-is the one this driver wrote for the archive the caller reads is not checked beyond its commit and
-its span, and a run that names no file is refused, not traced.
+is the one this driver wrote for the archive the caller reads is not checked by the hold beyond its
+commit and its span, and a run that names no file is refused, not traced. Phase 4's real fit checks
+it further: the archive's clean record must be the one the verdict names
+(``clean_record_sha256``; :func:`gcpsig.controls.phase4_run.fit_run`). Phases 3 and 5 do not.
 
 References
 ----------

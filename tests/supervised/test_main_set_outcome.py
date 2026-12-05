@@ -438,6 +438,10 @@ def world(
     p4arms.install_arm_substitutes(monkeypatch, r)
     setup.phase1_verdict.write_bytes(phase1.read_bytes())
     _run_all(setup)
+    # The run's cleaning, once made, is named in the verdict that released it, as Phase 1's
+    # reproduce names the cleaning it read (Setup.cleaned): that verdict is the one every record
+    # here is released on and the one the composer is given.
+    phase1.write_bytes(setup.phase1_verdict.read_bytes())
     for path in (setup.out / VERDICT_FILE, setup.clone_out / CLONE_VERDICT_FILE):
         doc = json.loads(path.read_text())
         doc["import_manifest"] = manifest
