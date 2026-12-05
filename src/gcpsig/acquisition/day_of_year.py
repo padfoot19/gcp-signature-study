@@ -87,7 +87,10 @@ TOLERANCES: Final[Mapping[str, float]] = {"full_rule_2026_09_20": 0.3, "all_even
 #: The window's reach either side of 1 January, in days (§6.6, "within three days of 1 January").
 WINDOW_REACH_DAYS: Final[int] = 3
 
+#: A UTC day's length in seconds: each day's window is built over it whole (leap seconds are
+#: dropped by the cleaning, §4.1), so a day's statistic reads at most this many seconds.
 _SECONDS_PER_DAY: Final[int] = 86_400
+#: The two-sided 95% normal quantile, about 1.96, for the delta-method interval (:data:`READING`).
 _Z95: Final[float] = NormalDist().inv_cdf(0.975)
 
 
