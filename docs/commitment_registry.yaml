@@ -7593,7 +7593,10 @@ commitments:
       each is made): the report's outcome is the assembly's on the records' own fields in three
       cells, Outcome 2 on a full null, Outcome 7 on a triggered gate, §7.5 on Outcomes 8 and 13
       together. The §6.9 battery overlay is still not applied (battery_overlay_applies is reported);
-      its archive runner is not built.
+      its archive runner is not built. SUPERSEDED 2026-12-06: the composer applies the overlay
+      from the battery's record where battery_overlay_applies is set
+      (main_set_outcome.battery_attribution_report, s1-battery-attribution-rules); the base
+      outcome is reported as assembled, and the attribution beside it.
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer, which is not
       built. Checked: assemble_base_outcome's callers are its tests, the measurement scripts
       study1_tree_power, study1_period_tree, study1_parity_tree and study1_protocol_null_rate,
@@ -7948,15 +7951,57 @@ commitments:
       left out and named, and none engaged is §7.5 with its caveat; anything else is §7.5. An
       underpowered coordinate that defines a signature of rules 1 to 3 blocks it and is named. A
       base Outcome 8 is attributed by §6.9.9 alone, the four reported descriptively.
-    status: implemented_unwired
+    status: implemented
     symbols:
     - gcpsig.alternatives.attribution.attribute
     - gcpsig.alternatives.attribution.BatteryVerdicts
     - gcpsig.alternatives.attribution.Attribution
+    - gcpsig.alternatives.attribution.per_test_alpha
+    - gcpsig.supervised.main_set_outcome.battery_attribution_report
+    - gcpsig.supervised.main_set_outcome.battery_verdicts
+    - gcpsig.supervised.main_set_outcome.read_battery_record
+    - gcpsig.supervised.main_set_outcome.battery_tie_failures
+    - gcpsig.supervised.main_set_outcome.compose_outcome_report
     exercised_by:
     - tests/alternatives/test_attribution.py
-    wired_into: []
+    - tests/supervised/test_main_set_outcome.py
+    - tests/alternatives/test_battery_run_driver.py
+    wired_into:
+    - src/gcpsig/supervised/main_set_outcome.py
+    - scripts/study1_outcome.py
     note: >
+      WIRED 2026-12-06 (branch s1-battery-attribution), composed and not yet reachable at run time
+      (it reads the battery's real record, which needs the archive run). The main-set outcome
+      composer reads the battery's record as an optional input (scripts/study1_outcome.py
+      --battery-record; main_set_outcome.read_battery_record) and applies §7.7 through
+      attribution.attribute, re-implementing no rule (main_set_outcome.battery_attribution_report,
+      the report's battery_attribution, OUTCOME_REPORT_SCHEMA_VERSION 3). Where it applies: exactly
+      where the assembly says the overlay is owed (battery_overlay_applies: a base Outcome 1, 4, 6,
+      8 or 12 named); elsewhere "not_applicable" with NOT_APPLICABLE_BATTERY, and where owed with no
+      record "not_run" with NOT_RUN_BATTERY, no verdict assumed. The level: per_test_alpha on the
+      base outcome and K's fallback_adopted (α, or α/4 for 1/4/6/12 under the fallback, α for 8).
+      A base Outcome 8 reads §6.9.9 alone, the four reported descriptively at α. A test the record
+      demotes reads Coordinate.DEMOTED and an underpowered one UNDERPOWERED, which attribute leaves
+      out and names. K's joint false-positive rate is reported beside it. The record is audited as
+      the supplementaries' is (a real run at the inputs' one commit, released on the Phase-1 verdict
+      given, manifest tied to R, main-set span, pinned registry, no exploratory reason, its form),
+      its echo of K equal to K's (battery_run.registered_echo, shared with the driver), its verdicts
+      at K's levels (battery_run.entry_levels) and equal to its own evaluation's, and each
+      demotion the one its writer's rule gives from K's surviving tests and the record's failed
+      datasets (battery_run.demotion_reason / mask_demotion_reason, shared with the writer); and it
+      is tied to the Phase-3 record whose carrying reading §6.9.1-§6.9.4 stratified and the Phase-5
+      record whose reading §6.9.9 read, by sha256, with those records' readings
+      (battery_tie_failures). Oracles: §7.7's rule outcomes as the text states them, each also
+      equal to attribute on verdicts typed by hand; the real battery driver's record passes the
+      audit (tests/alternatives/test_battery_run_driver.py). TWO FORKS LEFT OPEN for the owner,
+      built so as to decide neither: (A) a demoted or undefined §6.9.9 on a base Outcome 8 reads
+      §7.5 (attribute's SECTION_7_5_MASK_NOT_ENGAGED, §7.7 rule 4 "every test left out", §6.9.9's
+      Calibration), while battery_run.UNDEFINED_READING and the design note of 2026-12-05 (fourth
+      entry, item 1) say the base Outcome 8 "stands"; (B) no §10 standing is given to an outcome
+      rules 1 to 3 attribute (ATTRIBUTED_STANDING_NOT_READ), and a demoted base outcome is still
+      attributed. NOT DONE: §7.7's "fraction of the headline effect attributable to the matched
+      mechanism's gradient" is not reported, and the record carries no such quantity.
+
       2026-12-05, STILL UNWIRED, ONE STEP CLOSER: the battery's archive runner for §6.9.1-§6.9.4 is built (scripts/study1_battery_run.py, gcpsig.alternatives.battery_run): it writes each primary test's verdict at α and, under the fallback, α/4 as attribution's Coordinate values, a demoted test with its reason and no verdict, beside battery_eval's own attribution on the carrying reading. What remains is the main-set outcome composer reading that record and applying §7.7's rules at the base outcome's level (per_test_alpha); attribute is still called on the archive only inside battery_eval, against STRONG_CONFIRMATION, which is the calibration's reading, not the base outcome. The note below predates the runner.
 
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery's archive runner (not built on
@@ -8224,6 +8269,11 @@ commitments:
       for both carriers. 8 planted faults at the new call sites, all caught, with the
       unmutated control passing. Still owed: the composer''s §7.7 reading of the verdict
       (s1-battery-attribution-rules) and the validation (s1-battery-mask-family-validation).
+      2026-12-06: the composer reads it (s1-battery-attribution-rules): a base Outcome 8 is
+      attributed by the record''s §6.9.9 verdict alone, through attribution.attribute, and the
+      record''s demotion of it is held to the one K''s surviving tests, the failed datasets and its
+      undefined statistic give. A demoted or undefined §6.9.9 reads §7.5 there, which
+      UNDEFINED_READING''s "stands" does not say: an open fork for the owner.
 
       2026-12-03: specified (amendment 2026-12-03, the owner''s decisions in three rounds). THE
       COORDINATE IS BUILT (gcpsig.alternatives.mask_family): each pair''s event excess, the classes,

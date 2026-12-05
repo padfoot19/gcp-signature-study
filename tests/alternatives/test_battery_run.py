@@ -23,6 +23,7 @@ from typing import Any, ClassVar
 import numpy as np
 import pytest
 
+import gcpsig.alternatives.auxiliary as aux
 import gcpsig.alternatives.battery_run as br
 import gcpsig.alternatives.mask_family as mf
 import gcpsig.alternatives.timing_archive as ta
@@ -178,6 +179,47 @@ def _record(**verdicts: str) -> dict[str, Any]:
         "event_category_mmd2": {},
         "timing_p": 0.01,
     }
+
+
+class TestTheDemotionReasons:
+    """The reasons a test carries no verdict, one derivation shared by the record's writer and the
+    main-set composer's audit. Oracle: §9.4 (K's surviving tests) and §10 (a failed dataset
+    demotes the tests reading it), each reason given where both apply."""
+
+    AUX: ClassVar[dict[str, str]] = {"§6.9.2": "§10: the population raster fails (§11)"}
+
+    def test_each_reason_that_applies_is_given(self) -> None:
+        both = br.demotion_reason("§6.9.2", surviving_tests=("§6.9.1",), auxiliary=self.AUX)
+        assert both == f"{br.K_DEMOTED}; {self.AUX['§6.9.2']}"
+        assert (
+            br.demotion_reason("§6.9.2", surviving_tests=("§6.9.2",), auxiliary=self.AUX)
+            == (self.AUX["§6.9.2"])
+        )
+        assert br.demotion_reason("§6.9.1", surviving_tests=(), auxiliary={}) == br.K_DEMOTED
+        assert br.demotion_reason("§6.9.1", surviving_tests=("§6.9.1",), auxiliary={}) is None
+
+    def test_section_6_9_9_is_unread_on_a_failed_egg_host_file_and_undefined_otherwise(
+        self,
+    ) -> None:
+        failed = {"egghosts": "fails its sha256"}
+        egghosts = br.mask_auxiliary(failed)
+        assert egghosts is not None and egghosts == aux.demotions(failed)["§6.9.9"]
+        assert br.mask_auxiliary({"raster": "fails its sha256"}) is None
+        kept = ("§6.9.9",)
+        assert (
+            br.mask_demotion_reason(surviving_tests=kept, auxiliary=None, undefined=False) is None
+        )
+        assert br.mask_demotion_reason(surviving_tests=kept, auxiliary=None, undefined=True) == (
+            br.UNDEFINED_READING
+        )
+        # An unread test has no statistic, defined or not.
+        assert br.mask_demotion_reason(surviving_tests=(), auxiliary=egghosts, undefined=True) == (
+            f"{br.K_DEMOTED}; {egghosts}"
+        )
+
+    def test_the_levels_are_alpha_and_alpha_over_four_under_the_fallback(self) -> None:
+        assert br.entry_levels(fallback_adopted=False) == ("0.05",)
+        assert br.entry_levels(fallback_adopted=True) == ("0.05", "0.0125")
 
 
 class TestTheEntries:

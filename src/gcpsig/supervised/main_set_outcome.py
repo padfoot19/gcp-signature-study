@@ -13,7 +13,10 @@ reported beside it:
 1. the §7.4 outcome with its §10 standing
    (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`): the §7.5 routing and label, the
    base pattern, Outcome 5's criterion carried beside every outcome, Outcomes 8 and 13 satisfied
-   together, and the battery overlay owed;
+   together, and the battery overlay owed; and §7.7's attribution on it
+   (:func:`battery_attribution_report`): on a base Outcome 1, 4, 6, 8 or 12, the battery record's
+   verdicts read by :func:`gcpsig.alternatives.attribution.attribute` at the base outcome's level,
+   or the overlay reported not run, or not applicable, with the reason;
 2. Outcome 13's pre-committed reading (amendment 2026-11-28, third entry), when its pattern is
    satisfied: Phase 3's period reading alone at §7.1's zones, and the Phase-4 rule that carried the
    enrichment (:func:`outcome_13_reading`);
@@ -84,20 +87,34 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   period-rule events; a period half run when the central reading carried is refused, and one not
   run states why, which is reported. A1's two halves, A2 and C1 then enter the ledger from it, and
   each supplementary it did not run is listed with its reason.
+- **§6.9's battery record**, optional (:func:`battery_record_failures`), written by
+  ``scripts/study1_battery_run.py``: absent, §7.7's attribution is reported not run where it is
+  owed (:data:`NOT_RUN_BATTERY`); given, it is audited as the supplementaries' is (a real run, at
+  the one commit, released on the Phase-1 verdict given here, tied to R, its span the main set, its
+  registry the pinned snapshot), its echo of K is K's, its verdicts are at K's levels and are its
+  own evaluation's, and a test carries none exactly where K's surviving tests or a dataset it
+  records failed demoted it; and it is tied to the other inputs: the Phase-3 record whose carrying
+  reading §6.9.1–§6.9.4 stratified, and the Phase-5 record whose carrying reading §6.9.9 read, are
+  the ones given here, by sha256, and their readings those records' own
+  (:func:`battery_tie_failures`).
 
 What it does not do
 -------------------
-It recomputes no statistic: every number is the record's, and the one rule it re-applies, §7.6's,
-it applies to the record's own numbers. It applies no §6.9 battery overlay, whose
-archive runner is not built; ``battery_overlay_applies`` says where one is owed. §7.8's
+It recomputes no statistic: every number is the record's, and the rules it re-applies, §7.6's and
+§7.7's, it applies to the records' own numbers, §7.7's through
+:func:`gcpsig.alternatives.attribution.attribute`. It gives no §10 standing to an outcome §7.7's
+rules 1 to 3 attribute (:data:`ATTRIBUTED_STANDING_NOT_READ`), and it does not read the battery
+record's §6.9.5 and §6.9.6 into the ledger (:data:`NOT_READ_BATTERY_LEDGER`). §7.8's
 supplementaries are not run here: their record is a run of its own, and C2 and B1 need codings that
 do not exist.
 
 References
 ----------
-- ``docs/pre_registration.md`` §6.1 ("How the 24 are read"), §7.4 (Outcome 8's detection-margin
-  caveat, Outcome 11's note), §7.5, §7.6, §7.7, §7.8 (A6, C2, the supplementaries), §6.8.6
-  ("Reporting. Per axis"), §8 (the arms' table), §10, §11, §12.1, the Lock-in clause.
+- ``docs/pre_registration.md`` §6.1 ("How the 24 are read"), §6.9 ("Which reading the battery
+  stratifies"), §6.9.9, §7.4 (Outcome 8's detection-margin caveat, Outcome 11's note), §7.5, §7.6,
+  §7.7 (the attribution rules, "Underpowered coordinates", "Calibration and fallback"), §7.8 (A6,
+  C2, the supplementaries), §6.8.6 ("Reporting. Per axis"), §8 (the arms' table), §10, §11, §12.1,
+  the Lock-in clause.
 - ``docs/amendments.md`` 2026-09-18 (both entries: §7.6's reporting), 2026-11-06 (Outcome 11's
   rate), 2026-11-13 (third entry: R, K and the verdicts' tie), 2026-11-19 (third entry: the
   table of 24), 2026-11-28 (first entry: the RBF cells' disclosure; third: Outcome 13's reading;
@@ -121,12 +138,25 @@ from typing import Any, Final
 import numpy as np
 import numpy.typing as npt
 
+import gcpsig.alternatives.auxiliary as aux
+import gcpsig.alternatives.battery_run as br
 from gcpsig.acquisition.phase1_run import (
     REGISTRY_SNAPSHOT_SHA256,
     Phase1HoldError,
     Phase1Reading,
     phase1_hold_failures,
     read_phase1_verdict,
+)
+from gcpsig.alternatives.attribution import (
+    ALPHA as BATTERY_ALPHA,
+)
+from gcpsig.alternatives.attribution import (
+    Attribution,
+    BatteryVerdicts,
+    Coordinate,
+    MaskFamily,
+    attribute,
+    per_test_alpha,
 )
 from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
 from gcpsig.config import MAIN_SET
@@ -222,9 +252,11 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: owner's decision, docs/preregistration_design_notes.md 2026-12-06): §8's Phase-4 arms changed the
 #: arms table's shape (``not_run.phase4`` a dict; ``phase4_rows``, ``phase4_rules`` and ``refused``
 #: added; ``ArmsTableRow.p_value`` and ``headline_p`` optional, ``band`` and
-#: ``headline_statistic`` added) while it stayed at 1. Nothing reads the report's version: the
-#: report is the run's last output, written once and read back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 2
+#: ``headline_statistic`` added) while it stayed at 1. 3 since the same day: §7.7's attribution
+#: added (``battery_attribution``; ``inputs.battery`` where a battery record is given). Nothing
+#: reads the report's version: the report is the run's last output, written once and read back
+#: whole (:func:`write_outcome_report`).
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 3
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -237,10 +269,17 @@ NOT_RUN_PHASE5_LEDGER: Final[str] = (
     "second_moment (D²) nor diagnostics (1/IPR) in any central block, so neither is read; nothing "
     "is put in their place."
 )
-#: Why §6.9.5's and §6.9.6's ledger entries are not run.
+#: Why §6.9.5's and §6.9.6's ledger entries are not run when no battery record is given.
 NOT_RUN_BATTERY_LEDGER: Final[str] = (
-    "Not run: the §6.9 battery's archive runner, which would run §6.9.5 and §6.9.6 on the main "
-    "set, is not built."
+    "Not run: no battery record was given (scripts/study1_battery_run.py, whose record carries "
+    "§6.9.5 and §6.9.6 on the main set)."
+)
+#: Why they are listed not run when one is: the record carries them and the ledger does not read
+#: them yet.
+NOT_READ_BATTERY_LEDGER: Final[str] = (
+    "Not read: the battery record given carries §6.9.5 and §6.9.6 under its 'exploratory' entry "
+    "(gcpsig.alternatives.battery_run.exploratory_entries), and this composer does not read them "
+    "into the ledger. Their numbers are the record's; none is put in their place here."
 )
 #: Why §7.8's five supplementaries are not run when no supplementaries' record is given.
 NOT_RUN_SUPPLEMENTARIES: Final[str] = (
@@ -2077,6 +2116,444 @@ SUPPLEMENTARIES_DECIDE_NOTHING: Final[str] = (
 )
 
 
+# ------------------------------------------------------------------ §6.9's battery record
+
+#: Why §7.7's overlay is not applied where it is owed and no battery record is given.
+NOT_RUN_BATTERY: Final[str] = (
+    "Not run: no battery record was given (scripts/study1_battery_run.py, which runs §6.9's "
+    "primary tests on the main set). §7.7's attribution is owed on this base outcome and is not "
+    "applied: no battery verdict is read or assumed, and the base outcome is reported unattributed."
+)
+#: Why §7.7's overlay is not applied to a result that is not a Phase-3 or Phase-5 rejection.
+NOT_APPLICABLE_BATTERY: Final[str] = (
+    "§7.7 applies the battery as a modifier only where the base outcome holds a Phase-3 or Phase-5 "
+    "rejection, Outcomes 1, 4, 6, 8 and 12. This result is not one of them (a §7.5 routing, a "
+    "refusal, Outcome 7 by the triggered gate, or an outcome with no rejection), so the battery "
+    "attributes nothing to it."
+)
+#: Why the report gives no §10 standing to an outcome rules 1 to 3 attribute (Outcome 10, 9 or 7).
+ATTRIBUTED_STANDING_NOT_READ: Final[str] = (
+    "Not read: §10 states the standing of an outcome the lock-in gate demotes, and the gate holds "
+    "Outcomes 7, 9 and 10 unreachable while no battery verdict reaches it. No clause says how an "
+    "outcome the battery attributes is read against the gate, or against a demotion of the base "
+    "outcome it modifies. The base outcome's standing is stated in the report's outcome."
+)
+
+
+@dataclass(frozen=True)
+class BatteryEntry:
+    """One primary test's entry as the battery record states it.
+
+    Its verdict at each level it was read at, or why it was demoted
+    (:func:`gcpsig.alternatives.battery_run.primary_entries`).
+    """
+
+    section: str
+    #: The verdict at each level, by the key the record writes it under; ``None`` where demoted.
+    verdicts: dict[str, Coordinate] | None
+    #: Why it carries no verdict (§9.4's power, or §10's failed dataset); ``None`` where it does.
+    demoted: str | None
+
+
+@dataclass(frozen=True, eq=False)
+class BatteryRecordReading:
+    """What the report reads from the battery's archive run (``scripts/study1_battery_run.py``)."""
+
+    commit: str
+    phase1_verdict_sha256: str
+    #: Test A's carrying reading, which §6.9.1–§6.9.4 stratified (amendment 2026-11-26, second
+    #: entry), and its half.
+    carrier: str
+    carrying_half: str
+    #: The Phase-3 record the run read that reading from, by sha256.
+    phase3_record_sha256: str
+    #: The Phase-5 record whose carrying reading §6.9.9 read, by sha256, and that reading.
+    phase5_record_sha256: str
+    phase5_carrier: str
+    #: §6.9.1–§6.9.4's entries, by the name :class:`~gcpsig.alternatives.attribution.
+    #: BatteryVerdicts` reads each under.
+    primary: dict[str, BatteryEntry]
+    #: §6.9.9's verdict, ``demoted`` with its reason where it carries none.
+    mask_family: MaskFamily
+    mask_family_demoted: str | None
+    #: The record's own entries, as written, which the report states beside the attribution.
+    primary_entries: Mapping[str, Any]
+    mask_family_entry: Mapping[str, Any]
+
+
+def _reason(value: object, where: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{where} is demoted with no reason: {value!r}")
+    return value
+
+
+def _battery_entry(test: str, raw: object) -> BatteryEntry:
+    """Parse one of §6.9.1–§6.9.4's entries: exactly one of its verdicts and its demotion."""
+    section = br.SECTIONS[test]
+    if not isinstance(raw, dict) or raw.get("section") != section:
+        raise ValueError(f"the record's {test} entry is not {section}'s: {raw!r}")
+    verdicts, demoted = raw.get("verdicts"), raw.get("demoted")
+    if (verdicts is None) is (demoted is None):
+        raise ValueError(f"{section} carries a verdict or the reason it has none, exactly one")
+    if verdicts is None:
+        return BatteryEntry(section, None, _reason(demoted, section))
+    if not isinstance(verdicts, dict) or not verdicts:
+        raise ValueError(f"{section}'s verdicts {verdicts!r} are not an object by level")
+    read = {str(level): Coordinate(value) for level, value in verdicts.items()}
+    if Coordinate.DEMOTED in read.values():
+        raise ValueError(f"{section} reads demoted beside a verdict and no reason")
+    return BatteryEntry(section, read, None)
+
+
+def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
+    """Parse the record's fields the report reads; any field missing or malformed raises."""
+    reading = _block(doc["reading"], ("carrier", "carrying_half"), "reading")
+    carrier, half = reading["carrier"], reading["carrying_half"]
+    if carrier not in ("central", "period") or half not in ("keep", "flip"):
+        raise ValueError(f"the battery read the {carrier!r} rule's {half!r} half: not a reading")
+    phase3 = _block(doc["phase3_record"], ("carrier", "carrying_half", "path", "sha256"), "phase3")
+    if (phase3["carrier"], phase3["carrying_half"]) != (carrier, half):
+        raise ValueError(
+            f"the battery stratified the {carrier} rule's {half} half, and states it read the "
+            f"{phase3['carrier']} rule's {phase3['carrying_half']} half from the Phase-3 record"
+        )
+    phase5 = _block(doc["phase5_record"], ("carrier", "path", "sha256"), "phase5_record")
+    for name, sha in (("Phase-3", phase3["sha256"]), ("Phase-5", phase5["sha256"])):
+        if not isinstance(sha, str) or not _SHA256.fullmatch(sha):
+            raise ValueError(f"the {name} record read is named by no sha256: {sha!r}")
+    if phase5["carrier"] not in ("central", "period"):
+        raise ValueError(f"the Phase-5 record's carrier {phase5['carrier']!r} is neither rule")
+    primary = doc["primary"]
+    if not isinstance(primary, dict) or set(primary) != set(br.SECTIONS):
+        raise ValueError(f"the primary entries are not §6.9.1 to §6.9.4's, once each: {primary!r}")
+    mask = doc["mask_family"]
+    if not isinstance(mask, dict) or mask.get("section") != br.MASK_SECTION:
+        raise ValueError(f"the mask-family entry is not {br.MASK_SECTION}'s: {mask!r}")
+    verdict = MaskFamily(mask["verdict"])
+    mask_demoted = mask.get("demoted")
+    if (verdict is MaskFamily.DEMOTED) is (mask_demoted is None):
+        raise ValueError(f"{br.MASK_SECTION} reads demoted exactly when it gives the reason")
+    # Audited by _released_on, which owns the refusal of a record naming none.
+    seen = doc.get("phase1_verdict") or {}
+    return BatteryRecordReading(
+        commit=str(seen.get("git_commit")),
+        phase1_verdict_sha256=str(seen.get("sha256")),
+        carrier=str(carrier),
+        carrying_half=str(half),
+        phase3_record_sha256=phase3["sha256"],
+        phase5_record_sha256=phase5["sha256"],
+        phase5_carrier=str(phase5["carrier"]),
+        primary={test: _battery_entry(test, primary[test]) for test in br.SECTIONS},
+        mask_family=verdict,
+        mask_family_demoted=None if mask_demoted is None else _reason(mask_demoted, "§6.9.9"),
+        primary_entries=primary,
+        mask_family_entry=mask,
+    )
+
+
+def battery_verdicts(reading: BatteryRecordReading, level: float) -> BatteryVerdicts:
+    """Return the record's verdicts as §7.7's rules read them at ``level``.
+
+    Each of §6.9.1–§6.9.4 its verdict at ``level``, or ``demoted`` where it carries none; §6.9.9's
+    as the record states it, at α, the one level a base Outcome 8 reads it at.
+
+    Raises
+    ------
+    KeyError
+        If an entry carries no verdict at ``level``.
+    ValueError
+        If §6.9.4 reads underpowered (:class:`~gcpsig.alternatives.attribution.BatteryVerdicts`).
+    """
+    key = str(level)
+
+    def coordinate(entry: BatteryEntry) -> Coordinate:
+        return Coordinate.DEMOTED if entry.verdicts is None else entry.verdicts[key]
+
+    return BatteryVerdicts(
+        device_family=coordinate(reading.primary["device_family"]),
+        population_density=coordinate(reading.primary["population_density"]),
+        event_category=coordinate(reading.primary["event_category"]),
+        timing_archive=coordinate(reading.primary["timing_archive"]),
+        mask_family=reading.mask_family,
+    )
+
+
+def battery_record_failures(doc: Mapping[str, Any], *, registered: RegisteredValues) -> list[str]:
+    """Return every reason the report cannot read ``doc`` as the real battery run; empty is a pass.
+
+    - it is a **real run**, released by a Phase-1 verdict it names by commit and sha256;
+    - its **provenance** is a record's, with no exploratory reason;
+    - its **form** is this version's (:data:`gcpsig.alternatives.battery_run.SCHEMA_VERSION`, its
+      control id), and its entries parse: each of §6.9.1–§6.9.4 a verdict by level or the reason
+      it has none, §6.9.9 a verdict, ``demoted`` with its reason;
+    - its **span** is the main set, and its **registry** the pinned snapshot, as Phase 3's;
+    - it read **K's values**: its echo is K's c and §9.4's four battery keys
+      (:func:`gcpsig.alternatives.battery_run.registered_echo`), compared exactly;
+    - each verdict is carried at **K's levels**, α and α/4 where K adopted the fallback
+      (:func:`~gcpsig.alternatives.battery_run.entry_levels`), is the record's own evaluation's
+      verdict there, and reads as §7.7's rules take it
+      (:class:`~gcpsig.alternatives.attribution.BatteryVerdicts`: §6.9.4 never underpowered);
+    - a test carries **no verdict exactly where it was demoted**, with the reason the record's
+      writer gives (:func:`~gcpsig.alternatives.battery_run.demotion_reason`,
+      :func:`~gcpsig.alternatives.battery_run.mask_demotion_reason`) re-derived from what the
+      record holds: K's surviving tests (§9.4) and the auxiliary datasets it records failed (§10).
+      Rule 4 leaves a demoted test out, so a demotion with no recorded cause could steer the
+      attribution.
+
+    Its ties to the Phase-3 and Phase-5 records are :func:`battery_tie_failures`', and its commit
+    and import tie :func:`commit_failures`'.
+    """
+    failures = _real_run_failures(doc, "the battery record")
+    provenance = doc.get("provenance")
+    if not isinstance(provenance, dict):
+        failures.append("the battery record carries no provenance")
+    elif provenance.get("exploratory_reason") is not None:
+        failures.append(f"the battery run is exploratory: {provenance.get('exploratory_reason')!r}")
+    form = (doc.get("schema_version"), doc.get("control_id"))
+    if form != (br.SCHEMA_VERSION, br.CONTROL_ID):
+        failures.append(
+            f"the battery record is of form {form!r}, not ({br.SCHEMA_VERSION}, {br.CONTROL_ID!r})"
+        )
+    failures.extend(_span_failures(doc, "the battery record"))
+    failures.extend(_registry_failures(doc, "the battery run"))
+    if not _json_equal(doc.get("registered"), br.registered_echo(registered)):
+        failures.append("the battery record's echo of K is not K's registered values")
+    try:
+        reading = _parse_battery(doc)
+    except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
+        return [*failures, f"the battery record cannot be read: {unreadable!r}"]
+    battery = registered.battery
+    levels = br.entry_levels(fallback_adopted=battery.fallback_adopted)
+    off_levels = sorted(
+        e.section
+        for e in reading.primary.values()
+        if e.verdicts is not None and sorted(e.verdicts) != sorted(levels)
+    )
+    if off_levels:
+        failures.append(f"{off_levels} are not read at K's levels {list(levels)}")
+    else:
+        for level in levels:
+            try:
+                battery_verdicts(reading, float(level))
+            except ValueError as refused:
+                failures.append(f"the battery's verdicts at {level} cannot be read: {refused}")
+    evaluation = doc.get("evaluation")
+    evaluated = evaluation.get("levels") if isinstance(evaluation, dict) else None
+    for test, entry in reading.primary.items():
+        for level, coordinate in (entry.verdicts or {}).items():
+            at = evaluated.get(level) if isinstance(evaluated, dict) else None
+            if not isinstance(at, dict) or at.get(test) != coordinate.value:
+                failures.append(
+                    f"{entry.section} reads {coordinate.value} at {level}; the record's evaluation "
+                    f"{'reads ' + repr(at.get(test)) if isinstance(at, dict) else 'reads none'}"
+                )
+    failures.extend(_demotion_failures(doc, reading, battery.surviving_tests))
+    return failures
+
+
+def _demotion_failures(
+    doc: Mapping[str, Any], reading: BatteryRecordReading, surviving_tests: Sequence[str]
+) -> list[str]:
+    """Return where a test's demotion is not the one the record's own inputs give."""
+    inputs = doc.get("inputs")
+    failed = inputs.get("auxiliary_failures") if isinstance(inputs, dict) else None
+    if not isinstance(failed, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in failed.items()
+    ):
+        return [f"the battery record's auxiliary failures {failed!r} are not a reason by dataset"]
+    try:
+        demoted = aux.demotions(failed)
+    except ValueError as strangers:
+        return [f"the battery record's auxiliary failures cannot be read: {strangers}"]
+    failures = []
+    for entry in reading.primary.values():
+        owed = br.demotion_reason(entry.section, surviving_tests=surviving_tests, auxiliary=demoted)
+        if entry.demoted != owed:
+            failures.append(
+                f"{entry.section} reads demoted {entry.demoted!r}; K's surviving tests and the "
+                f"record's failed datasets give {owed!r}"
+            )
+    undefined = reading.mask_family_entry.get("undefined")
+    owed = br.mask_demotion_reason(
+        surviving_tests=surviving_tests,
+        auxiliary=br.mask_auxiliary(failed),
+        undefined=undefined is not None,
+    )
+    if reading.mask_family_demoted != owed:
+        failures.append(
+            f"{br.MASK_SECTION} reads demoted {reading.mask_family_demoted!r}; K's surviving tests, "
+            f"the record's failed datasets and its statistic give {owed!r}"
+        )
+    return failures
+
+
+def read_battery_record(
+    doc: Mapping[str, Any], *, registered: RegisteredValues
+) -> BatteryRecordReading:
+    """Read the real battery record, refusing it unless :func:`battery_record_failures` is empty.
+
+    Raises
+    ------
+    OutcomeInputError
+        With ``source`` ``"battery"``, listing every failure.
+    """
+    failures = battery_record_failures(doc, registered=registered)
+    if failures:
+        raise OutcomeInputError("battery", failures)
+    return _parse_battery(doc)
+
+
+def battery_tie_failures(
+    reading: BatteryRecordReading,
+    *,
+    phase3_sha256: str,
+    phase3_carrier: str,
+    phase3_carrying_half: str | None,
+    phase5_sha256: str,
+    phase5_carrier: str,
+) -> list[str]:
+    """Return why the battery record is not tied to the Phase-3 and Phase-5 records given.
+
+    - the run read **the Phase-3 record given here**, by its sha256, and stratified its carrying
+      rule and half (``phase3_carrying_half`` is ``None`` where its period rule has no event, and
+      is then not compared): §6.9.1–§6.9.4 stratify Test A's carrying reading (amendment
+      2026-11-26, second entry);
+    - §6.9.9 read **the Phase-5 record given here**, by its sha256, on its carrying reading
+      (§6.9.9, "The magnitude statistic").
+    """
+    failures = []
+    if reading.phase3_record_sha256 != phase3_sha256:
+        failures.append(
+            f"the battery run read the Phase-3 record {reading.phase3_record_sha256}, not the one "
+            f"given ({phase3_sha256})"
+        )
+    if reading.carrier != phase3_carrier or (
+        phase3_carrying_half is not None and reading.carrying_half != phase3_carrying_half
+    ):
+        failures.append(
+            f"the battery stratified the {reading.carrier} rule's {reading.carrying_half} half; "
+            f"the Phase-3 record's carrying reading is {phase3_carrier}, {phase3_carrying_half}"
+        )
+    if reading.phase5_record_sha256 != phase5_sha256:
+        failures.append(
+            f"§6.9.9 read the Phase-5 record {reading.phase5_record_sha256}, not the one given "
+            f"({phase5_sha256})"
+        )
+    if reading.phase5_carrier != phase5_carrier:
+        failures.append(
+            f"§6.9.9 read Phase 5's {reading.phase5_carrier} reading; the Phase-5 record's "
+            f"{phase5_carrier} reading carried"
+        )
+    return failures
+
+
+def _battery_of(
+    inputs: MainSetInputs, phase3: Phase3RecordReading, phase5: Phase5RecordReading
+) -> BatteryRecordReading | None:
+    """Read and tie the battery record given, or ``None`` where none is.
+
+    Raises
+    ------
+    OutcomeInputError
+        With ``source`` ``"battery"``, if the record's audit or its ties find anything.
+    """
+    if inputs.battery is None:
+        return None
+    reading = read_battery_record(inputs.battery.document, registered=inputs.registered)
+    tied = battery_tie_failures(
+        reading,
+        phase3_sha256=inputs.phase3.sha256,
+        phase3_carrier=phase3.carrier,
+        phase3_carrying_half=phase3.period.carrying_half,
+        phase5_sha256=inputs.phase5.sha256,
+        phase5_carrier=phase5.primary.carrier,
+    )
+    if tied:
+        raise OutcomeInputError("battery", tied)
+    return reading
+
+
+def battery_attribution_report(
+    reported: ReportedOutcome,
+    battery: BatteryRecordReading | None,
+    registered: RegisteredValues,
+) -> dict[str, Any]:
+    """Return §7.7's mechanism attribution as the report states it, with what it was read from.
+
+    The overlay is owed exactly where the assembly says it is
+    (:attr:`~gcpsig.supervised.outcome.BaseOutcomeResult.battery_overlay_applies`: a base Outcome
+    1, 4, 6, 8 or 12). Where it is, and a battery record is given, §7.7's rules are applied by
+    :func:`gcpsig.alternatives.attribution.attribute` to the base outcome and the record's
+    verdicts at the base outcome's level (:func:`~gcpsig.alternatives.attribution.per_test_alpha`,
+    with K's fallback): §6.9.1–§6.9.4 for a base Outcome 1, 4, 6 or 12, §6.9.9 alone for a base
+    Outcome 8, the four then stated descriptively at α. A test the record demotes is read
+    ``demoted`` and an underpowered one ``underpowered``, which the rules leave out and name
+    (§7.7 rule 4, "Underpowered coordinates"; §10). K's joint false-positive rate is stated beside
+    the attribution (§7.7, "Calibration and fallback").
+
+    Where the overlay is owed and no record is given, the attribution is reported not run, with
+    :data:`NOT_RUN_BATTERY`; where it is not owed, not applicable, with
+    :data:`NOT_APPLICABLE_BATTERY`. Neither guesses a verdict.
+
+    The base outcome's §10 standing is the report's outcome's. Rule 4 retains the base outcome, so
+    its standing is stated; an outcome rules 1 to 3 attribute is given none
+    (:data:`ATTRIBUTED_STANDING_NOT_READ`).
+    """
+    base = reported.base
+    given = battery is not None
+    if not base.battery_overlay_applies or base.outcome is None:
+        return {
+            "status": "not_applicable",
+            "why": NOT_APPLICABLE_BATTERY,
+            "record_given": given,
+            "attribution": None,
+        }
+    if battery is None:
+        return {
+            "status": "not_run",
+            "why": NOT_RUN_BATTERY,
+            "record_given": False,
+            "base_outcome": int(base.outcome),
+            "attribution": None,
+        }
+    fallback = registered.battery.fallback_adopted
+    level = per_test_alpha(base.outcome, fallback_adopted=fallback)
+    verdicts = battery_verdicts(battery, level)
+    attribution: Attribution = attribute(base.outcome, verdicts)
+    four = {br.SECTIONS[test]: getattr(verdicts, test).value for test in br.SECTIONS}
+    if base.outcome is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE:
+        engaged = {br.MASK_SECTION: verdicts.mask_family.value}
+        at_alpha = battery_verdicts(battery, BATTERY_ALPHA)
+        descriptive = {br.SECTIONS[t]: getattr(at_alpha, t).value for t in br.SECTIONS}
+    else:
+        engaged, descriptive = four, {}
+    return {
+        "status": "applied",
+        "why": None,
+        "record_given": True,
+        "base_outcome": int(base.outcome),
+        "base_standing": reported.standing.value,
+        "level": level,
+        "fallback_adopted": fallback,
+        "joint_false_positive_rate": registered.battery.joint_false_positive_rate,
+        "reading": {
+            "test_a": {"carrier": battery.carrier, "carrying_half": battery.carrying_half},
+            "phase5": battery.phase5_carrier,
+        },
+        "engaged": engaged,
+        "descriptive": descriptive,
+        "attribution": _plain(asdict(attribution)),
+        "outcome_standing": reported.standing.value if attribution.rule == 4 else None,
+        "outcome_standing_not_read": (
+            ATTRIBUTED_STANDING_NOT_READ if attribution.rule in (1, 2, 3) else None
+        ),
+        "entries": {
+            "primary": _plain(dict(battery.primary_entries)),
+            "mask_family": _plain(dict(battery.mask_family_entry)),
+        },
+    }
+
+
 # ---------------------------------------------------------------------- across the inputs
 
 
@@ -2109,11 +2586,22 @@ class MainSetInputs:
     #: §8's refusal records of Phase-4 arms (the same script), at most one an arm and none for an arm
     #: whose verdict is given; each such arm is listed refused, with its window and reason.
     phase4_arm_refusals: tuple[InputDocument, ...] = ()
+    #: §6.9's battery record (``scripts/study1_battery_run.py``), or ``None``, when §7.7's
+    #: attribution is reported not run where it is owed (:data:`NOT_RUN_BATTERY`).
+    battery: InputDocument | None = None
 
 
 def _released_runs(inputs: MainSetInputs) -> tuple[str, ...]:
-    """Return the inputs a Phase-1 hold released, by name: Phases 3 and 5, and the supplementaries."""
-    return ("phase3", "phase5", *(("supplementaries",) if inputs.supplementaries else ()))
+    """Return the inputs a Phase-1 hold released, by name.
+
+    Phases 3 and 5, and the supplementaries' and the battery's records where given.
+    """
+    return (
+        "phase3",
+        "phase5",
+        *(("supplementaries",) if inputs.supplementaries else ()),
+        *(("battery",) if inputs.battery else ()),
+    )
 
 
 def _commits(inputs: MainSetInputs) -> dict[str, object]:
@@ -2132,6 +2620,8 @@ def _commits(inputs: MainSetInputs) -> dict[str, object]:
     }
     if inputs.supplementaries is not None:
         commits["supplementaries"] = released(inputs.supplementaries.document)
+    if inputs.battery is not None:
+        commits["battery"] = released(inputs.battery.document)
     for name, doc in _phase4_arm_documents(inputs):
         commits[name] = doc.document.get("git_commit")
     return commits
@@ -2161,8 +2651,8 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
     - every input names **one commit**, and it is R, or K where K exists (K differs from R in its
       two files alone, which the freeze check holds); §8's Phase-4 arms' verdicts and refusal
       records name it as Phase 4's does;
-    - Phases 3 and 5, and the supplementaries where given, were released on **the Phase-1 verdict
-      given here**, by its sha256;
+    - Phases 3 and 5, and the supplementaries and the battery where given, were released on **the
+      Phase-1 verdict given here**, by its sha256;
     - every input's **import manifest** is clean and R's (:func:`import_tie_failures`).
     """
     failures: list[str] = []
@@ -2197,6 +2687,8 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
         manifests["supplementaries"] = _manifest_of(
             inputs.supplementaries.document, in_provenance=True
         )
+    if inputs.battery is not None:
+        manifests["battery"] = _manifest_of(inputs.battery.document, in_provenance=True)
     for name, doc in _phase4_arm_documents(inputs):
         manifests[name] = _manifest_of(doc.document, in_provenance=False)
     for name, manifest in manifests.items():
@@ -3277,8 +3769,8 @@ def reported_outcome_report(reported: ReportedOutcome) -> dict[str, Any]:
     reason and label (mixed or unanticipated patterns) and its base pattern; the named outcomes a
     §7.5 pattern satisfies together (Outcomes 8 and 13); Outcome 5's criterion, carried beside
     every outcome (amendment 2026-11-13, second entry); whether Phase 4 corroborated a rejection;
-    and whether the §6.9 battery overlay is owed on it, which is not applied here. The assembly's
-    whole result is under ``base``.
+    and whether the §6.9 battery overlay is owed on it, which the report's ``battery_attribution``
+    applies (:func:`battery_attribution_report`). The assembly's whole result is under ``base``.
     """
     base = reported.base
     return {
@@ -3385,9 +3877,11 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     (:func:`commit_failures`); the Phase-1 hold at that commit; Phases 3 and 5 against K's
     registered values; Phase 4's two verdicts by their own readers, and §8's Phase-4 arms' verdicts
     and refusal records tied to the first (:func:`phase4_arm_failures`,
-    :func:`phase4_arm_refusal_failures`); Phase 5's period events against Phase 3's; then the
-    assembly (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`) with the gate's
-    demotions, and the readings reported beside it.
+    :func:`phase4_arm_refusal_failures`); Phase 5's period events against Phase 3's; the
+    supplementaries' and the battery's records where given, each tied to Phases 3 and 5
+    (:func:`supplementaries_tie_failures`, :func:`battery_tie_failures`); then the assembly
+    (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`) with the gate's demotions, §7.7's
+    attribution on it (:func:`battery_attribution_report`), and the readings reported beside it.
 
     Raises
     ------
@@ -3446,6 +3940,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
             ],
         )
     supplementaries = _supplementaries_of(inputs, phase3, phase5)
+    battery = _battery_of(inputs, phase3, phase5)
 
     reported = assemble_reported_outcome(
         OutcomeInputs(
@@ -3501,10 +3996,13 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                     if inputs.supplementaries is not None
                     else ()
                 ),
+                *((("battery", inputs.battery),) if inputs.battery is not None else ()),
                 *_phase4_arm_documents(inputs),
             )
         },
         "outcome": reported_outcome_report(reported),
+        # §7.7: the battery's overlay on a base Outcome 1, 4, 6, 8 or 12, or why it is not applied.
+        "battery_attribution": battery_attribution_report(reported, battery, inputs.registered),
         "outcome_13_reading": outcome_13,
         "phase1": _plain(asdict(phase1)),
         "phase3": {
@@ -3555,7 +4053,15 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         # §7.8: exploratory, descriptive, gating no §7.4 outcome.
         "supplementaries": supplementaries_report(supplementaries),
         "ledger": ledger_report(
-            ledger, not_run_reasons=None if supplementaries is None else supplementaries.not_run
+            ledger,
+            not_run_reasons={
+                **({} if supplementaries is None else supplementaries.not_run),
+                **(
+                    {}
+                    if battery is None
+                    else dict.fromkeys(("day_of_week", "spectral_band"), NOT_READ_BATTERY_LEDGER)
+                ),
+            },
         ),
     }
 

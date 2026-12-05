@@ -51,9 +51,12 @@ import gcpsig.alternatives.mask_family as mf
 import gcpsig.alternatives.population_density as pd_
 import gcpsig.alternatives.spectral_band as sb
 import gcpsig.alternatives.timing_archive as ta
+import gcpsig.supervised.main_set_outcome as mso
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
+from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.alternatives import period_battery as pb
+from gcpsig.alternatives.attribution import Coordinate
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.alternatives.event_category import CATEGORIES, UNCLASSIFIABLE, cohens_kappa
 from gcpsig.config import RNG_SEED
@@ -62,6 +65,7 @@ from gcpsig.eventset.index import build_archive_index
 from gcpsig.network import phase5_run as p5
 from gcpsig.network.inputs import central_windows
 from gcpsig.paths.window import build_window
+from gcpsig.registered import load_registered
 from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3.driver import PreparedPhase3
@@ -632,6 +636,38 @@ class TestTheRecord:
                     primary[test]["verdicts"]["0.05"] == doc["evaluation"]["levels"]["0.05"][test]
                 )
             assert primary["timing_archive"]["p"] == doc["evaluation"]["timing_p"]
+
+    def test_the_composer_reads_the_record_the_driver_writes(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        """The seam: each rule's record, with the fields a real run writes differently set as it
+        writes them, passes the main-set composer's audit against the K it ran on, and parses to
+        the verdicts the driver recorded: each of the four at α as its evaluation reads it, §6.9.2
+        demoted (K here leaves it out), and §6.9.9's as its entry states it."""
+        registered = load_registered(world["registered"])
+        for carrier, recorded in e2e["docs"].items():
+            doc = json.loads(json.dumps(recorded))
+            doc.update(
+                synthetic_stand_in=False,
+                phase1_verdict={"sha256": "d" * 64, "git_commit": "c" * 40},
+                span={"first_day": "2000-01-01", "last_day": "2015-12-31"},
+                registry={
+                    "path": "/data/raw/pred_formal.html",
+                    "sha256": REGISTRY_SNAPSHOT_SHA256,
+                },
+            )
+            doc["provenance"]["exploratory_reason"] = None
+            assert mso.battery_record_failures(doc, registered=registered) == []
+            reading = mso.read_battery_record(doc, registered=registered)
+            assert (reading.carrier, reading.carrying_half) == (carrier, "flip")
+            assert reading.phase3_record_sha256 == recorded["phase3_record"]["sha256"]
+            assert reading.phase5_carrier == recorded["phase5_record"]["carrier"]
+            verdicts = mso.battery_verdicts(reading, 0.05)
+            at_alpha = recorded["evaluation"]["levels"]["0.05"]
+            for test in ("device_family", "event_category", "timing_archive"):
+                assert getattr(verdicts, test) is Coordinate(at_alpha[test])
+            assert verdicts.population_density is Coordinate.DEMOTED
+            assert verdicts.mask_family.value == recorded["mask_family"]["verdict"]
 
     def test_the_run_states_its_kind_its_seeds_and_what_it_did_not_read(
         self, e2e: dict[str, Any]

@@ -37,9 +37,21 @@ from typing import Any
 import numpy as np
 import pytest
 
+import gcpsig.alternatives.battery_run as br
 import gcpsig.supervised.main_set_outcome as mso
 from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.alternatives.attribution import (
+    CAVEAT_MASK_ROUTE_LOW_PRIOR,
+    MECHANISM_MASK_ROUTE,
+    SECTION_7_5_MASK_MAGNITUDE_ONLY,
+    SECTION_7_5_MASK_NOT_ENGAGED,
+    SECTION_7_5_NO_SIGNATURE,
+    BatteryVerdicts,
+    Coordinate,
+    MaskFamily,
+    attribute,
+)
 from gcpsig.controls.phase4_arms import (
     ARM_REFUSAL_FILE,
     ARM_REFUSAL_RULE,
@@ -253,12 +265,14 @@ class World:
     #: §8's Phase-4 arms' refusal records, written only by the tests that read them
     #: (:func:`_phase4_arm_refusal`).
     phase4_arm_refusals: tuple[Path, ...] = ()
+    #: §6.9's battery record, written only by the tests that read it (:func:`_battery`).
+    battery: Path | None = None
 
     def edit(self, name: str, change: Callable[[dict[str, Any]], Any]) -> None:
         """Change one input on disk. Phase 1's verdict is named by Phases 3 and 5 by its sha256,
         so an edit to it re-points theirs, and the Phase-5 record is named by the supplementaries'
-        record where it read one, so an edit to it re-points that: only the change made is a
-        change."""
+        record where it read one, and both by the battery's, so an edit to either re-points those:
+        only the change made is a change."""
         path: Path = getattr(self, name)
         doc = json.loads(path.read_text(encoding="utf-8"))
         change(doc)
@@ -268,12 +282,16 @@ class World:
             read = json.loads(self.supplementaries.read_text(encoding="utf-8"))["phase5_record"]
             if read is not None:
                 self.edit("supplementaries", lambda d: d["phase5_record"].update(sha256=sha5))
+        if name in ("phase3", "phase5") and self.battery:
+            sha = hashlib.sha256(path.read_bytes()).hexdigest()
+            self.edit("battery", lambda d: d[f"{name}_record"].update(sha256=sha))
         if name == "phase1":
             sha = hashlib.sha256(path.read_bytes()).hexdigest()
             for run in (
                 "phase3",
                 "phase5",
                 *(("supplementaries",) if self.supplementaries else ()),
+                *(("battery",) if self.battery else ()),
             ):
                 self.edit(run, lambda d: d["phase1_verdict"].update(sha256=sha))
 
@@ -305,16 +323,19 @@ class World:
             phase4_arm_refusals=tuple(
                 mso.InputDocument.read(path) for path in self.phase4_arm_refusals
             ),
+            battery=None if self.battery is None else mso.InputDocument.read(self.battery),
         )
 
     def argv(self) -> list[str]:
         given = [] if self.supplementaries is None else [str(self.supplementaries)]
+        battery = [] if self.battery is None else ["--battery-record", str(self.battery)]
         arms = [a for path in self.phase4_arms for a in ("--phase4-arm-verdict", str(path))]
         refusals = [
             a for path in self.phase4_arm_refusals for a in ("--phase4-arm-refusal", str(path))
         ]
         return [
             *(["--supplementaries-record", *given] if given else []),
+            *battery,
             *arms,
             *refusals,
             *self._argv(),
@@ -3133,14 +3154,17 @@ class TestThePhase4Arms:
     def test_the_report_is_of_the_form_the_arms_gave_it(self, world: World) -> None:
         """The arms changed the arms table's form (rows without a p, a band, the Phase-4 rules, a
         refused block), and the report's version moved to 2 with it (the owner's decision,
-        ``docs/preregistration_design_notes.md`` 2026-12-06). Oracle: the decision's number, read
-        from the file the driver writes, beside the keys that changed. A pin by design: moving the
-        version is a decision of its own, and this names the one that set it."""
+        ``docs/preregistration_design_notes.md`` 2026-12-06), then to 3 the same day, when §7.7's
+        attribution added ``battery_attribution`` (the composer build's brief: bump the version
+        where the report's shape changes). Oracle: the decision's number, read from the file the
+        driver writes, beside the keys that changed. A pin by design: moving the version is a
+        decision of its own, and this names the one that set it."""
         _phase4_arms(world, "out_of_bound_excluded")
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 2
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 3
+        assert "battery_attribution" in written
         assert {"refused", "phase4_rows", "phase4_rules"} <= set(written["arms"])
         assert isinstance(written["arms"]["not_run"]["phase4"], dict)
 
@@ -3896,3 +3920,477 @@ class TestTheSupplementaries:
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
         assert written["supplementaries"]["given"] is True
         assert written["inputs"]["supplementaries"]["sha256"] == hashlib.sha256(good).hexdigest()
+
+
+# ------------------------------------------------------------------------- §7.7's attribution
+
+
+def _battery(world: World, monkeypatch: pytest.MonkeyPatch, **record: Any) -> dict[str, Any]:
+    """Write the battery's record as its driver writes a real run's, on the world's Phase-3 and
+    Phase-5 records and K as the world holds it, and give it to the composer; return it."""
+    path = world.tmp / "battery" / br.RECORD_FILE
+    path.unlink(missing_ok=True)
+    recs.write_battery_record(
+        path,
+        registered=world.registered,
+        phase3=world.phase3,
+        phase5=world.phase5,
+        commit=world.repo.registration,
+        phase1_seen=_phase1_seen(world),
+        manifest=recs.tie_manifest(world.repo.blobs),
+        monkeypatch=monkeypatch,
+        **record,
+    )
+    world.battery = path
+    doc: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return doc
+
+
+def _k(world: World, **battery: Any) -> None:
+    """K's §9.4 battery keys as ``battery`` sets them, the rest of K as it is."""
+    world.registered = dataclasses.replace(
+        world.registered, battery=dataclasses.replace(world.registered.battery, **battery)
+    )
+
+
+def _base_12(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rejection surviving Test D and the gate in §7.6's directional locus: Outcome 12."""
+    _rejecting_with(world, monkeypatch, locus="directional")
+
+
+def _typed(read: Mapping[str, str], mask: MaskFamily = MaskFamily.DEMOTED) -> BatteryVerdicts:
+    """The verdicts ``read`` by test, typed by hand as §7.7's rules take them."""
+    return BatteryVerdicts(
+        device_family=Coordinate(read["device_family"]),
+        population_density=Coordinate(read["population_density"]),
+        event_category=Coordinate(read["event_category"]),
+        timing_archive=Coordinate(read["timing_archive"]),
+        mask_family=mask,
+    )
+
+
+#: The default K's surviving tests (tests/test_registered.py): §6.9.2 and §6.9.9 are demoted.
+_K_SURVIVING = ("§6.9.1", "§6.9.3", "§6.9.4")
+
+
+class TestTheBatteryAttribution:
+    """§7.7's overlay on the base outcome, read from the battery's record
+    (``s1-battery-attribution-rules``). The oracle for each reading is §7.7's text: its rules'
+    outcomes (rule 1 Outcome 10, rule 2 Outcome 9, rule 3 Outcome 7, rule 4 the base retained,
+    rule 5 §7.5), the levels of "Calibration and fallback", and §6.9.9's two tiers for a base
+    Outcome 8. Each is also checked to be :func:`gcpsig.alternatives.attribution.attribute`'s on
+    the verdicts typed here by hand, so the composer applies the rules and re-implements none."""
+
+    def test_with_no_record_it_is_not_run_where_owed_and_nothing_is_assumed(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _base_12(world, monkeypatch)
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["outcome"]["outcome"] == BaseOutcome.DIRECTIONAL_SHIFT_SURVIVING_XOR.value
+        assert report["battery_attribution"] == {
+            "status": "not_run",
+            "why": mso.NOT_RUN_BATTERY,
+            "record_given": False,
+            "base_outcome": 12,
+            "attribution": None,
+        }
+        assert "battery" not in report["inputs"]
+        by_key = {e["key"]: e for e in report["ledger"]["entries"]}
+        assert by_key["day_of_week"]["why_not_run"] == mso.NOT_RUN_BATTERY_LEDGER
+
+    def test_on_an_outcome_it_does_not_modify_it_is_not_applicable_and_the_record_is_audited(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Outcome 2 holds no rejection (§7.7's scope). The record given is still one of the
+        runs: read, audited and named among the inputs; the ledger states that its §6.9.5 and
+        §6.9.6 are carried there and not read. Mirror: the same record made synthetic is refused."""
+        _battery(world, monkeypatch)
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["outcome"]["outcome"] == BaseOutcome.FULL_NULL.value
+        assert report["battery_attribution"] == {
+            "status": "not_applicable",
+            "why": mso.NOT_APPLICABLE_BATTERY,
+            "record_given": True,
+            "attribution": None,
+        }
+        assert world.battery is not None
+        assert report["inputs"]["battery"]["sha256"] == (
+            hashlib.sha256(world.battery.read_bytes()).hexdigest()
+        )
+        by_key = {e["key"]: e for e in report["ledger"]["entries"]}
+        for key in ("day_of_week", "spectral_band"):
+            assert by_key[key]["why_not_run"] == mso.NOT_READ_BATTERY_LEDGER
+        world.edit("battery", lambda d: d.update(synthetic_stand_in=True))
+        with pytest.raises(mso.OutcomeInputError):
+            mso.compose_outcome_report(world.inputs())
+
+    @pytest.mark.parametrize(
+        ("verdicts", "rule", "outcome", "underpowered"),
+        [
+            pytest.param({"timing_archive": "consistent"}, 1, 10, [], id="rule-1-archive"),
+            pytest.param({"device_family": "consistent"}, 3, 7, [], id="rule-3-instrumental"),
+            pytest.param({}, 4, 12, [], id="rule-4-retained"),
+            pytest.param(
+                {"event_category": "underpowered"}, 4, 12, ["§6.9.3"], id="rule-4-underpowered"
+            ),
+            pytest.param(
+                {"device_family": "consistent", "timing_archive": "consistent"},
+                5,
+                None,
+                [],
+                id="rule-5-no-signature",
+            ),
+        ],
+    )
+    def test_a_base_outcome_12_is_attributed_by_the_four_at_alpha(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        verdicts: dict[str, str],
+        rule: int,
+        outcome: int | None,
+        underpowered: list[str],
+    ) -> None:
+        """Under the default K §6.9.2 is demoted (§9.4), so it reads ``demoted`` and is named and
+        left out; the others read their verdicts at α, K adopting no fallback."""
+        _base_12(world, monkeypatch)
+        _battery(world, monkeypatch, evaluation=recs.battery_evaluation(verdicts))
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["outcome"]["outcome"] == 12  # the base is reported as assembled
+        battery = report["battery_attribution"]
+        read = {**recs.QUIET_BATTERY, **verdicts, "population_density": "demoted"}
+        assert battery["status"] == "applied"
+        assert battery["level"] == 0.05
+        assert battery["fallback_adopted"] is False
+        assert battery["joint_false_positive_rate"] == (
+            world.registered.battery.joint_false_positive_rate
+        )
+        assert battery["engaged"] == {br.SECTIONS[t]: v for t, v in read.items()}
+        assert battery["descriptive"] == {}
+        got = battery["attribution"]
+        assert (got["rule"], got["outcome"]) == (rule, outcome)
+        assert (got["section_7_5"] == SECTION_7_5_NO_SIGNATURE) is (rule == 5)
+        assert got["demoted"] == ["§6.9.2"] and got["underpowered"] == underpowered
+        typed = _typed(read)
+        assert got == mso._plain(asdict(attribute(BaseOutcome(12), typed)))
+        if rule == 4:
+            assert battery["outcome_standing"] == report["outcome"]["standing"]
+            assert battery["outcome_standing_not_read"] is None
+        else:
+            assert battery["outcome_standing"] is None
+            assert battery["outcome_standing_not_read"] == (
+                mso.ATTRIBUTED_STANDING_NOT_READ if rule in (1, 3) else None
+            )
+        assert battery["reading"]["test_a"] == {"carrier": "central", "carrying_half": "keep"}
+
+    def test_rule_2_reads_population_and_category_where_k_kept_both(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _base_12(world, monkeypatch)
+        _k(world, surviving_tests=("§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4"))
+        _battery(
+            world,
+            monkeypatch,
+            evaluation=recs.battery_evaluation(
+                {"population_density": "consistent", "event_category": "consistent"}
+            ),
+        )
+        got = mso.compose_outcome_report(world.inputs())["battery_attribution"]["attribution"]
+        assert (got["rule"], got["outcome"], got["demoted"]) == (2, 9, [])
+
+    def test_under_the_fallback_the_four_are_read_at_alpha_over_four(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§7.7, "Calibration and fallback": where §9.4 adopts the fallback each of the four is
+        read at α/4 = 0.0125. §6.9.4 consistent at α and not at α/4 reads rule 4 under the
+        fallback. Mirror: the same evaluation without it reads rule 1."""
+        _base_12(world, monkeypatch)
+        evaluation = recs.battery_evaluation(
+            {"timing_archive": "consistent"}, at_fallback={"timing_archive": "not_supported"}
+        )
+        _k(world, fallback_adopted=True)
+        _battery(world, monkeypatch, evaluation=evaluation)
+        battery = mso.compose_outcome_report(world.inputs())["battery_attribution"]
+        assert (battery["level"], battery["fallback_adopted"]) == (0.0125, True)
+        assert (battery["attribution"]["rule"], battery["attribution"]["outcome"]) == (4, 12)
+        _k(world, fallback_adopted=False)
+        _battery(world, monkeypatch, evaluation=evaluation)
+        battery = mso.compose_outcome_report(world.inputs())["battery_attribution"]
+        assert battery["level"] == 0.05
+        assert (battery["attribution"]["rule"], battery["attribution"]["outcome"]) == (1, 10)
+
+    @pytest.mark.parametrize(
+        ("mask", "rule", "outcome", "section_7_5", "mechanism", "caveat"),
+        [
+            pytest.param(MaskFamily.NOT_SUPPORTED, 4, 8, None, None, None, id="not-supported"),
+            pytest.param(
+                MaskFamily.MAGNITUDE_ONLY,
+                None,
+                None,
+                SECTION_7_5_MASK_MAGNITUDE_ONLY,
+                None,
+                None,
+                id="magnitude-only",
+            ),
+            pytest.param(
+                MaskFamily.MAGNITUDE_AND_SIGN,
+                None,
+                None,
+                None,
+                MECHANISM_MASK_ROUTE,
+                CAVEAT_MASK_ROUTE_LOW_PRIOR,
+                id="magnitude-and-sign",
+            ),
+            pytest.param(
+                None, None, None, SECTION_7_5_MASK_NOT_ENGAGED, None, None, id="undefined"
+            ),
+        ],
+    )
+    def test_a_base_outcome_8_is_attributed_by_section_6_9_9_alone(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        mask: MaskFamily | None,
+        rule: int | None,
+        outcome: int | None,
+        section_7_5: str | None,
+        mechanism: str | None,
+        caveat: str | None,
+    ) -> None:
+        """§7.7's scope and §6.9.9: a base Outcome 8 engages §6.9.9 alone, read on its two tiers;
+        §6.9.1–§6.9.4 are reported descriptively at α. The four here read rule 5 were they
+        engaged, so a reading that let them decide would show. An undefined statistic demotes
+        §6.9.9 (``battery_run.UNDEFINED_READING``) and the result goes to §7.5."""
+        _phase5_relational(world)
+        _k(world, surviving_tests=(*_K_SURVIVING, "§6.9.9"))
+        four = {"device_family": "consistent", "timing_archive": "consistent"}
+        _battery(world, monkeypatch, evaluation=recs.battery_evaluation(four), mask=mask)
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["outcome"]["outcome"] == 8
+        battery = report["battery_attribution"]
+        read = {**recs.QUIET_BATTERY, **four, "population_density": "demoted"}
+        assert battery["engaged"] == {"§6.9.9": "demoted" if mask is None else mask.value}
+        assert battery["descriptive"] == {br.SECTIONS[t]: v for t, v in read.items()}
+        assert battery["level"] == 0.05
+        got = battery["attribution"]
+        assert (got["rule"], got["outcome"], got["section_7_5"]) == (rule, outcome, section_7_5)
+        assert (got["mechanism"], got["caveat"]) == (mechanism, caveat)
+        assert got["demoted"] == (["§6.9.9"] if mask is None else [])
+        typed = _typed(read, MaskFamily.DEMOTED if mask is None else mask)
+        assert got == mso._plain(asdict(attribute(BaseOutcome(8), typed)))
+
+    def test_a_base_outcome_8_with_section_6_9_9_demoted_by_k_goes_to_section_7_5(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§7.7 rule 4 and §6.9.9's Calibration: with §6.9.9 demoted the battery engages no test
+        for a base Outcome 8, which is reported under §7.5 with the caveat that the battery could
+        not have attributed it (``attribution.SECTION_7_5_MASK_NOT_ENGAGED``). Under the default
+        K §6.9.9 is demoted; the record keeps the result it read beside the reason."""
+        _phase5_relational(world)
+        doc = _battery(world, monkeypatch, mask=MaskFamily.MAGNITUDE_AND_SIGN)
+        assert doc["mask_family"]["result"]["verdict"] == "magnitude_and_sign"
+        battery = mso.compose_outcome_report(world.inputs())["battery_attribution"]
+        assert battery["engaged"] == {"§6.9.9": "demoted"}
+        got = battery["attribution"]
+        assert (got["section_7_5"], got["mechanism"]) == (SECTION_7_5_MASK_NOT_ENGAGED, None)
+        assert got["demoted"] == ["§6.9.9"]
+
+    def test_the_driver_reads_the_record_given_and_states_the_attribution(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Through ``scripts/study1_outcome.py`` with ``--battery-record``. Mirror: the record
+        made synthetic exits 1 and writes nothing."""
+        _base_12(world, monkeypatch)
+        _battery(
+            world, monkeypatch, evaluation=recs.battery_evaluation({"timing_archive": "consistent"})
+        )
+        assert world.battery is not None
+        good = world.battery.read_bytes()
+        world.edit("battery", lambda d: d.update(synthetic_stand_in=True))
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+        world.battery.write_bytes(good)
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["schema_version"] == 3
+        assert written["inputs"]["battery"]["sha256"] == hashlib.sha256(good).hexdigest()
+        battery = written["battery_attribution"]
+        assert (battery["status"], battery["attribution"]["outcome"]) == ("applied", 10)
+
+
+#: One change to the battery's record, each found by one of its audits and no other
+#: (:func:`mso.battery_record_failures`), on the default world's record: K's default battery keys
+#: (§6.9.2 and §6.9.9 demoted, no fallback), every verdict not supported, no dataset failed.
+_BATTERY_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
+    "not_a_real_run": lambda d: d.update(synthetic_stand_in=True),
+    "no_phase1_verdict": lambda d: d.pop("phase1_verdict"),
+    "exploratory": lambda d: d["provenance"].update(exploratory_reason="a trial"),
+    "no_provenance": lambda d: d.pop("provenance"),
+    "another_schema": lambda d: d.update(schema_version=br.SCHEMA_VERSION + 1),
+    "another_control": lambda d: d.update(control_id="§6.9 battery (synthetic)"),
+    "another_span": lambda d: d["span"].update(first_day="2001-01-01"),
+    "another_registry": lambda d: d["registry"].update(sha256="0" * 64),
+    "an_echo_of_another_joint_rate": lambda d: d["registered"].update(
+        joint_false_positive_rate=0.05
+    ),
+    "an_echo_of_another_fallback": lambda d: d["registered"].update(fallback_adopted=True),
+    "an_echo_of_other_survivors": lambda d: d["registered"]["surviving_tests"].append("§6.9.2"),
+    "a_verdict_not_a_coordinate": lambda d: d["primary"]["device_family"]["verdicts"].update(
+        {"0.05": "maybe"}
+    ),
+    "an_entry_of_another_section": lambda d: d["primary"]["device_family"].update(section="§6.9.3"),
+    "an_entry_missing": lambda d: d["primary"].pop("event_category"),
+    "a_verdict_beside_a_demotion": lambda d: d["primary"]["device_family"].update(demoted="x"),
+    "a_demotion_with_no_reason": lambda d: d["primary"]["population_density"].update(demoted=" "),
+    "a_verdict_read_as_demoted": lambda d: d["primary"]["device_family"]["verdicts"].update(
+        {"0.05": "demoted"}
+    ),
+    "a_verdict_at_a_level_k_did_not_adopt": lambda d: d["primary"]["device_family"][
+        "verdicts"
+    ].update({"0.0125": "not_supported"}),
+    "timing_underpowered": lambda d: (
+        d["primary"]["timing_archive"]["verdicts"].update({"0.05": "underpowered"}),
+        d["evaluation"]["levels"]["0.05"].update(timing_archive="underpowered"),
+    ),
+    "an_entry_against_its_evaluation": lambda d: d["evaluation"]["levels"]["0.05"].update(
+        device_family="consistent"
+    ),
+    "a_surviving_test_demoted_with_no_cause": lambda d: d["primary"]["device_family"].update(
+        verdicts=None, demoted="§10: the locked egg-host file failed (§11)"
+    ),
+    "a_k_demoted_test_with_a_verdict": lambda d: d["primary"]["population_density"].update(
+        verdicts={"0.05": "not_supported"}, demoted=None
+    ),
+    "the_mask_test_read_where_k_demoted_it": lambda d: d["mask_family"].update(
+        verdict="not_supported", demoted=None
+    ),
+    "the_mask_test_undefined_unstated": lambda d: d["mask_family"].update(
+        undefined="no event holds a read pair of one class"
+    ),
+    "a_failed_dataset_the_entries_ignore": lambda d: d["inputs"]["auxiliary_failures"].update(
+        raster="fails its sha256"
+    ),
+    "failures_not_by_dataset": lambda d: d["inputs"].update(auxiliary_failures=["raster"]),
+    "a_stranger_dataset": lambda d: d["inputs"]["auxiliary_failures"].update(stranger="x"),
+    "the_reading_against_its_phase3_block": lambda d: d["phase3_record"].update(
+        carrying_half="flip"
+    ),
+    "a_phase3_record_named_by_no_sha": lambda d: d["phase3_record"].update(sha256="x" * 64),
+    "the_mask_demoted_with_no_reason": lambda d: d["mask_family"].update(demoted=None),
+    "the_mask_verdict_not_a_family": lambda d: d["mask_family"].update(verdict="maybe"),
+}
+
+
+def _the_other(value: str, pair: tuple[str, str]) -> str:
+    return pair[1] if value == pair[0] else pair[0]
+
+
+#: Changes found by the composer's ties of the record to the other inputs, by the source refusing.
+_BATTERY_TIES: dict[str, tuple[str, Callable[[dict[str, Any]], Any]]] = {
+    "another_phase3_record": (
+        "battery",
+        lambda d: d["phase3_record"].update(sha256="2" * 64),
+    ),
+    "another_half": (
+        "battery",
+        lambda d: [
+            block.update(carrying_half=_the_other(block["carrying_half"], ("keep", "flip")))
+            for block in (d["reading"], d["phase3_record"])
+        ],
+    ),
+    "another_carrier": (
+        "battery",
+        lambda d: [
+            block.update(carrier=_the_other(block["carrier"], ("central", "period")))
+            for block in (d["reading"], d["phase3_record"])
+        ],
+    ),
+    "another_phase5_record": (
+        "battery",
+        lambda d: d["phase5_record"].update(sha256="3" * 64),
+    ),
+    "another_phase5_carrier": (
+        "battery",
+        lambda d: d["phase5_record"].update(
+            carrier=_the_other(d["phase5_record"]["carrier"], ("central", "period"))
+        ),
+    ),
+    "another_phase1_verdict": (
+        "inputs",
+        lambda d: d["phase1_verdict"].update(sha256="4" * 64),
+    ),
+    "another_commit": ("inputs", lambda d: d["phase1_verdict"].update(git_commit="5" * 40)),
+    "an_unclean_tree": (
+        "inputs",
+        lambda d: d["provenance"]["import_manifest"].update(clean=False),
+    ),
+}
+
+
+class TestTheBatteryRecordsGuards:
+    """Each guard through the composer's entry points (``compose_outcome_report``,
+    :func:`mso.battery_record_failures`, and ``scripts/study1_outcome.py``'s main). Mirror: the
+    unchanged record's report, in ``TestTheBatteryAttribution``."""
+
+    def test_the_unchanged_record_passes_every_audit(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        doc = _battery(world, monkeypatch)
+        assert mso.battery_record_failures(doc, registered=world.registered) == []
+        mso.compose_outcome_report(world.inputs())
+
+    @pytest.mark.parametrize("name", sorted(_BATTERY_ONE_CHANGE))
+    def test_one_change_is_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        _battery(world, monkeypatch)
+        world.edit("battery", _BATTERY_ONE_CHANGE[name])
+        assert world.battery is not None
+        doc = json.loads(world.battery.read_text(encoding="utf-8"))
+        assert len(mso.battery_record_failures(doc, registered=world.registered)) == 1
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source in {"battery", "inputs"}
+
+    @pytest.mark.parametrize("name", sorted(_BATTERY_TIES))
+    def test_a_record_not_tied_to_the_runs_given_is_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        source, change = _BATTERY_TIES[name]
+        _battery(world, monkeypatch)
+        world.edit("battery", change)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == source
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            pytest.param(_BATTERY_ONE_CHANGE["a_k_demoted_test_with_a_verdict"], id="audit"),
+            pytest.param(_BATTERY_TIES["another_phase3_record"][1], id="tie"),
+            pytest.param(_BATTERY_TIES["another_commit"][1], id="commit"),
+        ],
+    )
+    def test_the_driver_refuses_a_record_it_cannot_read(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        change: Callable[[dict[str, Any]], Any],
+    ) -> None:
+        _battery(world, monkeypatch)
+        world.edit("battery", change)
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+    def test_a_phase3_record_rewritten_after_the_run_unties_it(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The record names the Phase-3 record it stratified by sha256: the same record written
+        again in other bytes, which every audit of Phase 3 reads alike, is not the one it read."""
+        _battery(world, monkeypatch)
+        before = world.phase3.read_bytes()
+        world.phase3.write_text(json.dumps(json.loads(before), indent=3))
+        assert world.phase3.read_bytes() != before
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "battery"

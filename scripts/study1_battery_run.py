@@ -264,7 +264,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     prepared5 = prepare_phase5(
         registry, prepared.period, index=index, first_day=first, last_day=last, config=phase5_config
     )
-    mask_unread = demoted.get(br.MASK_SECTION) if "egghosts" in failures else None
+    mask_unread = br.mask_auxiliary(failures)
     mask_family = br.mask_family_entry(
         []
         if mask_unread is not None
@@ -318,13 +318,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             },
             mask_family=mask_family,
             exploratory=exploratory,
-            registered={
-                "c_phi": registered.c_phi,
-                "minimums": asdict(battery.minimums),
-                "surviving_tests": list(battery.surviving_tests),
-                "fallback_adopted": battery.fallback_adopted,
-                "joint_false_positive_rate": battery.joint_false_positive_rate,
-            },
+            registered=br.registered_echo(registered),
             inputs={
                 "auxiliary": {name: asdict(c) for name, c in checked.items()},
                 "auxiliary_failures": failures,

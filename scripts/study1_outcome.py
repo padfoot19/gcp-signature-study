@@ -29,7 +29,12 @@ Steps
    ``scripts/study1_phase4_arms.py``) are optional likewise: an arm without one is listed not run in
    §8's table; given, each is audited by its reader and tied to the Phase-4 verdict. An arm §8
    refused gives its refusal record instead (``--phase4-arm-refusal``, the same script's), audited
-   by its reader and tied likewise, and is listed refused with its window and reason.
+   by its reader and tied likewise, and is listed refused with its window and reason. §6.9's
+   battery record (``--battery-record``, written by ``scripts/study1_battery_run.py``) is optional
+   too: absent, §7.7's attribution is reported not run where it is owed, with the reason; given, it
+   is one of the runs, audited against K's battery values and tied to the Phase-3 and Phase-5
+   records it read, and §7.7's rules are applied to the base outcome with its verdicts
+   (:func:`gcpsig.supervised.main_set_outcome.battery_attribution_report`).
 6. **The report**, written once, read back, and summarised.
 
 Usage::
@@ -41,6 +46,7 @@ Usage::
         --phase4-clone-verdict CLONEOUT/phase4_pseudorandom_clone.json \
         --phase5-record P5OUT/phase5_record.json \
         --supplementaries-record SUPPOUT/supplementaries_record.json \
+        --battery-record BATOUT/battery_record.json \
         --phase4-arm-verdict OOB/phase4_section8_arm.json \
         --phase4-arm-verdict EL/phase4_section8_arm.json \
         [--phase4-arm-refusal EL/phase4_section8_arm_refusal.json, for an arm §8 refused] \
@@ -53,7 +59,7 @@ there, R unrecorded or unresolved, the composer's commit neither R nor K, its tr
 
 References
 ----------
-- ``docs/pre_registration.md`` §7.4, §7.5, §10, §11, §12.1, the Lock-in clause.
+- ``docs/pre_registration.md`` §7.4, §7.5, §7.7, §10, §11, §12.1, the Lock-in clause.
 - ``docs/amendments.md`` 2026-11-13 (third entry), 2026-11-28 (third, sixth and seventh entries),
   2026-11-29 (eighth entry).
 """
@@ -175,6 +181,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="§7.8's supplementaries' record; absent, the five are listed not run",
     )
     parser.add_argument(
+        "--battery-record",
+        type=Path,
+        default=None,
+        help="§6.9's battery record; absent, §7.7's attribution is reported not run where owed",
+    )
+    parser.add_argument(
         "--phase4-arm-verdict",
         type=Path,
         action="append",
@@ -239,6 +251,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             ),
             phase4_arms=tuple(InputDocument.read(path) for path in args.phase4_arm_verdict),
             phase4_arm_refusals=tuple(InputDocument.read(path) for path in args.phase4_arm_refusal),
+            battery=None
+            if args.battery_record is None
+            else InputDocument.read(args.battery_record),
         )
         report = compose_outcome_report(inputs)
         unmoved(composer, Path(__file__))
@@ -273,6 +288,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         named = "no named outcome: the protocol's clauses disagree on this pattern"
     print(f"wrote {target}: {named}, standing {outcome['standing']}")
+    battery = written["battery_attribution"]
+    if battery["status"] == "applied":
+        attribution = battery["attribution"]
+        read = (
+            f"Outcome {attribution['outcome']}"
+            if attribution["outcome"] is not None
+            else ("§7.5" if attribution["section_7_5"] else "the mask route")
+        )
+        print(
+            f"§7.7 at level {battery['level']}: {read} by {attribution['basis']}"
+            f" ({attribution['mechanism'] or 'no mechanism attributed'})"
+        )
+    else:
+        print(f"§7.7: {battery['status'].replace('_', ' ')}")
     return 0
 
 

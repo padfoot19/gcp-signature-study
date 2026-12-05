@@ -68,6 +68,7 @@ from typing import Any, Final
 
 import numpy as np
 
+import gcpsig.alternatives.auxiliary as aux
 import gcpsig.alternatives.battery_eval as be
 import gcpsig.alternatives.day_of_week as dow
 import gcpsig.alternatives.mask_family as mf
@@ -87,6 +88,7 @@ from gcpsig.network.phase5_run import Phase5Config, PreparedPhase5
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.paths.window import Window, build_window
+from gcpsig.registered import RegisteredValues
 from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised.phase3.driver import PreparedPhase3
 from gcpsig.supervised.phase3.period import PERIOD_DEPTH, PeriodBlocks
@@ -313,6 +315,76 @@ def _value(verdict: str) -> str:
     return Coordinate(verdict).value
 
 
+def entry_levels(*, fallback_adopted: bool) -> tuple[str, ...]:
+    """Return the levels a primary entry carries its verdicts at, by the key it writes them under.
+
+    α, and α/4 where §7.7's fallback is adopted (:data:`gcpsig.alternatives.battery_eval.LEVELS`):
+    the levels :func:`gcpsig.alternatives.attribution.per_test_alpha` can ask for. The main-set
+    outcome composer reads a record's entries at these keys.
+    """
+    return (str(be.LEVELS[0]), *([str(be.LEVELS[1])] if fallback_adopted else []))
+
+
+def demotion_reason(
+    section: str, *, surviving_tests: Sequence[str], auxiliary: Mapping[str, str]
+) -> str | None:
+    """Return why one of §6.9.1–§6.9.4 carries no verdict, or ``None`` where it carries one.
+
+    K's §9.4 calibration demoted it (not among ``surviving_tests``), a failed auxiliary dataset did
+    (§10: ``auxiliary``, :func:`gcpsig.alternatives.auxiliary.demotions`), or both, each reason
+    given. :func:`primary_entries` writes it; the main-set outcome composer re-derives it from the
+    record's own inputs.
+    """
+    reasons = [
+        *([K_DEMOTED] if section not in surviving_tests else []),
+        *([auxiliary[section]] if section in auxiliary else []),
+    ]
+    return "; ".join(reasons) or None
+
+
+def mask_auxiliary(failures: Mapping[str, str]) -> str | None:
+    """Return §10's reason the failed datasets ``failures`` give §6.9.9, or ``None``.
+
+    ``None`` where §6.9.9 is run: the egg-host file is the one dataset it reads
+    (:data:`gcpsig.alternatives.auxiliary.READERS`).
+    """
+    return aux.demotions(failures).get(MASK_SECTION) if "egghosts" in failures else None
+
+
+def mask_demotion_reason(
+    *, surviving_tests: Sequence[str], auxiliary: str | None, undefined: bool
+) -> str | None:
+    """Return why §6.9.9 carries no verdict, or ``None`` where it carries one.
+
+    K demoted it, a failed egg-host file left it unrun (``auxiliary``, :func:`mask_auxiliary`), or
+    its statistic was undefined (``undefined``: no event held a read pair of one class,
+    :data:`UNDEFINED_READING`); every reason that applies. :func:`mask_family_entry` writes it; the
+    main-set outcome composer re-derives it from the record's own inputs.
+    """
+    reasons = [] if MASK_SECTION in surviving_tests else [K_DEMOTED]
+    if auxiliary is not None:
+        reasons.append(auxiliary)
+    elif undefined:
+        reasons.append(UNDEFINED_READING)
+    return "; ".join(reasons) or None
+
+
+def registered_echo(registered: RegisteredValues) -> dict[str, Any]:
+    """Return K's values the run reads, as the record echoes them: c and §9.4's four battery keys.
+
+    The main-set outcome composer holds a record's echo to K's file read the same way
+    (:func:`gcpsig.supervised.main_set_outcome.battery_record_failures`).
+    """
+    battery = registered.battery
+    return {
+        "c_phi": registered.c_phi,
+        "minimums": asdict(battery.minimums),
+        "surviving_tests": list(battery.surviving_tests),
+        "fallback_adopted": battery.fallback_adopted,
+        "joint_false_positive_rate": battery.joint_false_positive_rate,
+    }
+
+
 def primary_entries(
     record: Mapping[str, Any],
     *,
@@ -330,7 +402,7 @@ def primary_entries(
     attribution's ``Coordinate`` values; one ``underpowered`` at α carries the minimums it fell
     short of, apart.
     """
-    keys = [str(be.LEVELS[0]), *([str(be.LEVELS[1])] if fallback_adopted else [])]
+    keys = entry_levels(fallback_adopted=fallback_adopted)
     statistics = {
         "device_family": record.get("device_family_mmd2"),
         "population_density": record.get("population_slope"),
@@ -339,12 +411,9 @@ def primary_entries(
     }
     out: dict[str, dict[str, Any]] = {}
     for test, section in SECTIONS.items():
-        reasons = [
-            *([K_DEMOTED] if section not in surviving_tests else []),
-            *([auxiliary[section]] if section in auxiliary else []),
-        ]
-        if reasons:
-            out[test] = {"section": section, "verdicts": None, "demoted": "; ".join(reasons)}
+        demoted = demotion_reason(section, surviving_tests=surviving_tests, auxiliary=auxiliary)
+        if demoted is not None:
+            out[test] = {"section": section, "verdicts": None, "demoted": demoted}
             continue
         verdicts = {k: _value(record["levels"][k][test]) for k in keys}
         if test == "timing_archive" and Coordinate.UNDERPOWERED.value in verdicts.values():
@@ -616,13 +685,13 @@ def mask_family_entry(
     test is not run, since no egg is read in a family, and the entry reads ``demoted``. Every reason
     that applies is given.
     """
-    k_demoted = [] if MASK_SECTION in surviving_tests else [K_DEMOTED]
-    demoted = "; ".join(k_demoted) or None
     if auxiliary is not None:
         return {
             "section": MASK_SECTION,
             "verdict": MaskFamily.DEMOTED.value,
-            "demoted": "; ".join([*k_demoted, auxiliary]),
+            "demoted": mask_demotion_reason(
+                surviving_tests=surviving_tests, auxiliary=auxiliary, undefined=False
+            ),
             "undefined": None,
             "n_events": None,
         }
@@ -634,10 +703,13 @@ def mask_family_entry(
         return {
             "section": MASK_SECTION,
             "verdict": MaskFamily.DEMOTED.value,
-            "demoted": "; ".join([*k_demoted, UNDEFINED_READING]),
+            "demoted": mask_demotion_reason(
+                surviving_tests=surviving_tests, auxiliary=None, undefined=True
+            ),
             "undefined": str(undefined),
             "n_events": len(excesses),
         }
+    demoted = mask_demotion_reason(surviving_tests=surviving_tests, auxiliary=None, undefined=False)
     return {
         "section": MASK_SECTION,
         "verdict": MaskFamily.DEMOTED.value if demoted else result.verdict.value,

@@ -61,8 +61,12 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
+import gcpsig.alternatives.auxiliary as aux
+import gcpsig.alternatives.battery_run as br
+import gcpsig.alternatives.mask_family as mf
 import gcpsig.controls.runners._verdict as verdict_module
 from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
+from gcpsig.alternatives.attribution import MaskFamily
 from gcpsig.alternatives.stratified import StratumContrast
 from gcpsig.controls.genuineness import GenuinenessReport
 from gcpsig.controls.synthetic import BinomialNullGenerator
@@ -76,6 +80,7 @@ from gcpsig.network.phase5 import Phase5Result
 from gcpsig.network.phase5_run import Phase5Config, Phase5Run
 from gcpsig.paths.features import subpath_expected_signature
 from gcpsig.paths.window import Window
+from gcpsig.registered import RegisteredValues
 from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import locus_for
@@ -842,4 +847,128 @@ def write_supplementaries_record(
     with monkeypatch.context() as mp:
         mp.setattr(verdict_module, "import_manifest", lambda: copy.deepcopy(manifest))
         sr.write_supplementaries_record(body, path, config=config, phase5_config=phase5_config)
+    return path
+
+
+#: §6.9.1–§6.9.4's verdicts a battery evaluation reads by default: nothing supported.
+QUIET_BATTERY: dict[str, str] = dict.fromkeys(br.SECTIONS, "not_supported")
+
+
+def battery_evaluation(
+    verdicts: Mapping[str, str] | None = None, *, at_fallback: Mapping[str, str] | None = None
+) -> dict[str, Any]:
+    """The battery evaluation's verdicts at both levels, as
+    :func:`gcpsig.alternatives.battery_eval.evaluate_central` records them (``levels`` keyed by
+    ``str`` of each level), with statistics beside them: ``verdicts`` at α over
+    :data:`QUIET_BATTERY`, and the same at α/4 but for ``at_fallback``."""
+    at = {**QUIET_BATTERY, **(verdicts or {})}
+    return {
+        "levels": {"0.05": dict(at), "0.0125": {**at, **(at_fallback or {})}},
+        "device_family_mmd2": {"Orion": 1e-4},
+        "population_slope": None,
+        "event_category_mmd2": {},
+        "timing_p": 0.01,
+    }
+
+
+def _mask_result(verdict: MaskFamily) -> mf.MaskFamilyResult:
+    fires = verdict is not MaskFamily.NOT_SUPPORTED
+    return mf.MaskFamilyResult(
+        statistic=0.01,
+        p_value=0.004 if fires else 0.4,
+        alpha=mf.ALPHA,
+        n_permutations=10_000,
+        magnitude_fires=fires,
+        sign_tier=mf.SIGN_TIER_GATED,
+        verdict=verdict,
+        classes={},
+        statistic_interval=(0.0, 0.02),
+        n_events=12,
+        exploratory_reason=None,
+    )
+
+
+def write_battery_record(
+    path: Path,
+    *,
+    registered: RegisteredValues,
+    phase3: Path,
+    phase5: Path,
+    commit: str,
+    phase1_seen: dict[str, Any],
+    manifest: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    evaluation: Mapping[str, Any] | None = None,
+    mask: MaskFamily | None = MaskFamily.NOT_SUPPORTED,
+    auxiliary_failures: Mapping[str, str] | None = None,
+) -> Path:
+    """Write a battery record as ``scripts/study1_battery_run.py`` writes a real run's, through the
+    record's own writers (:func:`~gcpsig.alternatives.battery_run.battery_body`,
+    :func:`~gcpsig.alternatives.battery_run.mask_family_entry`,
+    :func:`~gcpsig.alternatives.battery_run.write_battery_record`).
+
+    The primary entries are ``evaluation``'s (:func:`battery_evaluation`'s quiet one by default) at
+    K's levels, K's demotions and ``auxiliary_failures``' applied by the record's rule. §6.9.9's
+    entry is its writer's on a test returning ``mask`` (``None``: its statistic undefined). The
+    carrying readings are the Phase-3 and Phase-5 records' at ``phase3`` and ``phase5``, named by
+    sha256, as the driver reads them; the fields the driver adds are set as a real run sets them.
+    """
+    failures = dict(auxiliary_failures or {})
+    battery = registered.battery
+    doc3 = json.loads(phase3.read_text(encoding="utf-8"))
+    carrying = sr._carrying(
+        doc3, path=str(phase3.resolve()), sha256=hashlib.sha256(phase3.read_bytes()).hexdigest()
+    )
+    doc5 = json.loads(phase5.read_text(encoding="utf-8"))
+
+    def run_mask(*_args: Any, **_kwargs: Any) -> mf.MaskFamilyResult:
+        if mask is None:
+            raise ValueError("no event holds a read pair of one class")
+        return _mask_result(mask)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(mf, "run_mask_family_test", run_mask)
+        mask_entry = br.mask_family_entry(
+            [],
+            surviving_tests=battery.surviving_tests,
+            seed=1,
+            exploratory_reason=None,
+            auxiliary=br.mask_auxiliary(failures),
+        )
+    body = {
+        **br.battery_body(
+            dict(evaluation or battery_evaluation()),
+            carrier=carrying.carrier,
+            carrying_half=carrying.carrying_half,
+            phase3_record={
+                "path": carrying.path,
+                "sha256": carrying.sha256,
+                "carrier": carrying.carrier,
+                "carrying_half": carrying.carrying_half,
+            },
+            phase5_record={
+                "path": str(phase5.resolve()),
+                "sha256": hashlib.sha256(phase5.read_bytes()).hexdigest(),
+                "carrier": doc5["primary"]["reading"]["carrier"],
+            },
+            mask_family=mask_entry,
+            exploratory={},
+            registered=br.registered_echo(registered),
+            inputs={
+                "auxiliary": {},
+                "auxiliary_failures": failures,
+                "coding_note": None,
+                "kappa": None,
+            },
+            auxiliary=aux.demotions(failures),
+        ),
+        "synthetic_stand_in": False,
+        "phase1_verdict": {**phase1_seen, "git_commit": commit},
+        "span": {"first_day": "2000-01-01", "last_day": "2015-12-31"},
+        "registry": {"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256},
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with monkeypatch.context() as mp:
+        mp.setattr(verdict_module, "import_manifest", lambda: copy.deepcopy(manifest))
+        br.write_battery_record(body, path, root_seed=1, exploratory_reason=None)
     return path
