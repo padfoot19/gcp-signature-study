@@ -49,6 +49,12 @@ reports in. It is anchor-derived, so the diagnostic reads it from this file and 
 (§7.8-D3; ``docs/preregistration_design_notes.md`` 2026-12-05, item 7). It is fixed at 0.334 and
 does not follow §6.8.7's Z₀ (Appendix A, §6.8.5 structured-model sizes).
 
+**Producers not built** (each refuses, naming the registry entry that owns it):
+
+- ``era_check.epoch_count``, E, set by §9.5's synthetic calibration (amendment 2026-12-05, second
+  entry): ``s1-era-epoch-count-calibration``. Until it is built no verdict directory composes, so
+  K cannot be written without E. *(Added 2026-12-06 with the key.)*
+
 References
 ----------
 - ``docs/pre_registration.md`` §9, §10, Appendix A, the Lock-in clause.
@@ -475,6 +481,11 @@ PRODUCERS: Final[dict[str, Callable[[Verdicts], Any]]] = {
     "geometry.n_cal": _scalar("geometry.n_cal", "config_echo", "n_eggs"),
     "geometry.m_events": _scalar("geometry.m_events", "config_echo", "m_events"),
     "day_of_year.fixed_date_unit": _constant(float(phase4_fields.A_W)),
+    "era_check.epoch_count": _unbuilt(
+        "era_check.epoch_count",
+        "s1-era-epoch-count-calibration",
+        "§9.5's calibration of E on synthetic data at §9.4's geometry is not built",
+    ),
 }
 
 

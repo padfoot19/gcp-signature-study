@@ -8,10 +8,10 @@ Oracles, by part:
 - **Each composed value**: the fixture file's own field, read back from disk here, not through the
   module; ξ₀ = 4.26×10⁻⁵ and ρ_w(30, 900 s) = 0.334/(29·√450) as Appendix A states them.
 - **What is not built**: the task's and the registry's record of the absent producers, written out
-  by hand: §9.2's period floors (``s1-period-rule-floors``) and §9.4's battery
-  (``s1-battery-joint-fp-fallback``, ``s1-battery-power-calibration``). §7.6's directional cells'
-  Test B readings left this list on 2026-11-29: they are read from their lock-in verdict in the
-  directory (``directional_cells_trigger``), and a missing or failing one is named as such.
+  by hand: §9.5's E (``s1-era-epoch-count-calibration``, since 2026-12-06). §7.6's directional
+  cells' Test B readings left this list on 2026-11-29, §9.2's period floors on 2026-11-30 and §9.4's
+  battery on 2026-12-05: each is read from its lock-in verdict in the directory, and a missing or
+  failing one is named as such.
 - **Test B's control**: §10's paired reading (amendment 2026-11-14, third entry) with the exact
   one-sided McNemar p computed by hand, 2⁻ᵏ for k discordant replicates all on Bonferroni's side,
   on each side of 0.05 (k = 5 fires at 1/32, k = 4 does not at 1/16), on the curve and on a cell.
@@ -126,10 +126,10 @@ def _verdicts(directory: Path) -> dict[str, dict[str, Any]]:
 
 class TestTheWriterOnTheAllPassDirectory:
     def test_the_all_pass_directory_composes_its_battery_keys_the_verdict_s(
-        self, verdict_dir: Path
+        self, verdict_dir: Path, built: None
     ) -> None:
-        """Every producer is built since 2026-12-05; the battery's four keys are its lock-in
-        verdict's fields (``battery_records``)."""
+        """Every producer but §9.5's E is built since 2026-12-05 (E is stood in, ``built``); the
+        battery's four keys are its lock-in verdict's fields (``battery_records``)."""
         values = compose_registered(verdict_dir, registration=R)
         battery = _verdicts(verdict_dir)[BATTERY_ID]["result"]
         assert values.battery.fallback_adopted is battery["fallback_adopted"]
@@ -137,10 +137,22 @@ class TestTheWriterOnTheAllPassDirectory:
         assert list(values.battery.surviving_tests) == battery["surviving_tests"]
         assert asdict(values.battery.minimums) == battery["minimums"]
 
-    def test_the_table_names_no_producer_unbuilt(self) -> None:
-        assert {k.key for k in REGISTERED_KEYS if "not built" in k.producer} == set()
+    def test_the_table_names_only_e_s_producer_unbuilt(self) -> None:
+        """§9.5's calibration of E is the one producer not built (2026-12-06)."""
+        assert {k.key for k in REGISTERED_KEYS if "not built" in k.producer} == {
+            "era_check.epoch_count"
+        }
 
-    def test_test_b_names_the_cells_even_when_the_curve_reads(self, verdict_dir: Path) -> None:
+    def test_e_is_refused_as_not_built(self, verdict_dir: Path) -> None:
+        """Without a stand-in K's writer cannot compose: E's producer refuses, naming its registry
+        entry, and no other key fails on the all-pass directory."""
+        assert _problems(verdict_dir) == {
+            ("era_check.epoch_count", "not_built", "s1-era-epoch-count-calibration")
+        }
+
+    def test_test_b_names_the_cells_even_when_the_curve_reads(
+        self, verdict_dir: Path, built: None
+    ) -> None:
         """Both inputs are read: the curve reads, the cells' verdict is missing, and the refusal
         names it. Mirror: with the verdict there, Test B's control has no problem."""
         compose_registered(verdict_dir, registration=R)
@@ -461,9 +473,12 @@ class TestCheckingAWrittenFile:
         assert keys == (["registration_commit"] if mismatched else [])
 
 
-def test_with_the_real_producers_a_faithful_file_checks_clean(verdict_dir: Path) -> None:
-    """Every producer is built since 2026-12-05: a file composed from the directory mismatches on
-    nothing, and a battery value the verdict does not give is named alone."""
+def test_with_the_real_producers_a_faithful_file_checks_clean(
+    verdict_dir: Path, built: None
+) -> None:
+    """Every producer but §9.5's E is built since 2026-12-05 (E is stood in): a file composed from
+    the directory mismatches on nothing, and a battery value the verdict does not give is named
+    alone."""
     verdicts = _verdicts(verdict_dir)
     values = compose_registered_from(verdicts, registration=R)
     assert check_registered(values, verdicts) == []

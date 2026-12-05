@@ -42,9 +42,15 @@ whose pool holds none falls back to the pool, and the fallback is recorded on th
 (:attr:`MatchedWindow.exact_active_set`), so the share of events on each is auditable. Without
 it the draw is §4.5's, the same random stream consumed the same way.
 
+**The era-augmented match** (§7.8-D2, mitigation (ii)). When the era check fails in any epoch,
+the frozen roster epoch is added to the match before the headline run: with ``epochs``, a
+candidate is kept only if it starts in the epoch the window starts in
+(:data:`gcpsig.eventset.epochs.WINDOW_EPOCH_RULE`), a seventh criterion read before the others.
+Without it the match is §4.5's, the candidates and the random stream unchanged.
+
 References
 ----------
-- ``docs/pre_registration.md`` §4.5, §5.1, Appendix A (N_baseline = 10).
+- ``docs/pre_registration.md`` §4.5, §5.1, §7.8-D2 (ii), Appendix A (N_baseline = 10).
 - ``docs/amendments.md`` 2026-11-14 and 2026-11-28 (criterion 6); registry entries
   ``s1-baseline-matching``, ``s1-sixth-criterion-share`` and ``s1-phase5-exact-active-set-baseline``.
 - ``docs/phase3_diagnostics.md`` 2026-11-18, the measurement behind criterion 6's tolerance.
@@ -62,6 +68,7 @@ from typing import Final
 import numpy as np
 
 from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.eventset.epochs import RosterEpochs
 from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, WindowCells
 from gcpsig.paths.features import complete_subpaths
 
@@ -258,6 +265,7 @@ def match_window(
     occupancy: Occupancy,
     rng: np.random.Generator,
     prefer_exact_active_set: bool = False,
+    epochs: RosterEpochs | None = None,
 ) -> MatchedWindow:
     """Draw one analysed window's baselines, and add them to ``occupancy``.
 
@@ -279,14 +287,22 @@ def match_window(
     prefer_exact_active_set
         Phase 5's preference (§6.7): draw from the pool's candidates whose active eggs are the
         window's, where any is, and fall back to the pool where none is.
+    epochs
+        §7.8-D2's era-augmented match: the frozen (merged) roster epochs, and a candidate must
+        start in the epoch the window starts in. ``None``, the default, is §4.5's match.
 
     Raises
     ------
     ValueError
-        If ``tau`` is below 2 or the window reads outside the index's span.
+        If ``tau`` is below 2, the window reads outside the index's span, or, with ``epochs``,
+        the window starts outside the epochs' span.
     """
     if tau < 2:
         raise ValueError(f"tau must be at least 2; got {tau}")
+    era: tuple[int, int] | None = None
+    if epochs is not None:
+        lo, hi = epochs.bounds(epochs.index_of(window_start))
+        era = (_seconds(lo), _seconds(hi))
     target = index.window(window_start, duration_seconds)
     n_target = len(target.active_egg_ids)
     target_shares = complete_shares(target)
@@ -295,6 +311,8 @@ def match_window(
     pool: list[int] = []
     exact: list[int] = []
     for start in candidate_starts(window_start, duration_seconds, first_day, last_day):
+        if era is not None and not era[0] <= start < era[1]:
+            continue
         if occupancy.overlaps(start, start + duration_seconds):
             continue
         cells = index.window(_at(start), duration_seconds)
@@ -347,12 +365,13 @@ def match_contrast(
     registry: EventRegistry,
     rng: np.random.Generator,
     prefer_exact_active_set: bool = False,
+    epochs: RosterEpochs | None = None,
 ) -> tuple[MatchedWindow, ...]:
     """Match one contrast's windows in the order given: the plan's registry order.
 
     Each window draws from what the baselines drawn before it leave, so no two baselines of the
     contrast share a second (amendment 2026-11-14). ``prefer_exact_active_set`` is Phase 5's
-    preference (:func:`match_window`).
+    preference, and ``epochs`` §7.8-D2's era-augmented match (:func:`match_window`).
     """
     occupancy = registered_occupancy(registry)
     return tuple(
@@ -366,6 +385,7 @@ def match_contrast(
             occupancy=occupancy,
             rng=rng,
             prefer_exact_active_set=prefer_exact_active_set,
+            epochs=epochs,
         )
         for start, duration in windows
     )

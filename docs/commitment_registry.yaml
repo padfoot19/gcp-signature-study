@@ -7252,22 +7252,73 @@ commitments:
       fifth and seventh entries); each event's
       matched baseline pool is audited for era imbalance and reported. Any epoch failing adopts
       the era-augmented match (s1-era-augmented-matching) before the headline run.
-    status: implemented_unwired
+    status: implemented
     symbols:
-      - gcpsig.controls.runners.era_uniformity.run_era_check
-      - gcpsig.controls.runners.era_uniformity.merge_small_epochs
-      - gcpsig.controls.runners.era_uniformity.MergedEpoch
-      - gcpsig.controls.runners.era_uniformity.MIN_EPOCH_EVENTS
-      - gcpsig.controls.runners.era_uniformity.MIN_PERMUTATION_GROUP
-      - gcpsig.controls.runners.era_uniformity.MIN_SET_BASELINES
-      - gcpsig.controls.runners.era_uniformity.permutation_group_size
-      - gcpsig.controls.runners.era_uniformity.EpochReplicate
-      - gcpsig.controls.runners.era_uniformity.EraCheckResult
-      - gcpsig.controls.runners.era_uniformity.ERA_CHECK_REPLICATE_FLOOR
+      - gcpsig.controls.runners.era_check.run_era_check
+      - gcpsig.controls.runners.era_check.era_check_verdict
+      - gcpsig.controls.runners.era_check.epoch_replicate_p
+      - gcpsig.controls.runners.era_check.check_epoch_replicate
+      - gcpsig.controls.runners.era_check.era_check_seed
+      - gcpsig.controls.runners.era_check.pool_era_shares
+      - gcpsig.controls.runners.era_check.merge_small_epochs
+      - gcpsig.controls.runners.era_check.MergedEpoch
+      - gcpsig.controls.runners.era_check.MIN_EPOCH_EVENTS
+      - gcpsig.controls.runners.era_check.MIN_PERMUTATION_GROUP
+      - gcpsig.controls.runners.era_check.MIN_SET_BASELINES
+      - gcpsig.controls.runners.era_check.permutation_group_size
+      - gcpsig.controls.runners.era_check.EpochReplicate
+      - gcpsig.controls.runners.era_check.EraCheckResult
+      - gcpsig.controls.runners.era_check.ERA_CHECK_REPLICATE_FLOOR
+      - gcpsig.acquisition.header_roster.read_header_roster
+      - gcpsig.acquisition.header_roster.day_roster
+      - gcpsig.eventset.epochs.cut_epochs
+      - gcpsig.eventset.epochs.RosterEpochs
+      - gcpsig.eventset.epochs.TIE_RULE
+      - gcpsig.eventset.epochs.WINDOW_EPOCH_RULE
+      - gcpsig.controls.era_freeze.read_header_rosters
+      - gcpsig.controls.era_freeze.cut_main_set
+      - gcpsig.controls.era_freeze.draw_group_placement
+      - gcpsig.controls.era_freeze.merge_plan
+      - gcpsig.controls.era_freeze.pending_groups
+      - gcpsig.controls.era_freeze.freeze_record
+      - gcpsig.controls.era_freeze.read_freeze
+      - gcpsig.controls.era_freeze.epoch_replicate
+      - gcpsig.controls.era_freeze.era_audit
+      - gcpsig.controls.runners.shuffled_event.draw_placement
     exercised_by:
       - tests/controls/runners/test_era_uniformity.py
-    wired_into: []
+      - tests/controls/runners/test_era_check.py
+      - tests/controls/runners/test_era_check_driver.py
+      - tests/controls/test_era_freeze.py
+      - tests/acquisition/test_header_roster.py
+      - tests/eventset/test_epochs.py
+      - tests/controls/runners/test_shuffled_event_pool_span.py
+    wired_into:
+      - scripts/study1_era_check.py
     note: >
+      BUILT 2026-12-06, WIRED, NOT RUN (branch s1-era-check). scripts/study1_era_check.py (job
+      scripts/hpc/lockin/study1_era_check.pbs) composes the amendment's construction: plan; cut
+      (each main-set day's header roster, gcpsig.acquisition.header_roster, nine lines a file
+      after a sha256 check against the fetch manifest, less §4.2's unsynchronised eggs and GCP's
+      whole-day removals; the exact least-disagreement DP, gcpsig.eventset.epochs.cut_epochs,
+      checked against exhaustive enumeration); place (§6.8.2's draw_placement, which gained a
+      pool span whose default is byte-identical to the function before, each group's dates within
+      its span and its baselines from the whole main set, on the cleaned archive's valid-cell
+      index; the placements the merge rule needs next, era_freeze.pending_groups); merge (D2's
+      rule on those placements' baseline floors, then the freeze with its inputs' hashes, to be
+      committed as configs/era_freeze.json); run (each replicate's Test A, epoch_replicate_p, a
+      real run only on the committed freeze, its placements and archive by digest); compose
+      (era_check_verdict, read back as Phase 3 reads it). A real step refuses before K (exit 3);
+      a structural test shows building the freeze calls the header reader and the index builder
+      and never the daily parser, the window builder or the feature builder. The verdict moved
+      from era_uniformity (which reaches the calibration anchor through §9.4's harness) to the
+      anchor-free era_check, both main-set modules quarantined (§7.8-D3); era_uniformity
+      re-exports the moved names. OPEN for the owner, each built as the recommended reading
+      behind a named constant: the tie rule (eventset.epochs.TIE_RULE), a window's epoch
+      (WINDOW_EPOCH_RULE), the event set counted (the planned T = 900 main windows), and the
+      single-commit chain (Phase 1's clone, cleaning and reproduction are held to one commit, the
+      freeze must be committed between the cleaning and the reproduction). E's producer is
+      unbuilt (s1-era-epoch-count-calibration), so K cannot be written until §9.5 is.
       RE-AUDIT 2026-12-04, STILL UNWIRED, for a narrower reason than below. Checked: run_era_check
       and merge_small_epochs have no caller in src/ or scripts/ outside era_uniformity.py and its
       tests (scripts/study1_era_uniformity_validation.py runs the older synthetic harness,
@@ -7338,11 +7389,38 @@ commitments:
       If the era-uniformity check fails in any epoch, the roster epoch frozen from egg up/down
       metadata (before any RNG value is read) is added to the §4.5 match before the headline run,
       mechanically, as the pre-committed response.
-    status: deferred
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.era_freeze.admit_era_verdict
+      - gcpsig.controls.era_freeze.era_verdict_failures
+      - gcpsig.controls.era_freeze.committed_freeze
+      - gcpsig.controls.era_freeze.EraDecision
+      - gcpsig.controls.era_freeze.EraCheckHoldError
+      - gcpsig.eventset.epochs.RosterEpochs
+      - gcpsig.eventset.epochs.RosterEpochs.bounds
+    exercised_by:
+      - tests/eventset/test_matching_epochs.py
+      - tests/supervised/phase3/test_era_hold.py
+      - tests/supervised/phase3/test_era_match_threading.py
+      - tests/controls/test_era_freeze.py
+    wired_into:
+      - scripts/study1_phase3_run.py
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
+      BUILT 2026-12-06, WIRED, NOT RUN (branch s1-era-check). gcpsig.eventset.matching.
+      match_window takes epochs, the frozen merged calendar, and keeps only candidates starting in
+      the window's epoch (§4.5's pool by hand, restricted, is the oracle; one epoch over the set is
+      the default's draw, field for field). A real Phase-3 run names the era check's verdict
+      (--era-verdict; the job's ERA_VERDICT) and is held, exit 3 before its first archive read,
+      unless HEAD commits the freeze, the verdict is the registered check's on it (its decision
+      re-derived from its own p-values), composed at this commit, at K's c and E, on the archive
+      the freeze read (era_freeze.admit_era_verdict, fail closed). When it adopts the era match,
+      every §4.5 match of the run takes the merged epochs: each contrast (prepare_phase3), Test
+      D's perturbations (run_headline_test_d) and §6.8.6's leave-outs (central_gate), enumerated
+      from the source by a test. The record carries the verdict's sha256 and decision. NOT WIRED,
+      for the owner: Phase 5's §4.5 match (network/phase5_run.py, §6.7's exact-active-set
+      preference) and the controls that calibrated Phase 3's match (§6.8.1's substrate, §6.8.2's
+      placements) do not take the era match; whether §10's adoption reaches them is not stated.
       FILED 2026-10-01 (controls/runners/ chunk 5, commitments lens, K1/K2). Conditional on
       s1-era-uniformity-check failing, and metadata-gated. Nothing in Study 1 builds epochs: the
       only epoch code is Study 2's gcpsig.study2.gdelt.sweep.roster (s2-07b, s2-07c), whose
@@ -7384,7 +7462,12 @@ commitments:
       in configs/registered.yaml's schema yet. Appendix A's row sits in
       gcpsig.registered.NOT_REGISTERED marked OWED, so the K writer would not refuse without
       it; the build adds the key with a producer that refuses as not built, and the row leaves
-      NOT_REGISTERED.
+      NOT_REGISTERED. DONE 2026-12-06 (branch s1-era-check): configs/registered.yaml's
+      era_check.epoch_count (gcpsig.registered.EraCheck, domain ERA_EPOCH_COUNTS, 1 .. 10) is in
+      the schema and REGISTERED_KEYS, its producer refuses as not built naming this entry
+      (registered_writer.PRODUCERS), the row left NOT_REGISTERED, and the era check's real plan
+      reads it. The calibration itself is still absent; its design note is drafted with the
+      driver build's report, not committed.
   - id: s1-era-block-restricted-null
     study: 1
     source: >
@@ -13105,6 +13188,12 @@ commitments:
       - scripts/study1_phase3_run.py
       - scripts/study1_phase5_run.py
     note: >
+      2026-12-06 (branch s1-era-check): §9.5's E joined the file as era_check.epoch_count, its
+      producer unbuilt (s1-era-epoch-count-calibration), so compose_registered again refuses every
+      verdict directory, naming it; Appendix A's row left NOT_REGISTERED. The re-audit below says
+      §9.4's battery producers are unbuilt; they were built on 2026-12-05 (registered_writer's
+      _battery producers read the battery's lock-in verdict), so until this date the writer had
+      no unbuilt producer.
       RE-AUDIT 2026-12-04, WIRED, composed and not yet reachable at run time for K. Checked through
       the real call paths: the writer runs in the K step (scripts/study1_lock_k.py:222,
       compose_registered; write_registered at line 226), the gate's content check in

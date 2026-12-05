@@ -44,6 +44,7 @@ from gcpsig.acquisition.phase1_run import require_reproduced
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.controls.genuineness import GenuinenessReport, excluded_by_share_cap
 from gcpsig.eventset.admission import admit_windows
+from gcpsig.eventset.epochs import RosterEpochs
 from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.eventset.matching import MatchedWindow, match_contrast
 from gcpsig.eventset.plan import LOCKED_DURATIONS, PlannedWindow, plan_event_windows
@@ -142,6 +143,7 @@ def _matched(
     first_day: date,
     last_day: date,
     config: Phase3Config,
+    era_epochs: RosterEpochs | None = None,
 ) -> list[tuple[PlannedWindow, MatchedWindow]]:
     matches = match_contrast(
         [(w.t_start, T) for w in windows],
@@ -151,6 +153,7 @@ def _matched(
         last_day=last_day,
         registry=registry,
         rng=matching_rng(config, T, tau, contrast),
+        epochs=era_epochs,
     )
     return list(zip(windows, matches, strict=True))
 
@@ -213,11 +216,14 @@ def prepare_phase3(
     config: Phase3Config,
     sample_set: str = "main",
     error_list_dir: Path | str | None = None,
+    era_epochs: RosterEpochs | None = None,
 ) -> PreparedPhase3:
     """Build every contrast a Phase-3 run reads from the archive.
 
     ``error_list_dir`` is the archive cleaned with GCP's error list applied (§8's error-list
-    arm); without one that arm is recorded as not run.
+    arm); without one that arm is recorded as not run. ``era_epochs`` are §7.8-D2's frozen epochs
+    when the era check adopted the era-augmented match (mitigation (ii), §10): every §4.5 match
+    then keeps only candidates starting in the window's epoch. ``None`` is §4.5's match.
     """
     plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
     common: dict[str, Any] = {
@@ -226,6 +232,7 @@ def prepare_phase3(
         "first_day": first_day,
         "last_day": last_day,
         "config": config,
+        "era_epochs": era_epochs,
     }
     contrasts: dict[int, ContrastFeatures] = {}
     exclusions: dict[int, dict[str, object]] = {}
@@ -432,8 +439,13 @@ def run_phase3(
     first_day: date,
     last_day: date,
     test_c_reads: Mapping[str, LabelPermutationRead],
+    era_epochs: RosterEpochs | None = None,
 ) -> dict[str, Any]:
     """Run Tests A to D, the zones, the verdict, the locus and the reports; return the record body.
+
+    ``era_epochs`` are §7.8-D2's frozen epochs when the era check adopted the era-augmented match;
+    Test D's perturbations and §6.8.6's leave-outs are then matched within them, as
+    :func:`prepare_phase3` matched the contrasts.
 
     ``test_c_reads`` holds each Test C contrast's composed label-permutation p and interval, keyed
     ``"primary"``, ``"period"`` and by arm
@@ -480,6 +492,7 @@ def run_phase3(
         first_day=first_day,
         last_day=last_day,
         config=config,
+        era_epochs=era_epochs,
     )
     period_d = period_test_d(
         processed_dir,
@@ -530,6 +543,7 @@ def run_phase3(
             index=index,
             first_day=first_day,
             last_day=last_day,
+            era_epochs=era_epochs,
         )
         if reading.carrier == "central"
         else period_gate_on_archive(

@@ -8,9 +8,9 @@
 # Study 1's Phase 3 on the cleaned archive (scripts/study1_phase3_run.py; the driver's design note,
 # docs/preregistration_design_notes.md 2026-11-14). Runs after K, from a clone pinned at the
 # registration commit R. Three submissions, in order, from $OUT with this file copied there:
-#   qsub -l walltime=168:00:00 -v STEP=prepare,KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json <this file>
+#   qsub -l walltime=168:00:00 -v STEP=prepare,KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,ERA_VERDICT=<ERAOUT>/era_check.json <this file>
 #   qsub -J 0-99 -v STEP=test-c-block,CONTRAST=primary <this file>      (and each arm that ran)
-#   qsub -l walltime=168:00:00 -v STEP=record,KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json <this file>
+#   qsub -l walltime=168:00:00 -v STEP=record,KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,ERA_VERDICT=<ERAOUT>/era_check.json <this file>
 # THE PHASE-1 HOLD (proposal_v2.tex, Phase 1: "On failure: a Phase 1 hold"): prepare and record read
 # the archive, and a real run (KIND=real) is refused before it reads a file unless PHASE1_VERDICT
 # is the Phase-1 verdict, reproduced at this commit, on an archive covering the main set
@@ -19,6 +19,11 @@
 # `set -u` passes. KIND=dry is a dry run on a synthetic archive (--synthetic-stand-in), which takes
 # no verdict and reads REGISTERED, a scratch file; a real run reads K's file only. Test C's blocks
 # read the saved contrasts, not the archive, and take neither.
+# THE ERA CHECK'S HOLD (§7.8-D2, §10): a real run also names ERA_VERDICT, the era check's verdict
+# (scripts/hpc/lockin/study1_era_check.pbs writes it), composed at this commit on the freeze HEAD
+# commits; the driver holds the run (exit 3) on a missing or invalid one, and applies the
+# era-augmented match when it adopts it. The job refuses an unset or empty ERA_VERDICT for a real
+# run, and any ERA_VERDICT for a dry run, before the interpreter runs.
 # Each Test C block is 100 nested 5 x 5 CVs, single-threaded, about 8-13 core-hours on Atlas
 # (300-470 s a permutation). Priced 2026-11-14 (docs/phase3_diagnostics.md): §4.5's matcher takes
 # about 50 s a window, so prepare (five contrasts, plus the index, at most about 5 h) runs about
@@ -80,13 +85,17 @@ case "$STEP" in
     case "$KIND" in
       real)
         : "${PHASE1_VERDICT:?set PHASE1_VERDICT to the Phase-1 verdict (the Phase-1 hold)}"
+        : "${ERA_VERDICT:?set ERA_VERDICT to the era check's verdict (the era check's hold)}"
         if [ "$REGISTERED" != "configs/registered.yaml" ]; then
           echo "FATAL: a real run reads K's configs/registered.yaml, not $REGISTERED"; exit 3
         fi
-        KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT") ;;
+        KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT" --era-verdict "$ERA_VERDICT") ;;
       dry)
         if [ -n "${PHASE1_VERDICT:-}" ]; then
           echo "FATAL: a dry run takes no Phase-1 verdict"; exit 3
+        fi
+        if [ -n "${ERA_VERDICT:-}" ]; then
+          echo "FATAL: a dry run takes no era verdict"; exit 3
         fi
         KIND_ARGS=(--synthetic-stand-in) ;;
       *) echo "FATAL: set KIND to real or dry for $STEP; got '$KIND'"; exit 3 ;;

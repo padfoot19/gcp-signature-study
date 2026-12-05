@@ -45,6 +45,7 @@ import numpy as np
 
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.config import RNG_SEED
+from gcpsig.eventset.epochs import RosterEpochs
 from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.eventset.matching import MatchedWindow, match_window, registered_occupancy
 from gcpsig.eventset.plan import LOCKED_DURATIONS, PlannedWindow
@@ -640,6 +641,7 @@ def run_headline_test_d(
     first_day: date,
     last_day: date,
     config: Phase3Config,
+    era_epochs: RosterEpochs | None = None,
 ) -> TestDResult:
     r"""Run Test D (§6.4) on the headline contrast, matching each perturbation as its own contrast.
 
@@ -654,6 +656,10 @@ def run_headline_test_d(
         Test A's headline result on those windows, which Test D's unperturbed run must reproduce.
     index, registry, first_day, last_day
         The set's archive index, the registry whose windows no baseline overlaps, and the set.
+    era_epochs
+        §7.8-D2's frozen epochs when the era check adopted the era-augmented match: each
+        perturbation is matched within its window's epoch (:func:`gcpsig.eventset.matching.
+        match_window`'s ``epochs``). ``None`` is §4.5's match.
 
     The registered pass returns each event's headline baselines in the headline's order. Each
     perturbation's pass matches its admitted windows with :func:`gcpsig.eventset.matching.
@@ -704,6 +710,7 @@ def run_headline_test_d(
                 last_day=last_day,
                 occupancy=occupancy,
                 rng=rng,
+                epochs=era_epochs,
             )
             return windows(matched.baselines, matched.duration_seconds)
 

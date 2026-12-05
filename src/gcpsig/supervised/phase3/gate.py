@@ -52,6 +52,7 @@ from gcpsig.controls.genuineness import (
 )
 from gcpsig.controls.period_gate import count_tertiles, period_gate
 from gcpsig.eventset.admission import admit_windows
+from gcpsig.eventset.epochs import RosterEpochs
 from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.eventset.matching import MatchedWindow, match_contrast
 from gcpsig.eventset.plan import LOCKED_DURATIONS, PlannedWindow, plan_event_windows
@@ -129,12 +130,15 @@ def central_gate(
     first_day: date,
     last_day: date,
     sample_set: str = "main",
+    era_epochs: RosterEpochs | None = None,
 ) -> GenuinenessReport:
     """Run §6.8.6's gate on the central rule's headline contrast, each leave-out re-run.
 
     ``headline_matched`` and ``headline`` are the headline contrast's windows with their matches
     and its features, and ``active_eggs`` each headline event's active-egg count, as
-    :func:`gcpsig.supervised.phase3.driver.prepare_phase3` builds them.
+    :func:`gcpsig.supervised.phase3.driver.prepare_phase3` builds them. ``era_epochs`` are
+    §7.8-D2's frozen epochs when the era check adopted the era-augmented match, which each
+    leave-out's re-match reads as the headline's did.
 
     Raises
     ------
@@ -166,6 +170,7 @@ def central_gate(
             last_day=last_day,
             registry=registry,
             rng=gate_rng(config, leave_outs),
+            epochs=era_epochs,
         )
         kept = [(w, m) for w, m in zip(admitted.formal, matches, strict=True) if m.baselines]
         if len(kept) < 2:
