@@ -449,7 +449,7 @@ coverage:
                  #   amendments are not retroactive                        s1-amendments-not-retroactive (absent)
                  #   binding at OSF registration with the hash recorded    s1-calibration-lock-record (absent)
                  #   post-lock: Appendix A, §7 and §4's splits fixed       s1-post-lock-freeze (absent)
-                 #   main set only after lock and §9 passed               s1-lock-in-gate, s1-phase4-run-driver (absent)
+                 #   main set only after lock and §9 passed               s1-lock-in-gate, s1-phase4-run-driver
                  #   the verdicts it reads tied to the lock commit        s1-lock-in-verdict-commit-tie (absent;
                  #     added 2026-10-22, the scripts/ round, chunk 3, K1)
                  "13", "Lock-in clause",
@@ -583,7 +583,7 @@ coverage:
                  #   W - 1 whole-week shifts (amendment 2026-10-10;
                  #     was D - 1 whole-day), min-p, p < 0.01  s1-phase4-aggregate-enrichment
                  #   Q and harmonic amplitude reported alongside        s1-outcome-5-criterion
-                 #   the run on the real archive                        s1-phase4-run-driver (absent)
+                 #   the run on the real archive                        s1-phase4-run-driver
                  # Every entry but the scan's is implemented_unwired: the run that composes them
                  # has no production caller, owed post-lock under s1-phase4-run-driver.
                  # (Stale: every entry named here is implemented, s1-phase4-run-driver since
@@ -14784,9 +14784,19 @@ commitments:
       Lock-in clause's order is ENFORCED in compose_run, which refuses a real run's composition
       before it reads a score unless the main-set clone's verdict admits it (require_clone_verdict;
       the driver's compose --clone-run, the job's CLONE_OUTDIR), and the real reading refuses an
-      echo whose pseudorandom_clone is not False (s1-phase4-pseudorandom-arms). NOT ENFORCED: which
-      archive ran, a recorded path; a real fit refuses an archive labelled a clone, but not an
-      unlabelled one. §7.8-D3: the real-run path reaches no anchor. To make it so the recall plant's
+      echo whose pseudorandom_clone is not False (s1-phase4-pseudorandom-arms). 2026-12-06 (the
+      owner's decision, docs/preregistration_design_notes.md 2026-12-06): a real fit reads only
+      Phase 1's primary cleaning of the whole span at this commit, by its clean record
+      (phase4_run._phase1_cleaning_seen through acquisition.phase1_run.read_clean_record: complete,
+      span "archive", arm "primary", §4.2's list by sha256, the commit, and its parquet the parquet
+      the record lists), checked after the clone and before the fit, refused otherwise with nothing
+      written; the fit record names it (phase1_cleaning_seen, the record's sha256). The test
+      fixtures' archives are made by Phase 1's own fetch_span and clean_span
+      (tests/acquisition/phase1_days.clean_whole_span). STILL NOT ENFORCED: the scan and compose
+      steps compare the archive with the fit's by path and do not read its record again; and the
+      cleaning is not compared with the one the Phase-1 verdict reproduced on (the verdict's
+      clean_record_sha256). A hand-cleaned clone, unlabelled, is now refused by a real fit for want
+      of the record, not for being a clone. §7.8-D3: the real-run path reaches no anchor. To make it so the recall plant's
       strength, which is anchor-derived, moved from phase4_scan_run to phase4_control_run, and
       start_state, unmoved and run_provenance moved to _verdict and the main-set calendar's pin and
       loaders to phase4_enrichment_control, all re-exported by phase4_control_run;
@@ -14838,11 +14848,17 @@ commitments:
       - gcpsig.controls.phase4_arms.read_arm_verdict
       - gcpsig.controls.phase4_arms.arm_verdict_failures
       - gcpsig.controls.phase4_arms.ArmWindowFeatures
+      - gcpsig.controls.phase4_arms.ArmWindowLeftShortError
+      - gcpsig.controls.phase4_arms.write_arm_refusal
+      - gcpsig.controls.phase4_arms.read_arm_refusal
+      - gcpsig.controls.phase4_arms.arm_refusal_failures
+      - gcpsig.controls.phase4_arms.ARM_REFUSAL_RULE
       - gcpsig.controls.phase4_arms.ARM_HOLDOUT_FIT
       - gcpsig.controls.phase4_arms.SECTION_8_ARMS
       - gcpsig.anomaly.scan.WindowFeatures
       - gcpsig.supervised.main_set_outcome.phase4_arm_rows
       - gcpsig.supervised.main_set_outcome.phase4_arm_failures
+      - gcpsig.supervised.main_set_outcome.phase4_arm_refusal_failures
     exercised_by:
       - tests/controls/test_phase4_arms.py
       - tests/anomaly/test_scan_features_seam.py
@@ -14892,7 +14908,27 @@ commitments:
       a window with all; §6.6's row is read at §6.6's own 0.01, not §8's 0.05 (arms_reading_of);
       the Q row carries no p, and an arm's Q is read as rejecting above the band; §6.6's own three
       sensitivity arms are not re-run on §8's arms (SENSITIVITY_ARMS_NOT_RERUN). Cost: one arm is a
-      full-archive scan; nothing has run.
+      full-archive scan; nothing has run. 2026-12-06, A REFUSED ARM LEAVES A RECORD: §8's refusal
+      (ArmWindowLeftShortError, raised by ArmWindowFeatures; a ValueError and an ArmRunRefusedError)
+      is the one refusal of an arm classed substantive, the protocol's outcome on these inputs,
+      which a correct re-run meets again; the step it stops (the fit at a holdout window, or a scan
+      block at a scored one) checks its code unmoved, re-reads the primary's verdict and ties to it,
+      writes a refusal record once (write_arm_refusal, control id phase4_section8_arm_refusal,
+      linked into place so of two blocks refusing at once one lands), reads it back
+      (read_arm_refusal), and exits 4. The record names the arm, the step and block, the window (a
+      main-set grid position), its complete sub-paths of 300, the reason, §8's rule as built
+      (ARM_REFUSAL_RULE), the archives, the primary's fit record by sha256 and the primary's verdict
+      by sha256 and commit, at the commit, with the import manifest; arm_refusal_failures audits
+      each. A refused arm's later steps are refused (its scan, its compose; its fit). Every other
+      refusal is operational and writes nothing, still tested (TestTheFitRefuses, and a primary
+      verdict changed, the code moved or another refusal met at the moment of recording). To tie a
+      refusal at the fit, fit_arm now also requires the primary run composed: its verdict reads at
+      this commit on its archive. The composer reads refusal records (MainSetInputs
+      .phase4_arm_refusals, scripts/study1_outcome.py --phase4-arm-refusal) by their reader, at the
+      one commit and tied to R, one an arm, none beside a verdict of the same arm, tied to the
+      Phase-4 verdict by sha256, and reports such an arm under arms.refused.phase4 with its reason,
+      step, block, window, counts and rule, apart from not_run, and with no row; it decides
+      nothing.
 
   - id: s1-phase4-scan-construction
     study: 1
@@ -14929,7 +14965,8 @@ commitments:
       FILED by the controls/runners/ chunk-6 commitments lens (2026-10-02, finding K6): no registry
       entry named gcpsig.anomaly.scan. The scan is reachable in production through the §6.8.5
       real-scan replicates (phase4_scan_run.fit_replicate / scan_chunk); the Phase-4 run that would
-      score the real archive is s1-phase4-run-driver (absent). The constants are audited at
+      score the real archive is s1-phase4-run-driver (implemented 2026-11-28; "(absent)" here was
+      stale until 2026-12-06). The constants are audited at
       lock-in, on a dry run's verdict, through the Phase-4 row of aggregator.PREREGISTERED_DEFAULTS;
       the structural blinding through tests/anomaly/test_blinding_boundary.py. The 44-dimension span
       §6.6 discloses had no test until its reconciliation (2026-10-07):

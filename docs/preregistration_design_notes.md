@@ -2563,3 +2563,5 @@ measurement mode, from a fresh clone at that pin (`~/gcpsig-routing-pilot`), out
    With them, the registry's stale "(absent)" for `s1-phase4-run-driver` (three places) is corrected.
 
 **Not decided here:** the build's four open readings (a window the removal leaves partly complete is refused; §6.6's row read at §6.6's 0.01; the Q row without a p, rejecting above the band; §6.6's own sensitivity arms not re-run on §8's arms) stay as built and open, listed in the registry entry `s1-phase4-section8-arms`.
+
+*Built 2026-12-06 on branch `s1-phase4-arm-fixes`:* the archive checked against Phase 1's clean record `9f61c417`; a refused arm's record `31474b4f`; the report's version `19cc8162`; the registry's corrections in the commit that adds this line.
