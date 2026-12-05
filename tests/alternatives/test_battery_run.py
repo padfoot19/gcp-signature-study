@@ -22,9 +22,11 @@ import numpy as np
 import pytest
 
 import gcpsig.alternatives.battery_run as br
+import gcpsig.alternatives.mask_family as mf
 import gcpsig.alternatives.timing_archive as ta
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.alternatives.device_family import FAMILIES
+from gcpsig.network.phase5_run import Phase5Config
 from gcpsig.paths.window import Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised import period_rule as pr
@@ -235,3 +237,146 @@ class TestTheEntries:
                 fallback_adopted=False,
                 minimums=PROVISIONAL_MINIMUMS,
             )
+
+
+# ------------------------------------------------------------------------------------- §6.9.9
+
+
+def _mask_result(fires: bool) -> Any:
+    from gcpsig.alternatives.attribution import MaskFamily
+    from gcpsig.alternatives.mask_family import SIGN_TIER_GATED, MaskFamilyResult
+
+    return MaskFamilyResult(
+        statistic=0.01,
+        p_value=0.004 if fires else 0.4,
+        alpha=0.05,
+        n_permutations=10_000,
+        magnitude_fires=fires,
+        sign_tier=SIGN_TIER_GATED,
+        verdict=MaskFamily.MAGNITUDE_ONLY if fires else MaskFamily.NOT_SUPPORTED,
+        classes={},
+        statistic_interval=(0.0, 0.02),
+        n_events=12,
+        exploratory_reason=None,
+    )
+
+
+class TestSection699sEntry:
+    SURVIVING = ("§6.9.1", "§6.9.9")
+
+    def test_a_surviving_test_reads_its_verdict_tier_and_p_at_b_10000(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked: list[int] = []
+
+        def run(excesses: Any, *, seed: int, n_permutations: int, exploratory_reason: Any) -> Any:
+            asked.append(n_permutations)
+            return _mask_result(True)
+
+        monkeypatch.setattr(mf, "run_mask_family_test", run)
+        entry = br.mask_family_entry(
+            [], surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None
+        )
+        assert asked == [10_000]
+        assert (entry["verdict"], entry["sign_tier"], entry["p"]) == (
+            "magnitude_only",
+            "gated",
+            0.004,
+        )
+        assert entry["demoted"] is None and entry["undefined"] is None
+        assert entry["result"]["verdict"] == "magnitude_only"
+
+    def test_a_demoted_test_reads_demoted_and_keeps_its_result(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(mf, "run_mask_family_test", lambda *a, **kw: _mask_result(True))
+        entry = br.mask_family_entry(
+            [], surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None
+        )
+        assert entry["verdict"] == "demoted" and "§9.4" in entry["demoted"]
+        assert entry["result"]["p_value"] == 0.004
+
+    def test_an_undefined_statistic_carries_no_verdict_unless_demoted(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def undefined(*a: Any, **kw: Any) -> Any:
+            raise ValueError("§6.9.9 reads no deterministic pair or no any-Mindsong pair")
+
+        monkeypatch.setattr(mf, "run_mask_family_test", undefined)
+        kept = br.mask_family_entry(
+            [], surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None
+        )
+        assert kept["verdict"] is None and kept["undefined"] and "result" not in kept
+        demoted = br.mask_family_entry(
+            [], surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None
+        )
+        assert demoted["verdict"] == "demoted" and demoted["undefined"]
+
+
+CONFIG5 = Phase5Config(
+    effect_floor=1e-3, period_floor=1.4e-3, B=99, bootstrap_resamples=99, null_draws=30
+)
+SPAN = {"first_day": "2000-01-01", "last_day": "2015-12-31"}
+HOLD = {"verdict": "/p1.json", "sha256": "d" * 64, "git_commit": "c" * 40}
+
+
+def _phase5_doc(**change: Any) -> dict[str, Any]:
+    from dataclasses import asdict
+
+    doc: dict[str, Any] = {
+        "synthetic_stand_in": False,
+        "phase1_verdict": dict(HOLD),
+        "span": dict(SPAN),
+        "registry": {"path": "/r.html", "sha256": "a" * 64},
+        "primary": {"reading": {"carrier": "central"}},
+        "provenance": {"config": asdict(CONFIG5), "import_manifest": {"clean": True}},
+    }
+    doc.update(change)
+    return doc
+
+
+def _failures(doc: dict[str, Any], **kw: Any) -> list[str]:
+    args: dict[str, Any] = {
+        "synthetic_stand_in": False,
+        "phase1_verdict": HOLD,
+        "span": SPAN,
+        "registry_sha256": "a" * 64,
+        "config": CONFIG5,
+        **kw,
+    }
+    return br.phase5_record_failures(doc, **args)
+
+
+class TestThePhase5RecordIsThisRuns:
+    def test_this_run_s_record_passes(self) -> None:
+        assert _failures(_phase5_doc()) == []
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"synthetic_stand_in": True},
+            {"phase1_verdict": {**HOLD, "sha256": "e" * 64}},
+            {"phase1_verdict": {**HOLD, "git_commit": "b" * 40}},
+            {"span": {**SPAN, "last_day": "2014-12-31"}},
+            {"registry": {"path": "/r.html", "sha256": "b" * 64}},
+            {"primary": {"reading": {"carrier": "combined"}}},
+            {"primary": {}},
+        ],
+        ids=["kind", "verdict", "commit", "span", "registry", "carrier", "no-reading"],
+    )
+    def test_each_field_changed_alone_is_refused(self, change: dict[str, Any]) -> None:
+        assert len(_failures(_phase5_doc(**change))) == 1
+
+    def test_other_registered_values_or_a_dirty_tree_are_refused(self) -> None:
+        from dataclasses import asdict, replace
+
+        other = _phase5_doc()
+        other["provenance"]["config"] = asdict(replace(CONFIG5, B=100))
+        assert len(_failures(other)) == 1
+        dirty = _phase5_doc()
+        dirty["provenance"]["import_manifest"] = {"clean": False}
+        assert len(_failures(dirty)) == 1
+        # A dry run's record is read from any tree, and names no verdict.
+        dry = _phase5_doc(synthetic_stand_in=True, phase1_verdict=None)
+        dry["provenance"]["import_manifest"] = {"clean": False}
+        assert _failures(dry, synthetic_stand_in=True, phase1_verdict=None) == []

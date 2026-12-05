@@ -7908,7 +7908,7 @@ commitments:
       rate not shown above 0.05 by a one-sided exact binomial test.
 
       '
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.alternatives.mask_family.block_excess
       - gcpsig.alternatives.mask_family.magnitude_statistic
@@ -7918,10 +7918,36 @@ commitments:
       - gcpsig.alternatives.mask_family.central_excesses
       - gcpsig.alternatives.mask_family.period_excesses
       - gcpsig.alternatives.mask_family.pair_window
+      - gcpsig.alternatives.battery_run.mask_family_excesses
+      - gcpsig.alternatives.battery_run.mask_family_entry
+      - gcpsig.alternatives.battery_run.read_phase5_carrier
     exercised_by:
       - tests/alternatives/test_mask_family.py
-    wired_into: []
-    note: '2026-12-03: specified (amendment 2026-12-03, the owner''s decisions in three rounds). THE
+      - tests/alternatives/test_battery_run.py
+      - tests/alternatives/test_battery_run_driver.py
+    wired_into:
+      - src/gcpsig/alternatives/battery_run.py
+      - scripts/study1_battery_run.py
+    note: 'WIRED 2026-12-05 (branch s1-battery-run): the battery''s archive run reads §6.9.9 on Phase
+      5''s carrying reading. scripts/study1_battery_run.py takes --phase5-record and refuses
+      one that is not this run''s (battery_run.phase5_record_failures: kind, Phase-1 verdict
+      and commit, span, registry, Phase 5''s registered config, a clean tree for a real run, a
+      carrier that is a rule). It rebuilds Phase 5''s windows through Phase 5''s own prepare
+      (network.phase5_run.prepare_phase5, on the period blocks Phase 3''s prepare built),
+      builds only the carrier''s (battery_run.mask_family_excesses: central_excesses on
+      central_windows of its matches, or period_excesses on its kept tiles), and runs
+      run_mask_family_test at B = 10,000 on its own stream, 6,959. The record''s mask_family
+      entry carries the verdict as attribution.MaskFamily''s value, the tier, p and the full
+      result, and reads demoted, with the reason, where K''s surviving tests leave §6.9.9 out.
+      Where no event reads a pair of one class the test raises, and the entry reads verdict
+      None with the reason: the protocol does not say how an undefined statistic reads, a
+      question raised with the owner. Oracle: the end-to-end test rebuilds the excesses
+      through carrying_excesses on Phase 5''s prepare and calls run_mask_family_test itself,
+      for both carriers. 8 planted faults at the new call sites, all caught, with the
+      unmutated control passing. Still owed: the composer''s §7.7 reading of the verdict
+      (s1-battery-attribution-rules) and the validation (s1-battery-mask-family-validation).
+
+      2026-12-03: specified (amendment 2026-12-03, the owner''s decisions in three rounds). THE
       COORDINATE IS BUILT (gcpsig.alternatives.mask_family): each pair''s event excess, the classes,
       the one-sided family-label permutation within each event, event-bootstrap intervals, and the
       verdict with the sign tier gated (magnitude_only or not_supported, as attribution.MaskFamily

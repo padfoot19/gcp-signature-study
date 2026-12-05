@@ -32,9 +32,11 @@ References
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Final
@@ -42,15 +44,19 @@ from typing import Any, Final
 import numpy as np
 
 import gcpsig.alternatives.battery_eval as be
+import gcpsig.alternatives.mask_family as mf
 import gcpsig.alternatives.population_density as pd_
 import gcpsig.alternatives.timing_archive as ta
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.alternatives import period_battery as pb
-from gcpsig.alternatives.attribution import Coordinate
+from gcpsig.alternatives.attribution import Coordinate, MaskFamily
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.alternatives.egghosts import EggSite
 from gcpsig.alternatives.event_category import UNCLASSIFIABLE, reconcile
 from gcpsig.config import RNG_SEED
+from gcpsig.mmd.permutation import B_PREREG
+from gcpsig.network.inputs import central_windows
+from gcpsig.network.phase5_run import Phase5Config, PreparedPhase5
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.paths.window import Window, build_window
@@ -72,12 +78,13 @@ B_TIMING: Final[int] = 10_000
 RECORD_FILE: Final[str] = "battery_record.json"
 SCHEMA_VERSION: Final[int] = 1
 CONTROL_ID: Final[str] = "§6.9 battery (archive)"
+#: §6.9.9's primary test, read on Phase 5's carrying reading for a base Outcome 8 (§7.7).
+MASK_SECTION: Final[str] = "§6.9.9"
 #: The run's seeds, each drawn from the root seed on its own stream: the stratified tests' paired
-#: bootstrap, and §6.9.4's permutations.
-STREAMS: Final[dict[str, int]] = {"boot": 6_951, "timing": 6_952}
+#: bootstrap, §6.9.4's permutations, and §6.9.9's permutations and bootstrap.
+STREAMS: Final[dict[str, int]] = {"boot": 6_951, "timing": 6_952, "mask": 6_959}
 #: What the record says of a section this run does not read yet.
 NOT_RUN: Final[dict[str, str]] = {
-    "§6.9.9": "not run by this build: §6.9.9 reads Phase 5's carrying reading, wired next",
     "§6.9.5": "not run by this build: §6.9.5's descriptive stratification, wired next",
     "§6.9.6": "not run by this build: §6.9.6's descriptive spectral comparison, wired next",
 }
@@ -346,16 +353,216 @@ def locked_coding(
     return coding, None
 
 
+class Phase5RecordRefused(ValueError):  # noqa: N818 -- a refusal, as the other drivers name theirs
+    """The Phase-5 record cannot be read as this run's, with every reason found."""
+
+    def __init__(self, failures: Sequence[str]) -> None:
+        super().__init__("; ".join(failures))
+        self.failures = tuple(failures)
+
+
+@dataclass(frozen=True)
+class Phase5Carrying:
+    """What §6.9.9 reads from the Phase-5 record: the rule that carried Phase 5, and the file."""
+
+    carrier: str
+    path: str
+    sha256: str
+
+
+def phase5_record_failures(
+    doc: Mapping[str, Any],
+    *,
+    synthetic_stand_in: bool,
+    phase1_verdict: Mapping[str, Any] | None,
+    span: Mapping[str, str],
+    registry_sha256: str,
+    config: Phase5Config,
+) -> list[str]:
+    """Return every reason ``doc`` is not the Phase-5 record of the run this one rebuilds.
+
+    The checks of :func:`gcpsig.supervised.supplementaries_run.phase3_record_failures`, read where
+    Phase 5's record holds them: its **kind**; the **Phase-1 verdict** its hold released it on, by
+    sha256 and commit (a dry run's none); its **span** and **registry** by sha256; its
+    **configuration** (``provenance.config``, where Phase 5's writer puts it, its exploratory
+    reason among its fields) K's registered values as this run reads them, compared exactly; a real
+    run's **import manifest** clean; and its primary reading's **carrier** a rule.
+    """
+    from gcpsig.supervised.main_set_outcome import _json_equal
+
+    failures: list[str] = []
+    kind = doc.get("synthetic_stand_in")
+    if kind is not synthetic_stand_in:
+        failures.append(
+            f"the Phase-5 record's synthetic_stand_in reads {kind!r}, this run's {synthetic_stand_in}"
+        )
+    seen = doc.get("phase1_verdict")
+    if phase1_verdict is None:
+        if seen is not None:
+            failures.append(
+                f"the Phase-5 record names a Phase-1 verdict, this dry run none: {seen!r}"
+            )
+    elif not isinstance(seen, dict) or any(
+        seen.get(key) != phase1_verdict.get(key) for key in ("sha256", "git_commit")
+    ):
+        failures.append(
+            "the Phase-5 record was released on another Phase-1 verdict or at another commit: "
+            f"{seen!r}, this run's {dict(phase1_verdict)!r}"
+        )
+    if doc.get("span") != dict(span):
+        failures.append(f"the Phase-5 record read the span {doc.get('span')!r}, this run {span}")
+    registry = doc.get("registry")
+    recorded_sha = registry.get("sha256") if isinstance(registry, dict) else None
+    if recorded_sha != registry_sha256:
+        failures.append(
+            f"the Phase-5 record read the registry {recorded_sha!r}, this run {registry_sha256}"
+        )
+    provenance = doc.get("provenance")
+    if not isinstance(provenance, dict):
+        failures.append("the Phase-5 record carries no provenance")
+    else:
+        if not _json_equal(provenance.get("config"), asdict(config)):
+            failures.append(
+                "the Phase-5 record's configuration is not this run's registered values"
+            )
+        manifest = provenance.get("import_manifest")
+        if not synthetic_stand_in and not (
+            isinstance(manifest, dict) and manifest.get("clean") is True
+        ):
+            failures.append("the Phase-5 record was written from a tree that was not clean")
+    try:
+        carrier = doc["primary"]["reading"]["carrier"]
+    except (KeyError, TypeError) as unreadable:
+        failures.append(f"the Phase-5 record's carrying reading cannot be read: {unreadable!r}")
+    else:
+        if carrier not in ("central", "period"):
+            failures.append(f"the Phase-5 record's carrier {carrier!r} is neither rule")
+    return failures
+
+
+def read_phase5_carrier(
+    path: Path,
+    *,
+    synthetic_stand_in: bool,
+    phase1_verdict: Mapping[str, Any] | None,
+    span: Mapping[str, str],
+    registry_sha256: str,
+    config: Phase5Config,
+) -> Phase5Carrying:
+    """Read the Phase-5 record's carrying rule, refusing a record that is not this run's.
+
+    Raises
+    ------
+    Phase5RecordRefused
+        If the file cannot be read as JSON, or :func:`phase5_record_failures` finds anything.
+    """
+    try:
+        data = Path(path).read_bytes()
+        doc = json.loads(data)
+    except (OSError, ValueError) as unreadable:
+        raise Phase5RecordRefused([f"the Phase-5 record cannot be read: {unreadable}"]) from None
+    if not isinstance(doc, dict):
+        raise Phase5RecordRefused([f"the Phase-5 record {path} is not a JSON object"])
+    failures = phase5_record_failures(
+        doc,
+        synthetic_stand_in=synthetic_stand_in,
+        phase1_verdict=phase1_verdict,
+        span=span,
+        registry_sha256=registry_sha256,
+        config=config,
+    )
+    if failures:
+        raise Phase5RecordRefused(failures)
+    return Phase5Carrying(
+        carrier=str(doc["primary"]["reading"]["carrier"]),
+        path=str(Path(path).resolve()),
+        sha256=hashlib.sha256(data).hexdigest(),
+    )
+
+
+def mask_family_excesses(
+    carrier: str,
+    prepared: PreparedPhase5,
+    window_of: mf.WindowSource,
+    family_of: FamilyOf,
+) -> list[mf.BlockExcess]:
+    """Return §6.9.9's pair excesses on the windows of the Phase-5 reading that carried.
+
+    :func:`gcpsig.alternatives.mask_family.carrying_excesses`' reading, with only the carrying
+    rule's windows built: Phase 5's central windows and their own baselines
+    (:func:`gcpsig.network.inputs.central_windows` on its matches), or the period rule's kept
+    tiles against their shadows.
+
+    Raises
+    ------
+    ValueError
+        If ``carrier`` is neither rule.
+    """
+    if carrier == "central":
+        central = central_windows(None, prepared.matched, window_of=window_of)
+        return mf.central_excesses(central, family_of)
+    if carrier == "period":
+        return mf.period_excesses(prepared.period, window_of, family_of)
+    raise ValueError(f"Phase 5's carrier is 'central' or 'period'; got {carrier!r}")
+
+
+def mask_family_entry(
+    excesses: Sequence[mf.BlockExcess],
+    *,
+    surviving_tests: Sequence[str],
+    seed: int,
+    exploratory_reason: str | None,
+) -> dict[str, Any]:
+    """Return §6.9.9's entry: its verdict as attribution's ``MaskFamily`` value, tier and p.
+
+    The test is read at B = 10,000 in every case. A §6.9.9 K demoted reads ``demoted``, its result
+    kept beside the reason. Where no event holds a read pair of one class the statistic is
+    undefined; the entry says so and carries no verdict, since the protocol does not say how that
+    is read.
+    """
+    demoted = (
+        None
+        if MASK_SECTION in surviving_tests
+        else "§9.4: not among K's surviving tests (registered.yaml battery)"
+    )
+    try:
+        result = mf.run_mask_family_test(
+            excesses, seed=seed, n_permutations=B_PREREG, exploratory_reason=exploratory_reason
+        )
+    except ValueError as undefined:
+        return {
+            "section": MASK_SECTION,
+            "verdict": MaskFamily.DEMOTED.value if demoted else None,
+            "demoted": demoted,
+            "undefined": str(undefined),
+            "n_events": len(excesses),
+        }
+    return {
+        "section": MASK_SECTION,
+        "verdict": MaskFamily.DEMOTED.value if demoted else result.verdict.value,
+        "demoted": demoted,
+        "undefined": None,
+        "sign_tier": result.sign_tier,
+        "p": result.p_value,
+        "result": {**asdict(result), "verdict": result.verdict.value},
+    }
+
+
 def battery_body(
     evaluation: Mapping[str, Any],
     *,
     carrier: str,
     carrying_half: str,
     phase3_record: Mapping[str, str],
+    phase5_record: Mapping[str, str],
+    mask_family: Mapping[str, Any],
     registered: Mapping[str, Any],
     inputs: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Return the record's body: the agreed entries, the evaluation, its ties and K's echo.
+
+    ``mask_family`` is §6.9.9's entry (:func:`mask_family_entry`), read on the reading the
+    Phase-5 record (``phase5_record``) names.
 
     ``registered`` holds K's battery keys as locked (``minimums``, ``surviving_tests``,
     ``fallback_adopted``, ``joint_false_positive_rate``) and ``c_phi``.
@@ -369,6 +576,7 @@ def battery_body(
         "control_id": CONTROL_ID,
         "reading": {"carrier": carrier, "carrying_half": carrying_half},
         "phase3_record": dict(phase3_record),
+        "phase5_record": dict(phase5_record),
         "registered": dict(registered),
         "primary": primary_entries(
             evaluation,
@@ -376,6 +584,7 @@ def battery_body(
             fallback_adopted=registered["fallback_adopted"],
             minimums=registered["minimums"],
         ),
+        "mask_family": dict(mask_family),
         "evaluation": {k: v for k, v in evaluation.items() if k != "attribution"},
         "inputs": dict(inputs),
         "not_run": dict(NOT_RUN),

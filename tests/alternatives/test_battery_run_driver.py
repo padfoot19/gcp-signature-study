@@ -3,7 +3,8 @@
 The archive is the supplementaries' pseudo-archive (Phase 5's, ``tests/network/test_phase5_run.py``):
 four eggs over six weeks of 2010, fourteen events in the hours three eggs report. The driver runs
 end to end on it once for each rule Test A may be carried by, a dry run, with production's
-``prepare_phase3`` run once (the slow step, about two minutes) and handed to the second run.
+``prepare_phase3`` run once (the slow step, about two minutes) and handed to the second run. Each
+run's Phase-5 record names the other rule as Phase 5's carrier, so §6.9.9 is read on both.
 
 Oracles, by part:
 
@@ -13,7 +14,9 @@ Oracles, by part:
   minimums, the carrying half the Phase-3 record names, a log population computed here cell by
   cell through ``population_within``, the raters' coding reconciled here, and seeds drawn here from
   the root seed on the streams the record names. Equal as JSON: the driver adds nothing and drops
-  nothing. §6.9.4 on the central rule is production's ``run_timing_archive_test``.
+  nothing. §6.9.4 on the central rule is production's ``run_timing_archive_test``. §6.9.9 is
+  production's ``run_mask_family_test`` on the excesses ``mask_family.carrying_excesses`` gives on
+  Phase 5's own prepare, rebuilt here, at B = 10,000 on the record's stream.
 - **The record**: K's battery keys read from the file with plain ``yaml``; every input by the
   sha256 of its bytes; the agreed entries against K's surviving tests (§6.9.2 demoted here).
 - **The guards**: each through the entry point, one change at a time, the rest unchanged, and
@@ -28,7 +31,7 @@ import importlib.util
 import json
 import math
 from collections.abc import Iterator
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -42,6 +45,7 @@ from rasterio.transform import from_origin
 import gcpsig.alternatives.battery_eval as be
 import gcpsig.alternatives.battery_run as br
 import gcpsig.alternatives.egghosts as eh
+import gcpsig.alternatives.mask_family as mf
 import gcpsig.alternatives.population_density as pd_
 import gcpsig.alternatives.timing_archive as ta
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
@@ -52,6 +56,8 @@ from gcpsig.alternatives.event_category import CATEGORIES, UNCLASSIFIABLE
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.synthetic import PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
+from gcpsig.network import phase5_run as p5
+from gcpsig.network.inputs import central_windows
 from gcpsig.paths.window import build_window
 from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised.phase3 import record as rec
@@ -81,6 +87,16 @@ CONFIG = Phase3Config(
     B=20,
     exploratory_reason=REASON,
 )
+CONFIG5 = p5.Phase5Config(
+    effect_floor=1e-3,
+    period_floor=1.437e-3,
+    B=99,
+    bootstrap_resamples=99,
+    null_draws=30,
+    exploratory_reason=REASON,
+)
+#: Test A's carrier in each run, and Phase 5's: each the other, so §6.9.9 reads both rules.
+PHASE5_CARRIER = {"period": "central", "central": "period"}
 #: Each egg's family and site, the whole span.
 HOSTS = {
     1: ("Orion", 10.5, 20.5),
@@ -130,6 +146,25 @@ def _phase3_record(directory: Path, carrier: str, events: tuple[int, ...], regis
     path = directory / carrier / "phase3_record.json"
     path.parent.mkdir(parents=True)
     rec.write_phase3_record(body, path, config=CONFIG)
+    return path
+
+
+def _phase5_record(directory: Path, carrier: str, registry: Path) -> Path:
+    """A dry Phase-5 record carrying ``carrier``, written by Phase 5's writer; only what §6.9.9's
+    reader checks is filled in."""
+    body = {
+        "primary": {"reading": {"carrier": carrier}},
+        "synthetic_stand_in": True,
+        "phase1_verdict": None,
+        "span": {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()},
+        "registry": {
+            "path": str(registry.resolve()),
+            "sha256": hashlib.sha256(registry.read_bytes()).hexdigest(),
+        },
+    }
+    path = directory / f"p5-{carrier}" / "phase5_record.json"
+    path.parent.mkdir(parents=True)
+    p5.write_phase5_record(body, path, config=CONFIG5)
     return path
 
 
@@ -185,6 +220,8 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     document = _document()
     document["battery"]["minimums"]["eggs_per_family_per_event"] += 1
     document["battery"]["minimums"]["events_per_category"] += 1
+    # §6.9.9 survives here, so its verdict is read; §6.9.2 is demoted.
+    document["battery"]["surviving_tests"] = ["§6.9.1", "§6.9.3", "§6.9.4", "§6.9.9"]
     demoted = _document()
     demoted["battery"]["surviving_tests"] = ["§6.9.1", "§6.9.4"]
     return {
@@ -203,6 +240,11 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             carrier: _phase3_record(tmp, carrier, events, registry_file)
             for carrier in ("period", "central")
         },
+        "phase5": {
+            carrier: _phase5_record(tmp, carrier, registry_file)
+            for carrier in ("central", "period")
+        },
+        "index": index,
         "registered": _written(document, tmp),
         "registered_demoted": _written(demoted, tmp),
     }
@@ -216,6 +258,7 @@ def _argv(
         "--registry": world["registry_file"],
         "--registered": world["registered"],
         "--phase3-record": world["phase3"][carrier],
+        "--phase5-record": world["phase5"][PHASE5_CARRIER[carrier]],
         "--egghosts": world["egghosts"],
         "--raster": world["raster"],
         "--coding-first": world["first"],
@@ -233,6 +276,7 @@ def _setup(mp: pytest.MonkeyPatch, module: Any, world: dict[str, Any]) -> None:
     """This suite's Phase-3 configuration (K's B = 10,000 is too slow here), the planted registry,
     and the planted raster accepted as the frozen one (every other input is read as in a run)."""
     mp.setattr(Phase3Config, "from_registered", staticmethod(lambda values: CONFIG))
+    mp.setattr(p5.Phase5Config, "from_registered", staticmethod(lambda values: CONFIG5))
     mp.setattr(module, "load_event_registry", lambda _: world["registry"])
     mp.setattr(pd_, "verify_raster", lambda path: None)
 
@@ -280,12 +324,12 @@ def _k(world: dict[str, Any]) -> dict[str, Any]:
     return yaml.safe_load(Path(world["registered"]).read_text(encoding="utf-8"))  # type: ignore[no-any-return]
 
 
+def _seed(stream: int) -> int:
+    return int(np.random.SeedSequence(RNG_SEED, spawn_key=(stream,)).generate_state(1)[0])
+
+
 def _seeds() -> tuple[int, int]:
-    boot, timing = (
-        int(np.random.SeedSequence(RNG_SEED, spawn_key=(s,)).generate_state(1)[0])
-        for s in (6_951, 6_952)
-    )
-    return boot, timing
+    return _seed(6_951), _seed(6_952)
 
 
 def _log_population(world: dict[str, Any]) -> dict[float, dict[Any, float]]:
@@ -415,6 +459,41 @@ class TestWhatTheRunRead:
 # ---------------------------------------------------------------------------------- the record
 
 
+@pytest.mark.parametrize("carrier", ["period", "central"])
+def test_section_6_9_9_is_the_mask_family_test_on_phase5_s_carrying_reading(
+    e2e: dict[str, Any], world: dict[str, Any], carrier: str
+) -> None:
+    phase5_carrier = PHASE5_CARRIER[carrier]
+    prepared5 = p5.prepare_phase5(
+        world["registry"],
+        e2e["prepared"].period,
+        index=world["index"],
+        first_day=FIRST,
+        last_day=LAST,
+        config=CONFIG5,
+    )
+    window_of = p5.window_source(world["archive"])
+    excesses = mf.carrying_excesses(
+        phase5_carrier,
+        central=central_windows(world["archive"], prepared5.matched),
+        period=prepared5.period,
+        window_of=window_of,
+        family_of=eh.family_of(world["periods"]),
+    )
+    result = mf.run_mask_family_test(excesses, seed=_seed(6_959), exploratory_reason=REASON)
+    doc = e2e["docs"][carrier]
+    entry = doc["mask_family"]
+    assert entry["undefined"] is None and entry["demoted"] is None
+    assert entry["verdict"] == result.verdict.value
+    assert (entry["sign_tier"], entry["p"]) == (result.sign_tier, result.p_value)
+    assert entry["result"] == _as_json({**asdict(result), "verdict": result.verdict.value})
+    assert doc["phase5_record"] == {
+        "path": str(world["phase5"][phase5_carrier].resolve()),
+        "sha256": hashlib.sha256(world["phase5"][phase5_carrier].read_bytes()).hexdigest(),
+        "carrier": phase5_carrier,
+    }
+
+
 def test_each_rule_reads_families_at_k_s_eggs_a_family_an_event(
     e2e: dict[str, Any], world: dict[str, Any]
 ) -> None:
@@ -478,9 +557,9 @@ class TestTheRecord:
             assert (doc["synthetic_stand_in"], doc["phase1_verdict"]) == (True, None)
             assert doc["span"] == {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()}
             provenance = doc["provenance"]
-            assert provenance["streams"] == {"boot": 6_951, "timing": 6_952}
+            assert provenance["streams"] == {"boot": 6_951, "timing": 6_952, "mask": 6_959}
             assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
-            assert set(doc["not_run"]) == {"§6.9.5", "§6.9.6", "§6.9.9"}
+            assert set(doc["not_run"]) == {"§6.9.5", "§6.9.6"}
             assert (doc["schema_version"], doc["control_id"]) == (1, br.CONTROL_ID)
 
 
@@ -582,6 +661,37 @@ class TestTheGuardsBeforeTheArchive:
         with pytest.raises(_ReachedError):
             held.main(argv)
 
+    def test_a_phase5_record_of_another_kind_is_refused_before_the_archive(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        doc = json.loads(world["phase5"]["central"].read_text(encoding="utf-8"))
+        doc["synthetic_stand_in"] = False
+        other = tmp_path / "phase5_record.json"
+        other.write_text(json.dumps(doc), encoding="utf-8")
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", phase5_record=other))
+        assert refused.value.code not in (0, None, 3)
+
+    def test_a_phase5_record_at_other_registered_values_is_refused_before_the_archive(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        other = replace(CONFIG5, B=100)
+        monkeypatch.setattr(p5.Phase5Config, "from_registered", staticmethod(lambda values: other))
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out"))
+        assert refused.value.code not in (0, None, 3)
+
+    def test_a_phase5_record_whose_carrier_is_neither_rule_is_refused_before_the_archive(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        doc = json.loads(world["phase5"]["central"].read_text(encoding="utf-8"))
+        doc["primary"]["reading"]["carrier"] = "combined"
+        other = tmp_path / "phase5_record.json"
+        other.write_text(json.dumps(doc), encoding="utf-8")
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", phase5_record=other))
+        assert refused.value.code not in (0, None, 3)
+
     def test_a_real_run_without_a_releasing_verdict_exits_3_before_the_phase3_record(
         self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -663,7 +773,10 @@ class TestTheGuardsAfterTheArchive:
     ) -> None:
         from gcpsig.supervised import supplementaries_run as sr
 
+        asked: list[str] = []
+
         def moved(commit: str, driver: Path) -> None:
+            asked.append(commit)
             raise RuntimeError("src/ moved")
 
         doc = json.loads(world["phase3"]["period"].read_text(encoding="utf-8"))
@@ -681,11 +794,19 @@ class TestTheGuardsAfterTheArchive:
                 sha256="e" * 64,
             ),
         )
+        monkeypatch.setattr(
+            br,
+            "read_phase5_carrier",
+            lambda *a, **kw: br.Phase5Carrying(
+                carrier="central", path=str(world["phase5"]["central"]), sha256="f" * 64
+            ),
+        )
         monkeypatch.setattr(prepared_once, "unmoved", moved)
         argv = _argv(world, tmp_path / "out", "--real", phase1_verdict="v")
         with pytest.raises(SystemExit) as refused:
             prepared_once.main(argv)
         assert refused.value.code not in (0, None, 3)
+        assert asked == ["c" * 40]
         assert not (tmp_path / "out" / br.RECORD_FILE).exists()
 
 

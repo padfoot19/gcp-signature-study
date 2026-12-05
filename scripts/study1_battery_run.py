@@ -7,8 +7,10 @@ at the main set's geometry: the same evaluation
 (:mod:`gcpsig.alternatives.battery_eval`), at minimums and a level K locked. This job runs it on
 the archive (:mod:`gcpsig.alternatives.battery_run`): Test A's carrying reading (amendment
 2026-11-26, second entry), its windows rebuilt from the archive through production's prepare, and
-§6.9.1–§6.9.4 read on them at K's minimums, each at α and, under §7.7's fallback, at α/4. The
-main-set outcome composer applies §7.7's overlay from the record.
+§6.9.1–§6.9.4 read on them at K's minimums, each at α and, under §7.7's fallback, at α/4; and
+§6.9.9, the coordinate a base Outcome 8 is attributed by, on Phase 5's carrying reading, its
+windows rebuilt through Phase 5's own prepare. The main-set outcome composer applies §7.7's overlay
+from the record.
 
 It runs after K and after Phase 3's ``record`` step, from a clone pinned at the registration
 commit R, reading K's ``configs/registered.yaml`` (``--registered``, the repository's own by
@@ -16,7 +18,9 @@ default): c, the battery's minimums, its surviving tests and whether the fallbac
 reads the Phase-3 record (``--phase3-record``) for the rule that carried Test A, and refuses one
 that is not the same kind of run, released on the same Phase-1 verdict at the same commit, on the
 same span, registry and registered values, with the same period-rule events
-(:func:`gcpsig.supervised.supplementaries_run.read_carrying_reading`).
+(:func:`gcpsig.supervised.supplementaries_run.read_carrying_reading`). It reads the Phase-5 record
+(``--phase5-record``) for the rule that carried Phase 5, under the same checks against Phase 5's
+registered values (:func:`gcpsig.alternatives.battery_run.read_phase5_carrier`).
 
 Its other inputs are each frozen before lock-in, and each is recorded by its sha256:
 
@@ -40,7 +44,8 @@ verdict. Before the record is written a real run checks nothing moved while it r
 Usage::
 
     python scripts/study1_battery_run.py --processed DIR --registry FILE \
-        --phase3-record P3OUT/phase3_record.json --egghosts EGGHOSTS.csv --raster GPW.tif \
+        --phase3-record P3OUT/phase3_record.json --phase5-record P5OUT/phase5_record.json \
+        --egghosts EGGHOSTS.csv --raster GPW.tif \
         --coding-first FIRST.csv --coding-second SECOND.csv --out OUT \
         --real --phase1-verdict P1OUT/phase1_reproduction.json
 """
@@ -67,6 +72,7 @@ from gcpsig.alternatives.event_category import read_coding_sheet
 from gcpsig.config import MAIN_SET
 from gcpsig.controls.runners._verdict import start_state, unmoved
 from gcpsig.eventset.index import build_archive_index
+from gcpsig.network.phase5_run import Phase5Config, prepare_phase5, window_source
 from gcpsig.registered import DEFAULT_REGISTERED_PATH, RegisteredValuesError, load_registered
 from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.phase3.driver import admit_archive_run, prepare_phase3
@@ -109,6 +115,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--processed", type=Path, required=True)
     parser.add_argument("--registry", type=Path, required=True)
     parser.add_argument("--phase3-record", type=Path, required=True)
+    parser.add_argument("--phase5-record", type=Path, required=True)
     parser.add_argument("--egghosts", type=Path, required=True)
     parser.add_argument("--raster", type=Path, required=True)
     parser.add_argument("--coding-first", type=Path, default=None)
@@ -129,6 +136,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         registered = load_registered(args.registered)
         config = Phase3Config.from_registered(registered)
+        phase5_config = Phase5Config.from_registered(registered)
     except (OSError, RegisteredValuesError) as refused:
         sys.exit(f"refused: the registered values: {refused}")
     battery = registered.battery
@@ -164,6 +172,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     except sr.Phase3RecordRefused as refused:
         sys.exit(f"refused: {refused}")
+    try:
+        phase5 = br.read_phase5_carrier(
+            args.phase5_record,
+            synthetic_stand_in=stand_in,
+            phase1_verdict=hold,
+            span=span,
+            registry_sha256=registry_seen["sha256"],
+            config=phase5_config,
+        )
+    except br.Phase5RecordRefused as refused:
+        sys.exit(f"refused: {refused}")
     registry = load_event_registry(args.registry)
     index = build_archive_index(args.processed, first, last)
     prepared = prepare_phase3(
@@ -196,6 +215,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             [(e, lat, lon) for e, lat, lon in sites if lon is not None],
             lambda lat, lon, radius: pd_.population_within(dataset, lat, lon, radius),
         )
+    seeds = br.run_seeds(config.root_seed)
+    prepared5 = prepare_phase5(
+        registry, prepared.period, index=index, first_day=first, last_day=last, config=phase5_config
+    )
+    mask_family = br.mask_family_entry(
+        br.mask_family_excesses(
+            phase5.carrier, prepared5, window_source(args.processed), family_of
+        ),
+        surviving_tests=battery.surviving_tests,
+        seed=seeds["mask"],
+        exploratory_reason=config.exploratory_reason,
+    )
     evaluation = br.run_primary(
         carrying.carrier,
         central=central,
@@ -205,7 +236,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         log_pop=log_pop,
         c_phi=registered.c_phi,
         minimums=asdict(battery.minimums),
-        seeds=br.run_seeds(config.root_seed),
+        seeds=seeds,
         half=carrying.carrying_half,
     )
     if commit is not None:
@@ -224,6 +255,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "carrier": carrying.carrier,
                 "carrying_half": carrying.carrying_half,
             },
+            phase5_record={
+                "path": phase5.path,
+                "sha256": phase5.sha256,
+                "carrier": phase5.carrier,
+            },
+            mask_family=mask_family,
             registered={
                 "c_phi": registered.c_phi,
                 "minimums": asdict(battery.minimums),
@@ -253,7 +290,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (RuntimeError, FileExistsError) as refused:
         sys.exit(f"refused: {refused}")
     verdicts = {t: e["verdicts"] for t, e in body["primary"].items()}
-    print(f"wrote {path}: {carrying.carrier} reading, {verdicts}")
+    print(
+        f"wrote {path}: {carrying.carrier} reading, {verdicts}; "
+        f"§6.9.9 on Phase 5's {phase5.carrier} reading: {mask_family['verdict']}"
+    )
     return 0
 
 

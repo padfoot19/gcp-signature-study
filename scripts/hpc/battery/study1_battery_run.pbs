@@ -6,11 +6,11 @@
 #PBS -j oe
 #
 # Study 1's §6.9 primary battery on the cleaned archive: §6.9.1-§6.9.4 on Test A's carrying
-# reading, at K's minimums and level (scripts/study1_battery_run.py; gcpsig.alternatives.battery_run,
-# through the same evaluation §9.4 calibrated, gcpsig.alternatives.battery_eval). Runs after K and
-# after Phase 3's record step, from a clone pinned at the registration commit R, once, from $OUT
-# with this file copied there:
-#   qsub -v KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,PHASE3_RECORD=<P3OUT>/phase3_record.json,EGGHOSTS=<locked egg-host file>,RASTER=<GPW raster>,CODING_FIRST=<sheet>,CODING_SECOND=<sheet> <this file>
+# reading, at K's minimums and level, and §6.9.9 on Phase 5's (scripts/study1_battery_run.py;
+# gcpsig.alternatives.battery_run, through the same evaluation §9.4 calibrated,
+# gcpsig.alternatives.battery_eval). Runs after K and after Phase 3's and Phase 5's record steps,
+# from a clone pinned at the registration commit R, once, from $OUT with this file copied there:
+#   qsub -v KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,PHASE3_RECORD=<P3OUT>/phase3_record.json,PHASE5_RECORD=<P5OUT>/phase5_record.json,EGGHOSTS=<locked egg-host file>,RASTER=<GPW raster>,CODING_FIRST=<sheet>,CODING_SECOND=<sheet> <this file>
 # THE PHASE-1 HOLD (proposal_v2.tex, Phase 1: "On failure: a Phase 1 hold"; it covers the
 # real-archive Phases 3-5, amendment 2026-11-29, eighth entry, and this job reads the archive as
 # they do): a real run (KIND=real) is refused before it reads a file unless PHASE1_VERDICT is the
@@ -18,6 +18,8 @@
 # an unset or empty PHASE1_VERDICT itself, before the interpreter runs. PHASE3_RECORD is the
 # Phase-3 record of the same kind, released on the same verdict at the same commit: the battery
 # reads the rule that carried Test A from it, and the driver refuses one that is not this run's.
+# PHASE5_RECORD is Phase 5's record, held to the same, from which §6.9.9 reads the rule that carried
+# Phase 5.
 # EGGHOSTS and RASTER are the frozen inputs (the driver refuses a raster whose bytes are not the
 # frozen file's); CODING_FIRST and CODING_SECOND are §6.9.3's two raters' sheets, both or neither,
 # neither only where K demoted §6.9.3. KIND=dry is a dry run on a synthetic archive
@@ -48,6 +50,7 @@ if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
   echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file"; exit 3
 fi
 : "${PHASE3_RECORD:?set PHASE3_RECORD to the Phase-3 record the battery reads its carrying rule from}"
+: "${PHASE5_RECORD:?set PHASE5_RECORD to the Phase-5 record section 6.9.9 reads its carrying rule from}"
 : "${EGGHOSTS:?set EGGHOSTS to the locked egg-host file}"
 : "${RASTER:?set RASTER to the frozen GPW population raster}"
 CODING_ARGS=()
@@ -100,6 +103,7 @@ esac
 echo "battery: start $(date -u +%FT%TZ) on $(hostname), clone at $(git rev-parse --short HEAD)"
 # The span is the script's default, config.MAIN_SET (2000-2015, amendment 2026-11-15).
 /usr/bin/time -v "$PY" "$DRIVER" --processed "$PROCESSED" --registry "$REGISTRY" \
-  --registered "$REGISTERED" --phase3-record "$PHASE3_RECORD" --egghosts "$EGGHOSTS" \
+  --registered "$REGISTERED" --phase3-record "$PHASE3_RECORD" --phase5-record "$PHASE5_RECORD" \
+  --egghosts "$EGGHOSTS" \
   --raster "$RASTER" ${CODING_ARGS[@]+"${CODING_ARGS[@]}"} --out "$OUT" "${KIND_ARGS[@]}"
 echo "battery: done $(date -u +%FT%TZ)"

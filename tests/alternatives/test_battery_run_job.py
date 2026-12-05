@@ -39,6 +39,8 @@ def test_the_job_carries_the_post_lock_guards() -> None:
     assert '--registered "$REGISTERED"' in code
     assert ': "${PHASE1_VERDICT:?set PHASE1_VERDICT' in code
     assert '--phase3-record "$PHASE3_RECORD"' in code
+    assert ': "${PHASE5_RECORD:?set PHASE5_RECORD' in code
+    assert '--phase5-record "$PHASE5_RECORD"' in code
     assert '--egghosts "$EGGHOSTS"' in code and '--raster "$RASTER"' in code
     assert 'KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT")' in code
     assert "KIND_ARGS=(--synthetic-stand-in)" in code and '"${KIND_ARGS[@]}"' in code
@@ -51,6 +53,7 @@ def _run(job: Path, tmp_path: Path, **extra: str) -> subprocess.CompletedProcess
         "PROCESSED": "p",
         "REGISTRY": "r",
         "PHASE3_RECORD": "p3",
+        "PHASE5_RECORD": "p5",
         "EGGHOSTS": "e",
         "RASTER": "g",
         "KIND": "dry",
@@ -83,6 +86,14 @@ def test_one_rater_s_sheet_without_the_other_s_is_refused_before_the_clone(
         run = _run(pinned, tmp_path, **one)
         # The job's own refusal (exit 3), not a shell error on the way past it.
         assert run.returncode == 3 and "no-clone" not in run.stderr
+
+
+@pytest.mark.parametrize("unset", ["PHASE3_RECORD", "PHASE5_RECORD", "EGGHOSTS", "RASTER"])
+def test_each_record_and_input_is_required_before_the_clone(
+    pinned: Path, tmp_path: Path, unset: str
+) -> None:
+    run = _run(pinned, tmp_path, **{unset: ""})
+    assert run.returncode != 0 and unset in run.stderr and "no-clone" not in run.stderr
 
 
 @pytest.mark.parametrize(
