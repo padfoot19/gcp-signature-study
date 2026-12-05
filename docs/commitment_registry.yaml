@@ -7964,6 +7964,12 @@ commitments:
       search and the design Phase 5's
       joint headline alone (network.phase5.phase5_joint_headline), a final run §6.9.9 alone. The
       joint headline costs 0.133 s a draw at 468 + 4,680 windows, about 23 minutes a search set.
+      2026-12-04, THE PROVISIONAL POINT MEASURED: 8.739 × ρ_w, Phase 5's central reading's 0.80
+      crossing for the genuine simulation at the battery geometry by the period-floor rule, 40 sets
+      at each of 3, 5.33, 9.49, 16.87 and 30 (docs/alternatives_diagnostics.md 2026-12-04). The
+      lock-in plan's --provisional is 8.739 (the placeholder was 9.49); its search grid runs 4.37
+      to 17.48. The period reading against a period-wide (v) crosses at 17.05 × ρ_w(N, S_e)
+      (docs/phase5_diagnostics.md 2026-12-05), reported, gating nothing.
 
   - id: s1-phase5-primary-object
     study: 1
@@ -13612,11 +13618,39 @@ commitments:
       counts +10, contributing eggs +5, eggs per family per event +1) on the same replicates
       until both readings reach 80%, or demoted where it would read underpowered on the
       geometry's composition.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.battery_lockin.decide
+      - gcpsig.controls.runners.battery_lockin.power_cells
+      - gcpsig.controls.runners.battery_lockin.raise_step
+      - gcpsig.controls.runners.battery_lockin.underpowered_by_composition
+      - gcpsig.controls.runners.battery_lockin.BatteryLockinResult
+      - gcpsig.controls.runners.battery_lockin.CONTROL_ID
+    exercised_by:
+      - tests/controls/runners/test_battery_lockin.py
+      - tests/controls/runners/test_battery_lockin_driver.py
+      - tests/controls/runners/test_registered_writer.py
+    wired_into:
+      - scripts/study1_battery_lockin.py
+      - src/gcpsig/controls/runners/registered_writer.py
     note: >
+      2026-12-05: BUILT, NOT RUN. The procedure is gcpsig.controls.runners.battery_lockin.decide,
+      one pure function over the records gathered so far that returns the runs still owed or the
+      verdict, by amendment 2026-11-30 (second entry) and the owner's decisions of 2026-12-04
+      (amendment 2026-12-04, first entry: the nulls at the locked minimums, demoted tests left out
+      at both levels, a power cell per category). scripts/study1_battery_lockin.py (job
+      scripts/hpc/lockin/study1_battery_lockin.pbs, pinned at R) runs it through the two design
+      harnesses at the lock values, the event-set verdict's c and threshold and the period floors'
+      keep floor, every draw from RNG_SEED (streams 9_401 and 9_402), and writes the verdict
+      ("§9.4 battery (lock-in)", BatteryLockinResult). K's writer reads the four battery keys from
+      it (registered_writer._battery): a dry run's verdict and one at another (c, N) are refused,
+      and a joint rate still above 0.10 under the fallback refuses the rate's key (amendment
+      2026-11-29, ninth entry). The gate knows the verdict's id. Tests: decide's every branch and
+      boundary (26, 15 planted faults), the driver's plan, owed runs, gathering and whole loop (20,
+      17 faults), the producer's refusals (6 faults). STILL OWED: §6.9.3's κ waits on the two
+      raters' sheets, which a real plan reads; the battery's main-set run reading its minimums from
+      registered.yaml (s1-registered-values, question 4); the run itself, about 15,000 to 20,000
+      core-hours if every period null runs to 2,000, after R.
       2026-11-30: the two readings, the count and the ladder DECIDED by the owner (amendment
       2026-11-30, second entry); the stage-one period run's 250 a power cell is a design
       measurement, unmeasured at the lock floor of 400.
@@ -13775,11 +13809,38 @@ commitments:
       the joint rate is re-estimated on the tests that remain, and the adopted scheme is locked.
       The rate is the larger of Test A's two readings' (amendment 2026-11-30, second entry), the
       fallback adopted if it exceeds 0.10, and re-estimated under it on both readings.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.battery_lockin.decide
+      - gcpsig.controls.runners.battery_lockin.null_rate
+      - gcpsig.controls.runners.battery_lockin.asserted
+      - gcpsig.controls.runners.battery_lockin.stage_one_pass
+      - gcpsig.controls.runners.battery_lockin.CONTROL_ID
+    exercised_by:
+      - tests/controls/runners/test_battery_lockin.py
+      - tests/controls/runners/test_battery_lockin_driver.py
+      - tests/controls/runners/test_registered_writer.py
+    wired_into:
+      - scripts/study1_battery_lockin.py
+      - src/gcpsig/controls/runners/registered_writer.py
     note: >
+      2026-12-05: BUILT, NOT RUN. The procedure is gcpsig.controls.runners.battery_lockin.decide,
+      one pure function over the records gathered so far that returns the runs still owed or the
+      verdict, by amendment 2026-11-30 (second entry) and the owner's decisions of 2026-12-04
+      (amendment 2026-12-04, first entry: the nulls at the locked minimums, demoted tests left out
+      at both levels, a power cell per category). scripts/study1_battery_lockin.py (job
+      scripts/hpc/lockin/study1_battery_lockin.pbs, pinned at R) runs it through the two design
+      harnesses at the lock values, the event-set verdict's c and threshold and the period floors'
+      keep floor, every draw from RNG_SEED (streams 9_401 and 9_402), and writes the verdict
+      ("§9.4 battery (lock-in)", BatteryLockinResult). K's writer reads the four battery keys from
+      it (registered_writer._battery): a dry run's verdict and one at another (c, N) are refused,
+      and a joint rate still above 0.10 under the fallback refuses the rate's key (amendment
+      2026-11-29, ninth entry). The gate knows the verdict's id. Tests: decide's every branch and
+      boundary (26, 15 planted faults), the driver's plan, owed runs, gathering and whole loop (20,
+      17 faults), the producer's refusals (6 faults). STILL OWED: §6.9.3's κ waits on the two
+      raters' sheets, which a real plan reads; the battery's main-set run reading its minimums from
+      registered.yaml (s1-registered-values, question 4); the run itself, about 15,000 to 20,000
+      core-hours if every period null runs to 2,000, after R.
       2026-11-30 (branch s1-fold-2015): THE FALLBACK'S PER-TEST LEVEL IS BUILT, unused yet.
       alternatives.attribution.per_test_alpha gives §7.7's divisor (alpha/4 = 0.0125 for a base
       Outcome 1, 4, 6 or 12 under the fallback, alpha for a base Outcome 8 and without it), and each

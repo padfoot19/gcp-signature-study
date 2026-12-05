@@ -193,6 +193,20 @@ THRESHOLD: Final[float] = 2.59e-4
 #: §9.2 (b), provisional pre-lock.
 RHO_STAR: Final[float] = 4.11e-4
 BASELINES_PER_EVENT: Final[int] = 10
+#: The values a step reads, set from the plan it runs under when it starts (:func:`configure`):
+#: the calibration's c, §9.2's threshold and the seed every draw is spread from. A design plan
+#: holds the constants above, so it runs as it ran; §9.4's lock-in plan
+#: (``scripts/study1_battery_lockin.py``) holds the locked values and ``RNG_SEED``.
+RUN: dict[str, float] = {"c_phi": C_PHI, "threshold": THRESHOLD, "seed": SEED}
+
+
+def configure(plan: Mapping[str, Any]) -> None:
+    """Set :data:`RUN` from ``plan``'s ``c_phi``, ``threshold`` and ``seed``, or the constants."""
+    RUN["c_phi"] = float(plan.get("c_phi", C_PHI))
+    RUN["threshold"] = float(plan.get("threshold", THRESHOLD))
+    RUN["seed"] = int(plan.get("seed", SEED))
+
+
 SIZING_REPLICATES: Final[int] = 100
 #: The first sizing replicate's number: above every power replicate's.
 SIZING_BASE: Final[int] = 1_000_000
@@ -338,12 +352,25 @@ def cells() -> tuple[Cell, ...]:
     )
 
 
+#: §6.9.3's other categories as power cells of their own, for §9.4's lock-in run (amendment
+#: 2026-12-04: a power cell per category). The design runs had ``diffuse_onset`` stand for all three.
+EXTRA_CATEGORY_CELLS: Final[tuple[Cell, ...]] = tuple(
+    Cell("category", c) for c in ec.CATEGORIES if c != "diffuse_onset"
+)
+
+
 def cell_slot(cell: Cell) -> int:
     """Return the seed's cell coordinate: its base cell's place in :func:`cells`.
 
-    A follow-up's missing-data null takes a place after them, so no original cell's moves.
+    A follow-up's missing-data null takes a place after them, and §9.4's extra category cells after
+    those, so no original cell's moves.
     """
-    return [*(c.name for c in cells()), *NULL_MISSING_KINDS].index(cell.base.name)
+    names = [
+        *(c.name for c in cells()),
+        *NULL_MISSING_KINDS,
+        *(c.name for c in EXTRA_CATEGORY_CELLS),
+    ]
+    return names.index(cell.base.name)
 
 
 def assign_categories(event_ids: Sequence[int], seed: int) -> dict[int, str]:
@@ -394,7 +421,7 @@ def thin_rosters(
 
 
 def _seed(*parts: int) -> np.random.SeedSequence:
-    return np.random.SeedSequence([SEED, *parts])
+    return np.random.SeedSequence([int(RUN["seed"]), *parts])
 
 
 def _child(seq: np.random.SeedSequence, index: int) -> np.random.SeedSequence:
@@ -666,7 +693,7 @@ def sizing_rule(plan: Mapping[str, Any]) -> str:
 def target_statistic(
     data: ReplicateData, geometry: Geometry, cell: Cell, rule: str = "stratum"
 ) -> float | None:
-    """Return the statistic a cell is sized on, at c = 0.5, by ``rule`` (:func:`sizing_rule`).
+    """Return the statistic a cell is sized on, at the run's c, by ``rule`` (:func:`sizing_rule`).
 
     ``"headline"``: the network's Test A MMD² for every cell. ``"stratum"``: the family's or the
     category's own for those cells, the network's for the rest.
@@ -681,7 +708,7 @@ def target_statistic(
         stratum = network_stratum(data)
     if len(stratum.event_ids) < 2 or stratum.baselines.shape[0] < 2:
         return None
-    return stratum_mmd2(stratum, depth=DEPTH, c_phi=C_PHI)
+    return stratum_mmd2(stratum, depth=DEPTH, c_phi=RUN["c_phi"])
 
 
 def artefact_free(data: ReplicateData) -> bool:
@@ -746,7 +773,7 @@ def _coordinate(verdict: str) -> Coordinate:
 
 
 def target_test_a(stratum: StratumContrast, seed: int, B: int) -> dict[str, float | None]:  # noqa: N803
-    """Return a stratum's own Test A: its unbiased linear MMD² at c = 0.5 and permutation p.
+    """Return a stratum's own Test A: its unbiased linear MMD² at the run's c, and permutation p.
 
     The engine's level permutation test, which reproduces ``gcpsig.mmd.permutation_test`` on the
     c-scaled features permutation by permutation (``event_set_calibration``). ``None`` where the
@@ -761,7 +788,8 @@ def target_test_a(stratum: StratumContrast, seed: int, B: int) -> dict[str, floa
         B=B,
         seed=seed,
     )
-    return {"p": float(lev.p_value_at_c(C_PHI)), "mmd2": float(lev.statistic_at_c(C_PHI))}
+    c = RUN["c_phi"]
+    return {"p": float(lev.p_value_at_c(c)), "mmd2": float(lev.statistic_at_c(c))}
 
 
 def evaluate(
@@ -784,7 +812,7 @@ def evaluate(
     mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     boot_seed = int(_seed(*seed_parts, 1).generate_state(1)[0])
     record: dict[str, Any] = {
-        "network_mmd2": stratum_mmd2(network_stratum(data), depth=DEPTH, c_phi=C_PHI),
+        "network_mmd2": stratum_mmd2(network_stratum(data), depth=DEPTH, c_phi=RUN["c_phi"]),
         "events_dropped": len(data.dropped),
         "baselines_dropped": data.baselines_dropped,
     }
@@ -803,7 +831,7 @@ def evaluate(
                 data.event_ids,
                 control_id=df.CONTROL_ID if name == "device_family" else ec.CONTROL_ID,
                 depth=DEPTH,
-                c_phi=C_PHI,
+                c_phi=RUN["c_phi"],
                 seed=boot_seed,
                 n_boot=N_BOOT,
                 baselines=baselines,  # type: ignore[arg-type]
@@ -870,7 +898,7 @@ def evaluate(
             data.event_ids,
             control_id=df.CONTROL_ID if name == "device_family" else ec.CONTROL_ID,
             depth=DEPTH,
-            c_phi=C_PHI,
+            c_phi=RUN["c_phi"],
             seed=boot_seed,
             n_boot=N_BOOT,
             baselines=READINGS[0][0],  # type: ignore[arg-type]
@@ -924,17 +952,19 @@ def size(
     median_at: Callable[[float], float | None],
     kind: str,
     *,
-    threshold: float = THRESHOLD,
+    threshold: float | None = None,
     tolerance: float = SIZING_TOLERANCE,
     steps: int = SIZING_STEPS,
 ) -> dict[str, Any]:
-    """Search the magnitude whose median target statistic is the threshold.
+    """Search the magnitude whose median target statistic is the threshold, the run's by default.
 
     ``median_at`` returns the median at a magnitude, or ``None`` where the stratum cannot be read.
     The search doubles from the kind's first guess until the median passes the threshold, then
     bisects on the logarithm of the magnitude. It reports the path it took, and
     ``"unreachable"`` where even the upper bound's median stays under the threshold.
     """
+    if threshold is None:
+        threshold = RUN["threshold"]
     low, guess, high = MAGNITUDE_RANGE[kind]
     path: list[tuple[float, float | None]] = []
 
@@ -1101,7 +1131,12 @@ def geometry_from_json(raw: Mapping[str, Any]) -> Geometry:
 
 
 def build_plan(args: argparse.Namespace) -> dict[str, Any]:
-    """Read the registry, the egg-host periods and the raster into the geometries."""
+    """Read the registry, the egg-host periods and the raster into the geometries.
+
+    ``args.seed`` thins the rosters and splits the categories, and every draw is spread from it;
+    without one, the design runs' :data:`SEED`.
+    """
+    seed = int(getattr(args, "seed", SEED))
     import rasterio
 
     from gcpsig.acquisition.registry import load_event_registry
@@ -1134,8 +1169,8 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
             e: tuple(sorted({p.egg_id for p in periods if p.covers(t)})) for e, t in starts.items()
         }
         if g_name == "main_thinned":
-            rosters = thin_rosters(rosters, {e: t.year for e, t in starts.items()}, sizes, SEED + 7)
-        categories = assign_categories(sorted(starts), SEED + 11)
+            rosters = thin_rosters(rosters, {e: t.year for e, t in starts.items()}, sizes, seed + 7)
+        categories = assign_categories(sorted(starts), seed + 11)
         events = []
         for e in sorted(starts):
             t = starts[e]
@@ -1156,7 +1191,7 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
                 if pop > 0.0:
                     log_population[r][u] = math.log10(pop)
     out = {
-        "seed": SEED,
+        "seed": seed,
         "replicates": {"null": args.null_replicates, "power": args.power_replicates},
         "block": args.block,
         "threshold": THRESHOLD,
@@ -1190,6 +1225,9 @@ def tasks(
     # of every geometry at the null's and the power cells' counts.
     by_cell: Mapping[str, int] = plan.get("replicates_by_cell", {})
     only = plan.get("task_geometries")
+    # A ladder step's plan names the minimums every task runs at (amendment 2026-11-30, second
+    # entry; scripts/study1_battery_lockin.py); any other runs at the provisional ones.
+    minimums: Mapping[str, int] | None = plan.get("minimums")
 
     def count(c: str) -> int:
         return int(by_cell.get(c, replicates["null"] if c == "null" else replicates["power"]))
@@ -1203,14 +1241,15 @@ def tasks(
         for c in plan["cells"]:
             n = count(c)
             for first in range(0, n, block):
-                out.append(
-                    {
-                        "geometry": g["name"],
-                        "cell": c,
-                        "first": first,
-                        "last": min(first + block, n),
-                    }
-                )
+                task = {
+                    "geometry": g["name"],
+                    "cell": c,
+                    "first": first,
+                    "last": min(first + block, n),
+                }
+                if minimums is not None:
+                    task["minimums"] = dict(minimums)
+                out.append(task)
     return out
 
 
@@ -1254,7 +1293,11 @@ def run_block(
         record = evaluate(
             data, geometry, (slot, cell_slot(cell), r), target=target, minimums=minimums
         )
-        record |= {"replicate": r, "cpu_seconds": time.process_time() - start}
+        record |= {
+            "replicate": r,
+            "cpu_seconds": time.process_time() - start,
+            "c_phi": RUN["c_phi"],
+        }
         out.append(record)
     return out
 
@@ -1481,14 +1524,14 @@ def compose_followup(records: Mapping[str, list[dict[str, Any]]]) -> dict[str, A
                         for reading in rows[0][test]
                     },
                     "median_statistic_over_threshold": float(
-                        statistics.median(s for s in stats if s is not None) / THRESHOLD
+                        statistics.median(s for s in stats if s is not None) / RUN["threshold"]
                     ),
                     "own_test_a_power": _rate(sum(p < OWN_TEST_A_ALPHA for p in own), len(own)),
                     "median_abs_delta_over_threshold": float(
-                        statistics.median(d for d, _ in pairs) / THRESHOLD
+                        statistics.median(d for d, _ in pairs) / RUN["threshold"]
                     ),
                     "median_half_width_over_threshold": float(
-                        statistics.median(h for _, h in pairs) / THRESHOLD
+                        statistics.median(h for _, h in pairs) / RUN["threshold"]
                     ),
                 }
             )
@@ -1598,6 +1641,12 @@ def main() -> None:
     p.add_argument("--null-replicates", type=int, default=2_000)
     p.add_argument("--power-replicates", type=int, default=500)
     p.add_argument("--block", type=int, default=10)
+    p.add_argument(
+        "--seed",
+        type=int,
+        default=SEED,
+        help="the plan's seed: the design runs' own by default; §9.4's lock run names RNG_SEED's",
+    )
     p.add_argument("--out", type=Path, required=True)
     n = sub.add_parser("count")
     n.add_argument("--plan", type=Path, required=True)
@@ -1634,6 +1683,7 @@ def main() -> None:
         return
     raw = args.plan.read_bytes()
     plan = json.loads(raw.decode("utf-8"))
+    configure(plan)
     if args.command == "followup":
         out = build_followup_plan(
             plan,

@@ -26,6 +26,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -57,15 +58,16 @@ EVENT_SET_ID = "§6.8.7+§9.1+§9.2 (event-set)"
 XI0 = 4.26e-5
 RHO_W = 0.334 / (29 * math.sqrt(450))
 
-#: The producers not built, as the registry records them.
-UNBUILT: frozenset[tuple[str, str]] = frozenset(
+#: §9.4's battery keys, read from its lock-in verdict since 2026-12-05 (no producer is unbuilt).
+BATTERY_KEYS: frozenset[str] = frozenset(
     {
-        ("battery.fallback_adopted", "s1-battery-joint-fp-fallback"),
-        ("battery.joint_false_positive_rate", "s1-battery-joint-fp-fallback"),
-        ("battery.surviving_tests", "s1-battery-power-calibration"),
-        ("battery.minimums", "s1-battery-power-calibration"),
+        "battery.fallback_adopted",
+        "battery.joint_false_positive_rate",
+        "battery.surviving_tests",
+        "battery.minimums",
     }
 )
+BATTERY_ID = "§9.4 battery (lock-in)"
 
 #: §9.2's period floors, which read the event-set verdict's selected c and N_cal beside their own
 #: verdict (2026-11-30), so they fall with it.
@@ -109,9 +111,12 @@ def _rewrite_event_set(directory: Path, change: Any) -> None:
 
 
 def _problems(directory: Path) -> set[tuple[str, str, str]]:
-    with pytest.raises(RegisteredCompositionError) as refused:
+    """Every producer's problem with ``directory``; none where it composes."""
+    try:
         compose_registered(directory, registration=R)
-    return {(p.key, p.kind, p.producer) for p in refused.value.problems}
+    except RegisteredCompositionError as refused:
+        return {(p.key, p.kind, p.producer) for p in refused.problems}
+    return set()
 
 
 def _verdicts(directory: Path) -> dict[str, dict[str, Any]]:
@@ -119,21 +124,26 @@ def _verdicts(directory: Path) -> dict[str, dict[str, Any]]:
     return {e["control_id"]: e for e in envelopes}
 
 
-class TestTheWriterRefusesWhileProducersAreUnbuilt:
-    def test_the_all_pass_directory_is_refused_naming_every_unbuilt_producer(
+class TestTheWriterOnTheAllPassDirectory:
+    def test_the_all_pass_directory_composes_its_battery_keys_the_verdict_s(
         self, verdict_dir: Path
     ) -> None:
-        """No directory composes today: four values have no producer, and each is named."""
-        assert _problems(verdict_dir) == {(key, "not_built", rid) for key, rid in UNBUILT}
+        """Every producer is built since 2026-12-05; the battery's four keys are its lock-in
+        verdict's fields (``battery_records``)."""
+        values = compose_registered(verdict_dir, registration=R)
+        battery = _verdicts(verdict_dir)[BATTERY_ID]["result"]
+        assert values.battery.fallback_adopted is battery["fallback_adopted"]
+        assert values.battery.joint_false_positive_rate == battery["joint_false_positive_rate"]
+        assert list(values.battery.surviving_tests) == battery["surviving_tests"]
+        assert asdict(values.battery.minimums) == battery["minimums"]
 
-    def test_the_table_names_the_same_producers_as_unbuilt(self, verdict_dir: Path) -> None:
-        in_table = {k.key for k in REGISTERED_KEYS if "not built" in k.producer}
-        assert in_table == {key for key, _ in UNBUILT}
+    def test_the_table_names_no_producer_unbuilt(self) -> None:
+        assert {k.key for k in REGISTERED_KEYS if "not built" in k.producer} == set()
 
     def test_test_b_names_the_cells_even_when_the_curve_reads(self, verdict_dir: Path) -> None:
         """Both inputs are read: the curve reads, the cells' verdict is missing, and the refusal
         names it. Mirror: with the verdict there, Test B's control has no problem."""
-        assert not [k for k, _, _ in _problems(verdict_dir) if k == "test_b_family_wise"]
+        compose_registered(verdict_dir, registration=R)
         (verdict_dir / "directional_cells_trigger.json").unlink()
         problems = {
             (k, kind, p) for k, kind, p in _problems(verdict_dir) if k == "test_b_family_wise"
@@ -150,17 +160,15 @@ class TestTheWriterRefusesWhileProducersAreUnbuilt:
         }
         assert problems == {("test_b_family_wise", "failing", CELLS_ID)}
 
-    def test_a_failing_producer_is_listed_beside_the_unbuilt_ones(self, verdict_dir: Path) -> None:
-        """Every problem, not those of one kind: an off-grid c is named while nine are unbuilt.
-
-        With every other producer built, the whole document's parse would catch the c too, so only
-        this cell shows that each value's own check runs (the 2026-11-29 mutant that survived).
-        """
+    def test_an_off_grid_c_is_named_with_every_value_read_at_it(self, verdict_dir: Path) -> None:
+        """Every problem, not those of one kind: an off-grid c is named, and so is every value whose
+        verdict ran at the c the event-set verdict no longer gives, the battery's among them, so
+        each value's own check runs (the 2026-11-29 mutant that survived)."""
         _rewrite_event_set(verdict_dir, lambda r: r["selection"].update(selected_c=0.75))
         problems = _problems(verdict_dir)
         assert ("c_phi", "failing", EVENT_SET_ID) in problems
-        assert {(k, kind, p) for k, kind, p in problems if kind == "not_built"} == {
-            (key, "not_built", rid) for key, rid in UNBUILT
+        assert {(k, kind, p) for k, kind, p in problems if p == BATTERY_ID} == {
+            (key, "failing", BATTERY_ID) for key in BATTERY_KEYS
         }
 
 
@@ -240,7 +248,7 @@ class TestMissingAndFailingProducers:
     ) -> None:
         (verdict_dir / "event_set.json").unlink()
         assert _problems(verdict_dir) == {
-            (key, "missing", EVENT_SET_ID) for key in EVENT_SET_KEYS | FLOOR_KEYS
+            (key, "missing", EVENT_SET_ID) for key in EVENT_SET_KEYS | FLOOR_KEYS | BATTERY_KEYS
         }
 
     @pytest.mark.parametrize(
@@ -248,9 +256,15 @@ class TestMissingAndFailingProducers:
         [
             (lambda r: r["selection"].update(selection_failed=True), {"c_phi"}),
             # The floors ran at c = 0.5, which a selected c of None or 0.75 is not.
-            (lambda r: r["selection"].update(selected_c=None), {"c_phi", *FLOOR_KEYS}),
+            (
+                lambda r: r["selection"].update(selected_c=None),
+                {"c_phi", *FLOOR_KEYS, *BATTERY_KEYS},
+            ),
             # In the verdict, outside the grid: the writer's own domain check, not the gate's.
-            (lambda r: r["selection"].update(selected_c=0.75), {"c_phi", *FLOOR_KEYS}),
+            (
+                lambda r: r["selection"].update(selected_c=0.75),
+                {"c_phi", *FLOOR_KEYS, *BATTERY_KEYS},
+            ),
             (
                 lambda r: r.update(threshold=None),
                 {"effect_threshold", "deliverables.level_mmds_per_replicate"},
@@ -411,7 +425,7 @@ class TestCheckingAWrittenFile:
         values, verdicts = composed
         without = {k: v for k, v in verdicts.items() if k != EVENT_SET_ID}
         assert {m.key for m in check_registered(values, without)} == set(
-            EVENT_SET_KEYS | FLOOR_KEYS
+            EVENT_SET_KEYS | FLOOR_KEYS | BATTERY_KEYS
         )
 
     @pytest.mark.parametrize(
@@ -442,13 +456,15 @@ class TestCheckingAWrittenFile:
         assert keys == (["registration_commit"] if mismatched else [])
 
 
-def test_without_stand_ins_the_check_names_exactly_the_unbuilt_values(verdict_dir: Path) -> None:
-    """With the real producers a faithful file still mismatches on every value no producer gives."""
+def test_with_the_real_producers_a_faithful_file_checks_clean(verdict_dir: Path) -> None:
+    """Every producer is built since 2026-12-05: a file composed from the directory mismatches on
+    nothing, and a battery value the verdict does not give is named alone."""
     verdicts = _verdicts(verdict_dir)
-    with pytest.MonkeyPatch.context() as patch:
-        stand_in_unbuilt_producers(patch)
-        values = compose_registered_from(verdicts, registration=R)
-    assert {m.key for m in check_registered(values, verdicts)} == {key for key, _ in UNBUILT}
+    values = compose_registered_from(verdicts, registration=R)
+    assert check_registered(values, verdicts) == []
+    battery = verdicts[BATTERY_ID]["result"]
+    battery["surviving_tests"] = ["§6.9.1"]
+    assert [m.key for m in check_registered(values, verdicts)] == ["battery.surviving_tests"]
 
 
 class TestThePeriodFloors:
@@ -510,3 +526,53 @@ class TestThePeriodFloors:
         assert self._floor_problems(verdict_dir) == {
             (k, "failing", PERIOD_FLOORS_CONTROL_ID) for k in self.KEYS
         }
+
+
+class TestTheBatteryProducer:
+    """§9.4's battery keys come from its lock-in verdict at the event-set verdict's c and N_cal
+    (scripts/study1_battery_lockin.py); each refusal is named against that verdict."""
+
+    def _rewrite(self, directory: Path, change: Any) -> None:
+        path = directory / "battery.json"
+        doc = json.loads(path.read_text())
+        change(doc["result"])
+        path.write_text(json.dumps(doc))
+
+    def _battery_problems(self, directory: Path) -> set[tuple[str, str]]:
+        return {(k, kind) for k, kind, p in _problems(directory) if p == BATTERY_ID}
+
+    def test_without_its_verdict_each_key_is_missing(self, verdict_dir: Path) -> None:
+        (verdict_dir / "battery.json").unlink()
+        assert self._battery_problems(verdict_dir) == {(k, "missing") for k in BATTERY_KEYS}
+
+    def test_a_dry_run_s_verdict_is_refused(self, verdict_dir: Path) -> None:
+        self._rewrite(verdict_dir, lambda r: r["config_echo"].update(synthetic_stand_in=True))
+        assert self._battery_problems(verdict_dir) == {(k, "failing") for k in BATTERY_KEYS}
+
+    @pytest.mark.parametrize(("field", "value"), [("c_phi", 1.0), ("n_cal", 65)])
+    def test_a_verdict_at_another_c_or_n_is_refused(
+        self, verdict_dir: Path, field: str, value: float
+    ) -> None:
+        self._rewrite(verdict_dir, lambda r: r["config_echo"].update({field: value}))
+        assert self._battery_problems(verdict_dir) == {(k, "failing") for k in BATTERY_KEYS}
+
+    def test_a_rate_still_above_the_target_under_the_fallback_refuses_the_rate_alone(
+        self, verdict_dir: Path
+    ) -> None:
+        """Amendment 2026-11-29 (ninth entry): lock-in is refused until an amendment resolves it."""
+
+        def over(r: dict[str, Any]) -> None:
+            r.update(
+                fallback_adopted=True,
+                joint_false_positive_rate=0.12,
+                joint_false_positive_target_met=False,
+            )
+
+        self._rewrite(verdict_dir, over)
+        assert self._battery_problems(verdict_dir) == {
+            ("battery.joint_false_positive_rate", "failing")
+        }
+
+    def test_a_verdict_without_a_field_names_that_key(self, verdict_dir: Path) -> None:
+        self._rewrite(verdict_dir, lambda r: r.pop("minimums"))
+        assert self._battery_problems(verdict_dir) == {("battery.minimums", "failing")}

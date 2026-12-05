@@ -1360,3 +1360,57 @@ is about 0.23.
   measurement: there every pair's common seconds are both eggs' own, and the value equals the
   earlier estimator's to the bit (`tests/network/test_phase5.py`, `TestD2IsPairwiseComplete`).
 - Gaps placed at random. A gap pattern that depends on the trial values is not modelled.
+
+## 2026-12-05 — Phase 5's period reading against generator (v) spread over each event's registered period: 0.80 of sets reject at 17.05 × ρ_w(N, S_e), and below 13.5 it reads at its null rate; pooling the tiles does not bring sign-balanced structure within reach at GCP's scale
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic sets only; no archive
+file read. **This entry measures; it moves no registered value and decides nothing.** The owner's
+question of 2026-12-04: §6.9.9's design measurement put Phase 5's central reading's 80% point for
+generator (v), sign-balanced pairwise structure the aggregate cannot see, at 8.74 × ρ_w
+(`docs/alternatives_diagnostics.md` 2026-12-04), and whether the period reading (§6.7, amendment
+2026-11-25), which reads every tile of an event's registered period, does better against a (v) that
+persists over the whole period was not measured.
+
+**What was run.** `scripts/study1_phase5_period_v.py` at `59e1a13` (its sha256 `d7ff57ac…`, recorded
+by the run), `gcpsig` at `0adf05e` (no file the measurement executes differs from `59e1a13`'s but
+one docstring). A set: the 464 events of the pinned main-set calendar the period rule admits,
+23,235 tiles cut by production's rule, five shadow schedules each, every tile at N = 65 eggs. In each
+event's own tiles, generator (v) on its registered seconds at per-pair |ρ| = m · ρ_w(65, S_e), S_e the
+event's registered seconds (the period floors' accounting: GCP's per-event total spread evenly over
+them), each egg's sign balanced at random and held for the event; shadows at ρ = 0. Each tile's
+registered M_b triple and Phase 5's period reading, production's, at B = 10,000. 40 sets at each of
+3, 6, 9, 13.5, 18 and 27. Seed 2026120402, fixed in the script before any set. Vanda `1694151`
+(CFP05-SF-180, 30 cores, 70 minutes, exit 0; about 35 core-hours, 8.6 minutes a set); the first
+submission `1694140` stopped in 20 s with no set (no `git` on the node, which the provenance needs);
+the pilot `1693734` (two sets at each of 1, 3, 9 and 27) ran the uncommitted script and is not read
+here. Records: `results/study1_phase5_period_v_2026-12-05/` (md5 `09cdec79` 3, `1dcc9bc3` 6,
+`b3a140ac` 9, `31c9939a` 13.5, `631b321b` 18, `0be65033` 27; provenance `4033ec4e`).
+
+| multiple of ρ_w(N, S_e) | rejections at 0.05 | rate [Wilson 95%] |
+|---|---|---|
+| 3 | 2 / 40 | 0.05 [0.01, 0.17] |
+| 6 | 2 / 40 | 0.05 [0.01, 0.17] |
+| 9 | 1 / 40 | 0.03 [0.00, 0.13] |
+| 13.5 | 19 / 40 | 0.48 [0.33, 0.63] |
+| 18 | 35 / 40 | 0.88 [0.74, 0.95] |
+| 27 | 40 / 40 | 1.00 [0.91, 1.00] |
+
+**The crossing.** `period_floors.read_crossing`: **17.05 × ρ_w(N, S_e)**. At 3 to 9 the reading
+rejects 5 of 120, 0.042, its null rate.
+
+**How to read it beside the central reading.** The two multiples are not one scale: the central
+reading's 8.74 is of ρ_w(N, 900), GCP's per-event total in the event's 15 minutes, and this one's
+17.05 of ρ_w(N, S_e), the same total spread over the registered period, a smaller per-second ρ for
+any period longer than 900 s. What the two share is the reference, GCP's per-event effect, and both
+sit far above it: the central reading needs about 8.7 times it in the central window, the period
+reading about 17 times it over the period, and at GCP's own scale each reads (v) at about its null
+rate. **A Phase 5 null, on either reading, does not rule out sign-balanced pairwise structure of
+GCP's per-event size.** The Outcome 8 verdict of 2026-07-18 found the same of the central reading at
+30 eggs, before the period rule existed; this extends it to the period rule.
+
+**What it does not settle.** N = 65 in every tile, the standardised construction's all-valid limit,
+where the archive's rosters are smaller in its early years and vary; the signs held for the whole
+event, the most favourable case for pooling; the period reading alone, not Phase 5's decision p
+(twice the smaller of the two readings'); generator (v) as the rank-one balanced construction of
+§6.9.9's validation; 40 sets a point.
+

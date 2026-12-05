@@ -1,0 +1,490 @@
+"""§9.4's lock-in decision (``gcpsig.controls.runners.battery_lockin``).
+
+Oracles, by part:
+
+- **The two stages**: 14 of 250, amendment 2026-11-26 (third entry)'s own count, and the period
+  harness's constant.
+- **Cell names**: the central harness's own ``Cell`` names, the ones its records are filed under.
+- **A null's assertion**: the harness's own record of §7.7's rules at α, on replicates it drew.
+- **The composition rule**: compositions worked by hand.
+- **The procedure**: records built by hand, each branch of amendment 2026-11-30 (second entry) and
+  2026-12-04 walked, its owed runs and its verdict read against the rule's text.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+from gcpsig.controls.runners import battery_lockin as bl
+from gcpsig.registered import PROVISIONAL_MINIMUMS
+
+_SCRIPTS = Path(__file__).parents[3] / "scripts"
+FAMILIES = ("Mindsong", "Orion", "PEAR_portable")
+CATEGORIES = ("diffuse_onset", "low_broadcast", "synchronous_broadcast")
+TESTS = tuple(bl.SECTIONS)
+P = dict(PROVISIONAL_MINIMUMS)
+
+
+def _harness() -> ModuleType:
+    name = "study1_battery_calibration"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, _SCRIPTS / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _row(
+    r: int,
+    minimums: Mapping[str, int],
+    consistent: Iterable[str] = (),
+    *,
+    fallback: Iterable[str] = (),
+) -> dict[str, Any]:
+    """A replicate's row: ``consistent`` tests read consistent at α, ``fallback`` ones at 0.0125."""
+    at_alpha, at_fallback = set(consistent), set(fallback)
+    return {
+        "replicate": r,
+        "minimums": dict(minimums),
+        "levels": {
+            str(bl.LEVEL): {t: "consistent" if t in at_alpha else "not_supported" for t in TESTS},
+            str(bl.FALLBACK_LEVEL): {
+                t: "consistent" if t in at_fallback else "not_supported" for t in TESTS
+            },
+        },
+    }
+
+
+def _cell(
+    test: str, k: int, minimums: Mapping[str, int], *, n: int = 400, k_fallback: int | None = None
+) -> list[dict[str, Any]]:
+    """A power cell: its test consistent in the first ``k`` replicates (at 0.0125, ``k_fallback``)."""
+    kf = k if k_fallback is None else k_fallback
+    return [
+        _row(r, minimums, [test] if r < k else [], fallback=[test] if r < kf else [])
+        for r in range(n)
+    ]
+
+
+def _null(asserted: int, minimums: Mapping[str, int], *, n: int = 250) -> list[dict[str, Any]]:
+    """A null: §6.9.4 consistent, so §7.7's rule 1 names a mechanism, in ``asserted`` replicates."""
+    return [
+        _row(r, minimums, ["timing_archive"] if r < asserted else [], fallback=[]) for r in range(n)
+    ]
+
+
+def _composition(*, families: int = 3, categories: int = 3, units: int = 40) -> bl.Composition:
+    return bl.Composition(
+        family_eggs={f"F{i}": [5] * 60 for i in range(families)},
+        category_events={f"c{i}": 150 for i in range(categories)},
+        unit_events=[100] * units,
+    )
+
+
+def _all_power(
+    minimums: Mapping[str, int], k: int = 360, *, overrides: Mapping[tuple[str, str], int] = {}
+) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """Every power cell on one reading at ``minimums``, each at ``k`` of 400 unless overridden."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for test in TESTS:
+        for cell in bl.power_cells(test, FAMILIES, CATEGORIES):
+            out[cell] = _cell(test, overrides.get((cell, "*"), k), minimums)
+    return {bl.minimums_key(minimums): out}
+
+
+def _with_nulls(
+    records: dict[str, dict[str, dict[str, list[dict[str, Any]]]]],
+    minimums: Mapping[str, int],
+    asserted: int = 5,
+    n: int = 250,
+) -> None:
+    for reading in bl.READINGS:
+        cells = records.setdefault(reading, {}).setdefault(bl.minimums_key(minimums), {})
+        for cell in bl.NULL_CELLS:
+            cells[cell] = _null(asserted, minimums, n=n)
+
+
+def _decide(records: Any, **kw: Any) -> bl.Decision:
+    args: dict[str, Any] = {
+        "composition": _composition(),
+        "families": FAMILIES,
+        "categories": CATEGORIES,
+        "mask_family_passed": True,
+        "kappa": 0.8,
+    }
+    return bl.decide(records, **(args | kw))
+
+
+def _passing(minimums: Mapping[str, int] = P) -> dict[str, Any]:
+    records = {reading: _all_power(minimums) for reading in bl.READINGS}
+    _with_nulls(records, minimums)
+    return records
+
+
+class TestTheConstants:
+    def test_fourteen_of_250_pass_the_first_stage_and_fifteen_do_not(self) -> None:
+        assert bl.stage_one_pass() == 14
+        assert bl.upper_bound(14, 250) < 0.10 <= bl.upper_bound(15, 250)
+
+    def test_the_fallback_level_is_alpha_over_four(self) -> None:
+        assert bl.FALLBACK_LEVEL == 0.0125
+
+    def test_the_cell_names_are_the_harness_s(self) -> None:
+        cal = _harness()
+        names = {c.name for c in cal.cells()}
+        for test in TESTS:
+            cells = bl.power_cells(test, cal.df.FAMILIES, ["diffuse_onset"])
+            assert set(cells) <= names, test
+        nulls = [cal.Cell("null").name] + [
+            cal.Cell(kind, rate=rate).name
+            for kind in cal.NULL_MISSING_KINDS
+            for rate in cal.NULL_MISSING_RATES
+        ]
+        assert list(bl.NULL_CELLS) == nulls
+
+    def test_one_ladder_step_is_the_amendment_s(self) -> None:
+        raised = bl.raise_step(P, "device_family")
+        assert raised["events_per_family"] == P["events_per_family"] + 10
+        assert raised["eggs_per_family_per_event"] == P["eggs_per_family_per_event"] + 1
+        assert {k: raised[k] for k in P if k not in bl.MINIMUM_KEYS["device_family"]} == {
+            k: P[k] for k in P if k not in bl.MINIMUM_KEYS["device_family"]
+        }
+        assert (
+            bl.raise_step(P, "population_density")["contributing_eggs"]
+            == P["contributing_eggs"] + 5
+        )
+        assert bl.raise_step(P, "timing_archive") == P
+
+
+class TestANullsAssertion:
+    def test_it_is_the_harness_s_own_reading_of_section_7_7_at_alpha(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """On replicates the central harness drew, at α with nothing demoted, a replicate is
+        asserted exactly where the harness's own record names a mechanism."""
+        from datetime import UTC, datetime, timedelta
+
+        cal = _harness()
+        monkeypatch.setattr(cal, "N_BOOT", 200)
+        fams = ("PEAR_portable",) * 4 + ("Mindsong",) * 4 + ("Orion",) * 4
+        eggs = tuple(range(1, 13))
+        units = tuple((e, 10.0 + e, 20.0) for e in eggs)
+        cats = cal.assign_categories(list(range(40)), 5)
+        t0 = datetime(2005, 1, 1, tzinfo=UTC)
+        events = tuple(
+            cal.EventSpec(i, t0 + timedelta(days=i), eggs, fams, units, cats[i]) for i in range(40)
+        )
+        g = cal.Geometry(
+            "toy", events, {r: {u: 5.0 + 0.1 * u[0] for u in units} for r in cal.RADII_KM}
+        )
+        # Minimums low enough that every test has strata on the toy geometry: an underpowered test is
+        # not quiet, and §7.7's rule 1 then names nothing whatever §6.9.4 reads.
+        low = {
+            "eggs_per_family_per_event": 2,
+            "events_per_family": 5,
+            "events_per_egg": 5,
+            "contributing_eggs": 5,
+            "events_per_category": 5,
+        }
+        seen = set()
+        for cell, magnitude in (
+            (cal.Cell("null"), 0.0),
+            (cal.Cell("family", "Orion"), 0.6),
+            (cal.Cell("missing_cell"), 0.5),
+        ):
+            for r in range(3):
+                data = cal.simulate(g, 0, cell, magnitude, r, t_seconds=60)
+                record = cal.evaluate(data, g, (0, cal.cell_slot(cell), r), minimums=low)
+                named = record["attribution"]["mechanism"] is not None
+                assert bl.asserted(record, bl.LEVEL, frozenset()) is named
+                seen.add(named)
+        assert seen == {True, False}, "the replicates did not reach both readings"
+
+    def test_a_demoted_test_is_left_out(self) -> None:
+        row = _row(0, P, ["timing_archive"])
+        assert bl.asserted(row, bl.LEVEL, frozenset())
+        assert not bl.asserted(row, bl.LEVEL, frozenset({"timing_archive"}))
+        assert not bl.asserted(_row(0, P), bl.LEVEL, frozenset())
+
+
+class TestTheComposition:
+    def test_it_counts_families_categories_and_sited_eggs_by_hand(self) -> None:
+        events = [
+            {
+                "families": ["A", "A", "B"],
+                "units": [(1, 0.0, 0.0), None, (3, 1.0, 1.0)],
+                "category": "x",
+            },
+            {
+                "families": ["A", "B", "B"],
+                "units": [(1, 0.0, 0.0), (4, 2.0, 2.0), (3, 1.0, 1.0)],
+                "category": "y",
+            },
+            {"families": ["B"], "units": [(3, 1.0, 1.0)], "category": "x"},
+        ]
+        c = bl.composition_of(events)
+        assert {k: sorted(v) for k, v in c.family_eggs.items()} == {"A": [1, 2], "B": [1, 1, 2]}
+        assert c.category_events == {"x": 2, "y": 1}
+        assert sorted(c.unit_events) == [1, 2, 3]
+
+    def test_an_unclassifiable_event_counts_toward_no_category(self) -> None:
+        events = [
+            {"families": ["A"], "units": [None], "category": "x"},
+            {"families": ["A"], "units": [None], "category": "unclassifiable"},
+        ]
+        assert bl.composition_of(events).category_events == {"x": 1}
+
+    def test_section_6_9_1_needs_two_families_reaching_both_minimums(self) -> None:
+        c = bl.Composition({"A": [4] * 30, "B": [4] * 30, "C": [3] * 99}, {}, [])
+        assert not bl.underpowered_by_composition(c, "device_family", P)
+        raised = bl.raise_step(P, "device_family")  # 5 eggs, 40 events
+        assert bl.underpowered_by_composition(c, "device_family", raised)
+        thirty = bl.Composition({"A": [4] * 29, "B": [4] * 30}, {}, [])
+        assert bl.underpowered_by_composition(thirty, "device_family", P)
+
+    def test_section_6_9_3_needs_two_categories_and_6_9_2_enough_units(self) -> None:
+        c = bl.Composition({}, {"x": 30, "y": 30, "z": 10}, [30] * 20 + [29] * 5)
+        assert not bl.underpowered_by_composition(c, "event_category", P)
+        assert bl.underpowered_by_composition(
+            c, "event_category", bl.raise_step(P, "event_category")
+        )
+        assert not bl.underpowered_by_composition(c, "population_density", P)
+        assert bl.underpowered_by_composition(
+            bl.Composition({}, {}, [30] * 19), "population_density", P
+        )
+        assert not bl.underpowered_by_composition(c, "timing_archive", P)
+
+
+class TestTheProcedure:
+    def test_with_nothing_read_it_owes_every_power_cell_on_both_readings(self) -> None:
+        d = _decide({})
+        assert d.verdict is None
+        want = {
+            (reading, cell)
+            for reading in bl.READINGS
+            for test in TESTS
+            for cell in bl.power_cells(test, FAMILIES, CATEGORIES)
+        }
+        assert {(o.reading, o.cells[0]) for o in d.owed} == want
+        assert {(o.kind, o.replicates, tuple(sorted(o.minimums.items()))) for o in d.owed} == {
+            ("power", 400, tuple(sorted(P.items())))
+        }
+
+    def test_every_test_passing_locks_the_provisional_minimums_and_no_fallback(self) -> None:
+        d = _decide(_passing())
+        assert d.owed == () and d.verdict is not None
+        v = d.verdict
+        assert v["surviving_tests"] == ["§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4", "§6.9.9"]
+        assert v["minimums"] == P and v["fallback_adopted"] is False
+        assert v["joint_false_positive_rate"] == pytest.approx(5 / 250)
+
+    def test_section_6_9_9_follows_its_validation(self) -> None:
+        v = _decide(_passing(), mask_family_passed=False).verdict
+        assert v is not None and "§6.9.9" not in v["surviving_tests"]
+
+    def test_power_is_read_on_both_readings_and_every_cell(self) -> None:
+        records = _passing()
+        cell = bl.power_cells("event_category", FAMILIES, CATEGORIES)[2]
+        records["period"][bl.minimums_key(P)][cell] = _cell("event_category", 319, P)
+        d = _decide(records)
+        raised = bl.raise_step(P, "event_category")
+        assert d.verdict is None
+        assert {(o.reading, o.cells[0]) for o in d.owed} == {
+            (r, c)
+            for r in bl.READINGS
+            for c in bl.power_cells("event_category", FAMILIES, CATEGORIES)
+        }
+        assert all(o.minimums == raised for o in d.owed)
+
+    def test_a_ladder_step_that_reaches_the_target_locks_its_minimums_and_re_reads_the_nulls(
+        self,
+    ) -> None:
+        records = _passing()
+        records["central"][bl.minimums_key(P)]["population"] = _cell("population_density", 300, P)
+        raised = bl.raise_step(P, "population_density")
+        for reading in bl.READINGS:
+            records[reading][bl.minimums_key(raised)] = {
+                "population": _cell("population_density", 330, raised)
+            }
+        d = _decide(records)
+        assert d.verdict is None
+        assert {(o.kind, o.cells[0]) for o in d.owed} == {("null", c) for c in bl.NULL_CELLS}
+        assert all(o.minimums == raised and o.replicates == 250 for o in d.owed)
+        _with_nulls(records, raised, asserted=3)
+        v = _decide(records).verdict
+        assert v is not None
+        assert v["minimums"] == raised and "§6.9.2" in v["surviving_tests"]
+        assert v["joint_false_positive_rate"] == pytest.approx(3 / 250)
+
+    def test_a_test_the_composition_cannot_hold_is_demoted_and_left_out_of_the_rate(self) -> None:
+        records = _passing()
+        records["central"][bl.minimums_key(P)]["population"] = _cell("population_density", 300, P)
+        thin = _composition(units=22)  # 20 contributing eggs now; 25 after a step is out of reach
+        _with_nulls(records, P, asserted=0)
+        v = _decide(records, composition=thin).verdict
+        assert v is not None and "§6.9.2" not in v["surviving_tests"]
+        assert "composition" in v["outcomes"]["§6.9.2"]
+        assert v["minimums"] == P
+        assert v["joint_at_alpha"]["demoted"] == ["population_density"]
+
+    def test_section_6_9_4_has_no_ladder(self) -> None:
+        records = _passing()
+        records["period"][bl.minimums_key(P)]["missing_outage"] = _cell("timing_archive", 100, P)
+        v = _decide(records).verdict
+        assert v is not None and "§6.9.4" not in v["surviving_tests"]
+        assert v["outcomes"]["§6.9.4"].startswith("demoted")
+        # §6.9.4 demoted, the nulls' §6.9.4 rejections no longer name a mechanism.
+        assert v["joint_false_positive_rate"] == 0.0
+
+    def test_a_null_above_fourteen_of_250_runs_on_to_2000(self) -> None:
+        records = _passing()
+        records["period"][bl.minimums_key(P)]["missing_null_outage~r0.2"] = _null(15, P)
+        d = _decide(records)
+        assert d.verdict is None
+        assert [(o.reading, o.cells, o.replicates) for o in d.owed] == [
+            ("period", ("missing_null_outage~r0.2",), 2_000)
+        ]
+        records["period"][bl.minimums_key(P)]["missing_null_outage~r0.2"] = _null(150, P, n=2_000)
+        v = _decide(records).verdict
+        assert v is not None
+        nulls = v["joint_at_alpha"]["nulls"]["period"]["missing_null_outage~r0.2"]
+        assert (nulls["count"], nulls["n"]) == (150, 2_000)
+        assert v["joint_false_positive_rate"] == pytest.approx(150 / 2_000)
+
+    def test_a_rate_above_the_target_adopts_the_fallback_reads_power_at_0_0125_and_re_estimates(
+        self,
+    ) -> None:
+        records = _passing()
+        for reading in bl.READINGS:
+            cells = records[reading][bl.minimums_key(P)]
+            # Each power cell keeps its power at 0.0125 but §6.9.3's on the period reading.
+            for test in TESTS:
+                for cell in bl.power_cells(test, FAMILIES, CATEGORIES):
+                    low = reading == "period" and test == "event_category"
+                    cells[cell] = _cell(test, 360, P, k_fallback=200 if low else 360)
+            cells["null"] = _null(300, P, n=2_000)
+        d = _decide(records)
+        raised = bl.raise_step(P, "event_category")
+        assert d.verdict is None
+        assert {(o.reading, o.cells[0], o.kind) for o in d.owed} == {
+            (r, c, "power")
+            for r in bl.READINGS
+            for c in bl.power_cells("event_category", FAMILIES, CATEGORIES)
+        }
+        assert all(o.minimums == raised for o in d.owed)
+        for reading in bl.READINGS:
+            records[reading][bl.minimums_key(raised)] = {
+                c: _cell("event_category", 360, raised, k_fallback=340)
+                for c in bl.power_cells("event_category", FAMILIES, CATEGORIES)
+            }
+        _with_nulls(records, raised, asserted=0)
+        v = _decide(records).verdict
+        assert v is not None
+        assert v["fallback_adopted"] is True
+        assert v["joint_at_alpha"]["rate"] == pytest.approx(300 / 2_000)
+        assert v["minimums"] == raised
+        assert v["joint_under_fallback"]["level"] == bl.FALLBACK_LEVEL
+        assert v["joint_false_positive_rate"] == 0.0
+
+    def test_a_rate_still_above_the_target_under_the_fallback_is_recorded_as_such(self) -> None:
+        records = _passing()
+        for reading in bl.READINGS:
+            for cell in bl.NULL_CELLS:
+                rows = _null(400, P, n=2_000)
+                for row in rows[:400]:
+                    row["levels"][str(bl.FALLBACK_LEVEL)]["timing_archive"] = "consistent"
+                records[reading][bl.minimums_key(P)][cell] = rows
+        v = _decide(records).verdict
+        assert v is not None and v["fallback_adopted"] is True
+        assert v["joint_false_positive_rate"] == pytest.approx(0.2)
+        assert v["joint_false_positive_target_met"] is False
+
+    def test_a_final_kappa_below_0_6_demotes_section_6_9_3(self) -> None:
+        v = _decide(_passing(), kappa=0.55).verdict
+        assert v is not None and "§6.9.3" not in v["surviving_tests"]
+        assert "κ" in v["outcomes"]["§6.9.3"]
+
+
+class TestTheRowsReadAreTheSameReplicates:
+    def test_rows_out_of_order_or_at_other_minimums_are_refused(self) -> None:
+        rows = _cell("population_density", 1, P, n=3)
+        bl.checked_rows(rows, P, "x")
+        with pytest.raises(ValueError):
+            bl.checked_rows([rows[1], rows[0], rows[2]], P, "x")
+        with pytest.raises(ValueError):
+            bl.checked_rows(rows, bl.raise_step(P, "population_density"), "x")
+
+    def test_decide_refuses_a_cell_whose_rows_are_not_its_replicates(self) -> None:
+        records = _passing()
+        rows = records["central"][bl.minimums_key(P)]["population"]
+        rows[0], rows[1] = rows[1], rows[0]
+        with pytest.raises(ValueError):
+            _decide(records)
+
+
+class TestTheBoundaries:
+    """Each line of the rule at its edge, where the amendments' words decide: "at least 80%",
+    "14 or fewer of 250", and "exceeds 0.10"."""
+
+    def test_320_of_400_reaches_the_target_and_319_does_not(self) -> None:
+        for k, reached in ((320, True), (319, False)):
+            records = _passing()
+            for reading in bl.READINGS:
+                records[reading][bl.minimums_key(P)]["population"] = _cell(
+                    "population_density", k, P
+                )
+            d = _decide(records)
+            assert (d.verdict is not None) is reached
+            if not reached:
+                assert {o.cells[0] for o in d.owed} == {"population"}
+
+    def test_14_of_250_stops_at_the_first_stage_and_15_runs_on(self) -> None:
+        for k, stops in ((14, True), (15, False)):
+            records = _passing()
+            records["central"][bl.minimums_key(P)]["null"] = _null(k, P)
+            d = _decide(records)
+            assert (d.verdict is not None) is stops
+            if stops:
+                null = d.verdict["joint_at_alpha"]["nulls"]["central"]["null"]  # type: ignore[index]
+                assert (null["count"], null["n"]) == (14, 250)
+
+    def test_a_rate_of_exactly_0_10_keeps_the_rules_and_one_more_adopts_the_fallback(self) -> None:
+        for k, adopted in ((200, False), (201, True)):
+            records = _passing()
+            records["period"][bl.minimums_key(P)]["null"] = _null(k, P, n=2_000)
+            v = _decide(records).verdict
+            assert v is not None
+            assert v["joint_at_alpha"]["rate"] == pytest.approx(k / 2_000)
+            assert v["fallback_adopted"] is adopted
+
+
+class TestTheFallbackLadderStartsWhereTheTestStands:
+    def test_under_the_fallback_a_raised_test_is_read_from_its_locked_minimums(self) -> None:
+        """§6.9.2 climbs one step at α; under the fallback it is read at that step's minimums
+        first, not back at the provisional ones (amendment 2026-11-30: it "climbs on from the
+        minimums it holds")."""
+        records = _passing()
+        for reading in bl.READINGS:
+            records[reading][bl.minimums_key(P)]["population"] = _cell("population_density", 300, P)
+        raised = bl.raise_step(P, "population_density")
+        for reading in bl.READINGS:
+            records[reading][bl.minimums_key(raised)] = {
+                "population": _cell("population_density", 360, raised)
+            }
+        _with_nulls(records, raised, asserted=0)
+        for reading in bl.READINGS:
+            records[reading][bl.minimums_key(raised)]["null"] = _null(300, raised, n=2_000)
+        v = _decide(records).verdict
+        assert v is not None and v["fallback_adopted"] is True
+        under = [s for s in v["power"]["population_density"] if s["level"] == bl.FALLBACK_LEVEL]
+        assert under and under[0]["minimums"] == raised

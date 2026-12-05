@@ -1,0 +1,116 @@
+#!/bin/bash
+# ===========================================================================
+# §9.4's battery at lock: its power on both readings, the ladder, the seven nulls and the fallback,
+# to the verdict K's writer reads the four battery keys from (NUS Vanda, PBS Pro)
+#
+# WHY: docs/commitment_registry.yaml, s1-battery-power-calibration and s1-battery-joint-fp-fallback.
+#   Amendment 2026-11-30 (second entry) and 2026-12-04 fix the procedure; it is adaptive, so the
+#   driver decides what is owed after each round (gcpsig.controls.runners.battery_lockin.decide).
+# WHAT: scripts/study1_battery_lockin.py, one step per submission, chosen by STEP:
+#   STEP=plan (one job, light): the event-set verdict (EVENT_SET_VERDICT), the period floors
+#     (PERIOD_FLOORS_VERDICT), §6.9.9's validation (MASK_FAMILY_VERDICT), the central harness's plan
+#     built at the lock seed (CENTRAL_PLAN), the pinned calendar (CALENDAR), the pinned registry
+#     (REGISTRY) and the two raters' returned sheets (FIRST_RATER, SECOND_RATER), to OUTDIR/lock.json.
+#   STEP=owed (one job, light): what is owed now, written to OUTDIR/owed.txt, one harness command a
+#     line; empty when nothing is.
+#   STEP=run (one job a node; resubmit until owed is empty): every line of OUTDIR/owed.txt, WORKERS at
+#     a time, each with this clone's venv. A task already recorded is skipped by its harness.
+#   STEP=compose (one job, light): the verdict OUTDIR/battery.json, written once; refused while anything
+#     is owed. It goes into the verdict directory K is composed from.
+# THE LOOP: plan; then owed, run, owed, run ... until owed writes an empty file; then compose. The
+#   rounds: sizing on both readings; power at 400 a cell on both readings at the provisional minimums
+#   and the nulls' first 250; any ladder step's cells; any null's second stage to 2,000; under the
+#   fallback, its ladder and its re-estimate.
+# ORDER: after R, the event-set calibration, the period floors and §6.9.9's validation, before K. It
+#   reads no archive file: every trial is drawn.
+# COST: the design runs' records size it: the period reading's power cells about 1,300 core-hours at
+#   400, its nulls' first stage about 2,400, a null's second stage about 2,800 each; the central reading
+#   about 1,000 to 2,000. With every period null at 2,000, about 15,000 to 20,000 core-hours. A pilot
+#   (STEP=run with PILOT=N lines) sizes the round before it is submitted in full.
+# WALLTIME: 24 h, over-requested; a killed run loses nothing recorded, and a resubmitted one resumes.
+#
+# PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30 lesson).
+# Until then the job refuses to run.
+#
+# SUBMIT (after R, from a clone pinned at R)
+#   J=$HOME/gcpsig-battery/scripts/hpc/lockin/study1_battery_lockin.pbs
+#   OUT=$HOME/s1_battery_lockin && mkdir -p "$OUT/logs" && cd "$OUT/logs" && V=REPO=$HOME/gcpsig-battery,OUTDIR=$OUT
+#   qsub -l select=1:ncpus=1:mem=8gb -l walltime=01:00:00 -v STEP=plan,$V,EVENT_SET_VERDICT=..,PERIOD_FLOORS_VERDICT=..,MASK_FAMILY_VERDICT=..,CENTRAL_PLAN=..,CALENDAR=..,REGISTRY=..,FIRST_RATER=..,SECOND_RATER=.. "$J"
+#   qsub -l select=1:ncpus=1:mem=8gb -l walltime=01:00:00 -v STEP=owed,$V "$J"
+#   qsub -v STEP=run,$V "$J"            # then owed again, until it is empty
+#   qsub -l select=1:ncpus=1:mem=16gb -l walltime=02:00:00 -v STEP=compose,$V "$J"
+# ===========================================================================
+#PBS -P CFP05-SF-180
+#PBS -l select=1:ncpus=50:mem=200gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1batterylock
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STEP:?STEP not set (plan, run or compose)}"
+CAL_VENV="${CAL_VENV:-$REPO/.venv}"
+PRECOMMIT_SHA="set-at-R"
+SCRIPT=scripts/study1_battery_lockin.py
+WORKERS="${WORKERS:-50}"
+WORK="${WORK:-/scratch/$USER/s1_pseudorandom_work}"
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/battery_${STEP}_$(printf %02d "${TASK:-${PBS_ARRAY_INDEX:-0}}").log"
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
+fi
+cd "$REPO"
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+{
+  echo "=== §9.4 battery at lock, step $STEP, index ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+HARNESSES="scripts/study1_battery_calibration.py scripts/study1_period_battery_calibration.py scripts/study1_period_rule.py"
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" $HARNESSES || ! git diff --quiet HEAD -- src "$SCRIPT" $HARNESSES \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT" $HARNESSES)" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  plan)
+    for v in EVENT_SET_VERDICT PERIOD_FLOORS_VERDICT MASK_FAMILY_VERDICT CENTRAL_PLAN CALENDAR REGISTRY FIRST_RATER SECOND_RATER; do
+      [ -n "${!v:-}" ] || { echo "FATAL: $v not set" | tee -a "$LOG"; exit 2; }
+    done
+    "$PY" "$SCRIPT" plan --real --event-set-verdict "$EVENT_SET_VERDICT" \
+      --period-floors-verdict "$PERIOD_FLOORS_VERDICT" --mask-family-verdict "$MASK_FAMILY_VERDICT" \
+      --central-plan "$CENTRAL_PLAN" --calendar "$CALENDAR" --registry "$REGISTRY" \
+      --first-rater "$FIRST_RATER" --second-rater "$SECOND_RATER" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  owed)
+    "$PY" "$SCRIPT" owed --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  run)
+    [ -f "$OUTDIR/owed.txt" ] || { echo "FATAL: no owed.txt: run STEP=owed first" | tee -a "$LOG"; exit 2; }
+    LINES="$OUTDIR/owed.txt"
+    if [ -n "${PILOT:-}" ]; then head -n "$PILOT" "$OUTDIR/owed.txt" > "$OUTDIR/owed_pilot.txt"; LINES="$OUTDIR/owed_pilot.txt"; fi
+    echo "running $(wc -l < "$LINES") owed commands, $WORKERS at a time" | tee -a "$LOG"
+    sed "s|^python |$PY |" "$LINES" | /usr/bin/time -v xargs -P "$WORKERS" -I{} bash -c "{}" 2>&1 | tee -a "$LOG"
+    ;;
+  compose)
+    "$PY" "$SCRIPT" compose --out "$OUTDIR" --notes "§9.4 battery at lock, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be plan, owed, run or compose; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"

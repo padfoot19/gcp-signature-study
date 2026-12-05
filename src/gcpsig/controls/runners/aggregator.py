@@ -153,6 +153,7 @@ from gcpsig.controls.runners._verdict import (
     code_repository,
     read_verdict_directory,
 )
+from gcpsig.controls.runners.battery_lockin import CONTROL_ID as BATTERY_LOCKIN_CONTROL_ID
 from gcpsig.controls.runners.directional_cells_trigger import (
     CONTROL_ID as DIRECTIONAL_CELLS_CONTROL_ID,
 )
@@ -453,6 +454,9 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
         # §9.2's period floors found at lock (amendment 2026-11-30): blocks when missing, failing
         # or not passed (_period_floors_failures).
         PERIOD_FLOORS_CONTROL_ID,
+        # §9.4's battery at lock (amendment 2026-11-30, second entry; 2026-12-04): K's writer reads
+        # registered.yaml's battery keys from it, and refuses K without it (registered_writer).
+        BATTERY_LOCKIN_CONTROL_ID,
         # §6.8.7's period reading (amendment 2026-11-30, third entry): reported, gating nothing.
         # Recognised and audited if present; missing or unreadable, it warns and demotes nothing
         # (_warning_entries_for_period_reading).

@@ -155,6 +155,32 @@ NULL_CELLS: Final[tuple[cal.Cell, ...]] = (
     *(cal.Cell(kind, rate=r) for kind in cal.NULL_MISSING_KINDS for r in NULL_RATES),
 )
 ALL_CELLS: Final[tuple[cal.Cell, ...]] = (*POWER_CELLS, *NULL_CELLS)
+#: Every cell a design may name, in seed-slot order: the design runs' cells, then §9.4's extra
+#: category cells (amendment 2026-12-04), so no design-run cell's seed moves.
+SLOTTED_CELLS: Final[tuple[cal.Cell, ...]] = (*ALL_CELLS, *cal.EXTRA_CATEGORY_CELLS)
+#: The cells a step runs, set from its design (:func:`configure`); the design runs' by default.
+CELLS: dict[str, tuple[cal.Cell, ...]] = {"power": POWER_CELLS, "null": NULL_CELLS}
+
+
+def cells_of(names: Sequence[str]) -> dict[str, tuple[cal.Cell, ...]]:
+    """Return a design's cell names as its power and null cells.
+
+    Raises
+    ------
+    ValueError
+        If a name is no cell a design may run.
+    """
+    known = {c.name: c for c in SLOTTED_CELLS}
+    unknown = [n for n in names if n not in known]
+    if unknown:
+        raise ValueError(f"no such cells: {unknown}")
+    chosen = [known[n] for n in names]
+    return {
+        "power": tuple(c for c in chosen if c not in NULL_CELLS),
+        "null": tuple(c for c in chosen if c in NULL_CELLS),
+    }
+
+
 #: Each power cell's own test, which its line reads.
 OWN_TEST: Final[Mapping[str, str]] = {
     "family": "device_family",
@@ -179,12 +205,28 @@ STAGE_ONE_PASS: Final[int] = 14
 
 
 def slot(cell: cal.Cell) -> int:
-    """Return a cell's seed coordinate: its place in :data:`ALL_CELLS`."""
-    return [c.name for c in ALL_CELLS].index(cell.name)
+    """Return a cell's seed coordinate: its place in :data:`SLOTTED_CELLS`."""
+    return [c.name for c in SLOTTED_CELLS].index(cell.name)
+
+
+#: The values a step reads, set from the design it runs under when it starts (:func:`configure`):
+#: the calibration's c, the sign-keeping half's floor the cells are sized to, and the seed every
+#: draw is spread from. A design run's design holds the constants above, so it runs as it ran;
+#: §9.4's lock-in design (``scripts/study1_battery_lockin.py``) holds the locked values and
+#: ``RNG_SEED``.
+RUN: dict[str, float] = {"c_phi": C_PHI, "keep_floor": KEEP_FLOOR, "seed": SEED}
+
+
+def configure(design: Mapping[str, Any]) -> None:
+    """Set :data:`RUN` from ``design``'s ``c_phi``, ``keep_floor`` and ``seed``."""
+    RUN["c_phi"] = float(design["c_phi"])
+    RUN["keep_floor"] = float(design["keep_floor"])
+    RUN["seed"] = int(design["seed"])
+    CELLS.update(cells_of(design["cells"]))
 
 
 def _seed(*parts: int) -> np.random.SeedSequence:
-    return np.random.SeedSequence([SEED, *parts])
+    return np.random.SeedSequence([int(RUN["seed"]), *parts])
 
 
 # --- the geometry ------------------------------------------------------------------------------
@@ -307,12 +349,12 @@ def evaluate(
     mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     boot_seed = int(_seed(*seed_parts, 1).generate_state(1)[0])
     timing_seed = int(_seed(*seed_parts, 2).generate_state(1)[0])
-    network = acc.network(C_PHI)
+    network = acc.network(RUN["c_phi"])
     n = len(acc.event_ids)
     keep = pb.period_stratum_statistic(
         pb.PeriodStratum("network", tuple(range(n)), network), HALF, depth=DEPTH
     )
-    families, _ = acc.family_strata(C_PHI)
+    families, _ = acc.family_strata(RUN["c_phi"])
     coding = {e.event_id: e.category for e in geometry.events}
     categories = pb.category_period_strata(acc.event_ids, network, coding, ec.CATEGORIES)
     effects, unsited = acc.site_effects()
@@ -323,7 +365,7 @@ def evaluate(
             n,
             control_id=control,
             half=HALF,
-            c_phi=C_PHI,
+            c_phi=RUN["c_phi"],
             seed=boot_seed,
             n_boot=N_BOOT,
             min_events=mins[minimum],
@@ -407,7 +449,7 @@ def run_shared(
     mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     read = _reader(geometry, battery=True, min_eggs=mins["eggs_per_family_per_event"])
     site_of = geometry.geometry.site_of()
-    cells = (*POWER_CELLS, cal.Cell("null"))
+    cells = (*CELLS["power"], cal.Cell("null"))
     accs = {c.name: pb.PeriodAccumulator(site_of=site_of) for c in cells}
     null = cal.Cell("null")
     for k, (spec, n) in enumerate(zip(geometry.events, geometry.tiles, strict=True)):
@@ -486,7 +528,7 @@ def run_sizing(geometry: PeriodGeometry, replicate: int) -> dict[str, list[float
     null = cal.Cell("null")
     accs = {
         (c.name, g): pb.PeriodAccumulator(families=())
-        for c in POWER_CELLS
+        for c in CELLS["power"]
         for g in range(GRID_POINTS)
     }
     for k, (spec, n) in enumerate(zip(geometry.events, geometry.tiles, strict=True)):
@@ -498,7 +540,7 @@ def run_sizing(geometry: PeriodGeometry, replicate: int) -> dict[str, list[float
             ]
             for i in range(n)
         ]
-        for cell in POWER_CELLS:
+        for cell in CELLS["power"]:
             for g, m in enumerate(grid(cell.kind)):
                 events = [
                     read(tile_window(spec, cell, m, x100, _seed(slot(cell), r, k, i, 0)))
@@ -508,11 +550,11 @@ def run_sizing(geometry: PeriodGeometry, replicate: int) -> dict[str, list[float
                     spec.event_id, [[events[i], *shadows[i]] for i in range(n)]
                 )
     out: dict[str, list[float | None]] = {}
-    for cell in POWER_CELLS:
+    for cell in CELLS["power"]:
         values: list[float | None] = []
         for g in range(GRID_POINTS):
             acc = accs[(cell.name, g)]
-            network = acc.network(C_PHI)
+            network = acc.network(RUN["c_phi"])
             values.append(
                 pb.period_stratum_statistic(
                     pb.PeriodStratum("network", tuple(range(len(acc.event_ids))), network),
@@ -534,19 +576,20 @@ def size_from_medians(points: Sequence[float], medians: Sequence[float | None]) 
     cell whose medians stay below the floor is unreachable, and its magnitude is the range's top;
     one already at the floor at the bottom takes the bottom.
     """
+    floor = RUN["keep_floor"]
     med = [-math.inf if v is None else float(v) for v in medians]
-    if med[-1] < KEEP_FLOOR:
+    if med[-1] < floor:
         return {"magnitude": points[-1], "status": "unreachable", "bracket": None}
-    if med[0] >= KEEP_FLOOR:
+    if med[0] >= floor:
         return {"magnitude": points[0], "status": "at_or_below_range", "bracket": None}
-    i = max(j for j in range(len(med) - 1) if med[j] < KEEP_FLOOR)
+    i = max(j for j in range(len(med) - 1) if med[j] < floor)
     lo, hi = points[i], points[i + 1]
     a, b = med[i], med[i + 1]
     if a > 0.0 and b > 0.0:
-        t = (math.log(KEEP_FLOOR) - math.log(a)) / (math.log(b) - math.log(a))
+        t = (math.log(floor) - math.log(a)) / (math.log(b) - math.log(a))
         m = math.exp(math.log(lo) + t * (math.log(hi) - math.log(lo)))
     else:
-        t = (KEEP_FLOOR - a) / (b - a)
+        t = (floor - a) / (b - a)
         m = lo + t * (hi - lo)
     return {"magnitude": m, "status": "sized", "bracket": [lo, hi, a, b]}
 
@@ -554,7 +597,7 @@ def size_from_medians(points: Sequence[float], medians: Sequence[float | None]) 
 def compose_sizing(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Return each power cell's sized magnitude from the sizing records' medians."""
     out: dict[str, Any] = {}
-    for cell in POWER_CELLS:
+    for cell in CELLS["power"]:
         points = grid(cell.kind)
         columns = list(zip(*(r["values"][cell.name] for r in records), strict=True))
         medians = [
@@ -594,7 +637,7 @@ def tasks(design: Mapping[str, Any], part: str) -> list[Task]:
         shared = [Task("shared", r) for r in range(max(n_power, n_null))]
         missing = [
             Task("missing", r, c.name)
-            for c in NULL_CELLS
+            for c in CELLS["null"]
             if c.kind != "null"
             for r in range(n_null)
         ]
@@ -610,18 +653,29 @@ def design_record(
     sizing_replicates: int = SIZING_REPLICATES,
     power_replicates: int = POWER_REPLICATES,
     null_replicates: int = NULL_STAGES[0],
+    seed: int = SEED,
+    c_phi: float = C_PHI,
+    keep_floor: float = KEEP_FLOOR,
+    minimums: Mapping[str, int] | None = None,
+    cells: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """Return what every record is computed under, as JSON reads it."""
+    """Return what every record is computed under, as JSON reads it.
+
+    ``seed``, ``c_phi`` and ``keep_floor`` are the design run's constants unless §9.4's lock-in
+    design names the locked values (``scripts/study1_battery_lockin.py``). ``minimums`` are a
+    ladder step's (amendment 2026-11-30, second entry), which every replicate then runs at; a
+    design without them runs at the provisional ones and carries no such key.
+    """
     record = {
-        "seed": SEED,
+        "seed": seed,
         "geometry": cal.geometry_to_json(geometry.geometry),
         "tiles": list(geometry.tiles),
         "central_plan_sha256": central_sha256,
         "calendar_sha256": calendar_sha256,
-        "c_phi": C_PHI,
+        "c_phi": c_phi,
         "tau": TAU,
         "depth": DEPTH,
-        "keep_floor": KEEP_FLOOR,
+        "keep_floor": keep_floor,
         "half": HALF,
         "n_boot": N_BOOT,
         "b_timing": B_TIMING,
@@ -631,8 +685,10 @@ def design_record(
         "power_replicates": power_replicates,
         "null_replicates": null_replicates,
         "null_stages": list(NULL_STAGES),
-        "cells": [c.name for c in ALL_CELLS],
+        "cells": [c.name for c in ALL_CELLS] if cells is None else list(cells),
     }
+    if minimums is not None:
+        record["minimums"] = dict(minimums)
     normalised: dict[str, Any] = json.loads(json.dumps(record))
     return normalised
 
@@ -661,11 +717,17 @@ def read_design(design: Mapping[str, Any]) -> PeriodGeometry:
             sizing_replicates=int(design["sizing_replicates"]),
             power_replicates=int(design["power_replicates"]),
             null_replicates=int(design["null_replicates"]),
+            seed=int(design["seed"]),
+            c_phi=float(design["c_phi"]),
+            keep_floor=float(design["keep_floor"]),
+            minimums=design.get("minimums"),
+            cells=design["cells"],
         )
+        cells_of(design["cells"])
     except (KeyError, TypeError, ValueError) as malformed:
         raise ValueError(f"not a plan of this driver: {malformed!r}") from malformed
-    if expected != dict(design) or int(design["seed"]) != SEED:
-        raise ValueError("the plan was not written by this code at this seed")
+    if expected != dict(design):
+        raise ValueError("the plan was not written by this code")
     return geometry
 
 
@@ -677,10 +739,10 @@ def sized_magnitudes(sized: Mapping[str, Any]) -> dict[str, float]:
     ValueError
         If a power cell has no magnitude.
     """
-    missing = [c.name for c in POWER_CELLS if c.name not in sized.get("cells", {})]
+    missing = [c.name for c in CELLS["power"] if c.name not in sized.get("cells", {})]
     if missing:
         raise ValueError(f"the sizing lacks {missing}")
-    return {c.name: float(sized["cells"][c.name]["magnitude"]) for c in POWER_CELLS}
+    return {c.name: float(sized["cells"][c.name]["magnitude"]) for c in CELLS["power"]}
 
 
 def run_task(
@@ -711,11 +773,12 @@ def run_task(
             raise ValueError("a main task reads the sizing's magnitudes")
         magnitudes = sized_magnitudes(sized)
         sized_sha = design_digest(sized)
+        minimums = design.get("minimums")
         if task.part == "shared":
-            body = {"cells": run_shared(geometry, magnitudes, task.replicate)}
+            body = {"cells": run_shared(geometry, magnitudes, task.replicate, minimums=minimums)}
         else:
             cell = cal.Cell.parse(str(task.cell))
-            body = {"cells": run_missing(geometry, cell, task.replicate)}
+            body = {"cells": run_missing(geometry, cell, task.replicate, minimums=minimums)}
     return {
         "task": asdict(task),
         "design_sha256": design_digest(design),
@@ -728,21 +791,33 @@ def run_task(
 
 
 def read_records(
-    records: Path, design: Mapping[str, Any], part: str, sized: Mapping[str, Any] | None
+    records: Path,
+    design: Mapping[str, Any],
+    part: str,
+    sized: Mapping[str, Any] | None,
+    *,
+    complete: bool = True,
 ) -> tuple[list[dict[str, Any]], str]:
     """Return a part's records in table order and the one commit they name.
+
+    ``complete=False`` reads the tasks recorded so far and passes over the rest: §9.4's lock-in
+    run fixes a design's counts and records a stage at a time
+    (``scripts/study1_battery_lockin.py``). Every other check holds.
 
     Raises
     ------
     ValueError
-        If a task has no record, a record is off the table or ran under another design or
-        sizing, or the records name more than one commit.
+        If a task has no record (unless ``complete`` is false), a record is off the table or ran
+        under another design or sizing, or the records name more than one commit.
     """
     table = tasks(design, part)
     names = {t.name for t in table}
     missing = [t.name for t in table if not (records / f"{t.name}.json").exists()]
-    if missing:
+    if missing and complete:
         raise ValueError(f"{len(missing)} of {len(table)} tasks have no record: {missing[:5]}")
+    if missing:
+        absent = set(missing)
+        table = [t for t in table if t.name not in absent]
     strays = sorted(p.stem for p in records.glob("*.json") if p.stem not in names)
     if strays:
         raise ValueError(f"records off the task table: {strays[:5]}")
@@ -772,17 +847,18 @@ def compose(
 ) -> dict[str, Any]:
     """Compose the main records into every cell's rates and the two lines."""
     n_power, n_null = int(design["power_replicates"]), int(design["null_replicates"])
-    rows: dict[str, list[Mapping[str, Any]]] = {c.name: [] for c in ALL_CELLS}
+    every = (*CELLS["power"], *CELLS["null"])
+    rows: dict[str, list[Mapping[str, Any]]] = {c.name: [] for c in every}
     for doc in records:
         r = int(doc["task"]["replicate"])
         for name, row in doc["cells"].items():
             cell = cal.Cell.parse(name)
-            limit = n_null if cell in NULL_CELLS else n_power
+            limit = n_null if cell in CELLS["null"] else n_power
             if r < limit:
                 rows[name].append(row)
     tests = ("device_family", "population_density", "event_category", "timing_archive")
     cells: dict[str, Any] = {}
-    for cell in ALL_CELLS:
+    for cell in every:
         held = rows[cell.name]
         n = len(held)
         cells[cell.name] = {
@@ -801,7 +877,7 @@ def compose(
             else None,
         }
     power = {}
-    for cell in POWER_CELLS:
+    for cell in CELLS["power"]:
         test = OWN_TEST[cell.kind]
         rate = cells[cell.name]["consistent"][test]["rate"]
         power[cell.name] = {
@@ -811,7 +887,7 @@ def compose(
             "sizing": sized["cells"][cell.name]["status"],
         }
     nulls = {}
-    for cell in NULL_CELLS:
+    for cell in CELLS["null"]:
         asserted = cells[cell.name]["mechanism_asserted"]
         k, n = asserted["count"], asserted["n"]
         nulls[cell.name] = {
@@ -905,6 +981,7 @@ def main() -> int:
         read_design(design)
     except ValueError as refused:
         sys.exit(f"refused: {refused}")
+    configure(design)
     if args.step == "count":
         print(len(tasks(design, args.part)))
         return 0

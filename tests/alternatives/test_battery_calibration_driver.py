@@ -859,3 +859,279 @@ class TestTheLevelsAtTheCallSite:
             "event_category": "a0.0125e32",
             "timing_archive": "not_supported",
         }
+
+
+class TestAStepRunsAtItsPlansValues:
+    """§9.4's lock-in run reads c and §9.2's threshold from its plan, not the module's provisional
+    constants (scripts/study1_battery_lockin.py). Oracles: production's statistic at the plan's c
+    on the same replicate; the closed-form root √(threshold / k); and a record written through
+    ``main``'s task step, the real entry point."""
+
+    @pytest.fixture(autouse=True)
+    def _restore(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(bc, "RUN", dict(bc.RUN))
+        monkeypatch.setattr(bc, "N_BOOT", 200)
+
+    def test_a_plan_without_values_runs_at_the_constants(self) -> None:
+        bc.configure({})
+        assert bc.RUN == {"c_phi": bc.C_PHI, "threshold": bc.THRESHOLD, "seed": bc.SEED}
+
+    def test_every_draw_is_spread_from_the_plan_s_seed(self) -> None:
+        from gcpsig.config import RNG_SEED
+
+        g = _geometry(4)
+        bc.configure({"seed": RNG_SEED})
+        assert bc._seed(1, 2).entropy == [RNG_SEED, 1, 2]
+        lock = bc.simulate(g, 0, bc.Cell("null"), 0.0, 0, t_seconds=60)
+        bc.configure({})
+        design = bc.simulate(g, 0, bc.Cell("null"), 0.0, 0, t_seconds=60)
+        assert not np.array_equal(lock.network_events[0], design.network_events[0])
+
+    def test_the_network_statistic_is_production_s_at_the_plan_s_c(self) -> None:
+        from gcpsig.alternatives.stratified import stratum_mmd2
+
+        g = _geometry(40)
+        data = bc.simulate(g, 0, bc.Cell("family", "Orion"), 0.3, 0, t_seconds=60)
+        bc.configure({"c_phi": 2.0, "threshold": 1e-3})
+        got = bc.evaluate(data, g, (0, 1, 0))["network_mmd2"]
+        want = stratum_mmd2(bc.network_stratum(data), depth=bc.DEPTH, c_phi=2.0)
+        at_provisional = stratum_mmd2(bc.network_stratum(data), depth=bc.DEPTH, c_phi=bc.C_PHI)
+        assert got == want and want != at_provisional
+
+    def test_the_sizing_statistic_is_production_s_at_the_plan_s_c(self) -> None:
+        from gcpsig.alternatives.stratified import stratum_mmd2
+
+        g = _geometry(40)
+        data = bc.simulate(g, 0, bc.Cell("family", "Orion"), 0.3, 0, t_seconds=60)
+        bc.configure({"c_phi": 2.0})
+        cell = bc.Cell("family", "Orion")
+        headline = bc.target_statistic(data, g, cell, "headline")
+        stratum = next(s for s in bc.family_strata(data) if s.name == "Orion")
+        own = bc.target_statistic(data, g, cell, "stratum")
+        assert headline == stratum_mmd2(bc.network_stratum(data), depth=bc.DEPTH, c_phi=2.0)
+        assert own == stratum_mmd2(stratum, depth=bc.DEPTH, c_phi=2.0)
+        assert own != stratum_mmd2(stratum, depth=bc.DEPTH, c_phi=bc.C_PHI)
+
+    def test_a_stratum_s_own_test_a_reads_the_plan_s_c(self) -> None:
+        from gcpsig.alternatives.stratified import stratum_mmd2
+
+        g = _geometry(40)
+        data = bc.simulate(g, 0, bc.Cell("family", "Orion"), 0.3, 0, t_seconds=60)
+        stratum = next(s for s in bc.family_strata(data) if s.name == "Orion")
+        bc.configure({"c_phi": 2.0})
+        got = bc.target_test_a(stratum, 3, 99)
+        assert got["mmd2"] == pytest.approx(
+            stratum_mmd2(stratum, depth=bc.DEPTH, c_phi=2.0), rel=1e-12
+        )
+        assert got["mmd2"] != pytest.approx(
+            stratum_mmd2(stratum, depth=bc.DEPTH, c_phi=bc.C_PHI), rel=1e-6
+        )
+
+    def test_sizing_seeks_the_plan_s_threshold(self) -> None:
+        k = 0.04
+        bc.configure({"c_phi": 0.5, "threshold": 4e-4})
+        got = bc.size(lambda m: k * m * m, "family", tolerance=0.01)
+        assert got["magnitude"] == pytest.approx(math.sqrt(4e-4 / k), rel=0.01)
+
+    def test_main_s_task_step_runs_at_the_plan_s_c_and_its_records_say_so(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import json
+
+        g = _geometry(40)
+        plan = {
+            "geometries": [bc.geometry_to_json(g)],
+            "cells": ["null"],
+            "replicates": {"null": 1, "power": 1},
+            "block": 1,
+            "c_phi": 2.0,
+            "threshold": 1e-3,
+        }
+        (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        (tmp_path / "sized").mkdir()
+        seen: list[float] = []
+        real = bc.stratum_mmd2
+
+        def recording(stratum: Any, *, depth: int, c_phi: float) -> float:
+            seen.append(c_phi)
+            return float(real(stratum, depth=depth, c_phi=c_phi))
+
+        monkeypatch.setattr(bc, "stratum_mmd2", recording)
+        argv = ["x", "task", "--plan", str(tmp_path / "plan.json"), "--sized"]
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [*argv, str(tmp_path / "sized"), "--index", "0", "--out", str(tmp_path / "rec")],
+        )
+        bc.main()
+        (record,) = json.loads(next((tmp_path / "rec").glob("*.json")).read_text("utf-8"))
+        assert record["c_phi"] == 2.0 and seen and set(seen) == {2.0}
+
+
+#: A ladder step's minimums: every provisional one raised a step (amendment 2026-11-30, second entry).
+_RAISED: dict[str, int] = {
+    "eggs_per_family_per_event": 5,
+    "events_per_family": 40,
+    "events_per_egg": 40,
+    "contributing_eggs": 25,
+    "events_per_category": 40,
+}
+
+
+class TestALadderStepPlanRunsAtItsMinimums:
+    """Amendment 2026-11-30 (second entry): a ladder step re-reads the same replicates at raised
+    minimums. A plan naming minimums hands them to every task, and each record says what it ran
+    at; a plan without them hands none, as the design runs ran."""
+
+    def test_a_plan_without_minimums_gives_its_tasks_none(self) -> None:
+        plan = {
+            "geometries": [{"name": "a"}],
+            "cells": ["null"],
+            "replicates": {"null": 2, "power": 2},
+            "block": 1,
+        }
+        assert all("minimums" not in t for t in bc.tasks(plan))
+
+    def test_a_ladder_plan_s_tasks_run_at_its_minimums_through_main(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import json
+
+        monkeypatch.setattr(bc, "RUN", dict(bc.RUN))
+        monkeypatch.setattr(bc, "N_BOOT", 200)
+        g = _geometry(40)
+        plan = {
+            "geometries": [bc.geometry_to_json(g)],
+            "cells": ["null"],
+            "replicates": {"null": 1, "power": 1},
+            "block": 1,
+            "minimums": _RAISED,
+        }
+        assert [t["minimums"] for t in bc.tasks(plan)] == [_RAISED]
+        (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        (tmp_path / "sized").mkdir()
+        argv = ["x", "task", "--plan", str(tmp_path / "plan.json"), "--sized"]
+        argv += [str(tmp_path / "sized"), "--index", "0", "--out", str(tmp_path / "rec")]
+        monkeypatch.setattr(sys, "argv", argv)
+        bc.main()
+        (record,) = json.loads(next((tmp_path / "rec").glob("*.json")).read_text("utf-8"))
+        assert record["minimums"] == _RAISED
+
+
+class TestACellPerCategory:
+    """Amendment 2026-12-04: each of §6.9.3's categories is a power cell of its own. The two the
+    design runs did not have take seed slots after every cell they did, so no design-run draw
+    moves; oracle, each existing cell's slot as the list stood before."""
+
+    def test_no_existing_cell_s_seed_slot_moves(self) -> None:
+        before = [*(c.name for c in bc.cells()), *bc.NULL_MISSING_KINDS]
+        for cell in bc.cells():
+            assert bc.cell_slot(cell) == before.index(cell.name)
+        for kind in bc.NULL_MISSING_KINDS:
+            assert bc.cell_slot(bc.Cell(kind, rate=0.05)) == before.index(kind)
+
+    def test_the_other_categories_take_the_next_slots(self) -> None:
+        from gcpsig.alternatives import event_category as ec
+
+        others = [c for c in ec.CATEGORIES if c != "diffuse_onset"]
+        assert [c.stratum for c in bc.EXTRA_CATEGORY_CELLS] == others
+        n = len(bc.cells()) + len(bc.NULL_MISSING_KINDS)
+        assert [bc.cell_slot(c) for c in bc.EXTRA_CATEGORY_CELLS] == [n, n + 1]
+
+    def test_a_plan_s_other_category_cell_runs_through_main(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import json
+
+        monkeypatch.setattr(bc, "RUN", dict(bc.RUN))
+        monkeypatch.setattr(bc, "N_BOOT", 200)
+        g = _geometry(40)
+        cell = bc.EXTRA_CATEGORY_CELLS[0]
+        plan = {
+            "geometries": [bc.geometry_to_json(g)],
+            "cells": [cell.name],
+            "replicates": {"null": 1, "power": 1},
+            "block": 1,
+        }
+        sized = tmp_path / "sized"
+        sized.mkdir()
+        (sized / f"toy__{cell.name.replace(':', '-')}.json").write_text(
+            json.dumps({"geometry": "toy", "cell": cell.name, "status": "sized", "magnitude": 0.1}),
+            encoding="utf-8",
+        )
+        (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        argv = ["x", "task", "--plan", str(tmp_path / "plan.json"), "--sized", str(sized)]
+        monkeypatch.setattr(sys, "argv", [*argv, "--index", "0", "--out", str(tmp_path / "rec")])
+        bc.main()
+        (record,) = json.loads(next((tmp_path / "rec").glob("*.json")).read_text("utf-8"))
+        assert record["replicate"] == 0 and "skipped" not in record
+
+
+def test_the_plan_step_thins_and_splits_on_its_own_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """build_plan, its readers stood in: the rosters are thinned and the categories split on the
+    plan's seed, which the plan records, the design runs' own by default (§9.4's lock run names
+    RNG_SEED's)."""
+    import argparse
+    import types
+    from datetime import UTC, datetime
+
+    from gcpsig.alternatives import egghosts as eh
+
+    t = datetime(2005, 6, 1, tzinfo=UTC)
+    period = types.SimpleNamespace(egg_id=7, covers=lambda when: True)
+    windows = [types.SimpleNamespace(event_id=1, t_start=t)]
+    monkeypatch.setattr(eh, "load_mapping", lambda path: types.SimpleNamespace(snapshot_sha256="s"))
+    monkeypatch.setattr(eh, "snapshot_sha256", lambda path: "s")
+    monkeypatch.setattr(eh, "parse_markers", lambda text: [])
+    monkeypatch.setattr(eh, "build_periods", lambda markers, mapping: [period])
+    monkeypatch.setattr(eh, "family_of", lambda periods: lambda g, when: "Orion")
+    monkeypatch.setattr(eh, "site_of", lambda periods: lambda g, when: None)
+    import gcpsig.acquisition.registry as registry
+    import gcpsig.eventset.plan as eplan
+
+    monkeypatch.setattr(registry, "load_event_registry", lambda path: None)
+    monkeypatch.setattr(
+        eplan,
+        "plan_event_windows",
+        lambda reg: types.SimpleNamespace(of=lambda s, duration: windows),
+    )
+
+    class _Raster:
+        def __enter__(self) -> _Raster:
+            return self
+
+        def __exit__(self, *a: Any) -> None:
+            return None
+
+    monkeypatch.setitem(sys.modules, "rasterio", types.SimpleNamespace(open=lambda p: _Raster()))
+    seen: dict[str, list[int]] = {"thin": [], "split": []}
+    real_thin, real_split = bc.thin_rosters, bc.assign_categories
+
+    def thin(rosters: Any, years: Any, sizes: Any, seed: int) -> Any:
+        seen["thin"].append(seed)
+        return real_thin(rosters, years, sizes, seed)
+
+    def split(ids: Any, seed: int) -> Any:
+        seen["split"].append(seed)
+        return real_split(ids, seed)
+
+    monkeypatch.setattr(bc, "thin_rosters", thin)
+    monkeypatch.setattr(bc, "assign_categories", split)
+    snapshot = tmp_path / "snapshot.txt"
+    snapshot.write_text("", encoding="utf-8")
+    common = {
+        "registry": tmp_path / "r",
+        "snapshot": snapshot,
+        "raster": tmp_path / "g",
+        "network_size": "",
+        "null_replicates": 250,
+        "power_replicates": 400,
+        "block": 10,
+    }
+    plan = bc.build_plan(argparse.Namespace(**common, seed=12345))
+    assert plan["seed"] == 12345
+    assert seen == {"thin": [12345 + 7], "split": [12345 + 11] * 3}
+    default = bc.build_plan(argparse.Namespace(**common))
+    assert default["seed"] == bc.SEED
