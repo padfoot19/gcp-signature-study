@@ -14115,14 +14115,12 @@ commitments:
       2026-12-05); the diagnostic stays unwired until it exists and a caller reads it.
       KEY BUILT 2026-12-05 (the s1-fold-2015 session, branch s1-aw-key): configs/registered.yaml's
       day_of_year.fixed_date_unit (gcpsig.registered.DayOfYear; REGISTERED_KEYS' row, clause §6.6),
-      written by registered_writer and held finite and > 0 by the loader. The writer writes
-      gcpsig.controls.phase4_fields.A_W, the design measurements' unit, and does not re-derive it
-      from controls.anchor's Z0 as the decision above words it. The value is the same today,
-      0.334·√(2/900), and a test holds it equal to scripts/study1_phase4_targeted_power.py's A_W,
-      evaluated from its source. The difference is what an amendment of Z0 would do: Appendix A's
-      §6.8.5 row fixes A_W "at 0.334, not §6.8.7's Z₀" (amendment 2026-10-22, second entry), so an
-      anchor-derived unit would leave the design measurements' units, which §6.6 reports in, and
-      this one would not. Raised with the owner the same day. The caller is still unwired.
+      written by registered_writer from gcpsig.controls.phase4_fields.A_W, the design
+      measurements' unit, and held finite and > 0 by the loader. A test holds it equal to
+      scripts/study1_phase4_targeted_power.py's A_W, evaluated from its source. The decision first
+      read "from controls.anchor's Z0"; the build found Appendix A's §6.8.5 row, which keeps the
+      unit at 0.334 under an amendment of Z0, and the decision was corrected to it (main 5be2bdd).
+      The caller is still unwired.
 
   - id: s1-phase4-enrichment-control
     study: 1
