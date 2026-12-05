@@ -34,6 +34,7 @@ from typing import Any
 import pytest
 
 from gcpsig.acquisition.phase1_run import Phase1HoldError
+from gcpsig.controls.era_freeze import EraDecision
 from gcpsig.supervised.phase3.driver import admit_archive_run
 from tests.acquisition.phase1_days import HEAD, write_phase1_verdict
 from tests.test_registered import _document, _written
@@ -90,10 +91,20 @@ class Run:
         ]
 
 
+#: What the era check's hold hands a released run, stood in here: the era hold, which a real run
+#: meets after the Phase-1 hold, has its own tests (``test_era_hold.py``).
+ERA_RELEASED = EraDecision(adopted=False, epochs=None, record={"stood_in": True})
+
+
 @pytest.fixture
 def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Run:
-    """A dry run's registered values, a releasing verdict at ``HEAD``, and the archive stubbed."""
+    """A dry run's registered values, a releasing verdict at ``HEAD``, and the archive stubbed.
+
+    The era check's hold, which a real run passes after this one, is stood in as released.
+    """
     monkeypatch.setattr(drv, "start_state", lambda _driver: HEAD)
+    monkeypatch.setattr(drv, "committed_freeze", lambda _repo: b"")
+    monkeypatch.setattr(drv, "admit_era_verdict", lambda *_a, **_k: ERA_RELEASED)
     monkeypatch.setattr(drv, "load_event_registry", lambda _path: SimpleNamespace())
     monkeypatch.setattr(drv, "build_archive_index", _reached)
     # The registry file the run hashes for its record; the parse is stubbed above.
@@ -234,6 +245,7 @@ class TestTheRecordNamesTheVerdict:
             == hashlib.sha256(setup.verdict.read_bytes()).hexdigest()
         )
         assert body["phase1_verdict"]["git_commit"] == HEAD
+        assert body["era_check"] == ERA_RELEASED.record
         # The registry the run read, by the sha256 of its bytes (§4.1's pin is a file's sha256).
         registry = setup.tmp / "registry.html"
         assert body["registry"] == {
@@ -243,6 +255,7 @@ class TestTheRecordNamesTheVerdict:
         written.clear()
         assert drv.main(setup.argv("record", kind="--synthetic-stand-in")) == 0
         assert written[0]["synthetic_stand_in"] is True and written[0]["phase1_verdict"] is None
+        assert written[0]["era_check"] is None
 
 
 # ------------------------------------------------------------------------------------ the job file
@@ -318,34 +331,48 @@ def pinned(tmp_path: Path) -> PinnedJob:
 class TestTheJob:
     @pytest.mark.parametrize("step", STEPS)
     def test_a_real_run_passes_the_verdict(self, pinned: PinnedJob, step: str) -> None:
-        code, calls = pinned.run(STEP=step, KIND="real", PHASE1_VERDICT="/p1.json")
+        code, calls = pinned.run(
+            STEP=step, KIND="real", PHASE1_VERDICT="/p1.json", ERA_VERDICT="/era.json"
+        )
         assert code == 0 and len(calls) == 1 and calls[0][1] == step
         assert "--real" in calls[0] and "--synthetic-stand-in" not in calls[0]
         assert calls[0][calls[0].index("--phase1-verdict") + 1] == "/p1.json"
+        assert calls[0][calls[0].index("--era-verdict") + 1] == "/era.json"
 
     @pytest.mark.parametrize("step", STEPS)
-    def test_a_real_run_without_a_verdict_runs_nothing(self, pinned: PinnedJob, step: str) -> None:
+    @pytest.mark.parametrize("missing", ["PHASE1_VERDICT", "ERA_VERDICT"])
+    def test_a_real_run_without_a_verdict_runs_nothing(
+        self, pinned: PinnedJob, step: str, missing: str
+    ) -> None:
         """Unset, and set but empty: `set -u` passes the second, and the job's own check refuses
-        it."""
-        code, calls = pinned.run(STEP=step, KIND="real")
+        it. Each of the two holds' verdicts, the other given."""
+        given = {"PHASE1_VERDICT": "/p1.json", "ERA_VERDICT": "/era.json"}
+        del given[missing]
+        code, calls = pinned.run(STEP=step, KIND="real", **given)
         assert code != 0 and calls == []
-        code, calls = pinned.run(STEP=step, KIND="real", PHASE1_VERDICT="")
+        code, calls = pinned.run(STEP=step, KIND="real", **given, **{missing: ""})
         assert code != 0 and calls == []
 
     @pytest.mark.parametrize("step", STEPS)
     def test_a_real_run_reads_ks_file_only(self, pinned: PinnedJob, step: str) -> None:
         code, calls = pinned.run(
-            STEP=step, KIND="real", PHASE1_VERDICT="/p1.json", REGISTERED="/scratch.yaml"
+            STEP=step,
+            KIND="real",
+            PHASE1_VERDICT="/p1.json",
+            ERA_VERDICT="/era.json",
+            REGISTERED="/scratch.yaml",
         )
         assert code != 0 and calls == []
 
     @pytest.mark.parametrize("step", STEPS)
-    def test_a_dry_run_passes_no_verdict(self, pinned: PinnedJob, step: str) -> None:
+    @pytest.mark.parametrize("given", ["PHASE1_VERDICT", "ERA_VERDICT"])
+    def test_a_dry_run_passes_no_verdict(self, pinned: PinnedJob, step: str, given: str) -> None:
         code, calls = pinned.run(STEP=step, KIND="dry", REGISTERED="/scratch.yaml")
         assert code == 0 and "--synthetic-stand-in" in calls[0]
         assert "--real" not in calls[0] and "--phase1-verdict" not in calls[0]
+        assert "--era-verdict" not in calls[0]
         code, calls = pinned.run(
-            STEP=step, KIND="dry", REGISTERED="/scratch2.yaml", PHASE1_VERDICT="/p1.json"
+            STEP=step, KIND="dry", REGISTERED="/scratch2.yaml", **{given: "/v.json"}
         )
         assert code != 0 and len(calls) == 1  # the earlier call only
 

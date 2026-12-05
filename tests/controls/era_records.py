@@ -1,0 +1,186 @@
+"""An era freeze and an era-check verdict, written here for the tests of the era check's hold.
+
+:func:`freeze_bytes` builds a freeze through :func:`gcpsig.controls.era_freeze.freeze_record` on a
+hand-made calendar and merge plan, with stand-in hashes; :func:`write_era_verdict` writes the
+verdict the driver's ``compose`` writes (:class:`gcpsig.controls.era_freeze.EraCheckRun` through
+:func:`gcpsig.controls.runners._verdict.write_verdict`), its decision computed by
+:func:`gcpsig.controls.runners.era_check.era_check_verdict` from p-values chosen here: an even grid
+for an epoch that passes, and every p at 1/(B + 1) for one that fails.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+
+from gcpsig.acquisition.registry import EventRecord, EventRegistry
+from gcpsig.controls import era_freeze as ef
+from gcpsig.controls.runners._verdict import write_verdict
+from gcpsig.controls.runners.era_check import (
+    ERA_CHECK_ID,
+    ERA_CHECK_REPLICATE_FLOOR,
+    MergedEpoch,
+    era_check_verdict,
+)
+from gcpsig.eventset.epochs import TIE_RULE, EpochCut, RosterEpochs
+from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells
+from gcpsig.mmd.permutation import B_PREREG
+
+CALENDAR = RosterEpochs(
+    labels=("e00", "e01", "e02"),
+    starts=(date(2000, 1, 1), date(2005, 1, 1), date(2010, 1, 1)),
+    last_day=date(2015, 12, 31),
+)
+PLAN = (MergedEpoch(("e00",), 5), MergedEpoch(("e01", "e02"), 6))
+EPOCH_COUNT = 3
+FROZEN_AT = "f" * 40
+
+
+def freeze_doc(
+    *,
+    kind: str = ef.REAL,
+    parquet: Mapping[str, str] | None = None,
+    plan: Sequence[MergedEpoch] = PLAN,
+    calendar: RosterEpochs = CALENDAR,
+) -> dict[str, object]:
+    """A freeze record of ``plan`` over ``calendar``, its inputs' hashes stood in."""
+    cut = EpochCut(
+        first_day=calendar.first_day,
+        last_day=calendar.last_day,
+        starts=calendar.starts,
+        disagreement=17,
+        optimum_unique=True,
+        tie_rule=TIE_RULE,
+        days_with_file=5_000,
+    )
+    doc: dict[str, object] = ef.freeze_record(
+        kind=kind,
+        git_commit=FROZEN_AT,
+        lock_state=None,
+        rosters={"rosters_sha256": "0" * 64, "inputs": {"fetch_manifest_sha256": "1" * 64}},
+        cut=cut,
+        calendar=calendar,
+        event_counts={"e00": 5, "e01": 3, "e02": 3},
+        plan=plan,
+        smallest={m.label: 30 for m in plan},
+        placements={
+            m.label: {"replicates": 200, "git_commit": FROZEN_AT, "sha256": "2" * 64} for m in plan
+        },
+        inputs={
+            "registered": None,
+            "registry_sha256": "3" * 64,
+            "clean_record": None,
+            "parquet_sha256": dict(parquet or {}),
+        },
+    )
+    return doc
+
+
+def freeze_bytes(**kw: object) -> bytes:
+    """The freeze's bytes as committed."""
+    data: bytes = ef.freeze_bytes(freeze_doc(**kw))  # type: ignore[arg-type]
+    return data
+
+
+def passing_p(n: int) -> list[float]:
+    """An even grid on (0, 1): uniform by K-S, and n/20 of them at or below 0.05."""
+    return [(i + 0.5) / n for i in range(n)]
+
+
+def era_p_values(
+    plan: Sequence[MergedEpoch], *, failing: Sequence[str] = (), n: int = ERA_CHECK_REPLICATE_FLOOR
+) -> dict[str, list[float]]:
+    """Each plan epoch's p-values: :func:`passing_p`, or all at 1/(B + 1) for ``failing``."""
+    return {
+        m.label: [1.0 / (B_PREREG + 1)] * n if m.label in failing else passing_p(n) for m in plan
+    }
+
+
+def write_era_verdict(
+    path: Path,
+    freeze_data: bytes,
+    *,
+    git_commit: str,
+    kind: str = ef.REAL,
+    failing: Sequence[str] = (),
+    c_phi: float = 0.5,
+    p_values: Mapping[str, Sequence[float]] | None = None,
+    exploratory_reason: str | None = None,
+) -> Path:
+    """Write the verdict the driver's ``compose`` writes, on the freeze ``freeze_data``."""
+    freeze = ef.read_freeze(freeze_data)
+    check = era_check_verdict(
+        p_values if p_values is not None else era_p_values(freeze.plan, failing=failing),
+        plan=freeze.plan,
+        c_phi=c_phi,
+        exploratory_reason=exploratory_reason,
+    )
+    result = ef.EraCheckRun(
+        kind=kind,
+        freeze_sha256=freeze.sha256,
+        check=check,
+        audit={},
+        merged_epoch_count=len(freeze.plan),
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_verdict(
+        result,
+        path,
+        control_id=ERA_CHECK_ID,
+        git_commit=git_commit,
+        timestamp=datetime(2026, 12, 6, tzinfo=UTC),
+        manifest={},
+    )
+    return path
+
+
+# --------------------------------------------------------------------- a small main set, by hand
+
+#: The span of the small main set the placement and driver tests run on.
+SMALL_FIRST, SMALL_LAST = date(2001, 1, 1), date(2001, 6, 30)
+
+
+def _event(i: int, start: datetime, hours: int = 1) -> EventRecord:
+    return EventRecord(
+        id=i,
+        asterisk=False,
+        description=f"e{i}",
+        windows=((start, start + timedelta(hours=hours, seconds=-1)),),
+        resolution="1-sec",
+        recipe="Stouffer Z Meanshift",
+        statistic="Chisquare 600 df weight",
+        include_status="accepted",
+        include_note=None,
+        include_hedged=False,
+        is_excluded=False,
+    )
+
+
+def small_registry() -> EventRegistry:
+    """Eight one-hour main-set events, four a quarter, at varied times of day."""
+    starts = [
+        datetime(2001, 1, 20, 3, tzinfo=UTC),
+        datetime(2001, 2, 7, 11, tzinfo=UTC),
+        datetime(2001, 2, 25, 18, tzinfo=UTC),
+        datetime(2001, 3, 14, 7, tzinfo=UTC),
+        datetime(2001, 4, 22, 1, tzinfo=UTC),
+        datetime(2001, 5, 9, 14, tzinfo=UTC),
+        datetime(2001, 5, 30, 20, tzinfo=UTC),
+        datetime(2001, 6, 12, 9, tzinfo=UTC),
+    ]
+    return EventRegistry(events=tuple(_event(i + 1, s) for i, s in enumerate(starts)))
+
+
+def full_index(first: date = SMALL_FIRST, last: date = SMALL_LAST) -> ArchiveIndex:
+    """Every cell valid for five eggs, every day of the span."""
+    packed = np.packbits(np.ones((5, DAY_SECONDS), dtype=bool), axis=1)
+    days = {
+        first + timedelta(days=k): DayCells(
+            day=first + timedelta(days=k), egg_ids=(1, 2, 3, 4, 5), packed=packed
+        )
+        for k in range((last - first).days + 1)
+    }
+    return ArchiveIndex(first_day=first, last_day=last, days=days)

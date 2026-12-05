@@ -1433,10 +1433,12 @@ def config_path(tmp_path: Path) -> Path:
 #: the gate's after-K reading can be driven end to end. §7.6's cells' Test B readings were stood in
 #: too until 2026-11-29, and §9.2's period floors until 2026-11-30; both are read from the fixture's
 #: own verdicts now.
-#: The producers K's writer has not built, each with its stand-in value. Empty since 2026-12-05,
+#: The producers K's writer has not built, each with its stand-in value. Empty from 2026-12-05,
 #: when §9.4's battery keys were read from its lock-in verdict, which the all-pass directory holds
-#: at the values these stand-ins gave (``battery_records``); kept for any producer added unbuilt.
-STAND_INS: dict[str, Any] = {}
+#: at the values these stand-ins gave (``battery_records``), to 2026-12-06, when §9.5's E joined the
+#: schema with its producer unbuilt (``s1-era-epoch-count-calibration``). E's stand-in is a value
+#: on §9.5's grid, chosen for no reason but that.
+STAND_INS: dict[str, Any] = {"era_check.epoch_count": 5}
 
 
 def stand_in_unbuilt_producers(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -6737,11 +6739,12 @@ class TestTheRegisteredValues:
         assert [m.key for m in verdict.registered_mismatches] == ["effect_threshold"]
 
     def test_with_the_real_producers_the_battery_keys_are_its_verdict_s(
-        self, verdict_dir: Path, tmp_path: Path
+        self, verdict_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Every producer is built since 2026-12-05: K written from the all-pass directory passes
-        the gate, and once §9.4's battery verdict says otherwise, the gate names exactly the key
-        that moved."""
+        """Every producer but §9.5's E is built (E's since 2026-12-06 is stood in, and the battery's
+        are the real ones): K written from the all-pass directory passes the gate, and once §9.4's
+        battery verdict says otherwise, the gate names exactly the key that moved."""
+        stand_in_unbuilt_producers(monkeypatch)
         registered, record = _k_files(verdict_dir, tmp_path)
         verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
         assert verdict.registered_mismatches == () and verdict.lock_in_permitted

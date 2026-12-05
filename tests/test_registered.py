@@ -153,9 +153,19 @@ class TestTheTableAgainstThePreRegistration:
         """§7.6's directional cells left this set on 2026-11-29, when their lock-in verdict was
         built (s1-test-b-trigger-cells-lock-in), §9.2's period floors on 2026-11-30
         (s1-period-rule-floors), and §9.4's battery on 2026-12-05 (s1-battery-power-calibration,
-        s1-battery-joint-fp-fallback): none is left."""
+        s1-battery-joint-fp-fallback). §9.5's E joined it on 2026-12-06, its key added with its
+        calibration unbuilt (amendment 2026-12-05, second entry)."""
         unbuilt = [k.producer for k in REGISTERED_KEYS if "not built" in k.producer]
-        assert {m for p in unbuilt for m in re.findall(r"s1-[a-z0-9-]+", p)} == set()
+        assert {m for p in unbuilt for m in re.findall(r"s1-[a-z0-9-]+", p)} == {
+            "s1-era-epoch-count-calibration"
+        }
+
+    def test_e_is_held_to_section_9_5_s_grid(self, tmp_path: Path) -> None:
+        """Oracle: §9.5, "E ∈ {1, 2, …, 10}": both ends load, each read back as written."""
+        for e in (1, 10):
+            document = _document()
+            document["era_check"]["epoch_count"] = e
+            assert load_registered(_written(document, tmp_path)).era_check.epoch_count == e
 
 
 class TestTheConstantsTypedHere:
@@ -248,6 +258,7 @@ def _document() -> dict[str, Any]:
         },
         "geometry": {"n_cal": 30, "m_events": 465},
         "day_of_year": {"fixed_date_unit": 1.5745e-2},
+        "era_check": {"epoch_count": 5},
     }
 
 
@@ -402,6 +413,11 @@ _REFUSED: list[tuple[str, Any]] = [
     ("day_of_year.fixed_date_unit", 0.0),
     ("day_of_year.fixed_date_unit", -1.5745e-2),
     ("day_of_year.fixed_date_unit", "1.5745e-2"),
+    ("era_check.epoch_count", 0),
+    ("era_check.epoch_count", 11),
+    ("era_check.epoch_count", 5.0),
+    ("era_check.epoch_count", True),
+    ("era_check.epoch_count", "5"),
     ("registration_commit", _R[:12]),
     ("registration_commit", _R.upper()),
 ]

@@ -1,0 +1,798 @@
+r"""§7.8-D2's era freeze and the era check's real-archive replicates.
+
+Amendment 2026-12-05 (second entry) fixes how the era check's epochs are frozen and how its
+pseudo-events are drawn. This module is that construction, read from metadata alone:
+
+1. **The header rosters and the cut** (:func:`read_header_rosters`, :func:`cut_main_set`). Each
+   main-set day's roster is the eggs its daily file's type-12 header lists, less §4.2's removals
+   (:mod:`gcpsig.acquisition.header_roster`). A day with no file has none and counts nothing. The
+   days are cut into E epochs at least disagreement (:func:`gcpsig.eventset.epochs.cut_epochs`), E
+   read from ``configs/registered.yaml`` (§9.5).
+2. **The placements** (:func:`draw_group_placement`). Each candidate epoch's 200 pseudo-event
+   sets are §6.8.2's construction (:func:`gcpsig.controls.runners.shuffled_event.draw_placement`):
+   each of the epoch's registered events moved by whole days within the epoch's span, matched by
+   §4.5 on the whole main set (the pool span), and drawn again where either of its draws finds no
+   baseline. They read the cleaned archive's valid-cell index for null-ness alone (amendment
+   2026-10-01, fifth entry) and no trial value.
+3. **The merge plan** (:func:`merge_plan`). D2's merge rule (:func:`gcpsig.controls.runners.
+   era_check.merge_small_epochs`), its baseline floors read from those placements: an epoch is
+   tested alone when every one of its 200 sets has at least two matched baselines and 45 distinct
+   labelings. The rule may ask about a merged epoch the placements do not yet hold; the freeze then
+   names it (:func:`pending_groups`) and its placements are drawn next.
+4. **The freeze record** (:func:`freeze_record`), written with its inputs' hashes: the fetch
+   manifest and each header file, the error list, E's file, the registry, the cleaned archive's
+   parquet, and each placement group's records. It is committed (:data:`FREEZE_REL`) before Phase 1
+   computes any statistic of a trial value and before any window feature is built.
+
+Then, from the committed freeze, each replicate's features are built (:func:`epoch_replicate`)
+and scored by Test A (:func:`gcpsig.controls.runners.era_check.epoch_replicate_p`), and the
+verdict is composed (:func:`gcpsig.controls.runners.era_check.era_check_verdict`). Phase 3 reads
+it (:func:`admit_era_verdict`) and applies the era-augmented match when it adopts it.
+
+**A registered event's epoch** is the epoch holding its headline T-window's first second
+(:data:`gcpsig.eventset.epochs.WINDOW_EPOCH_RULE`): the main set's planned T = 900 s windows
+(:func:`gcpsig.eventset.plan.plan_event_windows`), which is the set §6.8.2's placement moves. An
+event the archive does not admit is still counted, as §6.8.2 counts it: its pseudo-event is
+redrawn until admitted. OPEN for the owner (Phase 3's admitted set is the alternative).
+
+References
+----------
+- ``docs/pre_registration.md`` §4.5, §6.8.2, §7.8-D2, §9.5, as amended 2026-12-05 (second entry).
+- ``docs/amendments.md`` 2026-10-01 (fourth, fifth and seventh entries), 2026-11-29 (tenth entry).
+- ``docs/phase3_diagnostics.md`` 2026-11-14: §4.5's match, about 50 s a window on the archive.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any, Final
+
+import numpy as np
+
+import gcpsig.controls.runners.shuffled_event as se
+from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
+from gcpsig.acquisition.clean import _load_rotten_egg_spec
+from gcpsig.acquisition.header_roster import day_roster, read_header_roster
+from gcpsig.acquisition.phase1_run import (
+    CLEAN_ARMS,
+    FETCH_MANIFEST,
+    _day_file,
+    _parquet_digests,
+    _sha256,
+    completeness_report,
+    read_manifest,
+)
+from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.runners.era_check import (
+    ERA_CHECK_ID,
+    ERA_CHECK_REPLICATE_FLOOR,
+    MIN_EPOCH_EVENTS,
+    EpochReplicate,
+    EraCheckResult,
+    MergedEpoch,
+    era_check_verdict,
+    merge_small_epochs,
+)
+from gcpsig.eventset.epochs import (
+    MERGED_SEPARATOR,
+    WINDOW_EPOCH_RULE,
+    DayRoster,
+    EpochCut,
+    RosterEpochs,
+    cut_epochs,
+    day_span,
+)
+from gcpsig.eventset.index import ArchiveIndex
+from gcpsig.eventset.matching import MatchedWindow
+from gcpsig.eventset.plan import LOCKED_DURATIONS, PlannedWindow, plan_event_windows
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.supervised.phase3.features import WindowSource, contrast_features
+from gcpsig.supervised.phase3.run import HEADLINE_DEPTH, HEADLINE_T
+
+#: Where the freeze is committed, relative to the repository's root.
+FREEZE_REL: Final[str] = "configs/era_freeze.json"
+#: The freeze record's form.
+FREEZE_SCHEMA: Final[int] = 1
+#: Pseudo-event sets an epoch is tested on: §6.8.1/§6.8.2's floor, which D2 applies per epoch.
+PLACEMENTS_PER_EPOCH: Final[int] = ERA_CHECK_REPLICATE_FLOOR
+#: The placements' seed stream, apart from every other that starts at ``RNG_SEED`` (§6.8.2's lock-in
+#: run is 6_821, Phase 3's matching 7_201, the era check's Test-A salt 7_821).
+ERA_PLACEMENT_STREAM: Final[int] = 7_823
+#: The §4.2 list a whole day's removal is read from: the primary arm's, GCP's published list.
+ERROR_LIST: Final[Path] = CLEAN_ARMS["primary"]
+
+REAL, STAND_IN = "real", "synthetic_stand_in"
+
+
+class EraCheckHoldError(RuntimeError):
+    """A real Phase-3 run without a valid era verdict: the run is held (§7.8-D2, §10)."""
+
+
+class PendingGroupsError(LookupError):
+    """The merge rule asked about epochs whose placements are not yet drawn."""
+
+    def __init__(self, groups: tuple[tuple[str, ...], ...]) -> None:
+        super().__init__(f"placements owed for {[MERGED_SEPARATOR.join(g) for g in groups]}")
+        self.groups = groups
+
+
+def _digest(doc: Any) -> str:
+    return hashlib.sha256(json.dumps(doc, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+# --------------------------------------------------------------------------------------- rosters
+
+
+@dataclass(frozen=True)
+class HeaderRosters:
+    """Each day's header roster over a span, with the inputs it was read from."""
+
+    first_day: date
+    last_day: date
+    #: One per day of the span: the roster, or ``None`` for a day with no file.
+    rosters: tuple[DayRoster, ...]
+    #: The inputs' hashes: the fetch manifest, the header files, the error list.
+    inputs: dict[str, Any]
+
+    def as_record(self) -> dict[str, Any]:
+        """Return the rosters as ``rosters.json`` holds them, with their own digest."""
+        table = [None if r is None else sorted(r) for r in self.rosters]
+        return {
+            "first_day": self.first_day.isoformat(),
+            "last_day": self.last_day.isoformat(),
+            "rosters": table,
+            "inputs": self.inputs,
+            "rosters_sha256": _digest(table),
+        }
+
+
+def read_header_rosters(
+    raw_dir: Path | str, *, first_day: date, last_day: date, error_list: Path = ERROR_LIST
+) -> HeaderRosters:
+    """Read every day's header roster over a span from the fetch, checking each file first.
+
+    A fetched day's file is checked against the manifest's sha256, then its header alone is read
+    (:func:`gcpsig.acquisition.header_roster.read_header_roster`). A day the archive does not hold
+    (one of the measured gaps the cleaning passes, :func:`gcpsig.acquisition.phase1_run.
+    completeness_report`) has no roster.
+
+    Raises
+    ------
+    ValueError
+        If a day of the span is unrequested, failed or absent other than as the archive's measured
+        gaps, a file's sha256 is not the manifest's, or a header is malformed.
+    """
+    raw = Path(raw_dir)
+    days = day_span(first_day, last_day)
+    report = completeness_report(raw, "main")
+    blocking = [
+        m
+        for m in report["missing"]
+        if not m["passable"] and first_day <= date.fromisoformat(m["day"]) <= last_day
+    ]
+    if blocking:
+        shown = ", ".join(f"{m['day']} ({m['status']})" for m in blocking[:10])
+        raise ValueError(f"the fetch does not hold the span's headers: {shown}")
+    manifest = read_manifest(raw)
+    periods = _load_rotten_egg_spec(error_list)
+    rosters: list[DayRoster] = []
+    raw_sha: dict[str, str] = {}
+    for day in days:
+        rec = manifest.get(day)
+        if rec is None or rec.status != "fetched" or rec.sha256 is None:
+            rosters.append(None)
+            continue
+        path = _day_file(raw, day)
+        if _sha256(path) != rec.sha256:
+            raise ValueError(f"{path.name}: its sha256 is not the fetch manifest's")
+        raw_sha[day.isoformat()] = rec.sha256
+        rosters.append(day_roster(read_header_roster(path), day, periods=periods))
+    inputs = {
+        "fetch_manifest_sha256": _sha256(raw / FETCH_MANIFEST),
+        "header_files_sha256": _digest(raw_sha),
+        "days_with_file": len(raw_sha),
+        "days_without_file": [
+            d.isoformat() for d, r in zip(days, rosters, strict=True) if r is None
+        ],
+        "error_list": {"path": str(error_list), "sha256": _sha256(Path(error_list))},
+        "unsynchronised_eggs": sorted(UNSYNCHRONISED_EGGS),
+    }
+    return HeaderRosters(first_day, last_day, tuple(rosters), inputs)
+
+
+def rosters_from_record(doc: Mapping[str, Any]) -> HeaderRosters:
+    """Return the rosters :meth:`HeaderRosters.as_record` wrote, checking their digest.
+
+    Raises
+    ------
+    ValueError
+        If the table is not the one its digest names.
+    """
+    table = doc["rosters"]
+    if _digest(table) != doc.get("rosters_sha256"):
+        raise ValueError("the roster table is not the one its digest names")
+    return HeaderRosters(
+        first_day=date.fromisoformat(doc["first_day"]),
+        last_day=date.fromisoformat(doc["last_day"]),
+        rosters=tuple(None if r is None else frozenset(int(e) for e in r) for r in table),
+        inputs=dict(doc["inputs"]),
+    )
+
+
+def cut_main_set(rosters: HeaderRosters, n_epochs: int) -> EpochCut:
+    """Cut the span's days into ``n_epochs`` epochs at least disagreement (§7.8-D2)."""
+    return cut_epochs(rosters.rosters, first_day=rosters.first_day, n_epochs=n_epochs)
+
+
+# ---------------------------------------------------------------------------------------- events
+
+
+def main_set_plan(registry: EventRegistry) -> list[PlannedWindow]:
+    """Return the main set's planned events at the headline T, in registry order (§4.3, §5.3)."""
+    return list(plan_event_windows(registry, durations=LOCKED_DURATIONS).of("main", HEADLINE_T))
+
+
+def events_by_epoch(
+    planned: Sequence[PlannedWindow], calendar: RosterEpochs
+) -> dict[str, list[PlannedWindow]]:
+    """Return each epoch's registered events: the planned T-windows whose first second it holds.
+
+    Raises
+    ------
+    ValueError
+        If a planned window starts outside the calendar's span.
+    """
+    out: dict[str, list[PlannedWindow]] = {label: [] for label in calendar.labels}
+    for window in planned:
+        out[calendar.labels[calendar.index_of(window.t_start, rule=WINDOW_EPOCH_RULE)]].append(
+            window
+        )
+    return out
+
+
+def group_label(members: Sequence[str]) -> str:
+    """Return a group of consecutive epochs' label, as :class:`MergedEpoch` joins it."""
+    return MERGED_SEPARATOR.join(members)
+
+
+def group_span(calendar: RosterEpochs, members: Sequence[str]) -> tuple[date, date]:
+    """Return the first and last day of consecutive epochs taken together.
+
+    Raises
+    ------
+    ValueError
+        If the members are not consecutive epochs of the calendar, in order.
+    """
+    positions = [calendar.labels.index(m) for m in members]
+    if not positions or positions != list(range(positions[0], positions[0] + len(positions))):
+        raise ValueError(f"{list(members)} are not consecutive epochs of {calendar.labels}")
+    return calendar.span(members[0])[0], calendar.span(members[-1])[1]
+
+
+def group_events(
+    planned: Sequence[PlannedWindow], calendar: RosterEpochs, members: Sequence[str]
+) -> list[PlannedWindow]:
+    """Return the registered events of consecutive epochs, in the plan's registry order."""
+    first, last = group_span(calendar, members)
+    return [w for w in planned if first <= w.t_start.date() <= last]
+
+
+# ------------------------------------------------------------------------------------ placements
+
+
+def placement_seed(label: str, replicate: int) -> np.random.SeedSequence:
+    """Return the seed of a group's placement: the stream, the group's label and the replicate."""
+    key = int.from_bytes(hashlib.blake2b(label.encode(), digest_size=4).digest(), "big")
+    return np.random.SeedSequence(RNG_SEED, spawn_key=(ERA_PLACEMENT_STREAM, key, int(replicate)))
+
+
+def draw_group_placement(
+    registry: EventRegistry,
+    planned: Sequence[PlannedWindow],
+    calendar: RosterEpochs,
+    members: Sequence[str],
+    *,
+    index: ArchiveIndex,
+    pool: tuple[date, date],
+    replicate: int,
+) -> se.Placement:
+    """Draw one pseudo-event set of a group of epochs: §6.8.2's placement, dates in the group.
+
+    Each registered event of the group (:func:`group_events`) is moved by whole days within the
+    group's span; its §4.5 baselines are drawn from ``pool``, the whole main set; an event with no
+    baseline in either draw is drawn again (amendment 2026-12-05, second entry).
+    """
+    first, last = group_span(calendar, members)
+    return se.draw_placement(
+        registry,
+        group_events(planned, calendar, members),
+        index=index,
+        first_day=first,
+        last_day=last,
+        tau=SUBPATH_TAU_HEADLINE,
+        rng=np.random.default_rng(placement_seed(group_label(members), replicate)),
+        sample_set="main",
+        pool_first_day=pool[0],
+        pool_last_day=pool[1],
+    )
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    return value
+
+
+def placement_record(
+    members: Sequence[str], replicate: int, placement: se.Placement
+) -> dict[str, Any]:
+    """Return a placement as its record holds it: each event's moved T-window and both draws."""
+    return {
+        "replicate": int(replicate),
+        "group": group_label(members),
+        "events": [
+            {
+                "event_id": e.event_id,
+                "days": e.days,
+                "windows": _jsonable(list(e.windows)),
+                "t_window": _jsonable(asdict(e.t_window)),
+            }
+            for e in placement.events
+        ],
+        "test_a": [_jsonable(asdict(m)) for m in placement.test_a],
+        "phase5": [_jsonable(asdict(m)) for m in placement.phase5],
+        "redraws": dict(placement.redraws),
+    }
+
+
+def _matched(doc: Mapping[str, Any]) -> MatchedWindow:
+    return MatchedWindow(
+        window_start=datetime.fromisoformat(doc["window_start"]),
+        duration_seconds=int(doc["duration_seconds"]),
+        tau=int(doc["tau"]),
+        baselines=tuple(datetime.fromisoformat(b) for b in doc["baselines"]),
+        pool_size=int(doc["pool_size"]),
+        pool_size_without_coverage=int(doc["pool_size_without_coverage"]),
+        pool_size_without_share=int(doc["pool_size_without_share"]),
+        exact_active_set=doc["exact_active_set"],
+        exact_pool_size=doc["exact_pool_size"],
+    )
+
+
+def _planned(doc: Mapping[str, Any]) -> PlannedWindow:
+    return PlannedWindow(
+        event_id=int(doc["event_id"]),
+        duration_seconds=int(doc["duration_seconds"]),
+        t_start=datetime.fromisoformat(doc["t_start"]),
+        sample_set=doc["sample_set"],
+        sub_duration=bool(doc["sub_duration"]),
+        include_rejected=bool(doc["include_rejected"]),
+    )
+
+
+def placement_contrast(record: Mapping[str, Any]) -> list[tuple[PlannedWindow, MatchedWindow]]:
+    """Return a placement record's Test A contrast: each moved T-window with its §4.5 baselines."""
+    return [
+        (_planned(e["t_window"]), _matched(m))
+        for e, m in zip(record["events"], record["test_a"], strict=True)
+    ]
+
+
+def set_baselines(record: Mapping[str, Any]) -> int:
+    """Return a pseudo-event set's matched baselines for Test A, over all its events."""
+    return sum(len(m["baselines"]) for m in record["test_a"])
+
+
+def group_digest(record_bytes: Sequence[bytes]) -> str:
+    """Return a group's digest: the sha256 of its records' sha256s, in replicate order."""
+    return hashlib.sha256(b"".join(hashlib.sha256(b).digest() for b in record_bytes)).hexdigest()
+
+
+# ------------------------------------------------------------------------------------ the merge
+
+#: For a group of consecutive epochs, the fewest matched baselines among its placements, or
+#: ``None`` where the group's placements are not all drawn.
+Placed = Callable[[tuple[str, ...]], int | None]
+
+
+def merge_plan(event_counts: Sequence[tuple[str, int]], placed: Placed) -> tuple[MergedEpoch, ...]:
+    """Apply D2's merge rule with each group's baseline floor read from its placements.
+
+    Raises
+    ------
+    PendingGroupsError
+        Naming the groups whose placements the rule needs next (:func:`pending_groups`).
+    ValueError, TypeError
+        As :func:`gcpsig.controls.runners.era_check.merge_small_epochs` refuses.
+    """
+
+    def smallest(members: tuple[str, ...]) -> int:
+        value = placed(members)
+        if value is None:
+            raise PendingGroupsError(_pending(event_counts, placed, members))
+        return value
+
+    return merge_small_epochs(event_counts, smallest_baselines=smallest)
+
+
+def _pending(
+    event_counts: Sequence[tuple[str, int]], placed: Placed, first: tuple[str, ...]
+) -> tuple[tuple[str, ...], ...]:
+    """Return the group the rule asked about first and, if one epoch, every unplaced one alone.
+
+    The rule asks about every epoch alone before any merge unless an earlier one merges first, so
+    drawing each lone epoch's placements together costs nothing unless a merge then takes it: the
+    placements of an epoch merged before it is asked about are drawn and unused.
+    """
+    if len(first) > 1:
+        return (first,)
+    lone = tuple(
+        (label,) for label, n in event_counts if n >= MIN_EPOCH_EVENTS and placed((label,)) is None
+    )
+    return lone if first in lone else (first, *lone)
+
+
+def pending_groups(
+    event_counts: Sequence[tuple[str, int]], placed: Placed
+) -> tuple[tuple[str, ...], ...]:
+    """Return the groups whose placements the merge rule needs next; empty once it is decided."""
+    try:
+        merge_plan(event_counts, placed)
+    except PendingGroupsError as owed:
+        return owed.groups
+    return ()
+
+
+# ----------------------------------------------------------------------------- the freeze record
+
+
+def freeze_record(
+    *,
+    kind: str,
+    git_commit: str,
+    lock_state: Mapping[str, Any] | None,
+    rosters: Mapping[str, Any],
+    cut: EpochCut,
+    calendar: RosterEpochs,
+    event_counts: Mapping[str, int],
+    plan: Sequence[MergedEpoch],
+    smallest: Mapping[str, int],
+    placements: Mapping[str, Mapping[str, Any]],
+    inputs: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Return the freeze: the epochs, the merge plan and their inputs' hashes (§7.8-D2).
+
+    ``rosters`` is ``rosters.json``'s record (:meth:`HeaderRosters.as_record`); ``placements`` maps
+    each plan epoch's label to its records' count, commit and digest (:func:`group_digest`);
+    ``inputs`` the other inputs' hashes (E's file, the registry, the cleaned archive's parquet).
+    """
+    merged = calendar.merged([m.members for m in plan])
+    return {
+        "what": (
+            "§7.8-D2's era freeze (amendment 2026-12-05, second entry): the main set's header "
+            "rosters cut into E epochs at least disagreement, and D2's merge plan, read from "
+            "metadata alone, committed before Phase 1 computes any statistic of a trial value"
+        ),
+        "schema": FREEZE_SCHEMA,
+        "kind": kind,
+        "git_commit": git_commit,
+        "lock_state": dict(lock_state) if lock_state is not None else None,
+        "span": {"first_day": cut.first_day.isoformat(), "last_day": cut.last_day.isoformat()},
+        "epoch_count": cut.n_epochs,
+        "tie_rule": cut.tie_rule,
+        "window_rule": WINDOW_EPOCH_RULE,
+        "cut": {
+            "disagreement": cut.disagreement,
+            "optimum_unique": cut.optimum_unique,
+            "days_with_file": cut.days_with_file,
+        },
+        "epochs": calendar.as_record(),
+        "event_counts": dict(event_counts),
+        "plan": [
+            {
+                "members": list(m.members),
+                "n_events": m.n_events,
+                "smallest_baselines": int(smallest[m.label]),
+            }
+            for m in plan
+        ],
+        "merged_epochs": merged.as_record(),
+        "merged_epoch_count": len(plan),
+        "placements": {label: dict(v) for label, v in placements.items()},
+        "inputs": {
+            "rosters_sha256": rosters["rosters_sha256"],
+            **dict(rosters["inputs"]),
+            **dict(inputs),
+        },
+    }
+
+
+def freeze_bytes(record: Mapping[str, Any]) -> bytes:
+    """Return the freeze record as it is written and committed."""
+    return (json.dumps(record, indent=1, sort_keys=True) + "\n").encode("utf-8")
+
+
+@dataclass(frozen=True)
+class Freeze:
+    """A freeze record, read and checked."""
+
+    doc: dict[str, Any]
+    sha256: str
+
+    @property
+    def plan(self) -> tuple[MergedEpoch, ...]:
+        """The merge plan: the epochs the check tests."""
+        return tuple(
+            MergedEpoch(members=tuple(p["members"]), n_events=int(p["n_events"]))
+            for p in self.doc["plan"]
+        )
+
+    @property
+    def merged(self) -> RosterEpochs:
+        """The merged epochs' calendar, which the era-augmented match reads."""
+        return RosterEpochs.from_record(self.doc["merged_epochs"])
+
+    @property
+    def calendar(self) -> RosterEpochs:
+        """The cut's epochs before the merge."""
+        return RosterEpochs.from_record(self.doc["epochs"])
+
+
+def read_freeze(data: bytes) -> Freeze:
+    """Read a freeze from its bytes, checking it is whole.
+
+    Raises
+    ------
+    ValueError
+        If it is not a freeze of this form, its merged epochs are not its plan's members merged,
+        or a plan epoch has no placement digest.
+    """
+    doc = json.loads(data.decode("utf-8"))
+    if not isinstance(doc, dict) or doc.get("schema") != FREEZE_SCHEMA:
+        raise ValueError("not an era freeze of this form")
+    for key in ("kind", "git_commit", "epochs", "plan", "merged_epochs", "placements", "inputs"):
+        if key not in doc:
+            raise ValueError(f"the freeze has no {key!r}")
+    freeze = Freeze(doc=doc, sha256=hashlib.sha256(data).hexdigest())
+    if freeze.calendar.merged([m.members for m in freeze.plan]) != freeze.merged:
+        raise ValueError("the freeze's merged epochs are not its plan's members merged")
+    missing = [m.label for m in freeze.plan if m.label not in doc["placements"]]
+    if missing:
+        raise ValueError(f"the freeze has no placement digest for {missing}")
+    return freeze
+
+
+def committed_freeze(repo: Path) -> bytes:
+    """Return the freeze as HEAD commits it (:data:`FREEZE_REL`).
+
+    Raises
+    ------
+    FileNotFoundError
+        If HEAD commits no freeze, or git cannot be read.
+    """
+    try:
+        out = subprocess.run(
+            ["git", "show", f"HEAD:{FREEZE_REL}"],
+            cwd=repo,
+            capture_output=True,
+            check=False,
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise FileNotFoundError(f"git cannot be read at {repo}: {exc}") from exc
+    if out.returncode != 0:
+        raise FileNotFoundError(f"HEAD at {repo} commits no {FREEZE_REL}")
+    return out.stdout
+
+
+# ----------------------------------------------------------------------------------- replicates
+
+
+def epoch_replicate(
+    processed_dir: Path | str | None,
+    record: Mapping[str, Any],
+    *,
+    window_of: WindowSource | None = None,
+) -> EpochReplicate:
+    """Build a placement's Test A replicate: its moved T-windows and their baselines' features.
+
+    Through production's feature builder (:func:`gcpsig.supervised.phase3.features.
+    contrast_features`), at τ_s = 3 and the headline depth, as §6.8.2's replicate reads Test A.
+    """
+    contrast = contrast_features(
+        processed_dir, placement_contrast(record), tau=SUBPATH_TAU_HEADLINE, window_of=window_of
+    )
+    events, baselines = contrast.at_depth(HEADLINE_DEPTH)
+    return EpochReplicate(
+        event_features=events,
+        baseline_features=baselines,
+        sub_window_tau=SUBPATH_TAU_HEADLINE,
+        window_seconds=HEADLINE_T,
+    )
+
+
+def era_audit(record: Mapping[str, Any], merged: RosterEpochs) -> tuple[list[int], list[list[int]]]:
+    """Return each pseudo-event's epoch and each of its baselines' epochs, in the merged calendar.
+
+    D2's per-event era audit (:func:`gcpsig.controls.runners.era_check.pool_era_shares` reads it).
+    """
+    events, pools = [], []
+    for window, match in placement_contrast(record):
+        events.append(merged.index_of(window.t_start))
+        pools.append([merged.index_of(b) for b in match.baselines])
+    return events, pools
+
+
+# ----------------------------------------------------------------------------------- the verdict
+
+
+@dataclass(frozen=True)
+class EraCheckRun:
+    """The era check's verdict as its driver writes it: the decision, the freeze it read, the audit.
+
+    ``audit`` is D2's per-event era audit, by epoch: the mean, least and greatest share of a
+    pseudo-event's matched baselines that share its (merged) epoch, over every replicate. It is
+    reported, and decides nothing.
+    """
+
+    kind: str
+    freeze_sha256: str
+    check: EraCheckResult
+    audit: dict[str, Any]
+    merged_epoch_count: int
+
+
+def audit_summary(shares_by_epoch: Mapping[str, Sequence[float]]) -> dict[str, Any]:
+    """Return the audit by epoch from each replicate's mean share: mean, least and greatest."""
+    return {
+        label: {
+            "mean_share": float(np.mean(shares)),
+            "least": float(np.min(shares)),
+            "greatest": float(np.max(shares)),
+            "replicates": len(shares),
+        }
+        for label, shares in shares_by_epoch.items()
+    }
+
+
+# ------------------------------------------------------------------- the verdict, as Phase 3 reads it
+
+
+@dataclass(frozen=True)
+class EraDecision:
+    """What a real Phase-3 run takes from the era check.
+
+    Whether to match within epochs, on which epochs, and what its record carries.
+    """
+
+    adopted: bool
+    epochs: RosterEpochs | None
+    record: dict[str, Any]
+
+
+def era_verdict_failures(envelope: Mapping[str, Any], freeze: Freeze) -> list[str]:
+    """Return every reason the envelope is not the registered check's verdict on ``freeze``.
+
+    The decision is re-derived from the stored p-values (:func:`era_check_verdict` on the freeze's
+    plan, at the configuration the verdict echoes), so a verdict whose decision its own p-values do
+    not give is refused, as is one on another freeze, a dry run's, or an unregistered one.
+    """
+    failures: list[str] = []
+    if envelope.get("control_id") != ERA_CHECK_ID:
+        return [f"it is not the era check's verdict (control id {envelope.get('control_id')!r})"]
+    result = envelope.get("result")
+    if not isinstance(result, Mapping):
+        return ["it has no result"]
+    if result.get("kind") != REAL:
+        failures.append(f"it is a {result.get('kind')!r} run, not a real one")
+    if result.get("freeze_sha256") != freeze.sha256:
+        failures.append("it was composed on another freeze than the one HEAD commits")
+    check = result.get("check")
+    if not isinstance(check, Mapping):
+        return [*failures, "it has no check"]
+    if check.get("registered") is not True:
+        failures.append("its configuration was not the registered one")
+    echo = check.get("config_echo") or {}
+    p_values = {v["epoch"]: v["p_values"] for v in check.get("epochs", [])}
+    try:
+        again = era_check_verdict(
+            p_values,
+            plan=freeze.plan,
+            c_phi=float(echo["c_phi"]),
+            depth=int(echo["depth"]),
+            T_seconds=int(echo["T_seconds"]),
+            B=int(echo["B"]),
+            alpha=float(echo["alpha"]),
+            seed=int(echo["seed"]),
+            exploratory_reason=echo.get("exploratory_reason"),
+        )
+    except (KeyError, TypeError, ValueError, LookupError) as exc:
+        return [*failures, f"its decision cannot be re-derived: {exc}"]
+    if (
+        again.adopt_era_augmented_match is not check.get("adopt_era_augmented_match")
+        or list(again.failing_epochs) != list(check.get("failing_epochs", []))
+        or again.registered is not check.get("registered")
+    ):
+        failures.append("its decision is not the one its p-values give")
+    return failures
+
+
+def admit_era_verdict(
+    verdict: Path | None,
+    *,
+    freeze_bytes_committed: bytes,
+    git_head: str,
+    processed_dir: Path | str,
+    c_phi: float,
+    epoch_count: int,
+) -> EraDecision:
+    """Hold a real Phase-3 run until the era check has a valid verdict; return what it decides.
+
+    The verdict must be the registered check's (:func:`era_verdict_failures`), composed at
+    ``git_head`` on the freeze HEAD commits, at the run's own c (``c_phi``, K's), on a freeze cut
+    at K's E (``epoch_count``), and the archive the run reads must be the cleaned archive the
+    freeze read its index from, by its parquet files' sha256s. When it adopts the era-augmented
+    match, the run matches within the freeze's merged epochs.
+
+    Raises
+    ------
+    EraCheckHoldError
+        If any of that fails: the run waits (fail closed).
+    """
+    if verdict is None:
+        raise EraCheckHoldError(
+            "a real run names the era check's verdict (§7.8-D2): none was given"
+        )
+    path = Path(verdict)
+    if not path.is_file():
+        raise EraCheckHoldError(f"{path} does not exist: the era check has not run")
+    try:
+        freeze = read_freeze(freeze_bytes_committed)
+        envelope = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise EraCheckHoldError(f"the era freeze or verdict does not read: {exc}") from None
+    failures = (
+        era_verdict_failures(envelope, freeze)
+        if isinstance(envelope, dict)
+        else ["it is not a JSON object"]
+    )
+    if isinstance(envelope, dict) and envelope.get("git_commit") != git_head:
+        failures.append(f"it was composed at {envelope.get('git_commit')!r}, not at {git_head!r}")
+    if freeze.doc["kind"] != REAL:
+        failures.append("the committed freeze is a dry run's")
+    if freeze.doc.get("epoch_count") != epoch_count:
+        failures.append(
+            f"the freeze is cut at E = {freeze.doc.get('epoch_count')}, K's is {epoch_count}"
+        )
+    if isinstance(envelope, dict):
+        echo = ((envelope.get("result") or {}).get("check") or {}).get("config_echo") or {}
+        if echo.get("c_phi") != c_phi:
+            failures.append(f"it was scored at c = {echo.get('c_phi')!r}, the run's is {c_phi!r}")
+    if freeze.doc["inputs"].get("parquet_sha256") != _parquet_digests(Path(processed_dir)):
+        failures.append("the archive is not the cleaned archive the freeze read its index from")
+    if failures:
+        raise EraCheckHoldError(f"{path} does not release the run: " + "; ".join(failures))
+    adopted = bool(envelope["result"]["check"]["adopt_era_augmented_match"])
+    return EraDecision(
+        adopted=adopted,
+        epochs=freeze.merged if adopted else None,
+        record={
+            "path": str(path.resolve()),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "freeze_sha256": freeze.sha256,
+            "adopted": adopted,
+            "failing_epochs": list(envelope["result"]["check"]["failing_epochs"]),
+            "merged_epochs": freeze.doc["merged_epochs"],
+        },
+    )

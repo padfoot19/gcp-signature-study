@@ -30,6 +30,19 @@ refusal 1. A dry run takes no verdict. The record names the run's kind and the v
 released on, and the registry file it read by its sha256, which the post-lock outcome reading
 checks against §4.1's pinned snapshot (:mod:`gcpsig.supervised.main_set_outcome`).
 
+The era check
+-------------
+§7.8-D2 runs its era check after registration and before the first headline run, and if any
+epoch fails the era-augmented match is adopted mechanically (§10). A real run therefore also names
+the era check's verdict (``--era-verdict``, ``scripts/study1_era_check.py``'s) and is held, exiting
+3 before any archive file is read, unless HEAD commits the era freeze
+(:data:`gcpsig.controls.era_freeze.FREEZE_REL`), the verdict is the registered check's on that
+freeze, composed at this commit, its decision is the one its own p-values give, and the archive is
+the one whose index the freeze read (:func:`gcpsig.controls.era_freeze.admit_era_verdict`). When the
+verdict adopts it, every §4.5 match of the run (each contrast, Test D's perturbations and §6.8.6's
+leave-outs) keeps only candidates in the window's frozen epoch. The record names the verdict, its
+decision and the epochs. A dry run takes no era verdict and runs §4.5's match.
+
 Steps
 -----
 - ``prepare``: build the archive index and every contrast, and save the Test C contrasts (the
@@ -43,10 +56,10 @@ Steps
 Usage::
 
     python scripts/study1_phase3_run.py prepare --processed DIR --registry FILE --out OUT \
-        --real --phase1-verdict P1OUT/phase1_reproduction.json
+        --real --phase1-verdict P1OUT/phase1_reproduction.json --era-verdict ERA/era_check.json
     python scripts/study1_phase3_run.py test-c-block --contrast primary --index 0 --out OUT
     python scripts/study1_phase3_run.py record --processed DIR --registry FILE --out OUT \
-        --real --phase1-verdict P1OUT/phase1_reproduction.json
+        --real --phase1-verdict P1OUT/phase1_reproduction.json --era-verdict ERA/era_check.json
 
 each reading ``configs/registered.yaml`` unless ``--registered FILE`` names another.
 """
@@ -64,6 +77,12 @@ from typing import Any
 from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.acquisition.registry import load_event_registry
 from gcpsig.config import MAIN_SET
+from gcpsig.controls.era_freeze import (
+    EraCheckHoldError,
+    EraDecision,
+    admit_era_verdict,
+    committed_freeze,
+)
 from gcpsig.controls.runners._verdict import start_state
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.registered import DEFAULT_REGISTERED_PATH, RegisteredValuesError, load_registered
@@ -82,8 +101,10 @@ from gcpsig.supervised.phase3.run import (
     period_arm_name,
 )
 
-#: The exit status of a step the Phase-1 hold refuses (the Phase-1 driver's for an order refusal).
+#: The exit status of a step the Phase-1 hold or the era check's hold refuses (the Phase-1
+#: driver's for an order refusal).
 ORDER_REFUSED = 3
+_REPO = Path(__file__).resolve().parents[1]
 
 
 def _config(path: Path) -> Phase3Config:
@@ -104,12 +125,20 @@ def _test_c_contrasts(prepared: PreparedPhase3) -> dict[str, ContrastFeatures]:
     }
 
 
-def _admit(args: argparse.Namespace) -> dict[str, Any] | None:
-    """Pass the Phase-1 hold, before any archive file is read; the verdict seen, or ``None``.
+def _admit(
+    args: argparse.Namespace, config: Phase3Config
+) -> tuple[dict[str, Any] | None, EraDecision | None]:
+    """Pass the Phase-1 hold and the era check's, before any archive file is read.
 
     A real run names the commit its record carries (:func:`start_state`, which refuses a tree that
-    cannot vouch for a run) and must be released by its Phase-1 verdict
-    (:func:`admit_archive_run`); a dry run takes none.
+    cannot vouch for a run), must be released by its Phase-1 verdict (:func:`admit_archive_run`),
+    and then by the era check's verdict (:func:`gcpsig.controls.era_freeze.admit_era_verdict`),
+    fail closed: a missing or invalid one holds the run, exiting 3. A dry run takes neither.
+
+    Returns
+    -------
+    tuple
+        The Phase-1 verdict seen and the era check's decision; ``(None, None)`` for a dry run.
     """
     stand_in = bool(args.synthetic_stand_in)
     commit: str | None = None
@@ -120,12 +149,30 @@ def _admit(args: argparse.Namespace) -> dict[str, Any] | None:
             raise SystemExit(f"FATAL: {exc}") from None
     verdict = Path(args.phase1_verdict) if args.phase1_verdict else None
     try:
-        return admit_archive_run(verdict, synthetic_stand_in=stand_in, git_head=commit)
+        hold = admit_archive_run(verdict, synthetic_stand_in=stand_in, git_head=commit)
     except Phase1HoldError as held:
         print(f"refused by the Phase-1 hold: {held}", file=sys.stderr)
         raise SystemExit(ORDER_REFUSED) from None
     except ValueError as refused:
         raise SystemExit(f"refused: {refused}") from None
+    if stand_in:
+        if args.era_verdict is not None:
+            raise SystemExit("refused: a dry run takes no era verdict; it runs §4.5's match")
+        return hold, None
+    assert commit is not None
+    try:
+        era = admit_era_verdict(
+            Path(args.era_verdict) if args.era_verdict else None,
+            freeze_bytes_committed=committed_freeze(_REPO),
+            git_head=commit,
+            processed_dir=args.processed,
+            c_phi=config.c_phi,
+            epoch_count=load_registered(args.registered).era_check.epoch_count,
+        )
+    except (EraCheckHoldError, FileNotFoundError) as held:
+        print(f"refused by the era check's hold (§7.8-D2): {held}", file=sys.stderr)
+        raise SystemExit(ORDER_REFUSED) from None
+    return hold, era
 
 
 def _registry_seen(path: Path) -> dict[str, str]:
@@ -139,7 +186,7 @@ def _registry_seen(path: Path) -> dict[str, str]:
 
 
 def _prepare(args: argparse.Namespace, config: Phase3Config) -> tuple[PreparedPhase3, Any]:
-    hold = _admit(args)
+    hold, era = _admit(args, config)
     seen = _registry_seen(args.registry)
     registry = load_event_registry(args.registry)
     first, last = date.fromisoformat(args.first), date.fromisoformat(args.last)
@@ -152,8 +199,9 @@ def _prepare(args: argparse.Namespace, config: Phase3Config) -> tuple[PreparedPh
         last_day=last,
         config=config,
         error_list_dir=args.error_list,
+        era_epochs=None if era is None else era.epochs,
     )
-    return prepared, (registry, index, first, last, hold, seen)
+    return prepared, (registry, index, first, last, hold, seen, era)
 
 
 def _blocks(out: Path, name: str) -> list[dict[str, Any]]:
@@ -183,6 +231,11 @@ def main(argv: list[str] | None = None) -> int:
             "--phase1-verdict",
             default=None,
             help="a real run's: the Phase-1 verdict file, which must read reproduced at this commit",
+        )
+        step.add_argument(
+            "--era-verdict",
+            default=None,
+            help="a real run's: the era check's verdict (§7.8-D2), composed at this commit",
         )
     plan = steps.add_parser("test-c-plan")
     plan.add_argument("--registered", type=Path, default=DEFAULT_REGISTERED_PATH)
@@ -227,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
             json.dump(doc, handle)
         print(f"wrote {path}")
         return 0
-    prepared, (registry, index, first, last, hold, seen) = _prepare(args, config)
+    prepared, (registry, index, first, last, hold, seen, era) = _prepare(args, config)
     test_c_reads = {}
     for name, contrast in _test_c_contrasts(prepared).items():
         block_docs = _blocks(args.out, name)
@@ -252,12 +305,14 @@ def main(argv: list[str] | None = None) -> int:
         first_day=first,
         last_day=last,
         test_c_reads=test_c_reads,
+        era_epochs=None if era is None else era.epochs,
     )
     body = {
         **body,
         "synthetic_stand_in": bool(args.synthetic_stand_in),
         "phase1_verdict": hold,
         "registry": seen,
+        "era_check": None if era is None else era.record,
     }
     path = args.out / "phase3_record.json"
     try:

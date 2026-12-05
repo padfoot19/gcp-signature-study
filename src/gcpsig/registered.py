@@ -96,6 +96,14 @@ producer; reader.
   ``docs/preregistration_design_notes.md`` 2026-12-05, item 7).
   ``gcpsig.acquisition.day_of_year.new_year_departure``'s ``fixed_date_unit``, not wired.
 
+**§7.8-D2's era check**
+
+- ``era_check.epoch_count`` — §9.5 (amendment 2026-12-05, second entry). E, the number of roster
+  epochs the main set's header rosters are cut into before the merge rule. An int in 1 .. 10.
+  **Not built: s1-era-epoch-count-calibration** (§9.5's synthetic calibration), so the writer
+  refuses and K cannot be written without it. ``scripts/study1_era_check.py``'s ``cut`` step,
+  through :func:`gcpsig.controls.era_freeze.cut_main_set`.
+
 **The calibration's geometry, and R**
 
 - ``geometry.n_cal``, ``geometry.m_events`` — §6.8.7. Ints ≥ 1. The event-set verdict's
@@ -140,6 +148,7 @@ The file's form
     fixed: {B, bootstrap_resamples, phase5_null_draws, seed, c_grid}
     geometry: {n_cal, m_events}
     day_of_year: {fixed_date_unit}
+    era_check: {epoch_count}
 
 **YAML hazards.** PyYAML reads an unquoted ``yes``, ``on`` or ``no`` as a bool, ``1e-4`` (no
 point) as a string, ``0755`` as an octal integer, and keeps the last of two equal keys. The writer
@@ -171,6 +180,7 @@ from gcpsig.alternatives import device_family, population_density, stratified
 from gcpsig.alternatives.attribution import MASK_SECTION, SECTIONS
 from gcpsig.audit.post_lock_freeze import REGISTERED_REL
 from gcpsig.config import RNG_SEED
+from gcpsig.eventset.epochs import ERA_EPOCH_COUNTS
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.phase5 import NULL_DRAWS
 from gcpsig.paths.signature import HEADLINE_DEPTH, LOCKED_PHI_C_GRID, require_prereg_c
@@ -303,6 +313,13 @@ class DayOfYear:
 
 
 @dataclass(frozen=True)
+class EraCheck:
+    """§7.8-D2's era check: E, the roster epochs before the merge rule (§9.5)."""
+
+    epoch_count: int
+
+
+@dataclass(frozen=True)
 class RegisteredValues:
     """``configs/registered.yaml``, loaded and validated."""
 
@@ -318,6 +335,7 @@ class RegisteredValues:
     fixed: Fixed
     geometry: Geometry
     day_of_year: DayOfYear
+    era_check: EraCheck
 
 
 # ---------------------------------------------------------------------------
@@ -596,6 +614,15 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         (),
     ),
     RegisteredKey(
+        "era_check.epoch_count",
+        "§9.5",
+        "It is written to configs/registered.yaml at K",
+        f"int in {ERA_EPOCH_COUNTS[0]} .. {ERA_EPOCH_COUNTS[-1]}",
+        "not built: s1-era-epoch-count-calibration",
+        "scripts/study1_era_check.py's cut step (gcpsig.controls.era_freeze.cut_main_set)",
+        ("Era-check epoch count",),
+    ),
+    RegisteredKey(
         "registration_commit",
         "Lock-in clause",
         "R, the registration commit",
@@ -623,11 +650,6 @@ NOT_REGISTERED: Final[dict[str, str]] = {
         "is open, and they are not held"
     ),
     "Battery calibration geometry": "the calibration's input, not an output",
-    "Era-check epoch count": (
-        "OWED: amendment 2026-12-05 (second entry) writes E at K; its key, with a producer that "
-        "refuses as not built (s1-era-epoch-count-calibration), joins this schema with §9.5's "
-        "build, and this row then leaves this table"
-    ),
     "Battery minimums ladder": (
         "a rule §9.4's calibration applies (amendment 2026-11-30, second entry); what it locks is "
         "battery.minimums, and a test it demotes leaves battery.surviving_tests"
@@ -715,6 +737,7 @@ def registered_document(values: RegisteredValues) -> dict[str, Any]:
         },
         "geometry": {"n_cal": values.geometry.n_cal, "m_events": values.geometry.m_events},
         "day_of_year": {"fixed_date_unit": values.day_of_year.fixed_date_unit},
+        "era_check": {"epoch_count": values.era_check.epoch_count},
     }
 
 
@@ -991,6 +1014,13 @@ def _count(value: Any) -> list[str]:
     return _one(_int_problem(value, minimum=1))
 
 
+def _epoch_count(value: Any) -> list[str]:
+    problem = _int_problem(value, minimum=ERA_EPOCH_COUNTS[0])
+    if problem is None and value not in ERA_EPOCH_COUNTS:
+        problem = f"{value!r} is not on §9.5's grid {ERA_EPOCH_COUNTS[0]} .. {ERA_EPOCH_COUNTS[-1]}"
+    return _one(problem)
+
+
 #: Each key's own check, applied to its value as it stands in the file.
 LEAF_CHECKS: Final[dict[str, Callable[[Any], list[str]]]] = {
     "c_phi": _c_phi_problems,
@@ -1019,13 +1049,22 @@ LEAF_CHECKS: Final[dict[str, Callable[[Any], list[str]]]] = {
     "geometry.n_cal": _count,
     "geometry.m_events": _count,
     "day_of_year.fixed_date_unit": _positive,
+    "era_check.epoch_count": _epoch_count,
     "registration_commit": _commit_problems,
 }
 
 #: The groups the file nests keys under, and each group's keys.
 _GROUPS: Final[dict[str, tuple[str, ...]]] = {
     group: tuple(k.key.split(".", 1)[1] for k in REGISTERED_KEYS if k.key.startswith(f"{group}."))
-    for group in ("floors", "deliverables", "battery", "fixed", "geometry", "day_of_year")
+    for group in (
+        "floors",
+        "deliverables",
+        "battery",
+        "fixed",
+        "geometry",
+        "day_of_year",
+        "era_check",
+    )
 }
 
 #: The file's top-level keys, in order.
@@ -1139,6 +1178,7 @@ def _build(document: Mapping[str, Any]) -> RegisteredValues:
         day_of_year=DayOfYear(
             fixed_date_unit=float(document["day_of_year"]["fixed_date_unit"]),
         ),
+        era_check=EraCheck(epoch_count=int(document["era_check"]["epoch_count"])),
     )
 
 

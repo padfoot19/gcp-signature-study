@@ -156,19 +156,36 @@ def draw_placement(
     tau: int,
     rng: np.random.Generator,
     sample_set: str = "tuning",
+    pool_first_day: date | None = None,
+    pool_last_day: date | None = None,
 ) -> Placement:
     """Draw one §6.8.2 placement of the ``planned`` T-windows' events, on ``index``.
 
     ``registry`` is every parsed event, whose registered windows are the non-event time a shifted
     event must avoid. ``planned`` holds the events' T-windows in the plan's registry order.
 
+    ``first_day`` and ``last_day`` are the span each event's date is drawn in. The §4.5 baselines
+    are drawn from the pool span, ``pool_first_day`` to ``pool_last_day``, which defaults to the
+    same span: §6.8.2's own placement, unchanged. §7.8-D2's era check places each pseudo-event
+    within its roster epoch and draws its baselines, as a main-set event's are, from the whole main
+    set (amendment 2026-12-05, second entry), so it passes the epoch as the span and the main set
+    as the pool.
+
     Raises
     ------
     KeyError
         If a planned event is not in ``registry``.
     ValueError
-        If an event's schedule cannot fit the span, or an event is drawn :data:`MAX_DRAWS` times.
+        If an event's schedule cannot fit the span, the pool span does not hold the span, or an
+        event is drawn :data:`MAX_DRAWS` times.
     """
+    pool_first = first_day if pool_first_day is None else pool_first_day
+    pool_last = last_day if pool_last_day is None else pool_last_day
+    if not (pool_first <= first_day and last_day <= pool_last):
+        raise ValueError(
+            f"the pool span {pool_first} .. {pool_last} must hold the placement span "
+            f"{first_day} .. {last_day}"
+        )
     by_id = {e.id: e for e in registry.events}
     real_intervals = _intervals([tuple(e.windows) for e in registry.events])
     real = Occupancy(real_intervals)
@@ -207,8 +224,8 @@ def draw_placement(
                         t.duration_seconds,
                         tau=tau,
                         index=index,
-                        first_day=first_day,
-                        last_day=last_day,
+                        first_day=pool_first,
+                        last_day=pool_last,
                         occupancy=occupancy,
                         rng=rng,
                         prefer_exact_active_set=prefer,

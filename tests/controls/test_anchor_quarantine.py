@@ -22,7 +22,9 @@ The assertions:
    ``scripts/`` (assertion 4's): every ``.py`` under ``src/gcpsig/``
    *outside* ``src/gcpsig/controls/``, the modules inside it that run
    on the main set (:data:`_MAIN_SET_MODULES_IN_CONTROLS`; three since 2026-11-28, when the §6.6
-   run's chunked driver joined, and the code it reuses was moved off the anchor), ``notebooks/``,
+   run's chunked driver joined, and the code it reuses was moved off the anchor; five since
+   2026-12-06, when §7.8-D2's era check and its freeze joined, and the check's verdict was moved
+   out of ``era_uniformity``, which reaches the anchor through §9.4's harness), ``notebooks/``,
    and any directory added later (:func:`_quarantined_roots`), walk the transitive
    import graph and assert ``gcpsig.controls.anchor`` is
    unreachable. The transitive walk is
@@ -126,6 +128,9 @@ _MAIN_SET_MODULES_IN_CONTROLS = (
     _CONTROLS_DIR / "runners" / "phase4_anomaly_scan.py",  # Phase 4's main-set run
     _CONTROLS_DIR / "phase4_run.py",  # its chunked driver and the verdict's post-lock reading
     _CONTROLS_DIR / "genuineness.py",  # §6.8.6's gate, read on the main-set rejection
+    # §7.8-D2's era check on the main set: its verdict, and its freeze and replicates (2026-12-06)
+    _CONTROLS_DIR / "runners" / "era_check.py",
+    _CONTROLS_DIR / "era_freeze.py",
 )
 
 #: The calibration and measurement scripts allowed to reach the anchor (§7.8-D3 as amended
@@ -342,7 +347,7 @@ def _code_files() -> list[Path]:
 
 def _quarantined_roots() -> list[Path]:
     """The roots that may not reach the anchor at all: every code file but the calibration code
-    and ``scripts/`` (whose listed scripts may), and the two main-set modules inside ``controls/``.
+    and ``scripts/`` (whose listed scripts may), and the main-set modules inside ``controls/``.
     """
     return [
         p
