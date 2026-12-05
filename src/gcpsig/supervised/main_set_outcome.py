@@ -577,9 +577,13 @@ GRID_CELLS: Final[frozenset[tuple[int, int, str]]] = frozenset(
 
 
 def _recorded_number(value: object, where: str) -> float:
-    """Return a number a recorded Test B block states, finite or not: not a ``bool`` or a string.
+    """Return a number the record states, finite or not: not a ``bool`` or a string.
 
-    A non-finite value is returned, not refused: :func:`locus_profile_failures` names it.
+    Read for §7.6's block (:func:`_locus_profile`, :func:`_levels`), the τ_s = 15 rung's scalars
+    (:func:`_tau_rung`), the carrying rule's lag excesses and Test A's decision
+    (:func:`_parse_phase3`): ``float()`` would read ``"0.25"`` and ``True`` as numbers. A
+    non-finite value is returned, not refused: :func:`locus_profile_failures` names it in §7.6's
+    block.
 
     Raises
     ------
@@ -657,28 +661,36 @@ def _tau_rung(rung: Mapping[str, Any]) -> TauRungReading:
     Raises
     ------
     ValueError
-        If the rung or its Test B is not at τ_s = 15 (§5.1's rung, which §7.8-A6 reads).
+        If the rung or its Test B is not at τ_s = 15 (§5.1's rung, which §7.8-A6 reads), either τ_s
+        is not a count (:func:`_count`), or a scalar is not a number (:func:`_recorded_number`).
     """
     test_a, test_b = rung["test_a"], rung["test_b"]
-    if rung["tau"] != SUBPATH_TAU_ROBUSTNESS or test_b["tau"] != SUBPATH_TAU_ROBUSTNESS:
+    if (
+        _count(rung["tau"]) != SUBPATH_TAU_ROBUSTNESS
+        or _count(test_b["tau"]) != SUBPATH_TAU_ROBUSTNESS
+    ):
         raise ValueError(
             f"the rung is at tau_s = {rung['tau']!r} with its Test B at {test_b['tau']!r}, not "
             f"§5.1's {SUBPATH_TAU_ROBUSTNESS}"
         )
+
+    def scalar(block: Mapping[str, Any], key: str, where: str) -> float:
+        return _recorded_number(block[key], f"the rung's {where} {key}")
+
     return TauRungReading(
         tau=SUBPATH_TAU_ROBUSTNESS,
-        test_a_mmd_squared=float(test_a["mmd_squared"]),
-        test_a_p_value=float(test_a["p_value"]),
-        c_phi=float(test_b["c_phi"]),
-        total_mmd_squared=float(test_b["total_mmd_squared"]),
+        test_a_mmd_squared=scalar(test_a, "mmd_squared", "Test A"),
+        test_a_p_value=scalar(test_a, "p_value", "Test A"),
+        c_phi=scalar(test_b, "c_phi", "Test B"),
+        total_mmd_squared=scalar(test_b, "total_mmd_squared", "Test B"),
         level_mmd_squared=_levels(test_b, "level_mmd_squared"),
         level_p_max_statistic=_levels(test_b, "level_p_values_max_statistic"),
         level_p_unadjusted=_levels(test_b, "level_p_values_unadjusted"),
         level_p_bonferroni=_levels(test_b, "level_p_values_bonferroni"),
         level_share=_levels(test_b, "level_share"),
         level_share_unscaled=_levels(test_b, "level_share_unscaled"),
-        max_statistic_p_value=float(test_b["max_statistic_p_value"]),
-        bonferroni_p_value=float(test_b["bonferroni_p_value"]),
+        max_statistic_p_value=scalar(test_b, "max_statistic_p_value", "Test B"),
+        bonferroni_p_value=scalar(test_b, "bonferroni_p_value", "Test B"),
     )
 
 
@@ -830,7 +842,11 @@ def _strata(block: Mapping[str, Any]) -> ActiveEggStrataReading:
 
 
 def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordReading:
-    """Parse the record's fields the report reads; any field missing or malformed raises."""
+    """Parse the record's fields the report reads; any field missing or malformed raises.
+
+    Its numbers are numbers: the lag excesses and Test A's decision by :func:`_recorded_number`,
+    the period rule's events by :func:`_count`, neither reading text or a ``bool`` as one.
+    """
     zones = doc["zones"]
     test_a, test_b, test_c = Zone(zones["A"]), Zone(zones["B"]), Zone(zones["C"])
     locus_raw = doc["locus"]
@@ -838,10 +854,12 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
     if type(window_robust) is not bool:
         raise ValueError(f"window_robust {window_robust!r} is not a bool")
     carrying = doc["test_b_carrying_locus"]
-    lag_excess = {int(k): float(v) for k, v in carrying["lag_excess"].items()}
+    lag_excess = {
+        int(k): _recorded_number(v, f"lag_excess[{k}]") for k, v in carrying["lag_excess"].items()
+    }
     covariance = np.asarray(carrying["lag_excess_covariance"], dtype=np.float64)
     rule = doc["period_rule"]
-    event_ids = tuple(int(e) for e in rule["event_ids"])
+    event_ids = tuple(_count(e) for e in rule["event_ids"])
     if len(event_ids) != rule["events"]:
         raise ValueError(
             f"the period rule names {len(event_ids)} events and counts {rule['events']}"
@@ -874,11 +892,11 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
         arms=rows,
         arms_not_run={str(k): str(v) for k, v in arms["not_run"].items()},
         decision=TestADecision(
-            p=float(decision["p"]),
+            p=_recorded_number(decision["p"], "Test A's decision p"),
             carrier=str(decision["carrier"]),
-            statistic=float(decision["statistic"]),
-            floor=float(decision["floor"]),
-            central_p=float(decision["central_p"]),
+            statistic=_recorded_number(decision["statistic"], "Test A's decision statistic"),
+            floor=_recorded_number(decision["floor"], "Test A's decision floor"),
+            central_p=_recorded_number(decision["central_p"], "Test A's decision central_p"),
         ),
         locus_profile=_locus_profile(carrying),
         grid=_grid(doc["test_a_grid"]),

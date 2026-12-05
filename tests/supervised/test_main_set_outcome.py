@@ -1928,6 +1928,12 @@ def _as_text(block: dict[str, Any], key: str) -> None:
     block[key] = repr(block[key])
 
 
+def _first_period_event(d: dict[str, Any], spell: Callable[[int], Any]) -> None:
+    """Re-spell the period rule's first event id, which ``int()`` reads back as the same id."""
+    events = d["period_rule"]["event_ids"]
+    events[0] = spell(events[0])
+
+
 #: One change each to the Phase-3 record, every one a single audit's.
 _PHASE3_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_dry_run": lambda d: d.update(synthetic_stand_in=True),
@@ -1967,6 +1973,36 @@ _PHASE3_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
         d["test_b_carrying_locus"], "persistence_share"
     ),
     "a_rung_level_as_text": lambda d: _as_text(d["tau_rung"]["test_b"]["level_mmd_squared"], "1"),
+    # The numbers agent 9 found still read by float() and int() (2026-12-06), each spelled as the
+    # text that reads back as the record's own value, or as a bool or a float int() reads as it, so
+    # only the parse can see it: the rung's scalars and its two τ_s, the lag excesses, Test A's
+    # decision, and the period rule's events.
+    "the_rung_test_a_mmd_as_text": lambda d: _as_text(d["tau_rung"]["test_a"], "mmd_squared"),
+    "the_rung_test_a_p_as_text": lambda d: _as_text(d["tau_rung"]["test_a"], "p_value"),
+    "the_rung_c_as_text": lambda d: _as_text(d["tau_rung"]["test_b"], "c_phi"),
+    "the_rung_total_as_text": lambda d: _as_text(d["tau_rung"]["test_b"], "total_mmd_squared"),
+    "the_rung_max_statistic_p_as_text": lambda d: _as_text(
+        d["tau_rung"]["test_b"], "max_statistic_p_value"
+    ),
+    "the_rung_bonferroni_p_as_text": lambda d: _as_text(
+        d["tau_rung"]["test_b"], "bonferroni_p_value"
+    ),
+    "the_rung_tau_as_a_float": lambda d: d["tau_rung"].update(tau=15.0),
+    "the_rung_test_b_tau_as_a_float": lambda d: d["tau_rung"]["test_b"].update(tau=15.0),
+    "a_lag_excess_as_text": lambda d: _as_text(
+        d["test_b_carrying_locus"]["lag_excess"], min(d["test_b_carrying_locus"]["lag_excess"])
+    ),
+    "a_lag_excess_as_a_bool": lambda d: d["test_b_carrying_locus"]["lag_excess"].update(
+        {min(d["test_b_carrying_locus"]["lag_excess"]): True}
+    ),
+    "the_decision_p_as_text": lambda d: _as_text(d["test_a_decision"], "p"),
+    "the_decision_statistic_as_text": lambda d: _as_text(d["test_a_decision"], "statistic"),
+    "the_decision_floor_as_text": lambda d: _as_text(d["test_a_decision"], "floor"),
+    "the_decision_central_p_as_text": lambda d: _as_text(d["test_a_decision"], "central_p"),
+    "a_period_event_as_text": lambda d: _first_period_event(d, repr),
+    "a_period_event_as_a_float": lambda d: _first_period_event(d, float),
+    # True, which int() reads as 1: no audit of the record compares the events with anything.
+    "a_period_event_as_a_bool": lambda d: _first_period_event(d, lambda _event: True),
     # §6.1's 24: each once, and no other.
     "a_grid_short_a_cell": lambda d: d["test_a_grid"].pop(),
     "a_grid_cell_twice": lambda d: d["test_a_grid"].append(dict(d["test_a_grid"][0])),
@@ -2194,6 +2230,26 @@ class TestThePhase3Guards:
             world.edit("phase3", _PHASE3_ONE_CHANGE[name])
         assert script.main(world.argv()) == status
         assert (world.out / mso.OUTCOME_REPORT_FILE).exists() is (status == 0)
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "the_rung_test_a_p_as_text",
+            "a_lag_excess_as_text",
+            "the_decision_central_p_as_text",
+            "a_period_event_as_text",
+        ],
+    )
+    def test_a_number_spelled_as_text_is_refused_through_the_driver(
+        self, world: World, name: str
+    ) -> None:
+        """One of each of the four parses agent 9 found reading text as a number, through
+        ``scripts/study1_outcome.py``: exits 1 and writes no report. The text is the record's own
+        value, so a parse that reads it as the number lets the report through; the unchanged
+        record's exit 0 is ``test_the_new_guards_refuse_through_the_driver``'s mirror."""
+        world.edit("phase3", _PHASE3_ONE_CHANGE[name])
+        assert script.main(world.argv()) == 1
+        assert not (world.out / mso.OUTCOME_REPORT_FILE).exists()
 
 
 def _written_locus_block() -> dict[str, Any]:
