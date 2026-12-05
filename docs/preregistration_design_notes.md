@@ -2244,7 +2244,10 @@ the seeds.
 ## 2026-12-05 (third entry) — §6.8 item 3's monotone requirement, read for each generator; generator (i)'s set-level run built, fixed before any replicate, with four forks for the owner
 
 *Built 2026-12-05 on branch `s1-monotone-each-generator`, not run. Nothing here is a protocol
-commitment or a result.* The registry entry `s1-synthetic-injection-monotone-each-generator` read
+commitment or a result.* **The owner accepted every fork as built, 2026-12-05, before any replicate.** That covers set
+level, the netvar-matched grid, both curves monotone, liveness read as (iv)'s, and Vanda
+`CFP05-SF-180` at 72 workers, which can still be changed at R. The run is a lock-in job,
+refused until R. The registry entry `s1-synthetic-injection-monotone-each-generator` read
 `absent`. §6.8 item 3 requires "power monotone in each generator's magnitude — no step down between
 adjacent magnitudes larger than 0.05", and §10's map says what a failure does. Generator (i), the
 network mean shift, had no curve the lock-in gate could read. Its one route was the legacy sweep
