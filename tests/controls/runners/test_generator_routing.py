@@ -4,6 +4,10 @@ Oracles: the controls' own spec builder at their own grids (an arm must rebuild 
 α = 0.05 routing counted), ``_run_replicate`` on the same spec (the record's shared fields), the
 production entry points on the replicate's later children (Test C, the bootstrap), and §7.4's
 text for the outcome a hand-built record must reach on each Phase-4 branch.
+
+The pre-R pilot (design notes 2026-12-05, sixth entry): its seed's roots against the lock-in run's,
+written out by hand; a timed replicate against the same replicate untimed; and the record audit
+against the producer's own records and a planted fault each.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     _ARM_TYPE_I,
     OUTCOME8_GRID_MULTIPLES,
     _curve_specs,
+    _replicate_seed_seq,
     _ReplicateSpec,
     _run_replicate,
     simulate_replicate,
@@ -110,6 +115,12 @@ def small_record() -> dict[str, Any]:
     return gr.routing_replicate(SMALL, label="ii")
 
 
+@pytest.fixture(scope="module")
+def small_null_record() -> dict[str, Any]:
+    null_spec = replace(SMALL, arm=_ARM_TYPE_I, rho=0.0, c_phi=1.0, with_phase5=False)
+    return gr.routing_replicate(null_spec, label=gr.NULL_LABEL)
+
+
 class TestTheReplicateRecord:
     def test_its_shared_fields_are_the_controls(self, small_record: dict[str, Any]) -> None:
         control = _run_replicate(SMALL)
@@ -139,10 +150,8 @@ class TestTheReplicateRecord:
         )
         assert (small_record["locus"] is not None) == (small_record["test_a_p"] < 0.05)
 
-    def test_a_null_record_holds_test_c_only(self) -> None:
-        null_spec = replace(SMALL, arm=_ARM_TYPE_I, rho=0.0, c_phi=1.0, with_phase5=False)
-        record = gr.routing_replicate(null_spec, label=gr.NULL_LABEL)
-        assert set(record) == {"arm", "replicate", "rho", "c_phi", "test_c_fold_aucs"}
+    def test_a_null_record_holds_test_c_only(self, small_null_record: dict[str, Any]) -> None:
+        assert set(small_null_record) == {"arm", "replicate", "rho", "c_phi", "test_c_fold_aucs"}
 
 
 ZONES = gr.ZoneValues(effect_threshold=1e-4, auc_floor=0.54, phase5_floor=2e-3)
@@ -249,3 +258,177 @@ def test_phase_5_reads_its_interval_at_p_above_0_20() -> None:
     )
     assert holding.phase5 == Phase5Resolution.NULL.value
     assert excluding.phase5 == Phase5Resolution.NO_VERDICT.value
+
+
+# ------------------------------------------------------------- the pre-R pilot (a dated measurement)
+# docs/preregistration_design_notes.md 2026-12-05, sixth entry.
+
+#: The two master seeds, written out by hand: the pilot's, and RNG_SEED's (gcpsig.config).
+PILOT_SEED = 2026120503
+LOCK_IN_SEED = 20_260_506
+#: Each arm's slot in the controls' seeding, by hand (event_set_calibration's _ARM_* values).
+SLOTS = {"null": 3, "ii": 1, "iii": 9, "v": 7}
+
+
+def _root(spec: _ReplicateSpec) -> tuple[int, ...]:
+    """The replicate's root entropy, as the controls seed it (a list: their roots are lists)."""
+    entropy: Any = _replicate_seed_seq(spec).entropy
+    assert isinstance(entropy, list)
+    return tuple(int(v) for v in entropy)
+
+
+class TestTheMeasurementSeed:
+    def test_the_pilots_seed_is_its_own(self) -> None:
+        assert gr.MEASUREMENT_SEED == PILOT_SEED != LOCK_IN_SEED
+
+    def test_the_pilot_draws_none_of_the_lock_in_runs_roots(self) -> None:
+        """Every pilot task's root is ``[2026120503, slot, ρ, c, replicate]``, and none is among the
+        3,400 roots the lock-in run draws, each ``[20260506, …]``."""
+        lock_in = {_root(s) for label in SLOTS for s in gr.arm_specs(label, c_phi=0.5, seed=None)}
+        assert len(lock_in) == 3_400
+        assert {root[0] for root in lock_in} == {LOCK_IN_SEED}
+        for label, slot in SLOTS.items():
+            c = 1.0 if label == "null" else 0.5
+            for spec in gr.arm_specs(label, c_phi=0.5, seed=gr.MEASUREMENT_SEED, n_replicates=2):
+                root = _root(spec)
+                assert root[:2] == (PILOT_SEED, slot)
+                assert root[3:] == (round(c * 1e6), spec.replicate)
+                assert root not in lock_in
+
+
+def _stub_test_c(x: Any, y: Any, *, depth: int, seed: int) -> Any:
+    """A Test C that reads what it is given: its AUCs move with the draws and the seed."""
+    base = (float(np.sum(x)) + float(np.sum(y)) + seed % 1000) % 1.0
+    return np.full(5, 0.25 + base / 2.0)
+
+
+class TestThePieceTimings:
+    """Oracle: the same replicate untimed. Test C, minutes at this geometry and called the same way
+    timed or not, is a stand-in that reads its draws and seed, so the comparison still sees them."""
+
+    def test_a_timed_generator_replicate_records_what_an_untimed_one_does(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(gr, "full_signature_fold_aucs", _stub_test_c)
+        untimed = gr.routing_replicate(SMALL, label="ii")
+        timings: dict[str, float] = {}
+        timed = gr.routing_replicate(SMALL, label="ii", timings=timings)
+        assert timed == untimed
+        ran = set(gr.PIECES) if timed["locus"] is not None else set(gr.PIECES) - {"locus"}
+        assert set(timings) == ran
+        assert all(np.isfinite(t) and t >= 0.0 for t in timings.values())
+
+    def test_a_null_replicate_times_its_two_pieces(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(gr, "full_signature_fold_aucs", _stub_test_c)
+        null_spec = replace(SMALL, arm=_ARM_TYPE_I, rho=0.0, c_phi=1.0, with_phase5=False)
+        timings: dict[str, float] = {}
+        timed = gr.routing_replicate(null_spec, label=gr.NULL_LABEL, timings=timings)
+        assert timed == gr.routing_replicate(null_spec, label=gr.NULL_LABEL)
+        assert set(timings) == {"draws", "test_c"}
+
+
+def _audited(**over: Any) -> dict[str, Any]:
+    """:func:`_record` with the fields the producer writes and the routing does not read."""
+    record = _record(rho=0.01, c_phi=0.5, level_mmds=[1e-4] * 5, p5_summary_ps=[0.5] * 3)
+    record.update(over)
+    return record
+
+
+def _null(**over: Any) -> dict[str, Any]:
+    record: dict[str, Any] = {
+        "arm": "null",
+        "replicate": 0,
+        "rho": 0.0,
+        "c_phi": 1.0,
+        "test_c_fold_aucs": [0.5] * 5,
+    }
+    record.update(over)
+    return record
+
+
+def _without(key: str) -> dict[str, Any]:
+    record = _audited()
+    del record[key]
+    return record
+
+
+class TestTheRecordAudit:
+    """``record_failures``: the composer's own audit of one record. Oracle: the producer's records
+    pass it; each planted fault is one the routing would read wrongly or not at all."""
+
+    def test_the_producers_records_pass(
+        self, small_record: dict[str, Any], small_null_record: dict[str, Any]
+    ) -> None:
+        assert gr.record_failures(small_record) == []
+        assert gr.record_failures(small_null_record) == []
+        assert set(small_record) == gr.GENERATOR_RECORD_KEYS
+        assert set(small_null_record) == gr.NULL_RECORD_KEYS
+
+    def test_well_formed_records_pass(self) -> None:
+        """The control for the faults below."""
+        assert gr.record_failures(_audited()) == []
+        assert gr.record_failures(_audited(measurement_seed=PILOT_SEED)) == []
+        assert gr.record_failures(_audited(test_a_p=0.3, locus=None)) == []
+        assert gr.record_failures(_null()) == []
+
+    @pytest.mark.parametrize(
+        "record",
+        [
+            [1, 2],
+            _audited(arm="iv"),
+            _without("p5_interval"),
+            _audited(note="extra"),
+            _audited(measurement_seed=7),
+            _audited(measurement_seed=LOCK_IN_SEED),
+            _audited(replicate="0"),
+            _audited(replicate=-1),
+            _audited(replicate=True),
+            _audited(rho="0.01"),
+            _audited(test_c_fold_aucs=[0.6] * 4),
+            _audited(test_c_fold_aucs=[1.2, 0.6, 0.6, 0.6, 0.6]),
+            _audited(test_a_p=0.0, locus="correlation"),
+            _audited(p5_joint_p=float("nan")),
+            _audited(test_a_mmd=float("inf")),
+            _audited(level_mmds=[]),
+            _audited(test_b_p_fwer=[0.5] * 4),
+            _audited(test_b_p_unadjusted=[1.5] * 5),
+            _audited(p5_summary_ps=[0.5] * 2),
+            _audited(effect_interval=[2e-3, 5e-4]),
+            _audited(p5_interval=[None, None]),
+            _audited(locus="elsewhere"),
+            _audited(test_a_p=0.3),
+            _audited(locus=None),
+            _null(c_phi=0.5),
+            _null(rho=0.01),
+        ],
+        ids=[
+            "not-an-object",
+            "an-arm-not-run",
+            "a-field-missing",
+            "a-field-extra",
+            "another-measurement-seed",
+            "rng-seed-as-a-measurement",
+            "replicate-a-string",
+            "replicate-negative",
+            "replicate-a-bool",
+            "rho-a-string",
+            "four-folds",
+            "an-auc-above-1",
+            "a-p-of-0",
+            "a-p-nan",
+            "an-mmd-infinite",
+            "no-levels",
+            "test-b-short-a-level",
+            "test-b-p-above-1",
+            "phase-5-two-summaries",
+            "an-interval-reversed",
+            "an-interval-withheld",
+            "not-a-locus",
+            "a-locus-at-p-above-0.05",
+            "no-locus-at-p-below-0.05",
+            "the-null-at-the-generators-c",
+            "the-null-injected",
+        ],
+    )
+    def test_a_planted_fault_is_named(self, record: Any) -> None:
+        assert gr.record_failures(record) != []

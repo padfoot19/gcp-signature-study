@@ -86,6 +86,7 @@ References
 from __future__ import annotations
 
 import enum
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -118,6 +119,7 @@ __all__ = [
     "HoldoutFit",
     "ScanResult",
     "Unscored",
+    "WindowFeatures",
     "build_window_starts",
     "fit_holdout_scorer",
     "run_scan",
@@ -270,6 +272,7 @@ def fit_holdout_scorer(
     stride_seconds: int = STRIDE_SECONDS,
     holdout_fraction: float = HOLDOUT_FRACTION,
     k_neighbors: int = K_NEIGHBORS,
+    features: WindowFeatures | None = None,
 ) -> HoldoutFit:
     """Draw the variance-norm holdout, fit the scorer, return the manifest.
 
@@ -308,6 +311,11 @@ def fit_holdout_scorer(
         Sliding-window geometry, holdout fraction, and kNN-Mean
         ``k``. All default to the pre-registered constants. Override
         only in unit tests probing the sampling boundaries.
+    features
+        Where each holdout window's feature comes from in place of ``archive_dir``'s
+        (:data:`WindowFeatures`): §8's out-of-bound and error-list arms pass theirs
+        (:mod:`gcpsig.controls.phase4_arms`). ``None``, the primary run's, reads the window from
+        ``archive_dir`` as :func:`_signature_for_window` does.
 
     Returns
     -------
@@ -374,7 +382,11 @@ def fit_holdout_scorer(
 
     corpus_rows: list[npt.NDArray[np.float64]] = []
     for t in holdout_starts:
-        sig = _signature_for_window(archive_path, t, window_seconds)
+        sig = (
+            _signature_for_window(archive_path, t, window_seconds)
+            if features is None
+            else features(t, window_seconds)
+        )
         if not isinstance(sig, Unscored):
             corpus_rows.append(sig)
     if not corpus_rows:
@@ -406,6 +418,7 @@ def run_scan(
     holdout_window_starts: tuple[datetime, ...] = (),
     window_seconds: int = WINDOW_SECONDS,
     stride_seconds: int = STRIDE_SECONDS,
+    features: WindowFeatures | None = None,
 ) -> ScanResult:
     """Walk the archive, score every non-holdout window, return scores.
 
@@ -446,6 +459,9 @@ def run_scan(
         against this set and matched windows are skipped.
     window_seconds, stride_seconds
         Geometry. Must match the values used when fitting.
+    features
+        Where each window's feature comes from in place of ``archive_dir``'s, as for
+        :func:`fit_holdout_scorer`; ``None``, the primary run's, reads the archive.
 
     Returns
     -------
@@ -474,7 +490,11 @@ def run_scan(
     for t in starts:
         if t in holdout_set:
             continue
-        sig = _signature_for_window(archive_path, t, window_seconds)
+        sig = (
+            _signature_for_window(archive_path, t, window_seconds)
+            if features is None
+            else features(t, window_seconds)
+        )
         if sig is Unscored.NO_FEATURE:
             n_skipped += 1
             continue
@@ -506,6 +526,14 @@ class Unscored(enum.Enum):
     #: Some sub-paths complete and not all: §6.6 scores only a window whose every sub-path is
     #: complete (amendment 2026-11-27, second entry).
     PARTIAL = "partial"
+
+
+#: A window's feature, or why §6.6 leaves it unscored, from its start and length in seconds: what
+#: :func:`fit_holdout_scorer` and :func:`run_scan` read in place of :func:`_signature_for_window` on
+#: the archive when they are given one. §8's out-of-bound and error-list arms pass theirs, which
+#: read §6.6's scored window on the primary analysis's cells and the feature on the arm's trials
+#: (:mod:`gcpsig.controls.phase4_arms`). A callable that raises refuses the run.
+WindowFeatures = Callable[[datetime, int], "npt.NDArray[np.float64] | Unscored"]
 
 
 def _signature_for_window(

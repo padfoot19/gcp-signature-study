@@ -8530,6 +8530,11 @@ commitments:
       - gcpsig.supervised.main_set_outcome.window_robustness_rows
       - gcpsig.supervised.main_set_outcome.arms_record_failures
       - gcpsig.supervised.main_set_outcome.TEST_D_ROWS_BESIDE
+      - gcpsig.supervised.main_set_outcome.phase4_arm_rows
+      - gcpsig.supervised.main_set_outcome.phase4_arm_failures
+      - gcpsig.supervised.main_set_outcome.NOT_RUN_PHASE4_ARM
+      - gcpsig.supervised.main_set_outcome.ARMS_PHASE4_ROWS
+      - gcpsig.supervised.phase3.reports.arms_reading_of
     exercised_by:
       - tests/supervised/phase3/test_reports.py
       - tests/supervised/phase3/test_driver.py
@@ -8558,7 +8563,9 @@ commitments:
       alternative, Test A's two-rule decision p, as the out-of-bound and error-list rows are read;
       any other value is refused. On a record with the
       period rule run, 5 + 23 + 24 + 2 = 54 rows on the composer fixture; the count is the rows'.
-      Phase 4's arms stay listed not built. Three guards (arms_record_failures, each one failure):
+      Phase 4's arms were listed not built here (NOT_BUILT_PHASE4_ARMS) until 2026-12-05, when
+      s1-phase4-section8-arms built them: each arm given enters as two rows, 58 on the fixture with
+      both, and an arm not given is listed not run (NOT_RUN_PHASE4_ARM). Three guards (arms_record_failures, each one failure):
       the record's table holds only the out-of-bound and error-list arms' A, B and C and the
       strata, so nothing the composer adds is counted twice; §6.1's headline cell is the decision's
       central_p; the record's window_robust is §6.4's criterion on the carrying rule's four. The
@@ -8741,6 +8748,7 @@ commitments:
       - gcpsig.controls.runners.generator_routing.route_replicate
       - gcpsig.controls.runners.generator_routing.routing_table
       - gcpsig.controls.runners.generator_routing.null_aucs
+      - gcpsig.controls.runners.generator_routing.record_failures
       - gcpsig.controls.runners.event_set_calibration.simulate_replicate
       - gcpsig.mmd.bootstrap.rbf_event_bootstrap_interval
       - gcpsig.supervised.test_c.full_signature_fold_aucs
@@ -8750,6 +8758,25 @@ commitments:
       - tests/mmd/test_bootstrap.py
     wired_into: []
     note: >
+      PRE-R PILOT BUILT 2026-12-05 on branch s1-routing-pilot, NOT SUBMITTED, NOTHING RUN (the
+      owner's decision of 2026-12-05; docs/preregistration_design_notes.md 2026-12-05, sixth
+      entry, committed before any replicate). The measurement mode is commit 92cee29: the driver's
+      --measurement-seed (plan, task), refused unless generator_routing.MEASUREMENT_SEED =
+      2026120503, fixed in code; the record carries the seed it was drawn at (measurement_seed);
+      provenance carries cpu_s and piece_wall_s (the draws, Test C, Tests A/B with Phase 5, the
+      linear and RBF 10,000-resample event bootstraps, the locus where it runs); the new `audit`
+      step reads every record through the composer's record audit (record_failures, and the run
+      checks) and writes each arm's cost and pieces, no p. compose refuses a run the record audit
+      fails and any record carrying a measurement seed. The lock-in path draws and records as before,
+      record bytes identical at the check geometry (tasks 0 and 800 against 92a8a5b). The job,
+      scripts/hpc/calibration/study1_generator_routing_pilot.pbs, pinned to 92cee29, runs the lock-in
+      header's eight tasks (0 1 800 801 1600 1601 2500 2501: replicates 0 and 1 of null, (ii), (iii),
+      (v)) at c = 0.5 on Vanda, personal-e1353371, 8 cores, 24 GB, 20 minutes, each task under
+      /usr/bin/time -v, then the audit. It may move only the lock-in header's memory, walltime and
+      cost figures (the 2026-12-03 rule) and gates nothing. FAULT FOUND AND FIXED in the same build:
+      compose's c check read the null records (c = 1 by construction) and would have refused every
+      lock-in routing at a selected c other than 1; c is now compared across the generator arms
+      only, and the record audit holds the null arm at c = 1.
       JOB BUILT 2026-12-05, NOT SUBMITTED, NOTHING RUN; STILL UNWIRED. The owed check, answered
       from the code: the §9 event-set calibration's and §6.8(v)'s own replicates do not keep what
       the zones read. ReplicateOutcome carries Test A's p and MMD², the level MMD²s, Test B's p
@@ -14773,6 +14800,88 @@ commitments:
       as s1-phase4-pseudorandom-arms (above): the real fit waits for the built clone's archive and
       the real compose for that clone's verdict.
 
+  - id: s1-phase4-section8-arms
+    study: 1
+    source: >
+      docs/pre_registration.md §8 ("What 'the primary analysis' re-runs": "Phase 4's §6.6
+      enrichment test, with Outcome 5's Box–Pierce Q from the same scan, reported against its
+      band"; "Each is re-run as the headline reads it"; "Each arm's results enter the arms table
+      with the rest"; and the out-of-bound and error-list paragraphs: "§4.2's bar, §4.5's matches
+      and §5.1's complete sub-path are read on the primary analysis's cells", "a window the removal
+      leaves with no complete sub-path refuses the arm's run"), as amended by docs/amendments.md
+      2026-11-12 (decision 3), 2026-11-14 and 2026-11-26 (second entry)
+    statement: >
+      §8's out-of-bound and error-list arms each re-run Phase 4's §6.6 enrichment test on the
+      headline set, with Outcome 5's Q from the same scan reported against its band, at the
+      headline configuration; the scored window, the holdout positions, the calendar and the grid
+      are read on the primary analysis's cells, and every feature, the fit and every score on the
+      arm's trials. Each arm's results enter §8's counted table beside the headline's, and decide
+      nothing.
+    status: implemented
+    symbols:
+      - gcpsig.controls.phase4_arms.fit_arm
+      - gcpsig.controls.phase4_arms.scan_arm_block
+      - gcpsig.controls.phase4_arms.compose_arm
+      - gcpsig.controls.phase4_arms.compose_arm_field
+      - gcpsig.controls.phase4_arms.write_arm_verdict
+      - gcpsig.controls.phase4_arms.read_arm_verdict
+      - gcpsig.controls.phase4_arms.arm_verdict_failures
+      - gcpsig.controls.phase4_arms.ArmWindowFeatures
+      - gcpsig.controls.phase4_arms.ARM_HOLDOUT_FIT
+      - gcpsig.controls.phase4_arms.SECTION_8_ARMS
+      - gcpsig.anomaly.scan.WindowFeatures
+      - gcpsig.supervised.main_set_outcome.phase4_arm_rows
+      - gcpsig.supervised.main_set_outcome.phase4_arm_failures
+    exercised_by:
+      - tests/controls/test_phase4_arms.py
+      - tests/anomaly/test_scan_features_seam.py
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - scripts/study1_phase4_arms.py
+      - src/gcpsig/supervised/main_set_outcome.py
+    note: >
+      BUILT 2026-12-05, and not run: it runs after the primary Phase-4 run, from the clone pinned
+      at R (scripts/hpc/phase4/study1_phase4_arms.pbs refuses to run until PRECOMMIT_SHA is set
+      there). gcpsig.controls.phase4_arms and scripts/study1_phase4_arms.py, in the primary run's
+      steps, each arm in a directory of its own beside the primary's. fit: refused before any
+      archive is read for an arm that is not §8's; a primary run that is not this run's (fitted,
+      real, at this commit, on the main set and the events given, which are the registered
+      calendar); the real run's gates as the primary's fit applies them (the Phase-1 hold on the
+      verdict that released the primary, by sha256; the main-set clone the primary waited for, by
+      its label's sha256); a holdout draw that is not the primary's (its record's cache key the
+      main set's at the registered seed, geometry and fraction, the cached draw the windows the
+      primary's pickled fit held out); a directory that is the primary's or holds a fit; and an
+      archive that is not the arm's (the out-of-bound arm's is the primary's; the error-list arm's
+      is Phase 1's error-list cleaning of the whole span at this commit, read as Phase 1's
+      reproduce reads its archive, read_clean_record; neither labelled a clone). The draw is copied
+      into the arm's cache and the scorer refitted on it, and the fit must have read it (a cache
+      hit, the primary's windows, the primary's count of fitted windows). scan: the primary's
+      scan_block on the arm's fit with the arm's ArmWindowFeatures, through a `features` keyword
+      added to fit_holdout_scorer, run_scan, scan_chunk and scan_and_save_chunks, byte-identical
+      when left out (tests/anomaly/test_scan_features_seam.py: the pre-seam functions verbatim).
+      compose: the clone's verdict required as the primary's compose requires it; the primary
+      verdict read by its own reader, at this commit, on the primary's archive, and its sha256
+      kept; the arm's chunks formed into its field as the primary's are; its counts the primary
+      verdict's; then §6.6's test on the headline set and Q (compose_arm_field, held equal to
+      compose_phase4_anomaly_scan's headline, Q, empty days and echo on one field). The composer
+      (main_set_outcome.phase4_arm_failures) reads each arm's verdict by its reader, at the one
+      commit and tied to R, one an arm, tied to the Phase-4 verdict given by sha256 and by its two
+      unscored counts, and enters two rows an arm (phase4_arm_rows): §6.6's min-p beside the
+      primary's at §6.6's 0.01, and Q against 18.42 beside the primary's Q; an arm not given is
+      listed not run. Every guard is tested through the driver or compose_outcome_report, each
+      with its unbroken mirror. THE FORK (ARM_HOLDOUT_FIT, OPEN, the owner's): built "refit", the
+      arm's own holdout fit at the primary's positions; the alternative "reuse_primary", the
+      primary's fit kept, is refused; both priced in the job's header from
+      docs/phase4_diagnostics.md 2026-09-26 (third entry): an arm ≈579 core-hours refitted
+      (error-list ≤ 982, its second window read priced at the whole per-window cost), ≈553 (≤ 932)
+      reused; both arms ≈1,157-1,561 against ≈1,107-1,485. OPEN READINGS, for the owner: a window
+      the primary scores and the removal leaves with some complete sub-paths but not all is
+      refused (ArmWindowFeatures), where §8's text refuses one left with none and §6.6 scores only
+      a window with all; §6.6's row is read at §6.6's own 0.01, not §8's 0.05 (arms_reading_of);
+      the Q row carries no p, and an arm's Q is read as rejecting above the band; §6.6's own three
+      sensitivity arms are not re-run on §8's arms (SENSITIVITY_ARMS_NOT_RERUN). Cost: one arm is a
+      full-archive scan; nothing has run.
+
   - id: s1-phase4-scan-construction
     study: 1
     source: >
@@ -14815,6 +14924,10 @@ commitments:
       test_scan.py::TestTheScanFeatureSpan now reads it off the fitted scan, not off a corpus the
       test builds, and kills all six reverts tried (tau_s, depth, the whole-window feature, and
       three truncation rules: a looser factor, zero, and eps without the max(n, m) scale).
+      2026-12-05: fit_holdout_scorer and run_scan take a `features` keyword (WindowFeatures), the
+      seam §8's Phase-4 arms read their window features through (s1-phase4-section8-arms); left
+      out, the primary run's, they read the archive as before, byte for byte against the two
+      functions as they stood, kept verbatim in tests/anomaly/test_scan_features_seam.py.
   - id: s1-phase4-pseudorandom-arms
     study: 1
     source: >
