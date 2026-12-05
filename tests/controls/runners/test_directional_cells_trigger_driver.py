@@ -32,6 +32,7 @@ from gcpsig.controls.runners.directional_cells_trigger import (
     trigger_cells,
 )
 from gcpsig.controls.runners.level_locus_verification import Cell
+from tests._system_path import SYSTEM_PATH
 from tests.controls.runners.cells_records import record
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -226,7 +227,7 @@ class PinnedJob:
 
     def run(self, **env: str) -> tuple[int, list[list[str]]]:
         base = {
-            "PATH": "/usr/bin:/bin",
+            "PATH": SYSTEM_PATH,
             "HOME": str(self.tmp),
             "GIT_CONFIG_NOSYSTEM": "1",
             "REPO": str(self.tmp / "repo"),
@@ -255,7 +256,7 @@ def pinned(tmp_path: Path) -> PinnedJob:
     (repo / "scripts").mkdir()
     (repo / "scripts" / "study1_directional_cells_trigger.py").write_text("# stand-in\n")
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
+    env = {"PATH": SYSTEM_PATH, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "R"]):
         subprocess.run([*git, *args], env=env, check=True, capture_output=True, timeout=60)
     sha = subprocess.run(
@@ -290,7 +291,7 @@ class TestTheJob:
         (venv / "python").write_text(f"#!/bin/sh\ntouch {marker}\n")
         (venv / "python").chmod(0o755)
         env = {
-            "PATH": "/usr/bin:/bin",
+            "PATH": SYSTEM_PATH,
             "HOME": str(tmp_path),
             "REPO": str(tmp_path / "repo"),
             "OUTDIR": str(tmp_path / "out"),

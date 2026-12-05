@@ -65,6 +65,7 @@ from gcpsig.acquisition.phase1_run import (
 )
 from gcpsig.audit.post_lock_freeze import registration_commit
 from gcpsig.config import MAIN_SET, TUNING_SET
+from tests._system_path import SYSTEM_PATH
 from tests.acquisition.phase1_days import (
     AFTER_K,
     AFTER_R,
@@ -177,7 +178,7 @@ class _Repo:
         self._git("init", "-q")
 
     def _git(self, *args: str) -> str:
-        env = {"PATH": "/usr/bin:/bin", "HOME": str(self.root), "GIT_CONFIG_NOSYSTEM": "1"}
+        env = {"PATH": SYSTEM_PATH, "HOME": str(self.root), "GIT_CONFIG_NOSYSTEM": "1"}
         done = subprocess.run(
             ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
             cwd=self.root,

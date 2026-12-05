@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+from tests._system_path import SYSTEM_PATH
+
 _ROOT = Path(__file__).resolve().parents[3]
 _JOB = _ROOT / "scripts" / "hpc" / "lockin" / "study1_generator_battery.pbs"
 _DRIVER = "scripts/study1_generator_battery.py"
@@ -41,7 +43,7 @@ class PinnedJob:
 
     def run(self, **env: str) -> tuple[int, list[list[str]]]:
         base = {
-            "PATH": "/usr/bin:/bin",
+            "PATH": SYSTEM_PATH,
             "HOME": str(self.tmp),
             "GIT_CONFIG_NOSYSTEM": "1",
             "REPO": str(self.tmp / "repo"),
@@ -63,7 +65,7 @@ class PinnedJob:
 
 
 def _git(repo: Path, tmp: Path, *args: str) -> str:
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp), "GIT_CONFIG_NOSYSTEM": "1"}
+    env = {"PATH": SYSTEM_PATH, "HOME": str(tmp), "GIT_CONFIG_NOSYSTEM": "1"}
     base = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
     done = subprocess.run(
         [*base, *args], env=env, check=True, capture_output=True, text=True, timeout=60
@@ -109,7 +111,7 @@ class TestTheJob:
         (venv / "python").write_text(f"#!/bin/sh\ntouch {marker}\n")
         (venv / "python").chmod(0o755)
         env = {
-            "PATH": "/usr/bin:/bin",
+            "PATH": SYSTEM_PATH,
             "HOME": str(tmp_path),
             "REPO": str(tmp_path / "repo"),
             "OUTDIR": str(tmp_path / "out"),

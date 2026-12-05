@@ -388,6 +388,8 @@ addopts = [
     "--strict-config",           # error on config issues
     "--showlocals",              # show local variables on failure
     "--tb=short",
+    "--dist=loadgroup",          # under -n, keep each xdist_group on one worker: a module's
+                                 # shared fixture is then built once (tests/conftest.py)
 ]
 markers = [
     "slow: tests that take more than a few seconds",
