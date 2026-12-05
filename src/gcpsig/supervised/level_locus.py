@@ -8,7 +8,11 @@ Status — both changes adopted
    entry after the verification pre-committed in e120f59 passed (array 1008810[]).
 
 Each was verified before adoption and each is separately reversible: the regions are separate
-predicates, :func:`in_correlation_region` and :func:`in_directional_region`. The §7.4 outcome
+predicates, :func:`in_correlation_region` and :func:`in_directional_region`. Since 2026-12-05 each
+cut is applied in one place: the rule is :class:`LocusQuantities`, which the predicates and
+:func:`classify_level_locus` read, its level-share cuts are ``_level_share_region``, which
+:func:`level_share_region_rate` reads too, and the main-set outcome composer audits a Phase-3
+record's locus through it against the quantities the record carries. The §7.4 outcome
 assembly's module, :mod:`gcpsig.supervised.outcome`, calls :func:`classify_level_locus` through
 ``locus_for``, which nothing calls yet: the assembly takes the locus from its caller (registry:
 ``s1-level-locus-rule``, implemented and unwired; it said implemented until the ``supervised/``
@@ -79,7 +83,8 @@ References
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from enum import Enum
 from typing import Final
 
@@ -127,6 +132,90 @@ class LevelLocus(str, Enum):
     NEITHER = "neither"
 
 
+def _level_share_region(total_mmd_squared: float, level_share: Mapping[int, float]) -> bool:
+    """Return whether the level-share cuts hold on a positive total: the one place they are applied.
+
+    Read by :meth:`LocusQuantities.in_level_share_region` and by :func:`level_share_region_rate`.
+    A share is read only when the total is positive, so no share is needed where none is defined.
+    """
+    return (
+        total_mmd_squared > 0.0
+        and level_share[2] >= CORRELATION_LEVEL2_MIN
+        and level_share[5] <= CORRELATION_LEVEL5_MAX
+    )
+
+
+@dataclass(frozen=True)
+class LocusQuantities:
+    """The four quantities §7.6 reads, and §7.6's rule on them.
+
+    The one copy of the rule. :func:`classify_level_locus` and the three region predicates read a
+    :class:`~gcpsig.supervised.test_b.TestBResult` through it (:meth:`of`), and the main-set
+    outcome composer re-reads a Phase-3 record's own profile through it
+    (:func:`gcpsig.supervised.main_set_outcome.locus_profile_failures`), so the rule a record's locus
+    was read by and the rule it is audited by cannot drift apart. Factored out of the four
+    functions on 2026-12-05, with their behaviour unchanged: ``tests/supervised/test_level_locus.py``
+    holds the pre-refactor functions as its oracle.
+
+    It refuses nothing. That the quantities are at the point the cuts are defined (L = 5, c = 0.5,
+    τ_s = 3) and carry a sign-flip and persistence split is the caller's to establish:
+    :func:`classify_level_locus` refuses a Test-B result that is not, and the composer a record
+    profile that is not, or that is not finite.
+
+    Attributes
+    ----------
+    total_mmd_squared
+        The observed total MMD² the shares divide. No share is read unless it is positive.
+    level_share
+        Each level's share at c = 0.5, keyed by level; §7.6 reads levels 2 and 5.
+    odd_share
+        The sign-breaking share (:attr:`TestBResult.odd_share`).
+    persistence_share
+        The persistent part of the level-2 excess (:attr:`TestBResult.persistence_share`).
+    """
+
+    total_mmd_squared: float
+    level_share: Mapping[int, float]
+    odd_share: float
+    persistence_share: float
+
+    @classmethod
+    def of(cls, result: TestBResult) -> LocusQuantities:
+        """Return the quantities ``result`` carries, unchecked."""
+        return cls(
+            total_mmd_squared=result.total_mmd_squared,
+            level_share=result.level_share,
+            odd_share=result.odd_share,
+            persistence_share=result.persistence_share,
+        )
+
+    def in_level_share_region(self) -> bool:
+        """Return whether level-2 share ≥ 0.25 ∧ level-5 share ≤ 0.15, with a positive total."""
+        return _level_share_region(self.total_mmd_squared, self.level_share)
+
+    def in_correlation_region(self) -> bool:
+        """Return whether the level-share region holds ∧ persistence share < 0.5."""
+        return self.in_level_share_region() and self.persistence_share < PERSISTENCE_SHARE_MAX
+
+    def in_directional_region(self) -> bool:
+        """Return whether odd share ≥ 0.5, with a positive total."""
+        return self.total_mmd_squared > 0.0 and self.odd_share >= DIRECTIONAL_ODD_SHARE_MIN
+
+    def locus(self) -> LevelLocus:
+        """Return §7.6's locus: ``NEITHER`` when the directional and level-share regions both hold.
+
+        Otherwise correlation, then directional, then neither (:func:`classify_level_locus`).
+        """
+        directional = self.in_directional_region()
+        if directional and self.in_level_share_region():
+            return LevelLocus.NEITHER
+        if self.in_correlation_region():
+            return LevelLocus.CORRELATION
+        if directional:
+            return LevelLocus.DIRECTIONAL
+        return LevelLocus.NEITHER
+
+
 def _require_readable(result: TestBResult) -> None:
     if result.depth != LEVEL_LOCUS_DEPTH:
         raise ValueError(
@@ -161,11 +250,7 @@ def in_level_share_region(result: TestBResult) -> bool:
         As :func:`classify_level_locus`.
     """
     _require_readable(result)
-    return (
-        result.total_mmd_squared > 0.0
-        and result.level_share[2] >= CORRELATION_LEVEL2_MIN
-        and result.level_share[5] <= CORRELATION_LEVEL5_MAX
-    )
+    return LocusQuantities.of(result).in_level_share_region()
 
 
 def in_correlation_region(result: TestBResult) -> bool:
@@ -178,7 +263,8 @@ def in_correlation_region(result: TestBResult) -> bool:
     ValueError
         As :func:`classify_level_locus`.
     """
-    return in_level_share_region(result) and result.persistence_share < PERSISTENCE_SHARE_MAX
+    _require_readable(result)
+    return LocusQuantities.of(result).in_correlation_region()
 
 
 def in_directional_region(result: TestBResult) -> bool:
@@ -192,7 +278,7 @@ def in_directional_region(result: TestBResult) -> bool:
         As :func:`classify_level_locus`.
     """
     _require_readable(result)
-    return result.total_mmd_squared > 0.0 and result.odd_share >= DIRECTIONAL_ODD_SHARE_MIN
+    return LocusQuantities.of(result).in_directional_region()
 
 
 def classify_level_locus(result: TestBResult) -> LevelLocus:
@@ -220,14 +306,8 @@ def classify_level_locus(result: TestBResult) -> LevelLocus:
         If ``result`` is not at depth 5, c = 0.5 and τ_s = 3 — the only point the cuts are defined
         at — or carries no sign-flip or persistence split (features that are not the §5.1 lift).
     """
-    directional = in_directional_region(result)
-    if directional and in_level_share_region(result):
-        return LevelLocus.NEITHER
-    if in_correlation_region(result):
-        return LevelLocus.CORRELATION
-    if directional:
-        return LevelLocus.DIRECTIONAL
-    return LevelLocus.NEITHER
+    _require_readable(result)
+    return LocusQuantities.of(result).locus()
 
 
 def level_share_region_rate(level_mmds_unscaled: Sequence[Sequence[float]]) -> tuple[int, int]:
@@ -235,9 +315,10 @@ def level_share_region_rate(level_mmds_unscaled: Sequence[Sequence[float]]) -> t
 
     §7.6's lock check (amendment 2026-10-06) reads §9.2(e) through this. Each row is one replicate's
     per-level MMD² at c = 1, levels 1..5; level n's MMD² at c = 0.5 is that times 0.5^(2n), exactly
-    (the φ-scaling multiplies level n's coordinates by c^n). A replicate is in the region on the
-    same terms as :func:`in_level_share_region`: a positive total, a level-2 share of at least
-    :data:`CORRELATION_LEVEL2_MIN` and a level-5 share of at most :data:`CORRELATION_LEVEL5_MAX`.
+    (the φ-scaling multiplies level n's coordinates by c^n). A replicate is in the region by the
+    cuts :func:`in_level_share_region` applies, the same code since 2026-12-05: a positive total, a
+    level-2 share of at least :data:`CORRELATION_LEVEL2_MIN` and a level-5 share of at most
+    :data:`CORRELATION_LEVEL5_MAX`.
 
     Raises
     ------
@@ -260,10 +341,8 @@ def level_share_region_rate(level_mmds_unscaled: Sequence[Sequence[float]]) -> t
         # Not strict: the length is the guard above's to refuse, so it is the only refusal.
         scaled = [v * w for v, w in zip(values, weights, strict=False)]
         total = math.fsum(scaled)
-        if (
-            total > 0.0
-            and scaled[1] / total >= CORRELATION_LEVEL2_MIN
-            and scaled[4] / total <= CORRELATION_LEVEL5_MAX
-        ):
+        # The shares exist only on a positive total, the only one the cuts read them on.
+        shares = {n: s / total for n, s in enumerate(scaled, 1)} if total > 0.0 else {}
+        if _level_share_region(total, shares):
             k += 1
     return k, len(level_mmds_unscaled)

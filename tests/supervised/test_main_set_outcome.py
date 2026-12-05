@@ -63,11 +63,26 @@ from gcpsig.supervised.outcome import (
     OutcomeInputs,
     Phase5Resolution,
     assemble_reported_outcome,
+    locus_for,
 )
+from gcpsig.supervised.period_rule import N_SHADOWS, BlockSums, Rule
+from gcpsig.supervised.phase3 import driver
+from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3 import reports as rp
 from gcpsig.supervised.phase3.driver import admit_archive_run
-from gcpsig.supervised.phase3.period import prepare_period_blocks
-from gcpsig.supervised.phase3.run import Phase3Config
+from gcpsig.supervised.phase3.features import ContrastFeatures
+from gcpsig.supervised.phase3.period import (
+    PeriodBlocks,
+    period_locus_result,
+    prepare_period_blocks,
+)
+from gcpsig.supervised.phase3.run import (
+    LOCUS_C,
+    Phase3Config,
+    headline_test_b,
+    locus_input,
+    phase3_verdict,
+)
 from gcpsig.supervised.supplementaries_run import SupplementariesRun
 from tests.acquisition.phase1_days import phase1_envelope
 from tests.controls.test_phase4_run_driver import Setup, _run_all, drv, setup  # noqa: F401
@@ -1473,6 +1488,36 @@ class TestBesideTheOutcome:
             assert arms[name] == stated(arm["central"])
         assert arms["error_list"]["d2_p"] == 0.125 != block["second_moment_and_diagnostics"]["d2_p"]
 
+    def test_the_report_states_each_arm_s_d2_pairs_left_out_per_window(self, world: World) -> None:
+        """§6.7 reports the number of D² pairs left out per window (amendment 2026-12-04, third
+        entry). The synthetic run measures every egg every second, so the record's counts are all
+        0; a pattern is written into the error-list arm's block, and the report must state that
+        block's own windows and sums, and the primary's zeros beside it."""
+
+        def leave_out(d: dict[str, Any]) -> None:
+            moment = d["arms"]["error_list"]["central"]["second_moment"]
+            moment["event_pairs_left_out"][0] = 3
+            moment["event_pairs_left_out"][2] = 1
+            moment["baseline_pairs_left_out"][1] = 2
+
+        doc = json.loads(world.phase5.read_text())
+        primary = doc["primary"]["central"]
+        assert set(primary["second_moment"]["event_pairs_left_out"]) == {0}
+        world.edit("phase5", leave_out)
+        stated = mso.compose_outcome_report(world.inputs())["phase5"]["d2_pairs_left_out"]
+        assert set(stated) == {"primary", "out_of_bound_excluded", "error_list"}
+        arm = stated["error_list"]
+        n_events = doc["arms"]["error_list"]["central"]["n_events"]
+        n_baselines = doc["arms"]["error_list"]["central"]["n_baselines"]
+        assert arm["event_windows"] == [3, 0, 1] + [0] * (n_events - 3)
+        assert arm["baseline_windows"] == [0, 2] + [0] * (n_baselines - 2)
+        assert (arm["event_total"], arm["baseline_total"]) == (4, 2)
+        assert (arm["event_windows_with_any"], arm["baseline_windows_with_any"]) == (2, 1)
+        zeros = stated["primary"]
+        assert zeros["event_windows"] == [0] * primary["n_events"]
+        assert zeros["baseline_windows"] == [0] * primary["n_baselines"]
+        assert zeros["event_total"] == zeros["baseline_total"] == 0
+
     def test_a_record_without_d2_and_1_over_ipr_lists_both_not_run_with_the_reason(
         self, world: World
     ) -> None:
@@ -1489,6 +1534,7 @@ class TestBesideTheOutcome:
             assert by_key[key]["why_not_run"] == mso.NOT_RUN_PHASE5_LEDGER
         assert report["phase5"]["not_in_record"] == ["second_moment (D²)", "diagnostics (1/IPR)"]
         assert "second_moment_and_diagnostics" not in report["phase5"]
+        assert "d2_pairs_left_out" not in report["phase5"]
 
     def test_the_ledger_lists_every_entry_and_why_each_unrun_one_was_not_run(
         self, world: World
@@ -1843,7 +1889,9 @@ _PHASE3_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_day_short": lambda d: d["span"].update(last_day="2015-12-30"),
     "another_registry": lambda d: d["registry"].update(sha256="0" * 64),
     "a_verdict_off_its_zones": lambda d: d.update(verdict="inconclusive"),
-    "a_locus_without_a_rejection": lambda d: d.update(locus="correlation"),
+    # "neither" is the default profile's own reading (its total is negative), so the one thing
+    # wrong is the rejection the locus needs (locus_profile_failures would see any other locus).
+    "a_locus_without_a_rejection": lambda d: d.update(locus="neither"),
     "the_gate_on_another_rule": lambda d: d["gate"].update(rule="period"),
     "no_axes_parse": lambda d: d.update(zones={"A": "clean_null", "B": "clean_null"}),
     # §7.6's quantities: read at c = 0.5 and tau_s = 3, five levels.
@@ -2079,6 +2127,263 @@ class TestThePhase3Guards:
         assert (world.out / mso.OUTCOME_REPORT_FILE).exists() is (status == 0)
 
 
+# ------------------------------------------------------ §7.6's locus, re-read from its own profile
+
+#: One representable step, for landing beside a cut (``docs/testing_instructions.md`` §6).
+_STEP = 2.0**-20
+
+
+def _carrying(d: dict[str, Any]) -> dict[str, Any]:
+    block: dict[str, Any] = d["test_b_carrying_locus"]
+    return block
+
+
+def _share(d: dict[str, Any], level: int, value: float) -> None:
+    _carrying(d)["level_share"][str(level)] = value
+
+
+#: One change each to a rejecting record whose locus, correlation, is §7.6's reading of the real
+#: Test B it carries (:func:`recs.locus_test_b`; level-2 share 0.39, level-5 0.059, odd −0.007,
+#: persistence 0.016). Oracle: §7.6's cuts, read by hand on the changed profile, give a locus that
+#: is not the record's, or the profile is one the rule cannot read. Each is seen by
+#: ``locus_profile_failures`` alone, or (the last) by the parse alone.
+_PHASE3_LOCUS_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
+    # The locus moved, the profile unchanged: correlational levels, fresh, no sign-breaking part.
+    "the_locus_read_as_directional": lambda d: d.update(locus="directional"),
+    "the_locus_read_as_neither": lambda d: d.update(locus="neither"),
+    # The profile moved one step past a cut, the locus unchanged: each reads neither.
+    "level_2_share_one_step_under_its_cut": lambda d: _share(d, 2, 0.25 - _STEP),
+    "level_5_share_one_step_over_its_cut": lambda d: _share(d, 5, 0.15 + _STEP),
+    "persistence_share_on_its_strict_cut": lambda d: _carrying(d).update(persistence_share=0.5),
+    # Odd share on its cut: directional, and in the level-share region, so the tie-break: neither.
+    "odd_share_on_its_cut": lambda d: _carrying(d).update(odd_share=0.5),
+    # No share is defined on a total at or below zero: §7.6 reads neither.
+    "a_zero_total": lambda d: _carrying(d).update(total_mmd_squared=0.0),
+    "a_negative_total": lambda d: _carrying(d).update(total_mmd_squared=-1e-9),
+    # A profile the rule cannot read. Where the cuts would read it as correlation anyway (level 1,
+    # which no cut reads; an odd share no comparison holds for; an infinite total), only the
+    # readability check sees it.
+    "a_nan_level_1_share": lambda d: _share(d, 1, float("nan")),
+    "a_nan_level_2_share": lambda d: _share(d, 2, float("nan")),
+    "a_nan_odd_share": lambda d: _carrying(d).update(odd_share=float("nan")),
+    "a_nan_persistence_share": lambda d: _carrying(d).update(persistence_share=float("nan")),
+    "an_infinite_total": lambda d: _carrying(d).update(total_mmd_squared=float("inf")),
+    "a_profile_short_a_level": lambda d: _carrying(d)["level_share"].pop("5"),
+}
+
+#: Changes to the same record that §7.6's rule still reads as its locus: each cut's own value on
+#: the inclusive side, one step inside the strict ones, and a non-positive total read as neither.
+_PHASE3_LOCUS_ACCEPTED: dict[str, Callable[[dict[str, Any]], Any]] = {
+    "level_2_share_on_its_cut": lambda d: _share(d, 2, 0.25),
+    "level_5_share_on_its_cut": lambda d: _share(d, 5, 0.15),
+    "persistence_share_one_step_under_its_cut": lambda d: _carrying(d).update(
+        persistence_share=0.5 - _STEP
+    ),
+    "odd_share_one_step_under_its_cut": lambda d: _carrying(d).update(odd_share=0.5 - _STEP),
+    "a_zero_total_read_as_neither": lambda d: [
+        _carrying(d).update(total_mmd_squared=0.0),
+        d.update(locus="neither"),
+    ],
+}
+
+#: A Phase-3 configuration for the producer's own functions, run here at a unit test's B.
+_LOCUS_CONFIG = Phase3Config(
+    c_phi=0.5,
+    effect_threshold=1e-3,
+    auc_floor=0.54,
+    period_floor_keep=4.528e-6,
+    period_floor_flip=7.403e-6,
+    period_auc_floor=0.5241,
+    B=20,
+    exploratory_reason="a composer test",
+)
+
+
+def _headline(locus: str) -> ContrastFeatures:
+    """The central rule's headline contrast on :func:`recs.locus_features`, one row a window."""
+    events, baselines = recs.locus_features(locus)
+    empty = np.zeros((0, events.shape[1]))
+    return ContrastFeatures(
+        duration_seconds=recs.LOCUS_WINDOW_SECONDS,
+        tau=3,
+        arm="primary",
+        event_ids=tuple(range(len(events))),
+        baseline_event_ids=tuple(range(len(baselines))),
+        events=events,
+        baselines=baselines,
+        echo_event_rows=(),
+        echo_baseline_rows=(),
+        echo_events=empty,
+        echo_baselines=empty,
+    )
+
+
+def _period_blocks(locus: str) -> PeriodBlocks:
+    """The period rule's blocks on :func:`recs.locus_features`: each event's schedule and its five
+    shadows, one tile each, so each schedule's mean tile feature is its window's feature."""
+    events, shadows = recs.locus_features(locus, n_baselines=N_SHADOWS * recs.LOCUS_ROWS)
+    n = len(events)
+    sums = np.concatenate([events[:, None, :], shadows.reshape(n, N_SHADOWS, -1)], axis=1)
+    return PeriodBlocks(
+        event_ids=tuple(range(1, n + 1)),
+        weeks=tuple(tuple(range(1, N_SHADOWS + 1)) for _ in range(n)),
+        tile_starts=tuple(() for _ in range(n)),
+        kept=tuple(np.ones(1, dtype=np.bool_) for _ in range(n)),
+        sums=BlockSums(
+            sums=sums,
+            squares=np.zeros((n, N_SHADOWS + 1, 10)),
+            n_tiles=np.ones(n, dtype=np.int64),
+        ),
+    )
+
+
+class TestTheLocusIsItsProfiles:
+    """§7.6 applied to the record's own profile must give the record's locus (2026-12-05).
+
+    The record's locus is the Phase-3 run's reading of the carrying rule's Test B, and its profile
+    that Test B as the driver serialises it; the report prints the two side by side. Oracle: the
+    producer's own reading of the Test B the profile came from (``phase3_verdict``, through
+    ``outcome.locus_for``), and §7.6's cuts read by hand on each changed profile.
+    """
+
+    @pytest.mark.parametrize("carrier", ["central", "period"])
+    @pytest.mark.parametrize("locus", ["correlation", "directional", "neither"])
+    def test_the_run_s_locus_re_reads_from_the_profile_the_driver_records(
+        self, locus: str, carrier: Rule
+    ) -> None:
+        """Under either window rule: the producer's functions choose and read the Test B
+        (``locus_input``, ``phase3_verdict``; the period rule's through ``period_locus_result``),
+        the driver's serialiser and writer's encoder carry it through JSON, the composer's parser
+        reads it back, and the re-reading is the producer's locus. Any other locus is refused once.
+        """
+        central_b = headline_test_b(_headline(locus), _LOCUS_CONFIG, c_phi=LOCUS_C)
+        ran = []
+
+        def period() -> Any:
+            ran.append(carrier)
+            return period_locus_result(
+                _period_blocks(locus),
+                c_phi=LOCUS_C,
+                n_permutations=_LOCUS_CONFIG.B,
+                tau=3,
+                exploratory_reason=_LOCUS_CONFIG.exploratory_reason,
+            )
+
+        carried = locus_input(carrier, central_b, period)
+        assert ran == ([carrier] if carrier == "period" else [])
+        verdict = phase3_verdict(
+            Zone.CLEAN_REJECTION,
+            Zone.CLEAN_REJECTION,
+            Zone.CLEAN_NULL,
+            window_robust=True,
+            locus_result=carried,
+        )
+        # The construction gives its locus on either rule (not saturated: three loci, two rules).
+        assert verdict.locus is LevelLocus(locus)
+        written = json.dumps({"rule": carrier, **driver._test_b(carried)}, default=rec._jsonable)
+        profile = mso._locus_profile(json.loads(written))
+        # JSON carries every number the rule reads exactly.
+        assert profile.level_share == carried.level_share
+        assert (profile.total_mmd_squared, profile.odd_share, profile.persistence_share) == (
+            carried.total_mmd_squared,
+            carried.odd_share,
+            carried.persistence_share,
+        )
+        assert mso.locus_profile_failures(verdict.locus, profile) == []
+        for other in set(LevelLocus) - {verdict.locus}:
+            assert len(mso.locus_profile_failures(other, profile)) == 1, other
+
+    @pytest.mark.parametrize(
+        ("locus", "carrier"),
+        [
+            ("correlation", "central"),
+            ("directional", "central"),
+            ("neither", "central"),
+            ("directional", "period"),
+        ],
+    )
+    def test_a_record_s_own_locus_is_read_and_reported(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, locus: str, carrier: str
+    ) -> None:
+        """A record written by the driver's writer, its carrying block the driver's serialiser on
+        a real Test B whose producer reading is ``locus``, is read and reported with that locus."""
+        _rejecting_with(world, monkeypatch, locus=locus, carrier=carrier)
+        doc = _phase3_doc(world)
+        result = recs.locus_test_b(locus)
+        assert locus_for(result, test_a_rejected=True) is LevelLocus(locus)
+        block = doc["test_b_carrying_locus"]
+        assert block["level_share"] == {str(n): v for n, v in result.level_share.items()}
+        assert block["odd_share"] == result.odd_share
+        assert block["persistence_share"] == result.persistence_share
+        assert block["total_mmd_squared"] == result.total_mmd_squared
+        config = Phase3Config.from_registered(world.registered)
+        assert mso.phase3_record_failures(doc, config=config) == []
+        reading = mso.compose_outcome_report(world.inputs())["locus_reading"]
+        assert (reading["locus"], reading["rule"]) == (locus, carrier)
+
+    @pytest.mark.parametrize("name", sorted(_PHASE3_LOCUS_ONE_CHANGE))
+    def test_one_change_is_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        _rejecting_with(world, monkeypatch)
+        doc = copy.deepcopy(_phase3_doc(world))
+        _PHASE3_LOCUS_ONE_CHANGE[name](doc)
+        config = Phase3Config.from_registered(world.registered)
+        failures = mso.phase3_record_failures(doc, config=config)
+        assert len(failures) == 1, failures
+        with pytest.raises(mso.OutcomeInputError):
+            mso.read_phase3_record(doc, config=config)
+
+    @pytest.mark.parametrize("name", sorted(_PHASE3_LOCUS_ACCEPTED))
+    def test_a_profile_the_rule_still_reads_as_its_locus_is_read(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        """The mirror: a guard that refused every changed profile, or read a cut on its wrong
+        side, fails here."""
+        _rejecting_with(world, monkeypatch)
+        doc = copy.deepcopy(_phase3_doc(world))
+        _PHASE3_LOCUS_ACCEPTED[name](doc)
+        config = Phase3Config.from_registered(world.registered)
+        assert mso.phase3_record_failures(doc, config=config) == []
+
+    @pytest.mark.parametrize("name", ["the_locus_read_as_directional", "a_nan_odd_share"])
+    def test_compose_outcome_report_refuses_it(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        """Through the composer's entry point: one failure, the Phase-3 record's."""
+        _rejecting_with(world, monkeypatch)
+        world.edit("phase3", _PHASE3_LOCUS_ONE_CHANGE[name])
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase3"
+        assert len(refused.value.failures) == 1
+
+    @pytest.mark.parametrize(
+        ("name", "status"),
+        [
+            ("the_locus_read_as_neither", 1),
+            ("level_5_share_one_step_over_its_cut", 1),
+            ("a_nan_level_1_share", 1),
+            # The mirror: a profile moved onto a cut the rule still reads as the locus.
+            ("level_2_share_on_its_cut", 0),
+        ],
+    )
+    def test_the_driver_refuses_it(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, name: str, status: int
+    ) -> None:
+        """Through ``scripts/study1_outcome.py``: a refusal exits 1 and writes nothing; the mirror
+        exits 0 and the report states the moved share beside the locus."""
+        _rejecting_with(world, monkeypatch)
+        change = _PHASE3_LOCUS_ACCEPTED.get(name) or _PHASE3_LOCUS_ONE_CHANGE[name]
+        world.edit("phase3", change)
+        assert script.main(world.argv()) == status
+        out = world.out / mso.OUTCOME_REPORT_FILE
+        assert out.exists() is (status == 0)
+        if status == 0:
+            reading = json.loads(out.read_text())["locus_reading"]
+            assert (reading["locus"], reading["level_share"]["2"]) == ("correlation", 0.25)
+
+
 class TestTheStrataGuardsThroughTheDriver:
     @pytest.mark.parametrize(
         ("name", "status"),
@@ -2193,6 +2498,25 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
         n_events=3
     ),
     "a_d2_p_not_a_probability": lambda d: d["primary"]["central"]["second_moment"].update(p=1.5),
+    # §6.7's per-window counts of D² pairs left out (amendment 2026-12-04, third entry).
+    "a_d2_count_list_one_window_long": lambda d: d["primary"]["central"]["second_moment"][
+        "event_pairs_left_out"
+    ].append(0),
+    "a_d2_count_list_one_window_short": lambda d: d["arms"]["error_list"]["central"][
+        "second_moment"
+    ]["baseline_pairs_left_out"].pop(),
+    "a_negative_d2_count": lambda d: d["primary"]["central"]["second_moment"][
+        "baseline_pairs_left_out"
+    ].__setitem__(0, -1),
+    "a_d2_count_not_an_integer": lambda d: d["arms"]["out_of_bound_excluded"]["central"][
+        "second_moment"
+    ]["event_pairs_left_out"].__setitem__(0, 1.0),
+    "a_d2_count_a_boolean": lambda d: d["primary"]["central"]["second_moment"][
+        "event_pairs_left_out"
+    ].__setitem__(0, True),
+    "d2_counts_not_a_list": lambda d: d["primary"]["central"]["second_moment"].update(
+        baseline_pairs_left_out=0
+    ),
     # NaN, which JSON carries and float() accepts: only the finite check sees it.
     "a_1_over_ipr_not_a_number": lambda d: d["arms"]["out_of_bound_excluded"]["central"][
         "diagnostics"

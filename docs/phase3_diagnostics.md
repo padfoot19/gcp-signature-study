@@ -2690,3 +2690,34 @@ So about 53 core-hours at 65 eggs and about 69 at 138, single-threaded; the job'
 **What this does not establish.** The window builds' cost; the archive's own egg counts window by window; whether any main-set window makes A1's construction refuse (an egg with no valid second on a lag-shifted span), which the driver records as A1 not run rather than leaving the window out.
 
 **What follows.** The job file exists beside the Phase-3 and Phase-5 jobs, guarded as they are (`PRECOMMIT_SHA` unset, so it refuses to run). Nothing was submitted.
+
+## 2026-12-05 — §7.8-A1 on both window sets, priced from two recorded measurements: about 135 to 340 workstation core-hours, the period tiles nearly all of it; the owner chose both
+
+**Status of analysis at time of measurement:** none on the archive. **Nothing was run for this entry.** It combines two recorded measurements and moves no registered value. It priced the fork `gcpsig.supervised.supplementaries_run.A1_WINDOWS` (registry `s1-section-7-8-supplementaries`), and the owner decided the fork on it the same day (`docs/preregistration_design_notes.md` 2026-12-05). A1 reads Phase 5's central windows always. When Phase 5's period reading carries, it also reads Phase 5's period tiles against their shadow schedules.
+
+**The two inputs.**
+- **A1's lagged triple against Phase 5's standardised triple, window for window** (this file, 2026-12-04): 2.9 to 3.6 times, by egg count (3.61 at 10 eggs, 3.15 at 30, 2.93 at 65, 3.21 at 100, 3.56 at 138). Both were timed on one loaded workstation in one session, so the load factor of about 1.35 cancels in the ratio.
+- **Phase 5's standardised triple summed over the main set's calendar and rosters** (`docs/phase5_diagnostics.md` 2026-11-27, second entry):
+  - 1.7 to 3.4 workstation core-hours on the 5,115 central windows;
+  - 44.9 to 91.2 on the period reading's tiles: 23,291 event tiles, each in six schedules, so 139,746 tiles, about 27 times the central windows.
+
+  The range runs from the `main_thinned` rosters (at most 65 eggs a year) to `main_upper` (every egg with a host period open, up to 138). Every tile is counted, which is an upper bound on the kept positions.
+
+**The price (workstation core-hours, one core).**
+
+| A1 on | Phase 5's triple | times A1's ratio | A1 |
+|---|---|---|---|
+| the central windows (in the run as built) | 1.7 to 3.4 | 2.9 to 3.6 | about 5 to 12 |
+| the period tiles and their shadows (the addition) | 44.9 to 91.2 | 2.9 to 3.6 | about 130 to 330 |
+| both | | | about 135 to 340 |
+
+On Vanda this is about 1.4 times these figures, the factor `docs/phase5_diagnostics.md` 2026-11-27 (second entry) applies to the same load: about 190 to 480 core-hours, more if charged by pack. The supplementaries' run was priced at 53 to 69 workstation core-hours (2026-12-04), most of it Phase 3's prepare. A1 on both multiplies it by about three to six.
+
+**What this does not establish.**
+- **The period half's cost is the worst case.** It runs only when Phase 5's period reading carries, and the kept positions on the archive are fewer than every tile.
+- **Reading the 139,746 tiles from the archive is not priced.** Phase 3's prepare builds the period tiles in about 1.2 hours (2026-12-04), so it is likely small.
+- **What the build owes at this size.**
+  - The run is single-threaded with a 168-hour walltime. 130 to 330 core-hours is 5.5 to 14 days on one core, so the period half is split into tasks.
+  - The driver holds each window whole, about 0.3 to 0.6 MB a window. Over every tile that is 42 to 84 GB, so the period half streams its tiles.
+  - How an event's tiles against its shadows become one reading follows Phase 5's period reading. It is unbuilt.
+- **No synthetic check of the period half's behaviour under the null is priced.** The protocol owes none for an exploratory supplementary.

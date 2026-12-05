@@ -47,7 +47,9 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   :class:`~gcpsig.acquisition.phase1_run.Phase1HoldError`;
 - **Phase 3's record** (:func:`phase3_record_failures`): a real run, its span the main set, its
   registry the pinned snapshot, its configuration the registered one, its verdict §7.2's of its
-  own zones, and §8's active-egg strata cut on its events' own counts (:func:`strata_failures`);
+  own zones, its §7.6 locus the rule's on the quantities it carries
+  (:func:`locus_profile_failures`), and §8's active-egg strata cut on its events' own counts
+  (:func:`strata_failures`);
 - **Phase 4's** verdict and the clone's, by their own readers
   (:func:`gcpsig.controls.phase4_run.read_phase4_verdict`, ``read_clone_verdict``);
 - **Phase 5's record** (:func:`phase5_record_failures`): a real run, its configuration the
@@ -55,9 +57,11 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   zone §7.4's of its carrying reading, and its period-rule events Phase 3's. Its D² test and 1/IPR
   means are read from each central block's ``second_moment`` and ``diagnostics``, in the form the
   Phase-5 driver's owner gave on 2026-12-04, and enter the ledger from the primary arm's block
-  (:class:`~gcpsig.supervised.ledger.Phase5LedgerValues`). A record carrying neither, in every
-  block, has them listed not run with the reason; one carrying them anywhere else, one without the
-  other, in some blocks and not others, or in another form, is refused.
+  (:class:`~gcpsig.supervised.ledger.Phase5LedgerValues`). D²'s block also carries each window's
+  count of pairs left out, which the report states per window (:class:`D2PairsLeftOut`; amendment
+  2026-12-04, third entry). A record carrying neither, in every block, has them listed not run
+  with the reason; one carrying them anywhere else, one without the other, in some blocks and not
+  others, or in another form, is refused.
 - **§7.8's supplementaries' record**, optional (:func:`supplementaries_record_failures`), written
   by ``scripts/study1_supplementaries_run.py``: absent, all five are listed not run with
   :data:`NOT_RUN_SUPPLEMENTARIES`; given, it is audited as Phase 5's is (a real run, at the one
@@ -69,7 +73,8 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
 
 What it does not do
 -------------------
-It recomputes no statistic: every number is the record's. It applies no §6.9 battery overlay, whose
+It recomputes no statistic: every number is the record's, and the one rule it re-applies, §7.6's,
+it applies to the record's own numbers. It applies no §6.9 battery overlay, whose
 archive runner is not built; ``battery_overlay_applies`` says where one is owed. §7.8's
 supplementaries are not run here: their record is a run of its own, and C2 and B1 need codings that
 do not exist.
@@ -148,6 +153,7 @@ from gcpsig.supervised.level_locus import (
     LEVEL_LOCUS_TAU,
     PERSISTENCE_SHARE_MAX,
     LevelLocus,
+    LocusQuantities,
 )
 from gcpsig.supervised.outcome import (
     BaseOutcome,
@@ -1014,6 +1020,49 @@ def arms_record_failures(reading: Phase3RecordReading) -> list[str]:
     return failures
 
 
+def locus_profile_failures(locus: LevelLocus, profile: LocusProfile) -> list[str]:
+    """Return why ``locus`` is not §7.6's rule on ``profile``; empty when it is.
+
+    The record's locus is the Phase-3 run's reading of the carrying rule's Test B at c = 0.5 and
+    τ_s = 3 (``phase3.run.phase3_verdict`` → ``outcome.locus_for`` → ``classify_level_locus``,
+    under either window rule: ``phase3.run.locus_input`` only chooses which Test B), and its
+    profile is that Test B as the driver records it (``test_b_carrying_locus``). The report prints
+    the two side by side (:func:`locus_reading`), so it re-applies the rule to the profile, through
+    the rule's one copy (:class:`~gcpsig.supervised.level_locus.LocusQuantities`), and refuses a
+    record whose locus its own numbers do not give. JSON carries every finite float exactly, so a
+    record the driver wrote re-reads to its own locus bit for bit.
+
+    A profile the rule cannot read gives one failure in place of the comparison: the total, a level
+    share at c = 0.5, the odd share or the persistence share not finite. A missing level is the
+    parse's to refuse (:func:`_levels`). A total at or below zero is readable: §7.6 reads it
+    neither, so a record claiming another locus beside it is refused by the comparison.
+    """
+    quantities = {
+        "total_mmd_squared": profile.total_mmd_squared,
+        **{f"level_share[{n}]": share for n, share in sorted(profile.level_share.items())},
+        "odd_share": profile.odd_share,
+        "persistence_share": profile.persistence_share,
+    }
+    unreadable = [name for name, value in quantities.items() if not math.isfinite(value)]
+    if unreadable:
+        return [
+            f"the record's locus is {locus.value}, beside a profile §7.6's rule cannot read: "
+            f"{', '.join(unreadable)} not finite"
+        ]
+    read = LocusQuantities(
+        total_mmd_squared=profile.total_mmd_squared,
+        level_share=profile.level_share,
+        odd_share=profile.odd_share,
+        persistence_share=profile.persistence_share,
+    ).locus()
+    if read is not locus:
+        return [
+            f"the record's locus is {locus.value}, where §7.6's rule on the record's own profile "
+            f"(the carrying rule's Test B at c = 0.5) reads {read.value}"
+        ]
+    return []
+
+
 def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> list[str]:
     """Return every reason the report cannot read ``doc`` as the real Phase-3 run; empty is a pass.
 
@@ -1031,6 +1080,9 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
     - the Test B **§7.6 reads** is at c = 0.5 and τ_s = 3, where its cuts are defined (§7.6;
       amendment 2026-10-01, second entry), so the quantities the report states beside the locus
       are the ones it was read from;
+    - where it holds a **locus**, §7.6's rule on those quantities gives it
+      (:func:`locus_profile_failures`): a locus its own numbers do not give, or numbers the rule
+      cannot read, would be reported beside each other unchallenged;
     - §8's **active-egg strata** are cut as §8 cuts them, on the events' own counts, and agree
       with §8's table (:func:`strata_failures`);
     - what §8's table reads from it is the record's once: its own rows, §6.1's headline cell and
@@ -1086,6 +1138,8 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
             f"{profile.tau}: §7.6 is read at c = {LEVEL_LOCUS_C} and tau_s = {LEVEL_LOCUS_TAU}, "
             "so its quantities would not be the ones the locus was read from"
         )
+    if reading.locus is not None:
+        failures.extend(locus_profile_failures(reading.locus, profile))
     failures.extend(strata_failures(reading))
     failures.extend(arms_record_failures(reading))
     return failures
@@ -1136,12 +1190,38 @@ class Phase5RecordReading:
     ledger_values: Phase5LedgerValues | None
     #: §8's arms' own D² and 1/IPR, reported beside them and outside the ledger, as the arms are.
     arms_exploratory: dict[str, Phase5LedgerValues]
+    #: Each central block's per-window counts of D² pairs left out, by arm (``"primary"`` or the
+    #: arm's name); empty when the record carries no D² block.
+    d2_pairs_left_out: dict[str, D2PairsLeftOut]
+
+
+@dataclass(frozen=True)
+class D2PairsLeftOut:
+    """Each window's count of pairs with no D² value, in the record's window order.
+
+    §6.7: a pair with no common measured second, or a zero sum of squares on them for either egg,
+    "has no value; it is left out of the off-diagonal mean, and the number left out is reported"
+    (amendment 2026-12-04, third entry), per window
+    (:attr:`gcpsig.network.phase5.SecondMomentTest.event_pairs_left_out`).
+    """
+
+    event: tuple[int, ...]
+    baseline: tuple[int, ...]
 
 
 #: The two exploratory blocks a Phase-5 central block carries, and each one's fields exactly
-#: (the form the driver's owner gave, 2026-12-04).
-_SECOND_MOMENT_FIELDS: Final[frozenset[str]] = frozenset(
+#: (the form the driver's owner gave, 2026-12-04; D²'s two per-window counts added 2026-12-05,
+#: amendment 2026-12-04, third entry). Each count list holds one entry a window: the block's
+#: ``n_events`` and ``n_baselines``.
+_SECOND_MOMENT_SCALARS: Final[frozenset[str]] = frozenset(
     {"p", "statistic", "event_mean", "baseline_mean"}
+)
+_SECOND_MOMENT_COUNTS: Final[dict[str, str]] = {
+    "event_pairs_left_out": "n_events",
+    "baseline_pairs_left_out": "n_baselines",
+}
+_SECOND_MOMENT_FIELDS: Final[frozenset[str]] = _SECOND_MOMENT_SCALARS | frozenset(
+    _SECOND_MOMENT_COUNTS
 )
 _DIAGNOSTICS_FIELDS: Final[frozenset[str]] = frozenset(
     {"event_inverse_participation", "baseline_inverse_participation"}
@@ -1184,7 +1264,7 @@ def _exploratory_values(where: str, central: Mapping[str, Any]) -> Phase5LedgerV
         raise ValueError(f"{where}.second_moment is not {sorted(_SECOND_MOMENT_FIELDS)}")
     if not isinstance(diagnostics, dict) or set(diagnostics) != _DIAGNOSTICS_FIELDS:
         raise ValueError(f"{where}.diagnostics is not {sorted(_DIAGNOSTICS_FIELDS)}")
-    numbers = {f"second_moment.{k}": _number(v) for k, v in moment.items()}
+    numbers = {f"second_moment.{k}": _number(moment[k]) for k in sorted(_SECOND_MOMENT_SCALARS)}
     numbers.update({f"diagnostics.{k}": _number(v) for k, v in diagnostics.items()})
     missing = sorted(k for k, v in numbers.items() if v is None)
     if missing:
@@ -1201,7 +1281,50 @@ def _exploratory_values(where: str, central: Mapping[str, Any]) -> Phase5LedgerV
         raise ValueError(f"{where}.second_moment.p {values.d2_p!r} is not a probability")
     if values.event_inverse_participation <= 0 or values.baseline_inverse_participation <= 0:
         raise ValueError(f"{where}.diagnostics: a mean of 1/IPR is not positive")
+    for key, n_key in _SECOND_MOMENT_COUNTS.items():
+        counts = moment[key]
+        # bool is an int subclass and JSON has no integer-valued float: a count is an int exactly.
+        if not isinstance(counts, list) or any(type(n) is not int or n < 0 for n in counts):
+            raise ValueError(f"{where}.second_moment.{key} is not a list of non-negative counts")
+        if len(counts) != central[n_key]:
+            raise ValueError(
+                f"{where}.second_moment.{key} holds {len(counts)} windows, the block's {n_key} "
+                f"{central[n_key]!r}"
+            )
     return values
+
+
+def _d2_pairs_left_out(doc: Mapping[str, Any]) -> dict[str, D2PairsLeftOut]:
+    """Return every central block's per-window counts by arm, from a record already audited.
+
+    Read only after :func:`phase5_exploratory` found no failure, so each block is in its form.
+    """
+    out: dict[str, D2PairsLeftOut] = {}
+    for where, central in _central_blocks(doc).items():
+        if isinstance(central, dict) and "second_moment" in central:
+            moment = central["second_moment"]
+            name = (
+                "primary"
+                if where == "primary.central"
+                else where.removeprefix("arms.").removesuffix(".central")
+            )
+            out[name] = D2PairsLeftOut(
+                event=tuple(moment["event_pairs_left_out"]),
+                baseline=tuple(moment["baseline_pairs_left_out"]),
+            )
+    return out
+
+
+def d2_pairs_left_out_report(counts: D2PairsLeftOut) -> dict[str, Any]:
+    """Return what the report states of one arm's D² pairs left out: per window, and in sum."""
+    return {
+        "event_windows": list(counts.event),
+        "baseline_windows": list(counts.baseline),
+        "event_total": sum(counts.event),
+        "baseline_total": sum(counts.baseline),
+        "event_windows_with_any": sum(1 for n in counts.event if n > 0),
+        "baseline_windows_with_any": sum(1 for n in counts.baseline if n > 0),
+    }
 
 
 def phase5_exploratory(
@@ -1353,6 +1476,7 @@ def read_phase5_record(doc: Mapping[str, Any], *, config: Phase5Config) -> Phase
             period_event_ids=tuple(int(e) for e in doc["period_events"]),
             ledger_values=ledger_values,
             arms_exploratory=arms_exploratory,
+            d2_pairs_left_out=_d2_pairs_left_out(doc),
         )
     except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
         raise OutcomeInputError(
@@ -2415,7 +2539,7 @@ ARM_OTHER_WINDOWS: Final[str] = "§6.1's other windows"
 #: §8's "Window robustness: Test D, full curve": each of §6.4's twelve perturbations, a row under
 #: each window rule that has a reading.
 ARM_WINDOW: Final[str] = "window robustness"
-#: Which p a Test D row is read beside by §8's rule. FORK (open), recommended ``"own_rule"``: the
+#: Which p a Test D row is read beside by §8's rule. A fork, decided below; recommended ``"own_rule"``: the
 #: unperturbed p of the rule the perturbation moves, the central rule's ``central_p`` or the period
 #: rule's pair p. §6.4 reads a perturbation on its own rule ("The criterion reads the carrying
 #: rule's own p under the four smallest perturbations"), and §6.1's combinations and §8's strata
@@ -2424,8 +2548,9 @@ ARM_WINDOW: Final[str] = "window robustness"
 #: (twice the smaller, §5.3), which the out-of-bound and error-list arms' rows are read beside
 #: because they re-run the decision (``reports.arm_rows_two_rules``). §8 says an arm is read
 #: against "the headline" and does not say which p that is for a perturbation of one rule. The
-#: carrying rule's four smallest are §6.4's criterion's either way. Only ``"own_rule"`` is built;
-#: the owner has not decided it.
+#: carrying rule's four smallest are §6.4's criterion's either way. DECIDED 2026-12-05 by the
+#: owner: ``"own_rule"``, as recommended (``docs/preregistration_design_notes.md`` 2026-12-05,
+#: item 8).
 TEST_D_ROWS_BESIDE: Final[str] = "own_rule"
 #: The reading of each of the carrying rule's four smallest perturbations, the rows of the one arm
 #: that gates (§8: "Window robustness is the one exception: Test D gates the verdict through §7.2,
@@ -2942,6 +3067,11 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                     "second_moment_and_diagnostics": _plain(asdict(phase5.ledger_values)),
                     "arms_second_moment_and_diagnostics": {
                         name: _plain(asdict(v)) for name, v in phase5.arms_exploratory.items()
+                    },
+                    # §6.7: the number of D² pairs left out, per window, for every arm.
+                    "d2_pairs_left_out": {
+                        name: d2_pairs_left_out_report(counts)
+                        for name, counts in phase5.d2_pairs_left_out.items()
                     },
                 }
             ),

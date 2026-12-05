@@ -3861,6 +3861,9 @@ commitments:
       sub-path are read on the primary archive's cells, so the driver reads both archives for this
       arm.
 
+      DECIDED 2026-12-05 by the owner: the error-list arm is cleaned over the whole span only
+      (ARM_SPANS), as recommended (docs/preregistration_design_notes.md 2026-12-05, item 4).
+
   - id: s1-archive-span
     study: 1
     source: >
@@ -6345,6 +6348,7 @@ commitments:
       - gcpsig.supervised.level_locus.in_level_share_region
       - gcpsig.supervised.level_locus.in_correlation_region
       - gcpsig.supervised.level_locus.in_directional_region
+      - gcpsig.supervised.level_locus.LocusQuantities
       - gcpsig.supervised.level_locus.LEVEL_LOCUS_C
       - gcpsig.supervised.level_locus.LEVEL_LOCUS_TAU
       - gcpsig.supervised.test_b.TestBResult.sub_window_tau
@@ -6360,10 +6364,32 @@ commitments:
       - tests/controls/runners/test_level_locus_verification.py
       - tests/controls/runners/test_level_locus_persistence_verification.py
       - tests/supervised/test_outcome.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/supervised/outcome.py
       - src/gcpsig/supervised/phase3/run.py
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-05, ONE COPY OF THE RULE. The four functions each applied the cuts themselves;
+      they now read level_locus.LocusQuantities, a classifier over the total, the level shares,
+      the odd share and the persistence share, and level_share_region_rate reads its level-share
+      cuts (_level_share_region), so each cut is compared in one place. Behaviour unchanged:
+      tests/supervised/test_level_locus.py (TestTheRuleIsOneCopy) holds the functions as they
+      stood at 46a23cc as its oracle and compares every entry point's value and exact type, or
+      exception type, on 20,000 seeded random results, on hand-built cases on each cut's boundary
+      (each one representable step either side, total 0 and -0.0, the tie-break at every
+      persistence share) and on _require_readable's refusals, and the lock check's count on rows
+      by hand and 2,000 random batches. The main-set composer reads the rule through it to audit
+      a Phase-3 record's locus against the quantities the record carries
+      (main_set_outcome.locus_profile_failures; s1-level-locus-reporting), so the rule a record
+      was read by and the rule it is audited by cannot drift apart. Both window rules' loci come
+      from classify_level_locus (phase3.run.locus_input chooses the Test B, phase3_verdict reads
+      it through locus_for), tested on each rule's own producer function
+      (TestTheLocusIsItsProfiles). Comparisons the refactor did not touch remain outside
+      level_locus.py: the level-share cuts in scripts/study1_period_rule.py (its own
+      in_level_share_region, a measurement script) and the persistence cut's complement in
+      level_locus_persistence_verification.py ("removed"); level_locus_verification.py's retired
+      cuts are frozen on purpose.
       RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_phase3_run.py
       -> driver.run_phase3 -> phase3.run.phase3_verdict (driver.py:442), which calls
       outcome.locus_for (run.py:612) when Test A is in the clean-rejection or marginal zone, on the
@@ -6429,6 +6455,12 @@ commitments:
       - src/gcpsig/controls/runners/aggregator.py
       - scripts/study1_lock_k.py
     note: >
+      2026-12-05: level_share_region_rate applies the level-share cuts through
+      level_locus._level_share_region, the code in_level_share_region applies them through (the
+      refactor recorded on s1-level-locus-rule), in place of its own copy of the comparisons. Its
+      count is unchanged: tests/supervised/test_level_locus.py compares it with the function as it
+      stood at 46a23cc on rows by hand, including each cut exactly (a level-5 share of exactly
+      0.15 had no row before), and on 2,000 seeded random batches.
       RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_lock_k.py
       (the K step the Lock-in clause names, run on one machine by design) calls aggregate_verdicts
       (line 228), whose _check_blocking_gates (aggregator.py:1162) calls _level_share_lock_failure
@@ -6809,6 +6841,15 @@ commitments:
       stays unbuilt. No protocol text: the constants are R's code. Still unwired: a post-lock
       driver, a valence coding (C2) and §6.9.8's origin coding (B1).
 
+      DECIDED 2026-12-05 by the owner (docs/preregistration_design_notes.md 2026-12-05, items 1 and
+      2): A1_WINDOWS is "both" — Phase 5's central windows always, and Phase 5's period tiles
+      against their shadow schedules when Phase 5's period reading carries; A2_WINDOWS is "central",
+      as recommended. Priced in docs/phase3_diagnostics.md 2026-12-05: about 135 to 340 workstation
+      core-hours for A1 on both, the period tiles nearly all of it. OWED: A1's period half is
+      unbuilt (task splitting, tile streaming, and a tile-against-shadow reading after Phase 5's
+      period reading), so A1_WINDOWS stays "central" until it is built, and the post-lock run owes
+      that half before it runs.
+
   - id: s1-tau15-rung-reading
     study: 1
     source: >
@@ -6945,11 +6986,32 @@ commitments:
       - gcpsig.supervised.main_set_outcome.locus_reading
       - gcpsig.supervised.main_set_outcome.LocusProfile
       - gcpsig.supervised.main_set_outcome.LOCUS_NEITHER_DISCLOSURE
+      - gcpsig.supervised.main_set_outcome.locus_profile_failures
     exercised_by:
       - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-05, THE LOCUS AUDITED AGAINST ITS OWN QUANTITIES. The "Not built" below is built:
+      phase3_record_failures calls locus_profile_failures whenever the record carries a locus,
+      which re-applies §7.6 to the record's own profile (test_b_carrying_locus: the total, the
+      five level shares at c = 0.5, the odd and persistence shares) through the rule's one copy,
+      level_locus.LocusQuantities (s1-level-locus-rule), and refuses a record whose locus its
+      numbers do not give, so a wrong locus is never printed beside the numbers that contradict
+      it. A profile the rule cannot read (a quantity not finite) is one failure, not a crash; a
+      missing level was already the parse's; a total at or below zero reads neither, so another
+      locus beside it is refused. The same rule under both window rules: phase3.run.locus_input
+      only chooses the carrying Test B, and both go through phase3_verdict -> outcome.locus_for ->
+      classify_level_locus. JSON carries each finite float exactly, so a driver's record re-reads
+      to its own locus bit for bit: TestTheLocusIsItsProfiles runs the producer's own functions
+      (headline_test_b and period_locus_result on §5.1 features built to give each locus,
+      locus_input, phase3_verdict), the driver's serialiser and the writer's encoder, and reads
+      the result back through the composer's parser. The fixtures' carrying block
+      (tests/supervised/main_set_records.py, locus_test_b) is now a real Test B whose producer
+      reading is the record's locus. Each wrong record gives one failure (14 changes, among them
+      each cut one step past its boundary, the tie-break, a zero and a negative total, and a NaN
+      in each quantity; 5 accepted mirrors on the cuts' own values), through compose_outcome_report
+      and through scripts/study1_outcome.py.
       BUILT AND WIRED 2026-12-04 (the main-set outcome composer). The Phase-3 record already held
       every quantity on the carrying rule's Test B (the driver's test_b_carrying_locus: level_share
       at the reading's c, level_share_unscaled at c = 1, odd_share, persistence_share,
@@ -8318,6 +8380,9 @@ commitments:
       Q, at the headline's configuration; not Test D (its own arm), the §6.8.6 gate or the §6.9
       battery. The Phase-4 re-scan is priced before it runs.
 
+      DECIDED 2026-12-05 by the owner: TEST_D_ROWS_BESIDE is "own_rule", as recommended
+      (docs/preregistration_design_notes.md 2026-12-05, item 8).
+
   - id: s1-outcome-5-13-overlap-precedence
     study: 1
     source: >
@@ -8779,10 +8844,15 @@ commitments:
       - gcpsig.network.phase5._second_moment_offdiag
       - gcpsig.network.phase5.SecondMomentTest
       - gcpsig.network.phase5.run_phase5
+      - gcpsig.supervised.main_set_outcome.D2PairsLeftOut
+      - gcpsig.supervised.main_set_outcome.d2_pairs_left_out_report
     exercised_by:
       - tests/network/test_phase5.py
+      - tests/network/test_phase5_run.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/network/phase5_run.py
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
       FILED 2026-09-08, `network/` review round, agent 6 (conformance lens — its FIRST firing
       in this project's history). THE PROTOCOL DOES NOT STATE THE ESTIMATOR; this entry records
@@ -8827,10 +8897,14 @@ commitments:
       value to the bit (tested at 65 eggs, 900 s). Re-measured before it landed
       (docs/phase5_diagnostics.md 2026-12-04, scripts/diagnostics/d2_pairwise_flatness.py):
       flat in coverage, and identically coupled arms 0.10 apart in coverage no longer separate.
-      The xfail(strict=True) separation test passes. OPEN, a follow-up: the Phase-5 record
-      (phase5_run, the s1-fold-2015 session's driver) does not yet write the per-window counts;
-      its D2 block is a fixed field set the outcome composer checks exactly, so the two change
-      together.
+      The xfail(strict=True) separation test passes. CLOSED 2026-12-05, the follow-up that was
+      open here: the Phase-5 record writes each window's count in every central block's
+      second_moment (event_pairs_left_out, baseline_pairs_left_out; phase5_run, changed with its
+      owner's agreement), and the outcome composer checks them exactly (a list of non-negative
+      ints, one a window: the block's n_events and n_baselines) and states them per window and
+      in sum for every arm (main_set_outcome.D2PairsLeftOut, d2_pairs_left_out_report), changed
+      in the same commit. Tested in tests/network/test_phase5_run.py and
+      tests/supervised/test_main_set_outcome.py.
 
   - id: s1-rng-seed-scope
     study: 1
@@ -13764,6 +13838,9 @@ commitments:
       reporting side, an outcome demoted to exploratory and naming its control, is
       s1-lock-in-exploratory-join.
 
+      DECIDED 2026-12-05 by the owner: DRAFT_UNIT is one draft per failing control, as recommended
+      (docs/preregistration_design_notes.md 2026-12-05, item 3).
+
   - id: s1-battery-joint-fp-fallback
     study: 1
     source: >
@@ -14052,6 +14129,13 @@ commitments:
       label-free estimator in them that sees a seven-day bump (seasonal_fixes.season_estimate reads
       an annual harmonic), so the construction owed before lock-in supplies the translation
       (the scripts/ round, chunk 2, lens 4).
+
+      DECIDED 2026-12-05 by the owner, each as recommended (docs/preregistration_design_notes.md
+      2026-12-05, items 5 to 7): BASELINE every other day of the span; CLUSTER a day; READING the
+      95% interval against each tolerance band; and the fixed-date unit A_W read from
+      configs/registered.yaml, written by registered_writer from controls.anchor's Z0 as
+      Z0·√(2/900). The writer, loader and schema key is the s1-fold-2015 session's (agreed
+      2026-12-05); the diagnostic stays unwired until it exists and a caller reads it.
 
   - id: s1-phase4-enrichment-control
     study: 1

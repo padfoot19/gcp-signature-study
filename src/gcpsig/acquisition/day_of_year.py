@@ -23,7 +23,9 @@ The construction
    and over every other second of the span (:data:`BASELINE`); ``r = V_W / V_R − 1``.
 4. **Its units.** The fixed-date model multiplies a window day's per-second network variance by
    ``1 + s·A_W`` (the design measurements' model, cited below), so ``s = r / A_W``. The unit
-   ``A_W`` is the caller's (``fixed_date_unit``). The design scripts build it from GCP's published
+   ``A_W`` is the caller's (``fixed_date_unit``), read from ``configs/registered.yaml``
+   (the owner's decision, ``docs/preregistration_design_notes.md`` 2026-12-05, item 7; the
+   writer's key is owed, so no caller exists yet). The design scripts build it from GCP's published
    effect size (``A_W`` in ``scripts/study1_phase4_targeted_power.py``), which §7.8-D3 lets reach
    the real-data analysis only through the calibration outputs frozen in
    ``configs/registered.yaml``; this module holds no copy of it and imports nothing that reaches
@@ -63,17 +65,21 @@ import numpy as np
 
 from gcpsig.paths.window import build_window
 
-#: FORK (owner's): what the window is compared with. Every other day of the span, pooled, is built
-#: (the fixed-date model multiplies the window's days against all others). The alternative is the
+#: What the window is compared with; DECIDED 2026-12-05 by the owner, as recommended
+#: (``docs/preregistration_design_notes.md`` 2026-12-05, item 5). Every other day of the span,
+#: pooled, is built (the fixed-date model multiplies the window's days against all others). The alternative is the
 #: flanking weeks only, which would not read slow seasonal structure as a New-Year departure but
 #: rests the baseline on a few weeks a year. Any other value is refused.
 BASELINE: Final[str] = "rest_of_span"
 
-#: FORK (owner's): the interval's independent unit. A day is built. Seconds would under-cover under
-#: any day-level structure (shown in the tests); a year would leave 16 units for the window.
+#: The interval's independent unit; DECIDED 2026-12-05 by the owner, as recommended
+#: (``docs/preregistration_design_notes.md`` 2026-12-05, item 6). A day is built. Seconds would
+#: under-cover under any day-level structure (shown in the tests); a year would leave 16 units for
+#: the window.
 CLUSTER: Final[str] = "day"
 
-#: FORK (owner's): how the departure is read against a tolerance: by its 95% interval, two-sided
+#: How the departure is read against a tolerance; DECIDED 2026-12-05 by the owner, as recommended
+#: (``docs/preregistration_design_notes.md`` 2026-12-05, item 6): by its 95% interval, two-sided
 #: (within, beyond or unresolved). The alternative is the point estimate alone, which reads noise
 #: as a verdict.
 READING: Final[str] = "interval_in_band"
@@ -87,7 +93,10 @@ TOLERANCES: Final[Mapping[str, float]] = {"full_rule_2026_09_20": 0.3, "all_even
 #: The window's reach either side of 1 January, in days (§6.6, "within three days of 1 January").
 WINDOW_REACH_DAYS: Final[int] = 3
 
+#: A UTC day's length in seconds: each day's window is built over it whole (leap seconds are
+#: dropped by the cleaning, §4.1), so a day's statistic reads at most this many seconds.
 _SECONDS_PER_DAY: Final[int] = 86_400
+#: The two-sided 95% normal quantile, about 1.96, for the delta-method interval (:data:`READING`).
 _Z95: Final[float] = NormalDist().inv_cdf(0.975)
 
 

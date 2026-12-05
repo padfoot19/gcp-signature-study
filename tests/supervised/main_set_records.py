@@ -5,7 +5,9 @@ Where each comes from, so a reader can judge what each test of the composer rest
 hand here):
 
 - **Phase 3.** The record's body is :func:`phase3_body`. Its Test B blocks are the driver's own
-  serialiser (``driver._test_b``) on a real :class:`~gcpsig.supervised.test_b.TestBResult`, its
+  serialiser (``driver._test_b``) on a real :class:`~gcpsig.supervised.test_b.TestBResult` (the
+  carrying rule's, where the record carries a §7.6 locus, on §5.1 features built to give that
+  locus, which the producer's own reading confirms: :func:`locus_test_b`), its
   §6.1 grid the driver's ``driver._test_a`` on a :class:`~gcpsig.supervised.test_a.TestAResult` per
   cell, its gate
   block the driver's own (``driver._gate_block``) on a real §6.8.6 gate
@@ -43,6 +45,7 @@ hand here):
 from __future__ import annotations
 
 import copy
+import functools
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
@@ -63,8 +66,11 @@ from gcpsig.controls.synthetic import BinomialNullGenerator
 from gcpsig.network.lagged import run_lagged_correlation
 from gcpsig.network.phase5 import Phase5Result
 from gcpsig.network.phase5_run import Phase5Config, Phase5Run
+from gcpsig.paths.features import subpath_expected_signature
 from gcpsig.paths.window import Window
 from gcpsig.supervised import supplementaries_run as sr
+from gcpsig.supervised.level_locus import LevelLocus
+from gcpsig.supervised.outcome import locus_for
 from gcpsig.supervised.phase3 import driver
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3.period import PeriodMove
@@ -83,7 +89,7 @@ from gcpsig.supervised.supplementary import (
     subpath_signatures,
 )
 from gcpsig.supervised.test_a import TestAResult
-from gcpsig.supervised.test_b import run_test_b_on_features
+from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
 from gcpsig.supervised.test_d import (
     PERTURBATION_LABELS,
     ROBUSTNESS_LABELS,
@@ -113,6 +119,102 @@ def _test_b_block(seed: int) -> dict[str, Any]:
         tau=3,
     )
     return driver._test_b(result)
+
+
+#: The seconds in each synthetic window of :func:`locus_features`, and the rows each side holds.
+LOCUS_WINDOW_SECONDS = 300
+LOCUS_ROWS = 40
+
+
+def _z_series(rng: np.random.Generator, locus: str) -> npt.NDArray[np.float64]:
+    """One event window's network z-series under the effect that gives ``locus``.
+
+    The three are ``tests/supervised/test_level_locus.py``'s ``TestThroughTheRealEntryPoint``
+    constructions: variance 1.5, fresh each second, as inter-egg correlation gives the network
+    series (correlation); a shift of 0.1 per second (directional); and within-egg AR(1) at 0.2,
+    whose levels read correlational and whose excess persists across seconds (neither, by the
+    persistence conjunct).
+    """
+    n = LOCUS_WINDOW_SECONDS
+    if locus == "correlation":
+        return np.asarray(np.sqrt(1.5) * rng.standard_normal(n), dtype=np.float64)
+    if locus == "directional":
+        return rng.standard_normal(n) + 0.1
+    if locus == "neither":
+        e = rng.standard_normal(n)
+        x = np.empty(n)
+        x[0] = e[0]
+        for t in range(1, n):
+            x[t] = 0.2 * x[t - 1] + np.sqrt(1 - 0.04) * e[t]
+        return x
+    raise ValueError(f"no construction gives the locus {locus!r}")
+
+
+@functools.cache
+def _locus_features(
+    locus: str, n_events: int, n_baselines: int
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    seed = {"correlation": 11, "directional": 12, "neither": 13}[locus]
+    rng = np.random.default_rng(seed)
+
+    def row(z: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+        return subpath_expected_signature(z, tau=3, depth=5)
+
+    events = np.vstack([row(_z_series(rng, locus)) for _ in range(n_events)])
+    baselines = np.vstack(
+        [row(rng.standard_normal(LOCUS_WINDOW_SECONDS)) for _ in range(n_baselines)]
+    )
+    return events, baselines
+
+
+def locus_features(
+    locus: str, *, n_events: int = LOCUS_ROWS, n_baselines: int = LOCUS_ROWS
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """§5.1 features (depth 5, τ_s = 3) of event windows under ``locus``'s effect, and of null ones.
+
+    Each row is one window's mean sub-path signature (:func:`subpath_expected_signature`), the
+    feature Test B reads; the events are :func:`_z_series`'s windows and the baselines i.i.d.
+    N(0, 1). Fixed seeds; copies, so a caller cannot change another's.
+    """
+    events, baselines = _locus_features(locus, n_events, n_baselines)
+    return events.copy(), baselines.copy()
+
+
+@functools.cache
+def _locus_test_b(locus: str) -> TestBResult:
+    events, baselines = locus_features(locus)
+    result = run_test_b_on_features(
+        events,
+        baselines,
+        depth=5,
+        T_seconds=LOCUS_WINDOW_SECONDS,
+        c_phi=0.5,
+        B=20,
+        seed=0,
+        exploratory_reason="a composer fixture",
+        tau=3,
+    )
+    # What the Phase-3 run records as the locus: phase3_verdict reads it through locus_for. A
+    # construction that stopped giving its locus is a broken fixture, not a test result.
+    read = locus_for(result, test_a_rejected=True)
+    if read is not LevelLocus(locus):
+        raise AssertionError(f"the {locus} construction reads {read}")
+    return result
+
+
+def locus_test_b(locus: str) -> TestBResult:
+    """Test B at L = 5, c = 0.5, τ_s = 3 on :func:`locus_features`, whose §7.6 locus is ``locus``.
+
+    The Test B the Phase-3 run's §7.6 reads (``driver.run_phase3``'s ``locus_result``), on
+    synthetic features. Its locus is checked through
+    :func:`gcpsig.supervised.outcome.locus_for`, the producer's own reading, when it is built.
+    """
+    return _locus_test_b(locus)
+
+
+def locus_block(locus: str) -> dict[str, Any]:
+    """:func:`locus_test_b`'s result as the driver records it (``driver._test_b``), a fresh copy."""
+    return copy.deepcopy(driver._test_b(locus_test_b(locus)))
 
 
 def grid_cells(p_values: Mapping[tuple[int, int, str], float]) -> list[dict[str, Any]]:
@@ -269,9 +371,15 @@ def phase3_body(
     decision's ``central_p``) follow them, as the driver appends them. Test D's two blocks are
     :func:`window_robustness_blocks`' at ``window_robust`` and the carrier, ``test_d_p`` setting a
     perturbation's p by ``(rule, label)``.
+
+    The carrying rule's Test B is the one the record's ``locus`` was read from: given a locus, it
+    is :func:`locus_block`'s, whose own numbers §7.6 reads as that locus, as the driver's are;
+    without one, a Test B on noise whose total is negative (§7.6 would read it neither).
+    Under the central rule ``test_b_locus_c`` is the same block, as the driver writes it.
     """
     test_b = _test_b_block(1)
-    carrying = {"rule": carrier, **_test_b_block(2), **(carrying_locus or {})}
+    base = _test_b_block(2) if locus is None else locus_block(locus)
+    carrying = {"rule": carrier, **base, **(carrying_locus or {})}
     test_a_decision = {
         "p": 0.5,
         "carrier": carrier,
@@ -333,7 +441,11 @@ def phase3_body(
         "test_a_grid": grid,
         "test_a_interval": [-1e-5, 2e-5],
         "test_b": test_b,
-        "test_b_locus_c": _test_b_block(2),
+        "test_b_locus_c": (
+            {k: v for k, v in carrying.items() if k != "rule"}
+            if carrier == "central"
+            else _test_b_block(2)
+        ),
         "test_b_carrying_locus": carrying,
         "test_c": {
             "auc": 0.5,
@@ -477,6 +589,8 @@ def phase5_exploratory_blocks(central: Phase5Result) -> dict[str, Any]:
             "statistic": float(moment.result.observed),
             "event_mean": float(moment.event_mean),
             "baseline_mean": float(moment.baseline_mean),
+            "event_pairs_left_out": [int(n) for n in moment.event_pairs_left_out],
+            "baseline_pairs_left_out": [int(n) for n in moment.baseline_pairs_left_out],
         },
         "diagnostics": {
             "event_inverse_participation": float(diagnostics.event_inverse_participation),

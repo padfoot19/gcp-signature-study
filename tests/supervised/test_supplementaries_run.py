@@ -232,7 +232,12 @@ class TestWhatEachAnalysisRead:
         }
         assert direct.reading == "period rule, flip half"
         assert sorted(direct.event_ids) == sorted(prepared.period.event_ids)
-        assert np.isclose(sum(direct.contributions), direct.statistic, rtol=1e-12, atol=0.0)
+        # The contributions are signed and cancel (terms near 1e-3 summing near 4e-5), so the sum's
+        # rounding scales with the terms, not the total: a tolerance relative to the total failed
+        # on an AVX-512 runner at 1.7e-12 (PR #2's CI). Bounded by the terms' absolute sum, it holds
+        # in any summation order and still sees one event's contribution missing.
+        terms = np.asarray(direct.contributions, dtype=np.float64)
+        assert abs(terms.sum() - direct.statistic) <= 1e-12 * float(np.abs(terms).sum())
 
     def test_c1_on_the_central_rule_decomposes_test_a_s_headline_mmd2(
         self, e2e: dict[str, Any]

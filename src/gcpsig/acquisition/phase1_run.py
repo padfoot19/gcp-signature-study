@@ -177,7 +177,9 @@ CLEAN_ARMS: Final[Mapping[str, Path]] = MappingProxyType(
     {"primary": DEFAULT_ROTTEN_EGG_SPEC, "error_list": PROSE_ARM_SPEC_PATH}
 )
 #: The spans each arm is cleaned over. The arm's archive is read beside the primary analysis's,
-#: which reads the whole span's cleaning; nothing reads a tuning-set cleaning under the arm.
+#: which reads the whole span's cleaning; nothing reads a tuning-set cleaning under the arm. The
+#: error-list arm's whole span only: DECIDED 2026-12-05 by the owner, as recommended
+#: (``docs/preregistration_design_notes.md`` 2026-12-05, item 4).
 ARM_SPANS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
     {"primary": CLEAN_SPANS, "error_list": ("archive",)}
 )

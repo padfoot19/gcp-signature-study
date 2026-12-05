@@ -50,7 +50,8 @@ from typing import Final
 from gcpsig.audit.amendments import AMENDMENTS_PATH
 from gcpsig.supervised.lock_in_demotions import PersistedLockInDemotions, read_lock_in_demotions
 
-#: FORK (owner's): what one draft entry records. §10 says each demotion "is recorded" and its map
+#: What one draft entry records; DECIDED 2026-12-05 by the owner, as recommended
+#: (``docs/preregistration_design_notes.md`` 2026-12-05, item 3). §10 says each demotion "is recorded" and its map
 #: is keyed by the failing control, so one entry per failing control, naming every outcome it
 #: demotes, is built. The other reading, one entry per demoted outcome, would record a control
 #: failing under several outcomes several times. Any other value is refused.
