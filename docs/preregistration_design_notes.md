@@ -2240,3 +2240,128 @@ the seeds.
 6. **Its interval and reading (`day_of_year.CLUSTER`, `day_of_year.READING`): a day the independent unit, and the 95% interval read against each tolerance band, as recommended.** The module's tests show an interval by the second under-covers under day-level structure, and a point estimate alone would read noise as a verdict.
 7. **Its unit A_W, the fixed-date model's (`day_of_year.new_year_departure`'s `fixed_date_unit`): from `configs/registered.yaml`, as recommended.** A_W is anchor-derived, Z0·√(2/900) with Z0 = 0.334 (`scripts/study1_phase4_targeted_power.py`), and §7.8-D3 lets an anchor-derived value reach a real-data path only through `registered.yaml`. `registered_writer` writes it from `gcpsig.controls.phase4_fields.A_W`, and the diagnostic's caller reads it through `fixed_date_unit`. *(Corrected the same day: this read "from `gcpsig.controls.anchor`'s Z0". Appendix A's §6.8.5 row fixes the unit "at 0.334, not §6.8.7's Z₀" (amendment 2026-10-22, second entry), so only `phase4_fields`' copy stays in the design measurements' units if Z₀ is ever amended. The two agree today. Found by the s1-fold-2015 session when it built the key.)* The writer, loader and schema change is the s1-fold-2015 session's, agreed 2026-12-05; the caller is unwired until then.
 8. **Which p a Test D row is read beside in §8's table (`main_set_outcome.TEST_D_ROWS_BESIDE`): its own rule's unperturbed p, as recommended.** §6.4 reads each perturbation on its own rule. The choice moves only the reading on the twenty rows that decide nothing.
+
+## 2026-12-05 (third entry) — §6.8 item 3's monotone requirement, read for each generator; generator (i)'s set-level run built, fixed before any replicate, with four forks for the owner
+
+*Built 2026-12-05 on branch `s1-monotone-each-generator`, not run. Nothing here is a protocol
+commitment or a result.* The registry entry `s1-synthetic-injection-monotone-each-generator` read
+`absent`. §6.8 item 3 requires "power monotone in each generator's magnitude — no step down between
+adjacent magnitudes larger than 0.05", and §10's map says what a failure does. Generator (i), the
+network mean shift, had no curve the lock-in gate could read. Its one route was the legacy sweep
+(`run_power_sweep(injection="mean_shift")`), and the gate ignores that verdict with a warning. This
+entry records, for each generator, where the check lives and what is still owed, and it fixes (i)'s
+run before any replicate.
+
+**Where each generator's check lives.** Every check uses one rule:
+`calibration_utils.monotone_within` at `MONOTONE_TOLERANCE = 0.05`, decided exactly on the counts.
+- **(ii)**, the event-set verdict, has two curves:
+  - Test A: `aggregator._event_set_test_a_failure`, BLOCKING.
+  - Phase 5: `_event_set_phase5_failure`, which demotes {1, 4, 6}.
+  - Recorded at M = 450 on 2026-08-24 (`docs/phase6_diagnostics.md`), both monotone.
+  - The re-run at M = 465 is owed under `s1-calibration-exact-m-rerun`. The gate refuses 450.
+- **(iii)**: `event_set_calibration.derive_generator_battery`, read by
+  `aggregator._generator_iii_failures`. A failure demotes 6.
+  - Before this build it had no job and no run.
+  - The job built here runs it.
+- **(iv)**: the same derivation, read by `_warning_entries_for_generator_iv`. A failure is
+  reported and demotes nothing.
+  - The registered run read both curves monotone at M = 450, c = 0.5 and 800 replicates
+    (`docs/phase6_diagnostics.md` 2026-11-28, Vanda job 1559960).
+  - The gate's own reader (`_generator_battery_flags`) re-derives the same flags from that
+    verdict's curve. The largest step down is 1/800 on Test A and 6/800 on Phase 5.
+  - The record therefore answers monotonicity. What is owed is admission: the gate refuses 450,
+    so the run must be repeated at 465 under `s1-calibration-exact-m-rerun`. The same job does it.
+- **(v)**, the set-level §6.8(v) verdict:
+  - The check is its Phase-5 curve's flag, `derive_outcome8_window.phase5_monotonic`, read by
+    `_warning_entries_for_outcome8_power_control` as a reported finding.
+  - Recorded monotone on 2026-08-24 (job 990257).
+  - The re-run at 465 is owed under the same entry.
+- **(i)**: built here. A failure is reported and demotes nothing.
+  - This is fixed by the binding text, not a fork. §10's map reads "§6.8.3 generators (i) and
+    (iv) | none: (i) is a reference" (amendment 2026-09-25, fourth entry).
+  - `aggregator._warning_entries_for_generator_i` names, in one finding of `aggregate_verdicts`'
+    record, whichever of these hold:
+    - the verdict is missing;
+    - its curve cannot be read;
+    - the harness measured nothing, since flat curves pass the monotone rule vacuously;
+    - Test A's or Phase 5's curve is not monotone;
+    - Phase 5 detects (i).
+
+**What is measured, for (i).** Test A's power and the Phase-5 M_b joint's power at each grid point.
+- Both are read on the same draws, through `run_generator_battery(generator="i")`, the (iii)/(iv)
+  instrument.
+- The geometry is §6.8.7's set geometry: M = 465 events, 10 baselines an event, N = 30, T = 900 s,
+  τ_s = 3, L = 5, B = 10,000, at §9.1's selected c.
+- (i) is `MeanShiftGenerator`, drawn per egg-second with p = 0.5 + δ√50/200.
+- The verdict is filed as `§6.8.3 generator (i) (event-set)`, and the gate audits it like (iii) and
+  (iv): geometry, grid, injection, c, replicate floor and M.
+- The instrument is itself a choice. §6.8 item 3 names only "(iii) and (iv)" as "measured at set
+  level"; (i)'s curve came from the per-window sweep, whose verdict the gate no longer reads. The
+  set-level battery was chosen for this build so that all of §6.8 item 3's batteries read one
+  instrument at the registered geometry. Re-admitting the sweep's (i) curve is the alternative.
+
+**The grid (fork 1).** Built: `generator_i_grid`, δ = (N − 1)ρ/√(2N) over the §6.8.7 bracket's 11 ρ.
+- The match: generator (ii) at ρ gives a window the GCP's netvar Z, (N − 1)ρ√(T/2). A mean shift δ
+  gives a window mean z of δ√(NT). This grid makes the two equal.
+- At ρ_w, δ = Z₀/√(NT) = 0.00203σ, the §7.6 verification's mean-z-matched push. The grid spans
+  5.3 × 10⁻⁵ to 6.1 × 10⁻³.
+- Expected position on the power curve: E[MMD²] scales as δ² at fixed c. Read against
+  `docs/phase6_diagnostics.md` 2026-09-17's profile table (5.0× ρ*'s E[MMD²] at 0.00203σ), the
+  grid runs from about 0.003× to 45× ρ*'s. Test A should therefore cross 0.80 inside it, near
+  δ ≈ 9 × 10⁻⁴. That is an extrapolation from a population table, not a pilot.
+- Alternatives:
+  - (a) (iii)'s literal analogue, matching network variance: δ = √((N − 1)ρ/N), 0.0037σ to
+    0.040σ. It starts near 17× ρ*'s E[MMD²] and reaches 658× at ρ_w's 0.0229σ, so the curve would
+    sit at power 1 and a monotone curve would show nothing.
+  - (b) The legacy sweep's grid.
+- No binding text gives (i) a grid. The gate holds a (i) verdict to the built one (`GENERATOR_I_GRID`).
+
+**The reading (fork 2).** Both curves are each required monotone, the owner's 2026-09-27 decision
+for (iii) and (iv).
+- Phase 5 is expected at its null rate on (i): a correlation matrix ignores a per-egg constant
+  (tested at a tiny geometry).
+- A null curve fails the rule rarely. An adjacent step's SD is about 8.7 counts in 800, so a step
+  down of 41 is a 4.7-SD event, about 10⁻⁵ over ten steps.
+- Alternative: Test A's curve alone.
+
+**Liveness (fork 3).** Built: (iv)'s reading. Some point of the two curves together must be
+significantly above α, by an exact binomial with Bonferroni correction over all 22 points
+(`power_sweep._harness_informative`).
+- Alternative: (iii)'s reading, Test A reaching 0.80 somewhere.
+- On the built grid the two should agree. They differ only if the grid misses the crossing.
+
+**Seed.** `RNG_SEED` (20260506) on seed arm 13 (`event_set_calibration._ARM_GEN_I`), which no other
+arm takes in the module or in a script. The arm-slot tests check this.
+- A replicate's root is `SeedSequence([RNG_SEED, 13, round(δ·10¹²), round(c·10⁶), replicate])`.
+- This is a lock-in control verdict, which the gate audits at `seed = RNG_SEED`, as it does (iii)'s
+  arm 9 and (iv)'s arm 10. It is not a dated diagnostics measurement with a seed of its own.
+
+**Replicates.** 800 a point (`GENERATOR_I_REPLICATE_FLOOR`).
+- 800 is the registered floor for a 0.05 step allowance (`replicates_for_step_allowance`), above
+  the 400 that Test A's 0.80 target needs.
+- 11 × 800 = 8,800 replicates, with no positive control and no D⁽²⁾.
+
+**Cost.** Priced from (iv)'s registered run on Vanda: 165.9 core-hours for 6,400 replicates at
+M = 450, which is 93 core-s a replicate with D⁽²⁾.
+- At M = 465 the windows grow by 3.3% and the Gram by about 6.8%, so about 100 core-s a replicate.
+  (i) computes no D⁽²⁾, so that rate is high for it.
+- (i): 8,800 × 100 s = 244 core-hours, about 3.4 h on 72 workers.
+- The same job runs (iii)'s first run, 10,800 × 100 s = 300 core-hours, and (iv)'s re-run at 465,
+  6,400 × 100 s = 178 core-hours. Together that is about 720.
+- At the slowest recorded event-set replicate (313 core-s on Atlas, 2026-08-24, × 1.068) the three
+  would be 817, 1,002 and 594 core-hours, about 2,410 together. That is the figure to budget at.
+
+**Where and when it runs (fork 4).** `scripts/hpc/lockin/study1_generator_battery.pbs`, one
+generator a job.
+- Built for Vanda, single node, 72 workers, 96 GB, charged to `CFP05-SF-180`.
+- Walltime 12 h for (i), 16 h for (iii) and 10 h for (iv), set on the qsub line. That is 3.5 to 4
+  times the priced figure, because a walltime kill loses the whole generator.
+- It is pinned at R (`PRECOMMIT_SHA="set-at-R"`, refusing until set) and runs after §9's selection
+  and before K. It is typed the selected c, and the gate refuses any other.
+- Alternatives:
+  - (iv)'s own run used the personal allocation;
+  - Atlas packs. The runner is one process per generator and is not packable as built.
+
+**What it may change.** Nothing registered. A (i) finding demotes nothing. If the owner decides
+fork 1, 2 or 3 otherwise, the built value moves in `event_set_calibration` (`generator_i_grid`,
+`derive_generator_battery`), and the gate follows it, since it reads the producer.

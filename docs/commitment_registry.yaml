@@ -246,7 +246,8 @@ coverage:
                  #                                                      s1-null-control-real-substrate-replicates (absent)
                  #   the five generators (i)-(v)                        s1-injection-generators
                  #   monotone in each magnitude, 0.05                   s1-synthetic-injection-monotone-each-generator
-                 #                                                        (absent for (i); the others below)
+                 #                                                        ((i) built 2026-12-05, run owed;
+                 #                                                        the others below)
                  #   (ii) set-level power >= 0.80 at rho_w; xi0 recorded s1-synthetic-injection-power-gate
                  #   (ii) through M_b, 0.80 at rho_w, monotone          s1-synthetic-injection-phase5-arm
                  #   c fixed on this sweep before any real-event test   s1-phi-selection-rule
@@ -12362,12 +12363,62 @@ commitments:
     statement: >
       For each §6.8 generator (i)-(v), power is measured over its magnitude and is required to be
       monotone; a failure is a §6.8 control failure and demotes per §10.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.calibration_utils.monotone_within
+      - gcpsig.controls.runners.event_set_calibration.run_generator_battery
+      - gcpsig.controls.runners.event_set_calibration.derive_generator_battery
+      - gcpsig.controls.runners.event_set_calibration.generator_i_grid
+      - gcpsig.controls.runners.event_set_calibration.GENERATOR_I_CONTROL_ID
+      - gcpsig.controls.runners.event_set_calibration.GENERATOR_I_REPLICATE_FLOOR
+      - gcpsig.controls.runners.event_set_calibration.derive_outcome8_window
+      - gcpsig.controls.runners.aggregator._warning_entries_for_generator_i
+      - gcpsig.controls.runners.aggregator._warning_entries_for_generator_iv
+      - gcpsig.controls.runners.aggregator._generator_iii_failures
+      - gcpsig.controls.runners.aggregator._event_set_test_a_failure
+      - gcpsig.controls.runners.aggregator._event_set_phase5_failure
+      - gcpsig.controls.runners.aggregator._warning_entries_for_outcome8_power_control
+    exercised_by:
+      - tests/controls/runners/test_generator_battery.py
+      - tests/controls/runners/test_generator_battery_job.py
+      - tests/controls/runners/test_aggregator.py
+      - tests/controls/test_calibration_utils.py
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
+      - scripts/study1_generator_battery.py
     note: >
-      FILED by the controls/runners/ chunk-1 commitments lens. Measured for (ii) (event-set
+      BUILT 2026-12-05 (branch s1-monotone-each-generator), run owed. Generator (i) joins the
+      (iii)/(iv) set-level battery: run_generator_battery(generator="i") draws MeanShiftGenerator
+      on seed arm 13 (RNG_SEED) over generator_i_grid, delta = (N - 1) rho / sqrt(2N) over the
+      §6.8.7 bracket (the mean shift whose window mean z equals each bracket point's netvar Z;
+      0.00203 sigma at rho_w), at 800 a point (GENERATOR_I_REPLICATE_FLOOR, the 0.05 step
+      allowance's floor), 8,800 replicates; verdict id "§6.8.3 generator (i) (event-set)". The
+      gate audits it as (iii) and (iv) (geometry at M = 465, grid, injection, c, floor) and reads it
+      in aggregator._warning_entries_for_generator_i: a missing verdict, an unreadable curve, a dead
+      harness, either curve not monotone, or Phase 5 detecting (i) is one reported finding demoting
+      nothing (§10's map: "(i) is a reference"; amendment 2026-09-25, fourth entry). FORKS, built and
+      open for the owner (docs/preregistration_design_notes.md 2026-12-05, third entry): the
+      set-level instrument itself (§6.8 item 3 names only (iii) and (iv) at set level), the grid,
+      both curves required monotone, and liveness by (iv)'s Bonferroni reading. WHERE EACH
+      GENERATOR'S CHECK LIVES, one rule (monotone_within, MONOTONE_TOLERANCE): (ii) the event-set
+      verdict's two curves, _event_set_test_a_failure (BLOCKING) and _event_set_phase5_failure
+      (demotes 1, 4, 6), recorded monotone at M = 450 on 2026-08-24; (iii)
+      derive_generator_battery via _generator_iii_failures (demotes 6), never run; (iv) the same via
+      _warning_entries_for_generator_iv (reported), recorded monotone at M = 450
+      (docs/phase6_diagnostics.md 2026-11-28, Vanda 1559960; the gate's own re-derivation agrees,
+      largest steps down 1/800 on Test A and 6/800 on Phase 5), so the record answers monotonicity
+      and the re-run at 465 is owed for admission only; (v) derive_outcome8_window.phase5_monotonic
+      via _warning_entries_for_outcome8_power_control (reported), recorded monotone 2026-08-24 (job
+      990257); (i) as above. Every verdict but (i)'s is at M = 450, which the gate refuses: the
+      re-runs at 465 are s1-calibration-exact-m-rerun's. JOB: scripts/hpc/lockin/
+      study1_generator_battery.pbs, one generator a job (GENERATOR = i, iii or iv; C_PHI typed from
+      the event-set verdict), Vanda single node, 72 workers, 96 GB, CFP05-SF-180, pinned at R and
+      refusing until then; walltime 12 / 16 / 10 h. COST, priced from (iv)'s Vanda run (93
+      core-s a replicate with D2 at M = 450, about 100 at 465): (i) 8,800 x 100 s = 244 core-h,
+      (iii) 10,800 x 100 s = 300, (iv) 6,400 x 100 s = 178, about 720 together; 2,410 at the slowest
+      recorded event-set replicate (313 s x 1.068), the figure to budget at.
+      .
+      History: FILED by the controls/runners/ chunk-1 commitments lens. Measured for (ii) (event-set
       curve `monotonic`; the legacy sweep) and for (v) on Phase 5 (run_outcome8_control's
       phase5_monotonic). (i) is runnable only as run_power_sweep(injection="mean_shift"), whose
       verdict the aggregator refuses (config audit pins injection = inter_egg_correlation) and
@@ -12384,7 +12435,7 @@ commitments:
       controls/ round, chunk 1, lens 1, K4).
       Since 2026-09-27 (amendment, third entry) (iii) and (iv) are built at set level as
       s1-generator-iii-iv-set-level-battery, with their runs owed. (i) is still runnable only as a
-      verdict the aggregator refuses, so this entry stays absent.
+      verdict the aggregator refuses, so this entry stays absent. (Superseded 2026-12-05, above.)
 
   - id: s1-replicate-resolution-rule
     study: 1
@@ -12496,8 +12547,9 @@ commitments:
       and variance; §6.8 item 3 names no marginal. Item 5(b) does: its generator-(ii) plants are in
       integer form (amendment 2026-09-28, fifth entry), SharedCoinInterEggGenerator, registered
       under s1-phase4-enrichment-control. *(This said "§6.8 names no marginal" until 2026-10-30:
-      the controls/ round, chunk 1, lens 1, K8.)* That (i) is measured as a power curve is a separate,
-      absent commitment (s1-synthetic-injection-monotone-each-generator).
+      the controls/ round, chunk 1, lens 1, K8.)* That (i) is measured as a power curve is a separate
+      commitment (s1-synthetic-injection-monotone-each-generator), built at set level 2026-12-05 and
+      not yet run.
 
   - id: s1-generator-iii-iv-set-level-battery
     study: 1
@@ -12551,6 +12603,10 @@ commitments:
       (2026-10-07, V2): the point is credited only at its curve's count, the "same count" the text
       states; a positive control at 1,000 beside a curve at 900 passed on the floor alone. The
       producer runs both at one count, so only a hand-assembled verdict could differ.
+      2026-12-05 (branch s1-monotone-each-generator): the lock-in job is
+      scripts/hpc/lockin/study1_generator_battery.pbs, one generator a job, pinned at R. It runs
+      (iii)'s first run and (iv)'s re-run at M = 465 (s1-calibration-exact-m-rerun), and generator
+      (i), which joined the same battery that day (s1-synthetic-injection-monotone-each-generator).
 
   - id: s1-generator-iv-d2-calibration
     study: 1
