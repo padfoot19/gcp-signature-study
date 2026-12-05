@@ -173,7 +173,7 @@ def lock_plan(
     (amendment 2026-12-04), §6.9.4's two arms and the six missing-data nulls. With a coding, each
     event's category is its locked one.
     """
-    plan = json.loads(json.dumps(base))
+    plan: dict[str, Any] = json.loads(json.dumps(base))
     if coding is not None:
         for g in plan["geometries"]:
             for e in g["events"]:
@@ -300,7 +300,7 @@ def _key_dir(out: Path, reading: str, minimums: Mapping[str, int]) -> Path:
 
 def central_step_plan(lock: Mapping[str, Any], owed: Sequence[bl.Owed]) -> dict[str, Any]:
     """Return the central plan for owed runs at one minimums: their cells to their counts."""
-    plan = json.loads(json.dumps(lock["plan"]))
+    plan: dict[str, Any] = json.loads(json.dumps(lock["plan"]))
     counts: dict[str, int] = {}
     for o in owed:
         for cell in o.cells:

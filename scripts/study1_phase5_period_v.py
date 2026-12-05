@@ -54,6 +54,7 @@ from typing import Any
 
 import numpy as np
 
+from gcpsig.acquisition._gcp_format import TRIAL_THEORETICAL_MEAN
 from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.runners import period_floors as pf
 from gcpsig.controls.runners.mask_family_validation import balanced_signs
@@ -95,7 +96,7 @@ def schedule_triples(
     n_tiles, n = tiles.registered.shape[0], signs.shape[0]
     per_second = np.where(tiles.registered, rho, 0.0).reshape(-1)
     z = draw_v(per_second, signs, rng)
-    trials = (pf.TRIAL_THEORETICAL_MEAN + pf._TRIAL_STD * z).astype(np.float32)
+    trials = (TRIAL_THEORETICAL_MEAN + pf._TRIAL_STD * z).astype(np.float32)
     trials = trials.reshape(n_tiles, pf.TILE, n)
     windows = _windows_from_trial_sums(np.ascontiguousarray(trials.transpose(1, 0, 2)))
     return np.stack([registered_triple(w) for w in windows])
