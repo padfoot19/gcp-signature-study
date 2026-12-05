@@ -19,10 +19,11 @@ reported beside it:
    enrichment (:func:`outcome_13_reading`);
 3. the §12.1 ledger (:func:`gcpsig.supervised.ledger.assemble_ledger`), every entry listed with why
    it was not run where it was not;
-4. §8's arms in one counted table across Phases 3 and 5 (:func:`arms_table`): the Phase-3
+4. §8's arms in one counted table across Phases 3, 4 and 5 (:func:`arms_table`): the Phase-3
    record's out-of-bound, error-list and strata rows, §6.1's 23 combinations beside the headline
    (the depth and kernel arms and the other windows), Test D's twelve perturbations under each
-   rule, and Phase 5's joint test on its two arms, each once; and beside them §8's active-egg
+   rule, Phase 5's joint test on its two arms, and Phase 4's §6.6 test and Q on each of the two arms
+   whose verdict is given (:func:`phase4_arm_rows`), each once; and beside them §8's active-egg
    strata with the count of events under 4 active eggs (:func:`active_egg_strata_reading`);
 5. §7.8-C2's lag reading (:func:`lag_reading`) and §6.8.6's per-axis report (:func:`gate_axes`);
 6. what the report states beside a reading (2026-12-04): §7.6's locus with the quantities it was
@@ -52,6 +53,11 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   (:func:`strata_failures`);
 - **Phase 4's** verdict and the clone's, by their own readers
   (:func:`gcpsig.controls.phase4_run.read_phase4_verdict`, ``read_clone_verdict``);
+- **§8's Phase-4 arms**, optional (:func:`phase4_arm_failures`), each written by
+  ``scripts/study1_phase4_arms.py``: read by their own reader
+  (:func:`gcpsig.controls.phase4_arms.read_arm_verdict`), at the one commit, tied to R, one verdict
+  an arm, and tied to the Phase-4 verdict given here by its sha256 and its two unscored counts. An
+  arm without a verdict is listed not run with :data:`NOT_RUN_PHASE4_ARM`;
 - **Phase 5's record** (:func:`phase5_record_failures`): a real run, its configuration the
   registered one, its span the main set and its registry the pinned snapshot (as Phase 3's), its
   zone §7.4's of its carrying reading, and its period-rule events Phase 3's. Its D² test and 1/IPR
@@ -118,8 +124,10 @@ from gcpsig.acquisition.phase1_run import (
     phase1_hold_failures,
     read_phase1_verdict,
 )
+from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
 from gcpsig.config import MAIN_SET
 from gcpsig.controls.genuineness import AxisStatus, GateVerdict
+from gcpsig.controls.phase4_arms import SECTION_8_ARMS, Phase4ArmReading, read_arm_verdict
 from gcpsig.controls.phase4_run import (
     Phase4CloneReading,
     Phase4Reading,
@@ -184,6 +192,7 @@ from gcpsig.supervised.phase3.reports import (
     STRATUM_TOO_FEW,
     ArmRow,
     arms_reading,
+    arms_reading_of,
     stratum_label,
 )
 from gcpsig.supervised.phase3.run import (
@@ -227,11 +236,12 @@ NOT_RUN_SUPPLEMENTARIES: Final[str] = (
     "rebuilds, and the Phase-3 record saves none of them. C2 needs a valence coding and B1 §6.9.8's "
     "origin coding, neither of which exists."
 )
-#: Why Phase 4's §8 arms are not in the table.
-NOT_BUILT_PHASE4_ARMS: Final[str] = (
-    "Not built: §8's out-of-bound and error-list arms re-run Phase 4's §6.6 enrichment with Q "
-    "(amendment 2026-11-12, decision 3), and no Phase-4 arm run exists; the Phase-4 verdict holds "
-    "§6.6's own sensitivity arms, which are not §8's."
+#: Why one of §8's arms has no Phase-4 rows in the table.
+NOT_RUN_PHASE4_ARM: Final[str] = (
+    "Not run: no verdict of this arm's Phase-4 run was given (scripts/study1_phase4_arms.py, which "
+    "re-runs §6.6's test with Q on the arm, amendment 2026-11-12, decision 3). An arm run that meets "
+    "a window the primary scores and the arm's removal leaves short is refused (§8) and writes "
+    "none. The Phase-4 verdict's own sensitivity arms are §6.6's, not §8's."
 )
 
 
@@ -241,8 +251,8 @@ class OutcomeInputError(ValueError):
     Attributes
     ----------
     source
-        Which input: ``"phase3"``, ``"phase4"``, ``"phase4_clone"``, ``"phase5"``,
-        ``"lock_in"``, or ``"inputs"`` for a check across them.
+        Which input: ``"phase3"``, ``"phase4"``, ``"phase4_clone"``, ``"phase4_arms"``,
+        ``"phase5"``, ``"lock_in"``, or ``"inputs"`` for a check across them.
     failures
         Every reason, one a string.
     """
@@ -550,29 +560,56 @@ GRID_CELLS: Final[frozenset[tuple[int, int, str]]] = frozenset(
 )
 
 
+def _recorded_number(value: object, where: str) -> float:
+    """Return a number a recorded Test B block states, finite or not: not a ``bool`` or a string.
+
+    A non-finite value is returned, not refused: :func:`locus_profile_failures` names it.
+
+    Raises
+    ------
+    ValueError
+        If ``value`` is not an ``int`` or a ``float``, or is a ``bool``.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{where} {value!r} is not a number")
+    return float(value)
+
+
 def _levels(block: Mapping[str, Any], key: str) -> dict[int, float]:
     """Return a per-level field of a recorded Test B block, keyed by level 1 … 5.
 
     Raises
     ------
     ValueError
-        If its levels are not 1 … 5 (the depth §7.6 and §7.8-A6 read).
+        If the field is not an object, a value is not a number (:func:`_recorded_number`), or its
+        levels are not 1 … 5 (the depth §7.6 and §7.8-A6 read).
     """
-    levels = {int(k): float(v) for k, v in block[key].items()}
+    raw = block[key]
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"{key} {raw!r} is not an object keyed by level")
+    levels = {int(k): _recorded_number(v, f"{key}[{k}]") for k, v in raw.items()}
     if sorted(levels) != list(range(1, LEVEL_LOCUS_DEPTH + 1)):
         raise ValueError(f"{key} holds levels {sorted(levels)}, not 1 … {LEVEL_LOCUS_DEPTH}")
     return levels
 
 
 def _locus_profile(block: Mapping[str, Any]) -> LocusProfile:
+    """Return §7.6's quantities as the record carries them.
+
+    Raises
+    ------
+    ValueError
+        If a number is not one (:func:`_recorded_number`), τ_s is not a count (:func:`_count`), or
+        a per-level field is not (:func:`_levels`).
+    """
     return LocusProfile(
-        c_phi=float(block["c_phi"]),
-        tau=int(block["tau"]),
-        total_mmd_squared=float(block["total_mmd_squared"]),
+        c_phi=_recorded_number(block["c_phi"], "c_phi"),
+        tau=_count(block["tau"]),
+        total_mmd_squared=_recorded_number(block["total_mmd_squared"], "total_mmd_squared"),
         level_share=_levels(block, "level_share"),
         level_share_unscaled=_levels(block, "level_share_unscaled"),
-        odd_share=float(block["odd_share"]),
-        persistence_share=float(block["persistence_share"]),
+        odd_share=_recorded_number(block["odd_share"], "odd_share"),
+        persistence_share=_recorded_number(block["persistence_share"], "persistence_share"),
     )
 
 
@@ -2032,6 +2069,9 @@ class MainSetInputs:
     #: §7.8's supplementaries' record (``scripts/study1_supplementaries_run.py``), or ``None``,
     #: when all five are listed not run with :data:`NOT_RUN_SUPPLEMENTARIES`.
     supplementaries: InputDocument | None = None
+    #: §8's Phase-4 arms' verdicts (``scripts/study1_phase4_arms.py``), at most one an arm; an arm
+    #: with none is listed not run with :data:`NOT_RUN_PHASE4_ARM`.
+    phase4_arms: tuple[InputDocument, ...] = ()
 
 
 def _released_runs(inputs: MainSetInputs) -> tuple[str, ...]:
@@ -2055,14 +2095,24 @@ def _commits(inputs: MainSetInputs) -> dict[str, object]:
     }
     if inputs.supplementaries is not None:
         commits["supplementaries"] = released(inputs.supplementaries.document)
+    for i, doc in enumerate(inputs.phase4_arms):
+        commits[_phase4_arm_key(doc, i)] = doc.document.get("git_commit")
     return commits
+
+
+def _phase4_arm_key(doc: InputDocument, index: int) -> str:
+    """Return an arm verdict's name among the inputs: its arm's, or its place if it names none."""
+    result = doc.document.get("result")
+    arm = result.get("arm") if isinstance(result, dict) else None
+    return f"phase4_arm:{arm}" if isinstance(arm, str) else f"phase4_arm:#{index}"
 
 
 def commit_failures(inputs: MainSetInputs) -> list[str]:
     """Return why the inputs are not one run's at R or K, tied to R; empty when they are.
 
     - every input names **one commit**, and it is R, or K where K exists (K differs from R in its
-      two files alone, which the freeze check holds);
+      two files alone, which the freeze check holds); §8's Phase-4 arms' verdicts name it as Phase
+      4's does;
     - Phases 3 and 5, and the supplementaries where given, were released on **the Phase-1 verdict
       given here**, by its sha256;
     - every input's **import manifest** is clean and R's (:func:`import_tie_failures`).
@@ -2099,6 +2149,8 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
         manifests["supplementaries"] = _manifest_of(
             inputs.supplementaries.document, in_provenance=True
         )
+    for i, doc in enumerate(inputs.phase4_arms):
+        manifests[_phase4_arm_key(doc, i)] = _manifest_of(doc.document, in_provenance=False)
     for name, manifest in manifests.items():
         failures.extend(import_tie_failures(name, manifest, inputs.blobs_at_r))
     return failures
@@ -2113,9 +2165,14 @@ def phase4_carrying_rule(phase4: Phase4Reading) -> str:
     §6.6's min-p reads, at the calendar, the smaller of the two rules' p, so the rule giving it
     carries. Where the two are equal neither carries alone, and this says so.
     """
-    if phase4.full_p_value < phase4.central_p_value:
+    return section_6_6_carrier(phase4.full_p_value, phase4.central_p_value)
+
+
+def section_6_6_carrier(full_p: float, central_p: float) -> str:
+    """§6.6's carrying rule from its two rules' own p (:func:`phase4_carrying_rule`'s rule)."""
+    if full_p < central_p:
         return "full"
-    if phase4.central_p_value < phase4.full_p_value:
+    if central_p < full_p:
         return "central"
     return "both: the two rules' p are equal"
 
@@ -2743,20 +2800,27 @@ class ArmsTableRow:
     The fields of :class:`~gcpsig.supervised.phase3.reports.ArmRow`, the form the Phase-3 record's
     rows take, and which of §6.1's combinations (``grid_cell``) or §6.4's perturbations
     (``perturbation``) the row is, where it is one. A statistic or count the record does not carry
-    is ``None`` (:data:`ARMS_NOT_RECORDED`).
+    is ``None`` (:data:`ARMS_NOT_RECORDED`). Phase 4's Q rows carry no p: Q is read against its band
+    (``band``) beside the headline's Q (``headline_statistic``; :data:`ARMS_PHASE4_ROWS`).
     """
 
     arm: str
     test: str
     statistic: float | None
-    p_value: float
+    #: The arm's permutation p; ``None`` on a Q row, which is read against its band.
+    p_value: float | None
     n_events: int | None
     n_baselines: int | None
-    headline_p: float
+    #: The headline's p on the same test; ``None`` on a Q row.
+    headline_p: float | None
     reading: str
     carrier: str
     grid_cell: dict[str, Any] | None = None
     perturbation: str | None = None
+    #: A Q row's band, 18.42, which the arm's Q and the headline's are each read against.
+    band: float | None = None
+    #: A Q row's headline Q, the primary Phase-4 verdict's.
+    headline_statistic: float | None = None
 
 
 def grid_arm(t: int, depth: int, kernel: str) -> str:
@@ -2861,7 +2925,111 @@ def window_robustness_rows(phase3: Phase3RecordReading) -> list[ArmsTableRow]:
     return rows
 
 
-def arms_table(phase3: Phase3RecordReading, phase5: Phase5RecordReading) -> dict[str, Any]:
+#: The test names of Phase 4's rows.
+PHASE4_ENRICHMENT_TEST: Final[str] = "Phase 4 §6.6"
+PHASE4_Q_TEST: Final[str] = "Phase 4 Outcome 5 Q"
+#: The carrier a Q row states: Q reads the de-seasonalised daily means of the whole field.
+PHASE4_Q_CARRIER: Final[str] = "the whole field's daily means"
+#: What the table states of Phase 4's rows (amendment 2026-11-12, decision 3).
+ARMS_PHASE4_ROWS: Final[str] = (
+    "Each of §8's out-of-bound and error-list arms re-runs Phase 4's §6.6 test and Outcome 5's Q "
+    "on its own trials, from its own scan, and each enters as two rows. The §6.6 row's statistic is "
+    "the min-p's own, the smaller of the two rules' p at the calendar, and its p the min-p over the "
+    "whole-week shifts; it is read beside the primary verdict's min-p at §6.6's own decision level, "
+    "p < 0.01, since §8 reads an arm as the headline reads its test (amendment 2026-11-26, second "
+    "entry). Its carrier is the rule with the smaller own p; each rule's statistic, p and event "
+    "count are stated beside the table (phase4_rules). The §6.6 null is the calendar shifted by "
+    "whole weeks, so the row has no baselines, and with two rules no one event count. The Q row "
+    "carries no p: Q is reported against its band, 18.42, beside the primary verdict's Q, and an arm "
+    "or the headline is read as rejecting when its Q is above the band. Neither row decides "
+    "anything."
+)
+
+
+def phase4_arm_rows(
+    phase4: Phase4Reading, arms: Mapping[str, Phase4ArmReading]
+) -> list[ArmsTableRow]:
+    """Return Phase 4's rows of §8's table: §6.6's test and Q on each arm given, in §8's order.
+
+    §8 (amendment 2026-11-12, decision 3): the two arms re-run "Phase 4's §6.6 enrichment test, with
+    Outcome 5's Box–Pierce Q from the same scan, reported against its band", and "Each arm's results
+    enter the arms table with the rest". How each row is read is :data:`ARMS_PHASE4_ROWS`: §6.6's at
+    its own 0.01 beside the primary's min-p, and Q against its band beside the primary's Q, by §8's
+    one reading (:func:`~gcpsig.supervised.phase3.reports.arms_reading_of`).
+    """
+    rows = []
+    for name in SECTION_8_ARMS:
+        if name not in arms:
+            continue
+        arm = arms[name]
+        rows.append(
+            ArmsTableRow(
+                arm=name,
+                test=PHASE4_ENRICHMENT_TEST,
+                statistic=min(arm.full_p_value, arm.central_p_value),
+                p_value=arm.p_value,
+                n_events=None,
+                n_baselines=None,
+                headline_p=phase4.p_value,
+                reading=arms_reading_of(
+                    arm.p_value < AGGREGATE_P_THRESHOLD, phase4.p_value < AGGREGATE_P_THRESHOLD
+                ),
+                carrier=section_6_6_carrier(arm.full_p_value, arm.central_p_value),
+            )
+        )
+        rows.append(
+            ArmsTableRow(
+                arm=name,
+                test=PHASE4_Q_TEST,
+                statistic=arm.structure_q,
+                p_value=None,
+                n_events=None,
+                n_baselines=None,
+                headline_p=None,
+                reading=arms_reading_of(
+                    arm.structure_q > arm.structure_q_band,
+                    phase4.structure_q > arm.structure_q_band,
+                ),
+                carrier=PHASE4_Q_CARRIER,
+                band=arm.structure_q_band,
+                headline_statistic=phase4.structure_q,
+            )
+        )
+    return rows
+
+
+def _phase4_rules(arms: Mapping[str, Phase4ArmReading]) -> dict[str, Any]:
+    """Each Phase-4 arm's two rules, its Q's empty days and its counts, stated beside the table."""
+    return {
+        name: {
+            "full": {
+                "statistic": arm.full_statistic,
+                "p_value": arm.full_p_value,
+                "n_events": arm.full_n_events,
+            },
+            "central": {
+                "statistic": arm.central_statistic,
+                "p_value": arm.central_p_value,
+                "n_events": arm.central_n_events,
+            },
+            "structure_empty_days": arm.structure_empty_days,
+            "counts": {
+                "holdout_size": arm.holdout_size,
+                "n_scored": arm.n_scored,
+                "n_skipped": arm.n_skipped,
+                "n_partial": arm.n_partial,
+            },
+        }
+        for name, arm in sorted(arms.items())
+    }
+
+
+def arms_table(
+    phase3: Phase3RecordReading,
+    phase5: Phase5RecordReading,
+    phase4: Phase4Reading,
+    phase4_arms: Mapping[str, Phase4ArmReading],
+) -> dict[str, Any]:
     """Return §8's arms in one counted table: every arm result, each once.
 
     Appendix A's "§8 arms" row: "every arm result in one counted table, outside the §12.1 ledger";
@@ -2876,10 +3044,13 @@ def arms_table(phase3: Phase3RecordReading, phase5: Phase5RecordReading) -> dict
     3. §8's window robustness, Test D's twelve perturbations under each rule
        (:func:`window_robustness_rows`);
     4. Phase 5's joint test on the two arms, read as Phase 3's rows are
-       (:func:`gcpsig.supervised.phase3.reports.arms_reading`), beside the primary's decision p.
+       (:func:`gcpsig.supervised.phase3.reports.arms_reading`), beside the primary's decision p;
+    5. Phase 4's §6.6 test and Q on each arm whose verdict is given (:func:`phase4_arm_rows`), beside
+       the primary Phase-4 verdict's.
 
-    The count is the rows'. Phase 4's arms are listed not built (:data:`NOT_BUILT_PHASE4_ARMS`),
-    and what the record does not carry for a row is stated (:data:`ARMS_NOT_RECORDED`).
+    The count is the rows'. An arm with no Phase-4 verdict is listed not run
+    (:data:`NOT_RUN_PHASE4_ARM`), and what the record does not carry for a row is stated
+    (:data:`ARMS_NOT_RECORDED`).
     """
     rows = [ArmsTableRow(**asdict(row)) for row in phase3.arms]
     rows += grid_arm_rows(phase3)
@@ -2899,18 +3070,21 @@ def arms_table(phase3: Phase3RecordReading, phase5: Phase5RecordReading) -> dict
                 carrier=arm.carrier,
             )
         )
+    rows += phase4_arm_rows(phase4, phase4_arms)
     return {
         "count": len(rows),
         "rows": [asdict(row) for row in rows],
         "not_run": {
             "phase3": dict(sorted(phase3.arms_not_run.items())),
             "phase5": dict(sorted(phase5.arms_not_run.items())),
-            "phase4": NOT_BUILT_PHASE4_ARMS,
+            "phase4": {arm: NOT_RUN_PHASE4_ARM for arm in SECTION_8_ARMS if arm not in phase4_arms},
         },
         "not_recorded": dict(ARMS_NOT_RECORDED),
         "grid_rows": ARMS_GRID_ROWS,
         "test_d_rows": ARMS_TEST_D_ROWS,
         "test_d_rows_beside": TEST_D_ROWS_BESIDE,
+        "phase4_rows": ARMS_PHASE4_ROWS,
+        "phase4_rules": _phase4_rules(phase4_arms),
         "outside_the_ledger": True,
     }
 
@@ -3062,14 +3236,53 @@ def reported_outcome_report(reported: ReportedOutcome) -> dict[str, Any]:
 # --------------------------------------------------------------------------------- the report
 
 
+def phase4_arm_failures(
+    inputs: MainSetInputs, phase4: Phase4Reading
+) -> tuple[dict[str, Phase4ArmReading], list[str]]:
+    """Read §8's Phase-4 arms' verdicts; return them by arm, and every reason one cannot be read.
+
+    Each must pass its own reader (:func:`gcpsig.controls.phase4_arms.read_arm_verdict`); one
+    verdict an arm; and each must be tied to the Phase-4 verdict given here: composed beside it, by
+    its sha256, with its two unscored counts (§6.6's scored window is read on the primary analysis's
+    cells, so an arm's counts are the primary's). The commit is :func:`commit_failures`' (every
+    input at one commit) and the reader's (the arm's primary verdict at the arm's own), so the arm's
+    primary verdict is at the Phase-4 verdict's commit without a check here; the tie to R is
+    :func:`commit_failures`' too.
+    """
+    readings: dict[str, Phase4ArmReading] = {}
+    failures: list[str] = []
+    for doc in inputs.phase4_arms:
+        try:
+            arm = read_arm_verdict(doc.document)
+        except ValueError as refused:
+            failures.append(f"{doc.path}: {refused}")
+            continue
+        if arm.arm in readings:
+            failures.append(f"{doc.path}: a second verdict of the {arm.arm} arm")
+            continue
+        if arm.primary_verdict_sha256 != inputs.phase4.sha256:
+            failures.append(
+                f"{doc.path}: the {arm.arm} arm was composed beside the Phase-4 verdict "
+                f"{arm.primary_verdict_sha256}, not the one given ({inputs.phase4.sha256})"
+            )
+        if (arm.n_skipped, arm.n_partial) != (phase4.n_skipped, phase4.n_partial):
+            failures.append(
+                f"{doc.path}: the {arm.arm} arm leaves {arm.n_skipped} and {arm.n_partial} windows "
+                f"unscored, the Phase-4 verdict {phase4.n_skipped} and {phase4.n_partial}"
+            )
+        readings[arm.arm] = arm
+    return readings, failures
+
+
 def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     """Read every input, audit it, and return the §7.4 outcome report.
 
     The order: the registered values' R; the inputs' commits and their tie to R
     (:func:`commit_failures`); the Phase-1 hold at that commit; Phases 3 and 5 against K's
-    registered values; Phase 4's two verdicts by their own readers; Phase 5's period events against
-    Phase 3's; then the assembly (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`) with
-    the gate's demotions, and the readings reported beside it.
+    registered values; Phase 4's two verdicts by their own readers, and §8's Phase-4 arms tied to
+    the first (:func:`phase4_arm_failures`); Phase 5's period events against Phase 3's; then the
+    assembly (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`) with the gate's
+    demotions, and the readings reported beside it.
 
     Raises
     ------
@@ -3115,6 +3328,9 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         clone: Phase4CloneReading = read_clone_verdict(inputs.phase4_clone.document)
     except ValueError as refused:
         raise OutcomeInputError("phase4_clone", [str(refused)]) from None
+    phase4_arms, refused_arms = phase4_arm_failures(inputs, phase4)
+    if refused_arms:
+        raise OutcomeInputError("phase4_arms", refused_arms)
     if phase5.period_event_ids != phase3.period_event_ids:
         raise OutcomeInputError(
             "phase5",
@@ -3179,6 +3395,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                     if inputs.supplementaries is not None
                     else ()
                 ),
+                *((_phase4_arm_key(doc, i), doc) for i, doc in enumerate(inputs.phase4_arms)),
             )
         },
         "outcome": reported_outcome_report(reported),
@@ -3227,7 +3444,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         "tau_rung": tau_rung_reading(phase3),
         "lag_reading": lag_reading(phase3),
         "genuineness_gate": gate_axes(phase3),
-        "arms": arms_table(phase3, phase5),
+        "arms": arms_table(phase3, phase5, phase4, phase4_arms),
         "active_egg_strata": active_egg_strata_reading(phase3),
         # §7.8: exploratory, descriptive, gating no §7.4 outcome.
         "supplementaries": supplementaries_report(supplementaries),

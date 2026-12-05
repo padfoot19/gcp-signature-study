@@ -24,7 +24,10 @@ Steps
    by its reader (:func:`gcpsig.supervised.main_set_outcome.compose_outcome_report`). §7.8's
    supplementaries' record (``--supplementaries-record``, written by
    ``scripts/study1_supplementaries_run.py``) is optional: absent, its five ledger entries are listed
-   not run with the reason; given, it is one of the runs, audited and tied to Phases 3 and 5.
+   not run with the reason; given, it is one of the runs, audited and tied to Phases 3 and 5. §8's
+   Phase-4 arms' verdicts (``--phase4-arm-verdict``, once an arm, written by
+   ``scripts/study1_phase4_arms.py``) are optional likewise: an arm without one is listed not run in
+   §8's table; given, each is audited by its reader and tied to the Phase-4 verdict.
 6. **The report**, written once, read back, and summarised.
 
 Usage::
@@ -36,6 +39,8 @@ Usage::
         --phase4-clone-verdict CLONEOUT/phase4_pseudorandom_clone.json \
         --phase5-record P5OUT/phase5_record.json \
         --supplementaries-record SUPPOUT/supplementaries_record.json \
+        --phase4-arm-verdict OOB/phase4_section8_arm.json \
+        --phase4-arm-verdict EL/phase4_section8_arm.json \
         --demotions VERDICTS/../lock_in_demotions.json \
         --out OUT
 
@@ -166,6 +171,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="§7.8's supplementaries' record; absent, the five are listed not run",
     )
+    parser.add_argument(
+        "--phase4-arm-verdict",
+        type=Path,
+        action="append",
+        default=[],
+        help="one of §8's Phase-4 arms' verdicts, once an arm; an arm without one is listed not run",
+    )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--repo", type=Path, default=_REPO)
     parser.add_argument("--prereg", type=Path, default=None, help="default: REPO/" + PREREG_REL)
@@ -215,6 +227,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if args.supplementaries_record is None
                 else InputDocument.read(args.supplementaries_record)
             ),
+            phase4_arms=tuple(InputDocument.read(path) for path in args.phase4_arm_verdict),
         )
         report = compose_outcome_report(inputs)
         unmoved(composer, Path(__file__))

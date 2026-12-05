@@ -14,9 +14,12 @@ cut is applied in one place: the rule is :class:`LocusQuantities`, which the pre
 :func:`level_share_region_rate` reads too, and the main-set outcome composer audits a Phase-3
 record's locus through it against the quantities the record carries. The §7.4 outcome
 assembly's module, :mod:`gcpsig.supervised.outcome`, calls :func:`classify_level_locus` through
-``locus_for``, which nothing calls yet: the assembly takes the locus from its caller (registry:
-``s1-level-locus-rule``, implemented and unwired; it said implemented until the ``supervised/``
-round's chunk 2, lens 1, K3). This said the assembly lived in the lock-in aggregator and had never
+``locus_for``, whose caller is the real Phase-3 run (``scripts/study1_phase3_run.py`` →
+``phase3.driver.run_phase3`` → ``phase3.run.phase3_verdict``), which records the locus; the
+assembly takes the locus from its caller, the main-set outcome composer, which reads it from that
+record (registry: ``s1-level-locus-rule``, implemented). Until 2026-11-14 ``locus_for`` had no
+caller, and the ``supervised/`` round's chunk 2, lens 1, K3 had marked the entry implemented and
+unwired. This said the assembly lived in the lock-in aggregator and had never
 read a level-locus verdict; all three parts were false (review, seams lens, 2026-09-25). The directional verification's criteria 1 and 2 read :func:`classify_level_locus`,
 so the directional rule was measured as implemented; its criterion 3, and the persistence
 verification's criteria, read the regions' conditions directly, with the adopted predicates

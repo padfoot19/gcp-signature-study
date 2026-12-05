@@ -61,6 +61,7 @@ from gcpsig.acquisition.reproduction import (
 from gcpsig.acquisition.rotten_list import PROSE_ARM_SPEC_PATH
 from gcpsig.controls.phase4_run import build_main_set_clone
 from gcpsig.controls.runners._verdict import read_verdict_envelope
+from tests._system_path import SYSTEM_PATH
 from tests.acquisition.phase1_days import (
     AFTER_K,
     AFTER_R,
@@ -948,7 +949,7 @@ def _job_code() -> str:
 
 def _job_env(tmp: Path, **extra: str) -> dict[str, str]:
     return {
-        "PATH": "/usr/bin:/bin",
+        "PATH": SYSTEM_PATH,
         "HOME": str(tmp),
         "REPO": str(tmp / "repo"),
         "OUTDIR": str(tmp / "out"),
@@ -990,7 +991,7 @@ def pinned(tmp_path: Path) -> Iterator[PinnedJob]:
     (repo / "scripts").mkdir()
     (repo / "scripts" / "study1_phase1_run.py").write_text("# stand-in\n")
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
+    env = {"PATH": SYSTEM_PATH, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "R"]):
         subprocess.run([*git, *args], env=env, check=True, capture_output=True, timeout=60)
     sha = subprocess.run(

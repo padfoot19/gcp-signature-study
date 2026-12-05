@@ -40,6 +40,8 @@ from pathlib import Path
 
 import pytest
 
+from tests._system_path import SYSTEM_PATH
+
 _ROOT = Path(__file__).resolve().parents[2]
 _CAL = _ROOT / "scripts" / "hpc" / "calibration"
 _SCRIPTS = _ROOT / "scripts"
@@ -239,6 +241,9 @@ _RUNS_AGAIN = frozenset(
         # The pre-R pilots of §6.8.6's period arm and §6.8.7's period reading (the owner's decision
         # of 2026-12-03), written to these rules from the start.
         "study1_genuineness_validation_period_pilot.pbs",
+        # The pre-R pilot of the generator routing at the zones (design notes 2026-12-05, sixth
+        # entry), written to these rules from the start.
+        "study1_generator_routing_pilot.pbs",
         # The §7.6 / §7.8-C2 follow-up measurement (design notes 2026-12-05, second entry),
         # written to these rules from the start.
         "study1_level_locus_followup.pbs",
@@ -280,7 +285,7 @@ def test_the_submit_wrapper_refuses_the_record_job(job: str | None) -> None:
     Its counts are under today's floors and it writes no verdicts (review, chunk 4, S2). The
     wrapper now needs a named job and refuses that one, before any check or ``qsub``.
     """
-    env = {"PATH": "/usr/bin:/bin", "DRY_RUN": "1"}
+    env = {"PATH": SYSTEM_PATH, "DRY_RUN": "1"}
     if job is not None:
         env["PBS"] = str(_CAL / job)
     done = subprocess.run(
@@ -313,7 +318,7 @@ def _submit_dry(
         ["git", "-C", str(_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
     ).stdout.strip()
     env = {
-        "PATH": "/usr/bin:/bin",
+        "PATH": SYSTEM_PATH,
         "HOME": str(tmp_path),
         "DRY_RUN": "1",
         "PBS": str(job),
