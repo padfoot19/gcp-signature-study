@@ -231,7 +231,16 @@ def arms_reading(arm_p: float, headline_p: float) -> str:
 
 
 def _reading(arm_p: float, headline_p: float) -> str:
-    arm_rejects, headline_rejects = arm_p < ARMS_ALPHA, headline_p < ARMS_ALPHA
+    return arms_reading_of(arm_p < ARMS_ALPHA, headline_p < ARMS_ALPHA)
+
+
+def arms_reading_of(arm_rejects: bool, headline_rejects: bool) -> str:
+    """Return §8's reading of an arm beside the headline, each read as rejecting or not by its test.
+
+    :func:`arms_reading` reads both at ``p < ARMS_ALPHA``. A test whose own decision is read
+    otherwise passes its own: Phase 4's §6.6 test rejects at ``p < 0.01``, and Outcome 5's Q is
+    read against its band (:func:`gcpsig.supervised.main_set_outcome.phase4_arm_rows`).
+    """
     if arm_rejects and not headline_rejects:
         return "rejects where the headline does not: not a rejection, and not evidence for the hypothesis"
     if headline_rejects and not arm_rejects:

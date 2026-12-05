@@ -40,7 +40,13 @@ import pytest
 import gcpsig.supervised.main_set_outcome as mso
 from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.acquisition.registry import EventRegistry
-from gcpsig.controls.phase4_run import CLONE_VERDICT_FILE, VERDICT_FILE
+from gcpsig.controls.phase4_arms import (
+    ARM_VERDICT_FILE,
+    SECTION_8_ARMS,
+    Phase4ArmReading,
+    arm_verdict_failures,
+)
+from gcpsig.controls.phase4_run import CLONE_VERDICT_FILE, VERDICT_FILE, Phase4Reading
 from gcpsig.controls.runners.lock_record import (
     CalibrationLockRecord,
     VerdictFileEntry,
@@ -85,6 +91,7 @@ from gcpsig.supervised.phase3.run import (
 )
 from gcpsig.supervised.supplementaries_run import SupplementariesRun
 from tests.acquisition.phase1_days import phase1_envelope
+from tests.controls import test_phase4_arms as p4arms
 from tests.controls.test_phase4_run_driver import Setup, _run_all, drv, setup  # noqa: F401
 from tests.network.test_phase5_run import EVENTS, LAST, _event, _WithExtremes
 from tests.network.test_phase5_run import FIRST as P5_FIRST
@@ -235,6 +242,8 @@ class World:
     #: §7.8's supplementaries' record, written only by the tests that read it
     #: (:func:`_supplementaries`).
     supplementaries: Path | None = None
+    #: §8's Phase-4 arms' verdicts, run only by the tests that read them (:func:`_phase4_arms`).
+    phase4_arms: tuple[Path, ...] = ()
 
     def edit(self, name: str, change: Callable[[dict[str, Any]], Any]) -> None:
         """Change one input on disk. Phase 1's verdict is named by Phases 3 and 5 by its sha256,
@@ -276,11 +285,13 @@ class World:
                 if self.supplementaries is None
                 else mso.InputDocument.read(self.supplementaries)
             ),
+            phase4_arms=tuple(mso.InputDocument.read(path) for path in self.phase4_arms),
         )
 
     def argv(self) -> list[str]:
         given = [] if self.supplementaries is None else [str(self.supplementaries)]
-        return [*(["--supplementaries-record", *given] if given else []), *self._argv()]
+        arms = [a for path in self.phase4_arms for a in ("--phase4-arm-verdict", str(path))]
+        return [*(["--supplementaries-record", *given] if given else []), *arms, *self._argv()]
 
     def _argv(self) -> list[str]:
         return [
@@ -373,8 +384,10 @@ def world(
         tmp_path / "p1" / "phase1_reproduction.json",
         {**phase1_envelope(r), "import_manifest": manifest},
     )
-    # Phase 4's real driver at R, released on that verdict.
+    # Phase 4's real driver at R, released on that verdict; its fit keeps its draw in the real
+    # cache, which §8's arms read (:func:`_phase4_arms`).
     monkeypatch.setattr(drv, "start_state", lambda _driver: r)
+    p4arms.install_arm_substitutes(monkeypatch, r)
     setup.phase1_verdict.write_bytes(phase1.read_bytes())
     _run_all(setup)
     for path in (setup.out / VERDICT_FILE, setup.clone_out / CLONE_VERDICT_FILE):
@@ -1397,7 +1410,10 @@ class TestBesideTheOutcome:
             assert row["headline_p"] == headline
             agrees = (arm["p"] < 0.05) is (headline < 0.05)
             assert ("agrees" in row["reading"]) is agrees
-        assert arms["not_run"]["phase4"] == mso.NOT_BUILT_PHASE4_ARMS
+        assert arms["not_run"]["phase4"] == {
+            "out_of_bound_excluded": mso.NOT_RUN_PHASE4_ARM,
+            "error_list": mso.NOT_RUN_PHASE4_ARM,
+        }
         assert arms["outside_the_ledger"] is True
 
     def test_the_active_egg_strata_are_stated_beside_the_arms(self, world: World) -> None:
@@ -1813,15 +1829,18 @@ class TestTheArmsTable:
             "grid_rows",
             "test_d_rows",
             "test_d_rows_beside",
+            "phase4_rows",
+            "phase4_rules",
             "outside_the_ledger",
         }
         assert {frozenset(r) for r in arms["rows"]} == {
             frozenset(f.name for f in dataclasses.fields(mso.ArmsTableRow))
         }
         assert arms["not_recorded"] == mso.ARMS_NOT_RECORDED
-        assert (arms["grid_rows"], arms["test_d_rows"]) == (
+        assert (arms["grid_rows"], arms["test_d_rows"], arms["phase4_rows"]) == (
             mso.ARMS_GRID_ROWS,
             mso.ARMS_TEST_D_ROWS,
+            mso.ARMS_PHASE4_ROWS,
         )
         # The open fork's built reading, stated with the table.
         assert arms["test_d_rows_beside"] == "own_rule"
@@ -2781,6 +2800,320 @@ class TestTheReadingsRefuseWhatTheyCannotState:
         monkeypatch.setattr(mso, "_NOT_RUN_REASONS", reasons)
         with pytest.raises(ValueError):
             mso.compose_outcome_report(world.inputs())
+
+
+# ------------------------------------------------------------------------- §8's Phase-4 arms
+
+
+def _phase4_arms(world: World, *names: str) -> dict[str, Path]:
+    """Run §8's Phase-4 arms (both, or ``names``) through their driver on the world's Phase-4 run,
+    after its verdict is final, and give them to the composer. Each verdict carries the manifest
+    every input carries. Returns each arm's verdict path."""
+    s = world.phase4_setup
+    r = world.repo.registration
+    manifest = recs.tie_manifest(world.repo.blobs)
+    el = world.tmp / "p4arm_error_list_archive"
+    if not el.exists():
+        p4arms.write_error_list_archive(el, git_head=r)
+    paths: dict[str, Path] = {}
+    for arm in names or SECTION_8_ARMS:
+        out = world.tmp / f"p4arm_{arm}"
+        p4arms.run_arm(s, arm, out, s.archive if arm == p4arms.OOB else el)
+        path = out / ARM_VERDICT_FILE
+        doc = json.loads(path.read_text())
+        doc["import_manifest"] = manifest
+        path.write_text(json.dumps(doc))
+        paths[arm] = path
+    world.phase4_arms = (*world.phase4_arms, *paths.values())
+    return paths
+
+
+def _arm_edit(path: Path, change: Callable[[dict[str, Any]], Any]) -> None:
+    doc = json.loads(path.read_text())
+    change(doc)
+    path.write_text(json.dumps(doc))
+
+
+class TestThePhase4Arms:
+    """§8 (amendment 2026-11-12, decision 3): the out-of-bound and error-list arms each re-run
+    "Phase 4's §6.6 enrichment test, with Outcome 5's Box–Pierce Q from the same scan, reported
+    against its band", and "Each arm's results enter the arms table with the rest". "No other arm
+    changes a §7.1 zone, a §7.2 verdict or a §7.4 outcome" (amendment 2026-11-10, sixth entry).
+
+    Oracles: the arms' and the Phase-4 verdict's files, read here by hand, for every number a row
+    carries; and §6.6's decision level, p < 0.01, and Outcome 5's band, 18.42, typed here from the
+    text for each row's reading."""
+
+    def test_both_arms_enter_the_counted_table_beside_the_headline(self, world: World) -> None:
+        paths = _phase4_arms(world)
+        p4 = json.loads(world.phase4.read_text())["result"]
+        report = mso.compose_outcome_report(world.inputs())
+        arms = report["arms"]
+        assert arms["count"] == 5 + 23 + 24 + 2 + 4 == len(arms["rows"])
+        assert arms["not_run"]["phase4"] == {}
+        rows = [r for r in arms["rows"] if r["test"].startswith("Phase 4")]
+        assert [(r["arm"], r["test"]) for r in rows] == [
+            ("out_of_bound_excluded", "Phase 4 §6.6"),
+            ("out_of_bound_excluded", "Phase 4 Outcome 5 Q"),
+            ("error_list", "Phase 4 §6.6"),
+            ("error_list", "Phase 4 Outcome 5 Q"),
+        ]
+        headline_p = p4["aggregate"]["headline"]["p_value"]
+        headline_q = p4["structure_q"]
+
+        def reading(arm_rejects: bool, headline_rejects: bool) -> str:
+            if arm_rejects and not headline_rejects:
+                return "rejects where the headline does not"
+            if headline_rejects and not arm_rejects:
+                return "does not reject where the headline does"
+            return "agrees with the headline"
+
+        for arm, path in paths.items():
+            doc = json.loads(path.read_text())["result"]
+            e = doc["enrichment"]
+            enrichment, q = (r for r in rows if r["arm"] == arm)
+            full_p, central_p = e["full"]["p_value"], e["central"]["p_value"]
+            assert (enrichment["p_value"], enrichment["headline_p"]) == (e["p_value"], headline_p)
+            assert enrichment["statistic"] == min(full_p, central_p)
+            assert (enrichment["n_events"], enrichment["n_baselines"], enrichment["band"]) == (
+                None,
+                None,
+                None,
+            )
+            carrier = (
+                "full"
+                if full_p < central_p
+                else "central"
+                if central_p < full_p
+                else "both: the two rules' p are equal"
+            )
+            assert enrichment["carrier"] == carrier
+            assert enrichment["reading"].startswith(reading(e["p_value"] < 0.01, headline_p < 0.01))
+            assert (q["statistic"], q["p_value"], q["headline_p"]) == (
+                doc["structure_q"],
+                None,
+                None,
+            )
+            assert (q["band"], q["headline_statistic"]) == (18.42, headline_q)
+            assert q["reading"].startswith(reading(doc["structure_q"] > 18.42, headline_q > 18.42))
+            assert arms["phase4_rules"][arm] == {
+                "full": {k: e["full"][k] for k in ("statistic", "p_value", "n_events")},
+                "central": {k: e["central"][k] for k in ("statistic", "p_value", "n_events")},
+                "structure_empty_days": doc["structure_empty_days"],
+                "counts": {
+                    k: doc["config_echo"][k]
+                    for k in ("holdout_size", "n_scored", "n_skipped", "n_partial")
+                },
+            }
+            assert report["inputs"][f"phase4_arm:{arm}"] == {
+                "path": str(path),
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            }
+
+    def test_the_arms_decide_nothing(self, world: World) -> None:
+        """Oracle: the composition without them. Only the arms table and the inputs move."""
+        before = mso.compose_outcome_report(world.inputs())
+        _phase4_arms(world)
+        after = mso.compose_outcome_report(world.inputs())
+        assert set(before) == set(after)
+        for key in set(before) - {"arms", "inputs"}:
+            assert after[key] == before[key], key
+        rows_before = before["arms"]["rows"]
+        assert after["arms"]["rows"][: len(rows_before)] == rows_before
+
+    def test_an_arm_not_given_is_listed_not_run(self, world: World) -> None:
+        _phase4_arms(world, "out_of_bound_excluded")
+        arms = mso.compose_outcome_report(world.inputs())["arms"]
+        assert {r["arm"] for r in arms["rows"] if r["test"].startswith("Phase 4")} == {
+            "out_of_bound_excluded"
+        }
+        assert arms["not_run"]["phase4"] == {"error_list": mso.NOT_RUN_PHASE4_ARM}
+        assert set(arms["phase4_rules"]) == {"out_of_bound_excluded"}
+        assert arms["count"] == 5 + 23 + 24 + 2 + 2
+
+    def test_the_driver_reads_the_arms(self, world: World) -> None:
+        _phase4_arms(world)
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["arms"]["not_run"]["phase4"] == {}
+        assert sum(r["test"].startswith("Phase 4") for r in written["arms"]["rows"]) == 4
+
+    def test_an_arm_beside_another_phase4_verdict_is_refused(self, world: World) -> None:
+        """The arm names the Phase-4 verdict it was composed beside by sha256: a verdict changed
+        since is not that one. Mirror: the unchanged verdict reads (the tests above)."""
+        _phase4_arms(world, "error_list")
+        world.edit("phase4", lambda d: d.update(notes="composed again"))
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase4_arms"
+        assert script.main(world.argv()) == 1
+
+    def test_arm_counts_that_are_not_the_phase4_verdicts_are_refused(self, world: World) -> None:
+        """§6.6's scored window is read on the primary's cells: an arm whose unscored counts are
+        not the Phase-4 verdict's, its own accounting intact (one window moved between the two
+        kinds), is refused."""
+        [path] = _phase4_arms(world, "out_of_bound_excluded").values()
+
+        def moved(d: dict[str, Any]) -> None:
+            echo = d["result"]["config_echo"]
+            echo["n_skipped"] += 1
+            echo["n_partial"] -= 1
+
+        _arm_edit(path, moved)
+        assert arm_verdict_failures(json.loads(path.read_text())) == []
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase4_arms"
+
+    def test_a_second_verdict_of_one_arm_is_refused(self, world: World) -> None:
+        [path] = _phase4_arms(world, "out_of_bound_excluded").values()
+        world.phase4_arms = (path, path)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase4_arms"
+
+    def test_every_audit_of_an_arms_verdict_refuses_it(self, world: World) -> None:
+        """Each edit of ``tests/controls/test_phase4_arms.AUDIT_EDITS`` through the composer: the
+        arm's own reader refuses it, or, for its commit, the one-commit check does."""
+        [path] = _phase4_arms(world, "error_list").values()
+        original = path.read_bytes()
+        assert mso.compose_outcome_report(world.inputs())["arms"]["not_run"]["phase4"] == {
+            "out_of_bound_excluded": mso.NOT_RUN_PHASE4_ARM
+        }
+        for param in p4arms.AUDIT_EDITS:
+            [change] = param.values
+            path.write_bytes(original)
+            _arm_edit(path, change)
+            with pytest.raises(mso.OutcomeInputError) as refused:
+                mso.compose_outcome_report(world.inputs())
+            # A commit that is not a commit is the one-commit check's; every other, the reader's.
+            want = "inputs" if param.id == "commit" else "phase4_arms"
+            assert refused.value.source == want, param.id
+        path.write_bytes(original)
+        mso.compose_outcome_report(world.inputs())
+
+    @pytest.mark.parametrize("change", ["commit", "manifest"])
+    def test_an_arm_off_the_one_commit_or_not_tied_to_r_is_refused(
+        self, world: World, change: str
+    ) -> None:
+        [path] = _phase4_arms(world, "out_of_bound_excluded").values()
+
+        def edit(d: dict[str, Any]) -> None:
+            if change == "commit":
+                d["git_commit"] = "d" * 40
+                d["result"]["primary"]["git_commit"] = "d" * 40
+            else:
+                d["import_manifest"]["files"] = {}
+
+        _arm_edit(path, edit)
+        assert len(mso.commit_failures(world.inputs())) == 1
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "inputs"
+
+
+def _p4_reading(*, p: float, q: float) -> Phase4Reading:
+    return Phase4Reading(
+        enrichment=p < 0.01,
+        event_independent_anomalies=p >= 0.01 and q > 18.42,
+        p_value=p,
+        structure_q=q,
+        seasonal_amplitude=0.0,
+        structure_empty_days=0,
+        n_skipped=1,
+        n_partial=1,
+        git_commit="a" * 40,
+        full_p_value=p,
+        central_p_value=p,
+    )
+
+
+def _arm_reading(arm: str, *, p: float, q: float, full: float, central: float) -> Phase4ArmReading:
+    return Phase4ArmReading(
+        arm=arm,
+        p_value=p,
+        full_p_value=full,
+        central_p_value=central,
+        full_statistic=1.0,
+        central_statistic=2.0,
+        full_n_events=3,
+        central_n_events=4,
+        structure_q=q,
+        structure_q_band=18.42,
+        structure_empty_days=0,
+        holdout_size=10,
+        n_scored=100,
+        n_skipped=1,
+        n_partial=1,
+        primary_verdict_sha256="b" * 64,
+        primary_git_commit="a" * 40,
+        git_commit="a" * 40,
+    )
+
+
+class TestThePhase4RowsReadings:
+    """How a Phase-4 arm's two rows are read, on readings typed here. Oracles: §6.6's decision,
+    p < 0.01 (§6.6, "significant at p < 0.01"), which §8 reads the arm by "as the headline reads it"
+    (amendment 2026-11-26, second entry); Outcome 5's band, Q above 18.42 (§7.4); and §8's three
+    readings (amendment 2026-11-10, sixth entry)."""
+
+    def test_an_arm_p_between_001_and_005_agrees_with_a_headline_that_does_not_reject(
+        self,
+    ) -> None:
+        """At §8's 0.05 the arm would read as rejecting; at §6.6's 0.01 it does not."""
+        [row, _] = mso.phase4_arm_rows(
+            _p4_reading(p=0.5, q=1.0),
+            {"error_list": _arm_reading("error_list", p=0.03, q=1.0, full=0.02, central=0.04)},
+        )
+        assert row.reading.startswith("agrees with the headline")
+        assert (row.statistic, row.carrier) == (0.02, "full")
+
+    def test_an_arm_below_001_rejects_where_the_headline_does_not(self) -> None:
+        [row, _] = mso.phase4_arm_rows(
+            _p4_reading(p=0.5, q=1.0),
+            {"error_list": _arm_reading("error_list", p=0.005, q=1.0, full=0.01, central=0.004)},
+        )
+        assert row.reading.startswith("rejects where the headline does not")
+        assert (row.statistic, row.carrier) == (0.004, "central")
+
+    def test_a_headline_below_001_and_an_arm_not_is_reported_beside_it(self) -> None:
+        [row, _] = mso.phase4_arm_rows(
+            _p4_reading(p=0.009, q=1.0),
+            {"error_list": _arm_reading("error_list", p=0.01, q=1.0, full=0.02, central=0.02)},
+        )
+        assert row.reading.startswith("does not reject where the headline does")
+        assert row.carrier == "both: the two rules' p are equal"
+
+    @pytest.mark.parametrize(
+        ("arm_q", "headline_q", "reads"),
+        [
+            (18.43, 10.0, "rejects where the headline does not"),
+            (18.42, 10.0, "agrees with the headline"),
+            (10.0, 18.43, "does not reject where the headline does"),
+            (30.0, 25.0, "agrees with the headline"),
+        ],
+    )
+    def test_q_is_read_against_its_band(self, arm_q: float, headline_q: float, reads: str) -> None:
+        """Above the band, strictly: 18.42 itself is inside it."""
+        [_, row] = mso.phase4_arm_rows(
+            _p4_reading(p=0.5, q=headline_q),
+            {
+                "out_of_bound_excluded": _arm_reading(
+                    "out_of_bound_excluded", p=0.5, q=arm_q, full=0.5, central=0.5
+                )
+            },
+        )
+        assert row.reading.startswith(reads)
+        assert (row.statistic, row.p_value, row.headline_p) == (arm_q, None, None)
+        assert (row.band, row.headline_statistic) == (18.42, headline_q)
+
+    def test_the_rows_follow_section_8s_order_whatever_the_mappings(self) -> None:
+        arms = {
+            name: _arm_reading(name, p=0.5, q=1.0, full=0.5, central=0.5)
+            for name in ("error_list", "out_of_bound_excluded")
+        }
+        rows = mso.phase4_arm_rows(_p4_reading(p=0.5, q=1.0), arms)
+        assert [r.arm for r in rows] == ["out_of_bound_excluded"] * 2 + ["error_list"] * 2
 
 
 class TestTheDriverWritesOnce:

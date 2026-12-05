@@ -125,6 +125,7 @@ _GCPSIG_PREFIX = "gcpsig."
 _MAIN_SET_MODULES_IN_CONTROLS = (
     _CONTROLS_DIR / "runners" / "phase4_anomaly_scan.py",  # Phase 4's main-set run
     _CONTROLS_DIR / "phase4_run.py",  # its chunked driver and the verdict's post-lock reading
+    _CONTROLS_DIR / "phase4_arms.py",  # §8's out-of-bound and error-list arms of that run
     _CONTROLS_DIR / "genuineness.py",  # §6.8.6's gate, read on the main-set rejection
 )
 

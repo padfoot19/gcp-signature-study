@@ -1,0 +1,169 @@
+#!/bin/bash
+# ===========================================================================
+# Study 1's §8 arms of the Phase-4 scan (NUS Atlas, PBS Pro): one arm's fit, scan blocks, compose
+#
+# WHY: §8 (amendment 2026-11-12, decision 3): the out-of-bound and error-list arms each re-run "Phase
+# 4's §6.6 enrichment test, with Outcome 5's Box–Pierce Q from the same scan, reported against its
+# band". An arm is a full-archive scan of its own beside the primary run
+# (scripts/hpc/phase4/study1_phase4_run.pbs), so it runs as that run does: its scorer fitted once,
+# the main set scanned as an array of date-range blocks on that fit, the chunks composed
+# (gcpsig.controls.phase4_arms, docs/commitment_registry.yaml s1-phase4-section8-arms).
+# WHAT: scripts/study1_phase4_arms.py, one step per submission, chosen by STEP, for the arm ARM
+#   names (out_of_bound_excluded or error_list), in the arm's own directory OUTDIR:
+#   STEP=fit (one job): the arm's inputs checked (the primary run's fit at PRIMARY_OUTDIR, real, at
+#     this commit, on the pinned calendar; the Phase-1 verdict that released it, PHASE1_VERDICT; the
+#     main-set clone it waited for, CLONE_ARCHIVE; the arm's archive, ARCHIVE: the primary's for
+#     the out-of-bound arm, Phase 1's error-list cleaning for the error-list arm), then the arm's
+#     own holdout fit on the primary's holdout draw. Single-threaded.
+#   STEP=scan (array -J 0-5): one block of twelve 92-day chunks per subjob over NCPUS workers, on the
+#     arm's fit, each chunk saved with its record as it finishes. A resubmitted block scans only its
+#     missing chunks.
+#   STEP=compose (one job): the arm's §6.6 test on the headline set and Q, beside the primary run's
+#     verdict, written once and read back. The outcome composer reads it
+#     (scripts/study1_outcome.py --phase4-arm-verdict).
+# ORDER: after the primary run's compose (the arm's compose reads its verdict and refuses without
+#   it); the arm's fit needs only the primary's fit, and its compose the main-set clone's verdict
+#   (CLONE_OUTDIR), as the primary's does. The error-list arm's archive is Phase 1's error-list
+#   cleaning at this commit (scripts/hpc/phase1/study1_phase1_run.pbs, STEP=clean SPAN=archive
+#   ARM=error_list).
+#   A window the primary scores and the arm's removal leaves short refuses the arm's run (§8): the
+#   step exits 4 and writes no verdict.
+#
+# PRICE (nothing has been run to price it; every figure is a recorded measurement scaled):
+#   Measured: fit_holdout_scorer 0.54 s a holdout window; run_scan 0.90 s a window, reading a full
+#   year file; the production kNN 0.415 s a query against the full corpus (docs/phase4_diagnostics.md
+#   2026-09-26, third entry, Atlas job 1012404; 2026-09-19 entry). So 1.315 s a scanned window.
+#   Scaled: the main set's 5,844 days are 1,683,072 grid positions; the 10% holdout ≈168.3k windows,
+#   the scan ≈1.515 M windows, 64 chunks of 92 days (≈8.7 h a chunk at 1.315 s).
+#   The primary run, for comparison: fit ≈25 h + scan ≈553 h ≈ 579 core-hours of work.
+#   An arm's per-window cost: the out-of-bound arm reads the primary's window once and removes its
+#   out-of-bound trials, the primary's cost. The error-list arm reads two windows (the primary's,
+#   for which windows §6.6 scores, and its own), so ≥ the primary's and ≤ the primary's with the
+#   second read priced at the whole 0.90 s: 2.215 s a scanned window, 1.08 s a holdout window.
+#   The fork (gcpsig.controls.phase4_arms.ARM_HOLDOUT_FIT):
+#   | option                      | out-of-bound arm | error-list arm  | both arms        |
+#   |-----------------------------|------------------|-----------------|------------------|
+#   | "refit" (built, recommended)| ≈579 core-h      | ≈579–982 core-h | ≈1,157–1,561     |
+#   |   of which the arm's fit    | ≈25              | ≈25–50          | ≈50–76           |
+#   | "reuse_primary" (no fit)    | ≈553 core-h      | ≈553–932 core-h | ≈1,107–1,485     |
+#   Core-hours reserved (cores × walltime; the last block holds 4 of its 12 chunks, so 6 blocks of
+#   12 cores are charged ≈627 core-h for the scan, ≈1,056 at the error-list arm's upper bound):
+#   refit ≈652 / ≈652–1,107 / ≈1,305–1,759; reuse ≈627 / ≈627–1,056 / ≈1,254–1,684.
+#   Wall time, queue waits excluded, at 12 cores a block and four jobs running at once (the cap,
+#   2026-10-30), so one arm's six blocks run in two waves:
+#   | option          | out-of-bound arm       | error-list arm         | both arms          |
+#   |-----------------|------------------------|------------------------|--------------------|
+#   | "refit"         | fit ≈25 h + 2×8.7 ≈43 h| ≈43–80 h               | ≈51–95 h           |
+#   | "reuse_primary" | ≈17 h                  | ≈17–29 h               | ≈26–44 h           |
+#   (both arms: the two fits side by side, then the twelve blocks four at a time, three waves.)
+#   Unmeasured: the error-list arm's second read, which is why it is a range; the real archive's
+#   per-window cost; the fit's peak memory at the full corpus.
+# MEMORY: 48 GB, the primary run's placeholder: the fit and compose records carry their peak RSS
+#   (run_provenance); size later submissions from the primary run's.
+# WALLTIME: over-requested; a walltime kill loses the step, and a resubmitted scan block resumes.
+#
+# PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
+# lesson). Until then the job refuses to run.
+#
+# SUBMIT (after the primary run's compose, from the clone pinned at R the primary ran from):
+#   J=$HOME/gcpsig-p4run/scripts/hpc/phase4/study1_phase4_arms.pbs
+#   P=$HOME/s1_phase4_run   # the primary run's directory
+#   OOB=$HOME/s1_phase4_arm_oob && mkdir -p "$OOB/logs" && cd "$OOB/logs" && \
+#   V=ARM=out_of_bound_excluded,REPO=$HOME/gcpsig-p4run,OUTDIR=$OOB,ARCHIVE=<the primary's cleaned archive>,CALENDAR=<the pinned calendar.json>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   qsub -l select=1:ncpus=1:mem=48gb -v STEP=fit,PRIMARY_OUTDIR=$P,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,PHASE1_VERDICT=<the verdict that released the primary>,$V "$J"
+#   ... once `status` shows the arm fitted ...
+#   qsub -J 0-5 -v STEP=scan,$V "$J"
+#   ... once `status` shows every chunk done ...
+#   qsub -l select=1:ncpus=1:mem=48gb -l walltime=24:00:00 -v STEP=compose,CLONE_OUTDIR=$HOME/s1_phase4_clone,$V "$J"
+#   The error-list arm the same, with ARM=error_list, its own OUTDIR, and ARCHIVE=<Phase 1's
+#   error-list cleaning of the whole span>.
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=96:00:00
+#PBS -j oe
+#PBS -N s1p4arm
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set (the arm's own directory)}"
+: "${ARCHIVE:?ARCHIVE not set (the arm's archive)}"
+: "${CALENDAR:?CALENDAR not set (the pinned main-set calendar)}"
+: "${STEP:?STEP not set (fit, scan or compose)}"
+: "${ARM:?ARM not set (out_of_bound_excluded or error_list)}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="set-at-R"
+SCRIPT=scripts/study1_phase4_arms.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/phase4_arm_${STEP}_$(printf %02d "${PBS_ARRAY_INDEX:-0}").log"
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
+fi
+case "$ARM" in
+  out_of_bound_excluded|error_list) ;;
+  *) echo "FATAL: ARM must be out_of_bound_excluded or error_list; got $ARM" | tee -a "$LOG"; exit 2 ;;
+esac
+cd "$REPO"
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+{
+  echo "=== §8 Phase-4 arm $ARM, step $STEP, index ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff`
+# sees only tracked paths (the scripts/ round, chunk 3, lens 3, I4).
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass (the
+# scripts/ round, chunk 3, lens 4, S4).
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  fit)
+    # The arm reads the primary run's fit, and waits for what the primary waited for: the built
+    # main-set clone and the Phase-1 verdict that released it. `:?` refuses a set-but-empty value,
+    # which `set -u` passes.
+    : "${PRIMARY_OUTDIR:?PRIMARY_OUTDIR not set (the primary Phase-4 run directory)}"
+    : "${CLONE_ARCHIVE:?CLONE_ARCHIVE not set (the cleaned main-set clone archive)}"
+    : "${PHASE1_VERDICT:?PHASE1_VERDICT not set (the Phase-1 verdict, phase1_reproduction.json)}"
+    /usr/bin/time -v "$PY" "$SCRIPT" fit --arm "$ARM" --archive "$ARCHIVE" --calendar "$CALENDAR" \
+      --out "$OUTDIR" --primary-run "$PRIMARY_OUTDIR" --clone-archive "$CLONE_ARCHIVE" \
+      --phase1-verdict "$PHASE1_VERDICT" 2>&1 | tee -a "$LOG"
+    ;;
+  scan)
+    : "${PBS_ARRAY_INDEX:?the scan step is an array subjob}"
+    /usr/bin/time -v "$PY" "$SCRIPT" scan --index "$PBS_ARRAY_INDEX" --archive "$ARCHIVE" \
+      --out "$OUTDIR" --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
+    ;;
+  compose)
+    # The arm's result is read after the clone's scan, as the primary's: the driver refuses
+    # without its verdict.
+    : "${CLONE_OUTDIR:?CLONE_OUTDIR not set (the main-set clone run directory)}"
+    /usr/bin/time -v "$PY" "$SCRIPT" compose --calendar "$CALENDAR" --out "$OUTDIR" \
+      --clone-run "$CLONE_OUTDIR" --notes "§8 Phase-4 arm $ARM, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be fit, scan or compose; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+"$PY" "$SCRIPT" status --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"
