@@ -1282,9 +1282,11 @@ class TestARefusedArm:
     def test_every_later_step_of_a_refused_arm_is_refused_writing_nothing(
         self, arms_setup: Arms, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """After a scan block's refusal, another block and the composition each stop before their
-        work, by the record; their mirrors reach it (:class:`TestTheScan`, :class:`TestTheCompose`).
-        The fit's case is :class:`TestTheFitRefuses`' ``an_arm_refused_already``."""
+        """After a scan block's refusal, another block stops before its scan, by the record, and the
+        composition before its first score (by the record, and by the refused block's chunks, which
+        are missing); their mirrors reach it (:class:`TestTheScan`, :class:`TestTheCompose`). The
+        fit's case is :class:`TestTheFitRefuses`' ``an_arm_refused_already``; the composition's by
+        the record alone is :meth:`test_a_scanned_arm_holding_a_refusal_is_not_composed`."""
         a = arms_setup.fitted(OOB)
         monkeypatch.setattr(scan_run, "_scan_one", refusing(OOB))
         assert _refused(a.scan_args(OOB, 0)) == adrv.ARM_REFUSED
@@ -1294,6 +1296,23 @@ class TestARefusedArm:
         _stop_at_the_first_score(monkeypatch)
         assert isinstance(_refused(a.compose_args(OOB)), str)
         assert _tree(a.root) == before
+        assert not (a.out(OOB) / ARM_VERDICT_FILE).exists()
+
+    def test_a_scanned_arm_holding_a_refusal_is_not_composed(
+        self, arms_setup: Arms, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A refused arm has no result, whatever else holds. A refusal is met before the refusing
+        chunk is saved, so a refused arm's composition also lacks a chunk; the record is the guard
+        that does not depend on that. A real record of this arm (its fit refused in another
+        directory), placed in a fully scanned arm's: the composition stops before its first score.
+        Its mirror, the same arm without the record, reaches it
+        (:meth:`TestTheCompose.test_the_unbroken_compose_reaches_the_first_score`)."""
+        a = arms_setup.scanned(OOB)
+        elsewhere = a.root / "refused_elsewhere"
+        refuse_arm_at_fit(a.s, OOB, elsewhere, a.archive(OOB))
+        shutil.copy(elsewhere / ARM_REFUSAL_FILE, a.out(OOB) / ARM_REFUSAL_FILE)
+        _stop_at_the_first_score(monkeypatch)
+        assert isinstance(_refused(a.compose_args(OOB)), str)
         assert not (a.out(OOB) / ARM_VERDICT_FILE).exists()
 
     @pytest.mark.parametrize(
