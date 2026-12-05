@@ -1,4 +1,4 @@
-r"""§6.9's primary battery on the main set after lock: §6.9.1–§6.9.4 on Test A's carrying reading.
+r"""§6.9's battery on the main set after lock: the primary tests on their carrying readings.
 
 What this is
 ------------
@@ -8,10 +8,11 @@ calibrated, at the minimums K locked. The driver, ``scripts/study1_battery_run.p
 (the Phase-1 hold), reads the carrying reading from the Phase-3 record and K's battery keys, and
 writes the record the main-set outcome composer applies §7.7's overlay from.
 
-- :func:`central_battery_data`: Test A's central windows at the headline T and their matched
+- :func:`headline_events`: Test A's central windows at the headline T and their matched
   baselines, from :func:`gcpsig.supervised.phase3.driver.prepare_phase3`'s headline matches, each
   built as the primary contrast builds it (:func:`gcpsig.paths.window.build_window` on the cleaned
-  archive, §4.2's unsynchronised eggs read as absent).
+  archive, §4.2's unsynchronised eggs read as absent), read once.
+  :func:`central_battery_data` hands them to the evaluation.
 - :func:`period_accumulator`: the period rule's kept tiles and their five shadow schedules, from
   the same prepare's blocks, each tile so built and read by
   :func:`gcpsig.alternatives.period_battery.read_tile`.
@@ -22,10 +23,21 @@ writes the record the main-set outcome composer applies §7.7's overlay from.
   the composer may read (α, and α/4 where the fallback is adopted), its statistic, and apart, the
   reason it is underpowered or demoted. The base outcome, and so the level, is the composer's
   (:func:`gcpsig.alternatives.attribution.per_test_alpha`).
+- :func:`mask_family_entry`: §6.9.9, the coordinate a base Outcome 8 is attributed by, on Phase 5's
+  carrying reading (:func:`mask_family_excesses`; the Phase-5 record read by
+  :func:`read_phase5_carrier`).
+- :func:`exploratory_entries`: §6.9.5's day-of-week stratification, under both of its schemes,
+  with each stratum's event-category composition, and §6.9.6's band-share comparison, each on the
+  headline windows and their own matched baselines. Both are descriptive and enter no verdict
+  (§6.9.5, §6.9.6: "No verdict enters the §7.7 signature mapping").
+
+§6.9.7 and §6.9.8 are deferred and not built (``s1-battery-local-time-and-distance``); the record
+says so (:data:`NOT_RUN`).
 
 References
 ----------
-- ``docs/pre_registration.md`` §6.9.1–§6.9.4, §7.7, §9.4, §10, §5.3 (the carrying reading).
+- ``docs/pre_registration.md`` §6.9.1–§6.9.6, §6.9.9, §7.7, §9.4, §10, §5.3 (the carrying
+  reading).
 - ``docs/amendments.md`` 2026-11-26 (second entry: the battery stratifies the carrying reading),
   2026-11-30 (second entry), 2026-12-04.
 """
@@ -35,6 +47,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -44,8 +57,10 @@ from typing import Any, Final
 import numpy as np
 
 import gcpsig.alternatives.battery_eval as be
+import gcpsig.alternatives.day_of_week as dow
 import gcpsig.alternatives.mask_family as mf
 import gcpsig.alternatives.population_density as pd_
+import gcpsig.alternatives.spectral_band as sb
 import gcpsig.alternatives.timing_archive as ta
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.alternatives import period_battery as pb
@@ -81,13 +96,27 @@ CONTROL_ID: Final[str] = "§6.9 battery (archive)"
 #: §6.9.9's primary test, read on Phase 5's carrying reading for a base Outcome 8 (§7.7).
 MASK_SECTION: Final[str] = "§6.9.9"
 #: The run's seeds, each drawn from the root seed on its own stream: the stratified tests' paired
-#: bootstrap, §6.9.4's permutations, and §6.9.9's permutations and bootstrap.
-STREAMS: Final[dict[str, int]] = {"boot": 6_951, "timing": 6_952, "mask": 6_959}
-#: What the record says of a section this run does not read yet.
-NOT_RUN: Final[dict[str, str]] = {
-    "§6.9.5": "not run by this build: §6.9.5's descriptive stratification, wired next",
-    "§6.9.6": "not run by this build: §6.9.6's descriptive spectral comparison, wired next",
+#: bootstrap, §6.9.4's permutations, §6.9.9's permutations and bootstrap, and the bootstraps of
+#: §6.9.5 (its per-stratum offsets taken from this base) and §6.9.6 (its per-band spawns).
+STREAMS: Final[dict[str, int]] = {
+    "boot": 6_951,
+    "timing": 6_952,
+    "mask": 6_959,
+    "day_of_week": 6_955,
+    "spectral": 6_956,
 }
+#: What the record says of a §6.9 section this run does not read.
+NOT_RUN: Final[dict[str, str]] = {
+    "§6.9.7": "not built: deferred (s1-battery-local-time-and-distance)",
+    "§6.9.8": "not built: deferred (s1-battery-local-time-and-distance)",
+}
+#: What §6.9.5 and §6.9.6 read, whichever rule carried Test A.
+EXPLORATORY_READING: Final[str] = (
+    "Test A's central windows at the headline T, each event against its own §4.5-matched baselines"
+)
+#: §6.9.5's two schemes. Its section lets either be chosen and has both reported; the
+#: weekday/weekend contrast is the headline descriptive comparison under each.
+DAY_OF_WEEK_SCHEMES: Final[tuple[dow.Scheme, ...]] = ("weekday_weekend", "seven_way")
 
 FamilyOf = Callable[[int, datetime], str]
 SiteOf = Callable[[int, datetime], EggSite | None]
@@ -97,25 +126,45 @@ def _window(processed_dir: Path, start: datetime, seconds: int) -> Window:
     return build_window(processed_dir, start, seconds, excluded_eggs=UNSYNCHRONISED_EGGS)
 
 
+@dataclass(frozen=True)
+class HeadlineEvent:
+    """One headline event as Test A's central rule reads it: its window and its matched baselines."""
+
+    event_id: int
+    t_start: datetime
+    window: Window
+    baselines: tuple[Window, ...]
+
+
+def headline_events(processed_dir: Path | str, prepared: PreparedPhase3) -> list[HeadlineEvent]:
+    """Return each headline match's event window and baselines, read from the archive once."""
+    directory = Path(processed_dir)
+    return [
+        HeadlineEvent(
+            event_id=planned.event_id,
+            t_start=planned.t_start,
+            window=_window(directory, planned.t_start, planned.duration_seconds),
+            baselines=tuple(_window(directory, s, match.duration_seconds) for s in match.baselines),
+        )
+        for planned, match in prepared.headline_matched
+    ]
+
+
 def central_battery_data(
-    processed_dir: Path | str,
-    prepared: PreparedPhase3,
+    events: Sequence[HeadlineEvent],
     family_of: FamilyOf,
     *,
     min_family_eggs: int,
 ) -> be.BatteryData:
     """Return the central reading's battery data: each headline event and its matched baselines."""
-    directory = Path(processed_dir)
     data = be.new_battery_data()
-    for planned, match in prepared.headline_matched:
-        event = _window(directory, planned.t_start, planned.duration_seconds)
-        baselines = [_window(directory, s, match.duration_seconds) for s in match.baselines]
+    for event in events:
         be.add_event(
             data,
-            planned.event_id,
-            planned.t_start,
-            event,
-            baselines,
+            event.event_id,
+            event.t_start,
+            event.window,
+            list(event.baselines),
             family_of,
             tau=SUBPATH_TAU_HEADLINE,
             depth=HEADLINE_DEPTH,
@@ -349,7 +398,7 @@ def locked_coding(
     coding = reconcile(first, second)
     uncoded = [e for e in events if e not in coding]
     if uncoded:
-        raise ValueError(f"the coding leaves out events {uncoded[:5]} of the carrying reading")
+        raise ValueError(f"the coding leaves out events {uncoded[:5]} this run reads")
     return coding, None
 
 
@@ -548,6 +597,87 @@ def mask_family_entry(
     }
 
 
+def stratum_composition(
+    events: Sequence[HeadlineEvent], coding: Mapping[int, str]
+) -> dict[str, dict[str, int]]:
+    """Return each §6.9.5 stratum's event-category composition, by category.
+
+    §6.9.5 reports it "to expose the §6.9.3 confound". The strata are the stratification's own:
+    weekday and weekend, and each weekday, by the event window's UTC start
+    (:func:`gcpsig.alternatives.day_of_week._weekday_index`).
+    """
+    day = [dow._weekday_index(e.window) for e in events]
+
+    def count(keep: Callable[[int], bool]) -> dict[str, int]:
+        tally = Counter(coding[e.event_id] for e, d in zip(events, day, strict=True) if keep(d))
+        return dict(sorted(tally.items()))
+
+    composition = {"weekday": count(lambda d: d < 5), "weekend": count(lambda d: d >= 5)}
+    for index, name in enumerate(dow._WEEKDAY_NAMES):
+        composition[name] = count(index.__eq__)
+    return composition
+
+
+def exploratory_entries(
+    events: Sequence[HeadlineEvent],
+    *,
+    coding: Mapping[int, str],
+    c_phi: float,
+    seeds: Mapping[str, int],
+) -> dict[str, dict[str, Any]]:
+    """Return §6.9.5's and §6.9.6's entries, each read on the headline windows.
+
+    §6.9.5 runs :func:`gcpsig.alternatives.day_of_week.run_day_of_week_analysis` under both
+    schemes, at the headline depth and the locked c, each stratum's composition beside it;
+    §6.9.6 runs :func:`gcpsig.alternatives.spectral_band.run_spectral_band_analysis` on the event
+    windows against their matched baselines, pooled, at the provisional bands it reports. Both
+    bootstraps draw 10,000 resamples. A section its function refuses (no events, or a window with no
+    power outside DC) carries the reason and no result: §6.9.6 has such a window excluded
+    deliberately and reported, never dropped.
+    """
+    windows = [e.window for e in events]
+    groups = [list(e.baselines) for e in events]
+    entries: dict[str, dict[str, Any]] = {}
+    try:
+        schemes = {
+            scheme: dow.run_day_of_week_analysis(
+                windows,
+                groups,
+                depth=HEADLINE_DEPTH,
+                c_phi=c_phi,
+                scheme=scheme,
+                n_boot=N_BOOT,
+                seed=seeds["day_of_week"],
+            )
+            for scheme in DAY_OF_WEEK_SCHEMES
+        }
+    except ValueError as refused:
+        entries["§6.9.5"] = {"reading": EXPLORATORY_READING, "refused": str(refused)}
+    else:
+        entries["§6.9.5"] = {
+            "reading": EXPLORATORY_READING,
+            "refused": None,
+            "schemes": {name: asdict(result) for name, result in schemes.items()},
+            "composition": stratum_composition(events, coding),
+        }
+    try:
+        spectral = sb.run_spectral_band_analysis(
+            windows,
+            [w for group in groups for w in group],
+            n_boot=N_BOOT,
+            seed=seeds["spectral"],
+        )
+    except ValueError as refused:
+        entries["§6.9.6"] = {"reading": EXPLORATORY_READING, "refused": str(refused)}
+    else:
+        entries["§6.9.6"] = {
+            "reading": EXPLORATORY_READING,
+            "refused": None,
+            "result": asdict(spectral),
+        }
+    return entries
+
+
 def battery_body(
     evaluation: Mapping[str, Any],
     *,
@@ -556,13 +686,15 @@ def battery_body(
     phase3_record: Mapping[str, str],
     phase5_record: Mapping[str, str],
     mask_family: Mapping[str, Any],
+    exploratory: Mapping[str, Any],
     registered: Mapping[str, Any],
     inputs: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Return the record's body: the agreed entries, the evaluation, its ties and K's echo.
 
     ``mask_family`` is §6.9.9's entry (:func:`mask_family_entry`), read on the reading the
-    Phase-5 record (``phase5_record``) names.
+    Phase-5 record (``phase5_record``) names; ``exploratory`` holds §6.9.5's and §6.9.6's
+    (:func:`exploratory_entries`).
 
     ``registered`` holds K's battery keys as locked (``minimums``, ``surviving_tests``,
     ``fallback_adopted``, ``joint_false_positive_rate``) and ``c_phi``.
@@ -585,6 +717,7 @@ def battery_body(
             minimums=registered["minimums"],
         ),
         "mask_family": dict(mask_family),
+        "exploratory": dict(exploratory),
         "evaluation": {k: v for k, v in evaluation.items() if k != "attribution"},
         "inputs": dict(inputs),
         "not_run": dict(NOT_RUN),

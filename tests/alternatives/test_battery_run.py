@@ -6,6 +6,8 @@ Oracles, by part:
   and their five shadows at ``period_rule.moved`` (period), each built with §4.2's unsynchronised
   eggs absent, recorded at the window source.
 - **The log population**: worked by hand, a zero population left out.
+- **§6.9.5's composition**: each stratum's categories counted by hand from the events' UTC weekdays;
+  a run with no events records each section's refusal and no result.
 - **§6.9.4's p**: production's ``run_timing_archive_test``'s ``joint_linear_p`` on the same windows.
 - **The entries**: the agreed form, against the rule: a demoted test's reason and no verdict, both
   levels only under the fallback, an underpowered test's minimums, §6.9.4 never underpowered.
@@ -75,14 +77,14 @@ def test_the_central_data_reads_each_event_and_its_matched_baselines(
         )
         matched.append((planned, match))
     prepared = SimpleNamespace(headline_matched=tuple(matched))
-    data = br.central_battery_data(
-        tmp_path,
-        prepared,  # type: ignore[arg-type]
-        lambda egg, when: FAMILY[egg],
-        min_family_eggs=4,
-    )
+    events = br.headline_events(tmp_path, prepared)  # type: ignore[arg-type]
     want = [(s, 60) for p, m in matched for s in (p.t_start, *m.baselines)]
     assert [(s, n) for s, n, _ in reads] == want
+    assert [(e.event_id, e.t_start, len(e.baselines)) for e in events] == [
+        (10 + k, T0 + timedelta(days=k), 2) for k in range(3)
+    ]
+    data = br.central_battery_data(events, lambda egg, when: FAMILY[egg], min_family_eggs=4)
+    assert len(reads) == len(want)  # read once: the evaluation reads the windows it is handed
     assert {e for _, _, e in reads} == {frozenset(UNSYNCHRONISED_EGGS)}
     assert data.event_ids == [10, 11, 12] and data.baseline_owners == [10, 10, 11, 11, 12, 12]
     assert len(data.network_events) == 3 and len(data.artefact_baselines) == 6
@@ -380,3 +382,40 @@ class TestThePhase5RecordIsThisRuns:
         dry = _phase5_doc(synthetic_stand_in=True, phase1_verdict=None)
         dry["provenance"]["import_manifest"] = {"clean": False}
         assert _failures(dry, synthetic_stand_in=True, phase1_verdict=None) == []
+
+
+# ------------------------------------------------------------------------------- §6.9.5, §6.9.6
+
+
+def _event(event_id: int, start: datetime) -> Any:
+    return br.HeadlineEvent(
+        event_id=event_id,
+        t_start=start,
+        window=_synthetic(start, 60),
+        baselines=(_synthetic(start + timedelta(hours=1), 60),),
+    )
+
+
+def test_each_stratum_s_composition_is_counted_by_its_utc_weekday() -> None:
+    # T0 is a Monday. Events on Monday, Monday, Wednesday, Saturday and Sunday.
+    assert T0.weekday() == 0
+    days = {1: 0, 2: 0, 3: 2, 4: 5, 5: 6}
+    coding = {1: "scheduled", 2: "unscheduled", 3: "scheduled", 4: "scheduled", 5: "unclassifiable"}
+    events = [_event(e, T0 + timedelta(days=d, hours=3)) for e, d in days.items()]
+    composition = br.stratum_composition(events, coding)
+    assert composition["weekday"] == {"scheduled": 2, "unscheduled": 1}
+    assert composition["weekend"] == {"scheduled": 1, "unclassifiable": 1}
+    # Keyed as the stratification names its strata, so each composition sits beside its stratum.
+    assert composition["Mon"] == {"scheduled": 1, "unscheduled": 1}
+    assert composition["Wed"] == {"scheduled": 1}
+    assert composition["Sat"] == {"scheduled": 1}
+    assert composition["Sun"] == {"unclassifiable": 1}
+    assert composition["Tue"] == composition["Thu"] == composition["Fri"] == {}
+    assert len(composition) == 9
+
+
+def test_a_run_with_no_headline_events_records_each_refusal() -> None:
+    entries = br.exploratory_entries([], coding={}, c_phi=0.5, seeds=br.run_seeds())
+    assert set(entries) == {"§6.9.5", "§6.9.6"}
+    for entry in entries.values():
+        assert entry["refused"] and set(entry) == {"reading", "refused"}

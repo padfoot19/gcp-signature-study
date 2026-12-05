@@ -6,7 +6,8 @@
 #PBS -j oe
 #
 # Study 1's §6.9 primary battery on the cleaned archive: §6.9.1-§6.9.4 on Test A's carrying
-# reading, at K's minimums and level, and §6.9.9 on Phase 5's (scripts/study1_battery_run.py;
+# reading, at K's minimums and level, §6.9.9 on Phase 5's, and §6.9.5-§6.9.6 descriptively on Test
+# A's headline windows (scripts/study1_battery_run.py;
 # gcpsig.alternatives.battery_run, through the same evaluation §9.4 calibrated,
 # gcpsig.alternatives.battery_eval). Runs after K and after Phase 3's and Phase 5's record steps,
 # from a clone pinned at the registration commit R, once, from $OUT with this file copied there:
@@ -28,8 +29,9 @@
 # Cost: Phase 3's prepare is about 40 h single-threaded (docs/phase3_diagnostics.md, the
 # supplementaries' entry of 2026-12-04); the battery's own features (each window's network and
 # three family readings, the archive-integrity metrics and §6.9.4's 10,000 permutations) are
-# unmeasured at archive scale. The walltime is the cap; 32 GB is a placeholder to replace from a
-# first run's peak.
+# unmeasured at archive scale. The headline windows are held for §6.9.5-§6.9.6: about 5,100 (each
+# event and its ten baselines), near 2 GB at 70 eggs. The walltime is the cap; 32 GB is a
+# placeholder to replace from a first run's peak.
 #
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
 # lesson). Until then the job refuses to run. The values are K's configs/registered.yaml in the

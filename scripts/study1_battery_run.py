@@ -9,8 +9,9 @@ the archive (:mod:`gcpsig.alternatives.battery_run`): Test A's carrying reading 
 2026-11-26, second entry), its windows rebuilt from the archive through production's prepare, and
 §6.9.1–§6.9.4 read on them at K's minimums, each at α and, under §7.7's fallback, at α/4; and
 §6.9.9, the coordinate a base Outcome 8 is attributed by, on Phase 5's carrying reading, its
-windows rebuilt through Phase 5's own prepare. The main-set outcome composer applies §7.7's overlay
-from the record.
+windows rebuilt through Phase 5's own prepare. Beside them, descriptive and deciding nothing,
+§6.9.5's day-of-week stratification and §6.9.6's band-share comparison on Test A's headline windows.
+The main-set outcome composer applies §7.7's overlay from the record.
 
 It runs after K and after Phase 3's ``record`` step, from a clone pinned at the registration
 commit R, reading K's ``configs/registered.yaml`` (``--registered``, the repository's own by
@@ -190,11 +191,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     family_of, site_of = eh.family_of(periods), eh.site_of(periods)
     min_eggs = battery.minimums.eggs_per_family_per_event
+    # Test A's headline windows, read once: the central rule's battery reads them, and §6.9.5 and
+    # §6.9.6 read them whichever rule carried.
+    headline = br.headline_events(args.processed, prepared)
     central = period = None
     if carrying.carrier == "central":
-        central = br.central_battery_data(
-            args.processed, prepared, family_of, min_family_eggs=min_eggs
-        )
+        central = br.central_battery_data(headline, family_of, min_family_eggs=min_eggs)
         event_ids: Sequence[int] = central.event_ids
     else:
         if tuple(prepared.period.event_ids) != tuple(carrying.period_event_ids):
@@ -205,7 +207,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         event_ids = period.event_ids
     try:
         coding, coding_note = br.locked_coding(
-            first_rater, second_rater, event_ids, surviving_tests=battery.surviving_tests
+            first_rater,
+            second_rater,
+            [*event_ids, *(e.event_id for e in headline)],
+            surviving_tests=battery.surviving_tests,
         )
     except ValueError as refused:
         sys.exit(f"refused: {refused}")
@@ -226,6 +231,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         surviving_tests=battery.surviving_tests,
         seed=seeds["mask"],
         exploratory_reason=config.exploratory_reason,
+    )
+    exploratory = br.exploratory_entries(
+        headline, coding=coding, c_phi=registered.c_phi, seeds=seeds
     )
     evaluation = br.run_primary(
         carrying.carrier,
@@ -261,6 +269,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "carrier": phase5.carrier,
             },
             mask_family=mask_family,
+            exploratory=exploratory,
             registered={
                 "c_phi": registered.c_phi,
                 "minimums": asdict(battery.minimums),

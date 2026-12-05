@@ -30,9 +30,10 @@ import hashlib
 import importlib.util
 import json
 import math
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import asdict, replace
-from datetime import date
+from datetime import UTC, date
 from pathlib import Path
 from typing import Any
 
@@ -44,9 +45,11 @@ from rasterio.transform import from_origin
 
 import gcpsig.alternatives.battery_eval as be
 import gcpsig.alternatives.battery_run as br
+import gcpsig.alternatives.day_of_week as dow
 import gcpsig.alternatives.egghosts as eh
 import gcpsig.alternatives.mask_family as mf
 import gcpsig.alternatives.population_density as pd_
+import gcpsig.alternatives.spectral_band as sb
 import gcpsig.alternatives.timing_archive as ta
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.acquisition.registry import EventRegistry
@@ -456,6 +459,46 @@ class TestWhatTheRunRead:
         assert doc["evaluation"] == _as_json(_unattributed(want))
 
 
+@pytest.mark.parametrize("carrier", ["period", "central"])
+def test_sections_6_9_5_and_6_9_6_read_the_headline_windows_whichever_rule_carried(
+    e2e: dict[str, Any], world: dict[str, Any], carrier: str
+) -> None:
+    """Oracle: production's two functions called here on the headline matches' windows, at K's c,
+    10,000 resamples and each section's stream; the composition counted from the events' UTC
+    weekdays and the reconciled coding."""
+    k = _k(world)
+    matched = e2e["prepared"].headline_matched
+    windows = [_window(world, p.t_start, p.duration_seconds) for p, _ in matched]
+    groups = [[_window(world, s, m.duration_seconds) for s in m.baselines] for _, m in matched]
+    entries = e2e["docs"][carrier]["exploratory"]
+    dow_entry, spectral_entry = entries["§6.9.5"], entries["§6.9.6"]
+    assert dow_entry["refused"] is None and spectral_entry["refused"] is None
+    for scheme in ("weekday_weekend", "seven_way"):
+        want = dow.run_day_of_week_analysis(
+            windows,
+            groups,
+            depth=5,
+            c_phi=k["c_phi"],
+            scheme=scheme,
+            n_boot=10_000,
+            seed=_seed(6_955),
+        )
+        assert dow_entry["schemes"][scheme] == _as_json(asdict(want))
+    spectral = sb.run_spectral_band_analysis(
+        windows, [w for g in groups for w in g], n_boot=10_000, seed=_seed(6_956)
+    )
+    assert spectral_entry["result"] == _as_json(asdict(spectral))
+    weekend = Counter(
+        world["coding"][p.event_id] for p, _ in matched if p.t_start.astimezone(UTC).weekday() >= 5
+    )
+    weekday = Counter(
+        world["coding"][p.event_id] for p, _ in matched if p.t_start.astimezone(UTC).weekday() < 5
+    )
+    assert dow_entry["composition"]["weekend"] == dict(weekend)
+    assert dow_entry["composition"]["weekday"] == dict(weekday)
+    assert sum(sum(c.values()) for c in (weekday, weekend)) == len(matched) > 0
+
+
 # ---------------------------------------------------------------------------------- the record
 
 
@@ -557,9 +600,15 @@ class TestTheRecord:
             assert (doc["synthetic_stand_in"], doc["phase1_verdict"]) == (True, None)
             assert doc["span"] == {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()}
             provenance = doc["provenance"]
-            assert provenance["streams"] == {"boot": 6_951, "timing": 6_952, "mask": 6_959}
+            assert provenance["streams"] == {
+                "boot": 6_951,
+                "timing": 6_952,
+                "mask": 6_959,
+                "day_of_week": 6_955,
+                "spectral": 6_956,
+            }
             assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
-            assert set(doc["not_run"]) == {"§6.9.5", "§6.9.6"}
+            assert set(doc["not_run"]) == {"§6.9.7", "§6.9.8"}
             assert (doc["schema_version"], doc["control_id"]) == (1, br.CONTROL_ID)
 
 
@@ -761,6 +810,30 @@ class TestTheGuardsAfterTheArchive:
         argv = _argv(world, tmp_path / "out", coding_first=first, coding_second=second)
         with pytest.raises(SystemExit) as refused:
             prepared_once.main(argv)
+        assert refused.value.code not in (0, None, 3)
+        assert not (tmp_path / "out" / br.RECORD_FILE).exists()
+
+    def test_a_headline_event_outside_the_period_reading_is_coded_or_refused(
+        self,
+        prepared_once: Any,
+        e2e: dict[str, Any],
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """§6.9.5 reads every headline event's category, carrier or not. The period rule leaves
+        out an event with fewer than five weeks or no kept position, so a headline event can be
+        outside its reading; the coding is held to it too, refused before §6.9.5 reads it rather
+        than failing after the whole run. Here a headline match under an event id (99) neither the
+        period blocks nor the sheets hold."""
+        prepared = e2e["prepared"]
+        planned, match = prepared.headline_matched[0]
+        extra = (replace(planned, event_id=99), match)
+        assert 99 not in prepared.period.event_ids
+        more = replace(prepared, headline_matched=(*prepared.headline_matched, extra))
+        monkeypatch.setattr(prepared_once, "prepare_phase3", lambda *a, **kw: more)
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(_argv(world, tmp_path / "out"))
         assert refused.value.code not in (0, None, 3)
         assert not (tmp_path / "out" / br.RECORD_FILE).exists()
 

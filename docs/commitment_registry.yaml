@@ -7751,15 +7751,36 @@ commitments:
       alongside the event-category composition of each stratum, to expose the §6.9.3 confound.
 
       '
-    status: implemented_unwired
+    status: implemented
     symbols:
     - gcpsig.alternatives.day_of_week.run_day_of_week_analysis
     - gcpsig.alternatives.day_of_week.DayOfWeekResult
     - gcpsig.alternatives.day_of_week.EXPLORATORY
+    - gcpsig.alternatives.battery_run.exploratory_entries
+    - gcpsig.alternatives.battery_run.stratum_composition
     exercised_by:
     - tests/alternatives/test_day_of_week.py
-    wired_into: []
-    note: '2026-12-05, STILL UNWIRED: the battery''s archive runner is built for §6.9.1-§6.9.4 (scripts/study1_battery_run.py) and records §6.9.5 as not run by this build, with the reason; §6.9.5''s run on Test A''s central windows is the runner''s next step. The note below predates the runner.
+    - tests/alternatives/test_battery_run.py
+    - tests/alternatives/test_battery_run_driver.py
+    wired_into:
+    - src/gcpsig/alternatives/battery_run.py
+    - scripts/study1_battery_run.py
+    note: 'WIRED 2026-12-05 (branch s1-battery-run): the battery''s archive run reads §6.9.5 on Test A''s
+      central windows at the headline T, each event against its own matched baselines,
+      whichever rule carried Test A (battery_run.exploratory_entries; the windows read once by
+      headline_events). Both schemes are run and recorded, weekday/weekend and seven-way, at
+      the headline depth, K''s c and 10,000 resamples, on stream 6,955. The Reporting
+      clause''s per-stratum event-category composition, which DayOfWeekResult does not carry
+      (clause (a) below), is computed beside it (battery_run.stratum_composition, keyed by the
+      stratification''s own stratum names). The coding is held to every headline event, so a
+      headline event outside the period rule''s reading is coded or refused before §6.9.5
+      reads it. A refusal by the function (no events) is recorded with its reason and no
+      result. Oracle: the end-to-end test calls run_day_of_week_analysis itself on the
+      headline matches'' windows, for both carriers, and counts the composition from the
+      events'' UTC weekdays. 10 planted faults at the call sites of §6.9.5 and §6.9.6, all
+      caught, one (the coding''s reach) after a test was added for it.
+
+      2026-12-05, STILL UNWIRED: the battery''s archive runner is built for §6.9.1-§6.9.4 (scripts/study1_battery_run.py) and records §6.9.5 as not run by this build, with the reason; §6.9.5''s run on Test A''s central windows is the runner''s next step. The note below predates the runner.
 
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
       not built on main, and then on the main-set outcome composer, whose ledger lists §6.9.5.
@@ -7813,7 +7834,7 @@ commitments:
       partition and periodogram method are reported and revisable.
 
       '
-    status: implemented_unwired
+    status: implemented
     symbols:
     - gcpsig.alternatives.spectral_band.run_spectral_band_analysis
     - gcpsig.alternatives.spectral_band.window_band_powers
@@ -7821,10 +7842,24 @@ commitments:
     - gcpsig.alternatives.spectral_band.SAMPLING_HZ
     - gcpsig.alternatives.spectral_band.DEFAULT_BANDS
     - gcpsig.alternatives.spectral_band.EXPLORATORY
+    - gcpsig.alternatives.battery_run.exploratory_entries
     exercised_by:
     - tests/alternatives/test_spectral_band.py
-    wired_into: []
-    note: 'RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
+    - tests/alternatives/test_battery_run.py
+    - tests/alternatives/test_battery_run_driver.py
+    wired_into:
+    - src/gcpsig/alternatives/battery_run.py
+    - scripts/study1_battery_run.py
+    note: 'WIRED 2026-12-05 (branch s1-battery-run): the battery''s archive run reads §6.9.6 on Test A''s
+      central windows at the headline T against their matched baselines, pooled, whichever
+      rule carried Test A (battery_run.exploratory_entries), at the provisional bands
+      (DEFAULT_BANDS, reported), 10,000 resamples, stream 6,956. A window with no power
+      outside DC refuses the function; the record then carries the reason and no result, so
+      the exclusion is never silent. Oracle: the end-to-end test calls
+      run_spectral_band_analysis itself on the same windows, for both carriers; the planted
+      faults at its call site (the pooling, the seed, the windows handed) are each caught.
+
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
       not built on main, and then on the main-set outcome composer, whose ledger lists §6.9.6.
       Checked: run_spectral_band_analysis, window_band_powers and window_band_shares have no caller
       in src/ or scripts/ outside their module and tests; supervised/ledger.py names
