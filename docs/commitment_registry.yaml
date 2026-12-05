@@ -14196,8 +14196,8 @@ commitments:
       DECIDED 2026-12-05 by the owner, each as recommended (docs/preregistration_design_notes.md
       2026-12-05, items 5 to 7): BASELINE every other day of the span; CLUSTER a day; READING the
       95% interval against each tolerance band; and the fixed-date unit A_W read from
-      configs/registered.yaml, written by registered_writer from controls.anchor's Z0 as
-      Z0·√(2/900). The writer, loader and schema key is the s1-fold-2015 session's (agreed
+      configs/registered.yaml, written by registered_writer from controls.phase4_fields.A_W
+      (Appendix A's §6.8.5 row: 0.334·√(2/900), fixed at 0.334, not §6.8.7's Z₀). The writer, loader and schema key is the s1-fold-2015 session's (agreed
       2026-12-05); the diagnostic stays unwired until it exists and a caller reads it.
 
   - id: s1-phase4-enrichment-control
