@@ -59,6 +59,7 @@ from gcpsig.anomaly.scan import (
     WINDOW_SECONDS,
     HoldoutFit,
     ScanResult,
+    WindowFeatures,
     fit_holdout_scorer,
     run_scan,
 )
@@ -234,12 +235,19 @@ def scan_chunks(grid: ControlGrid, *, chunk_days: int = SCAN_CHUNK_DAYS) -> list
 
 
 def scan_chunk(
-    archive_dir: Path, fit: HoldoutFit, grid: ControlGrid, chunk: ScanChunk
+    archive_dir: Path,
+    fit: HoldoutFit,
+    grid: ControlGrid,
+    chunk: ScanChunk,
+    *,
+    features: WindowFeatures | None = None,
 ) -> ScanResult:
     """Score the windows starting in the chunk, as the whole scan scores them.
 
     A window starting at ``t`` reads ``[t, t + 900 s)``, so the last one starting before ``end``
-    needs data to ``end + 600 s``; the final chunk ends where the whole scan does.
+    needs data to ``end + 600 s``; the final chunk ends where the whole scan does. ``features`` is
+    :func:`~gcpsig.anomaly.scan.run_scan`'s: §8's arms pass theirs
+    (:mod:`gcpsig.controls.phase4_arms`), and every other caller leaves it out.
     """
     final = chunk.end >= grid.end
     until = grid.end if final else chunk.end + timedelta(seconds=WINDOW_SECONDS - STRIDE_SECONDS)
@@ -249,6 +257,7 @@ def scan_chunk(
         until,
         fit.scorer,
         holdout_window_starts=fit.holdout_window_starts,
+        features=features,
     )
 
 
@@ -288,7 +297,13 @@ _CONTEXT: dict[str, Any] = {}
 
 
 def _scan_one(chunk: ScanChunk) -> ScanResult:
-    return scan_chunk(_CONTEXT["archive"], _CONTEXT["fit"], _CONTEXT["grid"], chunk)
+    return scan_chunk(
+        _CONTEXT["archive"],
+        _CONTEXT["fit"],
+        _CONTEXT["grid"],
+        chunk,
+        features=_CONTEXT.get("features"),
+    )
 
 
 def write_exclusive(path: Path, data: bytes) -> None:
@@ -355,6 +370,7 @@ def scan_and_save_chunks(
     *,
     workers: int,
     git_head: str | None = None,
+    features: WindowFeatures | None = None,
 ) -> dict[int, int]:
     """Scan the chunks not yet recorded, saving each as it finishes; return skipped-window counts.
 
@@ -369,7 +385,9 @@ def scan_and_save_chunks(
     path means something only at this job (I2), and ``git_head``, the commit the calling task
     started at, or failing one the commit current at this call (:func:`scan_part_commit`). The scan
     driver passes its start commit: resolved here, a commit landing after the task started labelled
-    chunks the old code computed (the ``scripts/`` round, chunk 3, lens 8, L3).
+    chunks the old code computed (the ``scripts/`` round, chunk 3, lens 8, L3). ``features`` is
+    :func:`scan_chunk`'s, set for every call, so a call without one never reads a feature an
+    earlier call in the process left behind.
 
     Raises
     ------
@@ -408,7 +426,7 @@ def scan_and_save_chunks(
         )
         for c in todo
     ]
-    _CONTEXT.update(archive=archive_dir, fit=fit, grid=grid)
+    _CONTEXT.update(archive=archive_dir, fit=fit, grid=grid, features=features)
     if workers <= 1 or len(jobs) <= 1:
         return dict(_scan_and_save(j) for j in jobs)
     with mp.get_context("fork").Pool(min(workers, len(jobs))) as pool:
