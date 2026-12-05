@@ -8372,11 +8372,29 @@ commitments:
       - tests/controls/runners/test_mask_family_validation.py
       - tests/controls/runners/test_aggregator.py
       - tests/controls/runners/test_lock_k_driver.py
+      - tests/controls/runners/test_battery_lockin_driver.py
     wired_into:
       - scripts/study1_mask_family_validation.py
       - src/gcpsig/controls/runners/aggregator.py
       - scripts/study1_lock_k.py
+      - scripts/study1_battery_lockin.py
     note: >
+      2026-12-06, later (branch s1-battery-audit): THE BATTERY'S LOCK READS IT THROUGH THE SAME
+      READER. scripts/study1_battery_lockin.py's plan step, whose lock decide reads §6.9.9's
+      outcome from, read the validation's stored passed alone; it now reads the file's bytes once
+      and audits them through validation_verdict_failures (mask_family_read), refuses a passed that
+      is not a bool (the reader's comparison is by equality), and refuses a validation whose echo's
+      battery_plan_sha256 is not the sha256 of the central plan the lock is built on, so §6.9.9 was
+      read on the battery geometry K's battery read; the lock records the audited bytes' sha256 and
+      passed. compose holds the file to that sha256 before it decides (mask_family_unmoved), so the
+      verdict's echoed mask_family_sha256 is the bytes still there. Each refuses with exit 1 and no
+      lock or verdict written. Tested through the driver's main (tests/controls/runners/
+      test_battery_lockin_driver.py, TestTheValidationIsAudited: a failing validation's passed set
+      true by hand, passed as 1, another plan, another control's verdict, the file replaced or
+      removed before compose; mirrors: a passing and a failing validation recorded with their
+      bytes, and TestTheWholeLoop). The final run's plan is therefore the lock-in's CENTRAL_PLAN
+      (the validation's job file and driver now say so). Still not checked at the gate: that the
+      battery verdict's mask_family_sha256 is the validation file the gate itself reads.
       2026-12-06, WIRED INTO THE GATE AND K: the lock-in gate reads the verdict
       (aggregator._mask_family_validation_failure, from _battery_test_demotions in
       aggregate_verdicts) through an auditing reader, validation_verdict_failures, which replays
@@ -8395,7 +8413,8 @@ commitments:
       (_battery_survivors_failures). K writes the demotion to the demotions file
       (gcpsig.supervised.lock_in_demotions form 2, demoted_tests and demoted_test_reasons). Not
       checked: that the battery verdict's mask_family_sha256 is the deposited validation file's
-      bytes, and that the validation read the battery plan K's battery read.
+      bytes, and that the validation read the battery plan K's battery read (the second, and the
+      first at the battery's own lock, closed later the same day: the paragraph above).
       FILED 2026-12-03 with the amendment. 2026-12-03: THE PRODUCER IS BUILT, NOT RUN
       (gcpsig.controls.runners.mask_family_validation, scripts/study1_mask_family_validation.py):
       the battery calibration plan's main_thinned geometry (468 events, rosters 37 to 65), generator

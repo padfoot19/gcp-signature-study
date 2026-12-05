@@ -10,7 +10,10 @@ commit every record names. It reads no archive file.
 Steps
 -----
 - ``plan --battery-plan FILE --provisional M --out DIR``: the battery calibration's plan (its
-  ``main_thinned`` geometry), the provisional point, written once to ``DIR/plan.json``.
+  ``main_thinned`` geometry), the provisional point, written once to ``DIR/plan.json``. The final
+  run's is the battery lock-in's central plan, the file its ``plan`` step reads as
+  ``--central-plan``, which refuses a validation whose ``battery_plan_sha256`` is another's
+  (``scripts/study1_battery_lockin.py``, 2026-12-06).
   ``--exploratory-reason`` with ``--permutations`` below 10,000 plans a pilot.
 - ``table --out DIR``: Phase 5's null table at the geometry's roster sizes, written once to
   ``DIR/table.json``. Every other reading step reads it.

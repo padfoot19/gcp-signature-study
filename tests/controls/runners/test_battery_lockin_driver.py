@@ -9,10 +9,15 @@ The decision itself (:mod:`gcpsig.controls.runners.battery_lockin`) is tested in
 - **The plans**: each harness's own task table and design reader on what the driver writes.
 - **Gathering**: records written in each harness's own format, read back in decide's shape.
 - **Sizing owed**: the commands as each harness's files appear.
+- **§6.9.9's validation** (``plan``, ``compose``): verdicts its records compose to, planted by
+  ``tests/controls/runners/mask_family_records.py`` through production's ``compose_validation``;
+  the battery plan by the sha256 of the file the step is given; the file the lock recorded by the
+  sha256 of its bytes.
 """
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import sys
@@ -146,6 +151,145 @@ class TestTheLockValues:
         assert d.EVENT_SET_CONTROL_ID == CONTROL_ID
         with pytest.raises(ValueError):
             d.lock_values({**_event_set(), "control_id": "x"}, _floors())
+
+
+def _envelope(control_id: str, result: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "schema_version": "1",
+        "control_id": control_id,
+        "timestamp": "2026-12-06T00:00:00+00:00",
+        "git_commit": "a" * 40,
+        "notes": "",
+        "result": result,
+    }
+
+
+class TestTheValidationIsAudited:
+    """``plan`` reads §6.9.9's validation as the gate reads it, on this battery's plan (2026-12-06).
+
+    Driven through ``main``'s ``plan`` step, a dry run: the event-set and period-floors verdicts,
+    the central plan at the lock's seed and a calendar file are the step's other inputs, each as it
+    reads them. Each refusal exits 1 with nothing written; its mirror writes the lock, whose
+    ``mask_family`` is the file's path, the sha256 of its bytes and the ``passed`` its records
+    compose to.
+    """
+
+    @pytest.fixture
+    def inputs(self, tmp_path: Path) -> dict[str, Path]:
+        from tests.controls.runners import mask_family_records as records
+
+        paths = {
+            name: tmp_path / "in" / f"{name}.json"
+            for name in ("event_set", "floors", "central", "calendar")
+        }
+        paths["event_set"].parent.mkdir()
+        paths["event_set"].write_text(
+            json.dumps(_envelope(d.EVENT_SET_CONTROL_ID, _event_set()["result"])), "utf-8"
+        )
+        paths["floors"].write_text(
+            json.dumps(_envelope(pf.CONTROL_ID, _floors()["result"])), "utf-8"
+        )
+        paths["central"].write_text(json.dumps(_central_plan()), "utf-8")
+        paths["calendar"].write_text("a calendar", "utf-8")
+        paths["validation"] = self.validation(tmp_path, paths["central"], records.envelope())
+        return paths
+
+    @staticmethod
+    def validation(tmp_path: Path, plan: Path, envelope: dict[str, Any]) -> Path:
+        """``envelope`` run on ``plan``: its echo names the plan file's sha256."""
+        envelope["result"]["config_echo"]["battery_plan_sha256"] = hashlib.sha256(
+            plan.read_bytes()
+        ).hexdigest()
+        path = tmp_path / "in" / f"validation_{len(list(tmp_path.glob('in/validation_*')))}.json"
+        path.write_text(json.dumps(envelope), "utf-8")
+        return path
+
+    @staticmethod
+    def plan(inputs: dict[str, Path], out: Path, validation: Path | None = None) -> int:
+        status: int = d.main(
+            [
+                "plan",
+                "--synthetic-stand-in",
+                "--event-set-verdict",
+                str(inputs["event_set"]),
+                "--period-floors-verdict",
+                str(inputs["floors"]),
+                "--mask-family-verdict",
+                str(validation or inputs["validation"]),
+                "--central-plan",
+                str(inputs["central"]),
+                "--calendar",
+                str(inputs["calendar"]),
+                "--out",
+                str(out),
+            ]
+        )
+        return status
+
+    @pytest.mark.parametrize("instrumental", [330, 300], ids=["passing", "failing"])
+    def test_a_validation_its_records_compose_to_is_recorded_with_its_bytes(
+        self, inputs: dict[str, Path], tmp_path: Path, instrumental: int
+    ) -> None:
+        from tests.controls.runners import mask_family_records as records
+
+        validation = self.validation(
+            tmp_path, inputs["central"], records.envelope(instrumental=instrumental)
+        )
+        assert self.plan(inputs, tmp_path / "out", validation) == 0
+        lock = json.loads((tmp_path / "out" / d.LOCK_FILE).read_text("utf-8"))
+        assert lock["mask_family"] == {
+            "path": str(validation.resolve()),
+            "sha256": hashlib.sha256(validation.read_bytes()).hexdigest(),
+            "passed": instrumental == 330,
+        }
+
+    @pytest.mark.parametrize(
+        "broken", ["passed_edited", "passed_not_a_bool", "another_plan", "not_the_validation"]
+    )
+    def test_a_validation_that_does_not_read_or_is_of_another_plan_is_refused(
+        self, inputs: dict[str, Path], tmp_path: Path, broken: str
+    ) -> None:
+        """``passed_edited``: a failing validation's ``passed`` set true by hand, which the lock
+        read until 2026-12-06. ``passed_not_a_bool``: a passing one's as 1, which the reader's
+        equality reads as true and the gate does not. ``another_plan``: run on another battery
+        plan. ``not_the_validation``: another control's verdict."""
+        from tests.controls.runners import mask_family_records as records
+
+        envelope = records.envelope(instrumental=300 if broken == "passed_edited" else 330)
+        validation = self.validation(tmp_path, inputs["central"], envelope)
+        doc = json.loads(validation.read_text("utf-8"))
+        if broken == "passed_edited":
+            doc["result"]["passed"] = True
+        elif broken == "passed_not_a_bool":
+            doc["result"]["passed"] = 1
+        elif broken == "another_plan":
+            doc["result"]["config_echo"]["battery_plan_sha256"] = "0" * 64
+        else:
+            doc["control_id"] = pf.CONTROL_ID
+        validation.write_text(json.dumps(doc), "utf-8")
+        assert self.plan(inputs, tmp_path / "out", validation) == 1
+        assert not (tmp_path / "out").exists()
+
+    @pytest.mark.parametrize("moved", ["replaced", "removed"])
+    def test_compose_refuses_a_validation_file_moved_since_the_plan(
+        self, inputs: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, moved: str
+    ) -> None:
+        """The lock records the file's sha256; ``compose`` holds the file to it before it decides,
+        so nothing is owed or written. The mirror, the file unmoved, is
+        :class:`TestTheWholeLoop`."""
+
+        def unreached(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("compose decided")
+
+        assert self.plan(inputs, tmp_path / "out") == 0
+        if moved == "replaced":
+            inputs["validation"].write_text(inputs["validation"].read_text("utf-8") + " ", "utf-8")
+        else:
+            inputs["validation"].unlink()
+        monkeypatch.setattr(d, "start_state", lambda driver: "a" * 40)
+        monkeypatch.setattr(d, "_decide", unreached)
+        assert d.main(["compose", "--out", str(tmp_path / "out")]) == 1
+        assert not (tmp_path / "out" / d.VERDICT_FILE).exists()
 
 
 class TestTheCoding:
@@ -399,6 +543,14 @@ class TestTheWholeLoop:
         from gcpsig.controls.runners._verdict import read_verdict_envelope
 
         lock = _lock(tmp_path)
+        # The validation file the lock read, by its bytes, as ``plan`` records it; compose holds it.
+        validation = tmp_path / "mask_family_validation.json"
+        validation.write_text("a validation", encoding="utf-8")
+        lock["mask_family"] = {
+            "path": str(validation),
+            "sha256": hashlib.sha256(validation.read_bytes()).hexdigest(),
+            "passed": True,
+        }
         # A gate geometry whose composition holds the provisional minimums: 120 events of 24 sited
         # eggs, 8 a family, the categories in turn (40 each), every egg in every event.
         eggs = list(range(1, 25))

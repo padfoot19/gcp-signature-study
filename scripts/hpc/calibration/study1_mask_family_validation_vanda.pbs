@@ -11,7 +11,9 @@
 #
 # STEP is one of:
 #   plan    — OUT/plan.json from OUT/battery_plan.json (the battery calibration's plan, copied
-#             here) at PROVISIONAL; PERMUTATIONS and REASON plan a pilot below B = 10,000.
+#             here) at PROVISIONAL; PERMUTATIONS and REASON plan a pilot below B = 10,000. The
+#             final run's plan is the battery lock-in's CENTRAL_PLAN, the central harness's plan at
+#             the lock seed: its plan step refuses a validation run on any other (2026-12-06).
 #   table   — OUT/table.json, Phase 5's null table at the geometry's roster sizes, a key a worker.
 #   design  — the genuine simulation at MULTIPLES (comma-separated), SETS sets each, PAR workers,
 #             under OUT/design/: the design measurement. A set already recorded is skipped.

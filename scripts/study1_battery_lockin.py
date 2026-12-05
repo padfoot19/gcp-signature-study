@@ -14,7 +14,8 @@ every trial is drawn.
 Steps
 -----
 - ``plan``: the locked c, §9.2's threshold and N_cal (the event-set verdict), the sign-keeping
-  half's floor at that c and N_cal (the period-floors verdict), §6.9.9's validation verdict, and
+  half's floor at that c and N_cal (the period-floors verdict), §6.9.9's validation verdict, read
+  through its auditing reader and on this battery's plan (:func:`mask_family_read`), and
   the battery geometry: the central harness's own plan (its ``plan`` step at :func:`lock_seed`'s
   central seed), its events' categories from the two raters' reconciled coding with Cohen's κ on
   the tuning-set events (a real run), or the plan's random thirds (a dry run). Written once to
@@ -26,7 +27,8 @@ Steps
   a line; a task already recorded is skipped by its harness, so a null's second stage re-issues
   its table and runs only what is new.
 - ``compose``: once nothing is owed, the verdict, written once to ``DIR/battery.json`` under
-  :data:`CONTROL_ID`.
+  :data:`CONTROL_ID`, refused unless §6.9.9's validation file is still the bytes ``plan`` read
+  (:func:`mask_family_unmoved`), so the sha256 the verdict echoes is the file's.
 
 **Seeds.** Every draw flows from ``RNG_SEED``: the central harness's seed is
 ``SeedSequence(RNG_SEED, spawn_key=(9_401,))``'s first word, the period harness's the same at
@@ -61,6 +63,7 @@ from gcpsig.alternatives import event_category as ec
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.phase4_scan_run import write_exclusive
+from gcpsig.controls.runners import mask_family_validation as mv
 from gcpsig.controls.runners._verdict import read_verdict_envelope, start_state, write_verdict
 from gcpsig.controls.runners.phase4_enrichment_control import load_main_set_calendar
 from gcpsig.registered import PROVISIONAL_MINIMUMS
@@ -164,6 +167,73 @@ def coding_of(
     return locked, float(kappa)
 
 
+def mask_family_read(path: Path, central_plan: Path) -> dict[str, Any]:
+    """Return §6.9.9's validation as the lock records it: its file, by path and sha256, and passed.
+
+    §9.4 records §6.9.9's validation as its own (amendment 2026-12-03, first and second entries),
+    and :func:`gcpsig.controls.runners.battery_lockin.decide` reads its ``passed``. It is read as
+    the lock-in gate reads it, through
+    :func:`gcpsig.controls.runners.mask_family_validation.validation_verdict_failures`, which
+    replays its schedule from its records and recomposes it, so a ``passed`` its records do not
+    give is refused; and it must have been run on this battery's plan, by the sha256 its echo
+    names (``battery_plan_sha256``, ``scripts/study1_mask_family_validation.py``'s), since its
+    geometry is the plan's. The file's bytes are read once: the sha256 recorded is the one parsed.
+    Until 2026-12-06 the lock read the stored ``passed`` alone (``aggregator._battery_survivors_
+    failures``' note).
+
+    Raises
+    ------
+    ValueError
+        If the file is not JSON, is not a validation verdict its records compose to, records a
+        ``passed`` that is not a bool, or was run on another battery plan than ``central_plan``.
+    """
+    data = Path(path).read_bytes()
+    envelope = json.loads(data)
+    if not isinstance(envelope, dict):
+        raise ValueError(f"{path} is not a verdict")
+    failures = mv.validation_verdict_failures(envelope)
+    if failures:
+        raise ValueError(f"§6.9.9's validation {path} does not read: " + "; ".join(failures[:5]))
+    result = envelope["result"]
+    if type(result["passed"]) is not bool:
+        # The reader compares by equality, which reads 1 as True; the gate reads only True.
+        raise ValueError(f"§6.9.9's validation {path} records passed {result['passed']!r}")
+    named = result["config_echo"].get("battery_plan_sha256")
+    plan_sha256 = _sha256(Path(central_plan))
+    if named != plan_sha256:
+        raise ValueError(
+            f"§6.9.9's validation {path} was run on the battery plan {named!r}, not this lock's "
+            f"{plan_sha256}"
+        )
+    return {
+        "path": str(Path(path).resolve()),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "passed": result["passed"],
+    }
+
+
+def mask_family_unmoved(lock: Mapping[str, Any]) -> None:
+    """Refuse unless §6.9.9's validation file is still the bytes the lock read.
+
+    The verdict echoes the lock's ``mask_family`` sha256 and its §6.9.9 outcome is that file's
+    ``passed``; a file replaced or removed since ``plan`` would leave the echo naming bytes no
+    longer there.
+
+    Raises
+    ------
+    ValueError
+        If the file's sha256 is not the one the lock recorded.
+    FileNotFoundError
+        If it is gone.
+    """
+    seen = lock["mask_family"]
+    found = _sha256(Path(seen["path"]))
+    if found != seen["sha256"]:
+        raise ValueError(
+            f"§6.9.9's validation {seen['path']} is {found}, not the {seen['sha256']} the lock read"
+        )
+
+
 def lock_plan(
     base: Mapping[str, Any], values: Mapping[str, float], coding: Mapping[int, str] | None
 ) -> dict[str, Any]:
@@ -246,7 +316,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         read_verdict_envelope(Path(args.event_set_verdict)),
         read_verdict_envelope(Path(args.period_floors_verdict)),
     )
-    mask = read_verdict_envelope(Path(args.mask_family_verdict))
+    mask_family = mask_family_read(Path(args.mask_family_verdict), Path(args.central_plan))
     base = json.loads(Path(args.central_plan).read_text(encoding="utf-8"))
     if int(base["seed"]) != lock_seed("central"):
         raise ValueError("the central plan was not built at the lock's central seed")
@@ -270,11 +340,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "calendar": str(Path(args.calendar).resolve()),
         "calendar_sha256": _sha256(Path(args.calendar)),
         "kappa": kappa,
-        "mask_family": {
-            "path": str(Path(args.mask_family_verdict).resolve()),
-            "sha256": _sha256(Path(args.mask_family_verdict)),
-            "passed": bool(mask["result"]["passed"]),
-        },
+        "mask_family": mask_family,
         "plan": plan,
     }
     out.mkdir(parents=True, exist_ok=True)
@@ -459,6 +525,7 @@ def cmd_compose(args: argparse.Namespace) -> int:
     commit = start_state(Path(__file__))
     out = Path(args.out)
     lock = _lock(out)
+    mask_family_unmoved(lock)
     decision = _decide(out, lock)
     if decision.owed:
         raise ValueError(f"{len(decision.owed)} runs are still owed; run `owed`")
