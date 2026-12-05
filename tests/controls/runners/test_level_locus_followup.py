@@ -284,7 +284,12 @@ class TestThePeriodDraws:
         )
         assert np.array_equal(ours, theirs)
 
-    @pytest.mark.parametrize(("label", "sign"), [("coherence_rho_w", -1), ("push_0.1", 0)])
+    # A signed cell at sign 0 reaches the first guard alone; an unsigned one is refused by the
+    # second whatever the first does (mutant F26).
+    @pytest.mark.parametrize(
+        ("label", "sign"),
+        [("coherence_rho_w", -1), ("mixed_push_netvar_matched", 0), ("push_0.1", 0)],
+    )
     def test_a_sign_the_cell_cannot_take_is_refused(self, label: str, sign: int) -> None:
         with pytest.raises(ValueError):
             f.period_event_trial_sums(
@@ -345,8 +350,10 @@ class TestThePeriodTestB:
         assert record == f.measure_period(cell, 0, [1, 2])
 
     def test_a_central_cell_is_refused_by_the_period_arm(self) -> None:
+        """On tiles the period arm reads (two events, as the record test above), so the refusal is
+        the arm's own guard: one event is refused by Test B whatever the cell (mutant F25)."""
         with pytest.raises(ValueError):
-            f.measure_period(f.Cell("central", "push_0.1", ()), 0, [1])
+            f.measure_period(f.Cell("central", "push_0.1", ()), 0, [1, 2])
 
 
 # ------------------------------------------------------------------------------ the central arm
