@@ -114,9 +114,14 @@ K_DEMOTED: Final[str] = "§9.4: not among K's surviving tests (registered.yaml b
 #: How §6.9.9 reads where its statistic is undefined (no event holds a read pair of one class): the
 #: protocol is silent, and the owner decided it reads demoted, as §10 reads a test that cannot be
 #: evaluated (``docs/preregistration_design_notes.md`` 2026-12-05, battery-runner forks, item 1).
+#: A base Outcome 8 is then read by §7.7 rule 4 with its one engaged test left out: §7.5, with the
+#: caveat that the battery could not have attributed it. This sentence said the Outcome 8 "stands"
+#: until the owner's decision of 2026-12-06 (design notes 2026-12-06, second entry, fork A).
 UNDEFINED_READING: Final[str] = (
-    "§6.9.9 not evaluable: its statistic is undefined on this reading, so a base Outcome 8 stands "
-    "with no mask-route attribution (the owner's decision of 2026-12-05)"
+    "§6.9.9 not evaluable: its statistic is undefined on this reading, so it is left out as §10 "
+    "leaves out a test that cannot be evaluated, and a base Outcome 8 is reported under §7.5 with "
+    "the caveat that the battery could not have attributed it (§7.7 rule 4; the owner's decisions "
+    "of 2026-12-05 and 2026-12-06)"
 )
 #: The run's seeds, each drawn from the root seed on its own stream: the stratified tests' paired
 #: bootstrap, §6.9.4's permutations, §6.9.9's permutations and bootstrap, and the bootstraps of
@@ -680,7 +685,7 @@ def mask_family_entry(
     The test is read at B = 10,000 in every case. A §6.9.9 K demoted reads ``demoted``, its result
     kept beside the reason. Where no event holds a read pair of one class the statistic is
     undefined, and the entry reads ``demoted`` too, with the reason: §6.9.9 not evaluable, so a base
-    Outcome 8 stands with no mask-route attribution and no claim that it survived §6.9.9
+    Outcome 8 is reported under §7.5 by §7.7 rule 4, with no claim that it survived §6.9.9
     (:data:`UNDEFINED_READING`). Where the egg-host file failed (``auxiliary``, §10's reason) the
     test is not run, since no egg is read in a family, and the entry reads ``demoted``. Every reason
     that applies is given.

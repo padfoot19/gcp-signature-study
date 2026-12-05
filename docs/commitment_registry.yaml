@@ -8024,6 +8024,11 @@ commitments:
       rules 1 to 3 attribute (ATTRIBUTED_STANDING_NOT_READ), and a demoted base outcome is still
       attributed. NOT DONE: §7.7's "fraction of the headline effect attributable to the matched
       mechanism's gradient" is not reported, and the record carries no such quantity.
+      2026-12-06, BOTH FORKS DECIDED by the owner as recommended (docs/preregistration_design_notes.md
+      2026-12-06, second entry): (A) §7.5, applied by rewording battery_run.UNDEFINED_READING and
+      correcting the 2026-12-05 note, no code path changed; (B) an attributed outcome's standing is
+      the lock-in gate's for its own number joined with its base outcome's demotions. B is NOT YET
+      BUILT: it touches the lock-in gate and follows the K-step wiring (branch s1-k-wiring).
 
       2026-12-05, STILL UNWIRED, ONE STEP CLOSER: the battery's archive runner for §6.9.1-§6.9.4 is built (scripts/study1_battery_run.py, gcpsig.alternatives.battery_run): it writes each primary test's verdict at α and, under the fallback, α/4 as attribution's Coordinate values, a demoted test with its reason and no verdict, beside battery_eval's own attribution on the carrying reading. What remains is the main-set outcome composer reading that record and applying §7.7's rules at the base outcome's level (per_test_alpha); attribute is still called on the archive only inside battery_eval, against STRONG_CONFIRMATION, which is the calibration's reading, not the base outcome. The note below predates the runner.
 
@@ -8296,7 +8301,9 @@ commitments:
       attributed by the record''s §6.9.9 verdict alone, through attribution.attribute, and the
       record''s demotion of it is held to the one K''s surviving tests, the failed datasets and its
       undefined statistic give. A demoted or undefined §6.9.9 reads §7.5 there, which
-      UNDEFINED_READING''s "stands" does not say: an open fork for the owner.
+      UNDEFINED_READING''s "stands" did not say: an open fork for the owner. DECIDED 2026-12-06 by
+      the owner, as recommended: §7.5, by §7.7 rule 4; UNDEFINED_READING and the 2026-12-05 design
+      note now say so (docs/preregistration_design_notes.md 2026-12-06, second entry, fork A).
 
       2026-12-03: specified (amendment 2026-12-03, the owner''s decisions in three rounds). THE
       COORDINATE IS BUILT (gcpsig.alternatives.mask_family): each pair''s event excess, the classes,
