@@ -34,7 +34,10 @@
 #   and the geometry's growth since the pilot, to 465 events and 4,650 baselines (about 7% on a
 #   cost quadratic in the windows). Packs hold 36 cores to their last wave. Run the pilot first and
 #   price the rest from its records' provenance (wall_s, peak_rss_self_gb):
-#   INDICES="0 1 800 801 1600 1601 2500 2501", one subjob.
+#   INDICES="0 1 800 801 1600 1601 2500 2501", one subjob. The same eight tasks run before R as a
+#   dated measurement at a seed of their own, each piece timed (provenance's piece_wall_s):
+#   scripts/hpc/calibration/study1_generator_routing_pilot.pbs, design notes 2026-12-05, sixth
+#   entry. Its diagnostics entry, when read, re-sets this header's figures by the 2026-12-03 rule.
 # MEMORY: 1.10 GB a task at peak without Test D in the tree pilot; 36 tasks at 3 GB each is 108 GB,
 #   under the 160 GB asked for. Replace from the pilot's peak.
 # WALLTIME: 4 h. A pack of 360 tasks is 10 waves of 36, each as long as its longest task: at most

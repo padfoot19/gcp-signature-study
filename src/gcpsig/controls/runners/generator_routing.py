@@ -39,16 +39,28 @@ The readings that are not the real run's, each stated (amendment 2026-11-14, thi
 - **Test C's interval** is §6.3's permutation shift (amendment 2026-11-19), read off the shared
   null its p reads, so at p ≥ 0.20 it is never wholly above 0.5, as on the archive.
 
+The pre-R pilot (a dated measurement)
+-------------------------------------
+The owner's decision of 2026-12-05 (``docs/preregistration_design_notes.md`` 2026-12-05, sixth
+entry): eight of the lock-in run's tasks, run before R at :data:`MEASUREMENT_SEED`, to price the
+run from measurement. :func:`routing_replicate` reports each piece's wall time when asked
+(:data:`PIECES`), and :func:`record_failures` is the composer's audit of one record, which the
+pilot reads beside the cost. The pilot reads no p, power or routing count.
+
 References
 ----------
 - ``docs/pre_registration.md`` §7.1, §7.2, §7.4 Outcome 8 (its dated note), §7.5, §7.6, §7.7.
 - ``docs/amendments.md`` 2026-11-12 (decision 4) and 2026-11-14 (third entry).
+- ``docs/preregistration_design_notes.md`` 2026-12-05 (sixth entry): the pre-R pilot.
 """
 
 from __future__ import annotations
 
+import math
+import time
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
@@ -101,6 +113,7 @@ from gcpsig.supervised.outcome import (
 from gcpsig.supervised.phase3.run import BOOTSTRAP_RESAMPLES, TEST_A_REJECTING_ZONES
 from gcpsig.supervised.test_b import FamilyWiseControl, run_test_b_on_features
 from gcpsig.supervised.test_c import (
+    N_OUTER_FOLDS,
     auc_interval_above_chance,
     fold_auc_summary,
     full_signature_fold_aucs,
@@ -127,6 +140,44 @@ _LOCUS_REASON: Final[str] = (
 _LOCUS_P: Final[float] = 0.05
 #: Test C's interval rule: §6.3's permutation shift (amendment 2026-11-19), the only one.
 TestCIntervalRule = Literal["permutation_shift"]
+#: The null arm's c: the §9 Type-I arm seeds its replicates at c = 1, whatever c §9.1 selects.
+NULL_C_PHI: Final[float] = 1.0
+
+#: The pre-R pilot's seed (``docs/preregistration_design_notes.md`` 2026-12-05, sixth entry): a
+#: dated measurement's own, fixed here before any replicate (CLAUDE.md's seed rule; amendment
+#: 2026-10-08), so the pilot draws none of the lock-in run's ``RNG_SEED`` streams. The driver
+#: refuses any other measurement seed.
+MEASUREMENT_SEED: Final[int] = 2026120503
+#: The field a measurement's record carries its seed in. A lock-in record has none: it is drawn at
+#: ``RNG_SEED``, and its bytes are what they were before the pilot existed.
+MEASUREMENT_SEED_KEY: Final[str] = "measurement_seed"
+#: The pieces of a replicate whose wall time :func:`routing_replicate` reports, in the order they
+#: run. A null replicate runs the first two; the locus runs only where Test A's p < 0.05.
+PIECES: Final[tuple[str, ...]] = (
+    "draws",
+    "test_c",
+    "tests_a_b_phase5",
+    "effect_bootstrap",
+    "phase5_bootstrap",
+    "locus",
+)
+#: A null record's fields, and a generator record's (:func:`routing_replicate`).
+NULL_RECORD_KEYS: Final[frozenset[str]] = frozenset(
+    {"arm", "replicate", "rho", "c_phi", "test_c_fold_aucs"}
+)
+GENERATOR_RECORD_KEYS: Final[frozenset[str]] = NULL_RECORD_KEYS | {
+    "test_a_p",
+    "test_a_mmd",
+    "level_mmds",
+    "test_b_p_unadjusted",
+    "test_b_p_fwer",
+    "effect_interval",
+    "p5_joint_p",
+    "p5_joint_mmd",
+    "p5_summary_ps",
+    "p5_interval",
+    "locus",
+}
 
 
 def _rho_w_point(n_eggs: int, T_seconds: int) -> tuple[float, float]:  # noqa: N803
@@ -154,7 +205,9 @@ def arm_specs(
 
     ``c_phi`` is §9.1's selected c, at which the generators' controls run. The null arm is the
     Type-I arm's, at c = 1 as that run seeds it; Test C reads raw features, so its c is moot.
-    ``n_replicates`` defaults to the control's own count.
+    ``seed`` is the master seed, ``RNG_SEED`` when left out, as the lock-in run leaves it; the
+    pre-R pilot passes :data:`MEASUREMENT_SEED`. ``n_replicates`` defaults to the control's own
+    count.
     """
     rho_w, iii_point = _rho_w_point(n_eggs, T_seconds)
     common: dict[str, Any] = {
@@ -179,7 +232,7 @@ def arm_specs(
             True,
         ),
         "v": (_ARM_O8_VERDICT, rho_w, c_phi, OUTCOME8_REPLICATE_FLOOR, OUTCOME8_INJECTION, True),
-        NULL_LABEL: (_ARM_TYPE_I, 0.0, 1.0, N_NULL_REPLICATES, EVENT_SET_INJECTION, False),
+        NULL_LABEL: (_ARM_TYPE_I, 0.0, NULL_C_PHI, N_NULL_REPLICATES, EVENT_SET_INJECTION, False),
     }
     if label not in table:
         raise ValueError(f"unknown arm {label!r}; expected one of {sorted(table)}")
@@ -199,14 +252,30 @@ def _seed(seq: np.random.SeedSequence) -> int:
     return int(seq.generate_state(1, dtype=np.uint32)[0])
 
 
-def routing_replicate(spec: _ReplicateSpec, *, label: str) -> dict[str, Any]:
+@contextmanager
+def _timed(timings: dict[str, float] | None, piece: str) -> Iterator[None]:
+    """Write the wall seconds the block took to ``timings[piece]``; nothing when ``None``."""
+    start = time.perf_counter()
+    yield
+    if timings is not None:
+        timings[piece] = time.perf_counter() - start
+
+
+def routing_replicate(
+    spec: _ReplicateSpec, *, label: str, timings: dict[str, float] | None = None
+) -> dict[str, Any]:
     """Return one replicate's record: every p, effect and interval the zones read.
 
-    The null arm's record holds only Test C's outer-fold AUCs.
+    The null arm's record holds only Test C's outer-fold AUCs. ``timings``, when given, receives
+    each piece's wall seconds under its :data:`PIECES` name, the pieces this replicate ran: the
+    pre-R pilot's measurement (design notes 2026-12-05, sixth entry). It reads no clock into the
+    record, which is the same with or without it.
     """
-    draws = simulate_replicate(spec)
+    with _timed(timings, "draws"):
+        draws = simulate_replicate(spec)
     test_c_seq, boot_seq, p5_boot_seq, locus_seq = draws.seed_seq.spawn(4)
-    folds = full_signature_fold_aucs(draws.X, draws.Y, depth=spec.depth, seed=_seed(test_c_seq))
+    with _timed(timings, "test_c"):
+        folds = full_signature_fold_aucs(draws.X, draws.Y, depth=spec.depth, seed=_seed(test_c_seq))
     record: dict[str, Any] = {
         "arm": label,
         "replicate": spec.replicate,
@@ -216,37 +285,41 @@ def routing_replicate(spec: _ReplicateSpec, *, label: str) -> dict[str, Any]:
     }
     if label == NULL_LABEL:
         return record
-    base = replicate_outcome(spec, draws)
-    lo, hi = event_bootstrap_interval(
-        phi_weight(draws.X, c=spec.c_phi, depth=spec.depth),
-        phi_weight(draws.Y, c=spec.c_phi, depth=spec.depth),
-        n_boot=BOOTSTRAP_RESAMPLES,
-        seed=_seed(boot_seq),
-    )
+    with _timed(timings, "tests_a_b_phase5"):
+        base = replicate_outcome(spec, draws)
+    with _timed(timings, "effect_bootstrap"):
+        lo, hi = event_bootstrap_interval(
+            phi_weight(draws.X, c=spec.c_phi, depth=spec.depth),
+            phi_weight(draws.Y, c=spec.c_phi, depth=spec.depth),
+            n_boot=BOOTSTRAP_RESAMPLES,
+            seed=_seed(boot_seq),
+        )
     if draws.ev_triples is None or draws.bl_triples is None:
         raise ValueError(f"{label}: the replicate drew no Phase-5 triples")
-    ev_std, bl_std = _standardise_pooled(draws.ev_triples, draws.bl_triples)
-    p5_lo, p5_hi = rbf_event_bootstrap_interval(
-        ev_std,
-        bl_std,
-        sigma=median_heuristic_sigma(ev_std, bl_std),
-        n_boot=BOOTSTRAP_RESAMPLES,
-        seed=_seed(p5_boot_seq),
-    )
+    with _timed(timings, "phase5_bootstrap"):
+        ev_std, bl_std = _standardise_pooled(draws.ev_triples, draws.bl_triples)
+        p5_lo, p5_hi = rbf_event_bootstrap_interval(
+            ev_std,
+            bl_std,
+            sigma=median_heuristic_sigma(ev_std, bl_std),
+            n_boot=BOOTSTRAP_RESAMPLES,
+            seed=_seed(p5_boot_seq),
+        )
     locus: str | None = None
     if base.test_a_p < _LOCUS_P:
-        test_b = run_test_b_on_features(
-            draws.X,
-            draws.Y,
-            depth=spec.depth,
-            T_seconds=spec.T_seconds,
-            c_phi=LEVEL_LOCUS_C,
-            B=LOCUS_B,
-            seed=_seed(locus_seq),
-            exploratory_reason=_LOCUS_REASON,
-            tau=spec.sub_window_tau,
-        )
-        locus = classify_level_locus(test_b).value
+        with _timed(timings, "locus"):
+            test_b = run_test_b_on_features(
+                draws.X,
+                draws.Y,
+                depth=spec.depth,
+                T_seconds=spec.T_seconds,
+                c_phi=LEVEL_LOCUS_C,
+                B=LOCUS_B,
+                seed=_seed(locus_seq),
+                exploratory_reason=_LOCUS_REASON,
+                tau=spec.sub_window_tau,
+            )
+            locus = classify_level_locus(test_b).value
     record.update(
         test_a_p=base.test_a_p,
         test_a_mmd=base.test_a_mmd,
@@ -282,6 +355,106 @@ def null_aucs(records: Sequence[Mapping[str, Any]]) -> npt.NDArray[np.float64]:
     if any(r["arm"] != NULL_LABEL for r in records):
         raise ValueError("Test C's shared null reads only the null arm's records")
     return np.asarray([float(np.mean(r["test_c_fold_aucs"])) for r in records], dtype=np.float64)
+
+
+def _number(value: Any) -> bool:
+    """Whether ``value`` is a finite number; a bool is not one."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _p(value: Any) -> bool:
+    """Whether ``value`` is a permutation p, in (0, 1]."""
+    return _number(value) and 0.0 < value <= 1.0
+
+
+def _ps(values: Any, n: int) -> bool:
+    """Whether ``values`` is a list of ``n`` permutation p."""
+    return isinstance(values, list) and len(values) == n and all(_p(v) for v in values)
+
+
+def _interval(values: Any) -> bool:
+    """Whether ``values`` is two finite numbers in order."""
+    return (
+        isinstance(values, list)
+        and len(values) == 2
+        and all(_number(v) for v in values)
+        and values[0] <= values[1]
+    )
+
+
+def record_failures(record: object) -> list[str]:
+    """Return every way ``record`` is not a well-formed record of its arm; empty if none.
+
+    The composer's own audit of one record (the driver's ``compose`` refuses a run with any
+    failure, and its ``audit`` step reports them for the pre-R pilot, design notes 2026-12-05,
+    sixth entry). It reads no zone value: the fields :func:`null_aucs` and :func:`route_replicate`
+    read, each readable, so a record that passes routes at any zones.
+
+    - The arm is one the routing runs, with exactly its fields (:data:`NULL_RECORD_KEYS`,
+      :data:`GENERATOR_RECORD_KEYS`), and :data:`MEASUREMENT_SEED_KEY` only at
+      :data:`MEASUREMENT_SEED`.
+    - Test C's outer-fold AUCs are :data:`~gcpsig.supervised.test_c.N_OUTER_FOLDS` values in
+      [0, 1]. A null record is at ρ = 0 and c = :data:`NULL_C_PHI`, as :func:`arm_specs` builds it.
+    - A generator record's p are in (0, 1], Test B's one a level as ``level_mmds`` has, Phase 5's
+      three summaries too; its effects are finite and its two intervals in order.
+    - Its locus is a §7.6 reading, run exactly where Test A's p < 0.05. Every zone in which
+      :func:`route_replicate` reads the locus has p < 0.05, so a locus present at p ≥ 0.05 would be
+      routed past unread, and one missing at p < 0.05 refused only at some zone values.
+    """
+    if not isinstance(record, Mapping):
+        return ["not an object"]
+    arm = record.get("arm")
+    where = f"{arm!r} replicate {record.get('replicate')!r}"
+    if arm != NULL_LABEL and arm not in GENERATOR_LABELS:
+        return [f"{where}: not an arm the routing runs"]
+    expected = NULL_RECORD_KEYS if arm == NULL_LABEL else GENERATOR_RECORD_KEYS
+    fields = set(record) - {MEASUREMENT_SEED_KEY}
+    if fields != expected:
+        return [f"{where}: fields {sorted(fields ^ expected)} differ from a {arm} record's"]
+    failures: list[str] = []
+    if MEASUREMENT_SEED_KEY in record and record[MEASUREMENT_SEED_KEY] != MEASUREMENT_SEED:
+        failures.append(
+            f"{where}: drawn at {record[MEASUREMENT_SEED_KEY]!r}, not a measurement seed"
+        )
+    if type(record["replicate"]) is not int or record["replicate"] < 0:
+        failures.append(f"{where}: its replicate is not a count")
+    if not (_number(record["rho"]) and _number(record["c_phi"])):
+        failures.append(f"{where}: its rho or c is not a number")
+    aucs = record["test_c_fold_aucs"]
+    if not (
+        isinstance(aucs, list)
+        and len(aucs) == N_OUTER_FOLDS
+        and all(_number(a) and 0.0 <= a <= 1.0 for a in aucs)
+    ):
+        failures.append(f"{where}: test_c_fold_aucs is not {N_OUTER_FOLDS} AUCs")
+    if arm == NULL_LABEL:
+        if (record["rho"], record["c_phi"]) != (0.0, NULL_C_PHI):
+            failures.append(f"{where}: a null record is at rho 0 and c {NULL_C_PHI}")
+        return failures
+    for key in ("test_a_p", "p5_joint_p"):
+        if not _p(record[key]):
+            failures.append(f"{where}: {key} is not a p")
+    for key in ("test_a_mmd", "p5_joint_mmd"):
+        if not _number(record[key]):
+            failures.append(f"{where}: {key} is not a number")
+    levels = record["level_mmds"]
+    if not (isinstance(levels, list) and levels and all(_number(v) for v in levels)):
+        failures.append(f"{where}: level_mmds is not a level's MMD² each")
+    else:
+        for key in ("test_b_p_unadjusted", "test_b_p_fwer"):
+            if not _ps(record[key], len(levels)):
+                failures.append(f"{where}: {key} is not a p a level")
+    if not _ps(record["p5_summary_ps"], 3):
+        failures.append(f"{where}: p5_summary_ps is not Phase 5's three p")
+    for key in ("effect_interval", "p5_interval"):
+        if not _interval(record[key]):
+            failures.append(f"{where}: {key} is not an interval")
+    locus = record["locus"]
+    if locus is not None and locus not in {reading.value for reading in LevelLocus}:
+        failures.append(f"{where}: {locus!r} is not a §7.6 locus")
+    if _p(record["test_a_p"]) and (locus is not None) != (record["test_a_p"] < _LOCUS_P):
+        failures.append(f"{where}: its locus is not run exactly where Test A's p < {_LOCUS_P}")
+    return failures
 
 
 @dataclass(frozen=True)
