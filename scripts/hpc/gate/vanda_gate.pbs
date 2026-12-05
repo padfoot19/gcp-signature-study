@@ -5,6 +5,7 @@
 #   RUN   the run's directory: tree/ (the commit's checkout, data/ linked in) and args.N files,
 #         one pytest invocation each, one argument a line
 #   REPO  the clone whose .venv runs the tests (the gate refuses a commit whose uv.lock differs)
+#   KEEP_TREE  1 keeps tree/ after the job; otherwise it is removed when the job ends
 # Outputs in RUN: node.txt, pytest.N.log, junit.N.xml, time.N.txt, exit.txt.
 #
 # Measured 2026-12-05 (jobs 1699174, 1699428): the suite at 36 workers took 18 min on an A40 node,
@@ -48,3 +49,8 @@ for args in "$RUN"/args.*; do
 done
 echo "rc=$worst wall_s=$(( $(date +%s) - start ))" >> "$RUN/exit.txt"
 date -Is >> "$RUN/node.txt"
+# The checkout goes when the job ends, the logs staying, unless the submitter kept it (--keep-tree):
+# build agents send a tree a run, and a tree is the size of the repository.
+if [ "${KEEP_TREE:-0}" != 1 ]; then
+  cd "$RUN" && git -C "$REPO" worktree remove --force "$RUN/tree" > /dev/null 2>&1 || true
+fi

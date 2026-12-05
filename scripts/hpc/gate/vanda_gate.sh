@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 # Run the test suite at one commit on a Vanda free-queue node: the gate before a push.
 #
-#   scripts/hpc/gate/vanda_gate.sh [--wait] [--ncpus N] [--mem M] COMMIT [-- PYTEST ARGS ...]...
+#   scripts/hpc/gate/vanda_gate.sh [--wait] [--ncpus N] [--mem M] [--keep-tree] COMMIT [-- PYTEST ARGS ...]...
+#   scripts/hpc/gate/vanda_gate.sh [--wait] [--ncpus N] [--mem M] [--keep-tree] --worktree [-- PYTEST ARGS ...]...
+#
+# --worktree tests the working tree of the directory it is run from, as it is: tracked changes and
+# new files, ignored files and .claude/ left out, snapshotted as a commit on no branch (a temporary
+# index; the branch, the real index and the files are untouched). This is how a build agent runs its
+# tests on Vanda while it codes. The job removes its checkout when it ends (--keep-tree keeps it);
+# the logs stay, and --wait copies them back.
 #
 # Each "--" group after COMMIT is one pytest invocation in the same job; with none, the job runs
 # `-m "not network"` under the commit's own configuration. --wait waits for the job, copies the
@@ -33,6 +40,8 @@ RESULTS=${GATE_RESULTS:-$HOME/.cache/gcpsig-gate}
 NCPUS=28
 MEM=48gb
 WAIT=0
+WORKTREE=0
+KEEP_TREE=0
 COMMIT=
 here=$(cd "$(dirname "$0")" && pwd)
 
@@ -41,7 +50,9 @@ while [ $# -gt 0 ]; do
     --wait) WAIT=1; shift ;;
     --ncpus) NCPUS=$2; shift 2 ;;
     --mem) MEM=$2; shift 2 ;;
-    -h | --help) sed -n '2,20p' "$0"; exit 0 ;;
+    --worktree) WORKTREE=1; shift ;;
+    --keep-tree) KEEP_TREE=1; shift ;;
+    -h | --help) sed -n '2,27p' "$0"; exit 0 ;;
     --) break ;;
     -*) echo "vanda_gate: unknown option $1" >&2; exit 2 ;;
     *)
@@ -51,8 +62,20 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
-if [ -z "$COMMIT" ]; then echo "vanda_gate: no commit given" >&2; exit 2; fi
+if [ "$WORKTREE" -eq 1 ] && [ -n "$COMMIT" ]; then
+  echo "vanda_gate: --worktree or a commit, not both" >&2; exit 2
+fi
+if [ "$WORKTREE" -eq 0 ] && [ -z "$COMMIT" ]; then echo "vanda_gate: no commit given" >&2; exit 2; fi
 
+if [ "$WORKTREE" -eq 1 ]; then
+  # The working tree as a commit on no branch, through a copy of the index so nothing real moves.
+  idx=$(mktemp)
+  cp "$(git rev-parse --path-format=absolute --git-path index)" "$idx"
+  GIT_INDEX_FILE=$idx git add -A -- . ':(exclude).claude'
+  tree=$(GIT_INDEX_FILE=$idx git write-tree)
+  rm -f "$idx"
+  COMMIT=$(git commit-tree "$tree" -p HEAD -m "vanda_gate: the working tree on $(git rev-parse --short HEAD)")
+fi
 sha=$(git rev-parse --verify "${COMMIT}^{commit}")
 short=${sha:0:12}
 ref=refs/gate/$short
@@ -96,9 +119,9 @@ scp -q -o BatchMode=yes "$tmp"/gate.bundle "$tmp"/vanda_gate.pbs "$tmp"/args.* "
 
 # On Vanda: fetch, check out, refuse a different lock, submit.
 submitted=$(
-  ssh -o BatchMode=yes "$HOST" bash -s -- "$CLONE" "$short" "$sha" "$ref" "$NCPUS" "$MEM" << 'REMOTE'
+  ssh -o BatchMode=yes "$HOST" bash -s -- "$CLONE" "$short" "$sha" "$ref" "$NCPUS" "$MEM" "$KEEP_TREE" << 'REMOTE'
 set -euo pipefail
-clone=$HOME/$1 short=$2 sha=$3 ref=$4 ncpus=$5 mem=$6
+clone=$HOME/$1 short=$2 sha=$3 ref=$4 ncpus=$5 mem=$6 keep=$7
 stage=$HOME/gate/incoming/$short
 cd "$clone"
 find "$HOME/gate/runs" -mindepth 1 -maxdepth 1 -type d -mtime +14 -print0 |
@@ -124,7 +147,7 @@ fi
 mv "$stage"/args.* "$run/"
 mv "$stage/vanda_gate.pbs" "$run/"
 rm -rf "$stage"
-job=$(qsub -l "select=1:ncpus=$ncpus:mem=$mem" -v "RUN=$run,REPO=$clone" -o "$run/job.log" \
+job=$(qsub -l "select=1:ncpus=$ncpus:mem=$mem" -v "RUN=$run,REPO=$clone,KEEP_TREE=$keep" -o "$run/job.log" \
   "$run/vanda_gate.pbs")
 echo "$job $run"
 REMOTE
@@ -143,7 +166,7 @@ done
 out="$RESULTS/$(basename "$run")"
 mkdir -p "$out"
 scp -q -o BatchMode=yes "$HOST:$run/*.txt" "$HOST:$run/*.log" "$HOST:$run/*.xml" "$out/" 2> /dev/null || true
-echo "vanda_gate: results in $out"
+echo "vanda_gate: results in $out (full tracebacks in its pytest.N.log)"
 cat "$out/node.txt" "$out/exit.txt" 2> /dev/null || true
 for log in "$out"/pytest.*.log; do
   [ -e "$log" ] || continue
