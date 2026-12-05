@@ -31,6 +31,7 @@ from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners import period_reading as reading
 from gcpsig.controls.runners._verdict import VERDICT_SCHEMA_VERSION, read_verdict_envelope
 from gcpsig.controls.runners.event_set_calibration import CONTROL_ID as EVENT_SET_CONTROL_ID
+from tests._system_path import SYSTEM_PATH
 from tests.controls.runners import reading_records
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -440,7 +441,7 @@ class PinnedJob:
 
     def run(self, **env: str) -> tuple[int, list[list[str]]]:
         base = {
-            "PATH": "/usr/bin:/bin",
+            "PATH": SYSTEM_PATH,
             "HOME": str(self.tmp),
             "GIT_CONFIG_NOSYSTEM": "1",
             "REPO": str(self.tmp / "repo"),
@@ -476,7 +477,7 @@ def _pinned_at_a_stand_in(tmp_path: Path, text: str, pin: str) -> PinnedJob:
     (repo / "scripts").mkdir()
     (repo / "scripts" / "study1_period_reading.py").write_text("# stand-in\n")
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
+    env = {"PATH": SYSTEM_PATH, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "R"]):
         subprocess.run([*git, *args], env=env, check=True, capture_output=True, timeout=60)
     sha = subprocess.run(
@@ -507,7 +508,7 @@ class TestTheJob:
         (venv / "python").write_text(f"#!/bin/sh\ntouch {marker}\n")
         (venv / "python").chmod(0o755)
         env = {
-            "PATH": "/usr/bin:/bin",
+            "PATH": SYSTEM_PATH,
             "HOME": str(tmp_path),
             "REPO": str(tmp_path / "repo"),
             "OUTDIR": str(tmp_path / "out"),

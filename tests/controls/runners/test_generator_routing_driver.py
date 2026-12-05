@@ -32,6 +32,7 @@ from typing import Any
 import pytest
 
 from gcpsig.controls.runners.event_set_calibration import CONTROL_ID
+from tests._system_path import SYSTEM_PATH
 
 _ROOT = Path(__file__).resolve().parents[3]
 _SCRIPT = _ROOT / "scripts" / "study1_generator_routing.py"
@@ -534,7 +535,7 @@ class PinnedJob:
 
     def env(self, **extra: str) -> dict[str, str]:
         return {
-            "PATH": "/usr/bin:/bin",
+            "PATH": SYSTEM_PATH,
             "HOME": str(self.tmp),
             "REPO": str(self.repo),
             "OUTDIR": str(self.tmp / "out"),
@@ -557,7 +558,7 @@ class PinnedJob:
 
 
 def _git(repo: Path, tmp: Path, *args: str) -> str:
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp), "GIT_CONFIG_NOSYSTEM": "1"}
+    env = {"PATH": SYSTEM_PATH, "HOME": str(tmp), "GIT_CONFIG_NOSYSTEM": "1"}
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
     return subprocess.run(
         [*git, *args], env=env, check=True, capture_output=True, text=True, timeout=60
@@ -610,7 +611,7 @@ class TestTheJob:
         done = subprocess.run(
             ["bash", str(_JOB)],
             env={
-                "PATH": "/usr/bin:/bin",
+                "PATH": SYSTEM_PATH,
                 "HOME": str(tmp_path),
                 "REPO": str(tmp_path / "repo"),
                 "OUTDIR": str(tmp_path / "out"),

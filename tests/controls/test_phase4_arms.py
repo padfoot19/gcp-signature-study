@@ -78,6 +78,7 @@ from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitte
 from gcpsig.paths.features import window_feature
 from gcpsig.paths.window import build_window
 from gcpsig.supervised.phase3.features import ArmRunRefusedError
+from tests._system_path import SYSTEM_PATH
 from tests.acquisition.phase1_days import write_phase1_verdict
 from tests.controls.test_phase4_run_driver import (
     EVENTS,
@@ -1327,7 +1328,7 @@ def pinned_arms(tmp_path: Path) -> PinnedJob:
     (repo / "scripts").mkdir()
     (repo / "scripts" / "study1_phase4_arms.py").write_text("# stand-in\n")
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
+    env = {"PATH": SYSTEM_PATH, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "R"]):
         subprocess.run([*git, *args], env=env, check=True, capture_output=True, timeout=60)
     sha = subprocess.run(

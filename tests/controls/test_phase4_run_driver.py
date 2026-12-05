@@ -83,6 +83,7 @@ from gcpsig.controls.runners import phase4_enrichment_control as control
 from gcpsig.controls.runners.aggregator import PHASE4_ANOMALY_SCAN_CONTROL_ID, aggregate_verdicts
 from gcpsig.controls.runners.phase4_anomaly_scan import CONTROL_ID, compose_phase4_anomaly_scan
 from gcpsig.controls.runners.phase4_enrichment_control import diurnality_from_field, events_digest
+from tests._system_path import SYSTEM_PATH
 from tests.acquisition.phase1_days import write_phase1_verdict
 from tests.controls.gcp_days import write_gcp_day
 
@@ -1807,7 +1808,7 @@ def _job_code() -> str:
 
 def _job_env(tmp_path: Path, **extra: str) -> dict[str, str]:
     return {
-        "PATH": "/usr/bin:/bin",
+        "PATH": SYSTEM_PATH,
         "HOME": str(tmp_path),
         "REPO": str(tmp_path / "repo"),
         "OUTDIR": str(tmp_path / "out"),
@@ -1849,7 +1850,7 @@ def pinned(tmp_path: Path) -> PinnedJob:
     (repo / "scripts").mkdir()
     (repo / "scripts" / "study1_phase4_run.py").write_text("# stand-in\n")
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
+    env = {"PATH": SYSTEM_PATH, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "R"]):
         subprocess.run([*git, *args], env=env, check=True, capture_output=True, timeout=60)
     sha = subprocess.run(

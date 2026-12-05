@@ -35,6 +35,7 @@ import pytest
 
 from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.supervised.phase3.driver import admit_archive_run
+from tests._system_path import SYSTEM_PATH
 from tests.acquisition.phase1_days import HEAD, write_phase1_verdict
 from tests.test_registered import _document, _written
 
@@ -259,7 +260,7 @@ class PinnedJob:
 
     def run(self, **env: str) -> tuple[int, list[list[str]]]:
         base = {
-            "PATH": "/usr/bin:/bin",
+            "PATH": SYSTEM_PATH,
             "HOME": str(self.tmp),
             "GIT_CONFIG_NOSYSTEM": "1",
             "REPO": str(self.tmp / "repo"),
@@ -292,7 +293,7 @@ def pinned(tmp_path: Path) -> PinnedJob:
     (repo / "configs" / "registered.yaml").write_text("# K's file, a stand-in\n")
     (repo / ".gitignore").write_text(".venv/\n")
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
+    env = {"PATH": SYSTEM_PATH, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "R"]):
         subprocess.run([*git, *args], env=env, check=True, capture_output=True, timeout=60)
     sha = subprocess.run(
