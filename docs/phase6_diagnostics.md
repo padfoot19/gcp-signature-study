@@ -5675,11 +5675,11 @@ specification, with the scheme's open question recorded there: the pooled interv
 **What ran.**
 - **Code:** commit `0e433b9` (the measurement mode), run from Atlas's clone at `71ccc3e` (the pilots' jobs, pinned to it). Both summaries' import manifests are clean.
 - **§6.8.6's period arm:**
-  - seed 2026120301, stream 6861;
+  - seed 2026120301, the measurement's own (the config echo in the summary names the stream slot);
   - pack 1052890 (one 12-core parallel node): 4 tasks, replicates 0 and 1 of each half;
   - summary 1053312: `/hpctmp/e1353371/s1_gvper_pilot/pilot_summary.json`.
 - **§6.8.7's period reading:**
-  - seed 2026120302, arms 6871/6872;
+  - seed 2026120302, the measurement's own (likewise);
   - pack 1052891: 8 tasks, replicates 0 and 1 of each of the four points;
   - summary 1053313: `/hpctmp/e1353371/s1_reading_pilot/pilot_summary.json`.
 - **The plans were the dry runs':**
