@@ -353,6 +353,33 @@ def test_the_locked_file_holds_one_row_per_period_in_its_columns(tmp_path: Path)
     assert rows[("142", "2000-09-25T00:00:00Z")][4:6] == ["55.733", "12.666"]
 
 
+def test_the_locked_file_reads_back_as_the_periods_written(tmp_path: Path) -> None:
+    # Oracle: the periods write_locked was given. Every field round-trips, an open end and an
+    # uncertain site included, and the lookups built on what was read answer as on the original.
+    periods = eh.build_periods(eh.parse_markers(MARKERS), _mapping(MAPPED))
+    path = tmp_path / "egghosts_locked.csv"
+    eh.write_locked(periods, path)
+    read = eh.read_locked(path)
+    assert read == list(periods)
+    assert any(p.valid_from is None for p in read) and any(p.latitude is None for p in read)
+    assert eh.site_of(read)(142, _utc(2006, 1, 1)) == (142, 55.44, 12.529)
+
+
+def test_a_locked_file_with_other_columns_or_a_stranger_family_is_refused(tmp_path: Path) -> None:
+    periods = eh.build_periods(eh.parse_markers(MARKERS), _mapping(MAPPED))
+    path = tmp_path / "egghosts_locked.csv"
+    eh.write_locked(periods, path)
+    text = path.read_text(encoding="utf-8")
+    renamed = tmp_path / "renamed.csv"
+    renamed.write_text(text.replace("device_family", "family", 1), encoding="utf-8")
+    with pytest.raises(ValueError):
+        eh.read_locked(renamed)
+    stranger = tmp_path / "stranger.csv"
+    stranger.write_text(text.replace(",Mindsong,", ",Mindsongs,", 1), encoding="utf-8")
+    with pytest.raises(ValueError):
+        eh.read_locked(stranger)
+
+
 def test_a_mapping_file_with_a_stranger_family_a_repeated_row_or_no_basis_is_refused(
     tmp_path: Path,
 ) -> None:

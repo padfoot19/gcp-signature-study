@@ -6019,7 +6019,7 @@ commitments:
       weighted by 1/sqrt(its event's tiles), under the block null; a tile a test excludes takes
       its position out of its block. §9.4's power calibration and the joint false-positive rate
       are measured for each reading.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.alternatives.period_battery.resampled_group_statistics
       - gcpsig.alternatives.period_battery.run_period_stratified_test
@@ -6031,8 +6031,12 @@ commitments:
       - gcpsig.alternatives.stratified.compose_stratified
     exercised_by:
       - tests/alternatives/test_period_battery.py
-    wired_into: []
+      - tests/alternatives/test_battery_run_driver.py
+    wired_into:
+      - src/gcpsig/alternatives/battery_eval.py
     note: >
+      WIRED 2026-12-05 (the battery's archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner's decision of 2026-12-05, one battery)): where the Phase-3 record names the period rule as Test A's carrier, the run reads the rule's kept tiles and their five shadows (battery_run.period_accumulator, read_tile) and battery_eval.evaluate_period runs these readings on its carrying half, refusing period blocks that are not the record's events. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver's evaluation equals the shared battery's on windows built apart, at K's c and raised minimums, the record's half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the composer's overlay. The note below predates the runner.
+
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery's archive runner, which is not
       built on main. Checked: the period readings' only callers outside their module and tests
       are scripts/study1_period_battery_calibration.py (§9.4's calibration of these readings on
@@ -7380,7 +7384,7 @@ commitments:
       events; underpowered below that.
 
       '
-    status: implemented_unwired
+    status: implemented
     symbols:
     - gcpsig.alternatives.device_family.run_device_family_test
     - gcpsig.alternatives.device_family.family_contrasts
@@ -7395,8 +7399,14 @@ commitments:
     - tests/alternatives/test_device_family.py
     - tests/alternatives/test_stratified.py
     - tests/alternatives/test_egghosts.py
-    wired_into: []
-    note: 'RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
+    - tests/alternatives/test_battery_run_driver.py
+    - tests/alternatives/test_battery_eval.py
+    wired_into:
+    - src/gcpsig/alternatives/battery_eval.py
+    - scripts/study1_battery_run.py
+    note: 'WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): on the main set after K, §6.9.1 is read on Test A''s carrying reading at K''s minimums, each family from the locked egg-host file (egghosts.read_locked, family_of), at α and, under the fallback, α/4. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the locked egg-host file itself (built from configs/device_family_mapping.yaml, a DRAFT for the owner), and the composer''s §7.7 overlay, which reads the run''s record (s1-battery-attribution-rules). The note below predates the runner.
+
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
       not built on main, and on the locked egg-host file. Checked: run_device_family_test,
       restrict_to_family and write_device_family_verdict have no caller in src/ or scripts/
       outside their module and tests; family_contrasts and run_stratified_test (and through it
@@ -7435,7 +7445,7 @@ commitments:
       eggs; robustness at R in {50, 100, 200} km.
 
       '
-    status: implemented_unwired
+    status: implemented
     symbols:
     - gcpsig.alternatives.population_density.run_population_density_test
     - gcpsig.alternatives.population_density.egg_effects
@@ -7447,8 +7457,14 @@ commitments:
     - gcpsig.alternatives.population_density.write_population_density_verdict
     exercised_by:
     - tests/alternatives/test_population_density.py
-    wired_into: []
-    note: 'RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
+    - tests/alternatives/test_battery_run_driver.py
+    - tests/alternatives/test_battery_run.py
+    wired_into:
+    - src/gcpsig/alternatives/battery_eval.py
+    - scripts/study1_battery_run.py
+    note: 'WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): the driver refuses a raster that is not the frozen file (verify_raster) before the hold, reads each site''s log population at §6.9.2''s three radii through population_within (battery_run.log_population, a zero left out), and the shared battery runs run_population_density_test on the carrying reading''s site effects. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the locked egg-host file''s sites, and the composer''s overlay. The note below predates the runner.
+
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
       not built on main, and on the egg coordinates (data/auxiliary/egghosts_locked.csv, under
       data/, outside the repository by rule). Checked: egg_effects, egg_site_effects, ols_slope,
       verify_raster and write_population_density_verdict have no caller in src/ or scripts/
@@ -7491,7 +7507,7 @@ commitments:
       Cohen''s kappa reported.
 
       '
-    status: implemented_unwired
+    status: implemented
     symbols:
     - gcpsig.alternatives.event_category.run_event_category_test
     - gcpsig.alternatives.event_category.category_contrasts
@@ -7504,8 +7520,14 @@ commitments:
     exercised_by:
     - tests/alternatives/test_event_category.py
     - tests/alternatives/test_stratified.py
-    wired_into: []
-    note: 'RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
+    - tests/alternatives/test_battery_run_driver.py
+    - tests/alternatives/test_battery_run.py
+    wired_into:
+    - src/gcpsig/alternatives/battery_run.py
+    - scripts/study1_battery_run.py
+    note: 'WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): the driver reads the two raters'' returned sheets (read_coding_sheet), both or neither, and battery_run.locked_coding reconciles them (reconcile); neither only where K demoted §6.9.3 (every event then read unclassifiable, §6.9.3''s default), and a coding that leaves out an event of the carrying reading is refused. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the raters'' codings and κ (K''s surviving_tests carries the demotion), and the composer''s overlay. The note below predates the runner.
+
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
       not built on main, and on the two raters'' coding (data/auxiliary/event_category_locked.csv).
       Checked: run_event_category_test, reconcile, cohens_kappa and write_event_category_verdict
       have no caller in src/ or scripts/ outside their module and tests; category_contrasts and
@@ -7540,7 +7562,7 @@ commitments:
       CI.
 
       '
-    status: implemented_unwired
+    status: implemented
     symbols:
     - gcpsig.alternatives.timing_archive.run_timing_archive_test
     - gcpsig.alternatives.timing_archive.data_handling_feature
@@ -7551,8 +7573,13 @@ commitments:
     exercised_by:
     - tests/alternatives/test_timing_archive.py
     - tests/audit/test_permutation_floor_wiring.py
-    wired_into: []
-    note: 'RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
+    - tests/alternatives/test_battery_run_driver.py
+    - tests/alternatives/test_battery_run.py
+    wired_into:
+    - src/gcpsig/alternatives/battery_run.py
+    note: 'WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): on the central reading §6.9.4''s deciding p is production''s run_timing_archive_test''s joint_linear_p at B = 10,000 (battery_run.production_timing_p), on the run''s own stream; on the period reading, run_period_timing_test. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the composer''s overlay. The note below predates the runner.
+
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
       not built on main. Checked: run_timing_archive_test and write_timing_archive_verdict have no
       caller in src/ or scripts/ outside their module and tests (the §9.4 harness,
       scripts/study1_battery_calibration.py, computes the deciding joint-linear p from group sums
@@ -7627,6 +7654,8 @@ commitments:
     - tests/alternatives/test_attribution.py
     wired_into: []
     note: >
+      2026-12-05, STILL UNWIRED, ONE STEP CLOSER: the battery's archive runner for §6.9.1-§6.9.4 is built (scripts/study1_battery_run.py, gcpsig.alternatives.battery_run): it writes each primary test's verdict at α and, under the fallback, α/4 as attribution's Coordinate values, a demoted test with its reason and no verdict, beside battery_eval's own attribution on the carrying reading. What remains is the main-set outcome composer reading that record and applying §7.7's rules at the base outcome's level (per_test_alpha); attribute is still called on the archive only inside battery_eval, against STRONG_CONFIRMATION, which is the calibration's reading, not the base outcome. The note below predates the runner.
+
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery's archive runner (not built on
       main), and then on the main-set outcome composer to read its verdicts. Checked: attribute and
       BatteryVerdicts are called only by the §9.4 calibration scripts
@@ -7668,7 +7697,9 @@ commitments:
     exercised_by:
     - tests/alternatives/test_day_of_week.py
     wired_into: []
-    note: 'RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
+    note: '2026-12-05, STILL UNWIRED: the battery''s archive runner is built for §6.9.1-§6.9.4 (scripts/study1_battery_run.py) and records §6.9.5 as not run by this build, with the reason; §6.9.5''s run on Test A''s central windows is the runner''s next step. The note below predates the runner.
+
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
       not built on main, and then on the main-set outcome composer, whose ledger lists §6.9.5.
       Checked: run_day_of_week_analysis has no caller in src/ or scripts/ outside its module and
       tests; supervised/ledger.py names it only in a string table (the result type the ledger

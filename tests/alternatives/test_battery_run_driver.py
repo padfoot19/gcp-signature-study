@@ -1,0 +1,693 @@
+"""The battery's archive run through its driver (``scripts/study1_battery_run.py``).
+
+The archive is the supplementaries' pseudo-archive (Phase 5's, ``tests/network/test_phase5_run.py``):
+four eggs over six weeks of 2010, fourteen events in the hours three eggs report. The driver runs
+end to end on it once for each rule Test A may be carried by, a dry run, with production's
+``prepare_phase3`` run once (the slow step, about two minutes) and handed to the second run.
+
+Oracles, by part:
+
+- **What the run read**: the shared battery (:mod:`gcpsig.alternatives.battery_eval`) called here
+  directly, on windows built here from the same prepared matches and period blocks
+  (:func:`gcpsig.paths.window.build_window`, §4.2's unsynchronised eggs absent), at K's file's c and
+  minimums, the carrying half the Phase-3 record names, a log population computed here cell by
+  cell through ``population_within``, the raters' coding reconciled here, and seeds drawn here from
+  the root seed on the streams the record names. Equal as JSON: the driver adds nothing and drops
+  nothing. §6.9.4 on the central rule is production's ``run_timing_archive_test``.
+- **The record**: K's battery keys read from the file with plain ``yaml``; every input by the
+  sha256 of its bytes; the agreed entries against K's surviving tests (§6.9.2 demoted here).
+- **The guards**: each through the entry point, one change at a time, the rest unchanged, and
+  each refusal before what it must precede (the hold, or the record's writing).
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import importlib.util
+import json
+import math
+from collections.abc import Iterator
+from dataclasses import replace
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import rasterio
+import yaml
+from rasterio.transform import from_origin
+
+import gcpsig.alternatives.battery_eval as be
+import gcpsig.alternatives.battery_run as br
+import gcpsig.alternatives.egghosts as eh
+import gcpsig.alternatives.population_density as pd_
+import gcpsig.alternatives.timing_archive as ta
+from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
+from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.alternatives import period_battery as pb
+from gcpsig.alternatives.device_family import FAMILIES
+from gcpsig.alternatives.event_category import CATEGORIES, UNCLASSIFIABLE
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.synthetic import PseudoArchiveEmitter
+from gcpsig.eventset.index import build_archive_index
+from gcpsig.paths.window import build_window
+from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised.phase3 import record as rec
+from gcpsig.supervised.phase3.driver import PreparedPhase3
+from gcpsig.supervised.phase3.period import prepare_period_blocks
+from gcpsig.supervised.phase3.run import Phase3Config
+from tests.network.test_phase5_run import EVENTS, FIRST, LAST, _event, _WithExtremes
+from tests.supervised import main_set_records as recs
+from tests.test_registered import _document, _written
+
+REASON = "unit test of the battery's archive driver"
+_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "study1_battery_run.py"
+HOLD = {
+    "verdict": "/runs/p1/phase1_reproduction.json",
+    "sha256": "d" * 64,
+    "git_commit": "c" * 40,
+    "first_day": "2000-01-01",
+    "last_day": "2015-12-31",
+}
+CONFIG = Phase3Config(
+    c_phi=0.5,
+    effect_threshold=1e-3,
+    auc_floor=0.54,
+    period_floor_keep=4.5e-6,
+    period_floor_flip=7.4e-6,
+    period_auc_floor=0.52,
+    B=20,
+    exploratory_reason=REASON,
+)
+#: Each egg's family and site, the whole span.
+HOSTS = {
+    1: ("Orion", 10.5, 20.5),
+    2: ("Orion", 40.5, -70.5),
+    3: ("PEAR_portable", -30.5, 150.5),
+    4: ("Mindsong", 55.5, 12.5),
+}
+
+
+def _job() -> Any:
+    spec = importlib.util.spec_from_file_location("study1_battery_run", _SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class _ReachedError(Exception):
+    """The run passed every guard before its first archive read."""
+
+
+def _sheet(path: Path, coding: dict[int, str]) -> Path:
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(("event_id", "category"))
+        writer.writerows(sorted(coding.items()))
+    return path
+
+
+def _phase3_record(directory: Path, carrier: str, events: tuple[int, ...], registry: Path) -> Path:
+    body = recs.phase3_body(
+        config=CONFIG,
+        carrier=carrier,
+        period_half="flip",
+        period_events=events,
+        decision={"statistic": 2.5e-6},
+    )
+    body.update(
+        span={"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()},
+        synthetic_stand_in=True,
+        phase1_verdict=None,
+        registry={
+            "path": str(registry.resolve()),
+            "sha256": hashlib.sha256(registry.read_bytes()).hexdigest(),
+        },
+    )
+    path = directory / carrier / "phase3_record.json"
+    path.parent.mkdir(parents=True)
+    rec.write_phase3_record(body, path, config=CONFIG)
+    return path
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The archive and its registry, a dry Phase-3 record for each rule, and the frozen inputs."""
+    tmp = tmp_path_factory.mktemp("battery")
+    archive = tmp / "processed"
+    archive.mkdir()
+    offline = np.ones((86_400, 4), dtype=bool)
+    offline[3_600:18_000] = False
+    offline[:, 3] = False
+    PseudoArchiveEmitter(out_dir=archive, egg_ids=(1, 2, 3, 4), offline=offline).emit(
+        FIRST, LAST, _WithExtremes(), seed=11
+    )
+    registry = EventRegistry(events=tuple(_event(*e) for e in EVENTS))
+    index = build_archive_index(archive, FIRST, LAST)
+    blocks = prepare_period_blocks(
+        archive,
+        registry,
+        [i + 1 for i, _, _ in EVENTS],
+        index=index,
+        first_day=FIRST,
+        last_day=LAST,
+        tau=3,
+    )
+    registry_file = tmp / "registry.html"
+    registry_file.write_bytes(b"a planted registry")
+    events = tuple(blocks.event_ids)
+    periods = [
+        eh.Period(egg, family, None, None, lat, lon, row=egg, basis="planted")
+        for egg, (family, lat, lon) in HOSTS.items()
+    ]
+    egghosts = tmp / "egghosts_locked.csv"
+    eh.write_locked(periods, egghosts)
+    raster = tmp / "population.tif"
+    with rasterio.open(
+        raster,
+        "w",
+        driver="GTiff",
+        height=180,
+        width=360,
+        count=1,
+        dtype="float32",
+        crs="EPSG:4326",
+        transform=from_origin(-180.0, 90.0, 1.0, 1.0),
+        nodata=-9999.0,
+    ) as out:
+        out.write(np.arange(180 * 360, dtype=np.float32).reshape(180, 360) % 97 + 1.0, 1)
+    first = {e: CATEGORIES[e % 3] for e in range(1, 15)}
+    second = {**first, 2: CATEGORIES[0] if first[2] != CATEGORIES[0] else CATEGORIES[1]}
+    # K raises two minimums above the provisional ones, so a run reading any other is seen.
+    document = _document()
+    document["battery"]["minimums"]["eggs_per_family_per_event"] += 1
+    document["battery"]["minimums"]["events_per_category"] += 1
+    demoted = _document()
+    demoted["battery"]["surviving_tests"] = ["§6.9.1", "§6.9.4"]
+    return {
+        "tmp": tmp,
+        "archive": archive,
+        "registry": registry,
+        "registry_file": registry_file,
+        "blocks": blocks,
+        "periods": periods,
+        "egghosts": egghosts,
+        "raster": raster,
+        "first": _sheet(tmp / "first.csv", first),
+        "second": _sheet(tmp / "second.csv", second),
+        "coding": {**first, 2: UNCLASSIFIABLE},
+        "phase3": {
+            carrier: _phase3_record(tmp, carrier, events, registry_file)
+            for carrier in ("period", "central")
+        },
+        "registered": _written(document, tmp),
+        "registered_demoted": _written(demoted, tmp),
+    }
+
+
+def _argv(
+    world: dict[str, Any], out: Path, *kind: str, carrier: str = "period", **change: Any
+) -> list[str]:
+    values = {
+        "--processed": world["archive"],
+        "--registry": world["registry_file"],
+        "--registered": world["registered"],
+        "--phase3-record": world["phase3"][carrier],
+        "--egghosts": world["egghosts"],
+        "--raster": world["raster"],
+        "--coding-first": world["first"],
+        "--coding-second": world["second"],
+        "--first": FIRST.isoformat(),
+        "--last": LAST.isoformat(),
+        "--out": out,
+        **{f"--{k.replace('_', '-')}": v for k, v in change.items()},
+    }
+    argv = [x for k, v in values.items() if v is not None for x in (k, str(v))]
+    return [*argv, *(kind or ("--synthetic-stand-in",))]
+
+
+def _setup(mp: pytest.MonkeyPatch, module: Any, world: dict[str, Any]) -> None:
+    """This suite's Phase-3 configuration (K's B = 10,000 is too slow here), the planted registry,
+    and the planted raster accepted as the frozen one (every other input is read as in a run)."""
+    mp.setattr(Phase3Config, "from_registered", staticmethod(lambda values: CONFIG))
+    mp.setattr(module, "load_event_registry", lambda _: world["registry"])
+    mp.setattr(pd_, "verify_raster", lambda path: None)
+
+
+@pytest.fixture(scope="module")
+def e2e(world: dict[str, Any]) -> dict[str, Any]:
+    """The driver end to end on each rule, a dry run: what it prepared, and the records it wrote."""
+    module = _job()
+    seen: dict[str, Any] = {}
+    real = module.prepare_phase3
+
+    def prepare(*a: Any, **kw: Any) -> PreparedPhase3:
+        if "prepared" not in seen:
+            seen["prepared"] = real(*a, **kw)
+        return seen["prepared"]  # type: ignore[no-any-return]
+
+    eggs: list[int] = []
+    central, period = br.central_battery_data, br.period_accumulator
+
+    def central_seen(*a: Any, min_family_eggs: int) -> Any:
+        eggs.append(min_family_eggs)
+        return central(*a, min_family_eggs=min_family_eggs)
+
+    def period_seen(*a: Any, min_family_eggs: int) -> Any:
+        eggs.append(min_family_eggs)
+        return period(*a, min_family_eggs=min_family_eggs)
+
+    docs = {}
+    with pytest.MonkeyPatch.context() as mp:
+        _setup(mp, module, world)
+        mp.setattr(module, "prepare_phase3", prepare)
+        mp.setattr(br, "central_battery_data", central_seen)
+        mp.setattr(br, "period_accumulator", period_seen)
+        for carrier in ("period", "central"):
+            out = world["tmp"] / f"e2e-{carrier}"
+            assert module.main(_argv(world, out, carrier=carrier)) == 0
+            docs[carrier] = json.loads((out / br.RECORD_FILE).read_text(encoding="utf-8"))
+    return {**seen, "docs": docs, "eggs": eggs}
+
+
+# ----------------------------------------------------------------------------- what it read
+
+
+def _k(world: dict[str, Any]) -> dict[str, Any]:
+    return yaml.safe_load(Path(world["registered"]).read_text(encoding="utf-8"))  # type: ignore[no-any-return]
+
+
+def _seeds() -> tuple[int, int]:
+    boot, timing = (
+        int(np.random.SeedSequence(RNG_SEED, spawn_key=(s,)).generate_state(1)[0])
+        for s in (6_951, 6_952)
+    )
+    return boot, timing
+
+
+def _log_population(world: dict[str, Any]) -> dict[float, dict[Any, float]]:
+    out: dict[float, dict[Any, float]] = {}
+    with rasterio.open(world["raster"]) as dataset:
+        for radius in (50.0, 100.0, 200.0):
+            out[radius] = {}
+            for egg, (_, lat, lon) in HOSTS.items():
+                out[radius][(egg, lat, lon)] = math.log10(
+                    pd_.population_within(dataset, lat, lon, radius)
+                )
+    return out
+
+
+def _window(world: dict[str, Any], start: Any, seconds: int) -> Any:
+    return build_window(world["archive"], start, seconds, excluded_eggs=UNSYNCHRONISED_EGGS)
+
+
+def _as_json(value: Any) -> Any:
+    return json.loads(json.dumps(value, sort_keys=True))
+
+
+def _unattributed(evaluation: dict[str, Any]) -> dict[str, Any]:
+    """The evaluation as the record holds it: §7.7's rules read at the base outcome by the
+    composer, so not the calibration's strong-confirmation attribution."""
+    assert "attribution" in evaluation
+    return {k: v for k, v in evaluation.items() if k != "attribution"}
+
+
+class TestWhatTheRunRead:
+    def test_the_period_rule_s_battery_is_the_shared_one_on_its_blocks(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        k = _k(world)
+        mins = k["battery"]["minimums"]
+        family_of = eh.family_of(world["periods"])
+        acc = pb.PeriodAccumulator(site_of=eh.site_of(world["periods"]))
+        blocks = e2e["prepared"].period
+        assert tuple(blocks.event_ids) == tuple(world["blocks"].event_ids)
+        for event_id, starts, weeks, kept in zip(
+            blocks.event_ids, blocks.tile_starts, blocks.weeks, blocks.kept, strict=True
+        ):
+            positions = []
+            for i, start in enumerate(starts):
+                if not kept[i]:
+                    continue
+                at = [start, *(pr.moved(starts, w)[i] for w in weeks)]
+                positions.append(
+                    [
+                        pb.read_tile(
+                            _window(world, t, pr.TILE_SECONDS),
+                            family_of,
+                            tau=3,
+                            depth=5,
+                            families=FAMILIES,
+                            min_eggs=mins["eggs_per_family_per_event"],
+                        )
+                        for t in at
+                    ]
+                )
+            acc.add_block(event_id, positions)
+        boot, timing = _seeds()
+        want = be.evaluate_period(
+            acc,
+            coding=world["coding"],
+            log_population=_log_population(world),
+            c_phi=k["c_phi"],
+            boot_seed=boot,
+            timing_seed=timing,
+            half="flip",
+            depth=5,
+            n_boot=10_000,
+            b_timing=10_000,
+            minimums=mins,
+        )
+        doc = e2e["docs"]["period"]
+        assert doc["reading"] == {"carrier": "period", "carrying_half": "flip"}
+        assert doc["evaluation"] == _as_json(_unattributed(want))
+
+    def test_the_central_rule_s_battery_is_the_shared_one_on_its_matches(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        k = _k(world)
+        mins = k["battery"]["minimums"]
+        data = be.new_battery_data()
+        for planned, match in e2e["prepared"].headline_matched:
+            be.add_event(
+                data,
+                planned.event_id,
+                planned.t_start,
+                _window(world, planned.t_start, planned.duration_seconds),
+                [_window(world, s, match.duration_seconds) for s in match.baselines],
+                eh.family_of(world["periods"]),
+                tau=3,
+                depth=5,
+                min_family_eggs=mins["eggs_per_family_per_event"],
+            )
+        boot, timing = _seeds()
+        asked: list[int] = []
+
+        def timing_p(d: be.BatteryData) -> float:
+            asked.append(1)
+            result = ta.run_timing_archive_test(
+                d.artefact_events, d.artefact_baselines, B=10_000, seed=timing
+            )
+            return float(result.joint_linear_p)
+
+        want = be.evaluate_central(
+            data,
+            coding=world["coding"],
+            site_of=eh.site_of(world["periods"]),
+            log_population=_log_population(world),
+            c_phi=k["c_phi"],
+            boot_seed=boot,
+            timing_p=timing_p,
+            depth=5,
+            n_boot=10_000,
+            minimums=mins,
+        )
+        doc = e2e["docs"]["central"]
+        # Some window misses a trial, so §6.9.4's p is computed and the comparison binds on it.
+        assert asked == [1]
+        assert doc["reading"]["carrier"] == "central"
+        assert doc["evaluation"] == _as_json(_unattributed(want))
+
+
+# ---------------------------------------------------------------------------------- the record
+
+
+def test_each_rule_reads_families_at_k_s_eggs_a_family_an_event(
+    e2e: dict[str, Any], world: dict[str, Any]
+) -> None:
+    raised = _k(world)["battery"]["minimums"]["eggs_per_family_per_event"]
+    assert e2e["eggs"] == [raised, raised]
+
+
+class TestTheRecord:
+    def test_k_s_battery_values_are_echoed_as_the_file_holds_them(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        k = _k(world)
+        for doc in e2e["docs"].values():
+            assert doc["registered"] == {
+                "c_phi": k["c_phi"],
+                "minimums": k["battery"]["minimums"],
+                "surviving_tests": k["battery"]["surviving_tests"],
+                "fallback_adopted": k["battery"]["fallback_adopted"],
+                "joint_false_positive_rate": k["battery"]["joint_false_positive_rate"],
+            }
+
+    def test_every_input_is_named_by_the_sha256_of_its_bytes(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        def sha(path: Path) -> str:
+            return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+        for carrier, doc in e2e["docs"].items():
+            assert doc["phase3_record"] == {
+                "path": str(world["phase3"][carrier].resolve()),
+                "sha256": sha(world["phase3"][carrier]),
+                "carrier": carrier,
+                "carrying_half": "flip",
+            }
+            inputs = doc["inputs"]
+            assert inputs["egghosts"]["sha256"] == sha(world["egghosts"])
+            assert inputs["raster"]["sha256"] == sha(world["raster"])
+            assert inputs["coding"]["first"]["sha256"] == sha(world["first"])
+            assert inputs["coding"]["second"]["sha256"] == sha(world["second"])
+            assert doc["registry"]["sha256"] == sha(world["registry_file"])
+
+    def test_the_entries_read_k_s_surviving_tests_and_level(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        # K here: §6.9.1, §6.9.3 and §6.9.4 survive, no fallback.
+        for doc in e2e["docs"].values():
+            primary = doc["primary"]
+            assert primary["population_density"]["verdicts"] is None
+            assert "§9.4" in primary["population_density"]["demoted"]
+            for test in ("device_family", "event_category", "timing_archive"):
+                assert set(primary[test]["verdicts"]) == {"0.05"}
+                assert (
+                    primary[test]["verdicts"]["0.05"] == doc["evaluation"]["levels"]["0.05"][test]
+                )
+            assert primary["timing_archive"]["p"] == doc["evaluation"]["timing_p"]
+
+    def test_the_run_states_its_kind_its_seeds_and_what_it_did_not_read(
+        self, e2e: dict[str, Any]
+    ) -> None:
+        for doc in e2e["docs"].values():
+            assert (doc["synthetic_stand_in"], doc["phase1_verdict"]) == (True, None)
+            assert doc["span"] == {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()}
+            provenance = doc["provenance"]
+            assert provenance["streams"] == {"boot": 6_951, "timing": 6_952}
+            assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
+            assert set(doc["not_run"]) == {"§6.9.5", "§6.9.6", "§6.9.9"}
+            assert (doc["schema_version"], doc["control_id"]) == (1, br.CONTROL_ID)
+
+
+# --------------------------------------------------------------------- guards before reading
+
+
+@pytest.fixture
+def held(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any]) -> Iterator[Any]:
+    """The script with its first archive read raising :class:`_ReachedError`."""
+    module = _job()
+    _setup(monkeypatch, module, world)
+
+    def reached(*a: Any, **kw: Any) -> Any:
+        raise _ReachedError
+
+    monkeypatch.setattr(module, "load_event_registry", reached)
+    monkeypatch.setattr(module, "build_archive_index", reached)
+    monkeypatch.setattr(module, "prepare_phase3", reached)
+    yield module
+
+
+def _unheld(module: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    def unheld(*a: Any, **kw: Any) -> Any:
+        raise AssertionError("the hold was asked")
+
+    monkeypatch.setattr(module, "admit_archive_run", unheld)
+
+
+class TestTheGuardsBeforeTheArchive:
+    def test_the_unchanged_inputs_reach_the_archive(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        with pytest.raises(_ReachedError):
+            held.main(_argv(world, tmp_path / "out"))
+
+    def test_an_existing_record_is_refused_before_anything_is_read(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        out = tmp_path / "out"
+        out.mkdir()
+        (out / br.RECORD_FILE).write_text("{}", encoding="utf-8")
+
+        def unread(path: Path) -> Any:
+            raise AssertionError("the egg-host file was read")
+
+        monkeypatch.setattr(eh, "read_locked", unread)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, out))
+        assert refused.value.code not in (0, None, 3)
+
+    def test_a_raster_that_is_not_the_frozen_file_is_refused_before_the_hold(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.undo()
+        module = _job()
+        monkeypatch.setattr(Phase3Config, "from_registered", staticmethod(lambda values: CONFIG))
+        _unheld(module, monkeypatch)
+        with pytest.raises(SystemExit) as refused:
+            module.main(_argv(world, tmp_path / "out"))
+        assert refused.value.code not in (0, None, 3)
+
+    def test_an_egg_host_file_not_in_the_locked_columns_is_refused_before_the_hold(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        bad = tmp_path / "egghosts.csv"
+        text = Path(world["egghosts"]).read_text(encoding="utf-8")
+        bad.write_text(text.replace("device_family", "family", 1), encoding="utf-8")
+        _unheld(held, monkeypatch)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", egghosts=bad))
+        assert refused.value.code not in (0, None, 3)
+
+    def test_one_rater_without_the_other_is_refused_before_the_hold(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _unheld(held, monkeypatch)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", coding_second=None))
+        assert refused.value.code not in (0, None, 3)
+
+    def test_no_coding_is_refused_where_k_keeps_section_6_9_3(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _unheld(held, monkeypatch)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", coding_first=None, coding_second=None))
+        assert refused.value.code not in (0, None, 3)
+
+    def test_no_coding_reaches_the_archive_where_k_demoted_section_6_9_3(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        argv = _argv(
+            world,
+            tmp_path / "out",
+            coding_first=None,
+            coding_second=None,
+            registered=world["registered_demoted"],
+        )
+        with pytest.raises(_ReachedError):
+            held.main(argv)
+
+    def test_a_real_run_without_a_releasing_verdict_exits_3_before_the_phase3_record(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gcpsig.supervised import supplementaries_run as sr
+
+        def unread(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("the Phase-3 record was read before the hold")
+
+        monkeypatch.setattr(sr, "read_carrying_reading", unread)
+        monkeypatch.setattr(held, "start_state", lambda _driver: "c" * 40)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", "--real"))
+        assert refused.value.code == held.ORDER_REFUSED == 3
+
+    def test_a_real_run_from_a_dirty_tree_is_refused_before_the_hold(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def dirty(_driver: Path) -> str:
+            raise RuntimeError("src/ is dirty")
+
+        monkeypatch.setattr(held, "start_state", dirty)
+        _unheld(held, monkeypatch)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", "--real", phase1_verdict="v"))
+        assert refused.value.code not in (0, None, 3)
+
+
+# ----------------------------------------------------------------------- guards after reading
+
+
+@pytest.fixture
+def prepared_once(
+    e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> Any:
+    """The script with the end-to-end run's prepare standing in for its own."""
+    module = _job()
+    _setup(monkeypatch, module, world)
+    monkeypatch.setattr(module, "prepare_phase3", lambda *a, **kw: e2e["prepared"])
+    return module
+
+
+class TestTheGuardsAfterTheArchive:
+    def test_period_blocks_that_are_not_the_phase3_record_s_events_are_refused(
+        self,
+        prepared_once: Any,
+        e2e: dict[str, Any],
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        prepared = e2e["prepared"]
+        moved = replace(
+            prepared, period=replace(prepared.period, event_ids=prepared.period.event_ids[::-1])
+        )
+        monkeypatch.setattr(prepared_once, "prepare_phase3", lambda *a, **kw: moved)
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(_argv(world, tmp_path / "out"))
+        assert refused.value.code not in (0, None, 3)
+        assert not (tmp_path / "out" / br.RECORD_FILE).exists()
+
+    def test_a_coding_that_leaves_out_an_event_of_the_reading_is_refused(
+        self, prepared_once: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        coding = {e: CATEGORIES[e % 3] for e in range(1, 15)}
+        del coding[world["blocks"].event_ids[0]]
+        first, second = _sheet(tmp_path / "a.csv", coding), _sheet(tmp_path / "b.csv", coding)
+        argv = _argv(world, tmp_path / "out", coding_first=first, coding_second=second)
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(argv)
+        assert refused.value.code not in (0, None, 3)
+        assert not (tmp_path / "out" / br.RECORD_FILE).exists()
+
+    def test_a_real_run_whose_tree_moved_writes_no_record(
+        self,
+        prepared_once: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from gcpsig.supervised import supplementaries_run as sr
+
+        def moved(commit: str, driver: Path) -> None:
+            raise RuntimeError("src/ moved")
+
+        doc = json.loads(world["phase3"]["period"].read_text(encoding="utf-8"))
+        monkeypatch.setattr(prepared_once, "start_state", lambda _driver: "c" * 40)
+        monkeypatch.setattr(prepared_once, "admit_archive_run", lambda *a, **kw: dict(HOLD))
+        monkeypatch.setattr(
+            sr,
+            "read_carrying_reading",
+            lambda *a, **kw: sr.CarryingReading(
+                carrier="period",
+                carrying_half="flip",
+                period_event_ids=tuple(doc["period_rule"]["event_ids"]),
+                statistic=2.5e-6,
+                path=str(world["phase3"]["period"]),
+                sha256="e" * 64,
+            ),
+        )
+        monkeypatch.setattr(prepared_once, "unmoved", moved)
+        argv = _argv(world, tmp_path / "out", "--real", phase1_verdict="v")
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(argv)
+        assert refused.value.code not in (0, None, 3)
+        assert not (tmp_path / "out" / br.RECORD_FILE).exists()
+
+
+def test_the_dates_are_the_pseudo_archive_s() -> None:
+    assert (FIRST, LAST) == (date(2010, 1, 4), date(2010, 2, 14))

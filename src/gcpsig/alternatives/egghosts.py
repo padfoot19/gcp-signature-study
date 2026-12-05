@@ -420,3 +420,49 @@ def write_locked(periods: Iterable[Period], path: Path) -> None:
                     p.basis,
                 )
             )
+
+
+def read_locked(path: Path) -> list[Period]:
+    """Read the locked file :func:`write_locked` wrote: its periods, in its rows' order.
+
+    Raises
+    ------
+    ValueError
+        If the header is not :data:`LOCKED_COLUMNS`, a family is not one a period may carry
+        (:data:`PERIOD_FAMILIES`), or a field does not parse as :func:`write_locked` writes it.
+    """
+
+    def instant(text: str) -> datetime | None:
+        return (
+            None
+            if text == ""
+            else datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+        )
+
+    def degrees(text: str) -> float | None:
+        return None if text == "" else float(text)
+
+    with path.open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.reader(handle))
+    if not rows or tuple(rows[0]) != LOCKED_COLUMNS:
+        raise ValueError(f"{path} does not begin with the locked file's columns {LOCKED_COLUMNS}")
+    periods = []
+    for n, row in enumerate(rows[1:], start=2):
+        if len(row) != len(LOCKED_COLUMNS):
+            raise ValueError(f"{path} line {n} has {len(row)} fields, not {len(LOCKED_COLUMNS)}")
+        egg, family, start, end, latitude, longitude, source, basis = row
+        if family not in PERIOD_FAMILIES:
+            raise ValueError(f"{path} line {n}: {family!r} is not a family a period may carry")
+        periods.append(
+            Period(
+                egg_id=int(egg),
+                family=family,
+                valid_from=instant(start),
+                valid_to=instant(end),
+                latitude=degrees(latitude),
+                longitude=degrees(longitude),
+                row=int(source),
+                basis=basis,
+            )
+        )
+    return periods
