@@ -297,7 +297,8 @@ def phase3_record_failures(
     - its **configuration**: K's registered values, as this run reads them, compared exactly, and
       its provenance's exploratory reason the configuration's;
     - a real run's **import manifest** is clean;
-    - its **carrying rule** and the period rule's **carrying half** name a rule and a half.
+    - its **carrying rule** and the period rule's **carrying half** name a rule and a half, its
+      carrying statistic is a number and the period rule's events are event ids (:func:`_carrying`).
 
     The period rule's events are checked against the blocks rebuilt here once they are built
     (:func:`per_event_reading`).
@@ -338,6 +339,24 @@ def phase3_record_failures(
 
 
 def _carrying(doc: Mapping[str, Any], *, path: str, sha256: str) -> CarryingReading:
+    """Return C1's carrying reading as the Phase-3 record states it.
+
+    The statistic is a number and each period event an event id, a count
+    (:func:`gcpsig.supervised.main_set_outcome._count`), as the composer reads them: ``int()``
+    would read ``"101"``, ``True`` and ``101.0`` as event ids.
+
+    Raises
+    ------
+    KeyError
+        If a field is missing.
+    TypeError
+        If the statistic is not a number.
+    ValueError
+        If the rule or the half is neither of its two, or a period event is not an event id.
+    """
+    # The composer's reading, imported here: the composer imports this module.
+    from gcpsig.supervised.main_set_outcome import _count
+
     decision, rule = doc["test_a_decision"], doc["period_rule"]
     carrier, half = decision["carrier"], rule["carrying_half"]
     if carrier not in ("central", "period"):
@@ -347,7 +366,7 @@ def _carrying(doc: Mapping[str, Any], *, path: str, sha256: str) -> CarryingRead
     statistic = decision["statistic"]
     if isinstance(statistic, bool) or not isinstance(statistic, (int, float)):
         raise TypeError(f"the carrying reading's statistic {statistic!r} is not a number")
-    events = [int(e) for e in rule["event_ids"]]
+    events = [_count(e) for e in rule["event_ids"]]
     return CarryingReading(
         carrier=cast(Rule, carrier),
         carrying_half=cast(Half, half),
@@ -429,7 +448,7 @@ def phase5_record_failures(
       exploratory reason among them;
     - a real run's **import manifest** is clean;
     - its primary **carrier** is central, period or none, and its events and period-rule events
-      are lists of event ids.
+      are lists of event ids (:func:`_phase5_carrier`).
 
     Its events and period-rule events are checked against Phase 5's matches and the blocks
     rebuilt here once they are built (:func:`lagged_correlation`).
@@ -465,6 +484,23 @@ def phase5_record_failures(
 
 
 def _phase5_carrier(doc: Mapping[str, Any], *, path: str, sha256: str) -> Phase5Carrier:
+    """Return A1's reading of the Phase-5 record: its primary carrier, its events, its period events.
+
+    Each event is an event id, a count (:func:`gcpsig.supervised.main_set_outcome._count`), as the
+    composer reads the record's period events: ``int()`` would read ``"101"``, ``True`` and
+    ``101.0`` as event ids.
+
+    Raises
+    ------
+    KeyError
+        If a field is missing.
+    TypeError
+        If the primary reading is not an object.
+    ValueError
+        If the carrier is neither rule nor none, or an event is not an event id.
+    """
+    from gcpsig.supervised.main_set_outcome import _count
+
     reading = doc["primary"]["reading"]
     if not isinstance(reading, dict):
         raise TypeError(f"the primary reading {reading!r} is not an object")
@@ -473,8 +509,8 @@ def _phase5_carrier(doc: Mapping[str, Any], *, path: str, sha256: str) -> Phase5
         raise ValueError(f"the carrying reading {carrier!r} is neither central nor period")
     return Phase5Carrier(
         carrier=cast("Rule | None", carrier),
-        event_ids=tuple(int(e) for e in doc["events"]),
-        period_event_ids=tuple(int(e) for e in doc["period_events"]),
+        event_ids=tuple(_count(e) for e in doc["events"]),
+        period_event_ids=tuple(_count(e) for e in doc["period_events"]),
         path=path,
         sha256=sha256,
     )

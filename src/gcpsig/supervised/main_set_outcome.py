@@ -620,9 +620,10 @@ def _recorded_number(value: object, where: str) -> float:
 
     Read for §7.6's block (:func:`_locus_profile`, :func:`_levels`), the τ_s = 15 rung's scalars
     (:func:`_tau_rung`), the carrying rule's lag excesses and Test A's decision
-    (:func:`_parse_phase3`): ``float()`` would read ``"0.25"`` and ``True`` as numbers. A
-    non-finite value is returned, not refused: :func:`locus_profile_failures` names it in §7.6's
-    block.
+    (:func:`_parse_phase3`), §6.1's grid (:func:`_grid`), Test D's curves (:func:`_test_d_central`,
+    :func:`_test_d_period`), and Phase 5's recorded zone and its reading's p (:func:`_zone_of_arm`):
+    ``float()`` would read ``"0.25"`` and ``True`` as numbers. A non-finite value is returned, not
+    refused: :func:`locus_profile_failures` names it in §7.6's block.
 
     Raises
     ------
@@ -634,19 +635,60 @@ def _recorded_number(value: object, where: str) -> float:
     return float(value)
 
 
+def _recorded_key(key: object, where: str) -> int:
+    """Return a level or lag the record keys an object by: a count, spelled as JSON spells one.
+
+    A JSON object's keys are text, so the writer's ``1`` reads back ``"1"``. ``int()`` would also
+    read ``"01"``, ``" 1"`` and ``"+1"`` as 1, and two keys read as one level would leave one value
+    silently dropped; only the spelling ``str(n)`` of a count is read.
+
+    Raises
+    ------
+    ValueError
+        If ``key`` is not the decimal spelling of a non-negative ``int``.
+    """
+    try:
+        level = int(str(key))
+    except ValueError:
+        level = -1
+    if not isinstance(key, str) or level < 0 or str(level) != key:
+        raise ValueError(f"{where} key {key!r} is not a count")
+    return level
+
+
+def _recorded_matrix(value: object, where: str) -> npt.NDArray[np.float64]:
+    """Return a matrix the record states as rows of numbers (:func:`_recorded_number`).
+
+    ``np.asarray(..., dtype=np.float64)`` would read ``"0.25"`` and ``True`` as numbers, as
+    ``float()`` does.
+
+    Raises
+    ------
+    ValueError
+        If ``value`` is not a list of equally long lists of numbers.
+    """
+    if not isinstance(value, list) or not all(isinstance(row, list) for row in value):
+        raise ValueError(f"{where} {value!r} is not rows of numbers")
+    rows = [[_recorded_number(x, where) for x in row] for row in value]
+    if len({len(row) for row in rows}) > 1:
+        raise ValueError(f"{where} has rows of {sorted({len(row) for row in rows})} entries")
+    return np.asarray(rows, dtype=np.float64)
+
+
 def _levels(block: Mapping[str, Any], key: str) -> dict[int, float]:
     """Return a per-level field of a recorded Test B block, keyed by level 1 … 5.
 
     Raises
     ------
     ValueError
-        If the field is not an object, a value is not a number (:func:`_recorded_number`), or its
-        levels are not 1 … 5 (the depth §7.6 and §7.8-A6 read).
+        If the field is not an object, a value is not a number (:func:`_recorded_number`) or a key
+        not a level (:func:`_recorded_key`), or its levels are not 1 … 5 (the depth §7.6 and
+        §7.8-A6 read).
     """
     raw = block[key]
     if not isinstance(raw, Mapping):
         raise ValueError(f"{key} {raw!r} is not an object keyed by level")
-    levels = {int(k): _recorded_number(v, f"{key}[{k}]") for k, v in raw.items()}
+    levels = {_recorded_key(k, key): _recorded_number(v, f"{key}[{k}]") for k, v in raw.items()}
     if sorted(levels) != list(range(1, LEVEL_LOCUS_DEPTH + 1)):
         raise ValueError(f"{key} holds levels {sorted(levels)}, not 1 … {LEVEL_LOCUS_DEPTH}")
     return levels
@@ -678,14 +720,18 @@ def _grid(cells: Sequence[Mapping[str, Any]]) -> dict[tuple[int, int, str], Grid
     Raises
     ------
     ValueError
-        If it does not hold §6.1's 24 combinations, each once.
+        If it does not hold §6.1's 24 combinations, each once; if a cell's T or depth is not a
+        count (:func:`_count`), or its MMD² or p not a number (:func:`_recorded_number`).
     """
     grid: dict[tuple[int, int, str], GridCell] = {}
     for cell in cells:
-        key = (int(cell["T_seconds"]), int(cell["depth"]), str(cell["kernel"]))
+        key = (_count(cell["T_seconds"]), _count(cell["depth"]), str(cell["kernel"]))
         if key in grid:
             raise ValueError(f"Test A's grid holds {key} twice")
-        grid[key] = GridCell(float(cell["mmd_squared"]), float(cell["p_value"]))
+        grid[key] = GridCell(
+            _recorded_number(cell["mmd_squared"], f"Test A's cell {key} mmd_squared"),
+            _recorded_number(cell["p_value"], f"Test A's cell {key} p_value"),
+        )
     if set(grid) != GRID_CELLS:
         raise ValueError(
             f"Test A's grid holds {len(grid)} combinations, not §6.1's {len(GRID_CELLS)}: missing "
@@ -744,7 +790,8 @@ def _test_d_central(block: Mapping[str, Any]) -> dict[str, PerturbationReading]:
     Raises
     ------
     ValueError
-        If the curve does not hold the unperturbed row and each of §6.4's twelve, each once.
+        If the curve does not hold the unperturbed row and each of §6.4's twelve, each once, or a
+        perturbation's MMD² or p is not a number (:func:`_recorded_number`).
     """
     curve = block["curve"]
     labels = [str(row["perturbation"]) for row in curve]
@@ -756,7 +803,9 @@ def _test_d_central(block: Mapping[str, Any]) -> dict[str, PerturbationReading]:
         )
     return {
         str(row["perturbation"]): PerturbationReading(
-            float(row["mmd_squared"]), float(row["p_value"]), None
+            _recorded_number(row["mmd_squared"], f"Test D's {row['perturbation']} mmd_squared"),
+            _recorded_number(row["p_value"], f"Test D's {row['perturbation']} p_value"),
+            None,
         )
         for row in curve
         if row["perturbation"] != TEST_D_UNPERTURBED
@@ -769,7 +818,9 @@ def _test_d_period(rule: Mapping[str, Any]) -> dict[str, PerturbationReading]:
     Raises
     ------
     ValueError
-        If it does not hold §6.4's twelve where the rule has events, or holds any where it has none.
+        If it does not hold §6.4's twelve where the rule has events, or holds any where it has none;
+        if a move's pair p is not a number (:func:`_recorded_number`) or its blocks not a count
+        (:func:`_count`).
     """
     moves = rule["test_d"]
     expected = set(PERTURBATION_LABELS) if rule["events"] else set()
@@ -779,7 +830,11 @@ def _test_d_period(rule: Mapping[str, Any]) -> dict[str, PerturbationReading]:
             "§6.4's twelve perturbations where the rule has events and none where it has none"
         )
     return {
-        str(label): PerturbationReading(None, float(move["p_pair"]), _count(move["n_blocks"]))
+        str(label): PerturbationReading(
+            None,
+            _recorded_number(move["p_pair"], f"the period rule's Test D {label} p_pair"),
+            _count(move["n_blocks"]),
+        )
         for label, move in moves.items()
     }
 
@@ -884,7 +939,9 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
     """Parse the record's fields the report reads; any field missing or malformed raises.
 
     Its numbers are numbers: the lag excesses and Test A's decision by :func:`_recorded_number`,
-    the period rule's events by :func:`_count`, neither reading text or a ``bool`` as one.
+    the lags they are keyed by by :func:`_recorded_key`, their covariance by
+    :func:`_recorded_matrix`, and the period rule's events by :func:`_count`, none reading text or
+    a ``bool`` as one.
     """
     zones = doc["zones"]
     test_a, test_b, test_c = Zone(zones["A"]), Zone(zones["B"]), Zone(zones["C"])
@@ -894,9 +951,10 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
         raise ValueError(f"window_robust {window_robust!r} is not a bool")
     carrying = doc["test_b_carrying_locus"]
     lag_excess = {
-        int(k): _recorded_number(v, f"lag_excess[{k}]") for k, v in carrying["lag_excess"].items()
+        _recorded_key(k, "lag_excess"): _recorded_number(v, f"lag_excess[{k}]")
+        for k, v in carrying["lag_excess"].items()
     }
-    covariance = np.asarray(carrying["lag_excess_covariance"], dtype=np.float64)
+    covariance = _recorded_matrix(carrying["lag_excess_covariance"], "lag_excess_covariance")
     rule = doc["period_rule"]
     event_ids = tuple(_count(e) for e in rule["event_ids"])
     if len(event_ids) != rule["events"]:
@@ -1489,42 +1547,76 @@ def phase5_exploratory(
 
 
 def _phase5_arm(arm: Mapping[str, Any]) -> Phase5ArmReading:
+    """Return one arm's carrying reading as §8's table reads it.
+
+    Its p and statistic are finite numbers (:func:`_number`), and the counts of the rule that
+    carries are counts (:func:`_count`): ``int()`` would read ``"40"``, ``True`` and ``40.0`` as
+    40, and a period count of ``"8"`` times five shadows as ``"88888"``.
+
+    Raises
+    ------
+    ValueError
+        If the p or statistic is not a finite number, the carrier is neither rule, or a count it
+        reads is not a count.
+    """
     reading = arm["reading"]
     carrier = reading["carrier"]
     p, statistic = _number(reading["p"]), _number(reading["statistic"])
     if p is None or statistic is None:
         raise ValueError("the reading's p or statistic is not a number")
     if carrier == "central":
-        counts = (arm["central"]["n_events"], arm["central"]["n_baselines"])
+        counts = (_count(arm["central"]["n_events"]), _count(arm["central"]["n_baselines"]))
     elif carrier == "period":
-        blocks = arm["period"]["n_blocks"]
+        blocks = _count(arm["period"]["n_blocks"])
         counts = (blocks, blocks * N_SHADOWS)
     else:
         raise ValueError(f"the carrier {carrier!r} is neither rule")
-    return Phase5ArmReading(p, statistic, carrier, int(counts[0]), int(counts[1]))
+    return Phase5ArmReading(p, statistic, carrier, counts[0], counts[1])
 
 
 def _zone_of_arm(arm: Mapping[str, Any]) -> Phase5Reading:
     """Return the recorded zone, checked by its constructor and against §7.4's reading of the arm.
 
+    The recorded zone's numbers, the reading's p and, where it is read, its interval are numbers
+    (:func:`_recorded_number`; the floor ``None`` where §6.7's does not exist): a bare read would
+    take ``"0.3"`` for 0.3 and ``True`` for 1, and a recorded ``True`` compares equal to a statistic
+    of 1.0. The reading's statistic and floor are refused as numbers by
+    :func:`~gcpsig.supervised.outcome.read_phase5`.
+
     Raises
     ------
     ValueError
         If the recorded zone is not the one :func:`gcpsig.supervised.outcome.read_phase5` gives
-        the carrying reading, its interval read only at ``p ≥ 0.20`` as the driver reads it.
+        the carrying reading, its interval read only at ``p ≥ 0.20`` as the driver reads it, or a
+        number it reads is not one.
+    TypeError
+        If the reading's statistic or floor is not a number (:func:`~gcpsig.supervised.outcome.
+        read_phase5`).
     """
     zone = arm["zone"]
+    floor = zone["effect_floor"]
     recorded = Phase5Reading(
         zone=None if zone["zone"] is None else Zone(zone["zone"]),
-        p_value=zone["p_value"],
-        joint_mmd2=zone["joint_mmd2"],
-        effect_floor=zone["effect_floor"],
+        p_value=_recorded_number(zone["p_value"], "the recorded zone's p_value"),
+        joint_mmd2=_recorded_number(zone["joint_mmd2"], "the recorded zone's joint_mmd2"),
+        effect_floor=(
+            None if floor is None else _recorded_number(floor, "the recorded zone's effect_floor")
+        ),
         resolution=Phase5Resolution(zone["resolution"]),
     )
     reading = arm["reading"]
-    p = float(reading["p"])
+    p = _recorded_number(reading["p"], "the reading's p")
     interval = reading["interval"]
-    excludes = interval_above_zero((interval[0], interval[1])) if p >= INTERVAL_P else False
+    excludes = (
+        interval_above_zero(
+            (
+                _recorded_number(interval[0], "the reading's interval"),
+                _recorded_number(interval[1], "the reading's interval"),
+            )
+        )
+        if p >= INTERVAL_P
+        else False
+    )
     again = read_phase5(
         p, reading["statistic"], effect_floor=reading["floor"], effect_ci_excludes_null=excludes
     )
@@ -1543,7 +1635,10 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
     - its **span** is the main set, and its **registry** the pinned snapshot, as Phase 3's;
     - its primary **zone** is §7.4's reading of its carrying reading, against the registered floor
       of the rule that carries;
-    - its **D² and 1/IPR**, where it carries them, are as :func:`phase5_exploratory` reads them.
+    - its **D² and 1/IPR**, where it carries them, are as :func:`phase5_exploratory` reads them;
+    - each of **§8's arms** reads as the primary does (:func:`_zone_of_arm`, :func:`_phase5_arm`),
+      and its **period events** are event ids (:func:`_count`): their numbers numbers and their
+      counts counts, so the report's read of them cannot refuse a record this passed.
     """
     failures = _real_run_failures(doc, "the Phase-5 record")
     provenance = doc.get("provenance")
@@ -1565,6 +1660,16 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
         failures.append(
             f"the carrying {reading.carrier} reading is read against {floor!r}, not the registered "
             f"floor {registered_floor!r}"
+        )
+    try:
+        for arm in doc["arms"].values():
+            _zone_of_arm(arm)
+            _phase5_arm(arm)
+        for event in doc["period_events"]:
+            _count(event)
+    except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
+        failures.append(
+            f"the Phase-5 record's arms or period events cannot be read: {unreadable!r}"
         )
     return failures
 
@@ -1593,7 +1698,7 @@ def read_phase5_record(doc: Mapping[str, Any], *, config: Phase5Config) -> Phase
             primary=_phase5_arm(doc["primary"]),
             arms=arms,
             arms_not_run={str(k): str(v) for k, v in doc["not_run"].items()},
-            period_event_ids=tuple(int(e) for e in doc["period_events"]),
+            period_event_ids=tuple(_count(e) for e in doc["period_events"]),
             ledger_values=ledger_values,
             arms_exploratory=arms_exploratory,
             d2_pairs_left_out=_d2_pairs_left_out(doc),

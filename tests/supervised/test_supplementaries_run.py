@@ -734,6 +734,102 @@ class TestThePhase5RecordIsThisRuns:
         assert refused.value.code not in (0, None, 3)
 
 
+def _first_of(key: str, spell: Callable[[Any], Any]) -> Callable[[dict[str, Any]], Any]:
+    """Re-spell the first event id of the list at ``key`` (dotted) as ``spell`` writes it."""
+
+    def change(doc: dict[str, Any]) -> None:
+        *path, last = key.split(".")
+        events = doc
+        for part in path:
+            events = events[part]
+        events[last][0] = spell(events[last][0])
+
+    return change
+
+
+#: One change each to a record the run reads, every one an event id spelled as ``int()`` reads it
+#: back, the very id: text, a float or ``True``. Each is a count to the composer
+#: (:func:`gcpsig.supervised.main_set_outcome._count`), and to this run since 2026-12-06 (agent
+#: 11's finding: ``_carrying`` and ``_phase5_carrier`` read them by ``int()``).
+_EVENT_ID_ONE_CHANGE: dict[str, tuple[str, Callable[[dict[str, Any]], Any]]] = {
+    "a_phase3_period_event_as_text": ("phase3", _first_of("period_rule.event_ids", repr)),
+    "a_phase3_period_event_as_a_float": ("phase3", _first_of("period_rule.event_ids", float)),
+    "a_phase3_period_event_as_a_bool": ("phase3", _first_of("period_rule.event_ids", bool)),
+    "a_phase5_event_as_text": ("phase5", _first_of("events", repr)),
+    "a_phase5_event_as_a_float": ("phase5", _first_of("events", float)),
+    "a_phase5_period_event_as_text": ("phase5", _first_of("period_events", repr)),
+    "a_phase5_period_event_as_a_bool": ("phase5", _first_of("period_events", bool)),
+}
+
+
+def _dry_identity(world: dict[str, Any]) -> dict[str, Any]:
+    """What a dry run on this suite's archive admits a record on (the driver's own reading)."""
+    return {
+        "synthetic_stand_in": True,
+        "phase1_verdict": None,
+        "span": {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()},
+        "registry_sha256": hashlib.sha256(world["registry_file"].read_bytes()).hexdigest(),
+    }
+
+
+def _record_failures(world: dict[str, Any], source: str, doc: dict[str, Any]) -> list[str]:
+    if source == "phase3":
+        return sr.phase3_record_failures(doc, **_dry_identity(world), config=CONFIG)
+    return sr.phase5_record_failures(doc, **_dry_identity(world), config=CONFIG5)
+
+
+class TestEventIdsAreCounts:
+    """An event id the run reads from either record is a count, as the composer reads it.
+
+    Oracle: the composer's reading of the same ids (``_count``), and the records the drivers wrote,
+    which carry ints. Each change is one only the parse can see: the text, the float and ``True``
+    read back by ``int()`` as an id, which no audit before the archive compares with anything."""
+
+    @pytest.mark.parametrize("source", ["phase3", "phase5"])
+    def test_the_unchanged_dry_records_have_no_failure(
+        self, world: dict[str, Any], source: str
+    ) -> None:
+        doc = json.loads(world[source].read_text(encoding="utf-8"))
+        assert _record_failures(world, source, doc) == []
+
+    @pytest.mark.parametrize("name", sorted(_EVENT_ID_ONE_CHANGE))
+    def test_one_change_is_one_failure_and_its_reader_refuses_it(
+        self, world: dict[str, Any], name: str
+    ) -> None:
+        source, change = _EVENT_ID_ONE_CHANGE[name]
+        doc = json.loads(world[source].read_text(encoding="utf-8"))
+        change(doc)
+        failures = _record_failures(world, source, doc)
+        assert len(failures) == 1, failures
+        path = _record(world, change, "ids-" + name, source)
+        if source == "phase3":
+            with pytest.raises(sr.Phase3RecordRefused):
+                sr.read_carrying_reading(path, **_dry_identity(world), config=CONFIG)
+        else:
+            with pytest.raises(sr.Phase5RecordRefused):
+                sr.read_phase5_carrier(path, **_dry_identity(world), config=CONFIG5)
+
+    @pytest.mark.parametrize(
+        "name", ["a_phase3_period_event_as_text", "a_phase5_period_event_as_a_bool"]
+    )
+    def test_the_driver_refuses_it_before_reading_writing_nothing(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, name: str
+    ) -> None:
+        """Through ``scripts/study1_supplementaries_run.py``: refused before the first archive read
+        (whose stub would raise), not as the hold, and no record written. Mirror: the unchanged
+        dry records reach the archive (``TestThePhase3RecordIsThisRuns``)."""
+        source, change = _EVENT_ID_ONE_CHANGE[name]
+        variant = _record(world, change, "driver-" + name, source)
+        out = tmp_path / "out"
+        with pytest.raises(SystemExit) as refused:
+            if source == "phase3":
+                held.main(_argv(world, out, phase3=variant))
+            else:
+                held.main(_argv(world, out, phase5=variant))
+        assert refused.value.code not in (0, None, 3)
+        assert not out.exists()
+
+
 class TestTheHoldAndTheTree:
     """§11's hold (amendment 2026-11-29, eighth entry) and the run's own commit, at the entry."""
 

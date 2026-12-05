@@ -1955,6 +1955,18 @@ def _first_period_event(d: dict[str, Any], spell: Callable[[int], Any]) -> None:
     events[0] = spell(events[0])
 
 
+def _respell_key(block: dict[str, Any], spell: Callable[[str], str]) -> None:
+    """Re-key ``block``'s smallest key as ``spell`` writes it: ``"01"`` or ``"+1"`` for ``"1"``,
+    which ``int()`` reads back as the same level or lag, its value kept."""
+    key = min(block)
+    block[spell(key)] = block.pop(key)
+
+
+def _first_entry_as_text(rows: list[list[Any]]) -> None:
+    """Spell a matrix's first entry as the text ``np.asarray(..., float64)`` reads back exactly."""
+    rows[0][0] = repr(rows[0][0])
+
+
 #: One change each to the Phase-3 record, every one a single audit's.
 _PHASE3_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_dry_run": lambda d: d.update(synthetic_stand_in=True),
@@ -2024,6 +2036,31 @@ _PHASE3_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_period_event_as_a_float": lambda d: _first_period_event(d, float),
     # True, which int() reads as 1: no audit of the record compares the events with anything.
     "a_period_event_as_a_bool": lambda d: _first_period_event(d, lambda _event: True),
+    # The numbers agent 11 found still read by float() and int() (2026-12-06), and the keys and the
+    # matrix read the same way: §6.1's grid (its first cell, not the headline, whose p §8's audit
+    # reads), Test D's two curves (perturbations the criterion does not read), the lags and levels
+    # Test B's fields are keyed by, and the lags' covariance. Each is spelled as text, a float or a
+    # key that reads back as the record's own value, so only the parse can see it.
+    "a_grid_cell_mmd_as_text": lambda d: _as_text(d["test_a_grid"][0], "mmd_squared"),
+    "a_grid_cell_p_as_text": lambda d: _as_text(d["test_a_grid"][0], "p_value"),
+    "a_grid_cell_t_as_a_float": lambda d: d["test_a_grid"][0].update(
+        T_seconds=float(d["test_a_grid"][0]["T_seconds"])
+    ),
+    "a_grid_cell_depth_as_text": lambda d: _as_text(d["test_a_grid"][0], "depth"),
+    "a_curve_mmd_as_text": lambda d: _as_text(_curve_point(d, "start-1800s"), "mmd_squared"),
+    "a_curve_p_as_text": lambda d: _as_text(_curve_point(d, "start+1800s"), "p_value"),
+    "a_period_move_p_as_text": lambda d: _as_text(
+        d["period_rule"]["test_d"]["start-900s"], "p_pair"
+    ),
+    "a_lag_key_spelled_with_a_zero": lambda d: _respell_key(
+        d["test_b_carrying_locus"]["lag_excess"], lambda k: "0" + k
+    ),
+    "a_level_key_spelled_with_a_plus": lambda d: _respell_key(
+        d["tau_rung"]["test_b"]["level_p_values_bonferroni"], lambda k: "+" + k
+    ),
+    "the_lag_covariance_as_text": lambda d: _first_entry_as_text(
+        d["test_b_carrying_locus"]["lag_excess_covariance"]
+    ),
     # §6.1's 24: each once, and no other.
     "a_grid_short_a_cell": lambda d: d["test_a_grid"].pop(),
     "a_grid_cell_twice": lambda d: d["test_a_grid"].append(dict(d["test_a_grid"][0])),
@@ -2259,6 +2296,10 @@ class TestThePhase3Guards:
             "a_lag_excess_as_text",
             "the_decision_central_p_as_text",
             "a_period_event_as_text",
+            # Agent 11's sites (2026-12-06): the grid, a key, the covariance.
+            "a_grid_cell_depth_as_text",
+            "a_level_key_spelled_with_a_plus",
+            "the_lag_covariance_as_text",
         ],
     )
     def test_a_number_spelled_as_text_is_refused_through_the_driver(
@@ -2699,6 +2740,48 @@ class TestTheArmsGuardsThroughTheDriver:
             assert rows[1]["p_value"] == 0.045
 
 
+def _carrying_count_as_a_float(arm: dict[str, Any]) -> None:
+    """Spell the count ``arm``'s carrying rule is read with as a float ``int()`` reads back: the
+    central block's event count, which D²'s per-window lists are held to by length (``40 == 40.0``,
+    so that audit cannot see it), or the period reading's block count."""
+    if arm["reading"]["carrier"] == "central":
+        arm["central"]["n_events"] = float(arm["central"]["n_events"])
+    else:
+        arm["period"]["n_blocks"] = float(arm["period"]["n_blocks"])
+
+
+def _rezoned(arm: dict[str, Any], *, joint: object = None, **reading: Any) -> None:
+    """Change ``arm``'s carrying reading and record its zone as the driver records it.
+
+    Oracle: §7.4's own reading of the changed reading (:func:`read_phase5`, its interval read at
+    ``p ≥ 0.20``, as ``gcpsig.network.phase5_run`` reads an arm). With ``joint`` the zone's MMD² is
+    then spelled so: ``True`` beside a statistic of 1.0 is the value a bare read compares equal.
+    """
+    arm["reading"].update(reading)
+    r = arm["reading"]
+    interval = (float(r["interval"][0]), float(r["interval"][1]))
+    excludes = interval_above_zero(interval) if r["p"] >= INTERVAL_P else False
+    zone = read_phase5(
+        r["p"], float(r["statistic"]), effect_floor=r["floor"], effect_ci_excludes_null=excludes
+    )
+    assert zone.zone is not None
+    arm["zone"] = {
+        "zone": zone.zone.value,
+        "p_value": zone.p_value,
+        "joint_mmd2": zone.joint_mmd2 if joint is None else joint,
+        "effect_floor": zone.effect_floor,
+        "resolution": zone.resolution.value,
+    }
+
+
+#: Changes to the Phase-5 record the read accepts: each the mirror of a refusal below, the same
+#: reading with its numbers numbers.
+_PHASE5_ACCEPTED: dict[str, Callable[[dict[str, Any]], Any]] = {
+    "a_statistic_of_one": lambda d: _rezoned(d["primary"], statistic=1.0),
+    "an_interval_read_above_zero": lambda d: _rezoned(d["primary"], p=0.5, interval=[1.0, 2.0]),
+}
+
+
 #: One change each to the Phase-5 record, every one a single audit's.
 _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_dry_run": lambda d: d.update(synthetic_stand_in=True),
@@ -2756,6 +2839,21 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
         d["primary"]["reading"].update(floor=d["primary"]["reading"]["floor"] + 2**-30),
         d["primary"]["zone"].update(effect_floor=d["primary"]["reading"]["floor"]),
     ),
+    # The counts and numbers agent 11 found still read by int() and float() (2026-12-06), each
+    # spelled so a bare read takes it for the record's own value: the carrying counts, an arm's p
+    # (§8's arms were read by the report and not by this audit), the period events, and the
+    # recorded zone's MMD² and the interval beside readings _PHASE5_ACCEPTED reads.
+    "the_primary_count_as_a_float": lambda d: _carrying_count_as_a_float(d["primary"]),
+    "an_arm_count_as_a_float": lambda d: _carrying_count_as_a_float(d["arms"]["error_list"]),
+    "an_arm_p_as_text": lambda d: _as_text(d["arms"]["out_of_bound_excluded"]["reading"], "p"),
+    "a_period_event_as_text": lambda d: d["period_events"].__setitem__(
+        0, repr(d["period_events"][0])
+    ),
+    "a_period_event_as_a_float": lambda d: d["period_events"].__setitem__(
+        0, float(d["period_events"][0])
+    ),
+    "the_zone_mmd2_as_a_bool": lambda d: _rezoned(d["primary"], statistic=1.0, joint=True),
+    "an_interval_end_as_a_bool": lambda d: _rezoned(d["primary"], p=0.5, interval=[True, 2.0]),
 }
 
 
@@ -2776,6 +2874,30 @@ class TestThePhase5Guards:
         assert len(failures) == 1, failures
         with pytest.raises(mso.OutcomeInputError):
             mso.read_phase5_record(doc, config=config)
+
+    @pytest.mark.parametrize("name", sorted(_PHASE5_ACCEPTED))
+    def test_the_same_reading_with_its_numbers_numbers_is_read(
+        self, world: World, name: str
+    ) -> None:
+        """The mirrors of the zone's MMD² and the interval spelled as bools: the readings they sit
+        beside, written as the driver writes them, are read."""
+        doc = json.loads(world.phase5.read_text())
+        _PHASE5_ACCEPTED[name](doc)
+        config = p5.Phase5Config.from_registered(world.registered)
+        assert mso.phase5_record_failures(doc, config=config) == []
+        mso.read_phase5_record(doc, config=config)
+
+    @pytest.mark.parametrize(
+        "name", ["the_primary_count_as_a_float", "an_arm_p_as_text", "a_period_event_as_text"]
+    )
+    def test_a_number_misspelled_is_refused_through_the_driver(
+        self, world: World, name: str
+    ) -> None:
+        """Agent 11's Phase-5 sites, through ``scripts/study1_outcome.py``: exits 1 and writes no
+        report. Mirror: the unchanged record's exit 0 (``TestThePhase3Guards``'s driver test)."""
+        world.edit("phase5", _PHASE5_ONE_CHANGE[name])
+        assert script.main(world.argv()) == 1
+        assert not (world.out / mso.OUTCOME_REPORT_FILE).exists()
 
     def test_period_events_not_phase_3_s_are_refused(self, world: World) -> None:
         world.edit("phase5", lambda d: d.update(period_events=d["period_events"][:-1]))

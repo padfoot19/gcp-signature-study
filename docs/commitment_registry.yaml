@@ -6761,6 +6761,14 @@ commitments:
       - scripts/study1_supplementaries_run.py
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-06, EVENT IDS ARE COUNTS (branch s1-input-hardening): the ids read from the Phase-3
+      record's period rule (supplementaries_run._carrying) and from the Phase-5 record's events and
+      period events (_phase5_carrier) are refused as text, a bool or a float
+      (main_set_outcome._count), where int() had read "5", True and 5.0 as ids. Each is one failure
+      through phase3_record_failures or phase5_record_failures, the reader's typed refusal
+      (Phase3RecordRefused, Phase5RecordRefused), and through scripts/study1_supplementaries_run.py's
+      main a refusal that writes nothing (tests/supervised/test_supplementaries_run.py,
+      TestEventIdsAreCounts, beside its unchanged mirror). The drivers write the ids as ints.
       WIRED 2026-12-04 (the supplementaries' post-lock driver), three of five; NOT RUN on the
       archive. scripts/study1_supplementaries_run.py (library gcpsig.supervised.supplementaries_run;
       job scripts/hpc/supplementaries/study1_supplementaries_run.pbs, PRECOMMIT_SHA unset) runs
@@ -7580,6 +7588,21 @@ commitments:
     wired_into:
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-06, THE RECORDS' NUMBERS AS WRITTEN (branch s1-input-hardening): the composer's
+      parse of the Phase-3 and Phase-5 records refuses text or a bool where the drivers write a
+      number, and text, a bool or a float where they write a count, as the locus block's parse
+      already did (main_set_outcome._recorded_number, _count), where float() and int() had read
+      "0.25", True and 15.0 as the numbers: Test A's grid cells (MMD and p; T and depth counts),
+      Test D's curves and period moves (p_pair; n_blocks a count), Test B's level keys and the lag
+      keys (decimal counts, _recorded_key), the lag covariance (rows of numbers,
+      _recorded_matrix), Phase 5's arms (n_events, n_baselines and n_blocks counts; the zone's
+      joint MMD², p, floor and interval numbers) and its period events (counts).
+      phase5_record_failures now reads §8's arms and the period events, so each is one failure
+      there and Phase5RecordRefused through read_phase5_record. Tested through both and through
+      scripts/study1_outcome.py's main, exit 1 and no report (tests/supervised/
+      test_main_set_outcome.py, _PHASE3_ONE_CHANGE and _PHASE5_ONE_CHANGE, each beside its
+      unchanged mirror). Each writer was read first: every value is written as a number or count,
+      the floors as a number or None; no writer's form conflicts with the stricter read.
       WIRED 2026-12-04 (the main-set outcome composer), composed and not yet reachable at run time.
       gcpsig.supervised.main_set_outcome.compose_outcome_report builds OutcomeInputs from the real
       runs' records, each read and audited by its reader: Phase 3's record (read_phase3_record:
