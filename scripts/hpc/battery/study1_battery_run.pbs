@@ -11,7 +11,7 @@
 # gcpsig.alternatives.battery_run, through the same evaluation §9.4 calibrated,
 # gcpsig.alternatives.battery_eval). Runs after K and after Phase 3's and Phase 5's record steps,
 # from a clone pinned at the registration commit R, once, from $OUT with this file copied there:
-#   qsub -v KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,PHASE3_RECORD=<P3OUT>/phase3_record.json,PHASE5_RECORD=<P5OUT>/phase5_record.json,EGGHOSTS=<locked egg-host file>,RASTER=<GPW raster>,CODING_FIRST=<sheet>,CODING_SECOND=<sheet> <this file>
+#   qsub -v KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,PHASE3_RECORD=<P3OUT>/phase3_record.json,PHASE5_RECORD=<P5OUT>/phase5_record.json,EGGHOSTS=<locked egg-host file>,RASTER=<GPW raster>,CODING_LOCKED=<locked coding>,CODING_FIRST=<sheet>,CODING_SECOND=<sheet> <this file>
 # THE PHASE-1 HOLD (proposal_v2.tex, Phase 1: "On failure: a Phase 1 hold"; it covers the
 # real-archive Phases 3-5, amendment 2026-11-29, eighth entry, and this job reads the archive as
 # they do): a real run (KIND=real) is refused before it reads a file unless PHASE1_VERDICT is the
@@ -21,9 +21,11 @@
 # reads the rule that carried Test A from it, and the driver refuses one that is not this run's.
 # PHASE5_RECORD is Phase 5's record, held to the same, from which §6.9.9 reads the rule that carried
 # Phase 5.
-# EGGHOSTS and RASTER are the frozen inputs (the driver refuses a raster whose bytes are not the
-# frozen file's); CODING_FIRST and CODING_SECOND are §6.9.3's two raters' sheets, both or neither,
-# neither only where K demoted §6.9.3. KIND=dry is a dry run on a synthetic archive
+# EGGHOSTS and RASTER are §11's locked datasets; CODING_LOCKED is §6.9.3's locked coding and
+# CODING_FIRST and CODING_SECOND the two raters' sheets it reconciles, all three or none, none only
+# where no coding is frozen or K demoted §6.9.3. The driver checks each against the SHA-256 frozen
+# at R (configs/auxiliary_manifest.yaml); one that fails is not read, and §10 demotes only the tests
+# that read it. KIND=dry is a dry run on a synthetic archive
 # (--synthetic-stand-in), which takes no verdict and reads REGISTERED, a scratch file; a real run
 # reads K's file only.
 # Cost: Phase 3's prepare is about 40 h single-threaded (docs/phase3_diagnostics.md, the
@@ -56,10 +58,10 @@ fi
 : "${EGGHOSTS:?set EGGHOSTS to the locked egg-host file}"
 : "${RASTER:?set RASTER to the frozen GPW population raster}"
 CODING_ARGS=()
-if [ -n "${CODING_FIRST:-}" ] && [ -n "${CODING_SECOND:-}" ]; then
-  CODING_ARGS=(--coding-first "$CODING_FIRST" --coding-second "$CODING_SECOND")
-elif [ -n "${CODING_FIRST:-}" ] || [ -n "${CODING_SECOND:-}" ]; then
-  echo "FATAL: set both raters' coding sheets, CODING_FIRST and CODING_SECOND, or neither"; exit 3
+if [ -n "${CODING_LOCKED:-}" ] && [ -n "${CODING_FIRST:-}" ] && [ -n "${CODING_SECOND:-}" ]; then
+  CODING_ARGS=(--coding-locked "$CODING_LOCKED" --coding-first "$CODING_FIRST" --coding-second "$CODING_SECOND")
+elif [ -n "${CODING_LOCKED:-}" ] || [ -n "${CODING_FIRST:-}" ] || [ -n "${CODING_SECOND:-}" ]; then
+  echo "FATAL: set the locked coding and both raters' sheets, CODING_LOCKED, CODING_FIRST and CODING_SECOND, or none"; exit 3
 fi
 cd "$REPO"
 module load git/2.40.0 2>/dev/null || true

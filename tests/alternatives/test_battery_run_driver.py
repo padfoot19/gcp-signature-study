@@ -35,7 +35,7 @@ from collections.abc import Iterator
 from dataclasses import asdict, replace
 from datetime import UTC, date
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
@@ -55,7 +55,7 @@ from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.alternatives import period_battery as pb
 from gcpsig.alternatives.device_family import FAMILIES
-from gcpsig.alternatives.event_category import CATEGORIES, UNCLASSIFIABLE
+from gcpsig.alternatives.event_category import CATEGORIES, UNCLASSIFIABLE, cohens_kappa
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.synthetic import PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
@@ -126,6 +126,17 @@ def _sheet(path: Path, coding: dict[int, str]) -> Path:
         writer = csv.writer(handle)
         writer.writerow(("event_id", "category"))
         writer.writerows(sorted(coding.items()))
+    return path
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _manifest(path: Path, files: dict[str, Path], **frozen: str | None) -> Path:
+    """A manifest freezing each file's bytes as they are, ``frozen`` overriding any dataset's."""
+    values = {name: _sha(f) for name, f in files.items()} | frozen
+    path.write_text(yaml.safe_dump(values), encoding="utf-8")
     return path
 
 
@@ -227,6 +238,12 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     document["battery"]["surviving_tests"] = ["§6.9.1", "§6.9.3", "§6.9.4", "§6.9.9"]
     demoted = _document()
     demoted["battery"]["surviving_tests"] = ["§6.9.1", "§6.9.4"]
+    sheets = {
+        "event_category": _sheet(tmp / "locked.csv", {**first, 2: UNCLASSIFIABLE}),
+        "event_category_first": _sheet(tmp / "first.csv", first),
+        "event_category_second": _sheet(tmp / "second.csv", second),
+    }
+    files = {"egghosts": egghosts, "raster": raster, **sheets}
     return {
         "tmp": tmp,
         "archive": archive,
@@ -236,9 +253,14 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         "periods": periods,
         "egghosts": egghosts,
         "raster": raster,
-        "first": _sheet(tmp / "first.csv", first),
-        "second": _sheet(tmp / "second.csv", second),
+        "locked": sheets["event_category"],
+        "first": sheets["event_category_first"],
+        "second": sheets["event_category_second"],
+        "first_coding": first,
+        "second_coding": second,
         "coding": {**first, 2: UNCLASSIFIABLE},
+        "files": files,
+        "manifest": _manifest(tmp / "manifest.yaml", files),
         "phase3": {
             carrier: _phase3_record(tmp, carrier, events, registry_file)
             for carrier in ("period", "central")
@@ -264,6 +286,8 @@ def _argv(
         "--phase5-record": world["phase5"][PHASE5_CARRIER[carrier]],
         "--egghosts": world["egghosts"],
         "--raster": world["raster"],
+        "--auxiliary-manifest": world["manifest"],
+        "--coding-locked": world["locked"],
         "--coding-first": world["first"],
         "--coding-second": world["second"],
         "--first": FIRST.isoformat(),
@@ -276,12 +300,12 @@ def _argv(
 
 
 def _setup(mp: pytest.MonkeyPatch, module: Any, world: dict[str, Any]) -> None:
-    """This suite's Phase-3 configuration (K's B = 10,000 is too slow here), the planted registry,
-    and the planted raster accepted as the frozen one (every other input is read as in a run)."""
+    """This suite's Phase-3 configuration (K's B = 10,000 is too slow here) and the planted
+    registry. The planted datasets are frozen in the world's own manifest (``--auxiliary-manifest``),
+    so every input is checked and read as in a run."""
     mp.setattr(Phase3Config, "from_registered", staticmethod(lambda values: CONFIG))
     mp.setattr(p5.Phase5Config, "from_registered", staticmethod(lambda values: CONFIG5))
     mp.setattr(module, "load_event_registry", lambda _: world["registry"])
-    mp.setattr(pd_, "verify_raster", lambda path: None)
 
 
 @pytest.fixture(scope="module")
@@ -572,11 +596,27 @@ class TestTheRecord:
                 "carrying_half": "flip",
             }
             inputs = doc["inputs"]
-            assert inputs["egghosts"]["sha256"] == sha(world["egghosts"])
-            assert inputs["raster"]["sha256"] == sha(world["raster"])
-            assert inputs["coding"]["first"]["sha256"] == sha(world["first"])
-            assert inputs["coding"]["second"]["sha256"] == sha(world["second"])
+            assert inputs["auxiliary"] == {
+                name: {
+                    "path": str(Path(f).resolve()),
+                    "sha256": sha(f),
+                    "frozen": sha(f),
+                    "failure": None,
+                }
+                for name, f in world["files"].items()
+            }
+            assert inputs["auxiliary_failures"] == {} and inputs["coding_note"] is None
             assert doc["registry"]["sha256"] == sha(world["registry_file"])
+
+    def test_kappa_is_reported_from_the_two_raters_sheets(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        # By hand: the sheets differ on event 2 alone of 14, so p_o = 13/14; and κ is the raters',
+        # not the locked coding's against either (which would read another value).
+        want = cohens_kappa(world["first_coding"], world["second_coding"])
+        assert want != cohens_kappa(world["coding"], world["second_coding"])
+        for doc in e2e["docs"].values():
+            assert doc["inputs"]["kappa"] == {"kappa": want, "undefined": None}
 
     def test_the_entries_read_k_s_surviving_tests_and_level(
         self, e2e: dict[str, Any], world: dict[str, Any]
@@ -659,54 +699,89 @@ class TestTheGuardsBeforeTheArchive:
             held.main(_argv(world, out))
         assert refused.value.code not in (0, None, 3)
 
-    def test_a_raster_that_is_not_the_frozen_file_is_refused_before_the_hold(
+    def test_a_manifest_that_is_not_the_datasets_is_refused_before_the_hold(
         self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.undo()
-        module = _job()
-        monkeypatch.setattr(Phase3Config, "from_registered", staticmethod(lambda values: CONFIG))
-        _unheld(module, monkeypatch)
-        with pytest.raises(SystemExit) as refused:
-            module.main(_argv(world, tmp_path / "out"))
-        assert refused.value.code not in (0, None, 3)
+        foreign = tmp_path / "manifest.yaml"
+        foreign.write_text(yaml.safe_dump({"raster": None}), encoding="utf-8")
+        _unheld(held, monkeypatch)
+        for manifest in (foreign, tmp_path / "absent.yaml"):
+            with pytest.raises(SystemExit) as refused:
+                held.main(_argv(world, tmp_path / "out", auxiliary_manifest=manifest))
+            assert refused.value.code not in (0, None, 3)
 
-    def test_an_egg_host_file_not_in_the_locked_columns_is_refused_before_the_hold(
+    def test_the_repository_s_manifest_is_read_by_default(
         self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        import gcpsig.alternatives.auxiliary as aux
+
+        read: list[Path] = []
+        real = aux.read_manifest
+
+        def seen(path: Path) -> dict[str, str | None]:
+            read.append(path)
+            return real(path)
+
+        monkeypatch.setattr(aux, "read_manifest", seen)
+        # The repository's freezes none of the planted files: each fails, none is refused.
+        with pytest.raises(_ReachedError):
+            held.main(_argv(world, tmp_path / "out", auxiliary_manifest=None))
+        assert read == [aux.DEFAULT_MANIFEST_PATH]
+
+    def test_a_frozen_egg_host_file_the_reader_cannot_read_is_refused_before_the_hold(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A file that passed its hash and is not in the locked columns is a defect to see, not
+        §10's contingency: the frozen bytes are the ones the reader fails on."""
         bad = tmp_path / "egghosts.csv"
         text = Path(world["egghosts"]).read_text(encoding="utf-8")
         bad.write_text(text.replace("device_family", "family", 1), encoding="utf-8")
+        manifest = _manifest(tmp_path / "m.yaml", {**world["files"], "egghosts": bad})
         _unheld(held, monkeypatch)
         with pytest.raises(SystemExit) as refused:
-            held.main(_argv(world, tmp_path / "out", egghosts=bad))
+            held.main(_argv(world, tmp_path / "out", egghosts=bad, auxiliary_manifest=manifest))
         assert refused.value.code not in (0, None, 3)
 
-    def test_one_rater_without_the_other_is_refused_before_the_hold(
+    @pytest.mark.parametrize("left", ["coding_locked", "coding_first", "coding_second"])
+    def test_a_coding_file_left_out_of_the_three_is_refused_before_the_hold(
+        self,
+        held: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        left: str,
+    ) -> None:
+        _unheld(held, monkeypatch)
+        without: dict[str, Any] = {left: None}
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", **without))
+        assert refused.value.code not in (0, None, 3)
+
+    NONE: ClassVar[dict[str, Any]] = dict.fromkeys(
+        ("coding_locked", "coding_first", "coding_second")
+    )
+
+    def test_no_coding_is_refused_where_one_is_frozen_and_k_keeps_section_6_9_3(
         self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _unheld(held, monkeypatch)
         with pytest.raises(SystemExit) as refused:
-            held.main(_argv(world, tmp_path / "out", coding_second=None))
-        assert refused.value.code not in (0, None, 3)
-
-    def test_no_coding_is_refused_where_k_keeps_section_6_9_3(
-        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _unheld(held, monkeypatch)
-        with pytest.raises(SystemExit) as refused:
-            held.main(_argv(world, tmp_path / "out", coding_first=None, coding_second=None))
+            held.main(_argv(world, tmp_path / "out", **self.NONE))
         assert refused.value.code not in (0, None, 3)
 
     def test_no_coding_reaches_the_archive_where_k_demoted_section_6_9_3(
         self, held: Any, world: dict[str, Any], tmp_path: Path
     ) -> None:
-        argv = _argv(
-            world,
-            tmp_path / "out",
-            coding_first=None,
-            coding_second=None,
-            registered=world["registered_demoted"],
-        )
+        argv = _argv(world, tmp_path / "out", registered=world["registered_demoted"], **self.NONE)
+        with pytest.raises(_ReachedError):
+            held.main(argv)
+
+    def test_no_coding_reaches_the_archive_where_none_is_frozen(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """§10, not a refusal: a coding never frozen cannot be obtained, and §6.9.3 is demoted."""
+        manifest = _manifest(tmp_path / "m.yaml", world["files"], event_category=None)
+        argv = _argv(world, tmp_path / "out", auxiliary_manifest=manifest, **self.NONE)
         with pytest.raises(_ReachedError):
             held.main(argv)
 
@@ -801,19 +876,7 @@ class TestTheGuardsAfterTheArchive:
         assert refused.value.code not in (0, None, 3)
         assert not (tmp_path / "out" / br.RECORD_FILE).exists()
 
-    def test_a_coding_that_leaves_out_an_event_of_the_reading_is_refused(
-        self, prepared_once: Any, world: dict[str, Any], tmp_path: Path
-    ) -> None:
-        coding = {e: CATEGORIES[e % 3] for e in range(1, 15)}
-        del coding[world["blocks"].event_ids[0]]
-        first, second = _sheet(tmp_path / "a.csv", coding), _sheet(tmp_path / "b.csv", coding)
-        argv = _argv(world, tmp_path / "out", coding_first=first, coding_second=second)
-        with pytest.raises(SystemExit) as refused:
-            prepared_once.main(argv)
-        assert refused.value.code not in (0, None, 3)
-        assert not (tmp_path / "out" / br.RECORD_FILE).exists()
-
-    def test_a_headline_event_outside_the_period_reading_is_coded_or_refused(
+    def test_a_headline_event_outside_the_period_reading_is_coded_or_demotes_section_6_9_3(
         self,
         prepared_once: Any,
         e2e: dict[str, Any],
@@ -823,19 +886,22 @@ class TestTheGuardsAfterTheArchive:
     ) -> None:
         """§6.9.5 reads every headline event's category, carrier or not. The period rule leaves
         out an event with fewer than five weeks or no kept position, so a headline event can be
-        outside its reading; the coding is held to it too, refused before §6.9.5 reads it rather
-        than failing after the whole run. Here a headline match under an event id (99) neither the
-        period blocks nor the sheets hold."""
+        outside its reading; the coding is held to it too, and a coding that leaves it out fails
+        §6.9.3's check: §10 demotes §6.9.3, §6.9.5 reports no composition, the run goes on. Here a
+        headline match under an event id (99) neither the period blocks nor the coding hold."""
         prepared = e2e["prepared"]
         planned, match = prepared.headline_matched[0]
         extra = (replace(planned, event_id=99), match)
         assert 99 not in prepared.period.event_ids
         more = replace(prepared, headline_matched=(*prepared.headline_matched, extra))
         monkeypatch.setattr(prepared_once, "prepare_phase3", lambda *a, **kw: more)
-        with pytest.raises(SystemExit) as refused:
-            prepared_once.main(_argv(world, tmp_path / "out"))
-        assert refused.value.code not in (0, None, 3)
-        assert not (tmp_path / "out" / br.RECORD_FILE).exists()
+        assert prepared_once.main(_argv(world, tmp_path / "out")) == 0
+        doc = json.loads((tmp_path / "out" / br.RECORD_FILE).read_text(encoding="utf-8"))
+        failure = doc["inputs"]["auxiliary_failures"]["event_category"]
+        assert "[99]" in failure
+        assert failure in doc["primary"]["event_category"]["demoted"]
+        assert doc["primary"]["event_category"]["verdicts"] is None
+        assert doc["exploratory"]["§6.9.5"]["composition"] is None
 
     def test_a_real_run_whose_tree_moved_writes_no_record(
         self,
@@ -881,6 +947,127 @@ class TestTheGuardsAfterTheArchive:
         assert refused.value.code not in (0, None, 3)
         assert asked == ["c" * 40]
         assert not (tmp_path / "out" / br.RECORD_FILE).exists()
+
+
+# ----------------------------------------------------------------------- §10: only its readers
+
+#: Each failure run: the rule that carries, the dataset that fails, and how (the manifest's frozen
+#: value for it, or a locked coding that is not the sheets' reconciliation, frozen as it is).
+FAILURES: dict[str, tuple[str, str]] = {
+    "raster": ("period", "raster"),
+    "egghosts-period": ("period", "egghosts"),
+    "egghosts-central": ("central", "egghosts"),
+    "locked-hash": ("period", "event_category"),
+    "locked-not-reconciled": ("central", "event_category"),
+    "coding-never-frozen": ("period", "event_category"),
+}
+#: The primary tests each dataset is read by, written out from §6.9's "Auxiliary data" paragraphs.
+READ_BY: dict[str, set[str]] = {
+    "raster": {"population_density"},
+    "egghosts": {"device_family", "population_density", "mask_family"},
+    "event_category": {"event_category"},
+}
+
+
+@pytest.fixture(scope="module")
+def failed(e2e: dict[str, Any], world: dict[str, Any]) -> dict[str, Any]:
+    """The driver end to end once per failure, the end-to-end run's prepare standing in for its
+    own, and the failed dataset's reader made to fail loudly if it is called: its record."""
+    module = _job()
+    tmp = world["tmp"]
+    unreconciled = _sheet(
+        tmp / "unreconciled.csv", {**world["coding"], 2: world["first_coding"][2]}
+    )
+    docs: dict[str, Any] = {}
+    for case, (carrier, dataset) in FAILURES.items():
+        change: dict[str, Any] = {}
+        files = dict(world["files"])
+        frozen: dict[str, str | None] = {dataset: "0" * 64}
+        if case == "locked-not-reconciled":
+            files["event_category"], frozen = unreconciled, {}
+            change["coding_locked"] = unreconciled
+        if case == "coding-never-frozen":
+            # Nothing frozen for the coding and none given: §10's "cannot be obtained".
+            frozen = {"event_category": None}
+            change |= dict.fromkeys(("coding_locked", "coding_first", "coding_second"))
+
+        def unread(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("a dataset that failed its check was read")
+
+        with pytest.MonkeyPatch.context() as mp:
+            _setup(mp, module, world)
+            mp.setattr(module, "prepare_phase3", lambda *a, **kw: e2e["prepared"])
+            if dataset == "raster":
+                mp.setattr(rasterio, "open", unread)
+            if dataset == "egghosts":
+                mp.setattr(eh, "read_locked", unread)
+                mp.setattr(br, "mask_family_excesses", unread)
+            if case in ("locked-hash", "coding-never-frozen"):
+                mp.setattr(module, "read_coding_sheet", unread)
+            manifest = _manifest(tmp / f"manifest-{case}.yaml", files, **frozen)
+            out = tmp / f"failed-{case}"
+            argv = _argv(world, out, carrier=carrier, auxiliary_manifest=manifest, **change)
+            assert module.main(argv) == 0
+        docs[case] = json.loads((out / br.RECORD_FILE).read_text(encoding="utf-8"))
+    return docs
+
+
+class TestAFailedDatasetDemotesOnlyItsReaders:
+    """§10 as the owner read it on 2026-12-05: a dataset that cannot be obtained or fails its §11
+    hash is not read, the tests that read it carry no verdict and §10's reason, and every other
+    test's entry is the one the clean run wrote."""
+
+    @pytest.mark.parametrize("case", list(FAILURES))
+    def test_its_readers_are_demoted_and_every_other_entry_is_the_clean_run_s(
+        self, failed: dict[str, Any], e2e: dict[str, Any], case: str
+    ) -> None:
+        carrier, dataset = FAILURES[case]
+        doc, clean = failed[case], e2e["docs"][carrier]
+        failure = doc["inputs"]["auxiliary_failures"]
+        assert set(failure) == {dataset}
+        readers = READ_BY[dataset]
+        for test, entry in doc["primary"].items():
+            if test in readers:
+                assert entry["verdicts"] is None and entry["demoted"].count("§10") == 1
+                assert failure[dataset] in entry["demoted"]
+            else:
+                assert entry == clean["primary"][test]
+        if "mask_family" in readers:
+            mask = doc["mask_family"]
+            assert mask["verdict"] == "demoted" and "result" not in mask
+            assert failure[dataset] in mask["demoted"]
+        else:
+            assert doc["mask_family"] == clean["mask_family"]
+        assert doc["exploratory"]["§6.9.6"] == clean["exploratory"]["§6.9.6"]
+        dow_now, dow_clean = doc["exploratory"]["§6.9.5"], clean["exploratory"]["§6.9.5"]
+        assert dow_now["schemes"] == dow_clean["schemes"]
+        if dataset == "event_category":
+            assert (
+                dow_now["composition"] is None and failure[dataset] in dow_now["composition_unread"]
+            )
+            assert doc["inputs"]["coding_note"]
+        else:
+            assert dow_now["composition"] == dow_clean["composition"]
+        # κ is the sheets': none where they were not read, the clean run's wherever they were.
+        if case in ("locked-hash", "coding-never-frozen"):
+            assert doc["inputs"]["kappa"] is None
+        else:
+            assert doc["inputs"]["kappa"] == clean["inputs"]["kappa"] is not None
+
+    def test_the_check_that_failed_is_in_the_record(self, failed: dict[str, Any]) -> None:
+        for case, (_, dataset) in FAILURES.items():
+            if case == "coding-never-frozen":
+                # None was given, so none was checked; the failure is the run's own.
+                assert dataset not in failed[case]["inputs"]["auxiliary"]
+                assert "not frozen" in failed[case]["inputs"]["auxiliary_failures"][dataset]
+                continue
+            checked = failed[case]["inputs"]["auxiliary"][dataset]
+            if case == "locked-not-reconciled":
+                # Its hash passed; §6.9.3's own check failed it.
+                assert checked["failure"] is None
+                assert "reconciled" in failed[case]["inputs"]["auxiliary_failures"][dataset]
+            else:
+                assert checked["frozen"] == "0" * 64 and checked["failure"] is not None
 
 
 def test_the_dates_are_the_pseudo_archive_s() -> None:

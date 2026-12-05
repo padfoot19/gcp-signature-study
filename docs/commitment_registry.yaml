@@ -405,7 +405,7 @@ coverage:
                  #   a battery test under its §9.4 power -> exploratory  s1-battery-* (each)
                  #   joint FP > 0.10 -> §7.7 Bonferroni                  s1-battery-joint-fp-fallback (absent)
                  #   §6.9.3 kappa < 0.6 -> one recode, then demote       s1-battery-event-category
-                 #   an auxiliary dataset missing or failing -> demote   s1-auxiliary-dataset-contingency (absent)
+                 #   an auxiliary dataset missing or failing -> demote   s1-auxiliary-dataset-contingency (implemented)
                  "10",
                  # Reconciled 2026-10-08 against the code, the seeds in src/gcpsig and the auxiliary
                  # tree. Two E1s, decided by the owner (amendments.md 2026-10-08): "all randomness
@@ -420,9 +420,9 @@ coverage:
                  #   Z = 7.31 reproduced, else a Phase-1 hold            s1-phase1-integrity-gate,
                  #     "reproduced" is two checks since amendment        s1-phase1-reproduction-tolerance (both
                  #     2026-11-10, seventh entry                           built 2026-11-11, unwired, neither run)
-                 #   auxiliary data captured, hashed, frozen             s1-auxiliary-data-freeze (absent; raster done)
+                 #   auxiliary data captured, hashed, frozen             s1-auxiliary-data-freeze (absent; raster + manifest done)
                  #   §6.9.8's origin coding exploratory, not locked      s1-battery-local-time-and-distance
-                 #   a dataset missing or failing -> §10                 s1-auxiliary-dataset-contingency (absent)
+                 #   a dataset missing or failing -> §10                 s1-auxiliary-dataset-contingency (implemented)
                  "11",
                  # §12 and §12.1, reconciled together 2026-10-08 by enumerating every exploratory
                  # label in the document against the two lists. One E1, decided by the owner
@@ -9160,7 +9160,15 @@ commitments:
       egghosts parse and the event categories are archive-gated, the device-family map is not
       present, and the rubric is a tracked DRAFT, not wired. Nothing reads any of them yet, so
       "reads only the frozen copies" has no consumer to hold to it; a failing dataset routes to
-      s1-auxiliary-dataset-contingency.
+      s1-auxiliary-dataset-contingency. UPDATED 2026-12-05 (branch s1-battery-run): the freezing
+      now has its consumer. The SHA-256s are frozen in configs/auxiliary_manifest.yaml, committed at
+      R (the owner's decision of 2026-12-05, docs/preregistration_design_notes.md, battery-runner
+      forks, item 2), read by gcpsig.alternatives.auxiliary, and the battery's archive runner checks
+      each dataset against it before reading it. The raster's entry is GPW_SHA256, a test holding
+      them equal; the egg-host file, the locked coding and the two raters' sheets read null until
+      frozen. Still absent: those four freezes themselves (the egg-host file waits on the owner's
+      mapping review, the coding on the raters), and the device-family map and rubric, which §11
+      commits as configs rather than by hash.
 
   - id: s1-phase1-integrity-gate
     study: 1
@@ -13987,15 +13995,33 @@ commitments:
       A test whose locked auxiliary dataset cannot be obtained or fails its §11 integrity
       verification is demoted to exploratory or omitted, the dependency recorded, and no outcome
       requiring it is asserted.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.alternatives.auxiliary.check
+      - gcpsig.alternatives.auxiliary.demotions
+      - gcpsig.alternatives.auxiliary.READERS
+      - gcpsig.alternatives.battery_run.primary_entries
+      - gcpsig.alternatives.battery_run.mask_family_entry
+      - gcpsig.alternatives.battery_run.coding_failure
+    exercised_by:
+      - tests/alternatives/test_auxiliary.py
+      - tests/alternatives/test_battery_run.py
+      - tests/alternatives/test_battery_run_driver.py
+    wired_into:
+      - scripts/study1_battery_run.py
+      - src/gcpsig/alternatives/battery_run.py
     note: >
-      FILED by the §10 reconciliation (2026-10-08). The auxiliary datasets are the battery's (the
-      GPW raster for §6.9.2, the event-category coding for §6.9.3), and the battery is mostly
-      unbuilt; nothing checks a dataset's hash at load and routes a failure. §11 is not yet
-      reconciled.
+      FILED by the §10 reconciliation (2026-10-08). BUILT 2026-12-05 (branch s1-battery-run) on the
+      owner's decision of that day (docs/preregistration_design_notes.md 2026-12-05, battery-runner
+      forks, item 2): a dataset that fails demotes only the tests that read it (raster -> §6.9.2;
+      the coding and the two sheets -> §6.9.3; egg-host file -> §6.9.1, §6.9.2, §6.9.9). The archive
+      runner checks each dataset before reading it (auxiliary.check), does not read one that fails,
+      and gives each reader no verdict and §10's reason (primary_entries, mask_family_entry), the
+      dependency recorded in the record's inputs. A locked coding that is not the sheets'
+      reconciliation or leaves out an event the run reads fails §6.9.3's own check
+      (coding_failure) and is read the same way. "No outcome requiring it is asserted" is the
+      composer's: a demoted entry carries no verdict for it to read. The driver suite runs one
+      dataset failing at a time and holds every other test's entry to the clean run's.
 
   - id: s1-synthetic-injection-power-gate
     study: 1

@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
@@ -189,6 +189,7 @@ class TestTheEntries:
             surviving_tests=self.SURVIVING,
             fallback_adopted=False,
             minimums=PROVISIONAL_MINIMUMS,
+            auxiliary={},
         )
         assert (
             got["event_category"]["verdicts"] is None and "§9.4" in got["event_category"]["demoted"]
@@ -200,12 +201,14 @@ class TestTheEntries:
             surviving_tests=self.SURVIVING,
             fallback_adopted=False,
             minimums=PROVISIONAL_MINIMUMS,
+            auxiliary={},
         )
         yes = br.primary_entries(
             _record(),
             surviving_tests=self.SURVIVING,
             fallback_adopted=True,
             minimums=PROVISIONAL_MINIMUMS,
+            auxiliary={},
         )
         assert no["device_family"]["verdicts"] == {"0.05": "consistent"}
         assert yes["device_family"]["verdicts"] == {"0.05": "consistent", "0.0125": "not_supported"}
@@ -217,6 +220,7 @@ class TestTheEntries:
             surviving_tests=self.SURVIVING,
             fallback_adopted=False,
             minimums=PROVISIONAL_MINIMUMS,
+            auxiliary={},
         )
         assert got["population_density"]["underpowered"]["minimums"] == {
             "events_per_egg": PROVISIONAL_MINIMUMS["events_per_egg"],
@@ -231,6 +235,7 @@ class TestTheEntries:
                 surviving_tests=self.SURVIVING,
                 fallback_adopted=False,
                 minimums=PROVISIONAL_MINIMUMS,
+                auxiliary={},
             )
         with pytest.raises(ValueError):
             br.primary_entries(
@@ -238,7 +243,118 @@ class TestTheEntries:
                 surviving_tests=self.SURVIVING,
                 fallback_adopted=False,
                 minimums=PROVISIONAL_MINIMUMS,
+                auxiliary={},
             )
+
+
+class TestAFailedDatasetDemotesItsReaders:
+    """§10 through the entries: a test a failed dataset reads carries no verdict and the reason."""
+
+    SURVIVING = ("§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4")
+    REASON = (
+        "§10: the GPW population raster fails its hash: its SHA-256 is not the frozen one (§11)"
+    )
+
+    def _entries(self, auxiliary: dict[str, str], surviving: tuple[str, ...]) -> Any:
+        return br.primary_entries(
+            _record(),
+            surviving_tests=surviving,
+            fallback_adopted=True,
+            minimums=PROVISIONAL_MINIMUMS,
+            auxiliary=auxiliary,
+        )
+
+    def test_only_the_named_test_is_demoted_and_the_others_are_as_they_were(self) -> None:
+        clean = self._entries({}, self.SURVIVING)
+        got = self._entries({"§6.9.2": self.REASON}, self.SURVIVING)
+        assert got["population_density"] == {
+            "section": "§6.9.2",
+            "verdicts": None,
+            "demoted": self.REASON,
+        }
+        assert clean["population_density"]["verdicts"] is not None
+        for test in ("device_family", "event_category", "timing_archive"):
+            assert got[test] == clean[test]
+
+    def test_a_test_k_and_a_dataset_both_demoted_carries_both_reasons(self) -> None:
+        got = self._entries({"§6.9.3": self.REASON}, ("§6.9.1", "§6.9.2", "§6.9.4"))
+        demoted = got["event_category"]["demoted"]
+        assert demoted == f"{br.K_DEMOTED}; {self.REASON}"
+
+
+# ------------------------------------------------------------------------------------- coding
+
+
+class TestTheCoding:
+    """§6.9.3's coding: three files or none, the locked one the sheets' reconciliation, κ beside."""
+
+    S = ("§6.9.1", "§6.9.3")
+
+    @pytest.mark.parametrize(
+        "given",
+        [(True, False, False), (False, True, True), (True, True, False), (False, False, True)],
+    )
+    def test_some_files_without_the_others_are_refused(self, given: tuple[bool, ...]) -> None:
+        for frozen in (True, False):
+            assert br.coding_refusal(given, frozen=frozen, surviving_tests=self.S) is not None
+
+    def test_none_given_is_refused_only_where_a_coding_is_frozen_and_section_6_9_3_survives(
+        self,
+    ) -> None:
+        none = (False, False, False)
+        assert br.coding_refusal(none, frozen=True, surviving_tests=self.S) is not None
+        assert br.coding_refusal(none, frozen=False, surviving_tests=self.S) is None
+        assert br.coding_refusal(none, frozen=True, surviving_tests=("§6.9.1",)) is None
+        for frozen in (True, False):
+            assert br.coding_refusal((True,) * 3, frozen=frozen, surviving_tests=self.S) is None
+
+    FIRST: ClassVar[dict[int, str]] = {
+        1: "broadcast_synchronous",
+        2: "diffuse_onset",
+        3: "scheduled_low_broadcast",
+    }
+    SECOND: ClassVar[dict[int, str]] = {
+        1: "broadcast_synchronous",
+        2: "scheduled_low_broadcast",
+        3: "scheduled_low_broadcast",
+    }
+    # Their reconciliation by §6.9.3's rule, written out: event 2 disagrees, so unclassifiable.
+    LOCKED: ClassVar[dict[int, str]] = {
+        1: "broadcast_synchronous",
+        2: "unclassifiable",
+        3: "scheduled_low_broadcast",
+    }
+
+    def test_the_sheets_reconciliation_coding_every_event_read_passes(self) -> None:
+        assert br.coding_failure(self.LOCKED, self.FIRST, self.SECOND, [1, 2, 3, 3]) is None
+
+    def test_a_locked_coding_that_is_not_the_reconciliation_fails(self) -> None:
+        for event, category in ((2, "diffuse_onset"), (1, "unclassifiable")):
+            locked = {**self.LOCKED, event: category}
+            assert br.coding_failure(locked, self.FIRST, self.SECOND, [1]) is not None
+        fewer = {k: v for k, v in self.LOCKED.items() if k != 3}
+        assert br.coding_failure(fewer, self.FIRST, self.SECOND, [1]) is not None
+
+    def test_an_event_the_run_reads_that_nobody_coded_fails(self) -> None:
+        assert br.coding_failure(self.LOCKED, self.FIRST, self.SECOND, [1, 4]) is not None
+
+    def test_sheets_that_coded_different_events_fail_the_check(self) -> None:
+        second = {**self.SECOND, 4: "diffuse_onset"}
+        assert br.coding_failure(self.LOCKED, self.FIRST, second, [1]) is not None
+
+    def test_kappa_is_cohens_on_the_two_sheets(self) -> None:
+        # By hand: p_o = 2/3; first's counts B1 D1 S1, second's B1 S2: p_e = (1 + 2) / 9 = 1/3,
+        # κ = (2/3 − 1/3) / (1 − 1/3) = 1/2.
+        got = br.kappa_entry(self.FIRST, self.SECOND)
+        assert got["undefined"] is None and math.isclose(got["kappa"], 0.5, rel_tol=1e-12)
+
+    def test_kappa_undefined_is_reported_with_its_reason(self) -> None:
+        one = dict.fromkeys((1, 2), "diffuse_onset")
+        got = br.kappa_entry(one, one)
+        assert got["kappa"] is None and got["undefined"]
+
+    def test_with_no_coding_read_every_event_reads_unclassifiable(self) -> None:
+        assert br.unread_coding([3, 1, 3]) == {1: "unclassifiable", 3: "unclassifiable"}
 
 
 # ------------------------------------------------------------------------------------- §6.9.9
@@ -277,7 +393,7 @@ class TestSection699sEntry:
 
         monkeypatch.setattr(mf, "run_mask_family_test", run)
         entry = br.mask_family_entry(
-            [], surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None
+            [], surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None, auxiliary=None
         )
         assert asked == [10_000]
         assert (entry["verdict"], entry["sign_tier"], entry["p"]) == (
@@ -293,7 +409,7 @@ class TestSection699sEntry:
     ) -> None:
         monkeypatch.setattr(mf, "run_mask_family_test", lambda *a, **kw: _mask_result(True))
         entry = br.mask_family_entry(
-            [], surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None
+            [], surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None, auxiliary=None
         )
         assert entry["verdict"] == "demoted" and "§9.4" in entry["demoted"]
         assert entry["result"]["p_value"] == 0.004
@@ -308,17 +424,35 @@ class TestSection699sEntry:
 
         monkeypatch.setattr(mf, "run_mask_family_test", undefined)
         kept = br.mask_family_entry(
-            [], surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None
+            [], surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None, auxiliary=None
         )
         assert kept["verdict"] == "demoted" and "result" not in kept
         assert kept["demoted"] == br.UNDEFINED_READING
         assert kept["undefined"] == "§6.9.9 reads no deterministic pair or no any-Mindsong pair"
         # K's demotion, where there is one, is the reason recorded; the undefined beside it.
         demoted = br.mask_family_entry(
-            [], surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None
+            [], surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None, auxiliary=None
         )
         assert demoted["verdict"] == "demoted" and "§9.4" in demoted["demoted"]
         assert demoted["undefined"]
+
+    def test_a_failed_egg_host_file_reads_demoted_and_is_not_run(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def never(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("§6.9.9 run without its families")
+
+        monkeypatch.setattr(mf, "run_mask_family_test", never)
+        reason = "§10: the locked egg-host file fails its hash (§11)"
+        kept = br.mask_family_entry(
+            [], surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None, auxiliary=reason
+        )
+        assert kept["verdict"] == "demoted" and kept["demoted"] == reason
+        assert "result" not in kept and kept["undefined"] is None
+        both = br.mask_family_entry(
+            [], surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None, auxiliary=reason
+        )
+        assert both["demoted"] == f"{br.K_DEMOTED}; {reason}"
 
 
 CONFIG5 = Phase5Config(
@@ -420,8 +554,38 @@ def test_each_stratum_s_composition_is_counted_by_its_utc_weekday() -> None:
     assert len(composition) == 9
 
 
+def test_with_no_coding_read_section_6_9_5_reports_no_composition_and_why(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import gcpsig.alternatives.day_of_week as dow
+    import gcpsig.alternatives.spectral_band as sb
+
+    monkeypatch.setattr(dow, "run_day_of_week_analysis", lambda *a, **kw: SimpleNamespace())
+    monkeypatch.setattr(sb, "run_spectral_band_analysis", lambda *a, **kw: SimpleNamespace())
+    monkeypatch.setattr(br, "asdict", lambda result: {})
+    events = [_event(1, T0)]
+    read = br.exploratory_entries(
+        events, coding={1: "scheduled"}, coding_unread=None, c_phi=0.5, seeds=br.run_seeds()
+    )
+    assert read["§6.9.5"]["composition"] == br.stratum_composition(events, {1: "scheduled"})
+    assert read["§6.9.5"]["composition_unread"] is None
+    unread = br.exploratory_entries(
+        events,
+        coding=br.unread_coding([1]),
+        coding_unread="the locked event-category coding fails its hash",
+        c_phi=0.5,
+        seeds=br.run_seeds(),
+    )
+    assert unread["§6.9.5"]["composition"] is None
+    assert (
+        unread["§6.9.5"]["composition_unread"] == "the locked event-category coding fails its hash"
+    )
+
+
 def test_a_run_with_no_headline_events_records_each_refusal() -> None:
-    entries = br.exploratory_entries([], coding={}, c_phi=0.5, seeds=br.run_seeds())
+    entries = br.exploratory_entries(
+        [], coding={}, coding_unread=None, c_phi=0.5, seeds=br.run_seeds()
+    )
     assert set(entries) == {"§6.9.5", "§6.9.6"}
     for entry in entries.values():
         assert entry["refused"] and set(entry) == {"reading", "refused"}

@@ -79,11 +79,17 @@ def pinned(tmp_path: Path) -> Path:
     return job
 
 
-def test_one_rater_s_sheet_without_the_other_s_is_refused_before_the_clone(
+_ALL_THREE = {"CODING_LOCKED": "l.csv", "CODING_FIRST": "a.csv", "CODING_SECOND": "b.csv"}
+
+
+def test_a_coding_file_without_the_other_two_is_refused_before_the_clone(
     pinned: Path, tmp_path: Path
 ) -> None:
-    for one in ({"CODING_FIRST": "a.csv"}, {"CODING_SECOND": "b.csv"}):
-        run = _run(pinned, tmp_path, **one)
+    # Each one alone, and each pair without the third.
+    some = [{k: v} for k, v in _ALL_THREE.items()]
+    some += [{k: v for k, v in _ALL_THREE.items() if k != left} for left in _ALL_THREE]
+    for given in some:
+        run = _run(pinned, tmp_path, **given)
         # The job's own refusal (exit 3), not a shell error on the way past it.
         assert run.returncode == 3 and "no-clone" not in run.stderr
 
@@ -96,10 +102,8 @@ def test_each_record_and_input_is_required_before_the_clone(
     assert run.returncode != 0 and unset in run.stderr and "no-clone" not in run.stderr
 
 
-@pytest.mark.parametrize(
-    "coding", [{}, {"CODING_FIRST": "a.csv", "CODING_SECOND": "b.csv"}], ids=["neither", "both"]
-)
-def test_both_sheets_or_neither_reach_the_clone(
+@pytest.mark.parametrize("coding", [{}, _ALL_THREE], ids=["none", "all three"])
+def test_all_three_coding_files_or_none_reach_the_clone(
     pinned: Path, tmp_path: Path, coding: dict[str, str]
 ) -> None:
     run = _run(pinned, tmp_path, **coding)

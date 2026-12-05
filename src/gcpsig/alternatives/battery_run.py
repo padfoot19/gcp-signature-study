@@ -34,6 +34,18 @@ writes the record the main-set outcome composer applies §7.7's overlay from.
 §6.9.7 and §6.9.8 are deferred and not built (``s1-battery-local-time-and-distance``); the record
 says so (:data:`NOT_RUN`).
 
+The auxiliary datasets
+----------------------
+Each locked dataset is checked against its SHA-256 frozen at R (:mod:`gcpsig.alternatives.auxiliary`)
+before it is read. One that fails is not read, and §10 demotes the tests that read it and no other:
+their entries carry no verdict and §10's reason (``auxiliary`` in :func:`primary_entries` and
+:func:`mask_family_entry`). Its stand-in is the empty reading, never a made-up one: no egg-host
+period puts no egg in a §6.9.1 family and no egg at a site; no raster gives no population; no coding
+reads every event ``unclassifiable``, §6.9.3's default, and §6.9.5 reports no composition. The
+locked coding is read where it and the two raters' sheets pass, and fails §6.9.3's own checks
+(:func:`coding_failure`) where it is not their reconciliation or leaves out an event the run reads.
+κ is reported from the sheets (:func:`kappa_entry`).
+
 References
 ----------
 - ``docs/pre_registration.md`` §6.9.1–§6.9.6, §6.9.9, §7.7, §9.4, §10, §5.3 (the carrying
@@ -67,7 +79,7 @@ from gcpsig.alternatives import period_battery as pb
 from gcpsig.alternatives.attribution import Coordinate, MaskFamily
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.alternatives.egghosts import EggSite
-from gcpsig.alternatives.event_category import UNCLASSIFIABLE, reconcile
+from gcpsig.alternatives.event_category import UNCLASSIFIABLE, cohens_kappa, reconcile
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.inputs import central_windows
@@ -95,6 +107,8 @@ SCHEMA_VERSION: Final[int] = 1
 CONTROL_ID: Final[str] = "§6.9 battery (archive)"
 #: §6.9.9's primary test, read on Phase 5's carrying reading for a base Outcome 8 (§7.7).
 MASK_SECTION: Final[str] = "§6.9.9"
+#: Why a test K demoted carries no verdict.
+K_DEMOTED: Final[str] = "§9.4: not among K's surviving tests (registered.yaml battery)"
 #: How §6.9.9 reads where its statistic is undefined (no event holds a read pair of one class): the
 #: protocol is silent, and the owner decided it reads demoted, as §10 reads a test that cannot be
 #: evaluated (``docs/preregistration_design_notes.md`` 2026-12-05, battery-runner forks, item 1).
@@ -305,12 +319,16 @@ def primary_entries(
     surviving_tests: Sequence[str],
     fallback_adopted: bool,
     minimums: Mapping[str, int],
+    auxiliary: Mapping[str, str],
 ) -> dict[str, dict[str, Any]]:
     """Return each primary test's entry in the battery record's agreed form.
 
-    A test K demoted (§9.4: not among ``surviving_tests``) carries no verdict, and its reason. Every
-    other carries its verdict at α, and at α/4 where the fallback is adopted, as attribution's
-    ``Coordinate`` values; one ``underpowered`` at α carries the minimums it fell short of, apart.
+    A test K demoted (§9.4: not among ``surviving_tests``) carries no verdict, and its reason; so
+    does one a failed auxiliary dataset demoted (§10: ``auxiliary``, each such test's reason by
+    section, :func:`gcpsig.alternatives.auxiliary.demotions`), and one both did carries both
+    reasons. Every other carries its verdict at α, and at α/4 where the fallback is adopted, as
+    attribution's ``Coordinate`` values; one ``underpowered`` at α carries the minimums it fell
+    short of, apart.
     """
     keys = [str(be.LEVELS[0]), *([str(be.LEVELS[1])] if fallback_adopted else [])]
     statistics = {
@@ -321,12 +339,12 @@ def primary_entries(
     }
     out: dict[str, dict[str, Any]] = {}
     for test, section in SECTIONS.items():
-        if section not in surviving_tests:
-            out[test] = {
-                "section": section,
-                "verdicts": None,
-                "demoted": "§9.4: not among K's surviving tests (registered.yaml battery)",
-            }
+        reasons = [
+            *([K_DEMOTED] if section not in surviving_tests else []),
+            *([auxiliary[section]] if section in auxiliary else []),
+        ]
+        if reasons:
+            out[test] = {"section": section, "verdicts": None, "demoted": "; ".join(reasons)}
             continue
         verdicts = {k: _value(record["levels"][k][test]) for k in keys}
         if test == "timing_archive" and Coordinate.UNDERPOWERED.value in verdicts.values():
@@ -363,50 +381,68 @@ def run_seeds(root_seed: int = RNG_SEED) -> dict[str, int]:
 
 
 def coding_refusal(
-    first_given: bool, second_given: bool, *, surviving_tests: Sequence[str]
+    given: Sequence[bool], *, frozen: bool, surviving_tests: Sequence[str]
 ) -> str | None:
-    """Return why the raters' codings given cannot be read, before any archive file is; or ``None``.
+    """Return why the coding files given cannot be read, before any archive file is; or ``None``.
 
-    §6.9.3's coding is two raters' (both or neither), and §6.9.3 is read without one only where K
-    demoted it.
+    ``given`` says which of the locked coding and the two raters' sheets were given; ``frozen``,
+    whether a locked coding is frozen at R. §6.9.3's coding is the three files, all or none. None
+    may be given where no coding is frozen (§10 then demotes §6.9.3, :mod:`~gcpsig.alternatives.
+    auxiliary`) or where K demoted §6.9.3; a frozen coding left out of a run that reads §6.9.3 is
+    refused, since a run cannot demote a test for a file its operator did not pass.
     """
-    if first_given != second_given:
-        return "§6.9.3's coding is two raters': one was given without the other"
-    if not first_given and SECTIONS["event_category"] in surviving_tests:
-        return "§6.9.3 survives K's power calibration, and no coding was given"
+    if len(set(given)) > 1:
+        return (
+            "§6.9.3's coding is the locked file and the two raters' sheets: give all three or none"
+        )
+    if not any(given) and frozen and SECTIONS["event_category"] in surviving_tests:
+        return (
+            "a coding is frozen at R and §6.9.3 survives K's power calibration, and none was given"
+        )
     return None
 
 
-def locked_coding(
-    first: Mapping[int, str] | None,
-    second: Mapping[int, str] | None,
-    event_ids: Iterable[int],
-    *,
-    surviving_tests: Sequence[str],
-) -> tuple[dict[int, str], str | None]:
-    """Return the coding the run reads and, where there is none to read, why.
+def unread_coding(event_ids: Iterable[int]) -> dict[int, str]:
+    """Return the coding a run reads where it reads none: every event ``unclassifiable``.
 
-    The two raters' codings, reconciled (:func:`gcpsig.alternatives.event_category.reconcile`).
-    Without them (§6.9.3 demoted, :func:`coding_refusal`), every event is read ``unclassifiable``,
-    §6.9.3's pre-specified default.
-
-    Raises
-    ------
-    ValueError
-        If :func:`coding_refusal` refuses the codings given, or the coding leaves out an event of
-        the carrying reading.
+    §6.9.3's pre-specified default, so §6.9.3's evaluation runs as it always does; its verdict is
+    demoted and not read.
     """
-    refusal = coding_refusal(first is not None, second is not None, surviving_tests=surviving_tests)
-    if refusal is not None:
-        raise ValueError(refusal)
-    events = sorted(set(event_ids))
-    if first is None or second is None:
-        return dict.fromkeys(events, UNCLASSIFIABLE), "no coding: §6.9.3 is demoted by K"
-    coding = reconcile(first, second)
-    uncoded = [e for e in events if e not in coding]
+    return dict.fromkeys(sorted(set(event_ids)), UNCLASSIFIABLE)
+
+
+def coding_failure(
+    locked: Mapping[int, str],
+    first: Mapping[int, str],
+    second: Mapping[int, str],
+    event_ids: Iterable[int],
+) -> str | None:
+    """Return how the locked coding fails §6.9.3's own checks on this run, or ``None``.
+
+    The locked coding must be the two raters' sheets reconciled (:func:`gcpsig.alternatives.
+    event_category.reconcile`: their category where they agree, ``unclassifiable`` where they do
+    not), and must code every event the run reads. A failure is §10's: the coding is not read and
+    §6.9.3 is demoted, as for a failed hash.
+    """
+    try:
+        reconciled = reconcile(first, second)
+    except ValueError as refused:
+        return f"cannot be checked: the raters' sheets do not reconcile ({refused})"
+    differ = sorted(e for e in set(locked) | set(reconciled) if locked.get(e) != reconciled.get(e))
+    if differ:
+        return f"is not the two raters' sheets reconciled (events {differ[:5]})"
+    uncoded = sorted(set(event_ids) - set(locked))
     if uncoded:
-        raise ValueError(f"the coding leaves out events {uncoded[:5]} this run reads")
-    return coding, None
+        return f"leaves out events {uncoded[:5]} this run reads"
+    return None
+
+
+def kappa_entry(first: Mapping[int, str], second: Mapping[int, str]) -> dict[str, Any]:
+    """Return §6.9.3's inter-rater agreement as reported: Cohen's κ, or why it is undefined."""
+    try:
+        return {"kappa": cohens_kappa(first, second), "undefined": None}
+    except ValueError as undefined:
+        return {"kappa": None, "undefined": str(undefined)}
 
 
 class Phase5RecordRefused(ValueError):  # noqa: N818 -- a refusal, as the other drivers name theirs
@@ -568,6 +604,7 @@ def mask_family_entry(
     surviving_tests: Sequence[str],
     seed: int,
     exploratory_reason: str | None,
+    auxiliary: str | None,
 ) -> dict[str, Any]:
     """Return §6.9.9's entry: its verdict as attribution's ``MaskFamily`` value, tier and p.
 
@@ -575,13 +612,20 @@ def mask_family_entry(
     kept beside the reason. Where no event holds a read pair of one class the statistic is
     undefined, and the entry reads ``demoted`` too, with the reason: §6.9.9 not evaluable, so a base
     Outcome 8 stands with no mask-route attribution and no claim that it survived §6.9.9
-    (:data:`UNDEFINED_READING`).
+    (:data:`UNDEFINED_READING`). Where the egg-host file failed (``auxiliary``, §10's reason) the
+    test is not run, since no egg is read in a family, and the entry reads ``demoted``. Every reason
+    that applies is given.
     """
-    demoted = (
-        None
-        if MASK_SECTION in surviving_tests
-        else "§9.4: not among K's surviving tests (registered.yaml battery)"
-    )
+    k_demoted = [] if MASK_SECTION in surviving_tests else [K_DEMOTED]
+    demoted = "; ".join(k_demoted) or None
+    if auxiliary is not None:
+        return {
+            "section": MASK_SECTION,
+            "verdict": MaskFamily.DEMOTED.value,
+            "demoted": "; ".join([*k_demoted, auxiliary]),
+            "undefined": None,
+            "n_events": None,
+        }
     try:
         result = mf.run_mask_family_test(
             excesses, seed=seed, n_permutations=B_PREREG, exploratory_reason=exploratory_reason
@@ -590,7 +634,7 @@ def mask_family_entry(
         return {
             "section": MASK_SECTION,
             "verdict": MaskFamily.DEMOTED.value,
-            "demoted": demoted or UNDEFINED_READING,
+            "demoted": "; ".join([*k_demoted, UNDEFINED_READING]),
             "undefined": str(undefined),
             "n_events": len(excesses),
         }
@@ -630,6 +674,7 @@ def exploratory_entries(
     events: Sequence[HeadlineEvent],
     *,
     coding: Mapping[int, str],
+    coding_unread: str | None,
     c_phi: float,
     seeds: Mapping[str, int],
 ) -> dict[str, dict[str, Any]]:
@@ -641,7 +686,8 @@ def exploratory_entries(
     windows against their matched baselines, pooled, at the provisional bands it reports. Both
     bootstraps draw 10,000 resamples. A section its function refuses (no events, or a window with no
     power outside DC) carries the reason and no result: §6.9.6 has such a window excluded
-    deliberately and reported, never dropped.
+    deliberately and reported, never dropped. Where no coding is read (``coding_unread``, why) the
+    composition is ``None`` beside the reason, not every event ``unclassifiable``.
     """
     windows = [e.window for e in events]
     groups = [list(e.baselines) for e in events]
@@ -666,7 +712,8 @@ def exploratory_entries(
             "reading": EXPLORATORY_READING,
             "refused": None,
             "schemes": {name: asdict(result) for name, result in schemes.items()},
-            "composition": stratum_composition(events, coding),
+            "composition": None if coding_unread else stratum_composition(events, coding),
+            "composition_unread": coding_unread,
         }
     try:
         spectral = sb.run_spectral_band_analysis(
@@ -697,8 +744,12 @@ def battery_body(
     exploratory: Mapping[str, Any],
     registered: Mapping[str, Any],
     inputs: Mapping[str, Any],
+    auxiliary: Mapping[str, str],
 ) -> dict[str, Any]:
     """Return the record's body: the agreed entries, the evaluation, its ties and K's echo.
+
+    ``auxiliary`` holds the primary tests a failed auxiliary dataset demoted, each with §10's
+    reason (:func:`gcpsig.alternatives.auxiliary.demotions`).
 
     ``mask_family`` is §6.9.9's entry (:func:`mask_family_entry`), read on the reading the
     Phase-5 record (``phase5_record``) names; ``exploratory`` holds §6.9.5's and §6.9.6's
@@ -723,6 +774,7 @@ def battery_body(
             surviving_tests=registered["surviving_tests"],
             fallback_adopted=registered["fallback_adopted"],
             minimums=registered["minimums"],
+            auxiliary=auxiliary,
         ),
         "mask_family": dict(mask_family),
         "exploratory": dict(exploratory),

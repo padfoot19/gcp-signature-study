@@ -23,14 +23,20 @@ same span, registry and registered values, with the same period-rule events
 (``--phase5-record``) for the rule that carried Phase 5, under the same checks against Phase 5's
 registered values (:func:`gcpsig.alternatives.battery_run.read_phase5_carrier`).
 
-Its other inputs are each frozen before lock-in, and each is recorded by its sha256:
+Its other inputs are §11's locked auxiliary datasets, each checked against the SHA-256 frozen for
+it at R (``--auxiliary-manifest``, by default ``configs/auxiliary_manifest.yaml``;
+:mod:`gcpsig.alternatives.auxiliary`) before it is read:
 
-- ``--egghosts``: the locked egg-host file (``data/auxiliary/egghosts_locked.csv``), §6.9.1's
-  families and §6.9.2's sites;
-- ``--raster``: the GPW population raster, refused unless its bytes are the frozen file's
-  (:func:`gcpsig.alternatives.population_density.verify_raster`);
-- ``--coding-first``, ``--coding-second``: §6.9.3's two raters' returned sheets, reconciled. Both
-  or neither; neither only where K demoted §6.9.3.
+- ``--egghosts``: the locked egg-host file (``data/auxiliary/egghosts_locked.csv``), §6.9.1's and
+  §6.9.9's families and §6.9.2's sites;
+- ``--raster``: the GPW population raster, §6.9.2's;
+- ``--coding-locked``, ``--coding-first``, ``--coding-second``: §6.9.3's locked coding
+  (``data/auxiliary/event_category_locked.csv``) and the two raters' returned sheets it reconciles,
+  from which κ is reported. All three or none; none only where no coding is frozen or K demoted
+  §6.9.3.
+
+A dataset that fails its check is not read, and §10 demotes the tests that read it and no other
+(the owner's decision of 2026-12-05); the run goes on. Each check is in the record.
 
 Reading a day of the archive before lock-in is RNG contact (``CLAUDE.md``): this is run on the main
 set only after K.
@@ -46,7 +52,7 @@ Usage::
 
     python scripts/study1_battery_run.py --processed DIR --registry FILE \
         --phase3-record P3OUT/phase3_record.json --phase5-record P5OUT/phase5_record.json \
-        --egghosts EGGHOSTS.csv --raster GPW.tif \
+        --egghosts EGGHOSTS.csv --raster GPW.tif --coding-locked LOCKED.csv \
         --coding-first FIRST.csv --coding-second SECOND.csv --out OUT \
         --real --phase1-verdict P1OUT/phase1_reproduction.json
 """
@@ -64,6 +70,7 @@ from typing import Any
 
 import rasterio
 
+import gcpsig.alternatives.auxiliary as aux
 import gcpsig.alternatives.battery_run as br
 import gcpsig.alternatives.egghosts as eh
 import gcpsig.alternatives.population_density as pd_
@@ -119,11 +126,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--phase5-record", type=Path, required=True)
     parser.add_argument("--egghosts", type=Path, required=True)
     parser.add_argument("--raster", type=Path, required=True)
+    parser.add_argument("--coding-locked", type=Path, default=None)
     parser.add_argument("--coding-first", type=Path, default=None)
     parser.add_argument("--coding-second", type=Path, default=None)
     parser.add_argument("--first", default=MAIN_SET[0].isoformat())
     parser.add_argument("--last", default=MAIN_SET[1].isoformat())
     parser.add_argument("--registered", type=Path, default=DEFAULT_REGISTERED_PATH)
+    parser.add_argument("--auxiliary-manifest", type=Path, default=aux.DEFAULT_MANIFEST_PATH)
     parser.add_argument("--out", type=Path, required=True)
     kind = parser.add_mutually_exclusive_group(required=True)
     kind.add_argument("--real", action="store_true", help="the cleaned archive, after K")
@@ -144,19 +153,43 @@ def main(argv: Sequence[str] | None = None) -> int:
     path = args.out / br.RECORD_FILE
     if path.exists():
         sys.exit(f"refused before reading: {path} already exists")
-    # Every frozen input is read, and refused, before the hold admits an archive read.
+    # Every locked dataset is checked, and read where it passes, before the hold admits an archive
+    # read. One that fails is not read: §10 demotes its readers, and nothing else stops.
     try:
-        periods = eh.read_locked(args.egghosts)
-        pd_.verify_raster(args.raster)
-        first_rater = None if args.coding_first is None else read_coding_sheet(args.coding_first)
-        second_rater = None if args.coding_second is None else read_coding_sheet(args.coding_second)
+        manifest = aux.read_manifest(args.auxiliary_manifest)
     except (OSError, ValueError) as refused:
-        sys.exit(f"refused: {refused}")
+        sys.exit(f"refused: the auxiliary manifest: {refused}")
+    coding_paths = {
+        "event_category": args.coding_locked,
+        "event_category_first": args.coding_first,
+        "event_category_second": args.coding_second,
+    }
     refusal = br.coding_refusal(
-        first_rater is not None, second_rater is not None, surviving_tests=battery.surviving_tests
+        [p is not None for p in coding_paths.values()],
+        frozen=manifest["event_category"] is not None,
+        surviving_tests=battery.surviving_tests,
     )
     if refusal is not None:
         sys.exit(f"refused: {refusal}")
+    paths = {"egghosts": args.egghosts, "raster": args.raster}
+    paths |= {k: v for k, v in coding_paths.items() if v is not None}
+    checked = {name: aux.check(path, manifest[name]) for name, path in paths.items()}
+    failures = {name: c.failure for name, c in checked.items() if c.failure is not None}
+    if args.coding_locked is None and manifest["event_category"] is None:
+        failures["event_category"] = "is not frozen at R, and none was given"
+    coding_given = args.coding_locked is not None
+    coding_passed = coding_given and not failures.keys() & coding_paths.keys()
+    sheets: tuple[dict[int, str], dict[int, str], dict[int, str]] | None = None
+    try:
+        periods = [] if "egghosts" in failures else eh.read_locked(args.egghosts)
+        if coding_passed:
+            sheets = (
+                read_coding_sheet(args.coding_locked),
+                read_coding_sheet(args.coding_first),
+                read_coding_sheet(args.coding_second),
+            )
+    except (OSError, ValueError) as refused:
+        sys.exit(f"refused: a locked dataset that passed its hash: {refused}")
     commit, hold = _admit(args)
     first, last = date.fromisoformat(args.first), date.fromisoformat(args.last)
     span = {"first_day": first.isoformat(), "last_day": last.isoformat()}
@@ -189,6 +222,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     prepared = prepare_phase3(
         args.processed, registry, index=index, first_day=first, last_day=last, config=config
     )
+    # No egg-host period, where the file failed, puts no egg in a §6.9.1 family and none at a site.
     family_of, site_of = eh.family_of(periods), eh.site_of(periods)
     min_eggs = battery.minimums.eggs_per_family_per_event
     # Test A's headline windows, read once: the central rule's battery reads them, and §6.9.5 and
@@ -205,35 +239,49 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.processed, prepared.period, family_of, site_of, min_family_eggs=min_eggs
         )
         event_ids = period.event_ids
-    try:
-        coding, coding_note = br.locked_coding(
-            first_rater,
-            second_rater,
-            [*event_ids, *(e.event_id for e in headline)],
-            surviving_tests=battery.surviving_tests,
-        )
-    except ValueError as refused:
-        sys.exit(f"refused: {refused}")
+    read_ids = [*event_ids, *(e.event_id for e in headline)]
+    if sheets is not None:
+        failure = br.coding_failure(*sheets, read_ids)
+        if failure is not None:
+            failures["event_category"] = failure
+    coding_failed = [f"{aux.DATASETS[k]} {failures[k]}" for k in coding_paths if k in failures]
+    coding_note = None
+    if sheets is not None and not coding_failed:
+        coding = dict(sheets[0])
+    else:
+        coding = br.unread_coding(read_ids)
+        coding_note = "; ".join(coding_failed) or "none given: K demoted §6.9.3"
+    demoted = aux.demotions(failures)
     sites = {(p.egg_id, p.latitude, p.longitude) for p in periods if p.latitude is not None}
-    with rasterio.open(args.raster) as dataset:
-        log_pop = br.log_population(
-            [(e, lat, lon) for e, lat, lon in sites if lon is not None],
-            lambda lat, lon, radius: pd_.population_within(dataset, lat, lon, radius),
-        )
+    log_pop = br.log_population([], lambda lat, lon, radius: 0.0)
+    if "raster" not in failures:
+        with rasterio.open(args.raster) as dataset:
+            log_pop = br.log_population(
+                [(e, lat, lon) for e, lat, lon in sites if lon is not None],
+                lambda lat, lon, radius: pd_.population_within(dataset, lat, lon, radius),
+            )
     seeds = br.run_seeds(config.root_seed)
     prepared5 = prepare_phase5(
         registry, prepared.period, index=index, first_day=first, last_day=last, config=phase5_config
     )
+    mask_unread = demoted.get(br.MASK_SECTION) if "egghosts" in failures else None
     mask_family = br.mask_family_entry(
-        br.mask_family_excesses(
+        []
+        if mask_unread is not None
+        else br.mask_family_excesses(
             phase5.carrier, prepared5, window_source(args.processed), family_of
         ),
         surviving_tests=battery.surviving_tests,
         seed=seeds["mask"],
         exploratory_reason=config.exploratory_reason,
+        auxiliary=mask_unread,
     )
     exploratory = br.exploratory_entries(
-        headline, coding=coding, c_phi=registered.c_phi, seeds=seeds
+        headline,
+        coding=coding,
+        coding_unread=coding_note,
+        c_phi=registered.c_phi,
+        seeds=seeds,
     )
     evaluation = br.run_primary(
         carrying.carrier,
@@ -278,13 +326,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "joint_false_positive_rate": battery.joint_false_positive_rate,
             },
             inputs={
-                "egghosts": _seen(args.egghosts),
-                "raster": _seen(args.raster),
-                "coding": None
-                if args.coding_first is None
-                else {"first": _seen(args.coding_first), "second": _seen(args.coding_second)},
+                "auxiliary": {name: asdict(c) for name, c in checked.items()},
+                "auxiliary_failures": failures,
                 "coding_note": coding_note,
+                "kappa": br.kappa_entry(sheets[1], sheets[2]) if sheets is not None else None,
             },
+            auxiliary=demoted,
         ),
         "synthetic_stand_in": stand_in,
         "phase1_verdict": hold,
