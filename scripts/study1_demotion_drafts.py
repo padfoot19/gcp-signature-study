@@ -1,9 +1,12 @@
 r"""Draft the amendment-log entries for the lock-in gate's demotions, into a file of their own.
 
 §10 records each demotion in ``docs/amendments.md``. After K, the K step's ``lock_in_demotions.json``
-holds the gate's demotions (``scripts/study1_lock_k.py``); this drafts one entry per failing control
-from it (:mod:`gcpsig.supervised.demotion_drafts`) and writes them to ``--out``, a new file. It
-never writes the amendment log: the owner reads each draft and commits it there.
+holds the gate's demotions (``scripts/study1_lock_k.py``); this drafts one entry per failing control,
+and one per demoted primary battery test, from it (:mod:`gcpsig.supervised.demotion_drafts`) and
+writes them to ``--out``, a new file. It never writes the amendment log: the owner reads each draft
+and commits it there. The K step drafts them itself, dated the day it runs
+(``lock_in_demotion_drafts.md``); this re-drafts them on another date, when an entry is committed on
+a later day and its ordinal must be read again.
 
 Usage::
 

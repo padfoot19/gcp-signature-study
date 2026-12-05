@@ -26,22 +26,31 @@ Steps
    commands, which add and commit those two paths and nothing else.
 5. **The gate's demotions.** Beside them, and outside K, the gate's four fields the outcome
    assembly reads (``lock_in_permitted``, ``reachable_outcomes``, ``unreachable_outcomes``,
-   ``demoted_by``) are written once, with R and the lock record's SHA-256
+   ``demoted_by``), and the primary battery tests it demotes (``demoted_tests``,
+   ``demoted_test_reasons``: §6.9.9 by its validation), are written once, with R and the lock
+   record's SHA-256
    (:mod:`gcpsig.supervised.lock_in_demotions`): the post-lock outcome composer reads them there,
    since it may not import the gate (§7.8-D3). The file goes beside the verdict directory
    (``--demotions``, by default :data:`~gcpsig.supervised.lock_in_demotions.LOCK_IN_DEMOTIONS_FILE`
    in the directory holding it), not in it, which the record pins file by file, and not in K, which
    holds its two files and nothing else.
+6. **The drafts.** §10 records each demotion in ``docs/amendments.md``. One draft entry per failing
+   control and per demoted battery test is drafted from the demotions file as written
+   (:mod:`gcpsig.supervised.demotion_drafts`), its ordinals the next free ones on the day in the
+   repository's log, read and never written, and written beside the demotions file (``--drafts``, by
+   default :data:`LOCK_IN_DEMOTION_DRAFTS_FILE`), for the owner to read, complete and commit there.
+   A step that demotes nothing writes a file that says so.
 
 The driver **never commits**: it runs git read-only (:data:`READ_ONLY_GIT`), and the commit is the
 owner's to make.
 
 Usage::
 
-    python scripts/study1_lock_k.py --verdicts DIR [--demotions FILE]
+    python scripts/study1_lock_k.py --verdicts DIR [--demotions FILE] [--drafts FILE]
 
 Exit status: 0, K staged and printed; 1, refused by a producer or by the gate; 2, a precondition (R,
-the freeze, a file of K already there, a registration that disagrees with the header).
+the freeze, a file of K, the demotions or the drafts already there, a registration that disagrees
+with the header) or demotions that cannot be drafted.
 
 References
 ----------
@@ -60,9 +69,11 @@ import sys
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Final, Literal
 
+from gcpsig.audit.amendments import AMENDMENTS_PATH
 from gcpsig.audit.post_lock_freeze import (
     CALIBRATION_RECORD_REL,
     K_FILES,
@@ -83,6 +94,7 @@ from gcpsig.controls.runners.registered_writer import (
     compose_registered,
 )
 from gcpsig.registered import write_registered
+from gcpsig.supervised.demotion_drafts import draft_entries
 from gcpsig.supervised.lock_in_demotions import LOCK_IN_DEMOTIONS_FILE, lock_in_demotions_bytes
 
 _REPO: Final[Path] = Path(__file__).resolve().parents[1]
@@ -92,6 +104,12 @@ READ_ONLY_GIT: Final[frozenset[str]] = frozenset({"rev-parse", "merge-base", "di
 
 #: Study 2's code may move between R and K (:mod:`gcpsig.audit.post_lock_freeze`).
 _STUDY2: Final[str] = "src/gcpsig/study2/"
+
+#: The draft amendment entries' file, beside the demotions file by default.
+LOCK_IN_DEMOTION_DRAFTS_FILE: Final[str] = "lock_in_demotion_drafts.md"
+
+#: The amendment log, relative to the repository: read for the next free ordinal, never written.
+_AMENDMENTS_REL: Final[str] = "docs/amendments.md"
 
 
 #: Why the step refused, one cause a guard: a caller reads it, as a test does, where two guards
@@ -103,7 +121,9 @@ Cause = Literal[
     "freeze",  # committing K at HEAD would break the post-lock freeze
     "k-exists",  # a file of K is in the output directory before the step
     "demotions-exists",  # the gate's demotions file is there before the step
+    "drafts-exists",  # the drafts file is there before the step, or is the amendment log
     "gate",  # the lock-in gate does not permit lock-in
+    "drafts",  # the gate's demotions cannot be drafted
     "k-appeared",  # a file of K, or the demotions file, appeared while the gate ran
 ]
 
@@ -127,6 +147,8 @@ class StagedK:
     verdict: LockInVerdict
     #: The gate's demotions, outside K (:mod:`gcpsig.supervised.lock_in_demotions`).
     demotions: Path
+    #: The draft amendment entries for them, beside (:mod:`gcpsig.supervised.demotion_drafts`).
+    drafts: Path
 
 
 def default_demotions_path(verdict_dir: Path) -> Path:
@@ -218,19 +240,30 @@ def _blocking(verdict: LockInVerdict) -> list[str]:
 
 
 def stage_k(
-    verdict_dir: Path, out_dir: Path, registration: str, *, demotions: Path | None = None
+    verdict_dir: Path,
+    out_dir: Path,
+    registration: str,
+    *,
+    demotions: Path | None = None,
+    drafts: Path | None = None,
+    drafted_on: str | None = None,
+    amendments: Path = AMENDMENTS_PATH,
 ) -> StagedK:
     """Compose K's two files, run the lock-in gate on them, and put them in ``out_dir``.
 
-    Nothing is written unless the gate permits lock-in. Then K's two files go in ``out_dir`` and the
-    gate's demotions to ``demotions`` (:func:`default_demotions_path` by default), each written
-    once; if any of the three appears while the gate runs, none is left.
+    Nothing is written unless the gate permits lock-in. Then K's two files go in ``out_dir``, the
+    gate's demotions to ``demotions`` (:func:`default_demotions_path` by default), and the draft
+    amendment entries for them to ``drafts`` (:data:`LOCK_IN_DEMOTION_DRAFTS_FILE` beside the
+    demotions by default), dated ``drafted_on`` (today by default) and numbered from ``amendments``,
+    which is read and never written; each is written once, and if any of the four appears while the
+    gate runs, none is left.
 
     Raises
     ------
     KRefused
-        With status 2 if a file of K exists in ``out_dir`` or the demotions file exists; with
-        status 1 if the gate does not permit lock-in.
+        With status 2 if a file of K exists in ``out_dir``, the demotions or drafts file exists, the
+        drafts would be the amendment log, or the demotions cannot be drafted; with status 1 if the
+        gate does not permit lock-in.
     RegisteredCompositionError
         If a producer is missing, failing or not built
         (:func:`gcpsig.controls.runners.registered_writer.compose_registered`).
@@ -244,6 +277,15 @@ def stage_k(
     if demotions_path.exists():
         raise KRefused(
             2, "demotions-exists", [f"the gate's demotions file already exists: {demotions_path}"]
+        )
+    drafts_path = demotions_path.parent / LOCK_IN_DEMOTION_DRAFTS_FILE if drafts is None else drafts
+    if drafts_path.resolve() == Path(amendments).resolve() or drafts_path.exists():
+        raise KRefused(
+            2,
+            "drafts-exists",
+            [
+                f"the drafts file exists or is the amendment log, which K never writes: {drafts_path}"
+            ],
         )
     values = compose_registered(verdict_dir, registration=registration)
     record = build_lock_record(verdict_dir, registration=registration)
@@ -259,17 +301,35 @@ def stage_k(
                 1, "gate", ["the lock-in gate does not permit lock-in:", *_blocking(verdict)]
             )
         data = [path.read_bytes() for path in staged]
-    # The demotions name the record by the bytes K commits, which are the bytes the gate read.
-    data.append(
-        lock_in_demotions_bytes(
-            verdict,
-            registration=registration,
-            lock_record_sha256=hashlib.sha256(data[1]).hexdigest(),
+        # The demotions name the record by the bytes K commits, which are the bytes the gate read.
+        data.append(
+            lock_in_demotions_bytes(
+                verdict,
+                registration=registration,
+                lock_record_sha256=hashlib.sha256(data[1]).hexdigest(),
+                demoted_tests=verdict.demoted_tests,
+                demoted_test_reasons=verdict.demoted_test_reasons,
+            )
         )
-    )
+        # The drafts are read from the demotions' own bytes, through their reader, as after K.
+        scratch_demotions = Path(scratch) / demotions_path.name
+        scratch_demotions.write_bytes(data[2])
+        try:
+            text = draft_entries(
+                scratch_demotions,
+                registration=registration,
+                lock_record=staged[1],
+                date=date.today().isoformat() if drafted_on is None else drafted_on,
+                amendments=Path(amendments),
+            )
+        except (ValueError, OSError) as unreadable:
+            raise KRefused(
+                2, "drafts", [f"the gate's demotions cannot be drafted: {unreadable}"]
+            ) from None
+        data.append(text.encode("utf-8"))
     written: list[Path] = []
     try:
-        for target, content in zip([*targets, demotions_path], data, strict=True):
+        for target, content in zip([*targets, demotions_path, drafts_path], data, strict=True):
             with target.open("xb") as handle:
                 handle.write(content)
             written.append(target)
@@ -279,10 +339,17 @@ def stage_k(
         raise KRefused(
             2,
             "k-appeared",
-            ["a file of K, or the demotions file, appeared while the gate ran; nothing is left"],
+            [
+                "a file of K, the demotions or the drafts file appeared while the gate ran; "
+                "nothing is left"
+            ],
         ) from None
     return StagedK(
-        registered=targets[0], record=targets[1], verdict=verdict, demotions=demotions_path
+        registered=targets[0],
+        record=targets[1],
+        verdict=verdict,
+        demotions=demotions_path,
+        drafts=drafts_path,
     )
 
 
@@ -320,6 +387,10 @@ def k_instructions(staged: StagedK, repo: Path, registration: str, verdict_dir: 
         f"tied to R and to the record's sha256: {staged.demotions} "
         f"(sha256 {hashlib.sha256(staged.demotions.read_bytes()).hexdigest()}). It is not a file "
         "of K and not a verdict file; keep it with the verdict files.",
+        "§10 records each demotion in docs/amendments.md. The draft entries for the gate's "
+        f"demotions are at {staged.drafts} "
+        f"(sha256 {hashlib.sha256(staged.drafts.read_bytes()).hexdigest()}); read each, complete "
+        "what it lists, and commit it to the log yourself: K never writes the log.",
     ]
     return "\n".join(lines)
 
@@ -340,6 +411,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help=f"the gate's demotions file; default: {LOCK_IN_DEMOTIONS_FILE} beside --verdicts",
     )
+    parser.add_argument(
+        "--drafts",
+        type=Path,
+        default=None,
+        help=f"the draft amendment entries; default: {LOCK_IN_DEMOTION_DRAFTS_FILE} beside "
+        "--demotions",
+    )
     args = parser.parse_args(argv)
     repo: Path = args.repo
     prereg = args.prereg or repo / PREREG_REL
@@ -351,7 +429,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         failures = freeze_failures(repo, registration)
         if failures:
             raise KRefused(2, "freeze", failures)
-        staged = stage_k(args.verdicts, out_dir, registration, demotions=args.demotions)
+        staged = stage_k(
+            args.verdicts,
+            out_dir,
+            registration,
+            demotions=args.demotions,
+            drafts=args.drafts,
+            amendments=repo / _AMENDMENTS_REL,
+        )
     except RegisteredCompositionError as refused:
         print("refused: registered.yaml cannot be composed from the verdicts:")
         for problem in refused.problems:

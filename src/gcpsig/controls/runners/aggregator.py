@@ -84,7 +84,9 @@ outcome WARNING entries the operator must reckon with.
      driver (amendment 2026-11-13, third entry);
    - after K (``lock_record`` given), a verdict directory that is not the record's, and a
      ``registered.yaml`` value that is not what its producer's verdict gives, that no producer
-     gives, or a file tied to another R than the gate's or the record's.
+     gives, or a file tied to another R than the gate's or the record's;
+   - §9.4's battery verdict keeping a primary test among its surviving tests while the gate
+     demotes it, or leaving out one the gate does not demote (:func:`_battery_survivors_failures`).
 
 2. **Lock-in-blocking gates** — the Phase-3 calibrations: §6.8.1's and §6.8.2's Test-A arm
    (missing or failed), and the event-set verdict (missing; a failed §9.1 selection, a selected
@@ -99,6 +101,14 @@ outcome WARNING entries the operator must reckon with.
    Decisions are re-derived from each verdict's recorded curves or counts where it records them
    (§6.8.3, the Phase-5 arm, §9.1, the set-level §6.8(v) flags, and §6.8.5 (a)); a stored flag is
    a report.
+
+4. **Battery-test demotions** — §10 also demotes a primary battery test that fails its §9.4 power
+   target, and §6.9.3 whose κ stays below 0.6 after its one recode: lock-in proceeds, and the test
+   is reported descriptively and left out of §7.7's rules. :attr:`LockInVerdict.demoted_tests`
+   holds them, typed as :attr:`LockInVerdict.demoted_by` holds an outcome's: §6.9.1-§6.9.4 by
+   §9.4's battery verdict's outcome for each (:func:`battery_test_key`), and §6.9.9 by its own
+   validation's verdict, re-derived from its records (amendment 2026-12-03); a missing verdict, or
+   an outcome not recorded, demotes as a failure does.
 
 Outcome reachability follows the named-outcome table in
 ``docs/pre_registration.md`` §7.4, all thirteen outcomes.
@@ -132,6 +142,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Final
 
+from gcpsig.alternatives.attribution import MASK_SECTION, SECTIONS
 from gcpsig.alternatives.timing_archive import DEFAULT_ALPHA as TIMING_ARCHIVE_DEFAULT_ALPHA
 from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
 from gcpsig.audit.post_lock_freeze import registration_commit as _registration_in_header
@@ -219,6 +230,13 @@ from gcpsig.controls.runners.genuineness_validation_period import (
     period_validation_verdict_failures,
 )
 from gcpsig.controls.runners.lock_record import check_lock_record, load_lock_record
+from gcpsig.controls.runners.mask_family_validation import (
+    CONTROL_ID as MASK_FAMILY_VALIDATION_CONTROL_ID,
+)
+from gcpsig.controls.runners.mask_family_validation import (
+    REGISTERED_ECHO as MASK_FAMILY_VALIDATION_ECHO,
+)
+from gcpsig.controls.runners.mask_family_validation import validation_verdict_failures
 from gcpsig.controls.runners.null_control_verdict import null_control_verdict_failures
 from gcpsig.controls.runners.period_floors import CONTROL_ID as PERIOD_FLOORS_CONTROL_ID
 from gcpsig.controls.runners.period_floors import REGISTERED_ECHO as PERIOD_FLOORS_ECHO
@@ -295,6 +313,7 @@ from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.registered import load_registered
 from gcpsig.supervised.level_locus import LEVEL_SHARE_LOCK_MIN_RATE, level_share_region_rate
+from gcpsig.supervised.lock_in_demotions import BATTERY_PRIMARY_TESTS
 from gcpsig.supervised.test_c import N_INNER_FOLDS, N_OUTER_FOLDS
 
 #: The five control ids below are literals; each producer module is authoritative and a test pins
@@ -476,6 +495,9 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
         # Recognised and audited if present; missing or unreadable, it warns and demotes nothing
         # (_warning_entries_for_period_reading).
         PERIOD_READING_CONTROL_ID,
+        # §6.9.9's validation (amendment 2026-12-03, first and second entries): a failing, missing
+        # or unreadable verdict demotes §6.9.9 under §10 (_battery_test_demotions).
+        MASK_FAMILY_VALIDATION_CONTROL_ID,
     }
 )
 
@@ -715,6 +737,9 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     # at the one seed and its own stream. Its floors, c, N and calendar are read against the
     # period floors' and the event-set verdicts instead (_genuineness_period_failure).
     GENUINENESS_PERIOD_CONTROL_ID: dict(GENUINENESS_PERIOD_ECHO),
+    # §6.9.9's validation: B with no exploratory reason, the null table's draws, its own stream
+    # and the provisional point fixed before R (docs/alternatives_diagnostics.md 2026-12-04).
+    MASK_FAMILY_VALIDATION_CONTROL_ID: dict(MASK_FAMILY_VALIDATION_ECHO),
     GENUINENESS_VALIDATION_CONTROL_ID: {
         "seed": int(RNG_SEED),
         # The two-stage count (amendment 2026-11-30, third entry); "n_replicates" 200 and
@@ -878,31 +903,6 @@ _OUTCOMES_MISSING_PHASE4_CONTROL: Final[frozenset[int]] = frozenset({1, 4, 5, 13
 #: 1, 4, 6 and 8 (see the rows in :data:`_OUTCOMES_DEPENDING_ON`). Typed once for both rows.
 _OUTCOMES_READ_THROUGH_PHASE5: Final[frozenset[int]] = frozenset({1, 4, 6, 8})
 
-#: Outcomes whose §7.7 **mundane-mechanism attribution route** does not exist yet.
-#:
-#: §7.7: "Mechanism attribution for a base Outcome 8 routes through the §6.9.9
-#: mask-family-resolved coordinate … **Until §6.9.9 is built**, a base Outcome 8 with a
-#: mundane-mechanism question routes to §7.5 with this caveat explicitly recorded (the
-#: battery could not have attributed it)." §6.9.9 is registered `absent`.
-#:
-#: Outcome 8 is genuinely *reachable* — it is not in
-#: :data:`_NOT_YET_IMPLEMENTABLE_OUTCOMES` and should not be, since the §6.9.1–4 battery
-#: cannot see an aggregate-invisible signal at all. What is missing is the record that its
-#: only attribution route is unbuilt. Until 2026-09-02 the aggregator contained no
-#: occurrence of "6.9.9" and emitted nothing here, so a lock-in run could report Outcome 8
-#: as confirmatory with no note that §7.7 requires it to route to §7.5. Outcomes 7, 9 and
-#: 10 each carry an explicit reason naming their missing §6.9 coordinate; this one did not.
-_OUTCOMES_MISSING_BATTERY_ATTRIBUTION: Final[dict[int, str]] = {
-    8: (
-        "§6.9.9 (mask-family-resolved pairwise structure) is not built, and §7.7 makes it "
-        "the sole mundane-mechanism attribution route for a base Outcome 8 — the "
-        "§6.9.1-§6.9.4 battery stratifies the aggregate statistic and is uninformative "
-        "for an aggregate-invisible signal. Per §7.7 this outcome routes to §7.5 with the "
-        "caveat that the battery could not have attributed it"
-    ),
-}
-
-
 #: Outcomes whose preconditions per §7.4 require each calibration
 #: gate. Ordered identically to the named outcomes in
 #: ``docs/pre_registration.md`` §7.4. Outcomes preempted by
@@ -1065,6 +1065,15 @@ class LockInVerdict:
     #: Every difference that check found, by key
     #: (:func:`gcpsig.controls.runners.registered_writer.check_registered`); each refuses lock-in.
     registered_mismatches: tuple[RegisteredMismatch, ...] = ()
+    #: The primary battery tests §10 demotes to exploratory at lock-in, by section (``"§6.9.9"``),
+    #: each with the gate keys that demote it, as :attr:`demoted_by` holds an outcome's: §6.9.9's
+    #: validation (:data:`MASK_FAMILY_VALIDATION_CONTROL_ID`) failing, missing or unreadable. A
+    #: demoted test is reported descriptively and left out of §7.7's rules (§10); a demoted §6.9.9
+    #: leaves a base Outcome 8 no engaged test, so §7.7's rule 4 reports it under §7.5 with the
+    #: caveat that the battery could not have attributed it. The outcome stays reachable.
+    demoted_tests: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    #: Each demoted test's reasons, one per key of :attr:`demoted_tests`, in its order.
+    demoted_test_reasons: dict[str, list[str]] = field(default_factory=dict)
 
 
 def aggregate_verdicts(
@@ -1191,14 +1200,18 @@ def aggregate_verdicts(
     findings.extend(_prefix(blocking_failures, SEVERITY_BLOCKING))
 
     reachable, unreachable, demoted_by = _evaluate_outcome_reachability(verdicts)
+    demoted_tests, demoted_test_reasons = _battery_test_demotions(verdicts)
+    # registered.yaml's battery.surviving_tests is the battery's own reading of the same tests,
+    # and K locks both: they must agree.
+    findings.extend(_prefix(_battery_survivors_failures(verdicts, demoted_tests), SEVERITY_REFUSAL))
     findings.extend(_warning_entries_for_demoted_outcomes(unreachable))
+    findings.extend(_warning_entries_for_demoted_tests(demoted_test_reasons))
     findings.extend(_warning_entries_for_owed_phase5_control(reachable))
     findings.extend(_warning_entries_for_outcome8_power_control(reachable, verdicts))
     findings.extend(_warning_entries_for_outcome8_summary_breakdown(verdicts))
     findings.extend(_warning_entries_for_generator_i(verdicts))
     findings.extend(_warning_entries_for_generator_iv(verdicts))
     findings.extend(_warning_entries_for_phase4_control(reachable, verdicts))
-    findings.extend(_warning_entries_for_battery_attribution(reachable))
     findings.extend(_warning_entries_for_ignored_verdicts(verdicts))
     findings.extend(_warning_entries_for_period_reading(verdicts))
 
@@ -1221,6 +1234,8 @@ def aggregate_verdicts(
         demoted_by=demoted_by,
         registered_audit_passed=registered_audit_passed,
         registered_mismatches=registered_mismatches,
+        demoted_tests=demoted_tests,
+        demoted_test_reasons=demoted_test_reasons,
     )
 
 
@@ -2509,6 +2524,155 @@ def _evaluate_outcome_reachability(
     return reachable, unreachable, demoted_by
 
 
+def _mask_family_validation_failure(envelope: Mapping[str, Any] | None) -> str | None:
+    """Return why §6.9.9's validation does not clear §10, or ``None`` if it does.
+
+    §10 demotes a primary battery test that fails its §9.4 power target, and §9.4 makes §6.9.9's
+    own validation that target (amendment 2026-12-03, first and second entries). A missing verdict
+    never scores better than a failed one (amendment 2026-09-25, sixth entry), and a verdict whose
+    records do not compose to it measured nothing the gate can read
+    (:func:`~gcpsig.controls.runners.mask_family_validation.validation_verdict_failures`): each
+    demotes as a failure does, as §6.8.6's validation rows do. Its echo is the config audit's.
+    """
+    if envelope is None:
+        return f"{MASK_FAMILY_VALIDATION_CONTROL_ID} verdict missing: §6.9.9's power is unmeasured"
+    failures = validation_verdict_failures(envelope)
+    if failures:
+        return f"{MASK_FAMILY_VALIDATION_CONTROL_ID} does not read: " + "; ".join(failures[:5])
+    result = envelope["result"]
+    if result.get("passed") is not True:
+        return f"{MASK_FAMILY_VALIDATION_CONTROL_ID} failed: " + "; ".join(
+            str(reason) for reason in result.get("reasons") or ()
+        )
+    return None
+
+
+def battery_test_key(section: str) -> str:
+    """Return the gate key under which §9.4's battery verdict demotes ``section``: one a test.
+
+    Each of §6.9.1-§6.9.4 is calibrated on its own (§9.4: its power target, and §6.9.3's κ after its
+    one recode), so each demotion is its own failing calibration, and is drafted as one
+    (:mod:`gcpsig.supervised.demotion_drafts`), though one verdict file records all four.
+    """
+    return f"{BATTERY_LOCKIN_CONTROL_ID}.{section}"
+
+
+def _battery_outcome_demotions(battery: Mapping[str, Any] | None) -> dict[str, str]:
+    """Return each of §6.9.1-§6.9.4 that §9.4's battery verdict demotes, with why.
+
+    :func:`~gcpsig.controls.runners.battery_lockin.decide` records each test's outcome:
+    ``"survives"``, or ``"demoted: …"`` for a power shortfall at α or under the fallback, an
+    underpowered composition, or §6.9.3's final κ below 0.6 (§10). A missing verdict leaves every
+    test's power unmeasured, and an outcome that is not recorded leaves that test's; each demotes as
+    a shortfall does (amendment 2026-09-25, sixth entry: missing is no better than failed). K cannot
+    be written without the verdict (``registered_writer``), so the first case is the gate's alone.
+    """
+    if battery is None:
+        return dict.fromkeys(
+            SECTIONS.values(),
+            f"{BATTERY_LOCKIN_CONTROL_ID} verdict missing: the battery's power is unmeasured",
+        )
+    result = battery.get("result")
+    outcomes = result.get("outcomes") if isinstance(result, Mapping) else None
+    if not isinstance(outcomes, Mapping):
+        outcomes = {}
+    demoted: dict[str, str] = {}
+    for section in SECTIONS.values():
+        outcome = outcomes.get(section)
+        if outcome == "survives":
+            continue
+        if isinstance(outcome, str) and outcome.startswith("demoted"):
+            demoted[section] = f"{BATTERY_LOCKIN_CONTROL_ID}: {section} {outcome}"
+        else:
+            demoted[section] = (
+                f"{BATTERY_LOCKIN_CONTROL_ID} records no outcome for {section} ({outcome!r})"
+            )
+    return demoted
+
+
+def _battery_test_demotions(
+    verdicts: Mapping[str, dict[str, Any]],
+) -> tuple[dict[str, tuple[str, ...]], dict[str, list[str]]]:
+    """Return the primary battery tests §10 demotes at lock-in: each one's gate keys and reasons.
+
+    §6.9.1-§6.9.4 are demoted by §9.4's battery verdict (:func:`_battery_outcome_demotions`, each
+    under :func:`battery_test_key`), and §6.9.9 by its own validation
+    (:func:`_mask_family_validation_failure`), which the gate reads itself where the battery's
+    driver read only its stored ``passed``. The result is :attr:`LockInVerdict.demoted_tests` and
+    :attr:`LockInVerdict.demoted_test_reasons`, in section order.
+    """
+    demoted: dict[str, tuple[str, ...]] = {}
+    reasons: dict[str, list[str]] = {}
+    battery = verdicts.get(BATTERY_LOCKIN_CONTROL_ID)
+    for section, reason in _battery_outcome_demotions(battery).items():
+        demoted[section] = (battery_test_key(section),)
+        reasons[section] = [reason]
+    mask = _mask_family_validation_failure(verdicts.get(MASK_FAMILY_VALIDATION_CONTROL_ID))
+    if mask is not None:
+        demoted[MASK_SECTION] = (MASK_FAMILY_VALIDATION_CONTROL_ID,)
+        reasons[MASK_SECTION] = [mask]
+    return demoted, reasons
+
+
+def _battery_survivors_failures(
+    verdicts: Mapping[str, dict[str, Any]], demoted_tests: Mapping[str, tuple[str, ...]]
+) -> list[str]:
+    """Return why §9.4's battery verdict's surviving tests disagree with the gate's demotions.
+
+    K locks ``battery.surviving_tests`` from the battery's lock-in verdict
+    (``registered_writer._battery``), and writes the gate's demotions beside it
+    (:mod:`gcpsig.supervised.lock_in_demotions`): each primary test must be in the one exactly when
+    it is not in the other, or K would hold two readings of one test. For §6.9.1-§6.9.4 the two are
+    the battery verdict's own surviving tests and outcomes; for §6.9.9 its driver read the
+    validation's stored ``passed`` (``scripts/study1_battery_lockin.py``) while the gate reads the
+    validation itself. Without the battery's verdict there is nothing to compare, and K's writer
+    refuses that itself.
+    """
+    battery = verdicts.get(BATTERY_LOCKIN_CONTROL_ID)
+    if battery is None:
+        return []
+    result = battery.get("result")
+    surviving = result.get("surviving_tests") if isinstance(result, Mapping) else None
+    if not isinstance(surviving, list):
+        return [f"{BATTERY_LOCKIN_CONTROL_ID}: its surviving tests are not a list: {surviving!r}"]
+    failures: list[str] = []
+    for section in BATTERY_PRIMARY_TESTS:
+        if section in surviving and section in demoted_tests:
+            failures.append(
+                f"{BATTERY_LOCKIN_CONTROL_ID} keeps {section} among its surviving tests, which "
+                f"registered.yaml would lock, while the gate demotes it by "
+                f"{', '.join(demoted_tests[section])}"
+            )
+        elif section not in surviving and section not in demoted_tests:
+            failures.append(
+                f"{BATTERY_LOCKIN_CONTROL_ID} leaves {section} out of its surviving tests, while "
+                "the gate demotes it by nothing"
+            )
+    return failures
+
+
+def _warning_entries_for_demoted_tests(reasons: Mapping[str, list[str]]) -> list[str]:
+    """One ``WARNING:`` line per primary battery test §10 demotes, with what it then means.
+
+    Until 2026-12-06 every run warned that §6.9.9 was unbuilt, so that a reachable Outcome 8 routed
+    to §7.5 (§7.7: "Until §6.9.9 is built"). It is built and its validation read, so that caveat
+    now follows §6.9.9's demotion, here, and a run whose validation passes carries none.
+    """
+    entries: list[str] = []
+    for section in [t for t in BATTERY_PRIMARY_TESTS if t in reasons]:
+        consequence = "reported descriptively and left out of §7.7's attribution rules (§10)"
+        if section == MASK_SECTION:
+            consequence += (
+                "; a base Outcome 8 then has no engaged test, so §7.7's rule 4 reports it under "
+                "§7.5 with the caveat that the battery could not have attributed it"
+            )
+        entries.append(
+            f"{SEVERITY_WARNING}: {section} demoted to exploratory — "
+            f"{'; '.join(reasons[section])}; {consequence}"
+        )
+    return entries
+
+
 def _genuineness_validation_failure(
     envelope: Mapping[str, Any] | None, event_set: Mapping[str, Any] | None
 ) -> str | None:
@@ -3577,21 +3741,6 @@ def _warning_entries_for_outcome8_summary_breakdown(
     return [
         f"{SEVERITY_WARNING}: {OUTCOME8_SET_CONTROL_ID} — §6.8(v)(a)'s per-summary breakdown, "
         f"reported and gating nothing: {breakdown}"
-    ]
-
-
-def _warning_entries_for_battery_attribution(reachable: Mapping[int, bool]) -> list[str]:
-    """Record that a reachable outcome's §7.7 attribution route is unbuilt.
-
-    A warning rather than an unreachability entry, because the outcome *is* reachable —
-    see :data:`_OUTCOMES_MISSING_BATTERY_ATTRIBUTION`. Never blocks lock-in; the point is
-    that §7.7 requires the caveat be "explicitly recorded", and an audit trail that omits
-    it reads as a confirmed outcome rather than one the battery could not speak to.
-    """
-    return [
-        f"{SEVERITY_WARNING}: outcome {outcome} — {reason}"
-        for outcome, reason in sorted(_OUTCOMES_MISSING_BATTERY_ATTRIBUTION.items())
-        if reachable.get(outcome)
     ]
 
 
