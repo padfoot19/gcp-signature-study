@@ -10,10 +10,10 @@ exit status alone. Nothing ran the script under test before this file.
 
 **Stubs.** ``ssh`` runs its command under a temporary remote home with ``bash -c``, the words
 joined as sshd joins them for the login shell and stdin passed through for the heredoc. ``scp``
-copies, ``HOST:PATH`` naming PATH under that home. On the remote ``PATH``, ``qsub`` stands in
-for PBS and runs nothing: it copies each ``args.N`` of the run to ``pytest.N.log``, so a run's log
-holds exactly the arguments the job would have been given, and writes ``exit.txt``; ``qstat``
-reports every job finished. git and the file tools are the system's, the ``PATH`` cut to the
+copies, one call at a time, ``HOST:PATH`` naming PATH under that home. On the remote ``PATH``,
+``qsub`` stands in for PBS and runs nothing: it copies each ``args.N`` of the run to
+``pytest.N.log``, so a run's log holds exactly the arguments the job would have been given, and
+writes ``exit.txt``; ``qstat`` reports every job finished. git and the file tools are the system's, the ``PATH`` cut to the
 system directories (:data:`tests._system_path.SYSTEM_PATH`). The remote ``date`` reads a clock
 that only the remote ``sleep`` moves, so two launches reach their run directory in the same
 second every time, not by luck. ``VANDA_HOST`` names a host that does not resolve.
@@ -41,8 +41,10 @@ _GATE = _ROOT / "scripts" / "hpc" / "gate" / "vanda_gate.sh"
 _DATE = shutil.which("date", path=SYSTEM_PATH)
 
 pytestmark = pytest.mark.skipif(
-    shutil.which("bash") is None or shutil.which("git", path=SYSTEM_PATH) is None or _DATE is None,
-    reason="bash, git or date is not on the system PATH",
+    shutil.which("bash") is None
+    or _DATE is None
+    or any(shutil.which(tool, path=SYSTEM_PATH) is None for tool in ("git", "flock")),
+    reason="bash, date, git or flock is not on the system PATH",
 )
 
 
@@ -73,8 +75,12 @@ exec env HOME="$REMOTE_HOME" PATH="$REMOTE_PATH" bash -c "$*"
 """
 
 _SCP = """#!/bin/bash
-# scp [-q] [-o OPTION]... SOURCE... TARGET, HOST:PATH being PATH under the remote home.
+# scp [-q] [-o OPTION]... SOURCE... TARGET, HOST:PATH being PATH under the remote home. One call
+# at a time, overwriting, as the two uploads into one directory landed on 2026-12-06: two `cp`s
+# creating one file at once fail with EEXIST, which scp does not.
 [ -z "${STUB_SCP_FAIL:-}" ] || exit 1
+exec 9>> "$REMOTE_HOME/.scp_stub.lock"
+flock 9
 files=()
 while [ $# -gt 0 ]; do
   case $1 in -q) shift ;; -o) shift 2 ;; *) files+=("$1"); shift ;; esac
@@ -114,7 +120,12 @@ if [ "${1:-}" = "+%Y%m%dT%H%M%S" ]; then printf '20261206T1200%02d\\n' "$(cat "$
 exec @DATE@ "$@"
 """
 
-_SLEEP_STUB = '#!/bin/bash\necho $(( $(cat "$STUB_CLOCK") + 1 )) > "$STUB_CLOCK"\n'
+#: Time passing: the clock moves, and another launch's worktree caught mid-add (``STUB_GHOST``)
+#: finishes.
+_SLEEP_STUB = """#!/bin/bash
+echo $(( $(cat "$STUB_CLOCK") + 1 )) > "$STUB_CLOCK"
+[ -z "${STUB_GHOST:-}" ] || rm -rf "$STUB_GHOST"
+"""
 
 
 @dataclass(frozen=True)
@@ -274,6 +285,93 @@ def test_one_launch_runs_its_arguments_and_leaves_no_staging_directory(world: _W
     assert run.name.startswith(f"{sha[:12]}-20261206T120000")
     assert sorted(p.name for p in run.glob("args.*")) == ["args.1", "args.2"]
     assert _results(world.tmp / "results") == {run.name: ["-k", "only"]}
+    assert world.staging() == []
+
+
+def test_a_launch_leaves_another_launchs_ref_alone_and_removes_its_own(world: _World) -> None:
+    """Launches at one commit bundle from refs of their own, so one's exit cannot delete another's.
+
+    ``refs/gate/<sha12>`` stands for a launch at the same commit between making its ref and
+    bundling it; the shared ref was deleted by whichever launch exited first.
+    """
+    sha = world.commit({"a.txt": "change\n"}, "the commit under test")
+    other = f"refs/gate/{sha[:12]}"
+    world.git(world.local, "update-ref", other, sha)
+    done = world.run(sha, "--", "-k", "mine")
+    assert done.returncode == 0, done.stderr
+    left = world.git(world.local, "for-each-ref", "--format=%(refname)", "refs/gate/")
+    assert left.splitlines() == [other]
+
+
+def test_a_fetch_that_cannot_write_the_ref_goes_on_with_the_commit_present(world: _World) -> None:
+    """The clone's ``refs/gate/<sha12>`` is locked for good, as a crashed git leaves it.
+
+    The fetch exits 1 with the bundle's objects already stored (measured with git 2.34 on
+    2026-12-06), so after its retries the launch goes on. Two launches released together by the
+    collision test's barrier lost this ref's lock to each other in one of four runs with this
+    fallback removed, before the retries were added; this makes the failure certain.
+    """
+    sha = world.commit({"a.txt": "change\n"}, "the commit under test")
+    lock = world.clone / ".git" / "refs" / "gate" / f"{sha[:12]}.lock"
+    lock.parent.mkdir(parents=True)
+    lock.touch()
+    done = world.run("--wait", sha, "--", "-k", "locked")
+    assert done.returncode == 0, done.stderr
+    assert list(_results(world.tmp / "results").values()) == [["-k", "locked"]]
+    assert world.staging() == []
+
+
+def _worktree_mid_add(world: _World) -> Path:
+    """Another launch's worktree in the clone, as ``git worktree add`` leaves it for a moment.
+
+    ``add_worktree`` (git's ``builtin/worktree.c``) writes ``locked`` ("initializing") and a HEAD
+    holding the null oid before its ``update-ref`` gives HEAD the commit. Returns the admin
+    directory; the test is skipped where this git does not fail a walk of every ref on it, since
+    there the case has nothing to show.
+    """
+    admin = world.clone / ".git" / "worktrees" / "other"
+    tree = world.tmp / "other_tree"
+    admin.mkdir(parents=True)
+    tree.mkdir()
+    (admin / "locked").write_text("initializing\n", encoding="utf-8")
+    (admin / "gitdir").write_text(f"{tree}/.git\n", encoding="utf-8")
+    (admin / "commondir").write_text("../..\n", encoding="utf-8")
+    (admin / "HEAD").write_text("0" * 40 + "\n", encoding="utf-8")
+    (tree / ".git").write_text(f"gitdir: {admin}\n", encoding="utf-8")
+    walk = subprocess.run(
+        ["git", "rev-list", "--all"], cwd=world.clone, env=world.env, capture_output=True
+    )
+    if walk.returncode == 0:
+        pytest.skip("this git walks every ref past a worktree caught mid-add")
+    return admin
+
+
+def test_a_worktree_being_added_alongside_is_waited_out(world: _World) -> None:
+    """A launch alongside, mid ``git worktree add``, fails this one's verify for a moment.
+
+    Measured 2026-12-06: with a worktree churning in the same repository, ``git bundle verify -q``
+    failed 370 times in 1,519 (git 2.34; none in 200 without the churn), and with one caught
+    mid-add, git 2.43.5 on Vanda's login node failed verify (exit 1, nothing printed) and the
+    fetch from the bundle. The other add finishes while this launch waits (the ``sleep`` stub).
+    """
+    admin = _worktree_mid_add(world)
+    sha = world.commit({"a.txt": "change\n"}, "the commit under test")
+    done = world.run("--wait", sha, "--", "-k", "waited", STUB_GHOST=str(admin))
+    assert done.returncode == 0, done.stderr
+    assert not admin.exists()  # the premise of the wait: it ended the other add
+    assert list(_results(world.tmp / "results").values()) == [["-k", "waited"]]
+    assert world.staging() == []
+
+
+def test_a_bundle_that_never_verifies_is_refused_with_exit_7(world: _World) -> None:
+    """The mirror: the other add never finishes, and the launch is refused by its own code.
+
+    Exit 7, documented, where the script used to exit 1 as any failing command would.
+    """
+    _worktree_mid_add(world)
+    sha = world.commit({"a.txt": "change\n"}, "the commit under test")
+    done = world.run(sha, "--", "-k", "never")
+    assert done.returncode == 7, done.stderr
     assert world.staging() == []
 
 

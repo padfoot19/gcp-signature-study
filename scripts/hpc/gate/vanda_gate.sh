@@ -22,12 +22,13 @@
 # so it has origin/main), are fetched into that clone, and the commit is checked out in a fresh
 # worktree under ~/gate/runs with the clone's data/ linked in. A clone whose origin/main is behind
 # the local one lacks the bundle's basis: it fetches origin, and if the basis is still missing the
-# launch is refused (exit 6). The clone's .venv runs the tests, so a commit whose uv.lock differs
-# from the clone's is refused (exit 4). Each launch uploads to a staging directory of its own under
-# ~/gate/incoming, removed on every exit path, so two launches at one commit cannot take each
-# other's arguments. Runs older than 14 days are removed. Environment: VANDA_HOST (default
-# e1353371@vanda.nus.edu.sg), VANDA_GATE_CLONE (default gcpsig-gates, under the remote home),
-# GATE_RESULTS (local results root, default ~/.cache/gcpsig-gate).
+# launch is refused (exit 6; a bundle that does not verify with it present, 7). The clone's .venv
+# runs the tests, so a commit whose uv.lock differs from the clone's is refused (exit 4). Each
+# launch uploads to a staging directory of its own under ~/gate/incoming, removed on every exit
+# path, so two launches at one commit cannot take each other's arguments. Runs older than 14 days
+# are removed. Environment: VANDA_HOST (default e1353371@vanda.nus.edu.sg), VANDA_GATE_CLONE
+# (default gcpsig-gates, under the remote home), GATE_RESULTS (local results root, default
+# ~/.cache/gcpsig-gate).
 #
 # The body is one function, called on the last line: bash reads a script as it runs it, so an edit
 # to this file during a --wait would otherwise change the run in progress (2026-12-06: it did, and
@@ -55,7 +56,7 @@ while [ $# -gt 0 ]; do
     --mem) MEM=$2; shift 2 ;;
     --worktree) WORKTREE=1; shift ;;
     --keep-tree) KEEP_TREE=1; shift ;;
-    -h | --help) sed -n '2,30p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,31p' "$0"; exit 0 ;;
     --) break ;;
     -*) echo "vanda_gate: unknown option $1" >&2; exit 2 ;;
     *)
@@ -156,24 +157,40 @@ find "$HOME/gate/runs" -mindepth 1 -maxdepth 1 -type d -mtime +14 -print0 |
 find "$HOME/gate/incoming" -mindepth 1 -maxdepth 1 -type d -mmin +1440 \
   -exec rm -rf {} + 2> /dev/null || true
 git worktree prune
-# The bundle's basis is on the local origin/main, which may be ahead of the clone's. git 2.43.5's
-# `bundle verify -q` then exits 1 saying nothing (2026-12-06: the launch exited 1 with no message
-# until `git fetch origin` was run in the clone by hand), so fetch, verify again, and say why.
-if ! git bundle verify -q "$stage/gate.bundle" > /dev/null 2>&1; then
-  echo "vanda_gate: the bundle does not verify in $clone; fetching origin there" >&2
-  fetched="fetching origin did not mend it"
-  git fetch -q origin || fetched="git fetch origin failed"
-  if ! git bundle verify -q "$stage/gate.bundle" > /dev/null 2>&1; then
-    git bundle verify "$stage/gate.bundle" >&2 || true
-    echo "vanda_gate: REFUSED, the bundle does not verify in $clone (git's reason above) and" \
-      "$fetched. Its basis is a commit on the local origin/main: push it to GitHub, or fetch it" \
-      "into $clone by hand" >&2
+# A command walking every ref fails while another launch's `git worktree add` in this clone has
+# its placeholder HEAD written (2026-12-06, a worktree caught mid-add, git 2.43.5: `bundle verify
+# -q` exits 1 saying nothing, a fetch from the bundle exits 1), and a fetch fails while a launch at
+# the same commit holds the ref it writes. Such a command is tried again before its failure counts.
+again() {
+  local i
+  for i in 1 2 3 4; do "$@" 2> /dev/null && return 0; sleep 2; done
+  "$@"
+}
+# The bundle's basis, its header's "-<oid>" lines (gitformat-bundle(5)), is on the local
+# origin/main, which may be ahead of the clone's. Until 2026-12-06 that failed `bundle verify -q`,
+# which on git 2.43.5 says nothing, and the launch exited 1 with no message. Now the clone fetches
+# origin, and a basis still missing is refused by name.
+lacking() {
+  sed -n '/^$/q; s/^-\([0-9a-f]\{40,\}\).*/\1/p' "$stage/gate.bundle" |
+    while read -r oid; do git cat-file -e "$oid^{commit}" 2> /dev/null || echo "$oid"; done
+}
+missing=$(lacking)
+if [ -n "$missing" ]; then
+  echo "vanda_gate: $clone lacks the bundle's basis $missing; fetching origin there" >&2
+  again git fetch -q origin || true
+  missing=$(lacking)
+  if [ -n "$missing" ]; then
+    echo "vanda_gate: REFUSED, $clone still lacks the bundle's basis $missing, a commit on the" \
+      "local origin/main: push it to GitHub, or fetch it into $clone by hand" >&2
     exit 6
   fi
 fi
-# A launch at the same commit fetching this ref at the same instant holds its lock, and this
-# fetch fails with the objects already stored: the commit is then here, and the ref the other's.
-git fetch -q "$stage/gate.bundle" "$ref:refs/gate/$short" || git cat-file -e "$sha^{commit}"
+if ! again git bundle verify -q "$stage/gate.bundle" > /dev/null; then
+  echo "vanda_gate: the bundle does not verify in $clone, its basis present" >&2
+  exit 7
+fi
+# When only the ref's update fails (a lock a crashed git left), the objects are stored: go on.
+again git fetch -q "$stage/gate.bundle" "$ref:refs/gate/$short" || git cat-file -e "$sha^{commit}"
 # Made atomically: a launch at the same commit within the same second takes the next second.
 run=
 for _ in 1 2 3 4 5; do
