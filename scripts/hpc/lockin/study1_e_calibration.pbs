@@ -1,0 +1,176 @@
+#!/bin/bash
+# ===========================================================================
+# §9.5's calibration of E, the real run (NUS Vanda, PBS Pro): after R, before K
+#
+# WHY: docs/commitment_registry.yaml, s1-era-epoch-count-calibration. §9.5 (amendment 2026-12-05,
+#   second entry) selects E, §7.8-D2's roster-epoch count, on synthetic data at §9.4's geometry,
+#   and K writes it as configs/registered.yaml's era_check.epoch_count, read from this run's
+#   verdict alone (gcpsig.controls.runners.registered_writer, 2026-12-07). The pilot
+#   (scripts/hpc/calibration/study1_e_calibration_pilot.pbs) priced it; this is the run it priced.
+#   Design: docs/drafts/s9_5_design_note.md.
+# WHAT: scripts/study1_e_calibration.py --real: E = 1 ... 10, G placement sets of 200 placements a
+#   group, R checks an E and archive (R / G trial redraws a set), a clean and a planted archive,
+#   B = 10,000 at RNG_SEED and §9.1's selected c; the plant sized by bisection on the headline's
+#   pooled Test A, a_max = 4 and 8 reads (Q6), 400 replicates a read, on the era check's sum engine
+#   (Q12). By STEP, all in OUTDIR:
+#   STEP=plan (1 core): plan.json once, from the pinned registry snapshot (REGISTRY), the locked
+#     egg-host file (EGGHOSTS), §9.4's lock-in central plan (CENTRAL_PLAN) and §9.1's event-set
+#     verdict (EVENT_SET_VERDICT, the selected c). It reads no archive file.
+#   STEP=size: the sizing, round by round (the driver exits 4 while a read is owed), until the
+#     plant is sized or out of reach in the bracket. Run it first: out of reach, no check runs.
+#   STEP=place: the placements, round by round, until every (E, set)'s merge plan is decided.
+#   STEP=run (array, TASK of TASKS): the checks' replicates at the sized plant, both archives.
+#   STEP=compose (1 core): OUTDIR/e_calibration.json, the §9.5 verdict K's writer reads E from. A
+#     plant out of reach composes from the sizing alone: the verdict selects no E, K's writer
+#     refuses it as undecided, and the outcome goes back to the owner (Q6).
+# ORDER: after R and §9.1's event-set verdict; before K, which writes the E this run selects (the
+#   note's Q3: §9.1, §9.5's sizing, its read, K). The real plan and compose refuse (exit 3) before
+#   they read anything unless the pre-registration records R, HEAD contains R, src/ and the driver
+#   are R's, and no commit has added configs/registered.yaml; each records the lock state it was
+#   admitted under. This job refuses (exit 3) every step in a clone holding
+#   configs/registered.yaml.
+# G AND R: the owner's, and NOT YET DECIDED (the note's Q1 and Q7; the note recommends G = 4 and
+#   R = 400). Set E_CAL_G and E_CAL_R below by editing this file once they are decided, committed
+#   before R as PRECOMMIT_SHA is (qsub -v cannot set them, the 2026-10-30 lesson). Until both are
+#   positive integers, R a multiple of G, every step refuses to run (exit 3).
+# COST (the note's §10, from the pilot's measured prices, core-hours, at G = 4 and R = 400):
+#   matching about 3,090 (about 770 at G = 1); the checks' features about 38,700; the checks'
+#   Test A by sums about 3,600; the sizing about 160 on the sum engine (Q12; about 6,060 on
+#   production's); about 45,600 in all. At G = 4, R = 100 about 13,800; at G = 1, R = 400 about
+#   43,300; at G = 1, R = 100 about 11,500. Re-read the pilot's dated record before submitting.
+# MEMORY: the pilot measured at most 1.03 GiB a process at these pieces (docs/phase6_diagnostics.md
+#   2026-12-06, second entry); 72 workers about 72 GB; 120 GB asked (+65%).
+# WALLTIME: 168 h, over-requested as the era check's job is; a walltime kill loses nothing
+#   recorded, and a resubmitted step skips what is recorded.
+# CORES: 72, one node. On 2026-11-29 batch_cpu requests under 24 cores failed to launch.
+#
+# PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
+# lesson). Until then the job refuses to run.
+# ENVIRONMENT: the clone's own .venv, built from the lock by `uv sync --frozen` (CAL_VENV's
+#   default); gcpsig is imported from this clone either way (PYTHONPATH, then checked).
+#
+# NOT SUBMITTED. SUBMIT (after R and §9.1's verdict, before K, from a clone pinned at R)
+#   C=$HOME/gcpsig-e-real; J=$C/scripts/hpc/lockin/study1_e_calibration.pbs
+#   OUT=/scratch/e1353371/s1_e_calibration && mkdir -p "$OUT/logs" && cd "$OUT/logs"
+#   V=REPO=$C,OUTDIR=$OUT
+#   qsub -l select=1:ncpus=1:mem=8gb -l walltime=02:00:00 -v STEP=plan,$V,REGISTRY=<snapshot>,\
+#     EGGHOSTS=<data/auxiliary/egghosts_locked.csv>,CENTRAL_PLAN=<§9.4's>,EVENT_SET_VERDICT=<§9.1's> "$J"
+#   qsub -v STEP=size,$V "$J"
+#   qsub -v STEP=place,$V "$J"                 (skip it, and run, if size reports the plant out of reach)
+#   qsub -J 0-3 -v STEP=run,TASKS=4,$V "$J"
+#   qsub -l select=1:ncpus=1:mem=8gb -l walltime=02:00:00 -v STEP=compose,$V "$J"
+# ===========================================================================
+#PBS -P CFP05-SF-180
+#PBS -l select=1:ncpus=72:mem=120gb
+#PBS -l walltime=168:00:00
+#PBS -j oe
+#PBS -N s1ecal
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STEP:?STEP not set (plan, size, place, run or compose)}"
+CAL_VENV="${CAL_VENV:-$REPO/.venv}"
+PRECOMMIT_SHA="set-at-R"
+# G and R: the owner's (Q1, Q7), not decided. Do not pass them through qsub -v.
+E_CAL_G="owner-decides"
+E_CAL_R="owner-decides"
+DRIVER=scripts/study1_e_calibration.py
+# Every script the driver imports, guarded with it: §9.4's thinning and its lock-in seed.
+IMPORTED=(scripts/study1_battery_calibration.py scripts/study1_battery_lockin.py scripts/study1_period_battery_calibration.py scripts/study1_period_rule.py scripts/study1_tree_power.py)
+WORKERS="${WORKERS:-72}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/e_calibration_${STEP}_$(printf %02d "${TASK:-${PBS_ARRAY_INDEX:-0}}").log"
+
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
+fi
+if ! [[ "$E_CAL_G" =~ ^[1-9][0-9]*$ && "$E_CAL_R" =~ ^[1-9][0-9]*$ ]]; then
+  echo "FATAL: G and R are the owner's (the design note's Q1, Q7) and are not set in this file" | tee -a "$LOG"; exit 3
+fi
+if (( E_CAL_R % E_CAL_G != 0 )); then
+  echo "FATAL: R = $E_CAL_R checks an E and archive is not a multiple of G = $E_CAL_G sets" | tee -a "$LOG"; exit 3
+fi
+REDRAWS=$(( E_CAL_R / E_CAL_G ))
+
+cd "$REPO"
+# Vanda's free-queue nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.45.1-GCCcore-13.3.0 2>/dev/null || module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+
+{
+  echo "=== §9.5 E calibration, the real run, step $STEP, index ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none} queue ${PBS_QUEUE:-?}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  G, R    : $E_CAL_G sets, $E_CAL_R checks an E and archive ($REDRAWS redraws a set)"
+} | tee -a "$LOG"
+
+# The code that runs must be R's: src/, the driver and every script it imports unchanged since it,
+# nothing uncommitted, and no untracked file under them shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" "${IMPORTED[@]}" || ! git diff --quiet HEAD -- src "$DRIVER" "${IMPORTED[@]}" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER" "${IMPORTED[@]}")" ]; then
+  echo "FATAL: src/, $DRIVER or a script it imports differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# Before K: §9.5 selects the E that K writes.
+if git ls-files --error-unmatch configs/registered.yaml >/dev/null 2>&1 || [ -e configs/registered.yaml ]; then
+  echo "FATAL: configs/registered.yaml is here: K is written, and §9.5 runs before it" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+
+# A step that owes another round exits 4; any other nonzero exit stops the job.
+rounds() {
+  local rc
+  for _ in $(seq 1 20); do
+    rc=0
+    /usr/bin/time -v "$PY" "$DRIVER" "$@" --out "$OUTDIR" || rc=$?
+    [ "$rc" -eq 0 ] && return 0
+    [ "$rc" -eq 4 ] || return "$rc"
+  done
+  return 1
+}
+
+case "$STEP" in
+  plan)
+    : "${REGISTRY:?REGISTRY not set}"
+    : "${EGGHOSTS:?EGGHOSTS not set (the locked egg-host file)}"
+    : "${CENTRAL_PLAN:?CENTRAL_PLAN not set (§9.4's lock-in central plan)}"
+    : "${EVENT_SET_VERDICT:?EVENT_SET_VERDICT not set (§9.1's verdict)}"
+    "$PY" "$DRIVER" plan --real --registry "$REGISTRY" --egghosts "$EGGHOSTS" \
+      --central-plan "$CENTRAL_PLAN" --event-set-verdict "$EVENT_SET_VERDICT" \
+      --sets "$E_CAL_G" --redraws "$REDRAWS" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  size|place)
+    rounds "$STEP" --workers "$WORKERS" 2>&1 | tee -a "$LOG"
+    ;;
+  run)
+    TASK="${TASK:-${PBS_ARRAY_INDEX:-}}"
+    : "${TASK:?the run step is an array subjob (qsub -J 0-K) or names its TASK}"
+    : "${TASKS:?TASKS not set: the number of tasks the work is split over}"
+    /usr/bin/time -v "$PY" "$DRIVER" run --task "$TASK" --tasks "$TASKS" --workers "$WORKERS" \
+      --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  compose)
+    "$PY" "$DRIVER" status --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    "$PY" "$DRIVER" compose --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be plan, size, place, run or compose; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"
