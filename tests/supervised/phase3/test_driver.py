@@ -345,7 +345,9 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
     zones = [Zone(body["zones"][k]) for k in "ABC"]
     assert len(body["test_a_grid"]) == 24
     assert body["arms"]["count"] == len(body["arms"]["rows"])
-    assert "error_list" in body["arms"]["not_run"]
+    # The module run was given the error-list arm's archive, whose removal empties event 1's
+    # window: §8 refuses the arm, so it is listed refused, not not run (2026-12-06).
+    assert set(body["arms"]["refused"]) == {"error_list"} and body["arms"]["not_run"] == {}
     assert {r["arm"] for r in body["arms"]["rows"]} >= {"out_of_bound_excluded"}
     # The arm re-runs both rules as the headline reads them, beside the headline's decision p's:
     # its period blocks are the primary's positions with the flagged trials removed.
