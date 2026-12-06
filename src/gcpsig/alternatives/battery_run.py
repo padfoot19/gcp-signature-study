@@ -111,17 +111,19 @@ CONTROL_ID: Final[str] = "§6.9 battery (archive)"
 MASK_SECTION: Final[str] = "§6.9.9"
 #: Why a test K demoted carries no verdict.
 K_DEMOTED: Final[str] = "§9.4: not among K's surviving tests (registered.yaml battery)"
-#: How §6.9.9 reads where its statistic is undefined (no event holds a read pair of one class): the
-#: protocol is silent, and the owner decided it reads demoted, as §10 reads a test that cannot be
-#: evaluated (``docs/preregistration_design_notes.md`` 2026-12-05, battery-runner forks, item 1).
+#: How §6.9.9 reads where its statistic is undefined (no event holds a read pair of one class):
+#: "not evaluable", left out as a demoted test is (§6.9.9's decision rule, amendment 2026-12-06).
 #: A base Outcome 8 is then read by §7.7 rule 4 with its one engaged test left out: §7.5, with the
-#: caveat that the battery could not have attributed it. This sentence said the Outcome 8 "stands"
-#: until the owner's decision of 2026-12-06 (design notes 2026-12-06, second entry, fork A).
+#: caveat that the battery could not have attributed it (§7.7's scope). The protocol was silent
+#: until that amendment, which wrote in the owner's decisions of 2026-12-05 (design notes, battery-
+#: runner forks, item 1, reading it as §10 reads a test whose input cannot be had) and 2026-12-06
+#: (fork A). This sentence said the Outcome 8 "stands" until fork A, and cited §10 until the
+#: amendment.
 UNDEFINED_READING: Final[str] = (
-    "§6.9.9 not evaluable: its statistic is undefined on this reading, so it is left out as §10 "
-    "leaves out a test that cannot be evaluated, and a base Outcome 8 is reported under §7.5 with "
-    "the caveat that the battery could not have attributed it (§7.7 rule 4; the owner's decisions "
-    "of 2026-12-05 and 2026-12-06)"
+    "§6.9.9 not evaluable: its statistic is undefined on this reading, so it is left out as a "
+    "demoted test is, and a base Outcome 8 is reported under §7.5 with the caveat that the battery "
+    "could not have attributed it (§6.9.9's decision rule, §7.7's scope and rule 4; amendment "
+    "2026-12-06)"
 )
 #: The run's seeds, each drawn from the root seed on its own stream: the stratified tests' paired
 #: bootstrap, §6.9.4's permutations, §6.9.9's permutations and bootstrap, and the bootstraps of
