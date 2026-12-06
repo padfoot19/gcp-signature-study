@@ -82,7 +82,7 @@ from gcpsig.alternatives.attribution import (
     attribute,
 )
 from gcpsig.alternatives.device_family import FAMILIES
-from gcpsig.alternatives.event_category import CATEGORIES, UNCLASSIFIABLE
+from gcpsig.alternatives.event_category import CATEGORIES, KAPPA_MIN, UNCLASSIFIABLE
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised.outcome import BaseOutcome
 
@@ -97,7 +97,10 @@ POWER_REPLICATES: Final[int] = 400
 JOINT_FP_TARGET: Final[float] = 0.10
 NULL_STAGES: Final[tuple[int, int]] = (250, 2_000)
 STAGE_CONFIDENCE: Final[float] = 0.99
-KAPPA_FLOOR: Final[float] = 0.6
+#: Appendix A's one inter-rater κ floor (§6.9.3, §9.4), read from its declared home: a final κ
+#: below it demotes §6.9.3 (§10). This was a re-typed 0.6 until 2026-12-06, beside the unread
+#: :data:`gcpsig.alternatives.event_category.KAPPA_MIN`, so the two could drift apart.
+KAPPA_FLOOR: Final[float] = KAPPA_MIN
 
 #: The primary tests of §6.9.1–§6.9.4, in section order, by the name a record reads them under.
 SECTIONS: Final[dict[str, str]] = {
