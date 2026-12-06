@@ -1340,7 +1340,7 @@ unchanged: they were read from each replicate's SE under both quantiles.
   - every code's rule agrees with its category.
 - **Rater A, the owner:**
   - submitted on the coding page at 2026-12-06 16:08:19 UTC, about 26 hours after B's seal;
-  - frozen the next day, read-only, at `/home/prayas/gcpsig-sealed/event_coding/rater_a_tuning_round1.json`, sha256 `220ca845d09528f3281bac91a0990826fbd8dfd924d543e75c6bbe0a8b426f44`;
+  - frozen at 16:10:53 UTC, two and a half minutes later (the dates here are Singapore time, where it was already 7 December), read-only, at `/home/prayas/gcpsig-sealed/event_coding/rater_a_tuning_round1.json`, sha256 `220ca845d09528f3281bac91a0990826fbd8dfd924d543e75c6bbe0a8b426f44`;
   - the frozen file holds the page's `submitted` document, version 1.
 - **The same 42 event ids** for both raters. κ was computed by `gcpsig.alternatives.event_category.cohens_kappa`, through the battery runner's `kappa_entry`, at main `091a0916`.
 
