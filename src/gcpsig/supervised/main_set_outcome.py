@@ -23,7 +23,9 @@ reported beside it:
 3. the §12.1 ledger (:func:`gcpsig.supervised.ledger.assemble_ledger`), every entry listed with why
    it was not run where it was not, with an entry for each primary battery test the lock-in gate
    demoted at K, and those tests, with the gate's keys and reasons
-   (:func:`battery_test_demotions_report`);
+   (:func:`battery_test_demotions_report`); and the phases the gate demoted at K, with its keys,
+   its reasons and what §10 then reports of each (:func:`phase_demotions_report`), which add no
+   ledger entry (§10: "its tests are not ledger entries");
 4. §8's arms in one counted table across Phases 3, 4 and 5 (:func:`arms_table`): the Phase-3
    record's out-of-bound, error-list and strata rows, §6.1's 23 combinations beside the headline
    (the depth and kernel arms and the other windows), Test D's twelve perturbations under each
@@ -113,8 +115,9 @@ It recomputes no statistic: every number is the record's, and the rules it re-ap
 :func:`gcpsig.alternatives.attribution.attribute`. An outcome §7.7's rules 1 to 3 attribute takes
 the lock-in gate's standing for its own number joined with its base outcome's demotions, read from
 K's demotions file (:func:`gcpsig.supervised.outcome.attributed_standing`; the owner's decision of
-2026-12-06, fork B). It does not read the battery record's §6.9.5 and §6.9.6 into the ledger
-(:data:`NOT_READ_BATTERY_LEDGER`). §7.8's
+2026-12-06, fork B). From the battery record the ledger reads §6.9.5 under both its schemes,
+§6.9.6, and each primary test the run left out, with the reason the record states (the owner's
+decision of 2026-12-06: a failed auxiliary dataset, §6.9.9 "not evaluable", K's demotion). §7.8's
 supplementaries are not run here: their record is a run of its own, and C2 and B1 need codings that
 do not exist.
 
@@ -171,6 +174,8 @@ from gcpsig.alternatives.attribution import (
     attribute,
     per_test_alpha,
 )
+from gcpsig.alternatives.day_of_week import DayOfWeekResult, StratumEffect
+from gcpsig.alternatives.spectral_band import BandComparison, SpectralBandResult
 from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
 from gcpsig.config import MAIN_SET
 from gcpsig.controls.genuineness import AxisStatus, GateVerdict
@@ -227,11 +232,15 @@ from gcpsig.supervised.level_locus import (
 )
 from gcpsig.supervised.lock_in_demotions import (
     BATTERY_PRIMARY_TESTS,
+    DEMOTABLE_PHASES,
+    PHASE_4,
     LockInRecord,
     battery_demotions_problem,
+    phase_demotions_problem,
 )
 from gcpsig.supervised.outcome import (
     ATTRIBUTED_STANDING_RULE,
+    AttributedStanding,
     BaseOutcome,
     GenuinenessGate,
     LockInDemotions,
@@ -280,10 +289,15 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: 2026-12-06): ``battery_attribution.attributed_standing`` added, its ``outcome_standing`` set for
 #: rules 1 to 4, and ``outcome_standing_not_read`` removed. 6 since the same day: §8's arms the
 #: Phase-3 run refused at a window or tile are listed apart from those not run
-#: (``arms.refused.phase3`` added; until then a refusal sat in ``arms.not_run.phase3``). Nothing
-#: reads the report's version: the report is the run's last output, written once and read back
-#: whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 6
+#: (``arms.refused.phase3`` added; until then a refusal sat in ``arms.not_run.phase3``). 7 since the
+#: same day: the phases the lock-in gate demoted at K, read from K's demotions file (form 3), added
+#: (``phase_demotions``). 8 since the same day (the owner's decision): each ledger entry carries
+#: ``reasons``, the reason the battery record states for a primary test its run left out, and
+#: §6.9.5's entry holds both schemes' statistics, each named by its scheme. (Two branches built 6
+#: and 7 apart on 2026-12-06; they were renumbered in merge order.)
+#: Nothing reads the report's version: the report is the run's last output, written once and read
+#: back whole (:func:`write_outcome_report`).
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 8
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -301,13 +315,11 @@ NOT_RUN_BATTERY_LEDGER: Final[str] = (
     "Not run: no battery record was given (scripts/study1_battery_run.py, whose record carries "
     "§6.9.5 and §6.9.6 on the main set)."
 )
-#: Why they are listed not run when one is: the record carries them and the ledger does not read
-#: them yet.
-NOT_READ_BATTERY_LEDGER: Final[str] = (
-    "Not read: the battery record given carries §6.9.5 and §6.9.6 under its 'exploratory' entry "
-    "(gcpsig.alternatives.battery_run.exploratory_entries), and this composer does not read them "
-    "into the ledger. Their numbers are the record's; none is put in their place here."
-)
+#: Why §6.9.5's or §6.9.6's ledger entry is not run where the battery's run refused it, the
+#: record's reason following (:func:`gcpsig.alternatives.battery_run.exploratory_entries`: no
+#: events, or a window with no power outside DC). Until 2026-12-06 the composer read neither section
+#: of the record given, and listed both not read.
+REFUSED_BATTERY_LEDGER: Final[str] = "Not run: the battery's archive run refused it: "
 #: Why §7.8's five supplementaries are not run when no supplementaries' record is given.
 NOT_RUN_SUPPLEMENTARIES: Final[str] = (
     "Not run: no supplementaries' record was given (scripts/study1_supplementaries_run.py). A1, A2 "
@@ -2403,6 +2415,27 @@ class BatteryRecordReading:
     #: The record's own entries, as written, which the report states beside the attribution.
     primary_entries: Mapping[str, Any]
     mask_family_entry: Mapping[str, Any]
+    #: §6.9.5's results by scheme, both of
+    #: :data:`~gcpsig.alternatives.battery_run.DAY_OF_WEEK_SCHEMES`; ``None`` where the run
+    #: refused it, with the reason it states.
+    day_of_week: dict[str, DayOfWeekResult] | None
+    day_of_week_refused: str | None
+    #: §6.9.6's result; ``None`` where the run refused it, with the reason it states.
+    spectral_band: SpectralBandResult | None
+    spectral_band_refused: str | None
+
+    @property
+    def left_out(self) -> dict[str, str]:
+        """Each primary test the run left out, by section, with the reason its record states.
+
+        §6.9.1–§6.9.4 left without a verdict (K's demotion, a failed auxiliary dataset, both) and
+        §6.9.9 read demoted (those and "not evaluable"), in section order: each a §12.1 entry, as a
+        demoted test is (the owner's decision of 2026-12-06).
+        """
+        out = {e.section: e.demoted for e in self.primary.values() if e.demoted is not None}
+        if self.mask_family_demoted is not None:
+            out[br.MASK_SECTION] = self.mask_family_demoted
+        return dict(sorted(out.items()))
 
 
 def _reason(value: object, where: str) -> str:
@@ -2427,6 +2460,68 @@ def _battery_entry(test: str, raw: object) -> BatteryEntry:
     if Coordinate.DEMOTED in read.values():
         raise ValueError(f"{section} reads demoted beside a verdict and no reason")
     return BatteryEntry(section, read, None)
+
+
+def _exploratory(
+    doc: Mapping[str, Any], section: str, result_keys: tuple[str, ...]
+) -> tuple[Mapping[str, Any] | None, str | None]:
+    """Return §6.9.5's or §6.9.6's entry: its result's fields, or the reason the run refused it."""
+    raw = doc["exploratory"][section]
+    if not isinstance(raw, dict) or raw.get("reading") != br.EXPLORATORY_READING:
+        raise ValueError(f"the record's {section} is not read on {br.EXPLORATORY_READING!r}")
+    refused = raw["refused"]
+    if refused is not None:
+        if set(raw) != {"reading", "refused"}:
+            raise ValueError(f"{section} is refused and carries a result: {sorted(raw)}")
+        return None, _reason(refused, section)
+    if not set(result_keys) <= set(raw):
+        raise ValueError(f"{section} carries neither its result nor why it has none")
+    return raw, None
+
+
+def _figure(value: object, where: str) -> float | None:
+    """Return a statistic the record states: a finite number, or ``None`` where it was undefined."""
+    if value is None:
+        return None
+    number = _number(value)
+    if number is None:
+        raise ValueError(f"{where} is {value!r}: not a finite number")
+    return number
+
+
+def _day_of_week_result(scheme: str, raw: object) -> DayOfWeekResult:
+    """One scheme's §6.9.5 result, as the record wrote it (``dataclasses.asdict``)."""
+    if not isinstance(raw, dict) or raw.get("scheme") != scheme:
+        raise ValueError(f"§6.9.5's {scheme} entry is not that scheme's: {raw!r}")
+    strata = raw["strata"]
+    if not isinstance(strata, list):
+        raise ValueError(f"§6.9.5's {scheme} strata are not a list: {strata!r}")
+    return DayOfWeekResult(
+        scheme=scheme,
+        strata=tuple(StratumEffect(**s) for s in strata),
+        weekday_mmd_squared=_figure(raw["weekday_mmd_squared"], f"§6.9.5 {scheme} weekday"),
+        weekend_mmd_squared=_figure(raw["weekend_mmd_squared"], f"§6.9.5 {scheme} weekend"),
+        weekday_weekend_difference=_figure(
+            raw["weekday_weekend_difference"], f"§6.9.5 {scheme} contrast"
+        ),
+        n_baseline_windows=int(raw["n_baseline_windows"]),
+        config_echo=dict(raw["config_echo"]),
+    )
+
+
+def _spectral_band_result(raw: object) -> SpectralBandResult:
+    """§6.9.6's result, as the record wrote it (``dataclasses.asdict``)."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("bands"), list):
+        raise ValueError(f"§6.9.6's result carries no bands: {raw!r}")
+    bands = tuple(BandComparison(**b) for b in raw["bands"])
+    for band in bands:
+        _figure(band.share_difference, f"§6.9.6's {band.name} band share difference")
+    return SpectralBandResult(
+        bands=bands,
+        n_event_windows=int(raw["n_event_windows"]),
+        n_baseline_windows=int(raw["n_baseline_windows"]),
+        config_echo=dict(raw["config_echo"]),
+    )
 
 
 def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
@@ -2457,6 +2552,23 @@ def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
     mask_demoted = mask.get("demoted")
     if (verdict is MaskFamily.DEMOTED) is (mask_demoted is None):
         raise ValueError(f"{br.MASK_SECTION} reads demoted exactly when it gives the reason")
+    exploratory = doc["exploratory"]
+    if not isinstance(exploratory, dict) or set(exploratory) != {"§6.9.5", "§6.9.6"}:
+        raise ValueError(f"the exploratory entries are not §6.9.5's and §6.9.6's: {exploratory!r}")
+    dow_raw, dow_refused = _exploratory(doc, "§6.9.5", ("schemes",))
+    day_of_week: dict[str, DayOfWeekResult] | None = None
+    if dow_raw is not None:
+        schemes = dow_raw["schemes"]
+        # The record is written with its keys sorted (battery_run.write_battery_record), so the
+        # schemes are matched as a set and read in §6.9.5's order.
+        if not isinstance(schemes, dict) or set(schemes) != set(br.DAY_OF_WEEK_SCHEMES):
+            raise ValueError(
+                f"§6.9.5's schemes are not {br.DAY_OF_WEEK_SCHEMES}, once each: {schemes!r}"
+            )
+        day_of_week = {
+            name: _day_of_week_result(name, schemes[name]) for name in br.DAY_OF_WEEK_SCHEMES
+        }
+    band_raw, band_refused = _exploratory(doc, "§6.9.6", ("result",))
     # Audited by _released_on, which owns the refusal of a record naming none.
     seen = doc.get("phase1_verdict") or {}
     return BatteryRecordReading(
@@ -2472,6 +2584,10 @@ def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
         mask_family_demoted=None if mask_demoted is None else _reason(mask_demoted, "§6.9.9"),
         primary_entries=primary,
         mask_family_entry=mask,
+        day_of_week=day_of_week,
+        day_of_week_refused=dow_refused,
+        spectral_band=None if band_raw is None else _spectral_band_result(band_raw["result"]),
+        spectral_band_refused=band_refused,
     )
 
 
@@ -2511,7 +2627,9 @@ def battery_record_failures(doc: Mapping[str, Any], *, registered: RegisteredVal
     - its **provenance** is a record's, with no exploratory reason;
     - its **form** is this version's (:data:`gcpsig.alternatives.battery_run.SCHEMA_VERSION`, its
       control id), and its entries parse: each of §6.9.1–§6.9.4 a verdict by level or the reason
-      it has none, §6.9.9 a verdict, ``demoted`` with its reason;
+      it has none, §6.9.9 a verdict, ``demoted`` with its reason; §6.9.5 and §6.9.6 each its
+      result (§6.9.5's under both schemes, each a finite statistic or none) or the reason the run
+      refused it, which §12.1's ledger reads;
     - its **span** is the main set, and its **registry** the pinned snapshot, as Phase 3's;
     - it read **K's values**: its echo is K's c and §9.4's four battery keys
       (:func:`gcpsig.alternatives.battery_run.registered_echo`), compared exactly;
@@ -2699,6 +2817,34 @@ def _battery_of(
     return reading
 
 
+def attributed_outcome_standing(
+    reported: ReportedOutcome,
+    battery: BatteryRecordReading | None,
+    registered: RegisteredValues,
+    lock_in: LockInDemotions,
+) -> AttributedStanding | None:
+    """Return the standing of the outcome §7.7's rules 1 to 3 attribute, or ``None`` if none does.
+
+    The attribution is :func:`battery_attribution_report`'s: §7.7's rules applied to the base
+    outcome and the battery record's verdicts at the base outcome's level, where the overlay is
+    owed and a record is given. Where rule 1, 2 or 3 names Outcome 10, 9 or 7, its standing is the
+    lock-in gate's for that number joined with every demotion of the base outcome
+    (:func:`gcpsig.supervised.outcome.attributed_standing`, fork B). ``None`` where no overlay is
+    owed or no record given, and where rule 4 retains the base outcome, or rule 5 or §6.9.9's
+    routing names none. The report states it (``battery_attribution.attributed_standing``) and the
+    §12.1 ledger reads it (:func:`gcpsig.supervised.ledger.assemble_ledger`'s ``attributed``), so
+    the two read one standing.
+    """
+    base = reported.base
+    if battery is None or not base.battery_overlay_applies or base.outcome is None:
+        return None
+    level = per_test_alpha(base.outcome, fallback_adopted=registered.battery.fallback_adopted)
+    attribution = attribute(base.outcome, battery_verdicts(battery, level))
+    if attribution.rule in (1, 2, 3) and attribution.outcome is not None:
+        return attributed_standing(int(attribution.outcome), reported, lock_in)
+    return None
+
+
 def battery_attribution_report(
     reported: ReportedOutcome,
     battery: BatteryRecordReading | None,
@@ -2753,11 +2899,7 @@ def battery_attribution_report(
     verdicts = battery_verdicts(battery, level)
     attribution: Attribution = attribute(base.outcome, verdicts)
     four = {br.SECTIONS[test]: getattr(verdicts, test).value for test in br.SECTIONS}
-    attributed = (
-        attributed_standing(int(attribution.outcome), reported, lock_in)
-        if attribution.rule in (1, 2, 3) and attribution.outcome is not None
-        else None
-    )
+    attributed = attributed_outcome_standing(reported, battery, registered, lock_in)
     if base.outcome is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE:
         engaged = {br.MASK_SECTION: verdicts.mask_family.value}
         at_alpha = battery_verdicts(battery, BATTERY_ALPHA)
@@ -3049,6 +3191,43 @@ def battery_test_demotions_report(lock_in: LockInRecord) -> dict[str, Any]:
         }
         for section in BATTERY_PRIMARY_TESTS
         if section in lock_in.demoted_tests
+    }
+
+
+#: What §10 reports of a phase the lock-in gate demoted, in its words: its first bullet for both,
+#: and for Phase 4 its bullet "Phase 4's null fails calibration" too (amendment 2026-11-28, seventh
+#: entry).
+PHASE_DEMOTION_REPORTING: Final[str] = (
+    "exploratory supplementary analysis: reported descriptively rather than inferentially, in its "
+    "own tables, with the failure stated beside it; its tests are not ledger entries (§10)"
+)
+PHASE_4_DEMOTION_REPORTING: Final[str] = (
+    "Phase 4's p-values are reported with an explicit calibration caveat and are descriptive only, "
+    "Outcome 5 is reported descriptively, and lock-in proceeds for Phases 3 and 5 (§10, 'Phase 4's "
+    "null fails calibration')"
+)
+
+
+def phase_demotions_report(lock_in: LockInRecord) -> dict[str, Any]:
+    """Return the phases the lock-in gate demoted at K, as K's demotions file has them.
+
+    Each by name (``"Phase 4"``, ``"Phase 5"``), with the gate keys that demoted it, the gate's
+    reason for each (§10: "with the failure stated beside it"), and what §10 then reports of it
+    (:data:`PHASE_DEMOTION_REPORTING`; for Phase 4, :data:`PHASE_4_DEMOTION_REPORTING` too). A
+    phase is demoted where its own Type-I calibration failed: Phase 5 by §6.8.1's or §6.8.2's
+    Phase-5 arm, Phase 4 by §6.8.5(a) (§10's first bullet). Each key demotes its row's outcomes
+    as well, which the outcome's standing reads; the phase's tests are not ledger entries, so it
+    adds none (:func:`gcpsig.supervised.ledger.assemble_ledger`). Empty where none is demoted.
+    """
+    return {
+        phase: {
+            "demoted_by": list(lock_in.demoted_phases[phase]),
+            "reasons": list(lock_in.demoted_phase_reasons[phase]),
+            "reported_as": PHASE_DEMOTION_REPORTING,
+            **({"caveat": PHASE_4_DEMOTION_REPORTING} if phase == PHASE_4 else {}),
+        }
+        for phase in DEMOTABLE_PHASES
+        if phase in lock_in.demoted_phases
     }
 
 
@@ -4074,6 +4253,15 @@ _NOT_RUN_REASONS: Final[dict[str, str]] = {
 }
 
 
+def _battery_refusals(battery: BatteryRecordReading) -> dict[str, str]:
+    """Why §6.9.5's or §6.9.6's entry is not run where the battery's run refused it: its reason."""
+    refused = {
+        "day_of_week": battery.day_of_week_refused,
+        "spectral_band": battery.spectral_band_refused,
+    }
+    return {key: REFUSED_BATTERY_LEDGER + why for key, why in refused.items() if why is not None}
+
+
 def ledger_report(
     ledger: MultipleComparisonLedger, *, not_run_reasons: Mapping[str, str] | None = None
 ) -> dict[str, Any]:
@@ -4236,9 +4424,10 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     """Read every input, audit it, and return the §7.4 outcome report.
 
     The order: the registered values' R, and K's battery-test demotions against its surviving tests
-    (:func:`lock_in_test_failures`); the inputs' commits and their tie to R
-    (:func:`commit_failures`); the Phase-1 hold at that commit; Phases 3 and 5 against K's
-    registered values; Phase 4's two verdicts by their own readers, and §8's Phase-4 arms' verdicts
+    (:func:`lock_in_test_failures`) and its phase demotions of their form
+    (:func:`~gcpsig.supervised.lock_in_demotions.phase_demotions_problem`); the inputs' commits
+    and their tie to R (:func:`commit_failures`); the Phase-1 hold at that commit; Phases 3 and 5
+    against K's registered values; Phase 4's two verdicts by their own readers, and §8's Phase-4 arms' verdicts
     and refusal records tied to the first (:func:`phase4_arm_failures`,
     :func:`phase4_arm_refusal_failures`); Phase 5's period events against Phase 3's; the
     supplementaries' and the battery's records where given, each tied to Phases 3 and 5
@@ -4269,6 +4458,13 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     disagree = lock_in_test_failures(
         inputs.lock_in, surviving_tests=inputs.registered.battery.surviving_tests
     )
+    phases = phase_demotions_problem(
+        inputs.lock_in.demoted_phases,
+        inputs.lock_in.demoted_phase_reasons,
+        inputs.lock_in.demoted_by,
+    )
+    if phases is not None:
+        disagree.append(f"the gate's phase demotions are not of their form: {phases}")
     if disagree:
         raise OutcomeInputError("lock_in", disagree)
     tied = commit_failures(inputs)
@@ -4327,8 +4523,8 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     )
     ledger = assemble_ledger(
         phase5=phase5.ledger_values,
-        day_of_week=None,
-        spectral_band=None,
+        day_of_week=None if battery is None else battery.day_of_week,
+        spectral_band=None if battery is None else battery.spectral_band,
         lagged_correlation=None if supplementaries is None else supplementaries.lagged_correlation,
         lagged_correlation_period=None
         if supplementaries is None
@@ -4340,7 +4536,14 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         else supplementaries.per_event_distribution,
         origin_type_stratification=None,
         battery_demotions=inputs.lock_in.demoted_tests,
+        # The owner's decision of 2026-12-06: a primary test the run left out is an entry, with
+        # the reason its record states (a failed dataset, §6.9.9 not evaluable, K's demotion).
+        battery_left_out=None if battery is None else battery.left_out,
         reported=reported,
+        # Fork B: an outcome §7.7's rules 1 to 3 attribute is entered under its own number.
+        attributed=attributed_outcome_standing(
+            reported, battery, inputs.registered, inputs.lock_in
+        ),
     )
     outcome_13 = (
         outcome_13_reading(phase3.period, phase4)
@@ -4376,6 +4579,8 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         ),
         # §10: the primary battery tests the lock-in gate demoted at K, naming its keys.
         "battery_test_demotions": battery_test_demotions_report(inputs.lock_in),
+        # §10: the phases the lock-in gate demoted at K, with the failure stated beside each.
+        "phase_demotions": phase_demotions_report(inputs.lock_in),
         "outcome_13_reading": outcome_13,
         "phase1": _plain(asdict(phase1)),
         "phase3": {
@@ -4429,11 +4634,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
             ledger,
             not_run_reasons={
                 **({} if supplementaries is None else supplementaries.not_run),
-                **(
-                    {}
-                    if battery is None
-                    else dict.fromkeys(("day_of_week", "spectral_band"), NOT_READ_BATTERY_LEDGER)
-                ),
+                **({} if battery is None else _battery_refusals(battery)),
             },
         ),
     }

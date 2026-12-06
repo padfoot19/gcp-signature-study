@@ -681,6 +681,22 @@ class TestTheRecord:
                 assert getattr(verdicts, test) is Coordinate(at_alpha[test])
             assert verdicts.population_density is Coordinate.DEMOTED
             assert verdicts.mask_family.value == recorded["mask_family"]["verdict"]
+            # §12.1's ledger reads §6.9.5 under both schemes and §6.9.6 as the run wrote them, and
+            # each test it left out with the reason it wrote (the owner's decision of 2026-12-06).
+            exploratory = recorded["exploratory"]
+            assert reading.day_of_week is not None and reading.spectral_band is not None
+            assert {s: _as_json(asdict(r)) for s, r in reading.day_of_week.items()} == (
+                _as_json(exploratory["§6.9.5"]["schemes"])
+            )
+            assert _as_json(asdict(reading.spectral_band)) == _as_json(
+                exploratory["§6.9.6"]["result"]
+            )
+            assert (reading.day_of_week_refused, reading.spectral_band_refused) == (None, None)
+            mask_demoted = recorded["mask_family"]["demoted"]
+            assert reading.left_out == {
+                "§6.9.2": recorded["primary"]["population_density"]["demoted"],
+                **({} if mask_demoted is None else {"§6.9.9": mask_demoted}),
+            }
 
     def test_the_run_states_its_kind_its_seeds_and_what_it_did_not_read(
         self, e2e: dict[str, Any]

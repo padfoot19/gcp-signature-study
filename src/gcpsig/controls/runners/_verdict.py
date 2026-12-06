@@ -48,6 +48,7 @@ import resource
 import statistics
 import subprocess
 import sys
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import datetime, timezone
@@ -258,7 +259,9 @@ def write_verdict(
         If a name of ``extra`` is not a string or is one of the envelope's own
         (:data:`ENVELOPE_FIELDS`), which it would overwrite.
     FileExistsError
-        If ``path`` exists and ``allow_overwrite`` is ``False``.
+        If ``path`` exists and ``allow_overwrite`` is ``False``: before anything is serialised, or
+        at the instant the verdict is linked into place, so of two writers racing one path exactly
+        one lands (:func:`_publish`).
     FileNotFoundError
         If ``path``'s parent directory does not exist.
     """
@@ -271,6 +274,8 @@ def write_verdict(
     path = Path(path)
     if not path.parent.exists():
         raise FileNotFoundError(f"verdict file's parent directory does not exist: {path.parent}")
+    # An early refusal only, so a verdict already there costs no serialisation: the refusal that
+    # holds between two writers is the link in _publish, which this check cannot be.
     if path.exists() and not allow_overwrite:
         raise FileExistsError(
             f"verdict file already exists at {path}; pass allow_overwrite=True "
@@ -301,13 +306,52 @@ def write_verdict(
     document = asdict(payload)
     document.update(document.pop("extra"))
     sanitised = _json_sanitise(document)
-    # Atomic: a writer killed mid-write left a truncated file, which the lock-in gate refuses as
-    # unreadable and ``allow_overwrite=False`` then kept the re-run from replacing (review, chunk 4,
-    # S7). The temporary name matches no ``*.json`` glob, so a stale one is never read as a verdict.
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(sanitised, indent=2, sort_keys=True) + "\n")
-    os.replace(tmp, path)
+    _publish(
+        (json.dumps(sanitised, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+        path,
+        replace=allow_overwrite,
+    )
     return payload
+
+
+def _publish(data: bytes, path: Path, *, replace: bool) -> None:
+    """Put ``data`` at ``path`` whole or not at all; unless ``replace``, never over a file there.
+
+    Atomic: a writer killed mid-write left a truncated file, which the lock-in gate refuses as
+    unreadable and ``allow_overwrite=False`` then kept the re-run from replacing (review, chunk 4,
+    S7). So the bytes go to a temporary sibling, written and synced, which is then linked into place
+    or, for ``replace``, renamed over it: a reader sees no file or the whole one.
+
+    Exclusive (2026-12-06): until then the writer checked that ``path`` did not exist and then
+    renamed into it, which replaces whatever is there, so two writers past the check both succeeded,
+    the second silently replacing the first's verdict, and both wrote one shared temporary,
+    ``.<name>.tmp``. The link is now the refusal: it fails if ``path`` exists at the instant it
+    would be made. The temporary's name is unique, not the process id, which two nodes' jobs can
+    share, and it is created exclusively, with the mode ``write_text`` gave the verdict (0o666 under
+    the umask). It is synced before it is published, so a host that fails after the link leaves the
+    whole verdict, not an empty one the re-run may not replace. It matches no ``*.json`` glob, so
+    one left by a killed writer is never read as a verdict.
+    :func:`gcpsig.controls.phase4_scan_run.write_exclusive` is the same construction for the
+    Phase-4 run's records. A filesystem without hard links raises ``OSError``.
+
+    Raises
+    ------
+    FileExistsError
+        If ``path`` exists and ``replace`` is ``False``.
+    """
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if replace:
+            os.replace(tmp, path)
+        else:
+            os.link(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _json_sanitise(obj: Any) -> Any:

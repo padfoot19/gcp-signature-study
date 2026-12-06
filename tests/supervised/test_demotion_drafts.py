@@ -237,6 +237,67 @@ class TestTheDrafts:
             dd.draft_entries(path, registration=R, lock_record=record, date=DATE)
 
 
+class TestThePhases:
+    """A failing control that is a phase's own Type-I calibration demotes the phase (§10's first
+    bullet: the Phase-5 arms of §6.8.1 and §6.8.2 demote Phase 5, §6.8.5(a) Phase 4), and its draft
+    states it; every other control's draft states that it demotes none. Oracles: the file's
+    ``demoted_phases`` written by hand, §10's bullets, and the log's two gates."""
+
+    PHASES: ClassVar[dict[str, tuple[str, ...]]] = {"Phase 5": ("a",)}
+    PHASE_REASONS: ClassVar[dict[str, list[str]]] = {"Phase 5": ["reason a"]}
+
+    def test_a_control_s_phase_is_read_beside_its_outcomes(self) -> None:
+        demotions = _demotions(demoted_phases=self.PHASES, demoted_phase_reasons=self.PHASE_REASONS)
+        assert dd.failed_controls(demotions) == (
+            dd.FailedControl("a", "reason a", (1, 4, 6, 8), ("Phase 5",)),
+            dd.FailedControl("b", "reason b", (1, 4, 7), ()),
+        )
+
+    @pytest.mark.parametrize(
+        ("phases", "reasons"),
+        [
+            ({"Phase 5": ("a",)}, {"Phase 5": ["reason a, worded otherwise"]}),
+            ({"Phase 4": ("c",)}, {"Phase 4": ["reason c"]}),
+        ],
+        ids=["another-reason", "a-key-demoting-no-outcome"],
+    )
+    def test_a_phase_the_outcomes_do_not_bear_out_is_refused(
+        self, phases: dict[str, tuple[str, ...]], reasons: dict[str, list[str]]
+    ) -> None:
+        with pytest.raises(ValueError):
+            dd.failed_controls(_demotions(demoted_phases=phases, demoted_phase_reasons=reasons))
+
+    def test_through_the_drafter_each_control_states_its_phase(self, tmp_path: Path) -> None:
+        verdict = _two_failures()
+        verdict.demoted_phases = dict(self.PHASES)
+        verdict.demoted_phase_reasons = dict(self.PHASE_REASONS)
+        path, record = _written(tmp_path, verdict)
+        text = dd.draft_entries(path, registration=R, lock_record=record, date=DATE)
+        drafts = tmp_path / "drafts.md"
+        dd.write_drafts(text, drafts)
+        a, b = amendments_gate.load_entries(drafts)
+        assert a.heading.endswith("and Phase 5 is demoted") and "Phase" not in b.heading
+        assert "**Phase demoted:** Phase 5, to exploratory supplementary analysis" in a.body
+        assert "its tests are not ledger entries" in a.body and "Phases 3 and 5" not in a.body
+        assert "**Phase demoted:** none." in b.body
+        assert "whether the failure also demotes a phase" not in text
+        assert amendments_gate.check_all(drafts, _locked_prereg(tmp_path)) == []
+        assert measurement_cascade.check_all(drafts) == []
+
+    def test_a_phase_4_draft_carries_section_10_s_phase_4_bullet(self, tmp_path: Path) -> None:
+        verdict = _two_failures()
+        verdict.demoted_phases = {"Phase 4": ("b",)}
+        verdict.demoted_phase_reasons = {"Phase 4": ["reason b"]}
+        path, record = _written(tmp_path, verdict)
+        text = dd.draft_entries(path, registration=R, lock_record=record, date=DATE)
+        drafts = tmp_path / "drafts.md"
+        dd.write_drafts(text, drafts)
+        a, b = amendments_gate.load_entries(drafts)
+        assert b.heading.endswith("and Phase 4 is demoted")
+        assert "lock-in proceeds for Phases 3 and 5" in b.body
+        assert "**Phase demoted:** none." in a.body
+
+
 class TestTheLogIsNotWritten:
     def _sha(self) -> str:
         return hashlib.sha256(AMENDMENTS_PATH.read_bytes()).hexdigest()

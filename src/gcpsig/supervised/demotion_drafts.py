@@ -29,10 +29,12 @@ What it does not cover
 ----------------------
 The gate's ``demoted_by`` holds the §6.8 rows of §10's map, and its ``demoted_tests`` the primary
 battery tests: §6.9.1-§6.9.4 by §9.4's battery verdict (a power shortfall, and §6.9.3's κ below 0.6
-after its one recode), §6.9.9 by its validation (form 2 of the file, 2026-12-06). The file does not
-say whether a failure demotes a phase as well as its outcomes (§10: the Phase-5 arms of §6.8.1 and
-§6.8.2 demote Phase 5, §6.8.5(a) Phase 4); each outcome draft lists it among what is to complete. A
-calibration failure no §10 bullet provides for is refused at the gate, not drafted.
+after its one recode), §6.9.9 by its validation (form 2 of the file, 2026-12-06). Its
+``demoted_phases`` holds the phases a failing row demotes as well as its outcomes (§10: the Phase-5
+arms of §6.8.1 and §6.8.2 demote Phase 5, §6.8.5(a) Phase 4; form 3, 2026-12-06), so each control's
+draft states the phase it demotes, or that it demotes none. Until form 3 the file did not say, and
+each outcome draft listed the phase among what was left to complete. A calibration failure no §10
+bullet provides for is refused at the gate, not drafted.
 
 References
 ----------
@@ -54,6 +56,8 @@ from gcpsig.alternatives.attribution import MASK_SECTION
 from gcpsig.audit.amendments import AMENDMENTS_PATH
 from gcpsig.supervised.lock_in_demotions import (
     BATTERY_PRIMARY_TESTS,
+    DEMOTABLE_PHASES,
+    PHASE_4,
     PersistedLockInDemotions,
     read_lock_in_demotions,
 )
@@ -103,6 +107,9 @@ class FailedControl:
     reason: str
     #: The §7.4 outcomes it demoted, ascending.
     outcomes: tuple[int, ...]
+    #: The phases it demoted as well (``"Phase 4"``, ``"Phase 5"``): §10's rows for a phase's own
+    #: Type-I calibration demote the phase; every other row demotes none.
+    phases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -145,14 +152,16 @@ def failed_controls(demotions: PersistedLockInDemotions) -> tuple[FailedControl,
 
     The gate lists an outcome's reasons with one per failing key last, in the order of its keys
     (``aggregator._evaluate_outcome_reachability``), so a key's reason is read from each outcome it
-    demotes, and must be the same on every one.
+    demotes, and must be the same on every one. The phases a key demotes are read from the file's
+    ``demoted_phases``, and the reason the gate gives there must be the same as well.
 
     Raises
     ------
     ValueError
         If the gate did not permit lock-in (no demotion is recorded then: lock-in is refused), an
         outcome lists fewer reasons than it has failing keys, a key's reason differs between the
-        outcomes it demotes, or :data:`DRAFT_UNIT` is not ``"failing_control"``.
+        outcomes and phases it demotes, a phase is demoted by a key that demotes no outcome, or
+        :data:`DRAFT_UNIT` is not ``"failing_control"``.
     """
     if DRAFT_UNIT != "failing_control":
         raise ValueError(f"drafts are one entry per failing control, not per {DRAFT_UNIT!r}")
@@ -172,8 +181,23 @@ def failed_controls(demotions: PersistedLockInDemotions) -> tuple[FailedControl,
             if reasons.setdefault(key, reason) != reason:
                 raise ValueError(f"{key!r} carries two reasons in the gate's file")
             outcomes.setdefault(key, []).append(outcome)
+    phases: dict[str, list[str]] = {}
+    for phase in DEMOTABLE_PHASES:
+        keys = demotions.demoted_phases.get(phase, ())
+        reasons_of = demotions.demoted_phase_reasons.get(phase, ())
+        for key, reason in zip(keys, reasons_of, strict=True):
+            if key not in reasons:
+                raise ValueError(f"{phase} is demoted by {key!r}, which demotes no outcome")
+            if reasons[key] != reason:
+                raise ValueError(f"{key!r} carries two reasons in the gate's file")
+            phases.setdefault(key, []).append(phase)
     return tuple(
-        FailedControl(key=key, reason=reasons[key], outcomes=tuple(sorted(outcomes[key])))
+        FailedControl(
+            key=key,
+            reason=reasons[key],
+            outcomes=tuple(sorted(outcomes[key])),
+            phases=tuple(phases.get(key, ())),
+        )
         for key in reasons
     )
 
@@ -218,6 +242,30 @@ def _outcome_list(outcomes: tuple[int, ...]) -> str:
     return "Outcomes " + ", ".join(words[:-1]) + " and " + words[-1]
 
 
+def _phase_consequence(failed: FailedControl) -> str:
+    """Return what §10 does to the phase ``failed`` demotes, or that it demotes none."""
+    if not failed.phases:
+        return (
+            "none. §10 demotes a phase only where the failed control is that phase's own Type-I "
+            "calibration (the Phase-5 arms of §6.8.1 and §6.8.2, and §6.8.5(a)), and this one is "
+            "not: its row demotes only its outcomes."
+        )
+    named = " and ".join(failed.phases)
+    text = (
+        f"{named}, to exploratory supplementary analysis: the failed control is its own Type-I "
+        "calibration, so it is reported descriptively rather than inferentially, in its own "
+        "tables, with the failure stated beside it, and its tests are not ledger entries, per "
+        "§10's first bullet."
+    )
+    if PHASE_4 in failed.phases:
+        text += (
+            " Phase 4's p-values are reported with an explicit calibration caveat and are "
+            "descriptive only, Outcome 5 is reported descriptively, and lock-in proceeds for "
+            "Phases 3 and 5, per §10's bullet on Phase 4's null."
+        )
+    return text
+
+
 def draft_entry(
     failed: FailedControl,
     *,
@@ -230,8 +278,14 @@ def draft_entry(
     """Return one draft entry, in the log's house form, for one failing control."""
     reason = " ".join(failed.reason.split())
     demoted = _outcome_list(failed.outcomes)
+    phase = (
+        ""
+        if not failed.phases
+        else f", and {' and '.join(failed.phases)} {'is' if len(failed.phases) == 1 else 'are'} "
+        "demoted"
+    )
     return f"""{_heading(date, ordinal)} — §10: `{failed.key}` failed at lock-in, and {demoted} \
-leave the confirmatory set
+leave the confirmatory set{phase}
 
 **Status of analysis at time of amendment:** lock-in, before any main-set analysis. The lock-in \
 gate ran at K on the verdict files the calibration lock record pins (lock record sha256 \
@@ -257,11 +311,10 @@ protocol, and this entry changes nothing in it.
 - **Demoted:** {demoted}. Each leaves the confirmatory set; one whose other conditions the data \
 meet is reported as exploratory, naming this control, not in a modified confirmatory form, and is \
 an entry of the multiple-comparison ledger (§12.1), per §10's first bullet.
+- **Phase demoted:** {_phase_consequence(failed)}
 
 **To complete before committing** (the draft cannot know these):
 - the ordinal, re-derived from `docs/amendments.md` at the commit that adds this entry;
-- whether the failure also demotes a phase (the Phase-5 arms of §6.8.1 and §6.8.2 demote Phase 5, \
-§6.8.5(a) Phase 4), which the gate's file does not record;
 - any dated diagnostics entry recording the failing verdict, cited in the next field with its \
 disposition.
 

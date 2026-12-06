@@ -6591,12 +6591,57 @@ commitments:
       - gcpsig.supervised.ledger.Category
       - gcpsig.supervised.ledger.Phase5LedgerValues
       - gcpsig.supervised.ledger.NO_P_DEMOTED_TEST
+      - gcpsig.supervised.ledger.NO_P_LEFT_OUT_TEST
+      - gcpsig.supervised.ledger.DAY_OF_WEEK_SCHEMES
+      - gcpsig.supervised.main_set_outcome.attributed_outcome_standing
+      - gcpsig.supervised.main_set_outcome.BatteryRecordReading
+      - gcpsig.supervised.main_set_outcome.REFUSED_BATTERY_LEDGER
     exercised_by:
       - tests/supervised/test_ledger.py
       - tests/supervised/test_main_set_outcome.py
+      - tests/alternatives/test_battery_run_driver.py
     wired_into:
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-06, latest (branch s1-gate-k-fixes; the owner's decision): A PRIMARY BATTERY TEST THE
+      RUN LEFT OUT IS AN ENTRY, and §6.9.5 and §6.9.6 are read from the battery record. In all three
+      cases a primary test left out appears as a demoted entry (Category.BATTERY_TEST_DEMOTION,
+      section 10, no statistic) with the reason its record states, verbatim, in the new
+      LedgerEntry.reasons: (i) K demoted it (demoted_by the gate's keys, as before, now with the
+      record's reason beside them); (ii) §6.9.9 reads "not evaluable" (amendment 2026-12-06, first
+      entry: "left out, as a demoted test is"); (iii) its auxiliary dataset failed (§10; the record
+      demotes the dataset's readers). assemble_ledger takes battery_left_out (required; None where no
+      battery record was read), which the composer reads off the record
+      (BatteryRecordReading.left_out: §6.9.1-§6.9.4's demoted and §6.9.9's). A test K demoted and
+      the record left out is one entry; one the run alone left out names no gate key and says so
+      (NO_P_LEFT_OUT_TEST). This supersedes the reading taken below on 2026-12-06 (a failed dataset
+      or an undefined §6.9.9 is not an entry). §6.9.5 is read under both its schemes
+      (DAY_OF_WEEK_SCHEMES, pinned to battery_run's): each scheme's weekday/weekend contrast and its
+      two MMD² values, named by scheme, no p; until now the ledger took one result and the composer
+      passed none. §6.9.6 is read from the record too (each band's share difference). A section the
+      run refused is not run, with the record's reason (REFUSED_BATTERY_LEDGER + reason);
+      NOT_READ_BATTERY_LEDGER is gone. The report's version moves to 7 (each entry's reasons). Tested
+      through compose_outcome_report and scripts/study1_outcome.py's main on hand-built records
+      (TestTheBatteryRecordsLedgerEntries: K-demoted, not evaluable, a failed dataset, the egg-host
+      file's three readers, K with a failed dataset, none left out; both sections refused in turn),
+      on assemble_ledger directly, and on the driver's own record read through the composer
+      (tests/alternatives/test_battery_run_driver.py).
+      2026-12-06, later (branch s1-gate-k-fixes; agent 16's two findings): AN ATTRIBUTED OUTCOME
+      IS ENTERED UNDER ITS OWN NUMBER. assemble_ledger takes attributed (required, None where no
+      rule of §7.7's 1 to 3 named an outcome), the AttributedStanding the report states
+      (main_set_outcome.attributed_outcome_standing, which battery_attribution_report now reads
+      too, so the report and the ledger read one standing). Where given, the outcome reported is
+      the attributed one: (a) its entry is keyed outcome_<10, 9 or 7>, made where the fork-B join is
+      exploratory, demoted_by the join's controls, the base's first; until now a demoted base was
+      entered as outcome_<base> and an attributed number the gate demoted alone made no entry; (b)
+      UNREAD_UNDETERMINED_STANDING reads the join's standing, so a number held with no control named
+      beside a standing base now leaves the count incomplete. Read: where a demotion on either side
+      makes the join exploratory, an undetermined side leaves nothing unread, the entry being known.
+      An attribution whose base is not the outcome reported is refused (ValueError). Rule 4, rule 5
+      and §6.9.9's routing of a base Outcome 8 give no attributed outcome, and the base keeps its
+      entry. Tested through compose_outcome_report (TestAnAttributedOutcomesStanding's 21 join
+      cases now check the ledger by hand) and scripts/study1_outcome.py's main (four cases: a
+      demoted base, 10 demoted alone, 10 unheld, nothing demoted), and on assemble_ledger directly.
       2026-12-06, UNREAD_BATTERY_DEMOTIONS RESOLVED (branch s1-attributed-standing): assemble_ledger
       takes battery_demotions, the primary battery tests the lock-in gate demoted at K with its keys
       (LockInVerdict.demoted_tests, from K's demotions file), required like every other keyword.
@@ -8169,14 +8214,24 @@ commitments:
     - gcpsig.alternatives.day_of_week.EXPLORATORY
     - gcpsig.alternatives.battery_run.exploratory_entries
     - gcpsig.alternatives.battery_run.stratum_composition
+    - gcpsig.supervised.ledger.DAY_OF_WEEK_SCHEMES
     exercised_by:
     - tests/alternatives/test_day_of_week.py
     - tests/alternatives/test_battery_run.py
     - tests/alternatives/test_battery_run_driver.py
+    - tests/supervised/test_ledger.py
+    - tests/supervised/test_main_set_outcome.py
     wired_into:
     - src/gcpsig/alternatives/battery_run.py
     - scripts/study1_battery_run.py
-    note: 'WIRED 2026-12-05 (branch s1-battery-run): the battery''s archive run reads §6.9.5 on Test A''s
+    - src/gcpsig/supervised/main_set_outcome.py
+    note: 'READ INTO THE LEDGER 2026-12-06 (branch s1-gate-k-fixes; the owner''s decision): the
+      main-set composer reads the record''s §6.9.5 entry (main_set_outcome._parse_battery, both
+      schemes rebuilt as DayOfWeekResult) and §12.1''s ledger enters both schemes, each scheme''s
+      weekday/weekend contrast and its two MMD² values, no p. A refused §6.9.5 is listed not run
+      with the record''s reason. The composition is not a ledger statistic; it stays in the record.
+
+      WIRED 2026-12-05 (branch s1-battery-run): the battery''s archive run reads §6.9.5 on Test A''s
       central windows at the headline T, each event against its own matched baselines,
       whichever rule carried Test A (battery_run.exploratory_entries; the windows read once by
       headline_events). Both schemes are run and recorded, weekday/weekend and seven-way, at
@@ -8258,10 +8313,17 @@ commitments:
     - tests/alternatives/test_spectral_band.py
     - tests/alternatives/test_battery_run.py
     - tests/alternatives/test_battery_run_driver.py
+    - tests/supervised/test_main_set_outcome.py
     wired_into:
     - src/gcpsig/alternatives/battery_run.py
     - scripts/study1_battery_run.py
-    note: 'WIRED 2026-12-05 (branch s1-battery-run): the battery''s archive run reads §6.9.6 on Test A''s
+    - src/gcpsig/supervised/main_set_outcome.py
+    note: 'READ INTO THE LEDGER 2026-12-06 (branch s1-gate-k-fixes): the main-set composer reads
+      the record''s §6.9.6 entry (main_set_outcome._parse_battery, rebuilt as SpectralBandResult)
+      and §12.1''s ledger enters each band''s share difference, no p; until now the composer passed
+      none. A refused §6.9.6 is listed not run with the record''s reason.
+
+      WIRED 2026-12-05 (branch s1-battery-run): the battery''s archive run reads §6.9.6 on Test A''s
       central windows at the headline T against their matched baselines, pooled, whichever
       rule carried Test A (battery_run.exploratory_entries), at the provisional bands
       (DEFAULT_BANDS, reported), 10,000 resamples, stream 6,956. A window with no power
@@ -8473,6 +8535,8 @@ commitments:
       - gcpsig.controls.runners.mask_family_validation.compose_validation
       - gcpsig.controls.runners.mask_family_validation.events_from_battery_plan
       - gcpsig.controls.runners.mask_family_validation.validation_verdict_failures
+      - gcpsig.controls.runners.mask_family_validation.lock_plan_failures
+      - gcpsig.controls.runners.mask_family_validation.battery_lock_central_seed
       - gcpsig.controls.runners.aggregator.aggregate_verdicts
     exercised_by:
       - tests/controls/runners/test_mask_family_validation.py
@@ -8485,6 +8549,22 @@ commitments:
       - scripts/study1_lock_k.py
       - scripts/study1_battery_lockin.py
     note: >
+      2026-12-06, latest (branch s1-gate-k-fixes): THE LOCK-IN RUN CANNOT START OFF ITS POINT OR
+      PLAN. A run at another provisional point than 8.739, or on a plan other than the battery
+      lock's central plan, was refused only at its end (the gate's echo audit; the battery lock's
+      plan-sha check), after 2,200 or more sets. The driver now refuses it at the start:
+      mask_family_validation.lock_plan_failures, called from the plan step before plan.json is
+      written and again by run and compose on plan.json as written (exit 1). A plan with no
+      exploratory reason is the lock-in run's and must be at PROVISIONAL_POINT, on a battery plan
+      whose seed is battery_lock_central_seed() (scripts/study1_battery_lockin.py's
+      lock_seed("central"), pinned by a test that loads the script); a pilot with
+      --exploratory-reason is free of both. The guard is in the driver, not the PBS job, because
+      the driver is what every launch runs. mask_family_read is unchanged. Tested through the
+      driver's main (TestTheLockInRunStartsOnlyAtItsPointAndPlan: the placeholder 9.49, 8.74, the
+      2026-11-22 plan's seed, the period stream's seed and no seed refused with no plan written;
+      plan.json moved to 9.49 or another plan refused by run and compose, unmoved reaching the
+      work; a pilot written). Consequence: the design measurement's step (2026-12-04, placeholder
+      9.49 on the 2026-11-22 plan) would now need --exploratory-reason to be re-run.
       2026-12-06, later (branch s1-battery-audit): THE BATTERY'S LOCK READS IT THROUGH THE SAME
       READER. scripts/study1_battery_lockin.py's plan step, whose lock decide reads §6.9.9's
       outcome from, read the validation's stored passed alone; it now reads the file's bytes once
@@ -13615,12 +13695,30 @@ commitments:
       - gcpsig.controls.runners.aggregator.aggregate_verdicts
       - gcpsig.controls.runners.aggregator.LockInVerdict
       - gcpsig.controls.runners.aggregator.PREREGISTERED_DEFAULTS
+      - gcpsig.controls.runners.aggregator.PHASES_DEMOTED_BY
+      - gcpsig.controls.runners.aggregator.LockInVerdict.demoted_phases
     exercised_by:
       - tests/controls/runners/test_aggregator.py
+      - tests/controls/runners/test_lock_k_driver.py
       - tests/controls/runners/test_battery_rederive.py
     wired_into:
       - scripts/study1_lock_k.py
     note: >
+      2026-12-06, latest (branch s1-gate-k-fixes): THE GATE STATES THE PHASES §10 DEMOTES. §10's
+      first bullet: "A row demotes a phase only where the failed control is that phase's own Type-I
+      calibration: the Phase-5 arms of §6.8.1 and §6.8.2 demote Phase 5 [...], and §6.8.5(a) does
+      the same for Phase 4." PHASES_DEMOTED_BY maps those three gate keys to their phase, and
+      aggregate_verdicts sets LockInVerdict.demoted_phases (each phase with its keys) and
+      demoted_phase_reasons (the row's reason, one a key), read from the same failing gates as the
+      outcomes, and adds a WARNING per demoted phase stating what §10 then reports (for Phase 4,
+      also "lock-in proceeds for Phases 3 and 5"). Read: the phase follows the row, so a row that
+      fires on a missing verdict or "not recorded" demotes its phase too (missing is no better than
+      failed, 2026-09-25 sixth entry): a missing §6.8.5 verdict demotes Phase 4; a missing §6.8.1
+      or §6.8.2 verdict also blocks lock-in through the Test-A arm. §6.8.3's Phase-5 arm is a power
+      calibration, not Phase 5's Type-I, and demotes no phase. Tested through aggregate_verdicts
+      (TestThePhaseDemotions: each of the three rows, a missing §6.8.5, both Phase-5 arms, §6.8.4 and
+      §6.8.3 demoting none, the clean run none) and K's main (TestTheGatesDemotions: the file carries
+      it, the drafts state it).
       2026-12-06, THE BATTERY VERDICT RE-DERIVED (option A; s1-battery-power-calibration's note of
       the same date): the gate re-runs §9.4's decide on the deposit the battery verdict names by
       sha256 (battery_lockin.verdict_failures, the battery's own reading, no second copy of the
@@ -14167,6 +14265,9 @@ commitments:
       - gcpsig.supervised.lock_in_demotions.LockInRecord
       - gcpsig.supervised.main_set_outcome.lock_in_test_failures
       - gcpsig.supervised.main_set_outcome.battery_test_demotions_report
+      - gcpsig.supervised.main_set_outcome.phase_demotions_report
+      - gcpsig.supervised.lock_in_demotions.phase_demotions_problem
+      - gcpsig.supervised.lock_in_demotions.DEMOTABLE_PHASES
       - gcpsig.supervised.outcome.gate_standing
       - gcpsig.supervised.outcome.GateStanding
     exercised_by:
@@ -14179,6 +14280,19 @@ commitments:
       - scripts/study1_outcome.py
       - scripts/study1_lock_k.py
     note: >
+      2026-12-06, latest (branch s1-gate-k-fixes): K'S FILE CARRIES THE PHASES, AND THE REPORT
+      STATES THEM. Form 3 of lock_in_demotions.json adds demoted_phases and demoted_phase_reasons
+      (LockInVerdict's, s1-lock-in-gate). The writer reads them from the gate's record itself (the
+      GateRecord protocol), so scripts/study1_lock_k.py needed no edit, and refuses, as the reader
+      does, phases not of the form (phase_demotions_problem: only Phase 4 and Phase 5, one non-empty
+      reason a key, each key one that demotes an outcome too). Form 2 files are refused by version.
+      The composer refuses an object not of the form (source "lock_in") and reports the phases as
+      phase_demotions (report schema 6): each with its keys, the gate's reasons, and what §10 then
+      reports, for Phase 4 with its caveat. A demoted phase adds no ledger entry (§10: "its tests are
+      not ledger entries"); the outcomes its row demotes are entries as before. Tested through
+      scripts/study1_outcome.py's main and compose_outcome_report (TestKsPhaseDemotions: Phase 5 and
+      Phase 4 stated, the ledger equal to the one the row's outcome demotions alone give; none by
+      default; three objects not of the form refused, the same gate of the form composing).
       2026-12-06, OUTCOME 7 TAKES ITS §6.8.6 STANDING (branch s1-standing-b1, agent 16): the gate
       reads 7, 9 and 10 through §10's map since 7, 9 and 10 left its not-yet-implementable table
       (s1-lock-in-gate), so a triggered gate's Outcome 7 is confirmatory, or exploratory naming
@@ -14685,8 +14799,13 @@ commitments:
       §6.9.1-§6.9.4 from §9.4's battery verdict's outcome for each (a power shortfall, and §6.9.3's
       κ below 0.6 after its recode, decide's "demoted: ..." strings), each under its own key
       ("§9.4 battery (lock-in).§6.9.N"), and §6.9.9 from its validation; each is drafted as one
-      entry, after the controls' (DemotedTest, draft_test_entry). STILL NOT COVERED: whether a
-      failure demotes a phase (each control draft lists it to complete); and NO CHECK holds the
+      entry, after the controls' (DemotedTest, draft_test_entry). The PHASES are in the gate's file
+      since form 3 (2026-12-06, later, branch s1-gate-k-fixes: demoted_phases, each with its gate
+      keys, and demoted_phase_reasons), and each control's draft states the phase it demotes
+      (FailedControl.phases, a "Phase demoted" line, and in the heading) or that it demotes none, in
+      §10's words; for Phase 4 with §10's bullet on Phase 4's null too. The to-complete item that
+      asked for it is gone; failed_controls refuses a phase whose key demotes no outcome or carries
+      another reason. STILL NOT COVERED: NO CHECK holds the
       main set until each demotion is in the log: whether one should, and where, is the owner's fork
       (the 2026-12-06 report: the Lock-in clause fixes the OSF filing before the main set and
       leaves the log entry's timing open; the main-set drivers run from a clone pinned at R, which
@@ -14829,6 +14948,7 @@ commitments:
       - tests/alternatives/test_auxiliary.py
       - tests/alternatives/test_battery_run.py
       - tests/alternatives/test_battery_run_driver.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - scripts/study1_battery_run.py
       - src/gcpsig/alternatives/battery_run.py
@@ -14844,6 +14964,12 @@ commitments:
       (coding_failure) and is read the same way. "No outcome requiring it is asserted" is the
       composer's: a demoted entry carries no verdict for it to read. The driver suite runs one
       dataset failing at a time and holds every other test's entry to the clean run's.
+      2026-12-06 (branch s1-gate-k-fixes; the owner's decision): each reader a failed dataset left
+      out is a §12.1 ledger entry, demoted, with the record's §10 reason verbatim and no statistic
+      (s1-multiple-comparison-ledger); until then it was left off the ledger. Tested through
+      compose_outcome_report and scripts/study1_outcome.py's main (tests/supervised/
+      test_main_set_outcome.py, TestTheBatteryRecordsLedgerEntries: the raster's one reader, the
+      egg-host file's three).
 
   - id: s1-synthetic-injection-power-gate
     study: 1
