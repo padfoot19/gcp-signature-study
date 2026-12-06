@@ -4,6 +4,8 @@
 
 It fixes the planted mechanism, its placement and the replicate counts. It is based on agent 8's draft, with the owner's decisions of 2026-12-06 written in (design notes 2026-12-06: the forks, fourth entry, item 7; the pilot's redraw and the engines, fifth entry, item 3; six of the questions, sixth entry, item 2) and the prices measured on Vanda. The design half also stands as the module docstring of the driver, `scripts/study1_e_calibration.py`. The harness is `src/gcpsig/controls/runners/e_calibration.py`. Both were built on branch `s1-e-calibration`, and no §9.5 replicate has run.
 
+*Edited 2026-12-07 (branch `s1-sizing-sum`), after the note's commit `f4801d6a`:* §6, §10 and §13 (Q12) now record the real run's sizing on the sum engine as built. The decided price table takes it, and the measurement that extends its evidence is described as prepared and not run. §14's count of the real read's records is corrected (about 4.4 million at R = 400, not 15 million), and packing waits on the pilot's compose timing. Nothing about the pilot changed: it was submitted from `f4801d6a` and its sizing scores on production's engine.
+
 **The headline, before the detail.**
 
 - The matcher is no longer the cost. The era check's features are. Every piece has now been measured on Vanda, single-threaded, on synthetic data (`docs/phase6_diagnostics.md` 2026-12-06, second entry); no §9.5 replicate has run.
@@ -93,6 +95,11 @@ The cuts below are on the draft egg-host snapshot of 2026-11-20 under the draft 
   - all 468 events at their registered windows, each against its §4.5 baselines matched on the coverage index (registry order, occupancy, `matching.match_contrast` at τ_s = 3);
   - pooled, linear kernel, L = 5, T = 900 s, the selected c, B = 10,000. The real run uses the sum engine (Q12, the owner's decision of 2026-12-06); the pilot, built before it, uses production's engine (`run_test_a_on_features`);
   - Type-I is the share of p < 0.05, Test A's level, read as the null controls read it.
+- **The engine, as built** (2026-12-07, branch `s1-sizing-sum`):
+  - `e_calibration.sizing_p` takes the engine by name. `"sum"` runs `linear_sum_permutation_test` on the same φ-weighted features at the headline depth, with the same B and the sizing's permutation seed (stream 9_505). `"production"` runs `run_test_a_on_features` as before. An unknown name is refused before any feature is built, and the sum branch refuses a c as production refuses it.
+  - The driver fixes the engine by the run's kind (`SIZING_ENGINE`): a real run and a synthetic stand-in, its dry run, size on the sum engine; the pilot on production's.
+  - The plan records it (`sizing_engine`), and so does every sizing record (`engine`). `size` refuses a plan whose engine is not its kind's, a plan written before the field existed among them. `compose` refuses a sizing record scored on another engine than the plan's, and the composed result names the engine (`sizing.engine`).
+  - Tests pin, through the driver's `main`, a real run's sizing on the sum engine at B = 10,000 with its seed, a stand-in's at B = 39, and the pilot's on production's, each recorded p equal to production's on the features rebuilt from the records. On four small geometries from the merge floor (2 + 8) to 8 + 80, the sum engine's sizing p equals production's on the same draws.
 - **The replicates.** 400.
   - Each draws its own match and its own trials, on streams 9_503 and 9_504.
   - Every magnitude reads the same replicates and the same permutation seeds (9_505), so the steps compare paired counts.
@@ -186,22 +193,22 @@ P(adopt | archive, E) is the share of the G × (R/G) checks that adopt.
 | matching (77 per E and set; 10 E × G) | 3,090 (G = 4) / 770 (G = 1) | same |
 | check features (2 archives × R × 10 E) | ~186,600 | ~38,700 |
 | check Test A (2 archives × R, summed over E) | ~1,145,600 | ~3,600 |
-| sizing (72 of matching; 400 replicates × 8 reads of the headline's pooled Test A) | ~6,350 | ~6,060 (production's engine, unchanged; depth-5 features) |
-| **total, G = 4, R = 400** | **~1.34 M** | **~51,500** |
+| sizing (72 of matching; 400 replicates × 8 reads of the headline's pooled Test A) | ~6,350 | ~160 (the sum engine, Q12; ~6,060 on production's Test A with depth-5 features) |
+| **total, G = 4, R = 400** | **~1.34 M** | **~45,600** (~51,500 with the sizing on production's Test A) |
 
-The decided column at the other counts:
+The decided column at the other counts, with the sizing on the sum engine (in brackets, on production's Test A, as this table read before Q12):
 
 | | R = 400 | R = 100 |
 |---|---|---|
-| G = 4 | ~51,500 | ~19,700 |
-| G = 1 | ~49,200 | ~17,400 |
+| G = 4 | ~45,600 (~51,500) | ~13,800 (~19,700) |
+| G = 1 | ~43,300 (~49,200) | ~11,500 (~17,400) |
 
 **Reading the tables.**
 
-- **The features are now the cost.** At R = 400 they are about three quarters of the total, and the matcher and Test A together under a seventh.
+- **The features are now the cost.** At R = 400 they are about five sixths of the total, and the matcher and the checks' Test A together about a seventh. (With the sizing on production's Test A, before Q12: about three quarters, and under a seventh.)
 - **G barely moves the total.** It moves only the matching, 2,300 core-hours between G = 1 and G = 4.
 - **R moves it almost in proportion,** except the sizing, which does not depend on R.
-- **The sizing moves to the sum engine for the real run** (Q12, the owner's decision of 2026-12-06). On production's engine it is the headline's pooled Test A at 468 + 4,680 rows, 6,646 s a replicate on Vanda, about 6,060 core-hours, a third of the total at G = 1, R = 100. On the sum engine it is about 160 (9.8 s a replicate). Headline Test A itself, on the archive, stays on production's engine. The pilot keeps production's engine for its sizing, so its sizing price is the old path's.
+- **The sizing moves to the sum engine for the real run** (Q12, the owner's decision of 2026-12-06). On production's engine it is the headline's pooled Test A at 468 + 4,680 rows, 6,646 s a replicate on Vanda, about 6,060 core-hours, a third of the total at G = 1, R = 100. On the sum engine it is about 160 (9.8 s a replicate). Headline Test A itself, on the archive, stays on production's engine. The pilot keeps production's engine for its sizing, so its sizing price is the old path's. Built 2026-12-07 (§6, "The engine, as built"); the decided tables above take it.
 - **The real check, once.** One run at the selected E: 4.8 core-h of features, 0.42 to 0.54 of Test A and 77 of matching.
 - **Batching iisignature's calls.** About 300 sub-path calls a window, dominated by per-call overhead, so batching could lower the largest piece. It is unmeasured.
 - **The alternative of an amendment** fixing E by rule (Q1) costs nothing to run.
@@ -295,6 +302,8 @@ qsub -W depend=afterok:$Q -l select=1:ncpus=1:mem=8gb -l walltime=02:00:00 -v ST
 - **Q9. The engine levers (§10).** *Answered 2026-12-06, the owner's decision (fifth entry, item 3): both levers, applied to the era check in §9.5 and in the real check alike, so §9.5 calibrates the check as it runs. Headline Test A is unchanged.* Each was measured at production scale before it is relied on (§10, "The two levers, as measured").
 - **Q11. Thinning before or after the unsynchronised removal.** *Answered 2026-12-06, the owner's decision (sixth entry): §9.4's thinning comes first, as built.*
 - **Q12. The sizing's engine.** *Answered 2026-12-06, the owner's decision (design notes, ninth entry): the real run's sizing uses the sum engine,* about 160 core-hours instead of about 6,060. At the sizing's geometry (468 + 4,680) the measurement found every p unchanged in its 20 replicates. Headline Test A on the archive is unchanged. The change is built after the pilot and evidenced before the real run relies on it (`docs/optimization_ledger.md` row 26 extended). The pilot, submitted at the pinned commit, keeps production's engine for its sizing.
+  - *Built 2026-12-07 (branch `s1-sizing-sum`), as §6 records:* the engine by the run's kind, a real run and a stand-in on the sum engine and the pilot on production's, written into the plan and every sizing record and refused where they disagree.
+  - *The evidence, prepared and not run.* The 20 replicates were Part B's own placements: events uniform over the span, baselines anywhere in it. The extending measurement reads 100 replicates at exactly the sizing's geometry. It uses the driver's own plan on the pinned registry snapshot and the egg-host snapshot (the pilot's inputs), the size step's match on the coverage index, and §9.5's archive at magnitudes on the bisection's path (4, 2, 1, 3, 0.5). c cycles over the locked grid, the values §9.1 can select, and B = 10,000. Each p is read three ways on the same features and seed: the sizing's entry on the sum engine, the engine with its band counted, and production's Test A. Its seed, 2026120634, is its own and fixed in code (`scripts/study1_era_engine_bench.py` part C). The job is `scripts/hpc/bench/study1_sizing_engine_vanda.pbs`: about 210 core-hours on the free queue, 28 cores, about 8.5 h. It is not submitted; when it runs is the owner's decision, since the free queue's two running jobs a user are shared with the pilot. Its result goes in `docs/phase6_diagnostics.md` and extends ledger row 26. Until it is read, the evidence at the sizing's geometry is the 20 replicates.
 
 **Open.** These bear on the real run, not the pilot.
 
@@ -305,5 +314,11 @@ qsub -W depend=afterok:$Q -l select=1:ncpus=1:mem=8gb -l walltime=02:00:00 -v ST
 ## 14. Found and not fixed
 
 - **K's wiring.** K's `era_check.epoch_count` producer (`registered_writer.PRODUCERS`) still refuses as not built. When a real run exists, it would read `OUT/e_calibration.json`'s `selection.selected`. `registered_writer.py` was not touched; another agent owns it.
-- **The record layout at full scale.** The real read's record layout is one JSON per scored replicate. At 8,000 checks that is about 15 million files (2,000 a check at E = 10, fewer at small E), so it needs packing before a full run. The pilot's is at most about 2,000 files at one redraw.
+- **The record layout at full scale.** The real read writes one JSON record per entry of `check_units`: (E, set g, redraw d, merged epoch m, replicate r). Each record scores both archives (`_run_one`), and `cmd_run` writes it under `_check_dir(E, g, d, epoch)`, one file a replicate.
+  - With R = G × redraws a set (400 at the defaults, 4 × 100), that is the sum over E = 1 … 10 of (merged epochs at E) × 200 × R.
+  - That is at most 55 × 200 × 400 ≈ 4.4 million files at R = 400 and ≈ 1.1 million at R = 100, fewer where epochs merge. G does not change it at fixed R.
+  - The placements are drawn per set, not per redraw. They and the sizing's records are a small fraction beside the checks.
+  - *Corrected 2026-12-07:* this line read "about 15 million". That figure counted each archive separately, though one record holds both, and used E = 10's 2,000 records a check at every E.
+  - Packing is not a quota question: Vanda's scratch is shared NFS, with no per-user inode limit visible. The question is resume and compose time over millions of small files on NFS, and that should be measured first. Packing is decided after the pilot's compose timing is read.
+  - The pilot writes at most 2,000 check records: E = 10 only, one set, one redraw.
 - **The order is not enforced in code.** The real `plan` does not check the Lock-in order (after R, before K). The real job, not yet written, must pin R's commit as the era check's job does.
