@@ -8,6 +8,10 @@ an entry that never mentions the fixture, and a committed harness then read 9/40
 The power tests read the real diagnostics files, not fixtures written in the shape the pattern
 expects (``docs/testing_instructions.md`` §2.8). This file and the gate's module are the only two
 the scan skips, since both quote the incident on purpose.
+
+The incident happened in the second study's code and record, and its replay, which reads that
+record, moved to a private test file on 2026-12-06 with the scan's test-docstring example (the
+repository split, step 1). The rules are tested here on Study 1's ``docs/phase4_diagnostics.md``.
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ from pathlib import Path
 from gcpsig.audit import cited_figures as cf
 
 _ROOT = Path(__file__).resolve().parents[2]
-_FILE = "``docs/study2_translation_a_diagnostics.md``"
+_FILE = "``docs/phase4_diagnostics.md``"
 
 
 def _reported(text: str) -> set[str]:
@@ -36,42 +40,6 @@ def test_every_cited_tally_is_in_an_entry_it_cites() -> None:
 
 
 # --------------------------------------------------------------------------------------
-# Power: the incident, as it was written
-# --------------------------------------------------------------------------------------
-
-#: The serial-dependence test's docstring paragraph at ``1120027``, verbatim but for ``α``, spelled
-#: out for the linter.
-_INCIDENT = f"""
-    (the test's seeds 0-39, and 0-199): it rejects 1/40 (1/200) at alpha = 0.01, a within-stratum
-    permutation of the same statistic 13/40 (64/200) ({_FILE}
-    2026-10-09, second entry). Under the whole-scale statistic first adopted, the same fixture read
-    2/40 against 11/40.
-"""
-
-
-def test_the_incident_is_caught() -> None:
-    """The figures with no record are reported against the real entry the paragraph cited.
-
-    13/40 is not among them: the cited day's second entry holds a 13/40 of its own, a power
-    count. The gate checks that a tally is in the record, not that it means the same thing there.
-    """
-    reported = _reported(_INCIDENT)
-    assert {"64/200", "1/200"} <= reported
-    assert "13/40" not in reported
-
-
-def test_the_fixed_paragraph_passes() -> None:
-    """The same paragraph citing the entry that records the fixture, and the one holding 2/40."""
-    fixed = f"""
-    (the test's seeds 0-39, and 0-199): it rejects 1/40 (1/200) at alpha = 0.01, a within-stratum
-    permutation of the same statistic 9/40 (48/200) ({_FILE}
-    2026-10-15). Under the whole-scale statistic first adopted, the same fixture read 2/40
-    against 11/40 ({_FILE} 2026-10-09).
-    """
-    assert _reported(fixed) == set()
-
-
-# --------------------------------------------------------------------------------------
 # Power: each rule, against its near-miss
 # --------------------------------------------------------------------------------------
 
@@ -85,19 +53,23 @@ def test_spacing_and_thousands_commas_are_normalised_on_both_sides() -> None:
 
 
 def test_a_qualified_citation_reads_only_its_own_entry() -> None:
-    """56/200 is in the first 2026-10-09 entry and not the second."""
-    second = f"A permutation read 56/200 ({_FILE} 2026-10-09 (second entry))."
-    either = f"A permutation read 56/200 ({_FILE} 2026-10-09)."
-    assert _reported(second) == {"56/200"}
+    """13/200 is in the first 2026-09-25 entry and not the second (measured 2026-12-06)."""
+    second = f"A permutation read 13/200 ({_FILE} 2026-09-25 (second entry))."
+    either = f"A permutation read 13/200 ({_FILE} 2026-09-25)."
+    assert _reported(second) == {"13/200"}
     assert _reported(either) == set()
 
 
 def test_a_citation_that_names_no_entry_cannot_vouch_for_a_tally() -> None:
-    assert _reported(f"It read 1/40 ({_FILE} 1999-12-31).") == {"1/40"}
+    """13/200 is in the file (its 2026-09-25 entry), so only the date naming no entry reports it.
+
+    A tally absent from the whole file would be reported whether or not the date were read.
+    """
+    assert _reported(f"It read 13/200 ({_FILE} 1999-12-31).") == {"13/200"}
 
 
 def test_a_tally_in_another_paragraph_is_not_tied_to_the_citation() -> None:
-    text = f"It read 3/41.\n\nSee {_FILE} 2026-10-09."
+    text = f"It read 3/41.\n\nSee {_FILE} 2026-09-25."
     assert list(cf.cited_tallies(text, "x.py")) == []
 
 
@@ -114,8 +86,13 @@ def test_arithmetic_and_lists_are_not_tallies() -> None:
 # --------------------------------------------------------------------------------------
 
 
-def test_the_scan_finds_known_cited_tallies_in_each_kind_of_file() -> None:
-    """A source docstring, a test docstring and the amendments log, each read where it lives."""
+def test_the_scan_finds_known_cited_tallies_in_each_kind_of_study_one_file() -> None:
+    """A source docstring, a test docstring and the amendments log, each read where it lives.
+
+    The test-docstring example was a Study 2 test until 2026-12-06; ``test_download.py``'s is the
+    one Study 1 test docstring with a cited tally, and the gate exempts it (``NOT_A_TALLY``) only
+    after finding it, so finding it is what this asserts.
+    """
     found = {
         (item.path, item.figure)
         for path in cf.scanned_files()
@@ -126,7 +103,7 @@ def test_the_scan_finds_known_cited_tallies_in_each_kind_of_file() -> None:
     }
     for expected in (
         ("src/gcpsig/supervised/level_locus.py", "200/200"),
-        ("tests/study2/gdelt/anomaly/test_enrichment.py", "48/200"),
+        ("tests/acquisition/test_download.py", "313/415"),
         ("docs/amendments.md", "197/200"),
     ):
         assert expected in found, expected
