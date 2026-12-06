@@ -5255,6 +5255,7 @@ commitments:
     exercised_by:
       - tests/eventset/test_matching.py
       - tests/eventset/test_index.py
+      - tests/eventset/test_index_unpack.py
       - tests/supervised/phase3/test_driver.py
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
@@ -5295,6 +5296,14 @@ commitments:
       cells. The matcher, when built, applies it; Test D refuses a baseline with none. OPEN, for
       the owner: criterion 5 bounds the cell fraction, not the share of complete sub-paths, and
       that share is what the feature's precision follows (s1-feature-complete-subpaths).
+      2026-12-06: the index's read, which every candidate pays, unpacks only the window's own
+      packed bytes instead of the whole day (gcpsig.eventset.index.DayCells.valid, commit
+      3648fb9e; docs/optimization_ledger.md row 24). It is byte-identical: every MatchedWindow
+      field, the stream's state and the occupancy were equal before and after on 84 windows at
+      the main set's scale (plain, exact active set, era, carried contrasts; Vanda job 1703658),
+      and tests/eventset/test_index_unpack.py pins it through match_window and match_contrast. It
+      is 6.4 times faster a candidate at T = 900 (docs/phase3_diagnostics.md 2026-12-06). The
+      matching semantics are unchanged.
 
   - id: s1-permutation-count
     study: 1

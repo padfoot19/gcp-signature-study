@@ -54,6 +54,9 @@ References
 - ``docs/amendments.md`` 2026-11-14 and 2026-11-28 (criterion 6); registry entries
   ``s1-baseline-matching``, ``s1-sixth-criterion-share`` and ``s1-phase5-exact-active-set-baseline``.
 - ``docs/phase3_diagnostics.md`` 2026-11-18, the measurement behind criterion 6's tolerance.
+- ``docs/phase3_diagnostics.md`` 2026-11-14 and 2026-12-06: the matcher's price at the main set's
+  scale, before and after a candidate's read unpacked only its own bytes
+  (:meth:`gcpsig.eventset.index.DayCells.valid`; ``docs/optimization_ledger.md`` row 24).
 """
 
 from __future__ import annotations
