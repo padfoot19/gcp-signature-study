@@ -13384,6 +13384,11 @@ commitments:
       - scripts/study1_phase3_run.py
       - scripts/study1_phase5_run.py
     note: >
+      2026-12-06 (branch s1-battery-rederive): the battery's four keys are unchanged for the same
+      verdict, the verdict's own fields (test_lock_k_driver.py, TestTheBatteryKeysThroughTheStep,
+      on seven record sets through K's step); _battery now also refuses a verdict echoing rule
+      constants other than battery_lockin.rule_constants(), and the gate K runs re-derives the
+      verdict from its deposit first (s1-battery-power-calibration).
       2026-12-06 (branch s1-era-check): §9.5's E joined the file as era_check.epoch_count, its
       producer unbuilt (s1-era-epoch-count-calibration), so compose_registered again refuses every
       verdict directory, naming it; Appendix A's row left NOT_REGISTERED. The re-audit below says
@@ -13514,9 +13519,19 @@ commitments:
       - gcpsig.controls.runners.aggregator.PREREGISTERED_DEFAULTS
     exercised_by:
       - tests/controls/runners/test_aggregator.py
+      - tests/controls/runners/test_battery_rederive.py
     wired_into:
       - scripts/study1_lock_k.py
     note: >
+      2026-12-06, THE BATTERY VERDICT RE-DERIVED (option A; s1-battery-power-calibration's note of
+      the same date): the gate re-runs §9.4's decide on the deposit the battery verdict names by
+      sha256 (battery_lockin.verdict_failures, the battery's own reading, no second copy of the
+      rule) and refuses any difference, any rule constant not this code's, and a §6.9.9 validation
+      file that is not the one the battery's lock read, or none beside a battery verdict. A
+      battery verdict that does not re-derive is read as none (its four tests demoted) and the
+      agreement check below reads only one that does. Changed pin: a directory holding a battery
+      verdict and no §6.9.9 validation, which proceeded with §6.9.9 demoted, is now refused; with
+      neither it still proceeds (test_aggregator.py, TestMaskFamilyValidationRow).
       2026-12-06, 7, 9 AND 10 READ THROUGH §10'S MAP (branch s1-standing-b1, agent 16): they left
       _NOT_YET_IMPLEMENTABLE_OUTCOMES, which is kept empty and pinned, as
       _OUTCOMES_OWED_PHASE5_CONTROL is. Their reasons said no battery verdict reached the gate; §9.4's
@@ -14375,14 +14390,46 @@ commitments:
       - gcpsig.controls.runners.battery_lockin.underpowered_by_composition
       - gcpsig.controls.runners.battery_lockin.BatteryLockinResult
       - gcpsig.controls.runners.battery_lockin.CONTROL_ID
+      - gcpsig.controls.runners.battery_lockin.decide_lock
+      - gcpsig.controls.runners.battery_lockin.gate_composition
+      - gcpsig.controls.runners.battery_lockin.compose_verdict
+      - gcpsig.controls.runners.battery_lockin.rule_constants
+      - gcpsig.controls.runners.battery_lockin.read_deposit
+      - gcpsig.controls.runners.battery_lockin.verdict_failures
     exercised_by:
       - tests/controls/runners/test_battery_lockin.py
       - tests/controls/runners/test_battery_lockin_driver.py
       - tests/controls/runners/test_registered_writer.py
+      - tests/controls/runners/test_battery_rederive.py
+      - tests/controls/runners/test_lock_k_driver.py
     wired_into:
       - scripts/study1_battery_lockin.py
       - src/gcpsig/controls/runners/registered_writer.py
+      - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-12-06 (later the same day): THE GATE RE-DERIVES THE VERDICT (option A, branch
+      s1-battery-rederive). The driver's compose step deposits decide's inputs beside the verdict,
+      in battery_deposit/: the records it gathered (each harness file they came from named by
+      path and sha256) and lock.json's bytes, each file named by its sha256, which the verdict
+      names (result.deposit). It composes the verdict from what it deposited
+      (deposit_and_compose → compose_verdict → decide_lock → decide, the one call to decide), and
+      the verdict echoes decide's rule constants (result.rules, rule_constants). The gate
+      (aggregate_verdicts → _battery_verdict_failures → verdict_failures) reads the deposit by
+      those names, refuses a file whose bytes are not its name, re-runs compose_verdict on it, and
+      refuses any field that differs, any echoed constant not this code's, and a §6.9.9
+      validation file in the directory that is not the one the battery's lock read
+      (config_echo.mask_family_sha256), or none. A verdict that does not re-derive is read as no
+      verdict: its four tests are demoted and lock-in refused. K's writer refuses a verdict echoing
+      other constants; the four keys it writes are the verdict's fields, unchanged. So the
+      sentence below, "The outcomes themselves are decide's, not re-derived from the power records
+      by the gate ... not listed in wired_into", no longer holds: the gate reaches decide, and
+      aggregator.py is listed. Tests: test_battery_rederive.py (oracle record sets stated from
+      §9.4: a ladder raise, a composition demotion at the first step and before any power is read,
+      a test with no minimum to raise, a null stopping at 250 and one running to 2,000, a rate of
+      0.15 adopting the fallback, §6.9.9 failing; and tampering: an outcome flipped, a count
+      changed with its rate, a deposited row edited with and without resealing, a constant
+      changed, a composition swapped), K's step on the same sets (test_lock_k_driver.py), the
+      driver's whole loop re-derived (test_battery_lockin_driver.py).
       2026-12-06: THE GATE READS ITS DEMOTIONS. aggregate_verdicts reads each of §6.9.1-§6.9.4's
       outcome in this verdict (aggregator._battery_outcome_demotions): a "demoted: ..." outcome, an
       unrecorded one, or a missing verdict demotes the test into LockInVerdict.demoted_tests under
@@ -14598,14 +14645,29 @@ commitments:
       - gcpsig.controls.runners.battery_lockin.asserted
       - gcpsig.controls.runners.battery_lockin.stage_one_pass
       - gcpsig.controls.runners.battery_lockin.CONTROL_ID
+      - gcpsig.controls.runners.battery_lockin.compose_verdict
+      - gcpsig.controls.runners.battery_lockin.rule_constants
+      - gcpsig.controls.runners.battery_lockin.verdict_failures
     exercised_by:
       - tests/controls/runners/test_battery_lockin.py
       - tests/controls/runners/test_battery_lockin_driver.py
       - tests/controls/runners/test_registered_writer.py
+      - tests/controls/runners/test_battery_rederive.py
+      - tests/controls/runners/test_lock_k_driver.py
     wired_into:
       - scripts/study1_battery_lockin.py
       - src/gcpsig/controls/runners/registered_writer.py
+      - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-12-06: THE GATE RE-DERIVES THE RATE AND THE SCHEME (s1-battery-power-calibration's note
+      of the same date). The lock-in gate re-runs decide on the deposit beside the verdict and
+      refuses a joint rate, a null's count, a stage, the fallback's adoption or its re-estimate
+      that is not what decide gives there, and a verdict echoing other constants (the 0.10 target,
+      the two stages, their 99% bound and the first stage's 14, the fallback's 0.0125). Oracles in
+      test_battery_rederive.py: 14 of 250 stopping at the first stage and 15 running on to 2,000;
+      300 of 2,000 (0.15) adopting the fallback, §6.9.3 re-read at 0.0125 and raised one step; a
+      count edited consistently with its rate, refused. K's two keys are the verdict's fields, as
+      before (test_lock_k_driver.py, TestTheBatteryKeysThroughTheStep).
       2026-12-05: BUILT, NOT RUN. The procedure is gcpsig.controls.runners.battery_lockin.decide,
       one pure function over the records gathered so far that returns the runs still owed or the
       verdict, by amendment 2026-11-30 (second entry) and the owner's decisions of 2026-12-04

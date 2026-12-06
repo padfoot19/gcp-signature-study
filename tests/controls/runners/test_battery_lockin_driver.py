@@ -287,9 +287,10 @@ class TestTheValidationIsAudited:
         else:
             inputs["validation"].unlink()
         monkeypatch.setattr(d, "start_state", lambda driver: "a" * 40)
-        monkeypatch.setattr(d, "_decide", unreached)
+        monkeypatch.setattr(d, "gather", unreached)
         assert d.main(["compose", "--out", str(tmp_path / "out")]) == 1
         assert not (tmp_path / "out" / d.VERDICT_FILE).exists()
+        assert not (tmp_path / "out" / bl.DEPOSIT_DIR).exists()
 
 
 class TestTheCoding:
@@ -586,6 +587,39 @@ class TestTheWholeLoop:
         assert result["fallback_adopted"] is False and result["minimums"] == P
         assert result["config_echo"]["c_phi"] == 1.0
         assert result["config_echo"]["synthetic_stand_in"] is True
+        # The deposit (2026-12-06): decide's inputs beside the verdict, each named by its sha256 in
+        # the verdict; the records are what gather reads from the harness files, each of which is
+        # named by its sha256; the lock is lock.json's bytes; and the gate's reading re-derives the
+        # verdict from them, on the validation the lock read.
+        deposit = result["deposit"]
+        for key in ("records_sha256", "lock_sha256"):
+            data = bl.deposit_path(tmp_path, deposit[key]).read_bytes()
+            assert hashlib.sha256(data).hexdigest() == deposit[key]
+        assert sorted(p.name for p in (tmp_path / bl.DEPOSIT_DIR).iterdir()) == sorted(
+            f"{deposit[k]}.json" for k in ("records_sha256", "lock_sha256")
+        )
+        assert (
+            bl.deposit_path(tmp_path, deposit["lock_sha256"]).read_bytes()
+            == (tmp_path / d.LOCK_FILE).read_bytes()
+        )
+        held = json.loads(bl.deposit_path(tmp_path, deposit["records_sha256"]).read_bytes())
+        assert held["records"] == json.loads(json.dumps(d.gather(tmp_path, lock)))
+        assert held["sources"] and all(
+            hashlib.sha256((tmp_path / s["path"]).read_bytes()).hexdigest() == s["sha256"]
+            for s in held["sources"]
+        )
+        assert result["rules"] == bl.rule_constants()
+        sha = lock["mask_family"]["sha256"]
+        assert bl.verdict_failures(envelope, tmp_path, mask_family_sha256=sha) == []
+        assert bl.verdict_failures(envelope, tmp_path, mask_family_sha256="0" * 64) != []
+        # A deposit file altered under its name is kept and refused by the next compose, which
+        # writes no verdict over it.
+        records_file = bl.deposit_path(tmp_path, deposit["records_sha256"])
+        records_file.write_bytes(records_file.read_bytes() + b" ")
+        (tmp_path / d.VERDICT_FILE).unlink()
+        assert d.main(["compose", "--out", str(tmp_path)]) == 1
+        assert not (tmp_path / d.VERDICT_FILE).exists()
+        assert records_file.read_bytes().endswith(b" ")
 
 
 def test_the_job_runs_this_driver_and_its_harnesses_behind_the_lock_in_guards() -> None:

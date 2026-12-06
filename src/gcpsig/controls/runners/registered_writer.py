@@ -38,10 +38,13 @@ and N_cal: §9.2 has the floors measured at the locked values.
 
 **§9.4's battery** (the fallback, the joint false-positive rate, the surviving tests and the
 minimums) is read from its lock-in verdict (:data:`battery_lockin.CONTROL_ID`,
-``scripts/study1_battery_lockin.py``), refused where it is absent, a dry run's, or run at a c or an
-N other than the event-set verdict's, and the rate's key where the rate stays above 0.10 under the
-fallback (amendment 2026-11-29, ninth entry). *(Until 2026-12-05 this paragraph listed the battery
-among producers not built; none is left.)*
+``scripts/study1_battery_lockin.py``), refused where it is absent, a dry run's, decided under other
+rule constants than this code's, or run at a c or an N other than the event-set verdict's, and the
+rate's key where the rate stays above 0.10 under the fallback (amendment 2026-11-29, ninth entry).
+The four values are copied from the verdict; that the verdict is what ``battery_lockin.decide``
+gives on the deposit beside it is the gate's reading (``battery_lockin.verdict_failures``), which
+the K step runs on what this writes. *(Until 2026-12-05 this paragraph listed the battery among
+producers not built; none is left.)*
 
 **The day-of-year diagnostic's unit** (``day_of_year.fixed_date_unit``) is a constant of the code,
 :data:`gcpsig.controls.phase4_fields.A_W`: the design measurements' unit, which §6.6's diagnostic
@@ -403,9 +406,12 @@ def _battery(key: str) -> Callable[[Verdicts], Any]:
     """One of §9.4's battery keys, from its lock-in verdict at the locked c and N_cal.
 
     The verdict is ``scripts/study1_battery_lockin.py``'s (:data:`battery_lockin.CONTROL_ID`). A dry
-    run's is refused, as is one run at another (c, N) than the event-set verdict's. A joint
-    false-positive rate still above 0.10 under the fallback refuses the rate's key: lock-in is
-    refused until an amendment resolves it (amendment 2026-11-29, ninth entry).
+    run's is refused, as is one whose echoed rule constants are not this code's
+    (:func:`battery_lockin.rule_constants`, echoed since 2026-12-06 with the deposit), and one run
+    at another (c, N) than the event-set verdict's. A joint false-positive rate still above 0.10
+    under the fallback refuses the rate's key: lock-in is refused until an amendment resolves it
+    (amendment 2026-11-29, ninth entry). The values are the verdict's, as before the deposit: the
+    gate re-derives the verdict from its deposit, and the writer reads what it re-derives.
     """
     leaf = key.split(".", 1)[1]
     producer = battery_lockin.CONTROL_ID
@@ -421,6 +427,10 @@ def _battery(key: str) -> Callable[[Verdicts], Any]:
             raise _failing(key, producer, "its result or its echo is not an object")
         if echo.get("synthetic_stand_in") is not False:
             raise _failing(key, producer, "it is a dry run's, on a synthetic stand-in")
+        if result.get("rules") != battery_lockin.rule_constants():
+            raise _failing(
+                key, producer, "it was decided under other rule constants than this code's"
+            )
         selection = event_set.get("selection")
         c_phi = selection.get("selected_c") if isinstance(selection, Mapping) else None
         n_cal = _field(key, event_set, "config_echo", "n_eggs")

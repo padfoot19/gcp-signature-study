@@ -41,17 +41,35 @@ each primary test's verdict at each level, ``minimums`` the minimums it ran at, 
 its number. A cell's rows are read as replicates 0, 1, 2, … in order, so each ladder step and each
 re-read of the nulls reads the same replicates as the step before it (:func:`checked_rows`).
 
+**The deposit** (option A, the owner's decision of 2026-12-06). The verdict alone records each
+step's summary, not what decides it: the rows, the gate geometry's composition and the coding
+behind its categories, a null's first stage, §6.9.9's ``passed``. So the driver deposits
+:func:`decide`'s inputs beside the verdict, in :data:`DEPOSIT_DIR`, each file named by its sha256:
+the records it read (with every harness file it read them from, by path and sha256) and the lock
+plan's own bytes (``lock.json``: the gate geometry, whose categories are the coding, κ and
+§6.9.9's ``passed``). The verdict names both by sha256 (``deposit``) and echoes the rule's constants
+(:func:`rule_constants`). :func:`compose_verdict` is the one construction of the verdict from
+them, by way of :func:`decide_lock`: the driver writes it, and the lock-in gate re-runs it on the
+deposit through :func:`verdict_failures` and compares the result with the verdict field by
+field, so a verdict its deposit does not give, or one made under other constants, is refused.
+
 References
 ----------
 - ``docs/pre_registration.md`` §9.4, §10, §7.7.
 - ``docs/amendments.md`` 2026-11-22 (second entry), 2026-11-26 (third entry), 2026-11-29 (ninth
   entry), 2026-11-30 (second entry), 2026-12-04.
+- The deposit: agent 15's audit of 2026-12-06 (what the verdict did not record), and the owner's
+  choice of its option A the same day.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any, Final
 
 from scipy.stats import beta
@@ -63,7 +81,8 @@ from gcpsig.alternatives.attribution import (
     Coordinate,
     attribute,
 )
-from gcpsig.alternatives.event_category import UNCLASSIFIABLE
+from gcpsig.alternatives.device_family import FAMILIES
+from gcpsig.alternatives.event_category import CATEGORIES, UNCLASSIFIABLE
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised.outcome import BaseOutcome
 
@@ -113,6 +132,16 @@ NULL_CELLS: Final[tuple[str, ...]] = (
         for rate in NULL_RATES
     ),
 )
+
+
+#: The gate geometry §9.4 reads (amendment 2026-11-21, second entry); the unthinned one is reported.
+GATE_GEOMETRY: Final[str] = "main_thinned"
+#: A lock plan's kind for a real run; any other is a dry run's, on a synthetic stand-in.
+REAL_KIND: Final[str] = "real"
+#: The deposit's directory beside the verdict: :func:`decide`'s inputs, each file named by its
+#: sha256 (:func:`deposit_path`). Not ``*.json``, so the verdict directory's reader passes it by.
+DEPOSIT_DIR: Final[str] = "battery_deposit"
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def _level(level: float) -> str:
@@ -289,7 +318,9 @@ def null_rate(
     """Return a null's false-positive rate at the count the two-stage rule stops it at.
 
     ``"complete"`` is false when the null stands at the first stage above :func:`stage_one_pass` and
-    has not yet reached the second stage's count; its rate is then not read.
+    has not yet reached the second stage's count; its rate is then not read. A complete null
+    reports its first stage's count beside the count it stopped at (``"first_stage"``), so a null
+    run on to the second stage shows why.
     """
     first, second = NULL_STAGES
     n = len(rows)
@@ -310,6 +341,7 @@ def null_rate(
         "rate": k / n_read,
         "upper_bound": upper_bound(k, n_read),
         "stage": stage,
+        "first_stage": head,
     }
 
 
@@ -445,7 +477,9 @@ class BatteryLockinResult:
     """§9.4's lock-in verdict, as :func:`decide` gives it and the driver echoes its construction.
 
     ``power`` holds every step each test was read at; ``joint_at_alpha`` and
-    ``joint_under_fallback`` each null's rate, count, bound and stage on both readings.
+    ``joint_under_fallback`` each null's rate, count, bound, stage and first stage on both
+    readings. ``rules`` echoes the rule's constants (:func:`rule_constants`), and ``deposit`` names
+    :func:`decide`'s inputs by sha256 (:func:`compose_verdict`).
     """
 
     fallback_adopted: bool
@@ -459,6 +493,8 @@ class BatteryLockinResult:
     joint_at_alpha: dict[str, Any]
     joint_under_fallback: dict[str, Any] | None
     config_echo: dict[str, Any]
+    rules: dict[str, Any]
+    deposit: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -559,3 +595,235 @@ def _merge(base: Mapping[str, int], held: Mapping[str, Mapping[str, int]]) -> di
         for key in MINIMUM_KEYS[test]:
             out[key] = int(minimums[key])
     return out
+
+
+# ---------------------------------------------------------------------------
+# The deposit, the verdict's one construction, and the lock-in gate's reading of it
+# ---------------------------------------------------------------------------
+
+
+def _plain(value: Any) -> Any:
+    """Return ``value`` as JSON reads it back: tuples as lists, keys as strings."""
+    return json.loads(json.dumps(value))
+
+
+def rule_constants() -> dict[str, Any]:
+    """Return the constants :func:`decide` rules by, as a verdict echoes them.
+
+    The levels, the target and its replicates, the two stages and their confidence, the first
+    stage's passing count, κ's floor, the tests and their minimums, one ladder step, the minimums
+    the ladder starts from, the readings, the seven nulls, the families and categories whose cells
+    are read, and the gate geometry and the category its composition leaves out. A verdict echoing
+    others was not made by this code, and the lock-in gate refuses it (:func:`verdict_failures`).
+    """
+    constants: dict[str, Any] = _plain(
+        {
+            "level": LEVEL,
+            "fallback_level": FALLBACK_LEVEL,
+            "power_target": POWER_TARGET,
+            "power_replicates": POWER_REPLICATES,
+            "joint_fp_target": JOINT_FP_TARGET,
+            "null_stages": NULL_STAGES,
+            "stage_confidence": STAGE_CONFIDENCE,
+            "stage_one_pass": stage_one_pass(),
+            "kappa_floor": KAPPA_FLOOR,
+            "sections": SECTIONS,
+            "mask_section": MASK_SECTION,
+            "minimum_keys": MINIMUM_KEYS,
+            "ladder_step": LADDER_STEP,
+            "start": dict(PROVISIONAL_MINIMUMS),
+            "readings": READINGS,
+            "null_cells": NULL_CELLS,
+            "families": FAMILIES,
+            "categories": CATEGORIES,
+            "gate_geometry": GATE_GEOMETRY,
+            "unclassifiable": UNCLASSIFIABLE,
+        }
+    )
+    return constants
+
+
+def gate_composition(plan: Mapping[str, Any]) -> Composition:
+    """Return the gate geometry's composition in a lock plan, for the ladder's demotion rule.
+
+    Raises
+    ------
+    ValueError
+        If the plan holds no :data:`GATE_GEOMETRY`.
+    """
+    for geometry in plan["geometries"]:
+        if geometry["name"] == GATE_GEOMETRY:
+            return composition_of(geometry["events"])
+    raise ValueError(f"the lock plan holds no {GATE_GEOMETRY!r} geometry")
+
+
+def decide_lock(records: Records, lock: Mapping[str, Any]) -> Decision:
+    """Return :func:`decide` over ``records`` on a lock plan's inputs: the one call to it.
+
+    The composition is the gate geometry's (:func:`gate_composition`), whose categories are the
+    coding; κ and §6.9.9's ``passed`` are the lock's; the families and categories whose cells are
+    read are the code's. The driver's ``owed`` and ``compose`` steps and the lock-in gate all reach
+    :func:`decide` through here.
+
+    Raises
+    ------
+    ValueError
+        If the lock's ``passed`` is not a bool, or :func:`decide` refuses the records.
+    """
+    passed = lock["mask_family"]["passed"]
+    if type(passed) is not bool:
+        raise ValueError(f"the lock's §6.9.9 passed is {passed!r}, not a bool")
+    return decide(
+        records,
+        composition=gate_composition(lock["plan"]),
+        families=FAMILIES,
+        categories=CATEGORIES,
+        mask_family_passed=passed,
+        kappa=lock["kappa"],
+    )
+
+
+def verdict_echo(lock: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the verdict's ``config_echo``: the lock plan's values the verdict was decided at."""
+    return {
+        "synthetic_stand_in": lock["kind"] != REAL_KIND,
+        "c_phi": lock["c_phi"],
+        "threshold": lock["threshold"],
+        "n_cal": lock["n_cal"],
+        "keep_floor": lock["keep_floor"],
+        "seeds": lock["seeds"],
+        "power_replicates": POWER_REPLICATES,
+        "null_stages": list(NULL_STAGES),
+        "calendar_sha256": lock["calendar_sha256"],
+        "central_plan_sha256": lock["central_plan_sha256"],
+        "mask_family_sha256": lock["mask_family"]["sha256"],
+        "mask_family_passed": lock["mask_family"]["passed"],
+    }
+
+
+def compose_verdict(
+    records: Records, lock: Mapping[str, Any], deposit: Mapping[str, str]
+) -> BatteryLockinResult:
+    """Return the verdict :func:`decide` gives on a lock plan's records, naming its deposit.
+
+    The one construction of the verdict: the driver's ``compose`` step writes it from the deposit
+    it has just written, and the lock-in gate re-runs it on the deposit it reads
+    (:func:`verdict_failures`).
+
+    Raises
+    ------
+    ValueError
+        If any run is still owed, or as :func:`decide_lock` raises.
+    """
+    decision = decide_lock(records, lock)
+    if decision.owed or decision.verdict is None:
+        raise ValueError(f"{len(decision.owed)} runs are still owed")
+    return BatteryLockinResult(
+        **decision.verdict,
+        config_echo=verdict_echo(lock),
+        rules=rule_constants(),
+        deposit={
+            "records_sha256": deposit["records_sha256"],
+            "lock_sha256": deposit["lock_sha256"],
+        },
+    )
+
+
+def deposit_bytes(records: Records, sources: Sequence[Mapping[str, str]]) -> bytes:
+    """Return the records' deposit file: the rows :func:`decide` reads, and the files they came from.
+
+    ``sources`` names each harness file the rows were read from, by its path in the run directory
+    and its sha256. Keys are sorted, so the same records always give the same bytes.
+    """
+    document = {"records": records, "sources": [dict(s) for s in sources]}
+    return (json.dumps(document, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def deposit_path(directory: Path, sha256: str) -> Path:
+    """Return where a deposit file named by ``sha256`` sits beside a verdict in ``directory``.
+
+    Raises
+    ------
+    ValueError
+        If ``sha256`` is not 64 lowercase hexadecimal characters, so no name reaches another path.
+    """
+    if not isinstance(sha256, str) or not _SHA256.fullmatch(sha256):
+        raise ValueError(f"{sha256!r} is not a sha256")
+    return Path(directory) / DEPOSIT_DIR / f"{sha256}.json"
+
+
+def read_deposit(directory: Path, deposit: Mapping[str, str]) -> tuple[Records, dict[str, Any]]:
+    """Return the records and the lock plan a verdict's deposit names, each held to its sha256.
+
+    Raises
+    ------
+    ValueError
+        If a name is not a sha256, a file's bytes are not the ones its name says, or a file is not
+        the document it should be: the records' ``{"records": ...}``, a §9.4 lock plan.
+    FileNotFoundError
+        If a file is absent.
+    """
+    documents: dict[str, Any] = {}
+    for key in ("records_sha256", "lock_sha256"):
+        path = deposit_path(directory, deposit[key])
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != deposit[key]:
+            raise ValueError(f"{path.name} is not the bytes its sha256 names")
+        documents[key] = json.loads(data)
+    records, lock = documents["records_sha256"], documents["lock_sha256"]
+    if not isinstance(records, dict) or not isinstance(records.get("records"), dict):
+        raise ValueError("the records' deposit holds no records")
+    if not isinstance(lock, dict) or lock.get("control_id") != CONTROL_ID:
+        raise ValueError("the lock's deposit is not a §9.4 lock plan")
+    return records["records"], lock
+
+
+def verdict_failures(
+    envelope: Mapping[str, Any], directory: Path, *, mask_family_sha256: str | None
+) -> list[str]:
+    """Return every way ``envelope`` is not the verdict its deposit gives; ``[]`` if none.
+
+    The lock-in gate's reading (``gcpsig.controls.runners.aggregator``), on the verdict in
+    ``directory``. Its rule constants must be :func:`rule_constants`; its deposit, read from
+    :data:`DEPOSIT_DIR` and held to the sha256 the verdict names (:func:`read_deposit`), is run
+    through :func:`compose_verdict` again, the one construction of the verdict, and the result
+    compared with the verdict field by field; and the §6.9.9 validation the battery's lock read,
+    echoed as ``mask_family_sha256``, must be the one the gate reads, ``mask_family_sha256`` here
+    (``None`` when the directory holds none). Nothing here decides: what :func:`decide` gives is
+    the verdict.
+    """
+    if envelope.get("control_id") != CONTROL_ID:
+        return [f"its control id is {envelope.get('control_id')!r}, not {CONTROL_ID!r}"]
+    result = envelope.get("result")
+    if not isinstance(result, Mapping):
+        return ["it has no result"]
+    failures: list[str] = []
+    if _plain(result.get("rules")) != rule_constants():
+        failures.append("its rule constants are not this code's: it was decided under other rules")
+    echo = result.get("config_echo")
+    named = echo.get("mask_family_sha256") if isinstance(echo, Mapping) else None
+    if mask_family_sha256 is None:
+        failures.append(
+            f"its lock read §6.9.9's validation {named!r}, and the directory holds no validation"
+        )
+    elif named != mask_family_sha256:
+        failures.append(
+            f"its lock read §6.9.9's validation {named!r}, not the directory's {mask_family_sha256}"
+        )
+    deposit = result.get("deposit")
+    if not isinstance(deposit, Mapping) or set(deposit) != {"records_sha256", "lock_sha256"}:
+        return [*failures, f"it names no deposit: {deposit!r}"]
+    try:
+        records, lock = read_deposit(directory, deposit)
+        recomposed = _plain(asdict(compose_verdict(records, lock, deposit)))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as unread:
+        return [
+            *failures,
+            f"its deposit does not give a verdict ({type(unread).__name__}: {unread})",
+        ]
+    if set(result) != set(recomposed):
+        failures.append(f"its fields are not a verdict's: {sorted(set(result) ^ set(recomposed))}")
+    for key in sorted(set(recomposed) - {"rules"}):
+        if _plain(result.get(key)) != recomposed[key]:
+            failures.append(f"its {key} is not what decide gives on its deposit")
+    return failures

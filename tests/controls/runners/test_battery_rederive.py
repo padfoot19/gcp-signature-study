@@ -1,0 +1,380 @@
+"""The lock-in gate re-derives §9.4's battery verdict from the deposit beside it (option A, 2026-12-06).
+
+The driver (``scripts/study1_battery_lockin.py``) deposits :func:`battery_lockin.decide`'s inputs
+beside the verdict, each file named by its sha256, and composes the verdict from them; the gate
+(:func:`aggregate_verdicts`) re-runs the same construction on the deposit
+(:func:`battery_lockin.verdict_failures`) and refuses any difference, any rule constant not this
+code's, and any §6.9.9 validation that is not the one the battery's lock read. Every case here runs
+through :func:`aggregate_verdicts` on the gate's all-pass directory (``test_aggregator``), the
+battery verdict replaced by one composed through the driver (``battery_records``).
+
+Oracles:
+
+- **The outcomes** of each hand-built record set, stated from §9.4's text (amendment 2026-11-30,
+  second entry, the ladder; 2026-11-26, third entry, the two stages; 2026-12-04, the nulls at the
+  locked minimums, demoted tests left out) on counts chosen by hand, each spelled out in
+  ``battery_records.spec_records``: 360, 340 and 320 of 400 reach 80%, 300 and 200 do not; 14 of 250
+  stops at the first stage and 15 does not; 0.15 exceeds 0.10. A value is a count over its
+  replicates, written here as the fraction §9.4 defines, never read off the verdict.
+- **The tampering cases**: each verdict or deposit edited by hand from one the gate accepts, the
+  mirror.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from gcpsig.controls.runners import battery_lockin as bl
+from gcpsig.controls.runners.aggregator import (
+    LockInVerdict,
+    aggregate_verdicts,
+    battery_test_key,
+)
+from gcpsig.controls.runners.battery_lockin import CONTROL_ID as BATTERY_ID
+from gcpsig.controls.runners.mask_family_validation import CONTROL_ID as MASK_ID
+from tests.controls.runners import battery_records as br
+from tests.controls.runners import mask_family_records
+from tests.controls.runners import test_aggregator as _aggregator_suite
+from tests.controls.runners.test_aggregator import _refusals
+
+verdict_dir = _aggregator_suite.verdict_dir
+config_path = _aggregator_suite.config_path
+
+ALL = ["§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4", "§6.9.9"]
+P = br.P
+
+
+def _without(section: str) -> list[str]:
+    return [t for t in ALL if t != section]
+
+
+#: Each set's verdict as §9.4 gives it on its counts (``battery_records.spec_records``):
+#: (fallback adopted, joint rate, surviving tests, locked minimums, demoted section or None).
+STATED: dict[str, tuple[bool, float, list[str], dict[str, int], str | None]] = {
+    # §6.9.1 below 80% (300 of 400) on one reading raises all its minimums one step, where both
+    # readings reach it (340 of 400); the nulls are read at the step, 3 of 250 each.
+    "raised": (False, 3 / 250, ALL, br.R1, None),
+    # §6.9.2 below 80%, and one step asks 25 contributing eggs of 24: demoted on the composition.
+    "§6.9.2": (False, 156 / 2_000, _without("§6.9.2"), P, "§6.9.2"),
+    # §6.9.4 below 80% has no minimum to raise; left out, the nulls' §6.9.4 rejections name nothing.
+    "§6.9.4": (False, 0.0, _without("§6.9.4"), P, "§6.9.4"),
+    # One category of 30 events: §6.9.3 underpowered on the composition before any power is read.
+    "composition": (False, 156 / 2_000, _without("§6.9.3"), P, "§6.9.3"),
+    # 14 of 250 stops at 250; 15 of 250 runs on, 150 of 2,000; the larger reading's is the rate.
+    "two_stage": (False, 150 / 2_000, ALL, P, None),
+    # 0.15 > 0.10 adopts the fallback; §6.9.3 climbs at 0.0125 to 40 events per category; the nulls
+    # there name nothing at 0.0125.
+    "fallback": (True, 0.0, ALL, br.R3, None),
+}
+
+
+def _battery_refusals(verdict: LockInVerdict) -> list[str]:
+    """The gate's refusals, each of which must be the battery's."""
+    refusals = _refusals(verdict)
+    assert all(BATTERY_ID in r for r in refusals), refusals
+    return refusals
+
+
+# ---------------------------------------------------------------------------
+# The oracle sets, through the gate
+# ---------------------------------------------------------------------------
+
+
+class TestTheOracleSets:
+    @pytest.mark.parametrize("spec", sorted(STATED))
+    def test_each_set_s_verdict_is_section_9_4_s_and_the_gate_re_derives_it(
+        self, verdict_dir: Path, config_path: Path, spec: str
+    ) -> None:
+        fallback, rate, surviving, minimums, demoted = STATED[spec]
+        result = br.write(verdict_dir, spec)["result"]
+        assert result["fallback_adopted"] is fallback
+        assert result["joint_false_positive_rate"] == rate
+        assert result["joint_false_positive_target_met"] is True
+        assert result["surviving_tests"] == surviving
+        assert result["minimums"] == minimums
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        want = {} if demoted is None else {demoted: (battery_test_key(demoted),)}
+        assert verdict.demoted_tests == want
+
+    def test_the_two_stages_are_read_as_section_9_4_reads_them(self, verdict_dir: Path) -> None:
+        """A null 14 of 250 within target stops there; one at 15 runs on to 2,000, its first
+        stage reported beside its count; each reading's rate is its largest null's."""
+        joint = br.write(verdict_dir, "two_stage")["result"]["joint_at_alpha"]
+        stopped = joint["nulls"]["central"]["null"]
+        assert (stopped["count"], stopped["n"], stopped["first_stage"]) == (14, 250, 14)
+        assert stopped["upper_bound"] == bl.upper_bound(14, 250) < 0.10
+        ran_on = joint["nulls"]["period"]["missing_null_cell~r0.05"]
+        assert (ran_on["count"], ran_on["n"], ran_on["first_stage"]) == (150, 2_000, 15)
+        assert joint["by_reading"] == {"central": 14 / 250, "period": 150 / 2_000}
+
+    def test_the_fallback_is_read_at_alpha_then_re_read_at_its_level(
+        self, verdict_dir: Path
+    ) -> None:
+        """At α the rate is the central plain null's 300 of 2,000; under the fallback §6.9.3 is
+        read at 0.0125 at the provisional minimums (200 of 400, below), then one step up."""
+        result = br.write(verdict_dir, "fallback")["result"]
+        assert result["joint_at_alpha"]["rate"] == 300 / 2_000
+        assert result["joint_at_alpha"]["minimums"] == P
+        under = result["joint_under_fallback"]
+        assert (under["level"], under["minimums"], under["rate"]) == (0.0125, br.R3, 0.0)
+        steps = [
+            (s["level"], s["minimums"], s["reached"]) for s in result["power"]["event_category"]
+        ]
+        assert steps == [(0.05, P, True), (0.0125, P, False), (0.0125, br.R3, True)]
+
+    def test_a_failing_validation_demotes_6_9_9_in_the_battery_and_at_the_gate(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """§6.9.9's ``passed`` false (its instrumental tier at 300 of 400 sets, 0.75 < 0.80): the
+        battery's lock reads it, §6.9.9 leaves the surviving tests, and the gate, reading the
+        validation itself, demotes it; the two agree and lock-in proceeds."""
+        path = verdict_dir / br.VALIDATION_FILE
+        path.write_text(json.dumps(mask_family_records.envelope(instrumental=300)))
+        result = br.write(verdict_dir)["result"]
+        assert result["config_echo"]["mask_family_passed"] is False
+        assert result["surviving_tests"] == _without("§6.9.9")
+        assert result["outcomes"]["§6.9.9"] == "demoted: its validation failed"
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert verdict.demoted_tests == {"§6.9.9": (MASK_ID,)}
+
+
+# ---------------------------------------------------------------------------
+# Tampering, refused at the gate
+# ---------------------------------------------------------------------------
+
+
+def _doc(directory: Path) -> dict[str, Any]:
+    doc: dict[str, Any] = json.loads((directory / br.VERDICT_FILE).read_text())
+    return doc
+
+
+def _put(directory: Path, doc: dict[str, Any]) -> None:
+    (directory / br.VERDICT_FILE).write_text(json.dumps(doc))
+
+
+def _deposited(directory: Path, key: str) -> Path:
+    return bl.deposit_path(directory, _doc(directory)["result"]["deposit"][key])
+
+
+def _reseal(directory: Path, key: str, data: bytes) -> None:
+    """Replace a deposit file by ``data`` under its own sha256, and name it in the verdict: the
+    seal redone by hand, so only the re-derivation can tell."""
+    sha256 = hashlib.sha256(data).hexdigest()
+    bl.deposit_path(directory, sha256).write_bytes(data)
+    doc = _doc(directory)
+    doc["result"]["deposit"][key] = sha256
+    _put(directory, doc)
+
+
+class TestTampering:
+    """Mirror for every case: the verdict as written, which the gate permits (``TestTheOracleSets``,
+    and ``test_the_untouched_verdict_is_permitted`` here)."""
+
+    def test_the_untouched_verdict_is_permitted(self, verdict_dir: Path, config_path: Path) -> None:
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert verdict.demoted_tests == {}
+
+    def test_an_outcome_flipped_by_hand_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """§6.9.4 demoted for power, set surviving in its outcomes and its surviving tests alike, so
+        the verdict agrees with itself and the gate's agreement check alone would pass it."""
+        doc = br.write(verdict_dir, "§6.9.4")
+        doc["result"]["outcomes"]["§6.9.4"] = "survives"
+        doc["result"]["surviving_tests"] = ALL
+        _put(verdict_dir, doc)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_battery_refusals(verdict)) == 2  # its outcomes and its surviving tests
+        # A verdict that does not re-derive is read as none: its four tests are demoted.
+        assert set(verdict.demoted_tests) == {"§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4"}
+
+    def test_a_count_changed_to_agree_with_its_own_rate_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The plain null's 156 of 2,000 made 196, its rate, bound and every rate above it made
+        to agree: 0.098, still within 0.10, so nothing in the verdict disagrees with itself."""
+        doc = _doc(verdict_dir)
+        joint = doc["result"]["joint_at_alpha"]
+        null = joint["nulls"]["central"]["null"]
+        null.update(count=196, rate=196 / 2_000, upper_bound=bl.upper_bound(196, 2_000))
+        joint["by_reading"]["central"] = joint["rate"] = 196 / 2_000
+        doc["result"]["joint_false_positive_rate"] = 196 / 2_000
+        _put(verdict_dir, doc)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_battery_refusals(verdict)) == 2  # the rate and joint_at_alpha
+
+    def test_a_deposited_row_edited_breaks_its_seal(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """A field decide does not read, so only the sha256 the file is named by can tell."""
+        path = _deposited(verdict_dir, "records_sha256")
+        document = json.loads(path.read_bytes())
+        document["records"]["central"][bl.minimums_key(P)]["null"][0]["note"] = "edited"
+        path.write_text(json.dumps(document))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_battery_refusals(verdict)) == 1
+
+    def test_a_deposited_row_edited_and_resealed_is_refused_by_the_re_derivation(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The plain null's replicate 0, which named a mechanism, set to name none, and the deposit
+        resealed under the edit's sha256: decide now counts 155 of 2,000, not the verdict's 156."""
+        path = _deposited(verdict_dir, "records_sha256")
+        document = json.loads(path.read_bytes())
+        levels = document["records"]["central"][bl.minimums_key(P)]["null"][0]["levels"]
+        assert levels[str(bl.LEVEL)]["timing_archive"] == "consistent"
+        levels[str(bl.LEVEL)]["timing_archive"] = "not_supported"
+        _reseal(verdict_dir, "records_sha256", bl.deposit_bytes(document["records"], []))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_battery_refusals(verdict)) == 2  # the rate and joint_at_alpha
+
+    def test_a_rule_constant_changed_in_the_echo_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        doc = _doc(verdict_dir)
+        doc["result"]["rules"]["power_target"] = 0.75
+        _put(verdict_dir, doc)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_battery_refusals(verdict)) == 1
+
+    def test_a_verdict_made_under_another_target_is_refused(
+        self, verdict_dir: Path, config_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§6.9.2's cell at 310 of 400 (77.5%) survives a target of 0.75 and not §9.4's 0.80: the
+        verdict the driver composes under 0.75 echoes it and is refused under this code's."""
+        read = br.validation_read(verdict_dir)
+        records, _, _ = br.spec_records("passing")
+        for reading in bl.READINGS:
+            records[reading][bl.minimums_key(P)]["population"] = br.power_cell(
+                "population_density", 310, P
+            )
+        with monkeypatch.context() as m:
+            m.setattr(bl, "POWER_TARGET", 0.75)
+            built = br.compose(records, br.spec_lock("passing", read))
+        assert built[0]["result"]["rules"]["power_target"] == 0.75
+        assert "§6.9.2" in built[0]["result"]["surviving_tests"]
+        br.install(verdict_dir, built)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert _battery_refusals(verdict)
+
+    def test_a_composition_swapped_and_resealed_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The lock's gate geometry recoded to one category of 30 events, the deposit resealed:
+        §6.9.3 is underpowered on that composition, and the verdict's §6.9.3 survives."""
+        path = _deposited(verdict_dir, "lock_sha256")
+        lock = json.loads(path.read_bytes())
+        swapped = br.spec_lock("composition", lock["mask_family"])
+        lock["plan"]["geometries"] = swapped["plan"]["geometries"]
+        _reseal(verdict_dir, "lock_sha256", (json.dumps(lock) + "\n").encode("utf-8"))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert _battery_refusals(verdict)
+
+    def test_a_composition_swapped_without_resealing_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The same swap written over the deposited lock, under its old name: the seal refuses it."""
+        path = _deposited(verdict_dir, "lock_sha256")
+        lock = json.loads(path.read_bytes())
+        swapped = br.spec_lock("composition", lock["mask_family"])
+        lock["plan"]["geometries"] = swapped["plan"]["geometries"]
+        path.write_text(json.dumps(lock) + "\n")
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_battery_refusals(verdict)) == 1
+
+    @pytest.mark.parametrize("which", ["records_sha256", "lock_sha256"])
+    def test_a_missing_deposit_file_is_refused(
+        self, verdict_dir: Path, config_path: Path, which: str
+    ) -> None:
+        _deposited(verdict_dir, which).unlink()
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_battery_refusals(verdict)) == 1
+
+    @pytest.mark.parametrize("deposit", [None, {"records_sha256": "../" + "0" * 61}])
+    def test_a_verdict_naming_no_deposit_or_another_path_is_refused(
+        self, verdict_dir: Path, config_path: Path, deposit: Any
+    ) -> None:
+        doc = _doc(verdict_dir)
+        if deposit is None:
+            del doc["result"]["deposit"]
+        else:
+            doc["result"]["deposit"] = {**doc["result"]["deposit"], **deposit}
+        _put(verdict_dir, doc)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert _battery_refusals(verdict)
+
+
+class TestTheValidationIsTheBatterys:
+    """§9.4 records §6.9.9's validation as its own, and the battery's lock read it by its file's
+    sha256: the gate refuses a directory whose validation is not that file. Mirror: the all-pass
+    directory, whose battery was composed on its validation (``test_aggregator``'s fixture), and
+    a failing validation with the battery composed on it (``TestTheOracleSets``)."""
+
+    def test_another_passing_validation_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The same verdict, re-serialised: its records and ``passed`` the same, its bytes not."""
+        path = verdict_dir / br.VALIDATION_FILE
+        data = path.read_bytes()
+        compact = json.dumps(json.loads(data)).encode("utf-8")
+        assert compact != data
+        path.write_bytes(compact)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_battery_refusals(verdict)) == 1
+        # Read as no verdict: its four tests demoted; §6.9.9 is the validation's own, which passes.
+        four = ("§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4")
+        assert verdict.demoted_tests == {t: (battery_test_key(t),) for t in four}
+
+    def test_a_missing_validation_is_refused(self, verdict_dir: Path, config_path: Path) -> None:
+        (verdict_dir / br.VALIDATION_FILE).unlink()
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_battery_refusals(verdict)) == 1
+
+
+class TestTheGateRunsDecide:
+    def test_the_gate_s_re_derivation_calls_decide_itself_on_the_deposit(
+        self, verdict_dir: Path, config_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No second copy of the rule: the gate reaches :func:`battery_lockin.decide`, and with it
+        replaced by one that decides otherwise (§6.9.1 demoted), the verdict no longer re-derives."""
+        seen: list[Any] = []
+        real = bl.decide
+
+        def spy(records: Any, **kwargs: Any) -> bl.Decision:
+            seen.append(records)
+            return real(records, **kwargs)
+
+        monkeypatch.setattr(bl, "decide", spy)
+        assert aggregate_verdicts(verdict_dir, config_path).lock_in_permitted
+        deposited, _ = bl.read_deposit(verdict_dir, _doc(verdict_dir)["result"]["deposit"])
+        assert seen == [deposited]
+
+        def otherwise(records: Any, **kwargs: Any) -> bl.Decision:
+            decision = real(records, **kwargs)
+            assert decision.verdict is not None
+            verdict = {**decision.verdict}
+            verdict["outcomes"] = {**verdict["outcomes"], "§6.9.1": "demoted: by hand"}
+            return bl.Decision(decision.owed, verdict)
+
+        monkeypatch.setattr(bl, "decide", otherwise)
+        assert not aggregate_verdicts(verdict_dir, config_path).lock_in_permitted

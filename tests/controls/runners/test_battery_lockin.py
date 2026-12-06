@@ -165,6 +165,59 @@ class TestTheConstants:
         )
         assert bl.raise_step(P, "timing_archive") == P
 
+    def test_the_verdict_echoes_section_9_4_s_constants(self) -> None:
+        """The rule constants a verdict echoes (2026-12-06), which the lock-in gate and K's writer
+        compare with this code's: §9.4's α and α/4, its 80% at 400 replicates, its 0.10 joint target
+        over two stages of 250 and 2,000, the first stage's 14, §10's κ floor, and the provisional
+        minimums the ladder starts from (amendment 2026-11-30, second entry)."""
+        echo = bl.rule_constants()
+        named = ("level", "fallback_level", "power_target", "power_replicates", "joint_fp_target")
+        assert [echo[k] for k in named] == [0.05, 0.0125, 0.80, 400, 0.10]
+        assert echo["null_stages"] == [250, 2_000] and echo["stage_one_pass"] == 14
+        assert echo["kappa_floor"] == 0.6 and echo["start"] == P
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "LEVEL",
+            "FALLBACK_LEVEL",
+            "POWER_TARGET",
+            "POWER_REPLICATES",
+            "JOINT_FP_TARGET",
+            "NULL_STAGES",
+            "STAGE_CONFIDENCE",
+            "KAPPA_FLOOR",
+            "SECTIONS",
+            "MASK_SECTION",
+            "MINIMUM_KEYS",
+            "LADDER_STEP",
+            "PROVISIONAL_MINIMUMS",
+            "READINGS",
+            "NULL_CELLS",
+            "FAMILIES",
+            "CATEGORIES",
+            "GATE_GEOMETRY",
+            "UNCLASSIFIABLE",
+        ],
+    )
+    def test_each_constant_moved_alone_moves_the_echo(
+        self, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        """Each constant moved alone moves the echo: a verdict decided under another value of any
+        of them echoes it, and is refused. Oracle: the echo before the move."""
+        before = bl.rule_constants()
+        value = getattr(bl, name)
+        if isinstance(value, bool | int | float):
+            moved: Any = value / 2 if value else 1
+        elif isinstance(value, str):
+            moved = value + "-moved"
+        elif isinstance(value, Mapping):
+            moved = {**value, "moved": 1}
+        else:
+            moved = (*value, value[0])
+        monkeypatch.setattr(bl, name, moved)
+        assert bl.rule_constants() != before
+
 
 class TestANullsAssertion:
     def test_it_is_the_harness_s_own_reading_of_section_7_7_at_alpha(

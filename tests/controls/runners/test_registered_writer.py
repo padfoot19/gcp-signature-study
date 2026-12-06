@@ -596,3 +596,23 @@ class TestTheBatteryProducer:
     def test_a_verdict_without_a_field_names_that_key(self, verdict_dir: Path) -> None:
         self._rewrite(verdict_dir, lambda r: r.pop("minimums"))
         assert self._battery_problems(verdict_dir) == {("battery.minimums", "failing")}
+
+    @pytest.mark.parametrize("change", ["power_target", "ladder_step", "dropped"])
+    def test_a_verdict_decided_under_other_rule_constants_is_refused(
+        self, verdict_dir: Path, change: str
+    ) -> None:
+        """The verdict echoes the constants ``decide`` ran under (2026-12-06): a target, a ladder
+        step, or no echo at all, other than this code's, refuses every key. Mirror: the all-pass
+        directory's verdict, composed through the driver, refuses none (``TestAllPass``)."""
+
+        def other(r: dict[str, Any]) -> None:
+            if change == "power_target":
+                r["rules"]["power_target"] = 0.75
+            elif change == "ladder_step":
+                r["rules"]["ladder_step"]["contributing_eggs"] = 4
+            else:
+                del r["rules"]
+
+        assert self._battery_problems(verdict_dir) == set()
+        self._rewrite(verdict_dir, other)
+        assert self._battery_problems(verdict_dir) == {(k, "failing") for k in BATTERY_KEYS}

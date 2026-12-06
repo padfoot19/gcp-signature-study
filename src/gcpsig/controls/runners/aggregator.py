@@ -86,7 +86,10 @@ outcome WARNING entries the operator must reckon with.
      ``registered.yaml`` value that is not what its producer's verdict gives, that no producer
      gives, or a file tied to another R than the gate's or the record's;
    - §9.4's battery verdict keeping a primary test among its surviving tests while the gate
-     demotes it, or leaving out one the gate does not demote (:func:`_battery_survivors_failures`).
+     demotes it, or leaving out one the gate does not demote (:func:`_battery_survivors_failures`);
+     or not being what ``battery_lockin.decide`` gives on the deposit beside it, decided under
+     other rule constants, or naming another §6.9.9 validation than the directory's
+     (:func:`_battery_verdict_failures`, option A of 2026-12-06).
 
 2. **Lock-in-blocking gates** — the Phase-3 calibrations: §6.8.1's and §6.8.2's Test-A arm
    (missing or failed), and the event-set verdict (missing; a failed §9.1 selection, a selected
@@ -106,9 +109,10 @@ outcome WARNING entries the operator must reckon with.
    target, and §6.9.3 whose κ stays below 0.6 after its one recode: lock-in proceeds, and the test
    is reported descriptively and left out of §7.7's rules. :attr:`LockInVerdict.demoted_tests`
    holds them, typed as :attr:`LockInVerdict.demoted_by` holds an outcome's: §6.9.1-§6.9.4 by
-   §9.4's battery verdict's outcome for each (:func:`battery_test_key`), and §6.9.9 by its own
-   validation's verdict, re-derived from its records (amendment 2026-12-03); a missing verdict, or
-   an outcome not recorded, demotes as a failure does.
+   §9.4's battery verdict's outcome for each (:func:`battery_test_key`), re-derived from its
+   deposit, and §6.9.9 by its own validation's verdict, re-derived from its records (amendment
+   2026-12-03); a missing verdict, one that does not re-derive, or an outcome not recorded, demotes
+   as a failure does.
 
 Outcome reachability follows the named-outcome table in
 ``docs/pre_registration.md`` §7.4, all thirteen outcomes.
@@ -134,10 +138,11 @@ References
 
 from __future__ import annotations
 
+import hashlib
 import math
 import statistics
 import subprocess
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -161,6 +166,7 @@ from gcpsig.controls.calibration_utils import (
 from gcpsig.controls.genuineness import ATTENUATION_CUT, GateVerdict
 from gcpsig.controls.phase4_fields import STRUCTURED_MODELS
 from gcpsig.controls.phase4_knn_archives import KNN_STREAMS, RESPONSE_STREAMS
+from gcpsig.controls.runners import battery_lockin
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     code_repository,
@@ -1202,10 +1208,16 @@ def aggregate_verdicts(
     findings.extend(_prefix(blocking_failures, SEVERITY_BLOCKING))
 
     reachable, unreachable, demoted_by = _evaluate_outcome_reachability(verdicts)
-    demoted_tests, demoted_test_reasons = _battery_test_demotions(verdicts)
+    # §9.4's battery verdict is re-derived from its deposit before any of it is read (option A).
+    battery_failures = _battery_verdict_failures(verdicts, read, verdict_dir)
+    findings.extend(_prefix(battery_failures, SEVERITY_REFUSAL))
+    demoted_tests, demoted_test_reasons = _battery_test_demotions(verdicts, battery_failures)
     # registered.yaml's battery.surviving_tests is the battery's own reading of the same tests,
-    # and K locks both: they must agree.
-    findings.extend(_prefix(_battery_survivors_failures(verdicts, demoted_tests), SEVERITY_REFUSAL))
+    # and K locks both: they must agree. A verdict that does not re-derive is refused above.
+    if not battery_failures:
+        findings.extend(
+            _prefix(_battery_survivors_failures(verdicts, demoted_tests), SEVERITY_REFUSAL)
+        )
     findings.extend(_warning_entries_for_demoted_outcomes(unreachable))
     findings.extend(_warning_entries_for_demoted_tests(demoted_test_reasons))
     findings.extend(_warning_entries_for_owed_phase5_control(reachable))
@@ -2559,20 +2571,64 @@ def battery_test_key(section: str) -> str:
     return f"{BATTERY_LOCKIN_CONTROL_ID}.{section}"
 
 
-def _battery_outcome_demotions(battery: Mapping[str, Any] | None) -> dict[str, str]:
+def _battery_verdict_failures(
+    verdicts: Mapping[str, dict[str, Any]],
+    read: Iterable[tuple[Path, Mapping[str, Any]]],
+    verdict_dir: Path,
+) -> list[str]:
+    """Return why §9.4's battery verdict is not the one its deposit gives; ``[]`` if it is.
+
+    The verdict records each step's summary, not what decides it; its driver deposits
+    :func:`~gcpsig.controls.runners.battery_lockin.decide`'s inputs beside it, in the verdict
+    directory's ``battery_deposit/``, each file named by its sha256 (option A, the owner's decision
+    of 2026-12-06). The gate re-runs the one construction of the verdict on that deposit and
+    compares it with the verdict field by field
+    (:func:`~gcpsig.controls.runners.battery_lockin.verdict_failures`): an outcome, a count or a
+    rate the deposit does not give, a deposit file that is not the bytes its name says, a rule
+    constant that is not this code's, or a §6.9.9 validation that is not the directory's (by the
+    sha256 of its file, which the battery's lock recorded) is refused. The decision itself is
+    ``decide``'s; nothing here re-implements it. Without a battery verdict there is nothing to
+    read: its absence demotes (:func:`_battery_outcome_demotions`), and K's writer refuses it.
+    """
+    battery = verdicts.get(BATTERY_LOCKIN_CONTROL_ID)
+    if battery is None:
+        return []
+    validation = next(
+        (path for path, env in read if env["control_id"] == MASK_FAMILY_VALIDATION_CONTROL_ID),
+        None,
+    )
+    sha256 = None if validation is None else hashlib.sha256(validation.read_bytes()).hexdigest()
+    return [
+        f"{BATTERY_LOCKIN_CONTROL_ID}: {failure}"
+        for failure in battery_lockin.verdict_failures(
+            battery, verdict_dir, mask_family_sha256=sha256
+        )
+    ]
+
+
+def _battery_outcome_demotions(
+    battery: Mapping[str, Any] | None, unread: Sequence[str] = ()
+) -> dict[str, str]:
     """Return each of §6.9.1-§6.9.4 that §9.4's battery verdict demotes, with why.
 
     :func:`~gcpsig.controls.runners.battery_lockin.decide` records each test's outcome:
     ``"survives"``, or ``"demoted: …"`` for a power shortfall at α or under the fallback, an
     underpowered composition, or §6.9.3's final κ below 0.6 (§10). A missing verdict leaves every
-    test's power unmeasured, and an outcome that is not recorded leaves that test's; each demotes as
-    a shortfall does (amendment 2026-09-25, sixth entry: missing is no better than failed). K cannot
-    be written without the verdict (``registered_writer``), so the first case is the gate's alone.
+    test's power unmeasured, as does one that does not re-derive from its deposit (``unread``, its
+    failures, which refuse lock-in), and an outcome that is not recorded leaves that test's; each
+    demotes as a shortfall does (amendment 2026-09-25, sixth entry: missing is no better than
+    failed). K cannot be written without the verdict (``registered_writer``), so the first case is
+    the gate's alone.
     """
     if battery is None:
         return dict.fromkeys(
             SECTIONS.values(),
             f"{BATTERY_LOCKIN_CONTROL_ID} verdict missing: the battery's power is unmeasured",
+        )
+    if unread:
+        return dict.fromkeys(
+            SECTIONS.values(),
+            f"{BATTERY_LOCKIN_CONTROL_ID} does not re-derive from its deposit: {unread[0]}",
         )
     result = battery.get("result")
     outcomes = result.get("outcomes") if isinstance(result, Mapping) else None
@@ -2593,12 +2649,13 @@ def _battery_outcome_demotions(battery: Mapping[str, Any] | None) -> dict[str, s
 
 
 def _battery_test_demotions(
-    verdicts: Mapping[str, dict[str, Any]],
+    verdicts: Mapping[str, dict[str, Any]], battery_failures: Sequence[str] = ()
 ) -> tuple[dict[str, tuple[str, ...]], dict[str, list[str]]]:
     """Return the primary battery tests §10 demotes at lock-in: each one's gate keys and reasons.
 
     §6.9.1-§6.9.4 are demoted by §9.4's battery verdict (:func:`_battery_outcome_demotions`, each
-    under :func:`battery_test_key`), and §6.9.9 by its own validation
+    under :func:`battery_test_key`; all four where it does not re-derive, ``battery_failures``,
+    :func:`_battery_verdict_failures`), and §6.9.9 by its own validation
     (:func:`_mask_family_validation_failure`), which the gate reads itself where the battery's
     driver read only its stored ``passed``. The result is :attr:`LockInVerdict.demoted_tests` and
     :attr:`LockInVerdict.demoted_test_reasons`, in section order.
@@ -2606,7 +2663,7 @@ def _battery_test_demotions(
     demoted: dict[str, tuple[str, ...]] = {}
     reasons: dict[str, list[str]] = {}
     battery = verdicts.get(BATTERY_LOCKIN_CONTROL_ID)
-    for section, reason in _battery_outcome_demotions(battery).items():
+    for section, reason in _battery_outcome_demotions(battery, battery_failures).items():
         demoted[section] = (battery_test_key(section),)
         reasons[section] = [reason]
     mask = _mask_family_validation_failure(verdicts.get(MASK_FAMILY_VALIDATION_CONTROL_ID))
@@ -2626,9 +2683,11 @@ def _battery_survivors_failures(
     (:mod:`gcpsig.supervised.lock_in_demotions`): each primary test must be in the one exactly when
     it is not in the other, or K would hold two readings of one test. For §6.9.1-§6.9.4 the two are
     the battery verdict's own surviving tests and outcomes; for §6.9.9 its driver read the
-    validation's stored ``passed`` (``scripts/study1_battery_lockin.py``) while the gate reads the
-    validation itself. Without the battery's verdict there is nothing to compare, and K's writer
-    refuses that itself.
+    validation's ``passed`` into its lock (``scripts/study1_battery_lockin.py``) while the gate
+    reads the validation itself. Without the battery's verdict there is nothing to compare, and K's
+    writer refuses that itself. Read only on a verdict that re-derives from its deposit
+    (:func:`_battery_verdict_failures`), whose lock read the directory's validation: there a §6.9.9
+    disagreement is a lock whose ``passed`` is not what the validation's records compose to.
     """
     battery = verdicts.get(BATTERY_LOCKIN_CONTROL_ID)
     if battery is None:
