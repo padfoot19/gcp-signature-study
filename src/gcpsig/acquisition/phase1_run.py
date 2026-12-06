@@ -69,7 +69,16 @@ Steps
    seconds of its registered window the cleaned archive holds against the seconds registered,
    partly covered events marked. Coverage is disclosure and changes no Z. The verdict is written
    once (:data:`VERDICT_FILE`) and read back (:func:`read_phase1_verdict`).
-4. :func:`run_status` — what is recorded, reading no trial value.
+4. :func:`day_of_year_diagnostic` — §6.6's day-of-year diagnostic, "a label-free Phase-1
+   profile" deciding nothing (amendment 2026-10-21, second entry), its own step since the owner's
+   decision of 2026-12-06 (``docs/preregistration_design_notes.md`` fourth entry, item 1): after
+   K and after the reproduction, held as the real Phases 3–5 are (:func:`require_reproduced`), on
+   the whole span's primary cleaning the verdict names (:func:`read_released_cleaning`), over the
+   main set's days, with A_W read from K's ``configs/registered.yaml``
+   (``day_of_year.fixed_date_unit``). Its record (:data:`DAY_OF_YEAR_FILE`) is written once, and
+   the main-set outcome composer reads it beside §6.6
+   (:func:`gcpsig.supervised.main_set_outcome.day_of_year_record_failures`).
+5. :func:`run_status` — what is recorded, reading no trial value.
 
 **The commit chain.** Each step holds what it reads to its own commit: the cleaning the clone's
 label, the reproduction and the released runs the cleaning's record. §7.8-D2's era freeze is
@@ -93,7 +102,8 @@ covers the main set (:data:`gcpsig.config.MAIN_SET`), and refuses anything else 
 Phase-3 and Phase-5 runs (``scripts/study1_phase3_run.py``, ``scripts/study1_phase5_run.py``),
 the supplementaries' and the battery's (``scripts/study1_supplementaries_run.py``,
 ``scripts/study1_battery_run.py``), each through :func:`gcpsig.supervised.phase3.driver.
-admit_archive_run`, and the real Phase-4 fit (:func:`gcpsig.controls.phase4_run.fit_run`). A dry
+admit_archive_run`, the real Phase-4 fit (:func:`gcpsig.controls.phase4_run.fit_run`), and this
+driver's own day-of-year diagnostic (:func:`day_of_year_diagnostic`, 2026-12-06). A dry
 run on a synthetic archive, and the main-set clone's Phase-4 run, which the protocol puts before
 check 2, take no verdict.
 
@@ -113,8 +123,8 @@ and before the archive's first read, exempting a dry run as the hold does: the r
 record the fit read), and §8's error-list arm's Phase-4 fit
 (:func:`gcpsig.controls.phase4_arms.fit_arm`); the real Phase-3 and Phase-5 runs, at each step
 that reads the archive (Phase 3's ``prepare`` and ``record``; Phase 5's one step), for the primary
-archive and for the error-list arm's where one is given; and the supplementaries' and the battery's
-runs, for their primary archive.
+archive and for the error-list arm's where one is given; the supplementaries' and the battery's
+runs, for their primary archive; and :func:`day_of_year_diagnostic`, for the primary archive.
 
 What this does not check
 ------------------------
@@ -164,6 +174,17 @@ from gcpsig.acquisition._gcp_format import (
     DAILY_FILENAME_TEMPLATE,
 )
 from gcpsig.acquisition.clean import DEFAULT_ROTTEN_EGG_SPEC, clean_archive
+from gcpsig.acquisition.day_of_year import (
+    BASELINE,
+    CLUSTER,
+    READING,
+    TOLERANCES,
+    WINDOW_REACH_DAYS,
+    Departure,
+    archive_day_statistics,
+    calendar_profile,
+    new_year_departure,
+)
 from gcpsig.acquisition.download import DEFAULT_RATE_LIMIT_BPS, download_archive
 from gcpsig.acquisition.registry import EventRecord, EventRegistry, load_event_registry
 from gcpsig.acquisition.reproduction import (
@@ -186,6 +207,7 @@ from gcpsig.config import MAIN_SET, TUNING_SET
 from gcpsig.controls.phase4_run import read_clone_label
 from gcpsig.controls.phase4_scan_run import read_record, write_exclusive
 from gcpsig.controls.runners._verdict import read_verdict_envelope, write_verdict
+from gcpsig.registered import load_registered
 
 # ------------------------------------------------------------------------------------- constants
 
@@ -232,6 +254,16 @@ CLEAN_RECORD: Final[str] = "phase1_clean_record.json"
 CONTROL_ID: Final[str] = "phase1_reproduction"
 #: The reproduction's verdict, under its output directory.
 VERDICT_FILE: Final[str] = f"{CONTROL_ID}.json"
+#: §6.6's day-of-year diagnostic's record's control id: its own, so no other record reads as it.
+DAY_OF_YEAR_CONTROL_ID: Final[str] = "phase1_day_of_year"
+#: The day-of-year diagnostic's record, under its output directory.
+DAY_OF_YEAR_FILE: Final[str] = f"{DAY_OF_YEAR_CONTROL_ID}.json"
+#: What the day-of-year record says it decides, in §6.6's words.
+DAY_OF_YEAR_DECIDES: Final[str] = (
+    "Nothing: §6.6, 'Also reported, deciding nothing — the real archive's day-of-year structure' "
+    "(amendment 2026-10-21, second entry). The headline's exclusion of 29 December to 4 January is "
+    "unconditional; this is a label-free Phase-1 profile reported alongside it."
+)
 
 #: The days of §4.1's span GCP's server did not serve on 2026-11-07: a HEAD of every day its
 #: listings omit answered 404 (``docs/phase1_diagnostics.md`` 2026-11-07, "Study 1's missing
@@ -1633,6 +1665,159 @@ def read_released_cleaning(
     }
 
 
+# ------------------------------------------------------------------ §6.6's day-of-year diagnostic
+
+
+def day_of_year_construction() -> dict[str, Any]:
+    """Return the diagnostic's construction as its record states it.
+
+    The owner's three choices, the tolerances and the window's reach
+    (:mod:`gcpsig.acquisition.day_of_year`).
+    """
+    return {
+        "baseline": BASELINE,
+        "cluster": CLUSTER,
+        "reading": READING,
+        "tolerances": dict(TOLERANCES),
+        "window_reach_days": WINDOW_REACH_DAYS,
+    }
+
+
+def departure_record(departure: Departure) -> dict[str, Any]:
+    """Return ``departure`` in plain JSON types: intervals as lists, seasons by their year's text."""
+    return {
+        "ratio_departure": departure.ratio_departure,
+        "ratio_interval": list(departure.ratio_interval),
+        "estimate": departure.estimate,
+        "interval": list(departure.interval),
+        "standard_error": departure.standard_error,
+        "window_days": departure.window_days,
+        "window_seconds": departure.window_seconds,
+        "baseline_days": departure.baseline_days,
+        "baseline_seconds": departure.baseline_seconds,
+        "readings": dict(departure.readings),
+        "by_season": {str(season): value for season, value in departure.by_season.items()},
+    }
+
+
+@dataclass(frozen=True)
+class DayOfYearResult:
+    """§6.6's day-of-year diagnostic as its record holds it, in plain JSON types."""
+
+    #: :data:`DAY_OF_YEAR_DECIDES`.
+    decides: str
+    #: The days read, the main set's (§4.3): ``first_day`` and ``last_day``.
+    span: dict[str, str]
+    #: A_W, K's ``day_of_year.fixed_date_unit``.
+    fixed_date_unit: float
+    #: :func:`day_of_year_construction`.
+    construction: dict[str, Any]
+    #: :func:`departure_record` of :func:`~gcpsig.acquisition.day_of_year.new_year_departure`.
+    departure: dict[str, Any]
+    #: :func:`~gcpsig.acquisition.day_of_year.calendar_profile`, a row a calendar date.
+    calendar_profile: list[dict[str, Any]]
+    #: The span's days on which no egg reports a second, left out of both sides.
+    days_unreported: list[str]
+    #: The archive, K's file and the lock state the step read.
+    inputs: dict[str, Any]
+
+
+def day_of_year_diagnostic(
+    archive_dir: Path,
+    out_dir: Path,
+    *,
+    phase1_verdict: Path | None,
+    registered_path: Path,
+    state: LockState,
+    git_head: str,
+    notes: str = "",
+    before_record: Callable[[], None] = _no_check,
+) -> DayOfYearResult:
+    """Run §6.6's day-of-year diagnostic on the whole span's primary cleaning; write its record once.
+
+    §6.6, "Also reported, deciding nothing — the real archive's day-of-year structure": "a
+    label-free Phase-1 profile" of the archive by calendar date (amendment 2026-10-21, second
+    entry), built in :mod:`gcpsig.acquisition.day_of_year` and called here, its own step of Phase
+    1's driver with its own record (the owner's decision of 2026-12-06,
+    ``docs/preregistration_design_notes.md`` fourth entry, item 1; the rejected alternatives were a
+    field of Phase 4's verdict and a script without these checks). In order, each before the
+    archive's first trial value is read:
+
+    1. **The contact order**: the main set's files after K (:func:`require_contact`).
+    2. **Written once**: a record already under ``out_dir`` is refused.
+    3. **A_W** is K's: ``day_of_year.fixed_date_unit`` of ``registered_path``
+       (:func:`gcpsig.registered.load_registered`), the one route §7.8-D3 lets the anchor-derived
+       unit reach the real-data path.
+    4. **The Phase-1 hold** (:func:`require_reproduced`): a reproduced verdict at this commit
+       covering the main set, as the real runs of Phases 3–5 are held, since the cleaning a released
+       run reads is the one that verdict names.
+    5. **The cleaning**: ``archive_dir`` is Phase 1's primary cleaning of the whole span at this
+       commit and the one the verdict names (:func:`read_released_cleaning`).
+
+    Then it reads the main set's days (:data:`gcpsig.config.MAIN_SET`, §4.3;
+    :func:`~gcpsig.acquisition.day_of_year.archive_day_statistics`, which reads trial values alone
+    and no event label), and writes the departure and the calendar profile with the record's
+    commit, the verdict and the cleaning it was released on.
+
+    Raises
+    ------
+    ContactOrderError
+        If the Lock-in clause does not allow the main set; :class:`Phase1HoldError` if the hold
+        does not release the step.
+    FileExistsError
+        If the record is written already.
+    FileNotFoundError
+        If ``registered_path`` does not exist (pre-lock, the repository's own is absent by design).
+    ValueError
+        If K's file does not validate (:class:`~gcpsig.registered.RegisteredValuesError`), the
+        archive is not the released primary cleaning, or a side of the departure holds fewer than
+        two days.
+    """
+    require_contact(state, Contact.MAIN)
+    out = Path(out_dir)
+    record = out / DAY_OF_YEAR_FILE
+    if record.exists():
+        raise FileExistsError(
+            f"{record} is written already; the diagnostic's record is written once"
+        )
+    registered = Path(registered_path)
+    unit = load_registered(registered).day_of_year.fixed_date_unit
+    seen = require_reproduced(phase1_verdict, git_head=git_head)
+    archive = Path(archive_dir)
+    cleaning = read_released_cleaning(archive, git_head=git_head, phase1_seen=seen, arm="primary")
+    first, last = MAIN_SET
+    days = archive_day_statistics(archive, first, last)
+    departure = new_year_departure(days, fixed_date_unit=unit)
+    result = DayOfYearResult(
+        decides=DAY_OF_YEAR_DECIDES,
+        span={"first_day": first.isoformat(), "last_day": last.isoformat()},
+        fixed_date_unit=unit,
+        construction=day_of_year_construction(),
+        departure=departure_record(departure),
+        calendar_profile=[
+            {"month": month, "day": day, "mean_sq": mean, "n_seconds": seconds, "n_days": n_days}
+            for (month, day), (mean, seconds, n_days) in calendar_profile(days).items()
+        ],
+        days_unreported=[d.day.isoformat() for d in days if d.n_seconds == 0],
+        inputs={
+            "archive": str(archive.resolve()),
+            "registered": {"path": str(registered.resolve()), "sha256": _sha256(registered)},
+            "lock_state": state.as_record(),
+        },
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    before_record()
+    write_verdict(
+        result,
+        record,
+        control_id=DAY_OF_YEAR_CONTROL_ID,
+        notes=notes,
+        git_commit=git_head,
+        extra={"phase1_verdict": seen, "phase1_cleaning": {"primary": cleaning}},
+    )
+    return result
+
+
 # ------------------------------------------------------------------------------------ the status
 
 
@@ -1686,6 +1871,9 @@ __all__ = [
     "CLEAN_SPANS",
     "CONTROL_ID",
     "CORRESPONDENCE_PATH",
+    "DAY_OF_YEAR_CONTROL_ID",
+    "DAY_OF_YEAR_DECIDES",
+    "DAY_OF_YEAR_FILE",
     "FETCH_COMPLETENESS",
     "FETCH_MANIFEST",
     "FETCH_SPANS",
@@ -1698,6 +1886,7 @@ __all__ = [
     "VERDICT_FILE",
     "Contact",
     "ContactOrderError",
+    "DayOfYearResult",
     "DayRecord",
     "LockState",
     "Phase1HoldError",
@@ -1706,6 +1895,9 @@ __all__ = [
     "clean_span",
     "completeness_report",
     "contact_failures",
+    "day_of_year_construction",
+    "day_of_year_diagnostic",
+    "departure_record",
     "fetch_span",
     "phase1_hold_failures",
     "phase1_verdict_failures",

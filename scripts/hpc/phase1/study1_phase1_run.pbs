@@ -20,6 +20,12 @@
 #     (amendment 2026-11-29, eighth entry); its failure holds the real-archive Phases 3-5. The
 #     verdict names the error-list arm's cleaning (ERROR_LIST_ARCHIVE, the ARM=error_list clean
 #     step's ARCHIVE, made first) beside ARCHIVE; the checks do not read it (2026-12-06).
+#   STEP=day_of_year: §6.6's day-of-year diagnostic, "a label-free Phase-1 profile" deciding
+#     nothing, on ARCHIVE (the whole span's primary cleaning) over the main set's days, A_W read
+#     from K's configs/registered.yaml in this clone; its record written once under OUTDIR. It is
+#     held as the real Phases 3-5 are: PHASE1_VERDICT, the reproduce step's verdict, must be
+#     reproduced at this commit and name ARCHIVE's cleaning (the owner's decision of 2026-12-06,
+#     docs/preregistration_design_notes.md fourth entry, item 1).
 #   The fetch is not a step of this job: compute nodes have no internet.
 # ORDER: the Lock-in clause, refused by the driver before a step reads a byte: the tuning set's
 #   files after R; the main set's after K; the main set's first read after K is its clone's build,
@@ -40,11 +46,13 @@
 #     nohup $HOME/gcpsig-mm/bin/python scripts/study1_phase1_run.py fetch --raw $RAW --span main \
 #       --k-osf-update '<the OSF update filing K>' > $HOME/s1_phase1_fetch_main.log 2>&1 &
 #     $HOME/gcpsig-mm/bin/python scripts/study1_phase1_run.py status --raw $RAW
-# MEMORY: 16 GB, a placeholder: the cleaning streams a day at a time, and the reproduction reads
-#   one event's window at a time and the timestamp column a row group at a time. Unmeasured on the
-#   real archive; /usr/bin/time -v below records the peak.
-# WALLTIME: over-requested; the cleaning of 6,331 days is unmeasured (a few seconds a day, single
-#   threaded), and a killed step leaves no record, so it is rerun into a new directory.
+# MEMORY: 16 GB, a placeholder: the cleaning streams a day at a time, the reproduction reads
+#   one event's window at a time and the timestamp column a row group at a time, and the
+#   day-of-year step one main-set day at a time. Unmeasured on the real archive; /usr/bin/time -v
+#   below records the peak.
+# WALLTIME: over-requested; the cleaning of 6,331 days and the day-of-year step's read of the main
+#   set's 5,844 are unmeasured (a few seconds a day, single threaded), and a killed step leaves no
+#   record, so it is rerun into a new directory.
 #
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
 # lesson). Until then the job refuses to run.
@@ -59,6 +67,8 @@
 #   qsub -v STEP=clean,SPAN=archive,ARM=error_list,ARCHIVE=$HOME/s1_phase1_error_list_archive,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,$V "$J"
 #   ... once the owner settles when §11 may run ...
 #   qsub -v STEP=reproduce,ARCHIVE=$HOME/s1_phase1_archive,ERROR_LIST_ARCHIVE=$HOME/s1_phase1_error_list_archive,REGISTRY=<pred_formal_2026-09-26.html>,PUBLISHED=<results.html of 2026-11-13>,$V "$J"
+#   ... once the verdict reads reproduced ...
+#   qsub -v STEP=day_of_year,ARCHIVE=$HOME/s1_phase1_archive,PHASE1_VERDICT=$OUT/phase1_reproduction.json,$V "$J"
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
 #PBS -q parallel
@@ -70,7 +80,7 @@ set -euo pipefail
 : "${REPO:?REPO not set (pass via qsub -v)}"
 : "${OUTDIR:?OUTDIR not set}"
 : "${ARCHIVE:?ARCHIVE not set (the cleaned archive: a new directory to clean into, or the one to read)}"
-: "${STEP:?STEP not set (clean or reproduce)}"
+: "${STEP:?STEP not set (clean, reproduce or day_of_year)}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
 PRECOMMIT_SHA="set-at-R"
 SCRIPT=scripts/study1_phase1_run.py
@@ -143,8 +153,14 @@ case "$STEP" in
       --published "$PUBLISHED" --out "$OUTDIR" --notes "Phase-1 reproduction, job ${PBS_JOBID:-none}" \
       2>&1 | tee -a "$LOG"
     ;;
+  day_of_year)
+    : "${PHASE1_VERDICT:?PHASE1_VERDICT not set (the verdict of the reproduce step, which releases it)}"
+    /usr/bin/time -v "$PY" "$SCRIPT" day-of-year --archive "$ARCHIVE" \
+      --phase1-verdict "$PHASE1_VERDICT" --out "$OUTDIR" \
+      --notes "Phase-1 day-of-year diagnostic, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
+    ;;
   *)
-    echo "FATAL: STEP must be clean or reproduce (the fetch runs on a login node); got $STEP" | tee -a "$LOG"; exit 2
+    echo "FATAL: STEP must be clean, reproduce or day_of_year (the fetch runs on a login node); got $STEP" | tee -a "$LOG"; exit 2
     ;;
 esac
 "$PY" "$SCRIPT" status --raw "${RAW:-}" --archive "$ARCHIVE" --out "$OUTDIR" 2>&1 | tee -a "$LOG"

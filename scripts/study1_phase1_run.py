@@ -19,8 +19,10 @@ The order (the Lock-in clause), refused by machine before a step reads a byte:
   clone's cleaned archive is labelled built at this commit (``--clone-archive``);
 - §11's reproduction (``reproduce``) runs after K, on the whole span's cleaning, which waits for
   the clone (amendment 2026-11-29, eighth entry; its failure holds the real-archive Phases 3–5).
+- §6.6's day-of-year diagnostic (``day-of-year``) runs after K and after the reproduction, held as
+  the real runs of Phases 3–5 are (the Phase-1 hold), on the cleaning the verdict names.
 
-A refusal by the order exits 3; any other refusal exits 1.
+A refusal by the order, or by the hold, exits 3; any other refusal exits 1.
 
 Steps
 -----
@@ -39,6 +41,14 @@ Steps
   read back. A verdict that does not read exits 1. The verdict names the error-list arm's cleaning
   (``--error-list``, made by ``clean --arm error_list`` before this step) beside the one the checks
   read, so the arm's runs are held to it as the primary's are; the checks do not read it.
+- ``day-of-year``: §6.6's day-of-year diagnostic, "a label-free Phase-1 profile" of the archive
+  by calendar date, reported alongside the headline and deciding nothing (the owner's decision of
+  2026-12-06, ``docs/preregistration_design_notes.md`` fourth entry, item 1). It runs after K, at
+  the reproduction's commit, on a reproduced verdict (``--phase1-verdict``, the Phase-1 hold, exit
+  3 otherwise), and reads the whole span's primary cleaning, the one that verdict names
+  (``--archive``), on the main set's days; A_W is K's ``day_of_year.fixed_date_unit``
+  (``--registered``, the repository's own by default). Its record is written once under ``--out``,
+  and the main-set outcome composer reads it beside §6.6.
 - ``status``: the lock state, the fetch's completeness, the cleaning, the verdict. Reads no trial
   value.
 
@@ -53,9 +63,12 @@ Usage::
         --clone-archive CLONE_ARCHIVE --arm error_list
     python scripts/study1_phase1_run.py reproduce --archive ARCHIVE \
         --error-list ERROR_LIST_ARCHIVE --registry REG.html --published RESULTS.html --out OUT
+    python scripts/study1_phase1_run.py day-of-year --archive ARCHIVE \
+        --phase1-verdict OUT/phase1_reproduction.json --out OUT
     python scripts/study1_phase1_run.py status --raw RAW --archive ARCHIVE --out OUT
 
-The cluster job is ``scripts/hpc/phase1/study1_phase1_run.pbs`` (``clean`` and ``reproduce``).
+The cluster job is ``scripts/hpc/phase1/study1_phase1_run.pbs`` (``clean``, ``reproduce`` and
+``day_of_year``).
 """
 
 from __future__ import annotations
@@ -71,11 +84,13 @@ from gcpsig.acquisition.download import DEFAULT_RATE_LIMIT_BPS
 from gcpsig.acquisition.phase1_run import (
     CLEAN_ARMS,
     CLEAN_SPANS,
+    DAY_OF_YEAR_FILE,
     FETCH_SPANS,
     VERDICT_FILE,
     ContactOrderError,
     LockState,
     clean_span,
+    day_of_year_diagnostic,
     fetch_span,
     read_lock_state,
     read_phase1_verdict,
@@ -83,6 +98,7 @@ from gcpsig.acquisition.phase1_run import (
     run_status,
 )
 from gcpsig.controls.runners._verdict import read_verdict_envelope, start_state, unmoved
+from gcpsig.registered import DEFAULT_REGISTERED_PATH
 
 #: The repository this driver sits in, whose lock state each step reads.
 _REPO = Path(__file__).resolve().parents[1]
@@ -179,6 +195,30 @@ def cmd_reproduce(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_day_of_year(args: argparse.Namespace) -> int:
+    """Run §6.6's day-of-year diagnostic on the released whole-span cleaning; write its record."""
+    commit, state = _start()
+    out = Path(args.out)
+    result = day_of_year_diagnostic(
+        Path(args.archive),
+        out,
+        phase1_verdict=Path(args.phase1_verdict),
+        registered_path=Path(args.registered),
+        state=state,
+        git_head=commit,
+        notes=args.notes,
+        before_record=lambda: _end_check(commit),
+    )
+    departure = result.departure
+    print(
+        f"wrote {out / DAY_OF_YEAR_FILE}: the window's departure {departure['estimate']:.4g} "
+        f"fixed-date units, 95% interval {departure['interval']}, read {departure['readings']} "
+        f"(deciding nothing, §6.6); {departure['window_days']} window days against "
+        f"{departure['baseline_days']}; {len(result.days_unreported)} main-set days unreported"
+    )
+    return 0
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     """Print what is recorded."""
     try:
@@ -237,6 +277,24 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--out", required=True)
     r.add_argument("--notes", default="")
     r.set_defaults(fn=cmd_reproduce)
+    d = sub.add_parser("day-of-year")
+    d.add_argument(
+        "--archive", required=True, help="the whole span's primary cleaning, the verdict's"
+    )
+    d.add_argument(
+        "--phase1-verdict",
+        required=True,
+        help="the reproduced Phase-1 verdict (reproduce's), which releases the step and names the "
+        "cleaning it reads",
+    )
+    d.add_argument("--out", required=True, help="where its record is written, once")
+    d.add_argument(
+        "--registered",
+        default=str(DEFAULT_REGISTERED_PATH),
+        help="K's configs/registered.yaml, whose day_of_year.fixed_date_unit is A_W",
+    )
+    d.add_argument("--notes", default="")
+    d.set_defaults(fn=cmd_day_of_year)
     s = sub.add_parser("status")
     s.add_argument("--raw", default=None)
     s.add_argument("--archive", default=None)
@@ -246,7 +304,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Parse arguments and run one step: an order refusal exits 3, any other refusal 1."""
+    """Parse arguments and run one step: an order or hold refusal exits 3, any other refusal 1."""
     args = _parser().parse_args(argv)
     try:
         return int(args.fn(args))

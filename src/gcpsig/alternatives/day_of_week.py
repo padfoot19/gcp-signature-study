@@ -75,6 +75,14 @@ _WEEKDAY_NAMES: Final[tuple[str, ...]] = (
     "Sun",
 )
 
+#: Each scheme's strata, by name, in the order :attr:`DayOfWeekResult.strata` holds them. §12.1's
+#: ledger enters each scheme's per-stratum effect sizes under these names, and holds a result to
+#: them (:func:`gcpsig.supervised.ledger.day_of_week_failures`).
+STRATA: Final[Mapping[str, tuple[str, ...]]] = {
+    "weekday_weekend": ("weekday", "weekend"),
+    "seven_way": _WEEKDAY_NAMES,
+}
+
 
 @dataclass(frozen=True)
 class StratumEffect:
@@ -255,12 +263,16 @@ def run_day_of_week_analysis(
         return StratumEffect(name, n, mmd2, lo, hi, note=note)
 
     if scheme == "seven_way":
-        strata = tuple(_effect(_WEEKDAY_NAMES[d], weekday_of == d, base_seed + d) for d in range(7))
+        strata = tuple(
+            _effect(name, weekday_of == d, base_seed + d)
+            for d, name in enumerate(STRATA["seven_way"])
+        )
     else:
         is_weekend = weekday_of >= 5
+        weekday_name, weekend_name = STRATA["weekday_weekend"]
         strata = (
-            _effect("weekday", ~is_weekend, base_seed + 100),
-            _effect("weekend", is_weekend, base_seed + 200),
+            _effect(weekday_name, ~is_weekend, base_seed + 100),
+            _effect(weekend_name, is_weekend, base_seed + 200),
         )
 
     # The weekday/weekend contrast is the headline descriptive comparison

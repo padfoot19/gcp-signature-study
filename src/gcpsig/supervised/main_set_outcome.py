@@ -39,7 +39,11 @@ reported beside it:
    reads it (:func:`outcome_11_reading`); §6.1's table of 24 read one window at a time
    (:func:`grid_reading`); and the τ_s = 15 rung per level (:func:`tau_rung_reading`). A
    rejection §6.8.6's gate has no verdict on is reported under §7.5 with its base pattern
-   (item 1) and ES_full, the floor and the gate's readings (item 5), as §7.7 asks.
+   (item 1) and ES_full, the floor and the gate's readings (item 5), as §7.7 asks;
+7. beside Phase 4's §6.6 reading, §6.6's day-of-year diagnostic, "a label-free Phase-1 profile"
+   deciding nothing, from Phase 1's own step, or the diagnostic reported not run
+   (:func:`day_of_year_report`; the owner's decision of 2026-12-06,
+   ``docs/preregistration_design_notes.md`` fourth entry, item 1).
 
 The audits
 ----------
@@ -109,6 +113,14 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   reading §6.9.1–§6.9.4 stratified, and the Phase-5 record whose carrying reading §6.9.9 read, are
   the ones given here, by sha256, and their readings those records' own
   (:func:`battery_tie_failures`).
+- **§6.6's day-of-year diagnostic's record**, optional (:func:`day_of_year_record_failures`),
+  written by Phase 1's day-of-year step
+  (:func:`gcpsig.acquisition.phase1_run.day_of_year_diagnostic`): absent, it is reported not run
+  (:data:`NOT_RUN_DAY_OF_YEAR`); given, it is audited as a real run's (at the one commit, released
+  on the Phase-1 verdict given here, its primary cleaning the one that verdict names, tied to R),
+  its span the main set, its unit K's ``day_of_year.fixed_date_unit``, its construction the
+  module's, and its departure and calendar profile consistent with each other and with every day
+  of the main set. It decides nothing and enters no ledger.
 
 What it does not do
 -------------------
@@ -157,11 +169,15 @@ import numpy.typing as npt
 
 import gcpsig.alternatives.auxiliary as aux
 import gcpsig.alternatives.battery_run as br
+from gcpsig.acquisition.day_of_year import TOLERANCES, in_new_year_window, read_against
 from gcpsig.acquisition.phase1_run import (
+    DAY_OF_YEAR_CONTROL_ID,
+    DAY_OF_YEAR_DECIDES,
     REGISTRY_SNAPSHOT_SHA256,
     RELEASED_CLEANING_KEYS,
     Phase1HoldError,
     Phase1Reading,
+    day_of_year_construction,
     phase1_hold_failures,
     read_phase1_verdict,
 )
@@ -221,6 +237,8 @@ from gcpsig.supervised.ledger import (
     MultipleComparisonLedger,
     Phase5LedgerValues,
     assemble_ledger,
+    battery_run_owed,
+    day_of_week_failures,
 )
 from gcpsig.supervised.level_locus import (
     CORRELATION_LEVEL2_MIN,
@@ -297,10 +315,18 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: (``phase_demotions``). 8 since the same day (the owner's decision): each ledger entry carries
 #: ``reasons``, the reason the battery record states for a primary test its run left out, and
 #: §6.9.5's entry holds both schemes' statistics, each named by its scheme. (Two branches built 6
-#: and 7 apart on 2026-12-06; they were renumbered in merge order.)
+#: and 7 apart on 2026-12-06; they were renumbered in merge order.) 9 since the same day (the
+#: owner's decisions, docs/preregistration_design_notes.md 2026-12-06 fifth entry, items 1 and 2):
+#: §6.9.5's ledger entry holds the weekday/weekend contrast once and each scheme's per-stratum
+#: MMD², two and seven, named by scheme and stratum, in place of each scheme's contrast and two
+#: MMD² values; and the ledger's ``unread_sources`` lists the battery's archive run where the base
+#: outcome engages the battery and no battery record is given. 10 since the same day (the owner's
+#: decision, docs/preregistration_design_notes.md 2026-12-06 fourth entry, item 1): §6.6's
+#: day-of-year diagnostic, Phase 1's own step, reported beside §6.6 (``day_of_year``, with
+#: ``inputs.day_of_year`` where its record is given), or reported not run.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 8
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 10
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -340,6 +366,12 @@ NOT_RUN_PHASE4_ARM: Final[str] = (
     "removal leaves short is refused (§8), writes no verdict and records its refusal, which is "
     "reported as refused, not here. The Phase-4 verdict's own sensitivity arms are §6.6's, not §8's."
 )
+#: Why §6.6's day-of-year diagnostic is reported not run when no record of it is given.
+NOT_RUN_DAY_OF_YEAR: Final[str] = (
+    "Not run: no record of §6.6's day-of-year diagnostic was given (Phase 1's day-of-year step, "
+    "scripts/study1_phase1_run.py day-of-year). It decides nothing: the headline's exclusion of 29 "
+    "December to 4 January is unconditional."
+)
 
 
 class OutcomeInputError(ValueError):
@@ -349,7 +381,8 @@ class OutcomeInputError(ValueError):
     ----------
     source
         Which input: ``"phase3"``, ``"phase4"``, ``"phase4_clone"``, ``"phase4_arms"``,
-        ``"phase5"``, ``"lock_in"``, or ``"inputs"`` for a check across them.
+        ``"phase5"``, ``"supplementaries"``, ``"battery"``, ``"day_of_year"``, ``"lock_in"``, or
+        ``"inputs"`` for a check across them.
     failures
         Every reason, one a string.
     """
@@ -2499,9 +2532,13 @@ def _day_of_week_result(scheme: str, raw: object) -> DayOfWeekResult:
     strata = raw["strata"]
     if not isinstance(strata, list):
         raise ValueError(f"§6.9.5's {scheme} strata are not a list: {strata!r}")
+    effects = tuple(StratumEffect(**s) for s in strata)
+    for effect in effects:
+        # Each stratum's MMD² is a §12.1 statistic (the owner's decision of 2026-12-06).
+        _figure(effect.mmd_squared, f"§6.9.5 {scheme} {effect.name} stratum")
     return DayOfWeekResult(
         scheme=scheme,
-        strata=tuple(StratumEffect(**s) for s in strata),
+        strata=effects,
         weekday_mmd_squared=_figure(raw["weekday_mmd_squared"], f"§6.9.5 {scheme} weekday"),
         weekend_mmd_squared=_figure(raw["weekend_mmd_squared"], f"§6.9.5 {scheme} weekend"),
         weekday_weekend_difference=_figure(
@@ -2631,8 +2668,11 @@ def battery_record_failures(doc: Mapping[str, Any], *, registered: RegisteredVal
     - its **form** is this version's (:data:`gcpsig.alternatives.battery_run.SCHEMA_VERSION`, its
       control id), and its entries parse: each of §6.9.1–§6.9.4 a verdict by level or the reason
       it has none, §6.9.9 a verdict, ``demoted`` with its reason; §6.9.5 and §6.9.6 each its
-      result (§6.9.5's under both schemes, each a finite statistic or none) or the reason the run
-      refused it, which §12.1's ledger reads;
+      result (§6.9.5's under both schemes, each a finite statistic or none, each stratum's MMD²
+      too) or the reason the run refused it, which §12.1's ledger reads; §6.9.5's as the ledger
+      reads it, each scheme with its own strata and one contrast
+      (:func:`gcpsig.supervised.ledger.day_of_week_failures`), so a record the ledger would refuse
+      is refused here as the battery's;
     - its **span** is the main set, and its **registry** the pinned snapshot, as Phase 3's;
     - it read **K's values**: its echo is K's c and §9.4's four battery keys
       (:func:`gcpsig.alternatives.battery_run.registered_echo`), compared exactly;
@@ -2669,6 +2709,8 @@ def battery_record_failures(doc: Mapping[str, Any], *, registered: RegisteredVal
         reading = _parse_battery(doc)
     except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
         return [*failures, f"the battery record cannot be read: {unreadable!r}"]
+    if reading.day_of_week is not None:
+        failures.extend(day_of_week_failures(reading.day_of_week))
     battery = registered.battery
     levels = br.entry_levels(fallback_adopted=battery.fallback_adopted)
     off_levels = sorted(
@@ -2882,7 +2924,9 @@ def battery_attribution_report(
     """
     base = reported.base
     given = battery is not None
-    if not base.battery_overlay_applies or base.outcome is None:
+    # The ledger reads the same predicate (battery_run_owed), so it lists the run unread exactly
+    # where this states the attribution not run.
+    if not battery_run_owed(reported) or base.outcome is None:
         return {
             "status": "not_applicable",
             "why": NOT_APPLICABLE_BATTERY,
@@ -2951,6 +2995,253 @@ def battery_attribution_report(
     }
 
 
+# ------------------------------------------------------------- §6.6's day-of-year diagnostic
+
+#: The calendar profile's row, as Phase 1's day-of-year step writes it.
+_PROFILE_FIELDS: Final[frozenset[str]] = frozenset(
+    {"month", "day", "mean_sq", "n_seconds", "n_days"}
+)
+#: How far the departure's variance ratio may sit from the one its calendar profile gives. A date's
+#: mean times its seconds is that date's sum up to rounding, so the two differ by rounding alone.
+_PROFILE_RATIO_TOLERANCE: Final[float] = 1e-9
+#: A leap year, so that every calendar date of the profile, 29 February among them, is a date.
+_A_LEAP_YEAR: Final[int] = 2000
+
+
+def _whole(value: object, least: int) -> bool:
+    return type(value) is int and value >= least
+
+
+def _departure_failures(departure: object, unit: float, what: str) -> list[str]:
+    """Why the record's departure is not its own: its figures, its intervals and its readings."""
+    if not isinstance(departure, dict):
+        return [f"{what} holds no departure: {departure!r:.80}"]
+    failures = [
+        f"{what}'s {key} is not a finite number: {departure.get(key)!r}"
+        for key in ("ratio_departure", "estimate", "standard_error")
+        if _number(departure.get(key)) is None
+    ]
+    ratio_interval = _interval(departure.get("ratio_interval"))
+    interval = _interval(departure.get("interval"))
+    if ratio_interval is None or interval is None:
+        failures.append(f"{what}'s two intervals are not two finite numbers each")
+    failures.extend(
+        f"{what}'s {key} is not a count of at least {least}: {departure.get(key)!r}"
+        for key, least in (
+            ("window_days", 2),
+            ("baseline_days", 2),
+            ("window_seconds", 1),
+            ("baseline_seconds", 1),
+        )
+        if not _whole(departure.get(key), least)
+    )
+    by_season = departure.get("by_season")
+    if not isinstance(by_season, dict) or not all(
+        season.isdigit() and _number(value) is not None for season, value in by_season.items()
+    ):
+        failures.append(f"{what}'s seasons are not a finite figure a year: {by_season!r:.80}")
+    if failures or ratio_interval is None or interval is None:
+        return failures
+    r = float(departure["ratio_departure"])
+    if departure["estimate"] != r / unit:
+        failures.append(f"{what}'s estimate is not its ratio's departure {r} in K's unit {unit}")
+    if interval != (ratio_interval[0] / unit, ratio_interval[1] / unit):
+        failures.append(f"{what}'s interval is not its ratio's interval in K's unit {unit}")
+    if not ratio_interval[0] <= r <= ratio_interval[1]:
+        failures.append(f"{what}'s ratio interval {ratio_interval} does not hold its departure {r}")
+    expected = {name: read_against(interval, tolerance) for name, tolerance in TOLERANCES.items()}
+    if not _json_equal(departure.get("readings"), expected):
+        failures.append(
+            f"{what} reads {departure.get('readings')!r}; its interval reads {expected} at the "
+            "design tolerances"
+        )
+    return failures
+
+
+def _profile_failures(result: Mapping[str, Any], what: str) -> list[str]:
+    """Why the calendar profile and the days left unreported do not account for the departure.
+
+    The step reads every day of the main set; a day with a reported second enters both the profile
+    and one side of the departure, and one without is listed unreported. So the profile's days are
+    the departure's two sides', its seconds theirs, those days and the unreported ones the main
+    set's, and the profile's window dates give the departure's variance ratio. Whether a day is in
+    the window is fixed by its calendar date alone (29 December – 4 January in every year), so the
+    profile's dates are read in a leap year.
+    """
+    rows, unreported = result.get("calendar_profile"), result.get("days_unreported")
+    if not isinstance(rows, list) or not all(
+        isinstance(row, dict) and set(row) == _PROFILE_FIELDS for row in rows
+    ):
+        return [f"{what}'s calendar profile is not a row a date of {sorted(_PROFILE_FIELDS)}"]
+    dates: list[date] = []
+    for row in rows:
+        try:
+            dates.append(date(_A_LEAP_YEAR, row["month"], row["day"]))
+        except (TypeError, ValueError):
+            return [f"{what}'s calendar profile has a row of no date: {row!r:.80}"]
+        if not (
+            _number(row["mean_sq"]) is not None
+            and _whole(row["n_seconds"], 1)
+            and _whole(row["n_days"], 1)
+        ):
+            return [f"{what}'s calendar profile has a row it cannot count: {row!r:.80}"]
+    failures = []
+    if dates != sorted(set(dates)):
+        failures.append(f"{what}'s calendar profile does not hold each date once, in order")
+    first, last = MAIN_SET
+    try:
+        if not isinstance(unreported, list):
+            raise TypeError(unreported)
+        days = [date.fromisoformat(day) for day in unreported]
+    except (TypeError, ValueError):
+        return [*failures, f"{what}'s days left unreported are not dates: {unreported!r:.80}"]
+    if days != sorted(set(days)) or not all(first <= day <= last for day in days):
+        failures.append(f"{what}'s days left unreported are not main-set days, each once, in order")
+    held = sum(row["n_days"] for row in rows)
+    if held + len(days) != (last - first).days + 1:
+        failures.append(
+            f"{what} accounts for {held} days held and {len(days)} unreported, not the main set's "
+            f"{(last - first).days + 1}"
+        )
+    departure = result["departure"]
+    sides = {
+        side: [
+            row for row, day in zip(rows, dates, strict=True) if in_new_year_window(day) is inside
+        ]
+        for side, inside in (("window", True), ("baseline", False))
+    }
+    for side, side_rows in sides.items():
+        for unit in ("days", "seconds"):
+            counted = sum(row[f"n_{unit}"] for row in side_rows)
+            if counted != departure[f"{side}_{unit}"]:
+                failures.append(
+                    f"{what}'s profile holds {counted} {unit} on the {side} side, and its "
+                    f"departure {departure[f'{side}_{unit}']}"
+                )
+    if failures:
+        return failures
+    variance = {
+        side: sum(row["mean_sq"] * row["n_seconds"] for row in side_rows)
+        / sum(row["n_seconds"] for row in side_rows)
+        for side, side_rows in sides.items()
+    }
+    ratio = variance["window"] / variance["baseline"]
+    if not abs(ratio - (1.0 + departure["ratio_departure"])) <= _PROFILE_RATIO_TOLERANCE:
+        failures.append(
+            f"{what}'s profile gives the variance ratio {ratio}, and its departure "
+            f"{1.0 + departure['ratio_departure']}"
+        )
+    return failures
+
+
+def day_of_year_record_failures(
+    doc: Mapping[str, Any], *, registered: RegisteredValues
+) -> list[str]:
+    """Return why ``doc`` is not Phase 1's day-of-year record at K's unit; empty when it is.
+
+    The record :func:`gcpsig.acquisition.phase1_run.day_of_year_diagnostic` writes: §6.6, "a
+    label-free Phase-1 profile" reported beside the headline and deciding nothing (amendment
+    2026-10-21, second entry), Phase 1's own step since the owner's decision of 2026-12-06
+    (``docs/preregistration_design_notes.md`` fourth entry, item 1). It is read as a real run's:
+
+    - **its own**: the step's control id, and released on a Phase-1 verdict written at the
+      record's own commit, as the hold releases a run
+      (:func:`gcpsig.acquisition.phase1_run.require_reproduced`);
+    - **the cleaning it read**: the primary analysis's alone, named by its record's sha256
+      (:func:`cleaning_named_failures`); that it is the one the Phase-1 verdict given here names is
+      :func:`cleaning_release_failures`';
+    - **K's unit**: its span the main set, its A_W exactly K's ``day_of_year.fixed_date_unit``, its
+      construction the module's (:func:`gcpsig.acquisition.phase1_run.day_of_year_construction`),
+      and what it decides, in §6.6's words;
+    - **its numbers its own**: every figure finite, each side of the departure at least two days,
+      its estimate and interval the variance ratio's in K's unit, its readings
+      :func:`~gcpsig.acquisition.day_of_year.read_against`'s at the design tolerances; and its
+      calendar profile, with the days it lists unreported, accounts for every day of the main set,
+      for each side's days and seconds, and for the departure's variance ratio
+      (:func:`_profile_failures`).
+
+    Its commit, its release on the Phase-1 verdict given here and its import tie to R are
+    :func:`commit_failures`', as for every run, and the composer reads those first: so a record
+    naming no Phase-1 verdict, or one other than the verdict given here, is refused there, and
+    this audit does not read the verdict's sha256 again (:func:`_released_on`, which the
+    battery's and the supplementaries' audits call, could not fire after it).
+    """
+    what = "the day-of-year record"
+    failures: list[str] = []
+    if doc.get("control_id") != DAY_OF_YEAR_CONTROL_ID:
+        failures.append(
+            f"{what} is the control {doc.get('control_id')!r}'s, not {DAY_OF_YEAR_CONTROL_ID!r}"
+        )
+    seen = doc.get("phase1_verdict")
+    if isinstance(seen, dict) and seen.get("git_commit") != doc.get("git_commit"):
+        failures.append(
+            f"{what} was written at {doc.get('git_commit')!r} and released on a Phase-1 verdict "
+            f"written at {seen.get('git_commit')!r}; the hold releases a run at its own commit"
+        )
+    named = doc.get("phase1_cleaning")
+    failures.extend(cleaning_named_failures(named, what))
+    if isinstance(named, dict) and set(named) != {"primary"}:
+        failures.append(f"{what} names the cleanings {sorted(named)}; the step reads the primary")
+    result = doc.get("result")
+    if not isinstance(result, dict):
+        return [*failures, f"{what} holds no result"]
+    failures.extend(_span_failures(result, what))
+    unit = registered.day_of_year.fixed_date_unit
+    if not _json_equal(result.get("fixed_date_unit"), unit):
+        failures.append(
+            f"{what} is in the unit {result.get('fixed_date_unit')!r}, not K's "
+            f"day_of_year.fixed_date_unit {unit!r}"
+        )
+    if not _json_equal(result.get("construction"), day_of_year_construction()):
+        failures.append(
+            f"{what}'s construction is not the module's: {result.get('construction')!r}"
+        )
+    if result.get("decides") != DAY_OF_YEAR_DECIDES:
+        failures.append(f"{what} does not state that it decides nothing, in §6.6's words")
+    departure = _departure_failures(result.get("departure"), unit, what)
+    failures.extend(departure or _profile_failures(result, what))
+    return failures
+
+
+def read_day_of_year_record(
+    doc: Mapping[str, Any], *, registered: RegisteredValues
+) -> dict[str, Any]:
+    """Read the day-of-year record's result, refusing it unless its audit finds nothing.
+
+    The audit is :func:`day_of_year_record_failures`.
+
+    Raises
+    ------
+    OutcomeInputError
+        With ``source`` ``"day_of_year"``, listing every failure.
+    """
+    failures = day_of_year_record_failures(doc, registered=registered)
+    if failures:
+        raise OutcomeInputError("day_of_year", failures)
+    return dict(doc["result"])
+
+
+def day_of_year_report(result: Mapping[str, Any] | None) -> dict[str, Any]:
+    """§6.6's day-of-year diagnostic as the report states it beside §6.6, or why it is not run.
+
+    The record's result without its inputs' paths (the report's ``inputs`` names the record).
+    It decides nothing and enters no ledger: §6.6 reports it alongside the headline, whose
+    exclusion of 29 December – 4 January is unconditional, and it is no test.
+    """
+    if result is None:
+        return {
+            "given": False,
+            "status": "not_run",
+            "why": NOT_RUN_DAY_OF_YEAR,
+            "decides": DAY_OF_YEAR_DECIDES,
+        }
+    return {
+        "given": True,
+        "status": "reported",
+        **{key: value for key, value in result.items() if key != "inputs"},
+    }
+
+
 # ---------------------------------------------------------------------- across the inputs
 
 
@@ -2988,12 +3279,17 @@ class MainSetInputs:
     #: §6.9's battery record (``scripts/study1_battery_run.py``), or ``None``, when §7.7's
     #: attribution is reported not run where it is owed (:data:`NOT_RUN_BATTERY`).
     battery: InputDocument | None = None
+    #: §6.6's day-of-year diagnostic's record (Phase 1's day-of-year step,
+    #: ``scripts/study1_phase1_run.py day-of-year``), or ``None``, when it is reported not run
+    #: (:data:`NOT_RUN_DAY_OF_YEAR`).
+    day_of_year: InputDocument | None = None
 
 
 def _released_runs(inputs: MainSetInputs) -> tuple[str, ...]:
     """Return the inputs a Phase-1 hold released, by name.
 
-    Phases 3, 4 and 5, and the supplementaries' and the battery's records where given. Phase 4's
+    Phases 3, 4 and 5, and the supplementaries', the battery's and §6.6's day-of-year diagnostic's
+    records where given (Phase 1's day-of-year step is held as Phases 3–5 are, 2026-12-06). Phase 4's
     verdict has named the Phase-1 verdict its fit was released on since 2026-12-06
     (:func:`gcpsig.controls.phase4_run.write_run_verdict`); until then its release was held only
     at the fit, and the composer could not tie it to the Phase-1 verdict given here. Its clone's
@@ -3006,6 +3302,7 @@ def _released_runs(inputs: MainSetInputs) -> tuple[str, ...]:
         "phase5",
         *(("supplementaries",) if inputs.supplementaries else ()),
         *(("battery",) if inputs.battery else ()),
+        *(("day_of_year",) if inputs.day_of_year else ()),
     )
 
 
@@ -3027,6 +3324,9 @@ def _commits(inputs: MainSetInputs) -> dict[str, object]:
         commits["supplementaries"] = released(inputs.supplementaries.document)
     if inputs.battery is not None:
         commits["battery"] = released(inputs.battery.document)
+    if inputs.day_of_year is not None:
+        # Its own commit, which its reader holds to the commit its hold was released at.
+        commits["day_of_year"] = inputs.day_of_year.document.get("git_commit")
     for name, doc in _phase4_arm_documents(inputs):
         commits[name] = doc.document.get("git_commit")
     return commits
@@ -3056,8 +3356,8 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
     - every input names **one commit**, and it is R, or K where K exists (K differs from R in its
       two files alone, which the freeze check holds); §8's Phase-4 arms' verdicts and refusal
       records name it as Phase 4's does;
-    - Phases 3, 4 and 5, and the supplementaries and the battery where given, were released on
-      **the Phase-1 verdict given here**, by its sha256 (:func:`_released_runs`), and read **the
+    - Phases 3, 4 and 5, and the supplementaries, the battery and the day-of-year diagnostic where
+      given, were released on **the Phase-1 verdict given here**, by its sha256 (:func:`_released_runs`), and read **the
       cleanings it names**, by arm (:func:`cleaning_release_failures`, 2026-12-06);
     - every input's **import manifest** is clean and R's (:func:`import_tie_failures`).
     """
@@ -3096,6 +3396,8 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
         )
     if inputs.battery is not None:
         manifests["battery"] = _manifest_of(inputs.battery.document, in_provenance=True)
+    if inputs.day_of_year is not None:
+        manifests["day_of_year"] = _manifest_of(inputs.day_of_year.document, in_provenance=False)
     for name, doc in _phase4_arm_documents(inputs):
         manifests[name] = _manifest_of(doc.document, in_provenance=False)
     for name, manifest in manifests.items():
@@ -4434,7 +4736,8 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     and refusal records tied to the first (:func:`phase4_arm_failures`,
     :func:`phase4_arm_refusal_failures`); Phase 5's period events against Phase 3's; the
     supplementaries' and the battery's records where given, each tied to Phases 3 and 5
-    (:func:`supplementaries_tie_failures`, :func:`battery_tie_failures`); then the assembly
+    (:func:`supplementaries_tie_failures`, :func:`battery_tie_failures`); §6.6's day-of-year
+    diagnostic's record where given (:func:`day_of_year_record_failures`); then the assembly
     (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`) with the gate's demotions, §7.7's
     attribution on it (:func:`battery_attribution_report`), and the readings reported beside it.
 
@@ -4514,6 +4817,11 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         raise OutcomeInputError("phase5", era)
     supplementaries = _supplementaries_of(inputs, phase3, phase5)
     battery = _battery_of(inputs, phase3, phase5)
+    day_of_year = (
+        None
+        if inputs.day_of_year is None
+        else read_day_of_year_record(inputs.day_of_year.document, registered=inputs.registered)
+    )
 
     reported = assemble_reported_outcome(
         OutcomeInputs(
@@ -4578,6 +4886,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                     else ()
                 ),
                 *((("battery", inputs.battery),) if inputs.battery is not None else ()),
+                *((("day_of_year", inputs.day_of_year),) if inputs.day_of_year is not None else ()),
                 *_phase4_arm_documents(inputs),
             )
         },
@@ -4604,6 +4913,8 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
             "carrier": phase3.carrier,
         },
         "phase4": _plain(asdict(phase4)),
+        # §6.6, beside its test: the day-of-year diagnostic, deciding nothing, or why it is not run.
+        "day_of_year": day_of_year_report(day_of_year),
         # §6.8 item 5 (a-iv) and (c): the main-set clone's scan, reported beside Outcome 5.
         "phase4_clone": _plain(asdict(clone)),
         # §7.4's preamble: Phase 5's zone, p and joint-RBF MMD², whichever zone it is.

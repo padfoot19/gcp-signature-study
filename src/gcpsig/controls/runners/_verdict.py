@@ -243,7 +243,8 @@ def write_verdict(
         parameter.
     extra
         Optional fields recorded beside the envelope's, each at the top level under its own name
-        (:attr:`VerdictPayload.extra`). Only the real Phase-4 run's writer passes one.
+        (:attr:`VerdictPayload.extra`). The real Phase-4 run's writers pass one, and so does Phase
+        1's day-of-year step (:func:`gcpsig.acquisition.phase1_run.day_of_year_diagnostic`).
 
     Returns
     -------

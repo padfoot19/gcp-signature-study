@@ -53,7 +53,10 @@ whose auxiliary dataset failed, which §10 treats as a demotion (the record's
 statistic is undefined, which reads "not evaluable" and is "left out, as a demoted test is"
 (amendment 2026-12-06, first entry). Until that decision neither was an entry. A test K demoted
 and the record also left out is one entry, naming the gate's keys and carrying the record's reason.
-Without a battery record no run left anything out, and the ledger lists none.
+Without a battery record the ledger lists no such entry; where the composed outcome engages the
+battery (:func:`battery_run_owed`), the run's record is owed and the tests it would leave out are
+unread (:data:`UNREAD_BATTERY_RUN`), and elsewhere nothing is owed (the owner's decision of
+2026-12-06, ``docs/preregistration_design_notes.md`` fifth entry, item 2).
 
 What a built entry carries
 --------------------------
@@ -66,8 +69,13 @@ Nine producers are built, and only one of them computes a p:
 - **§6.9.5 and §6.9.6** (:mod:`gcpsig.alternatives.day_of_week`,
   :mod:`gcpsig.alternatives.spectral_band`): their effect sizes, and no p: each states "no
   pre-committed sharp null" (:data:`NO_P_EXPLORATORY_BATTERY`). §6.9.5 is read under both its
-  schemes (:data:`DAY_OF_WEEK_SCHEMES`), which its section has both reported: each scheme's
-  weekday/weekend contrast and its two MMD² values.
+  schemes (:data:`DAY_OF_WEEK_SCHEMES`), which its section has both reported: the weekday/weekend
+  contrast once, its MMD² difference, then each scheme's "per-stratum effect size" (§6.9.5's
+  Analysis), two for weekday/weekend and seven for seven-way, each named by scheme and stratum
+  (:func:`day_of_week_failures`; the owner's decision of 2026-12-06,
+  ``docs/preregistration_design_notes.md`` fifth entry, item 1). Until that decision each scheme
+  carried the contrast and its two MMD² values, which the seven-way scheme repeated, the producer
+  computing the contrast whatever the scheme; its two MMD² values are the weekday/weekend strata.
 - **§7.8's five supplementaries** (:mod:`gcpsig.network.lagged` for A1,
   :mod:`gcpsig.supervised.supplementary` for A2, C2, C1 and B1): the statistics each bullet
   names, and no p: they are "all exploratory; descriptive" and name no test
@@ -82,11 +90,13 @@ not supply is :attr:`EntryState.NOT_RUN`: neither is dropped.
 
 **The count says when it is incomplete** (:attr:`MultipleComparisonLedger.unread_sources`). A caller
 that gives no record of the gate's battery-test demotions leaves them unread
-(:data:`UNREAD_BATTERY_DEMOTIONS`), and an outcome the join gives no standing leaves its own entry
-unknown (:data:`UNREAD_UNDETERMINED_STANDING`); for an attributed outcome, the join is the
-attributed standing, which is undetermined where a side has no reading and neither is demoted. The second fired for a triggered gate's Outcome 7
-until 2026-12-06, when the lock-in gate stopped holding 7, 9 and 10 not yet implementable; the gate
-holds none so since, and it fires only on a record that does. While any source is unread, the total
+(:data:`UNREAD_BATTERY_DEMOTIONS`), an outcome engaging the battery with no record of its run
+given leaves the tests that run leaves out unread (:data:`UNREAD_BATTERY_RUN`), and an outcome the
+join gives no standing leaves its own entry unknown (:data:`UNREAD_UNDETERMINED_STANDING`); for an
+attributed outcome, the join is the attributed standing, which is undetermined where a side has no
+reading and neither is demoted. The last fired for a triggered gate's Outcome 7 until 2026-12-06,
+when the lock-in gate stopped holding 7, 9 and 10 not yet implementable; the gate holds none so
+since, and it fires only on a record that does. While any source is unread, the total
 is a lower bound and :attr:`~MultipleComparisonLedger.count_is_complete` is ``False``.
 
 It gates nothing
@@ -113,7 +123,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Final, get_args
 
-from gcpsig.alternatives.day_of_week import DayOfWeekResult, Scheme
+from gcpsig.alternatives.day_of_week import STRATA, DayOfWeekResult, Scheme
 from gcpsig.alternatives.spectral_band import SpectralBandResult
 from gcpsig.network.lagged import LaggedCorrelationResult, LaggedPeriodResult
 from gcpsig.network.phase5 import Phase5Result
@@ -296,6 +306,14 @@ UNREAD_BATTERY_DEMOTIONS: Final[str] = (
     "power target, §6.9.3 if its κ stays below 0.6 after the one recode, and §6.9.9 by its "
     "validation. The lock-in gate records them (LockInVerdict.demoted_tests, K's demotions file), "
     "and no record of them was given to this assembly, so the count does not hold them."
+)
+#: The composed outcome engages the battery and no record of its archive run was given.
+UNREAD_BATTERY_RUN: Final[str] = (
+    "The §6.9 battery's archive run (scripts/study1_battery_run.py): the composed base outcome "
+    "engages the battery, as §7.7's rule 4 engages it (§6.9.1-§6.9.4 on a base Outcome 1, 4, 6 or "
+    "12, §6.9.9 on a base Outcome 8), and no record of the run was given, so the primary tests it "
+    "leaves out, each an entry (§10, §12.1), were not read and the count does not hold them (the "
+    "owner's decision of 2026-12-06, docs/preregistration_design_notes.md fifth entry, item 2)."
 )
 #: The join gave the outcome no standing, so whether it is an entry is not known.
 UNREAD_UNDETERMINED_STANDING: Final[str] = (
@@ -544,6 +562,93 @@ def _lagged_period_statistics(result: LaggedPeriodResult) -> tuple[LedgerStatist
     )
 
 
+def _contrast(result: DayOfWeekResult) -> tuple[float | None, float | None, float | None]:
+    return (
+        result.weekday_weekend_difference,
+        result.weekday_mmd_squared,
+        result.weekend_mmd_squared,
+    )
+
+
+def day_of_week_failures(results: Mapping[str, DayOfWeekResult]) -> list[str]:
+    """Return every reason §12.1's ledger cannot read ``results`` as §6.9.5's; empty is a pass.
+
+    The ledger enters the weekday/weekend contrast once and each scheme's per-stratum effect sizes
+    (the owner's decision of 2026-12-06, ``docs/preregistration_design_notes.md`` fifth entry,
+    item 1), so it reads:
+
+    - **both schemes**, each under its own name (:data:`DAY_OF_WEEK_SCHEMES`; §6.9.5 has both
+      reported);
+    - **each scheme's own strata**, in their order
+      (:data:`gcpsig.alternatives.day_of_week.STRATA`): the names the ledger reports them under;
+    - **one contrast**: its MMD² difference and its two MMD² values the same under both schemes,
+      and the weekday/weekend scheme's two strata its two MMD² values.
+      :func:`~gcpsig.alternatives.day_of_week.run_day_of_week_analysis` computes the contrast
+      from the weekday/weekend strata whatever the scheme, so a contrast that differs was read on
+      other inputs, and the ledger, entering it once, would report one and drop the other.
+
+    The battery record's audit reads it too
+    (:func:`gcpsig.supervised.main_set_outcome.battery_record_failures`), so a record failing it is
+    refused as the battery's input before the ledger is assembled.
+    """
+    if set(results) != set(DAY_OF_WEEK_SCHEMES) or any(
+        result.scheme != scheme for scheme, result in results.items()
+    ):
+        return [
+            f"§6.9.5 has both schemes {DAY_OF_WEEK_SCHEMES} reported, each under its own name; "
+            f"got {sorted((k, v.scheme) for k, v in results.items())}"
+        ]
+    failures = []
+    for scheme in DAY_OF_WEEK_SCHEMES:
+        names = tuple(stratum.name for stratum in results[scheme].strata)
+        if names != STRATA[scheme]:
+            failures.append(f"§6.9.5's {scheme} strata are {names}, not {STRATA[scheme]}")
+    pair, seven = results["weekday_weekend"], results["seven_way"]
+    if _contrast(pair) != _contrast(seven):
+        failures.append(
+            f"§6.9.5's weekday/weekend contrast is one, whatever the scheme; the weekday_weekend "
+            f"scheme's is {_contrast(pair)} and the seven_way scheme's {_contrast(seven)}"
+        )
+    # Read only where the strata are the weekday and weekend ones (the names, checked above).
+    arms = tuple(stratum.mmd_squared for stratum in pair.strata)
+    if len(arms) == 2 and arms != _contrast(pair)[1:]:
+        failures.append(
+            f"§6.9.5's weekday and weekend strata read {arms}, not the contrast's "
+            f"{_contrast(pair)[1:]}"
+        )
+    return failures
+
+
+def _day_of_week_statistics(results: Mapping[str, DayOfWeekResult]) -> tuple[LedgerStatistic, ...]:
+    """Return §6.9.5's statistics: the contrast once, then each scheme's strata, by scheme."""
+    return (
+        _stat(
+            "weekday/weekend contrast (MMD² difference)",
+            results["weekday_weekend"].weekday_weekend_difference,
+        ),
+        *(
+            _stat(f"{scheme}: {stratum.name} MMD²", stratum.mmd_squared)
+            for scheme in DAY_OF_WEEK_SCHEMES
+            for stratum in results[scheme].strata
+        ),
+    )
+
+
+def battery_run_owed(reported: ReportedOutcome) -> bool:
+    """Whether the composed outcome engages the §6.9 battery, so its archive run's record is owed.
+
+    §7.7's rule 4 engages it on a base Outcome 1, 4, 6 or 12 (§6.9.1–§6.9.4) and 8 (§6.9.9), read
+    here as the outcome's assembly states it
+    (:attr:`~gcpsig.supervised.outcome.BaseOutcomeResult.battery_overlay_applies`, set on
+    :data:`~gcpsig.supervised.outcome.BATTERY_OVERLAY_OUTCOMES`). The composer's attribution reads
+    the same predicate (:func:`gcpsig.supervised.main_set_outcome.battery_attribution_report`), so
+    the ledger lists the run unread (:data:`UNREAD_BATTERY_RUN`) exactly where the report states
+    the attribution not run.
+    """
+    base = reported.base
+    return base.battery_overlay_applies and base.outcome is not None
+
+
 def assemble_ledger(
     *,
     phase5: Phase5Result | Phase5LedgerValues | None,
@@ -601,8 +706,9 @@ def assemble_ledger(
         reason its record states (§6.9.1-§6.9.4's ``demoted``, §6.9.9's): K's demotion, a failed
         auxiliary dataset (§10), §6.9.9 "not evaluable" (amendment 2026-12-06, first entry), or
         more than one. Each is an entry, carrying the reason as given; one ``battery_demotions``
-        also names is one entry with both. ``None`` where no battery record was read: no run left
-        anything out.
+        also names is one entry with both. ``None`` where no battery record was read: no entry is
+        made, and where ``reported`` engages the battery (:func:`battery_run_owed`) the record was
+        owed, so :data:`UNREAD_BATTERY_RUN` lists the run unread; elsewhere nothing is owed.
     reported
         The lock-in join's reading of the outcome
         (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`). An outcome it reports as
@@ -638,7 +744,8 @@ def assemble_ledger(
     ValueError
         If ``battery_demotions`` or ``battery_left_out`` names a section that is not a primary
         battery test, or a test with no gate key or an empty reason; §6.9.5's results are not
-        both schemes', each under its own name; or ``attributed`` was not read from ``reported``
+        both schemes', each under its own name, with its own strata and one contrast
+        (:func:`day_of_week_failures`); or ``attributed`` was not read from ``reported``
         (its base is another outcome, or another standing).
     """
     supplementaries: dict[str, Supplementary | None] = {
@@ -665,13 +772,9 @@ def assemble_ledger(
             isinstance(v, DayOfWeekResult) for v in day_of_week.values()
         ):
             raise TypeError(f"day_of_week: expected DayOfWeekResult by scheme, got {day_of_week!r}")
-        if set(day_of_week) != set(DAY_OF_WEEK_SCHEMES) or any(
-            result.scheme != scheme for scheme, result in day_of_week.items()
-        ):
-            raise ValueError(
-                f"day_of_week: §6.9.5 has both schemes {DAY_OF_WEEK_SCHEMES} reported, each "
-                f"under its own name; got {sorted((k, v.scheme) for k, v in day_of_week.items())}"
-            )
+        unreadable = day_of_week_failures(day_of_week)
+        if unreadable:
+            raise ValueError("day_of_week: " + "; ".join(unreadable))
     values = Phase5LedgerValues.from_result(phase5) if isinstance(phase5, Phase5Result) else phase5
     entries: list[LedgerEntry] = []
     for item in LEDGER_ITEMS:
@@ -686,24 +789,7 @@ def assemble_ledger(
                 _listed(item, EntryState.NOT_RUN)
                 if day_of_week is None
                 else _reported(
-                    item,
-                    tuple(
-                        stat
-                        for scheme in DAY_OF_WEEK_SCHEMES
-                        for stat in (
-                            _stat(
-                                f"{scheme}: weekday/weekend contrast (MMD² difference)",
-                                day_of_week[scheme].weekday_weekend_difference,
-                            ),
-                            _stat(
-                                f"{scheme}: weekday MMD²", day_of_week[scheme].weekday_mmd_squared
-                            ),
-                            _stat(
-                                f"{scheme}: weekend MMD²", day_of_week[scheme].weekend_mmd_squared
-                            ),
-                        )
-                    ),
-                    no_p_value=NO_P_EXPLORATORY_BATTERY,
+                    item, _day_of_week_statistics(day_of_week), no_p_value=NO_P_EXPLORATORY_BATTERY
                 )
             )
         elif item.key == "spectral_band":
@@ -839,6 +925,8 @@ def assemble_ledger(
         )
 
     unread = [] if battery_demotions is not None else [UNREAD_BATTERY_DEMOTIONS]
+    if battery_left_out is None and battery_run_owed(reported):
+        unread.append(UNREAD_BATTERY_RUN)
     standing = reported.standing if attributed is None else attributed.standing
     if standing is LockInStanding.UNDETERMINED:
         unread.append(UNREAD_UNDETERMINED_STANDING)

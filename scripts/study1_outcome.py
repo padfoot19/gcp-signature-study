@@ -37,7 +37,12 @@ Steps
    too: absent, §7.7's attribution is reported not run where it is owed, with the reason; given, it
    is one of the runs, audited against K's battery values and tied to the Phase-3 and Phase-5
    records it read, and §7.7's rules are applied to the base outcome with its verdicts
-   (:func:`gcpsig.supervised.main_set_outcome.battery_attribution_report`).
+   (:func:`gcpsig.supervised.main_set_outcome.battery_attribution_report`). §6.6's day-of-year
+   diagnostic's record (``--day-of-year-record``, written by ``scripts/study1_phase1_run.py
+   day-of-year``) is optional too: absent, the diagnostic is reported not run beside §6.6; given,
+   it is one of the runs, audited against K's ``day_of_year.fixed_date_unit`` and tied to the
+   Phase-1 verdict and the cleaning it names
+   (:func:`gcpsig.supervised.main_set_outcome.day_of_year_record_failures`). It decides nothing.
 6. **The report**, written once, read back, and summarised.
 
 Usage::
@@ -50,6 +55,7 @@ Usage::
         --phase5-record P5OUT/phase5_record.json \
         --supplementaries-record SUPPOUT/supplementaries_record.json \
         --battery-record BATOUT/battery_record.json \
+        --day-of-year-record P1OUT/phase1_day_of_year.json \
         --phase4-arm-verdict OOB/phase4_section8_arm.json \
         --phase4-arm-verdict EL/phase4_section8_arm.json \
         [--phase4-arm-refusal EL/phase4_section8_arm_refusal.json, for an arm §8 refused] \
@@ -190,6 +196,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="§6.9's battery record; absent, §7.7's attribution is reported not run where owed",
     )
     parser.add_argument(
+        "--day-of-year-record",
+        type=Path,
+        default=None,
+        help="§6.6's day-of-year diagnostic's record (Phase 1's step); absent, reported not run",
+    )
+    parser.add_argument(
         "--phase4-arm-verdict",
         type=Path,
         action="append",
@@ -257,6 +269,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             battery=None
             if args.battery_record is None
             else InputDocument.read(args.battery_record),
+            day_of_year=None
+            if args.day_of_year_record is None
+            else InputDocument.read(args.day_of_year_record),
         )
         report = compose_outcome_report(inputs)
         unmoved(composer, Path(__file__))
@@ -305,6 +320,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     else:
         print(f"§7.7: {battery['status'].replace('_', ' ')}")
+    print(f"§6.6's day-of-year diagnostic: {written['day_of_year']['status'].replace('_', ' ')}")
     return 0
 
 

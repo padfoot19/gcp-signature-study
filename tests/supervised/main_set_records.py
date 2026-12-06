@@ -897,11 +897,25 @@ def battery_evaluation(
     }
 
 
-#: §6.9.5's statistics the default record states, by scheme: its weekday/weekend contrast and its
-#: weekday and weekend MMD², each scheme's its own (dyadic, so they read back exactly).
-BATTERY_DAY_OF_WEEK: dict[str, tuple[float, float, float]] = {
-    "weekday_weekend": (0.5, 0.75, 0.25),
-    "seven_way": (-0.125, 0.375, 0.5),
+#: §6.9.5's weekday/weekend contrast the default record states: its MMD² difference, then its
+#: weekday and weekend MMD². One contrast under both schemes, as
+#: :func:`gcpsig.alternatives.day_of_week.run_day_of_week_analysis` computes it whatever the scheme
+#: (dyadic, so they read back exactly).
+BATTERY_DAY_OF_WEEK: tuple[float, float, float] = (0.5, 0.75, 0.25)
+#: Each scheme's strata the default record states, by name (typed as the producer writes them),
+#: each with its MMD²: the weekday/weekend scheme's are the contrast's two values, as the producer's
+#: are; the seven-way's are odd 32nds, each distinct from every other value the record states.
+BATTERY_STRATA: dict[str, dict[str, float]] = {
+    "weekday_weekend": {"weekday": 0.75, "weekend": 0.25},
+    "seven_way": {
+        "Mon": 1 / 32,
+        "Tue": 3 / 32,
+        "Wed": 5 / 32,
+        "Thu": 7 / 32,
+        "Fri": 9 / 32,
+        "Sat": 11 / 32,
+        "Sun": 13 / 32,
+    },
 }
 #: §6.9.6's band-share differences the default record states, by band.
 BATTERY_BAND_SHARES: dict[str, float] = {"low": 0.0625, "mid": -0.1875, "high": 0.125}
@@ -912,16 +926,19 @@ def battery_exploratory(
 ) -> dict[str, Any]:
     """§6.9.5's and §6.9.6's entries as :func:`gcpsig.alternatives.battery_run.exploratory_entries`
     writes them, each producer's result by ``dataclasses.asdict``, at
-    :data:`BATTERY_DAY_OF_WEEK` and :data:`BATTERY_BAND_SHARES`; a section given a refusal carries
-    the reason and no result, as the writer writes one its function refuses."""
+    :data:`BATTERY_DAY_OF_WEEK`, :data:`BATTERY_STRATA` and :data:`BATTERY_BAND_SHARES`; a section
+    given a refusal carries the reason and no result, as the writer writes one its function
+    refuses."""
 
     def day_of_week(scheme: str) -> dict[str, Any]:
-        contrast, weekday, weekend = BATTERY_DAY_OF_WEEK[scheme]
-        names = ("weekday", "weekend") if scheme == "weekday_weekend" else tuple("MTWRFSU")
+        contrast, weekday, weekend = BATTERY_DAY_OF_WEEK
         return asdict(
             DayOfWeekResult(
                 scheme=scheme,
-                strata=tuple(StratumEffect(n, 4, 0.25, 0.0, 0.5) for n in names),
+                strata=tuple(
+                    StratumEffect(name, 4, value, value - 0.5, value + 0.5)
+                    for name, value in BATTERY_STRATA[scheme].items()
+                ),
                 weekday_mmd_squared=weekday,
                 weekend_mmd_squared=weekend,
                 weekday_weekend_difference=contrast,
