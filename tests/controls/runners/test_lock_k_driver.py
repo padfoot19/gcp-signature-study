@@ -477,6 +477,8 @@ class TestTheGatesDemotions:
         }
         assert dict(read.demoted_by) == gate.demoted_by
         assert dict(read.demoted_tests) == gate.demoted_tests == {}
+        # §6.8.3's row demotes no phase (§10: only a phase's own Type-I calibration does).
+        assert dict(read.demoted_phases) == gate.demoted_phases == {}
         assert read.lock_record_sha256 == hashlib.sha256(record.read_bytes()).hexdigest()
         # Since 2026-12-06 the file states the gate's standing for 7, 9 and 10, which an outcome
         # §7.7's rules 1 to 3 attribute takes (fork B): §6.8.4's row names none of them, so each
@@ -509,6 +511,88 @@ class TestTheGatesDemotions:
             gate.demoted_test_reasons
         )
         assert "§6.9.9" not in load_registered(registered).battery.surviving_tests
+
+    @pytest.mark.parametrize(
+        ("change", "phase", "key"),
+        [
+            ("6.8.1-phase5", "Phase 5", "§6.8.1.phase5"),
+            ("6.8.2-phase5", "Phase 5", "§6.8.2.phase5"),
+            ("6.8.5a", "Phase 4", "phase4_enrichment_control.type_i"),
+            ("6.8.5-missing", "Phase 4", "phase4_enrichment_control.type_i"),
+        ],
+    )
+    def test_a_phase_the_gate_demotes_is_carried_to_the_file_and_drafted(
+        self,
+        verdict_dir: Path,
+        tied: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        change: str,
+        phase: str,
+        key: str,
+    ) -> None:
+        """§10: "the Phase-5 arms of §6.8.1 and §6.8.2 demote Phase 5 [...], and §6.8.5(a) does the
+        same for Phase 4"; a missing §6.8.5 verdict is read as a failed one (amendment 2026-09-25,
+        sixth entry). Lock-in proceeds, K is staged, the file carries the gate's phase demotion, and
+        the drafts state it in the failing control's entry, which passes the log's two gates. Mirror:
+        ``test_the_file_carries_the_gates_four_fields_tied_to_r_and_the_record`` (§6.8.3's row, no
+        phase)."""
+        from gcpsig.audit import amendments as amendments_gate
+        from gcpsig.audit import measurement_cascade
+        from gcpsig.controls.runners.aggregator import (
+            PHASE4_ENRICHMENT_CONTROL_ID,
+            aggregate_verdicts,
+        )
+        from gcpsig.controls.runners.null_stream import (
+            PSEUDORANDOM_CONTROL_ID,
+            SHUFFLED_EVENT_CONTROL_ID,
+        )
+        from gcpsig.supervised.lock_in_demotions import read_lock_in_demotions
+        from tests.controls.runners import null_records
+        from tests.supervised.test_demotion_drafts import _locked_prereg
+
+        stand_in_unbuilt_producers(monkeypatch)
+        if change == "6.8.1-phase5":
+            failing = null_records.envelope(PSEUDORANDOM_CONTROL_ID, excess={"p5_period_p": 12})
+            _rewrite_tied(verdict_dir / "pseudorandom.json", failing)
+        elif change == "6.8.2-phase5":
+            failing = null_records.envelope(
+                SHUFFLED_EVENT_CONTROL_ID,
+                echo=null_records.SHUFFLED_ECHO,
+                excess={"p5_period_p": 12},
+            )
+            _rewrite_tied(verdict_dir / "shuffled_event.json", failing)
+        elif change == "6.8.5a":
+            failing = _aggregator_suite._envelope(
+                PHASE4_ENRICHMENT_CONTROL_ID,
+                _aggregator_suite._phase4_enrichment_result(type_i_passed=False),
+            )
+            _rewrite_tied(verdict_dir / "phase4_enrichment_control.json", failing)
+        else:
+            (verdict_dir / "phase4_enrichment_control.json").unlink()
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 0
+        registered, record = out / "registered.yaml", out / "calibration_lock_record.yaml"
+        gate = aggregate_verdicts(verdict_dir, registered, registration=tied, lock_record=record)
+        assert gate.lock_in_permitted and gate.demoted_phases == {phase: (key,)}
+        read = read_lock_in_demotions(
+            driver.default_demotions_path(verdict_dir), registration=tied, lock_record=record
+        )
+        assert dict(read.demoted_phases) == gate.demoted_phases
+        assert {p: list(r) for p, r in read.demoted_phase_reasons.items()} == {
+            p: list(r) for p, r in gate.demoted_phase_reasons.items()
+        }
+        drafts = TestTheDrafts._drafts(verdict_dir)
+        entries = amendments_gate.load_entries(drafts)
+        (entry,) = [e for e in entries if f"`{key}`" in e.heading]
+        assert entry.heading.endswith(f"and {phase} is demoted")
+        assert f"**Phase demoted:** {phase}, to exploratory supplementary analysis" in entry.body
+        assert ("Phases 3 and 5" in entry.body) is (phase == "Phase 4")
+        assert "whether the failure also demotes a phase" not in drafts.read_text()
+        others = [e for e in entries if e is not entry]
+        assert all("**Phase demoted:** none." in e.body for e in others)
+        assert amendments_gate.check_all(drafts, _locked_prereg(tmp_path, "2026-01-01")) == []
+        assert measurement_cascade.check_all(drafts) == []
 
     def test_a_battery_verdict_keeping_a_demoted_6_9_9_refuses_k(
         self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

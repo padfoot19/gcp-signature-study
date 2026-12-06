@@ -23,7 +23,9 @@ reported beside it:
 3. the §12.1 ledger (:func:`gcpsig.supervised.ledger.assemble_ledger`), every entry listed with why
    it was not run where it was not, with an entry for each primary battery test the lock-in gate
    demoted at K, and those tests, with the gate's keys and reasons
-   (:func:`battery_test_demotions_report`);
+   (:func:`battery_test_demotions_report`); and the phases the gate demoted at K, with its keys,
+   its reasons and what §10 then reports of each (:func:`phase_demotions_report`), which add no
+   ledger entry (§10: "its tests are not ledger entries");
 4. §8's arms in one counted table across Phases 3, 4 and 5 (:func:`arms_table`): the Phase-3
    record's out-of-bound, error-list and strata rows, §6.1's 23 combinations beside the headline
    (the depth and kernel arms and the other windows), Test D's twelve perturbations under each
@@ -226,8 +228,11 @@ from gcpsig.supervised.level_locus import (
 )
 from gcpsig.supervised.lock_in_demotions import (
     BATTERY_PRIMARY_TESTS,
+    DEMOTABLE_PHASES,
+    PHASE_4,
     LockInRecord,
     battery_demotions_problem,
+    phase_demotions_problem,
 )
 from gcpsig.supervised.outcome import (
     ATTRIBUTED_STANDING_RULE,
@@ -277,10 +282,11 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: file, added (``battery_test_demotions``), each also a §12.1 ledger entry. 5 since the same day:
 #: an outcome §7.7's rules 1 to 3 attribute is given its standing (fork B, the owner's decision of
 #: 2026-12-06): ``battery_attribution.attributed_standing`` added, its ``outcome_standing`` set for
-#: rules 1 to 4, and ``outcome_standing_not_read`` removed. Nothing reads the
-#: report's version: the report is the run's last output, written once and read back whole
-#: (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 5
+#: rules 1 to 4, and ``outcome_standing_not_read`` removed. 6 since the same day: the phases the
+#: lock-in gate demoted at K, read from K's demotions file (form 3), added (``phase_demotions``).
+#: Nothing reads the report's version: the report is the run's last output, written once and read
+#: back whole (:func:`write_outcome_report`).
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 6
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -2912,6 +2918,43 @@ def battery_test_demotions_report(lock_in: LockInRecord) -> dict[str, Any]:
     }
 
 
+#: What §10 reports of a phase the lock-in gate demoted, in its words: its first bullet for both,
+#: and for Phase 4 its bullet "Phase 4's null fails calibration" too (amendment 2026-11-28, seventh
+#: entry).
+PHASE_DEMOTION_REPORTING: Final[str] = (
+    "exploratory supplementary analysis: reported descriptively rather than inferentially, in its "
+    "own tables, with the failure stated beside it; its tests are not ledger entries (§10)"
+)
+PHASE_4_DEMOTION_REPORTING: Final[str] = (
+    "Phase 4's p-values are reported with an explicit calibration caveat and are descriptive only, "
+    "Outcome 5 is reported descriptively, and lock-in proceeds for Phases 3 and 5 (§10, 'Phase 4's "
+    "null fails calibration')"
+)
+
+
+def phase_demotions_report(lock_in: LockInRecord) -> dict[str, Any]:
+    """Return the phases the lock-in gate demoted at K, as K's demotions file has them.
+
+    Each by name (``"Phase 4"``, ``"Phase 5"``), with the gate keys that demoted it, the gate's
+    reason for each (§10: "with the failure stated beside it"), and what §10 then reports of it
+    (:data:`PHASE_DEMOTION_REPORTING`; for Phase 4, :data:`PHASE_4_DEMOTION_REPORTING` too). A
+    phase is demoted where its own Type-I calibration failed: Phase 5 by §6.8.1's or §6.8.2's
+    Phase-5 arm, Phase 4 by §6.8.5(a) (§10's first bullet). Each key demotes its row's outcomes
+    as well, which the outcome's standing reads; the phase's tests are not ledger entries, so it
+    adds none (:func:`gcpsig.supervised.ledger.assemble_ledger`). Empty where none is demoted.
+    """
+    return {
+        phase: {
+            "demoted_by": list(lock_in.demoted_phases[phase]),
+            "reasons": list(lock_in.demoted_phase_reasons[phase]),
+            "reported_as": PHASE_DEMOTION_REPORTING,
+            **({"caveat": PHASE_4_DEMOTION_REPORTING} if phase == PHASE_4 else {}),
+        }
+        for phase in DEMOTABLE_PHASES
+        if phase in lock_in.demoted_phases
+    }
+
+
 # --------------------------------------------------------------------- the readings reported
 
 
@@ -4090,9 +4133,10 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     """Read every input, audit it, and return the §7.4 outcome report.
 
     The order: the registered values' R, and K's battery-test demotions against its surviving tests
-    (:func:`lock_in_test_failures`); the inputs' commits and their tie to R
-    (:func:`commit_failures`); the Phase-1 hold at that commit; Phases 3 and 5 against K's
-    registered values; Phase 4's two verdicts by their own readers, and §8's Phase-4 arms' verdicts
+    (:func:`lock_in_test_failures`) and its phase demotions of their form
+    (:func:`~gcpsig.supervised.lock_in_demotions.phase_demotions_problem`); the inputs' commits
+    and their tie to R (:func:`commit_failures`); the Phase-1 hold at that commit; Phases 3 and 5
+    against K's registered values; Phase 4's two verdicts by their own readers, and §8's Phase-4 arms' verdicts
     and refusal records tied to the first (:func:`phase4_arm_failures`,
     :func:`phase4_arm_refusal_failures`); Phase 5's period events against Phase 3's; the
     supplementaries' and the battery's records where given, each tied to Phases 3 and 5
@@ -4123,6 +4167,13 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     disagree = lock_in_test_failures(
         inputs.lock_in, surviving_tests=inputs.registered.battery.surviving_tests
     )
+    phases = phase_demotions_problem(
+        inputs.lock_in.demoted_phases,
+        inputs.lock_in.demoted_phase_reasons,
+        inputs.lock_in.demoted_by,
+    )
+    if phases is not None:
+        disagree.append(f"the gate's phase demotions are not of their form: {phases}")
     if disagree:
         raise OutcomeInputError("lock_in", disagree)
     tied = commit_failures(inputs)
@@ -4230,6 +4281,8 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         ),
         # §10: the primary battery tests the lock-in gate demoted at K, naming its keys.
         "battery_test_demotions": battery_test_demotions_report(inputs.lock_in),
+        # §10: the phases the lock-in gate demoted at K, with the failure stated beside each.
+        "phase_demotions": phase_demotions_report(inputs.lock_in),
         "outcome_13_reading": outcome_13,
         "phase1": _plain(asdict(phase1)),
         "phase3": {

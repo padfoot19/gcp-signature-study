@@ -264,6 +264,9 @@ class Gate:
     demoted_test_reasons: Mapping[str, tuple[str, ...]] = field(
         default_factory=lambda: _k_demotions(_K_SURVIVING)[1]
     )
+    #: The phases the gate demoted (form 3 of K's file): none by default.
+    demoted_phases: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    demoted_phase_reasons: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def reachable_outcomes(self) -> dict[int, bool]:
@@ -3414,15 +3417,17 @@ class TestThePhase4Arms:
         where the report's shape changes), then to 4, when K's battery-test demotions added
         ``battery_test_demotions`` (the same brief), then to 5, when an attributed outcome's
         standing (fork B) added ``battery_attribution.attributed_standing`` and removed
-        ``outcome_standing_not_read``. Oracle: the decision's number, read from the
-        file the driver writes, beside the keys that changed. A pin by design: moving the version
-        is a decision of its own, and this names the one that set it."""
+        ``outcome_standing_not_read``, then to 6, when the phases the gate demoted at K added
+        ``phase_demotions`` (K's demotions file, form 3). Oracle: the decision's number, read from
+        the file the driver writes, beside the keys that changed. A pin by design: moving the
+        version is a decision of its own, and this names the one that set it."""
         _phase4_arms(world, "out_of_bound_excluded")
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 5
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 6
         assert "battery_attribution" in written and "battery_test_demotions" in written
+        assert written["phase_demotions"] == {}
         assert {"refused", "phase4_rows", "phase4_rules"} <= set(written["arms"])
         assert isinstance(written["arms"]["not_run"]["phase4"], dict)
 
@@ -4483,7 +4488,7 @@ class TestTheBatteryAttribution:
         world.battery.write_bytes(good)
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 5
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION
         assert written["inputs"]["battery"]["sha256"] == hashlib.sha256(good).hexdigest()
         battery = written["battery_attribution"]
         assert (battery["status"], battery["attribution"]["outcome"]) == ("applied", 10)
@@ -4936,3 +4941,81 @@ class TestKsBatteryTestDemotions:
         with pytest.raises(mso.OutcomeInputError) as refused:
             mso.compose_outcome_report(world.inputs(gate=gate))
         assert refused.value.source == "lock_in"
+
+
+class TestKsPhaseDemotions:
+    """The phases the lock-in gate demoted at K, read from K's demotions file (form 3,
+    ``LockInVerdict.demoted_phases``): §10's first bullet, "A demoted phase is reported
+    descriptively rather than inferentially, in its own tables, with the failure stated beside
+    it; its tests are not ledger entries", and for Phase 4 its bullet on Phase 4's null. Oracles:
+    the file as written here by hand, and §10's words. Through ``scripts/study1_outcome.py``'s main
+    (the file) and ``compose_outcome_report`` (an object the writer refuses)."""
+
+    P5 = "§6.8.1.phase5"
+    P4 = "phase4_enrichment_control.type_i"
+
+    def _demote(self, world: World, phase: str, key: str, outcomes: tuple[int, ...]) -> Gate:
+        gate = Gate(
+            demoted=dict.fromkeys(outcomes, (key,)),
+            demoted_phases={phase: (key,)},
+            demoted_phase_reasons={phase: (f"{key} failed",)},
+        )
+        world.write_gate(gate)
+        return gate
+
+    @pytest.mark.parametrize(
+        ("phase", "key", "outcomes"),
+        [("Phase 5", P5, (1, 4, 6, 8)), ("Phase 4", P4, (1, 4, 5, 13))],
+        ids=["phase-5", "phase-4"],
+    )
+    def test_the_report_states_the_phase_with_the_failure_beside_it(
+        self, world: World, phase: str, key: str, outcomes: tuple[int, ...]
+    ) -> None:
+        unphased = Gate(demoted=dict.fromkeys(outcomes, (key,)))
+        ledger = mso.compose_outcome_report(world.inputs(gate=unphased))["ledger"]
+        self._demote(world, phase, key, outcomes)
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        stated = written["phase_demotions"]
+        assert list(stated) == [phase]
+        assert stated[phase]["demoted_by"] == [key]
+        assert stated[phase]["reasons"] == [f"{key} failed"]
+        assert stated[phase]["reported_as"] == mso.PHASE_DEMOTION_REPORTING
+        assert ("caveat" in stated[phase]) is (phase == "Phase 4")
+        # Its tests are not ledger entries, so the phase adds none: the ledger is the one its row's
+        # outcome demotions alone give.
+        assert written["ledger"] == json.loads(json.dumps(ledger))
+
+    def test_none_demoted_reports_none(self, world: World) -> None:
+        """Mirror: the default K demotes no phase."""
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["phase_demotions"] == {}
+
+    @pytest.mark.parametrize(
+        ("phases", "reasons"),
+        [
+            ({"Phase 5": ("§6.8.1.phase5",)}, {"Phase 5": ("r",)}),
+            ({"Phase 3": ("x",)}, {"Phase 3": ("r",)}),
+            ({"Phase 5": ("x",)}, {}),
+        ],
+        ids=["a-key-demoting-no-outcome", "phase-3", "no-reasons"],
+    )
+    def test_a_record_not_of_the_form_is_refused(
+        self,
+        world: World,
+        phases: dict[str, tuple[str, ...]],
+        reasons: dict[str, tuple[str, ...]],
+    ) -> None:
+        """The gate never writes one, and the file's reader refuses it, so it is given here as the
+        object. Mirror: ``test_none_demoted_reports_none``."""
+        gate = Gate(demoted={6: ("x",)}, demoted_phases=phases, demoted_phase_reasons=reasons)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs(gate=gate))
+        assert refused.value.source == "lock_in"
+        # The same gate with its phase of the form composes.
+        good = Gate(
+            demoted={6: ("x",)},
+            demoted_phases={"Phase 5": ("x",)},
+            demoted_phase_reasons={"Phase 5": ("x failed",)},
+        )
+        assert mso.compose_outcome_report(world.inputs(gate=good))["phase_demotions"]

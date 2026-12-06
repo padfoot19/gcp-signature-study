@@ -314,7 +314,7 @@ from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.registered import load_registered
 from gcpsig.supervised.level_locus import LEVEL_SHARE_LOCK_MIN_RATE, level_share_region_rate
-from gcpsig.supervised.lock_in_demotions import BATTERY_PRIMARY_TESTS
+from gcpsig.supervised.lock_in_demotions import BATTERY_PRIMARY_TESTS, PHASE_4, PHASE_5
 from gcpsig.supervised.test_c import N_INNER_FOLDS, N_OUTER_FOLDS
 
 #: The five control ids below are literals; each producer module is authoritative and a test pins
@@ -981,6 +981,21 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # shift group (whole days; whole weeks since 2026-10-10), with no block length to calibrate.
 }
 
+#: The rows of §10's map that demote a phase as well as their outcomes, by gate key, and the phase
+#: each demotes: "A row demotes a phase only where the failed control is that phase's own Type-I
+#: calibration: the Phase-5 arms of §6.8.1 and §6.8.2 demote Phase 5 to exploratory supplementary
+#: analysis, and §6.8.5(a) does the same for Phase 4" (§10's first bullet; amendment 2026-11-28,
+#: seventh entry). The phase goes with its row, so a row that fires on a verdict missing or not
+#: recorded demotes the phase as it demotes the row's outcomes: a missing verdict never scores
+#: better than a failed one (amendment 2026-09-25, sixth entry). Every other row demotes only its
+#: outcomes. Until 2026-12-06 the gate stated no phase demotion, and the drafts listed it as theirs
+#: to complete (:mod:`gcpsig.supervised.demotion_drafts`).
+PHASES_DEMOTED_BY: Final[dict[str, str]] = {
+    PSEUDORANDOM_CONTROL_ID + ".phase5": PHASE_5,
+    SHUFFLED_EVENT_CONTROL_ID + ".phase5": PHASE_5,
+    PHASE4_ENRICHMENT_CONTROL_ID + ".type_i": PHASE_4,
+}
+
 
 @dataclass(frozen=True)
 class LockInVerdict:
@@ -1076,6 +1091,17 @@ class LockInVerdict:
     demoted_tests: dict[str, tuple[str, ...]] = field(default_factory=dict)
     #: Each demoted test's reasons, one per key of :attr:`demoted_tests`, in its order.
     demoted_test_reasons: dict[str, list[str]] = field(default_factory=dict)
+    #: The phases §10 demotes to exploratory supplementary analysis at lock-in (``"Phase 4"``,
+    #: ``"Phase 5"``), each with the gate keys that demote it (:data:`PHASES_DEMOTED_BY`): Phase 5 by
+    #: §6.8.1's or §6.8.2's Phase-5 arm, Phase 4 by §6.8.5(a). A demoted phase "is reported
+    #: descriptively rather than inferentially, in its own tables, with the failure stated beside
+    #: it; its tests are not ledger entries" (§10). Each key also demotes its row's outcomes, so it
+    #: is in :attr:`demoted_by` too. K's demotions file carries it for the outcome report
+    #: (:mod:`gcpsig.supervised.lock_in_demotions`, form 3).
+    demoted_phases: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    #: Each demoted phase's reasons, one per key of :attr:`demoted_phases`, in its order: the
+    #: reason the gate gives that key's row.
+    demoted_phase_reasons: dict[str, list[str]] = field(default_factory=dict)
 
 
 def aggregate_verdicts(
@@ -1202,11 +1228,13 @@ def aggregate_verdicts(
     findings.extend(_prefix(blocking_failures, SEVERITY_BLOCKING))
 
     reachable, unreachable, demoted_by = _evaluate_outcome_reachability(verdicts)
+    demoted_phases, demoted_phase_reasons = _phase_demotions(verdicts)
     demoted_tests, demoted_test_reasons = _battery_test_demotions(verdicts)
     # registered.yaml's battery.surviving_tests is the battery's own reading of the same tests,
     # and K locks both: they must agree.
     findings.extend(_prefix(_battery_survivors_failures(verdicts, demoted_tests), SEVERITY_REFUSAL))
     findings.extend(_warning_entries_for_demoted_outcomes(unreachable))
+    findings.extend(_warning_entries_for_demoted_phases(demoted_phase_reasons))
     findings.extend(_warning_entries_for_demoted_tests(demoted_test_reasons))
     findings.extend(_warning_entries_for_owed_phase5_control(reachable))
     findings.extend(_warning_entries_for_outcome8_power_control(reachable, verdicts))
@@ -1238,6 +1266,8 @@ def aggregate_verdicts(
         registered_mismatches=registered_mismatches,
         demoted_tests=demoted_tests,
         demoted_test_reasons=demoted_test_reasons,
+        demoted_phases=demoted_phases,
+        demoted_phase_reasons=demoted_phase_reasons,
     )
 
 
@@ -2526,6 +2556,28 @@ def _evaluate_outcome_reachability(
     return reachable, unreachable, demoted_by
 
 
+def _phase_demotions(
+    verdicts: Mapping[str, dict[str, Any]],
+) -> tuple[dict[str, tuple[str, ...]], dict[str, list[str]]]:
+    """Return the phases §10 demotes at lock-in: each one's gate keys and their reasons.
+
+    A phase is demoted where a row of :data:`PHASES_DEMOTED_BY` fails, read from the same failing
+    gates the outcomes are (:func:`_collect_pass_through_failures`), so a phase's keys are always
+    among those its row's outcomes are demoted by. The result is :attr:`LockInVerdict.
+    demoted_phases` and :attr:`LockInVerdict.demoted_phase_reasons`, Phase 4 first, each phase's
+    keys in the gate's order.
+    """
+    failing = _collect_pass_through_failures(verdicts)
+    demoted: dict[str, tuple[str, ...]] = {}
+    reasons: dict[str, list[str]] = {}
+    for phase in (PHASE_4, PHASE_5):
+        keys = tuple(key for key in failing if PHASES_DEMOTED_BY.get(key) == phase)
+        if keys:
+            demoted[phase] = keys
+            reasons[phase] = [failing[key] for key in keys]
+    return demoted, reasons
+
+
 def _mask_family_validation_failure(envelope: Mapping[str, Any] | None) -> str | None:
     """Return why §6.9.9's validation does not clear §10, or ``None`` if it does.
 
@@ -3602,6 +3654,30 @@ def _warning_entries_for_demoted_outcomes(
         name = _OUTCOME_NAMES.get(outcome, "unknown")
         joined = "; ".join(reasons)
         entries.append(f"{SEVERITY_WARNING}: outcome {outcome} ({name}) demoted — {joined}")
+    return entries
+
+
+def _warning_entries_for_demoted_phases(reasons: Mapping[str, list[str]]) -> list[str]:
+    """One ``WARNING:`` line per phase §10 demotes, with what it then means.
+
+    §10's first bullet for both; for Phase 4, its bullet "Phase 4's null fails calibration" too.
+    """
+    entries: list[str] = []
+    for phase in [p for p in (PHASE_4, PHASE_5) if p in reasons]:
+        consequence = (
+            "reported descriptively rather than inferentially, in its own tables, with the "
+            "failure stated beside it, and its tests are not ledger entries (§10)"
+        )
+        if phase == PHASE_4:
+            consequence += (
+                "; its p-values are reported with an explicit calibration caveat and are "
+                "descriptive only, and lock-in proceeds for Phases 3 and 5 (§10, 'Phase 4's null "
+                "fails calibration')"
+            )
+        entries.append(
+            f"{SEVERITY_WARNING}: {phase} demoted to exploratory supplementary analysis — "
+            f"{'; '.join(reasons[phase])}; {consequence}"
+        )
     return entries
 
 
