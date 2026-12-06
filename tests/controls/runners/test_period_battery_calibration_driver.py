@@ -375,7 +375,10 @@ class TestTheLevelsAtTheCallSite:
 
         def population(*a: Any, **kw: Any) -> Any:
             verdict = f"a{kw['alpha']}e{kw['min_events']}g{kw['min_eggs']}"
-            return SimpleNamespace(verdict=verdict, contributing_eggs=())
+            # No slope, so no residual (§7.7's, amendment 2026-12-06, fifth entry).
+            return SimpleNamespace(
+                verdict=verdict, contributing_eggs=(), slope=None, residual=None, radius_km=100.0
+            )
 
         def timing(*a: Any, **kw: Any) -> Any:
             return SimpleNamespace(joint_p=0.03, rejected=True)

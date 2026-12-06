@@ -836,7 +836,10 @@ class TestTheLevelsAtTheCallSite:
 
         def population(*a: Any, **kw: Any) -> Any:
             verdict = f"a{kw.get('alpha', 0.05)}e{kw['min_events']}g{kw['min_eggs']}"
-            return SimpleNamespace(verdict=verdict, slope=None, contributing_eggs=())
+            # No slope, so no residual (§7.7's, amendment 2026-12-06, fifth entry).
+            return SimpleNamespace(
+                verdict=verdict, slope=None, contributing_eggs=(), residual=None, radius_km=100.0
+            )
 
         monkeypatch.setattr(bc, "N_BOOT", 50)
         monkeypatch.setattr(be, "run_stratified_test", stratified)
