@@ -2933,7 +2933,35 @@ def _rezoned(arm: dict[str, Any], *, joint: object = None, **reading: Any) -> No
 _PHASE5_ACCEPTED: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_statistic_of_one": lambda d: _rezoned(d["primary"], statistic=1.0),
     "an_interval_read_above_zero": lambda d: _rezoned(d["primary"], p=0.5, interval=[1.0, 2.0]),
+    # The mirrors of the amendment of 2026-12-06 (sixth entry): an arm refused at a window, eggs
+    # left out of a window and of a tile, and a window with no D², each as the driver writes it.
+    "an_arm_refused_at_a_window": lambda d: _refused_5(d),
+    "eggs_left_out": lambda d: (
+        d["primary"]["central"]["eggs_left_out"]["event"].__setitem__(0, 2),
+        d["primary"]["period_eggs_left_out"].update(tiles=1, eggs=3),
+    ),
+    "a_window_with_no_d2": lambda d: d["primary"]["central"]["second_moment"].update(
+        event_windows_left_out=1
+    ),
 }
+
+_OOB = "out_of_bound_excluded"
+#: An out-of-bound arm refused at a window, as :meth:`gcpsig.network.phase5_run.
+#: Phase5ArmRefusedError.record` keeps it.
+_REFUSAL_5: dict[str, Any] = {
+    "reason": "the out_of_bound_excluded arm leaves event 12's window with 1 Phase-5 egg(s)",
+    "unit": "window",
+    "start": "2005-03-01T01:00:00+00:00",
+    "what": "event 12's window",
+    "eggs": [4],
+    "left_out": [1, 2, 3],
+}
+
+
+def _refused_5(d: dict[str, Any], **change: Any) -> None:
+    """The out-of-bound arm refused at a window in place of its run, the refusal changed."""
+    d["arms"].pop(_OOB)
+    d["refused"][_OOB] = {**_REFUSAL_5, **change}
 
 
 #: One change each to the Phase-5 record, every one a single audit's.
@@ -3008,6 +3036,28 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     ),
     "the_zone_mmd2_as_a_bool": lambda d: _rezoned(d["primary"], statistic=1.0, joint=True),
     "an_interval_end_as_a_bool": lambda d: _rezoned(d["primary"], p=0.5, interval=[True, 2.0]),
+    # The amendment of 2026-12-06 (sixth entry): D²'s windows left out, the eggs left out, and an
+    # arm refused, each malformed in one place.
+    "d2_windows_left_out_leaving_one": lambda d: d["primary"]["central"]["second_moment"].update(
+        event_windows_left_out=d["primary"]["central"]["n_events"] - 1
+    ),
+    "d2_windows_left_out_a_bool": lambda d: d["arms"][_OOB]["central"]["second_moment"].update(
+        baseline_windows_left_out=True
+    ),
+    "eggs_left_out_one_window_short": lambda d: d["primary"]["central"]["eggs_left_out"][
+        "event"
+    ].pop(),
+    "eggs_left_out_negative": lambda d: d["arms"][_OOB]["central"]["eggs_left_out"][
+        "baseline"
+    ].__setitem__(0, -1),
+    "period_eggs_left_out_on_no_tile": lambda d: d["arms"]["error_list"][
+        "period_eggs_left_out"
+    ].update(eggs=2),
+    "no_refused_block": lambda d: d.pop("refused"),
+    "an_arm_run_and_refused": lambda d: d["refused"].update({_OOB: dict(_REFUSAL_5)}),
+    "a_refusal_left_with_two_eggs": lambda d: _refused_5(d, eggs=[3, 4], left_out=[1, 2]),
+    "a_refusal_leaving_nothing_out": lambda d: _refused_5(d, left_out=[]),
+    "a_refusal_of_another_unit": lambda d: _refused_5(d, unit="day"),
 }
 
 
@@ -3065,6 +3115,31 @@ class TestThePhase5Guards:
         world.edit("phase5", _PHASE5_ONE_CHANGE[name])
         assert script.main(world.argv()) == 1
         assert not (world.out / mso.OUTCOME_REPORT_FILE).exists()
+
+    def test_an_arm_refused_at_a_window_is_listed_refused(self, world: World) -> None:
+        """§8 (amendment 2026-12-06, sixth entry): the run is listed refused, not 'not run', with
+        the window it met, and has no row. Mirror: the unchanged record's arm has its row."""
+        rows = mso.compose_outcome_report(world.inputs())["arms"]["rows"]
+        assert any(r["arm"] == _OOB and r["test"] == "Phase 5 joint" for r in rows)
+        world.edit("phase5", _refused_5)
+        arms = mso.compose_outcome_report(world.inputs())["arms"]
+        assert arms["refused"]["phase5"] == {_OOB: _REFUSAL_5}
+        assert _OOB not in arms["not_run"]["phase5"]
+        assert not any(r["arm"] == _OOB and r["test"] == "Phase 5 joint" for r in arms["rows"])
+
+    def test_the_eggs_and_d2_windows_left_out_are_reported_arm_by_arm(self, world: World) -> None:
+        """§6.7: the number left out is reported, for every arm. Mirror: the unchanged record
+        reports none."""
+        phase5 = mso.compose_outcome_report(world.inputs())["phase5"]
+        assert set(phase5["eggs_left_out"]) == {"primary", _OOB, "error_list"}
+        assert phase5["eggs_left_out"]["primary"]["event_total"] == 0
+        world.edit("phase5", _PHASE5_ACCEPTED["eggs_left_out"])
+        world.edit("phase5", _PHASE5_ACCEPTED["a_window_with_no_d2"])
+        phase5 = mso.compose_outcome_report(world.inputs())["phase5"]
+        primary = phase5["eggs_left_out"]["primary"]
+        assert primary["event_windows"][0] == 2 and primary["event_total"] == 2
+        assert primary["period_tiles_with_any"] == 1 and primary["period_total"] == 3
+        assert phase5["d2_pairs_left_out"]["primary"]["event_windows_without_d2"] == 1
 
     def test_period_events_not_phase_3_s_are_refused(self, world: World) -> None:
         world.edit("phase5", lambda d: d.update(period_events=d["period_events"][:-1]))

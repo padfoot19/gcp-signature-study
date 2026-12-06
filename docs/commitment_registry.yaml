@@ -8829,6 +8829,77 @@ commitments:
       against a second implementation of the same test — self-consistency, not conformance.
       Pinned now by TestJointKernelAssignment against an oracle rebuilt from the public path.
 
+  - id: s1-phase5-zero-variance-egg
+    study: 1
+    source: >
+      docs/pre_registration.md §6.7 item 1 (M_b) and the D² paragraph, and §8 (the paragraph after
+      "Each is re-run as the headline reads it"), as amended by docs/amendments.md 2026-12-06
+      (sixth entry); the owner's option (b), the primary included
+    statement: >
+      An egg whose series in a window has zero variance (no measured second, or every measured
+      second at the expectation) is not one of the window's Phase-5 eggs: it is left out of M_b
+      and of D² for that window, in every reading, and the number left out is reported. A window
+      or tile left with fewer than two eggs has no M_b. An egg with fewer than two measured
+      seconds has no valued D² pair; a window or tile where no pair has a value has no D², is
+      left out of D²'s event-versus-baseline contrast, and the number left out is reported. In
+      §8's arms the departure from the matched egg set is declared as the error-list arm's is,
+      and a window or tile the removal leaves with fewer than two eggs refuses the arm's Phase-5
+      run, which is listed refused, not "not run".
+    status: implemented
+    symbols:
+      - gcpsig.network.phase5.phase5_eggs
+      - gcpsig.network.phase5.zero_variance_eggs
+      - gcpsig.network.phase5.Phase5WindowLeftShortError
+      - gcpsig.network.phase5.SecondMomentTest
+      - gcpsig.network.phase5_run.Phase5ArmRefusedError
+      - gcpsig.network.phase5_run.REFUSAL_FIELDS
+      - gcpsig.network.phase5_run.read_arm
+      - gcpsig.supervised.main_set_outcome.phase5_arms_failures
+      - gcpsig.supervised.main_set_outcome.eggs_left_out_failures
+      - gcpsig.supervised.main_set_outcome.EggsLeftOut
+    exercised_by:
+      - tests/network/test_phase5_zero_variance.py
+      - tests/network/test_phase5.py
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/network/phase5_run.py
+      - src/gcpsig/supervised/main_set_outcome.py
+    note: >
+      BUILT 2026-12-06, WIRED, NOT RUN (branch s1-composer-f-p5; amendment 2026-12-06, sixth
+      entry). network.phase5.phase5_eggs leaves out a window's zero-variance eggs
+      (zero_variance_eggs: correlation_matrix's own test, on the same rows, so a kept window never
+      meets its refusal) and raises Phase5WindowLeftShortError where fewer than two remain. It is
+      read by registered_triple and standardised_triple (whose null is drawn on the kept eggs, so
+      an egg left out of M_b is not drawn either), so every reading takes it: the central run
+      (_summarise_window, M_b and D² both), the period tiles (period.tile_triple), and the
+      calibrations that read those two. A window with nothing left out is returned itself, so
+      every earlier reading is unchanged to the bit. D²: _second_moment no longer refuses an egg
+      with fewer than two measured seconds (its pairs have no value) and returns None for a
+      window with no valued pair; run_phase5 leaves such windows out of D²'s contrast and counts
+      them (SecondMomentTest.event_windows_left_out / baseline_windows_left_out).
+      _second_moment_offdiag, which returns a number to the calibrations, still refuses one.
+      Reported: each central window's eggs left out (Phase5Result.event_eggs_left_out /
+      baseline_eggs_left_out; the record's central.eggs_left_out), and the period reading's tiles
+      and eggs (read_arm counts each tile it builds; period_eggs_left_out). Declared: the recorded
+      baselines_off_event_set counts each window's Phase-5 eggs, so the out-of-bound arm's
+      departures are counted there as the error-list arm's are, beside arm_shortfall_reason; the
+      shortfall guard still reads the active eggs, the match's, so the primary needs no
+      declaration for an egg left out. Refused: read_arm turns a window or tile an arm leaves
+      short into Phase5ArmRefusedError (unit, start, what, eggs, left_out), which
+      run_phase5_on_archive records as the arm refused (Phase5Run.refusals; the record's
+      "refused", beside "not_run"). The outcome composer reads them: each arm run, not run or
+      refused once (phase5_arms_failures), every count in its form (eggs_left_out_failures; D²'s
+      window counts in _exploratory_values), and reports arms.refused.phase5, phase5.eggs_left_out
+      and the D² windows without a value (schema 11). Tested through run_phase5_on_archive on a
+      written archive (an egg with every trial out of bound left out and its departure counted;
+      a window left with one egg refusing the arm, listed refused) and through read_arm with one
+      window altered by hand (a primary egg with one second at exactly 100; a tile left with one
+      egg; a window with no valued D² pair), each with its mirror. NOT SETTLED (for the owner):
+      the primary analysis meeting a window or tile with fewer than two Phase-5 eggs raises
+      (Phase5WindowLeftShortError): §6.7 gives the window no M_b and states no rule for the run;
+      and D²'s contrast left with fewer than two windows a side raises (ValueError). The §7.8-A1
+      lagged correlation (network.lagged) builds its own lag-augmented matrices and is not changed.
+
   - id: s1-phase5-exact-active-set-baseline
     study: 1
     source: >

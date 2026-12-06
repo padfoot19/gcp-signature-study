@@ -662,6 +662,8 @@ def phase5_exploratory_blocks(central: Phase5Result) -> dict[str, Any]:
             "baseline_mean": float(moment.baseline_mean),
             "event_pairs_left_out": [int(n) for n in moment.event_pairs_left_out],
             "baseline_pairs_left_out": [int(n) for n in moment.baseline_pairs_left_out],
+            "event_windows_left_out": int(moment.event_windows_left_out),
+            "baseline_windows_left_out": int(moment.baseline_windows_left_out),
         },
         "diagnostics": {
             "event_inverse_participation": float(diagnostics.event_inverse_participation),

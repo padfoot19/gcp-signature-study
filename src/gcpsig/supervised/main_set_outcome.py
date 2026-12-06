@@ -229,7 +229,9 @@ from gcpsig.network.lagged import (
     ShadowComparison,
     SummaryComparison,
 )
+from gcpsig.network.phase5_run import ARMS as PHASE5_ARMS
 from gcpsig.network.phase5_run import INTERVAL_P, Phase5Config
+from gcpsig.network.phase5_run import REFUSAL_FIELDS as PHASE5_REFUSAL_FIELDS
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, SUBPATH_TAU_ROBUSTNESS
 from gcpsig.paths.signature import LOCKED_DEPTHS
 from gcpsig.registered import RegisteredValues
@@ -333,10 +335,15 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: outcome engages the battery and no battery record is given. 10 since the same day (the owner's
 #: decision, docs/preregistration_design_notes.md 2026-12-06 fourth entry, item 1): §6.6's
 #: day-of-year diagnostic, Phase 1's own step, reported beside §6.6 (``day_of_year``, with
-#: ``inputs.day_of_year`` where its record is given), or reported not run.
+#: ``inputs.day_of_year`` where its record is given), or reported not run. 11 since the same day
+#: (amendment 2026-12-06, sixth entry): Phase 5's arms §8 refused at a window or tile are listed
+#: (``arms.refused.phase5``); each Phase-5 arm's eggs left out of its windows' matrices are reported
+#: (``phase5.eggs_left_out``), and D²'s windows left out of its contrast
+#: (``event_windows_without_d2`` and ``baseline_windows_without_d2`` in each arm's
+#: ``phase5.d2_pairs_left_out``).
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 10
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 11
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -1599,6 +1606,12 @@ class Phase5RecordReading:
     #: Each central block's per-window counts of D² pairs left out, by arm (``"primary"`` or the
     #: arm's name); empty when the record carries no D² block.
     d2_pairs_left_out: dict[str, D2PairsLeftOut]
+    #: Each arm's eggs left out of its windows' matrices, by arm (``"primary"`` or the arm's name):
+    #: §6.7 reports the number left out (amendment 2026-12-06, sixth entry).
+    eggs_left_out: dict[str, EggsLeftOut] = field(default_factory=dict)
+    #: §8's arms the run refused, each with the window or tile it left with fewer than two eggs
+    #: (:meth:`gcpsig.network.phase5_run.Phase5ArmRefusedError.record`; the same entry).
+    arms_refused: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -1613,6 +1626,26 @@ class D2PairsLeftOut:
 
     event: tuple[int, ...]
     baseline: tuple[int, ...]
+    #: The event windows, and the baseline windows, with no valued pair, so no D², left out of
+    #: its contrast (amendment 2026-12-06, sixth entry).
+    event_windows: int = 0
+    baseline_windows: int = 0
+
+
+@dataclass(frozen=True)
+class EggsLeftOut:
+    """One arm's eggs left out of its windows' matrices, their series of zero variance (§6.7).
+
+    §6.7 (amendment 2026-12-06, sixth entry): such an egg "is left out of M_b and of D² for that
+    window, in every reading, and the number left out is reported". Per central window in the
+    record's window order, and for the period reading the tiles that left any out and the eggs left
+    out in all.
+    """
+
+    event: tuple[int, ...]
+    baseline: tuple[int, ...]
+    period_tiles: int
+    period_eggs: int
 
 
 #: The two exploratory blocks a Phase-5 central block carries, and each one's fields exactly
@@ -1626,8 +1659,16 @@ _SECOND_MOMENT_COUNTS: Final[dict[str, str]] = {
     "event_pairs_left_out": "n_events",
     "baseline_pairs_left_out": "n_baselines",
 }
-_SECOND_MOMENT_FIELDS: Final[frozenset[str]] = _SECOND_MOMENT_SCALARS | frozenset(
-    _SECOND_MOMENT_COUNTS
+#: D²'s windows with no valued pair, left out of its contrast: a count each, leaving the two a
+#: side its MMD² needs (amendment 2026-12-06, sixth entry).
+_SECOND_MOMENT_WINDOW_COUNTS: Final[dict[str, str]] = {
+    "event_windows_left_out": "n_events",
+    "baseline_windows_left_out": "n_baselines",
+}
+_SECOND_MOMENT_FIELDS: Final[frozenset[str]] = (
+    _SECOND_MOMENT_SCALARS
+    | frozenset(_SECOND_MOMENT_COUNTS)
+    | frozenset(_SECOND_MOMENT_WINDOW_COUNTS)
 )
 _DIAGNOSTICS_FIELDS: Final[frozenset[str]] = frozenset(
     {"event_inverse_participation", "baseline_inverse_participation"}
@@ -1697,6 +1738,13 @@ def _exploratory_values(where: str, central: Mapping[str, Any]) -> Phase5LedgerV
                 f"{where}.second_moment.{key} holds {len(counts)} windows, the block's {n_key} "
                 f"{central[n_key]!r}"
             )
+    for key, n_key in _SECOND_MOMENT_WINDOW_COUNTS.items():
+        n = moment[key]
+        if type(n) is not int or not 0 <= n <= central[n_key] - 2:
+            raise ValueError(
+                f"{where}.second_moment.{key} {n!r} is not a count of windows its contrast could "
+                f"leave out of {central[n_key]!r}"
+            )
     return values
 
 
@@ -1717,6 +1765,8 @@ def _d2_pairs_left_out(doc: Mapping[str, Any]) -> dict[str, D2PairsLeftOut]:
             out[name] = D2PairsLeftOut(
                 event=tuple(moment["event_pairs_left_out"]),
                 baseline=tuple(moment["baseline_pairs_left_out"]),
+                event_windows=moment["event_windows_left_out"],
+                baseline_windows=moment["baseline_windows_left_out"],
             )
     return out
 
@@ -1730,7 +1780,120 @@ def d2_pairs_left_out_report(counts: D2PairsLeftOut) -> dict[str, Any]:
         "baseline_total": sum(counts.baseline),
         "event_windows_with_any": sum(1 for n in counts.event if n > 0),
         "baseline_windows_with_any": sum(1 for n in counts.baseline if n > 0),
+        # The windows with no D², left out of its contrast (amendment 2026-12-06, sixth entry).
+        "event_windows_without_d2": counts.event_windows,
+        "baseline_windows_without_d2": counts.baseline_windows,
     }
+
+
+def _arm_blocks(doc: Mapping[str, Any]) -> dict[str, Any]:
+    """Every arm block of the Phase-5 record, by name: ``"primary"``, then each §8 arm run."""
+    blocks: dict[str, Any] = {"primary": doc.get("primary")}
+    arms = doc.get("arms")
+    if isinstance(arms, dict):
+        blocks.update({str(name): arm for name, arm in arms.items()})
+    return blocks
+
+
+def _counts(value: object, n: object, what: str) -> tuple[int, ...]:
+    # bool is an int subclass and JSON has no integer-valued float: a count is an int exactly.
+    if not isinstance(value, list) or any(type(k) is not int or k < 0 for k in value):
+        raise ValueError(f"{what} is not a list of non-negative counts")
+    if len(value) != n:
+        raise ValueError(f"{what} holds {len(value)} windows, not the block's {n!r}")
+    return tuple(value)
+
+
+def _eggs_left_out(arm: Mapping[str, Any]) -> EggsLeftOut:
+    """Read one arm block's eggs left out; raise ``ValueError`` naming what is wrong."""
+    central = arm["central"]
+    block = central["eggs_left_out"]
+    if not isinstance(block, dict) or set(block) != {"event", "baseline"}:
+        raise ValueError(
+            f"central.eggs_left_out is not its event and baseline counts: {block!r:.80}"
+        )
+    event = _counts(block["event"], central["n_events"], "central.eggs_left_out.event")
+    baseline = _counts(block["baseline"], central["n_baselines"], "central.eggs_left_out.baseline")
+    period = arm["period_eggs_left_out"]
+    if not isinstance(period, dict) or set(period) != {"tiles", "eggs"}:
+        raise ValueError(f"period_eggs_left_out is not its tiles and eggs: {period!r:.80}")
+    tiles, eggs = period["tiles"], period["eggs"]
+    if type(tiles) is not int or type(eggs) is not int or not 0 <= tiles <= eggs:
+        raise ValueError(f"period_eggs_left_out {period!r:.80} is not tiles within the eggs")
+    if (tiles == 0) != (eggs == 0):
+        raise ValueError(f"period_eggs_left_out {period!r:.80} has eggs without tiles")
+    return EggsLeftOut(event=event, baseline=baseline, period_tiles=tiles, period_eggs=eggs)
+
+
+def eggs_left_out_failures(doc: Mapping[str, Any]) -> list[str]:
+    """Return why the record's eggs left out, arm by arm, cannot be read; empty is a pass."""
+    failures: list[str] = []
+    for name, arm in _arm_blocks(doc).items():
+        try:
+            _eggs_left_out(arm)
+        except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
+            failures.append(
+                f"the Phase-5 {name} arm's eggs left out cannot be read: {unreadable!r}"
+            )
+    return failures
+
+
+def eggs_left_out_report(counts: EggsLeftOut) -> dict[str, Any]:
+    """Return what the report states of one arm's eggs left out: per window, and in sum."""
+    return {
+        "event_windows": list(counts.event),
+        "baseline_windows": list(counts.baseline),
+        "event_total": sum(counts.event),
+        "baseline_total": sum(counts.baseline),
+        "event_windows_with_any": sum(1 for n in counts.event if n > 0),
+        "baseline_windows_with_any": sum(1 for n in counts.baseline if n > 0),
+        "period_tiles_with_any": counts.period_tiles,
+        "period_total": counts.period_eggs,
+    }
+
+
+def _phase5_refusal(block: object) -> dict[str, Any]:
+    """Parse one arm's refusal as the Phase-5 record keeps it; raise ``ValueError`` if malformed.
+
+    A refusal is a window or tile §8 refused the arm at: one left with fewer than two eggs once
+    at least one was left out (amendment 2026-12-06, sixth entry).
+    """
+    if not isinstance(block, dict) or set(block) != PHASE5_REFUSAL_FIELDS:
+        raise ValueError(f"an arm's refusal is not {sorted(PHASE5_REFUSAL_FIELDS)}: {block!r:.80}")
+    if block["unit"] not in ("window", "tile"):
+        raise ValueError(f"an arm's refusal names no window or tile: {block['unit']!r}")
+    if not all(isinstance(block[k], str) and block[k].strip() for k in ("reason", "start", "what")):
+        raise ValueError(f"an arm's refusal is not stated: {block!r:.80}")
+    for key in ("eggs", "left_out"):
+        if not isinstance(block[key], list) or any(type(e) is not int for e in block[key]):
+            raise ValueError(f"an arm's refusal names its {key} by no egg ids: {block[key]!r:.80}")
+    if len(block["eggs"]) >= 2 or not block["left_out"]:
+        raise ValueError(
+            f"an arm's refusal names a window left with {len(block['eggs'])} eggs, "
+            f"{len(block['left_out'])} left out: not a window with no M_b"
+        )
+    return dict(block)
+
+
+def phase5_arms_failures(doc: Mapping[str, Any]) -> list[str]:
+    """Return why the record's §8 arms are not each run, not run or refused once; empty passes.
+
+    An arm is run (``arms``), not run for want of an archive (``not_run``), or refused at a window
+    or tile (``refused``, :func:`_phase5_refusal`; amendment 2026-12-06, sixth entry), once.
+    """
+    try:
+        refused = {str(arm): _phase5_refusal(why) for arm, why in doc["refused"].items()}
+        ran, not_run = set(doc["arms"]), set(doc["not_run"])
+    except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
+        return [f"the Phase-5 record's refused arms cannot be read: {unreadable!r}"]
+    kinds = (ran, not_run, set(refused))
+    unknown = sorted((ran | not_run | set(refused)) - set(PHASE5_ARMS))
+    if unknown or any(sum(arm in kind for kind in kinds) != 1 for arm in PHASE5_ARMS):
+        return [
+            f"§8's arms are not each run, not run or refused once in the Phase-5 record: ran "
+            f"{sorted(ran)}, not run {sorted(not_run)}, refused {sorted(refused)}"
+        ]
+    return []
 
 
 def phase5_exploratory(
@@ -1884,6 +2047,8 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
     failures.extend(_span_failures(doc, "the Phase-5 record"))
     failures.extend(_registry_failures(doc, "the Phase-5 run"))
     failures.extend(phase5_exploratory(doc)[2])
+    failures.extend(eggs_left_out_failures(doc))
+    failures.extend(phase5_arms_failures(doc))
     try:
         primary = doc["primary"]
         _zone_of_arm(primary)
@@ -1938,6 +2103,8 @@ def read_phase5_record(doc: Mapping[str, Any], *, config: Phase5Config) -> Phase
             ledger_values=ledger_values,
             arms_exploratory=arms_exploratory,
             d2_pairs_left_out=_d2_pairs_left_out(doc),
+            eggs_left_out={name: _eggs_left_out(arm) for name, arm in _arm_blocks(doc).items()},
+            arms_refused={str(arm): dict(why) for arm, why in doc["refused"].items()},
         )
     except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
         raise OutcomeInputError(
@@ -4594,6 +4761,9 @@ def arms_table(
             # §8's refusals in Phase 3: the window or tile each arm's removal left with no complete
             # sub-path, as the record keeps it (2026-12-06).
             "phase3": {arm: dict(why) for arm, why in sorted(phase3.arms_refused.items())},
+            # §8's refusals in Phase 5: the window or tile each arm left with fewer than two eggs
+            # (amendment 2026-12-06, sixth entry).
+            "phase5": {arm: dict(why) for arm, why in sorted(phase5.arms_refused.items())},
             "phase4": {
                 arm: {
                     "reason": refusal.reason,
@@ -5059,6 +5229,11 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                     },
                 }
             ),
+            # §6.7: each arm's eggs left out of its windows' matrices (amendment 2026-12-06,
+            # sixth entry).
+            "eggs_left_out": {
+                name: eggs_left_out_report(counts) for name, counts in phase5.eggs_left_out.items()
+            },
         },
         "outcome_8_reading": outcome_8_reading(reported, phase3, inputs.registered),
         "outcome_11_reading": outcome_11_reading(reported),

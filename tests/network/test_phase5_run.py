@@ -277,6 +277,8 @@ class TestTheRecord:
             "baseline_mean": float(d2.baseline_mean),
             "event_pairs_left_out": list(d2.event_pairs_left_out),
             "baseline_pairs_left_out": list(d2.baseline_pairs_left_out),
+            "event_windows_left_out": d2.event_windows_left_out,
+            "baseline_windows_left_out": d2.baseline_windows_left_out,
         }
         # §6.7's per-window count (amendment 2026-12-04, third entry): one a window, as counted.
         central = doc["primary"]["central"]
@@ -288,6 +290,7 @@ class TestTheRecord:
             "baseline_inverse_participation": float(ipr.baseline_inverse_participation),
         }
         assert doc["not_run"] == {"error_list": result.refused_arms["error_list"]}
+        assert doc["refused"] == {}
         assert doc["events"] == list(range(1, 15)) and doc["unmatched"] == []
         assert doc["provenance"]["config"]["exploratory_reason"] == REASON
         assert doc["provenance"]["streams"] == {"matching": 6_901, "run": 6_902}

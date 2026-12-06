@@ -11,7 +11,11 @@ file of the same form under a scratch path, holding the pre-registration's provi
 loader validates it as it validates K's (:func:`gcpsig.registered.load_registered`). One step: plan and match Phase 5's contrast (exact active-egg sets preferred, its own
 stream), build the period rule's blocks through the one helper Phase 3's driver calls
 (:func:`gcpsig.supervised.phase3.period.headline_period_blocks`), read both rules on the primary and
-§8's arms, zone the carrying reading (§7.4), and write the record under its provenance.
+§8's arms, zone the carrying reading (§7.4), and write the record under its provenance. An arm
+§8 refuses, a window or tile its removal leaves with fewer than two eggs (amendment 2026-12-06,
+sixth entry), is recorded refused (``refused``), apart from one not run for want of an archive
+(``not_run``); the primary analysis meeting such a window raises, the protocol stating no rule for
+it there (:class:`gcpsig.network.phase5.Phase5WindowLeftShortError`).
 
 Reading a day of the archive before lock-in is RNG contact (``CLAUDE.md``): this is run on the
 main set only after K.
@@ -256,6 +260,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.exit(f"refused: {refused}")
     zone = result.primary.zone
     print(f"wrote {path}: {result.primary.reading.carrier} carries, zone {zone.zone}")
+    for arm, refusal in sorted(result.refusals.items()):
+        print(f"§8's {arm} arm refused: {refusal['reason']}")
     return 0
 
 
