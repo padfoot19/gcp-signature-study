@@ -1,0 +1,65 @@
+#!/bin/bash
+# ===========================================================================
+# §4.5's matcher at the main set's scale, before and after a window's read unpacked only its own
+# bytes (NUS Vanda, free queue): a dated measurement, docs/phase3_diagnostics.md 2026-12-06 and
+# docs/optimization_ledger.md row 24.
+#
+# WHY: §9.5's calibration of E was priced at about 104,000 core-hours, almost all of it §4.5's
+#   matcher at about 2 ms a candidate (docs/phase3_diagnostics.md 2026-11-14). The owner approved a
+#   byte-identical speed-up of the matcher's read (2026-12-06). This job checks the identity at the
+#   main set's scale and measures the saving, single-threaded, as the production jobs run.
+# WHAT: scripts/study1_matcher_unpack_bench.py on a synthetic index of 2000-01-01 to 2015-12-31
+#   (its docstring states the index, the windows and the comparisons). "Before" is
+#   gcpsig.eventset.index as it stood at 03f9905e, read from git here, not retyped.
+# SEED: 2026120620 (MEASUREMENT_SEED in the script), fixed before any replicate.
+# COST: from the laptop's fixture-scale prototype, about 0.3-0.6 ms a candidate before and 0.06-0.26
+#   after, about 25,000 candidates a window, 92 window-matches each way plus 8 with the cache
+#   prototype, and an index build of about 6 minutes: about 30-45 minutes on one core.
+# MEMORY: the packed index is about 3.7 GB (5,844 days, about 58 eggs a day, 10,800 bytes an egg);
+#   the quick smoke peaked at 0.22 GB over 0.036 GB packed. About 4.5 GB expected; 8 GB asked.
+# WALLTIME: 2 h, about 3-4 times the estimate. Not a flat 24 h (2026-11-30: a job killed at its
+#   walltime can leave its debit held), though the free queue charges nothing.
+# ENVIRONMENT: numpy's default dispatch, as the Phase-3 job runs (no NPY_DISABLE_CPU_FEATURES); one
+#   BLAS thread. The identity compared is of integers and booleans, which no kernel changes.
+#
+# SUBMIT: the tree is a commit sent to Vanda by scripts/hpc/gate/vanda_gate.sh --keep-tree, whose
+#   run directory holds tree/; VENV is that clone's .venv.
+#   T=<run dir>/tree; OUT=/scratch/e1353371/s1_matcher_unpack/<date>; mkdir -p "$OUT"
+#   qsub -v REPO=$T,VENV=$HOME/gcpsig-gates/.venv,OUTDIR=$OUT -o "$OUT/job.log" \
+#     $T/scripts/hpc/bench/study1_matcher_unpack_vanda.pbs
+#   Read: $OUT/matcher_unpack.json (summary, records, unpack_widths), $OUT/time.txt (/usr/bin/time
+#   -v: Maximum resident set size, Elapsed), $OUT/run.log. The script exits 1 if any window's
+#   matches differ.
+# ===========================================================================
+#PBS -q auto_free
+#PBS -l select=1:ncpus=1:mem=8gb
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -N s1matcher
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${VENV:?VENV not set}"
+: "${OUTDIR:?OUTDIR not set}"
+module load git/2.45.1-GCCcore-13.3.0
+command -v git > /dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export PYTHONPATH="$REPO/src" PYTHONDONTWRITEBYTECODE=1
+cd "$REPO"
+{
+  hostname
+  echo "job ${PBS_JOBID:-?} queue ${PBS_QUEUE:-?}"
+  git rev-parse HEAD
+  git status --porcelain
+  "$VENV/bin/python" -c "import gcpsig; print(gcpsig.__file__)"
+  date -Is
+} > "$OUTDIR/node.txt" 2>&1
+"$VENV/bin/python" -c "import gcpsig, sys; sys.exit(not gcpsig.__file__.startswith('$REPO/src/'))" ||
+  { echo "FATAL: gcpsig is not imported from $REPO/src"; exit 3; }
+git show 03f9905e:src/gcpsig/eventset/index.py > "$OUTDIR/index_03f9905e.py"
+rc=0
+/usr/bin/time -v -o "$OUTDIR/time.txt" "$VENV/bin/python" scripts/study1_matcher_unpack_bench.py \
+  --reference "$OUTDIR/index_03f9905e.py" --out "$OUTDIR/matcher_unpack.json" \
+  > "$OUTDIR/run.log" 2>&1 || rc=$?
+echo "rc=$rc" >> "$OUTDIR/node.txt"
+date -Is >> "$OUTDIR/node.txt"
+exit "$rc"

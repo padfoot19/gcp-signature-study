@@ -24,6 +24,9 @@ The index agrees with ``build_window`` cell for cell, which the tests check on s
 References
 ----------
 - ``docs/pre_registration.md`` §4.2, §4.5, §5.1, §8; ``docs/amendments.md`` 2026-11-14.
+- ``docs/phase3_diagnostics.md`` 2026-12-06 and ``docs/optimization_ledger.md`` row 24: a window
+  reads only its own packed bytes, byte-identical to the whole-day unpack, measured at the main
+  set's scale.
 """
 
 from __future__ import annotations
@@ -57,8 +60,31 @@ class DayCells:
     packed: npt.NDArray[np.uint8]
 
     def valid(self, first: int, stop: int) -> npt.NDArray[np.bool_]:
-        """Return the ``(len(egg_ids), stop - first)`` valid cells of seconds ``[first, stop)``."""
-        bits = np.unpackbits(self.packed, axis=1, count=DAY_SECONDS)
+        """Return the ``(len(egg_ids), stop - first)`` valid cells of seconds ``[first, stop)``.
+
+        Only the packed bytes holding those seconds are unpacked: bytes ``first // 8`` up to the
+        one holding second ``stop - 1``, cut to ``stop`` by ``count``. Each byte unpacks to its own
+        eight bits, so the cells are the whole day's ``[first, stop)``, bit for bit, and the array
+        returned is new on every call, as before. Any other request takes the whole-day unpack,
+        unchanged: a range outside ``0 <= first <= stop <= DAY_SECONDS``, a ``packed`` that is
+        not a two-dimensional array, or a row too short to hold second ``stop - 1``, which the
+        whole-day unpack pads with zeros. (numpy 2.4.6 leaves that padding unzeroed when the
+        bytes cut out are none at all, so a short row is left to the read that pads it.)
+
+        §4.5's matcher reads about 23,600 candidate windows a window, and the whole-day unpack
+        was most of each read (``docs/phase3_diagnostics.md`` 2026-12-06;
+        ``docs/optimization_ledger.md`` row 24).
+        """
+        packed = self.packed
+        if (
+            isinstance(packed, np.ndarray)
+            and packed.ndim == 2
+            and 0 <= first <= stop <= min(DAY_SECONDS, 8 * packed.shape[1])
+        ):
+            lo = first // 8
+            bits = np.unpackbits(packed[:, lo : -(-stop // 8)], axis=1, count=stop - 8 * lo)
+            return np.asarray(bits[:, first - 8 * lo :], dtype=bool)
+        bits = np.unpackbits(packed, axis=1, count=DAY_SECONDS)
         return np.asarray(bits[:, first:stop], dtype=bool)
 
 
