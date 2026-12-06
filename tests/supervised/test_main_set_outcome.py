@@ -4004,7 +4004,9 @@ class TestThePhase4Arms:
         each scheme's strata, and the ledger listed the battery's archive run unread where the
         outcome engages the battery (the owner's decisions of 2026-12-06, fifth entry, items 1 and
         2), then to 10, when §6.6's day-of-year diagnostic was reported beside §6.6
-        (``day_of_year``; the owner's decision of 2026-12-06, fourth entry, item 1). Oracle: the
+        (``day_of_year``; the owner's decision of 2026-12-06, fourth entry, item 1), then to 11,
+        when Phase 5's refused arms were listed (``arms.refused.phase5``) and each arm's eggs and
+        D² windows left out reported (amendment 2026-12-06, sixth entry). Oracle: the
         decision's number, read from the file the driver writes, beside the keys that changed. A
         pin by design: moving the version is a decision of its own, and this names the one that
         set it."""
@@ -4012,13 +4014,15 @@ class TestThePhase4Arms:
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 10
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 11
         assert written["day_of_year"]["status"] == "not_run"
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
         assert all("reasons" in e for e in written["ledger"]["entries"])
         assert {"refused", "phase4_rows", "phase4_rules"} <= set(written["arms"])
-        assert set(written["arms"]["refused"]) == {"phase3", "phase4"}
+        assert set(written["arms"]["refused"]) == {"phase3", "phase4", "phase5"}
+        assert "primary" in written["phase5"]["eggs_left_out"]
+        assert "event_windows_without_d2" in written["phase5"]["d2_pairs_left_out"]["primary"]
         assert isinstance(written["arms"]["not_run"]["phase4"], dict)
 
     def test_the_driver_reads_the_arms(self, world: World) -> None:

@@ -39,7 +39,7 @@ from gcpsig.controls.synthetic import (
     SharedVolatilityGenerator,
     TrialSumGenerator,
 )
-from gcpsig.network.phase5 import _second_moment
+from gcpsig.network.phase5 import _second_moment, _second_moment_offdiag
 from gcpsig.network.statistics import cosine_normalise, offdiagonal_mean
 from gcpsig.paths.transforms import z_score
 from gcpsig.paths.window import Window
@@ -81,8 +81,12 @@ def earlier_estimator(window: Window) -> float:
 
 
 def pairwise_complete(window: Window) -> float:
-    """D² as §6.7 reads it since amendment 2026-12-04 (third entry)."""
-    return _second_moment(window)[0]
+    """D² as §6.7 reads it since amendment 2026-12-04 (third entry).
+
+    A window with no valued pair has no D² since amendment 2026-12-06 (sixth entry); the reader
+    returning a number refuses one, which none of this script's windows is.
+    """
+    return _second_moment_offdiag(window)
 
 
 def _separation(
