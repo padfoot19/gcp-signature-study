@@ -32,6 +32,7 @@ from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitte
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.network import phase5_run as run
 from gcpsig.network.inputs import block_tile_starts, central_windows
+from gcpsig.network.period import tile_triple
 from gcpsig.network.phase5 import Phase5WindowLeftShortError
 from gcpsig.paths.window import Window
 from gcpsig.supervised.period_rule import TILE_SECONDS
@@ -304,6 +305,31 @@ class TestThePrimary:
             prepared, config, _altered(source, first.t_start, _one_second_at(100.0, 2, 3))
         )
         assert max(arm.central.event_eggs_left_out) == 2
+
+
+class TestTheRegisteredTriple:
+    def test_a_tile_read_without_its_null_leaves_the_egg_out(self, plain: dict[str, Any]) -> None:
+        """The period reading at ``null_draws=None`` (a calibration's, with a reason) reads the
+        registered triple, which reads the tile on its Phase-5 eggs too. Oracle: the same tile
+        without the egg. Mirror: the egg at 101 varies, and the triple is not that one."""
+        source = run.window_source(plain["archive"])
+        tile = source(plain["first"].t_start, TILE_SECONDS)
+        flat = _one_second_at(100.0, 2)(tile)
+        kept = [0, 1, 3]
+        without = replace(
+            tile,
+            egg_ids=tuple(tile.egg_ids[i] for i in kept),
+            trial_sums=np.ascontiguousarray(flat.trial_sums[:, kept]),
+            valid_mask=np.ascontiguousarray(flat.valid_mask[:, kept]),
+            out_of_bound=None,
+            parquet_dir=None,
+        )
+
+        def read(window: Window) -> npt.NDArray[np.float64]:
+            return tile_triple(window, null_draws=None, exploratory_reason=REASON)
+
+        np.testing.assert_array_equal(read(flat), read(without))
+        assert not np.array_equal(read(_one_second_at(101.0, 2)(tile)), read(without))
 
 
 class TestD2:
