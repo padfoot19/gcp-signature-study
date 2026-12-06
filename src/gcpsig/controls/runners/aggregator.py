@@ -96,7 +96,11 @@ outcome WARNING entries the operator must reckon with.
    c off the registered grid, or a selection its own record does not re-derive; no usable §9.2
    threshold; §6.8.3's set-level power gate, recomputed from the final curve, not passed; or
    §7.6's lock check, re-derived from §9.2(e)'s per-replicate level MMD², below 80% or
-   unreadable — amendment 2026-10-06).
+   unreadable — amendment 2026-10-06). Since 2026-12-07 also §9.5's calibration of E, which K
+   registers as ``era_check.epoch_count``: missing, not a real run's verdict that re-derives
+   (:func:`~gcpsig.controls.runners.e_calibration.verdict_failures`), or one that selects no E,
+   its plant out of reach in the bracket, which goes back to the owner and is never filled with
+   an E here (:func:`_e_calibration_failures`).
 
 3. **Pass-through gates** — lock-in may still be permitted, but the §7.4 outcomes that depend
    on a failed or missing control are unreachable as confirmatory outcomes, by §10's map
@@ -141,7 +145,6 @@ from __future__ import annotations
 import hashlib
 import math
 import statistics
-import subprocess
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timezone
@@ -169,7 +172,8 @@ from gcpsig.controls.phase4_knn_archives import KNN_STREAMS, RESPONSE_STREAMS
 from gcpsig.controls.runners import battery_lockin
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
-    code_repository,
+    blobs_at,
+    import_tie_failures,
     read_verdict_directory,
 )
 from gcpsig.controls.runners.battery_lockin import CONTROL_ID as BATTERY_LOCKIN_CONTROL_ID
@@ -181,6 +185,14 @@ from gcpsig.controls.runners.directional_cells_trigger import (
 )
 from gcpsig.controls.runners.directional_cells_trigger import (
     directional_cells_verdict_failures,
+)
+from gcpsig.controls.runners.e_calibration import E_CALIBRATION_ID as E_CALIBRATION_CONTROL_ID
+from gcpsig.controls.runners.e_calibration import (
+    EpochCountUndecidedError,
+    selected_epoch_count,
+)
+from gcpsig.controls.runners.e_calibration import (
+    verdict_failures as e_calibration_verdict_failures,
 )
 from gcpsig.controls.runners.event_set_calibration import (
     CURVE_REPLICATE_FLOOR,
@@ -505,6 +517,10 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
         # §6.9.9's validation (amendment 2026-12-03, first and second entries): a failing, missing
         # or unreadable verdict demotes §6.9.9 under §10 (_battery_test_demotions).
         MASK_FAMILY_VALIDATION_CONTROL_ID,
+        # §9.5's calibration of E (amendment 2026-12-05, second entry; 2026-12-07): K's writer
+        # reads era_check.epoch_count from it; blocks when missing, unreadable or undecided
+        # (_e_calibration_failures).
+        E_CALIBRATION_CONTROL_ID,
     }
 )
 
@@ -2277,33 +2293,6 @@ def _date_span(dates: Any) -> tuple[date, date] | None:
         return None
 
 
-def _blobs_at(commit: str) -> dict[str, str] | None:
-    """Return ``{path: blob}`` for every file at ``commit`` in the code's repository, or ``None``."""
-    top = code_repository()
-    if top is None:
-        return None
-    try:
-        completed = subprocess.run(
-            ["git", "ls-tree", "-r", commit],
-            cwd=top,
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if completed.returncode != 0:
-        return None
-    blobs: dict[str, str] = {}
-    for line in completed.stdout.splitlines():
-        meta, _, path = line.partition("\t")
-        parts = meta.split()
-        if len(parts) == 3 and parts[1] == "blob":
-            blobs[path] = parts[2]
-    return blobs
-
-
 def _audit_import_tie(
     verdicts: Mapping[str, dict[str, Any]], registration: str | None
 ) -> tuple[bool | None, list[str]]:
@@ -2311,33 +2300,20 @@ def _audit_import_tie(
 
     The Lock-in clause (amendment 2026-11-13, third entry): every ``gcpsig`` module a verdict's
     writing process imported, and its driver, must be R's blob, from a clean tree. Returns
-    ``(None, [])`` before R is recorded.
+    ``(None, [])`` before R is recorded. The rule for one verdict is
+    :func:`~gcpsig.controls.runners._verdict.import_tie_failures`, which K's writer reads §9.5's
+    verdict by too (2026-12-07; it was written out here until then).
     """
     if registration is None:
         return None, []
-    blobs = _blobs_at(registration)
+    blobs = blobs_at(registration)
     if blobs is None:
         return False, [f"import tie: the registration commit {registration!r} cannot be read"]
-    failures: list[str] = []
-    for control_id, envelope in verdicts.items():
-        manifest = envelope.get("import_manifest")
-        if not isinstance(manifest, dict):
-            manifest = {}
-        files = manifest.get("files")
-        if not isinstance(files, dict) or not files:
-            failures.append(f"import tie: verdict {control_id!r} records no import manifest")
-            continue
-        if manifest.get("clean") is not True:
-            failures.append(
-                f"import tie: verdict {control_id!r} was written from a tree that was not clean"
-            )
-            continue
-        moved = sorted(path for path, blob in files.items() if blobs.get(path) != blob)
-        if moved:
-            failures.append(
-                f"import tie: verdict {control_id!r} ran code other than R's: {moved[:5]}"
-                + (f" and {len(moved) - 5} more" if len(moved) > 5 else "")
-            )
+    failures = [
+        failure
+        for control_id, envelope in verdicts.items()
+        for failure in import_tie_failures(control_id, envelope, blobs)
+    ]
     return (not failures), failures
 
 
@@ -2467,7 +2443,43 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
 
     failures.extend(_directional_cells_failures(verdicts))
     failures.extend(_period_floors_failures(verdicts))
+    failures.extend(_e_calibration_failures(verdicts))
     return failures
+
+
+def _e_calibration_failures(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
+    """§9.5's E: a missing verdict, one that does not read or one that selects no E blocks.
+
+    K registers ``era_check.epoch_count`` from it (``registered_writer._epoch_count``), and the era
+    check's real plan reads it there, so without an E that reads K cannot be written. The verdict is
+    re-derived as the writer reads it (:func:`~gcpsig.controls.runners.e_calibration.
+    verdict_failures`: a real run's, at the event-set verdict's selected c, its echo the registered
+    construction, its lock states inside the window between R and K, its sizing, rates and
+    selection what its own path and checks give). One that reads and selects no E, its plant out of
+    reach in the bracket, blocks with that said: it goes back to the owner (the design note's Q6),
+    and the gate picks no E. Its tie to R is the import tie's, read on every verdict.
+    """
+    envelope = verdicts.get(E_CALIBRATION_CONTROL_ID)
+    if envelope is None:
+        return [
+            f"{E_CALIBRATION_CONTROL_ID} verdict missing: K registers §9.5's E "
+            "(era_check.epoch_count) from it (s1-era-epoch-count-calibration)"
+        ]
+    event_set = verdicts.get(EVENT_SET_CONTROL_ID)
+    result = event_set.get("result") if isinstance(event_set, Mapping) else None
+    selection = result.get("selection") if isinstance(result, Mapping) else None
+    c_phi = selection.get("selected_c") if isinstance(selection, Mapping) else None
+    failures = e_calibration_verdict_failures(envelope, c_phi=c_phi)
+    if failures:
+        return [f"{E_CALIBRATION_CONTROL_ID}: {failure}" for failure in failures]
+    try:
+        selected_epoch_count(envelope, c_phi=c_phi)
+    except EpochCountUndecidedError as undecided:
+        return [
+            f"{E_CALIBRATION_CONTROL_ID}: §9.5 selected no E ({undecided}); K cannot register "
+            "era_check.epoch_count without one"
+        ]
+    return []
 
 
 def _period_floors_failures(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:

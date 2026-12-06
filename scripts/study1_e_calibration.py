@@ -146,14 +146,33 @@ Steps
 - ``run --task K --tasks N --workers W --out OUT``: every replicate of every check owed, on both
   archives. A real run's plant is the sized ``a``; the pilot's its provisional one.
 - ``compose --out OUT``: the rates, the selection (a real or stand-in run over the whole grid), the
-  sizing path and its engine, and the prices by piece, written once to ``OUT/e_calibration.json``.
-  It refuses a record without its seed, its commit or its pieces' timings, and a sizing record
-  scored on another engine than the plan's.
+  sizing path and its engine, the plan's construction (``config_echo``) and the prices by piece,
+  written once to ``OUT/e_calibration.json`` as a lock-in verdict
+  (:class:`~gcpsig.controls.runners.e_calibration.ECalibrationResult` under
+  :data:`~gcpsig.controls.runners.e_calibration.E_CALIBRATION_ID`, with its import manifest) and
+  read back as K's writer reads it (:func:`~gcpsig.controls.runners.e_calibration.
+  verdict_failures`). It refuses a plan written at another commit, a record without its seed, its
+  commit or its pieces' timings, and a sizing record scored on another engine than the plan's. A
+  real run or a stand-in whose plant is out of reach in the bracket (Q6) has no check to read: its
+  verdict records the sizing and selects nothing, and K's writer refuses it as undecided.
 - ``status --out OUT``: what is recorded.
 
 Each recording step refuses a tree that cannot vouch for a run and checks nothing moved before each
 record (:func:`gcpsig.controls.runners._verdict.start_state`, :func:`~gcpsig.controls.runners.
 _verdict.unmoved`). Any refusal exits 1.
+
+**The order** (2026-12-07; the design note's §14). §9.5 runs after the registration commit R and
+before K, which writes the E it selects (the order §9.1, §9.5's sizing, its read, K: Q3). A real
+run's ``plan`` and ``compose`` each refuse outside that window, exiting 3 before they read or write
+anything, unless the pre-registration records R, the step's commit contains it, ``src/`` and this
+driver are R's, and no commit has added ``configs/registered.yaml``
+(:func:`gcpsig.acquisition.phase1_run.read_lock_state`,
+:func:`~gcpsig.controls.runners.e_calibration.order_failures`); each records the lock state it was
+admitted under. The pilot and a stand-in are dated measurements and dry runs on synthetic data,
+and take neither. K's writer reads the selected E from a real run's verdict alone, tied to R by the
+lock-in gate's import tie (``registered_writer``, ``era_check.epoch_count``).
+
+The real run's job is ``scripts/hpc/lockin/study1_e_calibration.pbs``.
 
 The pilot's job is ``scripts/hpc/calibration/study1_e_calibration_pilot.pbs``.
 
@@ -167,6 +186,7 @@ References
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import json
 import multiprocessing
@@ -174,7 +194,7 @@ import sys
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Final
 
@@ -186,7 +206,11 @@ import study1_battery_lockin as lockin
 import gcpsig.controls.era_freeze as ef
 import gcpsig.controls.runners.e_calibration as ec
 import gcpsig.controls.runners.null_control_records as store
-from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
+from gcpsig.acquisition.phase1_run import (
+    REGISTRY_SNAPSHOT_SHA256,
+    ContactOrderError,
+    read_lock_state,
+)
 from gcpsig.acquisition.registry import EventRegistry, load_event_registry
 from gcpsig.alternatives import egghosts as eh
 from gcpsig.config import MAIN_SET, RNG_SEED
@@ -195,6 +219,7 @@ from gcpsig.controls.runners._verdict import (
     read_verdict_envelope,
     start_state,
     unmoved,
+    write_verdict,
 )
 from gcpsig.controls.runners.aggregator import EVENT_SET_CONTROL_ID
 from gcpsig.controls.runners.era_check import MergedEpoch
@@ -205,11 +230,14 @@ from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 
+_REPO = Path(__file__).resolve().parents[1]
 PLAN_FILE = "plan.json"
 RESULT_FILE = "e_calibration.json"
 #: ``place`` and ``size``'s exit while another round is owed.
 PENDING = 4
-REAL, PILOT, STAND_IN = "real", "pilot", "synthetic_stand_in"
+#: The exit of a refusal by the Lock-in clause's order, as the other lock-in drivers exit.
+ORDER_REFUSED = 3
+REAL, PILOT, STAND_IN = ec.REAL_KIND, ec.PILOT_KIND, ec.STAND_IN_KIND
 #: §9.4's thinning: "at most 65 eggs, the late-era network size of §6.8.7", every main-set year.
 NETWORK_SIZE: Final[int] = 65
 #: §9.4's central plan's geometry the gates read.
@@ -218,8 +246,8 @@ THINNED_GEOMETRY: Final[str] = "main_thinned"
 DEFAULT_SETS: Final[int] = 4
 DEFAULT_REDRAWS: Final[int] = 100
 DEFAULT_SIZING_REPLICATES: Final[int] = 400
-DEFAULT_SIZING_STEPS: Final[int] = 8
-DEFAULT_A_MAX: Final[float] = 4.0
+DEFAULT_SIZING_STEPS: Final[int] = ec.SIZING_STEPS
+DEFAULT_A_MAX: Final[float] = ec.A_MAX
 #: The pilot's shape, fixed in the note before any replicate.
 PILOT_SHAPE: Final[dict[str, Any]] = {
     "epochs": [10],
@@ -293,6 +321,35 @@ def _plan(out: Path) -> dict[str, Any]:
 
 def _span(plan: Mapping[str, Any]) -> tuple[date, date]:
     return date.fromisoformat(plan["first"]), date.fromisoformat(plan["last"])
+
+
+def admit_calibration_order() -> dict[str, Any]:
+    """Refuse a real run's step outside the Lock-in clause's window for §9.5: after R, before K.
+
+    Returns the lock state the step was admitted under, which the plan and the verdict record.
+
+    Raises
+    ------
+    ContactOrderError
+        Listing :func:`~gcpsig.controls.runners.e_calibration.order_failures`: R missing from the
+        pre-registration or from the step's history, ``src/`` or this driver not R's, or K there.
+    """
+    state = read_lock_state(_REPO, driver=Path(__file__))
+    failures = ec.order_failures(state)
+    if failures:
+        raise ContactOrderError("§9.5's real run runs after R and before K: " + "; ".join(failures))
+    return state.as_record()
+
+
+def _admitted(kind: str) -> dict[str, Any] | None:
+    """Admit a real step by the Lock-in clause's order, exiting 3 if it refuses; else ``None``."""
+    if kind != REAL:
+        return None
+    try:
+        return admit_calibration_order()
+    except ContactOrderError as refused:
+        print(f"refused by the Lock-in clause's order: {refused}", file=sys.stderr)
+        raise SystemExit(ORDER_REFUSED) from None
 
 
 def _pool_map(fn: Callable[[Any], Any], units: Sequence[Any], workers: int, write: Any) -> None:
@@ -420,6 +477,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     commit = _start()
     out = Path(args.out)
     kind = REAL if args.real else PILOT if args.pilot else STAND_IN
+    lock_state = _admitted(kind)
     shape: dict[str, Any] = {
         "epochs": list(args.epochs or ec.E_GRID),
         "sets": args.sets if args.sets is not None else DEFAULT_SETS,
@@ -453,6 +511,10 @@ def cmd_plan(args: argparse.Namespace) -> int:
             raise ValueError("a real run reads the pinned registry snapshot")
         if shape["magnitude"] is not None or shape["c_phi"] is not None:
             raise ValueError("a real run's plant is sized and its c is §9.1's")
+        if (shape["a_max"], shape["sizing_steps"]) != (ec.A_MAX, ec.SIZING_STEPS):
+            raise ValueError(
+                "a real run sizes in the bracket the owner decided (Q6): a_max 4, 8 reads"
+            )
         shape["c_phi"] = _selected_c(Path(args.event_set_verdict))
     elif kind == STAND_IN:
         if shape["c_phi"] is None:
@@ -510,6 +572,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "n_permutations": permutations,
         "exploratory_reason": reason,
         "sizing_engine": SIZING_ENGINE[kind],
+        "lock_state": lock_state,
         **shape,
     }
     out.mkdir(parents=True, exist_ok=True)
@@ -925,11 +988,57 @@ def _cost(entries: Sequence[Mapping[str, float]]) -> dict[str, Any]:
     }
 
 
-def compose(out: Path, plan: Mapping[str, Any], commit: str) -> dict[str, Any]:
-    """Return the calibration's result from every record, refusing one that cannot vouch for it."""
+#: The plan's fields a verdict echoes (``config_echo``), with the commit it was written at.
+ECHOED: Final[tuple[str, ...]] = (
+    "kind",
+    "seed",
+    "first",
+    "last",
+    "registry_sha256",
+    "events",
+    "egghosts",
+    "central_plan_sha256",
+    "thinning",
+    "rosters_sha256",
+    "replicates",
+    "n_permutations",
+    "epochs",
+    "sets",
+    "redraws",
+    "sizing_replicates",
+    "sizing_steps",
+    "a_max",
+    "magnitude",
+    "c_phi",
+    "sizing_engine",
+    "exploratory_reason",
+    "lock_state",
+)
+
+
+def compose(
+    out: Path,
+    plan: Mapping[str, Any],
+    commit: str,
+    *,
+    lock_state: Mapping[str, Any] | None = None,
+) -> ec.ECalibrationResult:
+    """Return the calibration's result from every record, refusing one that cannot vouch for it.
+
+    A plan written at another commit than ``commit`` is refused, as a record is. Where a real run's
+    or a stand-in's plant is sized and out of reach in the bracket, no check can run (``run``
+    refuses), so none is read and nothing is selected.
+    """
+    if plan.get("git_commit") != commit:
+        raise ValueError(
+            f"the plan was written at {plan.get('git_commit')!r}, not at this commit {commit!r}"
+        )
     seed = int(plan["seed"])
     replicates = int(plan["replicates"])
-    decided, owed = merge_plans(out, plan, commit)
+    engine = sizing_engine(plan)
+    sizing = sizing_of(out, plan, commit)
+    out_of_reach = plan.get("magnitude") is None and sizing.reachable is False
+    decided, owed = ({}, []) if out_of_reach else merge_plans(out, plan, commit)
     if owed:
         raise LookupError(f"placements are owed: {owed[:3]}")
     costs: dict[str, list[dict[str, float]]] = {}
@@ -944,9 +1053,8 @@ def compose(out: Path, plan: Mapping[str, Any], commit: str) -> dict[str, Any]:
                 where=_placement_dir(n, g, m.label),
             ):
                 costs.setdefault("matching", []).append(rec["pieces"]["matching"])
-    adoptions: dict[int, dict[str, list[bool]]] = {}
-    checks = []
-    for n in plan["epochs"]:
+    checks: list[dict[str, Any]] = []
+    for n in [] if out_of_reach else plan["epochs"]:
         for g in range(int(plan["sets"])):
             plan_ng = decided[(n, g)]
             for d in range(int(plan["redraws"])):
@@ -980,9 +1088,6 @@ def compose(out: Path, plan: Mapping[str, Any], commit: str) -> dict[str, Any]:
                         exploratory_reason=plan["exploratory_reason"],
                     )
                     verdicts[a] = v.adopt_era_augmented_match
-                    adoptions.setdefault(n, {}).setdefault(a, []).append(
-                        v.adopt_era_augmented_match
-                    )
                 checks.append(
                     {
                         "E": n,
@@ -992,21 +1097,7 @@ def compose(out: Path, plan: Mapping[str, Any], commit: str) -> dict[str, Any]:
                         "adopt": verdicts,
                     }
                 )
-    rates = {
-        str(n): {a: ec.rate(sum(v), len(v)) for a, v in by.items()} for n, by in adoptions.items()
-    }
-    selection = None
-    if plan["kind"] != PILOT and sorted(adoptions) == list(ec.E_GRID):
-        chosen = ec.select_epoch_count(
-            {n: {a: (sum(v), len(v)) for a, v in by.items()} for n, by in adoptions.items()}
-        )
-        selection = {
-            "selected": chosen.selected,
-            "tied": list(chosen.tied),
-            "differences": {str(k): str(v) for k, v in chosen.differences.items()},
-        }
-    sizing = sizing_of(out, plan, commit)
-    engine = sizing_engine(plan)
+    rates, selection = ec.rates_and_selection(checks, kind=str(plan["kind"]))
     for magnitude, _, _ in sizing.path:
         for rec in _checked(
             _records(out, _sizing_dir(magnitude), int(plan["sizing_replicates"])),
@@ -1031,42 +1122,65 @@ def compose(out: Path, plan: Mapping[str, Any], commit: str) -> dict[str, Any]:
             where=_sizing_dir(None),
         ):
             costs.setdefault("sizing_matching", []).append(rec["pieces"]["matching"])
-    return {
-        "control_id": ec.E_CALIBRATION_ID,
-        "kind": plan["kind"],
-        "git_commit": commit,
-        "seed": seed,
-        "c_phi": plan["c_phi"],
-        "magnitude": plan["magnitude"] if plan.get("magnitude") is not None else sizing.sized,
-        "sizing": {
-            "engine": engine,
-            "path": [[a, k, n] for a, k, n in sizing.path],
-            "sized": sizing.sized,
-            "reachable": sizing.reachable,
-            "open": sizing.next_magnitude is not None,
-        },
-        "rates": rates,
-        "selection": selection,
-        "checks": checks,
-        "merged_epoch_counts": {
-            f"E{n:02d}/g{g:02d}": len(m) for (n, g), m in sorted(decided.items())
-        },
-        "cost": {piece: _cost(entries) for piece, entries in sorted(costs.items())},
-        "features_s_per_window": {
+    echo = {key: plan.get(key) for key in ECHOED}
+    echo.update(plan_commit=plan["git_commit"], plan_sha256=_sha256(out / PLAN_FILE))
+    return ec.ECalibrationResult(
+        kind=str(plan["kind"]),
+        config_echo=echo,
+        lock_state=None if lock_state is None else dict(lock_state),
+        seed=seed,
+        c_phi=float(plan["c_phi"]),
+        magnitude=plan["magnitude"] if plan.get("magnitude") is not None else sizing.sized,
+        sizing=ec.sizing_record_of(sizing, engine),
+        rates=rates,
+        selection=selection,
+        checks=checks,
+        merged_epoch_counts={f"E{n:02d}/g{g:02d}": len(m) for (n, g), m in sorted(decided.items())},
+        cost={piece: _cost(entries) for piece, entries in sorted(costs.items())},
+        features_s_per_window={
             piece: sum(v) / len(v) for piece, v in sorted(per_window.items()) if v
         },
-    }
+    )
 
 
 def cmd_compose(args: argparse.Namespace) -> int:
-    """Compose the rates, the selection, the sizing and the prices; write them once."""
+    """Compose the rates, the selection, the sizing and the prices; write the verdict once.
+
+    A real run's result is read first as K's writer reads it
+    (:func:`~gcpsig.controls.runners.e_calibration.verdict_failures`, at the c it ran at), and one
+    that does not read is not written and exits 1. A real run whose plant is out of reach in the
+    bracket is written: it reads, and K's writer refuses it as undecided.
+    """
     commit = _start()
     out = Path(args.out)
     plan = _plan(out)
-    result = compose(out, plan, commit)
-    result["composed"] = datetime.now(UTC).isoformat()
-    _write_once(out / RESULT_FILE, result, commit)
-    print(json.dumps({k: result[k] for k in ("rates", "selection", "sizing")}, indent=1))
+    lock_state = _admitted(str(plan["kind"]))
+    result = compose(out, plan, commit, lock_state=lock_state)
+    unmoved(commit, Path(__file__))
+    as_read = {
+        "control_id": ec.E_CALIBRATION_ID,
+        "git_commit": commit,
+        "result": json.loads(json.dumps(dataclasses.asdict(result))),
+    }
+    failures = ec.verdict_failures(as_read, c_phi=None)
+    if plan["kind"] == REAL and failures:
+        print("refused: the verdict would not read: " + "; ".join(failures), file=sys.stderr)
+        return 1
+    write_verdict(
+        result,
+        out / RESULT_FILE,
+        control_id=ec.E_CALIBRATION_ID,
+        notes=f"§9.5's calibration of E, a {plan['kind']} run",
+        git_commit=commit,
+    )
+    print(
+        json.dumps(
+            {"rates": result.rates, "selection": result.selection, "sizing": result.sizing},
+            indent=1,
+        )
+    )
+    if plan["kind"] != REAL:
+        print(f"a {plan['kind']} run's verdict: K's writer refuses it ({failures[0]})")
     return 0
 
 

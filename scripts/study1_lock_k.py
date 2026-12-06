@@ -14,10 +14,13 @@ Steps
    must be R's, outside K's own two files (:mod:`gcpsig.audit.post_lock_freeze`: K may differ from R
    in nothing else). Neither file of K may exist yet, on disk or in git.
 2. **The values.** ``registered.yaml`` is composed from the verdict directory
-   (:func:`gcpsig.controls.runners.registered_writer.compose_registered`). Every missing, failing or
-   unbuilt producer is printed and the step refuses: while §9.5's E (``era_check.epoch_count``,
-   registry entry ``s1-era-epoch-count-calibration``) has no producer, it always does. §9.2's
-   period floors, §7.6's cells' Test B readings and §9.4's battery, once listed here, have theirs.
+   (:func:`gcpsig.controls.runners.registered_writer.compose_registered`). Every missing, failing,
+   undecided or unbuilt producer is printed and the step refuses. No producer is unbuilt since
+   2026-12-07: §9.5's E (``era_check.epoch_count``) is read from §9.5's real verdict, tied to this
+   R by the gate's import tie, and a verdict whose plant was out of reach in its bracket is
+   refused as undecided rather than given an E (the design note's Q6: it goes back to the owner).
+   §9.2's period floors, §7.6's cells' Test B readings and §9.4's battery, once listed here, have
+   theirs too.
 3. **The gate.** Both files are written to a scratch directory, and the lock-in gate is run on
    them as it runs after K (:func:`gcpsig.controls.runners.aggregator.aggregate_verdicts` with R and
    the record): the record against the directory, and every value against its producer. §9.4's
@@ -270,7 +273,7 @@ def stage_k(
         drafts would be the amendment log, or the demotions cannot be drafted; with status 1 if the
         gate does not permit lock-in.
     RegisteredCompositionError
-        If a producer is missing, failing or not built
+        If a producer is missing, failing, undecided or not built
         (:func:`gcpsig.controls.runners.registered_writer.compose_registered`).
     """
     names = (Path(REGISTERED_REL).name, Path(CALIBRATION_RECORD_REL).name)

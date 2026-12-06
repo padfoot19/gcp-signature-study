@@ -54,6 +54,7 @@ from gcpsig.controls.runners.directional_cells_trigger import (
     measure_trigger_replicate,
     trigger_cells,
 )
+from gcpsig.controls.runners.e_calibration import E_CALIBRATION_ID
 from gcpsig.controls.runners.event_set_calibration import (
     GENERATOR_I_CONTROL_ID,
     GENERATOR_III_CONTROL_ID,
@@ -86,6 +87,7 @@ from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONT
 from gcpsig.registered import RegisteredValuesError, write_registered
 from tests.controls.runners import (
     battery_records,
+    e_calibration_records,
     mask_family_records,
     null_records,
     period_arm_records,
@@ -1427,6 +1429,9 @@ def verdict_dir(tmp_path: Path) -> Path:
         d / "period_reading.json",
         reading_records.envelope(rho_star=float(event_set["rho_star_final"])),
     )
+    # §9.5's calibration of E, a real run's at the selected c: K registers its E, and a missing
+    # verdict, one that does not read, or one that selects no E blocks (2026-12-07).
+    e_calibration_records.write(d)
     return d
 
 
@@ -1449,9 +1454,11 @@ def config_path(tmp_path: Path) -> Path:
 #: The producers K's writer has not built, each with its stand-in value. Empty from 2026-12-05,
 #: when §9.4's battery keys were read from its lock-in verdict, which the all-pass directory holds
 #: at the values these stand-ins gave (``battery_records``), to 2026-12-06, when §9.5's E joined the
-#: schema with its producer unbuilt (``s1-era-epoch-count-calibration``). E's stand-in is a value
-#: on §9.5's grid, chosen for no reason but that.
-STAND_INS: dict[str, Any] = {"era_check.epoch_count": 5}
+#: schema with its producer unbuilt (``s1-era-epoch-count-calibration``). Since 2026-12-07 E's
+#: producer is built, and ties §9.5's verdict to R by git, which the stand-in R of these tests
+#: cannot be: E is stood in at the E the directory's verdict selects (``e_calibration_records``).
+#: The tests that tie the directory to this repository's HEAD as R run the real producer.
+STAND_INS: dict[str, Any] = {"era_check.epoch_count": e_calibration_records.SELECTED}
 
 
 def stand_in_unbuilt_producers(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1541,8 +1548,8 @@ class TestAllPass:
         assert isinstance(verdict, LockInVerdict)
         # The period floors' joined on 2026-11-30, and §6.8.6's period arm and §6.8.7's period
         # reading the same day; §9.4's battery on 2026-12-05, and §6.8 item 3's (i) the same day;
-        # §6.9.9's validation on 2026-12-06.
-        assert len(verdict.verdict_files_read) == 16
+        # §6.9.9's validation on 2026-12-06; §9.5's calibration of E on 2026-12-07.
+        assert len(verdict.verdict_files_read) == 17
 
     def test_verdicts_keyed_by_control_id(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -1563,6 +1570,7 @@ class TestAllPass:
             PERIOD_READING_CONTROL_ID,
             BATTERY_LOCKIN_CONTROL_ID,
             MASK_FAMILY_VALIDATION_CONTROL_ID,
+            E_CALIBRATION_ID,
         }
 
     def test_7_9_and_10_are_read_through_the_gates_logic(
@@ -7766,3 +7774,75 @@ class TestBatteryTestDemotions:
         assert not verdict.lock_in_permitted
         (refusal,) = _refusals(verdict)
         assert BATTERY_LOCKIN_CONTROL_ID in refusal
+
+
+# ---------------------------------------------------------------------------
+# §9.5's calibration of E (2026-12-07)
+# ---------------------------------------------------------------------------
+
+
+def _naming_e(reasons: list[str]) -> list[str]:
+    return [r for r in reasons if E_CALIBRATION_ID in r]
+
+
+def _e_path(verdict_dir: Path) -> Path:
+    return verdict_dir / e_calibration_records.FILE
+
+
+class TestTheECalibrationVerdict:
+    """K registers era_check.epoch_count from §9.5's real verdict (2026-12-07). The gate re-derives
+    it as K's writer reads it, and blocks lock-in on a missing verdict, one that does not read, or
+    one that selects no E (§10's "any other calibration failure"; an out-of-reach plant goes back to
+    the owner, Q6). The oracle of the passing case is the planted verdict's hand-worked selection
+    (``e_calibration_records``); each blocking case changes one thing of it."""
+
+    def test_the_verdict_is_recognised_and_lock_in_is_permitted(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert E_CALIBRATION_ID in KNOWN_CONTROL_IDS and E_CALIBRATION_ID in verdict.verdicts
+        assert _naming_e(verdict.lock_in_failure_reasons) == []
+
+    def test_a_missing_verdict_blocks_and_demotes_nothing(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        clean = aggregate_verdicts(verdict_dir, config_path)
+        _e_path(verdict_dir).unlink()
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_naming_e(_blockings(verdict))) == 1
+        assert _refusals(verdict) == []
+        assert verdict.demoted_by == clean.demoted_by
+
+    def test_an_out_of_reach_plant_blocks_as_no_e_selected(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The verdict reads (its sizing re-derives, it records no read), so it is the selection
+        that blocks: the gate picks no E in its place."""
+        e_calibration_records.write(verdict_dir, e_calibration_records.envelope(reachable=False))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        (blocking,) = _naming_e(_blockings(verdict))
+        assert "selected no E" in blocking
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda r: r.update(kind="pilot"),
+            lambda r: (r.update(c_phi=1.0), r["config_echo"].update(c_phi=1.0)),
+            lambda r: r["selection"].update(selected=7),
+            lambda r: r["config_echo"]["lock_state"].update(calibration_commit="b" * 40),
+        ],
+        ids=["a pilot's", "at another c", "another E", "after K"],
+    )
+    def test_a_verdict_that_does_not_read_blocks(
+        self, verdict_dir: Path, config_path: Path, change: Any
+    ) -> None:
+        doc = json.loads(_e_path(verdict_dir).read_text())
+        change(doc["result"])
+        _e_path(verdict_dir).write_text(json.dumps(doc))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        blocking = _naming_e(_blockings(verdict))
+        assert blocking and not any("selected no E" in b for b in blocking)
