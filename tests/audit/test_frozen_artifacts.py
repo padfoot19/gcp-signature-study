@@ -116,11 +116,13 @@ def test_the_census_finds_study_one_s_artifacts() -> None:
 
     A census-driven test that silently finds nothing passes forever. The original pin named two
     Study 2 artifacts, and it moved to a private test file with them on 2026-12-06 (the repository
-    split, step 1). These are Study 1's: Phase 5's not-run reading in ``supervised.outcome`` and
-    the genuineness validation's two-stage count, each a module-level singleton by construction.
+    split, step 1). These are Study 1's: §11 check 1's empty correspondence in
+    ``acquisition.reproduction`` and the genuineness validation's two-stage count, each a
+    module-level singleton by construction. (Phase 5's ``PHASE5_NOT_RUN`` was the first of the two
+    until 2026-12-06, when the code only its own tests used was deleted; the pin moved with it.)
     """
     names = {name for _, name, _ in SINGLETONS}
-    assert "PHASE5_NOT_RUN" in names
+    assert "NO_DIFFERENCES" in names
     assert "TWO_STAGE" in names
 
 
