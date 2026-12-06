@@ -613,7 +613,9 @@ class TestTheSumEngineIsThePermutationEngine:
 
         return linear_sum_permutation_test
 
-    @pytest.mark.parametrize(("n", "m", "d"), [(2, 8, 3), (3, 30, 5), (12, 90, 3), (40, 400, 7)])
+    @pytest.mark.parametrize(
+        ("n", "m", "d"), [(2, 8, 3), (3, 30, 5), (12, 90, 3), (40, 400, 7), (9, 2, 4), (30, 6, 3)]
+    )
     @pytest.mark.parametrize("seed", [None, 5])
     @pytest.mark.parametrize("guard", ["as_shipped", "zero"])
     def test_on_integer_samples_every_draw_is_the_permutation_engine_s(
@@ -632,7 +634,9 @@ class TestTheSumEngineIsThePermutationEngine:
         assert np.array_equal(new.permutation_distribution, old.permutation_distribution)
         assert new.p_value == old.p_value and new.B == old.B
 
-    @pytest.mark.parametrize(("n", "m", "d"), [(2, 8, 40), (5, 50, 40), (12, 90, 3), (40, 400, 60)])
+    @pytest.mark.parametrize(
+        ("n", "m", "d"), [(2, 8, 40), (5, 50, 40), (12, 90, 3), (40, 400, 60), (50, 5, 40)]
+    )
     @pytest.mark.parametrize("offset", [0.0, 0.3])
     def test_on_real_valued_samples_the_p_is_the_same_and_each_draw_to_the_last_places(
         self, n: int, m: int, d: int, offset: float
