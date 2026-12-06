@@ -13093,3 +13093,75 @@ The sentence then goes on as now ("the calibration and measurement scripts under
 - `docs/alternatives_diagnostics.md` 2026-12-06 — **unaffected**. It read the fraction's interval under both quantiles at §6.9.2's 154 units, where the two cover within 0.002 of each other, and its residual figures do not depend on the fraction's quantile. *(Corrected 2026-12-06, the owner's decision: this field read "none. No recorded measurement computed the fraction or its interval.", written before that measurement reached the repository.)*
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
+
+## 2026-12-06 (eighth entry) — Phase 5's primary run leaves out a window or tile with fewer than two Phase-5 eggs; D² with fewer than two windows on a side is not run; the zero-variance rule reaches §7.8-A1's lagged correlation and §6.9.9's pairs
+
+**Status of analysis at time of amendment:** none on the archive. The sixth entry's rule is built (2026-12-06, agent 25) and has not run.
+- **Found by:** that build, in three places the sixth entry left open.
+  - **A primary window or tile left with fewer than two Phase-5 eggs.** The sixth entry says such a window "has no M_b", and refuses an arm's run on one, but gives the primary run no rule, so the code raises and takes the headline Phase 5 run down. Admission has no egg-count floor, so the case is reachable: one active egg, or one of two eggs with a single measured second at exactly the expectation.
+  - **D²'s contrast.** When fewer than two windows on a side have a D², the contrast is undefined, and it raised.
+  - **"In every reading".** This covered Phase 5's matrices but not two other statistics built on the same per-second correlations, §7.8-A1's lagged correlation and §6.9.9's mask-family pairs. Both still raised on a zero-variance egg.
+- **Decided:** by the owner on 2026-12-06, the recommended option of each (`docs/preregistration_design_notes.md` 2026-12-06, eighth entry, items 1–3).
+
+**Sections affected:**
+- `pre_registration.md` §6.7, item 1 (M_b), and the D² paragraph.
+- `pre_registration.md` §6.9.9, "The magnitude statistic".
+- `pre_registration.md` §7.8-A1's mitigation, "Lagged correlation (probes A1)".
+- **No cascade into `proposal_v2.tex`:**
+  - its Phase-5 text names the per-egg series and the matrices but says nothing on how a window with too few eggs is read;
+  - it does not describe the lagged correlation;
+  - its battery text does not describe the mask-family statistic's pair rule.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. **§6.7, item 1.** After "A window or tile left with fewer than two eggs has no M_b. *(Amendment 2026-12-06, sixth entry: `correlation_matrix` raised on such a series, and took the whole run down.)*", add:
+   > In the primary reading, such a window or tile is left out of Phase 5's event-versus-baseline contrast, as §4.5 leaves out an event with no baseline, and the number left out is reported. An event window left out takes its event out of Phase 5; a baseline window left out takes that baseline out. In an arm it refuses the arm's Phase-5 run (§8). *(Amendment 2026-12-06, eighth entry: the primary run had no rule and raised.)*
+2. **§6.7, the D² paragraph.** After "It is left out of D²'s event-versus-baseline contrast, and the number left out is reported. *(Amendment 2026-12-06, sixth entry.)*", add:
+   > Where fewer than two windows on either side of that contrast have a D², D² is recorded as not run. It decides nothing, and Phase 5's confirmatory tests are read as if D² were absent. *(Amendment 2026-12-06, eighth entry.)*
+3. **§6.9.9, "The magnitude statistic".** After "A pair is read where both its eggs are active in the event's windows and in its baselines.", add:
+   > An egg §6.7 leaves out of a window's M_b for zero variance is not active in that window for this statistic, and the number of pairs so left out is reported *(amendment 2026-12-06, eighth entry)*.
+4. **§7.8-A1's mitigation.** After "Reported alongside the zero-lag Phase 5 result as robustness against finite-propagation coupling.", add:
+   > An egg whose series has zero variance over the window, or over any lag-shifted span the matrix reads, has no correlation there. It is left out of that window's lag-augmented matrix, as §6.7 leaves it out of M_b, and the number left out is reported *(amendment 2026-12-06, eighth entry)*.
+
+**Why.**
+- Each rule leaves out only what has no value: an egg with no correlation, a window with no matrix, a contrast with no data.
+- None takes down a computation that has data.
+- Each is reported as a count, as §6.7 already reports what it leaves out.
+
+**Chosen over:**
+- **For item 1:**
+  - refusing the primary run, which loses the headline Phase 5 reading to one window;
+  - a two-egg admission floor, which would change the event set of every phase.
+- **For item 2:** letting the contrast raise.
+- **For item 3:** leaving both statistics to raise.
+
+**What it does not settle.** How often any of this happens on the archive is unmeasured. Measuring it would read the archive.
+
+**Measurements affected:** none. Every case here raised, so no recorded measurement contains one.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
+
+## 2026-12-06 (ninth entry) — §7.7: a substantial residual makes the result a §7.5 mixed pattern, not Outcome 9
+
+**Status of analysis at time of amendment:** none on the archive. The residual is built (2026-12-06, agent 29), and its routing is not yet wired.
+- **Found by:** that build. §7.7 reads "The attribution is then reported under §7.5 as "mechanism present but partial, residual signal remains"." It does not say whether Outcome 9 is still the reported outcome, with a §7.5 report beside it, or whether the result becomes a §7.5 result. The two report different outcomes.
+- **Decided:** by the owner on 2026-12-06, the recommended option of two (`docs/preregistration_design_notes.md` 2026-12-06, eighth entry, item 5).
+
+**Sections affected:**
+- `pre_registration.md` §7.7, the paragraph "*Estimability, the residual and the fraction (amendment 2026-12-06, fifth entry).*"
+- **No cascade into `proposal_v2.tex`:** its attribution sentence reads "where estimable, the fraction of the effect attributable to the mechanism is reported", and it names no routing. Its mixed-pattern rule ("No post-hoc fitting of …") is the one this entry applies.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §7.7, after 'The attribution is then reported under §7.5 as "mechanism present but partial, residual signal remains".', add:
+> The result is then a §7.5 mixed pattern and not Outcome 9. Outcome 9's reading is stated beside it, with its own standing, as §7.5 states a demoted reading, and Outcome 9 is not the reported outcome. *(Amendment 2026-12-06, ninth entry.)*
+
+**Why.** §7.5 says "No fitting of mixed results into the nearest named outcome". A pattern that shows the mechanism and a residual signal it does not explain mixes Outcome 9 with an unexplained effect, so it is not Outcome 9.
+
+**Chosen over:** keeping Outcome 9 as the reported outcome with a §7.5 report beside it. That would fit a mixed result into the nearest named outcome.
+
+**What it does not settle:** nothing measured. The rate at which a residual reads substantial is recorded in `docs/alternatives_diagnostics.md` 2026-12-06.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-12-06 — **unaffected**. It measured how often the residual reads substantial, not where a substantial residual routes.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
