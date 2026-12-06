@@ -36,7 +36,11 @@ attributed number and stands on the attributed standing
 (:func:`gcpsig.supervised.outcome.attributed_standing`, fork B): exploratory where either side
 is demoted, naming every control that demoted either, the base's first (2026-12-06; until then
 the entry was keyed by the base number, and an attributed number the gate demoted alone made no
-entry). A demoted *phase* adds none: its tests are reported
+entry). Where a substantial residual at the least-exposed unit makes an Outcome-9 attribution a
+§7.5 mixed pattern, Outcome 9 is stated beside that result on the same attributed standing (§7.7,
+amendment 2026-12-06, ninth entry; ``docs/preregistration_design_notes.md`` 2026-12-06, tenth
+entry), and its entry says so (:data:`ATTRIBUTED_BESIDE_SECTION_7_5`; 2026-12-07, until when it
+read as a reported attribution). A demoted *phase* adds none: its tests are reported
 in its own tables, descriptively (§10, seventh entry). Not entries: §12's open class, §7.5's
 interpretive discussion, and the calibration streams of §6.8 and §9.
 
@@ -315,6 +319,22 @@ UNREAD_BATTERY_RUN: Final[str] = (
     "leaves out, each an entry (§10, §12.1), were not read and the count does not hold them (the "
     "owner's decision of 2026-12-06, docs/preregistration_design_notes.md fifth entry, item 2)."
 )
+#: How the entry of the outcome §7.7 attributed reads where it is not the reported outcome but
+#: stated beside a §7.5 result: a substantial residual at the least-exposed unit makes an Outcome-9
+#: attribution a §7.5 mixed pattern, and Outcome 9 is stated beside it with its own standing, the
+#: attributed standing (§7.7, amendment 2026-12-06, ninth entry; the owner's decision,
+#: ``docs/preregistration_design_notes.md`` 2026-12-06, tenth entry). ``{base}`` is the base
+#: outcome. Every other attributed outcome's entry reads "attributed by §7.7 from a base Outcome N,
+#: reported as exploratory".
+ATTRIBUTED_BESIDE_SECTION_7_5: Final[str] = (
+    "attributed by §7.7 from a base Outcome {base}, reported as exploratory beside a §7.5 mixed "
+    "pattern: §7.7's residual at the least-exposed unit is substantial (amendment 2026-12-06, "
+    "ninth entry)"
+)
+#: The one attributed outcome a residual can state beside a §7.5 result: §7.7 estimates the residual
+#: only for an Outcome-9 attribution (amendment 2026-12-06, fifth entry).
+RESIDUAL_ATTRIBUTED_OUTCOME: Final[int] = 9
+
 #: The join gave the outcome no standing, so whether it is an entry is not known.
 UNREAD_UNDETERMINED_STANDING: Final[str] = (
     "The lock-in join gives the outcome no standing (LockInStanding.UNDETERMINED), so whether it is "
@@ -688,6 +708,7 @@ def assemble_ledger(
     battery_left_out: Mapping[str, str] | None,
     reported: ReportedOutcome,
     attributed: AttributedStanding | None,
+    attributed_beside_section_7_5: bool,
 ) -> MultipleComparisonLedger:
     """Assemble the §12.1 multiple-comparison ledger.
 
@@ -746,6 +767,14 @@ def assemble_ledger(
         its entry is keyed ``outcome_<attributed number>``, made where the attributed standing is
         exploratory and naming its controls, the base's first; and its standing, not the base's,
         is the one read for :data:`UNREAD_UNDETERMINED_STANDING`.
+    attributed_beside_section_7_5
+        Whether the attributed outcome is stated beside a §7.5 result rather than reported: a
+        substantial residual at the least-exposed unit makes an Outcome-9 attribution a §7.5 mixed
+        pattern, with Outcome 9 stated beside it on the attributed standing (§7.7, amendment
+        2026-12-06, ninth entry; the composer's
+        :func:`gcpsig.supervised.main_set_outcome.battery_attribution_report`, ``outcome_beside``).
+        Its entry, made as ``attributed``'s is, then reads :data:`ATTRIBUTED_BESIDE_SECTION_7_5`;
+        every other entry's label is unchanged.
 
     Returns
     -------
@@ -770,7 +799,9 @@ def assemble_ledger(
         battery test, or a test with no gate key or an empty reason; §6.9.5's results are not
         both schemes', each under its own name, with its own strata and one contrast
         (:func:`day_of_week_failures`); or ``attributed`` was not read from ``reported``
-        (its base is another outcome, or another standing).
+        (its base is another outcome, or another standing); or ``attributed_beside_section_7_5``
+        is set with no attributed outcome, or one other than Outcome 9, the one attribution whose
+        residual §7.7 reads.
     """
     supplementaries: dict[str, Supplementary | None] = {
         "lagged_correlation": lagged_correlation,
@@ -860,6 +891,14 @@ def assemble_ledger(
             # An item given a producer without a reader here would otherwise be listed as if read.
             raise RuntimeError(f"{item.key}: a built producer this assembly does not read")
 
+    if attributed_beside_section_7_5 and (
+        attributed is None or attributed.outcome != RESIDUAL_ATTRIBUTED_OUTCOME
+    ):
+        raise ValueError(
+            "an attributed outcome is stated beside a §7.5 result only where a substantial residual "
+            f"routes an Outcome-{RESIDUAL_ATTRIBUTED_OUTCOME} attribution there; the attributed "
+            f"outcome is {None if attributed is None else attributed.outcome!r}"
+        )
     demoted: list[tuple[int, tuple[str, ...], str]] = []
     if attributed is not None:
         base = attributed.base
@@ -876,12 +915,17 @@ def assemble_ledger(
             )
         # Fork B (2026-12-06): the attributed outcome is the one reported, on the join of the
         # gate's standing for its own number and the base's; its entry names both sides' controls.
+        # A substantial residual makes an Outcome-9 attribution a §7.5 mixed pattern, with Outcome
+        # 9 stated beside it on the same standing (amendment 2026-12-06, ninth entry; design notes
+        # 2026-12-06, tenth entry): the same entry, labelled as stated beside the §7.5 result.
         if attributed.standing is LockInStanding.EXPLORATORY:
             demoted.append(
                 (
                     attributed.outcome,
                     attributed.demoted_by,
-                    f"attributed by §7.7 from a base Outcome {base.outcome}, reported as "
+                    ATTRIBUTED_BESIDE_SECTION_7_5.format(base=base.outcome)
+                    if attributed_beside_section_7_5
+                    else f"attributed by §7.7 from a base Outcome {base.outcome}, reported as "
                     "exploratory",
                 )
             )

@@ -6852,6 +6852,14 @@ commitments:
       period-carried record whose evaluation is evaluate_period's own
       (tests/supervised/main_set_records.period_battery_evaluation): a matching β̂ composes, a
       changed one is refused as the battery's, each with its call-site mutant killed.
+      THE LEDGER SAYS WHERE OUTCOME 9 STANDS (same branch): the entry keyed outcome_9 that a
+      demoted Outcome 9 beside the §7.5 mixed pattern makes read "attributed by §7.7 from a base
+      Outcome N, reported as exploratory", as if 9 were the reported outcome. It now reads
+      ledger.ATTRIBUTED_BESIDE_SECTION_7_5 ("... reported as exploratory beside a §7.5 mixed
+      pattern: §7.7's residual at the least-exposed unit is substantial ..."): the composer passes
+      assemble_ledger's attributed_beside_section_7_5 from the report's own outcome_beside, so the
+      two read one routing; every other label is unchanged, and the flag is refused for any
+      attribution but Outcome 9.
       WIRED 2026-12-06 (branch s1-residual-composer, agent 31; the ninth entry's routing). The
       composer's battery_attribution_report calls attribution.attributable_fraction on the
       attribution it applies, at the base outcome's level, and the record's

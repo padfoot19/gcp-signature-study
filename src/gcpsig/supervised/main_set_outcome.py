@@ -5690,6 +5690,10 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         ),
         inputs.lock_in,
     )
+    # §7.7's overlay, read once: the report states it and the ledger labels its entry from it.
+    battery_attribution = battery_attribution_report(
+        reported, battery, inputs.registered, inputs.lock_in
+    )
     ledger = assemble_ledger(
         phase5=phase5.ledger_values,
         day_of_week=None if battery is None else battery.day_of_week,
@@ -5713,6 +5717,9 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         attributed=attributed_outcome_standing(
             reported, battery, inputs.registered, inputs.lock_in
         ),
+        # The ninth entry: Outcome 9 stated beside the §7.5 mixed pattern a substantial residual
+        # makes, which the report states as outcome_beside, is labelled so in the ledger.
+        attributed_beside_section_7_5=battery_attribution.get("outcome_beside") is not None,
     )
     outcome_13 = (
         outcome_13_reading(phase3.period, phase4)
@@ -5744,9 +5751,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         },
         "outcome": reported_outcome_report(reported),
         # §7.7: the battery's overlay on a base Outcome 1, 4, 6, 8 or 12, or why it is not applied.
-        "battery_attribution": battery_attribution_report(
-            reported, battery, inputs.registered, inputs.lock_in
-        ),
+        "battery_attribution": battery_attribution,
         # §10: the primary battery tests the lock-in gate demoted at K, naming its keys.
         "battery_test_demotions": battery_test_demotions_report(inputs.lock_in),
         # §10: the phases the lock-in gate demoted at K, with the failure stated beside each.

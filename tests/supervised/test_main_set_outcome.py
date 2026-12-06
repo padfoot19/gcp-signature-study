@@ -5821,6 +5821,41 @@ class TestTheResidualAndTheFraction:
             joined == "undetermined"
         )
 
+    @pytest.mark.parametrize("residual", ["substantial_positive", "no_residual_shown"])
+    def test_the_ledger_labels_outcome_9_beside_a_mixed_pattern(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, residual: str
+    ) -> None:
+        """§12.1's entry for an exploratory Outcome 9 says where it stands: beside the §7.5 mixed
+        pattern a substantial residual makes, naming the residual (§7.7, amendment 2026-12-06,
+        ninth entry; design notes 2026-12-06, tenth entry), or, with no residual shown, as the
+        attributed outcome reported. Oracle: those sentences, the labels typed here; the gate
+        demotes 9 alone, so the entry exists in both cases and only its label tells them apart.
+        Mirror: ``no_residual_shown``, the old label."""
+        block = _BLOCKS[residual]()
+        low, high = block["residual_interval"]
+        substantial = residual == "substantial_positive"
+        # Wholly on Δ̄'s side of zero is substantial; holding zero is no residual shown (§7.7).
+        assert block["delta_bar"] > 0.0 and high > 0.0
+        assert (low > 0.0) is substantial
+        _with_residual(world, monkeypatch, block, gate=Gate(demoted={9: ("attributed_key",)}))
+        report = mso.compose_outcome_report(world.inputs())
+        assert (report["battery_attribution"]["outcome_beside"] is not None) is substantial
+        (entry,) = (e for e in report["ledger"]["entries"] if e["key"].startswith("outcome_"))
+        assert (entry["key"], entry["demoted_by"]) == ("outcome_9", ["attributed_key"])
+        assert entry["label"] == (
+            "§7.4 Outcome 9, attributed by §7.7 from a base Outcome 12, reported as exploratory"
+            + (
+                " beside a §7.5 mixed pattern: §7.7's residual at the least-exposed unit is "
+                "substantial (amendment 2026-12-06, ninth entry)"
+                if substantial
+                else ""
+            )
+        )
+        # Through the driver: the written report's ledger carries the same entry.
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert entry in written["ledger"]["entries"]
+
     def test_the_driver_writes_the_mixed_pattern_and_states_outcome_9_beside(
         self, world: World, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
