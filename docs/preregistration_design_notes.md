@@ -2631,3 +2631,11 @@ measurement mode, from a fresh clone at that pin (`~/gcpsig-routing-pilot`), out
    - Q11: §9.4's thinning before the unsynchronised removal, as built.
 
    Q8 (one redraw) and Q9 (both engine changes) were answered in the fifth entry. Q1 (G, or E fixed by rule), Q7 (R) and Q10 (the egg-host locked file) bear on the real run, not the pilot, and stay open.
+
+## 2026-12-06 (seventh entry) — the composer accepts a run set at the freeze commit F, where F differs from K only by the freeze
+
+*The owner's decision, the same night ("Yes"), on agent 24's finding (a).* `main_set_outcome.commit_failures` accepted a run set only if every input named one commit, R or K. §7.8-D2 commits the epoch freeze as a file in the repository ("written with their inputs' hashes and committed before Phase 1 computes any statistic of a trial value"), and keeping it outside the repository is ruled out by amendment 2026-12-05 (second entry). So the headline runs at the freeze commit F, and the composer would have refused every real run set.
+
+The composer now also accepts F, where F's only difference from K is the freeze file (`configs/era_freeze.json`, added or modified). This is the rule the owner chose for the era check's chain (fourth entry, item 2), and it is read through the same helper (`audit.post_lock_freeze.commit_chain_failures`). Everything else stays strict: one commit across the inputs, tied to R, with any other difference from K refused. The rejected alternative was a freeze kept outside the repository, so that the runs happen at K.
+
+The same build, under amendment 2026-12-06 (fourth entry: "every §4.5 match the main-set analyses make"), wires the era match into the supplementaries' and the battery's rebuilds of Phase 3's and Phase 5's matches, and requires the era-check field on real Phase-3 and Phase-5 records.
