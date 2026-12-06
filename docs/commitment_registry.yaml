@@ -7620,7 +7620,16 @@ commitments:
       it would read OUT/e_calibration.json's selection.selected from a real run. The price
       measured at the build (docs/drafts/s9_5_design_note.md): the trial side, not the matcher,
       dominates; at production's Test A engine the full read is over a million core-hours, so
-      the 2026-12-05 note's "cheaper estimator" remains owed as an owner decision.
+      the 2026-12-05 note's "cheaper estimator" remains owed as an owner decision. DECIDED AND
+      MEASURED 2026-12-06: the owner chose the era check's two engine changes, in the real check
+      and in §9.5 alike (design notes 2026-12-06, fifth entry, item 3; s1-era-check's ENGINES
+      paragraph), and the pilot's one trial redraw; six of the note's other questions were
+      answered as recommended (sixth entry, item 2). Measured on Vanda before §9.5 relies on them
+      (docs/phase6_diagnostics.md 2026-12-06, second entry; docs/optimization_ledger.md rows 25
+      and 26): the features byte-identical, Test A by sums changing no p. With them the full read
+      is about 51,500 core-hours at G = 4, R = 400 and the pilot about 103; the sizing, the
+      headline's pooled Test A, keeps production's engine (about 6,060 core-hours). Still
+      unwired: no §9.5 replicate has run and the note is not committed.
   - id: s1-era-block-restricted-null
     study: 1
     source: >

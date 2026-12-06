@@ -151,6 +151,10 @@ _CALIBRATION_SCRIPTS = frozenset(
         # §9.5's calibration of E: through study1_battery_lockin and study1_battery_calibration, for
         # §9.4's thinning draw and its lock-in seed; on synthetic archives, it reads no archive file.
         "study1_e_calibration.py",
+        # The era check's two engine changes, before against after (2026-12-06; docs/
+        # optimization_ledger.md rows 25 and 26): through e_calibration's synthetic archives; it
+        # reads no archive file.
+        "study1_era_engine_bench.py",
         "study1_era_uniformity_validation.py",
         "study1_event_set_calibration.py",
         # §9.2's period floors at lock (amendment 2026-11-30): the spread is a multiple of

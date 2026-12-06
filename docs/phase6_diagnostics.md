@@ -5808,3 +5808,54 @@ CPU time is within 1% of wall time in every task, so nothing else on the node sl
 **What it moves.** No request. The lock-in job header's cost, memory and walltime paragraphs, and the driver's cost paragraph, now cite this entry in place of the figures they were priced from. Nothing registered moves.
 
 **What follows.** The lock-in run stays as built. It runs at R, drawn from `RNG_SEED`, at the event-set verdict's c. The registry entry `s1-generator-routing-at-zones` records the pilot as run and read.
+
+## 2026-12-06 (second entry) — the era check's two engine changes at production scale: its depth-5 features equal production's on 2,035,976 windows; Test A by sufficient sums changes no p in 420 replicates against production; §9.5 re-priced at about 51,000 core-hours
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic data only. This is not a §9.5 replicate: it drew no §9.5 placement, read no P(adopt) and selects nothing. It is the measurement the owner's decision of 2026-12-06 asked for before §9.5 relies on either change (`docs/preregistration_design_notes.md` 2026-12-06, fifth entry, item 3): §7.8-D2's era check, real and in §9.5, builds each window's feature at depth 5 without the whole-window echo (lever ii, `docs/optimization_ledger.md` row 25) and scores Test A by sufficient sums (lever i, row 26). Headline Test A, Test B and every other caller keep production's engine.
+
+**What ran.**
+- **Code:** `scripts/study1_era_engine_bench.py` at commit `c78cb7ee`, from the tree `scripts/hpc/gate/vanda_gate.sh --keep-tree` sent to Vanda (`~/gate/runs/c78cb7eef903-20261206T162544/tree`, clean but for an untracked `data/`), with `gcpsig` imported from that tree. "Before" was `features.py`, `era_freeze.py` and `era_check.py` at `9dec75c7`, read from git by the job and run as modules of their own. One later commit touched the bench, for `mypy` only (`bfe7071b`: two annotations, and `_band`'s swap of the module's guard and estimator written through `vars(pm)` instead of attribute assignment, the same two globals swapped and restored), and none touched the code it measures; `e_calibration.py` gained a B-floor guard in `sizing_p`, which the bench does not call.
+- **Jobs:** `scripts/hpc/bench/study1_era_engine_vanda.pbs` on `auto_free` (routed to `cpu_parallel`), 28 cores, one BLAS thread a process. 1705153 (task 0 of 2, node IN-001, 16:32 → 18:53 SGT, 2:21:14, max RSS 1,083,160 KiB) and 1705948 (task 1 of 2, node IN-009, 19:03 → 21:23 SGT, 2:19:51, max RSS 1,073,980 KiB). Both exit 0. Task 1 was first submitted beside task 0 and withdrawn while queued, since the free queue runs two jobs a user and other agents' gates were waiting; it ran after task 0, from the same tree.
+- **Seed:** 2026120622, the measurement's own, fixed in the script before any replicate.
+- **Output:** on Vanda `/scratch/e1353371/s1_era_engine/2026-12-06/` (660 unit records, `summary.json`, logs). `summary` exited 0: complete, no failure.
+
+**The synthetic data.** §9.5's own trial archive (`e_calibration.TrialArchive`), clean at a = 0 and planted at a = 1, on a coverage of the main set's span: 28 eggs from the first day, 37 more joining across 2000–2007, 65 from 2008; on 600 seeded gap days one to five eggs absent for 30 s to 2 h, and on half of them every egg absent for 3 to 60 s. A quarter of the windows start at a gap, so the features include windows with unreported seconds, no echo and fewer complete sub-paths. T = 900 s, τ_s = 3, B = 10,000.
+
+**Part A: lever (ii), and both levers end to end.** 200 replicates on each archive at §9.5's E = 4 epochs (147, 127, 121 and 73 events, ten baselines each, 5% of events six to nine), c = 0.5.
+- **Features.** All 3,200 event and baseline arrays of the 1,600 epoch-replicates were equal bit for bit, before and after: 2,035,976 windows, 76,752 of them with unreported seconds. A window cost 16.9 ms after and 81.5 ms before (4.8×). The synthetic trials alone are 4.5 ms of either.
+- **p.** The new engine on both feature sets: 1,600 of 1,600 p identical. End to end, the old features on production's engine against the new features on the new engine, on the first 20 replicates an archive: 160 of 160 identical.
+- **Verdicts.** Each archive's §7.8-D2 verdict composed from the 200 p an epoch was the same before and after: the clean archive passes, and the planted, at its provisional a = 1 (not a sized plant), fails at every epoch. So the comparison covered both outcomes of the verdict. These are not §9.5's rates.
+
+**Part B: lever (i).** Test A's p by production's engine (`run_test_a_on_features`) and by the era check's (`era_check.epoch_replicate_p`) on the same features and seed, c cycling over 0.5, 1 and 3: 260 replicates at nine geometries, 2.6 M draws.
+
+| events + baselines an event | replicates | p differ | p differ, sum form without its band | comparisons flipped without the band | draws handed back | largest Δ / S | nearest distinct draw / largest Δ | sums | production |
+|---|---|---|---|---|---|---|---|---|---|
+| 468 + 10 (the E = 1 epoch) | 20 | 0 | 0 | 0 | 9 | 5.5e-16 | 4.8e5 | 9.8 s | 6,646 s |
+| 147 + 10 | 30 | 0 | 0 | 0 | 0 | 6.1e-16 | 1.3e6 | 2.7 s | 724 s |
+| 73 + 10 | 30 | 0 | 0 | 0 | 1 | 6.0e-16 | 8.9e4 | 1.1 s | 207 s |
+| 34 + 10 | 30 | 0 | 0 | 0 | 0 | 6.7e-16 | 1.0e6 | 0.54 s | 54 s |
+| 17 + 10 | 30 | 0 | 0 | 0 | 0 | 6.2e-16 | 2.4e6 | 0.29 s | 17 s |
+| 5 + 10 | 30 | 0 | 0 | 0 | 0 | 8.0e-16 | 3.2e6 | 0.18 s | 2.4 s |
+| 3 + 10 | 30 | 0 | 9 | 14 | 48 | 9.8e-16 | 1.9e7 | 0.15 s | 1.4 s |
+| 2 + 10 | 30 | 0 | 21 | 559 | 1,389 | 1.1e-15 | 1.9e9 | 0.16 s | 0.8 s |
+| 2 + 4 (the merge floor, 45 labelings) | 30 | 0 | 23 | 2,988 | 6,638 | 1.4e-15 | 7.0e8 | 0.16 s | 0.4 s |
+
+- Baselines vary with gaps: 4,597–4,651 at 468 events, 8 at the merge floor. Times are medians, single-threaded.
+- **Every p identical,** every observed statistic bit-equal (it is `linear_mmd_squared(X, Y)` in both), and no comparison with the observed statistic flipped.
+- **S** is the band's scale, R_x²/(n(n−1)) + R_y²/(m(m−1)) + 2R_xR_y/(nm) with R a group's sum of row norms, an upper bound on the terms. The largest difference was 1.4e-15 of it, about six machine epsilons, and at most 8.7e-6 of the band. Relative to a draw's own value it reaches 2.9e-5, on a draw near zero, where both forms cancel and neither is the more accurate.
+- **Draws handed back** to `linear_mmd_squared` by the band: 8,085. Of these, 8,075 are redraws of the observed labelling at three events or fewer, 4,717 of which tie it bit for bit in production. The other 10 are distinct draws inside the band, at 73 and 468 events. No distinct labelling tied the observed statistic bit for bit.
+- **Without the band** the sum form moved 53 of the 90 replicates' p at three events or fewer: a redraw of the observed labelling ties it exactly in production and lands a last place off in the sum form. At five events and more it moved none.
+
+**The workstation probes, re-run for this record** (i7-9750H, one BLAS thread, 20 replicates a shape at d = 1,364, B = 2,000, `default_rng(1)` samples, `permutation_test`'s seeds 0–19; scratch scripts, not committed). The sum form without the band moved 11 of 20 p at 2 + 8, 15 of 20 at 2 + 20, 2 of 20 at 3 + 30 and none at 5 + 50 or 17 + 170. With the band, none moved, the band re-evaluated 876, 177 and 6 draws at the first three shapes, and the largest difference was 3.4e-16 of S.
+
+**Memory.** At most 1.03 GiB a process, at either part.
+
+**The price of §9.5** (core-hours, single-threaded), from these figures and the matcher's 1.38 s plain and 1.59 s exact-set a window (`docs/phase3_diagnostics.md` 2026-12-06). Test A at an epoch size between those measured is interpolated in log-log between the two nearest.
+- **One check, one archive** (200 replicates × 468 events × 11 windows, about 1.03 M windows): features 4.84 (production's build 23.3); Test A by sums 0.54 at E = 1 to 0.42 at E = 10, 4.5 summed over the ten E (production's engine 369, 74 and 1,432).
+- **Sizing,** the headline's pooled Test A at 468 + 4,680 on production's engine (6,646 s a replicate, with 88 s of features), 400 replicates × 8 reads and 72 core-hours of matching: about 6,060.
+- **§9.5 at G = 4, R = 400:** matching 3,089, check features 38,733, check Test A 3,596, sizing 6,057, total about 51,500 (on production's engines about 1.34 M). At G = 1, R = 400 about 49,200; at G = 4, R = 100 about 19,700; at G = 1, R = 100 about 17,400.
+- **The pilot** (E = 10, one set, one redraw, 4 sizing replicates at two magnitudes): placements 77, checks 10.5, sizing 15.7, about 103.
+
+**What it moves.** The era check's two engine changes stand as claimed: row 25 byte-identical, row 26 ≤ULP with no p changed. §9.5's design note (`docs/drafts/s9_5_design_note.md`, §10 and §11) and the pilot's job header take these prices in place of the workstation's. Nothing registered moves.
+
+**What it does not show.** Part B's 260 replicates and Part A's 1,600 cover the era check's epoch sizes from the merge floor to the whole main set, not every input; the band's width is an argument plus this measurement. Both parts ran on Vanda's Xeon nodes with OpenBLAS; the observed statistic and every handed-back draw are production's own arithmetic on any CPU. Batching iisignature's per-sub-path calls, which would lower the features, the largest piece, is unmeasured.
