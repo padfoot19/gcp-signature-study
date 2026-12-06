@@ -1,7 +1,6 @@
 {
- "_note": "mypy errors per script at the gate's baseline; may only fall (gcpsig.audit.scripts_gate). After fixing a script, regenerate with gcpsig.audit.scripts_gate.mypy_error_counts().",
+ "_note": "mypy errors per script at the gate's baseline; may only fall (gcpsig.audit.scripts_gate). After fixing a script, regenerate with gcpsig.audit.scripts_gate.mypy_error_counts(). load_baseline also reads every scripts_mypy_baseline_*.json beside this file, and a script may have a row in only one of them.",
  "errors": {
-  "scripts/diagnostics/float_reproducibility_probe.py": 1,
   "scripts/make_init_lazy.py": 1,
   "scripts/study1_level_locus_parity.py": 8,
   "scripts/study1_phase4_aggregate_conformance.py": 9,
@@ -19,18 +18,6 @@
   "scripts/study1_phase4_targeted_power.py": 2,
   "scripts/study1_phase4_weekday_profiles.py": 2,
   "scripts/study1_phase5_instrument_comparison.py": 3,
-  "scripts/study1_subpath_origin_defect.py": 3,
-  "scripts/study2_arcs_validation_conformance.py": 2,
-  "scripts/study2_breadth_declustering_effect.py": 2,
-  "scripts/study2_gkg_anniversary_filter_effect.py": 1,
-  "scripts/study2_kill_p95_population_effect.py": 1,
-  "scripts/study2_kill_year_toll_exclusion_effect.py": 12,
-  "scripts/study2_l1_invariant_census.py": 11,
-  "scripts/study2_standardisation_calibration.py": 1,
-  "scripts/study2_sweep_block_power.py": 2,
-  "scripts/study2_sweep_chance_claims.py": 1,
-  "scripts/study2_translation_a_epoch_confound.py": 3,
-  "scripts/study2_translation_a_power.py": 12,
-  "scripts/study2_translation_a_residual_variance.py": 1
+  "scripts/study1_subpath_origin_defect.py": 3
  }
 }
