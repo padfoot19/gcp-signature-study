@@ -13068,3 +13068,27 @@ The sentence then goes on as now ("the calibration and measurement scripts under
 **Measurements affected:** none. A window holding a zero-variance egg raised, so no recorded Phase-5 measurement contains one, and every recorded figure is computed as this entry reads it.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
+
+## 2026-12-06 (seventh entry) — §7.7: the attributable fraction's delta-method interval is read at t₀.₉₇₅(n − 2), the quantile of the residual's and β's
+
+**Status of analysis at time of amendment:** none on the archive. The estimator is being built (2026-12-06, agent 29) and has not run.
+- **Found by:** that build. The fifth entry gives the residual's interval a quantile and the fraction's none: "The residual's interval uses t₀.₉₇₅(n − 2), as β's does, and the fraction's comes by the delta method." The delta method fixes the fraction's standard error but not the quantile, and the two readings differ: z₀.₉₇₅ ≈ 1.960, or t₀.₉₇₅(n − 2), which is 2.101 at n = 20.
+- **Decided:** by the owner on 2026-12-06, option (b) of two.
+
+**Sections affected:**
+- `pre_registration.md` §7.7, the paragraph "*Estimability, the residual and the fraction (amendment 2026-12-06, fifth entry).*"
+- **No cascade into `proposal_v2.tex`:** its Attribution paragraph says only that "the fraction of the effect attributable to the mechanism is reported", and names no interval.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §7.7, replace "The residual's interval uses t₀.₉₇₅(n − 2), as β's does, and the fraction's comes by the delta method." with:
+> The residual's interval uses t₀.₉₇₅(n − 2), as β's does, and the fraction's comes by the delta method, at the same quantile *(amendment 2026-12-06, seventh entry)*.
+
+**Why.** All three intervals come from one fit and one HC3 covariance of (α̂, β̂), so they are read at one quantile. With §6.9.2's small unit counts (20 or more), t₀.₉₇₅(n − 2) is the more cautious reading.
+
+**Chosen over:** z₀.₉₇₅, the delta method's usual large-sample quantile, which §6.6's day-of-year diagnostic uses. There it serves a different estimator, and the choice is not carried over.
+
+**What it does not settle:** the interval's coverage at §6.9.2's unit counts is unmeasured. The fraction decides nothing, so no routing depends on it.
+
+**Measurements affected:** none. No recorded measurement computed the fraction or its interval.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
