@@ -111,16 +111,17 @@ def _singletons() -> list[tuple[str, str, str]]:
 SINGLETONS = _singletons()
 
 
-def test_the_census_is_not_empty() -> None:
-    """Guard against a discovery bug turning this file into a no-op.
+def test_the_census_finds_study_one_s_artifacts() -> None:
+    """Guard against a discovery bug turning this file into a no-op, on Study 1's artifacts.
 
-    A census-driven test that silently finds nothing passes forever. These two
-    names are in the commitment registry, so their disappearance from the census
-    means the scan broke, not that the project stopped making the commitment.
+    A census-driven test that silently finds nothing passes forever. The original pin named two
+    Study 2 artifacts, and it moved to a private test file with them on 2026-12-06 (the repository
+    split, step 1). These are Study 1's: Phase 5's not-run reading in ``supervised.outcome`` and
+    the genuineness validation's two-stage count, each a module-level singleton by construction.
     """
     names = {name for _, name, _ in SINGLETONS}
-    assert "FROZEN_ROSTER_EPOCHS" in names
-    assert "HUMAN_IMPACT_VS_ATTENTION" in names
+    assert "PHASE5_NOT_RUN" in names
+    assert "TWO_STAGE" in names
 
 
 @pytest.mark.parametrize(("module", "const", "cls"), SINGLETONS, ids=lambda v: str(v))
