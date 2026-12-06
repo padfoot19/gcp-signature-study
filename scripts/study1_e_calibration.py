@@ -30,8 +30,26 @@ it with the prices and the questions left to the owner. The harness is
   ``100 + √s(t)·(x − 100)`` on the same uniform, so it has mean 100 and variance 50·s(t), and at
   ``a = 0`` it is the clean trial. (The variance law is ``VarianceInflationGenerator(s(t))``'s; its
   Gaussian marginal is not taken, so that the two archives share every draw and differ only by
-  the drift. Stated as a choice for the owner to overturn.)
+  the drift. Kept by the owner's decision, Q4 below.)
 - (d) *Ties* are exact equality of the two rates' difference, compared as fractions.
+
+**Decided (the owner's decision, 2026-12-06; design notes 2026-12-06, sixth entry, item 2).** Six
+of the note's questions, each the recommended answer, each as built:
+
+- Q2: §9.4's year-by-year thinning as written; the year-cut artefact it leaves (every synthetic
+  cut falls on 1 January) is disclosed with the result;
+- Q3: the order §9.1, then §9.5's sizing, then §9.5's read, then K;
+- Q4: the planted trial is the scaled binomial, (b) above;
+- Q5: the read scores Test A on the era check's registered permutation seeds, shared with every
+  other check of §9.5 and with the real check;
+- Q6: ``a_max`` = 4 with 8 reads; a target out of reach in that bracket is reported and goes back
+  to the owner, not widened here;
+- Q11: §9.4's thinning comes before §4.2's unsynchronised eggs are removed.
+
+Decided earlier (the fifth entry, item 3): the pilot runs one trial redraw (Q8), and the era check
+runs on its two engine changes in §9.5 and in the real check (Q9). Open, for the real run and not
+the pilot: Q1 (G, or E fixed by rule), Q7 (R), Q10 (the egg-host locked file) and Q12 (new: the
+sizing keeps production's engine, about 6,060 core-hours at its default counts).
 
 **The size of the plant.** ``a`` is the magnitude at which the headline's pooled Test A on the
 synthetic main set has Type-I 0.10: all 468 events at their registered windows, each against its
@@ -84,7 +102,9 @@ magnitudes (``a_max`` = 4, then 2). Every record carries its seed, commit, and e
 seconds and peak memory: ``matching`` for a placement or a sizing match, ``features_<archive>``
 and ``test_a_<archive>`` for a scored replicate, ``features`` and ``test_a`` for a sizing p. It
 measures prices. Its P(adopt) and Type-I are reported, as one check an archive and four
-replicates read, and select nothing.
+replicates read, and select nothing. Priced at about 103 core-hours from the pieces measured on
+Vanda (``docs/phase6_diagnostics.md`` 2026-12-06, second entry; the note's §11): about 77 of
+placements, 10.5 of checks and 15.7 of sizing.
 
 **Its engines.** The checks score as the era check scores (the owner's decision of 2026-12-06,
 design notes fifth entry, item 3): each window's feature at depth 5 without the echo, and Test A
