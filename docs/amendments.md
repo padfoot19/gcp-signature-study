@@ -12946,3 +12946,40 @@ The sentence then goes on as now ("the calibration and measurement scripts under
 **Measurements affected:** none. No measurement read the quarantine.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
+
+## 2026-12-06 (fourth entry) — §7.8-D2's era match, once adopted, is taken by every §4.5 match the main-set analyses make, Phase 5's included; the §6.8.1/§6.8.2 controls are not re-run under it
+
+**Status of analysis at time of amendment:** none on the archive. The era check and Phase 3's side of the era match are built and not run. Phase 5's side is not built.
+- **Found by:** the era check's build (2026-12-06). §10 adopts mitigation (ii) by adding "the frozen roster epoch … to the §4.5 match before the headline run", and §7.8-D2 says the same. Neither says which matches. Phase 3's took it when it was built. Phase 5's did not (`network/phase5_run.py`), and the §6.8.1 and §6.8.2 controls calibrated the unrestricted match.
+- **Decided:** by the owner on 2026-12-06, the recommended option of three (`docs/preregistration_design_notes.md` 2026-12-06, fourth entry, item 3).
+
+**Sections affected:**
+- `pre_registration.md` §7.8-D2, the sentence adopting (ii).
+- `pre_registration.md` §10, the D2 bullet.
+- `pre_registration.md` §6.7, Phase 5's baseline preference.
+- **No cascade into `proposal_v2.tex`:** it says a failure "adds the roster epoch to the baseline match mechanically", naming no phase. This entry's reading satisfies it.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. §10's D2 bullet. The text "the frozen roster epoch is added to the §4.5 match before the headline run" becomes "the frozen roster epoch is added to every §4.5 match the main-set analyses make, Phase 3's and Phase 5's, before the headline run". After the bullet's sentence ending "rather than a new choice", add:
+   > The §6.8.1 and §6.8.2 controls are not re-run under it: they run on the tuning span, which the main set's epochs do not cover, and they finish before K, while the check runs after it. The report states that they calibrated the unrestricted match. *(Amendment 2026-12-06, fourth entry: this read "added to the §4.5 match", naming no phase.)*
+2. §7.8-D2. After "**If any epoch fails, (ii) is adopted mechanically before the headline run** (§10)", add:
+   > in every §4.5 match the main-set analyses make, Phase 5's included *(amendment 2026-12-06, fourth entry)*
+3. §6.7, Phase 5's baselines. After "falling back to the §4.5 ±2 active-egg-count criterion (with its shortfall flag) when no exact-set match exists", add:
+   > Where §7.8-D2's check adopts the era match (§10), both the exact-set match and its fallback are drawn from the event's roster epoch *(amendment 2026-12-06, fourth entry)*
+
+**Why.** D2's worry is an event set and its baselines that sit in different roster eras. That is a property of the baseline pool, and Phase 5 draws its baselines from the same §4.5 pool as Phase 3. If Phase 3 restricts its pool while Phase 5 does not, the two phases' baselines diverge exactly where the check found a problem. They would also be read together in §7.4's base outcome: Phase 5 resolves the 1, 6 and 8 split. The period rule's shadow tiles are not a §4.5 match, so they are unchanged in both phases.
+
+**Chosen over:**
+- **re-running §6.8.1 and §6.8.2 under the era match.** Their span lies outside the main set's epochs, and the re-run would be a calibration after K;
+- **Phase 3 alone, as built**, which leaves Phase 5's baselines open to the imbalance the check found.
+
+**What it does not settle.** How far the restriction shrinks Phase 5's pool, and how often it pushes Phase 5 from an exact-set match to the ±2 fallback, is unmeasured. An exact-set match is likely to fall inside the event's epoch already, since the epochs are cut where the header roster changes, but that is not shown. A false adoption costs pool size and not validity, as for Phase 3 (§7.8-D2).
+
+**The original text.** §10, the D2 bullet:
+
+> Any epoch failing check (i) adopts mitigation (ii) mechanically: the frozen roster epoch is added to the §4.5 match before the headline run, and the change is recorded as the pre-committed response rather than a new choice.
+
+**Measurements affected:** none. No recorded measurement ran Phase 5 under an era match.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
