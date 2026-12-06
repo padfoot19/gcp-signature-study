@@ -1,0 +1,168 @@
+#!/bin/bash
+# ===========================================================================
+# §9.5's calibration of E, the pre-R pilot (NUS Vanda, PBS Pro): a dated measurement of what each
+# piece of the read costs, at a seed of its own
+#
+# WHY: §9.5 (amendment 2026-12-05, second entry) runs §7.8-D2's era check at E = 1 … 10 on a clean
+#   and a planted synthetic archive. The owner approved a pilot to measure its real prices before
+#   choosing G, the number of placement sets (1 or 4), or an amendment fixing E by rule (design
+#   notes 2026-12-06, fourth entry, item 7). Only the matcher has been timed at the main set's scale
+#   (docs/phase3_diagnostics.md 2026-12-06: 1.38 s a window); the trial side (each window's
+#   features, each replicate's Test A) has not, and the workstation's micro-timings put it far above
+#   the matcher (docs/drafts/s9_5_design_note.md, "Price"). The pilot gates nothing, writes no
+#   registered value and selects no E.
+# WHAT: scripts/study1_e_calibration.py's pilot (`plan --pilot`), fixed in its module docstring
+#   before any replicate: E = 10 alone, one placement set, 10 trial redraws, both archives, a
+#   provisional plant a = 1; 4 sizing replicates at the bisection's first two magnitudes (4, then
+#   2 if 4 reaches Type-I 0.10). By STEP, all in OUTDIR:
+#   STEP=place (72 cores): plan.json once, then the placements, round by round until E = 10's merge
+#     plan is decided, with the sizing replicates running beside them on SIZE_WORKERS cores.
+#   STEP=run (72 cores, TASK of TASKS): this task's share of the 10 x 2 checks' replicates. With
+#     TASKS > 1, submit one job a task once STEP=place has finished.
+#   STEP=compose (1 core): OUTDIR/e_calibration.json: each piece's cost (wall seconds, peak memory),
+#     each archive's P(adopt) over the ten checks and the sizing path. It refuses a record without
+#     its seed, commit or piece timings.
+# SEED: 2026120621 (e_calibration.MEASUREMENT_SEED), fixed in code before any replicate and recorded
+#   in every record; the real calibration draws from RNG_SEED.
+# c: 0.5, provisional (docs/phase6_diagnostics.md 2026-08-24; register S10); the real run reads
+#   §9.1's selected c. c does not move a price.
+# INPUTS: the pinned registry snapshot and the egg-host snapshot of 2026-11-20 under the DRAFT
+#   mapping configs/device_family_mapping.yaml; the real run reads the locked egg-host file
+#   (data/auxiliary/egghosts_locked.csv, not yet written) and §9.4's lock-in central plan.
+# COST (the workstation's single-thread micro-timings, scaled; the pilot exists to replace them):
+#   placements: 200 sets x 468 events x (1.38 + 1.59) s, about 77 core-h, more if a merge is drawn;
+#   checks: at E = 10 the draft geometry's epochs hold 147, 20, 73, 34, 40, 47, 34, 35, 21 and 17
+#   events, so production's Test A (a Gram rebuilt every permutation, about 1 s a permutation at
+#   468 + 4,680 rows, scaling as the square) costs about 88 core-h a check and an archive, and the
+#   features (depth 6 and the echo, about 70 ms a window, 1.03 M windows) about 21; 10 redraws x 2
+#   archives, about 2,200 core-h; sizing: 4 matches (about 0.7 core-h) and 8 pooled Test As at
+#   468 + 4,680 (about 2.8 core-h each), about 23. In all about 2,300 core-h, on auto_free at no
+#   charge. With PILOT redraws = 1 (the note's cheaper option), about 320.
+# MEMORY: each worker holds the synthetic index (about 0.3 GB on the workstation, the coverage
+#   sharing one packed day per egg count) and one replicate's windows; a sizing worker a pooled
+#   Gram of 5,148 rows (about 0.3 GB). About 1 GB a worker, 72 GB in all; 120 GB asked (+65%).
+# WALLTIME: the directive's 30 h is STEP=run's, as TASKS=4 jobs of about 2,200 / 4 / 72 = 7.6 h
+#   each (about 4x). STEP=place is about 1.3 h on 72 cores, but the sizing beside it is about 5.7 h
+#   (two magnitudes of 2.8 h one after the other), so it is submitted at 20 h; compose at 2 h. With
+#   one redraw, STEP=run is one task of about 3 h: submit it at 12 h. Not a flat 24 h: a Vanda job
+#   killed at its walltime can leave its last debit held (2026-11-30). A resubmitted step skips
+#   what is recorded.
+# CORES: 72, one node. On 2026-11-29 batch_cpu requests under 24 cores failed to launch.
+#
+# PRECOMMIT_SHA is the commit holding the driver; the job refuses any other src/ or scripts.
+# ENVIRONMENT: the clone's own .venv, built from the lock by `uv sync --frozen` (CAL_VENV's
+#   default); gcpsig is imported from this clone either way (PYTHONPATH, then checked).
+#
+# SUBMIT (on Vanda, only after the design note is committed whole; nothing submitted until then)
+#   R=$HOME/gcpsig-e-calibration
+#   git clone -q git@github-gcpsig:padfoot19/gcp-signature-reanalysis.git $R   (or a bundle)
+#   cd $R && git checkout --detach <the note's commit> && uv sync --frozen --python 3.11 --extra dev
+#   J=$R/scripts/hpc/calibration/study1_e_calibration_pilot.pbs
+#   OUT=/scratch/e1353371/s1_e_calibration_pilot && mkdir -p "$OUT/logs" && cd "$OUT/logs"
+#   REG=<the pinned registry snapshot>; EGG=<egghosts_raw_2026-11-20/markers.xml>
+#   P=$(qsub -l walltime=20:00:00 -v STEP=place,REPO=$R,OUTDIR=$OUT,REGISTRY=$REG,SNAPSHOT=$EGG "$J")
+#   Q=$(for k in 0 1 2 3; do qsub -W depend=afterok:$P -v STEP=run,TASK=$k,TASKS=4,REPO=$R,OUTDIR=$OUT "$J"; done | paste -sd:)
+#   qsub -W depend=afterok:$Q -l select=1:ncpus=1:mem=8gb -l walltime=02:00:00 \
+#     -v STEP=compose,REPO=$R,OUTDIR=$OUT "$J"
+#   Read: $OUT/e_calibration.json (cost by piece, features_s_per_window, rates, sizing) and each
+#   step's /usr/bin/time -v lines in $OUT/logs. Record them in docs/phase6_diagnostics.md, dated,
+#   with the seed.
+# ===========================================================================
+#PBS -q auto_free
+#PBS -l select=1:ncpus=72:mem=120gb
+#PBS -l walltime=30:00:00
+#PBS -j oe
+#PBS -N s1ePilot
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STEP:?STEP not set (place, run or compose)}"
+CAL_VENV="${CAL_VENV:-$REPO/.venv}"
+PRECOMMIT_SHA="de3df17d"
+DRIVER=scripts/study1_e_calibration.py
+# Every script the driver imports, guarded with it: §9.4's thinning and its lock-in seed.
+IMPORTED=(scripts/study1_battery_calibration.py scripts/study1_battery_lockin.py scripts/study1_period_battery_calibration.py scripts/study1_period_rule.py scripts/study1_tree_power.py)
+WORKERS="${WORKERS:-72}"
+SIZE_WORKERS="${SIZE_WORKERS:-4}"
+TASK="${TASK:-0}"
+TASKS="${TASKS:-1}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/e_calibration_pilot_${STEP}_${TASK}.log"
+
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit" | tee -a "$LOG"; exit 3
+fi
+
+cd "$REPO"
+# Vanda's free-queue nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.45.1-GCCcore-13.3.0 2>/dev/null || module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+
+{
+  echo "=== §9.5 E calibration pilot (a dated measurement), step $STEP, task $TASK of $TASKS ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none} queue ${PBS_QUEUE:-?}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+
+# The code that runs must be the pin's: src/, the driver and every script it imports unchanged
+# since it, nothing uncommitted, and no untracked file under them shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" "${IMPORTED[@]}" || ! git diff --quiet HEAD -- src "$DRIVER" "${IMPORTED[@]}" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER" "${IMPORTED[@]}")" ]; then
+  echo "FATAL: src/, $DRIVER or a script it imports differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+
+# A step that owes another round exits 4; any other nonzero exit stops the job.
+rounds() {
+  local rc
+  for _ in $(seq 1 20); do
+    rc=0
+    /usr/bin/time -v "$PY" "$DRIVER" "$@" --out "$OUTDIR" || rc=$?
+    [ "$rc" -eq 0 ] && return 0
+    [ "$rc" -eq 4 ] || return "$rc"
+  done
+  return 1
+}
+
+case "$STEP" in
+  place)
+    : "${REGISTRY:?REGISTRY not set}"
+    : "${SNAPSHOT:?SNAPSHOT not set}"
+    if [ ! -f "$OUTDIR/plan.json" ]; then
+      "$PY" "$DRIVER" plan --pilot --registry "$REGISTRY" --snapshot "$SNAPSHOT" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    fi
+    rounds size --workers "$SIZE_WORKERS" > "$OUTDIR/logs/size.log" 2>&1 &
+    SIZING=$!
+    rounds place --workers $((WORKERS - SIZE_WORKERS)) 2>&1 | tee -a "$LOG"
+    if ! wait "$SIZING"; then
+      echo "FATAL: sizing failed (OUTDIR/logs/size.log)" | tee -a "$LOG"; exit 1
+    fi
+    ;;
+  run)
+    /usr/bin/time -v "$PY" "$DRIVER" run --task "$TASK" --tasks "$TASKS" --workers "$WORKERS" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  compose)
+    "$PY" "$DRIVER" compose --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be place, run or compose; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"
