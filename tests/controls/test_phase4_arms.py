@@ -368,11 +368,17 @@ def arms_setup(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[Arms]:
-    """The primary run through its driver (the main-set clone's first), then each arm's places."""
+    """The primary run through its driver (the main-set clone's first), then each arm's places.
+
+    The error-list arm's cleaning is made first and the Phase-1 verdict names it, as Phase 1's
+    driver cleans both arms before its reproduction names them (2026-12-06), so the verdict that
+    releases the primary names the cleaning the arm is held to."""
     install_arm_substitutes(monkeypatch, HEAD)
+    el_archive = write_error_list_archive(tmp_path / "el")
+    setup.name_the_cleaning(el_archive, arm=EL)
     _run_all(setup)
     assert setup.out.joinpath(VERDICT_FILE).exists()
-    yield Arms(s=setup, el_archive=write_error_list_archive(tmp_path / "el"), root=tmp_path)
+    yield Arms(s=setup, el_archive=el_archive, root=tmp_path)
 
 
 def _refused(argv: list[str]) -> object:
@@ -801,6 +807,28 @@ def _break_the_error_list_cleaning_at_another_commit(a: Arms, mp: pytest.MonkeyP
 
 
 @_fit_break()
+def _break_another_error_list_cleaning(a: Arms, mp: pytest.MonkeyPatch) -> list[str]:
+    """A valid error-list cleaning of the whole span at this commit, as Phase 1's reader passes
+    it, but not the one the Phase-1 verdict names for the arm (2026-12-06): its year was cleaned
+    to other bytes, so its record is another record."""
+    other = a.root / "another_error_list"
+    other.mkdir()
+    (other / "2000.parquet").write_bytes(b"the error-list arm's year, cleaned otherwise")
+    write_clean_record(other)
+    assert read_clean_record(other, span="archive", git_head=HEAD, arm=EL)
+    return a.fit_args(EL, archive=other)
+
+
+@_fit_break()
+def _break_the_error_list_record_rewritten(a: Arms, mp: pytest.MonkeyPatch) -> list[str]:
+    """The verdict names the record by the sha256 of its bytes: the same record rewritten, its
+    fields unchanged and Phase 1's reader passing it, is another record."""
+    _edit(a.el_archive / CLEAN_RECORD, lambda d: None)
+    assert read_clean_record(a.el_archive, span="archive", git_head=HEAD, arm=EL)
+    return a.fit_args(EL)
+
+
+@_fit_break()
 def _break_the_error_list_cleaning_changed_since(a: Arms, mp: pytest.MonkeyPatch) -> list[str]:
     (a.el_archive / "2000.parquet").write_bytes(b"another year")
     return a.fit_args(EL)
@@ -908,6 +936,29 @@ class TestTheFitRefuses:
             assert got == code
         # Refused before anything is written: no record, and not the draw's copy either.
         assert _tree(arms_setup.root) == before
+
+    def test_a_verdict_naming_no_error_list_cleaning_refuses_that_arm(
+        self,
+        setup: Setup,  # noqa: F811 -- the primary run's fixture
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The primary released on a Phase-1 verdict naming no error-list cleaning, as one written
+        before 2026-12-06 does; the error-list arm's archive Phase 1's valid cleaning at this
+        commit. The error-list arm is refused before its fit, writing nothing; the out-of-bound
+        arm, which reads the primary's archive, reaches its fit. Oracle: the verdict's inputs,
+        read here, name no error-list cleaning."""
+        install_arm_substitutes(monkeypatch, HEAD)
+        _run_all(setup)
+        inputs = json.loads(setup.phase1_verdict.read_text())["result"]["inputs"]
+        assert "error_list_clean_record_sha256" not in inputs and "clean_record_sha256" in inputs
+        a = Arms(s=setup, el_archive=write_error_list_archive(tmp_path / "el"), root=tmp_path)
+        _stop_at_the_arm_fit(monkeypatch)
+        before = _tree(tmp_path)
+        assert isinstance(_refused(a.fit_args(EL)), str)
+        assert _tree(tmp_path) == before
+        with pytest.raises(_ReachedError):
+            adrv.main(a.fit_args(OOB))
 
 
 # -------------------------------------------------------------------------------- the scan

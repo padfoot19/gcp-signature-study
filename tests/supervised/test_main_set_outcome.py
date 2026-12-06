@@ -39,7 +39,12 @@ import pytest
 
 import gcpsig.alternatives.battery_run as br
 import gcpsig.supervised.main_set_outcome as mso
-from gcpsig.acquisition.phase1_run import Phase1HoldError
+from gcpsig.acquisition.phase1_run import (
+    CLEAN_RECORD,
+    RELEASED_CLEANING_KEYS,
+    Phase1HoldError,
+    read_released_cleaning,
+)
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.alternatives.attribution import (
     CAVEAT_MASK_ROUTE_LOW_PRIOR,
@@ -103,8 +108,8 @@ from gcpsig.supervised.period_rule import N_SHADOWS, BlockSums, Rule
 from gcpsig.supervised.phase3 import driver
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3 import reports as rp
-from gcpsig.supervised.phase3.driver import admit_archive_run
-from gcpsig.supervised.phase3.features import ContrastFeatures
+from gcpsig.supervised.phase3.driver import NOT_RUN_ERROR_LIST, admit_archive_run
+from gcpsig.supervised.phase3.features import ArmLeftNoSubpathError, ContrastFeatures
 from gcpsig.supervised.phase3.period import (
     PeriodBlocks,
     period_locus_result,
@@ -437,7 +442,32 @@ def _phase1_seen(world: World) -> dict[str, Any]:
     return seen
 
 
-def _phase3(world: World, monkeypatch: pytest.MonkeyPatch, **body: Any) -> None:
+def _error_list_archive(tmp: Path) -> Path:
+    """Where the world keeps §8's error-list arm's cleaning (``p4arms.write_error_list_archive``)."""
+    return tmp / "p4arm_error_list_archive"
+
+
+def _phase1_cleaning(world: World, *, error_list: bool) -> dict[str, Any]:
+    """What a real run records of the cleanings it read (``phase1_cleaning``): each archive read
+    by the drivers' own reading against the world's Phase-1 verdict
+    (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`), the primary analysis's the
+    Phase-4 run's, and the error-list arm's where the run read one (``None`` where not)."""
+    seen, r = _phase1_seen(world), world.repo.registration
+    return {
+        "primary": read_released_cleaning(world.phase4_setup.archive, git_head=r, phase1_seen=seen),
+        "error_list": read_released_cleaning(
+            _error_list_archive(world.tmp), git_head=r, phase1_seen=seen, arm="error_list"
+        )
+        if error_list
+        else None,
+    }
+
+
+def _phase3(
+    world: World, monkeypatch: pytest.MonkeyPatch, *, error_list_read: bool = False, **body: Any
+) -> None:
+    """The Phase-3 record at ``body`` (:func:`recs.phase3_body`), as the real run writes it; it
+    names the error-list arm's cleaning where ``error_list_read`` (the run was given the archive)."""
     config = Phase3Config.from_registered(world.registered)
     period_events = tuple(json.loads(world.phase5.read_text())["period_events"])
     defaults: dict[str, Any] = {"period_events": period_events}
@@ -447,6 +477,7 @@ def _phase3(world: World, monkeypatch: pytest.MonkeyPatch, **body: Any) -> None:
         config=config,
         commit=world.repo.registration,
         phase1_seen=_phase1_seen(world),
+        cleaning=_phase1_cleaning(world, error_list=error_list_read),
         manifest=recs.tie_manifest(world.repo.blobs),
         monkeypatch=monkeypatch,
     )
@@ -499,6 +530,11 @@ def world(
     monkeypatch.setattr(drv, "start_state", lambda _driver: r)
     p4arms.install_arm_substitutes(monkeypatch, r)
     setup.phase1_verdict.write_bytes(phase1.read_bytes())
+    # §8's error-list arm's cleaning, which Phase 1 makes before its reproduction and names in the
+    # verdict beside the primary's (2026-12-06): the Phase-5 record's arm and §8's Phase-4 arm
+    # (_phase4_arms) read it.
+    p4arms.write_error_list_archive(_error_list_archive(tmp_path), git_head=r)
+    setup.name_the_cleaning(_error_list_archive(tmp_path), arm="error_list")
     _run_all(setup)
     # The run's cleaning, once made, is named in the verdict that released it, as Phase 1's
     # reproduce names the cleaning it read (Setup.cleaned): that verdict is the one every record
@@ -532,6 +568,7 @@ def world(
             config=asdict(p5.Phase5Config.from_registered(registered)),
             commit=r,
             phase1_seen=_phase1_seen(w),
+            cleaning=_phase1_cleaning(w, error_list=True),
             manifest=manifest,
         ),
     )
@@ -3151,6 +3188,225 @@ class TestTheCommitAndTheTie:
         assert not world.out.exists()
 
 
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _named_cleaning(path: Path, arm: str = "primary") -> str:
+    """The sha256 the Phase-1 verdict at ``path`` names ``arm``'s cleaning by, read by hand."""
+    inputs = json.loads(path.read_text())["result"]["inputs"]
+    return str(inputs[RELEASED_CLEANING_KEYS[arm]])
+
+
+#: Another clean record's sha256: a valid name for a cleaning, not the one the verdict names.
+_ANOTHER_CLEANING = hashlib.sha256(b"another cleaning's record").hexdigest()
+
+
+class TestTheRunsReadTheCleaningsPhase1Names:
+    """Every released run records the cleaning of each archive it read by its record's sha256
+    (``phase1_cleaning``, 2026-12-06), and the composer holds each to the one the Phase-1 verdict
+    given names for that arm, so the three phases read one cleaning a list, Phase 1's. Each record's
+    reader requires the field on a real run.
+
+    Oracles: the Phase-1 verdict file given to the composer, its two names read here by hand, and
+    the clean records on disk, hashed here."""
+
+    def test_the_runs_name_the_cleanings_the_verdict_names(self, world: World) -> None:
+        """The mirror: as the drivers write them, every run names the verdict's primary cleaning,
+        and the runs that read the error-list arm's archive its error-list cleaning; the inputs
+        tie and the report composes."""
+        primary = _named_cleaning(world.phase1)
+        error_list = _named_cleaning(world.phase1, "error_list")
+        assert primary == _sha256(world.phase4_setup.archive / CLEAN_RECORD)
+        assert error_list == _sha256(_error_list_archive(world.tmp) / CLEAN_RECORD)
+        for name in ("phase3", "phase4", "phase5"):
+            named = json.loads(getattr(world, name).read_text())["phase1_cleaning"]
+            assert named["primary"]["record_sha256"] == primary, name
+        assert (
+            json.loads(world.phase5.read_text())["phase1_cleaning"]["error_list"]["record_sha256"]
+            == error_list
+        )
+        assert json.loads(world.phase3.read_text())["phase1_cleaning"]["error_list"] is None
+        assert mso.commit_failures(world.inputs()) == []
+        assert mso.compose_outcome_report(world.inputs())["schema_version"] == 6
+
+    @pytest.mark.parametrize(
+        ("name", "arm"),
+        [
+            ("phase3", "primary"),
+            ("phase4", "primary"),
+            ("phase5", "primary"),
+            ("phase5", "error_list"),
+        ],
+    )
+    def test_a_run_that_read_another_cleaning_is_refused(
+        self, world: World, name: str, arm: str
+    ) -> None:
+        """One run names a cleaning the Phase-1 verdict does not, the others the verdict's: the
+        three phases name different cleanings, and the inputs are refused (``source`` "inputs",
+        exit 1, no report)."""
+        world.edit(
+            name, lambda d: d["phase1_cleaning"][arm].update(record_sha256=_ANOTHER_CLEANING)
+        )
+        failures = mso.commit_failures(world.inputs())
+        assert len(failures) == 1, failures
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "inputs"
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+    @pytest.mark.parametrize("arm", ["primary", "error_list"])
+    def test_runs_that_read_a_cleaning_the_verdict_does_not_name_are_refused(
+        self, world: World, arm: str
+    ) -> None:
+        """The Phase-1 verdict given names another cleaning than the one every run read (its
+        sha256 re-pointed in the runs, so only the name differs)."""
+        world.edit(
+            "phase1",
+            lambda d: d["result"]["inputs"].update(
+                {RELEASED_CLEANING_KEYS[arm]: _ANOTHER_CLEANING}
+            ),
+        )
+        failures = mso.commit_failures(world.inputs())
+        assert len(failures) == (3 if arm == "primary" else 1), failures
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "inputs"
+
+    @pytest.mark.parametrize(
+        ("name", "change", "source"),
+        [
+            pytest.param("phase3", lambda d: d.pop("phase1_cleaning"), "phase3", id="phase3-none"),
+            pytest.param("phase5", lambda d: d.pop("phase1_cleaning"), "phase5", id="phase5-none"),
+            # A name that is no sha256 is another cleaning than the verdict's too, and the check
+            # across the inputs, which runs before each reader, refuses it first.
+            pytest.param(
+                "phase3",
+                lambda d: d["phase1_cleaning"]["primary"].update(record_sha256="0" * 63),
+                "inputs",
+                id="phase3-unhashed",
+            ),
+            pytest.param(
+                "phase5",
+                lambda d: d["phase1_cleaning"]["error_list"].update(arm="primary"),
+                "phase5",
+                id="phase5-of-another-arm",
+            ),
+            pytest.param(
+                "phase5",
+                lambda d: d["phase1_cleaning"].update(error_list=None),
+                "phase5",
+                id="phase5-arm-run-unnamed",
+            ),
+            pytest.param(
+                "phase3",
+                lambda d: d["phase1_cleaning"].update(prose={"record_sha256": "a" * 64}),
+                "phase3",
+                id="phase3-an-arm-phase1-does-not-clean",
+            ),
+            pytest.param("phase4", lambda d: d.pop("phase1_cleaning"), "phase4", id="phase4-none"),
+        ],
+    )
+    def test_a_record_naming_no_cleaning_it_read_is_refused_by_its_reader(
+        self, world: World, name: str, change: Callable[[dict[str, Any]], Any], source: str
+    ) -> None:
+        """Each record's reader requires the field on a real run: one naming none, or one it
+        cannot read, is refused by that input's own reader (``source`` its name), exit 1."""
+        world.edit(name, change)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == source
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+    def test_a_phase3_run_given_the_error_list_archive_names_its_cleaning(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The arm run (or refused) names the cleaning it read, and the arm not run names none:
+        the record as the run writes it with the archive given reads; the same arm recorded not
+        run beside a named cleaning does not."""
+        refusal = ArmLeftNoSubpathError(
+            "error_list", "window", "2010-01-25T12:00:00+00:00", 3, "event 7's window"
+        ).record()
+        world.rewrite_phase3(
+            monkeypatch, error_list_read=True, not_run_arms={}, refused_arms={"error_list": refusal}
+        )
+        assert mso.compose_outcome_report(world.inputs())["arms"]["refused"]["phase3"] == {
+            "error_list": refusal
+        }
+        world.edit(
+            "phase3",
+            lambda d: d["arms"].update(not_run={"error_list": NOT_RUN_ERROR_LIST}, refused={}),
+        )
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase3"
+
+
+class TestAPhase3ArmRefused:
+    """§8: "a window the removal leaves with no complete sub-path refuses the arm's run". A Phase-3
+    arm refused so is the protocol's outcome on the archives, and the report lists it **refused**,
+    with the window or tile, apart from an arm **not run** for want of an archive (2026-12-06, as
+    Phase 4's refusals are listed). Oracle: the refusal as the driver serialises it
+    (:meth:`~gcpsig.supervised.phase3.features.ArmLeftNoSubpathError.record`)."""
+
+    REFUSAL = ArmLeftNoSubpathError(
+        "out_of_bound_excluded", "tile", "2010-01-25T13:00:00+00:00", 3, "the tile"
+    ).record()
+
+    def test_a_refused_arm_is_listed_refused_not_not_run(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world.rewrite_phase3(
+            monkeypatch, arms=[], refused_arms={"out_of_bound_excluded": self.REFUSAL}
+        )
+        assert script.main(world.argv()) == 0
+        arms = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())["arms"]
+        assert arms["refused"]["phase3"] == {"out_of_bound_excluded": self.REFUSAL}
+        assert arms["not_run"]["phase3"] == {"error_list": NOT_RUN_ERROR_LIST}
+        # No Phase-3 row for the arm (the fixture's are its Tests A, B and C); Phase 5's and Phase
+        # 4's rows of the same arm are their own phases' and stay.
+        assert not any(
+            r["arm"] == "out_of_bound_excluded" and r["test"] in ("A", "B", "C")
+            for r in arms["rows"]
+        )
+        assert any(r["arm"] == "out_of_bound_excluded" for r in arms["rows"])
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            pytest.param(
+                {"refused_arms": {"out_of_bound_excluded": REFUSAL}}, id="refused-and-run"
+            ),
+            pytest.param(
+                {
+                    "arms": [],
+                    "refused_arms": {"out_of_bound_excluded": REFUSAL},
+                    "not_run_arms": dict.fromkeys(
+                        ("error_list", "out_of_bound_excluded"), NOT_RUN_ERROR_LIST
+                    ),
+                },
+                id="refused-and-not-run",
+            ),
+            pytest.param({"arms": []}, id="neither-run-nor-refused"),
+            pytest.param(
+                {"arms": [], "refused_arms": {"out_of_bound_excluded": {**REFUSAL, "unit": "day"}}},
+                id="a-refusal-at-no-window-or-tile",
+            ),
+        ],
+    )
+    def test_an_arm_not_once_run_not_run_or_refused_is_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, body: dict[str, Any]
+    ) -> None:
+        world.rewrite_phase3(monkeypatch, **body)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase3"
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+
 class TestThePhase1Hold:
     def test_a_verdict_that_does_not_read_reproduced_holds_the_report(self, world: World) -> None:
         """The hold's refusal exits 3; every other refusal 1 (§2.6: told apart by status). The runs
@@ -3269,11 +3525,8 @@ def _phase4_arms(world: World, *names: str) -> dict[str, Path]:
     after its verdict is final, and give them to the composer. Each verdict carries the manifest
     every input carries. Returns each arm's verdict path."""
     s = world.phase4_setup
-    r = world.repo.registration
     manifest = recs.tie_manifest(world.repo.blobs)
-    el = world.tmp / "p4arm_error_list_archive"
-    if not el.exists():
-        p4arms.write_error_list_archive(el, git_head=r)
+    el = _error_list_archive(world.tmp)  # written by the world, named in its Phase-1 verdict
     paths: dict[str, Path] = {}
     for arm in names or SECTION_8_ARMS:
         out = world.tmp / f"p4arm_{arm}"
@@ -3298,9 +3551,7 @@ def _phase4_arm_refusal(world: World, arm: str) -> Path:
     driver on the world's Phase-4 run, after its verdict is final, and give the record to the
     composer. It carries the manifest every input carries. Returns its path."""
     s = world.phase4_setup
-    el = world.tmp / "p4arm_error_list_archive"
-    if not el.exists():
-        p4arms.write_error_list_archive(el, git_head=world.repo.registration)
+    el = _error_list_archive(world.tmp)  # written by the world, named in its Phase-1 verdict
     out = world.tmp / f"p4arm_refused_{arm}"
     p4arms.refuse_arm_at_fit(s, arm, out, s.archive if arm == p4arms.OOB else el)
     path = out / ARM_REFUSAL_FILE
@@ -3414,16 +3665,18 @@ class TestThePhase4Arms:
         where the report's shape changes), then to 4, when K's battery-test demotions added
         ``battery_test_demotions`` (the same brief), then to 5, when an attributed outcome's
         standing (fork B) added ``battery_attribution.attributed_standing`` and removed
-        ``outcome_standing_not_read``. Oracle: the decision's number, read from the
+        ``outcome_standing_not_read``, then to 6, when the arms Phase 3 refused were listed apart
+        from those not run (``arms.refused.phase3``). Oracle: the decision's number, read from the
         file the driver writes, beside the keys that changed. A pin by design: moving the version
         is a decision of its own, and this names the one that set it."""
         _phase4_arms(world, "out_of_bound_excluded")
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 5
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 6
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert {"refused", "phase4_rows", "phase4_rules"} <= set(written["arms"])
+        assert set(written["arms"]["refused"]) == {"phase3", "phase4"}
         assert isinstance(written["arms"]["not_run"]["phase4"], dict)
 
     def test_the_driver_reads_the_arms(self, world: World) -> None:
@@ -3804,6 +4057,7 @@ def _supplementaries(
         phase5=world.phase5 if phase5_given else None,
         commit=world.repo.registration,
         phase1_seen=_phase1_seen(world),
+        cleaning={"primary": _phase1_cleaning(world, error_list=False)["primary"]},
         manifest=recs.tie_manifest(world.repo.blobs),
         monkeypatch=monkeypatch,
     )
@@ -4195,6 +4449,7 @@ def _battery(world: World, monkeypatch: pytest.MonkeyPatch, **record: Any) -> di
         phase5=world.phase5,
         commit=world.repo.registration,
         phase1_seen=_phase1_seen(world),
+        cleaning={"primary": _phase1_cleaning(world, error_list=False)["primary"]},
         manifest=recs.tie_manifest(world.repo.blobs),
         monkeypatch=monkeypatch,
         **record,
@@ -4483,7 +4738,7 @@ class TestTheBatteryAttribution:
         world.battery.write_bytes(good)
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 5
+        assert written["schema_version"] == 6
         assert written["inputs"]["battery"]["sha256"] == hashlib.sha256(good).hexdigest()
         battery = written["battery_attribution"]
         assert (battery["status"], battery["attribution"]["outcome"]) == ("applied", 10)

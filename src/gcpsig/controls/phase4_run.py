@@ -81,8 +81,12 @@ theirs: :func:`write_run_verdict` writes the fit's record of it beside the envel
 ``phase1_verdict`` (its path, sha256, commit and span), and :func:`read_phase4_verdict` refuses a
 real verdict without one, or naming another commit than its own. The main-set outcome composer then
 holds it to the Phase-1 verdict it is given, by sha256, as it holds Phases 3 and 5 (2026-12-06,
-``s1-phase4-run-driver``). The field is the real run's alone: the dry run's verdict, the clone's,
-the one-process runner's and §6.8.5's control's are written as before.
+``s1-phase4-run-driver``). Beside it the verdict names the cleaning its fit read, by its clean
+record's sha256 (``phase1_cleaning``, ``{"primary": ...}``, the fit record's
+``phase1_cleaning_seen``), which the reader requires too and the composer holds to the cleaning
+the Phase-1 verdict names, as it holds Phases 3 and 5's (2026-12-06). The two fields are the real
+run's alone: the dry run's verdict, the clone's, the one-process runner's and §6.8.5's control's
+are written as before.
 
 The archive's cleaning
 ----------------------
@@ -1249,8 +1253,12 @@ def write_run_verdict(
     A real run's verdict names the Phase-1 verdict its fit was released on, beside the envelope's
     fields: ``phase1_verdict``, the fit record's ``phase1_verdict_seen`` as the hold returned it
     (:func:`gcpsig.acquisition.phase1_run.require_reproduced`: the verdict's path, sha256, commit
-    and span), the form in which Phases 3 and 5 record theirs. Any other run's verdict is written
-    as before, naming none: the hold releases only a real run.
+    and span), the form in which Phases 3 and 5 record theirs. Beside it, ``phase1_cleaning``, the
+    cleaning its fit read by arm, ``{"primary": ...}``, the fit record's ``phase1_cleaning_seen``
+    (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`'s return: the clean record's
+    sha256, its span, arm, commit and days), the form in which Phases 3 and 5 record theirs too
+    (2026-12-06). Any other run's verdict is written as before, naming neither: the hold releases
+    only a real run.
 
     Raises
     ------
@@ -1260,19 +1268,24 @@ def write_run_verdict(
         If the run is not fitted.
     ValueError
         If a real fit's record names no Phase-1 verdict by a sha256, or one at another commit than
-        ``git_commit``: :func:`read_phase4_verdict` would refuse the verdict after the one write
-        it gets.
+        ``git_commit``, or no primary cleaning by its record's sha256:
+        :func:`read_phase4_verdict` would refuse the verdict after the one write it gets.
     """
     fit_doc = read_fit_record(out_dir)
     plan = plan_from_record(fit_doc)
     extra: dict[str, Any] | None = None
     if plan.kind == "real":
         seen = fit_doc.get("phase1_verdict_seen")
-        problems = _released_on_failures(seen, git_commit=git_commit)
+        cleaning = fit_doc.get("phase1_cleaning_seen")
+        named = {"primary": dict(cleaning) if isinstance(cleaning, dict) else cleaning}
+        problems = [
+            *_released_on_failures(seen, git_commit=git_commit),
+            *_cleaning_read_failures(named),
+        ]
         if problems:
             raise ValueError(f"{out_dir}'s fit: " + "; ".join(problems))
         assert isinstance(seen, dict)  # _released_on_failures refuses anything else
-        extra = {"phase1_verdict": dict(seen)}
+        extra = {"phase1_verdict": dict(seen), "phase1_cleaning": named}
     return write_phase4_anomaly_scan_verdict(
         result,
         out_dir / VERDICT_FILE,
@@ -1303,6 +1316,28 @@ def _released_on_failures(seen: object, *, git_commit: object) -> list[str]:
             f"commit {git_commit!r}"
         )
     return failures
+
+
+def _cleaning_read_failures(named: object) -> list[str]:
+    """Why ``named`` is not a real run's record of the cleaning its fit read, by arm.
+
+    The run reads one archive, the primary analysis's: ``{"primary": ...}``, naming its clean
+    record by a sha256 and its arm as ``primary``. The main-set composer holds that sha256 to the
+    cleaning the Phase-1 verdict it is given names, as it holds Phases 3 and 5's
+    (:func:`gcpsig.supervised.main_set_outcome.cleaning_release_failures`).
+    """
+    primary = named.get("primary") if isinstance(named, dict) else None
+    sha = primary.get("record_sha256") if isinstance(primary, dict) else None
+    if (
+        not isinstance(named, dict)
+        or set(named) != {"primary"}
+        or not isinstance(primary, dict)
+        or not isinstance(sha, str)
+        or _SHA256_HEX.fullmatch(sha) is None
+        or primary.get("arm") != "primary"
+    ):
+        return [f"no primary cleaning it read is named by its record's sha256: {named!r:.80}"]
+    return []
 
 
 def run_status(out_dir: Path) -> dict[str, Any]:
@@ -1438,6 +1473,9 @@ def phase4_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
       :func:`write_run_verdict` since 2026-12-06), by a sha256, at the verdict's own commit; the
       main-set composer holds that sha256 to the Phase-1 verdict it is given. A verdict written
       before has none and is refused;
+    - it names the **cleaning** its fit read (``phase1_cleaning``, ``{"primary": ...}``, written
+      by :func:`write_run_verdict` since 2026-12-06), by its clean record's sha256; the main-set
+      composer holds that sha256 to the cleaning the Phase-1 verdict it is given names;
     - it is the Phase-4 run's verdict, at a known commit, and **real**: both copies of
       ``synthetic_stand_in`` say ``False`` (a dry run is the lock-in gate's to audit), and the echo's
       ``pseudorandom_clone`` says ``False`` (the main-set clone's scan is recorded under its own
@@ -1472,6 +1510,7 @@ def phase4_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
         )
     elif not isinstance(envelope.get("phase1_verdict"), dict):
         failures.append("the verdict names no Phase-1 verdict it was released on")
+    failures.extend(_cleaning_read_failures(envelope.get("phase1_cleaning")))
     if result.get("synthetic_stand_in") is not False or echo.get("synthetic_stand_in") is not False:
         failures.append(
             "the verdict is not a real run: synthetic_stand_in reads "

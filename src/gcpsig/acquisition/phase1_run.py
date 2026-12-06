@@ -87,16 +87,24 @@ admit_archive_run`, and the real Phase-4 fit (:func:`gcpsig.controls.phase4_run.
 run on a synthetic archive, and the main-set clone's Phase-4 run, which the protocol puts before
 check 2, take no verdict.
 
-**The cleaning the verdict names.** The verdict names the cleaning its two checks read, by its
-record's sha256 (``clean_record_sha256``, written by :func:`reproduce`).
-:func:`read_released_cleaning` reads a released run's archive as Phase 1's primary cleaning of the
-whole span at the run's commit (:func:`read_clean_record`) and refuses it unless its record is the
-one the releasing verdict names (:func:`released_cleaning`), so a run reads the very cleaning
-Phase 1 reproduced on and not another valid one. Its callers, each after the hold and before the
-archive's first read, exempting a dry run as the hold does: the real Phase-4 fit
+**The cleanings the verdict names.** The verdict names the cleaning its two checks read, by its
+record's sha256 (``clean_record_sha256``, written by :func:`reproduce`), and §8's error-list arm's
+cleaning of the whole span beside it (``error_list_clean_record_sha256``, since 2026-12-06): Phase
+1's driver cleans both before the reproduction runs, at the commit the reproduction runs at, and
+:func:`reproduce` refuses without the arm's. The arm's cleaning is not read by either check, so
+naming it changes nothing §11 computes; it ties the archive the arm's runs read to the verdict
+that releases them, as the primary's is tied (:data:`RELEASED_CLEANING_KEYS`).
+:func:`read_released_cleaning` reads a released run's archive as Phase 1's cleaning of the whole
+span under the arm's list at the run's commit (:func:`read_clean_record`) and refuses it unless its
+record is the one the releasing verdict names for that arm (:func:`released_cleaning`), so a run
+reads the very cleaning Phase 1 named and not another valid one. Its callers, each after the hold
+and before the archive's first read, exempting a dry run as the hold does: the real Phase-4 fit
 (:func:`gcpsig.controls.phase4_run.fit_run`, whose scan and compose then hold the archive to the
-record the fit read), and the real Phase-3 and Phase-5 runs, at each step that reads the archive
-(Phase 3's ``prepare`` and ``record``; Phase 5's one step).
+record the fit read), and §8's error-list arm's Phase-4 fit
+(:func:`gcpsig.controls.phase4_arms.fit_arm`); the real Phase-3 and Phase-5 runs, at each step
+that reads the archive (Phase 3's ``prepare`` and ``record``; Phase 5's one step), for the primary
+archive and for the error-list arm's where one is given; and the supplementaries' and the battery's
+runs, for their primary archive.
 
 What this does not check
 ------------------------
@@ -104,11 +112,8 @@ That K's hash was filed on OSF (an attestation, recorded); which bytes GCP analy
 (``docs/phase1_diagnostics.md`` 2026-11-07); and that nothing outside these steps read a file
 (the order checked is these steps'). The hold reads a verdict file its caller names: that the file
 is the one this driver wrote for the archive the caller reads is not checked by the hold beyond its
-commit and its span, and a run that names no file is refused, not traced. The real Phase-3,
-Phase-4 and Phase-5 runs check it further (:func:`read_released_cleaning`). The supplementaries'
-and the battery's runs do not: they hold their Phase-3 and Phase-5 records to the verdict their
-own hold released them on, and read their own archive by path. Neither Phase 3 nor Phase 5
-records the cleaning's sha256 in its record.
+commit and its span, and a run that names no file is refused, not traced. The real runs check it
+further (:func:`read_released_cleaning`).
 
 References
 ----------
@@ -198,6 +203,12 @@ CLEAN_ARMS: Final[Mapping[str, Path]] = MappingProxyType(
 #: (``docs/preregistration_design_notes.md`` 2026-12-05, item 4).
 ARM_SPANS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
     {"primary": CLEAN_SPANS, "error_list": ("archive",)}
+)
+#: Where the reproduction's verdict names each arm's whole-span cleaning, by its record's sha256,
+#: among its inputs: the cleaning its two checks read, and §8's error-list arm's beside it
+#: (2026-12-06). :func:`released_cleaning` reads them.
+RELEASED_CLEANING_KEYS: Final[Mapping[str, str]] = MappingProxyType(
+    {"primary": "clean_record_sha256", "error_list": "error_list_clean_record_sha256"}
 )
 
 #: The fetch's append-only record, in the raw directory: one JSON object a line.
@@ -1179,6 +1190,7 @@ def reproduce(
     published_path: Path,
     out_dir: Path,
     *,
+    error_list_archive: Path,
     state: LockState,
     git_head: str,
     notes: str = "",
@@ -1191,14 +1203,21 @@ def reproduce(
     is pinned to. Each event of check 1 has its window coverage reported (:func:`window_coverage`).
     Every open item that bears on a number reported is disclosed (:func:`_disclosures`).
 
+    The verdict names the cleaning the checks read by its record's sha256, and §8's error-list
+    arm's cleaning of the whole span beside it (``error_list_archive``, :func:`clean_span` with
+    ``arm="error_list"`` at this commit), which the checks do not read: the verdict is what
+    releases the arm's runs, and its name for the arm's archive is the one they are held to
+    (:func:`read_released_cleaning`). Phase 1's driver makes both cleanings before this step.
+
     Raises
     ------
     ContactOrderError
         If the Lock-in clause does not allow the main set, or while
         :data:`SECTION_11_TIMING_SETTLED` is false: both before any file is read.
     ValueError
-        If the archive is not this driver's whole-span cleaning at this commit
-        (:func:`read_clean_record`), or a snapshot is not the pinned one.
+        If the archive is not this driver's whole-span cleaning at this commit, or
+        ``error_list_archive`` is not the error-list arm's (:func:`read_clean_record`), or a
+        snapshot is not the pinned one.
     FileExistsError
         If the verdict is already written.
     """
@@ -1211,6 +1230,8 @@ def reproduce(
         )
     archive = Path(archive_dir)
     clean_record = read_clean_record(archive, span="archive", git_head=git_head)
+    error_list = Path(error_list_archive)
+    read_clean_record(error_list, span="archive", git_head=git_head, arm="error_list")
     registry_sha = _sha256(Path(registry_path))
     if registry_sha != REGISTRY_SNAPSHOT_SHA256:
         raise ValueError(
@@ -1243,6 +1264,10 @@ def reproduce(
             "correspondence_sha256": _sha256(CORRESPONDENCE_PATH),
             "clean_record_sha256": _sha256(archive / CLEAN_RECORD),
             "archive": str(archive.resolve()),
+            # §8's error-list arm's cleaning, which the checks do not read: named so the arm's runs
+            # are held to it as the primary's are (released_cleaning, RELEASED_CLEANING_KEYS).
+            "error_list_clean_record_sha256": _sha256(error_list / CLEAN_RECORD),
+            "error_list_archive": str(error_list.resolve()),
             # The days the cleaned archive spans, as its record says: what the Phase-1 hold reads
             # against the main set (:func:`phase1_hold_failures`).
             "span": {"first_day": clean_record["first_day"], "last_day": clean_record["last_day"]},
@@ -1506,48 +1531,54 @@ def clean_record_sha256(archive: Path) -> str | None:
     return _sha256(path) if path.is_file() else None
 
 
-def released_cleaning(phase1_seen: Mapping[str, Any]) -> str:
-    """Return the sha256 of the cleaning's record the Phase-1 verdict that released a run names.
+def released_cleaning(phase1_seen: Mapping[str, Any], *, arm: str = "primary") -> str:
+    """Return the sha256 of ``arm``'s cleaning record the Phase-1 verdict that released a run names.
 
-    Phase 1 names it among its verdict's inputs (``clean_record_sha256``, written by
-    :func:`reproduce`): the record of the cleaning its two checks read. The verdict is read again at
-    the path the hold resolved, and must be the bytes the hold released the run on, by sha256
-    (``phase1_seen``, what :func:`require_reproduced` returned), so the name read is the released
-    verdict's. Moved here from :mod:`gcpsig.controls.phase4_run` on 2026-12-06, unchanged, so that
-    Phases 3 and 5 read it too.
+    Phase 1 names them among its verdict's inputs (:data:`RELEASED_CLEANING_KEYS`, written by
+    :func:`reproduce`): ``clean_record_sha256``, the record of the cleaning its two checks read, for
+    the primary analysis; ``error_list_clean_record_sha256``, §8's error-list arm's cleaning, which
+    the checks do not read (2026-12-06). The verdict is read again at the path the hold resolved,
+    and must be the bytes the hold released the run on, by sha256 (``phase1_seen``, what
+    :func:`require_reproduced` returned), so the name read is the released verdict's. Moved here
+    from :mod:`gcpsig.controls.phase4_run` on 2026-12-06, so that Phases 3 and 5 read it too.
 
     Raises
     ------
     ValueError
-        If the verdict's bytes are not the ones the hold released the run on, or it names no
-        cleaning record by sha256.
+        If ``arm`` is not one of :data:`CLEAN_ARMS`, the verdict's bytes are not the ones the hold
+        released the run on, or it names no cleaning record for ``arm`` by sha256.
     """
+    if arm not in RELEASED_CLEANING_KEYS:
+        raise ValueError(f"the cleaning's arms are {sorted(RELEASED_CLEANING_KEYS)}, not {arm!r}")
     path = Path(str(phase1_seen.get("verdict")))
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != phase1_seen.get("sha256"):
         raise ValueError(f"{path} is not the Phase-1 verdict the hold released the run on")
     result = json.loads(data).get("result")
     inputs = result.get("inputs") if isinstance(result, dict) else None
-    named = inputs.get("clean_record_sha256") if isinstance(inputs, dict) else None
+    key = RELEASED_CLEANING_KEYS[arm]
+    named = inputs.get(key) if isinstance(inputs, dict) else None
     if not isinstance(named, str) or _SHA256_HEX.fullmatch(named) is None:
-        raise ValueError(f"the Phase-1 verdict {path} names no cleaning record: {named!r}")
+        raise ValueError(f"the Phase-1 verdict {path} names no {arm} cleaning record: {named!r}")
     return named
 
 
 def read_released_cleaning(
-    archive: Path, *, git_head: str, phase1_seen: Mapping[str, Any]
+    archive: Path, *, git_head: str, phase1_seen: Mapping[str, Any], arm: str = "primary"
 ) -> dict[str, Any]:
-    """Read a released run's archive as the cleaning Phase 1 reproduced on; what a record carries.
+    """Read a released run's archive as the cleaning Phase 1 named for ``arm``; what a record carries.
 
-    The archive a real run of Phases 3-5 reads is the one Phase 1 cleans for the primary analysis:
-    the whole §4.1 span under §4.2's list (:func:`clean_span` with ``span="archive"`` and
-    ``arm="primary"``), at ``git_head``, its parquet the parquet its record lists, by name and
-    sha256 (:func:`read_clean_record`). And it is the cleaning Phase 1 reproduced on: its record is
-    the one the Phase-1 verdict that released the run names, by sha256 (:func:`released_cleaning`),
-    so a valid cleaning other than that one is refused too. Called after the hold
+    The archive a real run of Phases 3-5 reads is the one Phase 1 cleans for the primary analysis,
+    or for §8's error-list arm the one Phase 1 cleans under the arm's list: the whole §4.1 span
+    (:func:`clean_span` with ``span="archive"`` and ``arm``), at ``git_head``, its parquet the
+    parquet its record lists, by name and sha256 (:func:`read_clean_record`). And it is the
+    cleaning the Phase-1 verdict that released the run names for that arm, by its record's sha256
+    (:func:`released_cleaning`): for the primary analysis, the cleaning §11's checks read; so a
+    valid cleaning other than that one is refused too. Called after the hold
     (:func:`require_reproduced`) and before the archive's first read; a dry run, which the hold lets
     through without a verdict, is not called for. Moved here from
-    :func:`gcpsig.controls.phase4_run._phase1_cleaning_seen` on 2026-12-06, unchanged.
+    :func:`gcpsig.controls.phase4_run._phase1_cleaning_seen` on 2026-12-06; ``arm`` added the same
+    day.
 
     Returns
     -------
@@ -1557,18 +1588,19 @@ def read_released_cleaning(
     Raises
     ------
     ValueError
-        If the archive holds no cleaning record, or one :func:`read_clean_record` refuses: not
-        complete, of another span, arm or commit, under another list, or beside parquet it does not
-        list; or if the record is not the one the releasing verdict names, or that verdict names
-        none, or is not the bytes the hold released the run on.
+        If ``arm`` is not one of :data:`CLEAN_ARMS`; if the archive holds no cleaning record, or one
+        :func:`read_clean_record` refuses: not complete, of another span, arm or commit, under
+        another list, or beside parquet it does not list; or if the record is not the one the
+        releasing verdict names for ``arm``, or that verdict names none, or is not the bytes the
+        hold released the run on.
     """
-    record = read_clean_record(archive, span="archive", git_head=git_head, arm="primary")
+    record = read_clean_record(archive, span="archive", git_head=git_head, arm=arm)
     record_sha256 = clean_record_sha256(archive)
-    named = released_cleaning(phase1_seen)
+    named = released_cleaning(phase1_seen, arm=arm)
     if record_sha256 != named:
         raise ValueError(
             f"{archive}'s cleaning record is {record_sha256!r}, and the Phase-1 verdict that released "
-            f"the run reproduced on the cleaning whose record is {named}"
+            f"the run names the {arm} cleaning whose record is {named}"
         )
     return {
         "record_sha256": record_sha256,
@@ -1639,6 +1671,7 @@ __all__ = [
     "KNOWN_ABSENT_DAYS",
     "KNOWN_UNDERSIZED_DAYS",
     "REGISTRY_SNAPSHOT_SHA256",
+    "RELEASED_CLEANING_KEYS",
     "SECTION_11_TIMING_SETTLED",
     "SPANS",
     "VERDICT_FILE",
@@ -1659,6 +1692,8 @@ __all__ = [
     "read_lock_state",
     "read_manifest",
     "read_phase1_verdict",
+    "read_released_cleaning",
+    "released_cleaning",
     "reproduce",
     "require_contact",
     "require_reproduced",

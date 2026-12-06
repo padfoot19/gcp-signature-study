@@ -52,7 +52,7 @@ import pytest
 
 import gcpsig.anomaly.scan as scan_module
 from gcpsig.acquisition import clean_archive, phase1_run
-from gcpsig.acquisition.phase1_run import CLEAN_RECORD
+from gcpsig.acquisition.phase1_run import CLEAN_RECORD, RELEASED_CLEANING_KEYS
 from gcpsig.anomaly.enrichment import EventWindow, build_aggregate_score_field, cross_day_structure
 from gcpsig.anomaly.scan import STRIDE_SECONDS, HoldoutFit, ScanResult, build_window_starts
 from gcpsig.config import RNG_SEED
@@ -203,12 +203,15 @@ class Setup:
             self.name_the_cleaning(self.archive)
         return self
 
-    def name_the_cleaning(self, archive: Path) -> None:
-        """Have the Phase-1 verdict name ``archive``'s clean record by sha256
-        (``clean_record_sha256``, :func:`gcpsig.acquisition.phase1_run.reproduce`'s input), editing
-        the verdict in place, so its commit and whatever else a test wrote there stay."""
+    def name_the_cleaning(self, archive: Path, *, arm: str = "primary") -> None:
+        """Have the Phase-1 verdict name ``archive``'s clean record by sha256 for ``arm``
+        (``clean_record_sha256``, or ``error_list_clean_record_sha256`` for §8's error-list arm:
+        :data:`gcpsig.acquisition.phase1_run.RELEASED_CLEANING_KEYS`, the inputs
+        :func:`gcpsig.acquisition.phase1_run.reproduce` writes), editing the verdict in place, so
+        its commit and whatever else a test wrote there stay."""
         sha = _sha256(archive / CLEAN_RECORD)
-        _edit(self.phase1_verdict, lambda d: d["result"]["inputs"].update(clean_record_sha256=sha))
+        key = RELEASED_CLEANING_KEYS[arm]
+        _edit(self.phase1_verdict, lambda d: d["result"]["inputs"].update({key: sha}))
 
     def clone_args(self, *, archive: Path | None = None) -> list[str]:
         where = self.clone_archive if archive is None else archive
@@ -1287,6 +1290,25 @@ class TestTheComposeStep:
         clone = json.loads((setup.clone_out / CLONE_VERDICT_FILE).read_text())
         assert "phase1_verdict" not in clone
 
+    def test_a_real_verdict_names_the_cleaning_its_fit_read(self, setup: Setup) -> None:
+        """2026-12-06: beside the Phase-1 verdict, the real run's verdict names the cleaning its
+        fit read, by arm, as Phases 3 and 5 record theirs: ``{"primary": ...}``, the fit record's
+        reading. Oracle: the archive's clean record, hashed here, and the cleaning the Phase-1
+        verdict names, read by hand. Mirror: the clone's verdict names none."""
+        _run_all(setup)
+        verdict = json.loads((setup.out / VERDICT_FILE).read_text())
+        named = verdict["phase1_cleaning"]
+        assert set(named) == {"primary"}
+        assert named["primary"]["record_sha256"] == _sha256(setup.archive / CLEAN_RECORD)
+        inputs = json.loads(setup.phase1_verdict.read_text())["result"]["inputs"]
+        assert named["primary"]["record_sha256"] == inputs[RELEASED_CLEANING_KEYS["primary"]]
+        assert named["primary"]["arm"] == "primary"
+        fit = json.loads((run_dir(setup.out) / FIT_RECORD).read_text())
+        assert named["primary"] == fit["phase1_cleaning_seen"]
+        assert "phase1_cleaning" not in json.loads(
+            (setup.clone_out / CLONE_VERDICT_FILE).read_text()
+        )
+
     def test_a_dry_runs_verdict_is_the_envelope_alone(self, setup: Setup) -> None:
         """The hold releases only a real run, so a dry run's verdict names no Phase-1 verdict: its
         top level is the envelope's, as before 2026-12-06. Mirror: the test above."""
@@ -1304,6 +1326,11 @@ class TestTheComposeStep:
             pytest.param(lambda d: d["phase1_verdict_seen"].update(sha256="0" * 63), id="no_sha"),
             pytest.param(
                 lambda d: d["phase1_verdict_seen"].update(git_commit="d" * 40), id="another_commit"
+            ),
+            pytest.param(lambda d: d.update(phase1_cleaning_seen=None), id="no_cleaning"),
+            pytest.param(
+                lambda d: d["phase1_cleaning_seen"].update(record_sha256="0" * 63),
+                id="cleaning_unhashed",
             ),
         ],
     )
@@ -1983,6 +2010,15 @@ _ONE_CHANGE = {
     "no_phase1_verdict": lambda d: d.pop("phase1_verdict"),
     "phase1_verdict_unhashed": lambda d: d["phase1_verdict"].update(sha256="0" * 63),
     "phase1_verdict_at_another_commit": lambda d: d["phase1_verdict"].update(git_commit="d" * 40),
+    # 2026-12-06: the cleaning its fit read, by its clean record's sha256 (write_run_verdict).
+    "no_phase1_cleaning": lambda d: d.pop("phase1_cleaning"),
+    "phase1_cleaning_unhashed": lambda d: d["phase1_cleaning"]["primary"].update(
+        record_sha256="0" * 63
+    ),
+    "phase1_cleaning_of_another_arm": lambda d: d["phase1_cleaning"]["primary"].update(
+        arm="error_list"
+    ),
+    "phase1_cleaning_of_two_arms": lambda d: d["phase1_cleaning"].update(error_list=None),
 }
 
 

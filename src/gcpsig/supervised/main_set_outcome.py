@@ -154,6 +154,7 @@ import gcpsig.alternatives.auxiliary as aux
 import gcpsig.alternatives.battery_run as br
 from gcpsig.acquisition.phase1_run import (
     REGISTRY_SNAPSHOT_SHA256,
+    RELEASED_CLEANING_KEYS,
     Phase1HoldError,
     Phase1Reading,
     phase1_hold_failures,
@@ -277,10 +278,12 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: file, added (``battery_test_demotions``), each also a §12.1 ledger entry. 5 since the same day:
 #: an outcome §7.7's rules 1 to 3 attribute is given its standing (fork B, the owner's decision of
 #: 2026-12-06): ``battery_attribution.attributed_standing`` added, its ``outcome_standing`` set for
-#: rules 1 to 4, and ``outcome_standing_not_read`` removed. Nothing reads the
-#: report's version: the report is the run's last output, written once and read back whole
-#: (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 5
+#: rules 1 to 4, and ``outcome_standing_not_read`` removed. 6 since the same day: §8's arms the
+#: Phase-3 run refused at a window or tile are listed apart from those not run
+#: (``arms.refused.phase3`` added; until then a refusal sat in ``arms.not_run.phase3``). Nothing
+#: reads the report's version: the report is the run's last output, written once and read back
+#: whole (:func:`write_outcome_report`).
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 6
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -412,6 +415,52 @@ def _released_on(record: Mapping[str, Any], what: str) -> list[str]:
     return failures
 
 
+def cleaning_named_failures(named: object, what: str) -> list[str]:
+    """Why ``named`` is not a real run's record of the cleanings it read; empty when it is.
+
+    A real run records each archive it read, by arm, as
+    :func:`gcpsig.acquisition.phase1_run.read_released_cleaning` returned it (``phase1_cleaning``,
+    2026-12-06): the primary analysis's always, and §8's error-list arm's where it was given one
+    (``None`` where not). Each names its clean record by a sha256 and is of its own arm. Whether
+    those records are the ones the Phase-1 verdict given here names is
+    :func:`cleaning_release_failures`'.
+    """
+    if not isinstance(named, dict) or not isinstance(named.get("primary"), dict):
+        return [f"{what} names no cleaning it read: {named!r:.80}"]
+    failures = []
+    for arm, seen in named.items():
+        if arm not in RELEASED_CLEANING_KEYS:
+            failures.append(f"{what} names a cleaning of no arm Phase 1 cleans: {arm!r}")
+        elif seen is None:
+            continue
+        elif not isinstance(seen, dict) or not (
+            isinstance(seen.get("record_sha256"), str) and _SHA256.fullmatch(seen["record_sha256"])
+        ):
+            failures.append(f"{what}'s {arm} cleaning is named by no sha256: {seen!r:.80}")
+        elif seen.get("arm") != arm:
+            failures.append(f"{what}'s {arm} cleaning is of the {seen.get('arm')!r} arm")
+    return failures
+
+
+def error_list_read_failures(named: object, not_run: object, what: str) -> list[str]:
+    """Why a Phase-3 or Phase-5 record's error-list arm and the cleanings it names disagree.
+
+    The run reads §8's error-list arm's archive exactly when it is given one, and records the arm
+    not run exactly when it is not (``NOT_RUN_ERROR_LIST``): so an arm run or refused names the
+    cleaning it read (``phase1_cleaning["error_list"]``), and an arm not run names none
+    (2026-12-06). A record naming no cleanings at all is :func:`cleaning_named_failures`' to refuse.
+    """
+    if not isinstance(named, dict) or not isinstance(not_run, dict):
+        return []
+    read = named.get("error_list") is not None
+    if read is ("error_list" in not_run):
+        return [
+            f"{what}'s error-list arm is {'not run' if 'error_list' in not_run else 'run'} and "
+            f"it names {'a' if read else 'no'} cleaning it read for the arm"
+        ]
+    return []
+
+
 def _real_run_failures(record: Mapping[str, Any], what: str) -> list[str]:
     failures = []
     if record.get("synthetic_stand_in") is not False:
@@ -420,6 +469,7 @@ def _real_run_failures(record: Mapping[str, Any], what: str) -> list[str]:
             f"{record.get('synthetic_stand_in')!r}"
         )
     failures.extend(_released_on(record, what))
+    failures.extend(cleaning_named_failures(record.get("phase1_cleaning"), what))
     return failures
 
 
@@ -618,6 +668,9 @@ class Phase3RecordReading:
     gate: dict[str, Any]
     arms: tuple[ArmRow, ...]
     arms_not_run: dict[str, str]
+    #: §8's arms the run refused, each with the window or tile the arm's removal left with no
+    #: complete sub-path, as the record keeps it (2026-12-06): apart from an arm not run.
+    arms_refused: dict[str, dict[str, Any]]
     #: Test A's decision: the carrying reading's p, statistic and floor, and the central p.
     decision: TestADecision
     #: §7.6's quantities, the carrying rule's Test B at c = 0.5 and τ_s = 3.
@@ -959,6 +1012,22 @@ def _strata(block: Mapping[str, Any]) -> ActiveEggStrataReading:
     )
 
 
+#: The fields a Phase-3 record keeps of an arm's refusal
+#: (:meth:`gcpsig.supervised.phase3.features.ArmLeftNoSubpathError.record`).
+_ARM_REFUSAL_FIELDS: Final[tuple[str, ...]] = ("reason", "unit", "start", "tau", "what")
+
+
+def _arm_refusal(block: object) -> dict[str, Any]:
+    """Parse one arm's refusal as a Phase-3 record keeps it: its unit, start, scale and words."""
+    if not isinstance(block, dict) or set(block) != set(_ARM_REFUSAL_FIELDS):
+        raise ValueError(f"an arm's refusal is not {_ARM_REFUSAL_FIELDS}: {block!r:.80}")
+    if block["unit"] not in ("window", "tile"):
+        raise ValueError(f"an arm's refusal names no window or tile: {block['unit']!r}")
+    if not all(isinstance(block[k], str) and block[k] for k in ("reason", "start", "what")):
+        raise ValueError(f"an arm's refusal is not stated: {block!r:.80}")
+    return {**block, "tau": _count(block["tau"])}
+
+
 def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordReading:
     """Parse the record's fields the report reads; any field missing or malformed raises.
 
@@ -1012,6 +1081,7 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
         gate=gate,
         arms=rows,
         arms_not_run={str(k): str(v) for k, v in arms["not_run"].items()},
+        arms_refused={str(k): _arm_refusal(v) for k, v in arms["refused"].items()},
         decision=TestADecision(
             p=_recorded_number(decision["p"], "Test A's decision p"),
             carrier=str(decision["carrier"]),
@@ -1183,9 +1253,20 @@ def arms_record_failures(reading: Phase3RecordReading) -> list[str]:
       rule's p twice, and the table reads every central-rule row beside one p;
     - the record's **window robustness** is §6.4's criterion on the carrying rule's p under the
       four smallest perturbations (amendment 2026-11-25: "The criterion reads the carrying rule's
-      own p"), so the four rows the table marks as deciding are the ones that decided.
+      own p"), so the four rows the table marks as deciding are the ones that decided;
+    - each of §8's two arms is **run, not run or refused, once**: an arm with rows was neither
+      left out for want of an archive nor refused at a window (2026-12-06).
     """
     failures = []
+    ran = {row.arm for row in reading.arms if row.arm in RECORD_ARMS}
+    kinds = (ran, set(reading.arms_not_run), set(reading.arms_refused))
+    unknown = sorted((set(reading.arms_not_run) | set(reading.arms_refused)) - set(RECORD_ARMS))
+    once = {arm: sum(arm in kind for kind in kinds) for arm in RECORD_ARMS}
+    if unknown or any(n != 1 for n in once.values()):
+        failures.append(
+            f"§8's arms are not each run, not run or refused once: ran {sorted(ran)}, not run "
+            f"{sorted(reading.arms_not_run)}, refused {sorted(reading.arms_refused)}"
+        )
     strata_labels = {stratum_label(lo, hi) for lo, hi in ACTIVE_EGG_STRATA}
     foreign = sorted(
         {
@@ -1270,7 +1351,10 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
 
     Each check reads one thing the record holds:
 
-    - it is a **real run**, released by a Phase-1 verdict it names by commit and sha256;
+    - it is a **real run**, released by a Phase-1 verdict it names by commit and sha256, and
+      names the cleaning of each archive it read by its record's sha256, the error-list
+      arm's exactly where that arm was given one (:func:`cleaning_named_failures`,
+      :func:`error_list_read_failures`, 2026-12-06);
     - its **provenance** is a clean import manifest and no exploratory reason;
     - its **configuration** is ``config``, K's registered values read through
       :meth:`~gcpsig.supervised.phase3.run.Phase3Config.from_registered`, compared exactly;
@@ -1295,6 +1379,14 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
     D that does not hold §6.4's twelve perturbations under each rule that has a reading.
     """
     failures = _real_run_failures(doc, "the Phase-3 record")
+    arms_block = doc.get("arms")
+    failures.extend(
+        error_list_read_failures(
+            doc.get("phase1_cleaning"),
+            arms_block.get("not_run") if isinstance(arms_block, dict) else None,
+            "the Phase-3 record",
+        )
+    )
     provenance = doc.get("provenance")
     if not isinstance(provenance, dict):
         failures.append("the Phase-3 record carries no provenance")
@@ -1652,7 +1744,10 @@ def _zone_of_arm(arm: Mapping[str, Any]) -> Phase5Reading:
 def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> list[str]:
     """Return every reason the report cannot read ``doc`` as the real Phase-5 run; empty is a pass.
 
-    - it is a **real run**, released by a Phase-1 verdict it names by commit and sha256;
+    - it is a **real run**, released by a Phase-1 verdict it names by commit and sha256, and
+      names the cleaning of each archive it read by its record's sha256, the error-list
+      arm's exactly where that arm was given one (:func:`cleaning_named_failures`,
+      :func:`error_list_read_failures`, 2026-12-06);
     - its **configuration** is ``config``, K's registered values read through
       :meth:`~gcpsig.network.phase5_run.Phase5Config.from_registered`, compared exactly, with no
       exploratory reason;
@@ -1665,6 +1760,11 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
       counts counts, so the report's read of them cannot refuse a record this passed.
     """
     failures = _real_run_failures(doc, "the Phase-5 record")
+    failures.extend(
+        error_list_read_failures(
+            doc.get("phase1_cleaning"), doc.get("not_run"), "the Phase-5 record"
+        )
+    )
     provenance = doc.get("provenance")
     recorded = provenance.get("config") if isinstance(provenance, dict) else None
     if not _json_equal(recorded, asdict(config)):
@@ -2013,7 +2113,9 @@ def supplementaries_record_failures(
 ) -> list[str]:
     """Return every reason the report cannot read ``doc`` as the real supplementaries' run.
 
-    - it is a **real run**, released by a Phase-1 verdict it names by commit and sha256;
+    - it is a **real run**, released by a Phase-1 verdict it names by commit and sha256, and
+      names the cleaning of each archive it read by its record's sha256
+      (:func:`cleaning_named_failures`, 2026-12-06);
     - its **provenance** is a record's, with no exploratory reason;
     - its **configurations** are ``config`` and ``phase5_config``, K's registered values read
       through each phase's ``from_registered``, compared exactly;
@@ -2403,7 +2505,9 @@ def battery_verdicts(reading: BatteryRecordReading, level: float) -> BatteryVerd
 def battery_record_failures(doc: Mapping[str, Any], *, registered: RegisteredValues) -> list[str]:
     """Return every reason the report cannot read ``doc`` as the real battery run; empty is a pass.
 
-    - it is a **real run**, released by a Phase-1 verdict it names by commit and sha256;
+    - it is a **real run**, released by a Phase-1 verdict it names by commit and sha256, and
+      names the cleaning of each archive it read by its record's sha256
+      (:func:`cleaning_named_failures`, 2026-12-06);
     - its **provenance** is a record's, with no exploratory reason;
     - its **form** is this version's (:data:`gcpsig.alternatives.battery_run.SCHEMA_VERSION`, its
       control id), and its entries parse: each of §6.9.1–§6.9.4 a verdict by level or the reason
@@ -2808,7 +2912,8 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
       two files alone, which the freeze check holds); §8's Phase-4 arms' verdicts and refusal
       records name it as Phase 4's does;
     - Phases 3, 4 and 5, and the supplementaries and the battery where given, were released on
-      **the Phase-1 verdict given here**, by its sha256 (:func:`_released_runs`);
+      **the Phase-1 verdict given here**, by its sha256 (:func:`_released_runs`), and read **the
+      cleanings it names**, by arm (:func:`cleaning_release_failures`, 2026-12-06);
     - every input's **import manifest** is clean and R's (:func:`import_tie_failures`).
     """
     failures: list[str] = []
@@ -2832,6 +2937,7 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
                 f"{name} was released on the Phase-1 verdict {sha!r}, not the one given "
                 f"({inputs.phase1.sha256})"
             )
+    failures.extend(cleaning_release_failures(inputs))
     manifests = {
         "phase1": _manifest_of(inputs.phase1.document, in_provenance=False),
         "phase3": _manifest_of(inputs.phase3.document, in_provenance=True),
@@ -2849,6 +2955,40 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
         manifests[name] = _manifest_of(doc.document, in_provenance=False)
     for name, manifest in manifests.items():
         failures.extend(import_tie_failures(name, manifest, inputs.blobs_at_r))
+    return failures
+
+
+def cleaning_release_failures(inputs: MainSetInputs) -> list[str]:
+    """Return why the released runs did not read the cleanings the Phase-1 verdict names.
+
+    Empty when they did. Each run a hold released (:func:`_released_runs`) records the cleanings it
+    read, by arm and by each record's sha256 (``phase1_cleaning``, 2026-12-06), and each must be
+    the one the Phase-1 verdict given here names for that arm
+    (:data:`gcpsig.acquisition.phase1_run.RELEASED_CLEANING_KEYS`): the primary analysis's, the
+    cleaning §11's checks read, and §8's error-list arm's where a run read one. So Phases 3, 4 and
+    5, and the supplementaries and the battery where given, read one cleaning a list, the one Phase
+    1 named, and not merely each a valid one: two runs naming different cleanings cannot both name
+    the verdict's. Each driver checks the same before its first read
+    (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`); this holds the records to it.
+    A record naming no cleaning is refused by its own reader (:func:`cleaning_named_failures`).
+    """
+    result = inputs.phase1.document.get("result")
+    given = result.get("inputs") if isinstance(result, dict) else None
+    names = given if isinstance(given, dict) else {}
+    failures: list[str] = []
+    for name in _released_runs(inputs):
+        named = getattr(inputs, name).document.get("phase1_cleaning")
+        if not isinstance(named, dict):
+            continue  # its reader refuses it
+        for arm, seen in sorted(named.items()):
+            if arm not in RELEASED_CLEANING_KEYS or not isinstance(seen, dict):
+                continue  # its reader refuses the first; the second is an arm not read
+            expected = names.get(RELEASED_CLEANING_KEYS[arm])
+            if seen.get("record_sha256") != expected:
+                failures.append(
+                    f"{name} read the {arm} cleaning {seen.get('record_sha256')!r}, and the "
+                    f"Phase-1 verdict given names {expected!r}"
+                )
     return failures
 
 
@@ -3806,9 +3946,12 @@ def arms_table(
        the primary Phase-4 verdict's.
 
     The count is the rows'. An arm §8 refused in Phase 4 is listed refused, with the window, the
-    step that met it, its complete sub-paths and the rule (``refused``); it has no row. An arm with
-    neither a Phase-4 verdict nor a refusal is listed not run (:data:`NOT_RUN_PHASE4_ARM`), and what
-    the record does not carry for a row is stated (:data:`ARMS_NOT_RECORDED`).
+    step that met it, its complete sub-paths and the rule (``refused``); it has no row. An arm §8
+    refused in Phase 3 is listed refused too, with the window or tile its removal left with no
+    complete sub-path, as the Phase-3 record keeps it, and an arm the Phase-3 run was given no
+    archive for is listed not run (2026-12-06). An arm with neither a Phase-4 verdict nor a refusal
+    is listed not run (:data:`NOT_RUN_PHASE4_ARM`), and what the record does not carry for a row is
+    stated (:data:`ARMS_NOT_RECORDED`).
     """
     refusals = dict(phase4_arm_refusals or {})
     rows = [ArmsTableRow(**asdict(row)) for row in phase3.arms]
@@ -3843,6 +3986,9 @@ def arms_table(
             },
         },
         "refused": {
+            # §8's refusals in Phase 3: the window or tile each arm's removal left with no complete
+            # sub-path, as the record keeps it (2026-12-06).
+            "phase3": {arm: dict(why) for arm, why in sorted(phase3.arms_refused.items())},
             "phase4": {
                 arm: {
                     "reason": refusal.reason,

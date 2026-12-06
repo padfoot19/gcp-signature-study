@@ -674,12 +674,16 @@ class Prepared:
     registry: Path
     published: Path
     out: Path
+    #: §8's error-list arm's cleaning of the whole span, which the verdict names beside the archive.
+    error_list: Path
 
-    def argv(self) -> list[str]:
+    def argv(self, *, error_list: Path | None = None) -> list[str]:
         return [
             "reproduce",
             "--archive",
             str(self.archive),
+            "--error-list",
+            str(self.error_list if error_list is None else error_list),
             "--registry",
             str(self.registry),
             "--published",
@@ -720,15 +724,19 @@ def _snapshots(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
 
 @pytest.fixture
 def prepared(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer) -> Prepared:
-    """The whole span fetched, its clone built, cleaned after K; the snapshots pinned."""
+    """The whole span fetched, its clone built, cleaned after K under each arm's list, as the
+    Phase-1 job cleans it before the reproduction; the snapshots pinned."""
     raw, archive = tmp_path / "raw", tmp_path / "archive"
+    error_list = tmp_path / "error_list"
     _fetch_all(monkeypatch, raw)
     clone = _build_clone(raw, tmp_path)
     _at(monkeypatch, AFTER_K)
     argv = ["clean", "--raw", str(raw), "--out", str(archive), "--span", "archive"]
     assert run(*argv, "--clone-archive", str(clone)) == 0
+    argv = ["clean", "--raw", str(raw), "--out", str(error_list), "--span", "archive"]
+    assert run(*argv, "--clone-archive", str(clone), "--arm", "error_list") == 0
     registry, published = _snapshots(tmp_path, monkeypatch)
-    return Prepared(archive, registry, published, tmp_path / "out")
+    return Prepared(archive, registry, published, tmp_path / "out", error_list)
 
 
 @pytest.fixture
@@ -762,7 +770,9 @@ class TestTheReproductionsOrder:
         passes the order and is refused by the next guard, the archive's record (exit 1)."""
         _stub(monkeypatch, "reproduce_published_result")
         _at(monkeypatch, AFTER_K)
-        argv = Prepared(tmp_path / "none", tmp_path / "r", tmp_path / "p", tmp_path / "o").argv()
+        argv = Prepared(
+            tmp_path / "none", tmp_path / "r", tmp_path / "p", tmp_path / "o", tmp_path / "el"
+        ).argv()
         monkeypatch.setattr(phase1_run, "SECTION_11_TIMING_SETTLED", False)
         assert run(*argv) == 3
         monkeypatch.setattr(phase1_run, "SECTION_11_TIMING_SETTLED", True)
@@ -793,6 +803,89 @@ class TestTheReproduction:
         parquet.write_bytes(kept)
         with pytest.raises(ReachedError):
             run(*prepared.argv())
+
+    @pytest.mark.parametrize(
+        "broken",
+        [
+            "the_primary_cleaning",
+            "another_commit",
+            "another_span",
+            "not_complete",
+            "no_record",
+            "parquet_rewritten",
+        ],
+    )
+    def test_the_error_list_archive_must_be_the_arms_whole_span_cleaning(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        prepared: Prepared,
+        settled: None,
+        broken: str,
+    ) -> None:
+        """§8's error-list arm's cleaning, which the verdict names beside the archive the checks
+        read: Phase 1's cleaning of the whole span under the arm's list at this commit, its parquet
+        the parquet its record lists. Anything else exits 1 before §11 is computed and writes no
+        verdict; the mirror, the cleaning as the fixture made it, reaches the reproduction."""
+        _stub(monkeypatch, "reproduce_published_result")
+        record = prepared.error_list / CLEAN_RECORD
+        doc = json.loads(record.read_text())
+        given = prepared.error_list
+        if broken == "the_primary_cleaning":
+            given = prepared.archive  # a valid cleaning of the span, under the headline's list
+        elif broken == "another_commit":
+            record.write_text(json.dumps({**doc, "git_head": "f" * 40}))
+        elif broken == "another_span":
+            record.write_text(json.dumps({**doc, "span": "tuning"}))
+        elif broken == "not_complete":
+            record.write_text(json.dumps({**doc, "complete": False}))
+        elif broken == "no_record":
+            record.unlink()
+        else:
+            parquet = next(iter(sorted(prepared.error_list.glob("*.parquet"))))
+            parquet.write_bytes(parquet.read_bytes() + b"\0")
+        assert run(*prepared.argv(error_list=given)) == 1
+        assert not (prepared.out / VERDICT_FILE).exists()
+
+    def test_the_mirror_of_the_error_list_archive_reaches_the_reproduction(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
+    ) -> None:
+        _stub(monkeypatch, "reproduce_published_result")
+        with pytest.raises(ReachedError):
+            run(*prepared.argv())
+
+    def test_the_reproduction_takes_the_error_list_archive(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
+    ) -> None:
+        """Without one the verdict could name no cleaning for the arm, which its runs are held
+        to: the command line refuses it (argparse's usage error), and so does the step."""
+        _stub(monkeypatch, "reproduce_published_result")
+        argv = prepared.argv()
+        at = argv.index("--error-list")
+        assert run(*argv[:at], *argv[at + 2 :]) == 2
+        with pytest.raises(TypeError):
+            phase1_run.reproduce(  # type: ignore[call-arg]
+                prepared.archive,
+                prepared.registry,
+                prepared.published,
+                prepared.out,
+                state=AFTER_K,
+                git_head=HEAD,
+            )
+
+    def test_the_verdict_names_both_cleanings(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
+    ) -> None:
+        """The verdict names the cleaning its checks read and the error-list arm's beside it, each
+        by its record's sha256, under the keys a released run's reading looks them up by. Oracle:
+        each record's bytes, hashed here."""
+        assert run(*prepared.argv()) == 0
+        inputs = read_verdict_envelope(prepared.out / VERDICT_FILE)["result"]["inputs"]
+        primary = hashlib.sha256((prepared.archive / CLEAN_RECORD).read_bytes()).hexdigest()
+        arm = hashlib.sha256((prepared.error_list / CLEAN_RECORD).read_bytes()).hexdigest()
+        assert inputs["clean_record_sha256"] == primary
+        assert inputs["error_list_clean_record_sha256"] == arm
+        assert primary != arm
+        assert inputs["error_list_archive"] == str(prepared.error_list.resolve())
 
     def test_the_snapshots_must_be_the_pinned_ones(
         self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
@@ -1089,10 +1182,13 @@ class TestTheJob:
         assert code == 0 and calls[0][calls[0].index("--clone-archive") + 1] == "/ca"
 
     def test_the_reproduction(self, pinned: PinnedJob) -> None:
-        code, calls = pinned.run(STEP="reproduce", REGISTRY="/reg.html", PUBLISHED="/res.html")
+        code, calls = pinned.run(
+            STEP="reproduce", REGISTRY="/reg.html", PUBLISHED="/res.html", ERROR_LIST_ARCHIVE="/el"
+        )
         assert code == 0 and calls[0][1] == "reproduce"
         args = calls[0]
         assert args[args.index("--archive") + 1] == str(pinned.tmp / "archive")
+        assert args[args.index("--error-list") + 1] == "/el"
         assert args[args.index("--registry") + 1] == "/reg.html"
         assert args[args.index("--published") + 1] == "/res.html"
         assert args[args.index("--out") + 1] == str(pinned.tmp / "out")
@@ -1100,11 +1196,13 @@ class TestTheJob:
     @pytest.mark.parametrize(
         "env",
         [
-            {"STEP": "reproduce", "PUBLISHED": "/p"},
-            {"STEP": "reproduce", "REGISTRY": "/r"},
+            {"STEP": "reproduce", "PUBLISHED": "/p", "ERROR_LIST_ARCHIVE": "/el"},
+            {"STEP": "reproduce", "REGISTRY": "/r", "ERROR_LIST_ARCHIVE": "/el"},
+            {"STEP": "reproduce", "REGISTRY": "/r", "PUBLISHED": "/p"},
             # Set but empty: `set -u` passes them, and only the job's own checks refuse them.
-            {"STEP": "reproduce", "REGISTRY": "", "PUBLISHED": "/p"},
-            {"STEP": "reproduce", "REGISTRY": "/r", "PUBLISHED": ""},
+            {"STEP": "reproduce", "REGISTRY": "", "PUBLISHED": "/p", "ERROR_LIST_ARCHIVE": "/el"},
+            {"STEP": "reproduce", "REGISTRY": "/r", "PUBLISHED": "", "ERROR_LIST_ARCHIVE": "/el"},
+            {"STEP": "reproduce", "REGISTRY": "/r", "PUBLISHED": "/p", "ERROR_LIST_ARCHIVE": ""},
             {"STEP": "clean", "SPAN": ""},
             {"STEP": "clean"},
             {"STEP": "clean", "SPAN": "main"},
@@ -1113,8 +1211,10 @@ class TestTheJob:
         ids=[
             "no_registry",
             "no_published",
+            "no_error_list",
             "empty_registry",
             "empty_published",
+            "empty_error_list",
             "empty_span",
             "no_span",
             "main_is_not_a_cleaning",
@@ -1129,5 +1229,8 @@ class TestTheJob:
 
     def test_the_mirror_of_each_missing_input_runs(self, pinned: PinnedJob) -> None:
         """Without the mirror, a job refusing every submission would pass the case above."""
-        assert pinned.run(STEP="reproduce", REGISTRY="/r", PUBLISHED="/p")[0] == 0
+        assert (
+            pinned.run(STEP="reproduce", REGISTRY="/r", PUBLISHED="/p", ERROR_LIST_ARCHIVE="/el")[0]
+            == 0
+        )
         assert pinned.run(STEP="clean", SPAN="tuning")[0] == 0

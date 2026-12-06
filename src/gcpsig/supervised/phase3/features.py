@@ -13,7 +13,7 @@ That is byte-identical to computing each depth, on 1,800 comparisons across T, �
 (:meth:`gcpsig.paths.window.Window.without_out_of_bound`). The error-list arm reads its trials
 from the arm's own cleaned archive. Both are matched and admitted on the primary analysis's cells
 (amendment 2026-11-14), so a window that the arm's removal leaves with no complete sub-path
-refuses the arm's run (:class:`ArmRunRefusedError`) rather than leaving it.
+refuses the arm's run (:class:`ArmLeftNoSubpathError`, naming the window) rather than leaving it.
 
 **The echo.** §5.1's whole-window echo is read beside the feature, on the windows with every
 second reported (:func:`gcpsig.paths.features.whole_window_echo`; amendment 2026-11-13, fourth
@@ -54,6 +54,58 @@ COMPUTED_DEPTH: Final[int] = max(LOCKED_DEPTHS)
 
 class ArmRunRefusedError(ValueError):
     """A §8 arm's removal left a window with no complete sub-path: the arm's run is refused."""
+
+
+class ArmLeftNoSubpathError(ArmRunRefusedError):
+    """§8's refusal of a Phase-3 arm's run, at the window or tile it names: the protocol's outcome.
+
+    Raised where the primary analysis reads a window (an event's or a baseline's, :func:`
+    contrast_features`) or a period-rule tile (:mod:`gcpsig.supervised.phase3.period`) with a
+    complete sub-path on its own cells, and the arm's removal leaves it with none (§8: "a window the
+    removal leaves with no complete sub-path refuses the arm's run"; amendment 2026-11-26, second
+    entry, for a tile). A correct re-run on the same archives meets it again, so the run records the
+    arm **refused**, with the unit it met, apart from an arm **not run** for want of an archive
+    (2026-12-06, as Phase 4's :class:`gcpsig.controls.phase4_arms.ArmWindowLeftShortError`).
+
+    Attributes
+    ----------
+    arm
+        The arm refused.
+    unit
+        ``"window"`` or ``"tile"``.
+    start
+        The window's or tile's start, ISO 8601.
+    tau
+        The sub-path scale read, in seconds.
+    what
+        Whose it is, in words: ``"event 12's window"``, ``"a baseline of event 12"``, ``"the
+        tile"``.
+    """
+
+    def __init__(self, arm: str, unit: str, start: str, tau: int, what: str) -> None:
+        self.arm = arm
+        self.unit = unit
+        self.start = start
+        self.tau = tau
+        self.what = what
+        super().__init__(
+            f"the {arm} arm leaves {what} at {start} with no complete {tau}-second sub-path: §8 "
+            "refuses the arm's run rather than run it without it"
+        )
+
+    def __reduce__(self) -> tuple[type[ArmLeftNoSubpathError], tuple[str, str, str, int, str]]:
+        """Pickle by the fields, so a refusal raised in a worker reaches the run as itself."""
+        return (type(self), (self.arm, self.unit, self.start, self.tau, self.what))
+
+    def record(self) -> dict[str, object]:
+        """Return the refusal as a run's record keeps it: its fields and its own words."""
+        return {
+            "reason": str(self),
+            "unit": self.unit,
+            "start": self.start,
+            "tau": self.tau,
+            "what": self.what,
+        }
 
 
 @dataclass(frozen=True, eq=False)
@@ -149,8 +201,9 @@ def contrast_features(
 
     Raises
     ------
-    ArmRunRefusedError
-        On an arm, if a window has no complete sub-path at ``tau`` after the arm's removal.
+    ArmLeftNoSubpathError
+        On an arm, if a window has no complete sub-path at ``tau`` after the arm's removal: §8's
+        refusal of the arm's run, an :class:`ArmRunRefusedError`.
     ValueError
         If ``arm`` is unknown, the windows are not all at one T and at ``tau``, or on the primary
         analysis a window has no complete sub-path. Admission and matching read the primary's
@@ -165,7 +218,7 @@ def contrast_features(
     oob = arm == "out_of_bound_excluded"
     dim = truncated_signature_dim(N_CHANNELS, COMPUTED_DEPTH)
 
-    def feature(window: Window, what: str) -> npt.NDArray[np.float64]:
+    def feature(window: Window, what: str, start: datetime) -> npt.NDArray[np.float64]:
         try:
             return window_feature(window, tau=tau, depth=COMPUTED_DEPTH)
         except NoCompleteSubpathError as exc:
@@ -174,9 +227,7 @@ def contrast_features(
                     f"{what} has no complete {tau}-second sub-path on the primary analysis, which "
                     "admission and matching read it to have: the archive differs from the index"
                 ) from exc
-            raise ArmRunRefusedError(
-                f"the {arm} arm leaves {what} with no complete sub-path"
-            ) from exc
+            raise ArmLeftNoSubpathError(arm, "window", start.isoformat(), tau, what) from exc
 
     def echo(window: Window) -> npt.NDArray[np.float64] | None:
         paths = whole_window_echo([window]).paths
@@ -190,7 +241,7 @@ def contrast_features(
         window = _window(
             directory, planned.t_start, planned.duration_seconds, oob, excluded_eggs, window_of
         )
-        rows["e"].append(feature(window, f"event {planned.event_id}'s window"))
+        rows["e"].append(feature(window, f"event {planned.event_id}'s window", planned.t_start))
         whole = echo(window)
         if whole is not None:
             echo_rows["e"].append(len(event_ids))
@@ -200,7 +251,7 @@ def contrast_features(
             baseline = _window(
                 directory, start, match.duration_seconds, oob, excluded_eggs, window_of
             )
-            rows["b"].append(feature(baseline, f"a baseline of event {planned.event_id}"))
+            rows["b"].append(feature(baseline, f"a baseline of event {planned.event_id}", start))
             whole = echo(baseline)
             if whole is not None:
                 echo_rows["b"].append(len(owners))

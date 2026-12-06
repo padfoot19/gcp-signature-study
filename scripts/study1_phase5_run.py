@@ -28,9 +28,12 @@ verdict reads ``reproduced``, was written at this commit and covers the main set
 refusal 1. Released, its archive (``--processed``) must be Phase 1's primary cleaning of the whole
 span at this commit, and the very cleaning the verdict reproduced on, by its record's sha256
 (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`, as Phase 3's and the real Phase-4
-fit's): another cleaning, or none, is refused before the archive is read, exiting 1, and nothing is
-written. A dry run takes no verdict. The record names the run's kind and the verdict it was
-released on.
+fit's); and §8's error-list arm's archive (``--error-list``), where one is given, must be Phase 1's
+cleaning of the whole span under the arm's list at this commit, the one the same verdict names for
+the arm (2026-12-06). Another cleaning, or none, is refused before either archive is read, exiting
+1, and nothing is written. A dry run takes no verdict and reads no record. The record names the
+run's kind, the verdict it was released on, and each cleaning it read by its record's sha256
+(``phase1_cleaning``, ``None`` for a dry run).
 
 Usage::
 
@@ -63,12 +66,42 @@ from gcpsig.supervised.phase3.period import headline_period_blocks
 ORDER_REFUSED = 3
 
 
-def _admit(args: argparse.Namespace) -> dict[str, Any] | None:
-    """Pass the Phase-1 hold, before any archive file is read; the verdict seen, or ``None``.
+def _cleanings_read(
+    args: argparse.Namespace, *, git_head: str, phase1_seen: dict[str, Any]
+) -> dict[str, Any]:
+    """Read a released run's archives as the cleanings its verdict names; what its record carries.
+
+    By arm: ``--processed`` as the primary analysis's cleaning, the one the verdict reproduced on, and
+    ``--error-list``, where given, as §8's error-list arm's cleaning the same verdict names, each
+    by :func:`gcpsig.acquisition.phase1_run.read_released_cleaning` under its own arm (2026-12-06).
+    An arm given no archive is ``None``: it is recorded not run, and nothing is read for it.
+
+    Raises
+    ------
+    OSError, ValueError
+        As :func:`~gcpsig.acquisition.phase1_run.read_released_cleaning`, for either archive.
+    """
+    error_list = args.error_list
+    return {
+        "primary": read_released_cleaning(
+            Path(args.processed), git_head=git_head, phase1_seen=phase1_seen
+        ),
+        "error_list": None
+        if error_list is None
+        else read_released_cleaning(
+            Path(error_list), git_head=git_head, phase1_seen=phase1_seen, arm="error_list"
+        ),
+    }
+
+
+def _admit(args: argparse.Namespace) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Pass the Phase-1 hold before any archive file is read; the verdict seen and cleanings read.
 
     Released, a real run's archive must be the cleaning the verdict reproduced on, by its record's
-    sha256 (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`); any other exits 1. A dry
-    run takes no verdict and reads no record.
+    sha256, and its error-list archive, where given, the arm's cleaning that verdict names
+    (:func:`_cleanings_read`); any other exits 1. The cleanings read are what the record carries of
+    them (``phase1_cleaning``, 2026-12-06). A dry run takes no verdict and reads no record, and
+    both are ``None``.
     """
     stand_in = bool(args.synthetic_stand_in)
     commit: str | None = None
@@ -86,13 +119,13 @@ def _admit(args: argparse.Namespace) -> dict[str, Any] | None:
     except ValueError as refused:
         raise SystemExit(f"refused: {refused}") from None
     if stand_in:
-        return hold
+        return hold, None
     assert commit is not None and hold is not None
     try:
-        read_released_cleaning(Path(args.processed), git_head=commit, phase1_seen=hold)
+        cleaning = _cleanings_read(args, git_head=commit, phase1_seen=hold)
     except (OSError, ValueError) as refused:
         raise SystemExit(f"refused: the archive's cleaning: {refused}") from None
-    return hold
+    return hold, cleaning
 
 
 def main() -> int:
@@ -121,7 +154,7 @@ def main() -> int:
     path = args.out / "phase5_record.json"
     if path.exists():
         sys.exit(f"refused before reading: {path} already exists")
-    hold = _admit(args)
+    hold, cleaning = _admit(args)
     # The registry file read, by its sha256, as Phase 3's record carries it (§4.1).
     registry_seen = {
         "path": str(Path(args.registry).resolve()),
@@ -146,6 +179,9 @@ def main() -> int:
             **body,
             "synthetic_stand_in": bool(args.synthetic_stand_in),
             "phase1_verdict": hold,
+            # The cleanings read, by arm, each by its record's sha256: the primary analysis's and
+            # the error-list arm's where given (None: not given), as the verdict names them.
+            "phase1_cleaning": cleaning,
             "span": {"first_day": first.isoformat(), "last_day": last.isoformat()},
             "registry": registry_seen,
         }
