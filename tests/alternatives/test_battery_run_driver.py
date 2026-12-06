@@ -409,9 +409,12 @@ def _as_json(value: Any) -> Any:
 
 def _unattributed(evaluation: dict[str, Any]) -> dict[str, Any]:
     """The evaluation as the record holds it: §7.7's rules read at the base outcome by the
-    composer, so not the calibration's strong-confirmation attribution."""
-    assert "attribution" in evaluation
-    return {k: v for k, v in evaluation.items() if k != "attribution"}
+    composer, so not the calibration's strong-confirmation attribution, nor the residual's
+    reading under it (amendment 2026-12-06, fifth entry). The residual's numbers stay."""
+    dropped = ("attribution", "attributable_fraction")
+    assert all(key in evaluation for key in dropped)
+    assert "population_residual" in evaluation
+    return {k: v for k, v in evaluation.items() if k not in dropped}
 
 
 class TestWhatTheRunRead:
@@ -727,7 +730,7 @@ class TestTheRecord:
             }
             assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
             assert set(doc["not_run"]) == {"§6.9.7", "§6.9.8"}
-            assert (doc["schema_version"], doc["control_id"]) == (1, br.CONTROL_ID)
+            assert (doc["schema_version"], doc["control_id"]) == (2, br.CONTROL_ID)
 
 
 # --------------------------------------------------------------------- guards before reading

@@ -1242,3 +1242,88 @@ re-finds the crossing at 200 sets a multiple. The first pilot (`1687053`–`1687
 Phase 5's pooled Gram was hoisted (`docs/optimization_ledger.md` row 23) and recorded no set; it is
 superseded. The hoist's claim class is ≤ULP on this CPU, with no p moved.
 
+## 2026-12-06 — §7.7's residual and fraction on §6.9.2's geometry: the residual's interval covers 0.950 to 0.953, a truly zero residual reads substantial in at most 0.3% of Outcome-9 cases, and the fraction's two candidate quantiles differ by 0.8% here
+
+**Why.** Amendment 2026-12-06 (fifth entry) gives an Outcome-9 attribution a residual at the
+least-exposed unit, r = α̂ + β̂·x_min, with a 95% interval at t₀.₉₇₅(n − 2) on §6.9.2's HC3
+covariance, and routes a residual whose interval lies wholly on Δ̄'s side of zero to §7.5. It gives
+the attributable fraction an interval "by the delta method" and names no quantile for it. The build
+(`gcpsig.alternatives.population_density.residual_fraction`, branch `s1-attrib-fraction`) uses the
+normal quantile there, and the choice is open with the owner. This measures the residual's
+interval, its routing when the mechanism is sufficient, and both quantiles for the fraction, on
+the geometry §6.9.2's slope interval was measured on (2026-11-20, second entry).
+
+**The model, fixed in the script before any replicate** (`scripts/study1_residual_coverage.py`).
+
+- *Units, windows and noise*: `scripts/study1_beta_interval.py`'s, reused by import. Each Δ is an
+  event-minus-baseline difference of exact Gamma means of ⟨z²⟩ under the null, its variance set by
+  the unit's windows. **154 units**, not that run's 152: the two units it found at sea (2093, 4101)
+  now count people within 100 km, their coordinates corrected since. Snapshot and mapping as
+  pinned (`configs/device_family_mapping.yaml`); main set 468 planned windows; x̄ = 6.604,
+  x_min = 4.360; t₀.₉₇₅(152) = 1.976 against z₀.₉₇₅ = 1.960.
+- *Signal*: Δᵢ = a + b·xᵢ + noise. The residual's error and SE do not depend on (a, b): adding a
+  line to Δ adds it to the fit and to r and leaves residuals and leverages alone. So one null cell
+  (a = b = 0) measures the residual's coverage. The four effect cells set b / sd(β̂) to 3.27 (the
+  central calibration's slope z) or 2.98 (the period's; 2026-11-28, second entry), with sd(β̂) the
+  model's exact one, 4.42 × 10⁻⁴, and set a so that the true fraction is 1 (the mechanism explains
+  everything, so the true residual is zero) or 0.5.
+- *Intervals*: the record's, read through `residual_fraction`, and the fraction's SE scaled by both
+  quantiles. Coverage is reported over every replicate, and over those in which §6.9.2 reads
+  consistent at 0.05, the only ones an Outcome-9 attribution can rest on.
+- *Seed* 2026120605, 20,000 replicates a cell. Output in
+  `results/study1_residual_coverage_2026-12-06/residual_coverage.json`.
+
+**Result.** Shares ± their binomial SE; "| consistent" is over the replicates in which §6.9.2 reads
+consistent.
+
+| cell | §6.9.2 consistent | residual covers | residual covers, \| consistent | reads substantial, \| consistent |
+|---|---|---|---|---|
+| null, a = b = 0 | 0.048 | 0.9526 ± 0.0015 | 0.295 ± 0.015 (957) | — |
+| z 3.27, f = 1 (r = 0) | 0.892 | 0.9503 ± 0.0015 | 0.9685 ± 0.0013 | **0.0029 ± 0.0004** |
+| z 3.27, f = 0.5 | 0.893 | 0.9501 ± 0.0015 | 0.9691 ± 0.0013 | 0.878 ± 0.002 |
+| z 2.98, f = 1 (r = 0) | 0.833 | 0.9498 ± 0.0015 | 0.9692 ± 0.0013 | **0.0009 ± 0.0002** |
+| z 2.98, f = 0.5 | 0.834 | 0.9511 ± 0.0015 | 0.9692 ± 0.0013 | 0.795 ± 0.003 |
+
+| cell | fraction covers, z | fraction covers, t(n − 2) | z \| consistent | t \| consistent |
+|---|---|---|---|---|
+| z 3.27, f = 1 | 0.9510 | 0.9526 | 0.9725 | 0.9734 |
+| z 3.27, f = 0.5 | 0.9499 | 0.9517 | 0.9700 | 0.9712 |
+| z 2.98, f = 1 | 0.9516 | 0.9536 | 0.9743 | 0.9753 |
+| z 2.98, f = 0.5 | 0.9515 | 0.9532 | 0.9693 | 0.9706 |
+
+(each ± 0.0012 to 0.0015)
+
+**What it says.**
+
+- **The residual's interval holds its level**: 0.950 to 0.953 in every cell, as the slope's HC3
+  interval did on these units. That is the interval whose side routes to §7.5.
+- **When the mechanism is sufficient, §7.5's route almost never fires**: a truly zero residual reads
+  substantial in 0.29% and 0.09% of the Outcome-9 cases, against a one-sided nominal 2.5%. Given
+  §6.9.2 reads consistent, the residual interval over-covers (0.969). This is consistent with a
+  selection effect: a slope that reaches significance tends to be an overestimate, which pulls
+  r̂ = Δ̄ − β̂·(x̄ − x_min) away from Δ̄'s side. That mechanism was not measured separately.
+- **The route detects a real residual of half the effect** in 0.88 and 0.80 of Outcome-9 cases at
+  the two sizings. This is one shape only: a line with its residual at x_min.
+- **The fraction's quantile is immaterial at this geometry**: the two candidates are 0.8% apart at
+  n = 154, and both cover 0.950 to 0.954 unconditionally and 0.969 to 0.975 given §6.9.2. They part
+  only where n is small: 7% at §6.9.2's floor of 20 units, which was not measured.
+- **Under the complete null, a false Outcome 9 carries a non-null residual**: given a spurious
+  consistent slope (957 of 20,000), the residual's interval covers the true zero in only 0.295.
+  The residual's reading there is as spurious as the attribution it hangs on. No decision rests on
+  this.
+
+**What this does not establish.**
+
+- **Shapes other than a line.** If Δ is not linear in log-population, r is the fitted line's value
+  at x_min, not the effect there, and coverage of "the effect at the least-exposed unit" is not
+  what was measured.
+- **The archive's windows.** The spans are upper bounds, as in the 2026-11-20 run.
+- **Small n.** At n = 20 HC3's finite-sample behaviour and the quantile fork both matter more.
+  Nothing here is below n = 154.
+
+**What follows.** Nothing is changed by this measurement. It shows that at the main set's geometry
+the quantile choice does not move the fraction's coverage by more than 0.002. *Decided the same
+day, after the run:* the owner chose t₀.₉₇₅(n − 2), the residual's and β's quantile, for the
+fraction (amendment 2026-12-06, seventh entry). The build moved off z₀.₉₇₅. The figures above are
+unchanged: they were read from each replicate's SE under both quantiles.
+

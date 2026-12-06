@@ -26,6 +26,13 @@ the null on the egg-host periods against HC3's 0.950 (``docs/alternatives_diagno
 2026-11-20, second entry). The owner chose HC3 (amendment 2026-11-20, fourth entry); the
 classical one is kept as an option for comparison.
 
+**§7.7's residual and fraction** (amendment 2026-12-06, fifth entry). On the same fit, at the
+verdict's radius and over its units: the fitted line at the least-exposed unit, r = α̂ + β̂·x_min,
+and the share of the units' mean Δ the slope accounts for between that unit and the mean exposure,
+f = β̂·(x̄ − x_min)/Δ̄, each with a 95% interval from the fit's HC3 covariance
+(:func:`residual_fraction`). They are computed wherever the slope has an interval; only an
+Outcome-9 attribution reads them (:func:`gcpsig.alternatives.attribution.attributable_fraction`).
+
 **The population.** The count within R km of a point is the sum of the raster's cells whose
 centres lie within R km of it on the sphere, from the frozen GPW v4.11 UN-WPP-adjusted 2015
 raster at 2.5 arc-minutes. Its bytes are pinned (:data:`GPW_SHA256`), and the battery's
@@ -40,7 +47,8 @@ References
 ----------
 - ``docs/pre_registration.md`` §6.9.2, §7.7 (rule 2 reads this verdict with §6.9.3's), §9.4.
 - ``docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`` (the raster's capture and its SHA-256).
-- ``docs/amendments.md`` 2026-11-20, third entry (the unit, an egg at a site).
+- ``docs/amendments.md`` 2026-11-20, third entry (the unit, an egg at a site); 2026-12-06, fifth
+  entry (§7.7's residual and fraction).
 - MacKinnon, J. G. & White, H. (1985), Some heteroskedasticity-consistent covariance matrix
   estimators with improved finite sample properties, *Journal of Econometrics* 29(3), 305-325.
 - CIESIN (2018), Gridded Population of the World, Version 4.11, UN WPP-Adjusted Population
@@ -62,6 +70,7 @@ from rasterio.windows import Window as RasterWindow
 from scipy.stats import t as student_t
 
 from gcpsig.acquisition._gcp_format import TRIAL_THEORETICAL_MEAN, TRIAL_THEORETICAL_VARIANCE
+from gcpsig.alternatives.attribution import Residual, residual_reading
 from gcpsig.alternatives.egghosts import EggSite
 from gcpsig.paths.window import Window
 
@@ -89,6 +98,18 @@ SiteOf = Callable[[int, datetime], EggSite | None]
 CONSISTENT: Final[str] = "consistent"
 NOT_SUPPORTED: Final[str] = "not_supported"
 UNDERPOWERED: Final[str] = "underpowered"
+#: §7.7's residual and fraction take 95% intervals whatever level the slope's verdict is read at:
+#: the text names "95% intervals" and t₀.₉₇₅(n − 2) (amendment 2026-12-06, fifth entry).
+RESIDUAL_ALPHA: Final[float] = 0.05
+#: Why the fraction is undefined: the units' mean Δ, its denominator, is zero (§7.7).
+FRACTION_UNDEFINED: Final[str] = (
+    "the units' mean effect change Δ̄ is zero, so the fraction, a share of it, is undefined (§7.7)"
+)
+#: Why §6.9.2 gives no residual: its fit has no interval, so neither has the residual.
+NO_FIT: Final[str] = (
+    "§6.9.2's fit has no interval: fewer than three units, a regressor that does not vary, or a "
+    "unit of leverage one, where HC3's variance is undefined"
+)
 
 
 @dataclass(frozen=True)
@@ -136,6 +157,11 @@ class PopulationDensityResult:
     alpha: float
     radius_km: float
     criterion: Mapping[str, Any]
+    #: §7.7's residual at the least-exposed unit and attributable fraction on the verdict radius's
+    #: fit over ``contributing_eggs`` (:func:`residual_fraction`); ``None`` exactly where ``slope``
+    #: is, since the two read one fit. Whether it is estimable for an attribution is §7.7's
+    #: (:func:`gcpsig.alternatives.attribution.attributable_fraction`).
+    residual: ResidualFraction | None = None
 
 
 def window_mean_squares(window: Window) -> dict[int, float]:
@@ -275,6 +301,66 @@ class SlopeUndefinedError(ValueError):
     """
 
 
+@dataclass(frozen=True, eq=False)
+class _Fit:
+    """One least-squares fit of ``y`` on ``x``: what the slope and §7.7's residual both read.
+
+    ``eq=False`` because it carries arrays.
+    """
+
+    centred: F64
+    spread: float
+    beta: float
+    intercept: float
+    residual: F64
+    leverage: F64
+
+
+def _least_squares(x: F64, y: F64) -> _Fit:
+    """Fit ``y`` on ``x`` by least squares, refusing a fit with no interval of any kind.
+
+    The leverages are hᵢ = 1/n + (xᵢ − x̄)² / Σ(x − x̄)². :func:`ols_slope` and
+    :func:`residual_fraction` read this one fit.
+
+    Raises
+    ------
+    ValueError
+        If there are fewer than three points, or ``x`` and ``y`` differ in length.
+    SlopeUndefinedError
+        If ``x`` does not vary.
+    """
+    n = x.size
+    if n < 3 or y.size != n:
+        raise ValueError(f"a slope's interval needs three points or more; got {n}")
+    centred = x - x.mean()
+    spread = float(centred @ centred)
+    if spread == 0.0:
+        raise SlopeUndefinedError("the regressor does not vary")
+    beta = float(centred @ (y - y.mean())) / spread
+    intercept = float(y.mean() - beta * x.mean())
+    return _Fit(
+        centred=centred,
+        spread=spread,
+        beta=beta,
+        intercept=intercept,
+        residual=y - intercept - beta * x,
+        leverage=1.0 / n + centred**2 / spread,
+    )
+
+
+def _hc3_room(fit: _Fit) -> F64:
+    """Return each point's 1 − hᵢ, HC3's divisor, refusing a point of leverage one.
+
+    Raises
+    ------
+    SlopeUndefinedError
+        If a point has leverage one, where HC3's variance is undefined.
+    """
+    if np.any(fit.leverage >= 1.0 - 1e-12):
+        raise SlopeUndefinedError("a point has leverage one: HC3's variance is undefined")
+    return 1.0 - fit.leverage
+
+
 def ols_slope(x: F64, y: F64, *, alpha: float = ALPHA, interval: SlopeInterval = "hc3") -> Slope:
     """Return the least-squares slope of ``y`` on ``x`` with its 1 − α interval.
 
@@ -291,25 +377,160 @@ def ols_slope(x: F64, y: F64, *, alpha: float = ALPHA, interval: SlopeInterval =
         If ``x`` does not vary, or for HC3 a point has leverage one, where its variance is
         undefined.
     """
+    fit = _least_squares(x, y)
     n = x.size
-    if n < 3 or y.size != n:
-        raise ValueError(f"a slope's interval needs three points or more; got {n}")
-    centred = x - x.mean()
-    spread = float(centred @ centred)
-    if spread == 0.0:
-        raise SlopeUndefinedError("the regressor does not vary")
-    beta = float(centred @ (y - y.mean())) / spread
-    intercept = float(y.mean() - beta * x.mean())
-    residual = y - intercept - beta * x
+    beta, spread = fit.beta, fit.spread
     if interval == "classical":
-        error = math.sqrt(float(residual @ residual) / (n - 2) / spread)
+        error = math.sqrt(float(fit.residual @ fit.residual) / (n - 2) / spread)
     else:
-        leverage = 1.0 / n + centred**2 / spread
-        if np.any(leverage >= 1.0 - 1e-12):
-            raise SlopeUndefinedError("a point has leverage one: HC3's variance is undefined")
-        error = math.sqrt(float(np.sum((centred * residual / (1.0 - leverage)) ** 2))) / spread
+        room = _hc3_room(fit)
+        error = math.sqrt(float(np.sum((fit.centred * fit.residual / room) ** 2))) / spread
     half = float(student_t.ppf(1.0 - alpha / 2.0, n - 2)) * error
-    return Slope(beta=beta, intercept=intercept, interval=(beta - half, beta + half), n_eggs=n)
+    return Slope(beta=beta, intercept=fit.intercept, interval=(beta - half, beta + half), n_eggs=n)
+
+
+@dataclass(frozen=True)
+class ResidualFraction:
+    """§7.7's residual at the least-exposed unit and attributable fraction, on §6.9.2's fit.
+
+    ``x_min`` and ``x_bar`` are the smallest and the mean regressor among the fit's units, and
+    ``delta_bar`` (Δ̄) the units' mean Δ. ``beta`` and ``intercept`` are the fit's, the slope's
+    own. Each interval is 95% (:data:`RESIDUAL_ALPHA`). ``fraction``, its standard error and its
+    interval are ``None`` where Δ̄ is zero, with the reason in ``fraction_undefined``.
+    """
+
+    n: int
+    x_min: float
+    x_bar: float
+    delta_bar: float
+    beta: float
+    intercept: float
+    residual: float
+    residual_se: float
+    residual_interval: tuple[float, float]
+    reading: Residual
+    fraction: float | None
+    fraction_se: float | None
+    fraction_interval: tuple[float, float] | None
+    fraction_undefined: str | None
+
+
+def residual_fraction(x: F64, y: F64) -> ResidualFraction:
+    """Return §7.7's residual and attributable fraction on the least-squares fit of ``y`` on ``x``.
+
+    The fit is :func:`ols_slope`'s, so on §6.9.2's regression it is the slope's own: the residuals
+    eᵢ, the leverages hᵢ and the same refusals. With x_min the smallest regressor and x̄ their
+    mean, D = x̄ − x_min, and Δ̄ the units' mean Δ (amendment 2026-12-06, fifth entry):
+
+    - the **residual** is the fitted line at the least-exposed unit, r = α̂ + β̂·x_min, computed as
+      Δ̄ − β̂·D: the two agree in ℝ, since the line passes through (x̄, Δ̄), and this form does not
+      pass through α̂, so it does not round twice;
+    - the **fraction** is f = β̂·D / Δ̄ = 1 − r/Δ̄, undefined where Δ̄ is zero.
+
+    **The intervals** come from the fit's HC3 covariance of (α̂, β̂),
+    V = (XᵀX)⁻¹ Xᵀ diag(eᵢ²/(1 − hᵢ)²) X (XᵀX)⁻¹. Each quantity is written as Σ wᵢ yᵢ, or by the
+    delta method to first order, so its variance under V is Σ (wᵢ eᵢ / (1 − hᵢ))², a sum of squares
+    with no cancelling terms. For r, wᵢ = 1/n − D(xᵢ − x̄)/Σ(x − x̄)², the weights of
+    (1, x_min)·(α̂, β̂). For f, the delta method's gradient of β·D/(α + β·x̄) at (α̂, β̂),
+    (D/Δ̄²)·(−β̂, α̂), taken onto y: wᵢ = (D/Δ̄)·((xᵢ − x̄)/Σ(x − x̄)² − β̂/(n·Δ̄)). Both intervals
+    are the estimate ± t₀.₉₇₅(n − 2)·SE, at the slope's own quantile: the residual's by the fifth
+    entry, the fraction's by the seventh, the owner's decision that it comes "at the same quantile".
+
+    **The reading** is :func:`gcpsig.alternatives.attribution.residual_reading`'s: substantial,
+    no residual shown, or opposite sign, by where the residual's interval lies against Δ̄.
+
+    Raises
+    ------
+    ValueError
+        If there are fewer than three points, or ``x`` and ``y`` differ in length.
+    SlopeUndefinedError
+        If ``x`` does not vary, or a point has leverage one, where HC3's variance is undefined.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §7.7, "Estimability, the residual and the fraction"; §6.9.2,
+      Reporting.
+    - ``docs/amendments.md`` 2026-12-06, fifth entry; seventh entry (the fraction's quantile).
+    - MacKinnon, J. G. & White, H. (1985), *Journal of Econometrics* 29(3), 305-325 (HC3).
+    - ``docs/alternatives_diagnostics.md`` 2026-12-06: both intervals' coverage on §6.9.2's
+      geometry, and the fraction's two candidate quantiles (``scripts/study1_residual_coverage.py``).
+    """
+    fit = _least_squares(x, y)
+    scaled = fit.residual / _hc3_room(fit)
+    n = x.size
+    x_bar, x_min = float(x.mean()), float(x.min())
+    reach = x_bar - x_min
+    delta_bar = float(y.mean())
+    residual = delta_bar - fit.beta * reach
+    weights = 1.0 / n - reach * fit.centred / fit.spread
+    residual_se = math.sqrt(float(np.sum((weights * scaled) ** 2)))
+    # One quantile for both intervals, β's (amendment 2026-12-06, fifth and seventh entries).
+    quantile = float(student_t.ppf(1.0 - RESIDUAL_ALPHA / 2.0, n - 2))
+    half = quantile * residual_se
+    interval = (residual - half, residual + half)
+    fraction: float | None = None
+    fraction_se: float | None = None
+    fraction_interval: tuple[float, float] | None = None
+    undefined: str | None = FRACTION_UNDEFINED
+    if delta_bar != 0.0:
+        fraction = fit.beta * reach / delta_bar
+        gradient = (reach / delta_bar) * (fit.centred / fit.spread - fit.beta / (n * delta_bar))
+        fraction_se = math.sqrt(float(np.sum((gradient * scaled) ** 2)))
+        margin = quantile * fraction_se
+        fraction_interval = (fraction - margin, fraction + margin)
+        undefined = None
+    return ResidualFraction(
+        n=n,
+        x_min=x_min,
+        x_bar=x_bar,
+        delta_bar=delta_bar,
+        beta=fit.beta,
+        intercept=fit.intercept,
+        residual=residual,
+        residual_se=residual_se,
+        residual_interval=interval,
+        reading=residual_reading(interval, delta_bar),
+        fraction=fraction,
+        fraction_se=fraction_se,
+        fraction_interval=fraction_interval,
+        fraction_undefined=undefined,
+    )
+
+
+def residual_entry(result: PopulationDensityResult) -> dict[str, Any]:
+    """Return §7.7's residual and fraction as the battery record writes them beside §6.9.2's result.
+
+    Every key in every case. Where §6.9.2's fit has no interval (:attr:`PopulationDensityResult.
+    residual` is ``None``) the reading is ``not_estimable``, with :data:`NO_FIT` and no numbers.
+    The entry says nothing of the attribution: whether the fraction is estimable for it is
+    :func:`gcpsig.alternatives.attribution.attributable_fraction`'s to read.
+    """
+    found = result.residual
+    entry: dict[str, Any] = {
+        "radius_km": result.radius_km,
+        "confidence": 1.0 - RESIDUAL_ALPHA,
+        "reading": Residual.NOT_ESTIMABLE.value if found is None else found.reading.value,
+        "not_estimable": NO_FIT if found is None else None,
+    }
+    numbers = (
+        "n",
+        "x_min",
+        "x_bar",
+        "delta_bar",
+        "beta",
+        "intercept",
+        "residual",
+        "residual_se",
+        "residual_interval",
+        "fraction",
+        "fraction_se",
+        "fraction_interval",
+        "fraction_undefined",
+    )
+    for name in numbers:
+        value = None if found is None else getattr(found, name)
+        entry[name] = list(value) if isinstance(value, tuple) else value
+    return entry
 
 
 def _regress(
@@ -333,13 +554,19 @@ def _regress(
     if len(eggs) < 3:
         return None
     try:
-        return ols_slope(
-            np.asarray([log_population[egg] for egg in eggs], dtype=np.float64),
-            np.asarray([effects[egg].delta for egg in eggs], dtype=np.float64),
-            alpha=alpha,
-        )
+        return ols_slope(*_xy(effects, log_population, eggs), alpha=alpha)
     except SlopeUndefinedError:
         return None
+
+
+def _xy(
+    effects: Mapping[Unit, EggEffect], log_population: Mapping[Unit, float], eggs: tuple[Unit, ...]
+) -> tuple[F64, F64]:
+    """Return the regression's points over ``eggs``: the regressor and Δ, unit by unit."""
+    return (
+        np.asarray([log_population[egg] for egg in eggs], dtype=np.float64),
+        np.asarray([effects[egg].delta for egg in eggs], dtype=np.float64),
+    )
 
 
 def run_population_density_test(
@@ -388,6 +615,10 @@ def run_population_density_test(
 
     eggs = usable(radius_km)
     slope = _regress(effects, log_population[radius_km], eggs, alpha=alpha)
+    # §7.7's residual reads the slope's own fit, so it has an interval exactly where the slope has.
+    residual = (
+        None if slope is None else residual_fraction(*_xy(effects, log_population[radius_km], eggs))
+    )
     if len(eggs) < min_eggs or slope is None:
         verdict = UNDERPOWERED
     elif slope.interval[0] > 0.0 or slope.interval[1] < 0.0:
@@ -424,4 +655,5 @@ def run_population_density_test(
             "interval (a regressor that does not vary, or a unit of leverage one)",
             "not_supported": "otherwise",
         },
+        residual=residual,
     )

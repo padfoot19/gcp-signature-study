@@ -16,6 +16,14 @@ here, so the battery §9.4 certifies is the battery that runs.
   (:class:`gcpsig.alternatives.period_battery.PeriodAccumulator`), its stratified tests on the
   sign-keeping half.
 
+Each record carries §7.7's residual at the least-exposed unit and attributable fraction on §6.9.2's
+fit (``population_residual``, :func:`gcpsig.alternatives.population_density.residual_entry`;
+amendment 2026-12-06, fifth entry), and what §7.7 makes of them under the record's own attribution
+(``attributable_fraction``, :func:`gcpsig.alternatives.attribution.attributable_fraction`): not
+estimable unless that attribution is Outcome 9. The attribution here answers the calibration's
+question, a strong confirmation at α, so the archive's record keeps the first and drops the second
+with it (:func:`gcpsig.alternatives.battery_run.battery_body`).
+
 §6.9.4's p is a function the caller supplies, because the calibration reads thousands of replicates
 and decides on the shortcut that equals production's ``joint_linear_p`` (the harness's
 ``timing_joint_linear_p``), while the archive run calls
@@ -27,7 +35,7 @@ References
 ----------
 - ``docs/pre_registration.md`` §6.9.1–§6.9.4, §7.7, §9.4.
 - ``docs/amendments.md`` 2026-11-20 (second to fourth entries), 2026-11-26 (second entry),
-  2026-11-30 (second entry), 2026-12-04.
+  2026-11-30 (second entry), 2026-12-04, 2026-12-06 (fifth entry).
 """
 
 from __future__ import annotations
@@ -50,6 +58,7 @@ from gcpsig.alternatives.attribution import (
     FALLBACK_DIVISOR,
     BatteryVerdicts,
     Coordinate,
+    attributable_fraction,
     attribute,
 )
 from gcpsig.alternatives.stratified import StratumContrast, run_stratified_test, stratum_mmd2
@@ -253,7 +262,8 @@ def evaluate_central(
     window misses a trial, flags one or loses a roster egg (otherwise every permutation ties, and p
     = 1). ``minimums`` are §9.4's, the provisional ones unless a ladder step or K raises them.
     ``levels`` records each primary test's verdict at each of :data:`LEVELS` on the registered
-    reading, the matched baselines.
+    reading, the matched baselines. ``population_residual`` is §7.7's residual and fraction on
+    §6.9.2's fit, and ``attributable_fraction`` what §7.7 makes of them under ``attribution``.
     """
     mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     record: dict[str, Any] = {
@@ -310,6 +320,7 @@ def evaluate_central(
     record["population_slope"] = None if population.slope is None else population.slope.beta
     record["population_units"] = len(population.contributing_eggs)
     record["population_unsited"] = sum(unsited.values())
+    record["population_residual"] = pd_.residual_entry(population)
     if artefact_free(data):
         # Every window delivers every trial of its roster and flags none: each window's three
         # metrics are zero, every permutation ties, and p = 1.
@@ -371,6 +382,9 @@ def evaluate_central(
         "outcome": attribution.outcome,
         "mechanism": attribution.mechanism,
     }
+    record["attributable_fraction"] = attributable_fraction(
+        attribution, record["population_residual"]
+    )
     return record
 
 
@@ -392,7 +406,8 @@ def evaluate_period(
 
     The stratified tests read ``half``, the sign-keeping half the sign-free injections carry.
     ``levels`` records each primary test's verdict at each of :data:`LEVELS` (amendment 2026-11-30,
-    second entry).
+    second entry). ``population_residual`` and ``attributable_fraction`` are
+    :func:`evaluate_central`'s.
     """
     mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     network = acc.network(c_phi)
@@ -441,6 +456,7 @@ def evaluate_period(
         Coordinate.CONSISTENT if timing.rejected else Coordinate.NOT_SUPPORTED,
     )
     attribution = attribute(BaseOutcome.STRONG_CONFIRMATION, verdicts)
+    residual = pd_.residual_entry(population)
     levels = {
         str(alpha): {
             "device_family": device.verdict,
@@ -469,6 +485,7 @@ def evaluate_period(
         "population_density": population.verdict,
         "population_units": len(population.contributing_eggs),
         "population_unsited": sum(unsited.values()),
+        "population_residual": residual,
         "timing_archive": timing_verdict,
         "timing_p": timing.joint_p,
         "attribution": {
@@ -476,6 +493,7 @@ def evaluate_period(
             "outcome": attribution.outcome,
             "mechanism": attribution.mechanism,
         },
+        "attributable_fraction": attributable_fraction(attribution, residual),
     }
 
 

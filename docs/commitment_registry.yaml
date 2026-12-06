@@ -8269,10 +8269,20 @@ commitments:
     - tests/supervised/test_main_set_outcome.py
     - tests/alternatives/test_battery_run_driver.py
     - tests/supervised/test_outcome_lock_in.py
+    - tests/alternatives/test_attributable_fraction.py
     wired_into:
     - src/gcpsig/supervised/main_set_outcome.py
     - scripts/study1_outcome.py
     note: >
+      2026-12-06, §7.7'S RESIDUAL AND FRACTION: ESTIMATOR AND RECORD BUILT, THE COMPOSER'S ROUTING
+      OWED (branch s1-attrib-fraction, agent 29; amendment 2026-12-06, fifth entry). The "NOT DONE"
+      below is now half done, and is filed as its own commitment, s1-attribution-residual-fraction,
+      whose note says what is built and what is owed. In short: population_density.residual_fraction
+      computes the residual and the fraction on §6.9.2's own fit; the battery record carries them
+      beside §6.9.2's result (the evaluation's population_residual, §6.9.2's primary entry's
+      residual; battery_run.SCHEMA_VERSION 2); attribution.attributable_fraction reads them under an
+      attribution, not estimable unless it is Outcome 9. The main-set composer does not yet call it,
+      so the report neither states the residual nor routes a substantial one to §7.5.
       2026-12-06, FORK B BUILT (branch s1-standing-b1, agent 16, item 1; the owner's decision,
       docs/preregistration_design_notes.md 2026-12-06 second entry). An outcome rules 1 to 3
       attribute (10, 9 or 7) takes the lock-in gate's standing for its own number joined with every
@@ -8329,7 +8339,8 @@ commitments:
       entry, item 1) say the base Outcome 8 "stands"; (B) no §10 standing is given to an outcome
       rules 1 to 3 attribute (ATTRIBUTED_STANDING_NOT_READ), and a demoted base outcome is still
       attributed. NOT DONE: §7.7's "fraction of the headline effect attributable to the matched
-      mechanism's gradient" is not reported, and the record carries no such quantity.
+      mechanism's gradient" is not reported, and the record carries no such quantity. (The record
+      carries it since 2026-12-06, and the report does not yet: the first note above.)
       2026-12-06, BOTH FORKS DECIDED by the owner as recommended (docs/preregistration_design_notes.md
       2026-12-06, second entry): (A) §7.5, applied by rewording battery_run.UNDEFINED_READING and
       correcting the 2026-12-05 note, no code path changed; (B) an attributed outcome's standing is
@@ -8357,6 +8368,70 @@ commitments:
       Outcome 8 is gone. §6.9.9''s first tier
       attributes a signal to the deterministic-mask route, which §7.4 gives no outcome number.
       docs/alternatives_diagnostics.md 2026-11-20.
+
+  - id: s1-attribution-residual-fraction
+    study: 1
+    source: >
+      docs/pre_registration.md §7.7 (the paragraph "Estimability, the residual and the fraction")
+      and §6.9.2 (Reporting), as amended by docs/amendments.md 2026-12-06 (fifth entry; the
+      fraction's quantile, seventh entry)
+    statement: >
+      For an Outcome-9 attribution (§7.7 rule 2) the report states the residual at the
+      least-exposed unit and the attributable fraction, each with a 95% interval, on §6.9.2's
+      regression at its 100 km regressor over its contributing units: r = α̂ + β̂·x_min, its interval
+      r ± t₀.₉₇₅(n − 2)·SE from the fit's HC3 covariance of (α̂, β̂); and f = β̂·(x̄ − x_min)/Δ̄ =
+      1 − r/Δ̄, its interval by the delta method at the same quantile, undefined where Δ̄ is zero. Every other attribution
+      reports them not estimable. A residual whose interval lies wholly on Δ̄'s side of zero is
+      substantial, and the attribution is reported under §7.5 as "mechanism present but partial,
+      residual signal remains"; any other residual is "no residual shown", never "mechanism
+      sufficient"; one wholly on the other side is reported with its sign and routes nowhere. The
+      fraction is reported in either case and decides nothing.
+    status: implemented_unwired
+    symbols:
+    - gcpsig.alternatives.population_density.residual_fraction
+    - gcpsig.alternatives.population_density.residual_entry
+    - gcpsig.alternatives.population_density.ResidualFraction
+    - gcpsig.alternatives.attribution.attributable_fraction
+    - gcpsig.alternatives.attribution.fraction_estimable
+    - gcpsig.alternatives.attribution.residual_reading
+    - gcpsig.alternatives.attribution.Residual
+    exercised_by:
+    - tests/alternatives/test_attributable_fraction.py
+    wired_into:
+    - src/gcpsig/alternatives/battery_eval.py
+    note: >
+      BUILT 2026-12-06, UNWIRED AT THE REPORT (branch s1-attrib-fraction, agent 29). Filed the day
+      the amendment was made and built.
+      Built: population_density.residual_fraction, beside §6.9.2's HC3 slope and reading its one fit
+      (the shared _least_squares and _hc3_room, so the same residuals, leverages and refusals;
+      ols_slope refactored onto them, byte-identical on 65,048 slopes at α 0.05 and 0.0125, HC3 and
+      classical, and the same refusal type on 14,952 more). run_population_density_test computes it
+      at the verdict's radius over the contributing units, None exactly where the slope is. The
+      battery record carries it: battery_eval.evaluate_central and evaluate_period write
+      population_residual (population_density.residual_entry: the numbers, the reading, and why it
+      is not estimable or the fraction undefined), and battery_run.primary_entries copies it into
+      §6.9.2's entry as residual (battery_run.SCHEMA_VERSION 2). attribution.attributable_fraction
+      reads it under an attribution: not estimable unless Outcome 9 by rule 2; for Outcome 9 it
+      refuses a block with no residual or one whose reading its own interval and Δ̄ do not give
+      (attribution.residual_reading, the one derivation), and routes a substantial residual to §7.5.
+      The evaluation also records attributable_fraction under its own attribution, a strong
+      confirmation at α, which battery_run.battery_body drops from the archive's record as it drops
+      the attribution (battery_run.CALIBRATION_ONLY): there the base outcome is the composer's.
+      OWED: the main-set composer (supervised/main_set_outcome.py) must call
+      attribution.attributable_fraction on the attribution it applies and the record's
+      primary.population_density.residual, state the result in battery_attribution, and route a
+      substantial residual to §7.5. Until then the report states neither, and this entry stays
+      implemented_unwired. Oracles: a five-unit fit worked on paper; the amendment's HC3 matrix on
+      the raw design in numpy; the delta method by finite differences; each reading through
+      battery_eval.evaluate_central; the fraction's quantile against t₀.₉₇₅(n − 2) from a table at
+      n = 5 and 20. The fraction's quantile, which the fifth entry did not name, was DECIDED by the
+      owner the same day: t₀.₉₇₅(n − 2), the residual's and β's (amendment 2026-12-06, seventh entry).
+      The build had first used z₀.₉₇₅, flagged open. No route depends on it. Measured
+      (docs/alternatives_diagnostics.md 2026-12-06, on §6.9.2's 154 units): the residual's interval
+      covers 0.950 to 0.953; a truly zero residual reads substantial in at most 0.29% of Outcome-9
+      cases; a residual of half the effect reads substantial in 0.80 to 0.88 of them; the two
+      candidate quantiles cover within 0.002 of each other. Not measured: any n below 154, and
+      shapes other than a line.
 
   - id: s1-battery-day-of-week
     study: 1
