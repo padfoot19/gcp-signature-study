@@ -6139,6 +6139,11 @@ commitments:
       - gcpsig.controls.runners.e_calibration.verdict_failures
       - gcpsig.controls.runners.e_calibration.selected_epoch_count
       - gcpsig.controls.runners.e_calibration.EpochCountUndecidedError
+      - gcpsig.controls.runners.e_calibration.no_selection_of
+      - gcpsig.controls.runners.e_calibration.SIZING_REPLICATES
+      - gcpsig.controls.runners.e_calibration.egghosts_failures
+      - gcpsig.controls.runners.e_calibration.locked_egghosts_sha256
+      - gcpsig.controls.runners.e_calibration.EggHostsNotLockedError
     exercised_by:
       - tests/controls/runners/test_e_calibration.py
       - tests/controls/runners/test_e_calibration_driver.py
@@ -6219,6 +6224,29 @@ commitments:
       whole at f4801d6a before any replicate) and the pilot is submitted and running on Vanda from
       a clone at f4801d6a (jobs 1709210 to 1709212), so "the note is not committed" and "not
       submitted" above are stale, and K's producer no longer refuses as not built.
+      NO E WHERE NONE SEPARATES THE ARCHIVES, 2026-12-07 (branch s1-p5-summaries, agent 38;
+      amendment 2026-12-07, third entry, the owner's decision): §9.5's Selection bullet now ends
+      "If the largest difference is zero or below, or if the planted archive cannot reach the
+      target Type-I within the design note's bracket, no E is selected". The out-of-reach half was
+      built (agent 36); the other is now: select_epoch_count selects none where the largest
+      difference is zero or below (the E's at the maximum still recorded), the verdict records
+      which cause applies (ECalibrationResult.no_selection: NO_SELECTION_OUT_OF_REACH or
+      NO_SELECTION_NO_SEPARATION, no_selection_of, re-derived by verdict_failures), and
+      selected_epoch_count raises EpochCountUndecidedError with that cause, so K's producer reports
+      "undecided" and the gate blocks, as for a plant out of reach. Tested through
+      compose_registered, scripts/study1_lock_k.py's main and aggregate_verdicts, with the
+      positive control at the boundary: four checks an archive move the rates in quarters, and a
+      largest difference of exactly 1/4 selects its E. TWO MORE AUDITS the same day (agent 38):
+      verdict_failures holds the sizing to the registered 400 replicates a read (SIZING_REPLICATES,
+      in REGISTERED_ECHO and on every read of the path; the design note's §14 had recorded it
+      "the driver's default ... the verdict's reader does not hold it to a value"), and the
+      egg-host file the plan read to the sha256 configs/auxiliary_manifest.yaml pins
+      (egghosts_failures; the note's "echoed and not audited"). While the manifest pins none, as
+      the repository's does until the owner's mapping review is done, a real verdict is not read:
+      verdict_failures raises EggHostsNotLockedError, K's producer reports "failing", the gate
+      blocks saying so, and the driver's real compose exits 1. Not done: the real plan does not
+      check the egg-host file or the sizing count at plan time, so a run on another file or count
+      is refused only at compose.
   - id: s1-era-block-restricted-null
     study: 1
     source: >

@@ -154,7 +154,9 @@ Steps
   verdict_failures`). It refuses a plan written at another commit, a record without its seed, its
   commit or its pieces' timings, and a sizing record scored on another engine than the plan's. A
   real run or a stand-in whose plant is out of reach in the bracket (Q6) has no check to read: its
-  verdict records the sizing and selects nothing, and K's writer refuses it as undecided.
+  verdict records the sizing and selects nothing, and K's writer refuses it as undecided. So does
+  one whose largest P(adopt | planted) − P(adopt | clean) is zero or below: no E is selected
+  (amendment 2026-12-07, third entry). The verdict records which (``no_selection``).
 - ``status --out OUT``: what is recorded.
 
 Each recording step refuses a tree that cannot vouch for a run and checks nothing moved before each
@@ -245,7 +247,8 @@ THINNED_GEOMETRY: Final[str] = "main_thinned"
 #: The defaults a real run reads; each is the owner's to change in the note before any replicate.
 DEFAULT_SETS: Final[int] = 4
 DEFAULT_REDRAWS: Final[int] = 100
-DEFAULT_SIZING_REPLICATES: Final[int] = 400
+#: The sizing's 400 replicates a read: the registered count, which a real verdict's reader holds.
+DEFAULT_SIZING_REPLICATES: Final[int] = ec.SIZING_REPLICATES
 DEFAULT_SIZING_STEPS: Final[int] = ec.SIZING_STEPS
 DEFAULT_A_MAX: Final[float] = ec.A_MAX
 #: The pilot's shape, fixed in the note before any replicate.
@@ -1134,6 +1137,7 @@ def compose(
         sizing=ec.sizing_record_of(sizing, engine),
         rates=rates,
         selection=selection,
+        no_selection=ec.no_selection_of(sizing, selection),
         checks=checks,
         merged_epoch_counts={f"E{n:02d}/g{g:02d}": len(m) for (n, g), m in sorted(decided.items())},
         cost={piece: _cost(entries) for piece, entries in sorted(costs.items())},

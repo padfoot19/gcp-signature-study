@@ -50,6 +50,7 @@ Oracles:
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -71,6 +72,7 @@ from gcpsig.controls.runners import null_control_records as store
 from gcpsig.controls.runners.era_check import MergedEpoch
 from tests.acquisition.phase1_days import AFTER_K, AFTER_R, DRAFT
 from tests.controls import era_records as er
+from tests.controls.runners import e_calibration_records
 
 _ROOT = Path(__file__).resolve().parents[3]
 _SCRIPT = _ROOT / "scripts" / "study1_e_calibration.py"
@@ -988,6 +990,25 @@ class TestTheLockInOrder:
         assert not (out / drv.RESULT_FILE).exists()
 
 
+def _as_registered(mp: pytest.MonkeyPatch, out: Path, egghosts: str | None) -> None:
+    """The small real run's echo as the registered construction: its span, its registry, its one
+    sizing replicate a read; the auxiliary manifest pinning ``egghosts``; compose after R."""
+    for key, value in (
+        ("first", er.SMALL_FIRST.isoformat()),
+        ("last", er.SMALL_LAST.isoformat()),
+        ("registry_sha256", _plan(out)["registry_sha256"]),
+        ("sizing_replicates", 1),
+    ):
+        mp.setitem(ec.REGISTERED_ECHO, key, value)
+    e_calibration_records.lock_egghosts(mp, out.parent, egghosts)
+    mp.setattr(drv, "read_lock_state", lambda *_a, **_k: AFTER_R)
+
+
+def _egghosts_sha256(real_out: Path) -> str:
+    """The sha256 of the egg-host file the real plan read (``_inputs``), from its bytes."""
+    return hashlib.sha256((real_out.parent / "egghosts_locked.csv").read_bytes()).hexdigest()
+
+
 class TestARealRunOutOfReach:
     """Q6's outcome through ``main``: a real run whose plant is out of reach in the bracket composes
     a verdict that reads and selects no E; K's writer refuses it as undecided, and picks none."""
@@ -997,23 +1018,41 @@ class TestARealRunOutOfReach:
         shutil.copytree(real_out, out)
         with pytest.MonkeyPatch.context() as mp:
             _patch(mp)
-            for key, value in (
-                ("first", er.SMALL_FIRST.isoformat()),
-                ("last", er.SMALL_LAST.isoformat()),
-                ("registry_sha256", _plan(out)["registry_sha256"]),
-            ):
-                mp.setitem(ec.REGISTERED_ECHO, key, value)
-            mp.setattr(drv, "read_lock_state", lambda *_a, **_k: AFTER_R)
+            _as_registered(mp, out, _egghosts_sha256(real_out))
             assert _code(["compose", "--out", str(out)]) == 0
             envelope = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))
             result = envelope["result"]
             assert result["sizing"]["reachable"] is False
             assert len(result["sizing"]["path"]) == 1 and result["sizing"]["path"][0][0] == 4.0
             assert result["checks"] == [] and result["selection"] is None
+            assert result["no_selection"] == ec.NO_SELECTION_OUT_OF_REACH
             assert result["lock_state"] == AFTER_R.as_record()
             assert ec.verdict_failures(envelope, c_phi=0.5) == []
-            with pytest.raises(ec.EpochCountUndecidedError):
+            with pytest.raises(ec.EpochCountUndecidedError) as undecided:
                 ec.selected_epoch_count(envelope, c_phi=0.5)
+            assert undecided.value.cause == ec.NO_SELECTION_OUT_OF_REACH
+
+    @pytest.mark.parametrize(
+        "case", ["the manifest pins none", "another egg-host file", "400 sizing replicates"]
+    )
+    def test_a_real_compose_off_the_lock_or_the_sizing_count_writes_nothing(
+        self, real_out: Path, tmp_path: Path, case: str
+    ) -> None:
+        """``compose`` reads a real verdict as K's writer does before writing it (2026-12-07): with
+        the manifest pinning no egg-host file (``EggHostsNotLockedError``, a ``ValueError`` the
+        driver refuses on), pinning another, or the registered 400 sizing replicates a read against
+        the plan's one, it exits 1 and writes no verdict. Mirror:
+        ``test_its_verdict_reads_and_selects_no_e``."""
+        out = tmp_path / "out"
+        shutil.copytree(real_out, out)
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            pinned = {"the manifest pins none": None, "another egg-host file": "5" * 64}
+            _as_registered(mp, out, pinned.get(case, _egghosts_sha256(real_out)))
+            if case == "400 sizing replicates":
+                mp.setitem(ec.REGISTERED_ECHO, "sizing_replicates", ec.SIZING_REPLICATES)
+            assert _code(["compose", "--out", str(out)]) == REFUSED
+        assert not (out / drv.RESULT_FILE).exists()
 
     def test_a_real_plan_outside_the_bracket_is_refused(self, tmp_path: Path) -> None:
         """The bracket the owner decided (Q6): a real plan asking another is refused at plan time,

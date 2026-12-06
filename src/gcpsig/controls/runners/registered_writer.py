@@ -60,10 +60,14 @@ is absent; where it is a pilot's or a stand-in's, off the registered constructio
 than the event-set verdict's selected c, admitted outside the window between R and K, or records
 rates or a selection its own checks do not give (``"failing"``); where it was not composed by R's
 code, by the lock-in gate's own import tie read against the R being composed for
-(:func:`~gcpsig.controls.runners._verdict.import_tie_failures`; ``"failing"``); and where it reads
-and selects no E, its plant out of reach in the bracket (the design note's Q6) or its sizing not
-finished (``"undecided"``, from :class:`~gcpsig.controls.runners.e_calibration.
-EpochCountUndecidedError`): no E is picked in its place. It is the one producer that reads R beside
+(:func:`~gcpsig.controls.runners._verdict.import_tie_failures`; ``"failing"``); where its sizing
+did not read the registered 400 replicates a read, its egg-host file is not the one the auxiliary
+manifest pins, or the manifest pins none yet (``"failing"``, the last from
+:class:`~gcpsig.controls.runners.e_calibration.EggHostsNotLockedError`; 2026-12-07); and where it
+reads and selects no E, its plant out of reach in the bracket (the design note's Q6) or no E whose
+difference P(adopt | planted) - P(adopt | clean) is above zero (``"undecided"``, from
+:class:`~gcpsig.controls.runners.e_calibration.EpochCountUndecidedError`, whose ``cause`` names
+which; amendment 2026-12-07, third entry): no E is picked in its place. It is the one producer that reads R beside
 the verdicts (:data:`REGISTRATION_PRODUCERS`). *(Built 2026-12-07; from 2026-12-06 it refused as not
 built, naming ``s1-era-epoch-count-calibration``, and no producer is unbuilt now.)*
 

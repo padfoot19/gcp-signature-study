@@ -32,7 +32,8 @@ New here are only the synthetic archive and the calibration's own arithmetic:
   ``√s(t)``, ``s(t) = 1 + a·(t − t0)/(t1 − t0)`` linear over the main set (fork (b)): a smooth
   drift in per-egg trial variance, aligned with no E's cut, and at ``a = 0`` the clean archive
   value for value.
-- :func:`select_epoch_count` (the selection, a tie read as exact equality, fork (d)),
+- :func:`select_epoch_count` (the selection, a tie read as exact equality, fork (d), and no E
+  where the largest difference is zero or below, amendment 2026-12-07, third entry),
   :func:`sizing_state` (the bisection that sizes ``a``) and :func:`record_failures` (what a
   record must carry before the composer reads it).
 - :func:`sizing_p`, the headline's pooled Test A that sizes the plant, on a named engine: the
@@ -42,14 +43,19 @@ New here are only the synthetic archive and the calibration's own arithmetic:
   :class:`ECalibrationResult` under :data:`E_CALIBRATION_ID`, written by the driver's ``compose``
   with its import manifest. :func:`verdict_failures` re-derives what it records (the rates and the
   selection from its checks, the bisection's state from its path) and reads its echo against
-  :data:`REGISTERED_ECHO` and its lock states against the Lock-in clause's order;
-  :func:`selected_epoch_count` is what K's writer and the lock-in gate read, and raises
-  :class:`EpochCountUndecidedError` where §9.5 reached no E rather than pick one.
+  :data:`REGISTERED_ECHO` (its sizing's 400 replicates a read among it) and its lock states
+  against the Lock-in clause's order, and holds the egg-host file it read to the one the auxiliary
+  manifest pins (:func:`locked_egghosts_sha256`, which raises :class:`EggHostsNotLockedError`
+  while the manifest pins none); :func:`selected_epoch_count` is what K's writer and the lock-in
+  gate read, and raises :class:`EpochCountUndecidedError` where §9.5 reached no E rather than pick
+  one, for either of the two causes the amendment of 2026-12-07 (third entry) names, recorded in
+  the verdict (``no_selection``).
 
 References
 ----------
-- ``docs/pre_registration.md`` §9.5, §7.8-D2, §9.4 (Geometry), §6.8.2, §4.5; amendment
-  2026-12-05 (second entry).
+- ``docs/pre_registration.md`` §9.5, §7.8-D2, §9.4 (Geometry), §6.8.2, §4.5; amendments
+  2026-12-05 (second entry) and 2026-12-07 (third entry: no E where none separates the archives
+  or the plant is out of reach).
 - ``docs/preregistration_design_notes.md`` 2026-12-06 (fourth entry), item 7: the decided forks;
   (ninth entry), item 1: the sizing's engine (Q12).
 - ``docs/optimization_ledger.md`` row 26: the sum engine, measured against production.
@@ -69,6 +75,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
 from fractions import Fraction
+from pathlib import Path
 from typing import Any, Final
 
 import numpy as np
@@ -86,6 +93,7 @@ from gcpsig.acquisition.phase1_run import (
     LockState,
     contact_failures,
 )
+from gcpsig.alternatives import auxiliary as aux
 from gcpsig.alternatives.egghosts import Period
 from gcpsig.config import MAIN_SET, RNG_SEED
 from gcpsig.controls import era_freeze as ef
@@ -126,6 +134,9 @@ STAND_IN_KIND: Final[str] = "synthetic_stand_in"
 #: the run does not widen it.
 A_MAX: Final[float] = 4.0
 SIZING_STEPS: Final[int] = 8
+#: The sizing's replicates a read (the design note's §6, "The replicates. 400."), the real run's
+#: count, which its verdict's reader holds it to (:data:`REGISTERED_ECHO`; 2026-12-07).
+SIZING_REPLICATES: Final[int] = 400
 
 #: §9.5's streams, each under the run's seed: placements, check trials, the sizing match, the
 #: sizing trials and the sizing Test A permutations. The era check's own placement and permutation
@@ -732,7 +743,9 @@ def sizing_state(
 class EpochCountSelection:
     """§9.5's selection and the quantities behind it."""
 
-    selected: int
+    #: The E selected; ``None`` where the largest difference is zero or below (amendment
+    #: 2026-12-07, third entry).
+    selected: int | None
     #: P(adopt | planted) − P(adopt | clean) at each E, exactly.
     differences: Mapping[int, Fraction]
     #: The E at the maximum, ascending; more than one is a tie, gone to the smallest.
@@ -746,7 +759,11 @@ def select_epoch_count(
 
     ``adoptions[E][archive]`` is ``(adopting checks, checks)``. The differences are compared as
     exact fractions, so a tie is exact equality (the owner's fork (d), design notes 2026-12-06,
-    fourth entry, item 7).
+    fourth entry, item 7). Where the largest difference is zero or below, no E separates a planted
+    imbalance from a clean archive, and none is selected (``selected`` is ``None``; the E's at the
+    maximum are still recorded): §9.5, "If the largest difference is zero or below [...] no E is
+    selected: nothing is written to ``configs/registered.yaml`` for E, lock-in waits, and the
+    decision returns to the protocol owner" (amendment 2026-12-07, third entry).
 
     Raises
     ------
@@ -770,7 +787,8 @@ def select_epoch_count(
         diffs[e] = rates[0] - rates[1]
     best = max(diffs.values())
     tied = tuple(e for e in sorted(diffs) if diffs[e] == best)
-    return EpochCountSelection(selected=tied[0], differences=diffs, tied=tied)
+    selected = tied[0] if best > 0 else None
+    return EpochCountSelection(selected=selected, differences=diffs, tied=tied)
 
 
 def rate(k: int, n: int) -> dict[str, Any]:
@@ -816,8 +834,8 @@ def record_failures(
 #: The construction a real run's verdict echoes (``config_echo``), each value §9.5's, Appendix A's
 #: or the owner's decision recorded in the design note: the run's seed, §4.3's main set, the pinned
 #: registry snapshot, §7.8-D2's 200 placements a group, B = 10,000, §9.5's grid, the bracket (Q6),
-#: a plant that is sized and not given, the sum engine for the sizing (Q12) and no exploratory
-#: reason. G and R (``sets``, ``redraws``; the note's open Q1 and Q7) are the owner's and are not
+#: the sizing's 400 replicates a read (the note's §6; held since 2026-12-07), a plant that is sized
+#: and not given, the sum engine for the sizing (Q12) and no exploratory reason. G and R (``sets``, ``redraws``; the note's open Q1 and Q7) are the owner's and are not
 #: held to a value here; the checks must number them.
 REGISTERED_ECHO: Final[dict[str, Any]] = {
     "kind": REAL_KIND,
@@ -830,21 +848,111 @@ REGISTERED_ECHO: Final[dict[str, Any]] = {
     "epochs": list(E_GRID),
     "a_max": A_MAX,
     "sizing_steps": SIZING_STEPS,
+    "sizing_replicates": SIZING_REPLICATES,
     "magnitude": None,
     "sizing_engine": SIZING_ENGINE_SUM,
     "exploratory_reason": None,
 }
 
 
+#: Why a verdict that reads selects no E, as it records it (``no_selection``): §9.5's two causes
+#: (amendment 2026-12-07, third entry). The plant out of reach in the bracket (the design note's
+#: Q6): its Type-I stays below 0.10 at ``a_max``, so no planted archive is read and no check runs.
+NO_SELECTION_OUT_OF_REACH: Final[str] = "plant_out_of_reach"
+#: No E separates the archives: the largest P(adopt | planted) − P(adopt | clean) is zero or below.
+NO_SELECTION_NO_SEPARATION: Final[str] = "no_e_separates"
+
+
 class EpochCountUndecidedError(ValueError):
     """§9.5 reached no E, so there is none to register: the reader refuses rather than pick one.
 
-    The one way it does (2026-12-07) is the bracket's outcome the owner decided goes back to them
-    (the design note's Q6): the plant's Type-I stays below 0.10 at ``a_max``, so no planted archive
-    exists to read P(adopt) on, no check runs, and §9.5's selection is undefined. A verdict whose
-    sizing is unfinished, or whose read is short of the grid, is not one ``compose`` writes and is
-    refused as not reading (:func:`verdict_failures`), not as undecided.
+    §9.5 (amendment 2026-12-07, third entry): "If the largest difference is zero or below, or if
+    the planted archive cannot reach the target Type-I within the design note's bracket, no E is
+    selected: nothing is written to ``configs/registered.yaml`` for E, lock-in waits, and the
+    decision returns to the protocol owner, recorded as an amendment." ``cause`` names which:
+    :data:`NO_SELECTION_OUT_OF_REACH` or :data:`NO_SELECTION_NO_SEPARATION`, as the verdict records
+    it. A verdict whose sizing is unfinished, or whose read is short of the grid, is not one
+    ``compose`` writes and is refused as not reading (:func:`verdict_failures`), not as undecided.
     """
+
+    def __init__(self, cause: str, message: str) -> None:
+        super().__init__(message)
+        self.cause = cause
+
+
+class EggHostsNotLockedError(ValueError):
+    """The auxiliary manifest pins no egg-host file yet, so no real §9.5 verdict can be read.
+
+    A real run reads the egg-host locked file (``data/auxiliary/egghosts_locked.csv``), whose
+    sha256 ``configs/auxiliary_manifest.yaml`` pins once the owner's mapping review is done
+    (:mod:`gcpsig.alternatives.auxiliary`). Until it does, a verdict cannot be held to the file
+    the protocol locks, and it is refused with this type rather than read (2026-12-07).
+    """
+
+
+#: The manifest the egg-host file's sha256 is read from, at call time
+#: (:data:`gcpsig.alternatives.auxiliary.DEFAULT_MANIFEST_PATH`, committed at R).
+AUXILIARY_MANIFEST: Path = aux.DEFAULT_MANIFEST_PATH
+#: The manifest's name for the egg-host locked file.
+EGGHOSTS_DATASET: Final[str] = "egghosts"
+
+
+def locked_egghosts_sha256() -> str:
+    """Return the sha256 :data:`AUXILIARY_MANIFEST` pins for the egg-host locked file.
+
+    Raises
+    ------
+    EggHostsNotLockedError
+        If the manifest pins none yet (the egg-host lock is pending the owner's mapping review).
+    ValueError
+        If the manifest is not in its form (:func:`gcpsig.alternatives.auxiliary.read_manifest`).
+    """
+    sha = aux.read_manifest(AUXILIARY_MANIFEST)[EGGHOSTS_DATASET]
+    if sha is None:
+        raise EggHostsNotLockedError(
+            f"{AUXILIARY_MANIFEST} pins no egg-host file yet: the egg-host lock is pending the "
+            "owner's mapping review, so no real §9.5 verdict can be held to the file it locks"
+        )
+    return sha
+
+
+def egghosts_failures(echo: Mapping[str, Any]) -> list[str]:
+    """Return why the egg-host file a verdict's plan read is not the locked one; empty if it is.
+
+    The plan records the locked file it read as ``{"egghosts_locked": path, "sha256": digest}``
+    (``scripts/study1_e_calibration.py``'s ``_periods``); a draft snapshot read under the draft
+    mapping is not the locked file.
+
+    Raises
+    ------
+    EggHostsNotLockedError
+        If the manifest pins no egg-host file yet (:func:`locked_egghosts_sha256`).
+    """
+    locked = locked_egghosts_sha256()
+    source = echo.get("egghosts")
+    if not isinstance(source, Mapping) or "egghosts_locked" not in source:
+        return ["it read no egg-host locked file: a draft snapshot, or nothing"]
+    if source.get("sha256") != locked:
+        return [
+            f"its egg-host file's sha256 {source.get('sha256')!r} is not the one the auxiliary "
+            f"manifest pins, {locked}"
+        ]
+    return []
+
+
+def no_selection_of(state: SizingState, selection: Mapping[str, Any] | None) -> str | None:
+    """Return why a composed calibration selects no E, as its verdict records it, or ``None``.
+
+    :data:`NO_SELECTION_OUT_OF_REACH` where the bisection found the target out of reach;
+    :data:`NO_SELECTION_NO_SEPARATION` where the selection over the whole grid selected none
+    (:func:`select_epoch_count`); ``None`` otherwise, an E selected or no selection made (the
+    pilot, a partial grid). Amendment 2026-12-07, third entry.
+    """
+    if state.reachable is False:
+        return NO_SELECTION_OUT_OF_REACH
+    if selection is not None and selection.get("selected") is None:
+        return NO_SELECTION_NO_SEPARATION
+    return None
 
 
 @dataclass(frozen=True)
@@ -873,8 +981,11 @@ class ECalibrationResult:
     #: Each E's P(adopt) on each archive, with its Clopper-Pearson interval (:func:`rate`).
     rates: Mapping[str, Any]
     #: ``selected``, ``tied`` and ``differences``; ``None`` for the pilot, a partial grid or a
-    #: plant out of reach.
+    #: plant out of reach. ``selected`` is ``None`` where no E separates the archives.
     selection: Mapping[str, Any] | None
+    #: Why no E is selected (:func:`no_selection_of`): :data:`NO_SELECTION_OUT_OF_REACH`,
+    #: :data:`NO_SELECTION_NO_SEPARATION`, or ``None`` (amendment 2026-12-07, third entry).
+    no_selection: str | None
     #: One entry a check: ``E``, ``set``, ``redraw``, ``merged_epochs`` and ``adopt`` by archive.
     checks: Sequence[Mapping[str, Any]]
     #: Each (E, set)'s merged epoch count, keyed ``E05/g00``.
@@ -1009,9 +1120,21 @@ def verdict_failures(envelope: Mapping[str, Any], *, c_phi: float | None) -> lis
     verdict's commit. The bisection's state is :func:`sizing_state`'s on its own path and finished,
     and the plant the sized magnitude. With the target reached, the checks are one a (E, set,
     redraw) of the grid and the rates and the selection are what they give
-    (:func:`rates_and_selection`); out of reach, no check is recorded and nothing is selected, the
-    one verdict that reads and selects no E. That R's code ran is the import tie's
+    (:func:`rates_and_selection`); out of reach, no check is recorded and nothing is selected. Two
+    verdicts read and select no E (amendment 2026-12-07, third entry): the plant out of reach, and a
+    read whose largest difference is zero or below; each records its cause (``no_selection``,
+    :func:`no_selection_of`). That R's code ran is the import tie's
     (:func:`gcpsig.controls.runners._verdict.import_tie_failures`), read by its readers with R.
+
+    Since 2026-12-07 it also holds the sizing to the registered count, 400 replicates a read (the
+    echo's ``sizing_replicates``, :data:`REGISTERED_ECHO`, and every read on its path), and the
+    egg-host file its plan read to the sha256 the auxiliary manifest pins
+    (:func:`egghosts_failures`).
+
+    Raises
+    ------
+    EggHostsNotLockedError
+        For a real run's verdict, while the manifest pins no egg-host file: it is not read.
     """
     if envelope.get("control_id") != E_CALIBRATION_ID:
         return [f"its control id is {envelope.get('control_id')!r}, not {E_CALIBRATION_ID!r}"]
@@ -1032,6 +1155,7 @@ def verdict_failures(envelope: Mapping[str, Any], *, c_phi: float | None) -> lis
     ):
         return ["its result lacks the echo, the sizing, the checks or the merge counts"]
     failures = [f"its echo is off the registered construction, {d}" for d in echo_deviations(echo)]
+    failures += egghosts_failures(echo)
     if echo.get("c_phi") != result.get("c_phi") or result.get("seed") != echo.get("seed"):
         failures.append("its c or its seed is not its plan's")
     if c_phi is not None and result.get("c_phi") != c_phi:
@@ -1051,6 +1175,11 @@ def verdict_failures(envelope: Mapping[str, Any], *, c_phi: float | None) -> lis
         return [f"its sizing cannot be read ({unreadable})"]
     if _json(sizing_record_of(state, str(sizing["engine"]))) != _json(sizing):
         return ["its sizing is not what its own path gives under the bisection"]
+    short = [(a, n) for a, _, n in state.path if n != echo.get("sizing_replicates")]
+    if short:
+        return [
+            f"its sizing read {short} (a, replicates), not {echo.get('sizing_replicates')} a read"
+        ]
     if state.reachable is None:
         return ["its sizing is not finished, so no plant was sized for its checks"]
     if result.get("magnitude") != state.sized:
@@ -1058,6 +1187,11 @@ def verdict_failures(envelope: Mapping[str, Any], *, c_phi: float | None) -> lis
     if state.reachable is False:
         if checks or result.get("rates") or result.get("selection") is not None:
             failures.append("its plant is out of reach in the bracket, and it records a read")
+        if "no_selection" not in result or result["no_selection"] != no_selection_of(state, None):
+            failures.append(
+                f"it records no E selected as {result.get('no_selection')!r}, not as "
+                f"{NO_SELECTION_OUT_OF_REACH!r}"
+            )
         return failures
     failures += _check_failures(checks, echo, merged)
     if failures:
@@ -1066,7 +1200,15 @@ def verdict_failures(envelope: Mapping[str, Any], *, c_phi: float | None) -> lis
     if _json(rates) != _json(result.get("rates")):
         failures.append("its rates are not what its checks give")
     if _json(selection) != _json(result.get("selection")):
-        failures.append("its selection is not what its checks give (§9.5: the maximum, a tie low)")
+        failures.append(
+            "its selection is not what its checks give (§9.5: the maximum, a tie low, none at zero "
+            "or below)"
+        )
+    cause = no_selection_of(state, selection)
+    if "no_selection" not in result or result["no_selection"] != cause:
+        failures.append(
+            f"it records no E selected as {result.get('no_selection')!r}, not {cause!r}"
+        )
     return failures
 
 
@@ -1078,18 +1220,31 @@ def selected_epoch_count(envelope: Mapping[str, Any], *, c_phi: float | None) ->
     ValueError
         Listing :func:`verdict_failures`, if the verdict is not a real run's that reads.
     EpochCountUndecidedError
-        If it reads and selects no E: the plant out of reach in the bracket (the design note's
-        Q6). No E is picked in its place.
+        If it reads and selects no E, with its ``cause``: the plant out of reach in the bracket
+        (the design note's Q6), or no E whose difference is above zero. No E is picked in its
+        place, and the decision returns to the owner (amendment 2026-12-07, third entry).
+    EggHostsNotLockedError
+        While the auxiliary manifest pins no egg-host file (:func:`verdict_failures`).
     """
     failures = verdict_failures(envelope, c_phi=c_phi)
     if failures:
         raise ValueError("; ".join(failures))
     result = envelope["result"]
     sizing = result["sizing"]
-    if sizing["reachable"] is False:
+    if result["no_selection"] == NO_SELECTION_OUT_OF_REACH:
         raise EpochCountUndecidedError(
+            NO_SELECTION_OUT_OF_REACH,
             f"the plant's Type-I stays below {TARGET_TYPE_I} at a_max = {sizing['path'][0][0]}: the "
             "target is out of reach in the bracket, so no planted archive is read and §9.5 selects "
-            "no E; the outcome goes back to the owner (the design note's Q6)"
+            "no E; the outcome goes back to the owner (the design note's Q6; amendment 2026-12-07, "
+            "third entry)",
+        )
+    if result["no_selection"] == NO_SELECTION_NO_SEPARATION:
+        differences = result["selection"]["differences"]
+        raise EpochCountUndecidedError(
+            NO_SELECTION_NO_SEPARATION,
+            f"no E separates the archives: the largest P(adopt | planted) - P(adopt | clean) is "
+            f"{max(Fraction(v) for v in differences.values())}, zero or below, so §9.5 selects no E "
+            "and the decision returns to the owner (amendment 2026-12-07, third entry)",
         )
     return int(result["selection"]["selected"])

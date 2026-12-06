@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 from fractions import Fraction
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -221,6 +222,41 @@ class TestSelection:
         }
         chosen = ec.select_epoch_count(table)
         assert chosen.selected == 5 and chosen.tied == (5,)
+
+    @pytest.mark.parametrize(
+        ("table", "selected", "tied"),
+        [
+            # Every difference zero: the maximum is 0, and none is selected.
+            (
+                {1: {"planted": (1, 4), "clean": (1, 4)}, 2: {"planted": (0, 4), "clean": (0, 4)}},
+                None,
+                (1, 2),
+            ),
+            # Every difference below zero: the maximum is -1/4, and none is selected.
+            (
+                {3: {"planted": (0, 4), "clean": (1, 4)}, 5: {"planted": (1, 4), "clean": (3, 4)}},
+                None,
+                (3,),
+            ),
+            # The smallest positive difference quarters allow, 1/4, is selected.
+            (
+                {1: {"planted": (1, 4), "clean": (1, 4)}, 6: {"planted": (2, 4), "clean": (1, 4)}},
+                6,
+                (6,),
+            ),
+        ],
+        ids=["all-zero", "all-negative", "a-quarter"],
+    )
+    def test_no_e_is_selected_where_the_largest_difference_is_zero_or_below(
+        self,
+        table: dict[int, dict[str, tuple[int, int]]],
+        selected: int | None,
+        tied: tuple[int, ...],
+    ) -> None:
+        """§9.5 (amendment 2026-12-07, third entry): "If the largest difference is zero or below
+        [...] no E is selected". The E's at the maximum are still recorded."""
+        chosen = ec.select_epoch_count(table)
+        assert (chosen.selected, chosen.tied) == (selected, tied)
 
     @pytest.mark.parametrize(
         "table",
@@ -522,7 +558,14 @@ class TestTheVerdict:
     and 7, sized at 2.34375), the Lock-in clause's window on the shared lock states, and Q6's
     out-of-reach outcome. The guards are exercised through their callers in
     ``test_registered_writer.py``, ``test_aggregator.py``, ``test_lock_k_driver.py`` and
-    ``test_e_calibration_driver.py``; this class names what each reads."""
+    ``test_e_calibration_driver.py``; this class names what each reads. The auxiliary manifest pins
+    the planted verdict's egg-host file here (``records.lock_egghosts``), except where a test says."""
+
+    @pytest.fixture(autouse=True)
+    def _egghosts_locked(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        from tests.controls.runners import e_calibration_records as records
+
+        records.lock_egghosts(monkeypatch, tmp_path)
 
     def test_the_planted_real_verdict_selects_three(self) -> None:
         from tests.controls.runners import e_calibration_records as records
@@ -544,8 +587,9 @@ class TestTheVerdict:
 
         envelope = records.envelope(reachable=False)
         assert ec.verdict_failures(envelope, c_phi=records.C_PHI) == []
-        with pytest.raises(ec.EpochCountUndecidedError):
+        with pytest.raises(ec.EpochCountUndecidedError) as undecided:
             ec.selected_epoch_count(envelope, c_phi=records.C_PHI)
+        assert undecided.value.cause == ec.NO_SELECTION_OUT_OF_REACH == "plant_out_of_reach"
 
     def test_a_verdict_that_does_not_read_is_a_value_error_not_undecided(self) -> None:
         from tests.controls.runners import e_calibration_records as records

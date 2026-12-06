@@ -105,7 +105,8 @@ producer; reader.
   §9.5's verdict (``scripts/study1_e_calibration.py``'s ``compose``), ``result.selection.selected``
   of a real run tied to R, read through
   :func:`gcpsig.controls.runners.e_calibration.selected_epoch_count`; one that selects no E (its
-  plant out of reach in the bracket) is refused as undecided, never filled (2026-12-07; until then
+  plant out of reach in the bracket, or no E whose difference is above zero: amendment 2026-12-07,
+  third entry) is refused as undecided, never filled (2026-12-07; until then
   the producer was not built, ``s1-era-epoch-count-calibration``). ``scripts/study1_era_check.py``'s
   ``cut`` step, through :func:`gcpsig.controls.era_freeze.cut_main_set`.
 

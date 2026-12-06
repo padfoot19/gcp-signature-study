@@ -1376,10 +1376,16 @@ def _retired_phase4_scan_result() -> dict[str, Any]:
 
 
 @pytest.fixture
-def verdict_dir(tmp_path: Path) -> Path:
-    """Directory with one passing verdict per control."""
+def verdict_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Directory with one passing verdict per control.
+
+    §9.5's verdict is read against the auxiliary manifest's egg-host file, which the repository's
+    manifest does not pin until the owner's mapping review is done; this world is one where it
+    does (``e_calibration_records.lock_egghosts``, 2026-12-07).
+    """
     d = tmp_path / "verdicts"
     d.mkdir()
+    e_calibration_records.lock_egghosts(monkeypatch, tmp_path)
     event_set = _event_set_result()
     _write(d / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, event_set))
     _write(d / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, _outcome8_set_result()))
@@ -7825,6 +7831,60 @@ class TestTheECalibrationVerdict:
         assert not verdict.lock_in_permitted
         (blocking,) = _naming_e(_blockings(verdict))
         assert "selected no E" in blocking
+
+    @pytest.mark.parametrize(
+        ("adopting", "selection", "permitted"),
+        [
+            (e_calibration_records.ADOPTING_NONE, e_calibration_records.SELECTION_NONE, False),
+            (
+                e_calibration_records.ADOPTING_SMALLEST,
+                e_calibration_records.SELECTION_SMALLEST,
+                True,
+            ),
+        ],
+        ids=["the largest difference 0", "the largest 1/4, the smallest positive"],
+    )
+    def test_no_e_separating_the_archives_blocks_as_no_e_selected(
+        self,
+        verdict_dir: Path,
+        config_path: Path,
+        adopting: Any,
+        selection: Any,
+        permitted: bool,
+    ) -> None:
+        """§9.5 (amendment 2026-12-07, third entry): no E is selected where the largest difference
+        is zero or below, and lock-in waits. The positive control sits at the boundary: the
+        smallest difference above zero four checks an archive allow, which selects its E."""
+        e_calibration_records.write(
+            verdict_dir, e_calibration_records.envelope(adopting=adopting, selection=selection)
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted is permitted, verdict.lock_in_failure_reasons
+        blocking = _naming_e(_blockings(verdict))
+        if permitted:
+            assert blocking == []
+        else:
+            (only,) = blocking
+            assert "selected no E" in only
+
+    @pytest.mark.parametrize("pinned", [None, "5" * 64], ids=["none pinned", "another file"])
+    def test_a_verdict_off_the_manifest_s_egg_host_file_blocks(
+        self,
+        verdict_dir: Path,
+        config_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        pinned: str | None,
+    ) -> None:
+        """While the auxiliary manifest pins no egg-host file the verdict is not read
+        (``EggHostsNotLockedError``), and against another file it does not read: either blocks,
+        and never as a selection. Mirror: the all-pass directory's manifest pins the verdict's
+        file (``test_the_verdict_is_recognised_and_lock_in_is_permitted``)."""
+        e_calibration_records.lock_egghosts(monkeypatch, tmp_path, pinned)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        (blocking,) = _naming_e(_blockings(verdict))
+        assert "selected no E" not in blocking
 
     @pytest.mark.parametrize(
         "change",

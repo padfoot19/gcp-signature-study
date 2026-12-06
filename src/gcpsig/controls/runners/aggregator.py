@@ -98,9 +98,11 @@ outcome WARNING entries the operator must reckon with.
    §7.6's lock check, re-derived from §9.2(e)'s per-replicate level MMD², below 80% or
    unreadable — amendment 2026-10-06). Since 2026-12-07 also §9.5's calibration of E, which K
    registers as ``era_check.epoch_count``: missing, not a real run's verdict that re-derives
-   (:func:`~gcpsig.controls.runners.e_calibration.verdict_failures`), or one that selects no E,
-   its plant out of reach in the bracket, which goes back to the owner and is never filled with
-   an E here (:func:`_e_calibration_failures`).
+   (:func:`~gcpsig.controls.runners.e_calibration.verdict_failures`, its sizing at 400
+   replicates a read and its egg-host file the one the auxiliary manifest pins, while the manifest
+   pins none), or one that selects no E, its plant out of reach in the bracket or no E whose
+   difference is above zero (amendment 2026-12-07, third entry), which goes back to the owner and
+   is never filled with an E here (:func:`_e_calibration_failures`).
 
 3. **Pass-through gates** — lock-in may still be permitted, but the §7.4 outcomes that depend
    on a failed or missing control are unreachable as confirmatory outcomes, by §10's map
@@ -188,6 +190,7 @@ from gcpsig.controls.runners.directional_cells_trigger import (
 )
 from gcpsig.controls.runners.e_calibration import E_CALIBRATION_ID as E_CALIBRATION_CONTROL_ID
 from gcpsig.controls.runners.e_calibration import (
+    EggHostsNotLockedError,
     EpochCountUndecidedError,
     selected_epoch_count,
 )
@@ -2455,9 +2458,12 @@ def _e_calibration_failures(verdicts: Mapping[str, dict[str, Any]]) -> list[str]
     re-derived as the writer reads it (:func:`~gcpsig.controls.runners.e_calibration.
     verdict_failures`: a real run's, at the event-set verdict's selected c, its echo the registered
     construction, its lock states inside the window between R and K, its sizing, rates and
-    selection what its own path and checks give). One that reads and selects no E, its plant out of
-    reach in the bracket, blocks with that said: it goes back to the owner (the design note's Q6),
-    and the gate picks no E. Its tie to R is the import tie's, read on every verdict.
+    selection what its own path and checks give, its egg-host file the manifest's). While the
+    auxiliary manifest pins no egg-host file the verdict is not read, and that blocks, said
+    (:class:`~gcpsig.controls.runners.e_calibration.EggHostsNotLockedError`). One that reads and
+    selects no E, its plant out of reach in the bracket or no E whose difference is above zero,
+    blocks with that said: it goes back to the owner (the design note's Q6; amendment 2026-12-07,
+    third entry), and the gate picks no E. Its tie to R is the import tie's, read on every verdict.
     """
     envelope = verdicts.get(E_CALIBRATION_CONTROL_ID)
     if envelope is None:
@@ -2469,7 +2475,10 @@ def _e_calibration_failures(verdicts: Mapping[str, dict[str, Any]]) -> list[str]
     result = event_set.get("result") if isinstance(event_set, Mapping) else None
     selection = result.get("selection") if isinstance(result, Mapping) else None
     c_phi = selection.get("selected_c") if isinstance(selection, Mapping) else None
-    failures = e_calibration_verdict_failures(envelope, c_phi=c_phi)
+    try:
+        failures = e_calibration_verdict_failures(envelope, c_phi=c_phi)
+    except EggHostsNotLockedError as pending:
+        return [f"{E_CALIBRATION_CONTROL_ID}: its verdict cannot be read ({pending})"]
     if failures:
         return [f"{E_CALIBRATION_CONTROL_ID}: {failure}" for failure in failures]
     try:

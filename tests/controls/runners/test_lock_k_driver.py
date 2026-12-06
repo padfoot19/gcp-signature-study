@@ -413,6 +413,44 @@ class TestTheEpochCountThroughTheStep:
         assert code == 1 and list(out.iterdir()) == []
         assert "era_check.epoch_count: undecided" in printed
 
+    @pytest.mark.parametrize(
+        ("adopting", "selection", "selected"),
+        [
+            (e_calibration_records.ADOPTING_NONE, e_calibration_records.SELECTION_NONE, None),
+            (
+                e_calibration_records.ADOPTING_SMALLEST,
+                e_calibration_records.SELECTION_SMALLEST,
+                6,
+            ),
+        ],
+        ids=["the largest difference 0", "the largest 1/4, the smallest positive"],
+    )
+    def test_no_e_separating_the_archives_refuses_as_undecided(
+        self,
+        verdict_dir: Path,
+        tied: str,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        adopting: Any,
+        selection: Any,
+        selected: int | None,
+    ) -> None:
+        """§9.5 (amendment 2026-12-07, third entry): no E whose difference is above zero goes back
+        to the owner, and the step writes no E. Its control, at the boundary, registers the E
+        that the smallest positive difference the rates allow selects."""
+        manifest = json.loads((verdict_dir / e_calibration_records.FILE).read_text())
+        doc = e_calibration_records.envelope(adopting=adopting, selection=selection)
+        doc["import_manifest"] = manifest["import_manifest"]
+        e_calibration_records.write(verdict_dir, doc)
+        code, out = _run(verdict_dir, tmp_path, tied)
+        printed = capsys.readouterr().out
+        if selected is None:
+            assert code == 1 and list(out.iterdir()) == []
+            assert "era_check.epoch_count: undecided" in printed
+        else:
+            assert code == 0, printed
+            assert load_registered(out / "registered.yaml").era_check.epoch_count == selected
+
 
 class TestTheGateReadsWhatIsStaged:
     """``stage_k`` runs the gate on the two files it wrote, so a file that differs from what the

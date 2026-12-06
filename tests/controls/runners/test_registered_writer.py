@@ -37,6 +37,7 @@ from typing import Any
 import pytest
 
 from gcpsig.config import RNG_SEED
+from gcpsig.controls.runners import e_calibration as ec
 from gcpsig.controls.runners.directional_cells_trigger import CONTROL_ID as CELLS_ID
 from gcpsig.controls.runners.e_calibration import E_CALIBRATION_ID
 from gcpsig.controls.runners.period_floors import CONTROL_ID as PERIOD_FLOORS_CONTROL_ID
@@ -673,13 +674,120 @@ class TestTheEpochCountProducer:
             lambda d: d["result"]["config_echo"].update(n_permutations=1_000),
             lambda d: d["result"]["config_echo"].update(a_max=8.0),
             lambda d: d["result"]["config_echo"].update(sizing_engine="production"),
+            # The pilot's 4 sizing replicates a read, echoed (2026-12-07).
+            lambda d: d["result"]["config_echo"].update(sizing_replicates=4),
+            # 399 replicates at every read of the path, the echo still 400: the bisection's state
+            # is the same on these counts, so only the count itself refuses it.
+            lambda d: [read.__setitem__(2, 399) for read in d["result"]["sizing"]["path"]],
+            # 399 echoed and read alike, the path agreeing with its echo: only the registered
+            # count refuses it.
+            lambda d: (
+                d["result"]["config_echo"].update(sizing_replicates=399),
+                [read.__setitem__(2, 399) for read in d["result"]["sizing"]["path"]],
+            ),
+            # Another egg-host file than the one the manifest pins, and the draft snapshot.
+            lambda d: d["result"]["config_echo"]["egghosts"].update(sha256="5" * 64),
+            lambda d: d["result"]["config_echo"].update(
+                egghosts={
+                    "egghosts_snapshot": "/s.html",
+                    "snapshot_sha256": "6" * 64,
+                    "mapping_sha256": "7" * 64,
+                    "draft": True,
+                }
+            ),
         ],
-        ids=["the pilot's kind", "the pilot's seed", "B = 1,000", "a wider bracket", "engine"],
+        ids=[
+            "the pilot's kind",
+            "the pilot's seed",
+            "B = 1,000",
+            "a wider bracket",
+            "engine",
+            "4 sizing replicates echoed",
+            "399 sizing replicates read",
+            "399 echoed and read",
+            "another egg-host file",
+            "the draft snapshot",
+        ],
     )
     def test_a_result_off_the_registered_construction_is_refused(
         self, verdict_dir: Path, tied_r: str, change: Any
     ) -> None:
         _rewrite_e(verdict_dir, change)
+        assert _problems(verdict_dir, tied_r) == {(E_KEY, "failing", E_CALIBRATION_ID)}
+
+    def test_while_the_manifest_pins_no_egg_host_file_e_is_refused(
+        self, verdict_dir: Path, tied_r: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The repository's state until the owner's mapping review is done (2026-12-07): the
+        unchanged verdict is not read, with a type of its own (``EggHostsNotLockedError``), and K's
+        writer refuses E as failing and composes nothing. Mirror: the same directory with the
+        manifest pinning the verdict's file registers E
+        (``test_the_real_run_s_verdict_registers_the_e_its_checks_select``)."""
+        e_calibration_records.lock_egghosts(monkeypatch, tmp_path, None)
+        assert _problems(verdict_dir, tied_r) == {(E_KEY, "failing", E_CALIBRATION_ID)}
+        with pytest.raises(RegisteredCompositionError):
+            compose_registered(verdict_dir, registration=tied_r)
+        envelope = json.loads((verdict_dir / e_calibration_records.FILE).read_text())
+        with pytest.raises(ec.EggHostsNotLockedError):
+            ec.selected_epoch_count(envelope, c_phi=e_calibration_records.C_PHI)
+
+    def _write_e(self, verdict_dir: Path, adopting: Any, selection: Any) -> None:
+        """The verdict on ``adopting``'s checks, under the directory's import manifest."""
+        manifest = json.loads((verdict_dir / e_calibration_records.FILE).read_text())
+        doc = e_calibration_records.envelope(adopting=adopting, selection=selection)
+        doc["import_manifest"] = manifest["import_manifest"]
+        e_calibration_records.write(verdict_dir, doc)
+
+    def test_no_e_separating_the_archives_is_undecided_and_no_e_is_picked(
+        self, verdict_dir: Path, tied_r: str
+    ) -> None:
+        """§9.5 (amendment 2026-12-07, third entry): the largest difference 0, so no E is
+        selected and the decision goes back to the owner. The verdict reads, records the cause, and
+        the writer refuses with its own kind and composes no file."""
+        self._write_e(
+            verdict_dir, e_calibration_records.ADOPTING_NONE, e_calibration_records.SELECTION_NONE
+        )
+        assert _problems(verdict_dir, tied_r) == {(E_KEY, "undecided", E_CALIBRATION_ID)}
+        with pytest.raises(RegisteredCompositionError):
+            compose_registered(verdict_dir, registration=tied_r)
+        envelope = json.loads((verdict_dir / e_calibration_records.FILE).read_text())
+        assert envelope["result"]["no_selection"] == ec.NO_SELECTION_NO_SEPARATION
+        with pytest.raises(ec.EpochCountUndecidedError) as undecided:
+            ec.selected_epoch_count(envelope, c_phi=e_calibration_records.C_PHI)
+        assert undecided.value.cause == ec.NO_SELECTION_NO_SEPARATION == "no_e_separates"
+
+    def test_the_smallest_positive_difference_the_rates_allow_selects_its_e(
+        self, verdict_dir: Path, tied_r: str
+    ) -> None:
+        """The positive control at the boundary: four checks an archive move the rates in
+        quarters, so 1/4 is the smallest difference above zero; it is the maximum, at E = 6 alone,
+        and 6 is registered."""
+        self._write_e(
+            verdict_dir,
+            e_calibration_records.ADOPTING_SMALLEST,
+            e_calibration_records.SELECTION_SMALLEST,
+        )
+        assert _problems(verdict_dir, tied_r) == set()
+        values = compose_registered(verdict_dir, registration=tied_r)
+        assert values.era_check.epoch_count == 6
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            # A verdict that reads no separation, recorded as out of reach or as selecting.
+            lambda r: r.update(no_selection=ec.NO_SELECTION_OUT_OF_REACH),
+            lambda r: r.update(no_selection=None),
+            lambda r: r.pop("no_selection"),
+        ],
+        ids=["out of reach", "none", "absent"],
+    )
+    def test_a_cause_that_is_not_its_read_s_is_refused(
+        self, verdict_dir: Path, tied_r: str, change: Any
+    ) -> None:
+        self._write_e(
+            verdict_dir, e_calibration_records.ADOPTING_NONE, e_calibration_records.SELECTION_NONE
+        )
+        _rewrite_e(verdict_dir, lambda d: change(d["result"]))
         assert _problems(verdict_dir, tied_r) == {(E_KEY, "failing", E_CALIBRATION_ID)}
 
     @pytest.mark.parametrize(
@@ -716,6 +824,8 @@ class TestTheEpochCountProducer:
         assert _problems(verdict_dir, tied_r) == {(E_KEY, "undecided", E_CALIBRATION_ID)}
         with pytest.raises(RegisteredCompositionError):
             compose_registered(verdict_dir, registration=tied_r)
+        # The cause the verdict records, and the one the reader raises with.
+        assert out_of_reach["result"]["no_selection"] == ec.NO_SELECTION_OUT_OF_REACH
 
     def test_without_the_verdict_e_is_missing(self, verdict_dir: Path, tied_r: str) -> None:
         (verdict_dir / e_calibration_records.FILE).unlink()
