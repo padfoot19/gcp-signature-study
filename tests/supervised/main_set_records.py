@@ -67,6 +67,8 @@ import gcpsig.alternatives.mask_family as mf
 import gcpsig.controls.runners._verdict as verdict_module
 from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
 from gcpsig.alternatives.attribution import MaskFamily
+from gcpsig.alternatives.day_of_week import DayOfWeekResult, StratumEffect
+from gcpsig.alternatives.spectral_band import BandComparison, SpectralBandResult
 from gcpsig.alternatives.stratified import StratumContrast
 from gcpsig.controls.genuineness import GenuinenessReport
 from gcpsig.controls.synthetic import BinomialNullGenerator
@@ -871,6 +873,81 @@ def battery_evaluation(
     }
 
 
+#: §6.9.5's statistics the default record states, by scheme: its weekday/weekend contrast and its
+#: weekday and weekend MMD², each scheme's its own (dyadic, so they read back exactly).
+BATTERY_DAY_OF_WEEK: dict[str, tuple[float, float, float]] = {
+    "weekday_weekend": (0.5, 0.75, 0.25),
+    "seven_way": (-0.125, 0.375, 0.5),
+}
+#: §6.9.6's band-share differences the default record states, by band.
+BATTERY_BAND_SHARES: dict[str, float] = {"low": 0.0625, "mid": -0.1875, "high": 0.125}
+
+
+def battery_exploratory(
+    *, day_of_week_refused: str | None = None, spectral_band_refused: str | None = None
+) -> dict[str, Any]:
+    """§6.9.5's and §6.9.6's entries as :func:`gcpsig.alternatives.battery_run.exploratory_entries`
+    writes them, each producer's result by ``dataclasses.asdict``, at
+    :data:`BATTERY_DAY_OF_WEEK` and :data:`BATTERY_BAND_SHARES`; a section given a refusal carries
+    the reason and no result, as the writer writes one its function refuses."""
+
+    def day_of_week(scheme: str) -> dict[str, Any]:
+        contrast, weekday, weekend = BATTERY_DAY_OF_WEEK[scheme]
+        names = ("weekday", "weekend") if scheme == "weekday_weekend" else tuple("MTWRFSU")
+        return asdict(
+            DayOfWeekResult(
+                scheme=scheme,
+                strata=tuple(StratumEffect(n, 4, 0.25, 0.0, 0.5) for n in names),
+                weekday_mmd_squared=weekday,
+                weekend_mmd_squared=weekend,
+                weekday_weekend_difference=contrast,
+                n_baseline_windows=40,
+                config_echo={"scheme": scheme, "depth": 5, "n_boot": 10_000},
+            )
+        )
+
+    spectral = SpectralBandResult(
+        bands=tuple(
+            BandComparison(
+                name=name,
+                f_low=0.001 * i,
+                f_high=0.001 * (i + 1),
+                event_mean_share=0.25 + share,
+                baseline_mean_share=0.25,
+                share_difference=share,
+                share_ci95_low=share - 0.0625,
+                share_ci95_high=share + 0.0625,
+                event_mean_power=2.0,
+                baseline_mean_power=1.5,
+                power_difference=0.5,
+            )
+            for i, (name, share) in enumerate(BATTERY_BAND_SHARES.items())
+        ),
+        n_event_windows=10,
+        n_baseline_windows=40,
+        config_echo={"n_boot": 10_000},
+    )
+    reading = br.EXPLORATORY_READING
+    return {
+        "§6.9.5": (
+            {"reading": reading, "refused": day_of_week_refused}
+            if day_of_week_refused is not None
+            else {
+                "reading": reading,
+                "refused": None,
+                "schemes": {s: day_of_week(s) for s in br.DAY_OF_WEEK_SCHEMES},
+                "composition": None,
+                "composition_unread": "no coding was read",
+            }
+        ),
+        "§6.9.6": (
+            {"reading": reading, "refused": spectral_band_refused}
+            if spectral_band_refused is not None
+            else {"reading": reading, "refused": None, "result": asdict(spectral)}
+        ),
+    }
+
+
 def _mask_result(verdict: MaskFamily) -> mf.MaskFamilyResult:
     fires = verdict is not MaskFamily.NOT_SUPPORTED
     return mf.MaskFamilyResult(
@@ -901,6 +978,7 @@ def write_battery_record(
     evaluation: Mapping[str, Any] | None = None,
     mask: MaskFamily | None = MaskFamily.NOT_SUPPORTED,
     auxiliary_failures: Mapping[str, str] | None = None,
+    exploratory: Mapping[str, Any] | None = None,
 ) -> Path:
     """Write a battery record as ``scripts/study1_battery_run.py`` writes a real run's, through the
     record's own writers (:func:`~gcpsig.alternatives.battery_run.battery_body`,
@@ -912,6 +990,7 @@ def write_battery_record(
     entry is its writer's on a test returning ``mask`` (``None``: its statistic undefined). The
     carrying readings are the Phase-3 and Phase-5 records' at ``phase3`` and ``phase5``, named by
     sha256, as the driver reads them; the fields the driver adds are set as a real run sets them.
+    §6.9.5's and §6.9.6's entries are ``exploratory`` (:func:`battery_exploratory`'s by default).
     """
     failures = dict(auxiliary_failures or {})
     battery = registered.battery
@@ -952,7 +1031,7 @@ def write_battery_record(
                 "carrier": doc5["primary"]["reading"]["carrier"],
             },
             mask_family=mask_entry,
-            exploratory={},
+            exploratory=battery_exploratory() if exploratory is None else dict(exploratory),
             registered=br.registered_echo(registered),
             inputs={
                 "auxiliary": {},

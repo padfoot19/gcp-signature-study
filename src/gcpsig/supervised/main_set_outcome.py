@@ -115,8 +115,9 @@ It recomputes no statistic: every number is the record's, and the rules it re-ap
 :func:`gcpsig.alternatives.attribution.attribute`. An outcome §7.7's rules 1 to 3 attribute takes
 the lock-in gate's standing for its own number joined with its base outcome's demotions, read from
 K's demotions file (:func:`gcpsig.supervised.outcome.attributed_standing`; the owner's decision of
-2026-12-06, fork B). It does not read the battery record's §6.9.5 and §6.9.6 into the ledger
-(:data:`NOT_READ_BATTERY_LEDGER`). §7.8's
+2026-12-06, fork B). From the battery record the ledger reads §6.9.5 under both its schemes,
+§6.9.6, and each primary test the run left out, with the reason the record states (the owner's
+decision of 2026-12-06: a failed auxiliary dataset, §6.9.9 "not evaluable", K's demotion). §7.8's
 supplementaries are not run here: their record is a run of its own, and C2 and B1 need codings that
 do not exist.
 
@@ -172,6 +173,8 @@ from gcpsig.alternatives.attribution import (
     attribute,
     per_test_alpha,
 )
+from gcpsig.alternatives.day_of_week import DayOfWeekResult, StratumEffect
+from gcpsig.alternatives.spectral_band import BandComparison, SpectralBandResult
 from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
 from gcpsig.config import MAIN_SET
 from gcpsig.controls.genuineness import AxisStatus, GateVerdict
@@ -285,9 +288,12 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: 2026-12-06): ``battery_attribution.attributed_standing`` added, its ``outcome_standing`` set for
 #: rules 1 to 4, and ``outcome_standing_not_read`` removed. 6 since the same day: the phases the
 #: lock-in gate demoted at K, read from K's demotions file (form 3), added (``phase_demotions``).
+#: 7 since the same day (the owner's decision): each ledger entry carries ``reasons``, the reason
+#: the battery record states for a primary test its run left out, and §6.9.5's entry holds both
+#: schemes' statistics, each named by its scheme.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 6
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 7
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -305,13 +311,11 @@ NOT_RUN_BATTERY_LEDGER: Final[str] = (
     "Not run: no battery record was given (scripts/study1_battery_run.py, whose record carries "
     "§6.9.5 and §6.9.6 on the main set)."
 )
-#: Why they are listed not run when one is: the record carries them and the ledger does not read
-#: them yet.
-NOT_READ_BATTERY_LEDGER: Final[str] = (
-    "Not read: the battery record given carries §6.9.5 and §6.9.6 under its 'exploratory' entry "
-    "(gcpsig.alternatives.battery_run.exploratory_entries), and this composer does not read them "
-    "into the ledger. Their numbers are the record's; none is put in their place here."
-)
+#: Why §6.9.5's or §6.9.6's ledger entry is not run where the battery's run refused it, the
+#: record's reason following (:func:`gcpsig.alternatives.battery_run.exploratory_entries`: no
+#: events, or a window with no power outside DC). Until 2026-12-06 the composer read neither section
+#: of the record given, and listed both not read.
+REFUSED_BATTERY_LEDGER: Final[str] = "Not run: the battery's archive run refused it: "
 #: Why §7.8's five supplementaries are not run when no supplementaries' record is given.
 NOT_RUN_SUPPLEMENTARIES: Final[str] = (
     "Not run: no supplementaries' record was given (scripts/study1_supplementaries_run.py). A1, A2 "
@@ -2308,6 +2312,27 @@ class BatteryRecordReading:
     #: The record's own entries, as written, which the report states beside the attribution.
     primary_entries: Mapping[str, Any]
     mask_family_entry: Mapping[str, Any]
+    #: §6.9.5's results by scheme, both of
+    #: :data:`~gcpsig.alternatives.battery_run.DAY_OF_WEEK_SCHEMES`; ``None`` where the run
+    #: refused it, with the reason it states.
+    day_of_week: dict[str, DayOfWeekResult] | None
+    day_of_week_refused: str | None
+    #: §6.9.6's result; ``None`` where the run refused it, with the reason it states.
+    spectral_band: SpectralBandResult | None
+    spectral_band_refused: str | None
+
+    @property
+    def left_out(self) -> dict[str, str]:
+        """Each primary test the run left out, by section, with the reason its record states.
+
+        §6.9.1–§6.9.4 left without a verdict (K's demotion, a failed auxiliary dataset, both) and
+        §6.9.9 read demoted (those and "not evaluable"), in section order: each a §12.1 entry, as a
+        demoted test is (the owner's decision of 2026-12-06).
+        """
+        out = {e.section: e.demoted for e in self.primary.values() if e.demoted is not None}
+        if self.mask_family_demoted is not None:
+            out[br.MASK_SECTION] = self.mask_family_demoted
+        return dict(sorted(out.items()))
 
 
 def _reason(value: object, where: str) -> str:
@@ -2332,6 +2357,68 @@ def _battery_entry(test: str, raw: object) -> BatteryEntry:
     if Coordinate.DEMOTED in read.values():
         raise ValueError(f"{section} reads demoted beside a verdict and no reason")
     return BatteryEntry(section, read, None)
+
+
+def _exploratory(
+    doc: Mapping[str, Any], section: str, result_keys: tuple[str, ...]
+) -> tuple[Mapping[str, Any] | None, str | None]:
+    """Return §6.9.5's or §6.9.6's entry: its result's fields, or the reason the run refused it."""
+    raw = doc["exploratory"][section]
+    if not isinstance(raw, dict) or raw.get("reading") != br.EXPLORATORY_READING:
+        raise ValueError(f"the record's {section} is not read on {br.EXPLORATORY_READING!r}")
+    refused = raw["refused"]
+    if refused is not None:
+        if set(raw) != {"reading", "refused"}:
+            raise ValueError(f"{section} is refused and carries a result: {sorted(raw)}")
+        return None, _reason(refused, section)
+    if not set(result_keys) <= set(raw):
+        raise ValueError(f"{section} carries neither its result nor why it has none")
+    return raw, None
+
+
+def _figure(value: object, where: str) -> float | None:
+    """Return a statistic the record states: a finite number, or ``None`` where it was undefined."""
+    if value is None:
+        return None
+    number = _number(value)
+    if number is None:
+        raise ValueError(f"{where} is {value!r}: not a finite number")
+    return number
+
+
+def _day_of_week_result(scheme: str, raw: object) -> DayOfWeekResult:
+    """One scheme's §6.9.5 result, as the record wrote it (``dataclasses.asdict``)."""
+    if not isinstance(raw, dict) or raw.get("scheme") != scheme:
+        raise ValueError(f"§6.9.5's {scheme} entry is not that scheme's: {raw!r}")
+    strata = raw["strata"]
+    if not isinstance(strata, list):
+        raise ValueError(f"§6.9.5's {scheme} strata are not a list: {strata!r}")
+    return DayOfWeekResult(
+        scheme=scheme,
+        strata=tuple(StratumEffect(**s) for s in strata),
+        weekday_mmd_squared=_figure(raw["weekday_mmd_squared"], f"§6.9.5 {scheme} weekday"),
+        weekend_mmd_squared=_figure(raw["weekend_mmd_squared"], f"§6.9.5 {scheme} weekend"),
+        weekday_weekend_difference=_figure(
+            raw["weekday_weekend_difference"], f"§6.9.5 {scheme} contrast"
+        ),
+        n_baseline_windows=int(raw["n_baseline_windows"]),
+        config_echo=dict(raw["config_echo"]),
+    )
+
+
+def _spectral_band_result(raw: object) -> SpectralBandResult:
+    """§6.9.6's result, as the record wrote it (``dataclasses.asdict``)."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("bands"), list):
+        raise ValueError(f"§6.9.6's result carries no bands: {raw!r}")
+    bands = tuple(BandComparison(**b) for b in raw["bands"])
+    for band in bands:
+        _figure(band.share_difference, f"§6.9.6's {band.name} band share difference")
+    return SpectralBandResult(
+        bands=bands,
+        n_event_windows=int(raw["n_event_windows"]),
+        n_baseline_windows=int(raw["n_baseline_windows"]),
+        config_echo=dict(raw["config_echo"]),
+    )
 
 
 def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
@@ -2362,6 +2449,23 @@ def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
     mask_demoted = mask.get("demoted")
     if (verdict is MaskFamily.DEMOTED) is (mask_demoted is None):
         raise ValueError(f"{br.MASK_SECTION} reads demoted exactly when it gives the reason")
+    exploratory = doc["exploratory"]
+    if not isinstance(exploratory, dict) or set(exploratory) != {"§6.9.5", "§6.9.6"}:
+        raise ValueError(f"the exploratory entries are not §6.9.5's and §6.9.6's: {exploratory!r}")
+    dow_raw, dow_refused = _exploratory(doc, "§6.9.5", ("schemes",))
+    day_of_week: dict[str, DayOfWeekResult] | None = None
+    if dow_raw is not None:
+        schemes = dow_raw["schemes"]
+        # The record is written with its keys sorted (battery_run.write_battery_record), so the
+        # schemes are matched as a set and read in §6.9.5's order.
+        if not isinstance(schemes, dict) or set(schemes) != set(br.DAY_OF_WEEK_SCHEMES):
+            raise ValueError(
+                f"§6.9.5's schemes are not {br.DAY_OF_WEEK_SCHEMES}, once each: {schemes!r}"
+            )
+        day_of_week = {
+            name: _day_of_week_result(name, schemes[name]) for name in br.DAY_OF_WEEK_SCHEMES
+        }
+    band_raw, band_refused = _exploratory(doc, "§6.9.6", ("result",))
     # Audited by _released_on, which owns the refusal of a record naming none.
     seen = doc.get("phase1_verdict") or {}
     return BatteryRecordReading(
@@ -2377,6 +2481,10 @@ def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
         mask_family_demoted=None if mask_demoted is None else _reason(mask_demoted, "§6.9.9"),
         primary_entries=primary,
         mask_family_entry=mask,
+        day_of_week=day_of_week,
+        day_of_week_refused=dow_refused,
+        spectral_band=None if band_raw is None else _spectral_band_result(band_raw["result"]),
+        spectral_band_refused=band_refused,
     )
 
 
@@ -2414,7 +2522,9 @@ def battery_record_failures(doc: Mapping[str, Any], *, registered: RegisteredVal
     - its **provenance** is a record's, with no exploratory reason;
     - its **form** is this version's (:data:`gcpsig.alternatives.battery_run.SCHEMA_VERSION`, its
       control id), and its entries parse: each of §6.9.1–§6.9.4 a verdict by level or the reason
-      it has none, §6.9.9 a verdict, ``demoted`` with its reason;
+      it has none, §6.9.9 a verdict, ``demoted`` with its reason; §6.9.5 and §6.9.6 each its
+      result (§6.9.5's under both schemes, each a finite statistic or none) or the reason the run
+      refused it, which §12.1's ledger reads;
     - its **span** is the main set, and its **registry** the pinned snapshot, as Phase 3's;
     - it read **K's values**: its echo is K's c and §9.4's four battery keys
       (:func:`gcpsig.alternatives.battery_run.registered_echo`), compared exactly;
@@ -3996,6 +4106,15 @@ _NOT_RUN_REASONS: Final[dict[str, str]] = {
 }
 
 
+def _battery_refusals(battery: BatteryRecordReading) -> dict[str, str]:
+    """Why §6.9.5's or §6.9.6's entry is not run where the battery's run refused it: its reason."""
+    refused = {
+        "day_of_week": battery.day_of_week_refused,
+        "spectral_band": battery.spectral_band_refused,
+    }
+    return {key: REFUSED_BATTERY_LEDGER + why for key, why in refused.items() if why is not None}
+
+
 def ledger_report(
     ledger: MultipleComparisonLedger, *, not_run_reasons: Mapping[str, str] | None = None
 ) -> dict[str, Any]:
@@ -4257,8 +4376,8 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     )
     ledger = assemble_ledger(
         phase5=phase5.ledger_values,
-        day_of_week=None,
-        spectral_band=None,
+        day_of_week=None if battery is None else battery.day_of_week,
+        spectral_band=None if battery is None else battery.spectral_band,
         lagged_correlation=None if supplementaries is None else supplementaries.lagged_correlation,
         lagged_correlation_period=None
         if supplementaries is None
@@ -4270,6 +4389,9 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         else supplementaries.per_event_distribution,
         origin_type_stratification=None,
         battery_demotions=inputs.lock_in.demoted_tests,
+        # The owner's decision of 2026-12-06: a primary test the run left out is an entry, with
+        # the reason its record states (a failed dataset, §6.9.9 not evaluable, K's demotion).
+        battery_left_out=None if battery is None else battery.left_out,
         reported=reported,
         # Fork B: an outcome §7.7's rules 1 to 3 attribute is entered under its own number.
         attributed=attributed_outcome_standing(
@@ -4365,11 +4487,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
             ledger,
             not_run_reasons={
                 **({} if supplementaries is None else supplementaries.not_run),
-                **(
-                    {}
-                    if battery is None
-                    else dict.fromkeys(("day_of_week", "spectral_band"), NOT_READ_BATTERY_LEDGER)
-                ),
+                **({} if battery is None else _battery_refusals(battery)),
             },
         ),
     }

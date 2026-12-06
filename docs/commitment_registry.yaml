@@ -6538,14 +6538,42 @@ commitments:
       - gcpsig.supervised.ledger.Category
       - gcpsig.supervised.ledger.Phase5LedgerValues
       - gcpsig.supervised.ledger.NO_P_DEMOTED_TEST
+      - gcpsig.supervised.ledger.NO_P_LEFT_OUT_TEST
+      - gcpsig.supervised.ledger.DAY_OF_WEEK_SCHEMES
       - gcpsig.supervised.main_set_outcome.attributed_outcome_standing
+      - gcpsig.supervised.main_set_outcome.BatteryRecordReading
+      - gcpsig.supervised.main_set_outcome.REFUSED_BATTERY_LEDGER
     exercised_by:
       - tests/supervised/test_ledger.py
       - tests/supervised/test_main_set_outcome.py
+      - tests/alternatives/test_battery_run_driver.py
     wired_into:
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
-      2026-12-06, latest (branch s1-gate-k-fixes; agent 16's two findings): AN ATTRIBUTED OUTCOME
+      2026-12-06, latest (branch s1-gate-k-fixes; the owner's decision): A PRIMARY BATTERY TEST THE
+      RUN LEFT OUT IS AN ENTRY, and §6.9.5 and §6.9.6 are read from the battery record. In all three
+      cases a primary test left out appears as a demoted entry (Category.BATTERY_TEST_DEMOTION,
+      section 10, no statistic) with the reason its record states, verbatim, in the new
+      LedgerEntry.reasons: (i) K demoted it (demoted_by the gate's keys, as before, now with the
+      record's reason beside them); (ii) §6.9.9 reads "not evaluable" (amendment 2026-12-06, first
+      entry: "left out, as a demoted test is"); (iii) its auxiliary dataset failed (§10; the record
+      demotes the dataset's readers). assemble_ledger takes battery_left_out (required; None where no
+      battery record was read), which the composer reads off the record
+      (BatteryRecordReading.left_out: §6.9.1-§6.9.4's demoted and §6.9.9's). A test K demoted and
+      the record left out is one entry; one the run alone left out names no gate key and says so
+      (NO_P_LEFT_OUT_TEST). This supersedes the reading taken below on 2026-12-06 (a failed dataset
+      or an undefined §6.9.9 is not an entry). §6.9.5 is read under both its schemes
+      (DAY_OF_WEEK_SCHEMES, pinned to battery_run's): each scheme's weekday/weekend contrast and its
+      two MMD² values, named by scheme, no p; until now the ledger took one result and the composer
+      passed none. §6.9.6 is read from the record too (each band's share difference). A section the
+      run refused is not run, with the record's reason (REFUSED_BATTERY_LEDGER + reason);
+      NOT_READ_BATTERY_LEDGER is gone. The report's version moves to 7 (each entry's reasons). Tested
+      through compose_outcome_report and scripts/study1_outcome.py's main on hand-built records
+      (TestTheBatteryRecordsLedgerEntries: K-demoted, not evaluable, a failed dataset, the egg-host
+      file's three readers, K with a failed dataset, none left out; both sections refused in turn),
+      on assemble_ledger directly, and on the driver's own record read through the composer
+      (tests/alternatives/test_battery_run_driver.py).
+      2026-12-06, later (branch s1-gate-k-fixes; agent 16's two findings): AN ATTRIBUTED OUTCOME
       IS ENTERED UNDER ITS OWN NUMBER. assemble_ledger takes attributed (required, None where no
       rule of §7.7's 1 to 3 named an outcome), the AttributedStanding the report states
       (main_set_outcome.attributed_outcome_standing, which battery_attribution_report now reads
@@ -8133,14 +8161,24 @@ commitments:
     - gcpsig.alternatives.day_of_week.EXPLORATORY
     - gcpsig.alternatives.battery_run.exploratory_entries
     - gcpsig.alternatives.battery_run.stratum_composition
+    - gcpsig.supervised.ledger.DAY_OF_WEEK_SCHEMES
     exercised_by:
     - tests/alternatives/test_day_of_week.py
     - tests/alternatives/test_battery_run.py
     - tests/alternatives/test_battery_run_driver.py
+    - tests/supervised/test_ledger.py
+    - tests/supervised/test_main_set_outcome.py
     wired_into:
     - src/gcpsig/alternatives/battery_run.py
     - scripts/study1_battery_run.py
-    note: 'WIRED 2026-12-05 (branch s1-battery-run): the battery''s archive run reads §6.9.5 on Test A''s
+    - src/gcpsig/supervised/main_set_outcome.py
+    note: 'READ INTO THE LEDGER 2026-12-06 (branch s1-gate-k-fixes; the owner''s decision): the
+      main-set composer reads the record''s §6.9.5 entry (main_set_outcome._parse_battery, both
+      schemes rebuilt as DayOfWeekResult) and §12.1''s ledger enters both schemes, each scheme''s
+      weekday/weekend contrast and its two MMD² values, no p. A refused §6.9.5 is listed not run
+      with the record''s reason. The composition is not a ledger statistic; it stays in the record.
+
+      WIRED 2026-12-05 (branch s1-battery-run): the battery''s archive run reads §6.9.5 on Test A''s
       central windows at the headline T, each event against its own matched baselines,
       whichever rule carried Test A (battery_run.exploratory_entries; the windows read once by
       headline_events). Both schemes are run and recorded, weekday/weekend and seven-way, at
@@ -8222,10 +8260,17 @@ commitments:
     - tests/alternatives/test_spectral_band.py
     - tests/alternatives/test_battery_run.py
     - tests/alternatives/test_battery_run_driver.py
+    - tests/supervised/test_main_set_outcome.py
     wired_into:
     - src/gcpsig/alternatives/battery_run.py
     - scripts/study1_battery_run.py
-    note: 'WIRED 2026-12-05 (branch s1-battery-run): the battery''s archive run reads §6.9.6 on Test A''s
+    - src/gcpsig/supervised/main_set_outcome.py
+    note: 'READ INTO THE LEDGER 2026-12-06 (branch s1-gate-k-fixes): the main-set composer reads
+      the record''s §6.9.6 entry (main_set_outcome._parse_battery, rebuilt as SpectralBandResult)
+      and §12.1''s ledger enters each band''s share difference, no p; until now the composer passed
+      none. A refused §6.9.6 is listed not run with the record''s reason.
+
+      WIRED 2026-12-05 (branch s1-battery-run): the battery''s archive run reads §6.9.6 on Test A''s
       central windows at the headline T against their matched baselines, pooled, whichever
       rule carried Test A (battery_run.exploratory_entries), at the provisional bands
       (DEFAULT_BANDS, reported), 10,000 resamples, stream 6,956. A window with no power
@@ -14743,6 +14788,7 @@ commitments:
       - tests/alternatives/test_auxiliary.py
       - tests/alternatives/test_battery_run.py
       - tests/alternatives/test_battery_run_driver.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - scripts/study1_battery_run.py
       - src/gcpsig/alternatives/battery_run.py
@@ -14758,6 +14804,12 @@ commitments:
       (coding_failure) and is read the same way. "No outcome requiring it is asserted" is the
       composer's: a demoted entry carries no verdict for it to read. The driver suite runs one
       dataset failing at a time and holds every other test's entry to the clean run's.
+      2026-12-06 (branch s1-gate-k-fixes; the owner's decision): each reader a failed dataset left
+      out is a §12.1 ledger entry, demoted, with the record's §10 reason verbatim and no statistic
+      (s1-multiple-comparison-ledger); until then it was left off the ledger. Tested through
+      compose_outcome_report and scripts/study1_outcome.py's main (tests/supervised/
+      test_main_set_outcome.py, TestTheBatteryRecordsLedgerEntries: the raster's one reader, the
+      egg-host file's three).
 
   - id: s1-synthetic-injection-power-gate
     study: 1

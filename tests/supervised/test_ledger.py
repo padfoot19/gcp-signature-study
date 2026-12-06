@@ -33,6 +33,7 @@ from typing import Any, ClassVar
 import numpy as np
 import pytest
 
+import gcpsig.alternatives.battery_run as br
 from gcpsig.alternatives.day_of_week import DayOfWeekResult, StratumEffect
 from gcpsig.alternatives.spectral_band import BandComparison, SpectralBandResult
 from gcpsig.audit._text import FENCE, heading_label
@@ -59,6 +60,7 @@ from gcpsig.supervised.ledger import (
     NO_P_DEMOTED_TEST,
     NO_P_EXPLORATORY_BATTERY,
     NO_P_INVERSE_IPR,
+    NO_P_LEFT_OUT_TEST,
     NO_P_SUPPLEMENTARY,
     UNREAD_BATTERY_DEMOTIONS,
     UNREAD_UNDETERMINED_STANDING,
@@ -289,19 +291,32 @@ def phase5() -> Phase5Result:
     )
 
 
-def _day_of_week() -> DayOfWeekResult:
-    return DayOfWeekResult(
-        scheme="weekday_weekend",
-        strata=(
-            StratumEffect("weekday", 9, 0.75, 0.5, 1.0),
-            StratumEffect("weekend", 8, 0.25, 0.0, 0.5),
+def _day_of_week() -> dict[str, DayOfWeekResult]:
+    """§6.9.5 under both its schemes, as the battery's run reads it, each with its own numbers."""
+    days = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    return {
+        "weekday_weekend": DayOfWeekResult(
+            scheme="weekday_weekend",
+            strata=(
+                StratumEffect("weekday", 9, 0.75, 0.5, 1.0),
+                StratumEffect("weekend", 8, 0.25, 0.0, 0.5),
+            ),
+            weekday_mmd_squared=0.75,
+            weekend_mmd_squared=0.25,
+            weekday_weekend_difference=0.5,
+            n_baseline_windows=17,
+            config_echo={},
         ),
-        weekday_mmd_squared=0.75,
-        weekend_mmd_squared=0.25,
-        weekday_weekend_difference=0.5,
-        n_baseline_windows=17,
-        config_echo={},
-    )
+        "seven_way": DayOfWeekResult(
+            scheme="seven_way",
+            strata=tuple(StratumEffect(d, 2, 0.125 * i, None, None) for i, d in enumerate(days)),
+            weekday_mmd_squared=0.625,
+            weekend_mmd_squared=0.375,
+            weekday_weekend_difference=0.25,
+            n_baseline_windows=17,
+            config_echo={},
+        ),
+    }
 
 
 def _spectral_band() -> SpectralBandResult:
@@ -486,6 +501,7 @@ class TestTheSupplementaries:
             spectral_band=None,
             **(_NO_SUPPLEMENTARIES | {key: _SUPPLEMENTARIES[key]}),
             battery_demotions=None,
+            battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
         )
@@ -509,6 +525,7 @@ class TestTheSupplementaries:
                 spectral_band=None,
                 **swapped,
                 battery_demotions=None,
+                battery_left_out=None,
                 reported=_confirmatory(),
                 attributed=None,
             )
@@ -540,6 +557,7 @@ class TestTheSupplementaries:
                 }
             ),
             battery_demotions=None,
+            battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
         )
@@ -564,6 +582,7 @@ class TestTheSupplementaries:
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
+            battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
         )
@@ -580,6 +599,7 @@ class TestTheSupplementaries:
                     | {"lagged_correlation_period": _SUPPLEMENTARIES["lagged_correlation"]}
                 ),
                 battery_demotions=None,
+                battery_left_out=None,
                 reported=_confirmatory(),
                 attributed=None,
             )
@@ -613,6 +633,7 @@ class TestWhatAnEntryCarries:
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
+            battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
         )
@@ -636,6 +657,7 @@ class TestWhatAnEntryCarries:
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
+            battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
         )
@@ -669,6 +691,7 @@ class TestWhatAnEntryCarries:
                 spectral_band=None,
                 **_NO_SUPPLEMENTARIES,
                 battery_demotions=None,
+                battery_left_out=None,
                 reported=_confirmatory(),
                 attributed=None,
             )
@@ -681,13 +704,16 @@ class TestWhatAnEntryCarries:
 
     def test_day_of_week_carries_its_headline_contrast_and_no_p(self) -> None:
         """§6.9.5: "The weekday/weekend contrast is the headline descriptive comparison", with "no
-        pre-committed sharp null". No p, and the entry says no test is named."""
+        pre-committed sharp null", and both schemes reported. No p, and the entry says no test is
+        named; each scheme's contrast and two MMD² values, named by the scheme (the owner's
+        decision of 2026-12-06; until then the ledger took one result)."""
         ledger = assemble_ledger(
             phase5=None,
             day_of_week=_day_of_week(),
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
+            battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
         )
@@ -695,10 +721,46 @@ class TestWhatAnEntryCarries:
         assert entry.state is EntryState.REPORTED
         assert entry.p_value is None and entry.no_p_value == NO_P_EXPLORATORY_BATTERY
         assert _stats(entry) == {
-            "weekday/weekend contrast (MMD² difference)": 0.5,
-            "weekday MMD²": 0.75,
-            "weekend MMD²": 0.25,
+            "weekday_weekend: weekday/weekend contrast (MMD² difference)": 0.5,
+            "weekday_weekend: weekday MMD²": 0.75,
+            "weekday_weekend: weekend MMD²": 0.25,
+            "seven_way: weekday/weekend contrast (MMD² difference)": 0.25,
+            "seven_way: weekday MMD²": 0.625,
+            "seven_way: weekend MMD²": 0.375,
         }
+
+    def test_the_schemes_are_the_battery_runs(self) -> None:
+        """The ledger reads §6.9.5 under the schemes the battery's run writes, in its order."""
+        assert ledger_module.DAY_OF_WEEK_SCHEMES == br.DAY_OF_WEEK_SCHEMES
+
+    @pytest.mark.parametrize(
+        ("given", "error"),
+        [
+            pytest.param(lambda r: r["weekday_weekend"], TypeError, id="one-result"),
+            pytest.param(lambda r: {"weekday_weekend": r["weekday_weekend"]}, ValueError, id="one"),
+            pytest.param(
+                lambda r: {"weekday_weekend": r["seven_way"], "seven_way": r["weekday_weekend"]},
+                ValueError,
+                id="swapped",
+            ),
+            pytest.param(lambda r: {**r, "weekday_weekend": 0.5}, TypeError, id="not-a-result"),
+        ],
+    )
+    def test_day_of_week_is_both_schemes_each_under_its_own_name(
+        self, given: Any, error: type[Exception]
+    ) -> None:
+        """A result read under another scheme's name would be reported under the wrong one."""
+        with pytest.raises(error):
+            assemble_ledger(
+                phase5=None,
+                day_of_week=given(_day_of_week()),
+                spectral_band=None,
+                **_NO_SUPPLEMENTARIES,
+                battery_demotions=None,
+                battery_left_out=None,
+                reported=_confirmatory(),
+                attributed=None,
+            )
 
     def test_spectral_band_carries_each_bands_share_difference_and_no_p(self) -> None:
         """§6.9.6: "The reported per-band quantity is the **band share**"; one statistic per band."""
@@ -708,6 +770,7 @@ class TestWhatAnEntryCarries:
             spectral_band=_spectral_band(),
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
+            battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
         )
@@ -734,6 +797,7 @@ class TestWhatAnEntryCarries:
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
+            battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
         )
@@ -751,6 +815,7 @@ class TestEveryEntryIsListed:
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
+            battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
         )
@@ -786,6 +851,7 @@ class TestEveryEntryIsListed:
                 spectral_band=None,
                 **_NO_SUPPLEMENTARIES,
                 battery_demotions=None,
+                battery_left_out=None,
                 reported=_confirmatory(),
                 attributed=None,
             )
@@ -798,6 +864,7 @@ class TestEveryEntryIsListed:
             **_SUPPLEMENTARIES,
             lagged_correlation_period=_LAGGED_PERIOD,
             battery_demotions=None,
+            battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
         )
@@ -821,6 +888,7 @@ class TestTheJoinsDemotions:
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
+            battery_left_out=None,
             reported=reported,
             attributed=None,
         )
@@ -858,6 +926,7 @@ class TestTheJoinsDemotions:
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
+            battery_left_out=None,
             reported=reported,
             attributed=None,
         )
@@ -881,6 +950,7 @@ class TestASection75ResultsDemotions:
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
+            battery_left_out=None,
             reported=reported,
             attributed=None,
         )
@@ -919,6 +989,7 @@ class TestASection75ResultsDemotions:
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
+            battery_left_out=None,
             reported=reported,
             attributed=None,
         )
@@ -948,6 +1019,7 @@ class TestTheAmendedRuleIsTheDocuments:
             **_SUPPLEMENTARIES,
             lagged_correlation_period=_LAGGED_PERIOD,
             battery_demotions=None,
+            battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
         )
@@ -982,6 +1054,7 @@ class TestTheCountSaysWhenItIsIncomplete:
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
+            battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
         )
@@ -1003,6 +1076,7 @@ class TestTheCountSaysWhenItIsIncomplete:
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
+            battery_left_out=None,
             reported=reported,
             attributed=None,
         )
@@ -1022,6 +1096,7 @@ class TestTheCountSaysWhenItIsIncomplete:
                 spectral_band=None,
                 **_NO_SUPPLEMENTARIES,
                 battery_demotions=None,
+                battery_left_out=None,
                 reported=confirmed,
                 attributed=None,
             ).unread_sources
@@ -1035,6 +1110,7 @@ class TestTheCountSaysWhenItIsIncomplete:
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
+            battery_left_out=None,
             reported=reported,
             attributed=None,
         )
@@ -1048,6 +1124,7 @@ class TestTheCountSaysWhenItIsIncomplete:
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions={},
+            battery_left_out=None,
             reported=reported,
             attributed=attributed,
         )
@@ -1131,6 +1208,7 @@ class TestTheGatesBatteryTestDemotions:
         self,
         battery_demotions: dict[str, tuple[str, ...]] | None,
         reported: ReportedOutcome | None = None,
+        left_out: dict[str, str] | None = None,
     ) -> MultipleComparisonLedger:
         return assemble_ledger(
             phase5=None,
@@ -1138,6 +1216,7 @@ class TestTheGatesBatteryTestDemotions:
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
             battery_demotions=battery_demotions,
+            battery_left_out=left_out,
             reported=_confirmatory() if reported is None else reported,
             attributed=None,
         )
@@ -1185,6 +1264,62 @@ class TestTheGatesBatteryTestDemotions:
         with pytest.raises(ValueError):
             self._ledger(demoted)
 
+    #: Two tests the battery's run left out for its own causes, given out of section order: §6.9.9
+    #: not evaluable, and §6.9.2 for a failed dataset, each with the reason its record states.
+    _LEFT_OUT: ClassVar[dict[str, str]] = {
+        "§6.9.9": br.UNDEFINED_READING,
+        "§6.9.2": "§10: the raster failed its frozen SHA-256 (§11)",
+    }
+
+    def test_a_test_the_run_left_out_is_an_entry_with_its_reason(self) -> None:
+        """The owner's decision of 2026-12-06: a primary test left out for a failed auxiliary
+        dataset (§10) or §6.9.9 "not evaluable" (amendment 2026-12-06, first entry) enters as a
+        demoted test does, with its reason and no statistic. Oracle: that form by hand. Mirror:
+        without the record's left-out tests, neither is an entry (as before the decision)."""
+        ledger = self._ledger({}, left_out=self._LEFT_OUT)
+        assert ledger.total_entry_count == 13
+        assert [e.key for e in ledger.entries[11:]] == ["test_6.9.2", "test_6.9.9"]
+        for entry, section in zip(ledger.entries[11:], ("§6.9.2", "§6.9.9"), strict=True):
+            assert entry.category is Category.BATTERY_TEST_DEMOTION
+            assert entry.section == "10" and section in entry.label
+            assert entry.state is EntryState.REPORTED and entry.statistics == ()
+            assert entry.p_value is None and entry.no_p_value == NO_P_LEFT_OUT_TEST
+            assert (entry.demoted_by, entry.reasons) == ((), (self._LEFT_OUT[section],))
+        assert ledger.count_is_complete is True
+        assert self._ledger({}).total_entry_count == 11
+
+    def test_a_test_k_demoted_and_the_run_left_out_is_one_entry_naming_both(self) -> None:
+        """§6.9.2 K demoted, its record stating K's reason; §6.9.9 not evaluable, which K did not
+        demote. Oracle: one entry per test, the gate's keys where K named it and the record's reason
+        beside them."""
+        keys = (battery_test_key("§6.9.2"),)
+        left_out = {**self._LEFT_OUT, "§6.9.2": br.K_DEMOTED}
+        ledger = self._ledger({"§6.9.2": keys}, left_out=left_out)
+        rows = [
+            (e.key, e.demoted_by, e.reasons, e.no_p_value)
+            for e in ledger.entries
+            if e.category is Category.BATTERY_TEST_DEMOTION
+        ]
+        assert rows == [
+            ("test_6.9.2", keys, (br.K_DEMOTED,), NO_P_DEMOTED_TEST),
+            ("test_6.9.9", (), (br.UNDEFINED_READING,), NO_P_LEFT_OUT_TEST),
+        ]
+
+    @pytest.mark.parametrize(
+        "left_out",
+        [
+            pytest.param({"§6.9.5": "x"}, id="an-exploratory-test"),
+            pytest.param({"6.9.9": "x"}, id="a-section-misspelt"),
+            pytest.param({"§6.9.9": ""}, id="no-reason"),
+            pytest.param({"§6.9.9": "  "}, id="a-blank-reason"),
+        ],
+    )
+    def test_a_left_out_test_the_record_does_not_state_is_refused(
+        self, left_out: dict[str, str]
+    ) -> None:
+        with pytest.raises(ValueError):
+            self._ledger({}, left_out=left_out)
+
 
 class TestEntryInvariants:
     def _entry(self, **overrides: object) -> LedgerEntry:
@@ -1220,6 +1355,18 @@ class TestEntryInvariants:
             with pytest.raises(ValueError):
                 self._entry(category=category, p_value=None, no_p_value="x")
             self._entry(category=category, p_value=None, no_p_value="x", demoted_by=("k",))
+
+    def test_only_a_battery_test_carries_the_record_s_reason(self) -> None:
+        """A test the battery's run left out names its reason and no gate key; nothing else
+        carries a reason, and a reason is never blank."""
+        demoted = {"p_value": None, "no_p_value": "x"}
+        self._entry(category=Category.BATTERY_TEST_DEMOTION, reasons=("why",), **demoted)
+        with pytest.raises(ValueError):
+            self._entry(reasons=("why",))
+        with pytest.raises(ValueError):
+            self._entry(category=Category.LOCK_IN_DEMOTION, reasons=("why",), **demoted)
+        with pytest.raises(ValueError):
+            self._entry(category=Category.BATTERY_TEST_DEMOTION, reasons=(" ",), **demoted)
 
     def test_a_p_value_is_a_probability(self) -> None:
         with pytest.raises(ValueError):

@@ -46,10 +46,14 @@ validation), one entry naming the gate keys that demoted it, read from the gate'
 (``LockInVerdict.demoted_tests``, persisted in K's demotions file,
 :mod:`gcpsig.supervised.lock_in_demotions`). §10 demotes such a test "to exploratory: reported
 descriptively", so it is an analysis the protocol labels exploratory (§12.1, "What enters it").
-A test the battery's run leaves without a verdict for another cause is not an entry: a failed
-auxiliary dataset is not read, so the tests reading it are not run (§10's "demoted to exploratory
-or omitted"; :mod:`gcpsig.alternatives.battery_run`), and §6.9.9 with an undefined statistic is
-not evaluable; neither is an analysis reported.
+A primary test the battery's archive run left out for another cause is an entry too, in the same
+form, with the reason its record states and no statistic (the owner's decision of 2026-12-06): one
+whose auxiliary dataset failed, which §10 treats as a demotion (the record's
+:mod:`gcpsig.alternatives.battery_run` demotes the dataset's readers), and §6.9.9 where its
+statistic is undefined, which reads "not evaluable" and is "left out, as a demoted test is"
+(amendment 2026-12-06, first entry). Until that decision neither was an entry. A test K demoted
+and the record also left out is one entry, naming the gate's keys and carrying the record's reason.
+Without a battery record no run left anything out, and the ledger lists none.
 
 What a built entry carries
 --------------------------
@@ -61,7 +65,9 @@ Nine producers are built, and only one of them computes a p:
   no p: §7.8-B1 names no test (:data:`NO_P_INVERSE_IPR`).
 - **§6.9.5 and §6.9.6** (:mod:`gcpsig.alternatives.day_of_week`,
   :mod:`gcpsig.alternatives.spectral_band`): their effect sizes, and no p: each states "no
-  pre-committed sharp null" (:data:`NO_P_EXPLORATORY_BATTERY`).
+  pre-committed sharp null" (:data:`NO_P_EXPLORATORY_BATTERY`). §6.9.5 is read under both its
+  schemes (:data:`DAY_OF_WEEK_SCHEMES`), which its section has both reported: each scheme's
+  weekday/weekend contrast and its two MMD² values.
 - **§7.8's five supplementaries** (:mod:`gcpsig.network.lagged` for A1,
   :mod:`gcpsig.supervised.supplementary` for A2, C2, C1 and B1): the statistics each bullet
   names, and no p: they are "all exploratory; descriptive" and name no test
@@ -69,7 +75,8 @@ Nine producers are built, and only one of them computes a p:
 
 Where an entry has no p the record says why, in a constant citing the rule, and no p is invented.
 A demoted outcome's entry names the outcome and its controls and carries no statistic of its own
-(:data:`NO_P_DEMOTED_OUTCOME`), and a demoted battery test's the same (:data:`NO_P_DEMOTED_TEST`).
+(:data:`NO_P_DEMOTED_OUTCOME`), and a demoted battery test's the same (:data:`NO_P_DEMOTED_TEST`;
+:data:`NO_P_LEFT_OUT_TEST` for one the battery's run alone left out, named by its reason).
 Unbuilt producers are listed :attr:`EntryState.OWED`, and a built one whose result the caller does
 not supply is :attr:`EntryState.NOT_RUN`: neither is dropped.
 
@@ -104,9 +111,9 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import Final
+from typing import Final, get_args
 
-from gcpsig.alternatives.day_of_week import DayOfWeekResult
+from gcpsig.alternatives.day_of_week import DayOfWeekResult, Scheme
 from gcpsig.alternatives.spectral_band import SpectralBandResult
 from gcpsig.network.lagged import LaggedCorrelationResult, LaggedPeriodResult
 from gcpsig.network.phase5 import Phase5Result
@@ -261,6 +268,20 @@ NO_P_DEMOTED_OUTCOME: Final[str] = (
     "(§12.1, amendment 2026-11-28, sixth entry)."
 )
 
+#: §6.9.5's two schemes, in its order. "The weekday/weekend contrast is the headline descriptive
+#: comparison" and the section has both schemes reported; the battery's archive run reads both
+#: (:data:`gcpsig.alternatives.battery_run.DAY_OF_WEEK_SCHEMES`, pinned to these by a test).
+DAY_OF_WEEK_SCHEMES: Final[tuple[str, ...]] = get_args(Scheme)
+
+#: A primary battery test the battery's run alone left out carries no statistic of its own.
+NO_P_LEFT_OUT_TEST: Final[str] = (
+    "A primary battery test the battery's archive run left out, for a failed auxiliary dataset "
+    "(§10) or because §6.9.9's statistic is undefined ('not evaluable', amendment 2026-12-06, "
+    "first entry), enters as a demoted test does: named with the reason its record states and "
+    "carrying no statistic of its own (the owner's decision of 2026-12-06; §12.1's form for a "
+    "demoted outcome, amendment 2026-11-28, sixth entry)."
+)
+
 #: A demoted battery test carries no statistic of its own.
 NO_P_DEMOTED_TEST: Final[str] = (
     "A demoted primary battery test's entry names the test and the lock-in gate's keys that "
@@ -308,6 +329,9 @@ class LedgerEntry:
     no_p_value: str | None = None
     #: For a lock-in demotion, the gate keys of the controls that demoted it.
     demoted_by: tuple[str, ...] = ()
+    #: For a primary battery test the battery's archive run left out, the reason its record states,
+    #: as it states it; empty where no record left it out.
+    reasons: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Refuse a row whose fields disagree with its state.
@@ -316,8 +340,10 @@ class LedgerEntry:
         ------
         ValueError
             If a reported entry does not carry exactly one of a p and the reason it has none; an
-            owed or unrun entry carries anything; a p is not a probability; or ``demoted_by`` is
-            not set exactly for a lock-in demotion, of an outcome or of a battery test.
+            owed or unrun entry carries anything; a p is not a probability; ``demoted_by`` is set
+            for anything but a lock-in demotion, or a demotion names nothing (an outcome's names
+            its controls; a battery test's its gate keys, the reason its record left it out, or
+            both); or ``reasons`` is set for anything but a battery test, or holds an empty one.
         """
         if self.state is EntryState.REPORTED:
             if (self.p_value is None) is (self.no_p_value is None):
@@ -331,11 +357,16 @@ class LedgerEntry:
             math.isfinite(self.p_value) and 0.0 <= self.p_value <= 1.0
         ):
             raise ValueError(f"{self.key}: p must be a probability; got {self.p_value!r}")
-        if bool(self.demoted_by) is not (self.category in _DEMOTIONS):
+        if bool((*self.demoted_by, *self.reasons)) is not (self.category in _DEMOTIONS):
             raise ValueError(
-                f"{self.key}: only a lock-in demotion names the controls that demoted it, and it "
-                f"names them; got {self.demoted_by!r}"
+                f"{self.key}: only a lock-in demotion names what demoted it, and it names it; got "
+                f"{self.demoted_by!r}, {self.reasons!r}"
             )
+        if self.reasons and (
+            self.category is not Category.BATTERY_TEST_DEMOTION
+            or not all(isinstance(r, str) and r.strip() for r in self.reasons)
+        ):
+            raise ValueError(f"{self.key}: only a battery test carries reasons, none empty")
 
 
 @dataclass(frozen=True)
@@ -516,7 +547,7 @@ def _lagged_period_statistics(result: LaggedPeriodResult) -> tuple[LedgerStatist
 def assemble_ledger(
     *,
     phase5: Phase5Result | Phase5LedgerValues | None,
-    day_of_week: DayOfWeekResult | None,
+    day_of_week: Mapping[str, DayOfWeekResult] | None,
     spectral_band: SpectralBandResult | None,
     lagged_correlation: LaggedCorrelationResult | None,
     lagged_correlation_period: LaggedPeriodResult | None,
@@ -525,6 +556,7 @@ def assemble_ledger(
     per_event_distribution: PerEventContributions | None,
     origin_type_stratification: OriginStratification | None,
     battery_demotions: Mapping[str, Sequence[str]] | None,
+    battery_left_out: Mapping[str, str] | None,
     reported: ReportedOutcome,
     attributed: AttributedStanding | None,
 ) -> MultipleComparisonLedger:
@@ -539,8 +571,11 @@ def assemble_ledger(
         Phase 5's result on the main set (:func:`gcpsig.network.phase5.run_phase5`), whose D² test
         and 1/IPR diagnostics are two entries, or those two as its record carries them
         (:class:`Phase5LedgerValues`); ``None`` if they were not run.
-    day_of_week, spectral_band
-        §6.9.5's and §6.9.6's results; ``None`` if not run.
+    day_of_week
+        §6.9.5's results by scheme, both of :data:`DAY_OF_WEEK_SCHEMES` (its section has both
+        reported); ``None`` if not run.
+    spectral_band
+        §6.9.6's result; ``None`` if not run.
     lagged_correlation, sub_window_scan, per_category_level1, per_event_distribution
         §7.8's A1, A2, C2 and C1 (:func:`gcpsig.network.lagged.run_lagged_correlation`,
         :func:`gcpsig.supervised.supplementary.run_sub_window_scan`,
@@ -561,6 +596,13 @@ def assemble_ledger(
         holds them, :mod:`gcpsig.supervised.lock_in_demotions`); empty where the gate demoted
         none. Each is an entry. ``None`` is the caller's statement that it has no record of them,
         which :data:`UNREAD_BATTERY_DEMOTIONS` then lists as unread.
+    battery_left_out
+        The primary battery tests the battery's archive run left out, by section, each with the
+        reason its record states (§6.9.1-§6.9.4's ``demoted``, §6.9.9's): K's demotion, a failed
+        auxiliary dataset (§10), §6.9.9 "not evaluable" (amendment 2026-12-06, first entry), or
+        more than one. Each is an entry, carrying the reason as given; one ``battery_demotions``
+        also names is one entry with both. ``None`` where no battery record was read: no run left
+        anything out.
     reported
         The lock-in join's reading of the outcome
         (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`). An outcome it reports as
@@ -579,8 +621,8 @@ def assemble_ledger(
     -------
     MultipleComparisonLedger
         The eleven document entries in :data:`LEDGER_ITEMS` order, then the demoted outcomes in
-        §7.4's order, then the demoted battery tests in section order, and the sources the count
-        does not hold.
+        §7.4's order, then the demoted or left-out battery tests in section order, and the sources
+        the count does not hold.
 
     References
     ----------
@@ -590,12 +632,14 @@ def assemble_ledger(
     Raises
     ------
     TypeError
-        If a supplementary's result is not its producer's type: an argument given another's
-        result would be read under the wrong bullet.
+        If a supplementary's result is not its producer's type, or §6.9.5's results are not
+        :class:`~gcpsig.alternatives.day_of_week.DayOfWeekResult` by scheme: an argument given
+        another's result would be read under the wrong bullet.
     ValueError
-        If ``battery_demotions`` names a section that is not a primary battery test, or a test
-        with no gate key; or ``attributed`` was not read from ``reported`` (its base is another
-        outcome, or another standing).
+        If ``battery_demotions`` or ``battery_left_out`` names a section that is not a primary
+        battery test, or a test with no gate key or an empty reason; §6.9.5's results are not
+        both schemes', each under its own name; or ``attributed`` was not read from ``reported``
+        (its base is another outcome, or another standing).
     """
     supplementaries: dict[str, Supplementary | None] = {
         "lagged_correlation": lagged_correlation,
@@ -616,6 +660,18 @@ def assemble_ledger(
             "lagged_correlation_period: expected LaggedPeriodResult, got "
             f"{type(lagged_correlation_period).__name__}"
         )
+    if day_of_week is not None:
+        if not isinstance(day_of_week, Mapping) or not all(
+            isinstance(v, DayOfWeekResult) for v in day_of_week.values()
+        ):
+            raise TypeError(f"day_of_week: expected DayOfWeekResult by scheme, got {day_of_week!r}")
+        if set(day_of_week) != set(DAY_OF_WEEK_SCHEMES) or any(
+            result.scheme != scheme for scheme, result in day_of_week.items()
+        ):
+            raise ValueError(
+                f"day_of_week: §6.9.5 has both schemes {DAY_OF_WEEK_SCHEMES} reported, each "
+                f"under its own name; got {sorted((k, v.scheme) for k, v in day_of_week.items())}"
+            )
     values = Phase5LedgerValues.from_result(phase5) if isinstance(phase5, Phase5Result) else phase5
     entries: list[LedgerEntry] = []
     for item in LEDGER_ITEMS:
@@ -631,13 +687,21 @@ def assemble_ledger(
                 if day_of_week is None
                 else _reported(
                     item,
-                    (
-                        _stat(
-                            "weekday/weekend contrast (MMD² difference)",
-                            day_of_week.weekday_weekend_difference,
-                        ),
-                        _stat("weekday MMD²", day_of_week.weekday_mmd_squared),
-                        _stat("weekend MMD²", day_of_week.weekend_mmd_squared),
+                    tuple(
+                        stat
+                        for scheme in DAY_OF_WEEK_SCHEMES
+                        for stat in (
+                            _stat(
+                                f"{scheme}: weekday/weekend contrast (MMD² difference)",
+                                day_of_week[scheme].weekday_weekend_difference,
+                            ),
+                            _stat(
+                                f"{scheme}: weekday MMD²", day_of_week[scheme].weekday_mmd_squared
+                            ),
+                            _stat(
+                                f"{scheme}: weekend MMD²", day_of_week[scheme].weekend_mmd_squared
+                            ),
+                        )
                     ),
                     no_p_value=NO_P_EXPLORATORY_BATTERY,
                 )
@@ -739,25 +803,39 @@ def assemble_ledger(
             )
         )
 
-    if battery_demotions is not None:
-        strangers = sorted(set(battery_demotions) - set(BATTERY_PRIMARY_TESTS))
-        if strangers:
-            raise ValueError(f"{strangers} are not primary battery tests {BATTERY_PRIMARY_TESTS}")
+    gate_tests = {} if battery_demotions is None else dict(battery_demotions)
+    left_out = {} if battery_left_out is None else dict(battery_left_out)
+    strangers = sorted((set(gate_tests) | set(left_out)) - set(BATTERY_PRIMARY_TESTS))
+    if strangers:
+        raise ValueError(f"{strangers} are not primary battery tests {BATTERY_PRIMARY_TESTS}")
+    for section in BATTERY_PRIMARY_TESTS:
+        keys = tuple(gate_tests.get(section, ()))
+        if section in gate_tests and not keys:
+            raise ValueError(f"{section} is demoted by no gate key")
+        reason = left_out.get(section)
+        if not keys and reason is None:
+            continue
         # §10: a test short of its §9.4 power target, or §6.9.3 with κ below 0.6 after its recode,
         # "is demoted to exploratory: reported descriptively", so it is an entry, naming the gate's
-        # keys as a demoted outcome's entry names its controls (§12.1, sixth entry).
-        entries.extend(
+        # keys as a demoted outcome's entry names its controls (§12.1, sixth entry). One the
+        # battery's run left out (a failed dataset; §6.9.9 not evaluable) enters in the same form
+        # with the reason its record states (the owner's decision of 2026-12-06).
+        entries.append(
             LedgerEntry(
                 key=f"test_{section.removeprefix('§')}",
                 section="10",
-                label=f"{section}, a primary battery test demoted to exploratory at lock-in",
+                label=(
+                    f"{section}, a primary battery test demoted to exploratory at lock-in"
+                    if keys
+                    else f"{section}, a primary battery test the battery's run left out, as a "
+                    "demoted test is"
+                ),
                 category=Category.BATTERY_TEST_DEMOTION,
                 state=EntryState.REPORTED,
-                no_p_value=NO_P_DEMOTED_TEST,
-                demoted_by=tuple(battery_demotions[section]),
+                no_p_value=NO_P_DEMOTED_TEST if keys else NO_P_LEFT_OUT_TEST,
+                demoted_by=keys,
+                reasons=() if reason is None else (reason,),
             )
-            for section in BATTERY_PRIMARY_TESTS
-            if section in battery_demotions
         )
 
     unread = [] if battery_demotions is not None else [UNREAD_BATTERY_DEMOTIONS]

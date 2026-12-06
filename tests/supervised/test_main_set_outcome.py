@@ -79,7 +79,14 @@ from gcpsig.network.phase5_run import INTERVAL_P
 from gcpsig.registered import RegisteredValues, load_registered
 from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.combination import Verdict, Zone, zone_of
-from gcpsig.supervised.ledger import UNREAD_UNDETERMINED_STANDING, EntryState, assemble_ledger
+from gcpsig.supervised.ledger import (
+    NO_P_DEMOTED_TEST,
+    NO_P_EXPLORATORY_BATTERY,
+    NO_P_LEFT_OUT_TEST,
+    UNREAD_UNDETERMINED_STANDING,
+    EntryState,
+    assemble_ledger,
+)
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.lock_in_demotions import (
     BATTERY_PRIMARY_TESTS,
@@ -3418,16 +3425,19 @@ class TestThePhase4Arms:
         ``battery_test_demotions`` (the same brief), then to 5, when an attributed outcome's
         standing (fork B) added ``battery_attribution.attributed_standing`` and removed
         ``outcome_standing_not_read``, then to 6, when the phases the gate demoted at K added
-        ``phase_demotions`` (K's demotions file, form 3). Oracle: the decision's number, read from
-        the file the driver writes, beside the keys that changed. A pin by design: moving the
-        version is a decision of its own, and this names the one that set it."""
+        ``phase_demotions`` (K's demotions file, form 3), then to 7, when each ledger entry gained
+        ``reasons`` (a primary test the battery's run left out, the owner's decision of 2026-12-06).
+        Oracle: the decision's number, read from the file the driver writes, beside the keys that
+        changed. A pin by design: moving the version is a decision of its own, and this names the
+        one that set it."""
         _phase4_arms(world, "out_of_bound_excluded")
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 6
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 7
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
+        assert all("reasons" in e for e in written["ledger"]["entries"])
         assert {"refused", "phase4_rows", "phase4_rules"} <= set(written["arms"])
         assert isinstance(written["arms"]["not_run"]["phase4"], dict)
 
@@ -4265,8 +4275,9 @@ class TestTheBatteryAttribution:
         self, world: World, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Outcome 2 holds no rejection (§7.7's scope). The record given is still one of the
-        runs: read, audited and named among the inputs; the ledger states that its §6.9.5 and
-        §6.9.6 are carried there and not read. Mirror: the same record made synthetic is refused."""
+        runs: read, audited and named among the inputs, and the ledger reads its §6.9.5 and §6.9.6
+        (``TestTheBatteryRecordsLedgerEntries``). Mirror: the same record made synthetic is
+        refused."""
         _battery(world, monkeypatch)
         report = mso.compose_outcome_report(world.inputs())
         assert report["outcome"]["outcome"] == BaseOutcome.FULL_NULL.value
@@ -4282,7 +4293,7 @@ class TestTheBatteryAttribution:
         )
         by_key = {e["key"]: e for e in report["ledger"]["entries"]}
         for key in ("day_of_week", "spectral_band"):
-            assert by_key[key]["why_not_run"] == mso.NOT_READ_BATTERY_LEDGER
+            assert by_key[key]["state"] == EntryState.REPORTED.value
         world.edit("battery", lambda d: d.update(synthetic_stand_in=True))
         with pytest.raises(mso.OutcomeInputError):
             mso.compose_outcome_report(world.inputs())
@@ -4789,6 +4800,33 @@ _BATTERY_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_phase3_record_named_by_no_sha": lambda d: d["phase3_record"].update(sha256="x" * 64),
     "the_mask_demoted_with_no_reason": lambda d: d["mask_family"].update(demoted=None),
     "the_mask_verdict_not_a_family": lambda d: d["mask_family"].update(verdict="maybe"),
+    # §6.9.5's and §6.9.6's entries, which §12.1's ledger reads (the owner's decision, 2026-12-06).
+    "an_exploratory_section_missing": lambda d: d["exploratory"].pop("§6.9.6"),
+    "an_exploratory_section_the_run_does_not_write": lambda d: d["exploratory"].update(
+        {"§6.9.7": {"reading": br.EXPLORATORY_READING, "refused": "not built"}}
+    ),
+    "an_exploratory_section_read_elsewhere": lambda d: d["exploratory"]["§6.9.5"].update(
+        reading="Test A's period tiles"
+    ),
+    "a_section_refused_beside_its_result": lambda d: d["exploratory"]["§6.9.6"].update(
+        refused="no events"
+    ),
+    "a_section_refused_with_no_reason": lambda d: d["exploratory"].update(
+        {"§6.9.5": {"reading": br.EXPLORATORY_READING, "refused": " "}}
+    ),
+    "a_section_with_neither_result_nor_reason": lambda d: d["exploratory"]["§6.9.6"].pop("result"),
+    "a_day_of_week_scheme_missing": lambda d: d["exploratory"]["§6.9.5"]["schemes"].pop(
+        "seven_way"
+    ),
+    "a_scheme_read_under_another_name": lambda d: d["exploratory"]["§6.9.5"]["schemes"][
+        "seven_way"
+    ].update(scheme="weekday_weekend"),
+    "a_contrast_not_a_number": lambda d: d["exploratory"]["§6.9.5"]["schemes"][
+        "weekday_weekend"
+    ].update(weekday_weekend_difference="0.5"),
+    "a_band_share_not_a_number": lambda d: d["exploratory"]["§6.9.6"]["result"]["bands"][0].update(
+        share_difference=True
+    ),
 }
 
 
@@ -5018,6 +5056,149 @@ class TestKsBatteryTestDemotions:
         with pytest.raises(mso.OutcomeInputError) as refused:
             mso.compose_outcome_report(world.inputs(gate=gate))
         assert refused.value.source == "lock_in"
+
+
+#: §10's reasons the record writes for a failed dataset (``aux.demotions``), typed by hand.
+_RASTER_FAILED = "§10: the GPW population raster fails its sha256 (§11)"
+_EGGHOSTS_FAILED = "§10: the locked egg-host file fails its sha256 (§11)"
+_K = "§9.4: not among K's surviving tests (registered.yaml battery)"
+
+
+class TestTheBatteryRecordsLedgerEntries:
+    """What §12.1's ledger reads from the battery's archive record (the owner's decision of
+    2026-12-06). A primary test the run left out enters as a demoted test does, with the reason its
+    record states and no statistic, in all three cases: K demoted it, §6.9.9 reads "not evaluable"
+    (amendment 2026-12-06, first entry), its auxiliary dataset failed (§10). §6.9.5 enters under
+    both its schemes, each scheme's weekday/weekend contrast and its two MMD² values; §6.9.6 each
+    band's share difference; neither with a p. Oracles: the records built by hand
+    (``recs.battery_exploratory``'s numbers, typed in :data:`recs.BATTERY_DAY_OF_WEEK` and
+    :data:`recs.BATTERY_BAND_SHARES`; the reasons typed above), read through
+    ``compose_outcome_report`` and ``scripts/study1_outcome.py``'s main."""
+
+    @staticmethod
+    def _ledgers(world: World) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The ledger as the composer returns it and as the driver writes it."""
+        composed = mso.compose_outcome_report(world.inputs())["ledger"]
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())["ledger"]
+        return composed, written
+
+    def test_section_6_9_5_under_both_schemes_and_6_9_6_are_read(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mirror: with no record both are not run (``TestComposeOutcomeReport``)."""
+        _battery(world, monkeypatch)
+        for ledger in self._ledgers(world):
+            by_key = {e["key"]: e for e in ledger["entries"]}
+            for key in ("day_of_week", "spectral_band"):
+                entry = by_key[key]
+                assert (entry["state"], entry["p_value"]) == ("reported", None)
+                assert entry["no_p_value"] == NO_P_EXPLORATORY_BATTERY
+            days = {s["name"]: s["value"] for s in by_key["day_of_week"]["statistics"]}
+            assert days == {
+                "weekday_weekend: weekday/weekend contrast (MMD² difference)": 0.5,
+                "weekday_weekend: weekday MMD²": 0.75,
+                "weekday_weekend: weekend MMD²": 0.25,
+                "seven_way: weekday/weekend contrast (MMD² difference)": -0.125,
+                "seven_way: weekday MMD²": 0.375,
+                "seven_way: weekend MMD²": 0.5,
+            }
+            bands = {s["name"]: s["value"] for s in by_key["spectral_band"]["statistics"]}
+            assert bands == {
+                "low band share difference": 0.0625,
+                "mid band share difference": -0.1875,
+                "high band share difference": 0.125,
+            }
+
+    @pytest.mark.parametrize(
+        ("refused", "key", "other"),
+        [
+            ("day_of_week_refused", "day_of_week", "spectral_band"),
+            ("spectral_band_refused", "spectral_band", "day_of_week"),
+        ],
+    )
+    def test_a_section_the_run_refused_is_not_run_with_its_reason(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, refused: str, key: str, other: str
+    ) -> None:
+        """The run writes a section its function refuses with the reason and no result
+        (``battery_run.exploratory_entries``); the entry is not run, saying so. Mirror: the
+        other section, which the run read, is reported."""
+        why = "no headline event has a window"
+        _battery(world, monkeypatch, exploratory=recs.battery_exploratory(**{refused: why}))
+        for ledger in self._ledgers(world):
+            by_key = {e["key"]: e for e in ledger["entries"]}
+            assert by_key[key]["state"] == EntryState.NOT_RUN.value
+            assert by_key[key]["why_not_run"] == (
+                "Not run: the battery's archive run refused it: no headline event has a window"
+            )
+            assert by_key[other]["state"] == EntryState.REPORTED.value
+
+    @pytest.mark.parametrize(
+        ("surviving", "record", "rows"),
+        [
+            pytest.param(
+                _K_SURVIVING,
+                {},
+                {"§6.9.2": (True, [_K]), "§6.9.9": (True, [_K])},
+                id="k-demoted",
+            ),
+            pytest.param(
+                (*_K_SURVIVING, "§6.9.9"),
+                {"mask": None},
+                {"§6.9.2": (True, [_K]), "§6.9.9": (False, [br.UNDEFINED_READING])},
+                id="not-evaluable",
+            ),
+            pytest.param(
+                BATTERY_PRIMARY_TESTS,
+                {"auxiliary_failures": {"raster": "fails its sha256"}},
+                {"§6.9.2": (False, [_RASTER_FAILED])},
+                id="failed-dataset",
+            ),
+            pytest.param(
+                BATTERY_PRIMARY_TESTS,
+                {"auxiliary_failures": {"egghosts": "fails its sha256"}},
+                {s: (False, [_EGGHOSTS_FAILED]) for s in ("§6.9.1", "§6.9.2", "§6.9.9")},
+                id="failed-dataset-three-readers",
+            ),
+            pytest.param(
+                _K_SURVIVING,
+                {"auxiliary_failures": {"raster": "fails its sha256"}},
+                {"§6.9.2": (True, [f"{_K}; {_RASTER_FAILED}"]), "§6.9.9": (True, [_K])},
+                id="k-and-a-failed-dataset",
+            ),
+            pytest.param(BATTERY_PRIMARY_TESTS, {}, {}, id="none-left-out"),
+        ],
+    )
+    def test_a_test_the_run_left_out_is_an_entry_with_the_record_s_reason(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        surviving: tuple[str, ...],
+        record: dict[str, Any],
+        rows: dict[str, tuple[bool, list[str]]],
+    ) -> None:
+        """Each primary test the record leaves without a verdict is one entry, in section order
+        after the document's eleven: the gate's keys where K demoted it (``True``), none where the
+        run alone left it out, and the record's reason as it states it. Mirror:
+        ``none-left-out``."""
+        _k(world, surviving_tests=surviving)
+        _battery(world, monkeypatch, **record)
+        keys = {s: v["demoted_by"] for s, v in _DEFAULT_K_TESTS.items()}
+        for ledger in self._ledgers(world):
+            entries = [e for e in ledger["entries"] if e["key"].startswith("test_")]
+            assert [e["key"] for e in entries] == [f"test_{s.removeprefix('§')}" for s in rows]
+            for entry, (section, (by_k, reasons)) in zip(entries, rows.items(), strict=True):
+                assert entry["category"] == "a primary battery test §10 demotes to exploratory"
+                assert (entry["state"], entry["p_value"], entry["statistics"]) == (
+                    "reported",
+                    None,
+                    [],
+                )
+                assert entry["demoted_by"] == (keys[section] if by_k else [])
+                assert entry["reasons"] == reasons
+                assert entry["no_p_value"] == (NO_P_DEMOTED_TEST if by_k else NO_P_LEFT_OUT_TEST)
+            assert ledger["total_entry_count"] == 11 + len(rows)
+            assert ledger["count_is_complete"] is True
 
 
 class TestKsPhaseDemotions:
