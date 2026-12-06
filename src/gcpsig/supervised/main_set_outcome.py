@@ -108,9 +108,11 @@ What it does not do
 -------------------
 It recomputes no statistic: every number is the record's, and the rules it re-applies, §7.6's and
 §7.7's, it applies to the records' own numbers, §7.7's through
-:func:`gcpsig.alternatives.attribution.attribute`. It gives no §10 standing to an outcome §7.7's
-rules 1 to 3 attribute (:data:`ATTRIBUTED_STANDING_NOT_READ`), and it does not read the battery
-record's §6.9.5 and §6.9.6 into the ledger (:data:`NOT_READ_BATTERY_LEDGER`). §7.8's
+:func:`gcpsig.alternatives.attribution.attribute`. An outcome §7.7's rules 1 to 3 attribute takes
+the lock-in gate's standing for its own number joined with its base outcome's demotions, read from
+K's demotions file (:func:`gcpsig.supervised.outcome.attributed_standing`; the owner's decision of
+2026-12-06, fork B). It does not read the battery record's §6.9.5 and §6.9.6 into the ledger
+(:data:`NOT_READ_BATTERY_LEDGER`). §7.8's
 supplementaries are not run here: their record is a run of its own, and C2 and B1 need codings that
 do not exist.
 
@@ -121,6 +123,8 @@ References
   §7.7 (the attribution rules, "Underpowered coordinates", "Calibration and fallback"), §7.8 (A6,
   C2, the supplementaries), §6.8.6 ("Reporting. Per axis"), §8 (the arms' table), §10, §11, §12.1,
   the Lock-in clause.
+- ``docs/preregistration_design_notes.md`` 2026-12-06 (second entry: forks A and B of §7.7's
+  attribution).
 - ``docs/amendments.md`` 2026-09-18 (both entries: §7.6's reporting), 2026-11-06 (Outcome 11's
   rate), 2026-11-13 (third entry: R, K and the verdicts' tie), 2026-11-19 (third entry: the
   table of 24), 2026-11-28 (first entry: the RBF cells' disclosure; third: Outcome 13's reading;
@@ -224,13 +228,16 @@ from gcpsig.supervised.lock_in_demotions import (
     battery_demotions_problem,
 )
 from gcpsig.supervised.outcome import (
+    ATTRIBUTED_STANDING_RULE,
     BaseOutcome,
     GenuinenessGate,
+    LockInDemotions,
     OutcomeInputs,
     Phase5Reading,
     Phase5Resolution,
     ReportedOutcome,
     assemble_reported_outcome,
+    attributed_standing,
     read_phase5,
 )
 from gcpsig.supervised.period_rule import N_SHADOWS
@@ -265,10 +272,13 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: ``headline_statistic`` added) while it stayed at 1. 3 since the same day: §7.7's attribution
 #: added (``battery_attribution``; ``inputs.battery`` where a battery record is given). 4 since
 #: the same day: the primary battery tests the lock-in gate demoted at K, read from K's demotions
-#: file, added (``battery_test_demotions``), each also a §12.1 ledger entry. Nothing reads the
+#: file, added (``battery_test_demotions``), each also a §12.1 ledger entry. 5 since the same day:
+#: an outcome §7.7's rules 1 to 3 attribute is given its standing (fork B, the owner's decision of
+#: 2026-12-06): ``battery_attribution.attributed_standing`` added, its ``outcome_standing`` set for
+#: rules 1 to 4, and ``outcome_standing_not_read`` removed. Nothing reads the
 #: report's version: the report is the run's last output, written once and read back whole
 #: (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 4
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 5
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -2248,13 +2258,6 @@ NOT_APPLICABLE_BATTERY: Final[str] = (
     "refusal, Outcome 7 by the triggered gate, or an outcome with no rejection), so the battery "
     "attributes nothing to it."
 )
-#: Why the report gives no §10 standing to an outcome rules 1 to 3 attribute (Outcome 10, 9 or 7).
-ATTRIBUTED_STANDING_NOT_READ: Final[str] = (
-    "Not read: §10 states the standing of an outcome the lock-in gate demotes, and the gate holds "
-    "Outcomes 7, 9 and 10 unreachable while no battery verdict reaches it. No clause says how an "
-    "outcome the battery attributes is read against the gate, or against a demotion of the base "
-    "outcome it modifies. The base outcome's standing is stated in the report's outcome."
-)
 
 
 @dataclass(frozen=True)
@@ -2594,6 +2597,7 @@ def battery_attribution_report(
     reported: ReportedOutcome,
     battery: BatteryRecordReading | None,
     registered: RegisteredValues,
+    lock_in: LockInDemotions,
 ) -> dict[str, Any]:
     """Return §7.7's mechanism attribution as the report states it, with what it was read from.
 
@@ -2613,8 +2617,13 @@ def battery_attribution_report(
     :data:`NOT_APPLICABLE_BATTERY`. Neither guesses a verdict.
 
     The base outcome's §10 standing is the report's outcome's. Rule 4 retains the base outcome, so
-    its standing is stated; an outcome rules 1 to 3 attribute is given none
-    (:data:`ATTRIBUTED_STANDING_NOT_READ`).
+    its standing is the outcome's standing. An outcome rules 1 to 3 attribute (10, 9 or 7) takes
+    the lock-in gate's standing for its own number, read from ``lock_in`` (K's demotions file) as
+    the base outcome's is, joined with every demotion of the base outcome
+    (:func:`gcpsig.supervised.outcome.attributed_standing`, the owner's decision of 2026-12-06,
+    fork B): ``attributed_standing`` states both components and the join, and the join is the
+    outcome's standing. Rule 5, and §6.9.9's own routing of a base Outcome 8, name no outcome and
+    give none.
     """
     base = reported.base
     given = battery is not None
@@ -2638,6 +2647,11 @@ def battery_attribution_report(
     verdicts = battery_verdicts(battery, level)
     attribution: Attribution = attribute(base.outcome, verdicts)
     four = {br.SECTIONS[test]: getattr(verdicts, test).value for test in br.SECTIONS}
+    attributed = (
+        attributed_standing(int(attribution.outcome), reported, lock_in)
+        if attribution.rule in (1, 2, 3) and attribution.outcome is not None
+        else None
+    )
     if base.outcome is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE:
         engaged = {br.MASK_SECTION: verdicts.mask_family.value}
         at_alpha = battery_verdicts(battery, BATTERY_ALPHA)
@@ -2660,9 +2674,24 @@ def battery_attribution_report(
         "engaged": engaged,
         "descriptive": descriptive,
         "attribution": _plain(asdict(attribution)),
-        "outcome_standing": reported.standing.value if attribution.rule == 4 else None,
-        "outcome_standing_not_read": (
-            ATTRIBUTED_STANDING_NOT_READ if attribution.rule in (1, 2, 3) else None
+        "outcome_standing": (
+            reported.standing.value
+            if attribution.rule == 4
+            else None
+            if attributed is None
+            else attributed.standing.value
+        ),
+        "attributed_standing": (
+            None
+            if attributed is None
+            else {
+                "outcome": attributed.outcome,
+                "standing": attributed.standing.value,
+                "demoted_by": list(attributed.demoted_by),
+                "gate": _plain(asdict(attributed.gate)),
+                "base": _plain(asdict(attributed.base)),
+                "rule": ATTRIBUTED_STANDING_RULE,
+            }
         ),
         "entries": {
             "primary": _plain(dict(battery.primary_entries)),
@@ -4188,7 +4217,9 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         },
         "outcome": reported_outcome_report(reported),
         # §7.7: the battery's overlay on a base Outcome 1, 4, 6, 8 or 12, or why it is not applied.
-        "battery_attribution": battery_attribution_report(reported, battery, inputs.registered),
+        "battery_attribution": battery_attribution_report(
+            reported, battery, inputs.registered, inputs.lock_in
+        ),
         # §10: the primary battery tests the lock-in gate demoted at K, naming its keys.
         "battery_test_demotions": battery_test_demotions_report(inputs.lock_in),
         "outcome_13_reading": outcome_13,

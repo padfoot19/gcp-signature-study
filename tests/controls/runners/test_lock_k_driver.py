@@ -478,6 +478,11 @@ class TestTheGatesDemotions:
         assert dict(read.demoted_by) == gate.demoted_by
         assert dict(read.demoted_tests) == gate.demoted_tests == {}
         assert read.lock_record_sha256 == hashlib.sha256(record.read_bytes()).hexdigest()
+        # Since 2026-12-06 the file states the gate's standing for 7, 9 and 10, which an outcome
+        # §7.7's rules 1 to 3 attribute takes (fork B): §6.8.4's row names none of them, so each
+        # is reachable; until then each was held with no control named.
+        assert {7, 9, 10} <= set(read.reachable_outcomes)
+        assert set(read.unreachable_outcomes) == set(read.demoted_by) == {1, 4, 6, 12}
 
     def test_a_failed_6_9_9_validation_is_carried_to_the_file(
         self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

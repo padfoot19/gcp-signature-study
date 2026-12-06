@@ -86,7 +86,13 @@ from gcpsig.supervised.supplementary import (
     SubWindowScanResult,
 )
 
-from .test_outcome_lock_in import _EIGHT_AND_THIRTEEN, _inputs, _pattern, _record
+from .test_outcome_lock_in import (
+    _EIGHT_AND_THIRTEEN,
+    _NOT_YET_IMPLEMENTABLE,
+    _inputs,
+    _pattern,
+    _record,
+)
 
 _PREREG = Path(__file__).resolve().parents[2] / "docs" / "pre_registration.md"
 
@@ -817,12 +823,18 @@ class TestTheJoinsDemotions:
         [LockInStanding.CONFIRMATORY, LockInStanding.UNDETERMINED, LockInStanding.NO_NAMED_OUTCOME],
     )
     def test_no_other_standing_adds_an_entry(self, standing: LockInStanding) -> None:
+        """The undetermined case reads Outcome 7 on a record holding it with no control named,
+        as the gate did until 2026-12-06 (``_NOT_YET_IMPLEMENTABLE``); the gate holds none so
+        since, and the default record reads 7 confirmatory."""
         pattern = {
             LockInStanding.CONFIRMATORY: _pattern(1),
             LockInStanding.UNDETERMINED: _pattern(7),
             LockInStanding.NO_NAMED_OUTCOME: replace(_pattern(1), locus=None),
         }[standing]
-        reported = assemble_reported_outcome(pattern, _record())
+        record = _record(
+            unreachable=_NOT_YET_IMPLEMENTABLE if standing is LockInStanding.UNDETERMINED else None
+        )
+        reported = assemble_reported_outcome(pattern, record)
         assert reported.standing is standing
         ledger = assemble_ledger(
             phase5=None,
@@ -976,7 +988,24 @@ class TestTheCountSaysWhenItIsIncomplete:
         assert ledger.unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
 
     def test_an_undetermined_standing_is_unread(self) -> None:
-        reported = assemble_reported_outcome(_pattern(7), _record())
+        """On a record holding Outcome 7 with no control named, as the gate did until 2026-12-06.
+        Mirror: the same pattern on the default record, which reads 7 confirmatory and leaves
+        nothing of its own unread."""
+        confirmed = assemble_reported_outcome(_pattern(7), _record())
+        assert confirmed.standing is LockInStanding.CONFIRMATORY
+        assert UNREAD_UNDETERMINED_STANDING not in (
+            assemble_ledger(
+                phase5=None,
+                day_of_week=None,
+                spectral_band=None,
+                **_NO_SUPPLEMENTARIES,
+                battery_demotions=None,
+                reported=confirmed,
+            ).unread_sources
+        )
+        reported = assemble_reported_outcome(
+            _pattern(7), _record(unreachable=_NOT_YET_IMPLEMENTABLE)
+        )
         ledger = assemble_ledger(
             phase5=None,
             day_of_week=None,
