@@ -23,7 +23,10 @@ M_b triple against its own null (amendment 2026-11-27):
    whose series has zero variance and reports the number left out
    (:func:`gcpsig.network.phase5.phase5_eggs`); a window or tile an arm leaves with fewer than two
    eggs refuses that arm's run, which is listed refused (:class:`Phase5ArmRefusedError`;
-   amendment 2026-12-06, sixth entry).
+   amendment 2026-12-06, sixth entry). In the primary reading such a window or tile is left out of
+   the contrast instead and the number left out reported: an event window takes its event out, a
+   baseline window that baseline, an event left with no baseline leaves under §4.5's rule, and a
+   tile takes its block position out (amendment 2026-12-06, eighth entry).
 
 Nothing here reads a trial before the caller has read the archive; a run on the main set waits on
 lock-in.
@@ -32,7 +35,7 @@ References
 ----------
 - ``docs/pre_registration.md`` §4.5, §5.3, §6.7, §7.1, §7.4, §7.8-D2, §8, §10.
 - ``docs/amendments.md`` 2026-11-25; 2026-11-26 (second entry); 2026-11-27; 2026-11-29 (sixth
-  entry); 2026-12-06 (fourth and sixth entries).
+  entry); 2026-12-06 (fourth, sixth and eighth entries).
 """
 
 from __future__ import annotations
@@ -55,7 +58,7 @@ from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.eventset.matching import MatchedWindow, match_contrast
 from gcpsig.eventset.plan import LOCKED_DURATIONS, PlannedWindow, plan_event_windows
 from gcpsig.mmd.permutation import B_PREREG, require_prereg_permutations
-from gcpsig.network.inputs import CentralWindows, central_windows, period_triples
+from gcpsig.network.inputs import CentralWindows, central_windows, period_tiles
 from gcpsig.network.period import (
     PeriodPhase5Result,
     Phase5Reading,
@@ -66,6 +69,7 @@ from gcpsig.network.phase5 import (
     NULL_DRAWS,
     Phase5Result,
     Phase5WindowLeftShortError,
+    ShortWindows,
     run_phase5,
     zero_variance_eggs,
 )
@@ -156,6 +160,18 @@ class Phase5Arm:
     #: are per window, on :attr:`central`.
     period_tiles_with_eggs_left_out: int = 0
     period_eggs_left_out: int = 0
+    #: The primary reading's windows left with fewer than two Phase-5 eggs, left out of the
+    #: contrast (§6.7, amendment 2026-12-06, eighth entry): the events whose own window was, by
+    #: registry id; the baseline windows, counted; and the events §4.5's rule took out once every
+    #: baseline of theirs was, by id. An arm refuses instead, so an arm's are empty.
+    events_left_out: tuple[int, ...] = ()
+    baseline_windows_left_out: int = 0
+    events_without_baseline: tuple[int, ...] = ()
+    #: The same for the period reading's tiles (:class:`gcpsig.network.inputs.PeriodTiles`): the
+    #: tiles left out, the block positions they took out, and the events whose block kept none.
+    period_tiles_left_out: int = 0
+    period_positions_left_out: int = 0
+    period_blocks_left_out: tuple[int, ...] = ()
 
 
 class Phase5ArmRefusedError(ValueError):
@@ -360,17 +376,20 @@ def read_arm(
 
     Every window and tile is read on its Phase-5 eggs (:func:`gcpsig.network.phase5.phase5_eggs`),
     and the eggs left out are counted. On one of §8's arms, a window or tile left with fewer than
-    two eggs refuses the arm's run (§8, amendment 2026-12-06, sixth entry).
+    two eggs refuses the arm's run (§8, amendment 2026-12-06, sixth entry). On the primary
+    analysis it is left out of the contrast and counted (§6.7, amendment 2026-12-06, eighth
+    entry): the central reading's by :func:`gcpsig.network.phase5.run_phase5`, the period
+    reading's by :func:`gcpsig.network.inputs.period_tiles`.
 
     Raises
     ------
     Phase5ArmRefusedError
         On an arm, at the first window or tile left with fewer than two Phase-5 eggs.
-    gcpsig.network.phase5.Phase5WindowLeftShortError
-        On the primary analysis, at the first such window or tile: the protocol states no rule for
-        it there.
     """
     central: CentralWindows = central_windows(None, prepared.matched, window_of=window_of)
+    # §6.7: the primary reading leaves a window or tile with fewer than two Phase-5 eggs out of
+    # its contrast; §8 refuses an arm's run on one (amendment 2026-12-06, sixth and eighth entries).
+    short: ShortWindows = "leave_out" if arm == "primary" else "refuse"
     try:
         result = run_phase5(
             central.events,
@@ -383,11 +402,10 @@ def read_arm(
             baseline_events=central.baseline_events,
             bootstrap_resamples=config.bootstrap_resamples,
             bootstrap_seed=_run_seed(config, 1),
+            short_windows=short,
         )
-    except Phase5WindowLeftShortError as short:
-        if arm == "primary":
-            raise
-        raise _refusal(arm, "window", short, _whose(central, short)) from short
+    except Phase5WindowLeftShortError as left:
+        raise _refusal(arm, "window", left, _whose(central, left)) from left
     tiles: list[int] = []
 
     def counted(start: datetime, seconds: int) -> Window:
@@ -396,21 +414,19 @@ def read_arm(
         return tile
 
     try:
-        period = period_phase5_test(
-            period_triples(
-                None,
-                prepared.period,
-                null_draws=config.null_draws,
-                exploratory_reason=config.exploratory_reason,
-                window_of=counted,
-            ),
-            n_permutations=config.B,
+        read = period_tiles(
+            None,
+            prepared.period,
+            null_draws=config.null_draws,
             exploratory_reason=config.exploratory_reason,
+            window_of=counted,
+            short_tiles=short,
         )
-    except Phase5WindowLeftShortError as short:
-        if arm == "primary":
-            raise
-        raise _refusal(arm, "tile", short, "the tile") from short
+    except Phase5WindowLeftShortError as left:
+        raise _refusal(arm, "tile", left, "the tile") from left
+    period = period_phase5_test(
+        list(read.triples), n_permutations=config.B, exploratory_reason=config.exploratory_reason
+    )
     reading = phase5_two_rules(
         float(result.joint_headline.p_value),
         float(result.joint_headline.observed),
@@ -432,6 +448,12 @@ def read_arm(
         fell_back=central.fell_back,
         period_tiles_with_eggs_left_out=sum(1 for n in tiles if n),
         period_eggs_left_out=sum(tiles),
+        events_left_out=tuple(central.event_ids[k] for k in result.event_windows_left_out),
+        baseline_windows_left_out=len(result.baseline_windows_left_out),
+        events_without_baseline=tuple(central.event_ids[k] for k in result.events_without_baseline),
+        period_tiles_left_out=read.tiles_left_out,
+        period_positions_left_out=read.positions_left_out,
+        period_blocks_left_out=read.blocks_left_out,
     )
 
 
@@ -495,8 +517,13 @@ def run_phase5_on_archive(
     return Phase5Run(primary=primary, arms=arms, refused_arms=refused, refusals=refusals)
 
 
+def _float_or_none(value: float | None) -> float | None:
+    return None if value is None else float(value)
+
+
 def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
     c, r = arm.central, arm.reading
+    d2 = c.second_moment.result
     return {
         "zone": asdict(arm.zone),
         "reading": {
@@ -522,13 +549,23 @@ def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
                 "event": [int(n) for n in c.event_eggs_left_out],
                 "baseline": [int(n) for n in c.baseline_eggs_left_out],
             },
+            # The windows left with fewer than two Phase-5 eggs, out of the contrast: the events
+            # whose own window was, the baseline windows, and the events §4.5's rule took out once
+            # each of their baselines was (§6.7, amendment 2026-12-06, eighth entry).
+            "windows_left_out": {
+                "event": [int(e) for e in arm.events_left_out],
+                "baseline": int(arm.baseline_windows_left_out),
+                "events_without_baseline": [int(e) for e in arm.events_without_baseline],
+            },
             # §6.7's exploratory D⁽²⁾ and its 1/IPR diagnostic, for §12.1's ledger (the outcome
             # composer's reader; s1-phase5-exploratory-arm). D⁽²⁾ gates nothing.
             "second_moment": {
-                "p": float(c.second_moment.result.p_value),
-                "statistic": float(c.second_moment.result.observed),
-                "event_mean": float(c.second_moment.event_mean),
-                "baseline_mean": float(c.second_moment.baseline_mean),
+                # None where D⁽²⁾ is not run, with the reason (amendment 2026-12-06, eighth entry).
+                "p": None if d2 is None else float(d2.p_value),
+                "statistic": None if d2 is None else float(d2.observed),
+                "event_mean": _float_or_none(c.second_moment.event_mean),
+                "baseline_mean": _float_or_none(c.second_moment.baseline_mean),
+                "not_run": c.second_moment.not_run,
                 # Each window's count of pairs with no D² value, in window order: §6.7 reports
                 # the number left out per window (amendment 2026-12-04, third entry).
                 "event_pairs_left_out": [int(n) for n in c.second_moment.event_pairs_left_out],
@@ -552,6 +589,13 @@ def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
         "period_eggs_left_out": {
             "tiles": arm.period_tiles_with_eggs_left_out,
             "eggs": arm.period_eggs_left_out,
+        },
+        # The period reading's tiles left with fewer than two Phase-5 eggs, the block positions
+        # they took out, and the events whose block kept none (amendment 2026-12-06, eighth entry).
+        "period_tiles_left_out": {
+            "tiles": int(arm.period_tiles_left_out),
+            "positions": int(arm.period_positions_left_out),
+            "blocks": [int(e) for e in arm.period_blocks_left_out],
         },
         "fell_back": list(arm.fell_back),
     }

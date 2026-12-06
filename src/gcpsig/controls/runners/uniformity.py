@@ -722,7 +722,7 @@ def _run_phase5_null_simulations(
             null_draws=None,
         )
         joint_p[sim_index] = float(result.joint_headline.p_value)
-        d2_p[sim_index] = float(result.second_moment.result.p_value)
+        d2_p[sim_index] = float(result.second_moment.ran().p_value)
     return joint_p, d2_p
 
 

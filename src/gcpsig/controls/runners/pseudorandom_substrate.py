@@ -260,7 +260,7 @@ def pseudorandom_replicate(
         p5_central_p=float(phase5.joint_headline.p_value),
         p5_period_p=float(phase5_period.p),
         p5_combined_p=float(p5_decision),
-        p5_d2_p=float(phase5.second_moment.result.p_value),
+        p5_d2_p=float(phase5.second_moment.ran().p_value),
         p5_n_events=len(central5.events),
         p5_n_baselines=len(central5.baselines),
         p5_fell_back=len(central5.fell_back),

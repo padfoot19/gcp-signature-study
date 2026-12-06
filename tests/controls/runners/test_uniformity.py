@@ -30,6 +30,14 @@ from gcpsig.controls.runners.uniformity import (
 from gcpsig.paths.features import subpath_expected_signature
 from gcpsig.supervised.test_a import run_test_a_on_features
 
+
+def _d2(p: float) -> SimpleNamespace:
+    """A stand-in for :class:`gcpsig.network.phase5.SecondMomentTest` that ran, its p ``p``: the
+    runner reads D²'s p through ``ran()`` (amendment 2026-12-06, eighth entry)."""
+    result = SimpleNamespace(p_value=p)
+    return SimpleNamespace(result=result, ran=lambda: result)
+
+
 # ---------------------------------------------------------------------------
 # K-S verdict on constructed p-value vectors
 # ---------------------------------------------------------------------------
@@ -358,9 +366,7 @@ class TestThePhase5ArmReadsTheJointHeadline:
                 joint_robustness=SimpleNamespace(p_value=0.5),
                 # D⁽²⁾ has a stream of its own, reversed, so reading it from the robustness
                 # joint (a constant) fails (vacuity lens V7, mutant P9).
-                second_moment=SimpleNamespace(
-                    result=SimpleNamespace(p_value=float(self._UNIFORM[39 - i]))
-                ),
+                second_moment=_d2(float(self._UNIFORM[39 - i])),
             )
 
         monkeypatch.setattr(uniformity_module, "run_phase5", phase5)
@@ -625,7 +631,7 @@ class TestControlIdHash:
         )
         p5 = SimpleNamespace(
             joint_headline=SimpleNamespace(p_value=0.5),
-            second_moment=SimpleNamespace(result=SimpleNamespace(p_value=0.5)),
+            second_moment=_d2(0.5),
         )
         monkeypatch.setattr(uniformity_module, "run_phase5", lambda *a, **k: p5)
         kw: dict[str, Any] = {
@@ -848,7 +854,7 @@ class TestTheTestAArmRunsSection61sFeature:
 
         p5 = SimpleNamespace(
             joint_headline=SimpleNamespace(p_value=0.5),
-            second_moment=SimpleNamespace(result=SimpleNamespace(p_value=0.5)),
+            second_moment=_d2(0.5),
         )
 
         def phase5(*args: Any, **kwargs: Any) -> Any:

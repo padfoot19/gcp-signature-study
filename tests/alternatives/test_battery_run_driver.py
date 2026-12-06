@@ -578,10 +578,13 @@ def test_section_6_9_9_is_the_mask_family_test_on_phase5_s_carrying_reading(
         window_of=window_of,
         family_of=eh.family_of(world["periods"]),
     )
-    result = mf.run_mask_family_test(excesses, seed=_seed(6_959), exploratory_reason=REASON)
+    result = mf.run_mask_family_test(excesses.blocks, seed=_seed(6_959), exploratory_reason=REASON)
     doc = e2e["docs"][carrier]
     entry = doc["mask_family"]
     assert entry["undefined"] is None and entry["demoted"] is None
+    # Every egg of the pseudo-archive varies in every window: no pair is left out (amendment
+    # 2026-12-06, eighth entry), and the entry says so.
+    assert entry["pairs_left_out"] == excesses.pairs_left_out == 0
     assert entry["verdict"] == result.verdict.value
     assert (entry["sign_tier"], entry["p"]) == (result.sign_tier, result.p_value)
     assert entry["result"] == _as_json({**asdict(result), "verdict": result.verdict.value})
@@ -730,7 +733,7 @@ class TestTheRecord:
             }
             assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
             assert set(doc["not_run"]) == {"§6.9.7", "§6.9.8"}
-            assert (doc["schema_version"], doc["control_id"]) == (2, br.CONTROL_ID)
+            assert (doc["schema_version"], doc["control_id"]) == (3, br.CONTROL_ID)
 
 
 # --------------------------------------------------------------------- guards before reading

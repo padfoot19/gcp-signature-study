@@ -365,7 +365,7 @@ def read_set(
         record["phase5_p"] = float(headline.p_value)
     if mask:
         result = mf.run_mask_family_test(
-            mf.central_excesses(central, family_lookup(events)),
+            mf.central_excesses(central, family_lookup(events)).blocks,
             seed=_seq(replicate, _DRAW_MASK),
             n_permutations=n_permutations,
             exploratory_reason=exploratory_reason,

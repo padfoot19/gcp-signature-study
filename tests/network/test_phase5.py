@@ -111,7 +111,7 @@ class TestStructure:
         pv = result.primary_p_values
         assert set(pv) == {"offdiagonal_mean", "spectral_radius", "participation_ratio", "joint"}
         assert pv["joint"] > 0.05, f"null-vs-null joint rejected: {pv}"
-        assert result.second_moment.result.p_value > 0.05
+        assert result.second_moment.ran().p_value > 0.05
         # Per-summary tests expose both kernels and the directional means.
         for summary in (
             result.offdiagonal_mean,
@@ -149,7 +149,7 @@ class TestStructure:
         # "Ignored" is a claim about TWO runs. Echoing the value and listing the key set
         # is true of an implementation that uses `depth` for anything at all.
         assert at_four.primary_p_values == at_six.primary_p_values
-        assert at_four.second_moment.result.p_value == at_six.second_moment.result.p_value
+        assert at_four.second_moment.ran().p_value == at_six.second_moment.ran().p_value
 
     def test_determinism_under_seed(self) -> None:
         events = _windows(BinomialNullGenerator(), 4, seed0=10, n_seconds=120)
@@ -157,7 +157,7 @@ class TestStructure:
         a = run_phase5(events, baselines, B=200, seed=7, exploratory_reason=_SUB_FLOOR)
         b = run_phase5(events, baselines, B=200, seed=7, exploratory_reason=_SUB_FLOOR)
         assert a.primary_p_values == b.primary_p_values
-        assert a.second_moment.result.p_value == b.second_moment.result.p_value
+        assert a.second_moment.ran().p_value == b.second_moment.ran().p_value
 
     def test_too_few_windows_rejected(self) -> None:
         one = _windows(BinomialNullGenerator(), 1, seed0=10, n_seconds=120)
@@ -259,7 +259,7 @@ class TestDiscriminationBattery:
             events, _baseline_windows(), B=_B, seed=42, exploratory_reason=_SUB_FLOOR_BATTERY
         )
         assert result.joint_headline.p_value > _ALPHA  # primary verdict does not reject
-        assert result.second_moment.result.p_value > _ALPHA  # D⁽²⁾ blind to (iii)
+        assert result.second_moment.ran().p_value > _ALPHA  # D⁽²⁾ blind to (iii)
 
     def test_shared_volatility_null_correlation_but_second_moment_rejects(self) -> None:
         # (iv): shared volatility -> no inter-egg CORRELATION (off-diagonal null)
@@ -274,7 +274,7 @@ class TestDiscriminationBattery:
             events, _baseline_windows(), B=_B, seed=42, exploratory_reason=_SUB_FLOOR_BATTERY
         )
         assert result.offdiagonal_mean.headline.p_value > _ALPHA  # no inter-egg correlation
-        assert result.second_moment.result.p_value < _ALPHA  # D⁽²⁾ detects the variance coupling
+        assert result.second_moment.ran().p_value < _ALPHA  # D⁽²⁾ detects the variance coupling
 
     def test_null_control_does_not_reject(self) -> None:
         # Null vs null (the pseudorandom / shuffled-event control essence):
@@ -284,7 +284,7 @@ class TestDiscriminationBattery:
             events, _baseline_windows(), B=_B, seed=42, exploratory_reason=_SUB_FLOOR_BATTERY
         )
         assert result.joint_headline.p_value > _ALPHA
-        assert result.second_moment.result.p_value > _ALPHA
+        assert result.second_moment.ran().p_value > _ALPHA
 
 
 def _standardised_triples(
@@ -625,7 +625,7 @@ class TestCoverageDisclosure:
         events = self._gapped(10, seed0=10, n_eggs=20, coverage=1.0)
         baselines = self._gapped(10, seed0=900, n_eggs=20, coverage=0.85)
         result = run_phase5(events, baselines, B=200, seed=4, exploratory_reason=_SUB_FLOOR)
-        assert result.second_moment.result.p_value > 0.05
+        assert result.second_moment.ran().p_value > 0.05
 
     def test_d2_is_byte_identical_at_full_coverage(self) -> None:
         """The restriction selects every second when nothing is missing.
@@ -1052,7 +1052,7 @@ class TestChildSeedWiring:
         ev_d2 = np.array([[_second_moment_offdiag(w)] for w in events])
         bl_d2 = np.array([[_second_moment_offdiag(w)] for w in baselines])
         assert (
-            result.second_moment.result.p_value
+            result.second_moment.ran().p_value
             == permutation_test(ev_d2, bl_d2, linear_mmd_squared, self.B, seed=seeds[4]).p_value
         )
 

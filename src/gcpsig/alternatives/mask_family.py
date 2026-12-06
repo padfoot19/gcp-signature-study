@@ -6,7 +6,9 @@ attributed by (§7.7's scope paragraph):
 - **A pair's excess.** A pair of eggs is read where both are active in the event's windows and in
   its baselines. Its excess is its mean squared M_b off-diagonal over the event's windows minus
   its mean over the event's baselines (:func:`block_excess`). A standing difference between device
-  families, of hardware, era or siting, cancels in it.
+  families, of hardware, era or siting, cancels in it. An egg §6.7 leaves out of a window's M_b
+  for zero variance is not active in that window, and the pairs so left out are counted
+  (:func:`pair_window`, :class:`PairExcesses`; amendment 2026-12-06, eighth entry).
 - **The classes.** A block's family labels are its eggs' families at the event's windows (§6.9.1's
   map). **Deterministic** pairs have both eggs PEAR or Orion, of the same family or across them;
   **any-Mindsong** pairs at least one Mindsong egg and the other PEAR, Orion or Mindsong. A pair
@@ -33,7 +35,8 @@ it is read, so the period reading's ~140,000 tiles are never held at once.
 References
 ----------
 - ``docs/pre_registration.md`` §6.9.9, §6.9.1 (the family map), §7.7 (scope paragraph).
-- ``docs/amendments.md`` 2026-07-08; 2026-09-27; 2026-11-20 (second entry); 2026-12-03.
+- ``docs/amendments.md`` 2026-07-08; 2026-09-27; 2026-11-20 (second entry); 2026-12-03;
+  2026-12-06 (eighth entry: a zero-variance egg is not active in that window).
 - Good, P. (2005), *Permutation, Parametric and Bootstrap Tests of Hypotheses*, 3rd ed.,
   Springer — the permutation of labels within strata and the (b + 1)/(B + 1) p-value.
 """
@@ -52,6 +55,7 @@ import numpy.typing as npt
 from gcpsig.alternatives.attribution import MaskFamily
 from gcpsig.mmd.permutation import B_PREREG, require_prereg_permutations
 from gcpsig.network.inputs import CentralWindows
+from gcpsig.network.phase5 import window_without, zero_variance_eggs
 from gcpsig.network.statistics import correlation_matrix
 from gcpsig.paths.transforms import z_score
 from gcpsig.paths.window import Window
@@ -104,6 +108,9 @@ class PairWindow:
     #: The eggs' Pearson correlation matrix over the window, in ``eggs``' order (§6.7's M_b).
     corr: F64
     families: tuple[str, ...]
+    #: The pairs this statistic reads (:func:`pair_class`) that the window left out, one of their
+    #: eggs having zero variance over it (amendment 2026-12-06, eighth entry; :func:`pair_window`).
+    pairs_left_out: int = 0
 
     def __post_init__(self) -> None:
         """Refuse a matrix that is not the eggs' square, or families not one per egg."""
@@ -401,47 +408,82 @@ def run_mask_family_test(
 # ---------------------------------------------------------------------------
 
 
-def pair_window(window: Window, family_of: FamilyOf) -> PairWindow | None:
-    """Return a window's M_b with its eggs' families, or ``None`` where it holds fewer than two.
+def pair_window(window: Window, family_of: FamilyOf) -> PairWindow:
+    """Return a window's M_b on its active eggs, with their families and the pairs left out.
 
-    Raises
-    ------
-    ValueError
-        As :func:`gcpsig.network.statistics.correlation_matrix` raises on an egg constant over the
-        window, as Phase 5's own reading of the window would.
+    §6.9.9 (amendment 2026-12-06, eighth entry): "An egg §6.7 leaves out of a window's M_b for zero
+    variance is not active in that window for this statistic, and the number of pairs so left out
+    is reported." The eggs left out are §6.7's own (:func:`gcpsig.network.phase5.zero_variance_eggs`),
+    and ``pairs_left_out`` counts the pairs this statistic reads (:func:`pair_class` at the
+    window's families) that hold one of them. A window left with fewer than two active eggs holds
+    no M_b and no pair (``corr`` is ``0 x 0``), and every pair it would have read is counted.
     """
-    if len(window.egg_ids) < 2:
-        return None
-    m_b = correlation_matrix(z_score(window.trial_sums).T)
-    families = tuple(family_of(egg, window.t_start) for egg in window.egg_ids)
-    return PairWindow(tuple(window.egg_ids), np.asarray(m_b, dtype=np.float64), families)
+    families = {egg: family_of(egg, window.t_start) for egg in window.egg_ids}
+    out = set(zero_variance_eggs(window))
+    eggs = tuple(window.egg_ids)
+    left_out = sum(
+        1
+        for i, a in enumerate(eggs)
+        for b in eggs[i + 1 :]
+        if (a in out or b in out) and pair_class(families[a], families[b]) is not None
+    )
+    kept = window_without(window, tuple(out))
+    if len(kept.egg_ids) < 2:
+        return PairWindow((), np.zeros((0, 0)), (), left_out)
+    m_b = correlation_matrix(z_score(kept.trial_sums).T)
+    return PairWindow(
+        tuple(kept.egg_ids),
+        np.asarray(m_b, dtype=np.float64),
+        tuple(families[egg] for egg in kept.egg_ids),
+        left_out,
+    )
 
 
-def _windows(windows: Sequence[Window], family_of: FamilyOf) -> tuple[PairWindow, ...]:
-    return tuple(w for w in (pair_window(x, family_of) for x in windows) if w is not None)
+@dataclass(frozen=True)
+class PairExcesses:
+    """The events' pair excesses on Phase 5's carrying reading, and the pairs left out.
+
+    ``pairs_left_out`` is the sum of :attr:`PairWindow.pairs_left_out` over every window read, the
+    events' and their baselines', an event with no window left included: each pair a window left
+    out for an egg of zero variance, counted once in each window (amendment 2026-12-06, eighth
+    entry).
+    """
+
+    blocks: tuple[BlockExcess, ...]
+    pairs_left_out: int
 
 
-def central_excesses(central: CentralWindows, family_of: FamilyOf) -> list[BlockExcess]:
+def _windows(windows: Sequence[Window], family_of: FamilyOf) -> tuple[tuple[PairWindow, ...], int]:
+    read = [pair_window(x, family_of) for x in windows]
+    return tuple(w for w in read if len(w.eggs) >= 2), sum(w.pairs_left_out for w in read)
+
+
+def central_excesses(central: CentralWindows, family_of: FamilyOf) -> PairExcesses:
     """Return each event's pair excesses on Phase 5's central windows and its own baselines."""
     out = []
+    left_out = 0
     for i, (event_id, window) in enumerate(zip(central.event_ids, central.events, strict=True)):
         baselines = [
             b for b, e in zip(central.baselines, central.baseline_events, strict=True) if e == i
         ]
-        block = EventBlock(event_id, _windows([window], family_of), _windows(baselines, family_of))
+        own, own_out = _windows([window], family_of)
+        shadows, shadows_out = _windows(baselines, family_of)
+        left_out += own_out + shadows_out
+        block = EventBlock(event_id, own, shadows)
         if block.windows:
             out.append(block_excess(block))
-    return out
+    return PairExcesses(tuple(out), left_out)
 
 
 def period_excesses(
     blocks: PeriodBlocks, window_of: WindowSource, family_of: FamilyOf
-) -> list[BlockExcess]:
+) -> PairExcesses:
     """Return each event's pair excesses on its kept tiles against its shadow tiles (§5.3).
 
     Each event is read and reduced before the next, so its tiles are never all held at once.
     """
     out = []
+    left_out = 0
     for event_id, starts, weeks, keep in zip(
         blocks.event_ids, blocks.tile_starts, blocks.weeks, blocks.kept, strict=True
     ):
@@ -449,12 +491,15 @@ def period_excesses(
         def tiles(schedule: Sequence[datetime], kept: Any = keep) -> list[Window]:
             return [window_of(t, pr.TILE_SECONDS) for t, k in zip(schedule, kept, strict=True) if k]
 
-        own = _windows(tiles(starts), family_of)
-        shadows = [w for week in weeks for w in tiles(pr.moved(starts, week))]
-        block = EventBlock(event_id, own, _windows(shadows, family_of))
+        own, own_out = _windows(tiles(starts), family_of)
+        shadows, shadows_out = _windows(
+            [w for week in weeks for w in tiles(pr.moved(starts, week))], family_of
+        )
+        left_out += own_out + shadows_out
+        block = EventBlock(event_id, own, shadows)
         if block.windows:
             out.append(block_excess(block))
-    return out
+    return PairExcesses(tuple(out), left_out)
 
 
 def carrying_excesses(
@@ -464,7 +509,7 @@ def carrying_excesses(
     period: PeriodBlocks,
     window_of: WindowSource,
     family_of: FamilyOf,
-) -> list[BlockExcess]:
+) -> PairExcesses:
     """Return the pair excesses on the windows of the Phase-5 reading that carried.
 
     Raises

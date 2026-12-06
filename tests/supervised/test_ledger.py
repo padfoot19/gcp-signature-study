@@ -911,7 +911,7 @@ class TestWhatAnEntryCarries:
         null = replace(
             phase5,
             second_moment=replace(
-                phase5.second_moment, result=replace(phase5.second_moment.result, p_value=1.0)
+                phase5.second_moment, result=replace(phase5.second_moment.ran(), p_value=1.0)
             ),
         )
         ledger = assemble_ledger(

@@ -6885,8 +6885,9 @@ commitments:
     study: 1
     source: >
       docs/pre_registration.md §7.8 ("Supplementary analyses (all exploratory; descriptive; do not
-      gate any §7.4 outcome)"), C1 as amended 2026-10-07 (sixth entry); §12.1 (the
-      multiple-comparison ledger)
+      gate any §7.4 outcome)"), C1 as amended 2026-10-07 (sixth entry), A1's mitigation as amended
+      2026-12-06 (eighth entry, item 4: an egg with zero variance over a lag-shifted span); §12.1
+      (the multiple-comparison ledger)
     statement: >
       Five exploratory analyses are reported beside the primaries, each gating nothing: the
       lagged M_b correlation at lags {-300, -150, -60, -15, 0, 15, 60, 150, 300} s (A1; amendment
@@ -6899,6 +6900,14 @@ commitments:
       - gcpsig.network.lagged.run_lagged_correlation
       - gcpsig.network.lagged.lag_augmented_matrix
       - gcpsig.network.lagged.lag_augmented_triple
+      - gcpsig.network.lagged.lagged_triple
+      - gcpsig.network.lagged.lagged_eggs
+      - gcpsig.network.lagged.lagged_window
+      - gcpsig.network.lagged.lagged_left_short
+      - gcpsig.network.lagged.LaggedWindowLeftShortError
+      - gcpsig.network.lagged.LaggedTilesLeftOut
+      - gcpsig.network.inputs.block_reads
+      - gcpsig.network.inputs.kept_positions
       - gcpsig.supervised.supplementary.run_sub_window_scan
       - gcpsig.supervised.supplementary.sub_window_profile
       - gcpsig.supervised.supplementary.per_event_contributions
@@ -7074,6 +7083,38 @@ commitments:
       where either half ran). 25 hand-rolled mutants over the new guards (driver, runner, composer,
       job) and the weighting (power, shadow divisor, schedule index) and the shared tile iteration:
       25 killed, each at the test aimed at it, after an unmutated control.
+      2026-12-06 (amendment 2026-12-06, eighth entry, item 4; branch s1-amend8-code, agent 30):
+      BUILT, WIRED, NOT RUN. An egg whose z-score series has zero variance over the window or over
+      any lag-shifted span the matrix reads ([0, T−|τ|) and [|τ|, T) for each lag) is left out of
+      that window's lag-augmented matrix (network.lagged.lagged_eggs, §6.7's own test
+      phase5.zero_variance_series on each span; the lag-0 span is the window, so every egg §6.7
+      leaves out of M_b is left out here too) and counted: lagged_triple reads the window without
+      them (phase5.window_without), its null drawn on the kept eggs' valid cells at the window's
+      unchanged seed, so a window with nothing left out reads to the bit as before.
+      lag_augmented_matrix itself still refuses a zero-variance egg (the primitive). Counted:
+      LaggedCorrelationResult.event_eggs_left_out / baseline_eggs_left_out per window read, and
+      LaggedPeriodResult.tiles_with_eggs_left_out / eggs_left_out over every tile read. A window
+      or tile left with fewer than two eggs has no matrix; the protocol text is silent on it, and
+      it is read as §6.7's primary reading reads a window with fewer than two Phase-5 eggs (agent
+      30's reading, flagged for the owner): run_lagged_correlation leaves it out through
+      phase5.kept_windows with lagged_left_short and the match's baseline owners (the driver now
+      passes central.baseline_events), an event window taking its event and baselines out, and
+      counts it (event_windows_left_out, baseline_windows_left_out, events_without_baseline, by
+      index); the period half's worker leaves a short tile's block position out of all six
+      schedules (inputs.kept_positions, read through inputs.block_reads, the iteration Phase 5's
+      period reading shares) and a block with none left out of the half
+      (LaggedPeriodResult.tiles_left_out, positions_left_out, blocks_left_out, the last not among
+      event_ids). Before this, each case refused the half and recorded it not run. The record is
+      schema 3 (supplementaries_run.SCHEMA_VERSION); the composer reads every new count (A1's
+      events the Phase-5 record's, those left out distinct indices among them, the windows read
+      the rest; the period half's blocks the Phase-5 record's period events less those left
+      out, in order) and states them under supplementaries.lagged_correlation and
+      lagged_correlation_period. Tested: an egg flat only over the 300-s lag's span (oracle: the
+      triple of the window with that egg removed by hand; mirror: flat only past 700 s, nothing
+      left out), the run's per-window counts, a window left one egg with its event and baselines
+      (oracle: the run on the hand-pruned windows), an event whose baselines all leave; through
+      the driver, an event window and a shadow tile altered by hand (mirrors for each); and the
+      composer's refusal of each count malformed.
 
   - id: s1-tau15-rung-reading
     study: 1
@@ -8674,6 +8715,7 @@ commitments:
       - gcpsig.alternatives.mask_family.central_excesses
       - gcpsig.alternatives.mask_family.period_excesses
       - gcpsig.alternatives.mask_family.pair_window
+      - gcpsig.alternatives.mask_family.PairExcesses
       - gcpsig.alternatives.battery_run.mask_family_excesses
       - gcpsig.alternatives.battery_run.mask_family_entry
       - gcpsig.alternatives.battery_run.read_phase5_carrier
@@ -8720,6 +8762,31 @@ commitments:
       refused before the archive (tests/alternatives/test_battery_run_driver.py). Turning each
       check into Python''s == fails a test. Every writer''s form passes: the driver''s own records,
       the mirror.
+      2026-12-06 (amendment 2026-12-06, eighth entry, item 3; branch s1-amend8-code, agent 30):
+      BUILT, WIRED, NOT RUN. "An egg §6.7 leaves out of a window''s M_b for zero variance is not
+      active in that window for this statistic, and the number of pairs so left out is
+      reported." pair_window reads the window without §6.7''s own zero-variance eggs
+      (phase5.zero_variance_eggs, phase5.window_without), so its M_b is the one Phase 5 reads, and
+      no longer raises; a window left with fewer than two eggs holds no pair. PairWindow.pairs_left_out
+      counts the pairs this statistic reads (pair_class not None at the window''s families) that
+      hold an egg left out, per window; central_excesses, period_excesses and carrying_excesses
+      return PairExcesses (the blocks, and the sum over every window read, events'' and
+      baselines'', an event with no window left included). battery_run.mask_family_entry takes it
+      and writes pairs_left_out (None where the egg-host file failed and no window was read); the
+      battery record is schema 3 (battery_run.SCHEMA_VERSION, 2 at the base, 091a0916). The
+      composer refuses an entry whose pairs_left_out is not a count where windows were read, or
+      not None where none was, and states the entry verbatim. Callers checked: the battery driver
+      (scripts/study1_battery_run.py), the mask-family validation
+      (controls.runners.mask_family_validation, which reads .blocks; its windows are every-second
+      valid binomial draws, where a constant egg needs every second at exactly 100, and any such
+      window raised before, so no recorded validation contains one) and §9.4''s battery lock
+      (scripts/study1_battery_lockin.py reads only the validation''s verdict file). With no egg
+      constant the windows, M_b and excesses are the ones read before, to the bit. Tested: a
+      window with a constant Orion egg (oracle: the window with that egg removed by hand, and
+      §6.7''s registered triple, which leaves it out too), a constant egg of a family this
+      statistic does not read (no pair counted), and through the battery''s entry on
+      central_excesses (oracle: the excesses with the egg removed from that window by hand), each
+      with its mirror.
 
       2026-12-03: specified (amendment 2026-12-03, the owner''s decisions in three rounds). THE
       COORDINATE IS BUILT (gcpsig.alternatives.mask_family): each pair''s event excess, the classes,
@@ -8942,7 +9009,8 @@ commitments:
     source: >
       docs/pre_registration.md §6.7 item 1 (M_b) and the D² paragraph, and §8 (the paragraph after
       "Each is re-run as the headline reads it"), as amended by docs/amendments.md 2026-12-06
-      (sixth entry); the owner's option (b), the primary included
+      (sixth entry); the owner's option (b), the primary included; and as amended 2026-12-06
+      (eighth entry, items 1 and 2: the primary run's short windows and tiles, and D² not run)
     statement: >
       An egg whose series in a window has zero variance (no measured second, or every measured
       second at the expectation) is not one of the window's Phase-5 eggs: it is left out of M_b
@@ -8952,25 +9020,48 @@ commitments:
       left out of D²'s event-versus-baseline contrast, and the number left out is reported. In
       §8's arms the departure from the matched egg set is declared as the error-list arm's is,
       and a window or tile the removal leaves with fewer than two eggs refuses the arm's Phase-5
-      run, which is listed refused, not "not run".
+      run, which is listed refused, not "not run". In the primary reading such a window or tile
+      is left out of the event-versus-baseline contrast, as §4.5 leaves out an event with no
+      baseline, and the number left out is reported: an event window left out takes its event
+      out, a baseline window left out takes that baseline out. Where fewer than two windows on
+      either side of D²'s contrast have a D², D² is recorded as not run; it decides nothing and
+      the confirmatory tests are read as if it were absent.
     status: implemented
     symbols:
       - gcpsig.network.phase5.phase5_eggs
       - gcpsig.network.phase5.zero_variance_eggs
+      - gcpsig.network.phase5.zero_variance_series
+      - gcpsig.network.phase5.window_without
+      - gcpsig.network.phase5.left_short
+      - gcpsig.network.phase5.kept_windows
+      - gcpsig.network.phase5.KeptWindows
+      - gcpsig.network.phase5.ShortWindows
       - gcpsig.network.phase5.Phase5WindowLeftShortError
       - gcpsig.network.phase5.SecondMomentTest
+      - gcpsig.network.phase5.Phase5Result
+      - gcpsig.network.inputs.period_tiles
+      - gcpsig.network.inputs.PeriodTiles
+      - gcpsig.network.inputs.kept_positions
+      - gcpsig.network.inputs.block_reads
       - gcpsig.network.phase5_run.Phase5ArmRefusedError
       - gcpsig.network.phase5_run.REFUSAL_FIELDS
       - gcpsig.network.phase5_run.read_arm
+      - gcpsig.supervised.ledger.Phase5LedgerValues
       - gcpsig.supervised.main_set_outcome.phase5_arms_failures
       - gcpsig.supervised.main_set_outcome.eggs_left_out_failures
       - gcpsig.supervised.main_set_outcome.EggsLeftOut
+      - gcpsig.supervised.main_set_outcome.WindowsLeftOut
+      - gcpsig.supervised.main_set_outcome.windows_left_out_failures
+      - gcpsig.supervised.main_set_outcome.NOT_RUN_PHASE5_D2
     exercised_by:
       - tests/network/test_phase5_zero_variance.py
       - tests/network/test_phase5.py
+      - tests/network/test_inputs.py
       - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/network/phase5_run.py
+      - src/gcpsig/network/inputs.py
+      - src/gcpsig/supervised/ledger.py
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
       BUILT 2026-12-06, WIRED, NOT RUN (branch s1-composer-f-p5; amendment 2026-12-06, sixth
@@ -9007,6 +9098,43 @@ commitments:
       (Phase5WindowLeftShortError): §6.7 gives the window no M_b and states no rule for the run;
       and D²'s contrast left with fewer than two windows a side raises (ValueError). The §7.8-A1
       lagged correlation (network.lagged) builds its own lag-augmented matrices and is not changed.
+      2026-12-06 (eighth entry; branch s1-amend8-code, agent 30): BOTH SETTLED, BUILT, WIRED, NOT
+      RUN. Primary windows: run_phase5 / phase5_joint_headline take short_windows (ShortWindows:
+      "leave_out", the default and the primary reading's, or "refuse", §8's arms'); kept_windows
+      screens every window with left_short (phase5_eggs' own criterion, without the copy) after the
+      guards, and leaves out a short event window with its event and that event's baselines, a
+      short baseline window alone, and an event every one of whose baselines left as §4.5's
+      no-baseline exclusion; Phase5Result carries event_windows_left_out /
+      baseline_windows_left_out / events_without_baseline (indices), and the counts, coverage and
+      per-window egg lists cover the windows kept. With nothing short the windows read are the
+      ones given, in order, so every earlier reading is unchanged to the bit. Period tiles:
+      inputs.period_tiles (read through block_reads, the one tile iteration A1 shares) leaves a
+      short tile's block position out of all six schedules (kept_positions: the period rule keeps a
+      position only where every schedule's tile admits, and block_sums needs equal tile counts),
+      and a block with none left leaves the reading; period_triples wraps it, so the §6.8.1 and
+      §6.8.2 controls read Phase 5 as the primary does. read_arm passes "leave_out" for the primary
+      and "refuse" for an arm (whose refusal is unchanged). The record: central.windows_left_out
+      {event: ids, baseline: count, events_without_baseline: ids} and period_tiles_left_out
+      {tiles, positions, blocks: ids} in every arm block; "events" and "period_events" are still
+      the matched and period-rule events, so A1's and the battery's ties hold. The composer reads
+      them (windows_left_out_failures: ids distinct and among the record's events, the two causes
+      disjoint, n_events and n_blocks the record's less those left out, an arm leaving nothing
+      out since §8 refuses it there) and reports phase5.windows_left_out by arm. D²:
+      SecondMomentTest's result and means are None with not_run's reason where fewer than two
+      windows a side keep a D² (its seed still spawned, so no stream moves); SecondMomentTest.ran()
+      raises the old ValueError for the controls that read D²'s p (shuffled_event,
+      pseudorandom_substrate, uniformity). The record's second_moment carries "not_run"; the
+      composer accepts None numbers exactly where the window counts leave fewer than two a side;
+      Phase5LedgerValues carries d2_not_run and assemble_ledger lists D² NOT_RUN with
+      NOT_RUN_PHASE5_D2 plus the record's reason (schema 12), 1/IPR still reported. Tested through
+      read_arm and run_phase5_on_archive with windows altered by hand: a primary window left one
+      egg (oracle: run_phase5 on the windows with that event and its baselines removed by hand),
+      a baseline left one egg, every baseline of an event left one egg, a shadow tile left one egg
+      (oracle: period_phase5_test on the unaltered triples with that block dropped by hand), D²
+      with one valued event window; each with its mirror; and the composer's refusals of each
+      count malformed. Open, no rule stated: a primary run keeping fewer than two windows a side
+      once short windows leave still raises ValueError, and a period reading with no block left
+      raises ValueError.
 
   - id: s1-phase5-exact-active-set-baseline
     study: 1

@@ -270,11 +270,13 @@ class TestTheRecord:
         assert doc["primary"]["central"]["p"] == float(primary.central.joint_headline.p_value)
         # D⁽²⁾ and 1/IPR, for §12.1's ledger: the run's own values.
         d2 = primary.central.second_moment
+        assert d2.event_mean is not None and d2.baseline_mean is not None
         assert doc["primary"]["central"]["second_moment"] == {
-            "p": float(d2.result.p_value),
-            "statistic": float(d2.result.observed),
+            "p": float(d2.ran().p_value),
+            "statistic": float(d2.ran().observed),
             "event_mean": float(d2.event_mean),
             "baseline_mean": float(d2.baseline_mean),
+            "not_run": None,
             "event_pairs_left_out": list(d2.event_pairs_left_out),
             "baseline_pairs_left_out": list(d2.baseline_pairs_left_out),
             "event_windows_left_out": d2.event_windows_left_out,

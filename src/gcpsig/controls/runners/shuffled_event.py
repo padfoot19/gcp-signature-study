@@ -464,7 +464,7 @@ def read_placement(
         p5_central_p=float(phase5.joint_headline.p_value),
         p5_period_p=float(phase5_period.p),
         p5_combined_p=float(combined_p(phase5.joint_headline.p_value, phase5_period.p)[0]),
-        p5_d2_p=float(phase5.second_moment.result.p_value),
+        p5_d2_p=float(phase5.second_moment.ran().p_value),
         n_events=len(placement.events),
         n_blocks=len(blocks.event_ids),
         central_only=len(placement.central_only),

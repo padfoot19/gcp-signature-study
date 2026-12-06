@@ -14,8 +14,9 @@ stream), build the period rule's blocks through the one helper Phase 3's driver 
 §8's arms, zone the carrying reading (§7.4), and write the record under its provenance. An arm
 §8 refuses, a window or tile its removal leaves with fewer than two eggs (amendment 2026-12-06,
 sixth entry), is recorded refused (``refused``), apart from one not run for want of an archive
-(``not_run``); the primary analysis meeting such a window raises, the protocol stating no rule for
-it there (:class:`gcpsig.network.phase5.Phase5WindowLeftShortError`).
+(``not_run``). The primary analysis leaves such a window or tile out of its contrast and records the
+number left out (``windows_left_out`` and ``period_tiles_left_out`` in each arm's block; amendment
+2026-12-06, eighth entry), and records D² not run where fewer than two windows on a side have one.
 
 Reading a day of the archive before lock-in is RNG contact (``CLAUDE.md``): this is run on the
 main set only after K.

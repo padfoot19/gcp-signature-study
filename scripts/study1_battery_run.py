@@ -93,6 +93,7 @@ import rasterio
 import gcpsig.alternatives.auxiliary as aux
 import gcpsig.alternatives.battery_run as br
 import gcpsig.alternatives.egghosts as eh
+import gcpsig.alternatives.mask_family as mf
 import gcpsig.alternatives.population_density as pd_
 from gcpsig.acquisition.phase1_run import Phase1HoldError, read_released_cleaning
 from gcpsig.acquisition.registry import load_event_registry
@@ -356,7 +357,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     mask_unread = br.mask_auxiliary(failures)
     mask_family = br.mask_family_entry(
-        []
+        mf.PairExcesses((), 0)
         if mask_unread is not None
         else br.mask_family_excesses(
             phase5.carrier, prepared5, window_source(args.processed), family_of

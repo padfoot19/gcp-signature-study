@@ -93,9 +93,14 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   Phase-5 driver's owner gave on 2026-12-04, and enter the ledger from the primary arm's block
   (:class:`~gcpsig.supervised.ledger.Phase5LedgerValues`). D²'s block also carries each window's
   count of pairs left out, which the report states per window (:class:`D2PairsLeftOut`; amendment
-  2026-12-04, third entry). A record carrying neither, in every block, has them listed not run
+  2026-12-04, third entry), and states D² not run, with its reason, where fewer than two windows on
+  a side of its contrast have a D² (amendment 2026-12-06, eighth entry): its ledger entry is then
+  listed not run. A record carrying neither, in every block, has them listed not run
   with the reason; one carrying them anywhere else, one without the other, in some blocks and not
-  others, or in another form, is refused. Its **era decision** is Phase 3's: the two records read
+  others, or in another form, is refused. Each arm's windows and tiles left with fewer than two
+  Phase-5 eggs, which the primary reading leaves out of its contrast and an arm refuses on, are
+  read and reported (:class:`WindowsLeftOut`, :func:`windows_left_out_failures`; amendment
+  2026-12-06, eighth entry). Its **era decision** is Phase 3's: the two records read
   one era-check verdict on one freeze and took one decision
   (:func:`gcpsig.controls.era_freeze.era_record_failures`; §10, amendment 2026-12-06, fourth entry).
 - **§7.8's supplementaries' record**, optional (:func:`supplementaries_record_failures`), written
@@ -341,9 +346,16 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: (``phase5.eggs_left_out``), and D²'s windows left out of its contrast
 #: (``event_windows_without_d2`` and ``baseline_windows_without_d2`` in each arm's
 #: ``phase5.d2_pairs_left_out``).
+#: 12: since the same day (amendment 2026-12-06, eighth entry): Phase 5's windows and tiles left
+#: with fewer than two Phase-5 eggs, which the primary reading leaves out of its contrast, are
+#: reported by arm (``phase5.windows_left_out``); D² recorded not run is stated, with its reason
+#: (``d2_not_run`` in ``phase5.second_moment_and_diagnostics`` and each arm's, and the ledger's
+#: D² entry not run with it); §7.8-A1's eggs left out of its lag-augmented matrices are reported
+#: in the supplementaries' result; and §6.9.9's pairs left out for zero variance in the battery's
+#: mask-family entry (``pairs_left_out``).
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 11
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 12
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -1612,6 +1624,9 @@ class Phase5RecordReading:
     #: §8's arms the run refused, each with the window or tile it left with fewer than two eggs
     #: (:meth:`gcpsig.network.phase5_run.Phase5ArmRefusedError.record`; the same entry).
     arms_refused: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: Each arm's windows and tiles left with fewer than two Phase-5 eggs, by arm: the primary
+    #: reading leaves them out of its contrast (§6.7, amendment 2026-12-06, eighth entry).
+    windows_left_out: dict[str, WindowsLeftOut] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -1648,6 +1663,30 @@ class EggsLeftOut:
     period_eggs: int
 
 
+@dataclass(frozen=True)
+class WindowsLeftOut:
+    """One arm's windows and tiles left with fewer than two Phase-5 eggs, so with no M_b (§6.7).
+
+    §6.7 (amendment 2026-12-06, eighth entry): "In the primary reading, such a window or tile is
+    left out of Phase 5's event-versus-baseline contrast, as §4.5 leaves out an event with no
+    baseline, and the number left out is reported. An event window left out takes its event out of
+    Phase 5; a baseline window left out takes that baseline out. In an arm it refuses the arm's
+    Phase-5 run (§8)." The events are by registry id, as the record's ``unmatched`` names §4.5's.
+    """
+
+    #: The events whose own window was left out.
+    events: tuple[int, ...]
+    #: The baseline windows left out.
+    baseline_windows: int
+    #: The events §4.5's rule took out once every baseline of theirs was left out.
+    events_without_baseline: tuple[int, ...]
+    #: The period reading's tiles left out, the block positions they took out, and the events
+    #: whose block kept no position.
+    period_tiles: int
+    period_positions: int
+    period_blocks: tuple[int, ...]
+
+
 #: The two exploratory blocks a Phase-5 central block carries, and each one's fields exactly
 #: (the form the driver's owner gave, 2026-12-04; D²'s two per-window counts added 2026-12-05,
 #: amendment 2026-12-04, third entry). Each count list holds one entry a window: the block's
@@ -1665,10 +1704,13 @@ _SECOND_MOMENT_WINDOW_COUNTS: Final[dict[str, str]] = {
     "event_windows_left_out": "n_events",
     "baseline_windows_left_out": "n_baselines",
 }
+#: Why D² is not run, or ``None`` where it ran (amendment 2026-12-06, eighth entry).
+_SECOND_MOMENT_NOT_RUN: Final[str] = "not_run"
 _SECOND_MOMENT_FIELDS: Final[frozenset[str]] = (
     _SECOND_MOMENT_SCALARS
     | frozenset(_SECOND_MOMENT_COUNTS)
     | frozenset(_SECOND_MOMENT_WINDOW_COUNTS)
+    | {_SECOND_MOMENT_NOT_RUN}
 )
 _DIAGNOSTICS_FIELDS: Final[frozenset[str]] = frozenset(
     {"event_inverse_participation", "baseline_inverse_participation"}
@@ -1711,20 +1753,32 @@ def _exploratory_values(where: str, central: Mapping[str, Any]) -> Phase5LedgerV
         raise ValueError(f"{where}.second_moment is not {sorted(_SECOND_MOMENT_FIELDS)}")
     if not isinstance(diagnostics, dict) or set(diagnostics) != _DIAGNOSTICS_FIELDS:
         raise ValueError(f"{where}.diagnostics is not {sorted(_DIAGNOSTICS_FIELDS)}")
-    numbers = {f"second_moment.{k}": _number(moment[k]) for k in sorted(_SECOND_MOMENT_SCALARS)}
-    numbers.update({f"diagnostics.{k}": _number(v) for k, v in diagnostics.items()})
+    not_run = moment[_SECOND_MOMENT_NOT_RUN]
+    if not_run is not None and not (isinstance(not_run, str) and not_run.strip()):
+        raise ValueError(f"{where}.second_moment.not_run {not_run!r} is not a reason")
+    numbers = {f"diagnostics.{k}": _number(v) for k, v in diagnostics.items()}
+    if not_run is None:
+        numbers.update(
+            {f"second_moment.{k}": _number(moment[k]) for k in sorted(_SECOND_MOMENT_SCALARS)}
+        )
+    else:
+        # D² not run carries no number (amendment 2026-12-06, eighth entry).
+        stated = sorted(k for k in _SECOND_MOMENT_SCALARS if moment[k] is not None)
+        if stated:
+            raise ValueError(f"{where}.second_moment is not run and states {stated}")
     missing = sorted(k for k, v in numbers.items() if v is None)
     if missing:
         raise ValueError(f"{where}: {missing} are not finite numbers")
     values = Phase5LedgerValues(
-        d2_p=float(moment["p"]),
-        d2_statistic=float(moment["statistic"]),
-        d2_event_mean=float(moment["event_mean"]),
-        d2_baseline_mean=float(moment["baseline_mean"]),
+        d2_p=None if not_run is not None else float(moment["p"]),
+        d2_statistic=None if not_run is not None else float(moment["statistic"]),
+        d2_event_mean=None if not_run is not None else float(moment["event_mean"]),
+        d2_baseline_mean=None if not_run is not None else float(moment["baseline_mean"]),
         event_inverse_participation=float(diagnostics["event_inverse_participation"]),
         baseline_inverse_participation=float(diagnostics["baseline_inverse_participation"]),
+        d2_not_run=not_run,
     )
-    if not 0.0 <= values.d2_p <= 1.0:
+    if values.d2_p is not None and not 0.0 <= values.d2_p <= 1.0:
         raise ValueError(f"{where}.second_moment.p {values.d2_p!r} is not a probability")
     if values.event_inverse_participation <= 0 or values.baseline_inverse_participation <= 0:
         raise ValueError(f"{where}.diagnostics: a mean of 1/IPR is not positive")
@@ -1738,13 +1792,20 @@ def _exploratory_values(where: str, central: Mapping[str, Any]) -> Phase5LedgerV
                 f"{where}.second_moment.{key} holds {len(counts)} windows, the block's {n_key} "
                 f"{central[n_key]!r}"
             )
+    kept = []
     for key, n_key in _SECOND_MOMENT_WINDOW_COUNTS.items():
         n = moment[key]
-        if type(n) is not int or not 0 <= n <= central[n_key] - 2:
+        if type(n) is not int or not 0 <= n <= central[n_key]:
             raise ValueError(
-                f"{where}.second_moment.{key} {n!r} is not a count of windows its contrast could "
-                f"leave out of {central[n_key]!r}"
+                f"{where}.second_moment.{key} {n!r} is not a count of windows of {central[n_key]!r}"
             )
+        kept.append(central[n_key] - n)
+    # D² runs exactly where two windows a side keep a D² (amendment 2026-12-06, eighth entry).
+    if (not_run is None) != (min(kept) >= 2):
+        raise ValueError(
+            f"{where}.second_moment keeps {kept[0]} event and {kept[1]} baseline windows with a "
+            f"D², and reads {'run' if not_run is None else 'not run'}: D² runs where two a side do"
+        )
     return values
 
 
@@ -1849,6 +1910,121 @@ def eggs_left_out_report(counts: EggsLeftOut) -> dict[str, Any]:
         "baseline_windows_with_any": sum(1 for n in counts.baseline if n > 0),
         "period_tiles_with_any": counts.period_tiles,
         "period_total": counts.period_eggs,
+    }
+
+
+def _event_ids_in(value: object, among: Sequence[int] | None, what: str) -> tuple[int, ...]:
+    ids = _ids(value, what)
+    if among is None:
+        return ids
+    stray = sorted(set(ids) - set(among))
+    if stray:
+        raise ValueError(f"{what} name events the record does not read: {stray}")
+    return ids
+
+
+def _windows_left_out(arm: Mapping[str, Any], doc: Mapping[str, Any]) -> WindowsLeftOut:
+    """Read one arm block's windows and tiles left out; raise ``ValueError`` naming what is wrong.
+
+    The events are distinct registry ids among the record's ``events``, the two causes disjoint,
+    and the central reading's events read the record's less them; the tiles count at least the
+    positions they took out, and a block left out took one out at least; the blocks are distinct
+    ids among ``period_events``, and the period reading read the rest. A count read here that is
+    not a count is another guard's (:func:`phase5_record_failures` reads ``n_events`` and
+    ``n_blocks``), and is not compared, so one fault is one failure. A record naming no
+    ``events`` is read (§7.8's and §6.9's ties refuse it, not this reader), its events left out
+    read as ids and compared with none.
+    """
+    central = arm["central"]
+    block = _block(
+        central["windows_left_out"],
+        ("event", "baseline", "events_without_baseline"),
+        "central.windows_left_out",
+    )
+    named = doc.get("events")
+    events = None if named is None else tuple(_count(e) for e in named)
+    own = _event_ids_in(block["event"], events, "central.windows_left_out.event")
+    without = _event_ids_in(
+        block["events_without_baseline"], events, "central.windows_left_out.events_without_baseline"
+    )
+    if set(own) & set(without):
+        raise ValueError(f"events left out twice: {sorted(set(own) & set(without))}")
+    baseline = _count(block["baseline"])
+    n_events = central["n_events"]
+    if (
+        events is not None
+        and type(n_events) is int
+        and n_events != len(events) - len(own) - len(without)
+    ):
+        raise ValueError(
+            f"the central reading read {n_events!r} events of the record's {len(events)},"
+            f" {len(own)} left out by their window and {len(without)} with no baseline left"
+        )
+    if without and baseline == 0:
+        raise ValueError("an event lost every baseline, and no baseline window is left out")
+    tiles = _block(arm["period_tiles_left_out"], ("tiles", "positions", "blocks"), "period")
+    n_tiles, positions = _count(tiles["tiles"]), _count(tiles["positions"])
+    period_events = tuple(_count(e) for e in doc["period_events"])
+    blocks = _event_ids_in(tiles["blocks"], period_events, "period_tiles_left_out.blocks")
+    if not positions <= n_tiles or (n_tiles == 0) != (positions == 0) or len(blocks) > positions:
+        raise ValueError(
+            f"period_tiles_left_out {dict(tiles)!r:.80} is not tiles taking positions and blocks out"
+        )
+    n_blocks = arm["period"]["n_blocks"]
+    if type(n_blocks) is int and n_blocks != len(period_events) - len(blocks):
+        raise ValueError(
+            f"the period reading read {arm['period']['n_blocks']!r} blocks of the record's "
+            f"{len(period_events)}, {len(blocks)} left out"
+        )
+    return WindowsLeftOut(
+        events=own,
+        baseline_windows=baseline,
+        events_without_baseline=without,
+        period_tiles=n_tiles,
+        period_positions=positions,
+        period_blocks=blocks,
+    )
+
+
+def windows_left_out_failures(doc: Mapping[str, Any]) -> list[str]:
+    """Return why the record's windows and tiles left out, arm by arm, cannot be read; empty passes.
+
+    Each arm's are in their form (:func:`_windows_left_out`), and an arm run leaves none out: §8
+    refuses an arm's run on such a window or tile instead (amendment 2026-12-06, sixth and eighth
+    entries), so one it read cannot have left one out.
+    """
+    failures: list[str] = []
+    try:
+        for event in (*doc["period_events"], *(doc.get("events") or ())):
+            _count(event)
+    except (KeyError, TypeError, ValueError):
+        return failures  # the record's events are other guards' to refuse
+    for name, arm in _arm_blocks(doc).items():
+        try:
+            read = _windows_left_out(arm, doc)
+        except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
+            failures.append(
+                f"the Phase-5 {name} arm's windows left out cannot be read: {unreadable!r}"
+            )
+            continue
+        if name != "primary" and read != WindowsLeftOut((), 0, (), 0, 0, ()):
+            failures.append(
+                f"the Phase-5 {name} arm left windows or tiles out, where §8 refuses the arm: "
+                f"{read!r}"
+            )
+    return failures
+
+
+def windows_left_out_report(counts: WindowsLeftOut) -> dict[str, Any]:
+    """Return what the report states of one arm's windows and tiles left out (§6.7)."""
+    return {
+        "event_windows": len(counts.events),
+        "events": list(counts.events),
+        "baseline_windows": counts.baseline_windows,
+        "events_without_baseline": list(counts.events_without_baseline),
+        "period_tiles": counts.period_tiles,
+        "period_positions": counts.period_positions,
+        "period_blocks": list(counts.period_blocks),
     }
 
 
@@ -2048,6 +2224,7 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
     failures.extend(_registry_failures(doc, "the Phase-5 run"))
     failures.extend(phase5_exploratory(doc)[2])
     failures.extend(eggs_left_out_failures(doc))
+    failures.extend(windows_left_out_failures(doc))
     failures.extend(phase5_arms_failures(doc))
     try:
         primary = doc["primary"]
@@ -2105,6 +2282,9 @@ def read_phase5_record(doc: Mapping[str, Any], *, config: Phase5Config) -> Phase
             d2_pairs_left_out=_d2_pairs_left_out(doc),
             eggs_left_out={name: _eggs_left_out(arm) for name, arm in _arm_blocks(doc).items()},
             arms_refused={str(arm): dict(why) for arm, why in doc["refused"].items()},
+            windows_left_out={
+                name: _windows_left_out(arm, doc) for name, arm in _arm_blocks(doc).items()
+            },
         )
     except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
         raise OutcomeInputError(
@@ -2199,23 +2379,50 @@ def _lagged_block(value: object) -> tuple[LaggedCorrelationResult, tuple[int, ..
                 difference=_real(s["difference"], "a summary's difference"),
             )
         )
+    n_event, n_baseline = _count(r["n_event_windows"]), _count(r["n_baseline_windows"])
     result = LaggedCorrelationResult(
         lags_seconds=_ints(r["lags_seconds"], "the lags"),
         summaries=tuple(summaries),
-        n_event_windows=_count(r["n_event_windows"]),
-        n_baseline_windows=_count(r["n_baseline_windows"]),
+        n_event_windows=n_event,
+        n_baseline_windows=n_baseline,
         null_draws=None if r["null_draws"] is None else _count(r["null_draws"]),
         maximum=str(r["maximum"]),
+        event_eggs_left_out=_counts(
+            r["event_eggs_left_out"], n_event, "A1's event windows' eggs left out"
+        ),
+        baseline_eggs_left_out=_counts(
+            r["baseline_eggs_left_out"], n_baseline, "A1's baseline windows' eggs left out"
+        ),
+        event_windows_left_out=_ids(r["event_windows_left_out"], "A1's event windows left out"),
+        baseline_windows_left_out=_ids(
+            r["baseline_windows_left_out"], "A1's baseline windows left out"
+        ),
+        events_without_baseline=_ids(r["events_without_baseline"], "A1's events with no baseline"),
     )
     event_ids = _ids(block["event_ids"], "A1's events")
-    if len(event_ids) != result.n_event_windows:
+    n_baselines = _count(block["n_baselines"])
+    # The windows left with fewer than two eggs (amendment 2026-12-06, eighth entry): each an index
+    # into the windows given, the events' two causes disjoint, and the windows read the rest.
+    own, without = result.event_windows_left_out, result.events_without_baseline
+    short = result.baseline_windows_left_out
+    if any(not 0 <= k < len(event_ids) for k in (*own, *without)) or set(own) & set(without):
+        raise ValueError(f"A1's events left out {own!r} and {without!r} are not its events'")
+    if any(not 0 <= j < n_baselines for j in short):
+        raise ValueError(f"A1's baselines left out {short!r} are not among its {n_baselines}")
+    if len(event_ids) != n_event + len(own) + len(without):
         raise ValueError(
-            f"A1 names {len(event_ids)} events and read {result.n_event_windows} event windows"
+            f"A1 names {len(event_ids)} events and read {n_event} event windows, "
+            f"{len(own)} left out by their window and {len(without)} with no baseline left"
         )
-    if _count(block["n_baselines"]) != result.n_baseline_windows:
+    # A baseline whose event's own window was left out leaves uncounted, with its event.
+    if not n_baseline <= n_baselines - len(short) or (
+        not own and n_baseline + len(short) != n_baselines
+    ):
         raise ValueError(
-            f"A1 names {block['n_baselines']!r} baselines and read {result.n_baseline_windows}"
+            f"A1 names {n_baselines} baselines, read {n_baseline} and left {len(short)} out"
         )
+    if without and not short:
+        raise ValueError("an A1 event lost every baseline, and no baseline window is left out")
     return result, event_ids
 
 
@@ -2269,6 +2476,11 @@ def _lagged_period_block(value: object) -> tuple[LaggedPeriodResult | None, str 
         n_tiles=_ints(r["n_tiles"], "the period blocks' tile counts"),
         null_draws=None if r["null_draws"] is None else _count(r["null_draws"]),
         maximum=str(r["maximum"]),
+        tiles_with_eggs_left_out=_count(r["tiles_with_eggs_left_out"]),
+        eggs_left_out=_count(r["eggs_left_out"]),
+        tiles_left_out=_count(r["tiles_left_out"]),
+        positions_left_out=_count(r["positions_left_out"]),
+        blocks_left_out=_ids(r["blocks_left_out"], "A1's period blocks left out"),
     )
     if not (len(result.event_ids) == len(result.n_tiles) == result.n_blocks >= 1):
         raise ValueError(
@@ -2277,6 +2489,21 @@ def _lagged_period_block(value: object) -> tuple[LaggedPeriodResult | None, str 
         )
     if any(n < 1 for n in result.n_tiles):
         raise ValueError(f"a period block holds no tile: {list(result.n_tiles)!r}")
+    # What the eggs with no correlation left out (amendment 2026-12-06, eighth entry): an egg left
+    # out is a tile's, a tile left out took a position, a block left out took one at least.
+    tiles, positions = result.tiles_left_out, result.positions_left_out
+    if (
+        result.tiles_with_eggs_left_out > result.eggs_left_out
+        or (result.tiles_with_eggs_left_out == 0) != (result.eggs_left_out == 0)
+        or positions > tiles
+        or (tiles == 0) != (positions == 0)
+        or len(result.blocks_left_out) > positions
+        or set(result.blocks_left_out) & set(result.event_ids)
+    ):
+        raise ValueError(
+            f"A1's period half's counts left out are not tiles' eggs, tiles taking positions and "
+            f"blocks out: {tiles} tiles, {positions} positions, {list(result.blocks_left_out)}"
+        )
     return result, None
 
 
@@ -2534,7 +2761,13 @@ def supplementaries_tie_failures(
             "where the period reading carries (docs/preregistration_design_notes.md 2026-12-05, "
             "item 1)"
         )
-    if period is not None and period.event_ids != tuple(phase5_period_event_ids):
+    # Its blocks are the Phase-5 record's period-rule events less those it left out, in order
+    # (amendment 2026-12-06, eighth entry).
+    if period is not None and (
+        not set(period.blocks_left_out) <= set(phase5_period_event_ids)
+        or period.event_ids
+        != tuple(e for e in phase5_period_event_ids if e not in set(period.blocks_left_out))
+    ):
         failures.append(
             "A1's period half read other blocks than the Phase-5 record's period-rule events"
         )
@@ -2831,6 +3064,18 @@ def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
     mask_demoted = mask.get("demoted")
     if (verdict is MaskFamily.DEMOTED) is (mask_demoted is None):
         raise ValueError(f"{br.MASK_SECTION} reads demoted exactly when it gives the reason")
+    # The pairs §6.9.9's windows left out for an egg of zero variance, a count wherever a window
+    # was read and None where the egg-host file failed and none was (amendment 2026-12-06, eighth
+    # entry).
+    read_windows = "result" in mask or mask.get("n_events") is not None
+    pairs_left_out = mask["pairs_left_out"]
+    if (pairs_left_out is None) is read_windows or (
+        pairs_left_out is not None and _count(pairs_left_out) != pairs_left_out
+    ):
+        raise ValueError(
+            f"{br.MASK_SECTION}'s pairs left out {pairs_left_out!r} are not a count of the windows "
+            "it read"
+        )
     exploratory = doc["exploratory"]
     if not isinstance(exploratory, dict) or set(exploratory) != {"§6.9.5", "§6.9.6"}:
         raise ValueError(f"the exploratory entries are not §6.9.5's and §6.9.6's: {exploratory!r}")
@@ -4849,6 +5094,22 @@ _NOT_RUN_REASONS: Final[dict[str, str]] = {
 }
 
 
+#: Why §12.1's D² entry is not run where the Phase-5 record states D² not run.
+NOT_RUN_PHASE5_D2: Final[str] = (
+    "Not run: the Phase-5 record states D² not run (§6.7, amendment 2026-12-06, eighth entry: "
+    "fewer than two windows on a side of its contrast have a D²; it decides nothing). The record's "
+    "reason: "
+)
+
+
+def _phase5_d2_not_run(phase5: Phase5RecordReading) -> dict[str, str]:
+    """Why D²'s ledger entry is not run where the primary arm's record states it not run."""
+    values = phase5.ledger_values
+    if values is None or values.d2_not_run is None:
+        return {}
+    return {"d2": NOT_RUN_PHASE5_D2 + values.d2_not_run}
+
+
 def _battery_refusals(battery: BatteryRecordReading) -> dict[str, str]:
     """Why §6.9.5's or §6.9.6's entry is not run where the battery's run refused it: its reason."""
     refused = {
@@ -5234,6 +5495,12 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
             "eggs_left_out": {
                 name: eggs_left_out_report(counts) for name, counts in phase5.eggs_left_out.items()
             },
+            # §6.7: each arm's windows and tiles left with fewer than two Phase-5 eggs, which the
+            # primary reading leaves out of its contrast (amendment 2026-12-06, eighth entry).
+            "windows_left_out": {
+                name: windows_left_out_report(counts)
+                for name, counts in phase5.windows_left_out.items()
+            },
         },
         "outcome_8_reading": outcome_8_reading(reported, phase3, inputs.registered),
         "outcome_11_reading": outcome_11_reading(reported),
@@ -5251,6 +5518,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
             not_run_reasons={
                 **({} if supplementaries is None else supplementaries.not_run),
                 **({} if battery is None else _battery_refusals(battery)),
+                **_phase5_d2_not_run(phase5),
             },
         ),
     }

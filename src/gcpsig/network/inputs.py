@@ -13,8 +13,10 @@ both from the archive, for :func:`gcpsig.network.phase5.run_phase5` and
   :meth:`CentralWindows.shortfall_reason` is §6.7's flag, declared exactly when one did.
 - :func:`period_triples` builds each block's ``(6, kept tiles, 3)`` M_b triples, each tile read
   against its own null (amendment 2026-11-27), the event's schedule first, its shadows in their
-  weeks' order. Its tiles are :func:`block_tile_starts`' and are read by :func:`block_triples`,
-  which §7.8-A1's period half reads its tiles through too.
+  weeks' order. Its tiles are :func:`block_tile_starts`', read one at a time through
+  :func:`block_reads`, which §7.8-A1's period half reads its tiles through too. :func:`period_tiles` returns them with what §6.7's
+  rule for a tile left with fewer than two Phase-5 eggs left out (amendment 2026-12-06, eighth
+  entry).
 
 The windows are held whole for the central reading, as :func:`run_phase5` reads them; the tiles
 are read one at a time and only their triples kept.
@@ -32,6 +34,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import TypeVar
 
 import numpy as np
 import numpy.typing as npt
@@ -40,11 +43,19 @@ from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.network.period import tile_triple
-from gcpsig.network.phase5 import NULL_DRAWS, NullTable
+from gcpsig.network.phase5 import (
+    NULL_DRAWS,
+    SHORT_WINDOWS,
+    NullTable,
+    Phase5WindowLeftShortError,
+    ShortWindows,
+)
 from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised.phase3.features import WindowSource
 from gcpsig.supervised.phase3.period import PeriodBlocks
+
+_T = TypeVar("_T")
 
 
 def _source(
@@ -153,6 +164,21 @@ def block_tile_starts(
     )
 
 
+def block_reads(
+    window_of: WindowSource,
+    tiles: Sequence[Sequence[datetime]],
+    read: Callable[[Window], _T],
+) -> list[list[_T]]:
+    """Return what ``read`` gives each tile of one block, by schedule, one window held at a time.
+
+    ``tiles`` is :func:`block_tile_starts`'s; each tile's window is built from ``window_of`` at
+    :data:`gcpsig.supervised.period_rule.TILE_SECONDS`, read by ``read``, and dropped before the
+    next is built, so only what it gives is kept. The one tile iteration Phase 5's period reading
+    and §7.8-A1's period half read through (:func:`block_triples`, :func:`period_tiles`).
+    """
+    return [[read(window_of(t, pr.TILE_SECONDS)) for t in schedule] for schedule in tiles]
+
+
 def block_triples(
     window_of: WindowSource,
     tiles: Sequence[Sequence[datetime]],
@@ -160,17 +186,157 @@ def block_triples(
 ) -> npt.NDArray[np.float64]:
     """Return one block's ``(schedules, kept tiles, 3)`` triples, one tile's window held at a time.
 
-    ``tiles`` is :func:`block_tile_starts`'s; each tile's window is built from ``window_of`` at
-    :data:`gcpsig.supervised.period_rule.TILE_SECONDS`, read by ``triple``, and dropped before the
-    next is built, so only the triples are kept.
+    ``tiles`` is :func:`block_tile_starts`'s, read through :func:`block_reads`.
 
     Raises
     ------
     ValueError
         If a schedule holds no tile, or as ``triple`` raises on a window.
     """
-    return np.stack(
-        [np.stack([triple(window_of(t, pr.TILE_SECONDS)) for t in schedule]) for schedule in tiles]
+    return np.stack([np.stack(row) for row in block_reads(window_of, tiles, triple)])
+
+
+def kept_positions(
+    read: Sequence[Sequence[npt.NDArray[np.float64] | None]],
+) -> tuple[npt.NDArray[np.float64] | None, int, int]:
+    """Return a block's triples at the positions every schedule's tile has one, and what left.
+
+    ``read`` is each schedule's tiles in position order, ``None`` where a tile was left with too
+    few eggs to read. A position is kept only where every schedule's tile was read, as §5.3's rule
+    keeps a position only where every schedule's tile admits, so the six schedules keep the same
+    positions (:class:`PeriodTiles`). Shared by Phase 5's period reading and §7.8-A1's period
+    half (amendment 2026-12-06, eighth entry).
+
+    Returns
+    -------
+    tuple
+        The ``(schedules, positions kept, 3)`` triples, or ``None`` where no position is kept; the
+        tiles left out; and the positions left out.
+
+    Raises
+    ------
+    ValueError
+        If the schedules do not hold the same number of tiles, or hold none.
+    """
+    lengths = {len(row) for row in read}
+    if len(lengths) != 1 or not read[0]:
+        raise ValueError(f"a block's schedules hold {sorted(lengths)} tiles, not one count ≥ 1")
+    short = [any(row[i] is None for row in read) for i in range(len(read[0]))]
+    tiles = sum(t is None for row in read for t in row)
+    if all(short):
+        return None, tiles, len(short)
+    triples = np.stack(
+        [
+            np.stack([t for t, out in zip(row, short, strict=True) if not out and t is not None])
+            for row in read
+        ]
+    )
+    return np.asarray(triples, dtype=np.float64), tiles, sum(short)
+
+
+@dataclass(frozen=True, eq=False)
+class PeriodTiles:
+    """Phase 5's period reading's tile triples, and what §6.7's rule for a short tile left out.
+
+    §6.7 (amendment 2026-12-06, eighth entry): "A window or tile left with fewer than two eggs has
+    no M_b. In the primary reading, such a window or tile is left out of Phase 5's
+    event-versus-baseline contrast [...] and the number left out is reported." A block's six
+    schedules hold the same kept positions, which the period statistic needs
+    (:func:`gcpsig.supervised.period_rule.block_sums`), so a tile left out takes its position out
+    of its block, every schedule's tile there with it, as §5.3's rule keeps a position only where
+    every schedule's tile admits (:func:`gcpsig.supervised.phase3.period.prepare_period_blocks`).
+    A block left with no position leaves the reading, as an event with no kept position leaves
+    the rule.
+    """
+
+    #: Each block read, its ``(6, positions read, 3)`` triples, in block order.
+    triples: tuple[npt.NDArray[np.float64], ...]
+    #: The events of the blocks read, in block order.
+    event_ids: tuple[int, ...]
+    #: The tiles left with fewer than two Phase-5 eggs.
+    tiles_left_out: int = 0
+    #: The block positions taken out for such a tile.
+    positions_left_out: int = 0
+    #: The events whose block kept no position, so left the reading.
+    blocks_left_out: tuple[int, ...] = ()
+
+
+def period_tiles(
+    processed_dir: Path | str | None,
+    blocks: PeriodBlocks,
+    *,
+    null_draws: int | None = NULL_DRAWS,
+    exploratory_reason: str | None = None,
+    excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
+    null_table: NullTable | None = None,
+    window_of: WindowSource | None = None,
+    short_tiles: ShortWindows = "leave_out",
+) -> PeriodTiles:
+    """Return each block's tile triples, read from the archive, and the tiles §6.7 left out.
+
+    The tiles are the period rule's: each block's kept positions on the event's schedule and its
+    five shadows (``blocks``, from :func:`gcpsig.supervised.phase3.period.prepare_period_blocks`;
+    :func:`block_tile_starts`), so the two readings of the period rule read the same seconds,
+    each tile's window built from ``window_of`` (or ``processed_dir``) and dropped once its triple
+    is read. ``null_draws`` and ``null_table`` are §6.7's (:func:`gcpsig.network.period.tile_triple`).
+
+    ``short_tiles`` is what a tile left with fewer than two Phase-5 eggs does
+    (:data:`gcpsig.network.phase5.ShortWindows`): the primary reading leaves it out, its position
+    with it (:class:`PeriodTiles`); ``"refuse"`` raises at the first one, as §8's arms read it.
+    With no tile left out, every block is read whole, as :func:`period_triples` read it before.
+
+    Raises
+    ------
+    ProtocolViolationError
+        If ``null_draws`` is ``None`` or below §6.7's without a reason.
+    Phase5WindowLeftShortError
+        Under ``"refuse"``, at the first tile with fewer than two Phase-5 eggs.
+    ValueError
+        If ``short_tiles`` is neither rule, a block holds no kept tile (:func:`kept_positions`),
+        or no block keeps a position.
+    """
+    if short_tiles not in SHORT_WINDOWS:
+        raise ValueError(f"short_tiles is {short_tiles!r}; expected one of {SHORT_WINDOWS}")
+    window = _source(processed_dir, excluded_eggs, window_of)
+
+    def triple(tile: Window) -> npt.NDArray[np.float64] | None:
+        try:
+            return tile_triple(
+                tile,
+                null_draws=null_draws,
+                exploratory_reason=exploratory_reason,
+                null_table=null_table,
+            )
+        except Phase5WindowLeftShortError:
+            if short_tiles == "refuse":
+                raise
+            return None
+
+    triples: list[npt.NDArray[np.float64]] = []
+    event_ids: list[int] = []
+    left: list[int] = []
+    tiles_out = positions_out = 0
+    for event_id, starts, weeks, keep in zip(
+        blocks.event_ids, blocks.tile_starts, blocks.weeks, blocks.kept, strict=True
+    ):
+        block, tiles, positions = kept_positions(
+            block_reads(window, block_tile_starts(starts, weeks, keep), triple)
+        )
+        tiles_out += tiles
+        positions_out += positions
+        if block is None:
+            left.append(int(event_id))
+            continue
+        triples.append(block)
+        event_ids.append(int(event_id))
+    if not triples:
+        raise ValueError("no block keeps a position once the tiles with fewer than two eggs leave")
+    return PeriodTiles(
+        triples=tuple(triples),
+        event_ids=tuple(event_ids),
+        tiles_left_out=tiles_out,
+        positions_left_out=positions_out,
+        blocks_left_out=tuple(left),
     )
 
 
@@ -183,34 +349,28 @@ def period_triples(
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
     null_table: NullTable | None = None,
     window_of: WindowSource | None = None,
+    short_tiles: ShortWindows = "leave_out",
 ) -> list[npt.NDArray[np.float64]]:
     """Return each block's ``(6, kept tiles, 3)`` tile triples, read from the archive.
 
-    The tiles are the period rule's: each block's kept positions on the event's schedule and its
-    five shadows (``blocks``, from :func:`gcpsig.supervised.phase3.period.prepare_period_blocks`;
-    :func:`block_tile_starts`), so the two readings of the period rule read the same seconds.
-    ``null_draws`` and ``null_table`` are §6.7's (:func:`gcpsig.network.period.tile_triple`);
-    ``window_of`` is where the trials come from in place of ``processed_dir``.
+    :func:`period_tiles`' triples, without its account of what was left out: for a caller that
+    reads the triples alone, the §6.8.1 and §6.8.2 controls among them, which read Phase 5 as the
+    primary reading does.
 
     Raises
     ------
-    ProtocolViolationError
-        If ``null_draws`` is ``None`` or below §6.7's without a reason.
-    ValueError
-        As :func:`gcpsig.network.statistics.correlation_matrix` raises on a tile with fewer than
-        two active eggs.
+    ProtocolViolationError, Phase5WindowLeftShortError, ValueError
+        As :func:`period_tiles`.
     """
-    window = _source(processed_dir, excluded_eggs, window_of)
-
-    def triple(tile: Window) -> npt.NDArray[np.float64]:
-        return tile_triple(
-            tile,
+    return list(
+        period_tiles(
+            processed_dir,
+            blocks,
             null_draws=null_draws,
             exploratory_reason=exploratory_reason,
+            excluded_eggs=excluded_eggs,
             null_table=null_table,
-        )
-
-    return [
-        block_triples(window, block_tile_starts(starts, weeks, keep), triple)
-        for starts, weeks, keep in zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True)
-    ]
+            window_of=window_of,
+            short_tiles=short_tiles,
+        ).triples
+    )

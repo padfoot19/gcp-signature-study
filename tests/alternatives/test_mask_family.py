@@ -343,24 +343,32 @@ class TestTheWindows:
         w.valid_mask[5:40, 2] = False
         calls: list[tuple[int, datetime]] = []
         got = mf.pair_window(w, _family_of(calls))
-        assert got is not None
+        assert got.pairs_left_out == 0
         summaries = np.asarray(matrix_summary_triple(got.corr), dtype=np.float64)
         assert np.array_equal(summaries, registered_triple(w))
         assert got.families == (PEAR, ORION, MIND, MIND)
         assert calls == [(e, T0) for e in (1, 2, 3, 4)]
 
     def test_a_window_of_fewer_than_two_eggs_is_not_read(self) -> None:
-        assert mf.pair_window(_win(T0, (1,), seed=2), _family_of()) is None
+        got = mf.pair_window(_win(T0, (1,), seed=2), _family_of())
+        assert got.eggs == () and got.pairs_left_out == 0
+        assert mf.central_excesses(
+            CentralWindows((_win(T0, (1,), seed=2),), (_win(T0, (1, 2), seed=3),), (0,), (9,), ()),
+            _family_of(),
+        ) == mf.PairExcesses((), 0)
 
-    def test_a_constant_egg_is_refused_here_and_left_out_by_phase_5(self) -> None:
-        """The family mask refuses a window holding a constant egg. Phase 5 no longer does: since
-        amendment 2026-12-06 (sixth entry) it leaves such an egg out of the window's M_b, so its
-        triple is the one read without the egg. Whether §6.9's family mask takes that rule is
-        not stated; this pins the two as they stand."""
+    def test_a_constant_egg_is_not_active_in_that_window_and_its_pairs_are_counted(
+        self,
+    ) -> None:
+        """§6.9.9 (amendment 2026-12-06, eighth entry): an egg §6.7 leaves out of a window's M_b
+        for zero variance is not active there, and the pairs so left out are counted. Oracle: the
+        window with the egg taken out by hand, whose M_b is Phase 5's own (§6.7's registered triple
+        of the window, which leaves the egg out too); egg 2 is Orion, eggs 1 and 3 PEAR and
+        Mindsong, so both its pairs are read classes. Mirror: the egg varying, nothing is left
+        out and its pairs are read."""
         w = _win(T0, (1, 2, 3), seed=3)
         w.trial_sums[:, 1] = 100.0
-        with pytest.raises(ValueError):
-            mf.pair_window(w, _family_of())
+        got = mf.pair_window(w, _family_of())
         kept = [0, 2]
         without = replace(
             w,
@@ -370,7 +378,82 @@ class TestTheWindows:
             out_of_bound=None if w.out_of_bound is None else w.out_of_bound[:, kept],
             parquet_dir=None,
         )
+        want = mf.pair_window(without, _family_of())
+        assert got.eggs == (1, 3) and got.families == (PEAR, MIND)
+        np.testing.assert_array_equal(got.corr, want.corr)
+        assert got.pairs_left_out == 2 and want.pairs_left_out == 0
         np.testing.assert_array_equal(registered_triple(w), registered_triple(without))
+        mirror = mf.pair_window(_win(T0, (1, 2, 3), seed=3), _family_of())
+        assert mirror.eggs == (1, 2, 3) and mirror.pairs_left_out == 0
+
+    def test_a_pair_of_a_family_this_statistic_does_not_read_is_not_counted(self) -> None:
+        """Egg 5 is of another family, so its pairs are never read: its being constant leaves no
+        read pair out. Egg 2, constant beside it, leaves its two read pairs out (1–2, 2–3), not
+        its pair with egg 5."""
+        w = _win(T0, (1, 2, 3, 5), seed=4)
+        w.trial_sums[:, 3] = 100.0
+        assert mf.pair_window(w, _family_of()).pairs_left_out == 0
+        w.trial_sums[:, 1] = 100.0
+        assert mf.pair_window(w, _family_of()).pairs_left_out == 2
+
+    def test_the_battery_s_evaluation_reads_the_window_without_the_egg_and_reports_the_pairs(
+        self,
+    ) -> None:
+        """Through the battery's entry (``mask_family_entry`` on ``central_excesses``): the second
+        event's window holds a constant egg 4, so its pairs leave that window, are counted in the
+        entry, and the test reads the excesses of the windows without it. Oracle: the excesses of
+        the same windows with egg 4 taken out of that one window by hand. Mirror: no egg
+        constant, and the entry counts no pair."""
+        from gcpsig.alternatives import battery_run as br
+
+        flat = _win(T0 + timedelta(days=9), (1, 2, 4), 11)
+        flat.trial_sums[:, 2] = 100.0
+        events = (_win(T0, (1, 2, 3), 10), flat)
+        bases = tuple(_win(T0 + timedelta(days=k), (1, 2, 3, 4), 20 + k) for k in (1, 2, 3))
+        got = mf.central_excesses(
+            CentralWindows(events, bases, (0, 1, 1), (101, 102), ()), _family_of()
+        )
+        assert got.pairs_left_out == 2
+        by_hand = replace(
+            flat,
+            egg_ids=(1, 2),
+            trial_sums=np.ascontiguousarray(flat.trial_sums[:, :2]),
+            valid_mask=np.ascontiguousarray(flat.valid_mask[:, :2]),
+        )
+        want = mf.central_excesses(
+            CentralWindows((events[0], by_hand), bases, (0, 1, 1), (101, 102), ()), _family_of()
+        )
+        assert want.pairs_left_out == 0
+        for g, w_ in zip(got.blocks, want.blocks, strict=True):
+            assert (g.event_id, g.eggs, g.labels) == (w_.event_id, w_.eggs, w_.labels)
+            assert np.array_equal(g.excess, w_.excess, equal_nan=True)
+        entry = br.mask_family_entry(
+            got, surviving_tests=(), seed=1, exploratory_reason=REASON, auxiliary=None
+        )
+        assert entry["pairs_left_out"] == 2
+        mirror = mf.central_excesses(
+            CentralWindows(
+                (events[0], _win(T0 + timedelta(days=9), (1, 2, 4), 11)),
+                bases,
+                (0, 1, 1),
+                (101, 102),
+                (),
+            ),
+            _family_of(),
+        )
+        assert mirror.pairs_left_out == 0
+        entry = br.mask_family_entry(
+            mirror, surviving_tests=(), seed=1, exploratory_reason=REASON, auxiliary=None
+        )
+        assert entry["pairs_left_out"] == 0
+        unread = br.mask_family_entry(
+            mf.PairExcesses((), 0),
+            surviving_tests=(),
+            seed=1,
+            exploratory_reason=REASON,
+            auxiliary="the egg-host file failed",
+        )
+        assert unread["pairs_left_out"] is None
 
     def test_a_correlation_that_is_not_finite_is_not_read(self) -> None:
         """A pair not finite in one baseline is read on the baselines where it is."""
@@ -386,13 +469,11 @@ class TestTheWindows:
         events = (_win(T0, (1, 2, 3), 10), _win(T0 + timedelta(days=9), (1, 2, 4), 11))
         bases = tuple(_win(T0 + timedelta(days=k), (1, 2, 3, 4), 20 + k) for k in (1, 2, 3))
         central = CentralWindows(events, bases, (0, 1, 1), (101, 102), ())
-        got = mf.central_excesses(central, _family_of())
+        got = mf.central_excesses(central, _family_of()).blocks
         fam = _family_of()
 
         def pw(w: Window) -> mf.PairWindow:
-            out = mf.pair_window(w, fam)
-            assert out is not None
-            return out
+            return mf.pair_window(w, fam)
 
         want = [
             mf.block_excess(mf.EventBlock(101, (pw(events[0]),), (pw(bases[0]),))),
@@ -417,7 +498,7 @@ class TestTheWindows:
             asked.append(start)
             return _win(start, (1, 2, 3, 4), seed=int(start.timestamp()) % 10_000, seconds=60)
 
-        got = mf.period_excesses(cast(PeriodBlocks, blocks), window_of, _family_of())
+        got = mf.period_excesses(cast(PeriodBlocks, blocks), window_of, _family_of()).blocks
         week = timedelta(weeks=1)
         tiles = [starts[0], starts[2]]
         shadows = [s - week for s in tiles] + [s + 2 * week for s in tiles]
@@ -426,8 +507,8 @@ class TestTheWindows:
         want = mf.block_excess(
             mf.EventBlock(
                 5,
-                tuple(p for p in (mf.pair_window(window_of(t, 900), fam) for t in tiles) if p),
-                tuple(p for p in (mf.pair_window(window_of(t, 900), fam) for t in shadows) if p),
+                tuple(mf.pair_window(window_of(t, 900), fam) for t in tiles),
+                tuple(mf.pair_window(window_of(t, 900), fam) for t in shadows),
             )
         )
         assert len(got) == 1 and np.array_equal(got[0].excess, want.excess, equal_nan=True)
@@ -438,9 +519,9 @@ class TestTheWindows:
         seen: list[str] = []
 
         def stand_in(name: str) -> Any:
-            def read(*a: Any) -> list[mf.BlockExcess]:
+            def read(*a: Any) -> mf.PairExcesses:
                 seen.append(name)
-                return []
+                return mf.PairExcesses((), 0)
 
             return read
 

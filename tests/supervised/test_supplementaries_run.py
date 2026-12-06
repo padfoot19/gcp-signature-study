@@ -58,6 +58,7 @@ from gcpsig.network.lagged import (
     run_lagged_correlation,
 )
 from gcpsig.paths.window import Window, build_window
+from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3.driver import PreparedPhase3
@@ -1468,7 +1469,7 @@ class TestA1sRefusal:
         def refused(*a: Any, **kw: Any) -> Any:
             raise ValueError("egg 2 has no valid second on a lag-shifted span")
 
-        monkeypatch.setattr(sr, "lag_augmented_triple", refused)
+        monkeypatch.setattr(sr, "lagged_triple", refused)
         reading = self._lagged(e2e, world)
         assert reading.result == e2e["run"].lagged.result
         assert reading.period.result is None
@@ -1490,6 +1491,125 @@ class TestA1sRefusal:
         monkeypatch.setattr(sr, "prepare_phase5", lambda *a, **kw: e2e["prepared5"])
         with pytest.raises(ProtocolViolationError):
             self._lagged(e2e, world, replace(CONFIG5, exploratory_reason=None))
+
+
+def _flat_after(seconds: int, *columns: int) -> Callable[[Window], Window]:
+    """Each column reports only its first ``seconds`` seconds of the window."""
+
+    def change(window: Window) -> Window:
+        sums = np.array(window.trial_sums, dtype=np.float32, copy=True)
+        for column in columns:
+            sums[seconds:, column] = np.nan
+        return replace(window, trial_sums=sums, valid_mask=~np.isnan(sums), out_of_bound=None)
+
+    return change
+
+
+class TestA1LeavesOutWhatHasNoCorrelation:
+    """§7.8-A1 through its driver (amendment 2026-12-06, eighth entry): an egg with zero variance
+    over a lag-shifted span is left out of the window's lag-augmented matrix and counted; a window
+    or tile left with fewer than two eggs is left out of its half and counted. Each alters one
+    window of the archive by hand, through the window source the driver builds."""
+
+    def _lagged(
+        self,
+        e2e: dict[str, Any],
+        world: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch,
+        start: datetime,
+        change: Callable[[Window], Window],
+    ) -> sr.LaggedReading:
+        real = p5.window_source
+
+        def source(processed: Any) -> Callable[[datetime, int], Window]:
+            inner = real(processed)
+
+            def window(t: datetime, seconds: int) -> Window:
+                built = inner(t, seconds)
+                return change(built) if t == start else built
+
+            return window
+
+        monkeypatch.setattr(sr, "window_source", source)
+        monkeypatch.setattr(sr, "prepare_phase5", lambda *a, **kw: e2e["prepared5"])
+        return sr.lagged_correlation(
+            world["archive"],
+            world["registry"],
+            e2e["prepared"],
+            index=world["index"],
+            first_day=FIRST,
+            last_day=LAST,
+            config=CONFIG5,
+            phase5=e2e["run"].phase5,
+        )
+
+    def test_an_egg_flat_over_a_lag_shifted_span_is_left_out_of_its_window_only(
+        self, e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Egg 2 reports the first 200 seconds of the first event's window: it varies over the
+        window, so Phase 5 keeps it, and is flat over the 300-s lag's span, so A1 leaves it out of
+        that window alone (oracle: the window's index in the match). Mirror: reporting 700
+        seconds, nothing is left out."""
+        first = e2e["prepared5"].matched[0][0]
+        reading = self._lagged(e2e, world, monkeypatch, first.t_start, _flat_after(200, 1))
+        assert reading.result is not None, reading.not_run
+        expected = [0] * len(e2e["prepared5"].matched)
+        expected[0] = 1
+        assert list(reading.result.event_eggs_left_out) == expected
+        assert set(reading.result.baseline_eggs_left_out) == {0}
+        assert reading.result.event_windows_left_out == ()
+        body = sr.supplementaries_body(
+            replace(e2e["run"], lagged=reading), config=CONFIG, phase5_config=CONFIG5
+        )
+        assert list(body["lagged_correlation"]["result"]["event_eggs_left_out"]) == expected
+        mirror = self._lagged(e2e, world, monkeypatch, first.t_start, _flat_after(700, 1))
+        assert mirror.result is not None and set(mirror.result.event_eggs_left_out) == {0}
+
+    def test_a_window_left_with_one_egg_is_left_out_with_its_event(
+        self, e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Eggs 1 to 3 report the first 200 seconds of the first event's window: egg 4 is left
+        alone, so the window has no matrix and leaves with its event and that event's baselines,
+        each counted, the half still run. Oracle: the match's baseline owners. Mirror: two eggs
+        flat leaves two, and every window is read."""
+        prepared5 = e2e["prepared5"]
+        first = prepared5.matched[0][0]
+        reading = self._lagged(e2e, world, monkeypatch, first.t_start, _flat_after(200, 0, 1, 2))
+        assert reading.result is not None, reading.not_run
+        mine = len(prepared5.matched[0][1].baselines)
+        total = sum(len(m.baselines) for _, m in prepared5.matched)
+        assert reading.result.event_windows_left_out == (0,)
+        assert reading.result.n_event_windows == len(prepared5.matched) - 1
+        assert reading.result.n_baseline_windows == total - mine
+        assert reading.event_ids == tuple(w.event_id for w, _ in prepared5.matched)
+        mirror = self._lagged(e2e, world, monkeypatch, first.t_start, _flat_after(200, 0, 1))
+        assert mirror.result is not None and mirror.result.event_windows_left_out == ()
+        assert mirror.result.event_eggs_left_out[0] == 2
+
+    def test_a_period_tile_left_with_one_egg_takes_its_position_out(
+        self, e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A shadow tile of the first block left one egg: its position leaves the block, and the
+        block, holding one position, leaves the period half, counted and not named among the
+        blocks read. Oracle: the blocks' events less that one. Mirror: two eggs flat, and every
+        block is read."""
+        blocks = e2e["prepared5"].period
+        starts, weeks, keep = blocks.tile_starts[0], blocks.weeks[0], blocks.kept[0]
+        assert int(keep.sum()) == 1, "the block holds more than one position: the case moves"
+        tile = pr.moved(tuple(t for t, k in zip(starts, keep, strict=True) if k), weeks[0])[0]
+        reading = self._lagged(e2e, world, monkeypatch, tile, _flat_after(0, 0, 1, 2))
+        period = reading.period.result
+        assert period is not None, reading.period.not_run
+        assert (period.tiles_left_out, period.positions_left_out) == (1, 1)
+        assert period.blocks_left_out == (blocks.event_ids[0],)
+        assert period.event_ids == tuple(blocks.event_ids[1:])
+        mirror = self._lagged(e2e, world, monkeypatch, tile, _flat_after(0, 0, 1))
+        assert mirror.period.result is not None
+        assert (
+            mirror.period.result.blocks_left_out == () and mirror.period.result.tiles_left_out == 0
+        )
+        assert mirror.period.result.tiles_with_eggs_left_out == 1
+        assert mirror.period.result.eggs_left_out == 2
 
 
 class TestTheWindowRulesBuilt:
