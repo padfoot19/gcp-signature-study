@@ -2659,3 +2659,14 @@ Items 1–3 and 5 change binding text and go to the owner as draft amendment ent
 
 1. **Q12: the sizing's engine.** In the real run, §9.5's sizing scores its pooled Test A with the sufficient-sum engine (`mmd.permutation.linear_sum_permutation_test`, `docs/optimization_ledger.md` row 26), about 160 core-hours instead of about 6,060. At the sizing's geometry, 468 + 4,680, every p was unchanged in the 20 measured replicates (`docs/phase6_diagnostics.md` 2026-12-06, second entry). Headline Test A on the archive keeps production's engine (fifth entry, item 3). The change is built and its evidence extended before the real run relies on it.
 2. **The pilot** was submitted from a clone at the design note's commit, `f4801d6a` on branch `s1-e-calibration`, which holds the pinned `c7c07c73`'s `src/` and driver unchanged. It was submitted to Vanda's free queue as jobs 1709210 (place), 1709211 (run) and 1709212 (compose), at its own measurement seed, and the owner moved all three to the charged `batch_cpu` queue the same night (project CFP05-SF-180), to leave the free queue to the agents' test runs. A charged job is billed for the cores it holds: the place step holds 72 cores for about 3.9 h, so the pilot bills about 290 core-hours for its 103 of work. Built before Q12 was answered, it scores its sizing on production's engine, so its sizing price is the old path's. It gates nothing.
+
+## 2026-12-06 (tenth entry) — "its own standing", for Outcome 9 stated beside a §7.5 mixed pattern, is the attributed standing
+
+*The owner's decision, the same night ("yes" to the recommended reading).*
+
+The ninth amendment entry of 2026-12-06 has §7.7 say that, where the residual is substantial, "Outcome 9's reading is stated beside it, with its own standing, as §7.5 states a demoted reading." The composer's build (agent 31, branch `s1-residual-composer`) found two readings of "its own standing":
+
+- **(a), taken:** the attributed standing, the rule already decided for an attributed outcome (`ATTRIBUTED_STANDING_RULE`): the gate's standing for Outcome 9, joined with every demotion of the base outcome;
+- **(b):** the gate's standing for Outcome 9 alone.
+
+The two differ only where the base outcome is demoted, and then they change only the standing stated beside the §7.5 result and its §12.1 ledger entry; the reported outcome is the §7.5 mixed pattern either way. (a) is taken because Outcome 9 stated beside the result is still an attribution from the base outcome, and carries what demoted that outcome. It is what the composer builds (`outcome_beside.standing`), tested under four gates in `tests/supervised/test_main_set_outcome.py::TestTheResidualAndTheFraction`.
