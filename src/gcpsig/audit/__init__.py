@@ -11,8 +11,6 @@
   it after, by per-field digest rather than by storing an artifact.
 - :mod:`.cited_figures` — does a tally quoted beside a dated diagnostics entry match the
   entry (the ``study2/gdelt/anomaly/`` round's gate, 2026-10-15)?
-- :mod:`.binding_quotes` — is every quotation of ``proposal_study2.tex``, in the registry and in
-  the docstrings, still in it (the ``study2/gdelt/clustering/`` round's gate, 2026-10-20)?
 - :mod:`.scripts_gate` — does every script under ``scripts/`` import, guard its work under
   ``__main__``, and type-check no worse than recorded (the ``scripts/`` round's gate, 2026-10-21)?
 

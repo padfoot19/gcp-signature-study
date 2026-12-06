@@ -6,6 +6,11 @@ exercised, and is actually composed into a production path.
 
 It fails on broken claims and never on honest absence — see
 :mod:`gcpsig.audit.commitments` for why that asymmetry is deliberate.
+
+Study 2's entries moved to a registry of their own on 2026-12-06 (the repository split, step 1),
+and so did the three tests here that read Study 2's files; each left a counterpart below on a Study 1
+file or a temporary repository. Both live in a private test file beside this one, which runs the
+same gate on Study 2's registry.
 """
 
 from __future__ import annotations
@@ -15,7 +20,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from gcpsig.audit import commitments
 from gcpsig.audit.commitments import (
+    _STUDY2_PREFIX,
     BUILT_STATUSES,
     E1_SURFACE_CEILING,
     NOTE_REQUIRED_STATUSES,
@@ -325,37 +332,39 @@ def _study_scope_registry(tmp_path: Path, wired: list[str]) -> Path:
     return registry
 
 
-def test_a_commitment_wired_only_into_the_other_study_is_a_violation(tmp_path: Path) -> None:
+def test_a_commitment_wired_only_into_the_other_study_fails_in_a_temporary_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A `study: 1` entry composed only into Study 2 code must fail the gate.
 
-    This is the shape of the 2026-08-05 external-review finding, encoded so it cannot recur
-    silently. `s1-permutation-count` — the B >= 10,000 floor, a CLAUDE.md do-not-list item —
-    was `study: 1`, `status: implemented`, with both `wired_into` paths under
-    `src/gcpsig/study2/`. Every check the gate had at the time passed: the files existed and
-    each genuinely referenced the symbol. So CI affirmed a Study 1 commitment was live while
-    the confirmatory study was the one place the floor was not enforced.
+    The shape of the 2026-08-05 external-review finding: `s1-permutation-count`, the B >= 10,000
+    floor, was `study: 1` and `implemented` with every `wired_into` path in Study 2's package, and
+    every check the gate then had passed, because the files existed and each referenced the symbol.
 
-    Uses the real files rather than fixtures, so the test also fails if that wiring is ever
-    removed — the negative case has to be genuinely negative for the positive one to mean
-    anything.
+    Run in a temporary repository whose files all reference the symbol, so the violation cannot be
+    a missing file or a missing reference: Study 2's package is the gate's own prefix. The same case
+    on the real Study 2 files moved to a private test file on 2026-12-06 (the repository split, step
+    1), since the public repository holds none.
     """
-    only_study2 = _study_scope_registry(
-        tmp_path,
-        ["src/gcpsig/study2/gdelt/sweep/phi.py", "src/gcpsig/study2/gdelt/sweep/split.py"],
+    reference = (
+        "from gcpsig.mmd.permutation import require_prereg_permutations\n\n"
+        "require_prereg_permutations\n"
     )
-    report = check_registry(only_study2)
+    other = [f"{_STUDY2_PREFIX}sweep/phi.py", f"{_STUDY2_PREFIX}sweep/split.py"]
+    own = "src/gcpsig/supervised/test_a.py"
+    for rel in (*other, own, "tests/audit/test_commitment_registry.py"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(reference, encoding="utf-8")
+    monkeypatch.setattr(commitments, "_repo_root", lambda: tmp_path)
+
+    report = check_registry(_study_scope_registry(tmp_path, other))
     assert any("wired ONLY into study 2" in v for v in report.violations), report.violations
     # The other checks must pass, or the violation above could be incidental.
     assert not any("wired_into file missing" in v for v in report.violations)
     assert not any("references none of its symbols" in v for v in report.violations)
 
-    # The rule is "at least one path in its own study", not "all paths": a commitment may
-    # legitimately also be wired into shared or cross-study code.
-    both = _study_scope_registry(
-        tmp_path,
-        ["src/gcpsig/study2/gdelt/sweep/phi.py", "src/gcpsig/supervised/test_a.py"],
-    )
-    report = check_registry(both)
+    # "At least one path in its own study", not "all paths".
+    report = check_registry(_study_scope_registry(tmp_path, [other[0], own]))
     assert not any("wired ONLY" in v for v in report.violations), report.violations
 
 
@@ -1142,15 +1151,18 @@ def _entry(**overrides: object) -> dict[str, object]:
     return base
 
 
-def test_an_exercise_claim_needs_a_test_that_names_a_symbol(tmp_path: Path) -> None:
+def test_an_exercise_claim_needs_a_test_that_names_a_symbol_on_a_study_one_file(
+    tmp_path: Path,
+) -> None:
     """A built entry whose ``exercised_by`` files name none of its symbols is a false claim.
 
     Until 2026-09-12 the gate checked only that the files existed, and four built entries listed
-    test files naming none of their symbols — ``s2-l2-04``'s three reporting functions were named
-    by no test anywhere (the l2/ chunk-2 commitments lens). The fixture's file is real, so the
-    violation cannot be the missing-file one; its premise is asserted, not assumed.
+    test files naming none of their symbols (the l2/ chunk-2 commitments lens). The fixture's file
+    is a real Study 1 test, so the violation cannot be the missing-file one; its premise is
+    asserted, not assumed. The original case's file was a Study 2 test, and it moved with it to a
+    private test file on 2026-12-06 (the repository split, step 1).
     """
-    unrelated = "tests/study2/gdelt/l2/test_schema.py"
+    unrelated = "tests/paths/test_window.py"
     text = (Path(__file__).resolve().parents[2] / unrelated).read_text(encoding="utf-8")
     assert "check_registry" not in text  # the premise: this file names no symbol of the entry
     report = check_registry(_registry_with(tmp_path, [_entry(exercised_by=[unrelated])]))
@@ -1473,15 +1485,21 @@ def test_the_real_verdict_surface_is_well_formed() -> None:
     assert surface["open_sinks"] == ["7.5"]
 
 
-def test_a_shell_driver_in_wired_into_is_a_violation_not_a_crash(tmp_path: Path) -> None:
+def test_a_study_one_shell_driver_in_wired_into_is_a_violation_not_a_crash(
+    tmp_path: Path,
+) -> None:
     """The identifier check parses Python; a driver path made the gate raise SyntaxError.
 
     ``load_registry`` promises that a malformed document is a *failed* gate, not a broken one, and
-    the same holds for a claim the checker cannot read. Found 2026-09-24 by the ``scripts/hpc/``
-    drivers commitments lens (K2): naming ``scripts/hpc/run_acquisition.sh`` in ``wired_into``
-    crashed ``check_registry``, so no entry could record a driver's part.
+    the same holds for a claim the checker cannot read (K2, the ``scripts/hpc/`` drivers
+    commitments lens, 2026-09-24). The original case named the second study's acquisition drivers
+    and moved with them to a private test file on 2026-12-06 (the repository split, step 1); these
+    are Study 1's own, a shell script and a job file.
     """
-    for driver in ("scripts/hpc/run_acquisition.sh", "scripts/hpc/reduce_chunk.pbs"):
+    for driver in (
+        "scripts/hpc/gate/vanda_gate.sh",
+        "scripts/hpc/calibration/study1_calibration.pbs",
+    ):
         for field in ("wired_into", "exercised_by"):
             report = check_registry(_registry_with(tmp_path, [_entry(**{field: [driver]})]))
             assert [v for v in report.violations if "not a Python file" in v], format_report(report)

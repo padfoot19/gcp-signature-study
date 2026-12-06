@@ -7,6 +7,7 @@ one that does its work at import.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -40,9 +41,11 @@ def test_no_script_type_checks_worse_than_recorded() -> None:
 
 
 def test_the_gate_covers_the_scripts_and_leaves_out_the_mutation_harness() -> None:
+    """The diagnostics example was ``float_reproducibility_probe.py`` until 2026-12-06, when the
+    repository split (step 1) left it, a Study 2 diagnostic, out of the public repository."""
     covered = {str(p) for p in script_files()}
     assert "scripts/study1_phase4_control_run.py" in covered
-    assert "scripts/diagnostics/float_reproducibility_probe.py" in covered
+    assert "scripts/diagnostics/d2_pairwise_flatness.py" in covered
     assert not any(p.startswith("scripts/mutation/") for p in covered)
 
 
@@ -108,3 +111,33 @@ def test_the_ratchet_refuses_a_rise_and_a_fall_left_unrecorded() -> None:
     assert len(fall) == 1 and "b.py" in fall[0]
     new = ratchet_failures(baseline, {"scripts/a.py": 3, "scripts/b.py": 1, "scripts/c.py": 1})
     assert len(new) == 1 and "c.py" in new[0]
+
+
+def _baseline(directory: Path, name: str, rows: dict[str, int]) -> Path:
+    path = directory / name
+    path.write_text(json.dumps({"_note": "test", "errors": rows}), encoding="utf-8")
+    return path
+
+
+def test_the_baseline_is_its_file_and_the_files_beside_it(tmp_path: Path) -> None:
+    """Since 2026-12-06 a script's row may sit in a ``<stem>_*.json`` beside the baseline, which
+    the public repository leaves out with the scripts it counts; here they read as one."""
+    main = _baseline(tmp_path, "base.json", {"scripts/a.py": 3})
+    _baseline(tmp_path, "base_private.json", {"scripts/b.py": 1})
+    _baseline(tmp_path, "other.json", {"scripts/c.py": 7})  # not a sibling of `base`
+    assert load_baseline(main) == {"scripts/a.py": 3, "scripts/b.py": 1}
+
+
+def test_a_script_counted_in_two_baseline_files_is_refused(tmp_path: Path) -> None:
+    main = _baseline(tmp_path, "base.json", {"scripts/a.py": 3})
+    _baseline(tmp_path, "base_private.json", {"scripts/a.py": 2})
+    with pytest.raises(ValueError):
+        load_baseline(main)
+
+
+def test_the_real_baseline_counts_every_script_once_and_names_only_scripts_that_exist() -> None:
+    """The real files: the union reads, and none of its rows is a stale name."""
+    rows = load_baseline()
+    assert rows, "the baseline must hold rows, or the ratchet checks nothing"
+    covered = {str(p) for p in script_files()}
+    assert set(rows) <= covered, sorted(set(rows) - covered)

@@ -48,7 +48,9 @@ The assertions:
    calibration and measurement scripts in :data:`_CALIBRATION_SCRIPTS`
    may reach the anchor. A script not on the list is quarantined, so a
    real-data driver is by default; the list is exact, each entry
-   existing and reaching the anchor.
+   existing and reaching the anchor. The second study's scripts are walked
+   by a private test file with their own list since 2026-12-06 (the
+   repository split, step 1), and left out here by :data:`_STUDY2_SCRIPT`.
 
 *(Assertions 1's named roots and 4 were added 2026-10-30, amendment
 2026-10-30, the ``controls/`` round, chunk 1, lens 1, K1. Until then the
@@ -135,9 +137,14 @@ _MAIN_SET_MODULES_IN_CONTROLS = (
     _CONTROLS_DIR / "era_freeze.py",
 )
 
+#: The second study's scripts, by their path under ``scripts/``: walked, and listed, by a private
+#: test file since 2026-12-06 (the repository split, step 1), with the rule the split's manifest
+#: uses for them. The public repository holds none.
+_STUDY2_SCRIPT = re.compile(r"(?i)study2|gdelt")
+
 #: The calibration and measurement scripts allowed to reach the anchor (§7.8-D3 as amended
 #: 2026-10-30), by path under ``scripts/``. Adding one is a reviewed edit here; a script that stops
-#: reaching the anchor comes off.
+#: reaching the anchor comes off. Study 1's and the shared ones; see :data:`_STUDY2_SCRIPT`.
 _CALIBRATION_SCRIPTS = frozenset(
     {
         "study1_battery_calibration.py",  # through the engine's level permutation test (§9.4)
@@ -226,11 +233,6 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_xor_ablation_subpath_reverification.py",
         "study1_xor_edge.py",
         "study1_xor_verdict.py",
-        "study2_egg_quality_measurement.py",  # through the chance-claims script; imports no anchor
-        "study2_power_audit.py",  # Z0 and xi_0: its planted effects are multiples of them
-        "study2_power_redesign.py",  # through the power audit, whose effects it plants; reads no anchor
-        "study2_structure_roster_measurement.py",  # through the chance-claims script; imports no anchor
-        "study2_sweep_chance_claims.py",  # through event_set_calibration; reads no anchor value
         # Job files, by their inline Python (lens 3, I1):
         "hpc/calibration/study1_lag_structure_verification.pbs",
         "hpc/calibration/study1_level_locus_persistence_verification.pbs",
@@ -372,8 +374,7 @@ def _local_imports_of(path: Path) -> frozenset[Path]:
     lens 3, I1, only the sibling and ``import scripts.<…>`` were followed, and until lens 4, S1,
     the same day, only from a file under ``scripts/``. Until 2026-11-05, lens 8, L2, only
     ``scripts.<…>`` of the dotted names: a root importing a test helper that imports the anchor,
-    as ``scripts/study2_translation_a_serial_fixture.py`` imports a test ``conftest``, was not
-    followed.)*
+    as one of the second study's scripts imports a test ``conftest``, was not followed.)*
     """
     found: set[Path] = set()
     for name in _imported_names(path):
@@ -459,7 +460,12 @@ class TestAnchorQuarantine:
             )
 
     def test_only_listed_calibration_scripts_reach_anchor(self) -> None:
-        scripts = [p for p in _code_files() if p.is_relative_to(_SCRIPTS_DIR)]
+        scripts = [
+            p
+            for p in _code_files()
+            if p.is_relative_to(_SCRIPTS_DIR)
+            and not _STUDY2_SCRIPT.search(p.relative_to(_SCRIPTS_DIR).as_posix())
+        ]
         assert scripts
         reaching = set()
         for path in scripts:

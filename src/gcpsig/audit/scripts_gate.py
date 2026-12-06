@@ -23,9 +23,10 @@ would run it. (This said "every Python file under ``scripts/``" without the seco
   (``os.environ.setdefault`` for thread pins and ``sys.path.insert``). An assignment that calls
   something still passes, so a costly constant is not caught.
 - :func:`ratchet_failures`: mypy's error count per script may only fall. The baseline,
-  ``tests/audit/scripts_mypy_baseline.json``, holds today's counts, most of them stub gaps in
-  ``pyarrow.compute``. A script whose count rises fails. So does one whose count fell without
-  the baseline being lowered, so the record stays exact.
+  ``tests/audit/scripts_mypy_baseline.json`` and any ``scripts_mypy_baseline_*.json`` beside it
+  (:func:`load_baseline`), holds today's counts, most of them stub gaps in ``pyarrow.compute``. A
+  script whose count rises fails. So does one whose count fell without the baseline being
+  lowered, so the record stays exact.
 
 References
 ----------
@@ -55,7 +56,8 @@ _SCRIPT_GLOBS: Final[tuple[str, ...]] = (
     "scripts/hpc/calibration/*.py",
 )
 
-#: The committed per-file mypy error counts.
+#: The committed per-file mypy error counts; :func:`load_baseline` also reads the files beside it
+#: named ``scripts_mypy_baseline_*.json``.
 BASELINE: Final[Path] = _REPO / "tests" / "audit" / "scripts_mypy_baseline.json"
 
 _GUARD = re.compile(r"(?m)^if __name__ == [\"']__main__[\"']:")
@@ -181,6 +183,19 @@ def ratchet_failures(baseline: dict[str, int], current: dict[str, int]) -> list[
 
 
 def load_baseline(path: Path = BASELINE) -> dict[str, int]:
-    """Return the committed per-file error counts."""
-    data: dict[str, int] = json.loads(path.read_text(encoding="utf-8"))["errors"]
-    return data
+    """Return the committed per-file error counts: ``path``'s, and each ``<stem>_*.json``'s beside it.
+
+    The sibling files since 2026-12-06 (the repository split, step 1): Study 2's scripts' rows sit
+    in a sibling file of their own, which the public Study 1 repository leaves out with the
+    scripts, so its baseline names none of them; here the two are read as one. A script with a
+    row in two files raises ``ValueError``: which count is the baseline would otherwise turn on
+    the order the files are read in.
+    """
+    counts: dict[str, int] = {}
+    for part in (path, *sorted(path.parent.glob(f"{path.stem}_*.json"))):
+        data: dict[str, int] = json.loads(part.read_text(encoding="utf-8"))["errors"]
+        twice = sorted(set(counts) & set(data))
+        if twice:
+            raise ValueError(f"{part.name} repeats rows another baseline file holds: {twice}")
+        counts.update(data)
+    return counts

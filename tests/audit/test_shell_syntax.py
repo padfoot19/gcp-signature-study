@@ -1,9 +1,8 @@
 """Every shell job under ``scripts/`` parses.
 
-**Why this file exists.** On 2026-11-12 the §15 roster-estimator measurement's array
-(``scripts/hpc/calibration/study2_structure_roster_run.pbs``, Atlas ``1040436[]``) waited about an
-hour in the queue and then failed in one second on all four subjobs: ``line 65: unexpected EOF while
-looking for matching `"'``. The cause was an apostrophe in a guard's message,
+**Why this file exists.** On 2026-11-12 the second study's §15 roster-estimator measurement's
+array job (Atlas ``1040436[]``) waited about an hour in the queue and then failed in one second on
+all four subjobs: ``line 65: unexpected EOF while looking for matching `"'``. The cause was an apostrophe in a guard's message,
 ``: "${N_SUBJOBS:?N_SUBJOBS not set (the array's size)}"``. Inside double quotes, bash's parser still
 reads a single quote in a ``${VAR:?word}`` word as opening a quoted string, so it read to the end of
 the file looking for the match. ``tests/audit/test_calibration_guards.py`` reads these files with
@@ -41,10 +40,15 @@ def _parses(source: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_the_job_list_is_not_empty() -> None:
-    """The glob found the job files; an empty parametrisation would pass vacuously."""
+def test_the_job_list_holds_study_one_s_jobs() -> None:
+    """The glob found the job files; an empty parametrisation would pass vacuously.
+
+    Its member was the job of the 2026-11-12 defect until 2026-12-06, when that pin moved to a
+    private test file with the job (the repository split, step 1); measured that day, 123 of the
+    183 job files are Study 1's or shared.
+    """
     assert len(_JOBS) >= 100
-    assert "scripts/hpc/calibration/study2_structure_roster_run.pbs" in _JOBS
+    assert "scripts/hpc/calibration/study1_calibration.pbs" in _JOBS
 
 
 @pytest.mark.parametrize("job", _JOBS)

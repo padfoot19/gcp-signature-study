@@ -16,6 +16,11 @@
 # NOT run on `review/**`. Those branches are deliberately partial subsets of `main`
 # assembled by `scripts/prepare_review_branch.py`; most of the tree is absent by design
 # and a red X on them would mean nothing.
+#
+# Study 1's gates. Study 2's tests and its float-reproducibility probe moved on 2026-12-06 to a
+# workflow of their own (the repository split, step 1), kept with Study 2's code, which the public
+# Study 1 repository does not hold. In the repository that holds both, this one still runs the
+# private test files that sit beside Study 1's, as a plain pytest run collects them.
 
 name: gates
 
@@ -92,17 +97,6 @@ jobs:
                   print(pkg, 'UNAVAILABLE', exc)
           "
 
-      # The probe that explained the 2026-08-04 golden-reference divergence, kept because
-      # it is now what makes the pin above auditable rather than assumed. It prints the
-      # dispatch set and the suppression in force, so every run records which numpy kernels
-      # produced its numbers instead of leaving that to be reconstructed afterwards.
-      #
-      # Added 2026-08-04 as a temporary diagnostic; it ran for three weeks before a runner
-      # divergent enough to answer the question turned up, which is the argument for
-      # leaving it in. `|| true` so a diagnostic can never be the thing that fails a build.
-      - name: float-reproducibility probe (diagnostic, non-fatal)
-        run: uv run --no-sync python scripts/diagnostics/float_reproducibility_probe.py || true
-
       - name: ruff format
         run: uv run --no-sync ruff format --check .
 
@@ -134,7 +128,8 @@ jobs:
       - name: blinding and anchor quarantine
         run: uv run --no-sync pytest -m "blinding or quarantine" -q
 
-  # The full suite, in four parts on four runners at once, each single-process.
+  # The full suite, in three parts on three runners at once, each single-process. (Four until
+  # 2026-12-06, when Study 2's part moved to its own workflow with the repository split.)
   # 2026-12-03: one job single-process outgrew 120 minutes and was cancelled mid-suite (run
   # 47128359308; it took 63-75 minutes on 2026-11-25/27, 2.5 h locally at -n 2 by 12-03).
   # 2026-12-04: -n 2 on the private repo's runner (2 vCPUs, about 7 GB) lost the runner, most
@@ -154,10 +149,8 @@ jobs:
             paths: tests/controls/runners
           - name: controls-rest-and-audit
             paths: tests/controls --ignore=tests/controls/runners tests/audit
-          - name: study2
-            paths: tests/study2
           - name: the-rest
-            paths: tests --ignore=tests/controls --ignore=tests/audit --ignore=tests/study2
+            paths: tests --ignore=tests/controls --ignore=tests/audit
     steps:
       # Full history: the repo-split manifest's check reads every path the checked-out commit's
       # history holds (gcpsig.audit.repo_split.history_paths, `git log HEAD`), and a depth-1

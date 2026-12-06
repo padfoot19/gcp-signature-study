@@ -124,6 +124,10 @@ PENDING_CEILING: Final[int] = 0
 #: ``require_prereg_permutations`` at all — anything that imports it must be in the roster or
 #: in this list — but it does not close it. Closing it would need a declared marker on the
 #: module, and that is a protocol decision, not a test-authoring one.
+#:
+#: Study 1's and the shared code's. The six entries for Study 2's modules moved on 2026-12-06 to a
+#: private test file beside this one (the repository split, step 1), which checks them the same
+#: way, with the completeness check over Study 2's package that this file's leaves to it.
 INLINE_PERMUTATION_MODULES: Final[dict[str, str]] = {
     "alternatives/mask_family.py": (
         "§6.9.9's magnitude tier (amendment 2026-12-03): each event's family labels permuted "
@@ -157,43 +161,15 @@ INLINE_PERMUTATION_MODULES: Final[dict[str, str]] = {
         "two sign halves, the whole and Test B's levels are read off the same draws, which the "
         "engine's pooled relabelling cannot express."
     ),
-    "study2/gdelt/sweep/phi.py": (
-        "The φ-axis readout calls `run_sweep`, whose permutations happen inside the sweep "
-        "engine; the B-floor is asserted at the readout, which is where the verdict is formed."
-    ),
-    "study2/gdelt/sweep/split.py": (
-        "The time-split replication verdict, same shape as `phi.py` — permutations inside "
-        "`run_sweep`, floor asserted where the verdict is formed."
-    ),
-    "study2/gdelt/sweep/quality_runs.py": (
-        "The data-quality rule's two readings (`sec:data-gcp`, amendment 2026-11-11), same shape "
-        "as `split.py` — `run_sweep_under_both_rules` calls `run_sweep` for the headline and the "
-        "sensitivity curve and asserts the floor before either; its time-split twin reaches the "
-        "floor through `run_time_split`."
-    ),
-    "study2/gdelt/sweep/contrasts.py": (
-        "The contrasts' shared-draw joint null (`sec:families-contrasts`, added 2026-09-16), same "
-        "shape again — `contrast_null` draws through the engine's `run_joint_sweep_draws`, whose "
-        "one relabelling per draw serves every ordering, and asserts the floor where the "
-        "contrast's p-values are formed."
-    ),
-    "study2/gdelt/sweep/stream_check.py": (
-        "The native-versus-translated check (`sec:boundary-translation`, ledger item added "
-        "2026-10-11), same shape as `split.py` — `run_feed_sweep` calls `run_sweep` for each "
-        "feed's matched and block-crossed readings and asserts the floor before either, and "
-        "`run_stream_check` asserts it before any feed is swept."
-    ),
-    "study2/gdelt/anomaly/enrichment.py": (
-        "The unsupervised complement's whole-week shifts of salience within each roster epoch "
-        "(`sec:pipeline-unsupervised`, ledger item 8; floor enforced 2026-10-08, amendment tenth "
-        "entry; null and statistic amended 2026-10-09). `compute_enrichment_verdict` runs its own "
-        "loop for the event-scale primary and the distance-correlation sibling on the same draws, "
-        "and asserts the floor before either."
-    ),
 }
 
 #: The engine's own module — it defines the function rather than calling it as a verdict.
 _ENGINE: Final = "mmd/permutation.py"
+
+#: Study 2's package under ``src/gcpsig``, where it exists: the inline-loop list for it is kept
+#: with Study 2's tests (2026-12-06), so :func:`test_the_inline_loop_list_is_complete` leaves it to
+#: them. The roster and the gate above still walk every module.
+_STUDY2_PACKAGE: Final = "study2/"
 
 
 def _calls_permutation_test(tree: ast.AST) -> bool:
@@ -449,6 +425,8 @@ def test_the_inline_loop_list_is_complete() -> None:
     for path in sorted(_SRC.rglob("*.py")):
         rel = path.relative_to(_SRC).as_posix()
         if rel in (_ENGINE, "mmd/__init__.py"):  # the engine, and its re-export
+            continue
+        if rel.startswith(_STUDY2_PACKAGE):  # Study 2's own list checks its package
             continue
         if "require_prereg_permutations" not in path.read_text(encoding="utf-8"):
             continue

@@ -4,7 +4,11 @@ Two failures this prevents, both of which already happened once:
 
 - the grid living **only in prose**, where it went stale and kept the pre-amendment
   ``{1.0, 1.5, 2.0, 3.0}`` after §9.1 was extended below 1;
-- the grid **silently desyncing** between the three places that must agree.
+- the grid **silently desyncing** between the places that must agree.
+
+There were three places: Study 1's constant, its power sweep, and the second study's φ axis. The
+pin of all three moved to a private test file on 2026-12-06 with the code it reads (the repository
+split, step 1); Study 1's two are pinned here.
 """
 
 from __future__ import annotations
@@ -13,7 +17,6 @@ import pytest
 
 from gcpsig.controls.runners.power_sweep import DEFAULT_C_GRID
 from gcpsig.paths.signature import LOCKED_PHI_C_GRID, require_prereg_c
-from gcpsig.study2.gdelt.sweep.phi import PHI_C_GRID
 
 
 def test_the_grid_matches_the_amended_section_9_1() -> None:
@@ -22,9 +25,9 @@ def test_the_grid_matches_the_amended_section_9_1() -> None:
     assert min(LOCKED_PHI_C_GRID) < 1.0, "must probe level-down-weighting"
 
 
-def test_all_three_definitions_agree() -> None:
-    """Study 1's constant, its power sweep, and Study 2's axis cannot drift apart."""
-    assert LOCKED_PHI_C_GRID == DEFAULT_C_GRID == PHI_C_GRID
+def test_study_one_s_two_definitions_agree() -> None:
+    """Study 1's constant and its power sweep cannot drift apart."""
+    assert LOCKED_PHI_C_GRID == DEFAULT_C_GRID
 
 
 def test_the_guard_admits_the_grid_and_refuses_the_rest() -> None:

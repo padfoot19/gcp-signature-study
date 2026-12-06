@@ -711,48 +711,6 @@ class TestSummaryNameOrdering:
         assert set(result.primary_p_values) == {*SUMMARY_NAMES, "joint"}
 
 
-class TestStudy2D2Agreement:
-    """Phase 5 and Study 2 §15 hold two implementations of one pre-registered object.
-
-    ``squared_increment_correlation_matrix`` is ``correlation_matrix(np.square(...))`` with
-    no cell exclusion; ``_second_moment_offdiag`` excludes unmeasured cells (amendment
-    2026-09-08, second entry). They must agree wherever Study 2 operates — which is
-    everywhere, because ``proposal_study2.tex`` pre-commits Study 2 to **complete-case
-    bins**. That pre-commitment is a sentence in a ``.tex`` and no code enforces it, so this
-    is the pin: if the binning rule is relaxed, or either construction moves, this fails
-    instead of the two silently diverging.
-
-    Below full coverage they differ *by design* — measured 0.0718 against 0.000098 at
-    c = 0.85 on null data, the artefact the amendment removed from Phase 5 and which Study 2
-    is protected from by its binning rule rather than by its code.
-    """
-
-    def test_the_two_constructions_agree_at_full_coverage(self) -> None:
-        from gcpsig.study2.gdelt.sweep.structure.matrix import (
-            squared_increment_correlation_matrix,
-        )
-
-        for seed in (1, 2, 3, 4, 5):
-            trial_sums = BinomialNullGenerator().generate(400, 8, seed=seed)
-            window = Window(
-                t_start=_DT,
-                duration_seconds=400,
-                egg_ids=tuple(range(1, 9)),
-                trial_sums=trial_sums,
-                valid_mask=np.ones((400, 8), dtype=bool),
-            )
-            study2 = offdiagonal_mean(
-                squared_increment_correlation_matrix(z_score(window.trial_sums).T)
-            )
-            # Tolerance, not `==`: re-measured 2026-09-08, bit-identical in 5/20 seeds
-            # with max |diff| 4.77e-17 on values of magnitude 2e-5 to 2e-2 — so the
-            # bound is ~20x the worst residual and ~1e-13 relative. Asserting equality
-            # would be flaky by construction. (The first version of this comment said
-            # 14/20 and 6.3e-17; both were stale and both moved in the direction that
-            # strengthens the choice.)
-            assert _second_moment_offdiag(window) == pytest.approx(study2, abs=1e-15)
-
-
 class TestD2UnderTheAlternative:
     """The regime all four D⁽²⁾ coverage tests miss, and miss *doubly*.
 
