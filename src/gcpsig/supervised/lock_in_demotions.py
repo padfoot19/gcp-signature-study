@@ -51,7 +51,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 from gcpsig.alternatives.attribution import MASK_SECTION, SECTIONS
 from gcpsig.controls.runners.lock_record import load_lock_record
@@ -99,10 +99,36 @@ class PersistedLockInDemotions:
     demoted_test_reasons: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
-def _test_demotions(
+class LockInRecord(LockInDemotions, Protocol):
+    """The lock-in gate's record as the main-set composer reads it: the four, and the tests.
+
+    The join's four fields, and the primary battery tests §10 demoted at lock-in.
+    :class:`PersistedLockInDemotions`, which the composer's driver reads from this file, has them,
+    and so does :class:`gcpsig.controls.runners.aggregator.LockInVerdict`. The outcome join reads
+    the four (:class:`~gcpsig.supervised.outcome.LockInDemotions`); the composer reads the tests
+    beside them (:func:`gcpsig.supervised.main_set_outcome.lock_in_test_failures`).
+    """
+
+    @property
+    def demoted_tests(self) -> Mapping[str, Sequence[str]]:
+        """Each primary battery test the gate demoted, by section, with the gate keys that did."""
+        ...
+
+    @property
+    def demoted_test_reasons(self) -> Mapping[str, Sequence[str]]:
+        """Each demoted test's reasons, one a key of :attr:`demoted_tests`, in its order."""
+        ...
+
+
+def battery_demotions_problem(
     demoted_tests: Mapping[str, Sequence[str]], reasons: Mapping[str, Sequence[str]]
 ) -> str | None:
-    """Return why the battery-test demotions are not of this form, or ``None`` if they are."""
+    """Return why the battery-test demotions are not of this form, or ``None`` if they are.
+
+    The form: the same tests in both, each a primary battery test, with at least one gate key, and
+    one non-empty reason a key. The writer and the reader hold it, and the main-set composer holds
+    a record it is given to it (:func:`gcpsig.supervised.main_set_outcome.lock_in_test_failures`).
+    """
     if set(demoted_tests) != set(reasons):
         return (
             f"the demoted tests {sorted(demoted_tests)} and their reasons {sorted(reasons)} differ"
@@ -146,7 +172,7 @@ def lock_in_demotions_document(
         raise ValueError(f"lock_record_sha256 {lock_record_sha256!r} is not a SHA-256")
     tests = dict(demoted_tests or {})
     test_reasons = dict(demoted_test_reasons or {})
-    problem = _test_demotions(tests, test_reasons)
+    problem = battery_demotions_problem(tests, test_reasons)
     if problem is not None:
         raise ValueError(problem)
     return {
@@ -315,7 +341,7 @@ def read_lock_in_demotions(
     test_reasons = {
         str(t): _strings(v, f"demoted_test_reasons[{t}]") for t, v in raw_reasons.items()
     }
-    problem = _test_demotions(tests, test_reasons)
+    problem = battery_demotions_problem(tests, test_reasons)
     if problem is not None:
         raise LockInDemotionsError(problem)
     return PersistedLockInDemotions(

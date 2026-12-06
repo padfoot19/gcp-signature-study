@@ -18,7 +18,10 @@ Steps
    first added ``configs/registered.yaml`` (:func:`gcpsig.audit.post_lock_freeze.calibration_commit`).
 4. **The lock.** K's ``registered.yaml`` and the lock-in gate's demotions, which the K step wrote
    beside the verdict directory, tied to R and to K's lock record
-   (:func:`gcpsig.supervised.lock_in_demotions.read_lock_in_demotions`).
+   (:func:`gcpsig.supervised.lock_in_demotions.read_lock_in_demotions`): the outcomes the gate
+   demoted, and the primary battery tests, which must be exactly those ``registered.yaml`` leaves
+   out of the battery's surviving tests
+   (:func:`gcpsig.supervised.main_set_outcome.lock_in_test_failures`).
 5. **The runs.** Phase 1's verdict, Phase 3's record, Phase 4's verdict and the main-set clone's,
    Phase 5's record: one commit, tied to R, the Phase-1 verdict reading reproduced, each audited
    by its reader (:func:`gcpsig.supervised.main_set_outcome.compose_outcome_report`). §7.8's

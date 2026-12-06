@@ -6537,12 +6537,24 @@ commitments:
       - gcpsig.supervised.ledger.LEDGER_ITEMS
       - gcpsig.supervised.ledger.Category
       - gcpsig.supervised.ledger.Phase5LedgerValues
+      - gcpsig.supervised.ledger.NO_P_DEMOTED_TEST
     exercised_by:
       - tests/supervised/test_ledger.py
       - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-06, UNREAD_BATTERY_DEMOTIONS RESOLVED (branch s1-attributed-standing): assemble_ledger
+      takes battery_demotions, the primary battery tests the lock-in gate demoted at K with its keys
+      (LockInVerdict.demoted_tests, from K's demotions file), required like every other keyword.
+      Each is an entry (Category.BATTERY_TEST_DEMOTION, section 10, demoted_by the gate's keys, no
+      statistic: NO_P_DEMOTED_TEST, the form §12.1 states for a demoted outcome), after the demoted
+      outcomes, in section order; None lists UNREAD_BATTERY_DEMOTIONS as before. The composer passes
+      K's file's, so its count is complete unless the join gives the outcome no standing. A reading
+      taken, stated in the module: a test the battery's run leaves without a verdict for another
+      cause (a failed auxiliary dataset, which is not read, or §6.9.9's undefined statistic) is not
+      an entry, being run on nothing ("demoted to exploratory or omitted", §10); the constant's old
+      text listed the dataset case among the unread.
       2026-12-04, THE DRIVER WRITES THEM: network.phase5_run.phase5_record puts second_moment and
       diagnostics in every arm's central block, each value float() of the run's own Phase5Result,
       and scripts/study1_phase5_run.py adds span (its --first and --last) and registry (the file's
@@ -7985,6 +7997,7 @@ commitments:
     - gcpsig.supervised.main_set_outcome.read_battery_record
     - gcpsig.supervised.main_set_outcome.battery_tie_failures
     - gcpsig.supervised.main_set_outcome.compose_outcome_report
+    - gcpsig.supervised.main_set_outcome.lock_in_test_failures
     exercised_by:
     - tests/alternatives/test_attribution.py
     - tests/supervised/test_main_set_outcome.py
@@ -7993,6 +8006,13 @@ commitments:
     - src/gcpsig/supervised/main_set_outcome.py
     - scripts/study1_outcome.py
     note: >
+      2026-12-06, K'S DEMOTED TESTS READ (branch s1-attributed-standing): the tests rule 4 leaves out
+      as demoted at lock-in are now tied to the lock-in gate's own record. The composer reads K's
+      demotions file's demoted_tests and refuses one that is not the complement of K's surviving
+      tests (lock_in_test_failures); the record's demotions by K were already held to those
+      surviving tests, so a record and a file that disagree on a test (one the file demotes and the
+      record reads engaged, or the reverse) cannot both pass. The demoted tests are reported with
+      the gate's keys and reasons (battery_test_demotions).
       WIRED 2026-12-06 (branch s1-battery-attribution), composed and not yet reachable at run time
       (it reads the battery's real record, which needs the archive run). The main-set outcome
       composer reads the battery's record as an optional input (scripts/study1_outcome.py
@@ -13990,6 +14010,9 @@ commitments:
       - gcpsig.supervised.lock_in_demotions.lock_in_demotions_bytes
       - gcpsig.supervised.lock_in_demotions.PersistedLockInDemotions
       - gcpsig.supervised.lock_in_demotions.LOCK_IN_DEMOTIONS_FILE
+      - gcpsig.supervised.lock_in_demotions.LockInRecord
+      - gcpsig.supervised.main_set_outcome.lock_in_test_failures
+      - gcpsig.supervised.main_set_outcome.battery_test_demotions_report
     exercised_by:
       - tests/supervised/test_outcome_lock_in.py
       - tests/supervised/test_main_set_outcome.py
@@ -14000,6 +14023,23 @@ commitments:
       - scripts/study1_outcome.py
       - scripts/study1_lock_k.py
     note: >
+      2026-12-06, THE COMPOSER READS THE FILE'S BATTERY TESTS (branch s1-attributed-standing). The
+      same path carries them: the driver's read_lock_in_demotions record is MainSetInputs.lock_in,
+      now typed lock_in_demotions.LockInRecord (the join's four fields and form 2's demoted_tests
+      and demoted_test_reasons; LockInVerdict has them too), and no second reader was added. The
+      composer refuses (source "lock_in", exit 1 through scripts/study1_outcome.py) a file whose
+      battery-test demotions are not the gate's form (battery_demotions_problem, the writer's and
+      reader's check, now public) or are not exactly the primary tests K's registered.yaml leaves
+      out of battery.surviving_tests (main_set_outcome.lock_in_test_failures, the gate's own
+      survivors rule at K). The battery record's demotions by K are held to the same surviving
+      tests by its audit (battery_run.demotion_reason, re-derived), so a record whose demotions the
+      file does not hold is refused through one of the two; a direct record-against-file check
+      would be implied by them and could never fire alone, so none was added. The report states
+      each demoted test with the gate's keys and reasons (battery_test_demotions,
+      OUTCOME_REPORT_SCHEMA_VERSION 4), and each is a §12.1 entry (s1-multiple-comparison-ledger).
+      Tested through compose_outcome_report and the driver's main, with and without a battery
+      record: a test K keeps demoted, a test K demotes left out, §6.9.9 left out, a record
+      demoting for a dataset alone beside a file demoting as K, and a record not of the form.
       WIRED 2026-12-04 (the main-set outcome composer), with a quarantine-safe source of the gate's
       demotions. The K step (scripts/study1_lock_k.py, stage_k) writes the gate's four
       LockInDemotions fields once, with R and the SHA-256 of the lock record it ran the gate with,

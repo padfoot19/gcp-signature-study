@@ -34,6 +34,17 @@ two a control demotes (§7.5, seventh entry). A demoted *phase* adds none: its t
 in its own tables, descriptively (§10, seventh entry). Not entries: §12's open class, §7.5's
 interpretive discussion, and the calibration streams of §6.8 and §9.
 
+And it adds each primary battery test the lock-in gate demoted to exploratory at K (§10: a test
+short of its §9.4 power target, §6.9.3 with κ below 0.6 after its one recode, §6.9.9 by its
+validation), one entry naming the gate keys that demoted it, read from the gate's record
+(``LockInVerdict.demoted_tests``, persisted in K's demotions file,
+:mod:`gcpsig.supervised.lock_in_demotions`). §10 demotes such a test "to exploratory: reported
+descriptively", so it is an analysis the protocol labels exploratory (§12.1, "What enters it").
+A test the battery's run leaves without a verdict for another cause is not an entry: a failed
+auxiliary dataset is not read, so the tests reading it are not run (§10's "demoted to exploratory
+or omitted"; :mod:`gcpsig.alternatives.battery_run`), and §6.9.9 with an undefined statistic is
+not evaluable; neither is an analysis reported.
+
 What a built entry carries
 --------------------------
 Nine producers are built, and only one of them computes a p:
@@ -52,13 +63,15 @@ Nine producers are built, and only one of them computes a p:
 
 Where an entry has no p the record says why, in a constant citing the rule, and no p is invented.
 A demoted outcome's entry names the outcome and its controls and carries no statistic of its own
-(:data:`NO_P_DEMOTED_OUTCOME`). Unbuilt producers are listed :attr:`EntryState.OWED`, and a built
-one whose result the caller does not supply is :attr:`EntryState.NOT_RUN`: neither is dropped.
+(:data:`NO_P_DEMOTED_OUTCOME`), and a demoted battery test's the same (:data:`NO_P_DEMOTED_TEST`).
+Unbuilt producers are listed :attr:`EntryState.OWED`, and a built one whose result the caller does
+not supply is :attr:`EntryState.NOT_RUN`: neither is dropped.
 
-**The count says when it is incomplete** (:attr:`MultipleComparisonLedger.unread_sources`). §10
-also demotes primary battery tests to exploratory, by name, and no record of that reaches this
-assembly: the battery's lock-in calibration is unbuilt. While any source is unread, the total is a
-lower bound and :attr:`~MultipleComparisonLedger.count_is_complete` is ``False``.
+**The count says when it is incomplete** (:attr:`MultipleComparisonLedger.unread_sources`). A caller
+that gives no record of the gate's battery-test demotions leaves them unread
+(:data:`UNREAD_BATTERY_DEMOTIONS`), and an outcome the join gives no standing leaves its own entry
+unknown (:data:`UNREAD_UNDETERMINED_STANDING`). While any source is unread, the total is a lower
+bound and :attr:`~MultipleComparisonLedger.count_is_complete` is ``False``.
 
 It gates nothing
 ----------------
@@ -79,6 +92,7 @@ References
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import Final
@@ -87,6 +101,7 @@ from gcpsig.alternatives.day_of_week import DayOfWeekResult
 from gcpsig.alternatives.spectral_band import SpectralBandResult
 from gcpsig.network.lagged import LaggedCorrelationResult, LaggedPeriodResult
 from gcpsig.network.phase5 import Phase5Result
+from gcpsig.supervised.lock_in_demotions import BATTERY_PRIMARY_TESTS
 from gcpsig.supervised.outcome import LockInStanding, ReportedOutcome
 from gcpsig.supervised.supplementary import (
     CategoryLevel1,
@@ -105,6 +120,14 @@ class Category(str, Enum):
     EXPLORATORY_BATTERY = "the exploratory battery tests §6.9.5–§6.9.8"  # noqa: RUF001 (§12.1's dash)
     #: An outcome §10's first bullet reports as exploratory.
     LOCK_IN_DEMOTION = "an outcome §10 reports as exploratory"
+    #: A primary battery test §10 demotes to exploratory at lock-in.
+    BATTERY_TEST_DEMOTION = "a primary battery test §10 demotes to exploratory"
+
+
+#: The categories whose entries name the controls that demoted them, and only they.
+_DEMOTIONS: Final[frozenset[Category]] = frozenset(
+    {Category.LOCK_IN_DEMOTION, Category.BATTERY_TEST_DEMOTION}
+)
 
 
 class EntryState(str, Enum):
@@ -229,13 +252,20 @@ NO_P_DEMOTED_OUTCOME: Final[str] = (
     "(§12.1, amendment 2026-11-28, sixth entry)."
 )
 
-#: Entries §10 makes at lock-in that no record yet carries to this assembly.
+#: A demoted battery test carries no statistic of its own.
+NO_P_DEMOTED_TEST: Final[str] = (
+    "A demoted primary battery test's entry names the test and the lock-in gate's keys that "
+    "demoted it, and carries no statistic of its own: §10 reports the test descriptively, beside the "
+    "battery's other results, and leaves it out of §7.7's rules. §12.1 states this form for a "
+    "demoted outcome (amendment 2026-11-28, sixth entry), and a demoted test's entry takes it."
+)
+
+#: Entries §10 makes at lock-in that the caller gave no record of.
 UNREAD_BATTERY_DEMOTIONS: Final[str] = (
-    "§10's demotions of primary battery tests to exploratory: a test under its §9.4 power target, "
-    "§6.9.3 if its κ stays below 0.6 after the one recode, a test whose locked auxiliary dataset "
-    "cannot be obtained or fails verification, and §6.9.9 on a power shortfall. No record of them "
-    "reaches this assembly (s1-battery-power-calibration is absent), so the count does not hold "
-    "them."
+    "§10's demotions of primary battery tests to exploratory at lock-in: a test under its §9.4 "
+    "power target, §6.9.3 if its κ stays below 0.6 after the one recode, and §6.9.9 by its "
+    "validation. The lock-in gate records them (LockInVerdict.demoted_tests, K's demotions file), "
+    "and no record of them was given to this assembly, so the count does not hold them."
 )
 #: The join gave the outcome no standing, so whether it is an entry is not known.
 UNREAD_UNDETERMINED_STANDING: Final[str] = (
@@ -278,7 +308,7 @@ class LedgerEntry:
         ValueError
             If a reported entry does not carry exactly one of a p and the reason it has none; an
             owed or unrun entry carries anything; a p is not a probability; or ``demoted_by`` is
-            not set exactly for a lock-in demotion.
+            not set exactly for a lock-in demotion, of an outcome or of a battery test.
         """
         if self.state is EntryState.REPORTED:
             if (self.p_value is None) is (self.no_p_value is None):
@@ -292,7 +322,7 @@ class LedgerEntry:
             math.isfinite(self.p_value) and 0.0 <= self.p_value <= 1.0
         ):
             raise ValueError(f"{self.key}: p must be a probability; got {self.p_value!r}")
-        if bool(self.demoted_by) is not (self.category is Category.LOCK_IN_DEMOTION):
+        if bool(self.demoted_by) is not (self.category in _DEMOTIONS):
             raise ValueError(
                 f"{self.key}: only a lock-in demotion names the controls that demoted it, and it "
                 f"names them; got {self.demoted_by!r}"
@@ -485,6 +515,7 @@ def assemble_ledger(
     per_category_level1: CategoryLevel1 | None,
     per_event_distribution: PerEventContributions | None,
     origin_type_stratification: OriginStratification | None,
+    battery_demotions: Mapping[str, Sequence[str]] | None,
     reported: ReportedOutcome,
 ) -> MultipleComparisonLedger:
     """Assemble the §12.1 multiple-comparison ledger.
@@ -514,6 +545,12 @@ def assemble_ledger(
     origin_type_stratification
         §7.8's B1 (:func:`gcpsig.supervised.supplementary.origin_type_stratification`); ``None``
         if not run.
+    battery_demotions
+        The primary battery tests the lock-in gate demoted to exploratory at K, by section, each
+        with the gate keys that demoted it (``LockInVerdict.demoted_tests``, as K's demotions file
+        holds them, :mod:`gcpsig.supervised.lock_in_demotions`); empty where the gate demoted
+        none. Each is an entry. ``None`` is the caller's statement that it has no record of them,
+        which :data:`UNREAD_BATTERY_DEMOTIONS` then lists as unread.
     reported
         The lock-in join's reading of the outcome
         (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`). An outcome it reports as
@@ -524,7 +561,8 @@ def assemble_ledger(
     -------
     MultipleComparisonLedger
         The eleven document entries in :data:`LEDGER_ITEMS` order, then the demoted outcomes in
-        §7.4's order, and the sources the count does not hold.
+        §7.4's order, then the demoted battery tests in section order, and the sources the count
+        does not hold.
 
     References
     ----------
@@ -536,6 +574,9 @@ def assemble_ledger(
     TypeError
         If a supplementary's result is not its producer's type: an argument given another's
         result would be read under the wrong bullet.
+    ValueError
+        If ``battery_demotions`` names a section that is not a primary battery test, or a test
+        with no gate key.
     """
     supplementaries: dict[str, Supplementary | None] = {
         "lagged_correlation": lagged_correlation,
@@ -655,7 +696,28 @@ def assemble_ledger(
             )
         )
 
-    unread = [UNREAD_BATTERY_DEMOTIONS]
+    if battery_demotions is not None:
+        strangers = sorted(set(battery_demotions) - set(BATTERY_PRIMARY_TESTS))
+        if strangers:
+            raise ValueError(f"{strangers} are not primary battery tests {BATTERY_PRIMARY_TESTS}")
+        # §10: a test short of its §9.4 power target, or §6.9.3 with κ below 0.6 after its recode,
+        # "is demoted to exploratory: reported descriptively", so it is an entry, naming the gate's
+        # keys as a demoted outcome's entry names its controls (§12.1, sixth entry).
+        entries.extend(
+            LedgerEntry(
+                key=f"test_{section.removeprefix('§')}",
+                section="10",
+                label=f"{section}, a primary battery test demoted to exploratory at lock-in",
+                category=Category.BATTERY_TEST_DEMOTION,
+                state=EntryState.REPORTED,
+                no_p_value=NO_P_DEMOTED_TEST,
+                demoted_by=tuple(battery_demotions[section]),
+            )
+            for section in BATTERY_PRIMARY_TESTS
+            if section in battery_demotions
+        )
+
+    unread = [] if battery_demotions is not None else [UNREAD_BATTERY_DEMOTIONS]
     if reported.standing is LockInStanding.UNDETERMINED:
         unread.append(UNREAD_UNDETERMINED_STANDING)
     return MultipleComparisonLedger(entries=tuple(entries), unread_sources=tuple(unread))

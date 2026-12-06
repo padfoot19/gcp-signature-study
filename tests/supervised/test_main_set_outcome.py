@@ -29,7 +29,7 @@ import json
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -62,10 +62,14 @@ from gcpsig.controls.phase4_arms import (
     arm_verdict_failures,
 )
 from gcpsig.controls.phase4_run import CLONE_VERDICT_FILE, VERDICT_FILE, Phase4Reading
+from gcpsig.controls.runners.aggregator import battery_test_key
 from gcpsig.controls.runners.lock_record import (
     CalibrationLockRecord,
     VerdictFileEntry,
     lock_record_text,
+)
+from gcpsig.controls.runners.mask_family_validation import (
+    CONTROL_ID as MASK_FAMILY_VALIDATION_CONTROL_ID,
 )
 from gcpsig.controls.synthetic import PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
@@ -77,7 +81,12 @@ from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.combination import Verdict, Zone, zone_of
 from gcpsig.supervised.ledger import EntryState, assemble_ledger
 from gcpsig.supervised.level_locus import LevelLocus
-from gcpsig.supervised.lock_in_demotions import read_lock_in_demotions, write_lock_in_demotions
+from gcpsig.supervised.lock_in_demotions import (
+    BATTERY_PRIMARY_TESTS,
+    LockInRecord,
+    read_lock_in_demotions,
+    write_lock_in_demotions,
+)
 from gcpsig.supervised.outcome import (
     SECTION_7_5_GATE_NOT_APPLICABLE,
     BaseOutcome,
@@ -217,12 +226,39 @@ def phase5_dry(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     return recs.with_phase5_exploratory(doc, result)
 
 
+#: The default K's surviving tests (tests/test_registered.py): §6.9.2 and §6.9.9 are demoted.
+_K_SURVIVING = ("§6.9.1", "§6.9.3", "§6.9.4")
+
+
+def _k_demotions(
+    surviving: Sequence[str],
+) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
+    """The battery tests the gate demotes beside K's ``surviving`` tests, as it keys them: each of
+    §6.9.1-§6.9.4 under §9.4's battery verdict's own key, §6.9.9 under its validation's; one reason
+    a key. The gate refuses lock-in unless the two are complements (its survivors check)."""
+    keys: dict[str, tuple[str, ...]] = {
+        section: (
+            MASK_FAMILY_VALIDATION_CONTROL_ID if section == "§6.9.9" else battery_test_key(section),
+        )
+        for section in BATTERY_PRIMARY_TESTS
+        if section not in surviving
+    }
+    return keys, {section: (f"{key[0]} failed",) for section, key in keys.items()}
+
+
 @dataclass
 class Gate:
-    """A LockInDemotions as the gate writes one: 7, 9 and 10 unreachable, and what is demoted."""
+    """A LockInRecord as the gate writes one: 7, 9 and 10 unreachable, what is demoted, and the
+    battery tests demoted beside the default K's surviving tests."""
 
     lock_in_permitted: bool = True
     demoted: Mapping[int, tuple[str, ...]] = field(default_factory=dict)
+    demoted_tests: Mapping[str, tuple[str, ...]] = field(
+        default_factory=lambda: _k_demotions(_K_SURVIVING)[0]
+    )
+    demoted_test_reasons: Mapping[str, tuple[str, ...]] = field(
+        default_factory=lambda: _k_demotions(_K_SURVIVING)[1]
+    )
 
     @property
     def reachable_outcomes(self) -> dict[int, bool]:
@@ -361,13 +397,26 @@ class World:
         self.phase3.unlink()
         _phase3(self, monkeypatch, **body)
 
-    def write_gate(self, gate: Gate) -> None:
+    def write_gate(self, gate: LockInRecord) -> None:
         self.demotions.unlink()
         write_lock_in_demotions(
             gate,
             self.demotions,
             registration=self.repo.registration,
             lock_record_sha256=hashlib.sha256(self.lock_record.read_bytes()).hexdigest(),
+            demoted_tests=gate.demoted_tests,
+            demoted_test_reasons=gate.demoted_test_reasons,
+        )
+
+    def write_tests(
+        self, tests: Mapping[str, tuple[str, ...]], reasons: Mapping[str, tuple[str, ...]]
+    ) -> None:
+        """Rewrite K's demotions file with these battery-test demotions, its outcomes as they are."""
+        held = read_lock_in_demotions(
+            self.demotions, registration=self.repo.registration, lock_record=self.lock_record
+        )
+        self.write_gate(
+            dataclasses.replace(held, demoted_tests=dict(tests), demoted_test_reasons=dict(reasons))
         )
 
 
@@ -419,11 +468,15 @@ def world(
         )
     )
     demotions = tmp_path / "lock_in_demotions.json"
+    gate = Gate()
+    assert registered.battery.surviving_tests == _K_SURVIVING, "the default K moved"
     write_lock_in_demotions(
-        Gate(),
+        gate,
         demotions,
         registration=r,
         lock_record_sha256=hashlib.sha256(lock_record.read_bytes()).hexdigest(),
+        demoted_tests=gate.demoted_tests,
+        demoted_test_reasons=gate.demoted_test_reasons,
     )
     prereg = tmp_path / "pre_registration.md"
     prereg.write_text(f"# P\n\n**Companion code:** the registration commit R `{r}`\n\n---\n")
@@ -1609,7 +1662,8 @@ class TestBesideTheOutcome:
     ) -> None:
         ledger = mso.compose_outcome_report(world.inputs())["ledger"]
         by_key = {e["key"]: e for e in ledger["entries"]}
-        assert ledger["total_entry_count"] == len(ledger["entries"]) == 11
+        # The document's eleven, and the default K's two demoted battery tests (§10).
+        assert ledger["total_entry_count"] == len(ledger["entries"]) == 13
         central = json.loads(world.phase5.read_text())["primary"]["central"]
         moment, diagnostics = central["second_moment"], central["diagnostics"]
         assert by_key["d2"]["state"] == by_key["inverse_ipr"]["state"] == "reported"
@@ -1629,7 +1683,9 @@ class TestBesideTheOutcome:
         for key in ("local_time", "distance_decay"):
             assert by_key[key]["state"] == EntryState.OWED.value
             assert "why_not_run" not in by_key[key]
-        assert ledger["count_is_complete"] is False
+        assert [e["key"] for e in ledger["entries"][11:]] == ["test_6.9.2", "test_6.9.9"]
+        # K's demotions file read, nothing is unread: Outcome 2 stands confirmatory.
+        assert ledger["unread_sources"] == [] and ledger["count_is_complete"] is True
 
     def test_the_phase5_zone_is_reported_whichever_it_is(self, world: World) -> None:
         """§7.4's preamble: Phase 5's zone, p and joint-RBF MMD², whichever zone it is."""
@@ -3282,15 +3338,16 @@ class TestThePhase4Arms:
         refused block), and the report's version moved to 2 with it (the owner's decision,
         ``docs/preregistration_design_notes.md`` 2026-12-06), then to 3 the same day, when §7.7's
         attribution added ``battery_attribution`` (the composer build's brief: bump the version
-        where the report's shape changes). Oracle: the decision's number, read from the file the
-        driver writes, beside the keys that changed. A pin by design: moving the version is a
-        decision of its own, and this names the one that set it."""
+        where the report's shape changes), then to 4, when K's battery-test demotions added
+        ``battery_test_demotions`` (the same brief). Oracle: the decision's number, read from the
+        file the driver writes, beside the keys that changed. A pin by design: moving the version
+        is a decision of its own, and this names the one that set it."""
         _phase4_arms(world, "out_of_bound_excluded")
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 3
-        assert "battery_attribution" in written
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 4
+        assert "battery_attribution" in written and "battery_test_demotions" in written
         assert {"refused", "phase4_rows", "phase4_rules"} <= set(written["arms"])
         assert isinstance(written["arms"]["not_run"]["phase4"], dict)
 
@@ -4073,10 +4130,14 @@ def _battery(world: World, monkeypatch: pytest.MonkeyPatch, **record: Any) -> di
 
 
 def _k(world: World, **battery: Any) -> None:
-    """K's §9.4 battery keys as ``battery`` sets them, the rest of K as it is."""
+    """K's §9.4 battery keys as ``battery`` sets them, the rest of K as it is: where the surviving
+    tests move, K's demotions file carries the gate's demotions beside them, as the gate writes
+    them at one K (it refuses lock-in otherwise)."""
     world.registered = dataclasses.replace(
         world.registered, battery=dataclasses.replace(world.registered.battery, **battery)
     )
+    if "surviving_tests" in battery:
+        world.write_tests(*_k_demotions(battery["surviving_tests"]))
 
 
 def _base_12(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -4093,10 +4154,6 @@ def _typed(read: Mapping[str, str], mask: MaskFamily = MaskFamily.DEMOTED) -> Ba
         timing_archive=Coordinate(read["timing_archive"]),
         mask_family=mask,
     )
-
-
-#: The default K's surviving tests (tests/test_registered.py): §6.9.2 and §6.9.9 are demoted.
-_K_SURVIVING = ("§6.9.1", "§6.9.3", "§6.9.4")
 
 
 class TestTheBatteryAttribution:
@@ -4338,7 +4395,7 @@ class TestTheBatteryAttribution:
         world.battery.write_bytes(good)
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 3
+        assert written["schema_version"] == 4
         assert written["inputs"]["battery"]["sha256"] == hashlib.sha256(good).hexdigest()
         battery = written["battery_attribution"]
         assert (battery["status"], battery["attribution"]["outcome"]) == ("applied", 10)
@@ -4520,3 +4577,116 @@ class TestTheBatteryRecordsGuards:
         with pytest.raises(mso.OutcomeInputError) as refused:
             mso.compose_outcome_report(world.inputs())
         assert refused.value.source == "battery"
+
+
+# ------------------------------------------------------- K's battery-test demotions (§10)
+
+#: The default K's demotions file, typed by hand from the gate's keys (§10: §6.9.2 short of its
+#: §9.4 power, under §9.4's battery verdict's key for it; §6.9.9 by its validation).
+_DEFAULT_K_TESTS: dict[str, dict[str, list[str]]] = {
+    "§6.9.2": {
+        "demoted_by": [f"{battery_test_key('§6.9.2')}"],
+        "reasons": [f"{battery_test_key('§6.9.2')} failed"],
+    },
+    "§6.9.9": {
+        "demoted_by": [MASK_FAMILY_VALIDATION_CONTROL_ID],
+        "reasons": [f"{MASK_FAMILY_VALIDATION_CONTROL_ID} failed"],
+    },
+}
+
+
+def _without(tests: Mapping[str, Any], section: str) -> dict[str, Any]:
+    return {k: v for k, v in tests.items() if k != section}
+
+
+#: K's demotions file changed against K's registered.yaml (default surviving tests §6.9.1, §6.9.3,
+#: §6.9.4), each change one of the two directions the gate's survivors check refuses at K.
+_K_DISAGREES: dict[str, Callable[[], tuple[dict[str, Any], dict[str, Any]]]] = {
+    "a_test_k_keeps_demoted": lambda: (
+        {**Gate().demoted_tests, "§6.9.1": (battery_test_key("§6.9.1"),)},
+        {**Gate().demoted_test_reasons, "§6.9.1": ("§6.9.1 short of its power",)},
+    ),
+    "a_test_k_demotes_not_demoted": lambda: (
+        _without(Gate().demoted_tests, "§6.9.2"),
+        _without(Gate().demoted_test_reasons, "§6.9.2"),
+    ),
+    "section_6_9_9_k_demotes_not_demoted": lambda: (
+        _without(Gate().demoted_tests, "§6.9.9"),
+        _without(Gate().demoted_test_reasons, "§6.9.9"),
+    ),
+}
+
+
+class TestKsBatteryTestDemotions:
+    """The primary battery tests the lock-in gate demoted at K, read from K's demotions file
+    (form 2, ``LockInVerdict.demoted_tests``): reported with the gate's keys and reasons, each a
+    §12.1 ledger entry, and refused where K's two readings of them disagree. Oracles: for what is
+    reported, the file as typed here by hand (:data:`_DEFAULT_K_TESTS`); for what is refused, the
+    gate's own rule at K (its survivors check): a primary test is demoted in the file exactly when
+    K's registered.yaml leaves it out of the battery's surviving tests. The battery record's
+    demotions by K are held to those surviving tests by its own audit
+    (``TestTheBatteryRecordsGuards``), so a record whose demotions the file does not hold is
+    refused here too."""
+
+    def test_the_report_states_them_and_the_ledger_counts_them(self, world: World) -> None:
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["battery_test_demotions"] == _DEFAULT_K_TESTS
+        by_key = {e["key"]: e for e in written["ledger"]["entries"]}
+        for section, read in _DEFAULT_K_TESTS.items():
+            entry = by_key[f"test_{section.removeprefix('§')}"]
+            assert entry["category"] == "a primary battery test §10 demotes to exploratory"
+            assert entry["demoted_by"] == read["demoted_by"]
+            assert (entry["state"], entry["p_value"]) == ("reported", None)
+        assert written["ledger"]["unread_sources"] == []
+
+    def test_none_demoted_reports_none(self, world: World) -> None:
+        """K kept all five: the file demotes nothing, and nothing is reported or entered. Mirror of
+        the default K's two."""
+        _k(world, surviving_tests=BATTERY_PRIMARY_TESTS)
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["battery_test_demotions"] == {}
+        assert not [e for e in report["ledger"]["entries"] if e["key"].startswith("test_")]
+        assert report["ledger"]["count_is_complete"] is True
+
+    @pytest.mark.parametrize("record", [False, True], ids=["no-record", "with-record"])
+    @pytest.mark.parametrize("name", sorted(_K_DISAGREES))
+    def test_a_file_k_s_surviving_tests_disagree_with_is_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, name: str, record: bool
+    ) -> None:
+        """With the battery record given, the record reads the test as K's registered.yaml has it
+        (its audit holds it there), so the file and the record disagree: a test the file demotes
+        that the record reads engaged, or one the record reads demoted by K that the file does not
+        demote. Through the composer and the driver (exit 1, nothing written)."""
+        if record:
+            _battery(world, monkeypatch)
+        world.write_tests(*_K_DISAGREES[name]())
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "lock_in"
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+    def test_a_record_demoting_for_another_cause_than_the_files_is_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """K kept §6.9.2, and the record demotes it for a failed raster alone (§10's dataset
+        bullet), not as K demoted it. A file demoting §6.9.2 is then not K's. Mirror: the file
+        as K's surviving tests give it composes, with the record's demotion read by §7.7."""
+        _k(world, surviving_tests=("§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4"))
+        doc = _battery(world, monkeypatch, auxiliary_failures={"raster": "fails its sha256"})
+        assert doc["primary"]["population_density"]["demoted"].startswith("§10: ")
+        mso.compose_outcome_report(world.inputs())
+        tests, reasons = _k_demotions(("§6.9.1", "§6.9.3", "§6.9.4"))
+        world.write_tests(tests, reasons)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "lock_in"
+
+    def test_a_record_not_of_the_gates_form_is_refused(self, world: World) -> None:
+        """A demoted test whose reasons are not one a key: the gate never writes one, and the
+        file's reader refuses it, so it is given here as the object."""
+        gate = Gate(demoted_test_reasons=_without(Gate().demoted_test_reasons, "§6.9.9"))
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs(gate=gate))
+        assert refused.value.source == "lock_in"
