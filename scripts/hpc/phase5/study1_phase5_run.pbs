@@ -8,13 +8,19 @@
 # Study 1's Phase 5 on the cleaned archive under both window rules, with §8's arms
 # (scripts/study1_phase5_run.py; gcpsig.network.phase5_run). Runs after K, from a clone pinned at
 # the registration commit R, once, from $OUT with this file copied there:
-#   qsub -v KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json <this file>
+#   qsub -v KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,ERA_VERDICT=<ERAOUT>/era_check.json <this file>
 # THE PHASE-1 HOLD (proposal_v2.tex, Phase 1: "On failure: a Phase 1 hold"; it covers the
 # real-archive Phases 3-5, amendment 2026-11-29, eighth entry): a real run (KIND=real) is refused
 # before it reads a file unless PHASE1_VERDICT is the Phase-1 verdict, reproduced at this commit,
 # on an archive covering the main set. The job refuses an unset or empty PHASE1_VERDICT itself,
 # before the interpreter runs. KIND=dry is a dry run on a synthetic archive (--synthetic-stand-in),
 # which takes no verdict and reads REGISTERED, a scratch file; a real run reads K's file only.
+# THE ERA CHECK'S HOLD (§7.8-D2, §10; amendment 2026-12-06, fourth entry): a real run also names
+# ERA_VERDICT, the era check's verdict (scripts/hpc/lockin/study1_era_check.pbs writes it), composed
+# at this commit on the freeze HEAD commits; the driver holds the run (exit 3) on a missing or
+# invalid one, and matches Phase 5's baselines within each event's frozen epoch when it adopts the
+# era match. The job refuses an unset or empty ERA_VERDICT for a real run, and any ERA_VERDICT for a
+# dry run, before the interpreter runs.
 # Priced 2026-11-27 (docs/phase5_diagnostics.md, second entry): the standardised triples cost 1.25 s
 # a 900-second window at 65 eggs, so the headline and §8's two arms read 140 to 284 workstation
 # core-hours, the period tiles nearly all of it; §4.5's matcher adds about 50 s a window (465
@@ -70,13 +76,17 @@ fi
 case "$KIND" in
   real)
     : "${PHASE1_VERDICT:?set PHASE1_VERDICT to the Phase-1 verdict (the Phase-1 hold)}"
+    : "${ERA_VERDICT:?set ERA_VERDICT to the era check's verdict (the era check's hold)}"
     if [ "$REGISTERED" != "configs/registered.yaml" ]; then
       echo "FATAL: a real run reads K's configs/registered.yaml, not $REGISTERED"; exit 3
     fi
-    KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT") ;;
+    KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT" --era-verdict "$ERA_VERDICT") ;;
   dry)
     if [ -n "${PHASE1_VERDICT:-}" ]; then
       echo "FATAL: a dry run takes no Phase-1 verdict"; exit 3
+    fi
+    if [ -n "${ERA_VERDICT:-}" ]; then
+      echo "FATAL: a dry run takes no era verdict"; exit 3
     fi
     KIND_ARGS=(--synthetic-stand-in) ;;
   *) echo "FATAL: set KIND to real or dry; got '$KIND'"; exit 3 ;;

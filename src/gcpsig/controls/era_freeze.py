@@ -26,8 +26,11 @@ pseudo-events are drawn. This module is that construction, read from metadata al
 
 Then, from the committed freeze, each replicate's features are built (:func:`epoch_replicate`)
 and scored by Test A (:func:`gcpsig.controls.runners.era_check.epoch_replicate_p`), and the
-verdict is composed (:func:`gcpsig.controls.runners.era_check.era_check_verdict`). Phase 3 reads
-it (:func:`admit_era_verdict`) and applies the era-augmented match when it adopts it.
+verdict is composed (:func:`gcpsig.controls.runners.era_check.era_check_verdict`). Phases 3 and 5
+read it (:func:`admit_era_verdict`) and apply the era-augmented match when it adopts it, in every
+§4.5 match each makes (amendment 2026-12-06, fourth entry); each record carries what it read, and
+the main-set composer refuses two records that read different verdicts or freezes
+(:func:`era_record_failures`).
 
 **A registered event's epoch** is the epoch holding its headline T-window's first second
 (:data:`gcpsig.eventset.epochs.WINDOW_EPOCH_RULE`): the main set's planned T = 900 s windows
@@ -37,8 +40,10 @@ redrawn until admitted. OPEN for the owner (Phase 3's admitted set is the altern
 
 References
 ----------
-- ``docs/pre_registration.md`` §4.5, §6.8.2, §7.8-D2, §9.5, as amended 2026-12-05 (second entry).
-- ``docs/amendments.md`` 2026-10-01 (fourth, fifth and seventh entries), 2026-11-29 (tenth entry).
+- ``docs/pre_registration.md`` §4.5, §6.7, §6.8.2, §7.8-D2, §9.5, §10, as amended 2026-12-05
+  (second entry) and 2026-12-06 (fourth entry).
+- ``docs/amendments.md`` 2026-10-01 (fourth, fifth and seventh entries), 2026-11-29 (tenth entry),
+  2026-12-06 (fourth entry: the era match reaches Phase 5).
 - ``docs/phase3_diagnostics.md`` 2026-11-14: §4.5's match, about 50 s a window on the archive.
 """
 
@@ -69,6 +74,7 @@ from gcpsig.acquisition.phase1_run import (
     read_manifest,
 )
 from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.audit.post_lock_freeze import ERA_FREEZE_REL
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners.era_check import (
     ERA_CHECK_ID,
@@ -96,8 +102,10 @@ from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.supervised.phase3.features import WindowSource, contrast_features
 from gcpsig.supervised.phase3.run import HEADLINE_DEPTH, HEADLINE_T
 
-#: Where the freeze is committed, relative to the repository's root.
-FREEZE_REL: Final[str] = "configs/era_freeze.json"
+#: Where the freeze is committed, relative to the repository's root: the one file the era check's
+#: commit chain lets a run's commit add to the commit its Phase-1 artefacts were made at
+#: (:func:`gcpsig.audit.post_lock_freeze.commit_chain_failures`, which holds the path).
+FREEZE_REL: Final[str] = ERA_FREEZE_REL
 #: The freeze record's form.
 FREEZE_SCHEMA: Final[int] = 1
 #: Pseudo-event sets an epoch is tested on: §6.8.1/§6.8.2's floor, which D2 applies per epoch.
@@ -112,7 +120,7 @@ REAL, STAND_IN = "real", "synthetic_stand_in"
 
 
 class EraCheckHoldError(RuntimeError):
-    """A real Phase-3 run without a valid era verdict: the run is held (§7.8-D2, §10)."""
+    """A real Phase-3 or Phase-5 run without a valid era verdict: the run is held (§7.8-D2, §10)."""
 
 
 class PendingGroupsError(LookupError):
@@ -666,14 +674,14 @@ def audit_summary(shares_by_epoch: Mapping[str, Sequence[float]]) -> dict[str, A
     }
 
 
-# ------------------------------------------------------------------- the verdict, as Phase 3 reads it
+# --------------------------------------------------------- the verdict, as Phases 3 and 5 read it
 
 
 @dataclass(frozen=True)
 class EraDecision:
-    """What a real Phase-3 run takes from the era check.
+    """What a real Phase-3 or Phase-5 run takes from the era check.
 
-    Whether to match within epochs, on which epochs, and what its record carries.
+    Whether to match within epochs, on which epochs, and what its record carries (``era_check``).
     """
 
     adopted: bool
@@ -737,13 +745,15 @@ def admit_era_verdict(
     c_phi: float,
     epoch_count: int,
 ) -> EraDecision:
-    """Hold a real Phase-3 run until the era check has a valid verdict; return what it decides.
+    """Hold a real Phase-3 or Phase-5 run until it has a valid era verdict; return what it decides.
 
     The verdict must be the registered check's (:func:`era_verdict_failures`), composed at
-    ``git_head`` on the freeze HEAD commits, at the run's own c (``c_phi``, K's), on a freeze cut
-    at K's E (``epoch_count``), and the archive the run reads must be the cleaned archive the
-    freeze read its index from, by its parquet files' sha256s. When it adopts the era-augmented
-    match, the run matches within the freeze's merged epochs.
+    ``git_head`` on the freeze HEAD commits, at K's c (``c_phi``), on a freeze cut at K's E
+    (``epoch_count``), and the archive the run reads must be the cleaned archive the freeze read
+    its index from, by its parquet files' sha256s. When it adopts the era-augmented match, the run
+    matches within the freeze's merged epochs: Phase 3's every §4.5 match, and Phase 5's, its
+    exact active-egg-set preference and its ±2 fallback both drawn from the event's epoch (§6.7,
+    §10; amendment 2026-12-06, fourth entry).
 
     Raises
     ------
@@ -796,3 +806,45 @@ def admit_era_verdict(
             "merged_epochs": freeze.doc["merged_epochs"],
         },
     )
+
+
+#: The fields of a run's ``era_check`` record (:attr:`EraDecision.record`) that say what it read:
+#: the verdict and the freeze by sha256, the decision and its epochs. ``path`` is where the run
+#: found the verdict, and two runs reading one verdict may name it by different paths.
+ERA_RECORD_FIELDS: Final[tuple[str, ...]] = (
+    "sha256",
+    "freeze_sha256",
+    "adopted",
+    "failing_epochs",
+    "merged_epochs",
+)
+
+
+def era_record_failures(phase3: object, phase5: object) -> list[str]:
+    """Return why Phase 3's and Phase 5's records did not take one era decision; empty if they did.
+
+    Each real run records the decision :func:`admit_era_verdict` released it on (``era_check``),
+    and §10 adopts the era match in every §4.5 match the main-set analyses make, Phase 3's and
+    Phase 5's (amendment 2026-12-06, fourth entry), so the two must have read one verdict on one
+    freeze and taken one decision: each of :data:`ERA_RECORD_FIELDS` held by both, and equal. Two
+    records that read none (``None``: a run before the era hold was built) agree; a record that
+    read one beside a record that read none does not.
+    """
+    if phase3 is None and phase5 is None:
+        return []
+    failures: list[str] = []
+    records: list[Mapping[str, Any]] = []
+    for phase, record in (("Phase 3", phase3), ("Phase 5", phase5)):
+        if not isinstance(record, Mapping):
+            failures.append(f"{phase}'s record names no era decision ({record!r})")
+        elif missing := [k for k in ERA_RECORD_FIELDS if k not in record]:
+            failures.append(f"{phase}'s era decision has no {missing}")
+        else:
+            records.append(record)
+    if failures:
+        return failures
+    first, second = records
+    differ = [k for k in ERA_RECORD_FIELDS if first[k] != second[k]]
+    if differ:
+        return [f"Phase 3 and Phase 5 read different era decisions: their {differ} differ"]
+    return []

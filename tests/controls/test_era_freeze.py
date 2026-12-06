@@ -265,6 +265,49 @@ class TestAdmission:
         assert self._admit(tmp_path, path, data).adopted is False
 
 
+class TestOneDecisionForPhases3And5:
+    """:func:`era_record_failures`, the composer's check that Phase 3's and Phase 5's records took
+    one era decision (amendment 2026-12-06, fourth entry; the composer's half is
+    ``tests/supervised/test_main_set_outcome.py``). Oracle: the records :func:`admit_era_verdict`
+    writes, one per verdict, here on one freeze and two verdicts that differ by their decision."""
+
+    def _record(self, tmp_path: Path, name: str, data: bytes, **kw: Any) -> dict[str, Any]:
+        path = er.write_era_verdict(tmp_path / name, data, git_commit=HEAD, **kw)
+        return dict(
+            ef.admit_era_verdict(
+                path,
+                freeze_bytes_committed=data,
+                git_head=HEAD,
+                processed_dir=tmp_path / "processed",
+                c_phi=0.5,
+                epoch_count=er.EPOCH_COUNT,
+            ).record
+        )
+
+    def test_one_verdict_read_by_both_agrees_whatever_its_path(self, tmp_path: Path) -> None:
+        data = er.freeze_bytes()
+        record = self._record(tmp_path, "a.json", data, failing=("e00",))
+        assert ef.era_record_failures(record, {**record, "path": "/elsewhere/era.json"}) == []
+        assert ef.era_record_failures(None, None) == []
+
+    def test_another_verdict_freeze_or_decision_is_refused(self, tmp_path: Path) -> None:
+        data = er.freeze_bytes()
+        adopts = self._record(tmp_path, "a.json", data, failing=("e00",))
+        passes = self._record(tmp_path, "b.json", data)
+        assert ef.era_record_failures(adopts, passes)
+        assert ef.era_record_failures(adopts, {**adopts, "freeze_sha256": "e" * 64})
+        assert ef.era_record_failures(adopts, {**adopts, "sha256": "b" * 64})
+
+    @pytest.mark.parametrize("field", ef.ERA_RECORD_FIELDS)
+    def test_a_record_without_a_field_or_with_none_is_refused(
+        self, tmp_path: Path, field: str
+    ) -> None:
+        record = self._record(tmp_path, "a.json", er.freeze_bytes())
+        short = {k: v for k, v in record.items() if k != field}
+        assert ef.era_record_failures(record, short) and ef.era_record_failures(short, record)
+        assert ef.era_record_failures(record, None) and ef.era_record_failures(None, record)
+
+
 class TestTheCommittedFreeze:
     def test_head_without_one_is_not_found(self, tmp_path: Path) -> None:
         import subprocess

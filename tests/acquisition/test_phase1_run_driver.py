@@ -59,6 +59,8 @@ from gcpsig.acquisition.reproduction import (
     reproduction_report,
 )
 from gcpsig.acquisition.rotten_list import PROSE_ARM_SPEC_PATH
+from gcpsig.audit import post_lock_freeze
+from gcpsig.audit.post_lock_freeze import ERA_FREEZE_REL
 from gcpsig.controls.phase4_run import build_main_set_clone
 from gcpsig.controls.runners._verdict import read_verdict_envelope
 from tests._system_path import SYSTEM_PATH
@@ -71,6 +73,7 @@ from tests.acquisition.phase1_days import (
     ReachedError,
     day_bytes,
 )
+from tests.acquisition.test_phase1_run import _Repo
 
 UTC = timezone.utc
 _ROOT = Path(__file__).resolve().parents[2]
@@ -1007,6 +1010,122 @@ class TestTheReproduction:
         monkeypatch.setattr(phase1_run, "window_coverage", lambda *_a, **_k: [])
         assert run(*prepared.argv()) == 1
         assert (prepared.out / VERDICT_FILE).is_file()
+
+
+# --------------------------------------------------------------- the era check's commit chain
+
+#: Each change from C, the commit Phase 1's clone and cleanings are made at, to F, the commit a step
+#: after §7.8-D2's freeze runs at, and whether that step reads C's artefacts. Oracle: the owner's
+#: decision (``docs/preregistration_design_notes.md`` 2026-12-06, fourth entry, item 2), "accepts
+#: an earlier commit whose only difference from the freeze commit F is the freeze file ... strict
+#: about everything else"; the brief's five cells. The rest of the chain's truth table is
+#: ``tests/audit/test_post_lock_freeze.py``'s, on the function itself.
+F_CELLS: dict[str, tuple[dict[str, str], bool]] = {
+    "the_same_commit": ({}, True),
+    "the_freeze_only": ({ERA_FREEZE_REL: "{}\n"}, True),
+    "the_freeze_and_code": ({ERA_FREEZE_REL: "{}\n", "src/gcpsig/__init__.py": "X = 1\n"}, False),
+    "code_only": ({"src/gcpsig/__init__.py": "X = 1\n"}, False),
+    "the_freeze_at_another_path": ({"configs/era_freeze_v2.json": "{}\n"}, False),
+}
+
+
+@dataclass
+class Chained:
+    """Phase 1's clone and both cleanings, made at C, a commit of a scratch repository."""
+
+    repo: _Repo
+    c: str
+    raw: Path
+    clone: Path
+    prepared: Prepared
+
+    def at_f(self, monkeypatch: pytest.MonkeyPatch, changes: dict[str, str]) -> str:
+        """Commit ``changes`` on C (none: run at C itself), and run the driver's next step there."""
+        f = self.c
+        if changes:
+            for rel, text in changes.items():
+                (self.repo.root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (self.repo.root / rel).write_text(text)
+            f = self.repo.commit("F")
+        monkeypatch.setattr(drv, "start_state", lambda _driver: f)
+        return f
+
+
+@pytest.fixture
+def chained(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer) -> Chained:
+    """As :func:`prepared`, at C: the whole span fetched, the clone built and both arms cleaned, the
+    snapshots pinned. The chain reads the scratch repository (``post_lock_freeze``'s root, read at
+    call time, moved onto it), so C and F are real commits git compares."""
+    repo = _Repo(tmp_path / "repo")
+    c = repo.commit("C")
+    monkeypatch.setattr(post_lock_freeze, "_REPO_ROOT", repo.root)
+    monkeypatch.setattr(drv, "start_state", lambda _driver: c)
+    raw, archive, error_list = tmp_path / "raw", tmp_path / "archive", tmp_path / "error_list"
+    _fetch_all(monkeypatch, raw)
+    clone = _build_clone(raw, tmp_path, git_head=c)
+    _at(monkeypatch, AFTER_K)
+    argv = ["clean", "--raw", str(raw), "--out", str(archive), "--span", "archive"]
+    assert run(*argv, "--clone-archive", str(clone)) == 0
+    argv = ["clean", "--raw", str(raw), "--out", str(error_list), "--span", "archive"]
+    assert run(*argv, "--clone-archive", str(clone), "--arm", "error_list") == 0
+    registry, published = _snapshots(tmp_path, monkeypatch)
+    return Chained(
+        repo, c, raw, clone, Prepared(archive, registry, published, tmp_path / "out", error_list)
+    )
+
+
+class TestTheEraCommitChain:
+    """The freeze is committed between the cleaning and the reproduction (amendment 2026-12-05,
+    second entry), so the steps after it run at F and read the clone and cleanings made at C: the
+    reproduction reads both cleanings (:func:`~gcpsig.acquisition.phase1_run.read_clean_record`,
+    which the released runs of Phases 3 to 5 read them through too), and a cleaning at F reads the
+    clone's label (:func:`~gcpsig.controls.phase4_run.read_clone_label`, which the Phase-4 real fit
+    reads it through too). Each through the driver's ``main``, where it stopped read as elsewhere in
+    this file: accepted reaches the stubbed computation, refused exits before it."""
+
+    @pytest.mark.parametrize("cell", sorted(F_CELLS))
+    def test_the_reproduction_at_f_reads_the_cleanings_made_at_c(
+        self, monkeypatch: pytest.MonkeyPatch, chained: Chained, settled: None, cell: str
+    ) -> None:
+        changes, accepted = F_CELLS[cell]
+        chained.at_f(monkeypatch, changes)
+        _stub(monkeypatch, "reproduce_published_result")
+        if accepted:
+            with pytest.raises(ReachedError):
+                run(*chained.prepared.argv())
+        else:
+            assert run(*chained.prepared.argv()) == 1
+        assert not (chained.prepared.out / VERDICT_FILE).exists()
+
+    @pytest.mark.parametrize("cell", sorted(F_CELLS))
+    def test_a_cleaning_at_f_reads_the_clone_built_at_c(
+        self, monkeypatch: pytest.MonkeyPatch, chained: Chained, tmp_path: Path, cell: str
+    ) -> None:
+        changes, accepted = F_CELLS[cell]
+        chained.at_f(monkeypatch, changes)
+        _stub(monkeypatch, "clean_archive")
+        argv = ["clean", "--raw", str(chained.raw), "--out", str(tmp_path / "again")]
+        argv += ["--span", "archive", "--clone-archive", str(chained.clone)]
+        if accepted:
+            with pytest.raises(ReachedError):
+                run(*argv)
+        else:
+            assert run(*argv) == 3
+
+    def test_a_cleaning_made_after_f_is_not_read_at_f(
+        self, monkeypatch: pytest.MonkeyPatch, chained: Chained, settled: None
+    ) -> None:
+        """The chain runs one way: the reproduction at C does not read a cleaning made at F, though
+        the two differ by the freeze alone."""
+        f = chained.at_f(monkeypatch, {ERA_FREEZE_REL: "{}\n"})
+        for where in (chained.prepared.archive, chained.prepared.error_list):
+            record = where / CLEAN_RECORD
+            record.write_text(json.dumps({**json.loads(record.read_text()), "git_head": f}))
+        _stub(monkeypatch, "reproduce_published_result")
+        with pytest.raises(ReachedError):
+            run(*chained.prepared.argv())
+        monkeypatch.setattr(drv, "start_state", lambda _driver: chained.c)
+        assert run(*chained.prepared.argv()) == 1
 
 
 class TestTheStatus:

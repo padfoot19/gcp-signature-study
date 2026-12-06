@@ -21,6 +21,7 @@ import numpy.typing as npt
 import pytest
 
 from gcpsig.acquisition.registry import EventRecord, EventRegistry
+from gcpsig.controls.era_freeze import EraDecision
 from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.network import phase5_run as run
@@ -372,6 +373,16 @@ def test_the_job_reads_the_blocks_phase_3_reads_and_writes_its_record(
         module.main()  # a second run refuses before reading
 
 
+#: What the era check's hold hands a released run, stood in here: the hold, which a real run meets
+#: after the Phase-1 hold and the cleaning's check, has its own tests (``test_phase5_era_match.py``).
+ERA_RELEASED = EraDecision(adopted=False, epochs=None, record={"stood_in": True})
+
+
+def _era_released(module: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(module, "committed_freeze", lambda _repo: b"")
+    monkeypatch.setattr(module, "admit_era_verdict", lambda *_a, **_k: ERA_RELEASED)
+
+
 def _job() -> Any:
     import importlib.util
 
@@ -505,7 +516,10 @@ def test_the_job_carries_the_post_lock_guards() -> None:
     assert "git diff --quiet HEAD -- configs/registered.yaml" in code
     assert '--registered "$REGISTERED"' in code and "CONFIG" not in code
     assert ': "${PHASE1_VERDICT:?set PHASE1_VERDICT' in code
-    assert 'KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT")' in code
+    assert ': "${ERA_VERDICT:?set ERA_VERDICT' in code
+    assert (
+        'KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT" --era-verdict "$ERA_VERDICT")' in code
+    )
     assert "KIND_ARGS=(--synthetic-stand-in)" in code and '"${KIND_ARGS[@]}"' in code
     assert "a real run reads K's configs/registered.yaml" in code
 
@@ -607,6 +621,7 @@ class TestThePhase1Hold:
         monkeypatch.setattr(
             run.Phase5Config, "from_registered", staticmethod(lambda values: setup["config"])
         )
+        _era_released(module, monkeypatch)
         cleaned = tmp_path / "cleaned"
         shutil.copytree(archive, cleaned)
         named = write_primary_cleaning(cleaned, "c" * 40, stand_in_year=None)
@@ -634,6 +649,7 @@ class TestThePhase1Hold:
         doc = json.loads((tmp_path / "out" / "phase5_record.json").read_text(encoding="utf-8"))
         assert doc["synthetic_stand_in"] is False
         assert doc["phase1_verdict"] == released
+        assert doc["era_check"] == ERA_RELEASED.record
         # The cleaning it read, by its record's sha256 hashed here (2026-12-06); no error-list
         # archive was given, so that arm names none and is recorded not run.
         from gcpsig.acquisition.phase1_run import CLEAN_RECORD
@@ -676,6 +692,7 @@ class TestThePhase1Hold:
         monkeypatch.setattr(
             run.Phase5Config, "from_registered", staticmethod(lambda values: setup["config"])
         )
+        _era_released(module, monkeypatch)
         cleaned, el = tmp_path / "cleaned", tmp_path / "el"
         shutil.copytree(archive, cleaned)
         shutil.copytree(error_list_archive, el)
@@ -716,13 +733,19 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
     1's primary cleaning at that commit (:func:`tests.acquisition.phase1_days.write_primary_cleaning`)
     and the verdict names its record by sha256, the field ``reproduce`` names its cleaning by. Each
     case breaks one of the two, and the run stops before the read with the driver's refusal (a
-    message, status 1), not the hold's 3; its mirror reaches the read. Nothing is written.
+    message, status 1), not the hold's 3; its mirror reaches the read. Nothing is written. The era
+    check's hold, which a real run meets after this check, is stood in as released
+    (:data:`ERA_RELEASED`; its own tests are ``test_phase5_era_match.py``).
     """
 
     COMMIT = "a" * 40
 
     def _run(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *kind: str
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *kind: str,
+        commit: str | None = None,
     ) -> SystemExit | None:
         import sys
 
@@ -735,7 +758,8 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
 
         monkeypatch.setattr(module, "load_event_registry", reached)
         monkeypatch.setattr(module, "build_archive_index", reached)
-        monkeypatch.setattr(module, "start_state", lambda _: self.COMMIT)
+        monkeypatch.setattr(module, "start_state", lambda _: commit or self.COMMIT)
+        _era_released(module, monkeypatch)
         registered = _written(_document(), tmp_path)
         argv = [
             "x",
@@ -799,6 +823,49 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
         stopped = self._run(tmp_path, monkeypatch, "--real", "--phase1-verdict", str(verdict))
         assert stopped is not None and isinstance(stopped.code, str)
         assert not (tmp_path / "out").exists()
+
+    @pytest.mark.parametrize(
+        ("changes", "reaches"),
+        [
+            ({"configs/era_freeze.json": "{}\n"}, True),
+            ({"configs/era_freeze.json": "{}\n", "src/gcpsig/__init__.py": "X = 1\n"}, False),
+        ],
+        ids=["the_freeze_only", "the_freeze_and_code"],
+    )
+    def test_a_cleaning_made_before_the_freeze_s_commit_is_read_at_it(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        changes: dict[str, str],
+        reaches: bool,
+    ) -> None:
+        """The era check's commit chain (the owner's decision of 2026-12-06): Phase 1 cleans at C,
+        §7.8-D2's freeze is committed at F, and the reproduction and this run are made at F. The
+        cleaning made at C is read at F when F differs from C by the freeze alone, and not when it
+        differs by anything else (``tests/audit/test_post_lock_freeze.py``, the whole table). C and
+        F are commits of a scratch repository, which the chain reads."""
+        from gcpsig.audit import post_lock_freeze
+        from tests.acquisition.phase1_days import write_phase1_verdict, write_primary_cleaning
+        from tests.acquisition.test_phase1_run import _Repo
+
+        repo = _Repo(tmp_path / "repo")
+        c = repo.commit("C")
+        for rel, text in changes.items():
+            (repo.root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo.root / rel).write_text(text)
+        f = repo.commit("F")
+        monkeypatch.setattr(post_lock_freeze, "_REPO_ROOT", repo.root)
+        named = write_primary_cleaning(tmp_path / "processed", c)
+        verdict = write_phase1_verdict(
+            tmp_path / "p1" / "phase1_reproduction.json", f, clean_record_sha256=named
+        )
+        argv = ("--real", "--phase1-verdict", str(verdict))
+        if reaches:
+            with pytest.raises(_ReachedError):
+                self._run(tmp_path, monkeypatch, *argv, commit=f)
+        else:
+            stopped = self._run(tmp_path, monkeypatch, *argv, commit=f)
+            assert stopped is not None and isinstance(stopped.code, str)
 
     def test_a_dry_run_reads_no_record(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

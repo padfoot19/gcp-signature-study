@@ -4,9 +4,10 @@
 #
 # WHY: docs/commitment_registry.yaml, s1-era-uniformity-check and s1-era-augmented-matching. D2
 #   mitigation (i) runs after registration and before the first headline run; if any epoch fails,
-#   the era-augmented match is adopted mechanically (§10), and a real Phase-3 run is held until it
-#   has this check's verdict (scripts/study1_phase3_run.py --era-verdict). Amendment 2026-12-05
-#   (second entry) fixed the epochs, the placement and the freeze's timing.
+#   the era-augmented match is adopted mechanically (§10), and a real Phase-3 or Phase-5 run is held
+#   until it has this check's verdict (scripts/study1_phase3_run.py and scripts/study1_phase5_run.py,
+#   --era-verdict; amendment 2026-12-06, fourth entry). Amendment 2026-12-05 (second entry) fixed the
+#   epochs, the placement and the freeze's timing.
 # WHAT: scripts/study1_era_check.py, one step per submission, chosen by STEP:
 #   STEP=plan (one job, light): E and c from K's configs/registered.yaml, the pinned registry
 #     snapshot (REGISTRY), the fetch's raw directory (RAW) and the cleaned archive (PROCESSED),
@@ -22,14 +23,18 @@
 #   STEP=run (array): each epoch's 200 replicates scored by Test A at B = 10,000, task K of TASKS.
 #     It refuses unless HEAD commits OUTDIR/freeze.json byte for byte and the placements and the
 #     archive are the ones the freeze names.
-#   STEP=compose (one job, light): OUTDIR/era_check.json, the verdict Phase 3 reads (ERA_VERDICT).
+#   STEP=compose (one job, light): OUTDIR/era_check.json, the verdict Phases 3 and 5 read
+#     (ERA_VERDICT).
 # ORDER: after K, the main-set clone's build and the cleaning; the freeze before the reproduction
 #   (§11) and before Phase 3. Every reading step refuses (exit 3) before its first read unless the
 #   pre-registration records R, this clone contains R and K, K descends from R, and src/ and the
-#   driver are R's. OPEN, for the owner (the build's report): Phase 1's clone, cleaning and
-#   reproduction are each held to one commit, and the freeze must be committed between the cleaning
-#   and the reproduction; as built, the reproduction then needs the clone and the cleaning re-run
-#   at the freeze's commit, or Phase 1's chain must accept an ancestor with identical src/.
+#   driver are R's. THE COMMIT CHAIN (the owner's decision of 2026-12-06, design notes 2026-12-06
+#   fourth entry, item 2): Phase 1's clone, cleaning and reproduction are each held to one commit,
+#   and the freeze is committed between the cleaning and the reproduction, so the steps after it
+#   run at the freeze's commit F and read the clone and cleaning made before it. They are read at
+#   F when the commit they were made at is an earlier one whose only difference from F is
+#   configs/era_freeze.json (gcpsig.audit.post_lock_freeze.commit_chain_failures); any other
+#   difference refuses them. Commit the freeze alone, and nothing else, before re-pinning.
 # COST (a lower bound, from recorded figures; nothing here is measured at this geometry):
 #   place: §4.5's matcher takes about 50 s a window on the main set (docs/phase3_diagnostics.md
 #     2026-11-14: about 23,600 candidates at about 2 ms each). §6.8.2's placement matches each event

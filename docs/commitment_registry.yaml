@@ -7403,6 +7403,8 @@ commitments:
       - gcpsig.controls.era_freeze.epoch_replicate
       - gcpsig.controls.era_freeze.era_audit
       - gcpsig.controls.runners.shuffled_event.draw_placement
+      - gcpsig.audit.post_lock_freeze.commit_chain_failures
+      - gcpsig.audit.post_lock_freeze.ERA_FREEZE_REL
     exercised_by:
       - tests/controls/runners/test_era_uniformity.py
       - tests/controls/runners/test_era_check.py
@@ -7411,9 +7413,30 @@ commitments:
       - tests/acquisition/test_header_roster.py
       - tests/eventset/test_epochs.py
       - tests/controls/runners/test_shuffled_event_pool_span.py
+      - tests/audit/test_post_lock_freeze.py
+      - tests/acquisition/test_phase1_run_driver.py
     wired_into:
       - scripts/study1_era_check.py
+      - src/gcpsig/acquisition/phase1_run.py
+      - src/gcpsig/controls/phase4_run.py
     note: >
+      THE COMMIT CHAIN, DECIDED AND BUILT 2026-12-06 (the owner's decision 2B, design notes
+      2026-12-06 fourth entry, item 2; branch s1-era-phase5). The freeze is committed between
+      Phase 1's cleaning and its reproduction, so the reproduction and the main-set runs are made
+      at the freeze's commit F and read a clone and cleanings made at an earlier commit C. The
+      two readers that held them to one commit, acquisition.phase1_run.read_clean_record (the
+      reproduction, read_released_cleaning for Phases 3 to 5, the Phase-4 real run's cleaning) and
+      controls.phase4_run.read_clone_label (a cleaning's clone, the Phase-4 real fit's), now accept
+      C when audit.post_lock_freeze.commit_chain_failures does: C is a full hash, an ancestor of
+      F, and git diff --name-status --no-renames C F lists exactly configs/era_freeze.json, added
+      or modified (ERA_FREEZE_REL, the one definition; era_freeze.FREEZE_REL is it). Strict about
+      everything else: the freeze with any other path, another path alone, the freeze at another
+      path or moved from one, its removal, an empty commit between, a later or unrelated commit, a
+      short or unknown hash; git unreadable refuses. The truth table is tested on the function
+      against a scratch repository; the five cells of the brief through the Phase-1 driver's
+      reproduce (read_clean_record) and clean --clone-archive (read_clone_label) steps, and two
+      through Phase 5's real run. The Phase-1 hold is not relaxed (a released run is held to its
+      verdict's commit, and the reproduction runs at F), nor are any other commit checks.
       BUILT 2026-12-06, WIRED, NOT RUN (branch s1-era-check). scripts/study1_era_check.py (job
       scripts/hpc/lockin/study1_era_check.pbs) composes the amendment's construction: plan; cut
       (each main-set day's header roster, gcpsig.acquisition.header_roster, nine lines a file
@@ -7435,7 +7458,8 @@ commitments:
       behind a named constant: the tie rule (eventset.epochs.TIE_RULE), a window's epoch
       (WINDOW_EPOCH_RULE), the event set counted (the planned T = 900 main windows), and the
       single-commit chain (Phase 1's clone, cleaning and reproduction are held to one commit, the
-      freeze must be committed between the cleaning and the reproduction). E's producer is
+      freeze must be committed between the cleaning and the reproduction; DECIDED 2026-12-06, the
+      first paragraph). E's producer is
       unbuilt (s1-era-epoch-count-calibration), so K cannot be written until §9.5 is.
       RE-AUDIT 2026-12-04, STILL UNWIRED, for a narrower reason than below. Checked: run_era_check
       and merge_small_epochs have no caller in src/ or scripts/ outside era_uniformity.py and its
@@ -7502,29 +7526,62 @@ commitments:
     study: 1
     source: >
       docs/pre_registration.md §7.8 (item D2, mitigation (ii), the pre-committed response to a
-      failed check (i), docs/amendments.md 2026-10-01, second entry) and §10 (the D2 bullet)
+      failed check (i), docs/amendments.md 2026-10-01, second entry) and §10 (the D2 bullet);
+      §6.7 and §10 as amended 2026-12-06 (fourth entry): the era match reaches Phase 5's §4.5
+      match, both its exact-set match and its fallback
     statement: >
       If the era-uniformity check fails in any epoch, the roster epoch frozen from egg up/down
       metadata (before any RNG value is read) is added to the §4.5 match before the headline run,
-      mechanically, as the pre-committed response.
+      mechanically, as the pre-committed response, in every §4.5 match the main-set analyses make,
+      Phase 3's and Phase 5's; Phase 5's exact active-egg-set match and its ±2 fallback are both
+      drawn from the event's roster epoch.
     status: implemented
     symbols:
       - gcpsig.controls.era_freeze.admit_era_verdict
       - gcpsig.controls.era_freeze.era_verdict_failures
+      - gcpsig.controls.era_freeze.era_record_failures
+      - gcpsig.controls.era_freeze.ERA_RECORD_FIELDS
       - gcpsig.controls.era_freeze.committed_freeze
       - gcpsig.controls.era_freeze.EraDecision
       - gcpsig.controls.era_freeze.EraCheckHoldError
       - gcpsig.eventset.epochs.RosterEpochs
       - gcpsig.eventset.epochs.RosterEpochs.bounds
+      - gcpsig.network.phase5_run.prepare_phase5
     exercised_by:
       - tests/eventset/test_matching_epochs.py
       - tests/supervised/phase3/test_era_hold.py
       - tests/supervised/phase3/test_era_match_threading.py
       - tests/controls/test_era_freeze.py
+      - tests/network/test_phase5_era_match.py
+      - tests/network/test_phase5_run.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - scripts/study1_phase3_run.py
       - src/gcpsig/supervised/phase3/driver.py
+      - scripts/study1_phase5_run.py
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      PHASE 5 WIRED 2026-12-06 (amendment 2026-12-06, fourth entry; the owner's decision 3A,
+      design notes 2026-12-06 fourth entry, item 3), NOT RUN (branch s1-era-phase5). A real
+      Phase-5 run (scripts/study1_phase5_run.py, job scripts/hpc/phase5/study1_phase5_run.pbs)
+      names the era check's verdict (--era-verdict; ERA_VERDICT) and is held by Phase 3's own
+      admission (era_freeze.admit_era_verdict, fail closed, exit 3 before the archive's first
+      read; a dry run given one exits 1). When it adopts the era match, prepare_phase5 hands the
+      merged epochs to match_contrast beside §6.7's preference, so the exact-set match and the ±2
+      fallback are both drawn from candidates starting in the event's epoch (match_window filters
+      the pool before the preference reads it). Tested on an index built by hand where an event's
+      exact set lies only outside its epoch: adopted, the match falls back within the epoch;
+      without the epochs it draws the exact set from the other epoch. Not adopted, the run passes
+      no epochs and the match is the one drawn before, field for field. The record carries the
+      verdict, the freeze and the decision (era_check), as Phase 3's does; the main-set composer
+      refuses Phase 3 and Phase 5 records whose era decisions differ, by verdict sha256, freeze
+      sha256, decision or epochs, or where one names a decision and the other none
+      (era_freeze.era_record_failures; a minimal check in compose_outcome_report, beside the
+      period-events check). By the same amendment §6.8.1's and §6.8.2's controls are not re-run
+      under the era match. NOT COVERED (left for the owner): the §7.8 supplementaries
+      (scripts/study1_supplementaries_run.py) and §6.9's battery (scripts/study1_battery_run.py)
+      rebuild Phase 3's and Phase 5's §4.5 matches through prepare_phase3 / prepare_phase5 without
+      the era epochs and take no era verdict.
       BUILT 2026-12-06, WIRED, NOT RUN (branch s1-era-check). gcpsig.eventset.matching.
       match_window takes epochs, the frozen merged calendar, and keeps only candidates starting in
       the window's epoch (§4.5's pool by hand, restricted, is the oracle; one epoch over the set is
@@ -7539,6 +7596,8 @@ commitments:
       for the owner: Phase 5's §4.5 match (network/phase5_run.py, §6.7's exact-active-set
       preference) and the controls that calibrated Phase 3's match (§6.8.1's substrate, §6.8.2's
       placements) do not take the era match; whether §10's adoption reaches them is not stated.
+      (DECIDED 2026-12-06, amendment 2026-12-06, fourth entry: Phase 5 takes it, the controls are
+      not re-run; Phase 5 wired, the paragraph above.)
       FILED 2026-10-01 (controls/runners/ chunk 5, commitments lens, K1/K2). Conditional on
       s1-era-uniformity-check failing, and metadata-gated. Nothing in Study 1 builds epochs: the
       only epoch code is Study 2's gcpsig.study2.gdelt.sweep.roster (s2-07b, s2-07c), whose
@@ -8717,9 +8776,13 @@ commitments:
       - tests/network/test_inputs.py
       - tests/controls/runners/test_pseudorandom_substrate.py
       - tests/network/test_phase5_run.py
+      - tests/network/test_phase5_era_match.py
     wired_into:
       - src/gcpsig/network/phase5_run.py
     note: >
+      2026-12-06 (amendment 2026-12-06, fourth entry): where §7.8-D2's era check adopts the era
+      match, the exact-set match and its fallback are both drawn from the event's roster epoch
+      (s1-era-augmented-matching, which carries the wiring and its tests).
       BUILT 2026-11-27 for §6.8.1's Phase-5 arm on its real substrate. match_window's
       prefer_exact_active_set draws from the pool's candidates whose active eggs are the
       window's where any is, short of ten if fewer, and falls back to the pool where none is,

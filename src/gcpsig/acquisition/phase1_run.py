@@ -71,6 +71,16 @@ Steps
    once (:data:`VERDICT_FILE`) and read back (:func:`read_phase1_verdict`).
 4. :func:`run_status` — what is recorded, reading no trial value.
 
+**The commit chain.** Each step holds what it reads to its own commit: the cleaning the clone's
+label, the reproduction and the released runs the cleaning's record. §7.8-D2's era freeze is
+committed between the cleaning and the reproduction (amendment 2026-12-05, second entry), so the
+steps after it run at the freeze commit F. By the owner's decision of 2026-12-06
+(``docs/preregistration_design_notes.md`` 2026-12-06, fourth entry, item 2) a clone or a cleaning
+made at an earlier commit whose only difference from the step's is the freeze file is accepted
+(:func:`gcpsig.audit.post_lock_freeze.commit_chain_failures`, read by :func:`read_clean_record` and
+:func:`gcpsig.controls.phase4_run.read_clone_label`). The Phase-1 hold is not relaxed: the
+reproduction runs after the freeze is committed, and a released run is held to its verdict's commit.
+
 The Phase-1 hold
 ----------------
 ``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold"; §11's check 2 failing "holds the
@@ -169,6 +179,7 @@ from gcpsig.acquisition.validate import RecipeKind, route_recipe
 from gcpsig.audit.post_lock_freeze import (
     PREREG_REL,
     calibration_commit,
+    commit_chain_failures,
     registration_commit,
 )
 from gcpsig.config import MAIN_SET, TUNING_SET
@@ -955,13 +966,17 @@ def read_clean_record(
 ) -> dict[str, Any]:
     """Return the cleaning's record, refusing it unless it is this span's and arm's, intact.
 
-    It must also be this commit's.
+    It must also be this commit's, or an earlier commit's whose only difference from this one is
+    §7.8-D2's era freeze, committed between the cleaning and the reproduction: the era check's
+    commit chain, decided by the owner on 2026-12-06
+    (:func:`gcpsig.audit.post_lock_freeze.commit_chain_failures`).
 
     Raises
     ------
     ValueError
         Listing every failure: no record, a record that is not complete, of another span, arm or
-        commit, cleaned under a list whose sha256 is not the arm's list's now, or whose parquet
+        commit (one the chain does not accept), cleaned under a list whose sha256 is not the arm's
+        list's now, or whose parquet
         list is not the parquet beside it, by name and sha256; or ``arm`` is not one of
         :data:`CLEAN_ARMS`.
     """
@@ -983,8 +998,14 @@ def read_clean_record(
     spec = doc.get("rotten_egg_spec")
     if not isinstance(spec, dict) or spec.get("sha256") != _sha256(CLEAN_ARMS[arm]):
         failures.append(f"it was not cleaned under the {arm!r} arm's list as it stands")
-    if doc.get("git_head") != git_head:
-        failures.append(f"it was cleaned at {doc.get('git_head')!r}, not at {git_head!r}")
+    # Cleaned at this commit, or at an earlier one that differs from it by §7.8-D2's era freeze
+    # alone: the era check's commit chain (the owner's decision of 2026-12-06).
+    chain = commit_chain_failures(doc.get("git_head"), git_head)
+    if chain:
+        failures.append(
+            f"it was cleaned at {doc.get('git_head')!r}, not at {git_head!r} nor at an earlier "
+            f"commit differing from it by the era freeze alone: {'; '.join(chain)}"
+        )
     listed = doc.get("parquet_sha256")
     if not isinstance(listed, dict) or not listed:
         failures.append("it lists no parquet")
