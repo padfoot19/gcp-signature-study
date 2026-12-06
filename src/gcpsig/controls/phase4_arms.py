@@ -259,8 +259,6 @@ SENSITIVITY_ARMS_NOT_RERUN: Final[str] = (
 #: id is its own, so neither the verdict's reader nor the refusal's reads the other.
 ARM_REFUSAL_CONTROL_ID: Final[str] = "phase4_section8_arm_refusal"
 ARM_REFUSAL_FILE: Final[str] = f"{ARM_REFUSAL_CONTROL_ID}.json"
-#: The steps a refusal under §8 can stop: the fit (a holdout window) and the scan (a scored one).
-REFUSAL_STEPS: Final[tuple[str, ...]] = ("fit", "scan")
 #: What a refusal record says of the rule that refused the arm.
 ARM_REFUSAL_RULE: Final[str] = (
     "Refused under §8: 'a window the removal leaves with no complete sub-path refuses the arm's "
@@ -1189,7 +1187,7 @@ class Phase4ArmRefusal:
     holdout_fit
         :data:`ARM_HOLDOUT_FIT`.
     step
-        ``"fit"`` (a holdout window) or ``"scan"`` (a scored window): :data:`REFUSAL_STEPS`.
+        ``"fit"`` (a holdout window) or ``"scan"`` (a scored window).
     block
         The scan block that met the window; ``None`` at the fit.
     window_start
@@ -1705,7 +1703,6 @@ __all__ = [
     "ARM_VERDICT_FILE",
     "HOLDOUT_FIT_OPTIONS",
     "N_SUBPATHS",
-    "REFUSAL_STEPS",
     "SECTION_8_ARMS",
     "SENSITIVITY_ARMS_NOT_RERUN",
     "ArmWindowFeatures",

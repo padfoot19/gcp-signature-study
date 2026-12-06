@@ -84,7 +84,6 @@ if TYPE_CHECKING:
         PowerSweepResult,
         run_outcome8_control,
         run_power_sweep,
-        write_outcome8_control_verdict,
         write_power_sweep_verdict,
     )
     from gcpsig.controls.runners.uniformity import (
@@ -136,7 +135,6 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "run_pseudorandom_control": ("uniformity", "run_pseudorandom_control"),
     "run_shuffled_event_control": ("uniformity", "run_shuffled_event_control"),
     "run_xor_ablation": ("xor_ablation", "run_xor_ablation"),
-    "write_outcome8_control_verdict": ("power_sweep", "write_outcome8_control_verdict"),
     "write_phase4_anomaly_scan_verdict": (
         "phase4_anomaly_scan",
         "write_phase4_anomaly_scan_verdict",
@@ -200,7 +198,6 @@ __all__ = [
     "run_shuffled_event_control",
     "run_xor_ablation",
     "write_genuineness_validation_verdict",
-    "write_outcome8_control_verdict",
     "write_phase4_anomaly_scan_verdict",
     "write_phase4_enrichment_control_verdict",
     "write_power_sweep_verdict",

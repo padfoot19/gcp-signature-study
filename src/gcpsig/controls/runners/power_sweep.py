@@ -1473,34 +1473,6 @@ def run_outcome8_control(
     )
 
 
-def write_outcome8_control_verdict(
-    result: Outcome8ControlResult,
-    path: Path,
-    *,
-    allow_overwrite: bool = False,
-    notes: str = "",
-    git_commit: str | None = None,
-    timestamp: Any = None,
-    repo_root: Path | None = None,
-) -> VerdictPayload:
-    """Persist an :class:`Outcome8ControlResult` to a verdict JSON file.
-
-    Thin wrapper around :func:`gcpsig.controls.runners._verdict.write_verdict`
-    that fills in :data:`OUTCOME8_CONTROL_ID`. The keyword overrides exist for
-    deterministic tests; production runs leave them at default.
-    """
-    return write_verdict(
-        result,
-        path,
-        control_id=OUTCOME8_CONTROL_ID,
-        notes=notes,
-        allow_overwrite=allow_overwrite,
-        git_commit=git_commit,
-        timestamp=timestamp,
-        repo_root=repo_root,
-    )
-
-
 def _route_outcome(
     *,
     aggregate_visible: bool,

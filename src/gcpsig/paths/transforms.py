@@ -248,7 +248,8 @@ def lift_to_path(
     the later increments: the series' first second sets an origin and is then discarded
     exactly, at every level. The 2026-08-19 amendment fixed that for the sub-path feature
     map and recorded that "one implementation changes ... every consumer routes through
-    it". That was **false**: ``Window.network_path``, ``Window.per_egg_paths`` and
+    it". That was **false**: ``Window.network_path``, ``Window.per_egg_paths`` (removed
+    2026-12-06, unused) and
     ``controls.runners.power_sweep._synthetic_network_path`` each carried their own copy of
     these three steps, and none of them was reached — the amendment landed in one of four
     places and the divergence went unnoticed for five days (amendment 2026-08-24). Routing

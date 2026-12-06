@@ -72,9 +72,6 @@ from gcpsig.supervised.phase3.period import period_reading, prepare_period_block
 from gcpsig.supervised.phase3.run import HEADLINE_DEPTH, HEADLINE_KERNEL, HEADLINE_T
 from gcpsig.supervised.test_a import run_test_a_on_features
 
-#: Test A's three underlying streams, in the arm's order; Phase 5's two.
-TEST_A_STREAMS: Final[tuple[str, ...]] = ("central", "keep", "flip")
-PHASE5_STREAMS: Final[tuple[str, ...]] = ("central", "period")
 #: The arm's family level, split over its streams.
 ARM_ALPHA: Final[float] = 0.05
 #: The seed coordinates of a replicate's matching and central Test A, beside the clone's own; the

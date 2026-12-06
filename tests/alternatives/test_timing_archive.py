@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
@@ -26,7 +25,6 @@ from gcpsig.alternatives.timing_archive import (
     from_window,
     inject_event_correlated_missingness,
     run_timing_archive_test,
-    write_timing_archive_verdict,
 )
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd.permutation import ProtocolViolationError
@@ -660,32 +658,6 @@ class TestChildSeeds:
 
 
 # ---------------------------------------------------------------------------
-# Verdict JSON round-trip
-# ---------------------------------------------------------------------------
-
-
-class TestVerdictJSON:
-    def test_serialises_without_permutation_arrays(self, tmp_path: Path) -> None:
-        ev = _null_windows(6, seed0=1)
-        bl = _null_windows(6, seed0=900)
-        result = run_timing_archive_test(ev, bl, B=200, seed=1, exploratory_reason=_SUB_FLOOR)
-        path = tmp_path / "timing_archive.json"
-        write_timing_archive_verdict(
-            result,
-            path,
-            git_commit="abcd",
-            timestamp=datetime(2026, 6, 15, tzinfo=timezone.utc),
-            notes="round-trip",
-        )
-        loaded = json.loads(path.read_text())
-        assert loaded["control_id"] == CONTROL_ID
-        assert loaded["result"]["rejected"] in (True, False)
-        assert "joint_linear_p" in loaded["result"]
-        # The verdict stores scalar summaries, not the B-length distributions.
-        assert "permutation_distribution" not in json.dumps(loaded)
-
-
-# ---------------------------------------------------------------------------
 # Real-archive integration (xfail until the archive is restored)
 # ---------------------------------------------------------------------------
 
@@ -902,21 +874,6 @@ class TestMutationSurvivorsFromThe20260901Campaign:
         assert not isinstance(exc.value, ProtocolViolationError), (
             "the floor gate fired, not the B < 1 guard this test is for"
         )
-
-    def test_verdict_writer_refuses_to_overwrite_by_default(self, tmp_path: Path) -> None:
-        """`allow_overwrite: bool = False` → `True` survived.
-
-        The flag was always passed explicitly, so the *default* — the value that decides
-        what happens when a caller does not think about it — was untested. A §6.9.4 verdict
-        file is a record of a pre-registered run; silently replacing one is the failure
-        mode the parameter exists to prevent.
-        """
-        ev, bl = _null_windows(10, seed0=3), _null_windows(10, seed0=4)
-        result = run_timing_archive_test(ev, bl, B=64, seed=7, exploratory_reason=_SUB_FLOOR)
-        path = tmp_path / "verdict.json"
-        write_timing_archive_verdict(result, path)
-        with pytest.raises(FileExistsError):
-            write_timing_archive_verdict(result, path)
 
     def test_config_echo_reports_the_standardisation_the_code_performs(self) -> None:
         """`"standardised": True` was a literal beside an unconditional call."""

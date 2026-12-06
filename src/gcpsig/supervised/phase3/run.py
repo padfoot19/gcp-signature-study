@@ -343,51 +343,6 @@ def effect_interval(contrast: ContrastFeatures, config: Phase3Config) -> tuple[f
     return lo, hi
 
 
-def zone_test_a(headline: TestAResult, interval: tuple[float, float], config: Phase3Config) -> Zone:
-    """§7.1's zone for Test A's headline cell."""
-    return zone_of(
-        headline.p_value,
-        effect_exceeds_threshold=bool(headline.mmd_squared > config.effect_threshold),
-        effect_ci_excludes_null=interval_above_zero(interval),
-    )
-
-
-def zone_test_b(result: TestBResult, interval: tuple[float, float], config: Phase3Config) -> Zone:
-    """§7.1's zone for Test B: its family-wise p, and the headline total MMD².
-
-    The p is the registered family-wise control's: §6.2's single-step maxT, or §10's Bonferroni
-    fallback when the §9 trigger fired (``config.test_b_family_wise``).
-    """
-    return zone_of(
-        result.family_wise_p_value(config.test_b_family_wise),
-        effect_exceeds_threshold=bool(result.total_mmd_squared > config.effect_threshold),
-        effect_ci_excludes_null=interval_above_zero(interval),
-    )
-
-
-def zone_test_c(
-    result: TestCResult,
-    *,
-    label_permutation_p: float,
-    auc_interval: Sequence[float],
-    config: Phase3Config,
-) -> Zone:
-    """§7.1's zone for Test C.
-
-    ``auc_interval`` is the AUC interval §6.3 reports: the permutation shift, read off the same
-    label-permutation AUCs as ``label_permutation_p`` (amendment 2026-11-19;
-    :func:`gcpsig.supervised.test_c.permutation_shift_interval`). It is passed in, not read from
-    ``result``, because ``result`` carries the per-fold t-interval, which that choice replaced. Read
-    off the same permutations as the p, it is never wholly above 0.5 at p ≥ 0.20, so Test C's
-    tension cell is empty and its zone is set by its p and its AUC floor.
-    """
-    return zone_of(
-        label_permutation_p,
-        effect_exceeds_threshold=bool(result.full_signature_auc > config.auc_floor),
-        effect_ci_excludes_null=auc_interval_above_chance(auc_interval),
-    )
-
-
 class LabelPermutationResult(Protocol):
     """What Test C reads off a contrast's label permutations (``record.LabelPermutationRead``)."""
 

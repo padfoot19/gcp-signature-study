@@ -11,8 +11,8 @@ egg's variance that grows with the population around it.
    standardised trial of the egg over the seconds it reported in a window,
    z = (x − 100) / √50. An egg that moved is one unit at each site, and a window whose egg's site
    is uncertain leaves the test and is counted (amendment 2026-11-20, third entry;
-   :func:`egg_site_effects`). :func:`egg_effects` keys by the egg alone, for a caller with no
-   sites.
+   :func:`egg_site_effects`). The egg-only reading, ``egg_effects``, was removed on
+   2026-12-06 (the owner's decision, unused-code census): nothing called it.
 2. *Between units.* Ordinary least squares of Δ on log₁₀ of the population within 100 km of the
    site, over the units with at least 30 contributing events and a usable regressor. The slope β
    is the statistic.
@@ -28,7 +28,9 @@ classical one is kept as an option for comparison.
 
 **The population.** The count within R km of a point is the sum of the raster's cells whose
 centres lie within R km of it on the sphere, from the frozen GPW v4.11 UN-WPP-adjusted 2015
-raster at 2.5 arc-minutes. Its bytes are pinned (:data:`GPW_SHA256`).
+raster at 2.5 arc-minutes. Its bytes are pinned (:data:`GPW_SHA256`), and the battery's
+archive runner refuses any other file through the auxiliary manifest
+(:func:`gcpsig.alternatives.auxiliary.check`), whose raster entry is this digest.
 
 The real verdict reads each egg's site from the locked egg-host file
 (:func:`gcpsig.alternatives.egghosts.site_of`), built once the owner has reviewed the mapping; the
@@ -47,12 +49,10 @@ References
 
 from __future__ import annotations
 
-import hashlib
 import math
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 from typing import Any, Final, Literal, TypeVar
 
 import numpy as np
@@ -63,7 +63,6 @@ from scipy.stats import t as student_t
 
 from gcpsig.acquisition._gcp_format import TRIAL_THEORETICAL_MEAN, TRIAL_THEORETICAL_VARIANCE
 from gcpsig.alternatives.egghosts import EggSite
-from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 from gcpsig.paths.window import Window
 
 F64 = npt.NDArray[np.float64]
@@ -152,39 +151,15 @@ def window_mean_squares(window: Window) -> dict[int, float]:
     }
 
 
-def egg_effects(events: Iterable[Window], baselines: Iterable[Window]) -> dict[int, EggEffect]:
-    """Return each egg's Δ over the headline contrast's windows, one window at a time.
-
-    An egg's event mean is over the event windows it was active in and its baseline mean over
-    the baseline windows it was active in, each window counted once. An egg active in no baseline
-    window, or in no event window, has no Δ and is not returned.
-    """
-    sums: dict[str, dict[int, float]] = {"event": {}, "baseline": {}}
-    counts: dict[str, dict[int, int]] = {"event": {}, "baseline": {}}
-    for arm, windows in (("event", events), ("baseline", baselines)):
-        for window in windows:
-            for egg, value in window_mean_squares(window).items():
-                sums[arm][egg] = sums[arm].get(egg, 0.0) + value
-                counts[arm][egg] = counts[arm].get(egg, 0) + 1
-    return {
-        egg: EggEffect(
-            egg_id=egg,
-            delta=sums["event"][egg] / counts["event"][egg]
-            - sums["baseline"][egg] / counts["baseline"][egg],
-            event_windows=counts["event"][egg],
-            baseline_windows=counts["baseline"][egg],
-        )
-        for egg in sorted(set(counts["event"]) & set(counts["baseline"]))
-    }
-
-
 def egg_site_effects(
     events: Iterable[Window], baselines: Iterable[Window], site_of: SiteOf
 ) -> tuple[dict[EggSite, EggEffect], dict[int, int]]:
     """Return each egg-at-a-site's Δ, and per egg the windows left out for an uncertain site.
 
-    A window's egg is at the site ``site_of`` gives at the window's start. Means are taken as
-    :func:`egg_effects` takes them, one unit at a time.
+    A window's egg is at the site ``site_of`` gives at the window's start. A unit's event mean
+    is over the event windows it was active in and its baseline mean over the baseline windows
+    it was active in, each window counted once; a unit active in no baseline window, or in no
+    event window, has no Δ and is not returned.
     """
     squares = [
         (arm, window.t_start, window_mean_squares(window))
@@ -232,19 +207,6 @@ def site_effects_from_squares(
         for unit in sorted(set(counts["event"]) & set(counts["baseline"]))
     }
     return effects, dict(sorted(unsited.items()))
-
-
-def verify_raster(path: Path) -> None:
-    """Refuse a population raster whose bytes are not the frozen file's.
-
-    Raises
-    ------
-    ValueError
-        If the file's SHA-256 is not :data:`GPW_SHA256`.
-    """
-    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
-    if digest != GPW_SHA256:
-        raise ValueError(f"{path} is not the frozen GPW raster: its SHA-256 is {digest}")
 
 
 def population_within(
@@ -394,8 +356,8 @@ def run_population_density_test(
     Parameters
     ----------
     effects
-        Each unit's Δ and the windows behind it: :func:`egg_site_effects`, or :func:`egg_effects`
-        for units that are eggs.
+        Each unit's Δ and the windows behind it: :func:`egg_site_effects`, or any mapping of
+        units to :class:`EggEffect`.
     log_population
         For each radius in km, each unit's log₁₀ of the population within it. A unit with no
         entry at a radius, or a non-finite one, has no usable regressor there.
@@ -462,27 +424,4 @@ def run_population_density_test(
             "interval (a regressor that does not vary, or a unit of leverage one)",
             "not_supported": "otherwise",
         },
-    )
-
-
-def write_population_density_verdict(
-    result: PopulationDensityResult,
-    path: Path,
-    *,
-    allow_overwrite: bool = False,
-    notes: str = "",
-    git_commit: str | None = None,
-    timestamp: Any = None,
-    repo_root: Path | None = None,
-) -> VerdictPayload:
-    """Persist a §6.9.2 result as a verdict JSON file."""
-    return write_verdict(
-        result,
-        path,
-        control_id=CONTROL_ID,
-        notes=notes,
-        allow_overwrite=allow_overwrite,
-        git_commit=git_commit,
-        timestamp=timestamp,
-        repo_root=repo_root,
     )

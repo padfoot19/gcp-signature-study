@@ -58,14 +58,12 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Final
 
 import numpy as np
 import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
-from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 from gcpsig.mmd import (
     B_PREREG,
     linear_mmd_squared,
@@ -582,29 +580,6 @@ def run_timing_archive_test(
         B=int(B),
         criterion=criterion,
         config_echo=config_echo,
-    )
-
-
-def write_timing_archive_verdict(
-    result: TimingArchiveResult,
-    path: Path,
-    *,
-    allow_overwrite: bool = False,
-    notes: str = "",
-    git_commit: str | None = None,
-    timestamp: Any = None,
-    repo_root: Path | None = None,
-) -> VerdictPayload:
-    """Persist a :class:`TimingArchiveResult` to a verdict JSON file."""
-    return write_verdict(
-        result,
-        path,
-        control_id=result.control_id,
-        notes=notes,
-        allow_overwrite=allow_overwrite,
-        git_commit=git_commit,
-        timestamp=timestamp,
-        repo_root=repo_root,
     )
 
 

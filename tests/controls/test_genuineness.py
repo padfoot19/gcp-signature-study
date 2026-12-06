@@ -116,7 +116,7 @@ def test_a_distributed_effect_survives() -> None:
     report = _gate(_roster())
     assert report.verdict is GateVerdict.SURVIVED
     assert report.triggering_subset is None
-    assert report.axes_run == frozenset(Axis)
+    assert frozenset(s.axis for s in report.subsets) == frozenset(Axis)
 
 
 def test_a_single_small_egg_carrying_the_effect_triggers() -> None:

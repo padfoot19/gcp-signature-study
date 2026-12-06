@@ -2772,9 +2772,6 @@ commitments:
       - gcpsig.mmd.bootstrap.event_bootstrap_interval
       - gcpsig.mmd.bootstrap.interval_above_zero
       - gcpsig.supervised.phase3.run.effect_interval
-      - gcpsig.supervised.phase3.run.zone_test_a
-      - gcpsig.supervised.phase3.run.zone_test_b
-      - gcpsig.supervised.phase3.run.zone_test_c
       - gcpsig.supervised.phase3.run.zone_test_a_two_rules
       - gcpsig.supervised.phase3.run.zone_test_b_two_rules
       - gcpsig.supervised.phase3.run.read_test_c_two_rules
@@ -2785,6 +2782,16 @@ commitments:
       - src/gcpsig/supervised/phase3/driver.py
       - src/gcpsig/supervised/phase3/run.py
     note: >
+      2026-12-06 (the owner's decision, unused-code census, option (i)): zone_test_a, zone_test_b
+      and zone_test_c, the single-rule zoners nothing in src/ or scripts/ called, are removed, and
+      from the symbols above. Their zone-table tests were ported to the production zoners
+      (tests/supervised/phase3/test_run.py, TestZones): Test A's seven cells through
+      zone_test_a_two_rules, and the registered family-wise control through zone_test_b_two_rules
+      on a central-carrying reading, where a mutant reading maxT whatever the registered control
+      now fails a test (it survived the two-rule tests before the port). Test C's cells were
+      already read through read_test_c_two_rules. The single-rule test of Test B against its own
+      total was not ported: under the two rules Test B's effect conjunct is Test A's carrying
+      statistic (§6.2).
       RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_phase3_run.py
       (run by scripts/hpc/phase3/study1_phase3_run.pbs) calls driver.run_phase3 (line 233), which
       computes effect_interval (driver.py:384; run.py:334 calls event_bootstrap_interval) and zones
@@ -4900,7 +4907,6 @@ commitments:
     symbols:
       - gcpsig.supervised.test_c.label_permutation_aucs
       - gcpsig.supervised.test_c.label_permutation_p
-      - gcpsig.supervised.phase3.run.zone_test_c
       - gcpsig.supervised.phase3.record.run_permutation_block
       - gcpsig.supervised.phase3.record.compose_label_permutation_p
     exercised_by:
@@ -4910,6 +4916,11 @@ commitments:
     wired_into:
       - src/gcpsig/supervised/phase3/record.py
     note: >
+      2026-12-06 (the owner's decision, unused-code census, option (i)): zone_test_c is removed
+      (nothing in src/ or scripts/ called it). Test C is zoned in production by
+      phase3.run.read_test_c_two_rules, through the driver, on the label-permutation p and the
+      permutation-shift interval of the carrying reading (s1-zone-effect-inputs); the BUILT
+      paragraph below names the removed function.
       WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.record runs the label permutations in blocks and composes the p only from every index once, on the contrast the blocks read, which scripts/study1_phase3_run.py
       runs after K from a clone pinned at R; nothing has run it on the archive.
       BUILT 2026-11-14 (the Phase-3 driver's fifth piece): test_c.label_permutation_aucs shuffles the
@@ -5067,7 +5078,6 @@ commitments:
     symbols:
       - gcpsig.paths.transforms.lift_to_path
       - gcpsig.paths.window.Window.network_path
-      - gcpsig.paths.window.Window.per_egg_paths
       - gcpsig.paths.features.subpath_expected_signature
       - gcpsig.controls.runners.power_sweep._synthetic_network_path
     exercised_by:
@@ -5079,6 +5089,11 @@ commitments:
       - src/gcpsig/paths/features.py
       - src/gcpsig/controls/runners/power_sweep.py
     note: >
+      2026-12-06 (the owner's decision, unused-code census, option (i)): Window.per_egg_paths is
+      removed, with the signature-Gram builder it fed (network.matrix.build_kernel_matrices);
+      neither had a caller in src/ or scripts/. Three of the four consumers this entry was
+      registered to list remain, and the lift still has one implementation. The disclosed frozen
+      lifts in scripts/ are unchanged.
       Registered 2026-08-25 to make a COMPOSITION claim CI-checked rather than asserted.
       The 2026-08-19 amendment stated "one implementation changes ... every consumer routes
       through it"; three further implementations existed and stayed pre-amendment for five
@@ -5871,7 +5886,18 @@ commitments:
       - tests/controls/test_period_gate.py
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
+      - src/gcpsig/supervised/phase3/period.py
     note: >
+      2026-12-06 (the owner's decision, unused-code census, option (a)): period_rule.kept_positions
+      is the registered REFERENCE for §5.3's position rule, and no production path calls it. The
+      production site is the rule written inline in phase3.period.prepare_period_blocks (the
+      `keep` mask over every schedule's tile, through _passes and _cells), listed under wired_into
+      for that reason; period_battery.PeriodAccumulator holds a third copy. The inline site is
+      tied to the reference on built cells by tests/supervised/phase3/test_period.py
+      (test_phase_3s_kept_positions_are_the_registered_references: a ten-tile event and a
+      two-window one, faults in the event's own tiles, in single shadows and in the last shadow,
+      at tau_s 3 and 10), so a change to either that the other does not share fails there; no
+      production byte changed.
       BUILT 2026-11-25; Test C's period reading wired 2026-11-26 (step 3), its permutations run in
       the record's blocks under the contrast arm "period"; the gate on the carrying half wired the
       same day (phase3.gate.period_gate_on_archive, run when the period rule carries). Step 1: the rule's core (period_rule), which reads no archive file; its
@@ -6138,7 +6164,6 @@ commitments:
       - gcpsig.supervised.test_b.level_permutation_p_values
       - gcpsig.supervised.test_b.bonferroni_level_p_values
       - gcpsig.supervised.test_b.FAMILY_WISE_CONTROLS
-      - gcpsig.supervised.phase3.run.zone_test_b
       - gcpsig.supervised.phase3.run.Phase3Config
       - gcpsig.controls.runners.event_set_calibration.paired_test_b_rejections
       - gcpsig.controls.runners.level_locus_verification.measure_replicate
@@ -6158,6 +6183,12 @@ commitments:
     wired_into:
       - src/gcpsig/controls/runners/registered_writer.py
     note: >
+      2026-12-06 (the owner's decision, unused-code census, option (i)): zone_test_b is removed
+      (nothing in src/ or scripts/ called it). The registered control is read in production by
+      phase3.run.zone_test_b_two_rules, through read_two_rules in the driver, for either carrying
+      rule; its central-carrier reading of the Bonferroni fallback is now pinned by
+      tests/supervised/phase3/test_run.py (TestZones). The BUILT paragraph below names the removed
+      function.
       2026-11-29 (the cells' verdict): BOTH INPUTS ARE COMPOSED, so the status is implemented. K's
       writer reads test_b_family_wise as fallback_control on the event-set final curve's reading
       (read_curve_trigger) and each directional cell's (read_cell_trigger, through
@@ -7912,7 +7943,6 @@ commitments:
     - gcpsig.alternatives.device_family.run_device_family_test
     - gcpsig.alternatives.device_family.family_contrasts
     - gcpsig.alternatives.device_family.restrict_to_family
-    - gcpsig.alternatives.device_family.write_device_family_verdict
     - gcpsig.alternatives.stratified.run_stratified_test
     - gcpsig.alternatives.stratified.paired_bootstrap
     - gcpsig.alternatives.egghosts.parse_markers
@@ -7927,7 +7957,9 @@ commitments:
     wired_into:
     - src/gcpsig/alternatives/battery_eval.py
     - scripts/study1_battery_run.py
-    note: 'WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): on the main set after K, §6.9.1 is read on Test A''s carrying reading at K''s minimums, each family from the locked egg-host file (egghosts.read_locked, family_of), at α and, under the fallback, α/4. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the locked egg-host file itself (built from configs/device_family_mapping.yaml, a DRAFT for the owner), and the composer''s §7.7 overlay, which reads the run''s record (s1-battery-attribution-rules). The note below predates the runner.
+    note: '2026-12-06 (the owner''s decision, unused-code census, option (i)): write_device_family_verdict is removed: the battery runner records §6.9.1 in its own record (gcpsig.alternatives.battery_run), and nothing called the writer.
+
+      WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): on the main set after K, §6.9.1 is read on Test A''s carrying reading at K''s minimums, each family from the locked egg-host file (egghosts.read_locked, family_of), at α and, under the fallback, α/4. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the locked egg-host file itself (built from configs/device_family_mapping.yaml, a DRAFT for the owner), and the composer''s §7.7 overlay, which reads the run''s record (s1-battery-attribution-rules). The note below predates the runner.
 
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
       not built on main, and on the locked egg-host file. Checked: run_device_family_test,
@@ -7971,13 +8003,10 @@ commitments:
     status: implemented
     symbols:
     - gcpsig.alternatives.population_density.run_population_density_test
-    - gcpsig.alternatives.population_density.egg_effects
     - gcpsig.alternatives.population_density.egg_site_effects
     - gcpsig.alternatives.egghosts.site_of
     - gcpsig.alternatives.population_density.population_within
     - gcpsig.alternatives.population_density.ols_slope
-    - gcpsig.alternatives.population_density.verify_raster
-    - gcpsig.alternatives.population_density.write_population_density_verdict
     exercised_by:
     - tests/alternatives/test_population_density.py
     - tests/alternatives/test_battery_run_driver.py
@@ -7985,7 +8014,9 @@ commitments:
     wired_into:
     - src/gcpsig/alternatives/battery_eval.py
     - scripts/study1_battery_run.py
-    note: 'WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): the driver refuses a raster that is not the frozen file (verify_raster) before the hold, reads each site''s log population at §6.9.2''s three radii through population_within (battery_run.log_population, a zero left out), and the shared battery runs run_population_density_test on the carrying reading''s site effects. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the locked egg-host file''s sites, and the composer''s overlay. The note below predates the runner.
+    note: '2026-12-06 (the owner''s decision, unused-code census, option (i)): egg_effects, verify_raster and write_population_density_verdict are removed; nothing in src/ or scripts/ called them. NOTE CORRECTED: the runner does not refuse a raster through verify_raster, as the WIRED paragraph below says; it checks it against the auxiliary manifest (alternatives.auxiliary.check, from scripts/study1_battery_run.py), whose raster entry is population_density.GPW_SHA256 (tests/alternatives/test_auxiliary.py).
+
+      WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): the driver refuses a raster that is not the frozen file (verify_raster) before the hold, reads each site''s log population at §6.9.2''s three radii through population_within (battery_run.log_population, a zero left out), and the shared battery runs run_population_density_test on the carrying reading''s site effects. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the locked egg-host file''s sites, and the composer''s overlay. The note below predates the runner.
 
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
       not built on main, and on the egg coordinates (data/auxiliary/egghosts_locked.csv, under
@@ -8036,7 +8067,6 @@ commitments:
     - gcpsig.alternatives.event_category.category_contrasts
     - gcpsig.alternatives.event_category.reconcile
     - gcpsig.alternatives.event_category.cohens_kappa
-    - gcpsig.alternatives.event_category.write_event_category_verdict
     - gcpsig.alternatives.event_category.coding_sheet_rows
     - gcpsig.alternatives.event_category.read_coding_sheet
     - gcpsig.alternatives.stratified.run_stratified_test
@@ -8048,7 +8078,9 @@ commitments:
     wired_into:
     - src/gcpsig/alternatives/battery_run.py
     - scripts/study1_battery_run.py
-    note: 'WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): the driver reads the two raters'' returned sheets (read_coding_sheet), both or neither, and battery_run.locked_coding reconciles them (reconcile); neither only where K demoted §6.9.3 (every event then read unclassifiable, §6.9.3''s default), and a coding that leaves out an event of the carrying reading is refused. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the raters'' codings and κ (K''s surviving_tests carries the demotion), and the composer''s overlay. The note below predates the runner.
+    note: '2026-12-06 (the owner''s decision, unused-code census, option (i)): write_event_category_verdict is removed: the battery runner records §6.9.3 in its own record, and nothing called the writer.
+
+      WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): the driver reads the two raters'' returned sheets (read_coding_sheet), both or neither, and battery_run.locked_coding reconciles them (reconcile); neither only where K demoted §6.9.3 (every event then read unclassifiable, §6.9.3''s default), and a coding that leaves out an event of the carrying reading is refused. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the raters'' codings and κ (K''s surviving_tests carries the demotion), and the composer''s overlay. The note below predates the runner.
 
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
       not built on main, and on the two raters'' coding (data/auxiliary/event_category_locked.csv).
@@ -8093,7 +8125,6 @@ commitments:
     - gcpsig.alternatives.timing_archive.from_window
     - gcpsig.alternatives.timing_archive.ArtefactWindow
     - gcpsig.alternatives.timing_archive.inject_event_correlated_missingness
-    - gcpsig.alternatives.timing_archive.write_timing_archive_verdict
     exercised_by:
     - tests/alternatives/test_timing_archive.py
     - tests/audit/test_permutation_floor_wiring.py
@@ -8101,7 +8132,9 @@ commitments:
     - tests/alternatives/test_battery_run.py
     wired_into:
     - src/gcpsig/alternatives/battery_run.py
-    note: 'WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): on the central reading §6.9.4''s deciding p is production''s run_timing_archive_test''s joint_linear_p at B = 10,000 (battery_run.production_timing_p), on the run''s own stream; on the period reading, run_period_timing_test. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the composer''s overlay. The note below predates the runner.
+    note: '2026-12-06 (the owner''s decision, unused-code census, option (i)): write_timing_archive_verdict is removed: the battery runner records §6.9.4 in its own record, and nothing called the writer.
+
+      WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): on the central reading §6.9.4''s deciding p is production''s run_timing_archive_test''s joint_linear_p at B = 10,000 (battery_run.production_timing_p), on the run''s own stream; on the period reading, run_period_timing_test. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the composer''s overlay. The note below predates the runner.
 
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
       not built on main. Checked: run_timing_archive_test and write_timing_archive_verdict have no
@@ -8967,7 +9000,6 @@ commitments:
     status: implemented
     symbols:
       - gcpsig.supervised.outcome.read_phase5
-      - gcpsig.supervised.outcome.read_phase5_result
       - gcpsig.supervised.outcome.phase5_resolution
       - gcpsig.supervised.outcome.Phase5Reading
     exercised_by:
@@ -8976,6 +9008,11 @@ commitments:
     wired_into:
       - src/gcpsig/network/phase5_run.py
     note: >
+      2026-12-06 (the owner's decision, unused-code census, option (i)): read_phase5_result is
+      removed, with PHASE5_NOT_RUN and Phase5Reading.was_run; nothing in src/ or scripts/ called
+      them. Production zones Phase 5 through read_phase5 from network.phase5_run.read_arm on the
+      carrying reading (tests/network/test_phase5_run.py). A Phase 5 not run is still the reading
+      with zone, p and MMD^2 all None, which tests/supervised/test_outcome.py constructs directly.
       DECIDED 2026-11-10 by the owner (amendment 2026-11-10, sixth entry). BUILT 2026-11-11, at the
       owner's instruction. read_phase5 zones the joint-RBF test on its p and the floor through
       combination.zone_of; phase5_resolution is the map (clean rejection -> relational, clean null
@@ -13574,7 +13611,6 @@ commitments:
       - gcpsig.controls.runners.lock_record.write_lock_record
       - gcpsig.controls.runners.lock_record.load_lock_record
       - gcpsig.controls.runners.lock_record.check_lock_record
-      - gcpsig.controls.runners.lock_record.DEFAULT_LOCK_RECORD_PATH
       - gcpsig.controls.runners.aggregator.aggregate_verdicts
     exercised_by:
       - tests/controls/runners/test_lock_record.py
@@ -13584,6 +13620,10 @@ commitments:
       - scripts/study1_lock_k.py
       - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-12-06 (the owner's decision, unused-code census, option (i)):
+      lock_record.DEFAULT_LOCK_RECORD_PATH is removed: scripts/study1_lock_k.py places the record
+      at post_lock_freeze.CALIBRATION_RECORD_REL directly, the path the freeze check reads, and
+      nothing read the constant.
       RE-AUDIT 2026-12-04, WIRED, composed and not yet reachable at run time. Checked through the
       real call path: scripts/study1_lock_k.py, the K step the Lock-in clause names (one machine,
       no PBS job by design), builds the record (build_lock_record, line 223), writes it

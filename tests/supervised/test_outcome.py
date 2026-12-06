@@ -17,22 +17,16 @@ from __future__ import annotations
 import itertools
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import replace
-from datetime import datetime, timezone
 
 import numpy as np
 import pytest
 
 from gcpsig.controls.genuineness import GateVerdict
-from gcpsig.controls.synthetic import BinomialNullGenerator
-from gcpsig.network.phase5 import Phase5Result, run_phase5
 from gcpsig.paths.features import subpath_expected_signature
-from gcpsig.paths.window import Window
 from gcpsig.supervised.combination import Verdict, Zone
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import (
     BATTERY_OVERLAY_OUTCOMES,
-    PHASE5_NOT_RUN,
     REJECTION_VERDICTS,
     SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A,
     SECTION_7_5_CLEAN_PHASE5_WITHOUT_TEST_A,
@@ -52,7 +46,6 @@ from gcpsig.supervised.outcome import (
     locus_for,
     phase5_resolution,
     read_phase5,
-    read_phase5_result,
 )
 from gcpsig.supervised.test_b import run_test_b_on_features
 
@@ -1157,31 +1150,6 @@ class TestExhaustiveEnumeration:
 _P5_FLOOR = 2.239e-3
 
 
-def _phase5_result_on_null_windows() -> Phase5Result:
-    """A real ``run_phase5`` result, on null windows at a sub-floor B."""
-    generator = BinomialNullGenerator()
-
-    def windows(n: int, seed0: int) -> list[Window]:
-        return [
-            Window(
-                t_start=datetime(2000, 1, 1, tzinfo=timezone.utc),
-                duration_seconds=200,
-                egg_ids=tuple(range(1, 7)),
-                trial_sums=generator.generate(200, 6, seed=seed0 + k),
-                valid_mask=np.ones((200, 6), dtype=bool),
-            )
-            for k in range(n)
-        ]
-
-    return run_phase5(
-        windows(5, 10),
-        windows(5, 900),
-        B=100,
-        seed=3,
-        exploratory_reason="unit test: which field of the result the reading zones",
-    )
-
-
 class TestPhase5Reading:
     """Amendment 2026-11-10 (sixth entry): Phase 5's verdict is the §7.1 zone of its joint test.
 
@@ -1269,19 +1237,27 @@ class TestPhase5Reading:
         reading = read_phase5(
             p_value, 0.0125, effect_floor=_P5_FLOOR, effect_ci_excludes_null=False
         )
-        assert reading.was_run
         assert reading.zone is not None
         assert reading.p_value == p_value
         assert reading.joint_mmd2 == 0.0125
         assert reading.effect_floor == _P5_FLOOR
 
     def test_a_phase_5_not_run_is_told_apart_from_one_with_no_verdict(self) -> None:
-        """Both route alike, and the report must still say which it was."""
+        """Both route alike, and the report must still say which it was.
+
+        The not-run reading is the class docstring's: zone, p and MMD² all ``None``.
+        """
+        not_run = Phase5Reading(
+            zone=None,
+            p_value=None,
+            joint_mmd2=None,
+            effect_floor=None,
+            resolution=Phase5Resolution.NO_VERDICT,
+        )
         marginal = read_phase5(0.03, 0.01, effect_floor=_P5_FLOOR, effect_ci_excludes_null=False)
-        assert marginal.resolution is PHASE5_NOT_RUN.resolution is Phase5Resolution.NO_VERDICT
-        assert marginal.was_run and not PHASE5_NOT_RUN.was_run
-        assert marginal.zone is Zone.MARGINAL and PHASE5_NOT_RUN.zone is None
-        assert PHASE5_NOT_RUN.p_value is None and PHASE5_NOT_RUN.joint_mmd2 is None
+        assert marginal.resolution is not_run.resolution is Phase5Resolution.NO_VERDICT
+        assert marginal.zone is Zone.MARGINAL and not_run.zone is None
+        assert not_run.p_value is None and not_run.joint_mmd2 is None
 
     @pytest.mark.parametrize(
         "fields",
@@ -1376,29 +1352,6 @@ class TestPhase5Reading:
     def test_a_p_that_is_not_a_probability_is_refused(self, p_value: float) -> None:
         with pytest.raises(ValueError):
             read_phase5(p_value, 1.0, effect_floor=_P5_FLOOR, effect_ci_excludes_null=False)
-
-    def test_the_result_reader_zones_the_joint_rbf_headline(self) -> None:
-        """§6.7: the joint RBF test on the triple is the headline §7.1 zones, with the linear
-        kernel alongside."""
-        computed = _phase5_result_on_null_windows()
-        # Without distinct values the assertions below could not tell the headline from its
-        # companion. At B = 100 their p's can tie, and on CI's platform they did (both 4/101), so
-        # the p's are set apart here rather than left to the platform's arithmetic.
-        result = replace(
-            computed,
-            joint_headline=replace(computed.joint_headline, p_value=0.31),
-            joint_robustness=replace(computed.joint_robustness, p_value=0.73),
-        )
-        assert result.joint_headline.observed != pytest.approx(result.joint_robustness.observed)
-        reading = read_phase5_result(result, effect_floor=_P5_FLOOR, effect_ci_excludes_null=False)
-        assert reading.p_value == result.joint_headline.p_value
-        assert reading.joint_mmd2 == result.joint_headline.observed
-        assert reading == read_phase5(
-            result.joint_headline.p_value,
-            result.joint_headline.observed,
-            effect_floor=_P5_FLOOR,
-            effect_ci_excludes_null=False,
-        )
 
 
 class TestPhase5ReadingRoutesTheOutcomes:

@@ -33,7 +33,7 @@ import csv
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Final
+from typing import Final
 
 import numpy as np
 import numpy.typing as npt
@@ -48,7 +48,6 @@ from gcpsig.alternatives.stratified import (
     StratumContrast,
     run_stratified_test,
 )
-from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 
 F64 = npt.NDArray[np.float64]
 
@@ -265,35 +264,4 @@ def run_event_category_test(
         alpha=alpha,
         baselines=baselines,
         tie_corrected=tie_corrected,
-    )
-
-
-def write_event_category_verdict(
-    result: StratifiedResult,
-    path: Path,
-    *,
-    allow_overwrite: bool = False,
-    notes: str = "",
-    git_commit: str | None = None,
-    timestamp: Any = None,
-    repo_root: Path | None = None,
-) -> VerdictPayload:
-    """Persist a §6.9.3 result as a verdict JSON file.
-
-    Raises
-    ------
-    ValueError
-        If the result is another control's.
-    """
-    if result.control_id != CONTROL_ID:
-        raise ValueError(f"a {result.control_id} result is not §6.9.3's")
-    return write_verdict(
-        result,
-        path,
-        control_id=CONTROL_ID,
-        notes=notes,
-        allow_overwrite=allow_overwrite,
-        git_commit=git_commit,
-        timestamp=timestamp,
-        repo_root=repo_root,
     )

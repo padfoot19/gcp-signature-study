@@ -26,26 +26,11 @@ from gcpsig.eventset.matching import (
     match_window,
     registered_occupancy,
     season_distance,
-    time_of_day_distance,
 )
 from gcpsig.paths.features import complete_subpaths
 
 UTC = timezone.utc
 FIRST, LAST = date(2010, 1, 1), date(2010, 3, 31)
-
-
-@pytest.mark.parametrize(
-    ("a", "b", "d"),
-    [
-        (0, 0, 0),
-        (1800, 84_600 + 600, 1800 + 1200),
-        (86_399, 0, 1),
-        (3600, 7200, 3600),
-        (0, 43_200, 43_200),
-    ],
-)
-def test_time_of_day_is_circular(a: int, b: int, d: int) -> None:
-    assert time_of_day_distance(a, b) == d
 
 
 @pytest.mark.parametrize(

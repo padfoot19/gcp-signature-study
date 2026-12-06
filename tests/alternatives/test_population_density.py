@@ -12,7 +12,7 @@ Oracles, by part:
 
 from __future__ import annotations
 
-import json
+import hashlib
 import math
 from datetime import datetime, timezone
 from pathlib import Path
@@ -69,17 +69,6 @@ def test_an_egg_s_mean_squared_z_is_over_the_seconds_it_reported() -> None:
     assert pd_.window_mean_squares(window) == {1: 1.25, 2: 2.0}
 
 
-def test_an_egg_s_effect_is_its_event_mean_less_its_baseline_mean() -> None:
-    events = [_window({1: [110.0], 2: [100.0]}), _window({1: [100.0], 3: [110.0]})]
-    baselines = [_window({1: [95.0], 2: [110.0]}), _window({2: [100.0]})]
-    effects = pd_.egg_effects(events, baselines)
-    # Egg 1: events 2 and 0, baseline 0.5. Egg 2: event 0, baselines 2 and 0. Egg 3: no baseline.
-    assert effects == {
-        1: pd_.EggEffect(1, 0.5, 2, 1),
-        2: pd_.EggEffect(2, -1.0, 1, 2),
-    }
-
-
 def test_an_egg_that_moved_is_one_unit_at_each_site_and_an_uncertain_site_is_counted_out() -> None:
     def at(when: datetime, columns: dict[int, list[float | None]]) -> Window:
         window = _window(columns)
@@ -112,8 +101,6 @@ def test_an_egg_that_moved_is_one_unit_at_each_site_and_an_uncertain_site_is_cou
         there: pd_.EggEffect(1, -1.0, 1, 2, site=there),
     }
     assert unsited == {2: 2}
-    # One egg pooled over both sites, as egg_effects reads it, is neither unit.
-    assert pd_.egg_effects(events, baselines)[1].delta == 1.0 - 2.5 / 3
 
 
 def _raster(
@@ -331,7 +318,7 @@ def test_eggs_with_too_few_events_or_no_regressor_are_left_out_and_named() -> No
     assert result.slope is not None and result.slope.n_eggs == 23 and abs(result.slope.beta) < 0.01
 
 
-def test_every_radius_is_reported_and_the_verdict_reads_its_own(tmp_path: Path) -> None:
+def test_every_radius_is_reported_and_the_verdict_reads_its_own() -> None:
     effects, population = _effects(0.05, 30)
     noise = {
         egg: float(v) for egg, v in enumerate(np.random.default_rng(1).uniform(4, 7.5, size=30))
@@ -344,27 +331,15 @@ def test_every_radius_is_reported_and_the_verdict_reads_its_own(tmp_path: Path) 
     assert result.robustness["50"] != result.slope and result.radius_km == 100.0
     with pytest.raises(ValueError):
         pd_.run_population_density_test(effects, {50.0: noise})
-    path = tmp_path / "population_density.json"
-    pd_.write_population_density_verdict(
-        result, path, git_commit="abcd", timestamp=datetime(2026, 11, 20, tzinfo=timezone.utc)
-    )
-    loaded = json.loads(path.read_text(encoding="utf-8"))
-    assert loaded["control_id"] == "§6.9.2" and loaded["result"]["verdict"] == "consistent"
-    assert loaded["result"]["slope"]["n_eggs"] == 30
-
-
-def test_a_raster_that_is_not_the_frozen_file_is_refused(tmp_path: Path) -> None:
-    other = tmp_path / "other.tif"
-    other.write_bytes(b"not the raster")
-    with pytest.raises(ValueError):
-        pd_.verify_raster(other)
+    assert result.verdict == "consistent"
+    assert result.slope is not None and result.slope.n_eggs == 30
 
 
 @pytest.mark.skipif(
     not _MAIN_RASTER.exists(), reason="the frozen GPW raster is held out of the tree"
 )
 def test_the_frozen_raster_reads_as_the_world_s_population() -> None:
-    pd_.verify_raster(_MAIN_RASTER)
+    assert hashlib.sha256(_MAIN_RASTER.read_bytes()).hexdigest() == pd_.GPW_SHA256
     with rasterio.open(_MAIN_RASTER) as dataset:
         tokyo = pd_.population_within(dataset, 35.68, 139.77, 100.0)
         pacific = pd_.population_within(dataset, -40.0, -130.0, 100.0)

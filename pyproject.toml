@@ -115,7 +115,7 @@ dependencies = [
 
     # Configuration and CLI
     "pyyaml >= 6.0",            # reads configs/registered.yaml
-    "click >= 8.1",             # CLI entry point backing `just` recipes
+    "click >= 8.1",             # the Study 2 modules' command lines
 
     # Progress and logging
     "tqdm >= 4.65",
@@ -198,16 +198,13 @@ all = [
 # ]
 
 # ──────────────────────────────────────────────────────────────────────
-# Project URLs and entry points
+# Project URLs
 # ──────────────────────────────────────────────────────────────────────
 
 [project.urls]
 Repository = "https://github.com/padfoot19/gcp-signature-reanalysis"
 "Pre-registration" = "https://osf.io/<TBD>"
 "Issue tracker" = "https://github.com/padfoot19/gcp-signature-reanalysis/issues"
-
-[project.scripts]
-gcpsig = "gcpsig.cli:main"       # CLI entry point — to be created in Phase 1
 
 # ──────────────────────────────────────────────────────────────────────
 # Build configuration
@@ -418,9 +415,6 @@ filterwarnings = [
 [tool.coverage.run]
 source = ["src/gcpsig"]
 branch = true
-omit = [
-    "src/gcpsig/cli.py",         # CLI is exercised via integration tests
-]
 
 [tool.coverage.report]
 exclude_lines = [

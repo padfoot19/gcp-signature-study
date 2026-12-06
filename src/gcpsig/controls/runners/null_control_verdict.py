@@ -32,8 +32,6 @@ from dataclasses import asdict, dataclass
 from types import SimpleNamespace
 from typing import Any, Final
 
-import numpy as np
-
 from gcpsig.controls.calibration_utils import ks_uniformity_test
 from gcpsig.controls.runners.null_stream import NULL_CONTROL_REPLICATE_FLOOR
 from gcpsig.controls.runners.pseudorandom_substrate import (
@@ -160,10 +158,3 @@ def null_control_verdict_failures(envelope: Mapping[str, Any], *, control_id: st
         if _plain(result.get(key)) != value:
             failures.append(f"its {key} is not what its replicates give")
     return failures
-
-
-def stream(
-    records: Sequence[Mapping[str, Any]], field: str
-) -> np.ndarray[Any, np.dtype[np.float64]]:
-    """Return one stream of a verdict's stored replicates, for a report."""
-    return np.asarray([float(r[field]) for r in records], dtype=np.float64)
