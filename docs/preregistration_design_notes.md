@@ -2600,3 +2600,16 @@ measurement mode, from a fresh clone at that pin (`~/gcpsig-routing-pilot`), out
    - (d) "a tie going to the smaller E" is read literally, as exact equality.
    
    The number of placement sets G waits for the pilot's measured prices. Before any replicate the design note is committed whole, as §9.5 requires: the pilot's replicates are its first.
+
+## 2026-12-06 (fifth entry) — the ledger's §6.9.5, a battery record not given, §9.5's two engine changes and its pilot, and Phase 5's missing §8 refusal
+
+*The owner's decisions, the same evening*, on forks agents 18, 19 and 21 reported:
+
+1. **§6.9.5 in the ledger (option (c)).** As built, the seven-way scheme's three ledger statistics repeated the weekday/weekend scheme's: `run_day_of_week_analysis` computes the weekday/weekend contrast and its two MMD² values whatever the scheme. §6.9.5's Analysis asks for "per-stratum effect size". The ledger enters the contrast once, and each scheme's per-stratum effect sizes: two for weekday/weekend and seven for seven-way. The rejected alternatives were keeping the duplicates, and adding the per-stratum values beside them.
+2. **A battery record not given.** The ledger lists the battery's archive run as unread only where the composed outcome engages the battery: a base Outcome 1, 4, 6 or 12 (§6.9.1–§6.9.4), or 8 (§6.9.9), as §7.7's rule 4 engages them. Elsewhere no record is owed, and the count stays complete. The rejected alternative was listing it unread whenever no record is given.
+3. **§9.5 goes ahead on two engine changes, then a pilot of one trial redraw.** Agent 21's pricing put §9.5 as recommended at about 1.74 M core-hours, nearly all of it Test A's production engine. The changes:
+   - (i) the era check's Test A by sufficient sums: the row-18 fast path, ≤ULP against Test B at production geometry, which the optimisation ledger had declined on a saving of about 25 core-hours;
+   - (ii) depth-5 features without the whole-window echo, byte-identical to depth 6's leading coordinates, since the check reads only depth 5.
+
+   The engine applies to the era check in both §9.5 and the real check, so §9.5 calibrates the check as it runs. Headline Test A is not changed. Before any replicate, (i) is measured against Test A's p-values at production geometry, not only Test B's statistic. The pilot runs one trial redraw (the design note's Q8). The design note is committed, with its remaining questions answered, before the pilot's first replicate.
+4. **Phase 5 has no §8 refusal.** An arm's eggs removed from a window can leave Phase 5's D² undefined (`network.phase5._second_moment` raises): an egg with fewer than two measured seconds, or no egg pair holding a value. This goes to the owner as a draft amendment with options: (a) §8's per-window refusal, as Phase 3 has it, or (b) the arm recorded as not run.
