@@ -19,7 +19,11 @@ M_b triple against its own null (amendment 2026-11-27):
    zones the carrying reading (:func:`gcpsig.supervised.outcome.read_phase5`).
 3. §8's arms re-run both rules as the headline reads them (amendment 2026-11-26, second entry), on
    the headline's own matches and blocks: out-of-bound trials removed from every window, or the
-   archive cleaned with GCP's error list.
+   archive cleaned with GCP's error list. Every reading leaves out of a window's matrices an egg
+   whose series has zero variance and reports the number left out
+   (:func:`gcpsig.network.phase5.phase5_eggs`); a window or tile an arm leaves with fewer than two
+   eggs refuses that arm's run, which is listed refused (:class:`Phase5ArmRefusedError`;
+   amendment 2026-12-06, sixth entry).
 
 Nothing here reads a trial before the caller has read the archive; a run on the main set waits on
 lock-in.
@@ -28,7 +32,7 @@ References
 ----------
 - ``docs/pre_registration.md`` §4.5, §5.3, §6.7, §7.1, §7.4, §7.8-D2, §8, §10.
 - ``docs/amendments.md`` 2026-11-25; 2026-11-26 (second entry); 2026-11-27; 2026-11-29 (sixth
-  entry); 2026-12-06 (fourth entry).
+  entry); 2026-12-06 (fourth and sixth entries).
 """
 
 from __future__ import annotations
@@ -58,7 +62,13 @@ from gcpsig.network.period import (
     period_phase5_test,
     phase5_two_rules,
 )
-from gcpsig.network.phase5 import NULL_DRAWS, Phase5Result, run_phase5
+from gcpsig.network.phase5 import (
+    NULL_DRAWS,
+    Phase5Result,
+    Phase5WindowLeftShortError,
+    run_phase5,
+    zero_variance_eggs,
+)
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised.outcome import Phase5Reading as Phase5Zone
@@ -141,15 +151,97 @@ class Phase5Arm:
     zone: Phase5Zone
     #: The events whose baselines fell back from the exact active-egg set (§6.7).
     fell_back: tuple[int, ...]
+    #: The period reading's tiles that left out an egg whose series has zero variance, and the
+    #: eggs they left out in all (§6.7, amendment 2026-12-06, sixth entry). The central reading's
+    #: are per window, on :attr:`central`.
+    period_tiles_with_eggs_left_out: int = 0
+    period_eggs_left_out: int = 0
+
+
+class Phase5ArmRefusedError(ValueError):
+    """§8's refusal of a Phase-5 arm's run, at the window or tile it names: the protocol's outcome.
+
+    §8 (amendment 2026-12-06, sixth entry): "A window or tile the removal leaves with fewer than
+    two eggs refuses the arm's Phase-5 run, as a window with no complete sub-path refuses Phase
+    3's. The run is listed refused, not 'not run'." Raised by :func:`read_arm` on an arm where
+    :func:`gcpsig.network.phase5.phase5_eggs` leaves a window or tile with fewer than two eggs,
+    as Phase 3's :class:`gcpsig.supervised.phase3.features.ArmLeftNoSubpathError` is.
+
+    Attributes
+    ----------
+    arm
+        The arm refused.
+    unit
+        ``"window"`` or ``"tile"``.
+    start
+        The window's or tile's start, ISO 8601.
+    what
+        Whose it is, in words: ``"event 12's window"``, ``"a baseline of event 12"``, ``"the
+        tile"``.
+    eggs
+        The Phase-5 eggs it was left with, by id.
+    left_out
+        The eggs left out, by id.
+    """
+
+    def __init__(
+        self,
+        arm: str,
+        unit: str,
+        start: str,
+        what: str,
+        eggs: tuple[int, ...],
+        left_out: tuple[int, ...],
+    ) -> None:
+        self.arm = arm
+        self.unit = unit
+        self.start = start
+        self.what = what
+        self.eggs = eggs
+        self.left_out = left_out
+        super().__init__(
+            f"the {arm} arm leaves {what} at {start} with {len(eggs)} Phase-5 egg(s) once the "
+            f"egg(s) {list(left_out)} whose series has zero variance are left out: §8 refuses the "
+            "arm's Phase-5 run (amendment 2026-12-06, sixth entry)"
+        )
+
+    def __reduce__(
+        self,
+    ) -> tuple[
+        type[Phase5ArmRefusedError], tuple[str, str, str, str, tuple[int, ...], tuple[int, ...]]
+    ]:
+        """Pickle by the fields, so a refusal raised in a worker reaches the run as itself."""
+        return (type(self), (self.arm, self.unit, self.start, self.what, self.eggs, self.left_out))
+
+    def record(self) -> dict[str, object]:
+        """Return the refusal as the run's record keeps it: its fields and its own words."""
+        return {
+            "reason": str(self),
+            "unit": self.unit,
+            "start": self.start,
+            "what": self.what,
+            "eggs": list(self.eggs),
+            "left_out": list(self.left_out),
+        }
+
+
+#: The fields of a refused arm's record (:meth:`Phase5ArmRefusedError.record`).
+REFUSAL_FIELDS: Final[frozenset[str]] = frozenset(
+    {"reason", "unit", "start", "what", "eggs", "left_out"}
+)
 
 
 @dataclass(frozen=True)
 class Phase5Run:
-    """Phase 5 on an archive: the primary reading, §8's arms, and the arms not run."""
+    """Phase 5 on an archive: the primary reading, §8's arms, the arms not run and refused."""
 
     primary: Phase5Arm
     arms: dict[str, Phase5Arm] = field(default_factory=dict)
+    #: The arms not run, each with why: no archive was given for it.
     refused_arms: dict[str, str] = field(default_factory=dict)
+    #: The arms §8 refused, each with the window or tile it met
+    #: (:meth:`Phase5ArmRefusedError.record`; amendment 2026-12-06, sixth entry).
+    refusals: dict[str, dict[str, object]] = field(default_factory=dict)
 
 
 def matching_rng(config: Phase5Config, tau: int = SUBPATH_TAU_HEADLINE) -> np.random.Generator:
@@ -250,7 +342,9 @@ def arm_shortfall_reason(arm: str, primary_reason: str | None) -> str | None:
     removal = (
         f"§8's {arm} arm reads the windows matched on the primary analysis's cells (amendment "
         f"2026-11-26, second entry), so its removal can take a window off its event's active-egg "
-        f"set; baselines_off_event_set counts the baselines it left off."
+        f"set, or leave an egg with no measured second, which §6.7 leaves out of the window's "
+        f"matrices (amendment 2026-12-06, sixth entry); baselines_off_event_set counts the "
+        f"baselines whose Phase-5 eggs it left off their event's."
     )
     return removal if primary_reason is None else f"{primary_reason}. {removal}"
 
@@ -262,31 +356,61 @@ def read_arm(
     *,
     arm: str = "primary",
 ) -> Phase5Arm:
-    """Read Phase 5 under both rules on one window source, and zone it (§7.4)."""
+    """Read Phase 5 under both rules on one window source, and zone it (§7.4).
+
+    Every window and tile is read on its Phase-5 eggs (:func:`gcpsig.network.phase5.phase5_eggs`),
+    and the eggs left out are counted. On one of §8's arms, a window or tile left with fewer than
+    two eggs refuses the arm's run (§8, amendment 2026-12-06, sixth entry).
+
+    Raises
+    ------
+    Phase5ArmRefusedError
+        On an arm, at the first window or tile left with fewer than two Phase-5 eggs.
+    gcpsig.network.phase5.Phase5WindowLeftShortError
+        On the primary analysis, at the first such window or tile: the protocol states no rule for
+        it there.
+    """
     central: CentralWindows = central_windows(None, prepared.matched, window_of=window_of)
-    result = run_phase5(
-        central.events,
-        central.baselines,
-        B=config.B,
-        seed=_run_seed(config, 0),
-        exploratory_reason=config.exploratory_reason,
-        active_set_shortfall_reason=arm_shortfall_reason(arm, central.shortfall_reason()),
-        null_draws=config.null_draws,
-        baseline_events=central.baseline_events,
-        bootstrap_resamples=config.bootstrap_resamples,
-        bootstrap_seed=_run_seed(config, 1),
-    )
-    period = period_phase5_test(
-        period_triples(
-            None,
-            prepared.period,
-            null_draws=config.null_draws,
+    try:
+        result = run_phase5(
+            central.events,
+            central.baselines,
+            B=config.B,
+            seed=_run_seed(config, 0),
             exploratory_reason=config.exploratory_reason,
-            window_of=window_of,
-        ),
-        n_permutations=config.B,
-        exploratory_reason=config.exploratory_reason,
-    )
+            active_set_shortfall_reason=arm_shortfall_reason(arm, central.shortfall_reason()),
+            null_draws=config.null_draws,
+            baseline_events=central.baseline_events,
+            bootstrap_resamples=config.bootstrap_resamples,
+            bootstrap_seed=_run_seed(config, 1),
+        )
+    except Phase5WindowLeftShortError as short:
+        if arm == "primary":
+            raise
+        raise _refusal(arm, "window", short, _whose(central, short)) from short
+    tiles: list[int] = []
+
+    def counted(start: datetime, seconds: int) -> Window:
+        tile = window_of(start, seconds)
+        tiles.append(len(zero_variance_eggs(tile)))
+        return tile
+
+    try:
+        period = period_phase5_test(
+            period_triples(
+                None,
+                prepared.period,
+                null_draws=config.null_draws,
+                exploratory_reason=config.exploratory_reason,
+                window_of=counted,
+            ),
+            n_permutations=config.B,
+            exploratory_reason=config.exploratory_reason,
+        )
+    except Phase5WindowLeftShortError as short:
+        if arm == "primary":
+            raise
+        raise _refusal(arm, "tile", short, "the tile") from short
     reading = phase5_two_rules(
         float(result.joint_headline.p_value),
         float(result.joint_headline.observed),
@@ -301,7 +425,32 @@ def read_arm(
         reading.p, reading.statistic, effect_floor=reading.floor, effect_ci_excludes_null=excludes
     )
     return Phase5Arm(
-        central=result, period=period, reading=reading, zone=zone, fell_back=central.fell_back
+        central=result,
+        period=period,
+        reading=reading,
+        zone=zone,
+        fell_back=central.fell_back,
+        period_tiles_with_eggs_left_out=sum(1 for n in tiles if n),
+        period_eggs_left_out=sum(tiles),
+    )
+
+
+def _whose(central: CentralWindows, short: Phase5WindowLeftShortError) -> str:
+    """Name the central window ``short`` met: an event's, or a baseline of an event."""
+    for event_id, window in zip(central.event_ids, central.events, strict=True):
+        if window.t_start == short.start and window.duration_seconds == short.duration_seconds:
+            return f"event {event_id}'s window"
+    for k, window in zip(central.baseline_events, central.baselines, strict=True):
+        if window.t_start == short.start and window.duration_seconds == short.duration_seconds:
+            return f"a baseline of event {central.event_ids[k]}"
+    return "a window"
+
+
+def _refusal(
+    arm: str, unit: str, short: Phase5WindowLeftShortError, what: str
+) -> Phase5ArmRefusedError:
+    return Phase5ArmRefusedError(
+        arm, unit, short.start.isoformat(), what, short.eggs, short.left_out
     )
 
 
@@ -333,13 +482,17 @@ def run_phase5_on_archive(
     }
     arms: dict[str, Phase5Arm] = {}
     refused: dict[str, str] = {}
+    refusals: dict[str, dict[str, object]] = {}
     for arm in ARMS:
         source = sources[arm]
         if source is None:
             refused[arm] = "not run: no archive with GCP's error list applied was given"
             continue
-        arms[arm] = read_arm(prepared, config, window_source(source, arm), arm=arm)
-    return Phase5Run(primary=primary, arms=arms, refused_arms=refused)
+        try:
+            arms[arm] = read_arm(prepared, config, window_source(source, arm), arm=arm)
+        except Phase5ArmRefusedError as refusal:
+            refusals[arm] = refusal.record()
+    return Phase5Run(primary=primary, arms=arms, refused_arms=refused, refusals=refusals)
 
 
 def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
@@ -363,6 +516,12 @@ def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
             "null_draws": c.null_draws,
             "baselines_off_event_set": c.baselines_off_event_set,
             "active_set_shortfall": c.active_set_shortfall,
+            # Each window's eggs left out of its matrices, their series of zero variance, in
+            # window order: §6.7 reports the number left out (amendment 2026-12-06, sixth entry).
+            "eggs_left_out": {
+                "event": [int(n) for n in c.event_eggs_left_out],
+                "baseline": [int(n) for n in c.baseline_eggs_left_out],
+            },
             # §6.7's exploratory D⁽²⁾ and its 1/IPR diagnostic, for §12.1's ledger (the outcome
             # composer's reader; s1-phase5-exploratory-arm). D⁽²⁾ gates nothing.
             "second_moment": {
@@ -376,6 +535,10 @@ def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
                 "baseline_pairs_left_out": [
                     int(n) for n in c.second_moment.baseline_pairs_left_out
                 ],
+                # The windows with no valued pair, so no D², left out of its contrast (amendment
+                # 2026-12-06, sixth entry).
+                "event_windows_left_out": int(c.second_moment.event_windows_left_out),
+                "baseline_windows_left_out": int(c.second_moment.baseline_windows_left_out),
             },
             "diagnostics": {
                 "event_inverse_participation": float(c.diagnostics.event_inverse_participation),
@@ -385,16 +548,26 @@ def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
             },
         },
         "period": asdict(arm.period),
+        # The period reading's tiles that left eggs out, and the eggs left out (§6.7).
+        "period_eggs_left_out": {
+            "tiles": arm.period_tiles_with_eggs_left_out,
+            "eggs": arm.period_eggs_left_out,
+        },
         "fell_back": list(arm.fell_back),
     }
 
 
 def phase5_record(run: Phase5Run, prepared: PreparedPhase5) -> dict[str, Any]:
-    """Return the record's body: the primary reading, §8's arms, and who was read."""
+    """Return the record's body: the primary reading, §8's arms, and who was read.
+
+    An arm is run (``arms``), not run for want of an archive (``not_run``), or refused at a
+    window or tile (``refused``, amendment 2026-12-06, sixth entry), once.
+    """
     return {
         "primary": _arm_record(run.primary),
         "arms": {name: _arm_record(arm) for name, arm in run.arms.items()},
         "not_run": dict(run.refused_arms),
+        "refused": {name: dict(why) for name, why in run.refusals.items()},
         "events": [w.event_id for w, _ in prepared.matched],
         "unmatched": list(prepared.unmatched),
         "period_events": list(prepared.period.event_ids),

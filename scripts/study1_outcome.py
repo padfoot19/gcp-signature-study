@@ -13,7 +13,10 @@ Steps
 1. **The report is new.** ``OUT/study1_main_set_outcome.json`` must not exist; nothing is read
    until that is known.
 2. **The composer's own commit.** Its tree is clean (``src/``, the driver and ``configs/``,
-   :func:`gcpsig.controls.runners._verdict.start_state`), and its commit is R or K.
+   :func:`gcpsig.controls.runners._verdict.start_state`), and its commit is R, K, or the freeze
+   commit F, whose only difference from K is §7.8-D2's era freeze
+   (:func:`gcpsig.supervised.main_set_outcome.run_commit_failures`; the owner's decision of
+   2026-12-06, seventh entry): the clone the runs ran from holds the freeze.
 3. **R and K.** R from the pre-registration's header, refused while it is a draft; K the commit that
    first added ``configs/registered.yaml`` (:func:`gcpsig.audit.post_lock_freeze.calibration_commit`).
 4. **The lock.** K's ``registered.yaml`` and the lock-in gate's demotions, which the K step wrote
@@ -23,7 +26,7 @@ Steps
    out of the battery's surviving tests
    (:func:`gcpsig.supervised.main_set_outcome.lock_in_test_failures`).
 5. **The runs.** Phase 1's verdict, Phase 3's record, Phase 4's verdict and the main-set clone's,
-   Phase 5's record: one commit, tied to R, the Phase-1 verdict reading reproduced, each audited
+   Phase 5's record: one commit, R, K or F, read in ``--repo``, tied to R, the Phase-1 verdict reading reproduced, each audited
    by its reader (:func:`gcpsig.supervised.main_set_outcome.compose_outcome_report`). §7.8's
    supplementaries' record (``--supplementaries-record``, written by
    ``scripts/study1_supplementaries_run.py``) is optional: absent, its five ledger entries are listed
@@ -63,7 +66,7 @@ Usage::
         --out OUT
 
 Exit status: 0, the report written; 1, an input refused; 2, a precondition (the report already
-there, R unrecorded or unresolved, the composer's commit neither R nor K, its tree not clean);
+there, R unrecorded or unresolved, the composer's commit neither R, K nor F, its tree not clean);
 3, the Phase-1 hold (§11's verdict does not release the runs).
 
 References
@@ -99,6 +102,7 @@ from gcpsig.supervised.main_set_outcome import (
     MainSetInputs,
     OutcomeInputError,
     compose_outcome_report,
+    run_commit_failures,
     write_outcome_report,
 )
 
@@ -237,12 +241,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         prereg = args.prereg or repo / PREREG_REL
         registration = resolve_registration(repo, prereg.read_text(encoding="utf-8"))
         calibration = calibration_commit(repo)
-        if composer not in {registration, calibration}:
-            raise Refused(
-                2,
-                f"the composer is at {composer}, which is neither R {registration} nor K "
-                f"{calibration}",
-            )
+        off = run_commit_failures(
+            composer, registration=registration, calibration=calibration, repo=repo
+        )
+        if off:
+            raise Refused(2, f"the composer's own commit: {'; '.join(off)}")
         lock_record = args.lock_record or repo / CALIBRATION_RECORD_REL
         lock_in = read_lock_in_demotions(
             args.demotions, registration=registration, lock_record=lock_record
@@ -259,6 +262,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             registration=registration,
             calibration=calibration,
             blobs_at_r=blobs_at(repo, registration),
+            repo=repo,
             supplementaries=(
                 None
                 if args.supplementaries_record is None

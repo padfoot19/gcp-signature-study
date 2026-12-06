@@ -376,7 +376,8 @@ class TestAValidVerdictReleases:
         result = SimpleNamespace(
             primary=SimpleNamespace(
                 zone=SimpleNamespace(zone="z"), reading=SimpleNamespace(carrier="c")
-            )
+            ),
+            refusals={},
         )
         monkeypatch.setattr(drv, "build_archive_index", lambda *_a, **_k: INDEX)
         monkeypatch.setattr(drv, "headline_period_blocks", lambda *_a, **_k: BLOCKS)

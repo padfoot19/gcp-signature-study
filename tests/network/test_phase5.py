@@ -594,7 +594,11 @@ class TestCoverageDisclosure:
         # different geometry; the direction held, the number did not occur here.)
         assert abs(_second_moment_offdiag(window)) < 0.005
 
-    def test_d2_names_the_egg_when_a_column_is_unmeasured(self) -> None:
+    def test_d2_leaves_out_every_pair_of_an_unmeasured_egg(self) -> None:
+        """An egg with no measured second has no valued pair (§6.7, amendment 2026-12-06, sixth
+        entry): its four pairs are left out and counted, and D⁽²⁾ is the mean over the other six.
+        Until that amendment the window raised. Oracle: the same window without the egg, whose
+        six pairs all have a value."""
         trial_sums = BinomialNullGenerator().generate(300, 5, seed=2).astype(np.float32)
         trial_sums[:, 2] = np.nan
         window = Window(
@@ -604,9 +608,17 @@ class TestCoverageDisclosure:
             trial_sums=trial_sums,
             valid_mask=~np.isnan(trial_sums),
         )
-        with pytest.raises(ValueError) as excinfo:
-            _second_moment_offdiag(window)
-        assert "13" in str(excinfo.value)
+        kept = trial_sums[:, [0, 1, 3, 4]]
+        without = Window(
+            t_start=_DT,
+            duration_seconds=300,
+            egg_ids=(11, 12, 14, 15),
+            trial_sums=np.ascontiguousarray(kept),
+            valid_mask=~np.isnan(kept),
+        )
+        value, left_out = _second_moment(window)
+        assert left_out == 4 and _second_moment(without)[1] == 0
+        assert value == pytest.approx(_second_moment_offdiag(without), rel=1e-12, abs=1e-15)
 
     def test_d2_no_longer_reads_a_coverage_gap_as_coupling(self) -> None:
         """The end-to-end consequence, at a geometry where the noise floor is small."""
@@ -913,13 +925,19 @@ class TestD2IsPairwiseComplete:
         assert value == pytest.approx(by_hand, rel=1e-10, abs=1e-15)
         assert _second_moment_offdiag(gapped) == value
 
-    def test_a_window_with_no_pair_that_has_a_value_is_refused(self) -> None:
+    def test_a_window_with_no_pair_that_has_a_value_has_no_d2(self) -> None:
+        """A window where no pair has a value has no D⁽²⁾ (amendment 2026-12-06, sixth entry):
+        ``None``, its one pair counted; the number-returning reader refuses it. Mirror: the same
+        window without its gaps has a value."""
         (window,) = _windows(BinomialNullGenerator(), 1, seed0=17, n_seconds=600, n_eggs=2)
         missing = np.zeros((600, 2), dtype=bool)
         missing[300:, 0] = True
         missing[:300, 1] = True
+        assert _second_moment(_with_gaps(window, missing)) == (None, 1)
         with pytest.raises(ValueError):
-            _second_moment(_with_gaps(window, missing))
+            _second_moment_offdiag(_with_gaps(window, missing))
+        value, left_out = _second_moment(window)
+        assert value is not None and left_out == 0
 
     def test_run_phase5_reads_the_estimator_and_reports_each_windows_pairs(self) -> None:
         """Through Phase 5's entry point: the arm means are the windows' pairwise-complete values,

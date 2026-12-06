@@ -12,6 +12,7 @@ Oracles:
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from itertools import combinations
 from types import SimpleNamespace
@@ -351,13 +352,25 @@ class TestTheWindows:
     def test_a_window_of_fewer_than_two_eggs_is_not_read(self) -> None:
         assert mf.pair_window(_win(T0, (1,), seed=2), _family_of()) is None
 
-    def test_a_constant_egg_is_refused_as_phase_5_refuses_it(self) -> None:
+    def test_a_constant_egg_is_refused_here_and_left_out_by_phase_5(self) -> None:
+        """The family mask refuses a window holding a constant egg. Phase 5 no longer does: since
+        amendment 2026-12-06 (sixth entry) it leaves such an egg out of the window's M_b, so its
+        triple is the one read without the egg. Whether §6.9's family mask takes that rule is
+        not stated; this pins the two as they stand."""
         w = _win(T0, (1, 2, 3), seed=3)
         w.trial_sums[:, 1] = 100.0
         with pytest.raises(ValueError):
-            registered_triple(w)
-        with pytest.raises(ValueError):
             mf.pair_window(w, _family_of())
+        kept = [0, 2]
+        without = replace(
+            w,
+            egg_ids=(1, 3),
+            trial_sums=np.ascontiguousarray(w.trial_sums[:, kept]),
+            valid_mask=np.ascontiguousarray(w.valid_mask[:, kept]),
+            out_of_bound=None if w.out_of_bound is None else w.out_of_bound[:, kept],
+            parquet_dir=None,
+        )
+        np.testing.assert_array_equal(registered_triple(w), registered_triple(without))
 
     def test_a_correlation_that_is_not_finite_is_not_read(self) -> None:
         """A pair not finite in one baseline is read on the baselines where it is."""

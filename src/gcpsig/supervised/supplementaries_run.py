@@ -96,6 +96,7 @@ import numpy.typing as npt
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.alternatives.stratified import StratumContrast
+from gcpsig.eventset.epochs import RosterEpochs
 from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.mmd.permutation import ProtocolViolationError
 from gcpsig.network.inputs import block_tile_starts, block_triples, central_windows
@@ -835,12 +836,16 @@ def lagged_correlation(
     config: Phase5Config,
     phase5: Phase5Carrier | None,
     workers: int = 1,
+    era_epochs: RosterEpochs | None = None,
 ) -> LaggedReading:
     """Return A1 on Phase 5's central windows, and on its period tiles where its period reading carried.
 
     The central windows are :func:`gcpsig.network.phase5_run.prepare_phase5`'s matches on Phase 3's
     period blocks (the one helper both phases build them with), each built by Phase 5's primary
-    arm's window source; the period tiles are those blocks' (:func:`lagged_period`). A window
+    arm's window source; the period tiles are those blocks' (:func:`lagged_period`). Its match is
+    Phase 5's, so it takes §7.8-D2's era match where the era check adopted it: ``era_epochs`` are
+    the freeze's merged epochs then (:attr:`gcpsig.controls.era_freeze.EraDecision.epochs`), and
+    ``None`` otherwise, as Phase 5's run passes them (amendment 2026-12-06, fourth entry). A window
     :func:`gcpsig.network.lagged.lag_augmented_matrix` refuses (an egg with no valid second on a
     lag-shifted span, whose correlation is undefined) refuses its half, which is then recorded not
     run with the refusal rather than ending the run.
@@ -876,6 +881,7 @@ def lagged_correlation(
         first_day=first_day,
         last_day=last_day,
         config=config,
+        era_epochs=era_epochs,
     )
     rebuilt = tuple(planned.event_id for planned, _ in matches.matched)
     if phase5 is not None and rebuilt != phase5.event_ids:
@@ -918,13 +924,17 @@ def run_supplementaries(
     phase5_config: Phase5Config,
     phase5: Phase5Carrier | None,
     workers: int = 1,
+    era_epochs: RosterEpochs | None = None,
 ) -> SupplementariesRun:
     """Run C1, A2 and A1, in that order, on what ``prepared`` and Phase 5's prepare rebuilt.
 
     ``prepared`` is :func:`gcpsig.supervised.phase3.driver.prepare_phase3`'s on the archive at
-    ``config``; ``carrying`` the Phase-3 record's (:func:`read_carrying_reading`); ``phase5`` the
-    Phase-5 record's (:func:`read_phase5_carrier`), or ``None``. ``workers`` reads A1's period
-    half over that many processes (:func:`lagged_period_triples`).
+    ``config``, made under the era decision the run was released on; ``carrying`` the Phase-3
+    record's (:func:`read_carrying_reading`); ``phase5`` the Phase-5 record's
+    (:func:`read_phase5_carrier`), or ``None``. ``workers`` reads A1's period half over that many
+    processes (:func:`lagged_period_triples`). ``era_epochs`` are the freeze's merged epochs where
+    the era check adopted the era match, ``None`` otherwise: A1's rebuild of Phase 5's match takes
+    them (:func:`lagged_correlation`; amendment 2026-12-06, fourth entry).
 
     Raises
     ------
@@ -948,6 +958,7 @@ def run_supplementaries(
         config=phase5_config,
         phase5=phase5,
         workers=workers,
+        era_epochs=era_epochs,
     )
     return SupplementariesRun(carrying, per_event, scan, scan_ids, lagged, phase5)
 

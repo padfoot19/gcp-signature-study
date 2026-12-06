@@ -42,7 +42,10 @@ def test_the_job_carries_the_post_lock_guards() -> None:
     assert ': "${PHASE5_RECORD:?set PHASE5_RECORD' in code
     assert '--phase5-record "$PHASE5_RECORD"' in code
     assert '--egghosts "$EGGHOSTS"' in code and '--raster "$RASTER"' in code
-    assert 'KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT")' in code
+    assert ': "${ERA_VERDICT:?set ERA_VERDICT' in code
+    assert (
+        'KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT" --era-verdict "$ERA_VERDICT")' in code
+    )
     assert "KIND_ARGS=(--synthetic-stand-in)" in code and '"${KIND_ARGS[@]}"' in code
 
 

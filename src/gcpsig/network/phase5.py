@@ -60,7 +60,8 @@ References
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Final
 
 import numpy as np
@@ -107,8 +108,11 @@ class _WindowSummary:
 
     primary_triple: npt.NDArray[np.float64]  # (3,) on M_b
     inverse_participation: float  # 1/IPR of M_b
-    second_moment_offdiag: float  # off-diag mean of D⁽²⁾
+    second_moment_offdiag: float | None  # off-diag mean of D⁽²⁾; None where no pair has a value
     second_moment_pairs_left_out: int  # egg pairs of D⁽²⁾ with no value (amendment 2026-12-04)
+    #: The window's Phase-5 eggs, by id, and how many eggs it left out (amendment 2026-12-06, 6th).
+    phase5_egg_ids: tuple[int, ...]
+    eggs_left_out: int
 
 
 @dataclass(frozen=True)
@@ -141,6 +145,10 @@ class SecondMomentTest:
     event_pairs_left_out: tuple[int, ...]
     #: The same per baseline window.
     baseline_pairs_left_out: tuple[int, ...]
+    #: The event windows, and the baseline windows, where no pair has a value: they have no D⁽²⁾
+    #: and are left out of this contrast (amendment 2026-12-06, sixth entry).
+    event_windows_left_out: int = 0
+    baseline_windows_left_out: int = 0
 
 
 @dataclass(frozen=True)
@@ -198,13 +206,24 @@ class Phase5Result:
     #: The null draws each window's triple was read against (§6.7, amendment 2026-11-27);
     #: ``None`` where the registered triple was read.
     null_draws: int | None = NULL_DRAWS
-    #: The baselines whose active eggs are not their own event's, where the caller said which
-    #: event each baseline was matched to (``baseline_events``); ``None`` where it did not.
+    #: The baselines whose Phase-5 eggs are not their own event's, where the caller said which
+    #: event each baseline was matched to (``baseline_events``); ``None`` where it did not. A
+    #: window's Phase-5 eggs are its active eggs less those :func:`phase5_eggs` leaves out, so this
+    #: counts a departure §6.7's leaving out makes as well as one the match made (amendment
+    #: 2026-12-06, sixth entry: §8's out-of-bound arm declares its departures here, as the
+    #: error-list arm does). Only a departure the match made, in the active eggs, needs
+    #: ``active_set_shortfall_reason``.
     baselines_off_event_set: int | None = None
     #: The joint headline's event-bootstrap 95% interval (§7.1, the §6.9.5 convention), where the
     #: caller asked for one (``bootstrap_resamples``); ``(None, None)`` where too few events allow
     #: one; ``None`` where not asked.
     joint_interval: tuple[float | None, float | None] | None = None
+    #: Per event window, in order: the eggs whose series has zero variance, so they are not one of
+    #: the window's Phase-5 eggs and are left out of its M_b and D⁽²⁾ (§6.7, amendment 2026-12-06,
+    #: sixth entry; :func:`phase5_eggs`).
+    event_eggs_left_out: tuple[int, ...] = ()
+    #: The same per baseline window.
+    baseline_eggs_left_out: tuple[int, ...] = ()
 
     __test__ = False
 
@@ -285,8 +304,11 @@ def _second_moment_offdiag(window: Window) -> float:
 
     **A pair with no value.** A pair with no common measured second, or whose sum of squares on
     those seconds is zero for either egg, is left out of the off-diagonal mean, and
-    :func:`_second_moment` counts it. A window in which no pair has a value is refused
-    (``ValueError``), as a window with an egg of fewer than two measured seconds is.
+    :func:`_second_moment` counts it. An egg with fewer than two measured seconds therefore has no
+    valued pair. A window in which no pair has a value has no D⁽²⁾ (amendment 2026-12-06, sixth
+    entry): :func:`_second_moment` returns ``None`` for it, and :func:`run_phase5` leaves it out of
+    D⁽²⁾'s contrast and counts it. This function, which returns a number, refuses it
+    (``ValueError``).
 
     **At full coverage** every pair's common seconds are all of each egg's, and the norms are
     taken from the Gram matrix's own diagonal, so the value is the earlier estimator's to the
@@ -301,34 +323,33 @@ def _second_moment_offdiag(window: Window) -> float:
       (second entry), 2026-12-04 (third entry); ``docs/gcp3_exploratory_design_notes.md``
       (Study 2's frozen pairwise-complete default).
     """
-    return _second_moment(window)[0]
+    value, _ = _second_moment(window)
+    if value is None:
+        raise ValueError(
+            "D⁽²⁾ has no egg pair with a value: each pair shares no measured second, or one of its "
+            "eggs has a zero sum of squares on those it shares"
+        )
+    return value
 
 
-def _second_moment(window: Window) -> tuple[float, int]:
+def _second_moment(window: Window) -> tuple[float | None, int]:
     """D⁽²⁾'s off-diagonal mean for one window, and the number of egg pairs with no value.
 
-    The construction is :func:`_second_moment_offdiag`'s, which reads the first value.
-
-    Raises
-    ------
-    ValueError
-        If an egg has fewer than two measured seconds, or no egg pair has a value.
+    The construction is :func:`_second_moment_offdiag`'s. The mean is ``None`` where no pair has a
+    value: the window has no D⁽²⁾ (§6.7, amendment 2026-12-06, sixth entry). An egg with fewer
+    than two measured seconds has no valued pair: with one, its de-meaned square is zero there;
+    with none, it has no cell to read.
     """
     z = z_score(window.trial_sums)  # (T, N) in window.egg_ids order
     valid = window.valid_mask
     n_valid = valid.sum(axis=0)
-    if np.any(n_valid < 2):
-        dead = np.flatnonzero(n_valid < 2).tolist()
-        raise ValueError(
-            f"D⁽²⁾ needs ≥2 measured seconds per egg; column indices {dead} have "
-            f"{n_valid[n_valid < 2].tolist()} (egg ids "
-            f"{[window.egg_ids[i] for i in dead]})"
-        )
     squared = z * z
     # De-mean each egg over ITS OWN measured seconds, then zero the unmeasured cells so
     # they contribute to no cross-product. An imputed cell is not a measurement of z², and
-    # this is the only way to say so that does not also discard the other eggs' data.
-    mean = (squared * valid).sum(axis=0) / n_valid
+    # this is the only way to say so that does not also discard the other eggs' data. An egg
+    # with no measured second has no mean, and no cell it would be subtracted from.
+    total = (squared * valid).sum(axis=0)
+    mean = np.divide(total, n_valid, out=np.zeros_like(total), where=n_valid > 0)
     u = np.where(valid, squared - mean, 0.0)
     second_moment = u.T @ u  # ∝ Cov(z_i², z_j²) over pairwise-measured seconds; (N, N)
     # Each pair's norms over the seconds both eggs measured (amendment 2026-12-04, third
@@ -349,16 +370,123 @@ def _second_moment(window: Window) -> tuple[float, int]:
         return offdiagonal_mean(d2), 0
     off = valued & ~np.eye(n, dtype=bool)
     if not off.any():
-        raise ValueError(
-            f"D⁽²⁾ has no egg pair with a value: each of the {n * (n - 1) // 2} pair(s) shares "
-            "no measured second, or one of its eggs has a zero sum of squares on those it shares"
-        )
+        return None, left_out
     return float(d2[off].sum() / off.sum()), left_out
 
 
+class Phase5WindowLeftShortError(ValueError):
+    """A window or tile left with fewer than two Phase-5 eggs, so it has no M_b (§6.7).
+
+    §6.7 (amendment 2026-12-06, sixth entry): an egg whose series in a window has zero variance is
+    not one of the window's Phase-5 eggs, and "a window or tile left with fewer than two eggs has
+    no M_b". In one of §8's arms the run that meets one is refused
+    (:class:`gcpsig.network.phase5_run.Phase5ArmRefusedError`). The protocol states no rule for
+    the primary analysis meeting one, and its run raises this.
+
+    Attributes
+    ----------
+    start
+        The window's start.
+    duration_seconds
+        Its length in seconds.
+    eggs
+        The Phase-5 eggs it is left with, by id.
+    left_out
+        The eggs left out, by id.
+    """
+
+    def __init__(
+        self,
+        start: datetime,
+        duration_seconds: int,
+        eggs: tuple[int, ...],
+        left_out: tuple[int, ...],
+    ) -> None:
+        self.start = start
+        self.duration_seconds = duration_seconds
+        self.eggs = eggs
+        self.left_out = left_out
+        super().__init__(
+            f"the {duration_seconds}-second window at {start.isoformat()} is left with "
+            f"{len(eggs)} Phase-5 egg(s) {list(eggs)} once the egg(s) {list(left_out)} whose "
+            "series has zero variance are left out, so it has no M_b (§6.7, amendment "
+            "2026-12-06, sixth entry)"
+        )
+
+    def __reduce__(
+        self,
+    ) -> tuple[
+        type[Phase5WindowLeftShortError], tuple[datetime, int, tuple[int, ...], tuple[int, ...]]
+    ]:
+        """Pickle by the fields, so the error raised in a worker reaches the run as itself."""
+        return (type(self), (self.start, self.duration_seconds, self.eggs, self.left_out))
+
+
+def zero_variance_eggs(window: Window) -> tuple[int, ...]:
+    """Return the eggs, by id, whose z-score series in the window has zero variance (§6.7).
+
+    The series is the one M_b reads, null trials imputed at 0 (§5.1), and the test is
+    :func:`gcpsig.network.statistics.correlation_matrix`'s own, on the same rows: an egg with no
+    measured second, or one whose measured seconds all sit at the expectation.
+    """
+    rows = np.ascontiguousarray(z_score(window.trial_sums).T, dtype=np.float64)
+    return tuple(window.egg_ids[i] for i in np.flatnonzero(rows.var(axis=1) == 0.0))
+
+
+def phase5_eggs(window: Window) -> tuple[Window, tuple[int, ...]]:
+    """Return the window on its Phase-5 eggs, and the eggs it leaves out, by id (§6.7).
+
+    §6.7, as amended 2026-12-06 (sixth entry): "An egg whose series in a window has zero variance
+    has no correlation. [...] It is not one of that window's Phase-5 eggs: it is left out of M_b
+    and of D² for that window, in every reading, and the number left out is reported." The eggs
+    left out are :func:`zero_variance_eggs`'; the window kept holds the other eggs' columns, its
+    roster unchanged, and no archive directory, since it cannot be re-sliced from the archive. A
+    window with nothing left out is returned itself, so its reading is unchanged to the bit.
+
+    Raises
+    ------
+    Phase5WindowLeftShortError
+        If fewer than two eggs remain: "a window or tile left with fewer than two eggs has no M_b".
+    """
+    left_out = zero_variance_eggs(window)
+    kept = window
+    if left_out:
+        out = set(left_out)
+        columns = np.asarray(
+            [i for i, egg in enumerate(window.egg_ids) if egg not in out], dtype=np.intp
+        )
+        kept = replace(
+            window,
+            egg_ids=tuple(window.egg_ids[i] for i in columns),
+            trial_sums=np.ascontiguousarray(window.trial_sums[:, columns]),
+            valid_mask=np.ascontiguousarray(window.valid_mask[:, columns]),
+            out_of_bound=(
+                None
+                if window.out_of_bound is None
+                else np.ascontiguousarray(window.out_of_bound[:, columns])
+            ),
+            parquet_dir=None,
+        )
+    if len(kept.egg_ids) < 2:
+        raise Phase5WindowLeftShortError(
+            window.t_start, window.duration_seconds, kept.egg_ids, left_out
+        )
+    return kept, left_out
+
+
 def registered_triple(window: Window) -> npt.NDArray[np.float64]:
-    """Return a window's M_b triple as registered: §6.7's summaries, null trials imputed at 0."""
-    m_b = correlation_matrix(z_score(window.trial_sums).T)
+    """Return a window's M_b triple as registered: §6.7's summaries, null trials imputed at 0.
+
+    M_b is read on the window's Phase-5 eggs (:func:`phase5_eggs`, amendment 2026-12-06, sixth
+    entry).
+
+    Raises
+    ------
+    Phase5WindowLeftShortError
+        If the window has fewer than two Phase-5 eggs.
+    """
+    eggs, _ = phase5_eggs(window)
+    m_b = correlation_matrix(z_score(eggs.trial_sums).T)
     return np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
 
 
@@ -488,12 +616,21 @@ def standardised_triple(
     The registered triple less its null mean, over its null SD, coordinate by coordinate, from
     ``draws`` draws of N(0, 1) trials on the window's valid cells at its egg count, seeded by
     :func:`window_null_seed`; or, given ``table``, from the table's moments for its key.
+
+    The triple and its null are both read on the window's Phase-5 eggs (:func:`phase5_eggs`): an
+    egg left out of M_b is not drawn in its null either (amendment 2026-12-06, sixth entry).
+
+    Raises
+    ------
+    Phase5WindowLeftShortError
+        If the window has fewer than two Phase-5 eggs.
     """
-    raw = registered_triple(window)
+    eggs, _ = phase5_eggs(window)
+    raw = registered_triple(eggs)
     moments = (
-        table.lookup(window)
+        table.lookup(eggs)
         if table is not None
-        else null_moments(window.valid_mask, draws=draws, seed=window_null_seed(window))
+        else null_moments(eggs.valid_mask, draws=draws, seed=window_null_seed(eggs))
     )
     return np.asarray((raw - moments[0]) / moments[1], dtype=np.float64)
 
@@ -561,20 +698,31 @@ def _summarise_window(
     *signature* Gram's spectrum at ``λ_max ≈ N``, so M_b's spectral summaries
     track the inter-egg correlation. ``D⁽²⁾`` (the exploratory nonlinear /
     Outcome-8 locus) is unchanged.
+
+    Both are read on the window's Phase-5 eggs (:func:`phase5_eggs`; amendment 2026-12-06, sixth
+    entry), and the summary counts the eggs left out.
+
+    Raises
+    ------
+    Phase5WindowLeftShortError
+        If the window has fewer than two Phase-5 eggs.
     """
-    m_b = correlation_matrix(z_score(window.trial_sums).T)
+    eggs, left_out = phase5_eggs(window)
+    m_b = correlation_matrix(z_score(eggs.trial_sums).T)
     if table is not None:
-        triple = standardised_triple(window, table=table)
+        triple = standardised_triple(eggs, table=table)
     elif null_draws is None:
         triple = np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
     else:
-        triple = standardised_triple(window, draws=null_draws)
-    d2, d2_left_out = _second_moment(window)
+        triple = standardised_triple(eggs, draws=null_draws)
+    d2, d2_left_out = _second_moment(eggs)
     return _WindowSummary(
         primary_triple=triple,
         inverse_participation=leading_eigenvector_participation(m_b),
         second_moment_offdiag=d2,
         second_moment_pairs_left_out=d2_left_out,
+        phase5_egg_ids=eggs.egg_ids,
+        eggs_left_out=len(left_out),
     )
 
 
@@ -812,6 +960,14 @@ def _read_inputs(
 
     event_triples = np.vstack([s.primary_triple for s in event_summaries])  # (n_event, 3)
     baseline_triples = np.vstack([s.primary_triple for s in baseline_summaries])
+    # What is recorded counts the Phase-5 eggs each window's matrices read, so a departure §6.7's
+    # leaving out makes is declared beside the match's (amendment 2026-12-06, sixth entry); the
+    # guard above reads the match's, the active eggs.
+    if baseline_events is not None:
+        off_event_set = sum(
+            b.phase5_egg_ids != event_summaries[int(k)].phase5_egg_ids
+            for b, k in zip(baseline_summaries, baseline_events, strict=True)
+        )
     return _Inputs(
         event_summaries=event_summaries,
         baseline_summaries=baseline_summaries,
@@ -945,9 +1101,12 @@ def run_phase5(
     Raises
     ------
     ValueError
-        If either side has fewer than two windows, ``B < 1``, or any window has
-        fewer than two active eggs (propagated from
-        :func:`gcpsig.network.statistics.correlation_matrix`).
+        If either side has fewer than two windows, or ``B < 1``. If D⁽²⁾'s contrast keeps fewer
+        than two windows a side once the windows with no D⁽²⁾ are left out.
+    Phase5WindowLeftShortError
+        A :class:`ValueError`: if a window has fewer than two Phase-5 eggs once the eggs whose
+        series has zero variance are left out (:func:`phase5_eggs`, amendment 2026-12-06, sixth
+        entry), so it has no M_b.
     ProtocolViolationError
         If ``B`` is below the pre-registered floor and no ``exploratory_reason``
         was given. §6.7 specifies "the same MMD framework (B = 10,000
@@ -1042,14 +1201,26 @@ def run_phase5(
     # --- exploratory D⁽²⁾ second-moment test (the (iv) / Outcome-8 nonlinear target) ---
     # The raw-K⁽ⁿ⁾ per-level decomposition is retired (amendment 2026-06-24): the §6.8
     # def-2 gate found the higher signature levels magnitude-dominated and non-relational.
-    event_d2 = np.array([[s.second_moment_offdiag] for s in event_summaries])  # (n_event, 1)
-    baseline_d2 = np.array([[s.second_moment_offdiag] for s in baseline_summaries])
+    # A window where no pair has a value has no D⁽²⁾: it is left out of this contrast, and the
+    # number left out is counted (§6.7, amendment 2026-12-06, sixth entry).
+    event_valued = [s.second_moment_offdiag for s in event_summaries]
+    baseline_valued = [s.second_moment_offdiag for s in baseline_summaries]
+    event_d2 = np.array([[v] for v in event_valued if v is not None])  # (n_event valued, 1)
+    baseline_d2 = np.array([[v] for v in baseline_valued if v is not None])
+    if len(event_d2) < 2 or len(baseline_d2) < 2:
+        raise ValueError(
+            f"D⁽²⁾'s contrast keeps {len(event_d2)} event and {len(baseline_d2)} baseline "
+            "windows once the windows with no D⁽²⁾ are left out, and the unbiased MMD² needs two "
+            "a side; §6.7 states no rule for this (amendment 2026-12-06, sixth entry)"
+        )
     second_moment = SecondMomentTest(
         event_mean=float(event_d2.mean()),
         baseline_mean=float(baseline_d2.mean()),
         result=_scalar_mmd(event_d2, baseline_d2, B, seeds[4]),
         event_pairs_left_out=tuple(s.second_moment_pairs_left_out for s in event_summaries),
         baseline_pairs_left_out=tuple(s.second_moment_pairs_left_out for s in baseline_summaries),
+        event_windows_left_out=n_event - len(event_d2),
+        baseline_windows_left_out=n_baseline - len(baseline_d2),
     )
 
     diagnostics = Phase5Diagnostics(
@@ -1080,6 +1251,8 @@ def run_phase5(
         null_draws=null_draws,
         baselines_off_event_set=off_event_set,
         joint_interval=joint_interval,
+        event_eggs_left_out=tuple(s.eggs_left_out for s in event_summaries),
+        baseline_eggs_left_out=tuple(s.eggs_left_out for s in baseline_summaries),
     )
 
 
