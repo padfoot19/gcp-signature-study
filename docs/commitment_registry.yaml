@@ -500,7 +500,8 @@ coverage:
                  "9.3", "9.4",
                  # §9.5, created and reconciled together 2026-12-05 (amendment 2026-12-05,
                  # second entry): its one commitment is registered.
-                 #   E selected on synthetic data at §9.4's geometry   s1-era-epoch-count-calibration (built, unwired)
+                 #   E selected on synthetic data at §9.4's geometry   s1-era-epoch-count-calibration (built, wired
+                 #     into K's writer and the lock-in gate 2026-12-07; nothing run)
                  "9.5",
                  # §4.1, §4.2 and §4.4, reconciled together 2026-10-08 against the 2026-09-26
                  # registry snapshot. Six E1s, all decided by the owner (amendments.md 2026-10-08,
@@ -6120,7 +6121,7 @@ commitments:
       smaller E, is written to configs/registered.yaml at K. Both rates at every E and the real
       freeze's epoch count after the merge are reported. The planted mechanism, its placement and
       the replicate counts are fixed in a design note before any replicate.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.e_calibration.coverage_of
       - gcpsig.controls.runners.e_calibration.TrialArchive
@@ -6129,10 +6130,26 @@ commitments:
       - gcpsig.controls.runners.e_calibration.sizing_state
       - gcpsig.controls.runners.e_calibration.sizing_p
       - gcpsig.controls.runners.e_calibration.select_epoch_count
+      - gcpsig.controls.runners.e_calibration.E_CALIBRATION_ID
+      - gcpsig.controls.runners.e_calibration.ECalibrationResult
+      - gcpsig.controls.runners.e_calibration.REGISTERED_ECHO
+      - gcpsig.controls.runners.e_calibration.rates_and_selection
+      - gcpsig.controls.runners.e_calibration.sizing_record_of
+      - gcpsig.controls.runners.e_calibration.order_failures
+      - gcpsig.controls.runners.e_calibration.verdict_failures
+      - gcpsig.controls.runners.e_calibration.selected_epoch_count
+      - gcpsig.controls.runners.e_calibration.EpochCountUndecidedError
     exercised_by:
       - tests/controls/runners/test_e_calibration.py
       - tests/controls/runners/test_e_calibration_driver.py
-    wired_into: []
+      - tests/controls/runners/test_e_calibration_job.py
+      - tests/controls/runners/test_registered_writer.py
+      - tests/controls/runners/test_aggregator.py
+      - tests/controls/runners/test_lock_k_driver.py
+    wired_into:
+      - src/gcpsig/controls/runners/registered_writer.py
+      - src/gcpsig/controls/runners/aggregator.py
+      - scripts/study1_e_calibration.py
     note: >
       FILED 2026-12-05 with the amendment that creates §9.5. Nothing is built: not the cut, the
       synthetic archives, the planted imbalance or the selection. Its design note, with a price,
@@ -6181,6 +6198,27 @@ commitments:
       replicates; a measurement of 100 replicates at exactly that geometry is prepared and not
       run (scripts/hpc/bench/study1_sizing_engine_vanda.pbs; docs/optimization_ledger.md row 26,
       pending measurement). Still unwired: no real-run replicate has run.
+      WIRED 2026-12-07 (branch s1-e-to-k; the design note's §14, gaps 1 and 3). compose writes a
+      lock-in verdict (ECalibrationResult under E_CALIBRATION_ID, with its import manifest), and
+      K's writer reads era_check.epoch_count from it (registered_writer's REGISTRATION_PRODUCERS,
+      _epoch_count): a real run's alone, tied to R by the lock-in gate's own import tie (the rule
+      every verdict K's values come from is read by, now shared as _verdict.import_tie_failures),
+      re-derived by verdict_failures (its echo REGISTERED_ECHO, its c the event-set verdict's, its
+      plan's and compose's lock states inside the window after R and before K, its sizing, rates
+      and selection what its own path and checks give), and refused as "undecided"
+      (EpochCountUndecidedError) where its plant was out of reach in the bracket: no E is picked
+      in its place, and the outcome goes back to the owner (Q6). The lock-in gate recognises the
+      verdict and blocks on a missing one, one that does not read, or one that selects no E. The
+      real plan and compose refuse (exit 3) outside the window after R and before K (order_failures
+      on read_lock_state); the pilot and a stand-in are exempt. The real run's job is
+      scripts/hpc/lockin/study1_e_calibration.pbs, NOT SUBMITTED: it refuses until R's pin is set
+      and until G and R, the owner's open Q1 and Q7, are set in it. Status moves to implemented
+      because K's writer and the gate are production paths that now read the verdict, not because
+      anything has run: no real-run replicate exists. CORRECTION 2026-12-07 of the older text
+      above, which is kept as written: the design note is committed (docs/drafts/s9_5_design_note.md,
+      whole at f4801d6a before any replicate) and the pilot is submitted and running on Vanda from
+      a clone at f4801d6a (jobs 1709210 to 1709212), so "the note is not committed" and "not
+      submitted" above are stale, and K's producer no longer refuses as not built.
   - id: s1-era-block-restricted-null
     study: 1
     source: >

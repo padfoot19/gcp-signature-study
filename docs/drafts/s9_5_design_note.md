@@ -313,7 +313,12 @@ qsub -W depend=afterok:$Q -l select=1:ncpus=1:mem=8gb -l walltime=02:00:00 -v ST
 
 ## 14. Found and not fixed
 
-- **K's wiring.** K's `era_check.epoch_count` producer (`registered_writer.PRODUCERS`) still refuses as not built. When a real run exists, it would read `OUT/e_calibration.json`'s `selection.selected`. `registered_writer.py` was not touched; another agent owns it.
+- **K's wiring.** *Closed 2026-12-07 (branch `s1-e-to-k`).* This line read: K's `era_check.epoch_count` producer still refuses as not built, and would read `OUT/e_calibration.json`'s `selection.selected` once a real run exists.
+  - `compose` now writes `OUT/e_calibration.json` as a lock-in verdict: `ECalibrationResult` under `E_CALIBRATION_ID`, with the plan's construction (`config_echo`), each step's lock state and an import manifest.
+  - K's writer reads E from a real run's verdict alone (`registered_writer._epoch_count`). The verdict must be composed by R's code, by the gate's own import tie read against the R that K is composed for. It must also re-derive (`e_calibration.verdict_failures`): its echo is the registered construction, its c is §9.1's selected c, its lock states fall after R and before K, and its sizing, rates and selection are what its own path and checks give.
+  - A pilot's or a stand-in's verdict is refused.
+  - A verdict whose plant is out of reach in the bracket reads but selects no E. It is refused as *undecided* (`EpochCountUndecidedError`), and no E is picked in its place (Q6).
+  - The lock-in gate recognises the verdict. It blocks on a missing verdict, one that does not read, or one that selects no E.
 - **The record layout at full scale.** The real read writes one JSON record per entry of `check_units`: (E, set g, redraw d, merged epoch m, replicate r). Each record scores both archives (`_run_one`), and `cmd_run` writes it under `_check_dir(E, g, d, epoch)`, one file a replicate.
   - With R = G × redraws a set (400 at the defaults, 4 × 100), that is the sum over E = 1 … 10 of (merged epochs at E) × 200 × R.
   - That is at most 55 × 200 × 400 ≈ 4.4 million files at R = 400 and ≈ 1.1 million at R = 100, fewer where epochs merge. G does not change it at fixed R.
@@ -321,4 +326,17 @@ qsub -W depend=afterok:$Q -l select=1:ncpus=1:mem=8gb -l walltime=02:00:00 -v ST
   - *Corrected 2026-12-07:* this line read "about 15 million". That figure counted each archive separately, though one record holds both, and used E = 10's 2,000 records a check at every E.
   - Packing is not a quota question: Vanda's scratch is shared NFS, with no per-user inode limit visible. The question is resume and compose time over millions of small files on NFS, and that should be measured first. Packing is decided after the pilot's compose timing is read.
   - The pilot writes at most 2,000 check records: E = 10 only, one set, one redraw.
-- **The order is not enforced in code.** The real `plan` does not check the Lock-in order (after R, before K). The real job, not yet written, must pin R's commit as the era check's job does.
+- **The order is not enforced in code.** *Closed 2026-12-07 (branch `s1-e-to-k`).* This line read: the real `plan` does not check the Lock-in order (after R, before K), and the real job, not yet written, must pin R's commit as the era check's job does.
+  - A real `plan` and `compose` now exit 3 before their first read unless all of the following hold (`read_lock_state`, `e_calibration.order_failures`):
+    - the pre-registration records R;
+    - the step's commit contains R;
+    - `src/` and the driver are R's;
+    - no commit has added `configs/registered.yaml`.
+  - Each step records the lock state it was admitted under, and the verdict's reader checks both.
+  - The pilot and a stand-in are exempt.
+  - The real job is `scripts/hpc/lockin/study1_e_calibration.pbs`, and it is not submitted. It is pinned at R as the era check's job is, and it refuses a clone holding K's file. Until G and R (Q1, Q7) are set in it, it refuses every step. It carries §10's costs, with the sizing at about 160 core-hours on the sum engine.
+  - A real plan asking for a bracket other than Q6's (a_max = 4, 8 reads) is refused at plan time.
+- **Open, for the owner, found while wiring K (2026-12-07); none of these is decided in code.**
+  - **No E discriminates.** §9.5's rule takes the maximum of P(adopt | planted) − P(adopt | clean), a tie to the smaller E. It still selects an E when every difference is zero or negative, for example when no check adopts on either archive, as on the driver tests' six-month set (`tests/controls/runners/test_e_calibration_driver.py`). The verdict records the differences, and the reader takes the rule as written. Whether a non-positive maximum is "no E qualifies", and so goes back to the owner as Q6's outcome does, is not decided.
+  - **The sizing's replicate count** (400 a read, §6) is the driver's default. Unlike the bracket, the verdict's reader does not hold it to a value.
+  - **The egg-host file's hash** (Q10) is echoed and not audited.
