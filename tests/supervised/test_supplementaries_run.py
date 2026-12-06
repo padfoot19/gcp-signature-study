@@ -935,16 +935,26 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
     COMMIT = "c" * 40
 
     def _setup(
-        self, world: dict[str, Any], tmp_path: Path, *, archive_commit: str | None = None
+        self,
+        world: dict[str, Any],
+        tmp_path: Path,
+        *,
+        archive_commit: str | None = None,
+        named: str = "its own",
     ) -> tuple[Path, Path, list[str]]:
-        """The archive, the verdict naming it, and the real run's arguments on both."""
+        """The archive, the verdict, and the real run's arguments on both, its records released
+        on that verdict. The verdict names the archive's record (``named`` "its own"), another
+        record ("another"), or none (a verdict written before 2026-12-06), so a break changes the
+        name alone and the run is released as its mirror is."""
         from gcpsig.supervised.phase3.driver import admit_archive_run
         from tests.acquisition.phase1_days import write_phase1_verdict, write_primary_cleaning
 
         archive = tmp_path / "processed"
-        named = write_primary_cleaning(archive, archive_commit or self.COMMIT)
+        own = write_primary_cleaning(archive, archive_commit or self.COMMIT)
+        other = hashlib.sha256(b"another cleaning's record").hexdigest()
+        names = {"its own": {"clean_record_sha256": own}, "another": {"clean_record_sha256": other}}
         verdict = write_phase1_verdict(
-            tmp_path / "p1" / "phase1_reproduction.json", self.COMMIT, clean_record_sha256=named
+            tmp_path / "p1" / "phase1_reproduction.json", self.COMMIT, **names.get(named, {})
         )
         hold = admit_archive_run(verdict, synthetic_stand_in=False, git_head=self.COMMIT)
         assert hold is not None
@@ -1001,20 +1011,15 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
         self, real: Any, world: dict[str, Any], tmp_path: Path, broken: str
     ) -> None:
         from gcpsig.acquisition.phase1_run import CLEAN_RECORD
-        from tests.acquisition.phase1_days import write_phase1_verdict
 
-        archive, verdict, argv = self._setup(
-            world, tmp_path, archive_commit="b" * 40 if broken == "another_commit" else None
+        archive, _, argv = self._setup(
+            world,
+            tmp_path,
+            archive_commit="b" * 40 if broken == "another_commit" else None,
+            named={"another_cleaning": "another", "names_none": "none"}.get(broken, "its own"),
         )
-        if broken in ("another_cleaning", "names_none"):
-            # Another verdict, releasing the run as the first does, whose name for the cleaning
-            # is another record's, or none (a verdict written before 2026-12-06). The run stops
-            # at the reading, before the records released on the first are read.
-            other = hashlib.sha256(b"another cleaning's record").hexdigest()
-            extra = {"clean_record_sha256": other} if broken == "another_cleaning" else {}
-            verdict = write_phase1_verdict(tmp_path / "p2" / verdict.name, self.COMMIT, **extra)
-            argv[argv.index("--phase1-verdict") + 1] = str(verdict)
-        elif broken == "no_record":
+        # another_cleaning and names_none change the verdict's name alone (``named``).
+        if broken == "no_record":
             (archive / CLEAN_RECORD).unlink()
         elif broken == "parquet_rewritten":
             (archive / "2000.parquet").write_bytes(b"a year cleaned again")
