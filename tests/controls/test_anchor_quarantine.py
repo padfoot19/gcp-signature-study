@@ -22,8 +22,9 @@ The assertions:
    ``scripts/`` (assertion 4's): every ``.py`` under ``src/gcpsig/``
    *outside* ``src/gcpsig/controls/``, the modules inside it that run
    on the main set (:data:`_MAIN_SET_MODULES_IN_CONTROLS`; three since 2026-11-28, when the §6.6
-   run's chunked driver joined, and the code it reuses was moved off the anchor; five since
-   2026-12-06, when §7.8-D2's era check and its freeze joined, and the check's verdict was moved
+   run's chunked driver joined, and the code it reuses was moved off the anchor; four since
+   2026-12-05, when §8's Phase-4 arms joined; six since 2026-12-06, when §7.8-D2's era check and
+   its freeze joined, and the check's verdict was moved
    out of ``era_uniformity``, which reaches the anchor through §9.4's harness), ``notebooks/``,
    and any directory added later (:func:`_quarantined_roots`), walk the transitive
    import graph and assert ``gcpsig.controls.anchor`` is
