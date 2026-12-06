@@ -455,6 +455,49 @@ class TestTheWindows:
         )
         assert unread["pairs_left_out"] is None
 
+    def test_an_undefined_statistic_still_reports_the_pairs_left_out(self) -> None:
+        """Through the battery's entry: the PEAR egg is constant in both event windows, so no
+        event reads the one deterministic pair, the statistic is undefined and the entry reads
+        demoted, and its pairs left out are still the windows' count. Oracle: by hand, each event
+        window pairs egg 1 with the Orion egg and a Mindsong egg, 2 × 2 = 4, and the test itself
+        refuses the excesses. Mirror: no egg constant, and the entry carries a result."""
+        from gcpsig.alternatives import battery_run as br
+
+        def flat_pear(window: Window) -> Window:
+            window.trial_sums[:, 0] = 100.0
+            return window
+
+        events = (
+            flat_pear(_win(T0, (1, 2, 3), 10)),
+            flat_pear(_win(T0 + timedelta(days=9), (1, 2, 4), 11)),
+        )
+        bases = tuple(_win(T0 + timedelta(days=k), (1, 2, 3, 4), 20 + k) for k in (1, 2, 3))
+        got = mf.central_excesses(
+            CentralWindows(events, bases, (0, 1, 1), (101, 102), ()), _family_of()
+        )
+        assert got.pairs_left_out == 4
+        with pytest.raises(ValueError):
+            mf.run_mask_family_test(
+                got.blocks, seed=1, n_permutations=1_000, exploratory_reason=REASON
+            )
+        entry = br.mask_family_entry(
+            got, surviving_tests=(), seed=1, exploratory_reason=REASON, auxiliary=None
+        )
+        assert entry["undefined"] and "result" not in entry
+        assert entry["pairs_left_out"] == 4
+        plain = (_win(T0, (1, 2, 3), 10), _win(T0 + timedelta(days=9), (1, 2, 4), 11))
+        mirror = br.mask_family_entry(
+            mf.central_excesses(
+                CentralWindows(plain, bases, (0, 1, 1), (101, 102), ()), _family_of()
+            ),
+            surviving_tests=(),
+            seed=1,
+            exploratory_reason=REASON,
+            auxiliary=None,
+        )
+        assert mirror["undefined"] is None and "result" in mirror
+        assert mirror["pairs_left_out"] == 0
+
     def test_a_correlation_that_is_not_finite_is_not_read(self) -> None:
         """A pair not finite in one baseline is read on the baselines where it is."""
         fams = (PEAR, ORION, MIND)

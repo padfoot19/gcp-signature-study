@@ -232,11 +232,15 @@ class TestRefusals:
             lag_augmented_matrix(_window(sums, 9, valid))
 
 
-def _reporting(k: int, *, egg: int, seconds: int, n_eggs: int = 4) -> Window:
-    """A null window whose egg ``egg`` (a column) reports only its first ``seconds`` seconds."""
+def _reporting(k: int, *, egg: int, seconds: int, n_eggs: int = 4, last: bool = False) -> Window:
+    """A null window whose egg ``egg`` (a column) reports only its first ``seconds`` seconds, or
+    its last with ``last``."""
     sums = BinomialNullGenerator().generate(900, n_eggs, seed=2000 + k)
     valid = np.ones((900, n_eggs), dtype=bool)
-    valid[seconds:, egg] = False
+    if last:
+        valid[: 900 - seconds, egg] = False
+    else:
+        valid[seconds:, egg] = False
     return _window(sums, k, valid)
 
 
@@ -279,6 +283,22 @@ class TestAnEggWithNoCorrelation:
         assert not np.array_equal(
             read.triple, lag_augmented_triple(_without(mirror, 2), null_draws=20)
         )
+
+    def test_an_egg_constant_only_over_the_leading_span_is_left_out_too(self) -> None:
+        """The other end: egg 3 reports only its last 200 seconds, so it is all imputed zeros over
+        ``[0, 600)``, the span the 300-s lag reads from the window's start. Oracle: the triple of
+        the window with egg 3 taken out by hand. Mirror: reporting its last 700 seconds, nothing is
+        left out."""
+        window = _reporting(1, egg=2, seconds=200, last=True)
+        assert zero_variance_eggs(window) == ()
+        assert lagged.lagged_eggs(window) == (3,)
+        read = lagged.lagged_triple(window, null_draws=20)
+        assert read.eggs_left_out == (3,)
+        want = lag_augmented_triple(_without(window, 2), null_draws=20)
+        np.testing.assert_array_equal(read.triple, want)
+        mirror = _reporting(1, egg=2, seconds=700, last=True)
+        assert lagged.lagged_eggs(mirror) == ()
+        assert lagged.lagged_triple(mirror, null_draws=20).eggs_left_out == ()
 
     def test_the_run_counts_each_window_s_eggs_left_out(self) -> None:
         """Through :func:`run_lagged_correlation`: the second event window leaves egg 3 out, and
