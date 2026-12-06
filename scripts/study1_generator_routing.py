@@ -48,9 +48,11 @@ run. About 3,400 × 500 s, roughly 470 core-hours. Repriced 2026-12-05 from the 
 (``docs/phase6_diagnostics.md`` 2026-11-16, Vanda, 450 events): at most 90 core-seconds for the
 draws with Tests A and B and Phase 5, at most 154 for Test C (all six of its nested CVs there; this
 runs one), at most 18 for the locus, so at most about 245 core-hours for the 3,400 tasks before the
-bootstraps, which are unmeasured and resample the event rows alone. The job file
-``scripts/hpc/lockin/study1_generator_routing.pbs`` carries the arithmetic and the pilot that
-replaces it from ``task``'s own timing.
+bootstraps, which were then unmeasured. Measured 2026-12-06 by the pre-R pilot
+(``docs/phase6_diagnostics.md`` 2026-12-06, Vanda job 1699150, this construction): at most 250
+core-seconds a generator replicate and 147 a null one, of which the two bootstraps are 2.5 together
+and the locus 72. With the interpreter's start, about 231 core-hours for the 3,400 tasks. The job file
+``scripts/hpc/lockin/study1_generator_routing.pbs`` carries the arithmetic.
 
 Usage::
 

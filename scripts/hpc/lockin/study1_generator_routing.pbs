@@ -24,26 +24,23 @@
 #     the job passes the verdict, never a typed c.
 # ORDER: after the registration commit R and the §9 event-set calibration, before K. It reads no
 #   archive file.
-# COST (docs/phase6_diagnostics.md 2026-11-16, the tree pilot on Vanda at 450 events and 4,500
-#   baselines, single-threaded, its "largest" column): the draws with Tests A and B and Phase 5, at
-#   most 90 core-s a replicate; Test C, at most 154 (all six of its nested CVs there; this runs the
-#   full signature's one); the §7.6 locus, run where Test A's p < 0.05, at most 18. A generator
-#   replicate is at most 262 core-s and a null one, the draws and Test C alone, at most 244:
-#   800 x 244 + 2,600 x 262 = 876,400 core-s, about 245 core-hours. Not in that figure: the two
-#   10,000-resample bootstraps (unmeasured; each resamples the event rows alone, a 465 x 465 Gram),
-#   and the geometry's growth since the pilot, to 465 events and 4,650 baselines (about 7% on a
-#   cost quadratic in the windows). Packs hold 36 cores to their last wave. Run the pilot first and
-#   price the rest from its records' provenance (wall_s, peak_rss_self_gb):
-#   INDICES="0 1 800 801 1600 1601 2500 2501", one subjob. The same eight tasks run before R as a
-#   dated measurement at a seed of their own, each piece timed (provenance's piece_wall_s):
-#   scripts/hpc/calibration/study1_generator_routing_pilot.pbs, design notes 2026-12-05, sixth
-#   entry. Its diagnostics entry, when read, re-sets this header's figures by the 2026-12-03 rule.
-# MEMORY: 1.10 GB a task at peak without Test D in the tree pilot; 36 tasks at 3 GB each is 108 GB,
-#   under the 160 GB asked for. Replace from the pilot's peak.
-# WALLTIME: 4 h. A pack of 360 tasks is 10 waves of 36, each as long as its longest task: at most
-#   about 10 x 280 s, 47 minutes, so 4 h is about 5 times the measured figure (a full node may run
-#   slower than the pilot's ten tasks). Not a flat 24 h: a job that dies at its walltime can leave
-#   its last debit held (Vanda, 2026-11-30). A walltime kill loses nothing recorded.
+# COST (docs/phase6_diagnostics.md 2026-12-06, the pre-R pilot of these eight tasks on Vanda,
+#   job 1699150, at this construction: 465 events, both bootstraps, the locus where Test A's
+#   p < 0.05): a generator replicate is at most 250 s in-process and 269 s with the interpreter's
+#   start. Its pieces: draws 63 s, Tests A, B and Phase 5 23, Test C 94, the two bootstraps 2.5
+#   together, the locus 72. A null replicate, the draws and Test C alone, is at most 147 s and 165.
+#   800 x 165 + 2,600 x 269 is about 830,000 core-s, about 231 core-hours. That is inside the
+#   245 priced before the pilot from the tree pilot's parts (2026-11-16), whose locus figure, 18 s,
+#   was four times low. Packs hold 36 cores to their last wave. The pilot ran from
+#   scripts/hpc/calibration/study1_generator_routing_pilot.pbs at a seed of its own (design notes
+#   2026-12-05, sixth entry). The INDICES line below re-times the same eight tasks at R if wanted.
+# MEMORY: 1.74 GiB a task at peak in the pilot (both readings). 36 tasks at 3 GB each is 108 GB,
+#   under the 160 GB asked for. The measured peak is below the sizing, so the request stands.
+# WALLTIME: 4 h. A pack of 360 tasks is 10 waves of 36, each as long as its longest task: about
+#   10 x 269 s, 45 minutes, so 4 h is about 5.4 times the measured figure. The margin is for 36
+#   tasks at once on one node; the pilot ran 8 on 24 cores. Not a flat 24 h: a job that dies at
+#   its walltime can leave its last debit held (Vanda, 2026-11-30). A walltime kill loses nothing
+#   recorded.
 #
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30 lesson).
 # Until then the job refuses to run.

@@ -5752,3 +5752,59 @@ The per-epoch failure rate 0.0924 is the 2026-10-01 third entry's. That entry gi
 - **Short epochs.** It does not measure how few distinct placements an epoch of a few weeks allows. The §6.8.2 overlap study covered 518 days and 41 events.
 
 **What it moves.** Nothing registered. It is the basis of the owner's decision of 2026-12-05 to cut coarse epochs (amendment 2026-12-05, second entry).
+
+## 2026-12-06 — the generator routing's pre-R pilot read: every record passes the audit; 250 s and 1.74 GiB a generator task, 147 s a null one; the two bootstraps cost 2.5 s a replicate; the lock-in job stays as sized
+
+**Status of analysis at time of measurement:** none on the archive. This is the dated measurement the owner chose on 2026-12-05 ("Pilot now on Vanda"), fixed before any replicate in `docs/preregistration_design_notes.md` 2026-12-05 (sixth entry): its purpose, seed, tasks, what is read, what is not read, and what it may change.
+
+**What ran.**
+- **Code:** commit `8ac067ea` (the pilot's job), whose `src/` and driver are the measurement mode's `92cee29`, from a fresh Vanda clone at that commit (`~/gcpsig-routing-pilot`). The job's guards passed: the pin is an ancestor, the tree is clean, and `gcpsig` resolves to the clone.
+- **Job:** 1699150 on `personal-e1353371`, node CN-092, 2026-12-05 21:53:55 → 21:58:30 SGT, exit 0. It used 24 cores × 4 min 36 s, about 1.8 core-hours, of which 0.48 were CPU.
+- **The plan:**
+  - seed 2026120503, the measurement's own;
+  - c = 0.5, typed;
+  - tasks 0, 1, 800, 801, 1600, 1601, 2500 and 2501, which are replicates 0 and 1 of the null arm, (ii), (iii) and (v);
+  - the lock-in construction otherwise: M = 465, ten baselines an event, N = 30, T = 900 s, τ_s = 3, L = 5, B = 10,000, both bootstraps at 10,000 resamples, and the locus at its B = 100 where Test A's p < 0.05.
+- **One departure from the note:** the note fixed "one Vanda job of eight cores". The job was submitted at 24 cores with `-l select=1:ncpus=24:mem=72gb`, with the owner's OK of 2026-12-05, because on 2026-11-29 batch_cpu requests under 24 cores failed to launch, each failed attempt taking a debit. PBS granted 166 GB. The job still ran its eight tasks eight at a time, one a core, as fixed, so the change moves nothing read.
+- **Output:**
+  - on Vanda: `/scratch/e1353371/s1_routing_pilot/` (records, logs and `pilot_audit.json`);
+  - copied, outside the repository: `/home/prayas/gcpsig-work/s1_routing_pilot_1699150/`;
+  - `pilot_audit.json` sha256 `0bfbc5fc85c20b679ecbbc53a40c34e2f48dffac340438cd949b80cfaf3524a9`, identical at both ends.
+
+**The audit.** `pilot_audit.json` reads 8 records, one seed (2026120503), one commit (`8ac067ea`), and an empty `record_failures`. Every arm's replicate ran end to end at the full construction, wrote its record, and passes the composer's record audit. That is the note's end-to-end check, passing.
+
+**Each task's wall time and peak memory.** The in-process figures are the record's provenance: `wall_s`, `cpu_s` and `peak_rss_self_gb`, which is `ru_maxrss` in GiB. The job-log figures are `/usr/bin/time -v`'s "Elapsed" and "Maximum resident set size" (KiB), and they include the interpreter's start and the imports, about 18–22 s.
+
+| arm | tasks | wall (in-process) | CPU | peak RSS (in-process) | elapsed (`time -v`) | max RSS (`time -v`, KiB) |
+|---|---|---|---|---|---|---|
+| null | 0, 1 | 141.6–147.1 s | 141.0–146.4 s | 0.438 GiB | 2:40.0–2:45.3 | 459,152–459,704 |
+| (ii) | 800, 801 | 241.3–250.3 s | 240.4–249.3 s | 1.738–1.740 GiB | 4:19.5–4:28.5 | 1,822,880–1,824,424 |
+| (iii) | 1600, 1601 | 241.6–246.7 s | 240.7–245.8 s | 1.738–1.740 GiB | 4:19.8–4:24.9 | 1,822,188–1,824,300 |
+| (v) | 2500, 2501 | 168.0–245.7 s | 167.3–244.7 s | 0.862–1.738 GiB | 3:06.2–4:23.9 | 904,380–1,822,164 |
+
+CPU time is within 1% of wall time in every task, so nothing else on the node slowed the run (the 2026-11-18 caveat).
+
+**Each piece's wall time** (`piece_wall_s`, seconds, across the replicates that ran the piece):
+
+| piece | null (2) | generators (6) | the lock-in header's figure |
+|---|---|---|---|
+| draws | 60.7–61.0 | 62.2–63.1 | with Tests A, B and Phase 5: at most 90 |
+| Tests A, B and Phase 5 | — | 20.7–22.5 | (above) |
+| Test C | 80.4–86.2 | 81.4–94.4 | at most 154 |
+| effect bootstrap (linear, 10,000) | — | 0.88–0.95 | unmeasured |
+| Phase 5 bootstrap (RBF, 10,000) | — | 1.33–1.52 | unmeasured |
+| §7.6 locus (where Test A's p < 0.05) | — | 69.4–72.1 | at most 18 |
+
+- **The bootstraps** were the price's one unmeasured part. Together they cost at most 2.5 s a generator replicate, under 1% of it.
+- **The locus** runs about four times the header's 18 s. The header took that figure from the tree pilot, at 450 events. The gap is absorbed by Test C, which runs well under its 154 s, so a generator replicate stays inside the header's bound.
+
+**Not read.** These counts are recorded and nothing is learnt from them. The locus ran in five of the six generator replicates (one of (v)'s two did not run it), so Test A's p fell below 0.05 in five of six. Two replicates an arm learn no power. No record was opened: `pilot_audit.json` carries no p, interval or routing count, and the pilot's records cannot enter `compose`.
+
+**Against the lock-in job's sizing** (`scripts/hpc/lockin/study1_generator_routing.pbs`). The 2026-12-03 rule, which the sixth design note adopts, applies: a request is re-set at measured + ~50% only if a measured peak reads above the header's sizing, and the walltime and cost estimates are re-read from the measured times.
+- **Memory:** sized at 3 GB a task (PBS's `gb`, binary), 160 GB for a 36-core pack. The measured peak is 1.74 GiB by both readings (1,824,424 KiB), below the sizing, so the request does not move. 36 tasks at the measured peak are 62.6 GiB.
+- **Cost:** a generator replicate is at most 250.3 s in-process and 268.5 s with the interpreter's start, against the header's 262. A null replicate is at most 147.1 s and 165.3 s, against 244. The run's 3,400 tasks at the elapsed maxima come to 800 × 165.3 + 2,600 × 268.5 ≈ 830,000 core-s, about 231 core-hours, inside the header's 245. That figure now includes the bootstraps and the geometry's growth to 465 events, both measured here.
+- **Walltime:** 4 h. A pack of 360 tasks is ten waves of 36. At the longest task's 268.5 s that is about 45 minutes, so 4 h is about 5.4 times the measured figure. That margin covers what the pilot did not measure: 36 tasks at once on one node, where it ran 8 on 24 cores. The request does not move.
+
+**What it moves.** No request. The lock-in job header's cost, memory and walltime paragraphs, and the driver's cost paragraph, now cite this entry in place of the figures they were priced from. Nothing registered moves.
+
+**What follows.** The lock-in run stays as built. It runs at R, drawn from `RNG_SEED`, at the event-set verdict's c. The registry entry `s1-generator-routing-at-zones` records the pilot as run and read.
