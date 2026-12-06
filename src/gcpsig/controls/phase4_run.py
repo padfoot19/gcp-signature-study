@@ -154,6 +154,7 @@ from gcpsig.anomaly.enrichment import (
 )
 from gcpsig.anomaly.scan import HOLDOUT_FRACTION, STRIDE_SECONDS, WINDOW_SECONDS
 from gcpsig.anomaly.score import K_NEIGHBORS
+from gcpsig.audit.post_lock_freeze import commit_chain_failures
 from gcpsig.config import MAIN_SET as MAIN_SET
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.phase4_fields import ControlGrid
@@ -544,9 +545,12 @@ def read_clone_label(archive_dir: Path, *, git_head: str) -> dict[str, Any]:
     """Return the label of the main-set clone's cleaned archive, refusing it unless it is that clone.
 
     The label is :func:`build_main_set_clone`'s: complete, written at ``git_head`` (the clone run's
-    commit, so the clone was drawn and cleaned by the code that scans it), naming the one main-set
-    clone (:func:`_clone_identity_failures`), and listing by sha256 exactly the parquet files beside
-    it, so a label copied beside other parquet, the real archive's among them, is refused.
+    commit, so the clone was drawn and cleaned by the code that scans it) or at an earlier commit
+    whose only difference from it is §7.8-D2's era freeze (the era check's commit chain, decided by
+    the owner on 2026-12-06: :func:`gcpsig.audit.post_lock_freeze.commit_chain_failures`), naming
+    the one main-set clone (:func:`_clone_identity_failures`), and listing by sha256 exactly the
+    parquet files beside it, so a label copied beside other parquet, the real archive's among them,
+    is refused.
 
     Returns
     -------
@@ -569,8 +573,14 @@ def read_clone_label(archive_dir: Path, *, git_head: str) -> dict[str, Any]:
         failures.append(
             f"the label reads complete={doc.get('complete')!r}: the clone was not built"
         )
-    if doc.get("git_head") != git_head:
-        failures.append(f"the clone was built at {doc.get('git_head')!r}, not at {git_head!r}")
+    # Built at this commit, or at an earlier one that differs from it by §7.8-D2's era freeze
+    # alone: the era check's commit chain (the owner's decision of 2026-12-06).
+    chain = commit_chain_failures(doc.get("git_head"), git_head)
+    if chain:
+        failures.append(
+            f"the clone was built at {doc.get('git_head')!r}, not at {git_head!r} nor at an "
+            f"earlier commit differing from it by the era freeze alone: {'; '.join(chain)}"
+        )
     failures.extend(_clone_identity_failures(doc))
     listed = doc.get("parquet_sha256")
     if not isinstance(listed, dict) or not listed:

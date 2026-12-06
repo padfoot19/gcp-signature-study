@@ -84,7 +84,9 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   count of pairs left out, which the report states per window (:class:`D2PairsLeftOut`; amendment
   2026-12-04, third entry). A record carrying neither, in every block, has them listed not run
   with the reason; one carrying them anywhere else, one without the other, in some blocks and not
-  others, or in another form, is refused.
+  others, or in another form, is refused. Its **era decision** is Phase 3's: the two records read
+  one era-check verdict on one freeze and took one decision
+  (:func:`gcpsig.controls.era_freeze.era_record_failures`; §10, amendment 2026-12-06, fourth entry).
 - **§7.8's supplementaries' record**, optional (:func:`supplementaries_record_failures`), written
   by ``scripts/study1_supplementaries_run.py``: absent, all five are listed not run with
   :data:`NOT_RUN_SUPPLEMENTARIES`; given, it is audited as Phase 5's is (a real run, at the one
@@ -178,6 +180,7 @@ from gcpsig.alternatives.day_of_week import DayOfWeekResult, StratumEffect
 from gcpsig.alternatives.spectral_band import BandComparison, SpectralBandResult
 from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
 from gcpsig.config import MAIN_SET
+from gcpsig.controls.era_freeze import era_record_failures
 from gcpsig.controls.genuineness import AxisStatus, GateVerdict
 from gcpsig.controls.phase4_arms import (
     SECTION_8_ARMS,
@@ -4503,6 +4506,12 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                 "one helper from one span and registry, so one of them read another"
             ],
         )
+    # One era decision for both phases' §4.5 matches (§10; amendment 2026-12-06, fourth entry).
+    era = era_record_failures(
+        inputs.phase3.document.get("era_check"), inputs.phase5.document.get("era_check")
+    )
+    if era:
+        raise OutcomeInputError("phase5", era)
     supplementaries = _supplementaries_of(inputs, phase3, phase5)
     battery = _battery_of(inputs, phase3, phase5)
 

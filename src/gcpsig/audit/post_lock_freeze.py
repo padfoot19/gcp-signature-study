@@ -17,10 +17,19 @@ document is a draft neither exists and every check returns no failure. K is the 
 added ``configs/registered.yaml``. The checks switch on as each is recorded, with nothing else to
 set.
 
+**The era check's commit chain** (:func:`commit_chain_failures`). Phase 1's clone, cleaning and
+reproduction are each held to one commit, and §7.8-D2's era freeze is committed after K, between
+the cleaning and the reproduction (amendment 2026-12-05, second entry). By the owner's decision of
+2026-12-06 the chain accepts an artefact made at an earlier commit whose only difference from the
+run's commit is the freeze file, :data:`ERA_FREEZE_REL`, and stays strict about everything else.
+
 References
 ----------
-- ``docs/pre_registration.md``, the Lock-in clause ("Two commits", "The freeze is machine-checked").
-- ``docs/amendments.md`` 2026-11-13 (third entry); the registry entry ``s1-post-lock-freeze``.
+- ``docs/pre_registration.md``, the Lock-in clause ("Two commits", "The freeze is machine-checked");
+  §7.8-D2.
+- ``docs/amendments.md`` 2026-11-13 (third entry), 2026-12-05 (second entry); the registry entries
+  ``s1-post-lock-freeze`` and ``s1-era-uniformity-check``.
+- ``docs/preregistration_design_notes.md`` 2026-12-06 (fourth entry), item 2: the commit chain.
 """
 
 from __future__ import annotations
@@ -41,6 +50,13 @@ REGISTERED_REL: Final[str] = "configs/registered.yaml"
 CALIBRATION_RECORD_REL: Final[str] = "configs/calibration_lock_record.yaml"
 #: The only files K may change.
 K_FILES: Final[frozenset[str]] = frozenset({REGISTERED_REL, CALIBRATION_RECORD_REL})
+#: §7.8-D2's era freeze, where it is committed (``gcpsig.controls.era_freeze.FREEZE_REL`` is this
+#: path): the one file by which a run's commit may differ from the earlier commit that made a
+#: Phase-1 artefact it reads (:func:`commit_chain_failures`).
+ERA_FREEZE_REL: Final[str] = "configs/era_freeze.json"
+#: The statuses ``git diff --name-status`` gives the freeze that leave the run's commit holding it.
+_FREEZE_HELD: Final[frozenset[str]] = frozenset({"A", "M"})
+_FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
 
 _HEADER_R = re.compile(r"registration commit R[^`\n]*`(?P<sha>[0-9a-f]{7,40})`")
 _H2 = re.compile(r"(?m)^## ")
@@ -105,6 +121,53 @@ def calibration_commit(repo: Path) -> str | None:
     out = _git(["log", "--diff-filter=A", "--format=%H", "--", REGISTERED_REL], repo)
     commits = (out or "").split()
     return commits[-1] if commits else None
+
+
+def commit_chain_failures(made_at: object, run_at: str, repo: Path | None = None) -> list[str]:
+    """Return why a run at ``run_at`` may not read an artefact made at ``made_at``; empty if it may.
+
+    The era check's single-commit chain, as the owner decided it on 2026-12-06
+    (``docs/preregistration_design_notes.md`` 2026-12-06, fourth entry, item 2). Phase 1's clone,
+    cleaning and reproduction are each held to one commit: a step reading one of them was held to
+    the commit it was made at. §7.8-D2's freeze is committed after the cleaning and before the
+    reproduction (amendment 2026-12-05, second entry), so the steps after it run at the freeze
+    commit F and read a clone and a cleaning made before it. The chain accepts:
+
+    - ``made_at`` equal to ``run_at``, as before; or
+    - ``made_at`` a full commit hash, an ancestor of ``run_at``, where ``git diff --name-status
+      --no-renames made_at run_at`` lists exactly one path, :data:`ERA_FREEZE_REL`, added or
+      modified, so that ``run_at`` holds the freeze.
+
+    It stays strict about everything else, and refuses: a ``made_at`` that is not a full commit
+    hash, or that git cannot read; one that is not an ancestor of ``run_at`` (a later commit, or
+    one off its history); one whose tree is ``run_at``'s own, with no freeze between them; and one
+    that differs by any other path, by the freeze and another path, by the freeze at another path,
+    or by the freeze's deletion. Renames are not detected, so a freeze moved to or from another
+    path is two paths.
+
+    ``repo`` is the repository the commits are in: by default this one, read at call time. Git is
+    run as the freeze check runs it (no ``-C``); where it cannot run, the artefact is refused.
+    """
+    if made_at == run_at:
+        return []
+    if not isinstance(made_at, str) or _FULL_COMMIT.fullmatch(made_at) is None:
+        return [f"{made_at!r} is not a full commit hash"]
+    root = _REPO_ROOT if repo is None else repo
+    if _git(["merge-base", "--is-ancestor", made_at, run_at], root) is None:
+        return [f"{made_at[:12]} is not an earlier commit of {run_at[:12]}'s history"]
+    listed = _git(["diff", "--name-status", "--no-renames", made_at, run_at], root)
+    if listed is None:
+        return [f"git cannot compare {made_at[:12]} with {run_at[:12]}"]
+    changes = [line.partition("\t") for line in listed.splitlines() if line.strip()]
+    paths = sorted(path for _status, _tab, path in changes)
+    if paths != [ERA_FREEZE_REL]:
+        return [
+            f"{made_at[:12]} differs from {run_at[:12]} by {paths}, not by {ERA_FREEZE_REL} alone"
+        ]
+    status = changes[0][0]
+    if status not in _FREEZE_HELD:
+        return [f"{run_at[:12]} does not hold {ERA_FREEZE_REL} (git diff reads {status!r})"]
+    return []
 
 
 def check_freeze(repo: Path | None = None) -> list[str]:

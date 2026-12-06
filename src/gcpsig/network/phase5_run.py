@@ -6,9 +6,10 @@ M_b triple against its own null (amendment 2026-11-27):
 1. :func:`prepare_phase5` plans the main set's T-windows at the headline T, admits them as Phase 3
    admits them, and draws Phase 5's own baselines, preferring the exact active-egg set
    (:func:`gcpsig.eventset.matching.match_contrast` with ``prefer_exact_active_set``), on a
-   matching stream of its own. Its period reading reads the period rule's blocks, Phase 3's own
-   (:class:`gcpsig.supervised.phase3.period.PeriodBlocks`), so the two tests' period readings read
-   the same tiles and shadows.
+   matching stream of its own, and within the event's roster epoch where §7.8-D2's era check
+   adopted the era match (§10; amendment 2026-12-06, fourth entry). Its period reading reads the
+   period rule's blocks, Phase 3's own (:class:`gcpsig.supervised.phase3.period.PeriodBlocks`), so
+   the two tests' period readings read the same tiles and shadows.
 2. :func:`run_phase5_on_archive` reads both rules:
    - the central joint headline (:func:`gcpsig.network.phase5.run_phase5`), read event by event
      for §6.7's shortfall flag, with its event-bootstrap interval;
@@ -25,8 +26,9 @@ lock-in.
 
 References
 ----------
-- ``docs/pre_registration.md`` §4.5, §5.3, §6.7, §7.1, §7.4, §8.
-- ``docs/amendments.md`` 2026-11-25; 2026-11-26 (second entry); 2026-11-27; 2026-11-29 (sixth entry).
+- ``docs/pre_registration.md`` §4.5, §5.3, §6.7, §7.1, §7.4, §7.8-D2, §8, §10.
+- ``docs/amendments.md`` 2026-11-25; 2026-11-26 (second entry); 2026-11-27; 2026-11-29 (sixth
+  entry); 2026-12-06 (fourth entry).
 """
 
 from __future__ import annotations
@@ -44,6 +46,7 @@ from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.config import RNG_SEED
 from gcpsig.eventset.admission import admit_windows
+from gcpsig.eventset.epochs import RosterEpochs
 from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.eventset.matching import MatchedWindow, match_contrast
 from gcpsig.eventset.plan import LOCKED_DURATIONS, PlannedWindow, plan_event_windows
@@ -170,11 +173,18 @@ def prepare_phase5(
     last_day: date,
     config: Phase5Config,
     sample_set: str = "main",
+    era_epochs: RosterEpochs | None = None,
 ) -> PreparedPhase5:
     """Plan, admit and match Phase 5's contrast on the archive's index; read no trial.
 
     ``period`` is the period rule's blocks as Phase 3 built them
-    (:func:`gcpsig.supervised.phase3.period.prepare_period_blocks`).
+    (:func:`gcpsig.supervised.phase3.period.prepare_period_blocks`). ``era_epochs`` are §7.8-D2's
+    frozen (merged) epochs when the era check adopted the era-augmented match (§10;
+    :func:`gcpsig.controls.era_freeze.admit_era_verdict`): each window's candidates are kept to its
+    epoch before §6.7's preference reads them, so both the exact active-egg-set match and the ±2
+    fallback are drawn from the event's roster epoch (amendment 2026-12-06, fourth entry). ``None``,
+    the default, is the match as before, the candidates and the random stream unchanged. The
+    period rule's shadow tiles are not a §4.5 match, and are unchanged.
     """
     plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
     windows = plan.of(sample_set, HEADLINE_T)  # type: ignore[arg-type]
@@ -188,6 +198,7 @@ def prepare_phase5(
         registry=registry,
         rng=matching_rng(config),
         prefer_exact_active_set=True,
+        epochs=era_epochs,
     )
     pairs = list(zip(admitted.formal, matches, strict=True))
     return PreparedPhase5(

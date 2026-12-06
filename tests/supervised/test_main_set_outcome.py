@@ -3037,6 +3037,40 @@ class TestThePhase5Guards:
             mso.compose_outcome_report(world.inputs())
         assert refused.value.source == "phase5"
 
+    @pytest.mark.parametrize(
+        "change",
+        ["another_verdict", "another_freeze", "another_decision", "phase5_none", "phase3_none"],
+    )
+    def test_an_era_decision_not_phase_3_s_is_refused(self, world: World, change: str) -> None:
+        """§10 adopts the era match in Phase 3's and Phase 5's §4.5 matches alike (amendment
+        2026-12-06, fourth entry), so the two records name one era-check verdict on one freeze and
+        one decision (``era_check``, as ``admit_era_verdict`` records it). Mirror: one decision,
+        named by two paths, composes."""
+        era = {
+            "path": "/phase3/era_check.json",
+            "sha256": "a" * 64,
+            "freeze_sha256": "f" * 64,
+            "adopted": True,
+            "failing_epochs": ["e00"],
+            "merged_epochs": {"labels": ["e00", "e01+e02"]},
+        }
+        world.edit("phase3", lambda d: d.update(era_check=era))
+        world.edit("phase5", lambda d: d.update(era_check={**era, "path": "/phase5/era.json"}))
+        mso.compose_outcome_report(world.inputs())
+        other: dict[str, Any] | None = {
+            "another_verdict": {**era, "sha256": "b" * 64},
+            "another_freeze": {**era, "freeze_sha256": "e" * 64},
+            "another_decision": {**era, "adopted": False, "failing_epochs": []},
+            "phase5_none": None,
+            "phase3_none": era,
+        }[change]
+        if change == "phase3_none":
+            world.edit("phase3", lambda d: d.update(era_check=None))
+        world.edit("phase5", lambda d: d.update(era_check=other))
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase5"
+
     def test_a_d2_block_of_another_form_is_refused_through_the_driver(self, world: World) -> None:
         world.edit("phase5", lambda d: d["primary"]["central"].update(second_moment={}))
         assert script.main(world.argv()) == 1

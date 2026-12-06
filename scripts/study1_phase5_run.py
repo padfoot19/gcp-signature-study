@@ -35,10 +35,27 @@ the arm (2026-12-06). Another cleaning, or none, is refused before either archiv
 run's kind, the verdict it was released on, and each cleaning it read by its record's sha256
 (``phase1_cleaning``, ``None`` for a dry run).
 
+The era check
+-------------
+§7.8-D2's era check runs after registration and before the first headline run, and if any epoch
+fails §10 adopts the era-augmented match "in every §4.5 match the main-set analyses make, Phase 5's
+included" (amendment 2026-12-06, fourth entry). A real run therefore names the era check's verdict
+(``--era-verdict``, ``scripts/study1_era_check.py``'s), as Phase 3's does, and is held by the same
+admission (:func:`gcpsig.controls.era_freeze.admit_era_verdict`), exiting 3 before any archive file
+is read, unless HEAD commits the era freeze, the verdict is the registered check's on that freeze,
+composed at this commit, at K's c and E, its decision the one its own p-values give, and the
+archive the one whose index the freeze read. When the verdict adopts the era match, Phase 5's
+contrast is matched within each event's frozen epoch, the exact active-egg-set match and its ±2
+fallback both (§6.7). The record names the verdict, the freeze and the decision (``era_check``,
+``None`` for a dry run), as Phase 3's does, and the main-set composer refuses two records that read
+different ones (:func:`gcpsig.controls.era_freeze.era_record_failures`). A dry run takes no era
+verdict and runs §4.5's match. §6.8.1's and §6.8.2's controls are not re-run under the era match
+(the same amendment).
+
 Usage::
 
     python scripts/study1_phase5_run.py --processed DIR --registry FILE --out OUT \
-        --real --phase1-verdict P1OUT/phase1_reproduction.json
+        --real --phase1-verdict P1OUT/phase1_reproduction.json --era-verdict ERA/era_check.json
     python scripts/study1_phase5_run.py --processed DIR --registry FILE --out OUT \
         --synthetic-stand-in --registered SCRATCH/registered.yaml
 """
@@ -48,6 +65,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import sys
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -55,15 +73,28 @@ from typing import Any
 from gcpsig.acquisition.phase1_run import Phase1HoldError, read_released_cleaning
 from gcpsig.acquisition.registry import load_event_registry
 from gcpsig.config import MAIN_SET
+from gcpsig.controls.era_freeze import (
+    EraCheckHoldError,
+    EraDecision,
+    admit_era_verdict,
+    committed_freeze,
+)
 from gcpsig.controls.runners._verdict import start_state
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.network import phase5_run as run
-from gcpsig.registered import DEFAULT_REGISTERED_PATH, RegisteredValuesError, load_registered
+from gcpsig.registered import (
+    DEFAULT_REGISTERED_PATH,
+    RegisteredValues,
+    RegisteredValuesError,
+    load_registered,
+)
 from gcpsig.supervised.phase3.driver import admit_archive_run
 from gcpsig.supervised.phase3.period import headline_period_blocks
 
-#: The Phase-1 hold's exit, apart from every other refusal's 1, as Phase 3's job has it.
+#: The exit of a run the Phase-1 hold or the era check's hold refuses, apart from every other
+#: refusal's 1, as Phase 3's job has it.
 ORDER_REFUSED = 3
+_REPO = Path(__file__).resolve().parents[1]
 
 
 def _cleanings_read(
@@ -94,14 +125,19 @@ def _cleanings_read(
     }
 
 
-def _admit(args: argparse.Namespace) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    """Pass the Phase-1 hold before any archive file is read; the verdict seen and cleanings read.
+def _admit(
+    args: argparse.Namespace, registered: RegisteredValues
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, EraDecision | None]:
+    """Pass the Phase-1 hold and the era check's, before any archive file is read.
 
     Released, a real run's archive must be the cleaning the verdict reproduced on, by its record's
     sha256, and its error-list archive, where given, the arm's cleaning that verdict names
     (:func:`_cleanings_read`); any other exits 1. The cleanings read are what the record carries of
-    them (``phase1_cleaning``, 2026-12-06). A dry run takes no verdict and reads no record, and
-    both are ``None``.
+    them (``phase1_cleaning``, 2026-12-06). It is then released by the era check's verdict, as
+    Phase 3's real run is (:func:`gcpsig.controls.era_freeze.admit_era_verdict`, at K's c and E
+    from ``registered``), fail closed: a missing or invalid one holds the run, exiting 3. A dry run
+    takes neither verdict and reads no record, and all three are ``None``; given an era verdict it
+    is refused, exiting 1.
     """
     stand_in = bool(args.synthetic_stand_in)
     commit: str | None = None
@@ -119,17 +155,31 @@ def _admit(args: argparse.Namespace) -> tuple[dict[str, Any] | None, dict[str, A
     except ValueError as refused:
         raise SystemExit(f"refused: {refused}") from None
     if stand_in:
-        return hold, None
+        if args.era_verdict is not None:
+            raise SystemExit("refused: a dry run takes no era verdict; it runs §4.5's match")
+        return hold, None, None
     assert commit is not None and hold is not None
     try:
         cleaning = _cleanings_read(args, git_head=commit, phase1_seen=hold)
     except (OSError, ValueError) as refused:
         raise SystemExit(f"refused: the archive's cleaning: {refused}") from None
-    return hold, cleaning
+    try:
+        era = admit_era_verdict(
+            Path(args.era_verdict) if args.era_verdict else None,
+            freeze_bytes_committed=committed_freeze(_REPO),
+            git_head=commit,
+            processed_dir=args.processed,
+            c_phi=registered.c_phi,
+            epoch_count=registered.era_check.epoch_count,
+        )
+    except (EraCheckHoldError, FileNotFoundError) as held:
+        print(f"refused by the era check's hold (§7.8-D2): {held}", file=sys.stderr)
+        raise SystemExit(ORDER_REFUSED) from None
+    return hold, cleaning, era
 
 
-def main() -> int:
-    """Run Phase 5 and write its record."""
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run Phase 5 and write its record; ``argv`` the command line, by default the process's."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("--processed", type=Path, required=True)
     parser.add_argument("--registry", type=Path, required=True)
@@ -146,15 +196,21 @@ def main() -> int:
         default=None,
         help="a real run's: the Phase-1 verdict file, which must read reproduced at this commit",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--era-verdict",
+        default=None,
+        help="a real run's: the era check's verdict (§7.8-D2), composed at this commit",
+    )
+    args = parser.parse_args(argv)
     try:
-        config = run.Phase5Config.from_registered(load_registered(args.registered))
+        registered = load_registered(args.registered)
+        config = run.Phase5Config.from_registered(registered)
     except (OSError, RegisteredValuesError) as refused:
         sys.exit(f"refused: the registered values: {refused}")
     path = args.out / "phase5_record.json"
     if path.exists():
         sys.exit(f"refused before reading: {path} already exists")
-    hold, cleaning = _admit(args)
+    hold, cleaning, era = _admit(args, registered)
     # The registry file read, by its sha256, as Phase 3's record carries it (§4.1).
     registry_seen = {
         "path": str(Path(args.registry).resolve()),
@@ -166,8 +222,16 @@ def main() -> int:
     blocks = headline_period_blocks(
         args.processed, registry, index=index, first_day=first, last_day=last
     )
+    # The era-augmented match, where the era check adopted it: every baseline from its event's
+    # frozen epoch, the exact-set match and the fallback both (§6.7, §10).
     prepared = run.prepare_phase5(
-        registry, blocks, index=index, first_day=first, last_day=last, config=config
+        registry,
+        blocks,
+        index=index,
+        first_day=first,
+        last_day=last,
+        config=config,
+        era_epochs=None if era is None else era.epochs,
     )
     result = run.run_phase5_on_archive(
         prepared, config, args.processed, error_list_dir=args.error_list
@@ -184,6 +248,8 @@ def main() -> int:
             "phase1_cleaning": cleaning,
             "span": {"first_day": first.isoformat(), "last_day": last.isoformat()},
             "registry": registry_seen,
+            # The era check's verdict, its freeze and its decision, as Phase 3's record carries them.
+            "era_check": None if era is None else era.record,
         }
         run.write_phase5_record(body, path, config=config)
     except (RuntimeError, FileExistsError) as refused:
