@@ -6210,7 +6210,9 @@ _ERA_MALFORMED: dict[str, Callable[[dict[str, Any]], object]] = {
     "no_merged_epochs_field": lambda era: {k: v for k, v in era.items() if k != "merged_epochs"},
     "sha256_not_a_digest": lambda era: {**era, "sha256": "A" * 64},
     "freeze_sha256_not_a_digest": lambda era: {**era, "freeze_sha256": era["freeze_sha256"][:12]},
-    "failing_epochs_not_labels": lambda era: {**era, "failing_epochs": "e00"},
+    # Adopted, as a failing epoch would make it, so only the labels' form is wrong.
+    "failing_epochs_not_a_list": lambda era: {**era, "failing_epochs": "e00", "adopted": True},
+    "failing_epochs_not_labels": lambda era: {**era, "failing_epochs": [0], "adopted": True},
     "adopted_with_no_failing_epoch": lambda era: {**era, "adopted": True},
     "not_adopted_with_a_failing_epoch": lambda era: {**era, "failing_epochs": ["e00"]},
     "adopted_not_a_bool": lambda era: {**era, "adopted": 0},
