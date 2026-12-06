@@ -11,6 +11,8 @@
   it after, by per-field digest rather than by storing an artifact.
 - :mod:`.cited_figures` — does a tally quoted beside a dated diagnostics entry match the
   entry (the ``study2/gdelt/anomaly/`` round's gate, 2026-10-15)?
+- :mod:`.public_absences` — the closed list of cited documents the public Study 1 tree does not
+  hold, which the two gates above accept unread there and nowhere else (2026-12-06).
 - :mod:`.scripts_gate` — does every script under ``scripts/`` import, guard its work under
   ``__main__``, and type-check no worse than recorded (the ``scripts/`` round's gate, 2026-10-21)?
 

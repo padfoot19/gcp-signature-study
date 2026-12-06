@@ -37,7 +37,9 @@ Of every entry under the rule:
 - :func:`check_disclosure` — is there a ``**Measurements affected:**`` field, naming dated
   diagnostics entries or stating there are none?
 - :func:`check_measurement_refs` — does each ``docs/<x>_diagnostics.md`` named exist, and does
-  each date it is paired with resolve to a real ``## <date>`` entry in that file?
+  each date it is paired with resolve to a real ``## <date>`` entry in that file? In the public
+  Study 1 tree, a document on :data:`gcpsig.audit.public_absences.ABSENT_IN_PUBLIC_TREE` that is
+  absent is accepted unread (the owner's decision of 2026-12-06); one that is present is read.
 - :func:`check_dispositions` — does each named measurement carry a verdict from
   :data:`DISPOSITIONS`? Naming a measurement without saying what happened to it is the failure
   in its politest form: it looks like disclosure and discharges nothing.
@@ -86,6 +88,7 @@ from typing import Final
 
 from gcpsig.audit._text import FENCE, field_text
 from gcpsig.audit.amendments import AmendmentEntry, load_entries
+from gcpsig.audit.public_absences import excused_absence
 
 _REPO_ROOT: Final = Path(__file__).resolve().parents[3]
 
@@ -302,7 +305,11 @@ def check_measurement_refs(entry: AmendmentEntry) -> list[str]:
     failures: list[str] = []
     for name, date, qualifier in citations(field):
         if not (DOCS_DIR / name).is_file():
-            failures.append(f"names docs/{name}, which does not exist")
+            # The public Study 1 tree does not hold Study 2's diagnostics records, which the log's
+            # Study 2 entries cite. Only a document on that closed list is accepted unread
+            # (:mod:`gcpsig.audit.public_absences`; the owner's decision of 2026-12-06).
+            if not excused_absence(DOCS_DIR, name):
+                failures.append(f"names docs/{name}, which does not exist")
             continue
         available = diagnostics_entries(name)
         if not any(existing == date for existing, _ in available):

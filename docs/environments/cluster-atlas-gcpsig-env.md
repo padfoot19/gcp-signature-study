@@ -119,9 +119,10 @@ Re-record when the cluster environment changes, and **before** any run whose out
 reported. Recording after the fact is what this file exists to stop.
 
 When re-recording, check the pins in `pyproject.toml` `[tool.uv]` and in the conda recipe
-in `scripts/hpc/README.md` at the same time. A number in this file that no longer matches
-those two places is the failure this section exists to prevent — the drift is silent, and
-the only thing that catches it is looking.
+in `scripts/hpc/README_study2.md` at the same time (it was in `scripts/hpc/README.md` until
+the repository split of 2026-12-06 moved the acquisition's guide). A number in this file
+that no longer matches those two places is the failure this section exists to prevent — the
+drift is silent, and the only thing that catches it is looking.
 
 ---
 
