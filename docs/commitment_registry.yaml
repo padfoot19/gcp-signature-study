@@ -6880,6 +6880,24 @@ commitments:
     - src/gcpsig/alternatives/battery_eval.py
     - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-07 (branch s1-reading-reports, agent 37): THE PERIOD FORM STATES ITS SLOPE.
+      battery_eval.evaluate_period now writes population_slope from the α-level fit, as
+      evaluate_central does (battery_run.SCHEMA_VERSION 4), so §6.9.2's entry carries its statistic
+      on either carrying reading, and residual_record_failures compares the block's β̂ with it
+      unconditionally (both None exactly where the fit has no interval). The parenthesis below,
+      "where one is stated: battery_eval.evaluate_period states none", describes the record before
+      version 4. Exercised through compose_outcome_report and scripts/study1_outcome.py's main on a
+      period-carried record whose evaluation is evaluate_period's own
+      (tests/supervised/main_set_records.period_battery_evaluation): a matching β̂ composes, a
+      changed one is refused as the battery's, each with its call-site mutant killed.
+      THE LEDGER SAYS WHERE OUTCOME 9 STANDS (same branch): the entry keyed outcome_9 that a
+      demoted Outcome 9 beside the §7.5 mixed pattern makes read "attributed by §7.7 from a base
+      Outcome N, reported as exploratory", as if 9 were the reported outcome. It now reads
+      ledger.ATTRIBUTED_BESIDE_SECTION_7_5 ("... reported as exploratory beside a §7.5 mixed
+      pattern: §7.7's residual at the least-exposed unit is substantial ..."): the composer passes
+      assemble_ledger's attributed_beside_section_7_5 from the report's own outcome_beside, so the
+      two read one routing; every other label is unchanged, and the flag is refused for any
+      attribution but Outcome 9.
       WIRED 2026-12-06 (branch s1-residual-composer, agent 31; the ninth entry's routing). The
       composer's battery_attribution_report calls attribution.attributable_fraction on the
       attribution it applies, at the base outcome's level, and the record's
@@ -12603,9 +12621,16 @@ commitments:
       no linear correlation, whether or not the M_b joint rejects, and a null joint beside it as
       that coupling at small magnitude; exploratory, beside D2's own p in the §12.1 ledger.
     status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    symbols:
+    - gcpsig.supervised.main_set_outcome.nonlinear_reading
+    - gcpsig.supervised.main_set_outcome.SECTION_6_7_NONLINEAR_RULE
+    - gcpsig.supervised.main_set_outcome.NONLINEAR_NOT_READ_D2
+    - gcpsig.supervised.main_set_outcome.NONLINEAR_NOT_READ_OFFDIAGONAL
+    - gcpsig.supervised.main_set_outcome.NONLINEAR_NOT_READ_NO_LEVEL
+    exercised_by:
+    - tests/supervised/test_main_set_outcome.py
+    wired_into:
+    - src/gcpsig/supervised/main_set_outcome.py
     note: >
       2026-11-14: the owner moved the registered run forward, to Vanda now with a pilot first. The
       pilot (job 1554599, clone at 685fae7, two replicates a grid point) measured about 96
@@ -12629,3 +12654,29 @@ commitments:
       through the spectral radius and the participation ratio, so "null in M_b by construction"
       does not hold. It predates the Phase 5 standardisation (amendment 2026-11-27). The owner chose
       to re-run (iv) under the current construction and settle on that run.
+      .
+      CORRECTION 2026-12-07 (branch s1-reading-reports, agent 37): the last sentence above records
+      the owner's first choice, not the decision. The pricing of that re-run found the current
+      construction, for this calibration, to be the one the recorded run read, so the choice went
+      back to the owner the same day, who chose option 5a: settle on the recorded run (amendment
+      2026-11-28, fifth entry, "Decided"; docs/phase6_diagnostics.md 2026-11-28, "Decision"). The
+      lock-in suite re-runs (iv) at R's code and the main set's M (the entry's item 3).
+      .
+      2026-12-07 (same branch): THE REPORT STATES THE READING NOT READ, AND WHY. The composer reads
+      it beside D², for the primary arm (phase5.nonlinear_reading) and each arm with D²
+      (phase5.arms_nonlinear_reading), from the record's numbers only: exploratory, deciding
+      nothing, with §6.7's sentence as its rule (OUTCOME_REPORT_SCHEMA_VERSION 14). It is never
+      stated today, so the status stays absent: (1) neither of its conditions has a rule. §6.7, the
+      fifth entry, §12.1 and Appendix A fix no level at which D² is present or the off-diagonal mean
+      null; §7.1's zones are not reachable for either (a clean rejection needs a calibrated
+      effect-size threshold, a clean null a 95% interval, and neither test has one); the basis run
+      read both at α = 0.05, as calibration power. (2) The Phase-5 record carries no p for the
+      off-diagonal mean: Phase5Result computes the three per-summary tests (primary_p_values), but
+      network.phase5_run's record writes the joint's p and D²'s only, so §6.7's "Report p-values
+      for each summary statistic individually" is not met on the archive path
+      (s1-phase5-primary-object's "four p-values are reported" holds on the calibration runners).
+      Where D² is recorded not run, that reason comes first, with the record's. Owed, for the
+      owner: a level for each half (or the decision that the reading is read from a named rule),
+      and the per-summary p in the record; then the reading, the present/null inversion and the
+      joint-qualifier mutants. Tripwires: TestSection67sNonlinearReading fails if §6.7's D²
+      paragraph gains an α or a p threshold, or if the driver's central block gains a key.

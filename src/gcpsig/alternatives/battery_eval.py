@@ -406,8 +406,12 @@ def evaluate_period(
 
     The stratified tests read ``half``, the sign-keeping half the sign-free injections carry.
     ``levels`` records each primary test's verdict at each of :data:`LEVELS` (amendment 2026-11-30,
-    second entry). ``population_residual`` and ``attributable_fraction`` are
-    :func:`evaluate_central`'s.
+    second entry). ``population_slope``, ``population_residual`` and ``attributable_fraction`` are
+    :func:`evaluate_central`'s: the slope is §6.9.2's β̂ at α, ``None`` where the fit has no
+    interval, from the one fit the residual reads, so the record's §6.9.2 entry states its
+    statistic on either reading (:func:`gcpsig.alternatives.battery_run.primary_entries`). Until
+    2026-12-07 this form stated no slope, and the composer's check that the residual's β̂ is the
+    entry's slope had nothing to compare on a period-carried record.
     """
     mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     network = acc.network(c_phi)
@@ -483,6 +487,7 @@ def evaluate_period(
         "device_family_events": dict(device.contributing_events),
         "event_category": category.verdict,
         "population_density": population.verdict,
+        "population_slope": None if population.slope is None else population.slope.beta,
         "population_units": len(population.contributing_eggs),
         "population_unsited": sum(unsited.values()),
         "population_residual": residual,

@@ -528,6 +528,7 @@ class TestTheSupplementaries:
             battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         entry = _entry(ledger, key)
         assert entry.state is EntryState.REPORTED
@@ -552,6 +553,7 @@ class TestTheSupplementaries:
                 battery_left_out=None,
                 reported=_confirmatory(),
                 attributed=None,
+                attributed_beside_section_7_5=False,
             )
 
     @pytest.mark.parametrize(
@@ -584,6 +586,7 @@ class TestTheSupplementaries:
             battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         entry = _entry(ledger, "lagged_correlation")
         want = {
@@ -609,6 +612,7 @@ class TestTheSupplementaries:
             battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         assert _entry(ledger, "lagged_correlation").state is EntryState.NOT_RUN
 
@@ -626,6 +630,7 @@ class TestTheSupplementaries:
                 battery_left_out=None,
                 reported=_confirmatory(),
                 attributed=None,
+                attributed_beside_section_7_5=False,
             )
 
     def test_the_reason_quotes_section_7_8(self) -> None:
@@ -660,6 +665,7 @@ class TestWhatAnEntryCarries:
             battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         entry = _entry(ledger, "d2")
         assert entry.state is EntryState.REPORTED
@@ -684,6 +690,7 @@ class TestWhatAnEntryCarries:
             battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         entry = _entry(ledger, "inverse_ipr")
         assert entry.state is EntryState.REPORTED
@@ -718,6 +725,7 @@ class TestWhatAnEntryCarries:
                 battery_left_out=None,
                 reported=_confirmatory(),
                 attributed=None,
+                attributed_beside_section_7_5=False,
             )
             return _entry(ledger, "d2"), _entry(ledger, "inverse_ipr")
 
@@ -743,6 +751,7 @@ class TestWhatAnEntryCarries:
             battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         entry = _entry(ledger, "day_of_week")
         assert entry.state is EntryState.REPORTED
@@ -854,6 +863,7 @@ class TestWhatAnEntryCarries:
                 battery_left_out=None,
                 reported=_confirmatory(),
                 attributed=None,
+                attributed_beside_section_7_5=False,
             )
 
     @pytest.mark.parametrize(
@@ -883,6 +893,7 @@ class TestWhatAnEntryCarries:
                 battery_left_out=None,
                 reported=_confirmatory(),
                 attributed=None,
+                attributed_beside_section_7_5=False,
             )
 
     def test_spectral_band_carries_each_bands_share_difference_and_no_p(self) -> None:
@@ -896,6 +907,7 @@ class TestWhatAnEntryCarries:
             battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         entry = _entry(ledger, "spectral_band")
         assert entry.state is EntryState.REPORTED
@@ -923,6 +935,7 @@ class TestWhatAnEntryCarries:
             battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         entry = _entry(ledger, "d2")
         assert entry.state is EntryState.REPORTED and entry.p_value == 1.0
@@ -941,6 +954,7 @@ class TestEveryEntryIsListed:
             battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         assert [e.key for e in ledger.entries] == [item.key for item in LEDGER_ITEMS]
         assert ledger.total_entry_count == 11
@@ -977,6 +991,7 @@ class TestEveryEntryIsListed:
                 battery_left_out=None,
                 reported=_confirmatory(),
                 attributed=None,
+                attributed_beside_section_7_5=False,
             )
 
     def test_an_unbuilt_entry_stays_owed_whatever_is_supplied(self, phase5: Phase5Result) -> None:
@@ -990,6 +1005,7 @@ class TestEveryEntryIsListed:
             battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         owed = [e.key for e in ledger.entries if e.state is EntryState.OWED]
         assert owed == [item.key for item in LEDGER_ITEMS if item.producer is None]
@@ -1014,6 +1030,7 @@ class TestTheJoinsDemotions:
             battery_left_out=None,
             reported=reported,
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         assert ledger.total_entry_count == 12
         entry = ledger.entries[-1]
@@ -1052,6 +1069,7 @@ class TestTheJoinsDemotions:
             battery_left_out=None,
             reported=reported,
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         assert ledger.total_entry_count == 11
         assert all(e.category is not Category.LOCK_IN_DEMOTION for e in ledger.entries)
@@ -1076,6 +1094,7 @@ class TestASection75ResultsDemotions:
             battery_left_out=None,
             reported=reported,
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
 
     def test_neither_demoted_adds_no_entry(self) -> None:
@@ -1115,6 +1134,7 @@ class TestASection75ResultsDemotions:
             battery_left_out=None,
             reported=reported,
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         assert ledger.total_entry_count == 11
 
@@ -1145,6 +1165,7 @@ class TestTheAmendedRuleIsTheDocuments:
             battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         assert not any(e.state is EntryState.NOT_RUN for e in ledger.entries)
         with_p = {e.category for e in ledger.entries if e.p_value is not None}
@@ -1184,6 +1205,7 @@ class TestTheCountSaysWhenItIsIncomplete:
             battery_left_out=None,
             reported=_confirmatory(),
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         assert ledger.unread_sources == (UNREAD_BATTERY_DEMOTIONS, UNREAD_BATTERY_RUN)
         assert ledger.count_is_complete is False
@@ -1196,6 +1218,7 @@ class TestTheCountSaysWhenItIsIncomplete:
             battery_left_out={},
             reported=_confirmatory(),
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         assert read.unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
 
@@ -1217,6 +1240,7 @@ class TestTheCountSaysWhenItIsIncomplete:
             battery_left_out=None,
             reported=reported,
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         assert ledger.total_entry_count == 11
         assert ledger.unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
@@ -1237,6 +1261,7 @@ class TestTheCountSaysWhenItIsIncomplete:
                 battery_left_out=None,
                 reported=confirmed,
                 attributed=None,
+                attributed_beside_section_7_5=False,
             ).unread_sources
         )
         reported = assemble_reported_outcome(
@@ -1251,11 +1276,12 @@ class TestTheCountSaysWhenItIsIncomplete:
             battery_left_out=None,
             reported=reported,
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
         assert UNREAD_UNDETERMINED_STANDING in ledger.unread_sources
 
     @staticmethod
-    def _ledger(reported: ReportedOutcome, attributed: Any) -> Any:
+    def _ledger(reported: ReportedOutcome, attributed: Any, *, beside: bool = False) -> Any:
         return assemble_ledger(
             phase5=None,
             day_of_week=None,
@@ -1265,6 +1291,7 @@ class TestTheCountSaysWhenItIsIncomplete:
             battery_left_out=None,
             reported=reported,
             attributed=attributed,
+            attributed_beside_section_7_5=beside,
         )
 
     @pytest.mark.parametrize(
@@ -1323,6 +1350,56 @@ class TestTheCountSaysWhenItIsIncomplete:
             self._ledger(assemble_reported_outcome(_pattern(12), _record()), attributed)
         assert self._ledger(twelve, attributed).entries
 
+    @pytest.mark.parametrize("beside", [True, False], ids=["beside-section-7-5", "reported"])
+    def test_outcome_9_stated_beside_a_section_7_5_result_says_so(self, beside: bool) -> None:
+        """§7.7 (amendment 2026-12-06, ninth entry): a substantial residual makes an Outcome-9
+        attribution a §7.5 mixed pattern, and Outcome 9 "is stated beside it, with its own
+        standing", the attributed standing (design notes 2026-12-06, tenth entry). Its entry is the
+        same entry, keyed by 9 and naming the same controls, and its label says it is stated
+        beside a §7.5 mixed pattern and names the residual. Oracle: those sentences, the label
+        typed here. Mirror (``reported``): Outcome 9 reported keeps the label an attributed
+        outcome has."""
+        gate = _record(demoted={9: ("k9",)})
+        reported = assemble_reported_outcome(_pattern(12), gate)
+        attributed = attributed_standing(9, reported, gate)
+        assert attributed.standing is LockInStanding.EXPLORATORY
+        ledger = self._ledger(reported, attributed, beside=beside)
+        (entry,) = (e for e in ledger.entries if e.key.startswith("outcome_"))
+        assert (entry.key, entry.demoted_by, entry.category) == (
+            "outcome_9",
+            ("k9",),
+            Category.LOCK_IN_DEMOTION,
+        )
+        if beside:
+            assert entry.label == (
+                "§7.4 Outcome 9, attributed by §7.7 from a base Outcome 12, reported as "
+                "exploratory beside a §7.5 mixed pattern: §7.7's residual at the least-exposed "
+                "unit is substantial (amendment 2026-12-06, ninth entry)"
+            )
+            assert "beside a §7.5 mixed pattern" in entry.label and "residual" in entry.label
+        else:
+            assert entry.label == (
+                "§7.4 Outcome 9, attributed by §7.7 from a base Outcome 12, reported as exploratory"
+            )
+        # The rest of the ledger is the same either way: only that label moves.
+        other = self._ledger(reported, attributed, beside=not beside)
+        assert [replace(e, label="") for e in ledger.entries] == [
+            replace(e, label="") for e in other.entries
+        ]
+        assert ledger.unread_sources == other.unread_sources
+
+    def test_only_an_outcome_9_attribution_is_stated_beside_by_its_residual(self) -> None:
+        """§7.7 reads the residual for an Outcome-9 attribution alone (amendment 2026-12-06, fifth
+        entry), so the flag with no attribution, or with Outcome 10's, is refused. Mirror:
+        ``test_outcome_9_stated_beside_a_section_7_5_result_says_so``, Outcome 9 read."""
+        gate = _record(demoted={9: ("k9",), 10: ("k10",)})
+        reported = assemble_reported_outcome(_pattern(12), gate)
+        with pytest.raises(ValueError):
+            self._ledger(reported, None, beside=True)
+        with pytest.raises(ValueError):
+            self._ledger(reported, attributed_standing(10, reported, gate), beside=True)
+        assert self._ledger(reported, attributed_standing(9, reported, gate), beside=True).entries
+
     def test_with_nothing_unread_the_count_is_complete(self) -> None:
         ledger = MultipleComparisonLedger(entries=(), unread_sources=())
         assert ledger.count_is_complete is True and ledger.total_entry_count == 0
@@ -1352,6 +1429,7 @@ class TestABatteryRecordNotGiven:
             battery_left_out=left_out,
             reported=reported,
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
 
     def test_every_base_outcome_is_classified(self) -> None:
@@ -1412,6 +1490,7 @@ class TestTheGatesBatteryTestDemotions:
             battery_left_out=left_out,
             reported=_confirmatory() if reported is None else reported,
             attributed=None,
+            attributed_beside_section_7_5=False,
         )
 
     def test_each_demoted_test_is_an_entry_naming_the_gates_keys(self) -> None:

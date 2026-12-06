@@ -60,6 +60,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -67,13 +68,16 @@ import numpy.typing as npt
 import pytest
 
 import gcpsig.alternatives.auxiliary as aux
+import gcpsig.alternatives.battery_eval as be
 import gcpsig.alternatives.battery_run as br
 import gcpsig.alternatives.mask_family as mf
+import gcpsig.alternatives.period_battery as pb
 import gcpsig.alternatives.population_density as pd_
 import gcpsig.controls.runners._verdict as verdict_module
 from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
 from gcpsig.alternatives.attribution import MaskFamily
 from gcpsig.alternatives.day_of_week import DayOfWeekResult, StratumEffect
+from gcpsig.alternatives.event_category import CATEGORIES
 from gcpsig.alternatives.spectral_band import BandComparison, SpectralBandResult
 from gcpsig.alternatives.stratified import StratumContrast
 from gcpsig.controls.era_freeze import admit_era_verdict
@@ -89,7 +93,7 @@ from gcpsig.network.phase5 import Phase5Result
 from gcpsig.network.phase5_run import Phase5Config, Phase5Run
 from gcpsig.paths.features import subpath_expected_signature
 from gcpsig.paths.window import Window
-from gcpsig.registered import RegisteredValues
+from gcpsig.registered import PROVISIONAL_MINIMUMS, RegisteredValues
 from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import locus_for
@@ -961,7 +965,6 @@ def battery_evaluation(
     *,
     at_fallback: Mapping[str, str] | None = None,
     residual: Mapping[str, Any] | None = None,
-    slope_stated: bool = True,
 ) -> dict[str, Any]:
     """The battery evaluation's verdicts at both levels, as
     :func:`gcpsig.alternatives.battery_eval.evaluate_central` records them (``levels`` keyed by
@@ -971,19 +974,110 @@ def battery_evaluation(
     ``population_residual`` is §7.7's residual block (amendment 2026-12-06, fifth entry):
     ``residual``, or by default one reading no residual shown (Δ = −0.4 + 0.1·x, which meets zero
     at the least-exposed unit). ``population_slope`` is its fit's β̂, as
-    :func:`~gcpsig.alternatives.battery_eval.evaluate_central` states it, or ``None`` where
-    ``slope_stated`` is false, as :func:`~gcpsig.alternatives.battery_eval.evaluate_period` states
-    none."""
+    :func:`~gcpsig.alternatives.battery_eval.evaluate_central` states it (``None`` where the block
+    has none). The period form is :func:`period_battery_evaluation`'s, the producer's own."""
     at = {**QUIET_BATTERY, **(verdicts or {})}
     block = dict(residual_line(-0.4, 0.1) if residual is None else residual)
     return {
         "levels": {"0.05": dict(at), "0.0125": {**at, **(at_fallback or {})}},
         "device_family_mmd2": {"Orion": 1e-4},
-        "population_slope": block["beta"] if slope_stated else None,
+        "population_slope": block["beta"],
         "population_residual": block,
         "event_category_mmd2": {},
         "timing_p": 0.01,
     }
+
+
+#: The battery's minimums with §6.9.2's set low enough for six units of one event each.
+PERIOD_BATTERY_MINIMUMS: dict[str, int] = {
+    **PROVISIONAL_MINIMUMS,
+    "events_per_egg": 1,
+    "contributing_eggs": 3,
+}
+
+
+def period_battery_evaluation(
+    monkeypatch: pytest.MonkeyPatch,
+    verdicts: Mapping[str, str] | None = None,
+    *,
+    deltas: Mapping[int, float] | None = None,
+) -> dict[str, Any]:
+    """The period battery's evaluation, :func:`gcpsig.alternatives.battery_eval.evaluate_period`'s
+    own record on a small accumulator, so the period form is the producer's and not typed here.
+
+    Eight blocks of one position, each the event's tile and its five shadows
+    (:class:`gcpsig.alternatives.period_battery.PeriodAccumulator`), every egg a unit at a site of
+    its own. §6.9.2's per-egg mean squares are ``deltas`` on the event's tile and zero on its
+    shadows, its regressor :data:`RESIDUAL_X`, so its fit, its slope and §7.7's residual block are
+    the real test's on those units (by default Δ = −0.4 + 0.1·x with :data:`RESIDUAL_NOISE`, no
+    residual shown). §6.9.1's and §6.9.3's verdicts are set, ``verdicts`` over
+    :data:`QUIET_BATTERY` at both levels, and §6.9.4 reads ``consistent`` at p = 0.01 where
+    ``verdicts`` says so and ``not_supported`` at p = 0.5 otherwise: their bootstraps and
+    permutations are not what this reads. §6.9.2's verdict is its fit's.
+    """
+    at = {**QUIET_BATTERY, **(verdicts or {})}
+    units = dict(
+        {u: -0.4 + 0.1 * x + RESIDUAL_NOISE[u] for u, x in RESIDUAL_X.items()}
+        if deltas is None
+        else deltas
+    )
+
+    def site(egg: int) -> tuple[int, float, float]:
+        return (egg, 0.0, 0.0)
+
+    families = ("Mindsong", "Orion")
+    acc = pb.PeriodAccumulator(families=families, site_of=lambda egg, when: site(egg))
+    rng = np.random.default_rng(5)
+    width = sum(4**n for n in range(1, 6))
+    start = datetime(2005, 1, 1, tzinfo=UTC)
+    for block in range(8):
+        acc.add_block(
+            block,
+            [
+                [
+                    pb.TileReading(
+                        start=start + timedelta(days=block, minutes=15 * j),
+                        network=rng.standard_normal(width),
+                        network_read=True,
+                        family={f: rng.standard_normal(width) for f in families},
+                        failed={},
+                        squares=dict(units) if j == 0 else dict.fromkeys(units, 0.0),
+                        metrics=rng.random(3),
+                    )
+                    for j in range(6)
+                ]
+            ],
+        )
+    control = {"§6.9.1": at["device_family"], "§6.9.3": at["event_category"]}
+    timing = at["timing_archive"] == "consistent"
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            pb,
+            "run_period_stratified_test",
+            lambda strata, n, *, control_id, **kw: SimpleNamespace(
+                verdict=control[control_id], contributing_events={}
+            ),
+        )
+        mp.setattr(
+            pb,
+            "run_period_timing_test",
+            lambda *a, **kw: SimpleNamespace(rejected=timing, joint_p=0.01 if timing else 0.5),
+        )
+        record = be.evaluate_period(
+            acc,
+            coding={k: CATEGORIES[k % 3] for k in range(8)},
+            log_population={pd_.RADIUS_KM: {site(u): x for u, x in RESIDUAL_X.items()}},
+            c_phi=0.5,
+            boot_seed=3,
+            timing_seed=4,
+            half="keep",
+            depth=5,
+            n_boot=50,
+            b_timing=50,
+            minimums=PERIOD_BATTERY_MINIMUMS,
+        )
+    evaluation: dict[str, Any] = json.loads(json.dumps(record))
+    return evaluation
 
 
 #: §6.9.5's weekday/weekend contrast the default record states: its MMD² difference, then its

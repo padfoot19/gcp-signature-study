@@ -1766,6 +1766,9 @@ class TestBesideTheOutcome:
         assert report["phase5"]["not_in_record"] == ["second_moment (D²)", "diagnostics (1/IPR)"]
         assert "second_moment_and_diagnostics" not in report["phase5"]
         assert "d2_pairs_left_out" not in report["phase5"]
+        # §6.7's nonlinear reading is stated beside D², so with no D² it is not stated.
+        assert "nonlinear_reading" not in report["phase5"]
+        assert "arms_nonlinear_reading" not in report["phase5"]
 
     def test_the_ledger_lists_every_entry_and_why_each_unrun_one_was_not_run(
         self, world: World
@@ -2997,9 +3000,10 @@ def _tile_left_out(d: dict[str, Any], *, uncounted: bool = False) -> None:
         d["primary"]["period"]["n_blocks"] -= 1
 
 
-def _d2_not_run(d: dict[str, Any], **change: Any) -> None:
-    """The primary arm's D² not run, one event window keeping a D², as the driver writes it."""
-    central = d["primary"]["central"]
+def _d2_not_run(d: dict[str, Any], *, arm: str | None = None, **change: Any) -> None:
+    """The primary arm's D² not run, one event window keeping a D², as the driver writes it; or
+    ``arm``'s, one of §8's."""
+    central = d["primary"]["central"] if arm is None else d["arms"][arm]["central"]
     central["second_moment"].update(
         p=None,
         statistic=None,
@@ -3325,6 +3329,135 @@ class TestThePhase5Guards:
         reading = mso.read_phase5_record(doc, config=config)
         assert reading.ledger_values is None
         assert reading.arms_exploratory == {}
+
+
+def _d2_paragraph() -> str:
+    """§6.7's D² paragraph in the real document, to the end of §6.7."""
+    section = _prereg_section("### 6.7", "### 6.8")
+    return section[section.index("Exploratory — nature of the coupling (D²)") :]
+
+
+def _section_6_7_rule() -> str:
+    """§6.7's nonlinear reading, cut from the real document: its one sentence."""
+    found = re.search(r"A present D² beside a null off-diagonal mean[^.]*\.", _d2_paragraph())
+    assert found is not None
+    return found.group(0)
+
+
+#: What the Phase-5 driver writes in each central block (``gcpsig.network.phase5_run``'s record):
+#: the joint's p and statistic, its interval, the linear robustness p, the counts, D² and 1/IPR. No
+#: per-summary p, so none for the off-diagonal mean.
+_CENTRAL_KEYS: frozenset[str] = frozenset(
+    {
+        "p",
+        "statistic",
+        "interval",
+        "linear_p",
+        "n_events",
+        "n_baselines",
+        "null_draws",
+        "baselines_off_event_set",
+        "active_set_shortfall",
+        "eggs_left_out",
+        "windows_left_out",
+        "second_moment",
+        "diagnostics",
+    }
+)
+
+
+class TestSection67sNonlinearReading:
+    """§6.7's nonlinear reading beside D² (amendment 2026-11-28, fifth entry): "A present D² beside
+    a null off-diagonal mean therefore indicates coupling in the squared increments with no linear
+    correlation, whether or not the joint rejects, and a null joint beside it places that coupling
+    at small magnitude." Exploratory, as D² is; it decides nothing. Neither of its conditions can
+    be read: the protocol fixes no level for either, and the record carries no p for the
+    off-diagonal mean. So the report states it not read, and why, for the primary arm and each arm
+    with D². Where D² is recorded not run, that comes first, with the record's reason. Oracles: the
+    real document's sentence and paragraph, the real driver's record, and the record's own reason."""
+
+    def test_the_rule_stated_is_section_6_7_s_sentence_with_its_joint_qualifier(self) -> None:
+        rule = _section_6_7_rule()
+        assert mso.SECTION_6_7_NONLINEAR_RULE == rule
+        assert rule.endswith("a null joint beside it places that coupling at small magnitude.")
+
+    def test_section_6_7_fixes_no_level_for_either_half(self) -> None:
+        """Tripwire on the real document: §6.7's D² paragraph states no α and no p threshold, which
+        is why the reading is not read (``mso.NONLINEAR_NOT_READ_NO_LEVEL``). A level written into
+        it fails here, and the reading is then owed."""
+        paragraph = _d2_paragraph()
+        assert "present D²" in paragraph and "null off-diagonal mean" in paragraph  # the premise
+        assert "α" not in paragraph  # noqa: RUF001 (a significance level's alpha)
+        assert re.search(r"\bp\s*[<>≤≥]", paragraph) is None
+
+    def test_the_record_states_no_p_for_the_off_diagonal_mean(
+        self, phase5_dry: dict[str, Any]
+    ) -> None:
+        """Tripwire on the real driver's record: every central block carries the joint's p and
+        D²'s and nothing of §6.7's per-summary tests, which is why the reading says the
+        off-diagonal mean's p is absent (``mso.NONLINEAR_NOT_READ_OFFDIAGONAL``). A record that
+        starts carrying it fails here, and the reading is then owed its half."""
+        blocks = [phase5_dry["primary"]["central"]]
+        blocks += [arm["central"] for arm in phase5_dry["arms"].values()]
+        assert len(blocks) == 3
+        for central in blocks:
+            assert set(central) == _CENTRAL_KEYS
+        assert "offdiagonal" not in json.dumps(phase5_dry)
+
+    def test_each_arm_with_d2_states_the_reading_not_read_and_why(self, world: World) -> None:
+        """D² run on every arm: each reading is not read for the two reasons every record has.
+        Mirror: ``test_d2_not_run_is_stated_first_with_the_record_s_reason``."""
+        report = mso.compose_outcome_report(world.inputs())
+        phase5 = report["phase5"]
+        doc = json.loads(world.phase5.read_text())
+        assert phase5["second_moment_and_diagnostics"]["d2_not_run"] is None
+        expected = {
+            "read": False,
+            "reading": None,
+            "rule": _section_6_7_rule(),
+            "why_not_read": [mso.NONLINEAR_NOT_READ_OFFDIAGONAL, mso.NONLINEAR_NOT_READ_NO_LEVEL],
+            "decides": mso.NONLINEAR_DECIDES,
+        }
+        assert phase5["nonlinear_reading"] == expected
+        arms = phase5["arms_nonlinear_reading"]
+        assert set(arms) == set(doc["arms"]) == set(phase5["arms_second_moment_and_diagnostics"])
+        assert all(arms[name] == expected for name in doc["arms"])
+        assert "exploratory" in mso.NONLINEAR_DECIDES and "§7.4" in mso.NONLINEAR_DECIDES
+
+    @pytest.mark.parametrize("where", ["primary", "error_list"])
+    def test_d2_not_run_is_stated_first_with_the_record_s_reason(
+        self, world: World, where: str
+    ) -> None:
+        """§6.7 (amendment 2026-12-06, eighth entry): D² recorded not run has no D² to read as
+        present, so the reading names that first, with the record's reason, on the arm whose D² is
+        not run and on no other. The reading decides nothing: the outcome is the one composed
+        with D² run. Through the driver too. Mirror: the other arm, D² run."""
+        before = mso.compose_outcome_report(world.inputs())
+        world.edit("phase5", lambda d: _d2_not_run(d, arm=None if where == "primary" else where))
+        report = mso.compose_outcome_report(world.inputs())
+        phase5 = report["phase5"]
+        readings = {"primary": phase5["nonlinear_reading"], **phase5["arms_nonlinear_reading"]}
+        stated = {"primary": phase5["second_moment_and_diagnostics"]}
+        stated.update(phase5["arms_second_moment_and_diagnostics"])
+        common = [mso.NONLINEAR_NOT_READ_OFFDIAGONAL, mso.NONLINEAR_NOT_READ_NO_LEVEL]
+        for name, reading in readings.items():
+            assert (reading["read"], reading["reading"]) == (False, None)
+            if name == where:
+                assert stated[name]["d2_not_run"] == _D2_NOT_RUN
+                assert reading["why_not_read"] == [
+                    mso.NONLINEAR_NOT_READ_D2 + _D2_NOT_RUN,
+                    *common,
+                ]
+            else:
+                assert stated[name]["d2_not_run"] is None
+                assert reading["why_not_read"] == common
+        assert report["outcome"] == before["outcome"]
+        assert report["phase5"]["zone"] == before["phase5"]["zone"]
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["schema_version"] == 14
+        assert written["phase5"]["nonlinear_reading"] == phase5["nonlinear_reading"]
+        assert written["phase5"]["arms_nonlinear_reading"] == phase5["arms_nonlinear_reading"]
 
 
 def _set_commit(world: World, name: str, commit: str) -> None:
@@ -4141,7 +4274,7 @@ class TestThePhase4Arms:
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 13
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 14
         assert written["day_of_year"]["status"] == "not_run"
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
@@ -5561,7 +5694,6 @@ def _with_residual(
     surviving: tuple[str, ...] = _ALL_FOUR,
     base_8: bool = False,
     mask: MaskFamily = MaskFamily.NOT_SUPPORTED,
-    slope_stated: bool = True,
 ) -> None:
     """A base Outcome 12 (or 8), K keeping ``surviving``, and a battery record whose evaluation
     reads ``verdicts`` and states ``block`` as §6.9.2's residual, as its driver writes one."""
@@ -5572,7 +5704,7 @@ def _with_residual(
     if gate is not None:
         world.write_gate(gate)
     _k(world, surviving_tests=surviving)
-    evaluation = recs.battery_evaluation(verdicts, residual=block, slope_stated=slope_stated)
+    evaluation = recs.battery_evaluation(verdicts, residual=block)
     _battery(world, monkeypatch, evaluation=evaluation, mask=mask)
 
 
@@ -5822,6 +5954,41 @@ class TestTheResidualAndTheFraction:
             joined == "undetermined"
         )
 
+    @pytest.mark.parametrize("residual", ["substantial_positive", "no_residual_shown"])
+    def test_the_ledger_labels_outcome_9_beside_a_mixed_pattern(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, residual: str
+    ) -> None:
+        """§12.1's entry for an exploratory Outcome 9 says where it stands: beside the §7.5 mixed
+        pattern a substantial residual makes, naming the residual (§7.7, amendment 2026-12-06,
+        ninth entry; design notes 2026-12-06, tenth entry), or, with no residual shown, as the
+        attributed outcome reported. Oracle: those sentences, the labels typed here; the gate
+        demotes 9 alone, so the entry exists in both cases and only its label tells them apart.
+        Mirror: ``no_residual_shown``, the old label."""
+        block = _BLOCKS[residual]()
+        low, high = block["residual_interval"]
+        substantial = residual == "substantial_positive"
+        # Wholly on Δ̄'s side of zero is substantial; holding zero is no residual shown (§7.7).
+        assert block["delta_bar"] > 0.0 and high > 0.0
+        assert (low > 0.0) is substantial
+        _with_residual(world, monkeypatch, block, gate=Gate(demoted={9: ("attributed_key",)}))
+        report = mso.compose_outcome_report(world.inputs())
+        assert (report["battery_attribution"]["outcome_beside"] is not None) is substantial
+        (entry,) = (e for e in report["ledger"]["entries"] if e["key"].startswith("outcome_"))
+        assert (entry["key"], entry["demoted_by"]) == ("outcome_9", ["attributed_key"])
+        assert entry["label"] == (
+            "§7.4 Outcome 9, attributed by §7.7 from a base Outcome 12, reported as exploratory"
+            + (
+                " beside a §7.5 mixed pattern: §7.7's residual at the least-exposed unit is "
+                "substantial (amendment 2026-12-06, ninth entry)"
+                if substantial
+                else ""
+            )
+        )
+        # Through the driver: the written report's ledger carries the same entry.
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert entry in written["ledger"]["entries"]
+
     def test_the_driver_writes_the_mixed_pattern_and_states_outcome_9_beside(
         self, world: World, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -5831,7 +5998,7 @@ class TestTheResidualAndTheFraction:
         _with_residual(world, monkeypatch, _BLOCKS["substantial_negative"]())
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 13
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 14
         battery = written["battery_attribution"]
         assert battery["attribution"]["outcome"] is None
         assert battery["attribution"]["section_7_5"] == SECTION_7_5_RESIDUAL
@@ -5880,6 +6047,11 @@ _RESIDUAL_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_beta_other_than_the_slope": lambda d: d["primary"]["population_density"].update(
         statistic=d["primary"]["population_density"]["statistic"] * 2.0
     ),
+    # Since the record's version 4 both forms state the slope, so one stated as none beside a
+    # block with a β̂ is a disagreement, not a form with nothing to compare.
+    "the_slope_unstated_beside_a_fit": lambda d: d["primary"]["population_density"].update(
+        statistic=None
+    ),
     "a_beta_moved_in_both_copies": _both_blocks(lambda b: b.update(beta=b["beta"] * 2.0)),
     "no_block": _no_block,
     "a_residual_not_finite": _both_blocks(lambda b: b.update(residual=float("nan"))),
@@ -5906,27 +6078,70 @@ class TestTheResidualBlocksGuards:
     Δ̄ is zero). Mirror: the unchanged record."""
 
     def _record(
-        self, world: World, monkeypatch: pytest.MonkeyPatch, *, slope_stated: bool = True
+        self, world: World, monkeypatch: pytest.MonkeyPatch, *, form: str = "central"
     ) -> dict[str, Any]:
+        """K keeping §6.9.2, and a battery record of ``form``: the central evaluation's, on the
+        world's central-carried Phase 3; or the period one, ``battery_eval.evaluate_period``'s own
+        record (``recs.period_battery_evaluation``) on a Phase 3 whose period rule carries, so the
+        record states it stratified the period reading, as the driver writes such a run's."""
         _k(world, surviving_tests=_ALL_FOUR)
-        return _battery(
-            world, monkeypatch, evaluation=recs.battery_evaluation(slope_stated=slope_stated)
-        )
+        if form == "central":
+            return _battery(world, monkeypatch, evaluation=recs.battery_evaluation())
+        world.rewrite_phase3(monkeypatch, carrier="period")
+        return _battery(world, monkeypatch, evaluation=recs.period_battery_evaluation(monkeypatch))
 
-    @pytest.mark.parametrize("slope_stated", [True, False], ids=["central", "period"])
+    @pytest.mark.parametrize("form", ["central", "period"])
     def test_the_unchanged_record_passes(
-        self, world: World, monkeypatch: pytest.MonkeyPatch, slope_stated: bool
+        self, world: World, monkeypatch: pytest.MonkeyPatch, form: str
     ) -> None:
-        """``period``: a period-carried evaluation states no slope
-        (``battery_eval.evaluate_period``), so §6.9.2's entry carries none and β̂ is compared with
-        nothing; its block is read as written."""
-        doc = self._record(world, monkeypatch, slope_stated=slope_stated)
+        """Either form states §6.9.2's slope (``period``: since the record's version 4, when
+        ``battery_eval.evaluate_period`` began stating it), and it is the residual block's β̂,
+        which the audit compares; on the period form it is the slope of Δ on the regressor taken
+        independently here (``numpy.polyfit`` on ``recs.RESIDUAL_X`` and the units' Δ), so the
+        record states the fit's slope and not some other number both copies agree on."""
+        doc = self._record(world, monkeypatch, form=form)
         entry = doc["primary"]["population_density"]
         assert entry["residual"] == doc["evaluation"]["population_residual"]
-        assert (entry["statistic"] is None) is (not slope_stated)
+        assert entry["statistic"] is not None
+        assert entry["statistic"] == entry["residual"]["beta"]
         assert entry["residual"]["reading"] == "no_residual_shown"
+        assert doc["reading"]["carrier"] == form
+        if form == "period":
+            # The producer's own form: evaluate_period's keys, not the central evaluation's.
+            assert "network_keep" in doc["evaluation"]
+            assert "device_family_mmd2" not in doc["evaluation"]
+            units = sorted(recs.RESIDUAL_X)
+            x = [recs.RESIDUAL_X[u] for u in units]
+            y = [-0.4 + 0.1 * recs.RESIDUAL_X[u] + recs.RESIDUAL_NOISE[u] for u in units]
+            assert entry["statistic"] == pytest.approx(np.polyfit(x, y, 1)[0], rel=1e-9)
         assert mso.battery_record_failures(doc, registered=world.registered) == []
         mso.compose_outcome_report(world.inputs())
+
+    @pytest.mark.parametrize("form", ["central", "period"])
+    def test_a_beta_other_than_the_slope_is_refused_on_either_form(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, form: str
+    ) -> None:
+        """The residual block's β̂ and §6.9.2's slope read one fit, so a slope changed in the entry
+        alone is refused on the period form as on the central one: one failure, the beta check's.
+        Mirror: ``test_the_unchanged_record_passes`` on the same form. Through the driver too."""
+        self._record(world, monkeypatch, form=form)
+        world.edit(
+            "battery",
+            lambda d: d["primary"]["population_density"].update(
+                statistic=d["primary"]["population_density"]["statistic"] * 2.0
+            ),
+        )
+        assert world.battery is not None
+        doc = json.loads(world.battery.read_text(encoding="utf-8"))
+        assert doc["reading"]["carrier"] == form
+        failures = mso.battery_record_failures(doc, registered=world.registered)
+        assert len(failures) == 1, failures
+        assert len(mso.residual_record_failures(doc, mso._parse_battery(doc))) == 1
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "battery"
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
 
     def test_a_demoted_section_6_9_2_carries_no_block_and_is_not_audited(
         self, world: World, monkeypatch: pytest.MonkeyPatch
@@ -5984,13 +6199,7 @@ class TestTheResidualBlocksGuards:
             low, high = block["residual_interval"]
             assert low < 0.0 < high
             block = {**block, "reading": "substantial"}
-        _with_residual(
-            world,
-            monkeypatch,
-            block,
-            _RULE_2 if attribution == "outcome_9" else {},
-            slope_stated=tamper != "not_estimable",
-        )
+        _with_residual(world, monkeypatch, block, _RULE_2 if attribution == "outcome_9" else {})
         assert world.battery is not None
         doc = json.loads(world.battery.read_text(encoding="utf-8"))
         assert mso.battery_record_failures(doc, registered=world.registered) == []

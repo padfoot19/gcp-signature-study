@@ -99,7 +99,11 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   count of pairs left out, which the report states per window (:class:`D2PairsLeftOut`; amendment
   2026-12-04, third entry), and states D² not run, with its reason, where fewer than two windows on
   a side of its contrast have a D² (amendment 2026-12-06, eighth entry): its ledger entry is then
-  listed not run. A record carrying neither, in every block, has them listed not run
+  listed not run. Beside D², for the primary arm and each arm with D², the report states §6.7's
+  nonlinear reading (:func:`nonlinear_reading`; amendment 2026-11-28, fifth entry), exploratory and
+  deciding nothing, and today **not read**, with why: §6.7 fixes no level at which D² is present or
+  the off-diagonal mean null, the record states no p for the off-diagonal mean, and, where D² is
+  not run, there is no D² to read. A record carrying neither, in every block, has them listed not run
   with the reason; one carrying them anywhere else, one without the other, in some blocks and not
   others, or in another form, is refused. Each arm's windows and tiles left with fewer than two
   Phase-5 eggs, which the primary reading leaves out of its contrast and an arm refuses on, are
@@ -369,9 +373,15 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: ``battery_attribution.attribution`` then names no outcome and carries the §7.5 text, with
 #: ``section_7_5_label`` added, and Outcome 9 is stated beside it with its own standing
 #: (``outcome_beside`` added).
+#: 14 since 2026-12-07: §6.7's nonlinear reading (amendment 2026-11-28, fifth entry) is stated beside
+#: D², for the primary arm (``phase5.nonlinear_reading``) and each arm with D²
+#: (``phase5.arms_nonlinear_reading``), not read and saying why (:func:`nonlinear_reading`); and the
+#: ledger's entry for an Outcome 9 stated beside a §7.5 mixed pattern says so
+#: (:data:`gcpsig.supervised.ledger.ATTRIBUTED_BESIDE_SECTION_7_5`), the label of a key it already
+#: had.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 13
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 14
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -3351,9 +3361,11 @@ def residual_record_failures(doc: Mapping[str, Any], reading: BatteryRecordReadi
       compared as written);
     - it is a **block** (the record's form since its version 2);
     - its β̂ is **the slope §6.9.2's entry states** (``statistic``, the evaluation's
-      ``population_slope``), compared exactly: the two read one fit. A period-carried record's
-      evaluation states no slope (:func:`gcpsig.alternatives.battery_eval.evaluate_period`), so its
-      entry's ``statistic`` is ``None`` and there is nothing to compare;
+      ``population_slope``), compared exactly on either carrying reading: the two read one fit, so
+      both are ``None`` exactly where the fit has no interval. Until the record's version 4
+      (2026-12-07) a period-carried evaluation stated no slope
+      (:func:`gcpsig.alternatives.battery_eval.evaluate_period`), its entry's ``statistic`` was
+      ``None``, and this check was skipped there;
     - where its reading is **estimable**, its numbers are finite
       (:func:`_residual_number_failures`).
 
@@ -3381,7 +3393,7 @@ def residual_record_failures(doc: Mapping[str, Any], reading: BatteryRecordReadi
     if not isinstance(block, dict):
         return [*failures, f"§6.9.2's entry carries no residual block: {block!r}"]
     statistic = written.get("statistic")
-    if statistic is not None and _canonical(block.get("beta")) != _canonical(statistic):
+    if _canonical(block.get("beta")) != _canonical(statistic):
         failures.append(
             f"§6.9.2's residual reads β̂ = {block.get('beta')!r}; its entry states the slope "
             f"{statistic!r}, and the two read one fit"
@@ -5408,6 +5420,94 @@ def _phase5_d2_not_run(phase5: Phase5RecordReading) -> dict[str, str]:
     return {"d2": NOT_RUN_PHASE5_D2 + values.d2_not_run}
 
 
+#: §6.7's nonlinear reading, in §6.7's words (amendment 2026-11-28, fifth entry, item 2).
+SECTION_6_7_NONLINEAR_RULE: Final[str] = (
+    "A present D² beside a null off-diagonal mean therefore indicates coupling in the squared "
+    "increments with no linear correlation, whether or not the joint rejects, and a null joint "
+    "beside it places that coupling at small magnitude."
+)
+#: Why the reading is not read where D² is recorded not run; the record's reason follows.
+NONLINEAR_NOT_READ_D2: Final[str] = (
+    "D² is recorded not run, so there is no D² to read as present (§6.7, amendment 2026-12-06, "
+    "eighth entry). The record's reason: "
+)
+#: Why it is not read on every record: the off-diagonal mean's own p is not in it.
+NONLINEAR_NOT_READ_OFFDIAGONAL: Final[str] = (
+    "The Phase-5 record states no p for M_b's off-diagonal mean: its central block carries the "
+    "joint's p and D²'s, and §6.7's per-summary tests are not written to it "
+    "(gcpsig.network.phase5_run's record), so the off-diagonal mean cannot be read as null."
+)
+#: Why it is not read on every record: nothing fixes when either half holds.
+NONLINEAR_NOT_READ_NO_LEVEL: Final[str] = (
+    "§6.7 and its amendment (2026-11-28, fifth entry) fix no level at which D² is present or the "
+    "off-diagonal mean null. §7.1's zones need a calibrated effect-size threshold and a 95% "
+    "interval, which neither test has, and the run the reading was settled on read each at "
+    "α = 0.05 as calibration power only (docs/phase6_diagnostics.md 2026-11-28). No level is "  # noqa: RUF001 (the diagnostics' alpha, verbatim)
+    "assumed here, so the reading is not stated until the protocol fixes one."
+)
+#: What the reading decides.
+NONLINEAR_DECIDES: Final[str] = (
+    "Nothing: the reading is exploratory, as D² is (§6.7; amendment 2026-11-28, fifth entry, item "
+    "2), and gates no §7.4 outcome (§12.1)."
+)
+
+
+def nonlinear_reading(values: Phase5LedgerValues) -> dict[str, Any]:
+    """Return §6.7's nonlinear reading of one arm's D², or why it is not read.
+
+    §6.7 (amendment 2026-11-28, fifth entry): "A present D² beside a null off-diagonal mean
+    therefore indicates coupling in the squared increments with no linear correlation, whether or
+    not the joint rejects, and a null joint beside it places that coupling at small magnitude."
+    The reading is exploratory, as D² is, and decides nothing.
+
+    It is stated only from the record's numbers, and today it is never stated (``read`` false,
+    ``reading`` ``None``), because neither of its two conditions can be read:
+
+    - **D² present and the off-diagonal mean null have no rule.** §6.7, its amendment, §12.1 and
+      Appendix A fix no level for either. §7.1's zones are not reachable: a clean rejection needs
+      a calibrated effect-size threshold and a clean null a 95% interval, and neither test has
+      one. The basis run read both at α = 0.05, but as calibration power, which is not a reading
+      rule. Inventing a level would be analytical flexibility, so none is assumed
+      (:data:`NONLINEAR_NOT_READ_NO_LEVEL`).
+    - **The off-diagonal mean's p is absent.** §6.7 asks for each summary's p, and
+      :class:`gcpsig.network.phase5.Phase5Result` computes them, but the archive run's record
+      (``gcpsig.network.phase5_run``) writes the joint's p and D²'s only
+      (:data:`NONLINEAR_NOT_READ_OFFDIAGONAL`).
+
+    Where D² is recorded not run there is no D² to read as present, and that is stated first, with
+    the record's reason (:data:`NONLINEAR_NOT_READ_D2`).
+
+    Parameters
+    ----------
+    values
+        One arm's D² and 1/IPR as the composer read them from its central block
+        (:func:`phase5_exploratory`).
+
+    Returns
+    -------
+    dict
+        ``read`` (false), ``reading`` (``None``), ``rule`` (:data:`SECTION_6_7_NONLINEAR_RULE`),
+        ``why_not_read`` (the reasons, in order) and ``decides`` (:data:`NONLINEAR_DECIDES`).
+
+    References
+    ----------
+    docs/pre_registration.md §6.7 (the D² paragraph) and §12.1; docs/amendments.md 2026-11-28
+    (fifth entry) and 2026-12-06 (eighth entry); docs/phase6_diagnostics.md 2026-11-28.
+    """
+    why: list[str] = []
+    if values.d2_not_run is not None:
+        why.append(NONLINEAR_NOT_READ_D2 + values.d2_not_run)
+    why.append(NONLINEAR_NOT_READ_OFFDIAGONAL)
+    why.append(NONLINEAR_NOT_READ_NO_LEVEL)
+    return {
+        "read": False,
+        "reading": None,
+        "rule": SECTION_6_7_NONLINEAR_RULE,
+        "why_not_read": why,
+        "decides": NONLINEAR_DECIDES,
+    }
+
+
 def _battery_refusals(battery: BatteryRecordReading) -> dict[str, str]:
     """Why §6.9.5's or §6.9.6's entry is not run where the battery's run refused it: its reason."""
     refused = {
@@ -5688,6 +5788,10 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         ),
         inputs.lock_in,
     )
+    # §7.7's overlay, read once: the report states it and the ledger labels its entry from it.
+    battery_attribution = battery_attribution_report(
+        reported, battery, inputs.registered, inputs.lock_in
+    )
     ledger = assemble_ledger(
         phase5=phase5.ledger_values,
         day_of_week=None if battery is None else battery.day_of_week,
@@ -5711,6 +5815,9 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         attributed=attributed_outcome_standing(
             reported, battery, inputs.registered, inputs.lock_in
         ),
+        # The ninth entry: Outcome 9 stated beside the §7.5 mixed pattern a substantial residual
+        # makes, which the report states as outcome_beside, is labelled so in the ledger.
+        attributed_beside_section_7_5=battery_attribution.get("outcome_beside") is not None,
     )
     outcome_13 = (
         outcome_13_reading(phase3.period, phase4)
@@ -5742,9 +5849,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         },
         "outcome": reported_outcome_report(reported),
         # §7.7: the battery's overlay on a base Outcome 1, 4, 6, 8 or 12, or why it is not applied.
-        "battery_attribution": battery_attribution_report(
-            reported, battery, inputs.registered, inputs.lock_in
-        ),
+        "battery_attribution": battery_attribution,
         # §10: the primary battery tests the lock-in gate demoted at K, naming its keys.
         "battery_test_demotions": battery_test_demotions_report(inputs.lock_in),
         # §10: the phases the lock-in gate demoted at K, with the failure stated beside each.
@@ -5780,6 +5885,12 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                     "second_moment_and_diagnostics": _plain(asdict(phase5.ledger_values)),
                     "arms_second_moment_and_diagnostics": {
                         name: _plain(asdict(v)) for name, v in phase5.arms_exploratory.items()
+                    },
+                    # §6.7's nonlinear reading beside D², each arm's as the primary's: exploratory,
+                    # deciding nothing, and not read until the protocol fixes when its halves hold.
+                    "nonlinear_reading": nonlinear_reading(phase5.ledger_values),
+                    "arms_nonlinear_reading": {
+                        name: nonlinear_reading(v) for name, v in phase5.arms_exploratory.items()
                     },
                     # §6.7: the number of D² pairs left out, per window, for every arm.
                     "d2_pairs_left_out": {
