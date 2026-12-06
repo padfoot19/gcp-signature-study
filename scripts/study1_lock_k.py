@@ -15,8 +15,9 @@ Steps
    in nothing else). Neither file of K may exist yet, on disk or in git.
 2. **The values.** ``registered.yaml`` is composed from the verdict directory
    (:func:`gcpsig.controls.runners.registered_writer.compose_registered`). Every missing, failing or
-   unbuilt producer is printed and the step refuses: while §9.2's period floors, §7.6's cells'
-   Test B readings and §9.4's battery have no producer, it always does.
+   unbuilt producer is printed and the step refuses: while §9.5's E (``era_check.epoch_count``,
+   registry entry ``s1-era-epoch-count-calibration``) has no producer, it always does. §9.2's
+   period floors, §7.6's cells' Test B readings and §9.4's battery, once listed here, have theirs.
 3. **The gate.** Both files are written to a scratch directory, and the lock-in gate is run on
    them as it runs after K (:func:`gcpsig.controls.runners.aggregator.aggregate_verdicts` with R and
    the record): the record against the directory, and every value against its producer. §9.4's
