@@ -13261,3 +13261,45 @@ The sentence then goes on as now ("the calibration and measurement scripts under
 **Measurements affected:** none. No real §9.5 replicate has run, and the pilot (its own seed) selects no E.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-07.
+
+## 2026-12-07 (fourth entry) — §6.7: the nonlinear reading is read at 0.05 on the central reading, a reading level that decides nothing
+
+**Status of analysis at time of amendment:** none on the archive. The reading is built (agent 37, branch `s1-reading-reports`, merged 2026-12-07). It has never been stated: no level was fixed for either of its halves, and the record had no p for the off-diagonal mean.
+- **Found by:** that build. Amendment 2026-11-28 (fifth entry) gave §6.7 the reading "A present D² beside a null off-diagonal mean therefore indicates coupling in the squared increments with no linear correlation, whether or not the joint rejects, and a null joint beside it places that coupling at small magnitude." It fixed no level for "present" or "null". §7.1's zones can't be used: a clean rejection needs a calibrated effect-size threshold and a clean null needs a 95% interval, and neither test has one.
+- **Decided:** by the owner on 2026-12-07, the recommended option.
+
+**Sections affected:**
+- `pre_registration.md` §6.7, the D² paragraph, after amendment 2026-11-28's dated note.
+- `pre_registration.md` Appendix A: a new row after "Phase-5 reading in the outcomes".
+- **No cascade into `proposal_v2.tex`.** Its §5.1 reads "a null level 1 alongside a present level 2" and fixes no level. That reading stands.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+
+1. In §6.7, in the D² paragraph, after amendment 2026-11-28's dated note, which ends "…the `scripts/` round's finding K2, chunk 3.)*", and before "D² is **exploratory**", add:
+   > The reading is made on the central reading, where D²'s contrast is read, for the primary run and for each arm. D² is present where its event-versus-baseline p is below 0.05. The off-diagonal mean is null where its own p, §6.7's per-summary test on the same windows, is 0.05 or above. The joint is null where the central reading's own joint p, not doubled, is 0.05 or above. The level is the one the settling run read. It is a reading level, not a decision zone: it is not adjusted for the ledger's other entries, and the reading, like D², decides nothing. With D² recorded not run, or with the off-diagonal mean's p or the joint's absent, the reading is not stated, and the report says why. *(Amendment 2026-12-07, fourth entry: §6.7 fixed no level for either half, so the reading was never stated.)*
+
+2. In Appendix A, after the row "Phase-5 reading in the outcomes", add:
+   > | §6.7 nonlinear reading level | α | 0.05: D² present at p < 0.05; M_b's off-diagonal mean null, and its joint null, at p ≥ 0.05; each on the central reading, the joint's p not doubled. A reading level, unadjusted, deciding nothing _(added 2026-12-07, fourth entry)_ | §6.7 |
+
+**Why.**
+- **α = 0.05** is the level the settling run reported its power at (`docs/phase6_diagnostics.md` 2026-11-28). Reading the archive at that level reads the same quantity the calibration measured. At ω = 0.025, that run found D² rejecting in 0.981 of replicates while the off-diagonal mean stayed at 0.059 and the joint at 0.051.
+- **The central reading:** D² is computed and contrasted there only.
+- **The joint's own p, not doubled:** the qualifier describes the size of the coupling on the readings D² shares. It does not test Phase 5's confirmatory hypothesis, which reads the doubled minimum.
+- **Unadjusted:** the reading decides no outcome. A multiplicity correction would change only how often it is stated, not any verdict.
+
+**Chosen over:**
+- **Reporting the three p's with no classification.** This leaves §6.7's sentence unread on the archive. A reader would then pick their own level after seeing the numbers.
+- **A zone-style rule.** It needs effect-size floors and intervals that D² and the off-diagonal mean don't have, which would mean new calibration work.
+
+**What it does not settle:**
+- How often the reading fires on the archive.
+- Whether 0.05 is the right level under the main set's M. The lock-in suite re-runs generator (iv) at R's code and the main set's M, as amendment 2026-11-28 declared.
+
+**In the same commit:**
+- **The registry:** `s1-section-6-7-nonlinear-reading-settlement` gets a dated line saying the level is fixed and the code is owed. The composer still states the reading as not read until it is rebuilt to read the level and the off-diagonal mean's p, now being written to the record.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-11-28 — **basis**. Its power table reads each test at α = 0.05; the level adopted here is that one.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-07.

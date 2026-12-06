@@ -12632,6 +12632,12 @@ commitments:
     wired_into:
     - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-07: amendment 2026-12-07 (fourth entry) fixes the reading's level, the owner's
+      choice: on the central reading, D2 present at p < 0.05, the M_b off-diagonal mean and the
+      joint (its own p, not doubled) null at p >= 0.05; a reading level, unadjusted, deciding
+      nothing. The composer still states the reading as not read (NONLINEAR_NOT_READ_NO_LEVEL is
+      stale from this date) until it is rebuilt to read the level and the off-diagonal mean's p,
+      which the Phase-5 record is being extended to carry; the entry stays absent until then.
       2026-11-14: the owner moved the registered run forward, to Vanda now with a pilot first. The
       pilot (job 1554599, clone at 685fae7, two replicates a grid point) measured about 96
       core-seconds a unit; the full run's job is
