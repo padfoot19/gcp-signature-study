@@ -160,7 +160,10 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_e_calibration.py",
         # The era check's two engine changes, before against after (2026-12-06; docs/
         # optimization_ledger.md rows 25 and 26): through e_calibration's synthetic archives; it
-        # reads no archive file.
+        # reads no archive file. Its part C (2026-12-07, §9.5's sizing on the sum engine, Q12)
+        # also imports study1_e_calibration, so reaches the anchor through §9.4's thinning seed as
+        # that driver does; it reads the driver's plan (the registry snapshot's event times and the
+        # egg-host snapshot) and §9.5's synthetic archives, and no archive file.
         "study1_era_engine_bench.py",
         "study1_era_uniformity_validation.py",
         "study1_event_set_calibration.py",

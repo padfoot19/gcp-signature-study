@@ -35,12 +35,17 @@ New here are only the synthetic archive and the calibration's own arithmetic:
 - :func:`select_epoch_count` (the selection, a tie read as exact equality, fork (d)),
   :func:`sizing_state` (the bisection that sizes ``a``) and :func:`record_failures` (what a
   record must carry before the composer reads it).
+- :func:`sizing_p`, the headline's pooled Test A that sizes the plant, on a named engine: the
+  era check's sum engine in the real run (the owner's decision of 2026-12-06, Q12), production's
+  in the pilot, which was built and submitted before that decision.
 
 References
 ----------
 - ``docs/pre_registration.md`` §9.5, §7.8-D2, §9.4 (Geometry), §6.8.2, §4.5; amendment
   2026-12-05 (second entry).
-- ``docs/preregistration_design_notes.md`` 2026-12-06 (fourth entry), item 7: the decided forks.
+- ``docs/preregistration_design_notes.md`` 2026-12-06 (fourth entry), item 7: the decided forks;
+  (ninth entry), item 1: the sizing's engine (Q12).
+- ``docs/optimization_ledger.md`` row 26: the sum engine, measured against production.
 - Salmon, Moraes, Dror & Shaw (2011), "Parallel random numbers: as easy as 1, 2, 3" (SC11): the
   Philox counter-based generator.
 - Clopper & Pearson (1934), Biometrika 26:404–413: the interval on each rate.
@@ -76,7 +81,8 @@ from gcpsig.eventset.epochs import ERA_EPOCH_COUNTS, RosterEpochs
 from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.eventset.plan import PlannedWindow
-from gcpsig.mmd.permutation import require_prereg_permutations
+from gcpsig.mmd.permutation import linear_sum_permutation_test, require_prereg_permutations
+from gcpsig.paths.features import N_CHANNELS, phi_weight
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.paths.window import Window
 from gcpsig.supervised.phase3.run import HEADLINE_T
@@ -108,6 +114,18 @@ MEASUREMENT_SEED: Final[int] = 2026120621
 #: The pilot's c: the provisional value (``docs/phase6_diagnostics.md`` 2026-08-24; register S10).
 #: A real run reads §9.1's selected c from the event-set verdict.
 PILOT_C_PHI: Final[float] = 0.5
+
+#: The sizing's two Test A engines (:func:`sizing_p`). ``"production"`` is Test A's feature entry,
+#: :func:`gcpsig.supervised.test_a.run_test_a_on_features`, which rebuilds three Grams a draw and
+#: which headline Test A runs on. ``"sum"`` is the era check's engine,
+#: :func:`gcpsig.mmd.permutation.linear_sum_permutation_test`: the same draws, each draw's
+#: statistic from sufficient sums, a draw near the observed statistic handed back to production's
+#: estimator (``docs/optimization_ledger.md`` row 26). The real run's sizing scores on the sum
+#: engine (the owner's decision of 2026-12-06, Q12, ``docs/preregistration_design_notes.md``
+#: 2026-12-06, ninth entry); the pilot, built before it, on production's.
+SIZING_ENGINE_PRODUCTION: Final[str] = "production"
+SIZING_ENGINE_SUM: Final[str] = "sum"
+SIZING_ENGINES: Final[tuple[str, str]] = (SIZING_ENGINE_PRODUCTION, SIZING_ENGINE_SUM)
 
 #: The drift's span: the main set's first second to the second after its last day (§4.3).
 DRIFT_START: Final[datetime] = datetime(
@@ -548,42 +566,68 @@ def sizing_p(
     c_phi: float,
     n_permutations: int,
     seed: int,
+    engine: str,
     exploratory_reason: str | None = None,
 ) -> tuple[float, dict[str, dict[str, float]]]:
     """Return a sizing replicate's headline pooled Test A p on one archive, and its pieces' costs.
 
     The headline's Test A: every event's window against its §4.5 baselines, pooled, linear kernel,
-    at the headline depth and T, c and ``n_permutations`` permutations (§6.1), on production's
-    engine (``run_test_a_on_features``; the era check's sum engine is the check's alone). The B
-    floor is refused here, before the replicate's features are built, as Test A refuses it.
+    at the headline depth and T, c and ``n_permutations`` permutations seeded by ``seed`` (§6.1),
+    on the named ``engine`` (:data:`SIZING_ENGINES`):
+
+    - ``"production"``: Test A's feature entry (``run_test_a_on_features``), three Grams rebuilt
+      a draw, as headline Test A runs. The pilot's sizing, built before Q12, scores on it.
+    - ``"sum"``: the same test on the era check's engine (``linear_sum_permutation_test``), on the
+      same φ-weighted features, ``n_permutations`` and ``seed``: the same draws, each draw's
+      statistic from the groups' sums, and a draw within its guard band of the observed statistic
+      evaluated by production's estimator, so its p is production's (``docs/optimization_ledger.md``
+      row 26). The real run's sizing scores on it (the owner's decision of 2026-12-06, Q12,
+      ``docs/preregistration_design_notes.md`` 2026-12-06, ninth entry): about 9.8 s a replicate
+      at 468 + 4,680 rows on Vanda against production's 6,646 s. Headline Test A on the archive
+      keeps production's engine.
+
+    The B floor and the engine are refused here, before the replicate's features are built, the B
+    floor as Test A refuses it; c is refused as Test A's feature entry refuses it.
 
     Raises
     ------
     ProtocolViolationError
         If ``n_permutations`` is below the pre-registered floor and no ``exploratory_reason`` is
         given.
+    ValueError
+        If ``engine`` is not one of :data:`SIZING_ENGINES`, ``c_phi`` is not positive and finite,
+        or as the engine refuses the features.
     """
     require_prereg_permutations(
         n_permutations,
         context="§9.5's sizing (the headline's pooled Test A)",
         exploratory_reason=exploratory_reason,
     )
+    if engine not in SIZING_ENGINES:
+        raise ValueError(f"the sizing's engine must be one of {SIZING_ENGINES}; got {engine!r}")
     started = time.perf_counter()
     rep = ef.epoch_replicate(None, record, window_of=source)
     features = _piece(started)
     started = time.perf_counter()
-    result = run_test_a_on_features(
-        rep.event_features,
-        rep.baseline_features,
-        depth=HEADLINE_DEPTH,
-        T_seconds=HEADLINE_T,
-        c_phi=c_phi,
-        kernel="linear",
-        B=n_permutations,
-        seed=seed,
-        exploratory_reason=exploratory_reason,
-    )
-    return float(result.p_value), {"features": features, "test_a": _piece(started)}
+    if engine == SIZING_ENGINE_SUM:
+        if not (math.isfinite(c_phi) and c_phi > 0.0):
+            raise ValueError(f"c_phi must be positive and finite; got {c_phi}")
+        x = phi_weight(rep.event_features, c=c_phi, n_channels=N_CHANNELS, depth=HEADLINE_DEPTH)
+        y = phi_weight(rep.baseline_features, c=c_phi, n_channels=N_CHANNELS, depth=HEADLINE_DEPTH)
+        p = linear_sum_permutation_test(x, y, n_permutations, seed=seed).p_value
+    else:
+        p = run_test_a_on_features(
+            rep.event_features,
+            rep.baseline_features,
+            depth=HEADLINE_DEPTH,
+            T_seconds=HEADLINE_T,
+            c_phi=c_phi,
+            kernel="linear",
+            B=n_permutations,
+            seed=seed,
+            exploratory_reason=exploratory_reason,
+        ).p_value
+    return float(p), {"features": features, "test_a": _piece(started)}
 
 
 def type_i_count(p_values: Iterable[float]) -> tuple[int, int]:

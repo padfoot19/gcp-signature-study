@@ -516,10 +516,14 @@ def linear_sum_permutation_test(
     (``‖t‖² − q`` for each group's off-diagonal sum, ``⟨t_x, t_y⟩`` for the cross sum). O(n·d)
     a draw for the gathered group, against O((n + m)²·d).
 
-    **Its only caller is §7.8-D2's era check** (:func:`gcpsig.controls.runners.era_check.
-    epoch_replicate_p`), in the real check and in §9.5's calibration of E alike, by the owner's
-    decision of 2026-12-06 (``docs/preregistration_design_notes.md`` 2026-12-06, fifth entry, item
-    3). Test A's headline, Test B and every other caller keep their own engines.
+    **Its callers are §7.8-D2's era check and §9.5's sizing.** The era check
+    (:func:`gcpsig.controls.runners.era_check.epoch_replicate_p`), in the real check and in §9.5's
+    calibration of E alike, by the owner's decision of 2026-12-06
+    (``docs/preregistration_design_notes.md`` 2026-12-06, fifth entry, item 3); and §9.5's sizing
+    of its plant in the real run (:func:`gcpsig.controls.runners.e_calibration.sizing_p` with
+    ``engine="sum"``), by the owner's decision of the same night (ninth entry, item 1, Q12; the
+    pilot's sizing keeps production's engine). Test A's headline, Test B and every other caller
+    keep their own engines.
 
     **The guard band, and why the p is production's.** The sum form and the Gram form round
     differently, so a draw's two values differ in their last places. That moves a p only where a

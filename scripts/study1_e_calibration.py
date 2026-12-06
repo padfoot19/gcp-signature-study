@@ -47,17 +47,20 @@ of the note's questions, each the recommended answer, each as built:
 - Q11: §9.4's thinning comes before §4.2's unsynchronised eggs are removed.
 
 Decided earlier (the fifth entry, item 3): the pilot runs one trial redraw (Q8), and the era check
-runs on its two engine changes in §9.5 and in the real check (Q9). Open, for the real run and not
-the pilot: Q1 (G, or E fixed by rule), Q7 (R), Q10 (the egg-host locked file) and Q12 (new: the
-sizing keeps production's engine, about 6,060 core-hours at its default counts).
+runs on its two engine changes in §9.5 and in the real check (Q9). Decided later (the ninth entry,
+item 1): the real run's sizing scores on the era check's sum engine (Q12), about 160 core-hours at
+its default counts instead of about 6,060; the pilot, built and submitted before that decision,
+keeps production's engine for its sizing. Open, for the real run and not the pilot: Q1 (G, or E
+fixed by rule), Q7 (R) and Q10 (the egg-host locked file).
 
 **The size of the plant.** ``a`` is the magnitude at which the headline's pooled Test A on the
 synthetic main set has Type-I 0.10: all 468 events at their registered windows, each against its
 §4.5 baselines matched on the coverage index (registry order, occupancy, the Phase-3 matcher),
 pooled, linear kernel, L = 5, T = 900 s, τ_s = 3, the selected c, B = 10,000, Type-I the share of
-p < 0.05. Each sizing replicate draws its own match and its own trials (streams 9_503 and 9_504);
-every magnitude reads the same replicates and the same permutation seeds (9_505), so the steps
-compare paired counts. The bisection (:func:`~gcpsig.controls.runners.e_calibration.sizing_state`)
+p < 0.05. A real run scores it on the era check's sum engine (Q12, below, "Its engines"), the
+pilot on production's. Each sizing replicate draws its own match and its own trials (streams
+9_503 and 9_504); every magnitude reads the same replicates and the same permutation seeds
+(9_505), so the steps compare paired counts. The bisection (:func:`~gcpsig.controls.runners.e_calibration.sizing_state`)
 reads ``a_max`` first, and if its Type-I is below 0.10 stops and reports the target unreachable in
 the bracket; otherwise it bisects ``[0, a_max]`` for ``steps`` reads in all, and ``a`` is the
 smallest magnitude read with Type-I ≥ 0.10. Defaults: 400 replicates, ``a_max = 4``, 8 reads.
@@ -110,25 +113,42 @@ placements, 10.5 of checks and 15.7 of sizing.
 design notes fifth entry, item 3): each window's feature at depth 5 without the echo, and Test A
 by sufficient sums (``docs/optimization_ledger.md`` rows 25 and 26; measured against production
 at its geometry, ``docs/phase6_diagnostics.md`` 2026-12-06, second entry). The sizing is the
-headline's pooled Test A and keeps production's engine (``run_test_a_on_features``).
+headline's pooled Test A, and its engine is fixed by the run's kind (:data:`SIZING_ENGINE`),
+written into the plan (``sizing_engine``) and into every sizing record (``engine``):
+
+- a real run's sizing scores on the era check's sum engine, ``linear_sum_permutation_test`` on the
+  same φ-weighted features, B and permutation seeds (stream 9_505) as production's would read (the
+  owner's decision of 2026-12-06, Q12; design notes ninth entry). At 468 + 4,680 rows it is about
+  9.8 s a replicate on Vanda against production's 6,646 s. Its evidence at the sizing's geometry
+  is 20 replicates with no p changed (row 26), with a measurement of at least 100 more prepared
+  (``scripts/study1_era_engine_bench.py``'s ``sizing`` step), not yet run;
+- a synthetic stand-in, a dry run of the real one, does the same;
+- the pilot's keeps production's engine (``run_test_a_on_features``), as it was built and submitted
+  before Q12 was answered.
+
+Headline Test A on the archive keeps production's engine. ``size`` refuses a plan whose engine is
+not its kind's (a plan written before the field existed among them), and ``compose`` a sizing
+record scored on another engine than the plan's.
 
 Steps
 -----
 - ``plan --registry R (--egghosts LOCKED | --snapshot S) --out OUT (--real | --pilot |
   --synthetic-stand-in)``: the geometry, the coverage, the cut at every E of the grid, the seeds,
-  the counts, c and the plant's bracket, written once to ``OUT/plan.json``. Reads no archive file.
-  A real run also takes ``--central-plan`` (§9.4's lock-in central plan, whose thinned rosters
-  must be this plan's) and ``--event-set-verdict``.
+  the counts, c, the plant's bracket and the sizing's engine, written once to ``OUT/plan.json``.
+  Reads no archive file. A real run also takes ``--central-plan`` (§9.4's lock-in central plan,
+  whose thinned rosters must be this plan's) and ``--event-set-verdict``.
 - ``place --task K --tasks N --workers W --out OUT``: one round of the placements the merge rule
   needs next, at every E and set. Exits 4 while another round is owed, 0 once every plan is
   decided.
 - ``size --task K --tasks N --workers W --out OUT``: the sizing matches not yet drawn, and the p of
-  each replicate at the bisection's next magnitude. Exits 4 while another magnitude is owed.
+  each replicate at the bisection's next magnitude, on the plan's engine. Exits 4 while another
+  magnitude is owed.
 - ``run --task K --tasks N --workers W --out OUT``: every replicate of every check owed, on both
   archives. A real run's plant is the sized ``a``; the pilot's its provisional one.
 - ``compose --out OUT``: the rates, the selection (a real or stand-in run over the whole grid), the
-  sizing path and the prices by piece, written once to ``OUT/e_calibration.json``. It refuses a
-  record without its seed, its commit or its pieces' timings.
+  sizing path and its engine, and the prices by piece, written once to ``OUT/e_calibration.json``.
+  It refuses a record without its seed, its commit or its pieces' timings, and a sizing record
+  scored on another engine than the plan's.
 - ``status --out OUT``: what is recorded.
 
 Each recording step refuses a tree that cannot vouch for a run and checks nothing moved before each
@@ -180,7 +200,7 @@ from gcpsig.controls.runners.aggregator import EVENT_SET_CONTROL_ID
 from gcpsig.controls.runners.era_check import MergedEpoch
 from gcpsig.eventset.epochs import RosterEpochs
 from gcpsig.eventset.index import ArchiveIndex
-from gcpsig.eventset.matching import match_contrast
+from gcpsig.eventset.matching import MatchedWindow, match_contrast
 from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
@@ -215,6 +235,15 @@ PILOT_REASON = (
     "the pre-R pilot of §9.5: a dated measurement at its own seed, provisional c and plant; it "
     "prices the pieces and selects nothing"
 )
+#: The sizing's Test A engine by the run's kind (:func:`gcpsig.controls.runners.e_calibration.
+#: sizing_p`): the era check's sum engine in a real run (the owner's decision of 2026-12-06, Q12;
+#: design notes ninth entry) and in a stand-in, its dry run; production's in the pilot, which was
+#: built and submitted before Q12 was answered. Written into the plan and every sizing record.
+SIZING_ENGINE: Final[dict[str, str]] = {
+    REAL: ec.SIZING_ENGINE_SUM,
+    STAND_IN: ec.SIZING_ENGINE_SUM,
+    PILOT: ec.SIZING_ENGINE_PRODUCTION,
+}
 
 _REFUSED = (
     ValueError,
@@ -480,12 +509,16 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "replicates": replicates,
         "n_permutations": permutations,
         "exploratory_reason": reason,
+        "sizing_engine": SIZING_ENGINE[kind],
         **shape,
     }
     out.mkdir(parents=True, exist_ok=True)
     _write_once(out / PLAN_FILE, doc, commit)
     shown = {n: cuts[str(n)]["event_counts"] for n in shape["epochs"]}
-    print(f"planned {kind}: {len(planned)} events, seed {seed}, c = {shape['c_phi']}; cuts {shown}")
+    print(
+        f"planned {kind}: {len(planned)} events, seed {seed}, c = {shape['c_phi']}, sizing on the "
+        f"{doc['sizing_engine']} engine; cuts {shown}"
+    )
     return 0
 
 
@@ -623,6 +656,49 @@ def sizing_of(out: Path, plan: Mapping[str, Any], commit: str) -> ec.SizingState
     )
 
 
+def sizing_engine(plan: Mapping[str, Any]) -> str:
+    """Return the plan's sizing engine, refusing one that is not its kind's (:data:`SIZING_ENGINE`).
+
+    A plan written before the engine was recorded names none and is refused, so a sizing cannot
+    resume on another engine than the one its kind is planned with.
+    """
+    engine = plan.get("sizing_engine")
+    expected = SIZING_ENGINE.get(str(plan.get("kind")))
+    if expected is None or engine != expected:
+        raise ValueError(
+            f"a {plan.get('kind')!r} plan sizes on the {expected!r} engine; this plan names "
+            f"{engine!r}"
+        )
+    return expected
+
+
+def sizing_match(
+    plan: Mapping[str, Any],
+    *,
+    registry: EventRegistry,
+    planned: Sequence[PlannedWindow],
+    index: ArchiveIndex,
+    seed: int,
+    replicate: int,
+) -> tuple[MatchedWindow, ...]:
+    """Return a sizing replicate's §4.5 match on the coverage index, as ``size`` draws it.
+
+    Every event's window in registry order, matched with the occupancy carried
+    (``match_contrast``, τ_s = 3) over the plan's span, on the replicate's own stream
+    (:func:`~gcpsig.controls.runners.e_calibration.sizing_match_rng`).
+    """
+    first, last = _span(plan)
+    return match_contrast(
+        [(p.t_start, p.duration_seconds) for p in planned],
+        tau=SUBPATH_TAU_HEADLINE,
+        index=index,
+        first_day=first,
+        last_day=last,
+        registry=registry,
+        rng=ec.sizing_match_rng(seed, replicate),
+    )
+
+
 def _size_one(unit: tuple[int, float]) -> dict[str, Any]:
     replicate, magnitude = unit
     w = _WORKER
@@ -631,16 +707,14 @@ def _size_one(unit: tuple[int, float]) -> dict[str, Any]:
     if path.exists():
         match = json.loads(path.read_text(encoding="utf-8"))["record"]
     else:
-        first, last = _span(plan)
         started = time.perf_counter()
-        matched = match_contrast(
-            [(p.t_start, p.duration_seconds) for p in w["planned"]],
-            tau=SUBPATH_TAU_HEADLINE,
-            index=w["index"],
-            first_day=first,
-            last_day=last,
+        matched = sizing_match(
+            plan,
             registry=w["registry"],
-            rng=ec.sizing_match_rng(seed, replicate),
+            planned=w["planned"],
+            index=w["index"],
+            seed=seed,
+            replicate=replicate,
         )
         matching = {"wall_s": time.perf_counter() - started, "peak_rss_gb": ec.peak_rss_gb()}
         match = {
@@ -650,15 +724,24 @@ def _size_one(unit: tuple[int, float]) -> dict[str, Any]:
         }
         _write(out, _sizing_dir(None), match, commit)
     archive = ec.TrialArchive(w["index"], ec.sizing_trial_key(seed, replicate), magnitude=magnitude)
+    engine = w["engine"]
     p, pieces = ec.sizing_p(
         match,
         source=archive.window,
         c_phi=float(plan["c_phi"]),
         n_permutations=int(plan["n_permutations"]),
         seed=ec.sizing_test_a_seed(seed, replicate),
+        engine=engine,
         exploratory_reason=plan["exploratory_reason"],
     )
-    return {"replicate": replicate, "magnitude": magnitude, "seed": seed, "p": p, "pieces": pieces}
+    return {
+        "replicate": replicate,
+        "magnitude": magnitude,
+        "seed": seed,
+        "engine": engine,
+        "p": p,
+        "pieces": pieces,
+    }
 
 
 def cmd_size(args: argparse.Namespace) -> int:
@@ -666,6 +749,7 @@ def cmd_size(args: argparse.Namespace) -> int:
     commit = _start()
     out = Path(args.out)
     plan = _plan(out)
+    engine = sizing_engine(plan)
     state = sizing_of(out, plan, commit)
     if state.next_magnitude is None:
         print(f"sizing done: a = {state.sized} (reachable: {state.reachable}); path {state.path}")
@@ -677,7 +761,7 @@ def cmd_size(args: argparse.Namespace) -> int:
         for u in _mine(units, args.task, args.tasks)
         if not store.recorded(out, _sizing_dir(magnitude), u[0], commit)
     ]
-    print(f"sizing at a = {magnitude}: {len(todo)} replicates here")
+    print(f"sizing at a = {magnitude} on the {engine} engine: {len(todo)} replicates here")
     registry, planned = _registry(plan)
     _WORKER.update(
         out=out,
@@ -687,6 +771,7 @@ def cmd_size(args: argparse.Namespace) -> int:
         planned=planned,
         index=_index(plan),
         seed=plan["seed"],
+        engine=engine,
     )
 
     def write(record: dict[str, Any]) -> None:
@@ -921,6 +1006,7 @@ def compose(out: Path, plan: Mapping[str, Any], commit: str) -> dict[str, Any]:
             "differences": {str(k): str(v) for k, v in chosen.differences.items()},
         }
     sizing = sizing_of(out, plan, commit)
+    engine = sizing_engine(plan)
     for magnitude, _, _ in sizing.path:
         for rec in _checked(
             _records(out, _sizing_dir(magnitude), int(plan["sizing_replicates"])),
@@ -929,6 +1015,11 @@ def compose(out: Path, plan: Mapping[str, Any], commit: str) -> dict[str, Any]:
             pieces=("features", "test_a"),
             where=_sizing_dir(magnitude),
         ):
+            if rec.get("engine") != engine:
+                raise ValueError(
+                    f"{_sizing_dir(magnitude)}: replicate {rec.get('replicate')} was scored on "
+                    f"the {rec.get('engine')!r} engine, not the plan's {engine!r}"
+                )
             costs.setdefault("sizing_features", []).append(rec["pieces"]["features"])
             costs.setdefault("sizing_test_a", []).append(rec["pieces"]["test_a"])
     if sizing.path:
@@ -948,6 +1039,7 @@ def compose(out: Path, plan: Mapping[str, Any], commit: str) -> dict[str, Any]:
         "c_phi": plan["c_phi"],
         "magnitude": plan["magnitude"] if plan.get("magnitude") is not None else sizing.sized,
         "sizing": {
+            "engine": engine,
             "path": [[a, k, n] for a, k, n in sizing.path],
             "sized": sizing.sized,
             "reachable": sizing.reachable,

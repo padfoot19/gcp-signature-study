@@ -6127,6 +6127,7 @@ commitments:
       - gcpsig.controls.runners.e_calibration.score_replicate
       - gcpsig.controls.runners.e_calibration.check_verdict
       - gcpsig.controls.runners.e_calibration.sizing_state
+      - gcpsig.controls.runners.e_calibration.sizing_p
       - gcpsig.controls.runners.e_calibration.select_epoch_count
     exercised_by:
       - tests/controls/runners/test_e_calibration.py
@@ -6169,7 +6170,17 @@ commitments:
       and 26): the features byte-identical, Test A by sums changing no p. With them the full read
       is about 51,500 core-hours at G = 4, R = 400 and the pilot about 103; the sizing, the
       headline's pooled Test A, keeps production's engine (about 6,060 core-hours). Still
-      unwired: no §9.5 replicate has run and the note is not committed.
+      unwired: no §9.5 replicate has run and the note is not committed. SIZING ON THE SUM ENGINE
+      2026-12-07 (branch s1-sizing-sum; the owner's decision of 2026-12-06, design notes ninth
+      entry, Q12): a real run's sizing, and its synthetic stand-in's, scores the headline's pooled
+      Test A on the era check's sum engine (sizing_p's engine, fixed by the run's kind in the
+      driver's SIZING_ENGINE and written into the plan and every sizing record; size and compose
+      refuse an engine that is not the kind's). The pilot's sizing keeps production's engine, as
+      submitted from f4801d6a, where the note was committed whole before any replicate. With it the full read is about 45,600 core-hours at G = 4, R = 400
+      (the sizing about 160). Its evidence at the sizing's geometry is still row 26's 20
+      replicates; a measurement of 100 replicates at exactly that geometry is prepared and not
+      run (scripts/hpc/bench/study1_sizing_engine_vanda.pbs; docs/optimization_ledger.md row 26,
+      pending measurement). Still unwired: no real-run replicate has run.
   - id: s1-era-block-restricted-null
     study: 1
     source: >

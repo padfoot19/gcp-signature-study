@@ -29,8 +29,14 @@ Oracles:
   seed;
 - **the era check's engines** (ledger rows 25 and 26): each recorded p is production's, rebuilt
   from the placements by the depth-6 build and ``run_test_a_on_features``, and each adoption the
-  verdict on those; ``run`` reaches the sum engine and never the Gram engine, ``size`` the
-  reverse.
+  verdict on those; ``run`` reaches the sum engine and never the Gram engine, the pilot's ``size``
+  the reverse;
+- **the sizing's engine by kind** (Q12, the owner's decision of 2026-12-06): a real run's and a
+  stand-in's ``size`` reach the sum engine and never production's, the pilot's the reverse, each
+  seen by spies on both engines with the B and permutation seed they are given; each recorded
+  sizing p is production's (``run_test_a_on_features`` on the features rebuilt from the records,
+  at the plan's B and the sizing's seed); the plan and each sizing record name the engine, and
+  ``size`` and ``compose`` refuse a plan or a record that names another.
 """
 
 from __future__ import annotations
@@ -39,7 +45,7 @@ import importlib.util
 import json
 import shutil
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import ModuleType
@@ -463,6 +469,8 @@ class TestTheCheckSEngine:
         assert len(compared) == 2 * 2 * 2 * REPLICATES and len(set(compared)) > 1
 
     def test_run_scores_by_sums_and_size_by_production_s_engine(self, tmp_path: Path) -> None:
+        """The pilot: its checks on the era check's sum engine, its sizing on production's. The sum
+        engine is spied where the era check binds it and where §9.5's sizing binds it."""
         import gcpsig.supervised.test_a as test_a
 
         out = tmp_path / "out"
@@ -483,6 +491,7 @@ class TestTheCheckSEngine:
             _patch(mp)
             mp.setattr(drv, "PILOT_SHAPE", {**SHAPE, "redraws": 1, "sizing_replicates": 1})
             mp.setattr(era, "linear_sum_permutation_test", counted_sums)
+            mp.setattr(ec, "linear_sum_permutation_test", counted_sums)
             mp.setattr(test_a, "permutation_test", counted_production)
             assert drv.main([*_plan_args(out, registry, egghosts), "--pilot"]) == 0
             _until_done("place", out)
@@ -492,6 +501,230 @@ class TestTheCheckSEngine:
             assert drv.main(["run", "--out", str(out)]) == 0
         # 2 epochs x 3 replicates x 2 archives, all by sums
         assert calls == {"sums": 12, "production": 0}
+
+
+def _sizing_records(out: Path) -> list[dict[str, Any]]:
+    """Every sizing p record, in (magnitude, replicate) order."""
+    return [
+        json.loads(path.read_text(encoding="utf-8"))["record"]
+        for folder in sorted((out / "sizing").glob("a*"))
+        for path in sorted(folder.glob("*.json"), key=lambda q: int(q.stem))
+    ]
+
+
+def _production_sizing_p(out: Path, record: Mapping[str, Any]) -> float:
+    """The oracle: production's p for a sizing record, rebuilt from its inputs and not its p.
+
+    The replicate's match read back from ``OUT/sizing/match``, its archive at the sizing's trial
+    key and the record's magnitude, its features by ``epoch_replicate``, and
+    ``run_test_a_on_features`` (three Grams rebuilt a draw) at the plan's c and B and the sizing's
+    permutation seed under the plan's seed.
+    """
+    from gcpsig.supervised.test_a import run_test_a_on_features
+
+    plan = _plan(out)
+    replicate = int(record["replicate"])
+    match = json.loads(
+        store.record_path(out, "sizing/match", replicate).read_text(encoding="utf-8")
+    )["record"]
+    index = ec.Coverage.from_record(plan["coverage"]).index()
+    archive = ec.TrialArchive(
+        index, ec.sizing_trial_key(int(plan["seed"]), replicate), magnitude=record["magnitude"]
+    )
+    rep = ef.epoch_replicate(None, match, window_of=archive.window)
+    return float(
+        run_test_a_on_features(
+            rep.event_features,
+            rep.baseline_features,
+            depth=5,
+            T_seconds=900,
+            c_phi=float(plan["c_phi"]),
+            kernel="linear",
+            B=int(plan["n_permutations"]),
+            seed=ec.sizing_test_a_seed(int(plan["seed"]), replicate),
+            exploratory_reason="the oracle: production's Test A",
+        ).p_value
+    )
+
+
+class _EngineSpies:
+    """Both engines, counted with the B and seed each is given: the sum engine where §9.5's sizing
+    binds it (and the era check, for completeness), production's where Test A's feature entry
+    binds ``permutation_test``."""
+
+    def __init__(self, mp: pytest.MonkeyPatch) -> None:
+        import gcpsig.supervised.test_a as test_a
+        from gcpsig.mmd import permutation_test as production
+        from gcpsig.mmd.permutation import linear_sum_permutation_test as sums
+
+        self.sums: list[tuple[int, int | None]] = []
+        self.production: list[tuple[int, int | None]] = []
+
+        def counted_sums(x: Any, y: Any, b: int, *, seed: int | None = None) -> Any:
+            self.sums.append((b, seed))
+            return sums(x, y, b, seed=seed)
+
+        def counted_production(x: Any, y: Any, statistic: Any, **k: Any) -> Any:
+            self.production.append((k["B"], k["seed"]))
+            return production(x, y, statistic, **k)
+
+        mp.setattr(ec, "linear_sum_permutation_test", counted_sums)
+        mp.setattr(era, "linear_sum_permutation_test", counted_sums)
+        mp.setattr(test_a, "permutation_test", counted_production)
+
+
+def _real_plan_args(root: Path, out: Path, mp: pytest.MonkeyPatch) -> list[str]:
+    """``plan --real`` on the small main set, its refusals met by stand-ins: the small span as the
+    main set, the stand-in registry's hash as the pinned snapshot's, §9.4's central plan built on
+    this geometry, and §9.1's c read as 0.5. One sizing replicate, one read (at ``a_max``)."""
+    registry, egghosts = _inputs(root)
+    planned = ef.main_set_plan(er.small_registry())
+    thinned, _ = drv.thinned_rosters(_periods(), planned)
+    central = root / "central_plan.json"
+    events = [
+        {
+            "event_id": w.event_id,
+            "t_start": w.t_start.isoformat(),
+            "eggs": list(thinned[w.event_id]),
+        }
+        for w in planned
+    ]
+    central.write_text(
+        json.dumps(
+            {
+                "seed": drv.lockin.lock_seed("central"),
+                "geometries": [{"name": drv.THINNED_GEOMETRY, "events": events}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    verdict = root / "event_set_verdict.json"
+    verdict.write_text("{}", encoding="utf-8")
+    mp.setattr(drv, "REGISTRY_SNAPSHOT_SHA256", drv._sha256(registry))
+    mp.setattr(drv, "MAIN_SET", (er.SMALL_FIRST, er.SMALL_LAST))
+    mp.setattr(drv, "_selected_c", lambda _path: 0.5)
+    return [
+        "plan",
+        "--registry",
+        str(registry),
+        "--egghosts",
+        str(egghosts),
+        "--out",
+        str(out),
+        "--real",
+        "--central-plan",
+        str(central),
+        "--event-set-verdict",
+        str(verdict),
+        "--sizing-replicates",
+        "1",
+        "--sizing-steps",
+        "1",
+    ]
+
+
+class TestTheSizingEngine:
+    """The sizing's engine by the run's kind (the owner's decision of 2026-12-06, Q12; design notes
+    ninth entry), through ``main``: a real run's and a stand-in's on the era check's sum engine,
+    the pilot's on production's, as it was built and submitted before Q12."""
+
+    def test_each_kind_s_engine(self) -> None:
+        """The table the plan writes from: the pilot alone keeps production's engine."""
+        assert drv.SIZING_ENGINE == {
+            drv.REAL: ec.SIZING_ENGINE_SUM,
+            drv.STAND_IN: ec.SIZING_ENGINE_SUM,
+            drv.PILOT: ec.SIZING_ENGINE_PRODUCTION,
+        }
+
+    def test_a_real_run_sizes_on_the_sum_engine_at_b_10000_and_its_seed(
+        self, tmp_path: Path
+    ) -> None:
+        """At the real run's B = 10,000 and seed (``RNG_SEED``): the sum engine is given the
+        sizing's B and permutation seed (stream 9_505), production's engine is never reached, the
+        plan and the record name the sum engine, and the recorded p is production's."""
+        out = tmp_path / "out"
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            assert drv.main(_real_plan_args(tmp_path, out, mp)) == 0
+            spies = _EngineSpies(mp)
+            assert drv.main(["size", "--out", str(out)]) == 0
+        plan = _plan(out)
+        assert plan["kind"] == drv.REAL and plan["seed"] == RNG_SEED
+        assert plan["n_permutations"] == 10_000 and plan["exploratory_reason"] is None
+        assert plan["sizing_engine"] == ec.SIZING_ENGINE_SUM
+        assert spies.sums == [(10_000, ec.sizing_test_a_seed(RNG_SEED, 0))]
+        assert spies.production == []
+        (record,) = _sizing_records(out)
+        assert record["engine"] == ec.SIZING_ENGINE_SUM and record["magnitude"] == 4.0
+        assert record["p"] == _production_sizing_p(out, record)
+
+    def test_a_stand_in_sizes_on_the_sum_engine_at_its_own_b(self, tmp_path: Path) -> None:
+        """At B = 39 (below the floor, with a reason), so a B the engine did not get from the plan
+        shows in the p: each recorded p is production's at the plan's B and the sizing's seed."""
+        out = tmp_path / "out"
+        registry, egghosts = _inputs(tmp_path)
+        args = [
+            *_plan_args(out, registry, egghosts),
+            "--synthetic-stand-in",
+            "--c-phi",
+            "0.5",
+            "--exploratory-reason",
+            "a test of the stand-in's sizing below the floors",
+            "--sizing-replicates",
+            "3",
+            "--sizing-steps",
+            "1",
+        ]
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            assert drv.main(args) == 0
+            spies = _EngineSpies(mp)
+            assert drv.main(["size", "--out", str(out)]) == 0
+        assert _plan(out)["sizing_engine"] == ec.SIZING_ENGINE_SUM
+        assert sorted(spies.sums) == sorted(
+            (PERMUTATIONS, ec.sizing_test_a_seed(RNG_SEED, r)) for r in range(3)
+        )
+        assert spies.production == []
+        records = _sizing_records(out)
+        assert len(records) == 3 and {r["engine"] for r in records} == {ec.SIZING_ENGINE_SUM}
+        ps = [r["p"] for r in records]
+        assert ps == [_production_sizing_p(out, r) for r in records]
+        assert len(set(ps)) > 1  # three distinct p: a stream the engine did not get would show
+
+    def test_the_pilot_sizes_on_production_s_engine(self, pilot: dict[str, Any]) -> None:
+        """The pilot's plan and every sizing record name production's engine, and each p is
+        production's."""
+        out = pilot["out"]
+        assert _plan(out)["sizing_engine"] == ec.SIZING_ENGINE_PRODUCTION
+        records = _sizing_records(out)
+        assert records and {r["engine"] for r in records} == {ec.SIZING_ENGINE_PRODUCTION}
+        assert [r["p"] for r in records] == [_production_sizing_p(out, r) for r in records]
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda plan: plan.update(sizing_engine=ec.SIZING_ENGINE_SUM),
+            lambda plan: plan.pop("sizing_engine"),
+            lambda plan: plan.update(sizing_engine="gram"),
+        ],
+        ids=["another engine than its kind's", "none (written before Q12)", "an unknown one"],
+    )
+    def test_size_refuses_a_plan_whose_engine_is_not_its_kind_s(
+        self, pilot: dict[str, Any], tmp_path: Path, change: Any
+    ) -> None:
+        """Through ``size`` on the pilot's records: the untouched plan reads its finished sizing and
+        exits 0; a plan naming another engine, or none, exits 1."""
+        for tampered in (False, True):
+            out = tmp_path / f"out_{tampered}"
+            shutil.copytree(pilot["out"], out)
+            if tampered:
+                plan = _plan(out)
+                change(plan)
+                (out / drv.PLAN_FILE).write_text(json.dumps(plan), encoding="utf-8")
+            with pytest.MonkeyPatch.context() as mp:
+                _patch(mp)
+                rc = drv.main(["size", "--out", str(out)])
+            assert rc == (REFUSED if tampered else 0)
 
 
 class TestComposeRefuses:
@@ -514,6 +747,43 @@ class TestComposeRefuses:
         )
         assert result["selection"] is None  # the pilot selects nothing
         assert set(result["rates"]["2"]) == {"clean", "planted"}
+        assert result["sizing"]["engine"] == ec.SIZING_ENGINE_PRODUCTION
+
+    def test_a_sizing_record_scored_on_another_engine(
+        self, pilot: dict[str, Any], tmp_path: Path
+    ) -> None:
+        out = tmp_path / "out"
+        shutil.copytree(pilot["out"], out)
+        path = next((out / "sizing").glob("a*/*.json"))
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc["record"]["engine"] = ec.SIZING_ENGINE_SUM
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        assert _compose(out) == REFUSED
+        assert not (out / drv.RESULT_FILE).exists()
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda plan: plan.update(sizing_engine=ec.SIZING_ENGINE_SUM),
+            lambda plan: plan.pop("sizing_engine"),
+        ],
+        ids=["another engine than its kind's", "none (written before Q12)"],
+    )
+    def test_a_plan_whose_engine_is_not_its_kind_s(
+        self, pilot: dict[str, Any], tmp_path: Path, change: Any
+    ) -> None:
+        """The pilot's records under a plan naming the sum engine, or none: refused, no result.
+
+        ``compose`` reads the plan's engine through ``sizing_engine``, so a plan whose engine is
+        not its kind's is refused before any record is read against it.
+        """
+        out = tmp_path / "out"
+        shutil.copytree(pilot["out"], out)
+        plan = _plan(out)
+        change(plan)
+        (out / drv.PLAN_FILE).write_text(json.dumps(plan), encoding="utf-8")
+        assert _compose(out) == REFUSED
+        assert not (out / drv.RESULT_FILE).exists()
 
     @pytest.mark.parametrize(
         "change",
