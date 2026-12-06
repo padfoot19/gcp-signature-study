@@ -568,12 +568,18 @@ def _run_suite(workers: int, timeout: int) -> tuple[int, str]:
 def score_run(code: int, n_failed: int) -> tuple[bool, bool]:
     """Return ``(ran, caught)`` for one suite run.
 
-    Caught means a test failed: exit 1 with a failure line. Missed means every test passed:
-    exit 0. Anything else — a usage or collection exit, the timeout, or exit 1 with no failure
-    line (an interpreter that never started pytest) — ran to no verdict. Any non-zero exit
-    used to count as caught (seams lens S8, 2026-09-23).
+    Caught means a test failed: a failure line under exit 1, or under exit 2, which is how
+    pytest-xdist ends a ``-x`` run at its first failure (``Interrupted: stopping after 1
+    failures``), so every catch at ``--workers`` 1 or more. Missed means every test passed:
+    exit 0. Anything else — a usage exit, a collection error (exit 2 under xdist, whose
+    ``ERROR <module>`` line :func:`_first_failure` does not count), the timeout, or exit 1 with
+    no failure line (an interpreter that never started pytest) — ran to no verdict. Any
+    non-zero exit used to count as caught (seams lens S8, 2026-09-23); from then until
+    2026-12-07 only exit 1 did, so a run at the default ``--workers 6`` could record no catch:
+    A04, re-anchored, failed two tests in the whole suite at ``--workers 3`` and was recorded
+    "NOT RUN (exit 2)".
     """
-    caught = code == 1 and n_failed >= 1
+    caught = code in (1, 2) and n_failed >= 1
     return caught or code == 0, caught
 
 

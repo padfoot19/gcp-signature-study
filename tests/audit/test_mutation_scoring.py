@@ -695,6 +695,8 @@ def test_a_temporary_directory_too_long_for_a_socket_is_not_a_kill(
     ("code", "n_failed", "expected"),
     [
         (1, 1, (True, True)),  # a test failed: caught
+        (2, 1, (True, True)),  # a test failed and xdist's -x interrupted the run: caught
+        (2, 0, (False, False)),  # a collection error under xdist: no verdict
         (0, 0, (True, False)),  # every test passed: missed
         (4, 0, (False, False)),  # usage error, e.g. `-n` without xdist: no verdict
         (-1, 0, (False, False)),  # the timeout: no verdict
@@ -890,6 +892,44 @@ def test_a_collection_error_is_not_an_adversarial_catch(tmp_path: Path) -> None:
     assert proc.returncode == 1  # the premise: the code that alone used to mean "caught"
     _, n_failed = _first_failure(proc.stdout + proc.stderr)
     assert score_run(proc.returncode, n_failed) == (False, False)
+
+
+@pytest.mark.parametrize(
+    ("module", "expected"),
+    [("LIMIT = 4\n", (True, True)), (_IMPORT_FAILS, (False, False))],
+    ids=["a-failing-test-is-caught", "a-collection-error-is-no-verdict"],
+)
+def test_under_xdist_a_catch_exits_2_and_is_still_a_catch(
+    tmp_path: Path, module: str, expected: tuple[bool, bool]
+) -> None:
+    """``-x`` under xdist ends at the first failure with exit 2, not 1 (2026-12-07).
+
+    The harness runs the suite with ``-x -n <workers>``, and from 2026-09-23 it scored only exit 1
+    a catch, so at ``--workers`` 1 or more no bug could be recorded caught: A04 failed two tests
+    and was recorded "NOT RUN (exit 2)". Oracle: pytest itself, run as ``_run_suite`` runs it, on
+    a toy whose one test fails (caught) and on one whose module does not import, which xdist
+    also ends with exit 2 (no verdict: its ``ERROR <module>`` line is not a test's).
+    """
+    from scripts.mutation.adversarial_bugs import _first_failure
+
+    repo = _toy(tmp_path / "repo", {"test_toy.py": _USES_TOY}, module=module)
+    # An outer xdist run's PYTEST_* variables are not the inner run's (test_network_opt_in.py).
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTEST_", "COV_"))}
+    proc = subprocess.run(
+        [
+            *(sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"),
+            *("-n", "2", "--dist", "worksteal"),
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env={**env, "PY_COLORS": "0", "PYTHONPATH": str(repo / "src")},
+        timeout=600,
+        check=False,
+    )
+    assert proc.returncode == 2  # the premise, in both cases
+    _, n_failed = _first_failure(proc.stdout + proc.stderr)
+    assert score_run(proc.returncode, n_failed) == expected
 
 
 def test_the_phase_driver_runs_the_harness_it_is_given_on_the_tree_it_is_given(
