@@ -147,12 +147,20 @@ BUGS: tuple[Bug, ...] = (
         edits=(
             (
                 "src/gcpsig/paths/window.py",
-                "        net = self.network_z_series()\n        cumsum = cumulative_sum(net)\n"
-                "        augmented = time_augment(cumsum, T=float(self.duration_seconds))",
+                "        return lift_to_path(self.network_z_series(), T=float(self.duration_seconds))",
+                "        from gcpsig.paths.transforms import lead_lag, time_augment\n\n"
                 "        net = self.network_z_series()\n"
-                "        augmented = time_augment(net, T=float(self.duration_seconds))",
+                "        return lead_lag(\n"
+                "            time_augment(np.concatenate(([0.0], net)), T=float(self.duration_seconds))\n"
+                "        )",
             ),
         ),
+        notes="Re-anchored 2026-12-07: since 7330123 (2026-08-24) network_path returns "
+        "transforms.lift_to_path, so the inline cumulative_sum this edit removed no longer "
+        "existed and the bug ran as a stale anchor. The edit is now lift_to_path's steps 3-5 "
+        "written out with the cumulative sum dropped and the origin restart kept, so the "
+        "increments themselves are time-augmented and lead-lagged and the path's shape, "
+        "(2T + 1, 4), is unchanged, as the rationale requires.",
     ),
     Bug(
         bug_id="A05",
