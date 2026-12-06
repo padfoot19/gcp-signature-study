@@ -1327,3 +1327,42 @@ day, after the run:* the owner chose t₀.₉₇₅(n − 2), the residual's and
 fraction (amendment 2026-12-06, seventh entry). The build moved off z₀.₉₇₅. The figures above are
 unchanged: they were read from each replicate's SE under both quantiles.
 
+
+## 2026-12-07 — §6.9.3's inter-rater κ on the 42 tuning events, round 1: 0.358, 24 of 42 alike, below §9.4's 0.6; the contingency fires (the rubric is sharpened and both raters recode once)
+
+**Status of analysis at time of measurement:** none on the archive. Both codings read registry metadata only (rubric §2).
+
+**What was read.**
+- **Rater B, the model:**
+  - `/home/prayas/gcpsig-sealed/event_coding/rater_b_tuning_round1.json`, sha256 `22ca4a2a6ba1091b5dc9d8e9abcb2747c0b1f9b3ba61fbb70e444bb3297ad85c`;
+  - sealed in commit `58e10773` (2026-12-05 13:48 UTC), and the file's hash still matches;
+  - it names model `claude-opus-5-5`, stage tuning, round 1, and the rubric's sha256 as it read it, `6496090e…`, which is the committed rubric's;
+  - every code's rule agrees with its category.
+- **Rater A, the owner:**
+  - submitted on the coding page at 2026-12-06 16:08:19 UTC, about 26 hours after B's seal;
+  - frozen at 16:10:53 UTC, two and a half minutes later (the dates here are Singapore time, where it was already 7 December), read-only, at `/home/prayas/gcpsig-sealed/event_coding/rater_a_tuning_round1.json`, sha256 `220ca845d09528f3281bac91a0990826fbd8dfd924d543e75c6bbe0a8b426f44`;
+  - the frozen file holds the page's `submitted` document, version 1.
+- **The same 42 event ids** for both raters. κ was computed by `gcpsig.alternatives.event_category.cohens_kappa`, through the battery runner's `kappa_entry`, at main `091a0916`.
+
+**Result.** κ = **0.358**: 24 of 42 events coded alike (p_o = 0.571).
+
+| A \ B | broadcast_synchronous | diffuse_onset | scheduled_low_broadcast | unclassifiable | A's total |
+|---|---|---|---|---|---|
+| broadcast_synchronous | 1 | 0 | 7 | 2 | 10 |
+| diffuse_onset | 0 | 19 | 2 | 6 | 27 |
+| scheduled_low_broadcast | 0 | 0 | 4 | 0 | 4 |
+| unclassifiable | 0 | 0 | 1 | 0 | 1 |
+| B's total | 1 | 19 | 14 | 8 | 42 |
+
+Reconciled by §6.9.3's rule, a disagreement to `unclassifiable`, the 42 would read 19 diffuse_onset, 4 scheduled_low_broadcast, 1 broadcast_synchronous and 18 unclassifiable.
+
+**Where the 18 disagreements sit.** They are classed by the rubric boundary they turn on, read from B's one-line justifications and A's codes:
+1. **Rolling observances, 7.** These are New Year windows averaged over time-zone midnights, and Christmas Eve windows, each window at one zone's evening. A coded `broadcast_synchronous`, B `scheduled_low_broadcast`, citing the rubric's multi-zone heuristic ("`broadcast_synchronous` if a single instant dominates the audience; otherwise `scheduled_low_broadcast`"). §6.9.3's own prototype list names "synchronized New Year broadcasts" under `broadcast_synchronous`, so for a rolling midnight the heuristic and the locked prototype pull opposite ways.
+2. **A scheduled moment coded as diffuse onset, 4.** These are a legislative vote, a verdict, a market milestone at a set close, and a planned meditation at a pre-announced time. A coded `diffuse_onset`. B coded `scheduled_low_broadcast` or `unclassifiable`, the latter where it was unsure the live audience was global. Rule 2 asks for an onset that "could have happened at any hour". The rubric does not say outright that a clock time known in advance rules it out.
+3. **No world event identified at the window, 5.** The registry title is short, and B found no event at the window's hour (or a balanced one), so it coded `unclassifiable`. A coded a category. The rubric says `unclassifiable` is the default for a description "too sparse", but not how far a rater should look, nor whether the event or the window's hour is what must be identified.
+4. **A scheduled sporting moment with a national live audience, 1.** A coded `unclassifiable` (the record-breaking moment was not itself scheduled), B `scheduled_low_broadcast` (the regional-broadcast heuristic).
+5. **A scheduled release that became breaking news, 1.** A coded `broadcast_synchronous` (the breaking-news heuristic), B `unclassifiable` (balanced between rules 2 and 3).
+
+The per-event codes stay in the two sealed files and are not tabulated here until round 2 is submitted, so that rater A recodes without B's round-1 answer for any event.
+
+**What it moves.** §9.4 and §10 decide it: κ < 0.6, so the rubric is sharpened and both raters recode the tuning events once before lock. If κ is still below 0.6 after that, §6.9.3 is demoted to exploratory, and Outcome 9 routes per §7.7 / §10. §10 records the contingency in `docs/amendments.md`, together with the sharpening, which the owner decides. B's round 2 runs under the same recorded prompt with the sharpened rubric (`docs/auxiliary/event_category_model_rater.md`) and is sealed before A submits round 2.
