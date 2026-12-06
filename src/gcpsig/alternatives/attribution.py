@@ -32,22 +32,35 @@ mechanisms, and five precedence-ordered rules map their joint pattern to one rea
 since amendment 2026-11-20, second entry. §6.9.1–§6.9.4 stratify the aggregate statistic, which is
 null for it, and are reported for it descriptively.
 
+**The residual and the attributable fraction** (§7.7, amendment 2026-12-06, fifth entry). They are
+estimable only for an Outcome-9 attribution (rule 2), whose signature includes §6.9.2's slope;
+every other attribution reports them not estimable (:func:`attributable_fraction`). The residual is
+§6.9.2's fitted line at the least-exposed unit, computed beside the slope
+(:func:`gcpsig.alternatives.population_density.residual_fraction`); :func:`residual_reading` reads
+its interval against the units' mean effect Δ̄, the one derivation the estimator and the record's
+reader share. A **substantial** residual, its interval wholly on Δ̄'s side of zero, sends the
+attribution to §7.5 as "mechanism present but partial, residual signal remains". Any other is "no
+residual shown", never "mechanism sufficient"; one wholly on the other side is reported with its
+sign and routes nowhere. The fraction decides nothing.
+
 Nothing here runs a test. It reads verdicts.
 
 References
 ----------
-- ``docs/pre_registration.md`` §7.7 (the rules, the signature table, underpowered coordinates),
-  §6.9.9 (the two-tier rule for a base Outcome 8), §7.4 (Outcomes 7, 9 and 10), §10 (a demoted
-  test).
-- ``docs/amendments.md`` 2026-11-20, second entry (rule 4, and a base Outcome 8).
+- ``docs/pre_registration.md`` §7.7 (the rules, the signature table, underpowered coordinates,
+  estimability, the residual and the fraction), §6.9.9 (the two-tier rule for a base Outcome 8),
+  §7.4 (Outcomes 7, 9 and 10), §7.5, §10 (a demoted test).
+- ``docs/amendments.md`` 2026-11-20, second entry (rule 4, and a base Outcome 8); 2026-12-06, fifth
+  entry (the residual and the fraction).
 - :mod:`gcpsig.supervised.outcome` (the base outcome this overlay is applied to).
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
-from typing import Final
+from typing import Any, Final
 
 from gcpsig.supervised.outcome import BATTERY_OVERLAY_OUTCOMES, BaseOutcome
 
@@ -70,6 +83,19 @@ class MaskFamily(str, Enum):
     NOT_SUPPORTED = "not_supported"
     #: Unbuilt, or demoted on a power shortfall (§6.9.9's calibration; §10).
     DEMOTED = "demoted"
+
+
+class Residual(str, Enum):
+    """§7.7's reading of the residual at the least-exposed unit (amendment 2026-12-06, fifth entry)."""
+
+    #: Its interval lies wholly on Δ̄'s side of zero: the attribution goes to §7.5.
+    SUBSTANTIAL = "substantial"
+    #: Any other residual; never read as "mechanism sufficient".
+    NO_RESIDUAL_SHOWN = "no_residual_shown"
+    #: Its interval lies wholly on the other side of zero: reported with its sign, routes nowhere.
+    OPPOSITE_SIGN = "opposite_sign"
+    #: No Outcome-9 attribution, or no §6.9.2 fit to read it on.
+    NOT_ESTIMABLE = "not_estimable"
 
 
 @dataclass(frozen=True)
@@ -312,3 +338,121 @@ def attribute(base: BaseOutcome, verdicts: BatteryVerdicts) -> Attribution:
             )
         return result(4, "§7.7 rule 4", outcome=int(base))
     return result(5, "§7.7 rule 5", section_7_5=SECTION_7_5_NO_SIGNATURE)
+
+
+#: Why the fraction is not estimable for an attribution other than Outcome 9.
+FRACTION_NOT_ESTIMABLE: Final[str] = (
+    "Not estimable: the residual and the attributable fraction are estimable only where the "
+    "matched signature includes §6.9.2's slope, an Outcome-9 attribution (§7.7 rule 2). §6.9.1, "
+    "§6.9.3, §6.9.4 and §6.9.9 compare strata or classes and carry no gradient, and rules 4 and 5 "
+    "and §6.9.9's routing match no gradient signature (§7.7, amendment 2026-12-06, fifth entry)."
+)
+#: What the report states where the residual is substantial: the attribution goes to §7.5.
+SECTION_7_5_RESIDUAL: Final[str] = (
+    "The residual at the least-exposed unit is substantial: its 95% interval lies wholly on the "
+    "mean effect's side of zero, so the effect persists, in the mean effect's direction, where the "
+    "mechanism's exposure is least. Per §7.7 the attribution is reported under §7.5 as "
+    '"mechanism present but partial, residual signal remains".'
+)
+#: What the report states for a residual that is not substantial (§7.7).
+REPORT_NO_RESIDUAL_SHOWN: Final[str] = (
+    "No residual shown: the residual's 95% interval does not lie wholly on the mean effect's side "
+    'of zero. This is not "mechanism sufficient": an interval that contains zero is not evidence '
+    "of sufficiency (§7.7)."
+)
+#: What the report states for a residual wholly on the other side of zero (§7.7).
+REPORT_OPPOSITE_SIGN: Final[str] = (
+    "The residual's 95% interval lies wholly on the other side of zero from the mean effect: the "
+    "fitted line predicts a reversed effect at the least-exposed unit. It is reported with its "
+    'sign, as neither "sufficient" nor "partial", and routes nowhere (§7.7).'
+)
+_RESIDUAL_REPORTS: Final[dict[Residual, str]] = {
+    Residual.SUBSTANTIAL: SECTION_7_5_RESIDUAL,
+    Residual.NO_RESIDUAL_SHOWN: REPORT_NO_RESIDUAL_SHOWN,
+    Residual.OPPOSITE_SIGN: REPORT_OPPOSITE_SIGN,
+}
+
+
+def residual_reading(interval: tuple[float, float], delta_bar: float) -> Residual:
+    """Return §7.7's reading of the residual's 95% ``interval`` against the mean effect ``delta_bar``.
+
+    **Substantial** where the interval lies wholly on Δ̄'s side of zero, **opposite sign** where it
+    lies wholly on the other side, and **no residual shown** otherwise. An endpoint at zero is not
+    clear of it, as §6.9.2's "excludes zero" reads. Where Δ̄ is zero it has no side, so neither of
+    the first two can hold and the residual reads no residual shown (the fraction is then undefined,
+    :func:`gcpsig.alternatives.population_density.residual_fraction`).
+
+    The one derivation of the reading: the estimator labels its residual with it, and a reader of
+    the record re-derives it from the numbers the record states (:func:`attributable_fraction`).
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §7.7, "Estimability, the residual and the fraction".
+    - ``docs/amendments.md`` 2026-12-06, fifth entry.
+    """
+    low, high = interval
+    if (delta_bar > 0.0 and low > 0.0) or (delta_bar < 0.0 and high < 0.0):
+        return Residual.SUBSTANTIAL
+    if (delta_bar > 0.0 and high < 0.0) or (delta_bar < 0.0 and low > 0.0):
+        return Residual.OPPOSITE_SIGN
+    return Residual.NO_RESIDUAL_SHOWN
+
+
+def fraction_estimable(attribution: Attribution) -> bool:
+    """Whether §7.7's residual and fraction are estimable for ``attribution``: Outcome 9, rule 2."""
+    return attribution.rule == 2 and attribution.outcome == OUTCOME_SOCIOLOGICAL_EM
+
+
+def attributable_fraction(
+    attribution: Attribution, residual: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """Return §7.7's residual and attributable fraction as the report states them for ``attribution``.
+
+    ``residual`` is §6.9.2's entry as the battery record writes it
+    (:func:`gcpsig.alternatives.population_density.residual_entry`), or ``None`` where the record
+    gives none. For an attribution other than Outcome 9 the result is ``not_estimable`` with
+    :data:`FRACTION_NOT_ESTIMABLE`, whatever ``residual`` holds. For Outcome 9 it is the entry's
+    reading, re-derived from its interval and Δ̄ (:func:`residual_reading`), with the wording the
+    report states and, for a substantial residual, the §7.5 routing (:data:`SECTION_7_5_RESIDUAL`).
+
+    Raises
+    ------
+    ValueError
+        For an Outcome-9 attribution, if ``residual`` is not an estimable entry (rule 2 reads
+        §6.9.2 consistent, so its fit has an interval and a residual), or if the reading it states
+        is not the one its own interval and Δ̄ give.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §7.7, "Estimability, the residual and the fraction"; §7.5.
+    - ``docs/amendments.md`` 2026-12-06, fifth entry.
+    """
+    if not fraction_estimable(attribution):
+        return {
+            "estimable": False,
+            "reading": Residual.NOT_ESTIMABLE.value,
+            "why": FRACTION_NOT_ESTIMABLE,
+            "section_7_5": None,
+            "report": None,
+            "residual": None,
+        }
+    if residual is None or residual.get("reading") == Residual.NOT_ESTIMABLE.value:
+        raise ValueError(
+            "an Outcome-9 attribution reads §6.9.2 consistent, so its fit has a residual; the "
+            f"record gives none: {residual!r}"
+        )
+    stated = Residual(residual["reading"])
+    low, high = residual["residual_interval"]
+    derived = residual_reading((float(low), float(high)), float(residual["delta_bar"]))
+    if stated is not derived:
+        raise ValueError(
+            f"the residual reads {stated.value}, and its interval and Δ̄ give {derived.value}"
+        )
+    return {
+        "estimable": True,
+        "reading": stated.value,
+        "why": None,
+        "section_7_5": SECTION_7_5_RESIDUAL if stated is Residual.SUBSTANTIAL else None,
+        "report": _RESIDUAL_REPORTS[stated],
+        "residual": dict(residual),
+    }

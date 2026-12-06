@@ -22,7 +22,9 @@ writes the record the main-set outcome composer applies §7.7's overlay from.
 - :func:`primary_entries`: each primary test in the record's agreed form: its verdict at each level
   the composer may read (α, and α/4 where the fallback is adopted), its statistic, and apart, the
   reason it is underpowered or demoted. The base outcome, and so the level, is the composer's
-  (:func:`gcpsig.alternatives.attribution.per_test_alpha`).
+  (:func:`gcpsig.alternatives.attribution.per_test_alpha`). §6.9.2's entry also carries §7.7's
+  residual at the least-exposed unit and attributable fraction (amendment 2026-12-06, fifth
+  entry), which only an Outcome-9 attribution reads.
 - :func:`mask_family_entry`: §6.9.9, the coordinate a base Outcome 8 is attributed by, on Phase 5's
   carrying reading (:func:`mask_family_excesses`; the Phase-5 record read by
   :func:`read_phase5_carrier`).
@@ -51,7 +53,7 @@ References
 - ``docs/pre_registration.md`` §6.9.1–§6.9.6, §6.9.9, §7.7, §9.4, §10, §5.3 (the carrying
   reading).
 - ``docs/amendments.md`` 2026-11-26 (second entry: the battery stratifies the carrying reading),
-  2026-11-30 (second entry), 2026-12-04.
+  2026-11-30 (second entry), 2026-12-04, 2026-12-06 (fifth entry: §7.7's residual and fraction).
 """
 
 from __future__ import annotations
@@ -103,9 +105,15 @@ SECTIONS: Final[dict[str, str]] = {
 #: The bootstrap draws of §6.9.1's and §6.9.3's paired bootstrap, and §6.9.4's permutations.
 N_BOOT: Final[int] = 10_000
 B_TIMING: Final[int] = 10_000
-#: The record's name in the run's output directory, and its layout's version.
+#: The record's name in the run's output directory, and its layout's version: 2 since 2026-12-06,
+#: when §6.9.2's entry and the evaluation gained §7.7's residual and fraction (``residual``,
+#: ``population_residual``; amendment 2026-12-06, fifth entry).
 RECORD_FILE: Final[str] = "battery_record.json"
-SCHEMA_VERSION: Final[int] = 1
+SCHEMA_VERSION: Final[int] = 2
+#: What the evaluation records that answers the calibration's question, a strong confirmation at α,
+#: and not the archive's: §7.7's rules, and the fraction read under them. The base outcome, and so
+#: the attribution and whether the fraction is estimable, is the composer's.
+CALIBRATION_ONLY: Final[tuple[str, ...]] = ("attribution", "attributable_fraction")
 CONTROL_ID: Final[str] = "§6.9 battery (archive)"
 #: §6.9.9's primary test, read on Phase 5's carrying reading for a base Outcome 8 (§7.7).
 MASK_SECTION: Final[str] = "§6.9.9"
@@ -407,7 +415,9 @@ def primary_entries(
     section, :func:`gcpsig.alternatives.auxiliary.demotions`), and one both did carries both
     reasons. Every other carries its verdict at α, and at α/4 where the fallback is adopted, as
     attribution's ``Coordinate`` values; one ``underpowered`` at α carries the minimums it fell
-    short of, apart.
+    short of, apart. §6.9.2's carries §7.7's residual and fraction on its fit (``residual``, the
+    evaluation's ``population_residual``), which the composer reads for an Outcome-9 attribution
+    (:func:`gcpsig.alternatives.attribution.attributable_fraction`).
     """
     keys = entry_levels(fallback_adopted=fallback_adopted)
     statistics = {
@@ -434,6 +444,8 @@ def primary_entries(
         }
         if test == "timing_archive":
             entry["p"] = record.get("timing_p")
+        if test == "population_density":
+            entry["residual"] = record.get("population_residual")
         if verdicts[keys[0]] == Coordinate.UNDERPOWERED.value:
             needed = {
                 "device_family": ("events_per_family", "eggs_per_family_per_event"),
@@ -837,9 +849,11 @@ def battery_body(
     ``registered`` holds K's battery keys as locked (``minimums``, ``surviving_tests``,
     ``fallback_adopted``, ``joint_false_positive_rate``) and ``c_phi``.
 
-    The evaluation is recorded without its ``attribution``: :mod:`~gcpsig.alternatives.battery_eval`
-    reads §7.7's rules against a strong confirmation, the calibration's question. On the archive
-    the base outcome, and with it the level and the rules' reading, is the composer's.
+    The evaluation is recorded without its ``attribution`` and the ``attributable_fraction`` read
+    under it (:data:`CALIBRATION_ONLY`): :mod:`~gcpsig.alternatives.battery_eval` reads §7.7's
+    rules against a strong confirmation, the calibration's question. On the archive the base
+    outcome, and with it the level, the rules' reading and whether §7.7's fraction is estimable, is
+    the composer's. The residual and fraction themselves, which read §6.9.2's fit alone, are kept.
     """
     return {
         "schema_version": SCHEMA_VERSION,
@@ -857,7 +871,7 @@ def battery_body(
         ),
         "mask_family": dict(mask_family),
         "exploratory": dict(exploratory),
-        "evaluation": {k: v for k, v in evaluation.items() if k != "attribution"},
+        "evaluation": {k: v for k, v in evaluation.items() if k not in CALIBRATION_ONLY},
         "inputs": dict(inputs),
         "not_run": dict(NOT_RUN),
     }
