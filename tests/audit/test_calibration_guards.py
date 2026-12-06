@@ -1,7 +1,7 @@
 """Gate the guards in ``scripts/hpc/calibration/*.pbs``.
 
 **Why this file exists.** The calibration jobs measure the numbers that steer protocol decisions —
-§9's event-set calibration, the Study-2 location read-outs, the Phase-4 design runs — and each
+§9's event-set calibration, the Phase-4 design runs — and each
 repeats one guard pattern before it computes anything:
 
 * the job fails fast (``set -euo pipefail``) and pins the BLAS thread pools to one thread;
@@ -14,10 +14,14 @@ repeats one guard pattern before it computes anything:
 A guard that fails does so loudly, at job start. A guard that checks the *wrong thing* passes
 silently, and that is a test's job, not a review round's (``docs/review_process.md``, the
 ``scripts/`` decisions table, 2026-09-24). Measured when this gate was written: two transfer jobs
-guarded their driver and not the driver it imports (``study2_location_calibration_v4.py``), so an
-edit to that file would have run unguarded. The in-flight job's clone was checked clean on Atlas,
-and the file has no commit after either pre-commit, so no recorded run was affected
-(``docs/hpc_drivers_review_2026-09-24.md``, calibration gate).
+guarded their driver and not the driver it imports, so an edit to that file would have run
+unguarded. The in-flight job's clone was checked clean on Atlas, and the file has no commit after
+either pre-commit, so no recorded run was affected.
+
+**Study 1's jobs, and the shared ones.** The second study's calibration jobs (its location
+read-outs, among them the two transfer jobs above) and their exemptions moved to a private test
+file on 2026-12-06 (the repository split, step 1), which runs these checks on them unchanged. They
+are told apart by name, :data:`_STUDY2_JOB`, the rule the split's manifest uses for these files.
 
 **Static by design.** It reads the job files; it does not submit or run them. Each guard's
 behaviour was exercised on a throwaway clone when its job was written (for example ``bb6aa27``:
@@ -45,7 +49,10 @@ from tests._system_path import SYSTEM_PATH
 _ROOT = Path(__file__).resolve().parents[2]
 _CAL = _ROOT / "scripts" / "hpc" / "calibration"
 _SCRIPTS = _ROOT / "scripts"
-_JOBS = sorted(p.name for p in _CAL.glob("*.pbs"))
+#: The second study's jobs: named for it, or its location read-outs (``location_calibration*``).
+#: Checked by a private test file since 2026-12-06; the public repository holds none of them.
+_STUDY2_JOB = re.compile(r"(?i)study2|gdelt|^location_calibration")
+_JOBS = sorted(p.name for p in _CAL.glob("*.pbs") if not _STUDY2_JOB.search(p.name))
 
 #: Written before the import-provenance check (introduced ``bb6aa27``, 2026-09-17, when the runs
 #: moved to a second clone). They ran from ``~/gcp-signature-reanalysis`` with ``~/gcpsig-mm``,
@@ -55,11 +62,6 @@ _JOBS = sorted(p.name for p in _CAL.glob("*.pbs"))
 #: record it.
 _BEFORE_PROVENANCE = frozenset(
     {
-        "location_calibration.pbs",
-        "location_calibration_v2.pbs",
-        "location_calibration_v3.pbs",
-        "location_calibration_v4.pbs",
-        "location_calibration_v4_transfer.pbs",
         "study1_calibration.pbs",
         "study1_level_share_tail.pbs",
     }
@@ -228,14 +230,10 @@ def test_gcpsig_is_imported_from_the_clone(name: str) -> None:
 #: (lens 3, I4); the import root is checked with ``sys.exit`` and a separator, since ``python -O``
 #: strips an ``assert`` and ``src2/`` passes a bare prefix (lens 4, S4); and ``OUTDIR`` is created
 #: before the first log line (S5). Each driver pins ``src/`` to its run's commit, so the rules reach
-#: a run only once its driver is re-pinned: the location packs queued on 2026-09-24 run ``89e3eec``'s
-#: copies, without the first, under that day's clean-tree read (S3). ``study2_tier_b_rederive.pbs``
-#: joined on 2026-10-29: it is two records' reproduce path (chunk 4b, lens 2, C1), and it was
-#: written with its guards in a helper function this gate could not read (lens 3, X1).
+#: a run only once its driver is re-pinned (S3). The second study's drivers that run again are in
+#: the private test file with their jobs (2026-12-06).
 _RUNS_AGAIN = frozenset(
     {
-        "location_calibration_structure.pbs",
-        "location_calibration_v4_rho65_transfer.pbs",
         "study1_burst_power.pbs",
         "study1_genuineness_validation.pbs",
         # The pre-R pilots of §6.8.6's period arm and §6.8.7's period reading (the owner's decision
@@ -253,7 +251,6 @@ _RUNS_AGAIN = frozenset(
         "study1_phase4_recall_run.pbs",
         "study1_phase4_scan_run.pbs",
         "study1_xor_verdict.pbs",
-        "study2_tier_b_rederive.pbs",
     }
 )
 
