@@ -5871,7 +5871,18 @@ commitments:
       - tests/controls/test_period_gate.py
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
+      - src/gcpsig/supervised/phase3/period.py
     note: >
+      2026-12-06 (the owner's decision, unused-code census, option (a)): period_rule.kept_positions
+      is the registered REFERENCE for §5.3's position rule, and no production path calls it. The
+      production site is the rule written inline in phase3.period.prepare_period_blocks (the
+      `keep` mask over every schedule's tile, through _passes and _cells), listed under wired_into
+      for that reason; period_battery.PeriodAccumulator holds a third copy. The inline site is
+      tied to the reference on built cells by tests/supervised/phase3/test_period.py
+      (test_phase_3s_kept_positions_are_the_registered_references: a ten-tile event and a
+      two-window one, faults in the event's own tiles, in single shadows and in the last shadow,
+      at tau_s 3 and 10), so a change to either that the other does not share fails there; no
+      production byte changed.
       BUILT 2026-11-25; Test C's period reading wired 2026-11-26 (step 3), its permutations run in
       the record's blocks under the contrast arm "period"; the gate on the carrying half wired the
       same day (phase3.gate.period_gate_on_archive, run when the period rule carries). Step 1: the rule's core (period_rule), which reads no archive file; its

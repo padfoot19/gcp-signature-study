@@ -581,3 +581,154 @@ def test_an_arms_test_c_contrast_is_grouped_by_event_as_the_headlines_is(
     )
     assert is_period_contrast("period") and is_period_contrast(name)
     assert not is_period_contrast("error_list") and not is_period_contrast("primary")
+
+
+# --- The inline kept-position rule against the registered reference (owner, 2026-12-06) --------
+#
+# ``prepare_period_blocks`` writes §5.3's position rule inline; ``period_rule.kept_positions`` is
+# the registered reference, which no production path calls. These tests tie the two together on
+# built cells, so a change to either that the other does not share fails here.
+
+#: A Wednesday: the long event's day. The archive holds only Wednesdays, 07:00 to 12:00.
+LONG_DAY = date(2007, 3, 14)
+LONG_FIRST, LONG_LAST = LONG_DAY - timedelta(weeks=6), LONG_DAY + timedelta(weeks=6)
+#: Week +1 (21 March) is not held, so both events' shadows are weeks −1, −2, +2, −3 and +3.
+LONG_WEEKS = (-1, -2, 2, -3, 3)
+LONG_HOURS = (7 * 3600, 12 * 3600)
+#: The faults, by (week, first second of the day, last second + 1, kind). The long event's
+#: position i is its tile at 08:00 + 15 i minutes; schedule j is the event at 0, then LONG_WEEKS
+#: in order. Every failing tile but the every-tenth one keeps complete sub-paths at both τ_s, so
+#: a miswritten rule that kept it would still build its feature and be caught by the comparison,
+#: not by the feature builder's own refusal.
+LONG_FAULTS = (
+    (0, 8 * 3600 + 900, 8 * 3600 + 1800, "sparse"),  # long position 1, the event's own tile
+    (-2, 8 * 3600 + 2700, 9 * 3600, "sparse"),  # long position 3, one shadow's (j = 2)
+    (3, 9 * 3600 + 1350, 9 * 3600 + 1800, "absent"),  # long position 5's last half, j = 5
+    (0, 9 * 3600 + 1800, 9 * 3600 + 2700, "every_tenth"),  # long position 6, at τ_s = 10 only
+    (-1, 10 * 3600 + 900, 10 * 3600 + 1800, "sparse"),  # long position 9, the last, j = 1
+    (2, 11 * 3600, 11 * 3600 + 900, "sparse"),  # the two-window event's position 0, j = 3
+    (-3, 11 * 3600 + 2700, 12 * 3600, "absent"),  # its position 2's last third, j = 4
+)
+LONG_EVENTS = (
+    # Ten tiles, 08:00 to 10:30.
+    _event(11, [(datetime(2007, 3, 14, 8, tzinfo=UTC), 9_000)]),
+    # Two windows: one tile at 11:00, two at 11:20 and 11:35.
+    _event(
+        12,
+        [
+            (datetime(2007, 3, 14, 11, tzinfo=UTC), 900),
+            (datetime(2007, 3, 14, 11, 20, tzinfo=UTC), 1_800),
+        ],
+    ),
+)
+#: By hand from LONG_FAULTS: a 50%-valid tile is half null, a tile with its last half or third
+#: absent at least that null, each over §4.2's 30% bar; the every-tenth tile is 10% null with every
+#: disjoint 10-second sub-path broken and its 3-second ones not.
+LONG_KEPT_BY_HAND = {
+    3: ([1, 0, 1, 0, 1, 0, 1, 1, 1, 0], [0, 1, 0]),
+    10: ([1, 0, 1, 0, 1, 0, 0, 1, 1, 0], [0, 1, 0]),
+}
+
+
+@pytest.fixture(scope="module")
+def long_setting(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    d = tmp_path_factory.mktemp("long_archive")
+    rng = np.random.default_rng(11)
+    writer = pq.ParquetWriter(d / "2007.parquet", PARQUET_SCHEMA)
+    lo, hi = LONG_HOURS
+    for week in range(-6, 7):
+        if week == 1:
+            continue
+        day = LONG_DAY + timedelta(weeks=week)
+        valid = rng.random((hi - lo, 3)) < 0.98
+        for fault_week, first, stop, kind in LONG_FAULTS:
+            if fault_week != week:
+                continue
+            span = slice(first - lo, stop - lo)
+            if kind == "sparse":
+                valid[span] = rng.random((stop - first, 3)) < 0.5
+            elif kind == "absent":
+                valid[span] = False
+            else:
+                valid[span][np.arange(first, stop) % 10 == 0] = False
+        t, e = np.nonzero(valid)
+        seconds = pd.date_range(
+            pd.Timestamp(day, tz="UTC") + pd.Timedelta(seconds=lo), periods=hi - lo, freq="s"
+        )
+        writer.write_table(
+            pa.table(
+                {
+                    "timestamp": pa.array(seconds[t]),
+                    "egg_id": np.asarray((1, 2, 3), dtype=np.int32)[e],
+                    "trial_sum": rng.binomial(200, 0.5, size=t.size).astype(np.float32),
+                    "out_of_bound": np.zeros(t.size, dtype=bool),
+                    "rotten": np.zeros(t.size, dtype=bool),
+                },
+                schema=PARQUET_SCHEMA,
+            )
+        )
+    writer.close()
+    registry = EventRegistry(events=LONG_EVENTS)
+    return {"dir": d, "registry": registry, "index": build_archive_index(d, LONG_FIRST, LONG_LAST)}
+
+
+def _block_cells(setting: dict[str, Any], event_id: int) -> tuple[tuple[int, ...], list[Any]]:
+    """Each schedule's tile cells, the schedule and shadows derived from the registry, not the
+    blocks under test: ``cells[j][i]`` is schedule j's tile i, the event's at j = 0."""
+    registry, index = setting["registry"], setting["index"]
+    event = next(e for e in registry.events if e.id == event_id)
+    starts = pr.schedule_tile_starts(event.windows)
+    weeks = pr.shadow_weeks(starts, occupancy=registered_occupancy(registry), held_days=index.days)
+    assert weeks is not None
+    schedules = [starts, *(pr.moved(starts, k) for k in weeks)]
+    return weeks, [[index.window(t, pr.TILE_SECONDS) for t in s] for s in schedules]
+
+
+@pytest.mark.parametrize("tau", sorted(LONG_KEPT_BY_HAND))
+def test_phase_3s_kept_positions_are_the_registered_references(
+    long_setting: dict[str, Any], tau: int
+) -> None:
+    """Oracles: :func:`period_rule.kept_positions` on the blocks' cells read from the index, and
+    the mask worked by hand from the faults placed in the archive.
+
+    A rule that dropped §5.1's half would keep the every-tenth tile at τ_s = 10, whose feature
+    cannot be built, so ``prepare_period_blocks`` refuses before the comparison runs: that mutant
+    is caught by the refusal, the others by the comparison.
+    """
+    blocks = pp.prepare_period_blocks(
+        long_setting["dir"],
+        long_setting["registry"],
+        [11, 12],
+        index=long_setting["index"],
+        first_day=LONG_FIRST,
+        last_day=LONG_LAST,
+        tau=tau,
+    )
+    assert blocks.event_ids == (11, 12) and blocks.left == {}
+    for b, event_id in enumerate(blocks.event_ids):
+        weeks, cells = _block_cells(long_setting, event_id)
+        assert weeks == blocks.weeks[b] == LONG_WEEKS
+        reference = pr.kept_positions(cells, tau=tau)
+        np.testing.assert_array_equal(blocks.kept[b], reference)
+        np.testing.assert_array_equal(reference, np.asarray(LONG_KEPT_BY_HAND[tau][b], dtype=bool))
+        assert blocks.sums.n_tiles[b] == int(reference.sum())
+
+
+def test_the_long_fixture_tells_the_position_rules_mutants_apart(
+    long_setting: dict[str, Any],
+) -> None:
+    """The fixture is not saturated: each plausible miswriting of the rule gives a different mask
+    on the long event's cells, so the test above can tell it from the rule. Keep it that way."""
+    from gcpsig.eventset.admission import exceeds_null_bar
+
+    _, cells = _block_cells(long_setting, 11)
+    for tau in LONG_KEPT_BY_HAND:
+        right = pr.kept_positions(cells, tau=tau)
+        passes = np.asarray([[pr.tile_passes(c, tau=tau) for c in s] for s in cells])
+        assert not np.array_equal(passes.any(axis=0), right)  # any schedule, not every one
+        assert not np.array_equal(passes[0], right)  # the event's tiles alone
+        assert not np.array_equal(passes[1:].all(axis=0), right)  # the shadows alone
+        assert not np.array_equal(passes[:-1].all(axis=0), right)  # the last shadow dropped
+    bar_only = np.asarray([[not exceeds_null_bar(c) for c in s] for s in cells]).all(axis=0)
+    assert not np.array_equal(bar_only, pr.kept_positions(cells, tau=10))  # §5.1's half dropped
+    assert not np.array_equal(pr.kept_positions(cells, tau=3), pr.kept_positions(cells, tau=10))
