@@ -1,0 +1,101 @@
+#!/bin/bash
+# ===========================================================================
+# §9.5's sizing on the sum engine at the sizing's own geometry (NUS Vanda, free queue): a dated
+# measurement prepared 2026-12-07, NOT RUN; it extends docs/optimization_ledger.md row 26 and goes
+# in docs/phase6_diagnostics.md when read.
+#
+# WHY: the owner decided on 2026-12-06 (design notes, ninth entry, Q12) that §9.5's sizing in the
+#   real run scores the headline's pooled Test A on the era check's sum engine, the change built
+#   and its evidence extended before the real run relies on it. Row 26's evidence at 468 + 4,680 is
+#   20 replicates (Part B of the 2026-12-06 measurement), every p unchanged, on placements of its
+#   own. This reads 100 replicates at exactly the sizing's geometry.
+# WHAT: scripts/study1_era_engine_bench.py's part C (`sizing`; its docstring states the plan, the
+#   match, the archive, c and the comparisons). First the §9.5 driver writes a stand-in plan
+#   (scripts/study1_e_calibration.py plan --synthetic-stand-in) on the pinned registry snapshot and
+#   the egg-host snapshot under the draft mapping, the pilot's inputs; part C reads only its
+#   events, coverage and span (its c, 0.5 here, is not read: part C cycles c over the locked grid).
+#   Then each replicate: the size step's match on the coverage index, §9.5's archive at the
+#   sizing's trial key and a magnitude on the bisection's path, and the pooled Test A at 468 events
+#   and their baselines, B = 10,000, three ways on the same features and seed: the sizing's entry
+#   on the sum engine (the real run's path), the engine with its band counted, and production's
+#   run_test_a_on_features (the pilot's path). Then sizing-summary.
+# SEED: 2026120634 (SIZING_SEED in the bench), fixed in code before any replicate; not RNG_SEED.
+# COST: per replicate, from docs/phase6_diagnostics.md 2026-12-06 (second entry) and
+#   docs/phase3_diagnostics.md 2026-12-06: production's Test A at 468 + 4,680 is 6,646 s, the match
+#   468 x 1.38 s = 646 s, the features 88 s twice (the entry and the comparison), the sum engine
+#   about 10 s three times: about 7,500 s, 2.1 core-h. 100 replicates: about 210 core-h, on
+#   auto_free at no charge.
+# SMOKE (2026-12-07, the workstation, B patched to 99, so not a measurement): the plan step on the
+#   pinned registry and the egg-host snapshot took 2.3 min, and one part C replicate ran end to end
+#   at 468 events and 4,660 baselines, the three p equal. Under a load of about 15 it took 2,369 s
+#   to match and 278 s for each feature build, at a peak of 0.65 GB. If Vanda's match on the whole
+#   main set is slower than the 1.38 s a window assumed above, the walltime below absorbs up to
+#   about three times the estimate.
+# MEMORY: production held at most 1.03 GiB a process at 468 + 4,680 (the jobs of 2026-12-06), and
+#   the plan's coverage index is about 0.3 GB (the pilot's job file), built once before the fork and
+#   counted here as if each worker held its own: about 1.4 GB x 28 workers, 39 GB; 60 GB asked
+#   (+50%).
+# WALLTIME: 100 replicates over 28 workers is 4 rounds of about 2.1 h, about 8.5 h, after the plan
+#   step (minutes). Submitted at 28 h, about 3.3 times: not a flat 24 h (2026-11-30). The run is
+#   resumable: a replicate recorded is skipped on resubmission, and the plan is written once.
+# ENVIRONMENT: numpy's default dispatch and one BLAS thread a process, as the era check's jobs run.
+#
+# SUBMIT (not submitted; the free queue's two running jobs a user are shared with the §9.5 pilot,
+#   and the owner decides when this runs): ship the commit with
+#   scripts/hpc/gate/vanda_gate.sh --keep-tree <commit> -- tests/controls/runners/test_e_calibration.py
+#   whose run directory on Vanda holds tree/; VENV is the gate clone's .venv.
+#   T=<run dir>/tree; OUT=/scratch/e1353371/s1_sizing_engine/<date>; mkdir -p "$OUT/inputs"
+#   IN=/scratch/e1353371/s1_e_calibration_pilot_inputs     (read only: copied, never written)
+#   cp "$IN/pred_formal_2026-09-26.html" "$IN/markers.xml" "$OUT/inputs/"
+#   qsub -v REPO=$T,VENV=$HOME/gcpsig-gates/.venv,OUTDIR=$OUT,REGISTRY=$OUT/inputs/pred_formal_2026-09-26.html,SNAPSHOT=$OUT/inputs/markers.xml \
+#     -o "$OUT/job.log" $T/scripts/hpc/bench/study1_sizing_engine_vanda.pbs
+#   Read: $OUT/sizing_summary.json (exit 1 if any p differs or a replicate is missing),
+#   $OUT/sizing_units/*.json, $OUT/time.txt, $OUT/node.txt, $OUT/run.log.
+# ===========================================================================
+#PBS -q auto_free
+#PBS -l select=1:ncpus=28:mem=60gb
+#PBS -l walltime=28:00:00
+#PBS -j oe
+#PBS -N s1sizeng
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${VENV:?VENV not set}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${REGISTRY:?REGISTRY not set (the pinned registry snapshot)}"
+: "${SNAPSHOT:?SNAPSHOT not set (the egg-host snapshot of 2026-11-20)}"
+module load git/2.45.1-GCCcore-13.3.0
+command -v git > /dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export PYTHONPATH="$REPO/src" PYTHONDONTWRITEBYTECODE=1
+WORKERS="${NCPUS:-28}"
+cd "$REPO"
+{
+  hostname
+  echo "job ${PBS_JOBID:-?} queue ${PBS_QUEUE:-?} workers $WORKERS"
+  git rev-parse HEAD
+  git status --porcelain
+  "$VENV/bin/python" -c "import gcpsig; print(gcpsig.__file__)"
+  sha256sum "$REGISTRY" "$SNAPSHOT"
+  date -Is
+} > "$OUTDIR/node.txt" 2>&1
+"$VENV/bin/python" -c "import gcpsig, sys; sys.exit(not gcpsig.__file__.startswith('$REPO/src/'))" ||
+  { echo "FATAL: gcpsig is not imported from $REPO/src"; exit 3; }
+PLAN_DIR="$OUTDIR/plan"
+if [ ! -f "$PLAN_DIR/plan.json" ]; then
+  mkdir -p "$PLAN_DIR"
+  "$VENV/bin/python" scripts/study1_e_calibration.py plan --synthetic-stand-in \
+    --registry "$REGISTRY" --snapshot "$SNAPSHOT" --c-phi 0.5 --out "$PLAN_DIR" \
+    > "$OUTDIR/plan.log" 2>&1
+fi
+rc=0
+/usr/bin/time -v -o "$OUTDIR/time.txt" "$VENV/bin/python" scripts/study1_era_engine_bench.py \
+  sizing --workers "$WORKERS" --plan "$PLAN_DIR/plan.json" --out "$OUTDIR" \
+  > "$OUTDIR/run.log" 2>&1 || rc=$?
+echo "sizing rc=$rc" >> "$OUTDIR/node.txt"
+if [ "$rc" -eq 0 ]; then
+  "$VENV/bin/python" scripts/study1_era_engine_bench.py sizing-summary --out "$OUTDIR" \
+    > "$OUTDIR/summary.log" 2>&1 || rc=$?
+  echo "summary rc=$rc" >> "$OUTDIR/node.txt"
+fi
+date -Is >> "$OUTDIR/node.txt"
+exit "$rc"

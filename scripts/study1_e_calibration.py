@@ -516,8 +516,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
     _write_once(out / PLAN_FILE, doc, commit)
     shown = {n: cuts[str(n)]["event_counts"] for n in shape["epochs"]}
     print(
-        f"planned {kind}: {len(planned)} events, seed {seed}, c = {shape['c_phi']}, sizing on "
-        f"{doc['sizing_engine']}'s engine; cuts {shown}"
+        f"planned {kind}: {len(planned)} events, seed {seed}, c = {shape['c_phi']}, sizing on the "
+        f"{doc['sizing_engine']} engine; cuts {shown}"
     )
     return 0
 

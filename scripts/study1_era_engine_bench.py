@@ -52,6 +52,37 @@ differs between engines.
 
 Run single-threaded (one BLAS thread), as the era check's jobs run:
 ``scripts/hpc/bench/study1_era_engine_vanda.pbs``.
+
+**Part C, the sizing's own geometry** (:func:`part_c`; prepared 2026-12-07, a dated measurement of
+its own, not yet run). The owner decided on 2026-12-06 that §9.5's sizing in the real run scores
+the headline's pooled Test A on the sum engine (Q12, ``docs/preregistration_design_notes.md``
+2026-12-06, ninth entry), the change built and its evidence extended before the real run relies on
+it. Part B's evidence at 468 + 4,680 is 20 replicates, every p unchanged, on its own placements
+(events uniform over the span, baselines anywhere in it). Part C reads :data:`SIZING_REPLICATES`
+replicates at exactly the sizing's geometry, as ``scripts/study1_e_calibration.py``'s ``size``
+reads it:
+
+- **the plan** is that driver's own, written by its ``plan --synthetic-stand-in`` step on the
+  pinned registry snapshot and the egg-host snapshot under the draft mapping (the pilot's inputs;
+  the real run's locked egg-host file does not exist yet): the 468 parsed main-set events at their
+  registered windows, §9.4's thinned rosters and the coverage index. :func:`_init_sizing` refuses
+  a plan that is not §9.5's, not of the whole main set, or not on the pinned registry;
+- **the match** is the size step's own (``study1_e_calibration.sizing_match``): every event against
+  its §4.5 baselines on the coverage index, on the replicate's sizing match stream;
+- **the trials** are §9.5's archive at the replicate's sizing trial key and a magnitude on the
+  bisection's path (:data:`SIZING_MAGNITUDES`);
+- **c** cycles over the locked grid (:data:`SIZING_C`), the values §9.1 can select and so the ones
+  the sizing can read at; B = 10,000 and the replicate's sizing permutation seed.
+
+Each replicate's p is read three ways on the same features and seed: by the sizing's own entry on
+the sum engine (``e_calibration.sizing_p(engine="sum")``, the real run's path), by the engine
+directly (its guard band counted), and by production's Test A (``run_test_a_on_features``, the
+pilot's path); and each draw is compared as in Part B, with the sum form's band at zero beside.
+Seed :data:`SIZING_SEED`, its own, on the sizing's streams (9_503 to 9_505) under it. Output: one
+JSON per replicate under ``OUT/sizing_units``; ``sizing-summary`` writes
+``OUT/sizing_summary.json`` and exits 1 if any p differs between the three, an observed statistic
+differs, a comparison with it flips, a replicate is missing, or the replicates read two plans.
+Job: ``scripts/hpc/bench/study1_sizing_engine_vanda.pbs``.
 """
 
 from __future__ import annotations
@@ -75,16 +106,22 @@ from typing import Any, Final
 import numpy as np
 import numpy.typing as npt
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import study1_e_calibration as drv
+
 import gcpsig.mmd.permutation as pm
+from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
 from gcpsig.config import MAIN_SET
 from gcpsig.controls import era_freeze as ef
 from gcpsig.controls.runners import e_calibration as ec
 from gcpsig.controls.runners import era_check as era
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.eventset.plan import PlannedWindow
+from gcpsig.mmd.permutation import PermutationResult
 from gcpsig.paths.features import N_CHANNELS, SUBPATH_TAU_HEADLINE, phi_weight
-from gcpsig.paths.signature import HEADLINE_DEPTH
-from gcpsig.supervised.test_a import run_test_a_on_features
+from gcpsig.paths.signature import HEADLINE_DEPTH, LOCKED_PHI_C_GRID
+from gcpsig.supervised.test_a import TestAResult, run_test_a_on_features
 
 #: The measurement's own seed, fixed before any replicate.
 MEASUREMENT_SEED: Final[int] = 2026120622
@@ -118,6 +155,13 @@ EGGS: Final[tuple[int, ...]] = tuple(range(3001, 3066))
 FIRST_EGGS: Final[int] = 28
 GAP_DAYS: Final[int] = 600
 PLANTED: Final[float] = 1.0
+#: Part C: its own seed, fixed before any replicate (neither ``RNG_SEED`` nor Parts A and B's), the
+#: replicate count, c over §9.1's locked grid, and the magnitudes, the bisection's first reads in
+#: [0, a_max = 4]. Replicate r reads ``SIZING_C[r % 6]`` and ``SIZING_MAGNITUDES[r % 5]``.
+SIZING_SEED: Final[int] = 2026120634
+SIZING_REPLICATES: Final[int] = 100
+SIZING_C: Final[tuple[float, ...]] = tuple(LOCKED_PHI_C_GRID)
+SIZING_MAGNITUDES: Final[tuple[float, ...]] = (4.0, 2.0, 1.0, 3.0, 0.5)
 
 SPAN_FIRST = datetime(MAIN_SET[0].year, MAIN_SET[0].month, MAIN_SET[0].day, tzinfo=UTC)
 SPAN_END = datetime(MAIN_SET[1].year, MAIN_SET[1].month, MAIN_SET[1].day, tzinfo=UTC) + timedelta(
@@ -460,6 +504,40 @@ def part_b(geometry: int, replicate: int) -> dict[str, Any]:
         exploratory_reason=REASON,
     )
     production_s = time.perf_counter() - t0
+    return {
+        "part": "B",
+        "geometry": geometry,
+        "replicate": replicate,
+        "n_events": n,
+        "n_baselines": len(y_w),
+        "archive": archive,
+        "c_phi": c,
+        "p_production": prod.p_value,
+        "p_new": p_new,
+        "p_engine_guarded": guarded.p_value,
+        "p_sum_form_unguarded": sums.p_value,
+        "draws_handed_back": handed_back,
+        "draws_handed_back_unguarded": len(calls_zero) - 1,
+        **_draws(x_w, y_w, seed, prod, guarded, sums),
+        "new_s": new_s,
+        "production_s": production_s,
+    }
+
+
+def _draws(
+    x_w: npt.NDArray[np.float64],
+    y_w: npt.NDArray[np.float64],
+    seed: int,
+    prod: TestAResult,
+    guarded: PermutationResult,
+    sums: PermutationResult,
+) -> dict[str, Any]:
+    """Each draw of the sum form (band at zero) and the guarded engine against production's.
+
+    Parts B and C read the same quantities: the observed statistic each way, the comparisons with
+    it that flip, the largest difference in a draw in ULPs, relative, and against the band and its
+    scale S, the redraws of the observed labelling and the ties, and the nearest distinct draw.
+    """
     scale, redraw = _draw_scales(x_w, y_w, seed)
     d = len(x_w[0])
     band = pm.SUM_ENGINE_GUARD * pm._UNIT_ROUNDOFF * (d + 2 * (len(x_w) + len(y_w)) + 64) * scale
@@ -475,20 +553,7 @@ def part_b(geometry: int, replicate: int) -> dict[str, Any]:
     tied = gap == 0.0
     distinct = ~redraw
     return {
-        "part": "B",
-        "geometry": geometry,
-        "replicate": replicate,
-        "n_events": n,
-        "n_baselines": len(y_w),
-        "archive": archive,
-        "c_phi": c,
-        "p_production": prod.p_value,
-        "p_new": p_new,
-        "p_engine_guarded": guarded.p_value,
-        "p_sum_form_unguarded": sums.p_value,
         "observed_equal": bool(guarded.observed == prod.mmd_squared == sums.observed),
-        "draws_handed_back": handed_back,
-        "draws_handed_back_unguarded": len(calls_zero) - 1,
         "flips_sum_form": int(np.sum((sd_ >= obs) != (pd_ >= obs))),
         "flips_guarded": int(np.sum((gd_ >= obs) != (pd_ >= obs))),
         "max_abs_delta": float(delta.max()),
@@ -508,10 +573,231 @@ def part_b(geometry: int, replicate: int) -> dict[str, Any]:
         if distinct.any()
         else math.inf,
         "stat_spread": float(pd_.std()),
-        "new_s": new_s,
-        "production_s": production_s,
         "observed": obs,
     }
+
+
+# ------------------------------------------------------------------------------------- part C
+
+_S: dict[str, Any] = {}
+
+
+def _init_sizing(plan_path: str) -> None:
+    """Read the §9.5 plan and build its registry, events and coverage index (once a process).
+
+    Through the driver's own readers, as its ``size`` step builds them. Refused unless the plan is
+    §9.5's, of the whole main set, on the pinned registry snapshot (468 parsed events there).
+    """
+    if _S:
+        return
+    path = Path(plan_path)
+    if path.name != drv.PLAN_FILE:
+        raise SystemExit(f"FATAL: {path} is not a plan file ({drv.PLAN_FILE})")
+    plan = drv._plan(path.parent)  # refused unless it is §9.5's
+    if drv._span(plan) != MAIN_SET or plan["registry_sha256"] != REGISTRY_SNAPSHOT_SHA256:
+        raise SystemExit("FATAL: part C reads a plan of the whole main set on the pinned registry")
+    registry, planned = drv._registry(plan)  # its sha256 checked against the plan's
+    _S.update(
+        plan=plan,
+        plan_sha256=drv._sha256(path),
+        registry=registry,
+        planned=planned,
+        index=drv._index(plan),
+    )
+
+
+def part_c(replicate: int) -> dict[str, Any]:
+    """One sizing replicate at the sizing's own geometry: its p three ways, and each draw."""
+    plan, planned, index = _S["plan"], _S["planned"], _S["index"]
+    c = SIZING_C[replicate % len(SIZING_C)]
+    magnitude = SIZING_MAGNITUDES[replicate % len(SIZING_MAGNITUDES)]
+    t0 = time.perf_counter()
+    matched = drv.sizing_match(
+        plan,
+        registry=_S["registry"],
+        planned=planned,
+        index=index,
+        seed=SIZING_SEED,
+        replicate=replicate,
+    )
+    matching_s = time.perf_counter() - t0
+    record = ec.sizing_record(replicate, planned, matched)
+    archive = ec.TrialArchive(
+        index, ec.sizing_trial_key(SIZING_SEED, replicate), magnitude=magnitude
+    )
+    seed = ec.sizing_test_a_seed(SIZING_SEED, replicate)
+    # The real run's path: the sizing's own entry on the sum engine.
+    p_entry, pieces = ec.sizing_p(
+        record,
+        source=archive.window,
+        c_phi=c,
+        n_permutations=B,
+        seed=seed,
+        engine=ec.SIZING_ENGINE_SUM,
+    )
+    rep = ef.epoch_replicate(None, record, window_of=archive.window)
+    x_w = phi_weight(rep.event_features, c=c, n_channels=N_CHANNELS, depth=HEADLINE_DEPTH)
+    y_w = phi_weight(rep.baseline_features, c=c, n_channels=N_CHANNELS, depth=HEADLINE_DEPTH)
+    with _band(pm.SUM_ENGINE_GUARD) as calls:
+        guarded = pm.linear_sum_permutation_test(x_w, y_w, B, seed=seed)
+    with _band(0.0) as calls_zero:
+        sums = pm.linear_sum_permutation_test(x_w, y_w, B, seed=seed)
+    # The pilot's path: production's Test A on the same features and seed.
+    t0 = time.perf_counter()
+    prod = run_test_a_on_features(
+        rep.event_features,
+        rep.baseline_features,
+        depth=HEADLINE_DEPTH,
+        T_seconds=T,
+        c_phi=c,
+        kernel="linear",
+        B=B,
+        seed=seed,
+    )
+    production_s = time.perf_counter() - t0
+    return {
+        "part": "C",
+        "replicate": replicate,
+        "plan_sha256": _S["plan_sha256"],
+        "n_events": len(x_w),
+        "n_baselines": len(y_w),
+        "c_phi": c,
+        "magnitude": magnitude,
+        "p_entry": p_entry,
+        "p_engine_guarded": guarded.p_value,
+        "p_production": prod.p_value,
+        "p_sum_form_unguarded": sums.p_value,
+        "draws_handed_back": len(calls) - 1,  # the observed statistic is one call
+        "draws_handed_back_unguarded": len(calls_zero) - 1,
+        **_draws(x_w, y_w, seed, prod, guarded, sums),
+        "matching_s": matching_s,
+        "features_s": pieces["features"]["wall_s"],
+        "entry_test_a_s": pieces["test_a"]["wall_s"],
+        "production_s": production_s,
+    }
+
+
+def _sizing_name(replicate: int) -> str:
+    return f"C_{replicate:03d}.json"
+
+
+def _run_sizing_unit(job: tuple[int, str, str]) -> str:
+    replicate, plan_path, out = job
+    _init_sizing(plan_path)
+    started = time.perf_counter()
+    doc = part_c(replicate)
+    doc.update(seed=SIZING_SEED, wall_s=time.perf_counter() - started, peak_gb=_peak_gb())
+    path = Path(out) / "sizing_units" / _sizing_name(replicate)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(doc, sort_keys=True), encoding="utf-8")
+    tmp.rename(path)
+    return path.name
+
+
+def cmd_sizing(args: argparse.Namespace) -> int:
+    """Run this task's part C replicates not yet recorded, on ``--workers`` forked processes."""
+    out = Path(args.out)
+    (out / "sizing_units").mkdir(parents=True, exist_ok=True)
+    mine = [r for r in range(SIZING_REPLICATES) if r % args.tasks == args.task]
+    todo = [r for r in mine if not (out / "sizing_units" / _sizing_name(r)).exists()]
+    print(f"part C task {args.task}/{args.tasks}: {len(mine)} replicates, {len(todo)} to run")
+    _init_sizing(args.plan)  # build once before the fork, shared copy-on-write
+    print(f"plan {_S['plan_sha256']}: {len(_S['planned'])} events", flush=True)
+    ctx = multiprocessing.get_context("fork")
+    with ctx.Pool(args.workers, maxtasksperchild=None) as pool:
+        for name in pool.imap_unordered(
+            _run_sizing_unit, [(r, args.plan, str(out)) for r in todo], chunksize=1
+        ):
+            print(f"{datetime.now(UTC).isoformat()} {name}", flush=True)
+    return 0
+
+
+def _median(values: Sequence[float]) -> float | None:
+    return float(np.median(values)) if values else None
+
+
+def cmd_sizing_summary(args: argparse.Namespace) -> int:
+    """Compose part C; exit 1 if a p differs, a comparison flips, or a replicate is missing."""
+    out = Path(args.out)
+    docs = [
+        json.loads(p.read_text(encoding="utf-8"))
+        for p in sorted((out / "sizing_units").glob("C_*.json"))
+    ]
+    failures: list[str] = []
+    differ = [d for d in docs if not (d["p_entry"] == d["p_engine_guarded"] == d["p_production"])]
+    if differ:
+        failures.append(f"{len(differ)} replicates' p differ between the entry, engine, production")
+    if not all(d["observed_equal"] for d in docs):
+        failures.append("an observed statistic differs between the engines")
+    if any(d["flips_guarded"] for d in docs):
+        failures.append("a comparison with the observed statistic flips on the guarded engine")
+    plans = sorted({d["plan_sha256"] for d in docs})
+    if len(plans) > 1:
+        failures.append(f"the replicates read {len(plans)} plans")
+    complete = sorted(d["replicate"] for d in docs) == list(range(SIZING_REPLICATES))
+
+    def group(key: str) -> dict[str, Any]:
+        out_: dict[str, Any] = {}
+        for value in sorted({d[key] for d in docs}):
+            rows = [d for d in docs if d[key] == value]
+            out_[str(value)] = {
+                "replicates": len(rows),
+                "p_differ": sum(d["p_entry"] != d["p_production"] for d in rows),
+                "p_differ_sum_form_unguarded": sum(
+                    d["p_sum_form_unguarded"] != d["p_production"] for d in rows
+                ),
+                "draws_handed_back": sum(d["draws_handed_back"] for d in rows),
+                "max_delta_over_scale": max(d["max_delta_over_scale"] for d in rows),
+            }
+        return out_
+
+    summary: dict[str, Any] = {
+        "seed": SIZING_SEED,
+        "replicates": len(docs),
+        "complete": complete,
+        "plans": plans,
+        "n_events": sorted({d["n_events"] for d in docs}),
+        "baselines": [
+            min((d["n_baselines"] for d in docs), default=None),
+            max((d["n_baselines"] for d in docs), default=None),
+        ],
+        "p_differ": len(differ),
+        "p_differ_sum_form_unguarded": sum(
+            d["p_sum_form_unguarded"] != d["p_production"] for d in docs
+        ),
+        "flips_guarded": sum(d["flips_guarded"] for d in docs),
+        "flips_sum_form": sum(d["flips_sum_form"] for d in docs),
+        "draws_handed_back": sum(d["draws_handed_back"] for d in docs),
+        "observed_equal": all(d["observed_equal"] for d in docs),
+        "max_ulps": max((d["max_ulps"] for d in docs), default=None),
+        "max_rel_delta": max((d["max_rel_delta"] for d in docs), default=None),
+        "max_delta_over_band": max((d["max_delta_over_band"] for d in docs), default=None),
+        "max_delta_over_scale": max((d["max_delta_over_scale"] for d in docs), default=None),
+        "redraws_of_observed": sum(d["redraws_of_observed"] for d in docs),
+        "distinct_tied_bitwise_in_production": sum(
+            d["distinct_tied_bitwise_in_production"] for d in docs
+        ),
+        "nearest_distinct_over_max_delta": min(
+            (d["nearest_distinct_over_max_delta"] for d in docs), default=None
+        ),
+        "nearest_distinct_over_band": min(
+            (d["nearest_distinct_over_band"] for d in docs), default=None
+        ),
+        "by_c": group("c_phi"),
+        "by_magnitude": group("magnitude"),
+        "median_s": {
+            k: _median([d[k] for d in docs])
+            for k in ("matching_s", "features_s", "entry_test_a_s", "production_s", "wall_s")
+        },
+        "peak_gb": max((d["peak_gb"] for d in docs), default=0.0),
+        "failures": failures,
+        "host": platform.node(),
+    }
+    (out / "sizing_summary.json").write_text(
+        json.dumps(summary, indent=1, sort_keys=True), encoding="utf-8"
+    )
+    print(json.dumps(summary, indent=1, sort_keys=True))
+    return 1 if failures or not complete else 0
 
 
 # ------------------------------------------------------------------------------------- driver
@@ -729,10 +1015,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     r.add_argument("--out", required=True)
     s = sub.add_parser("summary")
     s.add_argument("--out", required=True)
+    c = sub.add_parser("sizing", help="part C: the sizing's own geometry")
+    c.add_argument("--task", type=int, default=0)
+    c.add_argument("--tasks", type=int, default=1)
+    c.add_argument("--workers", type=int, default=1)
+    c.add_argument("--plan", required=True, help="study1_e_calibration.py's plan.json")
+    c.add_argument("--out", required=True)
+    cs = sub.add_parser("sizing-summary")
+    cs.add_argument("--out", required=True)
     args = p.parse_args(argv)
     handlers: dict[str, Callable[[argparse.Namespace], int]] = {
         "run": cmd_run,
         "summary": cmd_summary,
+        "sizing": cmd_sizing,
+        "sizing-summary": cmd_sizing_summary,
     }
     return handlers[args.cmd](args)
 
