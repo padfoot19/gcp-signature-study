@@ -8294,13 +8294,14 @@ commitments:
     study: 1
     source: >
       docs/pre_registration.md §7.7 (the paragraph "Estimability, the residual and the fraction")
-      and §6.9.2 (Reporting), as amended by docs/amendments.md 2026-12-06 (fifth entry)
+      and §6.9.2 (Reporting), as amended by docs/amendments.md 2026-12-06 (fifth entry; the
+      fraction's quantile, seventh entry)
     statement: >
       For an Outcome-9 attribution (§7.7 rule 2) the report states the residual at the
       least-exposed unit and the attributable fraction, each with a 95% interval, on §6.9.2's
       regression at its 100 km regressor over its contributing units: r = α̂ + β̂·x_min, its interval
       r ± t₀.₉₇₅(n − 2)·SE from the fit's HC3 covariance of (α̂, β̂); and f = β̂·(x̄ − x_min)/Δ̄ =
-      1 − r/Δ̄, its interval by the delta method, undefined where Δ̄ is zero. Every other attribution
+      1 − r/Δ̄, its interval by the delta method at the same quantile, undefined where Δ̄ is zero. Every other attribution
       reports them not estimable. A residual whose interval lies wholly on Δ̄'s side of zero is
       substantial, and the attribution is reported under §7.5 as "mechanism present but partial,
       residual signal remains"; any other residual is "no residual shown", never "mechanism
@@ -8343,13 +8344,15 @@ commitments:
       substantial residual to §7.5. Until then the report states neither, and this entry stays
       implemented_unwired. Oracles: a five-unit fit worked on paper; the amendment's HC3 matrix on
       the raw design in numpy; the delta method by finite differences; each reading through
-      battery_eval.evaluate_central. OPEN with the owner: the fraction's quantile, which the text
-      does not name (population_density._fraction_quantile returns z₀.₉₇₅; t₀.₉₇₅(n − 2) is the
-      other reading). No route depends on it. Measured (docs/alternatives_diagnostics.md
-      2026-12-06, on §6.9.2's 154 units): the residual's interval covers 0.950 to 0.953; a truly zero
-      residual reads substantial in at most 0.29% of Outcome-9 cases; a residual of half the effect
-      reads substantial in 0.80 to 0.88 of them; the two quantiles cover within 0.002 of each
-      other. Not measured: any n below 154, and shapes other than a line.
+      battery_eval.evaluate_central; the fraction's quantile against t₀.₉₇₅(n − 2) from a table at
+      n = 5 and 20. The fraction's quantile, which the fifth entry did not name, was DECIDED by the
+      owner the same day: t₀.₉₇₅(n − 2), the residual's and β's (amendment 2026-12-06, seventh entry).
+      The build had first used z₀.₉₇₅, flagged open. No route depends on it. Measured
+      (docs/alternatives_diagnostics.md 2026-12-06, on §6.9.2's 154 units): the residual's interval
+      covers 0.950 to 0.953; a truly zero residual reads substantial in at most 0.29% of Outcome-9
+      cases; a residual of half the effect reads substantial in 0.80 to 0.88 of them; the two
+      candidate quantiles cover within 0.002 of each other. Not measured: any n below 154, and
+      shapes other than a line.
 
   - id: s1-battery-day-of-week
     study: 1

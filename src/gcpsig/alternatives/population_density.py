@@ -470,9 +470,9 @@ def residual_fraction(x: F64, y: F64) -> ResidualFraction:
     delta method to first order, so its variance under V is Σ (wᵢ eᵢ / (1 − hᵢ))², a sum of squares
     with no cancelling terms. For r, wᵢ = 1/n − D(xᵢ − x̄)/Σ(x − x̄)², the weights of
     (1, x_min)·(α̂, β̂). For f, the delta method's gradient of β·D/(α + β·x̄) at (α̂, β̂),
-    (D/Δ̄²)·(−β̂, α̂), taken onto y: wᵢ = (D/Δ̄)·((xᵢ − x̄)/Σ(x − x̄)² − β̂/(n·Δ̄)). The residual's
-    interval is r ± t₀.₉₇₅(n − 2)·SE, as the slope's is; the fraction's is f ± q·SE
-    (:func:`_fraction_quantile`).
+    (D/Δ̄²)·(−β̂, α̂), taken onto y: wᵢ = (D/Δ̄)·((xᵢ − x̄)/Σ(x − x̄)² − β̂/(n·Δ̄)). Both intervals
+    are the estimate ± t₀.₉₇₅(n − 2)·SE, at the slope's own quantile: the residual's by the fifth
+    entry, the fraction's by the seventh, the owner's decision that it comes "at the same quantile".
 
     **The reading** is :func:`gcpsig.alternatives.attribution.residual_reading`'s: substantial,
     no residual shown, or opposite sign, by where the residual's interval lies against Δ̄.
@@ -488,7 +488,7 @@ def residual_fraction(x: F64, y: F64) -> ResidualFraction:
     ----------
     - ``docs/pre_registration.md`` §7.7, "Estimability, the residual and the fraction"; §6.9.2,
       Reporting.
-    - ``docs/amendments.md`` 2026-12-06, fifth entry.
+    - ``docs/amendments.md`` 2026-12-06, fifth entry; seventh entry (the fraction's quantile).
     - MacKinnon, J. G. & White, H. (1985), *Journal of Econometrics* 29(3), 305-325 (HC3).
     - ``docs/alternatives_diagnostics.md`` 2026-12-06: both intervals' coverage on §6.9.2's
       geometry, and the fraction's two candidate quantiles (``scripts/study1_residual_coverage.py``).
@@ -502,7 +502,9 @@ def residual_fraction(x: F64, y: F64) -> ResidualFraction:
     residual = delta_bar - fit.beta * reach
     weights = 1.0 / n - reach * fit.centred / fit.spread
     residual_se = math.sqrt(float(np.sum((weights * scaled) ** 2)))
-    half = float(student_t.ppf(1.0 - RESIDUAL_ALPHA / 2.0, n - 2)) * residual_se
+    # One quantile for both intervals, β's (amendment 2026-12-06, fifth and seventh entries).
+    quantile = float(student_t.ppf(1.0 - RESIDUAL_ALPHA / 2.0, n - 2))
+    half = quantile * residual_se
     interval = (residual - half, residual + half)
     fraction: float | None = None
     fraction_se: float | None = None
@@ -512,7 +514,7 @@ def residual_fraction(x: F64, y: F64) -> ResidualFraction:
         fraction = fit.beta * reach / delta_bar
         gradient = (reach / delta_bar) * (fit.centred / fit.spread - fit.beta / (n * delta_bar))
         fraction_se = math.sqrt(float(np.sum((gradient * scaled) ** 2)))
-        margin = _fraction_quantile(n) * fraction_se
+        margin = quantile * fraction_se
         fraction_interval = (fraction - margin, fraction + margin)
         undefined = None
     return ResidualFraction(
@@ -531,21 +533,6 @@ def residual_fraction(x: F64, y: F64) -> ResidualFraction:
         fraction_interval=fraction_interval,
         fraction_undefined=undefined,
     )
-
-
-def _fraction_quantile(n: int) -> float:
-    """Return the quantile the fraction's 95% interval scales its delta-method SE by.
-
-    OPEN, with the owner (2026-12-06): this returns the normal quantile z₀.₉₇₅ = 1.960, the delta
-    method's textbook interval. §7.7 names t₀.₉₇₅(n − 2) for the residual, "as β's does", and for
-    the fraction says only that its interval "comes by the delta method"; t₀.₉₇₅(n − 2) is the
-    other reading, 2.101 at §6.9.2's floor of 20 units, an interval 7% wider. The fraction decides
-    nothing, so no reading or route depends on the choice, but the reported interval does. The
-    record carries ``fraction_se``, from which either interval follows. On §6.9.2's 154 units the
-    two cover within 0.002 of each other (``docs/alternatives_diagnostics.md`` 2026-12-06).
-    """
-    del n
-    return float(student_t.ppf(1.0 - RESIDUAL_ALPHA / 2.0, np.inf))
 
 
 def residual_entry(result: PopulationDensityResult) -> dict[str, Any]:

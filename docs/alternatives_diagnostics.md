@@ -1321,7 +1321,9 @@ consistent.
 - **Small n.** At n = 20 HC3's finite-sample behaviour and the quantile fork both matter more.
   Nothing here is below n = 154.
 
-**What follows.** Nothing is changed. The fraction's quantile stays with the owner; this entry is
-the evidence that at the main set's geometry the choice does not move the fraction's coverage by
-more than 0.002.
+**What follows.** Nothing is changed by this measurement. It shows that at the main set's geometry
+the quantile choice does not move the fraction's coverage by more than 0.002. *Decided the same
+day, after the run:* the owner chose t₀.₉₇₅(n − 2), the residual's and β's quantile, for the
+fraction (amendment 2026-12-06, seventh entry). The build moved off z₀.₉₇₅. The figures above are
+unchanged: they were read from each replicate's SE under both quantiles.
 

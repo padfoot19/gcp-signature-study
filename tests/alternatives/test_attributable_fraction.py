@@ -16,6 +16,8 @@ Oracles, by part:
   fit is read. ``statsmodels`` is not installed in the project's environment, so it is not compared.
 - **The delta method**: the fraction's gradient by central finite differences of
   f(α, β) = β·D/(α + β·x̄), applied to the test's own covariance.
+- **The quantile**: t₀.₉₇₅(n − 2) for both intervals (amendment 2026-12-06, fifth and seventh
+  entries), checked against a printed table's value at the test's n.
 - **The readings**: §7.7's sentences, each through the battery's real entry point
   (:func:`gcpsig.alternatives.battery_eval.evaluate_central`) on per-egg mean squares built to a
   known line, the stratified tests' verdicts set by hand, each reading with a positive control.
@@ -41,7 +43,6 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 import pytest
-from scipy.stats import norm
 from scipy.stats import t as student_t
 
 import gcpsig.alternatives.battery_eval as be
@@ -189,7 +190,42 @@ class TestTheCovariance:
         assert got.fraction_se**2 == pytest.approx(float(gradient @ cov @ gradient), rel=1e-6)
         assert got.fraction_interval is not None
         margin = (got.fraction_interval[1] - got.fraction_interval[0]) / 2
-        assert margin == pytest.approx(float(norm.ppf(0.975)) * got.fraction_se, rel=1e-12)
+        quantile = float(student_t.ppf(0.975, x.size - 2))
+        assert margin == pytest.approx(quantile * got.fraction_se, rel=1e-12)
+
+
+#: t₀.₉₇₅ at 3 and 18 degrees of freedom, from a printed table of Student's t (to the ten digits
+#: such tables give), not from scipy: the five-unit paper fit's n − 2 and §6.9.2's floor of 20 units'.
+T_975 = {3: 3.1824463053, 18: 2.1009220402}
+
+
+class TestTheQuantile:
+    """Both intervals at t₀.₉₇₅(n − 2), β's quantile: the residual's by the fifth entry, the
+    fraction's by the seventh, the owner's decision that it comes "at the same quantile" (amendment
+    2026-12-06). The oracle is the tabled t at the test's n. The normal quantile, the delta method's
+    textbook one, is 1.960 against 3.182 and 2.101, so it fails both."""
+
+    def test_the_paper_fit_s_intervals_are_at_t_on_three_degrees(self) -> None:
+        got = pd_.residual_fraction(TestTheEstimates.X, TestTheEstimates.Y)
+        assert got.fraction is not None and got.fraction_se is not None
+        assert got.fraction_interval is not None
+        f_half = (got.fraction_interval[1] - got.fraction_interval[0]) / 2
+        r_half = (got.residual_interval[1] - got.residual_interval[0]) / 2
+        assert f_half / got.fraction_se == pytest.approx(T_975[3], rel=1e-10)
+        assert r_half / got.residual_se == pytest.approx(T_975[3], rel=1e-10)
+        # The paper's numbers: f = 8/15 ± 3.1824·√(169929/2480625).
+        half = T_975[3] * float(Fraction(169929, 2480625)) ** 0.5
+        assert got.fraction_interval == pytest.approx((8 / 15 - half, 8 / 15 + half), rel=1e-9)
+
+    def test_twenty_units_intervals_are_at_t_on_eighteen_degrees(self) -> None:
+        x, y = _scale_data(0, 20)
+        got = pd_.residual_fraction(x, y)
+        assert got.n == 20
+        assert got.fraction_se is not None and got.fraction_interval is not None
+        f_half = (got.fraction_interval[1] - got.fraction_interval[0]) / 2
+        r_half = (got.residual_interval[1] - got.residual_interval[0]) / 2
+        assert f_half / got.fraction_se == pytest.approx(T_975[18], rel=1e-10)
+        assert r_half / got.residual_se == pytest.approx(T_975[18], rel=1e-10)
 
 
 class TestTheRefusals:
