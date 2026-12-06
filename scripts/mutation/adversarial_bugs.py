@@ -147,12 +147,20 @@ BUGS: tuple[Bug, ...] = (
         edits=(
             (
                 "src/gcpsig/paths/window.py",
-                "        net = self.network_z_series()\n        cumsum = cumulative_sum(net)\n"
-                "        augmented = time_augment(cumsum, T=float(self.duration_seconds))",
+                "        return lift_to_path(self.network_z_series(), T=float(self.duration_seconds))",
+                "        from gcpsig.paths.transforms import lead_lag, time_augment\n\n"
                 "        net = self.network_z_series()\n"
-                "        augmented = time_augment(net, T=float(self.duration_seconds))",
+                "        return lead_lag(\n"
+                "            time_augment(np.concatenate(([0.0], net)), T=float(self.duration_seconds))\n"
+                "        )",
             ),
         ),
+        notes="Re-anchored 2026-12-07: since 7330123 (2026-08-24) network_path returns "
+        "transforms.lift_to_path, so the inline cumulative_sum this edit removed no longer "
+        "existed and the bug ran as a stale anchor. The edit is now lift_to_path's steps 3-5 "
+        "written out with the cumulative sum dropped and the origin restart kept, so the "
+        "increments themselves are time-augmented and lead-lagged and the path's shape, "
+        "(2T + 1, 4), is unchanged, as the rationale requires.",
     ),
     Bug(
         bug_id="A05",
@@ -560,12 +568,18 @@ def _run_suite(workers: int, timeout: int) -> tuple[int, str]:
 def score_run(code: int, n_failed: int) -> tuple[bool, bool]:
     """Return ``(ran, caught)`` for one suite run.
 
-    Caught means a test failed: exit 1 with a failure line. Missed means every test passed:
-    exit 0. Anything else — a usage or collection exit, the timeout, or exit 1 with no failure
-    line (an interpreter that never started pytest) — ran to no verdict. Any non-zero exit
-    used to count as caught (seams lens S8, 2026-09-23).
+    Caught means a test failed: a failure line under exit 1, or under exit 2, which is how
+    pytest-xdist ends a ``-x`` run at its first failure (``Interrupted: stopping after 1
+    failures``), so every catch at ``--workers`` 1 or more. Missed means every test passed:
+    exit 0. Anything else — a usage exit, a collection error (exit 2 under xdist, whose
+    ``ERROR <module>`` line :func:`_first_failure` does not count), the timeout, or exit 1 with
+    no failure line (an interpreter that never started pytest) — ran to no verdict. Any
+    non-zero exit used to count as caught (seams lens S8, 2026-09-23); from then until
+    2026-12-07 only exit 1 did, so a run at the default ``--workers 6`` could record no catch:
+    A04, re-anchored, failed two tests in the whole suite at ``--workers 3`` and was recorded
+    "NOT RUN (exit 2)".
     """
-    caught = code == 1 and n_failed >= 1
+    caught = code in (1, 2) and n_failed >= 1
     return caught or code == 0, caught
 
 

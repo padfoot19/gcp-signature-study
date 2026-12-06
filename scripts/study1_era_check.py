@@ -19,7 +19,8 @@ Steps
   to ``OUT/plan.json``. It reads no archive file. ``--synthetic-stand-in`` plans a dry run on a
   synthetic archive in production's format instead, which takes ``--epochs`` and may take
   ``--c-phi``, a narrower span (``--first``, ``--last``), and fewer replicates or permutations
-  with an ``--exploratory-reason``. Phase 3 refuses a dry run's verdict.
+  with an ``--exploratory-reason``. A dry run's verdict releases nothing: every reader refuses it
+  (below).
 - ``cut --out OUT``: every main-set day's header roster, read from the fetch (nine lines a file,
   no trial value), each file checked against the fetch manifest's sha256 first; the cut at E;
   each epoch's registered events. Writes ``rosters.json`` and ``cut.json`` once.
@@ -37,9 +38,26 @@ Steps
   features built and scored by Test A at B = 10,000. A real run refuses unless HEAD commits the
   freeze byte for byte as ``OUT/freeze.json``, every placement group is the one the freeze names
   by digest, and the archive is the one whose index the freeze read, by its parquet's sha256s.
-- ``compose --out OUT``: the verdict, written once to ``OUT/era_check.json`` and read back as
-  Phase 3 reads it (:func:`gcpsig.controls.era_freeze.era_verdict_failures`).
+- ``compose --out OUT``: the verdict, written once to ``OUT/era_check.json`` and read back as its
+  readers read it (:func:`gcpsig.controls.era_freeze.era_verdict_failures`); a real run's that
+  does not read back exits 1.
 - ``status --out OUT``: what is recorded.
+
+**Who reads the verdict.** Four real runs, each through ``--era-verdict`` and one admission
+(:func:`gcpsig.controls.era_freeze.admit_era_verdict`): Phase 3
+(``scripts/study1_phase3_run.py``), Phase 5 (``scripts/study1_phase5_run.py``; amendment
+2026-12-06, fourth entry), §7.8's supplementaries (``scripts/study1_supplementaries_run.py``) and
+§6.9's battery (``scripts/study1_battery_run.py``), the last two because they rebuild Phase 3's
+and Phase 5's §4.5 matches. Each refuses a dry run's verdict, as it refuses one that is missing,
+unregistered, on another freeze, composed at another commit, at another c or E, on another
+archive, or whose decision its own p-values do not give, exiting 3 before its first archive read.
+A dry run of any of the four takes no era verdict, and refuses one given (exit 1). Each real run
+records the decision it was released on (``era_check``), and the main-set composer
+(``scripts/study1_outcome.py``) cross-checks the records, not the verdict file: a real record that
+names no decision, Phase 3's and Phase 5's naming different ones
+(:func:`gcpsig.controls.era_freeze.era_record_failures`), or the supplementaries' or the battery's
+naming one that is not Phase 3's (:func:`gcpsig.supervised.main_set_outcome.era_tie_failures`) is
+refused.
 
 **The order.** Every step that reads an archive file (``cut``, ``place``, ``merge``, ``run``)
 reads the main set, which the Lock-in clause allows only after K: a real run refuses before its
@@ -686,7 +704,11 @@ def cmd_compose(args: argparse.Namespace) -> int:
         print("the verdict does not read back: " + "; ".join(failures), file=sys.stderr)
         return 1
     if plan["kind"] != REAL:
-        print("a dry run's verdict: Phase 3 refuses it (" + "; ".join(failures) + ")")
+        print(
+            "a dry run's verdict: Phases 3 and 5, the supplementaries and the battery refuse it ("
+            + "; ".join(failures)
+            + ")"
+        )
     print(
         f"wrote {path}: {'every epoch passes' if check.passed else 'FAILS in ' + str(check.failing_epochs)}"
         f"; the era-augmented match is {'ADOPTED' if check.adopt_era_augmented_match else 'not adopted'}"

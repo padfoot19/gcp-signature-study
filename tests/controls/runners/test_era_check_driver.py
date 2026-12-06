@@ -277,7 +277,7 @@ class TestADryRunEndToEnd:
         assert all(len(v["p_values"]) == 3 for v in result["check"]["epochs"])
         assert result["check"]["registered"] is False  # three replicates at B = 99
         assert set(result["audit"]) == {"e00", "e01"}
-        assert ef.era_verdict_failures(envelope, freeze)  # Phase 3 refuses a dry run's
+        assert ef.era_verdict_failures(envelope, freeze)  # every reader refuses a dry run's
 
     def test_the_freeze_is_the_same_whichever_tasks_draw_it(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

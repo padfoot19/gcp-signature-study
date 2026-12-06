@@ -28,9 +28,12 @@ Then, from the committed freeze, each replicate's features are built (:func:`epo
 and scored by Test A (:func:`gcpsig.controls.runners.era_check.epoch_replicate_p`), and the
 verdict is composed (:func:`gcpsig.controls.runners.era_check.era_check_verdict`). Phases 3 and 5
 read it (:func:`admit_era_verdict`) and apply the era-augmented match when it adopts it, in every
-§4.5 match each makes (amendment 2026-12-06, fourth entry); each record carries what it read, and
-the main-set composer refuses two records that read different verdicts or freezes
-(:func:`era_record_failures`).
+§4.5 match each makes (amendment 2026-12-06, fourth entry), and so do §7.8's supplementaries and
+§6.9's battery, which rebuild those matches; each refuses a dry run's verdict. Each record carries
+what it read, and the main-set composer refuses Phase 3's and Phase 5's records that read
+different verdicts or freezes (:func:`era_record_failures`), and the supplementaries' or the
+battery's that did not read Phase 3's
+(:func:`gcpsig.supervised.main_set_outcome.era_tie_failures`).
 
 **A registered event's epoch** is the epoch holding its headline T-window's first second
 (:data:`gcpsig.eventset.epochs.WINDOW_EPOCH_RULE`): the main set's planned T = 900 s windows
@@ -120,7 +123,10 @@ REAL, STAND_IN = "real", "synthetic_stand_in"
 
 
 class EraCheckHoldError(RuntimeError):
-    """A real Phase-3 or Phase-5 run without a valid era verdict: the run is held (§7.8-D2, §10)."""
+    """A real run making a §4.5 match without a valid era verdict: the run is held (§7.8-D2, §10).
+
+    Phase 3's, Phase 5's, the supplementaries' or the battery's (:func:`admit_era_verdict`).
+    """
 
 
 class PendingGroupsError(LookupError):
@@ -689,14 +695,16 @@ def audit_summary(shares_by_epoch: Mapping[str, Sequence[float]]) -> dict[str, A
     }
 
 
-# --------------------------------------------------------- the verdict, as Phases 3 and 5 read it
+# ------------------------------------------------------ the verdict, as its four readers read it
 
 
 @dataclass(frozen=True)
 class EraDecision:
-    """What a real Phase-3 or Phase-5 run takes from the era check.
+    """What a real run that makes or rebuilds a §4.5 match takes from the era check.
 
-    Whether to match within epochs, on which epochs, and what its record carries (``era_check``).
+    The run is Phase 3's, Phase 5's, the supplementaries' or the battery's
+    (:func:`admit_era_verdict`). Whether to match within epochs, on which epochs, and what its
+    record carries (``era_check``).
     """
 
     adopted: bool
@@ -760,15 +768,20 @@ def admit_era_verdict(
     c_phi: float,
     epoch_count: int,
 ) -> EraDecision:
-    """Hold a real Phase-3 or Phase-5 run until it has a valid era verdict; return what it decides.
+    """Hold a real run making a §4.5 match until it has a valid era verdict; return what it decides.
 
-    The verdict must be the registered check's (:func:`era_verdict_failures`), composed at
+    Its callers are the four real runs that make or rebuild one: Phase 3's
+    (``scripts/study1_phase3_run.py``), Phase 5's (``scripts/study1_phase5_run.py``), §7.8's
+    supplementaries' (``scripts/study1_supplementaries_run.py``) and §6.9's battery's
+    (``scripts/study1_battery_run.py``), each of which exits 3 on this error. The verdict must be
+    the registered check's (:func:`era_verdict_failures`, so a dry run's is refused), composed at
     ``git_head`` on the freeze HEAD commits, at K's c (``c_phi``), on a freeze cut at K's E
     (``epoch_count``), and the archive the run reads must be the cleaned archive the freeze read
     its index from, by its parquet files' sha256s. When it adopts the era-augmented match, the run
     matches within the freeze's merged epochs: Phase 3's every §4.5 match, and Phase 5's, its
-    exact active-egg-set preference and its ±2 fallback both drawn from the event's epoch (§6.7,
-    §10; amendment 2026-12-06, fourth entry).
+    exact active-egg-set preference and its ±2 fallback both drawn from the event's epoch, and the
+    supplementaries' and the battery's rebuilds of both (§6.7, §10; amendment 2026-12-06, fourth
+    entry).
 
     Raises
     ------

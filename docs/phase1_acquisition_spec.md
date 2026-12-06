@@ -128,6 +128,7 @@ def download_archive(
     instead of the real archive.
     """
 
+# REMOVED 2026-12-06: no longer part of the API (see the note below this block).
 def download_event_registry(
     output_path: Path = Path("data/raw/registry.json"),
 ) -> Path:
@@ -191,6 +192,16 @@ def reproduce_stouffer_z(
       - tolerance_passed: bool
     """
 ```
+
+> **REMOVED 2026-12-06 (the owner's decision, unused-code census; `2cd19a26`, merged in
+> `d3e529d9`).** `download_event_registry` is no longer part of the API, and with it
+> `download.py`'s `_write_registry_json_sidecar` and `_REGISTRY_MAX_BYTES` and `registry.py`'s
+> `REGISTRY_HTML_URL` and `REGISTRY_CGI_URL`. Nothing in `src/` or `scripts/` called it, and the
+> analysis does not fetch the registry: it reads the pinned snapshot, `pred_formal.html` as saved
+> on 2026-09-26, held by its sha256 (`gcpsig.acquisition.phase1_run.REGISTRY_SNAPSHOT_SHA256`),
+> through `load_event_registry`, which reads a `.json`, `.html` or `.txt` registry file.
+> `download.py`'s one public entry point is now `download_archive`. Superseded text left in place
+> above, as this document's convention is.
 
 All four reports (`DownloadReport`, `CleanReport`, `EventRegistry`, `StoufferReport`) are dataclasses defined in their respective modules and re-exported from `__init__.py`.
 
