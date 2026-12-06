@@ -36,7 +36,9 @@ Steps
   alone.
 - ``reproduce``: §11's two checks on the whole span's cleaned archive, the pinned registry and
   results-page snapshots, each event's window coverage reported; the verdict written once and
-  read back. A verdict that does not read exits 1.
+  read back. A verdict that does not read exits 1. The verdict names the error-list arm's cleaning
+  (``--error-list``, made by ``clean --arm error_list`` before this step) beside the one the checks
+  read, so the arm's runs are held to it as the primary's are; the checks do not read it.
 - ``status``: the lock state, the fetch's completeness, the cleaning, the verdict. Reads no trial
   value.
 
@@ -49,8 +51,8 @@ Usage::
         --clone-archive CLONE_ARCHIVE
     python scripts/study1_phase1_run.py clean --raw RAW --out ERROR_LIST_ARCHIVE --span archive \
         --clone-archive CLONE_ARCHIVE --arm error_list
-    python scripts/study1_phase1_run.py reproduce --archive ARCHIVE --registry REG.html \
-        --published RESULTS.html --out OUT
+    python scripts/study1_phase1_run.py reproduce --archive ARCHIVE \
+        --error-list ERROR_LIST_ARCHIVE --registry REG.html --published RESULTS.html --out OUT
     python scripts/study1_phase1_run.py status --raw RAW --archive ARCHIVE --out OUT
 
 The cluster job is ``scripts/hpc/phase1/study1_phase1_run.pbs`` (``clean`` and ``reproduce``).
@@ -158,6 +160,7 @@ def cmd_reproduce(args: argparse.Namespace) -> int:
         Path(args.registry),
         Path(args.published),
         out,
+        error_list_archive=Path(args.error_list),
         state=state,
         git_head=commit,
         notes=args.notes,
@@ -223,6 +226,12 @@ def _parser() -> argparse.ArgumentParser:
     c.set_defaults(fn=cmd_clean)
     r = sub.add_parser("reproduce")
     r.add_argument("--archive", required=True, help="the whole span's cleaned archive")
+    r.add_argument(
+        "--error-list",
+        required=True,
+        help="the whole span's cleaning under §8's error-list arm (clean --arm error_list), named "
+        "in the verdict beside the archive the checks read",
+    )
     r.add_argument("--registry", required=True, help="the pinned pred_formal.html snapshot")
     r.add_argument("--published", required=True, help="the pinned results.html snapshot")
     r.add_argument("--out", required=True)

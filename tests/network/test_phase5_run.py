@@ -634,6 +634,73 @@ class TestThePhase1Hold:
         doc = json.loads((tmp_path / "out" / "phase5_record.json").read_text(encoding="utf-8"))
         assert doc["synthetic_stand_in"] is False
         assert doc["phase1_verdict"] == released
+        # The cleaning it read, by its record's sha256 hashed here (2026-12-06); no error-list
+        # archive was given, so that arm names none and is recorded not run.
+        from gcpsig.acquisition.phase1_run import CLEAN_RECORD
+
+        cleaning = doc["phase1_cleaning"]
+        assert (
+            cleaning["primary"]["record_sha256"]
+            == hashlib.sha256((cleaned / CLEAN_RECORD).read_bytes()).hexdigest()
+        )
+        assert cleaning["primary"]["arm"] == "primary"
+        assert cleaning["error_list"] is None and "error_list" in doc["not_run"]
+
+    def test_a_real_run_given_the_error_list_archive_records_both_cleanings(
+        self,
+        setup: dict[str, Any],
+        archive: Path,
+        error_list_archive: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The mirror of the error-list refusals (:class:`TestTheArchiveIsTheCleaningTheVerdictNames`)
+        run to its record: both archives Phase 1's cleanings at the run's commit, the verdict naming
+        each, the hold real. The arm runs, and the record names each cleaning by its record's
+        sha256 hashed here."""
+        import json
+        import shutil
+        import sys
+
+        from gcpsig.acquisition.phase1_run import CLEAN_RECORD
+        from tests.acquisition.phase1_days import (
+            write_error_list_cleaning,
+            write_phase1_verdict,
+            write_primary_cleaning,
+        )
+
+        commit = "c" * 40
+        module = _job()
+        monkeypatch.setattr(module, "load_event_registry", lambda _: setup["registry"])
+        monkeypatch.setattr(module, "start_state", lambda _: commit)
+        monkeypatch.setattr(
+            run.Phase5Config, "from_registered", staticmethod(lambda values: setup["config"])
+        )
+        cleaned, el = tmp_path / "cleaned", tmp_path / "el"
+        shutil.copytree(archive, cleaned)
+        shutil.copytree(error_list_archive, el)
+        verdict = write_phase1_verdict(
+            tmp_path / "phase1_reproduction.json",
+            commit,
+            clean_record_sha256=write_primary_cleaning(cleaned, commit, stand_in_year=None),
+            error_list_clean_record_sha256=write_error_list_cleaning(
+                el, commit, stand_in_year=None
+            ),
+        )
+        argv = self._argv(tmp_path, "--real", "--phase1-verdict", str(verdict))
+        argv[argv.index("--processed") + 1] = str(cleaned)
+        argv += ["--first", FIRST.isoformat(), "--last", LAST.isoformat(), "--error-list", str(el)]
+        monkeypatch.setattr(sys, "argv", argv)
+        assert module.main() == 0
+        doc = json.loads((tmp_path / "out" / "phase5_record.json").read_text(encoding="utf-8"))
+        for arm, where in (("primary", cleaned), ("error_list", el)):
+            named = doc["phase1_cleaning"][arm]
+            assert (
+                named["record_sha256"]
+                == hashlib.sha256((where / CLEAN_RECORD).read_bytes()).hexdigest()
+            )
+            assert named["arm"] == arm
+        assert "error_list" in doc["arms"] and "error_list" not in doc["not_run"]
 
 
 class _ReachedError(Exception):
@@ -739,3 +806,102 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
         (tmp_path / "processed").mkdir()
         with pytest.raises(_ReachedError):
             self._run(tmp_path, monkeypatch, "--synthetic-stand-in")
+
+    # §8's error-list arm's archive (--error-list), 2026-12-06: where a real run is given one, it
+    # is the arm's cleaning the same verdict names, checked before either archive is read.
+
+    def _both(self, tmp_path: Path, *, el_commit: str | None = None) -> tuple[str, Path, str]:
+        """The primary's cleaning and the arm's (at ``el_commit``, else the run's), each as Phase 1
+        leaves it; return the primary's record sha256, the arm's archive and its record sha256."""
+        from tests.acquisition.phase1_days import write_error_list_cleaning, write_primary_cleaning
+
+        primary = write_primary_cleaning(tmp_path / "processed", self.COMMIT)
+        el = tmp_path / "error_list"
+        return primary, el, write_error_list_cleaning(el, el_commit or self.COMMIT)
+
+    def _named_both(self, tmp_path: Path, primary: str, error_list: str | None) -> Path:
+        from tests.acquisition.phase1_days import write_phase1_verdict
+
+        extra = {} if error_list is None else {"error_list_clean_record_sha256": error_list}
+        return write_phase1_verdict(
+            tmp_path / "p1" / "phase1_reproduction.json",
+            self.COMMIT,
+            clean_record_sha256=primary,
+            **extra,
+        )
+
+    def test_the_error_list_cleaning_the_verdict_names_reaches_the_read(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        primary, el, named = self._both(tmp_path)
+        verdict = self._named_both(tmp_path, primary, named)
+        with pytest.raises(_ReachedError):
+            self._run(
+                tmp_path,
+                monkeypatch,
+                "--real",
+                "--phase1-verdict",
+                str(verdict),
+                "--error-list",
+                str(el),
+            )
+
+    @pytest.mark.parametrize(
+        "broken",
+        [
+            "another_cleaning",
+            "names_none",
+            "no_record",
+            "another_commit",
+            "parquet",
+            "record_rewritten",
+            "the_primary_given_as_the_arm",
+        ],
+    )
+    def test_an_error_list_archive_the_verdict_does_not_name_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: str
+    ) -> None:
+        from gcpsig.acquisition.phase1_run import CLEAN_RECORD
+
+        primary, el, named = self._both(
+            tmp_path, el_commit="b" * 40 if broken == "another_commit" else None
+        )
+        given: str | None = named
+        if broken == "another_cleaning":
+            given = hashlib.sha256(b"another cleaning's record").hexdigest()
+        elif broken == "names_none":
+            given = None
+        elif broken == "no_record":
+            (el / CLEAN_RECORD).unlink()
+        elif broken == "parquet":
+            (el / "2000.parquet").write_bytes(b"a year cleaned again")
+        elif broken == "record_rewritten":
+            (el / CLEAN_RECORD).write_text((el / CLEAN_RECORD).read_text() + "\n")
+        elif broken == "the_primary_given_as_the_arm":
+            el = tmp_path / "processed"
+        verdict = self._named_both(tmp_path, primary, given)
+        stopped = self._run(
+            tmp_path,
+            monkeypatch,
+            "--real",
+            "--phase1-verdict",
+            str(verdict),
+            "--error-list",
+            str(el),
+        )
+        assert stopped is not None and isinstance(stopped.code, str)
+        assert not (tmp_path / "out").exists()
+
+    def test_a_dry_run_reads_no_record_of_the_error_list_archive(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / "processed").mkdir()
+        (tmp_path / "error_list").mkdir()
+        with pytest.raises(_ReachedError):
+            self._run(
+                tmp_path,
+                monkeypatch,
+                "--synthetic-stand-in",
+                "--error-list",
+                str(tmp_path / "error_list"),
+            )

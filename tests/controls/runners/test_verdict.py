@@ -576,21 +576,70 @@ class TestTheWriteIsAtomic:
     the temporary file is not a ``*.json`` the gate would read.
     """
 
-    def test_a_write_that_dies_before_the_rename_leaves_no_verdict(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        ("publish", "allow_overwrite"), [("os.link", False), ("os.replace", True)]
+    )
+    def test_a_write_that_dies_before_it_is_published_leaves_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, publish: str, allow_overwrite: bool
     ) -> None:
+        """The verdict is published by a link, or by a rename where the caller allows an
+        overwrite (2026-12-06; a rename alone until then). A writer dying at that step leaves no
+        verdict, and no temporary either, since the temporary is removed whatever happens."""
         path = tmp_path / "v.json"
 
         def dies(*_: Any) -> None:
             raise KeyboardInterrupt
 
-        monkeypatch.setattr("os.replace", dies)
+        monkeypatch.setattr(publish, dies)
         with pytest.raises(KeyboardInterrupt):
             write_verdict(
-                _toy_result(), path, control_id="§9.3", timestamp=_fixed_timestamp(), git_commit="x"
+                _toy_result(),
+                path,
+                control_id="§9.3",
+                timestamp=_fixed_timestamp(),
+                git_commit="x",
+                allow_overwrite=allow_overwrite,
             )
         assert not path.exists()
-        assert sorted(p.name for p in tmp_path.glob("*.json")) == []
+        assert list(tmp_path.iterdir()) == []
+
+    def test_the_bytes_are_the_documented_form(self, tmp_path: Path) -> None:
+        """A change-detector by design, not an oracle of correctness: the verdict's bytes, with and
+        without an ``extra`` field, typed here as the writer produced them before its publication
+        became a link (2026-12-06), read from that version's output and checked identical then.
+        The form is JSON with sorted keys, an indent of two and a closing newline, non-ASCII
+        escaped; the lock record pins each verdict by its SHA-256, so the form may not drift."""
+        head = (
+            '{\n  "control_id": "\\u00a79.3",\n  "git_commit": "abc123",\n  "import_manifest": '
+            '{\n    "clean": true,\n    "files": {\n      "src/gcpsig/x.py": "' + "b" * 40 + '"\n'
+            '    }\n  },\n  "notes": "n",\n'
+        )
+        phase1 = (
+            '  "phase1_verdict": {\n    "git_commit": "abc123",\n    "sha256": "'
+            + "a" * 64
+            + '"\n  },\n'
+        )
+        tail = (
+            '  "result": {\n    "block_length_seconds": 4,\n    "passed": true\n  },\n'
+            '  "schema_version": "1",\n  "timestamp": "2026-05-13T12:00:00+00:00"\n}\n'
+        )
+        manifest = {"files": {"src/gcpsig/x.py": "b" * 40}, "clean": True}
+        for name, extra, want in (
+            ("plain.json", None, head + tail),
+            ("extra.json", {"phase1_verdict": {"sha256": "a" * 64, "git_commit": "abc123"}},
+             head + phase1 + tail),
+        ):  # fmt: skip
+            write_verdict(
+                _toy_result(),
+                tmp_path / name,
+                control_id="§9.3",
+                git_commit="abc123",
+                timestamp=_fixed_timestamp(),
+                notes="n",
+                manifest=manifest,
+                extra=extra,
+            )
+            assert (tmp_path / name).read_bytes() == want.encode("ascii")
 
     def test_a_completed_write_leaves_only_the_verdict(self, tmp_path: Path) -> None:
         path = tmp_path / "v.json"
@@ -608,6 +657,114 @@ class TestTheWriteIsAtomic:
         assert _verdict.driver_repository_mismatch(tmp_path / "b", code) is None
         # Code in no repository reads unknown, which every consumer refuses; not a mismatch.
         assert _verdict.driver_repository_mismatch(driver_repo, tmp_path) is None
+
+
+@dataclass(frozen=True)
+class _Bulky:
+    """A result large enough that serialising it takes a good part of a second, so that writers
+    released together are all past the early existence check before any publishes."""
+
+    tag: int
+    values: list[float]
+
+
+#: Floats in a bulky result: about 0.3 s to serialise on a laptop core, a 6 MB verdict.
+_BULK = 300_000
+
+
+def _write_bulky(path: str, tag: int, start: Any, outcomes: Any) -> None:
+    """One writer process: wait for the others, write its own bulky verdict, report how it ended."""
+    result = _Bulky(tag=tag, values=[float(tag)] * _BULK)
+    start.wait()
+    try:
+        write_verdict(
+            result,
+            Path(path),
+            control_id="§9.3",
+            git_commit=f"writer-{tag}",
+            timestamp=_fixed_timestamp(),
+            manifest={},
+        )
+    except FileExistsError:
+        outcomes.put((tag, "refused"))
+    except BaseException as other:  # reported, so the test can name it
+        outcomes.put((tag, type(other).__name__))
+    else:
+        outcomes.put((tag, "written"))
+
+
+class TestTwoWritersOnePath:
+    """Two real processes writing one verdict path at once (2026-12-06). The writer checked that the
+    path did not exist, then renamed into it, so two writers past the check both "succeeded", the
+    second silently replacing the first, through one shared temporary. Oracle: the contract of
+    ``allow_overwrite=False``, a verdict "written once": of N writers exactly one lands, every other
+    raises ``FileExistsError``, and the file is the lander's verdict, byte for byte. Forked
+    processes, no mocks: the check and the publication are the real ones."""
+
+    WRITERS = 4
+
+    def test_of_writers_racing_one_path_exactly_one_lands(self, tmp_path: Path) -> None:
+        import multiprocessing
+
+        ctx = multiprocessing.get_context("fork")
+        race = tmp_path / "race"
+        race.mkdir()
+        path = race / "v.json"
+        start = ctx.Barrier(self.WRITERS)
+        outcomes = ctx.Queue()
+        procs = [
+            ctx.Process(target=_write_bulky, args=(str(path), tag, start, outcomes))
+            for tag in range(self.WRITERS)
+        ]
+        for proc in procs:
+            proc.start()
+        ended = dict(outcomes.get(timeout=300) for _ in procs)
+        for proc in procs:
+            proc.join(timeout=60)
+            assert proc.exitcode == 0
+        assert sorted(ended.values()) == ["refused"] * (self.WRITERS - 1) + ["written"], ended
+        (winner,) = [tag for tag, how in ended.items() if how == "written"]
+        alone = tmp_path / "alone"
+        alone.mkdir()
+        write_verdict(
+            _Bulky(tag=winner, values=[float(winner)] * _BULK),
+            alone / "v.json",
+            control_id="§9.3",
+            git_commit=f"writer-{winner}",
+            timestamp=_fixed_timestamp(),
+            manifest={},
+        )
+        assert path.read_bytes() == (alone / "v.json").read_bytes()
+        # Every loser removed its temporary: the directory holds the verdict and nothing else.
+        assert [p.name for p in race.iterdir()] == ["v.json"]
+
+    def test_a_reader_never_sees_a_part_of_a_verdict(self, tmp_path: Path) -> None:
+        """A reader polling the path while a writer publishes a 6 MB verdict reads nothing or all
+        of it. Probabilistic in its power, not its verdict: a writer that wrote the path in place
+        would be caught only if a read landed inside its write, which a tight loop against a 6 MB
+        write does in practice; the published file itself is never partial, so the assertion
+        cannot fail on the code as written."""
+        import multiprocessing
+
+        ctx = multiprocessing.get_context("fork")
+        path = tmp_path / "v.json"
+        start = ctx.Barrier(2)
+        outcomes = ctx.Queue()
+        proc = ctx.Process(target=_write_bulky, args=(str(path), 7, start, outcomes))
+        proc.start()
+        start.wait()
+        reads: list[bytes] = []
+        while proc.is_alive() and not reads:
+            try:
+                reads.append(path.read_bytes())
+            except FileNotFoundError:
+                continue
+        proc.join(timeout=300)
+        assert outcomes.get(timeout=60) == (7, "written")
+        final = path.read_bytes()
+        reads.append(final)
+        assert json.loads(final)["git_commit"] == "writer-7"
+        assert all(read == final for read in reads), sorted({len(r) for r in reads})
 
 
 # ---------------------------------------------------------------------------

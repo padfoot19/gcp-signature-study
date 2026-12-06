@@ -14,7 +14,15 @@ Steps
   run's is the battery lock-in's central plan, the file its ``plan`` step reads as
   ``--central-plan``, which refuses a validation whose ``battery_plan_sha256`` is another's
   (``scripts/study1_battery_lockin.py``, 2026-12-06).
-  ``--exploratory-reason`` with ``--permutations`` below 10,000 plans a pilot.
+  ``--exploratory-reason`` with ``--permutations`` below 10,000 plans a pilot. A plan with no
+  reason is the lock-in run's, and is refused unless it is at the design measurement's provisional
+  point (8.739, ``docs/alternatives_diagnostics.md`` 2026-12-04) and on a battery plan built at the
+  battery lock's central seed (amendment 2026-12-06, second entry;
+  :func:`gcpsig.controls.runners.mask_family_validation.lock_plan_failures`). The ``run`` and
+  ``compose`` steps refuse such a plan again, as written to ``DIR/plan.json``, so a plan edited
+  after this step makes no lock-in record. A pilot is free of both. The guard is here, not in
+  ``scripts/hpc/calibration/study1_mask_family_validation_vanda.pbs``: the driver is what every
+  launch runs, the job file only one of them.
 - ``table --out DIR``: Phase 5's null table at the geometry's roster sizes, written once to
   ``DIR/table.json``. Every other reading step reads it.
 - ``design --multiples 0.3,1,3 --sets N --out DIR``: the design measurement that fixes the
@@ -77,11 +85,28 @@ def _plan(out: Path) -> dict[str, Any]:
     return plan
 
 
-def _events(plan: dict[str, Any]) -> tuple[mv.ValidationEvent, ...]:
+def _battery_plan(plan: dict[str, Any]) -> dict[str, Any]:
     path = Path(plan["battery_plan"])
-    if hashlib.sha256(path.read_bytes()).hexdigest() != plan["battery_plan_sha256"]:
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != plan["battery_plan_sha256"]:
         raise ValueError(f"{path} is not the battery plan this plan was written on")
-    return mv.events_from_battery_plan(json.loads(path.read_text(encoding="utf-8")))
+    doc: dict[str, Any] = json.loads(data)
+    return doc
+
+
+def _events(plan: dict[str, Any]) -> tuple[mv.ValidationEvent, ...]:
+    return mv.events_from_battery_plan(_battery_plan(plan))
+
+
+def _refuse_off_lock(plan: dict[str, Any], battery_plan: dict[str, Any]) -> None:
+    """Refuse a lock-in plan off the provisional point or off the battery lock's central plan."""
+    failures = mv.lock_plan_failures(
+        provisional=plan["provisional"],
+        battery_plan=battery_plan,
+        exploratory_reason=plan["exploratory_reason"],
+    )
+    if failures:
+        raise ValueError("the lock-in run may not start: " + "; ".join(failures))
 
 
 def _table(out: Path) -> NullTable:
@@ -99,7 +124,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
     """Fix the geometry and the provisional point, once."""
     out = Path(args.out)
     battery = Path(args.battery_plan).resolve()
-    events = mv.events_from_battery_plan(json.loads(battery.read_text(encoding="utf-8")))
+    battery_plan = json.loads(battery.read_text(encoding="utf-8"))
+    events = mv.events_from_battery_plan(battery_plan)
     b = B_PREREG if args.permutations is None else int(args.permutations)
     require_prereg_permutations(
         b, context="§6.9.9's validation", exploratory_reason=args.exploratory_reason
@@ -114,6 +140,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "table_draws": int(args.table_draws),
         "exploratory_reason": args.exploratory_reason,
     }
+    _refuse_off_lock(plan, battery_plan)
     out.mkdir(parents=True, exist_ok=True)
     write_exclusive(out / PLAN_FILE, (json.dumps(plan, indent=2) + "\n").encode("utf-8"))
     print(f"planned: {len(events)} events, provisional point {args.provisional}, B = {b}")
@@ -258,6 +285,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     commit = _start()
     out = Path(args.out)
     plan = _prepare(out)
+    _refuse_off_lock(plan, _battery_plan(plan))
     due = mv.next_runs(completed_runs(out, commit), float(plan["provisional"]))
     if args.index is not None:
         if not 0 <= args.index < len(due):
@@ -282,6 +310,7 @@ def cmd_compose(args: argparse.Namespace) -> int:
     commit = _start()
     out = Path(args.out)
     plan = _plan(out)
+    _refuse_off_lock(plan, _battery_plan(plan))
     echo = {
         "n_permutations": int(plan["n_permutations"]),
         "table_draws": int(plan["table_draws"]),

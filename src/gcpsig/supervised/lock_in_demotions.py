@@ -21,6 +21,14 @@ test is reported descriptively and left out of §7.7's rules, and its demotion i
 ``docs/amendments.md`` (:mod:`gcpsig.supervised.demotion_drafts`). Form 1 held the outcomes alone,
 so an absent field could not say that no test was demoted.
 
+And, since form 3 (2026-12-06), the phases §10 demotes (``demoted_phases``, each with the gate keys
+that demote it, and ``demoted_phase_reasons``): Phase 5 by §6.8.1's or §6.8.2's Phase-5 arm, Phase 4
+by §6.8.5(a), each "reported descriptively rather than inferentially, in its own tables, with the
+failure stated beside it" (§10's first bullet). Form 2 did not carry them, so the composer could not
+state a demoted phase without knowing which gate keys demote one, and the drafts listed the phase
+among what each was left to complete. The writer reads them from the gate's record itself
+(``LockInVerdict.demoted_phases``), so no caller can write a file without them.
+
 Where it lives, and why not in K
 --------------------------------
 The Lock-in clause has K add ``configs/registered.yaml`` and the calibration lock record "and
@@ -59,10 +67,16 @@ from gcpsig.supervised.outcome import SECTION_7_4_OUTCOMES, LockInDemotions
 
 #: The file's name, beside the verdict directory.
 LOCK_IN_DEMOTIONS_FILE: Final[str] = "lock_in_demotions.json"
-#: The form's version; a file declaring another is refused. Form 2 added the battery tests.
-LOCK_IN_DEMOTIONS_SCHEMA_VERSION: Final[int] = 2
+#: The form's version; a file declaring another is refused. Form 2 added the battery tests, form 3
+#: the phases.
+LOCK_IN_DEMOTIONS_SCHEMA_VERSION: Final[int] = 3
 #: The primary battery tests §10 can demote at lock-in, by section: §7.7's four and §6.9.9.
 BATTERY_PRIMARY_TESTS: Final[tuple[str, ...]] = (*SECTIONS.values(), MASK_SECTION)
+#: The phases §10 can demote at lock-in: "A row demotes a phase only where the failed control is
+#: that phase's own Type-I calibration" (§10's first bullet), and only Phases 4 and 5 have one there.
+PHASE_4: Final[str] = "Phase 4"
+PHASE_5: Final[str] = "Phase 5"
+DEMOTABLE_PHASES: Final[tuple[str, ...]] = (PHASE_4, PHASE_5)
 
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -87,6 +101,9 @@ class PersistedLockInDemotions:
     demoted_tests, demoted_test_reasons
         :class:`~gcpsig.controls.runners.aggregator.LockInVerdict`'s: each primary battery test §10
         demoted at lock-in, by section, with the gate keys that demote it and one reason a key.
+    demoted_phases, demoted_phase_reasons
+        :class:`~gcpsig.controls.runners.aggregator.LockInVerdict`'s: each phase §10 demoted at
+        lock-in (:data:`DEMOTABLE_PHASES`), with the gate keys that demote it and one reason a key.
     """
 
     lock_in_permitted: bool
@@ -97,16 +114,39 @@ class PersistedLockInDemotions:
     lock_record_sha256: str
     demoted_tests: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     demoted_test_reasons: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    demoted_phases: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    demoted_phase_reasons: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
-class LockInRecord(LockInDemotions, Protocol):
-    """The lock-in gate's record as the main-set composer reads it: the four, and the tests.
+class GateRecord(LockInDemotions, Protocol):
+    """The lock-in gate's record as the K step writes it: the join's four fields, and the phases.
 
-    The join's four fields, and the primary battery tests §10 demoted at lock-in.
-    :class:`PersistedLockInDemotions`, which the composer's driver reads from this file, has them,
-    and so does :class:`gcpsig.controls.runners.aggregator.LockInVerdict`. The outcome join reads
-    the four (:class:`~gcpsig.supervised.outcome.LockInDemotions`); the composer reads the tests
-    beside them (:func:`gcpsig.supervised.main_set_outcome.lock_in_test_failures`).
+    :class:`gcpsig.controls.runners.aggregator.LockInVerdict` has them, and so does
+    :class:`PersistedLockInDemotions`. The writer reads the phases from the record itself, where it
+    is given the battery tests beside it (:func:`lock_in_demotions_document`).
+    """
+
+    @property
+    def demoted_phases(self) -> Mapping[str, Sequence[str]]:
+        """Each phase the gate demoted (:data:`DEMOTABLE_PHASES`), with the gate keys that did."""
+        ...
+
+    @property
+    def demoted_phase_reasons(self) -> Mapping[str, Sequence[str]]:
+        """Each demoted phase's reasons, one a key of :attr:`demoted_phases`, in its order."""
+        ...
+
+
+class LockInRecord(GateRecord, Protocol):
+    """The lock-in gate's record as the main-set composer reads it: the four, the phases, the tests.
+
+    The join's four fields, the phases §10 demoted, and the primary battery tests §10 demoted at
+    lock-in. :class:`PersistedLockInDemotions`, which the composer's driver reads from this file,
+    has them, and so does :class:`gcpsig.controls.runners.aggregator.LockInVerdict`. The outcome
+    join reads the four (:class:`~gcpsig.supervised.outcome.LockInDemotions`); the composer reads
+    the tests and the phases beside them
+    (:func:`gcpsig.supervised.main_set_outcome.lock_in_test_failures`,
+    :func:`gcpsig.supervised.main_set_outcome.phase_demotions_report`).
     """
 
     @property
@@ -145,8 +185,41 @@ def battery_demotions_problem(
     return None
 
 
+def phase_demotions_problem(
+    demoted_phases: Mapping[str, Sequence[str]],
+    reasons: Mapping[str, Sequence[str]],
+    demoted_by: Mapping[int, Sequence[str]],
+) -> str | None:
+    """Return why the phase demotions are not of this form, or ``None`` if they are.
+
+    The form: the same phases in both, each one §10 can demote (:data:`DEMOTABLE_PHASES`), with at
+    least one gate key and one non-empty reason a key; and each key one that demotes an outcome
+    too (``demoted_by``), since §10's rows that demote a phase demote their outcomes as well. The
+    writer and the reader hold it.
+    """
+    if set(demoted_phases) != set(reasons):
+        return (
+            f"the demoted phases {sorted(demoted_phases)} and their reasons {sorted(reasons)} "
+            "differ"
+        )
+    outcome_keys = {key for keys in demoted_by.values() for key in keys}
+    for phase, keys in demoted_phases.items():
+        if phase not in DEMOTABLE_PHASES:
+            return f"{phase!r} is not a phase §10 demotes {DEMOTABLE_PHASES}"
+        listed = reasons[phase]
+        for values in (keys, listed):
+            if isinstance(values, str) or not all(isinstance(v, str) and v for v in values):
+                return f"{phase}'s keys or reasons are not a list of strings: {values!r}"
+        if not keys or len(keys) != len(listed):
+            return f"{phase} has {len(keys)} keys and {len(listed)} reasons, not one reason a key"
+        stray = sorted(set(keys) - outcome_keys)
+        if stray:
+            return f"{phase} is demoted by {stray}, which demote no outcome"
+    return None
+
+
 def lock_in_demotions_document(
-    verdict: LockInDemotions,
+    verdict: GateRecord,
     *,
     registration: str,
     lock_record_sha256: str,
@@ -158,13 +231,16 @@ def lock_in_demotions_document(
     Outcome numbers become JSON's string keys, sorted; each list keeps the gate's order.
     ``demoted_tests`` and ``demoted_test_reasons`` are the gate's
     (:attr:`~gcpsig.controls.runners.aggregator.LockInVerdict.demoted_tests`), which the K step
-    passes; ``None`` writes that no test was demoted.
+    passes; ``None`` writes that no test was demoted. The demoted phases are read from ``verdict``
+    (:attr:`~gcpsig.controls.runners.aggregator.LockInVerdict.demoted_phases`), so a file is never
+    written without the gate's.
 
     Raises
     ------
     ValueError
         If ``registration`` is not a full commit hash or ``lock_record_sha256`` not a SHA-256; or a
-        demoted test is not a primary battery test, or does not carry one non-empty reason a key.
+        demoted test is not a primary battery test, or does not carry one non-empty reason a key;
+        or the demoted phases are not of their form (:func:`phase_demotions_problem`).
     """
     if not _COMMIT.fullmatch(registration):
         raise ValueError(f"registration {registration!r} is not a full 40-character commit hash")
@@ -173,6 +249,11 @@ def lock_in_demotions_document(
     tests = dict(demoted_tests or {})
     test_reasons = dict(demoted_test_reasons or {})
     problem = battery_demotions_problem(tests, test_reasons)
+    if problem is not None:
+        raise ValueError(problem)
+    phases = {p: list(keys) for p, keys in verdict.demoted_phases.items()}
+    phase_reasons = {p: list(r) for p, r in verdict.demoted_phase_reasons.items()}
+    problem = phase_demotions_problem(phases, phase_reasons, verdict.demoted_by)
     if problem is not None:
         raise ValueError(problem)
     return {
@@ -189,11 +270,13 @@ def lock_in_demotions_document(
         "demoted_by": {str(o): list(keys) for o, keys in sorted(verdict.demoted_by.items())},
         "demoted_tests": {t: list(keys) for t, keys in sorted(tests.items())},
         "demoted_test_reasons": {t: list(r) for t, r in sorted(test_reasons.items())},
+        "demoted_phases": dict(sorted(phases.items())),
+        "demoted_phase_reasons": dict(sorted(phase_reasons.items())),
     }
 
 
 def lock_in_demotions_bytes(
-    verdict: LockInDemotions,
+    verdict: GateRecord,
     *,
     registration: str,
     lock_record_sha256: str,
@@ -212,7 +295,7 @@ def lock_in_demotions_bytes(
 
 
 def write_lock_in_demotions(
-    verdict: LockInDemotions,
+    verdict: GateRecord,
     path: Path,
     *,
     registration: str,
@@ -283,7 +366,8 @@ def read_lock_in_demotions(
         another R. The four fields' types are checked here, each outcome key a §7.4 outcome;
         whether they partition the thirteen outcomes is the join's check
         (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`). The battery tests' two
-        fields must be there, each test a primary battery test with one reason a key.
+        fields must be there, each test a primary battery test with one reason a key, and so must
+        the phases' two, of their form (:func:`phase_demotions_problem`).
     """
     if not _COMMIT.fullmatch(registration):
         raise LockInDemotionsError(f"R {registration!r} is not a full 40-character commit hash")
@@ -344,6 +428,16 @@ def read_lock_in_demotions(
     problem = battery_demotions_problem(tests, test_reasons)
     if problem is not None:
         raise LockInDemotionsError(problem)
+    raw_phases, raw_phase_reasons = raw.get("demoted_phases"), raw.get("demoted_phase_reasons")
+    if not isinstance(raw_phases, dict) or not isinstance(raw_phase_reasons, dict):
+        raise LockInDemotionsError("the phases' demotions or their reasons are not mappings")
+    phases = {str(p): _strings(v, f"demoted_phases[{p}]") for p, v in raw_phases.items()}
+    phase_reasons = {
+        str(p): _strings(v, f"demoted_phase_reasons[{p}]") for p, v in raw_phase_reasons.items()
+    }
+    problem = phase_demotions_problem(phases, phase_reasons, demoted)
+    if problem is not None:
+        raise LockInDemotionsError(problem)
     return PersistedLockInDemotions(
         lock_in_permitted=permitted,
         reachable_outcomes=dict.fromkeys(sorted(reachable), True),
@@ -353,4 +447,6 @@ def read_lock_in_demotions(
         lock_record_sha256=sha,
         demoted_tests=dict(sorted(tests.items())),
         demoted_test_reasons=dict(sorted(test_reasons.items())),
+        demoted_phases=dict(sorted(phases.items())),
+        demoted_phase_reasons=dict(sorted(phase_reasons.items())),
     )
