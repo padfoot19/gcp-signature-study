@@ -2613,3 +2613,21 @@ measurement mode, from a fresh clone at that pin (`~/gcpsig-routing-pilot`), out
 
    The engine applies to the era check in both §9.5 and the real check, so §9.5 calibrates the check as it runs. Headline Test A is not changed. Before any replicate, (i) is measured against Test A's p-values at production geometry, not only Test B's statistic. The pilot runs one trial redraw (the design note's Q8). The design note is committed, with its remaining questions answered, before the pilot's first replicate.
 4. **Phase 5 has no §8 refusal.** An arm's eggs removed from a window can leave Phase 5's D² undefined (`network.phase5._second_moment` raises): an egg with fewer than two measured seconds, or no egg pair holding a value. This goes to the owner as a draft amendment with options: (a) §8's per-window refusal, as Phase 3 has it, or (b) the arm recorded as not run.
+
+## 2026-12-06 (sixth entry) — Phase 5 under §8's arms takes option (b), the primary included; §9.5's design note takes the recommended answer to six of its questions
+
+*The owner's decisions, the same night.*
+
+1. **Phase 5 on a window its matrices cannot read: option (b), the primary included.** In every reading, an egg whose series in a window has zero variance is not one of that window's Phase-5 eggs. That is an egg with no measured second, or measured seconds all at the expectation. It is left out of M_b and D² for that window, and the count left out is reported. The departure from the matched egg set is declared, as the error-list arm's already is. Only a window or tile left with fewer than two eggs refuses the arm's Phase-5 run, listed refused. D² follows §6.7's pairwise-complete reading: an egg with fewer than two measured seconds has no valued pair, and a window with no valued pair has no D², is left out of D²'s contrast and is counted.
+   - The rejected alternatives were (a) refusing the arm's run on any such window, and (c) recording the arm's Phase 5 as not run.
+   - Including the primary changes its computation only where it has no result today, since `correlation_matrix` raises on a zero-variance series.
+   - The amendment entry goes to the owner for approval before it is applied.
+2. **§9.5's design note: the recommended answer to six questions** (the draft note's §13):
+   - Q2: §9.4's year-by-year thinning as written, with the year-cut artefact disclosed;
+   - Q3: the order §9.1 → §9.5 sizing → §9.5 read → K;
+   - Q4: the planted trial a scaled binomial, as built;
+   - Q5: the era check's registered permutation seeds, shared;
+   - Q6: a_max = 4 with 8 reads; a target out of reach comes back to the owner;
+   - Q11: §9.4's thinning before the unsynchronised removal, as built.
+
+   Q8 (one redraw) and Q9 (both engine changes) were answered in the fifth entry. Q1 (G, or E fixed by rule), Q7 (R) and Q10 (the egg-host locked file) bear on the real run, not the pilot, and stay open.
