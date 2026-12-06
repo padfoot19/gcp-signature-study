@@ -11,9 +11,10 @@ M_b amendment.)
 These functions contain **no** event-, window-, or signature-specific
 logic and depend on **NumPy only**: ``gcpsig.network.phase5`` builds the
 Phase-5 primary matrix **M_b** (the per-second cross-egg correlation) and
-the exploratory ``D⁽²⁾`` and feeds them here — the retired signature-Gram
-builder ``gcpsig.network.matrix`` (kept for provenance) fed the superseded
-kernel — and Study 2's correlation-structure arm imports the same functions
+the exploratory ``D⁽²⁾`` and feeds them here — a signature-Gram builder fed
+the superseded kernel until it was retired; it was deleted on 2026-12-06, and
+``gcpsig.network.matrix`` now holds only ``PHASE5_DEPTH`` — and Study 2's
+correlation-structure arm imports the same functions
 verbatim on its own matrices. Keep this module dependency-free so that
 import stays clean.
 
