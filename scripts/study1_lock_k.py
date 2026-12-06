@@ -19,8 +19,11 @@ Steps
    Test B readings and §9.4's battery have no producer, it always does.
 3. **The gate.** Both files are written to a scratch directory, and the lock-in gate is run on
    them as it runs after K (:func:`gcpsig.controls.runners.aggregator.aggregate_verdicts` with R and
-   the record): the record against the directory, and every value against its producer. A
-   ``REFUSAL`` or ``BLOCKING`` finding refuses the step, and nothing is written.
+   the record): the record against the directory, and every value against its producer. §9.4's
+   battery verdict, whose four values this step locks, is re-derived from the deposit beside it in
+   the directory (``battery_deposit/``, each file named by its sha256), and refused where its
+   deposit does not give it (``battery_lockin.verdict_failures``, 2026-12-06). A ``REFUSAL`` or
+   ``BLOCKING`` finding refuses the step, and nothing is written.
 4. **K.** Permitted, the two files are copied into place, neither replacing a file, and what the
    owner commits as K is printed: the two paths and their SHA-256s, the gate's warnings, and the
    commands, which add and commit those two paths and nothing else.
@@ -88,6 +91,7 @@ from gcpsig.controls.runners.aggregator import (
     LockInVerdict,
     aggregate_verdicts,
 )
+from gcpsig.controls.runners.battery_lockin import DEPOSIT_DIR
 from gcpsig.controls.runners.lock_record import build_lock_record, write_lock_record
 from gcpsig.controls.runners.registered_writer import (
     RegisteredCompositionError,
@@ -382,7 +386,9 @@ def k_instructions(staged: StagedK, repo: Path, registration: str, verdict_dir: 
         f'{registration[:12]}" -- {joined}',
         "Then, before any main-set file is read (the Lock-in clause): file K's hash and the record "
         "on OSF as an update to the registration, and deposit the verdict files of "
-        f"{verdict_dir} there.",
+        f"{verdict_dir} there, with §9.4's battery deposit beside them "
+        f"({Path(verdict_dir) / DEPOSIT_DIR}/), which the battery verdict names by sha256 and the "
+        "gate re-derived it from.",
         "The gate's demotions, which the post-lock outcome report reads, are written outside K, "
         f"tied to R and to the record's sha256: {staged.demotions} "
         f"(sha256 {hashlib.sha256(staged.demotions.read_bytes()).hexdigest()}). It is not a file "

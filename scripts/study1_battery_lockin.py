@@ -28,7 +28,13 @@ Steps
   its table and runs only what is new.
 - ``compose``: once nothing is owed, the verdict, written once to ``DIR/battery.json`` under
   :data:`CONTROL_ID`, refused unless §6.9.9's validation file is still the bytes ``plan`` read
-  (:func:`mask_family_unmoved`), so the sha256 the verdict echoes is the file's.
+  (:func:`mask_family_unmoved`), so the sha256 the verdict echoes is the file's. Beside it, in
+  ``DIR/battery_deposit/``, the deposit: :func:`decide`'s inputs, each file named by its sha256
+  (:func:`deposit_and_compose`), the records it read (with every harness file they came from, by
+  path and sha256, :func:`record_sources`) and ``lock.json``'s own bytes. The verdict is composed
+  from the deposit as written, by :func:`gcpsig.controls.runners.battery_lockin.compose_verdict`,
+  which the lock-in gate re-runs on it; it names the deposit by sha256. Both go into the verdict
+  directory K is composed from, ``battery_deposit/`` beside ``battery.json``.
 
 **Seeds.** Every draw flows from ``RNG_SEED``: the central harness's seed is
 ``SeedSequence(RNG_SEED, spawn_key=(9_401,))``'s first word, the period harness's the same at
@@ -73,12 +79,12 @@ LOCK_FILE = "lock.json"
 VERDICT_FILE = "battery.json"
 OWED_FILE = "owed.txt"
 #: The gate geometry §9.4 reads (amendment 2026-11-21, second entry); the unthinned one is reported.
-GATE_GEOMETRY = "main_thinned"
+GATE_GEOMETRY = bl.GATE_GEOMETRY
 #: The event-set verdict's and the period floors' control ids, typed here as the other lock-in
 #: drivers type theirs; tests pin them to their sources.
 EVENT_SET_CONTROL_ID = "§6.8.7+§9.1+§9.2 (event-set)"
 STREAMS = {"central": 9_401, "period": 9_402}
-REAL, STAND_IN = "real", "synthetic_stand_in"
+REAL, STAND_IN = bl.REAL_KIND, "synthetic_stand_in"
 _REFUSED = (ValueError, TypeError, FileExistsError, FileNotFoundError, RuntimeError, KeyError)
 
 
@@ -260,20 +266,22 @@ def lock_plan(
     return plan
 
 
-def _lock(out: Path) -> dict[str, Any]:
-    lock = json.loads((out / LOCK_FILE).read_text(encoding="utf-8"))
+def _lock_read(out: Path) -> tuple[bytes, dict[str, Any]]:
+    """Return ``DIR/lock.json``'s bytes and the plan they hold, read once."""
+    data = (out / LOCK_FILE).read_bytes()
+    lock = json.loads(data)
     if not isinstance(lock, dict) or lock.get("control_id") != CONTROL_ID:
         raise ValueError(f"{out / LOCK_FILE} is not a §9.4 lock plan")
-    return lock
+    return data, lock
 
 
-def _gate_geometry(plan: Mapping[str, Any]) -> Mapping[str, Any]:
-    return next(g for g in plan["geometries"] if g["name"] == GATE_GEOMETRY)
+def _lock(out: Path) -> dict[str, Any]:
+    return _lock_read(out)[1]
 
 
 def composition(plan: Mapping[str, Any]) -> bl.Composition:
     """Return the gate geometry's composition, for the ladder's demotion rule."""
-    return bl.composition_of(_gate_geometry(plan)["events"])
+    return bl.gate_composition(plan)
 
 
 def gather(
@@ -350,14 +358,75 @@ def cmd_plan(args: argparse.Namespace) -> int:
 
 
 def _decide(out: Path, lock: Mapping[str, Any]) -> bl.Decision:
-    return bl.decide(
-        gather(out, lock),
-        composition=composition(lock["plan"]),
-        families=FAMILIES,
-        categories=ec.CATEGORIES,
-        mask_family_passed=bool(lock["mask_family"]["passed"]),
-        kappa=lock["kappa"],
-    )
+    return bl.decide_lock(gather(out, lock), lock)
+
+
+def record_sources(out: Path) -> list[dict[str, str]]:
+    """Return every harness file :func:`gather` reads, by its path under ``out`` and its sha256.
+
+    The central records of every minimums, the period records, each minimums' period design, and
+    the period sizing.
+    """
+    runs = out / "runs"
+    paths = [
+        *runs.glob("central/*/records/*.json"),
+        *runs.glob("period/*/records/*.json"),
+        *runs.glob("period/*/design.json"),
+        *runs.glob("period/sized.json"),
+    ]
+    return [
+        {"path": path.relative_to(out).as_posix(), "sha256": _sha256(path)}
+        for path in sorted(set(paths))
+    ]
+
+
+def _deposit_file(out: Path, data: bytes) -> str:
+    """Write ``data`` into the deposit under its sha256 and return it; a file there is kept.
+
+    The name is the content's, so a file already there under it holds these bytes, unless it was
+    altered, which is refused.
+
+    Raises
+    ------
+    ValueError
+        If a file under the name holds other bytes.
+    """
+    sha256 = hashlib.sha256(data).hexdigest()
+    path = bl.deposit_path(out, sha256)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        if _sha256(path) != sha256:
+            raise ValueError(f"{path} is not the bytes its name says")
+        return sha256
+    write_exclusive(path, data)
+    return sha256
+
+
+def deposit_and_compose(
+    out: Path,
+    records: bl.Records,
+    lock_bytes: bytes,
+    sources: Sequence[Mapping[str, str]],
+) -> bl.BatteryLockinResult:
+    """Deposit :func:`decide`'s inputs in ``out``, and return the verdict they give.
+
+    The records (with ``sources``, the harness files they came from) and the lock plan's bytes go
+    into ``out/battery_deposit/``, each under its sha256
+    (:func:`gcpsig.controls.runners.battery_lockin.deposit_path`); the verdict is composed from
+    them as they read back from there, by the construction the lock-in gate re-runs
+    (:func:`gcpsig.controls.runners.battery_lockin.compose_verdict`), and names them.
+
+    Raises
+    ------
+    ValueError
+        If anything is still owed, or a deposit file under its name holds other bytes.
+    """
+    deposit = {
+        "records_sha256": _deposit_file(out, bl.deposit_bytes(records, sources)),
+        "lock_sha256": _deposit_file(out, lock_bytes),
+    }
+    deposited, lock = bl.read_deposit(out, deposit)
+    return bl.compose_verdict(deposited, lock, deposit)
 
 
 def _key_dir(out: Path, reading: str, minimums: Mapping[str, int]) -> Path:
@@ -521,31 +590,16 @@ def _run_commands(
 
 
 def cmd_compose(args: argparse.Namespace) -> int:
-    """Write the verdict once nothing is owed; refuse while anything is."""
+    """Write the deposit and the verdict once nothing is owed; refuse while anything is."""
     commit = start_state(Path(__file__))
     out = Path(args.out)
-    lock = _lock(out)
+    lock_bytes, lock = _lock_read(out)
     mask_family_unmoved(lock)
-    decision = _decide(out, lock)
-    if decision.owed:
-        raise ValueError(f"{len(decision.owed)} runs are still owed; run `owed`")
-    assert decision.verdict is not None
-    verdict = bl.BatteryLockinResult(
-        **decision.verdict,
-        config_echo={
-            "synthetic_stand_in": lock["kind"] != REAL,
-            "c_phi": lock["c_phi"],
-            "threshold": lock["threshold"],
-            "n_cal": lock["n_cal"],
-            "keep_floor": lock["keep_floor"],
-            "seeds": lock["seeds"],
-            "power_replicates": bl.POWER_REPLICATES,
-            "null_stages": list(bl.NULL_STAGES),
-            "calendar_sha256": lock["calendar_sha256"],
-            "central_plan_sha256": lock["central_plan_sha256"],
-            "mask_family_sha256": lock["mask_family"]["sha256"],
-        },
-    )
+    records = gather(out, lock)
+    owed = bl.decide_lock(records, lock).owed
+    if owed:
+        raise ValueError(f"{len(owed)} runs are still owed; run `owed`")
+    verdict = deposit_and_compose(out, records, lock_bytes, record_sources(out))
     write_verdict(
         verdict, out / VERDICT_FILE, control_id=CONTROL_ID, notes=args.notes, git_commit=commit
     )

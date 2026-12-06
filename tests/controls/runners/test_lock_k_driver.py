@@ -33,11 +33,14 @@ import pytest
 from gcpsig.audit.post_lock_freeze import CALIBRATION_RECORD_REL, REGISTERED_REL
 from gcpsig.controls.runners.lock_record import load_lock_record
 from gcpsig.controls.runners.registered_writer import compose_registered
-from gcpsig.registered import load_registered
+from gcpsig.registered import PROVISIONAL_MINIMUMS as PROVISIONAL
+from gcpsig.registered import Battery, BatteryMinimums, load_registered
 from tests.controls.runners import battery_records, mask_family_records
 from tests.controls.runners import test_aggregator as _aggregator_suite
 from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
 from tests.controls.runners.test_aggregator import stand_in_unbuilt_producers
+from tests.controls.runners.test_battery_rederive import ALL as ALL_TESTS
+from tests.controls.runners.test_battery_rederive import STATED
 
 verdict_dir = _aggregator_suite.verdict_dir
 
@@ -440,13 +443,14 @@ def _rewrite_tied(path: Path, envelope: dict[str, Any]) -> None:
 
 def _failing_mask_validation(verdict_dir: Path, *, battery_agrees: bool) -> None:
     """§6.9.9's validation failing (the instrumental tier at 300 of 400 sets), with the battery
-    verdict ``decide`` writes for it, or the passing one that still keeps §6.9.9."""
+    verdict ``decide`` writes for it, its lock reading the new file (re-composed through the
+    driver, its import manifest kept), or the passing one, whose lock read the file replaced."""
     _rewrite_tied(
         verdict_dir / "mask_family_validation.json",
         mask_family_records.envelope(instrumental=300),
     )
     if battery_agrees:
-        _rewrite_tied(verdict_dir / "battery.json", battery_records.mask_demoted_envelope())
+        battery_records.retie(verdict_dir)
 
 
 class TestTheGatesDemotions:
@@ -747,19 +751,17 @@ class TestTheDrafts:
     def test_a_battery_test_demoted_for_power_reaches_the_file_and_the_drafts(
         self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """§9.4's battery verdict demoting §6.9.2, as ``decide`` writes it: K's registered.yaml
-        leaves §6.9.2 out, the demotions file carries it under its own key, and one draft names it."""
+        """§9.4's battery verdict demoting §6.9.2, composed through its driver from rows (below 80%,
+        and one ladder step asks more contributing eggs than the geometry holds): K's
+        registered.yaml leaves §6.9.2 out, the demotions file carries it under its own key, and one
+        draft names it."""
         from gcpsig.audit import amendments as amendments_gate
         from gcpsig.controls.runners.aggregator import battery_test_key
         from gcpsig.supervised.lock_in_demotions import read_lock_in_demotions
 
         stand_in_unbuilt_producers(monkeypatch)
-        _rewrite_tied(
-            verdict_dir / "battery.json",
-            battery_records.one_demoted_envelope(
-                "§6.9.2", "demoted: below 80% at 0.05 with no minimum to raise"
-            ),
-        )
+        manifest = json.loads((verdict_dir / "battery.json").read_text())["import_manifest"]
+        battery_records.write(verdict_dir, "§6.9.2", manifest=manifest)
         out = tmp_path / "configs"
         out.mkdir()
         staged = driver.stage_k(verdict_dir, out, tied, drafted_on=self.DATE)
@@ -770,3 +772,91 @@ class TestTheDrafts:
         assert dict(read.demoted_tests) == {"§6.9.2": (battery_test_key("§6.9.2"),)}
         (entry,) = amendments_gate.load_entries(staged.drafts)
         assert "§6.9.2" in entry.heading
+
+
+# ---------------------------------------------------------------------------
+# §9.4's four keys, through the step, on battery verdicts the gate re-derives (2026-12-06)
+# ---------------------------------------------------------------------------
+
+
+class TestTheBatteryKeysThroughTheStep:
+    """K's registered.yaml locks §9.4's four battery keys from the battery verdict. The deposit and
+    its re-derivation (2026-12-06) change what the gate checks, not what K writes: for the same
+    verdict, the four keys are the verdict's four fields, as the writer read them before.
+
+    Oracles: each record set's outcome as §9.4 gives it (``test_battery_rederive.STATED``, stated
+    from the protocol on counts chosen by hand), and the verdict's own four fields, which the
+    writer copies unchanged. Every case runs ``main``, the step's entry point, on the all-pass
+    directory tied to HEAD with the battery verdict replaced by the record set's, composed through
+    its driver and tied to the same R (its manifest kept). Mirror: a tampered verdict, which the
+    gate refuses and K does not write (below).
+    """
+
+    @staticmethod
+    def _install(verdict_dir: Path, spec: str) -> dict[str, Any]:
+        manifest = json.loads((verdict_dir / "battery.json").read_text())["import_manifest"]
+        result: dict[str, Any] = battery_records.write(verdict_dir, spec, manifest=manifest)[
+            "result"
+        ]
+        return result
+
+    @pytest.mark.parametrize("spec", ["passing", *sorted(STATED)])
+    def test_the_four_keys_are_the_stated_verdict_s(
+        self,
+        verdict_dir: Path,
+        tied: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        spec: str,
+    ) -> None:
+        stand_in_unbuilt_producers(monkeypatch)
+        result = self._install(verdict_dir, spec)
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 0, capsys.readouterr().out
+        battery = load_registered(out / "registered.yaml").battery
+        if spec == "passing":
+            # The all-pass directory's values, as the writer's stand-ins gave them before the
+            # producers were built (2026-12-05): unchanged by the deposit.
+            fallback, rate, surviving, minimums = False, 0.078, ALL_TESTS, dict(PROVISIONAL)
+        else:
+            fallback, rate, surviving, minimums, _ = STATED[spec]
+        assert battery == Battery(
+            fallback_adopted=fallback,
+            joint_false_positive_rate=rate,
+            surviving_tests=tuple(surviving),
+            minimums=BatteryMinimums(**minimums),
+        )
+        assert dataclasses.asdict(battery) == {
+            "fallback_adopted": result["fallback_adopted"],
+            "joint_false_positive_rate": result["joint_false_positive_rate"],
+            "surviving_tests": tuple(result["surviving_tests"]),
+            "minimums": result["minimums"],
+        }
+
+    @pytest.mark.parametrize("tamper", ["outcome", "rules"])
+    def test_a_battery_verdict_that_does_not_re_derive_refuses_and_writes_nothing(
+        self,
+        verdict_dir: Path,
+        tied: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        tamper: str,
+    ) -> None:
+        """§6.9.4 demoted for power, set surviving by hand in its outcomes and surviving tests
+        alike (refused at the gate), or the echoed power target edited (refused at the writer
+        first): the step exits 1 and writes neither file of K."""
+        stand_in_unbuilt_producers(monkeypatch)
+        self._install(verdict_dir, "§6.9.4")
+        path = verdict_dir / "battery.json"
+        doc = json.loads(path.read_text())
+        if tamper == "outcome":
+            doc["result"]["outcomes"]["§6.9.4"] = "survives"
+            doc["result"]["surviving_tests"] = list(ALL_TESTS)
+        else:
+            doc["result"]["rules"]["power_target"] = 0.75
+        path.write_text(json.dumps(doc))
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 1
+        assert list(out.iterdir()) == []
+        assert not driver.default_demotions_path(verdict_dir).exists()

@@ -91,7 +91,6 @@ from tests.controls.runners import (
     period_arm_records,
     reading_records,
 )
-from tests.controls.runners.battery_records import passing_envelope as passing_battery_envelope
 from tests.controls.runners.cells_records import envelope_of
 from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
 from tests.controls.runners.floors_records import passing_envelope as passing_floors_envelope
@@ -1412,11 +1411,13 @@ def verdict_dir(tmp_path: Path) -> Path:
     _write(d / "directional_cells_trigger.json", passing_cells_envelope())
     # §9.2's period floors found at lock: a missing verdict blocks (2026-11-30).
     _write(d / "period_floors.json", passing_floors_envelope())
-    # §9.4's battery at lock: K's writer reads registered.yaml's battery keys from it (2026-12-05).
-    _write(d / "battery.json", passing_battery_envelope())
     # §6.9.9's validation: a missing verdict demotes §6.9.9 (2026-12-06), and the battery's
     # surviving tests, §6.9.9 among them, must agree with it.
     _write(d / "mask_family_validation.json", mask_family_records.envelope())
+    # §9.4's battery at lock: K's writer reads registered.yaml's battery keys from it (2026-12-05).
+    # Composed through its driver from real rows, with the deposit the gate re-derives it from, on
+    # the validation above, which its lock read by the file's sha256 (2026-12-06).
+    battery_records.write(d)
     # §6.8.6's period arm, read at those floors: a missing verdict demotes {1, 4, 6, 7, 12}
     # (amendment 2026-11-30, third entry).
     _write(d / "genuineness_validation_period.json", period_arm_records.envelope())
@@ -3148,6 +3149,12 @@ def _tie_every_verdict(verdict_dir: Path, manifest: dict[str, Any]) -> None:
         doc = json.loads(path.read_text())
         doc["import_manifest"] = manifest
         path.write_text(json.dumps(doc))
+    # The battery's lock read §6.9.9's validation by its bytes, which the manifest changed: it is
+    # re-composed on them, as a plan run after the validation was tied would have read it.
+    if (verdict_dir / "battery.json").exists() and (
+        verdict_dir / "mask_family_validation.json"
+    ).exists():
+        battery_records.retie(verdict_dir)
 
 
 class TestTheImportTie:
@@ -7422,21 +7429,19 @@ class TestMaskFamilyValidationRow:
     instrumental tier at 330 of 400 sets passes, at 300 fails, 0.75 < 0.80); the gate's typed field
     :attr:`LockInVerdict.demoted_tests`, which names the test, not an outcome, since the demotion
     removes a base Outcome 8's attribution and leaves Outcome 8 reachable (§7.7, rule 4); and the
-    battery's own reading of §6.9.9, which K locks as ``battery.surviving_tests``. Every case runs
-    through :func:`aggregate_verdicts`, the gate's entry point; the mirror is the all-pass
-    directory, which demotes no test (``TestAllPass``).
+    battery's own reading of §6.9.9, which K locks as ``battery.surviving_tests``, composed through
+    its driver on the directory's validation (``battery_records.write``: its lock reads the file by
+    its sha256, and the ``passed`` its records compose to). Every case runs through
+    :func:`aggregate_verdicts`, the gate's entry point; the mirror is the all-pass directory, which
+    demotes no test (``TestAllPass``).
     """
 
     PATH = "mask_family_validation.json"
 
-    def _demoting(self, verdict_dir: Path, envelope: dict[str, Any] | None) -> None:
-        """Write ``envelope`` as §6.9.9's verdict (or delete it), and the battery verdict
-        ``decide`` writes when §6.9.9's validation fails."""
-        if envelope is None:
-            (verdict_dir / self.PATH).unlink()
-        else:
-            _write(verdict_dir / self.PATH, envelope)
-        _write(verdict_dir / "battery.json", battery_records.mask_demoted_envelope())
+    def _demoting(self, verdict_dir: Path, envelope: dict[str, Any]) -> None:
+        """Write ``envelope`` as §6.9.9's verdict, and the battery verdict ``decide`` writes on it."""
+        _write(verdict_dir / self.PATH, envelope)
+        battery_records.write(verdict_dir)
 
     def _unreadable(self) -> dict[str, Any]:
         """A failing record whose stored verdict reads passed."""
@@ -7445,14 +7450,13 @@ class TestMaskFamilyValidationRow:
         doc["result"]["reasons"] = []
         return doc
 
-    @pytest.mark.parametrize("case", ["failing", "missing", "unreadable"])
+    @pytest.mark.parametrize("case", ["failing", "unreadable"])
     def test_a_shortfall_demotes_6_9_9_and_lock_in_proceeds(
         self, verdict_dir: Path, config_path: Path, case: str
     ) -> None:
         clean = aggregate_verdicts(verdict_dir, config_path)
         envelope = {
             "failing": mask_family_records.envelope(instrumental=300),
-            "missing": None,
             "unreadable": self._unreadable(),
         }[case]
         self._demoting(verdict_dir, envelope)
@@ -7465,6 +7469,24 @@ class TestMaskFamilyValidationRow:
         assert verdict.reachable_outcomes == clean.reachable_outcomes
         assert verdict.demoted_by == clean.demoted_by
         assert [w for w in _warnings(verdict) if w.startswith(f"{_WARNING_PREFIX} §6.9.9 ")]
+
+    def test_a_missing_validation_demotes_6_9_9_and_beside_a_battery_that_read_one_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Missing, it demotes §6.9.9 as a failure does. Beside a battery verdict it refuses: the
+        battery's lock read §6.9.9's validation by its file's sha256 (2026-12-06), and a directory
+        without that file cannot show the gate read what the battery read. Until 2026-12-06 this
+        case proceeded beside a battery verdict that recorded no validation; one that does is
+        refused (``TestTheBatteryRederives`` in ``test_battery_rederive.py``, the tie)."""
+        (verdict_dir / self.PATH).unlink()
+        beside = aggregate_verdicts(verdict_dir, config_path)
+        assert not beside.lock_in_permitted
+        (refusal,) = _refusals(beside)
+        assert BATTERY_LOCKIN_CONTROL_ID in refusal
+        (verdict_dir / "battery.json").unlink()
+        alone = aggregate_verdicts(verdict_dir, config_path)
+        assert alone.lock_in_permitted, alone.lock_in_failure_reasons
+        assert alone.demoted_tests["§6.9.9"] == (MASK_FAMILY_VALIDATION_CONTROL_ID,)
 
     def test_a_failing_verdict_is_read_as_failing_not_as_unreadable(
         self, verdict_dir: Path, config_path: Path
@@ -7486,13 +7508,15 @@ class TestMaskFamilyValidationRow:
     ) -> None:
         """The config audit's row: B, a pilot's reason and the provisional point fixed before R
         (docs/alternatives_diagnostics.md 2026-12-04). A verdict at 9.49, the plan's old
-        placeholder, composed honestly at that point, is refused, not demoted."""
+        placeholder, composed honestly at that point, is refused, not demoted. The battery is
+        re-composed on it, so the config audit's is the one refusal."""
         if key == "provisional":
             doc = mask_family_records.envelope(provisional=value)
         else:
             doc = mask_family_records.envelope()
             doc["result"]["config_echo"][key] = value
         _write(verdict_dir / self.PATH, doc)
+        battery_records.write(verdict_dir)
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not verdict.lock_in_permitted
         (refusal,) = _refusals(verdict)
@@ -7506,13 +7530,14 @@ class TestMaskFamilyValidationRow:
         self, verdict_dir: Path, config_path: Path, validation: str
     ) -> None:
         """K locks the battery's surviving tests beside the gate's demotions: a §6.9.9 kept by one
-        and demoted by the other is refused. Mirror: each validation with the battery verdict
+        and demoted by the other is refused. Here the battery's lock names the directory's
+        validation by its sha256, so it re-derives and the tie holds, but records a ``passed`` the
+        validation's records do not compose to. Mirror: each validation with the battery verdict
         ``decide`` writes for it reads clean (``TestAllPass``,
         ``test_a_shortfall_demotes_6_9_9_and_lock_in_proceeds``)."""
         if validation == "failing":
             _write(verdict_dir / self.PATH, mask_family_records.envelope(instrumental=300))
-        else:
-            _write(verdict_dir / "battery.json", battery_records.mask_demoted_envelope())
+        battery_records.write(verdict_dir, passed=validation == "failing")
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not verdict.lock_in_permitted
         (refusal,) = _refusals(verdict)
@@ -7526,30 +7551,28 @@ class TestBatteryTestDemotions:
     (``battery_lockin.decide``: ``"survives"`` or ``"demoted: …"``), and the gate carries each
     demotion into :attr:`LockInVerdict.demoted_tests` under the test's own key.
 
-    Oracles: §10's two bullets, read on battery verdicts in the form ``decide`` writes
-    (``battery_records.one_demoted_envelope``, whose demotion strings are ``decide``'s); the
-    sixth entry of 2026-09-25 for a missing verdict; and K's two readings of one test, which must
-    agree. All through :func:`aggregate_verdicts`; the mirror is the all-pass directory.
+    Oracles: §10's two bullets, read on battery verdicts composed through the driver from rows
+    (``battery_records.write``): §6.9.2 below 80% where one ladder step asks more contributing eggs
+    than the geometry holds, §6.9.3 at a final κ of 0.55, §6.9.4's outage arm below 80%, which no
+    minimum can raise; the sixth entry of 2026-09-25 for a missing verdict; and K's two readings
+    of one test, which must agree. All through :func:`aggregate_verdicts`; the mirror is the all-pass
+    directory. Until 2026-12-06 the verdicts were written by hand, and §6.9.2's demotion was one
+    ``decide`` never writes for it ("with no minimum to raise": §6.9.2 has two).
     """
 
-    POWER = "demoted: below 80% at 0.05 with no minimum to raise"
-    KAPPA = "demoted: final κ 0.550 below 0.6 (§10)"
-
-    @pytest.mark.parametrize(
-        ("section", "outcome"), [("§6.9.2", POWER), ("§6.9.3", KAPPA), ("§6.9.4", POWER)]
-    )
+    @pytest.mark.parametrize("section", ["§6.9.2", "§6.9.3", "§6.9.4"])
     def test_a_demoted_test_is_carried_under_its_own_key_and_lock_in_proceeds(
-        self, verdict_dir: Path, config_path: Path, section: str, outcome: str
+        self, verdict_dir: Path, config_path: Path, section: str
     ) -> None:
         from gcpsig.controls.runners.aggregator import battery_test_key
 
         clean = aggregate_verdicts(verdict_dir, config_path)
-        _write(verdict_dir / "battery.json", battery_records.one_demoted_envelope(section, outcome))
+        battery_records.write(verdict_dir, section)
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
         assert verdict.demoted_tests == {section: (battery_test_key(section),)}
         ((reason,),) = verdict.demoted_test_reasons.values()
-        assert outcome in reason
+        assert battery_records.DEMOTED[section] in reason
         assert verdict.reachable_outcomes == clean.reachable_outcomes
         assert verdict.demoted_by == clean.demoted_by
         assert [w for w in _warnings(verdict) if w.startswith(f"{_WARNING_PREFIX} {section} ")]
@@ -7578,17 +7601,19 @@ class TestBatteryTestDemotions:
         self, verdict_dir: Path, config_path: Path, change: str
     ) -> None:
         """registered.yaml locks the surviving tests and the demotions file the gate's demotions:
-        a test in both, or in neither, is refused. Mirror: the all-pass directory, and the demoted
-        verdict ``decide`` writes (above), each read clean."""
+        a test in both, or in neither, is refused. Since 2026-12-06 the verdict is re-derived from
+        its deposit first, and a hand edit is refused there, once: the agreement check reads only
+        a verdict that re-derives. Mirror: the all-pass directory, and the demoted verdict
+        ``decide`` writes (above), each read clean."""
         if change == "kept-while-demoted":
-            doc = battery_records.one_demoted_envelope("§6.9.2", self.POWER)
+            doc = battery_records.write(verdict_dir, "§6.9.2")
             doc["result"]["surviving_tests"].insert(1, "§6.9.2")
-        elif change == "dropped-while-surviving":
-            doc = battery_records.passing_envelope()
-            doc["result"]["surviving_tests"].remove("§6.9.4")
         else:
-            doc = battery_records.passing_envelope()
-            del doc["result"]["outcomes"]["§6.9.1"]
+            doc = json.loads((verdict_dir / "battery.json").read_text())
+            if change == "dropped-while-surviving":
+                doc["result"]["surviving_tests"].remove("§6.9.4")
+            else:
+                del doc["result"]["outcomes"]["§6.9.1"]
         _write(verdict_dir / "battery.json", doc)
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not verdict.lock_in_permitted

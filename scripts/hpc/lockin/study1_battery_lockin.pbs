@@ -16,7 +16,10 @@
 #   STEP=run (one job a node; resubmit until owed is empty): every line of OUTDIR/owed.txt, WORKERS at
 #     a time, each with this clone's venv. A task already recorded is skipped by its harness.
 #   STEP=compose (one job, light): the verdict OUTDIR/battery.json, written once; refused while anything
-#     is owed. It goes into the verdict directory K is composed from.
+#     is owed. Beside it, OUTDIR/battery_deposit/: decide's inputs (the records it read and lock.json),
+#     each file named by its sha256, which the verdict names. BOTH go into the verdict directory K is
+#     composed from, battery_deposit/ beside battery.json: the lock-in gate re-derives the verdict from
+#     the deposit and refuses it without (gcpsig.controls.runners.battery_lockin.verdict_failures).
 # THE LOOP: plan; then owed, run, owed, run ... until owed writes an empty file; then compose. The
 #   rounds: sizing on both readings; power at 400 a cell on both readings at the provisional minimums
 #   and the nulls' first 250; any ladder step's cells; any null's second stage to 2,000; under the
