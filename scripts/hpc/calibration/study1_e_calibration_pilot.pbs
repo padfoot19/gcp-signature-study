@@ -32,22 +32,22 @@
 # COST (measured on Vanda, single-threaded, docs/phase6_diagnostics.md 2026-12-06 (second entry),
 #   jobs 1705153 and 1705948; the matcher from docs/phase3_diagnostics.md 2026-12-06):
 #   placements: 200 sets x 468 events x (1.38 + 1.59) s, about 77 core-h, more if a merge is drawn;
-#   checks: 2 (one redraw, two archives), each about 1.03 M windows at 17.1 ms (4.9 core-h) and
+#   checks: 2 (one redraw, two archives), each about 1.03 M windows at 16.9 ms (4.8 core-h) and
 #   Test A by sums over E = 10's epochs (147, 20, 73, 34, 40, 47, 34, 35, 21 and 17 events) at 0.3
-#   to 2.5 s a replicate, 200 replicates each (0.4 core-h): about 11 core-h;
+#   to 2.6 s a replicate, 200 replicates each (0.42 core-h): about 10.5 core-h;
 #   sizing: 4 matches (about 0.7 core-h) and 8 pooled Test As at 468 + 4,680 on production's engine
-#   (6,660 s each, with 88 s of features): about 15 core-h.
-#   In all about 104 core-h, on auto_free at no charge.
+#   (6,646 s each, with 88 s of features): about 15.7 core-h.
+#   In all about 103 core-h, on auto_free at no charge.
 # MEMORY: each worker holds the synthetic index (about 0.3 GB on the workstation, the coverage
 #   sharing one packed day per egg count) and one replicate's windows; a sizing worker the
-#   production Test A at 5,148 rows. Measured 0.9-1.0 GB a process at these pieces (the jobs
-#   above); about 72 GB in all; 120 GB asked (+65%).
+#   production Test A at 5,148 rows. Measured at most 1.03 GiB a process at these pieces
+#   (the jobs above); about 72 GB in all; 120 GB asked (+65%).
 # WALLTIME: STEP=place is about 1.1 h of placements on 68 cores, but the sizing beside it is about
 #   3.9 h (the matches, then two magnitudes of 1.9 h one after the other), so it is submitted at
-#   16 h (about 4x). STEP=run is about 11 core-h over at most 2,000 replicate units (E = 10's merged
-#   epochs x 200, each scoring both archives) on 72 cores, about 10 minutes: submitted at 2 h. Compose at 2 h. Not a flat 24 h: a Vanda job killed at its
-#   walltime can leave its last debit held (2026-11-30). A resubmitted step skips what is
-#   recorded.
+#   16 h (about 4x). STEP=run is about 10.5 core-h over at most 2,000 replicate units (E = 10's
+#   merged epochs x 200, each scoring both archives) on 72 cores, about 10 minutes: submitted at
+#   2 h. Compose at 2 h. Not a flat 24 h: a Vanda job killed at its walltime can leave its last
+#   debit held (2026-11-30). A resubmitted step skips what is recorded.
 # CORES: 72, one node. On 2026-11-29 batch_cpu requests under 24 cores failed to launch.
 #
 # PRECOMMIT_SHA is the commit holding the driver; the job refuses any other src/ or scripts.
