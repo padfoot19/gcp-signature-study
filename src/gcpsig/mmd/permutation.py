@@ -31,6 +31,13 @@ because `event_set_calibration` declares this engine "infeasible" at
 its scale and computes the identical statistics through sufficient
 sums. Two of the three named consumers were wrong.
 
+§7.8-D2's era check, in the real check and in §9.5's calibration of E,
+scores Test A through :func:`linear_sum_permutation_test` (the owner's
+decision of 2026-12-06): this engine's draws and observed statistic, its
+statistic formed from sums, and a guard band that hands every draw near
+the observed statistic back to :func:`~gcpsig.mmd.statistic.linear_mmd_squared`
+so the p is this engine's (``docs/optimization_ledger.md`` row 26).
+
 That is worth stating precisely rather than tidying away: it means a
 fix to this engine does **not** propagate to Test B or to the §9
 calibration. Only the seed rule, `_resolve_rng`, is shared: all three
@@ -74,7 +81,7 @@ import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd.kernels import _validate_sample
-from gcpsig.mmd.statistic import unbiased_mmd_squared_from_grams
+from gcpsig.mmd.statistic import linear_mmd_squared, unbiased_mmd_squared_from_grams
 
 #: Pre-registered permutation count for headline tests
 #: (``docs/pre_registration.md`` Appendix A). Re-exported here so
@@ -357,8 +364,8 @@ def permutation_test(
 def _result(observed: float, perm_stats: npt.NDArray[np.float64], B: int) -> PermutationResult:
     """Refuse a non-finite statistic, then count: the right-tail p ``(1 + #{T* ≥ T}) / (B + 1)``.
 
-    Shared by :func:`permutation_test` and :func:`gram_permutation_test`, so the two engines
-    refuse and count alike.
+    Shared by :func:`permutation_test`, :func:`gram_permutation_test` and
+    :func:`linear_sum_permutation_test`, so the three engines refuse and count alike.
     """
     if not np.isfinite(observed) or not np.isfinite(perm_stats).all():
         # A non-finite statistic does not merely give a wrong p-value — it gives the
@@ -458,4 +465,158 @@ def gram_permutation_test(
     for b in range(B):
         rng.shuffle(indices)
         perm_stats[b] = statistic(indices[:n], indices[n:])
+    return _result(observed, perm_stats, B)
+
+
+#: Half of float64's machine epsilon: the unit roundoff ``u`` of a rounding-error bound.
+_UNIT_ROUNDOFF: Final[float] = float(np.finfo(np.float64).eps) / 2.0
+#: :func:`linear_sum_permutation_test`'s guard band, as a multiple of a worst-case bound on either
+#: engine's rounding of one statistic. A draw whose sum-form value lies within the band of the
+#: observed statistic is evaluated by :func:`gcpsig.mmd.statistic.linear_mmd_squared` instead.
+SUM_ENGINE_GUARD: Final[float] = 1024.0
+
+
+def _linear_mmd_from_sums(
+    t_x: npt.NDArray[np.float64],
+    q_x: float,
+    t_y: npt.NDArray[np.float64],
+    q_y: float,
+    n: int,
+    m: int,
+) -> float:
+    """Return the unbiased linear MMD² from each group's row sum ``t`` and squared norms ``q``.
+
+    ``Σ_{i≠j}⟨x_i, x_j⟩ = ‖Σ_i x_i‖² − Σ_i ‖x_i‖²``; the three terms are then combined as
+    :func:`gcpsig.mmd.statistic.unbiased_mmd_squared_from_grams` combines them, operation for
+    operation, so on integer-valued samples (every sum exact) the two are the same bits.
+    """
+    sum_xx = float(t_x @ t_x) - q_x
+    sum_yy = float(t_y @ t_y) - q_y
+    sum_xy = float(t_x @ t_y)
+    term_xx = sum_xx / (n * (n - 1))
+    term_yy = sum_yy / (m * (m - 1))
+    term_xy = 2.0 * sum_xy / (n * m)
+    return float(term_xx + term_yy - term_xy)
+
+
+def linear_sum_permutation_test(
+    X: npt.NDArray[np.floating],
+    Y: npt.NDArray[np.floating],
+    B: int,
+    *,
+    seed: int | None = None,
+) -> PermutationResult:
+    r"""Run :func:`permutation_test` with :func:`~gcpsig.mmd.statistic.linear_mmd_squared`, by sums.
+
+    The same test, the same draws: :func:`permutation_test`'s seed resolution and its in-place
+    shuffles of one index array, and its observed statistic, ``linear_mmd_squared(X, Y)`` itself.
+    Each draw's statistic is formed from sufficient sums instead of three rebuilt Grams: the
+    smaller group's rows gathered and summed (``t``), its squared norms summed (``q``), the other
+    group's both by subtraction from the pool's, and the unbiased estimator from them
+    (``‖t‖² − q`` for each group's off-diagonal sum, ``⟨t_x, t_y⟩`` for the cross sum). O(n·d)
+    a draw for the gathered group, against O((n + m)²·d).
+
+    **Its only caller is §7.8-D2's era check** (:func:`gcpsig.controls.runners.era_check.
+    epoch_replicate_p`), in the real check and in §9.5's calibration of E alike, by the owner's
+    decision of 2026-12-06 (``docs/preregistration_design_notes.md`` 2026-12-06, fifth entry, item
+    3). Test A's headline, Test B and every other caller keep their own engines.
+
+    **The guard band, and why the p is production's.** The sum form and the Gram form round
+    differently, so a draw's two values differ in their last places. That moves a p only where a
+    draw sits within those last places of the observed statistic, and one case puts it there
+    routinely: a draw that redraws the observed partition (or one equal to it as a multiset of
+    rows) ties the observed statistic in exact arithmetic, and :func:`permutation_test` breaks
+    that tie by its own rounding. At small permutation groups it redraws the observed partition
+    often (about B/45 times at the era check's floor of 45 labelings). Measured on the
+    workstation, 20 replicates of 2,000 draws: a sum form without the band changed the p in 11 of
+    20 at 2 + 8 rows, 15 of 20 at 2 + 20 and 2 of 20 at 3 + 30, and in none at 5 + 50 or larger.
+    So every draw whose sum-form value lies within ``SUM_ENGINE_GUARD · u · (d + 2(n + m) + 64) ·
+    S`` of the observed statistic is evaluated by ``linear_mmd_squared`` on the permuted rows, as
+    :func:`permutation_test` evaluates it, and carries its value to the bit. Here ``u`` is the
+    unit roundoff and ``S = R_x²/(n(n−1)) + R_y²/(m(m−1)) + 2R_xR_y/(nm)``, with ``R`` a group's
+    summed row norms: by Cauchy–Schwarz ``S`` bounds the sum of the absolute products each term
+    accumulates, so ``u · (d + 2(n + m) + 64) · S`` is, up to a small constant, a worst-case
+    bound on either engine's rounding of the draw. A draw outside the band is compared by its
+    sum-form value; its Gram-form value lies on the same side of the observed statistic, so the
+    count of draws at or above it, and the p, are :func:`permutation_test`'s whenever the two
+    forms differ by less than half the band.
+
+    Measured at the era check's geometry (``docs/optimization_ledger.md`` row 26,
+    ``docs/phase6_diagnostics.md`` 2026-12-06, second entry): see there for the largest
+    difference found against the band and the p-values compared.
+
+    Parameters
+    ----------
+    X, Y
+        Feature-vector samples of shape ``(n, d)`` and ``(m, d)``, ``n, m ≥ 2``.
+    B
+        Number of random pooled partitions, ``≥ 1``.
+    seed
+        As :func:`permutation_test`'s.
+
+    Returns
+    -------
+    PermutationResult
+        The observed statistic (``linear_mmd_squared(X, Y)``), each draw's statistic, the
+        Phipson–Smyth p and ``B``. A draw outside the band carries its sum-form value, within the
+        last places of :func:`permutation_test`'s.
+
+    Raises
+    ------
+    ValueError
+        As :func:`permutation_test` with :func:`~gcpsig.mmd.statistic.linear_mmd_squared`
+        raises: ``B < 1``, inconsistent dimensions, an empty sample or one of fewer than two
+        rows, and a non-finite statistic.
+
+    References
+    ----------
+    - Gretton et al. (2012), JMLR 13, Lemma 6: the unbiased MMD² estimator.
+    - Phipson & Smyth (2010): ``(1 + #{T* ≥ T}) / (B + 1)``.
+    - Higham (2002), *Accuracy and Stability of Numerical Algorithms*, 2nd ed., §3.1: the
+      ``γ_k = k·u/(1 − k·u)`` bound on a computed sum of products.
+    - ``docs/optimization_ledger.md`` rows 18 (the §9 calibration's fast path, the same sums
+      per level) and 26 (this engine).
+    """
+    if B < 1:
+        raise ValueError(f"B must be ≥ 1; got B={B}")
+    Xa = _validate_sample("X", X)
+    Ya = _validate_sample("Y", Y)
+    if Xa.shape[1] != Ya.shape[1]:
+        raise ValueError(
+            f"X and Y must share feature dimension; got X.shape={Xa.shape}, Y.shape={Ya.shape}"
+        )
+    n = Xa.shape[0]
+    m = Ya.shape[0]
+    Z = np.vstack([Xa, Ya])
+    rng = _resolve_rng(seed, n, m)
+    observed = float(linear_mmd_squared(Xa, Ya))
+
+    norms_sq = np.einsum("ij,ij->i", Z, Z)
+    norms = np.sqrt(norms_sq)
+    t_pool = Z.sum(axis=0)
+    q_pool = float(norms_sq.sum())
+    r_pool = float(norms.sum())
+    band = SUM_ENGINE_GUARD * _UNIT_ROUNDOFF * (Z.shape[1] + 2 * (n + m) + 64)
+    gather_x = n <= m
+
+    perm_stats = np.empty(B, dtype=np.float64)
+    indices = np.arange(n + m)
+    for b in range(B):
+        rng.shuffle(indices)
+        side = indices[:n] if gather_x else indices[n:]
+        t_side = Z[side].sum(axis=0)
+        q_side = float(norms_sq[side].sum())
+        r_side = float(norms[side].sum())
+        t_rest, q_rest = t_pool - t_side, q_pool - q_side
+        r_rest = max(r_pool - r_side, 0.0)
+        if gather_x:
+            value = _linear_mmd_from_sums(t_side, q_side, t_rest, q_rest, n, m)
+            r_x, r_y = r_side, r_rest
+        else:
+            value = _linear_mmd_from_sums(t_rest, q_rest, t_side, q_side, n, m)
+            r_x, r_y = r_rest, r_side
+        scale = r_x * r_x / (n * (n - 1)) + r_y * r_y / (m * (m - 1)) + 2.0 * r_x * r_y / (n * m)
+        if abs(value - observed) <= band * scale:
+            value = float(linear_mmd_squared(Z[indices[:n]], Z[indices[n:]]))
+        perm_stats[b] = value
     return _result(observed, perm_stats, B)

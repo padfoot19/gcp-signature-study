@@ -7,8 +7,13 @@ afterwards, so the check was split on 2026-12-06 into :func:`epoch_replicate_p` 
 
 - **the composition:** ``run_era_check`` on a set of replicates and ``era_check_verdict`` on the
   p-values ``epoch_replicate_p`` gives each, one at a time and in a shuffled order, are the same
-  result, field for field. Test A runs for real (its production feature entry), at a small B with a
+  result, field for field. Test A runs for real (the era check's engine), at a small B with a
   reason;
+- **production's Test A** (``docs/optimization_ledger.md`` row 26): ``epoch_replicate_p`` scores
+  by sufficient sums, and its p is ``run_test_a_on_features``'s on the same features, c, B and
+  seed, at group sizes down to the merge floor's; it refuses what production refuses, in order;
+  and headline Test A, whose engine is not changed, still runs ``permutation_test`` with
+  ``linear_mmd_squared`` (a spy, and the one module besides the engine's that names it);
 - **NumPy's own spawn:** a replicate's seed is the ``r``-th child that ``SeedSequence.spawn`` gives
   the epoch's sequence, so it does not depend on how many replicates the epoch has;
 - **the pins the driver relies on**, each against the constant it must equal.
@@ -31,7 +36,7 @@ from gcpsig.controls.runners.event_set_calibration import (
 from gcpsig.eventset.epochs import MERGED_SEPARATOR
 from gcpsig.eventset.matching import N_BASELINE
 from gcpsig.paths.features import N_CHANNELS
-from gcpsig.paths.signature import HEADLINE_DEPTH
+from gcpsig.paths.signature import HEADLINE_DEPTH, truncated_signature_dim
 from gcpsig.supervised.phase3.run import HEADLINE_T
 
 REASON = "unit test: the split's composition at a small B"
@@ -143,3 +148,170 @@ class TestTheAudit:
     def test_ragged_lengths_are_refused(self) -> None:
         with pytest.raises(ValueError):
             ec.pool_era_shares([0, 1], [[0]])
+
+
+class TestTheEngineIsTheEraCheckSAlone:
+    """Lever (i): the era check's Test A by sufficient sums, production's p, and no other caller."""
+
+    @staticmethod
+    def _rep(n: int, m: int, seed: int, dim: int = DIM) -> ec.EpochReplicate:
+        rng = np.random.default_rng([seed, n, m])
+        return ec.EpochReplicate(
+            event_features=rng.normal(size=(n, dim)) * 0.3 + 0.05,
+            baseline_features=rng.normal(size=(m, dim)) * 0.3,
+            sub_window_tau=3,
+            window_seconds=900,
+        )
+
+    @pytest.mark.parametrize(("n", "m"), [(2, 8), (2, 20), (3, 30), (12, 120)])
+    @pytest.mark.parametrize("c_phi", [0.5, 1.0, 3.0])
+    def test_its_p_is_production_test_a_s(self, n: int, m: int, c_phi: float) -> None:
+        """At 2 + 8 rows (the merge floor's 45 labelings) about B/45 draws redraw the observed
+        partition and tie it; the engine's band keeps the p production's there too."""
+        from gcpsig.supervised.test_a import run_test_a_on_features
+
+        for r in range(3):
+            rep = self._rep(n, m, r)
+            p = ec.epoch_replicate_p(
+                rep, epoch="e03", replicate=r, c_phi=c_phi, B=999, exploratory_reason=REASON
+            )
+            production = run_test_a_on_features(
+                rep.event_features,
+                rep.baseline_features,
+                depth=HEADLINE_DEPTH,
+                T_seconds=900,
+                c_phi=c_phi,
+                kernel="linear",
+                B=999,
+                seed=ec.era_check_seed("e03", r),
+                exploratory_reason=REASON,
+            )
+            assert p == production.p_value
+
+    def test_it_scores_by_sums_and_never_by_the_gram_engine(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gcpsig.mmd.permutation as pm
+        import gcpsig.supervised.test_a as test_a
+
+        seen: list[tuple[int, int, int]] = []
+        from gcpsig.mmd.permutation import linear_sum_permutation_test as engine
+
+        def spy(X: np.ndarray, Y: np.ndarray, B: int, *, seed: int | None = None) -> object:
+            seen.append((len(X), len(Y), B))
+            return engine(X, Y, B, seed=seed)
+
+        def gram(*_a: object, **_k: object) -> object:
+            raise AssertionError("the era check reached the Gram engine")
+
+        monkeypatch.setattr(ec, "linear_sum_permutation_test", spy)
+        monkeypatch.setattr(pm, "permutation_test", gram)
+        monkeypatch.setattr(test_a, "permutation_test", gram)
+        rep = self._rep(3, 30, 0)
+        ec.epoch_replicate_p(
+            rep, epoch="e00", replicate=0, c_phi=0.5, B=99, exploratory_reason=REASON
+        )
+        assert seen == [(3, 30, 99)]
+
+    @pytest.mark.parametrize(
+        ("change", "error"),
+        [
+            ({"B": 99, "exploratory_reason": None}, "protocol"),
+            ({"B": 99, "exploratory_reason": None, "depth": 3}, "protocol"),
+            ({"depth": 3}, "value"),
+            ({"depth": 7}, "value"),
+            ({"c_phi": 0.0}, "value"),
+            ({"c_phi": -0.5}, "value"),
+            ({"c_phi": float("nan")}, "value"),
+            ({"c_phi": float("inf")}, "value"),
+        ],
+    )
+    def test_it_refuses_what_production_refuses_in_its_order(
+        self, change: dict[str, object], error: str
+    ) -> None:
+        from gcpsig.mmd.permutation import ProtocolViolationError
+        from gcpsig.supervised.test_a import run_test_a_on_features
+
+        expected = ProtocolViolationError if error == "protocol" else ValueError
+        kw: dict[str, object] = {"c_phi": 0.5, "B": 99, "exploratory_reason": REASON}
+        kw.update(change)
+        # Features as wide as the depth asked, so that only the locked-depth refusal can refuse
+        # an unlocked depth (at depth 5's width the φ-weighting's width check would too).
+        width = truncated_signature_dim(N_CHANNELS, int(kw.get("depth", HEADLINE_DEPTH)))  # type: ignore[call-overload]
+        rep = self._rep(3, 30, 0, dim=width)
+        with pytest.raises(expected) as era_refusal:
+            ec.epoch_replicate_p(rep, epoch="e00", replicate=0, **kw)  # type: ignore[arg-type]
+        depth = kw.pop("depth", HEADLINE_DEPTH)
+        with pytest.raises(expected) as production_refusal:
+            run_test_a_on_features(
+                rep.event_features,
+                rep.baseline_features,
+                depth=depth,  # type: ignore[arg-type]
+                T_seconds=900,
+                kernel="linear",
+                seed=1,
+                **kw,  # type: ignore[arg-type]
+            )
+        assert type(era_refusal.value) is type(production_refusal.value)
+
+    def test_headline_test_a_still_runs_the_gram_engine(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Phase 3's headline read (``reports._headline_test_a``) and ``run_test_a_on_features``:
+        ``permutation_test`` with ``linear_mmd_squared``, and the sum engine never reached."""
+        import gcpsig.mmd.permutation as pm
+        import gcpsig.supervised.test_a as test_a
+        from gcpsig.mmd.statistic import linear_mmd_squared
+        from gcpsig.supervised.phase3 import reports as rp
+        from gcpsig.supervised.phase3.run import Phase3Config
+
+        statistics: list[object] = []
+        from gcpsig.mmd import permutation_test as production
+
+        def spy(X: np.ndarray, Y: np.ndarray, statistic: object, **k: object) -> object:
+            statistics.append(statistic)
+            return production(X, Y, statistic, **k)  # type: ignore[arg-type]
+
+        def sums(*_a: object, **_k: object) -> object:
+            raise AssertionError("headline Test A reached the era check's engine")
+
+        monkeypatch.setattr(test_a, "permutation_test", spy)
+        monkeypatch.setattr(pm, "linear_sum_permutation_test", sums)
+        monkeypatch.setattr(ec, "linear_sum_permutation_test", sums)
+        rep = self._rep(3, 30, 0)
+        config = Phase3Config(
+            c_phi=0.5,
+            effect_threshold=1e-3,
+            auc_floor=0.54,
+            period_floor_keep=4.5e-6,
+            period_floor_flip=7.4e-6,
+            period_auc_floor=0.52,
+            B=99,
+            exploratory_reason=REASON,
+        )
+        rp._headline_test_a(rep.event_features, rep.baseline_features, config, seed=1)
+        test_a.run_test_a_on_features(
+            rep.event_features,
+            rep.baseline_features,
+            depth=HEADLINE_DEPTH,
+            T_seconds=900,
+            c_phi=0.5,
+            kernel="linear",
+            B=99,
+            seed=1,
+            exploratory_reason=REASON,
+        )
+        assert statistics == [linear_mmd_squared, linear_mmd_squared]
+
+    def test_only_the_era_check_names_the_sum_engine(self) -> None:
+        """Read off the source tree itself: every module that names the engine is its own module
+        or the era check's (the brief's scope, and the docstring's "its only caller")."""
+        from pathlib import Path
+
+        src = Path(ec.__file__).resolve().parents[2]
+        naming = sorted(
+            p.relative_to(src).as_posix()
+            for p in src.rglob("*.py")
+            if "linear_sum_permutation_test" in p.read_text(encoding="utf-8")
+        )
+        assert naming == ["controls/runners/era_check.py", "mmd/permutation.py"]

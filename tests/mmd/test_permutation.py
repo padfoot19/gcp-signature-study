@@ -592,3 +592,150 @@ class TestTheGramEngineIsThePermutationEngine:
         X, Y = np.zeros((3, 1)), np.ones((4, 1))
         with pytest.raises(ValueError):
             gram_permutation_test(X, Y, lambda a, b: np.full((7, 7), np.nan), 9, seed=1)
+
+
+class TestTheSumEngineIsThePermutationEngine:
+    """``linear_sum_permutation_test`` against ``permutation_test`` with ``linear_mmd_squared``
+    (docs/optimization_ledger.md, row 26): the era check's engine, Test A by sufficient sums.
+
+    Three oracles. On integer-valued samples every Gram entry, every row sum and every squared
+    norm is an exact integer, so the sum form and the Gram form are the same numbers before the
+    divisions, and the divisions are the same operations: every draw is the same bits, with the
+    guard band at zero too (that tests the sums, not the band). On real-valued samples the two
+    forms round differently: the p is the same and each draw within its last places, the
+    ledger's ≤ULP claim. And at the era check's smallest groups, where a draw redraws the observed
+    partition and ties it in exact arithmetic, the sum form without its band moves the p (the
+    positive control) and with it does not."""
+
+    @staticmethod
+    def _engine() -> object:
+        from gcpsig.mmd.permutation import linear_sum_permutation_test
+
+        return linear_sum_permutation_test
+
+    @pytest.mark.parametrize(
+        ("n", "m", "d"), [(2, 8, 3), (3, 30, 5), (12, 90, 3), (40, 400, 7), (9, 2, 4), (30, 6, 3)]
+    )
+    @pytest.mark.parametrize("seed", [None, 5])
+    @pytest.mark.parametrize("guard", ["as_shipped", "zero"])
+    def test_on_integer_samples_every_draw_is_the_permutation_engine_s(
+        self, n: int, m: int, d: int, seed: int | None, guard: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gcpsig.mmd.permutation as pm
+
+        if guard == "zero":
+            monkeypatch.setattr(pm, "SUM_ENGINE_GUARD", 0.0)
+        rng = np.random.default_rng(n * 100 + m + d)
+        X = rng.integers(-3, 4, size=(n, d)).astype(float) + 1.0
+        Y = rng.integers(-3, 4, size=(m, d)).astype(float)
+        old = permutation_test(X, Y, linear_mmd_squared, 199, seed=seed)
+        new = pm.linear_sum_permutation_test(X, Y, 199, seed=seed)
+        assert new.observed == old.observed
+        assert np.array_equal(new.permutation_distribution, old.permutation_distribution)
+        assert new.p_value == old.p_value and new.B == old.B
+
+    @pytest.mark.parametrize(
+        ("n", "m", "d"), [(2, 8, 40), (5, 50, 40), (12, 90, 3), (40, 400, 60), (50, 5, 40)]
+    )
+    @pytest.mark.parametrize("offset", [0.0, 0.3])
+    def test_on_real_valued_samples_the_p_is_the_same_and_each_draw_to_the_last_places(
+        self, n: int, m: int, d: int, offset: float
+    ) -> None:
+        """The ≤ULP claim: the observed statistic exactly (it is ``linear_mmd_squared(X, Y)``),
+        the p exactly, each draw within 1e-12 of the draws' scale. A wrongly gathered group moves
+        a statistic by its own order, about 1e12 times the bound."""
+        from gcpsig.mmd.permutation import linear_sum_permutation_test
+
+        rng = np.random.default_rng(n * 100 + m + d)
+        X = rng.standard_normal((n, d)) + offset
+        Y = rng.standard_normal((m, d))
+        old = permutation_test(X, Y, linear_mmd_squared, 999, seed=5)
+        new = linear_sum_permutation_test(X, Y, 999, seed=5)
+        assert new.observed == old.observed == linear_mmd_squared(X, Y)
+        scale = 1e-12 * float(np.max(np.abs(old.permutation_distribution)))
+        np.testing.assert_allclose(
+            new.permutation_distribution, old.permutation_distribution, rtol=0, atol=scale
+        )
+        assert new.p_value == old.p_value and new.B == old.B
+
+    def test_at_the_smallest_groups_the_band_keeps_the_p_the_sum_form_alone_moves(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """2 + 8 rows: 45 labelings, so about B/45 draws redraw the observed partition and tie it
+        in exact arithmetic; ``permutation_test`` breaks each tie by its own rounding. Over 20
+        samples, the sum form without its band moves at least one p (the hazard is real here, so
+        this test can fail), and with its band none."""
+        import gcpsig.mmd.permutation as pm
+
+        moved_without, moved_with = 0, 0
+        for k in range(20):
+            rng = np.random.default_rng(1000 + k)
+            X = rng.standard_normal((2, 60)) * 0.4 + 0.2
+            Y = rng.standard_normal((8, 60)) * 0.4
+            old = permutation_test(X, Y, linear_mmd_squared, 999, seed=k)
+            moved_with += pm.linear_sum_permutation_test(X, Y, 999, seed=k).p_value != old.p_value
+            with monkeypatch.context() as mp:
+                mp.setattr(pm, "SUM_ENGINE_GUARD", 0.0)
+                bare = pm.linear_sum_permutation_test(X, Y, 999, seed=k)
+            moved_without += bare.p_value != old.p_value
+        assert moved_without > 0, "the positive control: the sum form alone moves a p here"
+        assert moved_with == 0
+
+    def test_the_band_hands_back_every_redraw_of_the_observed_partition(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each draw whose event group is the observed one's rows is evaluated by
+        ``linear_mmd_squared``: counted by spying on it, against the redraws counted by
+        replaying ``permutation_test``'s stream."""
+        import gcpsig.mmd.permutation as pm
+
+        rng = np.random.default_rng(7)
+        X, Y = rng.standard_normal((2, 30)), rng.standard_normal((8, 30))
+        replay = _resolve_rng(3, 2, 8)
+        idx = np.arange(10)
+        redraws = 0
+        for _ in range(999):
+            replay.shuffle(idx)
+            redraws += int(idx[:2].max()) < 2
+        calls: list[int] = []
+        original = linear_mmd_squared
+
+        def spy(a: npt.NDArray[np.float64], b: npt.NDArray[np.float64]) -> float:
+            calls.append(len(a))
+            return float(original(a, b))
+
+        monkeypatch.setattr(pm, "linear_mmd_squared", spy)
+        pm.linear_sum_permutation_test(X, Y, 999, seed=3)
+        assert redraws > 0
+        assert len(calls) - 1 >= redraws  # less the observed statistic's own call
+
+    @pytest.mark.parametrize(
+        "case",
+        ["B=0", "dimensions", "one_row", "empty", "non_finite", "one_dimensional"],
+    )
+    def test_it_refuses_what_the_permutation_engine_refuses(self, case: str) -> None:
+        from gcpsig.mmd.permutation import linear_sum_permutation_test
+
+        X: npt.NDArray[np.float64] = np.zeros((3, 2))
+        Y: npt.NDArray[np.float64] = np.ones((4, 2))
+        B = 9
+        if case == "B=0":
+            B = 0
+        elif case == "dimensions":
+            Y = np.ones((4, 3))
+        elif case == "one_row":
+            X = np.zeros((1, 2))
+        elif case == "empty":
+            X = np.zeros((0, 2))
+        elif case == "non_finite":
+            X = np.array([[0.0, np.inf], [1.0, 0.0], [0.0, 1.0]])
+        else:
+            X = np.zeros(3)
+        # An infinite entry first trips NumPy's invalid-value warning in both engines' observed
+        # statistic (an error under this suite's filter); the refusal under test is the next one.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            with pytest.raises(ValueError):
+                permutation_test(X, Y, linear_mmd_squared, B, seed=1)
+            with pytest.raises(ValueError):
+                linear_sum_permutation_test(X, Y, B, seed=1)

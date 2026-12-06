@@ -19,6 +19,11 @@ refuses the arm's run (:class:`ArmLeftNoSubpathError`, naming the window) rather
 second reported (:func:`gcpsig.paths.features.whole_window_echo`; amendment 2026-11-13, fourth
 entry). Each echo row is that window's whole-window signature at depth 6.
 
+**One depth, no echo** (:func:`contrast_feature_matrices`). §7.8-D2's era check reads Test A at
+the headline depth alone and never the echo, so it builds each window's feature at depth 5 and no
+echo, through the same loop. Its rows are byte-identical to the depth-6 rows' leading levels
+(``docs/optimization_ledger.md`` rows 20 and 25).
+
 References
 ----------
 - ``docs/pre_registration.md`` §5.1, §6.1, §8; ``docs/amendments.md`` 2026-11-11 (fourth entry),
@@ -209,6 +214,74 @@ def contrast_features(
         analysis a window has no complete sub-path. Admission and matching read the primary's
         cells, so that means the archive differs from the index they were read on.
     """
+    return _contrast(
+        processed_dir,
+        matched,
+        tau=tau,
+        arm=arm,
+        excluded_eggs=excluded_eggs,
+        window_of=window_of,
+        depth=COMPUTED_DEPTH,
+        with_echo=True,
+    )
+
+
+def contrast_feature_matrices(
+    processed_dir: Path | str | None,
+    matched: Sequence[tuple[PlannedWindow, MatchedWindow]],
+    *,
+    tau: int,
+    depth: int,
+    arm: str = "primary",
+    excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
+    window_of: WindowSource | None = None,
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Return one contrast's event and baseline features at ``depth`` alone, and no echo.
+
+    :func:`contrast_features`' windows, rows and refusals, each window's feature computed at
+    ``depth`` instead of at 6, and no whole-window echo built. For a caller that reads one depth
+    and never the echo: §7.8-D2's era check (:func:`gcpsig.controls.era_freeze.epoch_replicate`),
+    which reads Test A at the headline depth. The rows are byte-identical to
+    ``contrast_features(...).at_depth(depth)``'s (``docs/optimization_ledger.md`` row 25), at
+    about a fifth of the cost a window at depth 5.
+
+    Raises
+    ------
+    ValueError, ArmLeftNoSubpathError
+        As :func:`contrast_features` raises; and if ``depth`` is not one of §6.1's locked depths.
+    """
+    if depth not in LOCKED_DEPTHS:
+        raise ValueError(f"depth must be one of {sorted(LOCKED_DEPTHS)}; got {depth}")
+    contrast = _contrast(
+        processed_dir,
+        matched,
+        tau=tau,
+        arm=arm,
+        excluded_eggs=excluded_eggs,
+        window_of=window_of,
+        depth=depth,
+        with_echo=False,
+    )
+    return contrast.events, contrast.baselines
+
+
+def _contrast(
+    processed_dir: Path | str | None,
+    matched: Sequence[tuple[PlannedWindow, MatchedWindow]],
+    *,
+    tau: int,
+    arm: str,
+    excluded_eggs: frozenset[int],
+    window_of: WindowSource | None,
+    depth: int,
+    with_echo: bool,
+) -> ContrastFeatures:
+    """Run the one loop behind :func:`contrast_features` and :func:`contrast_feature_matrices`.
+
+    Each window's feature at ``depth``; its echo, at depth 6, only ``with_echo``. The result's
+    arrays are ``depth``'s, so only :func:`contrast_features`' (``depth`` 6) may be returned to a
+    caller as a :class:`ContrastFeatures`, whose :meth:`~ContrastFeatures.at_depth` reads depth 6.
+    """
     if arm not in {"primary", "out_of_bound_excluded", "error_list"}:
         raise ValueError(f"unknown arm {arm!r}")
     directory = None if processed_dir is None else Path(processed_dir)
@@ -216,11 +289,12 @@ def contrast_features(
     if len(durations) > 1 or any(m.tau != tau for _, m in matched):
         raise ValueError(f"a contrast is one T and one tau; got T {sorted(durations)}")
     oob = arm == "out_of_bound_excluded"
-    dim = truncated_signature_dim(N_CHANNELS, COMPUTED_DEPTH)
+    dim = truncated_signature_dim(N_CHANNELS, depth)
+    echo_dim = truncated_signature_dim(N_CHANNELS, COMPUTED_DEPTH)
 
     def feature(window: Window, what: str, start: datetime) -> npt.NDArray[np.float64]:
         try:
-            return window_feature(window, tau=tau, depth=COMPUTED_DEPTH)
+            return window_feature(window, tau=tau, depth=depth)
         except NoCompleteSubpathError as exc:
             if arm == "primary":
                 raise ValueError(
@@ -230,6 +304,8 @@ def contrast_features(
             raise ArmLeftNoSubpathError(arm, "window", start.isoformat(), tau, what) from exc
 
     def echo(window: Window) -> npt.NDArray[np.float64] | None:
+        if not with_echo:
+            return None
         paths = whole_window_echo([window]).paths
         return truncated_signature(paths[0], COMPUTED_DEPTH) if paths else None
 
@@ -258,8 +334,8 @@ def contrast_features(
                 rows["eb"].append(whole)
             owners.append(planned.event_id)
 
-    def stack(key: str) -> npt.NDArray[np.float64]:
-        return np.asarray(rows[key], dtype=np.float64).reshape(len(rows[key]), dim)
+    def stack(key: str, width: int) -> npt.NDArray[np.float64]:
+        return np.asarray(rows[key], dtype=np.float64).reshape(len(rows[key]), width)
 
     return ContrastFeatures(
         duration_seconds=next(iter(durations)) if durations else 0,
@@ -267,10 +343,10 @@ def contrast_features(
         arm=arm,
         event_ids=tuple(event_ids),
         baseline_event_ids=tuple(owners),
-        events=stack("e"),
-        baselines=stack("b"),
+        events=stack("e", dim),
+        baselines=stack("b", dim),
         echo_event_rows=tuple(echo_rows["e"]),
         echo_baseline_rows=tuple(echo_rows["b"]),
-        echo_events=stack("ee"),
-        echo_baselines=stack("eb"),
+        echo_events=stack("ee", echo_dim),
+        echo_baselines=stack("eb", echo_dim),
     )

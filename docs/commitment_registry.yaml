@@ -500,7 +500,7 @@ coverage:
                  "9.3", "9.4",
                  # §9.5, created and reconciled together 2026-12-05 (amendment 2026-12-05,
                  # second entry): its one commitment is registered.
-                 #   E selected on synthetic data at §9.4's geometry   s1-era-epoch-count-calibration (absent)
+                 #   E selected on synthetic data at §9.4's geometry   s1-era-epoch-count-calibration (built, unwired)
                  "9.5",
                  # §4.1, §4.2 and §4.4, reconciled together 2026-10-08 against the 2026-09-26
                  # registry snapshot. Six E1s, all decided by the owner (amendments.md 2026-10-08,
@@ -5800,11 +5800,15 @@ commitments:
       - gcpsig.audit.post_lock_freeze.commit_chain_failures
       - gcpsig.audit.post_lock_freeze.ERA_FREEZE_REL
       - gcpsig.supervised.main_set_outcome.run_commit_failures
+      - gcpsig.mmd.permutation.linear_sum_permutation_test
+      - gcpsig.supervised.phase3.features.contrast_feature_matrices
     exercised_by:
       - tests/controls/runners/test_era_uniformity.py
       - tests/controls/runners/test_era_check.py
       - tests/controls/runners/test_era_check_driver.py
       - tests/controls/test_era_freeze.py
+      - tests/mmd/test_permutation.py
+      - tests/supervised/phase3/test_features.py
       - tests/acquisition/test_header_roster.py
       - tests/eventset/test_epochs.py
       - tests/controls/runners/test_shuffled_event_pool_span.py
@@ -5847,6 +5851,16 @@ commitments:
       reproduce (read_clean_record) and clean --clone-archive (read_clone_label) steps, and two
       through Phase 5's real run. The Phase-1 hold is not relaxed (a released run is held to its
       verdict's commit, and the reproduction runs at F), nor are any other commit checks.
+      ENGINES 2026-12-06 (branch s1-e-calibration; the owner's decision, design notes 2026-12-06,
+      fifth entry, item 3): epoch_replicate builds each window's feature at depth 5 and no
+      whole-window echo (supervised.phase3.features.contrast_feature_matrices, byte-identical to
+      the depth-6 build's leading levels, docs/optimization_ledger.md row 25), and
+      epoch_replicate_p scores Test A by sufficient sums (mmd.permutation.
+      linear_sum_permutation_test, ledger row 26: the same draws, each p production's, measured
+      at the check's geometry in docs/phase6_diagnostics.md 2026-12-06, second entry). The real
+      check and §9.5 read the same two; headline Test A keeps run_test_a_on_features. Where the
+      entries below say the check scores "through Test A's production feature entry", that was
+      the build until this date.
       BUILT 2026-12-06, WIRED, NOT RUN (branch s1-era-check). scripts/study1_era_check.py (job
       scripts/hpc/lockin/study1_era_check.pbs) composes the amendment's construction: plan; cut
       (each main-set day's header roster, gcpsig.acquisition.header_roster, nine lines a file
@@ -6065,9 +6079,17 @@ commitments:
       smaller E, is written to configs/registered.yaml at K. Both rates at every E and the real
       freeze's epoch count after the merge are reported. The planted mechanism, its placement and
       the replicate counts are fixed in a design note before any replicate.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.e_calibration.coverage_of
+      - gcpsig.controls.runners.e_calibration.TrialArchive
+      - gcpsig.controls.runners.e_calibration.score_replicate
+      - gcpsig.controls.runners.e_calibration.check_verdict
+      - gcpsig.controls.runners.e_calibration.sizing_state
+      - gcpsig.controls.runners.e_calibration.select_epoch_count
+    exercised_by:
+      - tests/controls/runners/test_e_calibration.py
+      - tests/controls/runners/test_e_calibration_driver.py
     wired_into: []
     note: >
       FILED 2026-12-05 with the amendment that creates §9.5. Nothing is built: not the cut, the
@@ -6084,7 +6106,29 @@ commitments:
       the schema and REGISTERED_KEYS, its producer refuses as not built naming this entry
       (registered_writer.PRODUCERS), the row left NOT_REGISTERED, and the era check's real plan
       reads it. The calibration itself is still absent; its design note is drafted with the
-      driver build's report, not committed.
+      driver build's report, not committed. BUILT, NOT RUN 2026-12-06 (branch s1-e-calibration):
+      the harness gcpsig.controls.runners.e_calibration (the synthetic coverage of fork (a), the
+      counter-based clean and planted archives of fork (b), the literal tie of fork (d), the
+      sizing bisection, the record contract) and the driver scripts/study1_e_calibration.py,
+      whose module docstring is the design half of the note; the check itself is §7.8-D2's own
+      code, composed as its driver composes it (era_freeze's cut, placement and merge rule,
+      era_check's check_epoch_replicate, epoch_replicate_p and era_check_verdict). The pre-R
+      pilot's job is scripts/hpc/calibration/study1_e_calibration_pilot.pbs, not submitted. UNWIRED
+      because nothing has run: no replicate exists, the note is not committed, and K's
+      era_check.epoch_count producer (registered_writer.PRODUCERS) still refuses as not built;
+      it would read OUT/e_calibration.json's selection.selected from a real run. The price
+      measured at the build (docs/drafts/s9_5_design_note.md): the trial side, not the matcher,
+      dominates; at production's Test A engine the full read is over a million core-hours, so
+      the 2026-12-05 note's "cheaper estimator" remains owed as an owner decision. DECIDED AND
+      MEASURED 2026-12-06: the owner chose the era check's two engine changes, in the real check
+      and in §9.5 alike (design notes 2026-12-06, fifth entry, item 3; s1-era-check's ENGINES
+      paragraph), and the pilot's one trial redraw; six of the note's other questions were
+      answered as recommended (sixth entry, item 2). Measured on Vanda before §9.5 relies on them
+      (docs/phase6_diagnostics.md 2026-12-06, second entry; docs/optimization_ledger.md rows 25
+      and 26): the features byte-identical, Test A by sums changing no p. With them the full read
+      is about 51,500 core-hours at G = 4, R = 400 and the pilot about 103; the sizing, the
+      headline's pooled Test A, keeps production's engine (about 6,060 core-hours). Still
+      unwired: no §9.5 replicate has run and the note is not committed.
   - id: s1-era-block-restricted-null
     study: 1
     source: >

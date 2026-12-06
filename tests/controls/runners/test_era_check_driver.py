@@ -293,6 +293,57 @@ class TestADryRunEndToEnd:
         assert (one.out / drv.FREEZE_FILE).read_bytes() == (two.out / drv.FREEZE_FILE).read_bytes()
 
 
+class TestTheRunScoresByTheEraCheckSEngine:
+    """Lever (i) through ``main`` (``docs/optimization_ledger.md`` row 26): ``run`` scores each
+    replicate by Test A from sufficient sums and records production's p. The oracle is production's
+    Test A (``run_test_a_on_features``: three Grams a draw) on the same replicate's features, at the
+    plan's c and B and the era check's seed; the spies show which engine ran."""
+
+    def test_the_recorded_p_values_are_production_test_a_s(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gcpsig.mmd.permutation as pm
+        import gcpsig.supervised.test_a as test_a
+        from gcpsig.controls.runners import era_check as era
+        from gcpsig.supervised.test_a import run_test_a_on_features
+
+        build_freeze(world)
+        sums: list[int] = []
+        from gcpsig.mmd.permutation import linear_sum_permutation_test as engine
+
+        def counted(*a: Any, **k: Any) -> Any:
+            sums.append(1)
+            return engine(*a, **k)
+
+        with monkeypatch.context() as mp:
+            mp.setattr(era, "linear_sum_permutation_test", counted)
+            mp.setattr(test_a, "permutation_test", _reached)
+            mp.setattr(pm, "permutation_test", _reached)
+            assert code(world.step("run")) == 0
+        assert len(sums) == 2 * 3  # two epochs, three replicates each
+        plan = world.doc(drv.PLAN_FILE)
+        compared = []
+        for label in ("e00", "e01"):
+            placements = store.read_records(world.out, f"placements/{label}", 3, HEAD)
+            recorded = store.read_records(world.out, drv._replicate_dir(label), 3, HEAD)
+            for r, (placement, scored) in enumerate(zip(placements, recorded, strict=True)):
+                rep = _fake_replicate(None, placement)
+                production = run_test_a_on_features(
+                    rep.event_features,
+                    rep.baseline_features,
+                    depth=HEADLINE_DEPTH,
+                    T_seconds=900,
+                    c_phi=float(plan["c_phi"]),
+                    kernel="linear",
+                    B=int(plan["n_permutations"]),
+                    seed=era.era_check_seed(label, r),
+                    exploratory_reason=REASON,
+                )
+                assert scored["p"] == production.p_value
+                compared.append(production.p_value)
+        assert len(set(compared)) > 1  # the oracle can fail: the p-values differ by replicate
+
+
 class TestThePlan:
     @pytest.mark.parametrize(
         "extra",
@@ -606,12 +657,15 @@ def _profiled(fn: Any) -> set[Called]:
 
 
 #: The trial readers: the daily file's full parser, its trial-row parser, the window builder and
-#: the feature builder. None may run while the freeze is built.
+#: the feature builders (the era check's own since 2026-12-06, and their shared loop). None may run
+#: while the freeze is built.
 TRIAL_READERS = {
     Called("gcpsig.acquisition.parse", "load_raw_day"),
     Called("gcpsig.acquisition.parse", "_parse_trial_row"),
     Called("gcpsig.paths.window", "build_window"),
     Called("gcpsig.supervised.phase3.features", "contrast_features"),
+    Called("gcpsig.supervised.phase3.features", "contrast_feature_matrices"),
+    Called("gcpsig.supervised.phase3.features", "_contrast"),
     Called("gcpsig.controls.era_freeze", "epoch_replicate"),
 }
 #: What the freeze is built from: the header reader and the valid-cell index's builder.
@@ -679,6 +733,9 @@ def test_building_the_freeze_reads_headers_and_the_index_never_a_trial(
     # The mirror: the run step does read trials, through the readers the freeze never called.
     scored = _profiled(score)
     assert Called("gcpsig.paths.window", "build_window") in scored
+    # Through the era check's own feature builder: depth 5 alone, no echo (ledger row 25).
+    assert Called("gcpsig.supervised.phase3.features", "contrast_feature_matrices") in scored
+    assert Called("gcpsig.paths.features", "whole_window_echo") not in scored
 
 
 # ------------------------------------------------------------------------------------- the job file

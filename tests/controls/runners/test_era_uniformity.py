@@ -46,6 +46,7 @@ from gcpsig.controls.runners.era_uniformity import (
 from gcpsig.controls.runners.uniformity import NULL_CONTROL_REPLICATE_FLOOR
 from gcpsig.mmd import linear_mmd_squared
 from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError
+from gcpsig.paths.features import N_CHANNELS, phi_weight
 
 _RNG = np.random.default_rng(20260718)
 
@@ -373,14 +374,21 @@ def _check(reps: Mapping[str, Sequence[EpochReplicate]], seed: int) -> EraCheckR
 
 
 class _FakeTestA:
-    """Stands in for Test A: records each call and returns the next scripted p-value."""
+    """Stands in for the era check's Test A engine: records each call, returns the next scripted p.
+
+    The engine is :func:`gcpsig.mmd.permutation.linear_sum_permutation_test`, which
+    ``era_check.epoch_replicate_p`` calls with the φ-weighted features, ``B`` and the replicate's
+    seed (the owner's decision of 2026-12-06; ``docs/optimization_ledger.md`` row 26). Until then
+    these tests spied on ``run_test_a_on_features``, which took the raw features and the
+    configuration as keywords.
+    """
 
     def __init__(self, p_values: list[float]) -> None:
         self.p_values = list(p_values)
-        self.calls: list[dict[str, object]] = []
+        self.calls: list[dict[str, Any]] = []
 
-    def __call__(self, event: np.ndarray, baseline: np.ndarray, **kwargs: object) -> object:
-        self.calls.append({"event": event, "baseline": baseline, **kwargs})
+    def __call__(self, X: np.ndarray, Y: np.ndarray, B: int, *, seed: int | None = None) -> object:
+        self.calls.append({"X": X, "Y": Y, "B": B, "seed": seed})
 
         class _R:
             p_value = self.p_values[len(self.calls) - 1]
@@ -442,7 +450,7 @@ class TestEraCheckRule:
         """All p-values in [0.5, 1): the K–S fails, and none is below 0.05."""
         n = NULL_CONTROL_REPLICATE_FLOOR
         fake = _FakeTestA([0.5 + 0.5 * (i + 0.5) / n for i in range(n)])
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         result = _run({"e": _tiny_replicates(n)}, c_phi=0.5)
         (v,) = result.epochs
         assert not v.ks.passed and v.type_i.passed
@@ -454,7 +462,7 @@ class TestEraCheckRule:
         p = [(i + 0.5) / n for i in range(n)]
         p[100:106] = [0.01, 0.015, 0.02, 0.025, 0.03, 0.035]
         fake = _FakeTestA(p)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         result = _run({"e": _tiny_replicates(n)}, c_phi=0.5)
         (v,) = result.epochs
         assert v.ks.passed and v.type_i.count == 16 and not v.type_i.passed
@@ -465,7 +473,7 @@ class TestEraCheckRule:
         n = NULL_CONTROL_REPLICATE_FLOOR
         p = [0.1 + 0.9 * (i + 0.5) / n for i in range(n)]
         for alpha, passes in ((0.05, False), (0.01, True)):
-            monkeypatch.setattr(check_mod, "run_test_a_on_features", _FakeTestA(p))
+            monkeypatch.setattr(check_mod, "linear_sum_permutation_test", _FakeTestA(p))
             # 0.01 is off the registered 0.05, so it needs a reason (linear L1).
             reason = None if alpha == 0.05 else "alpha probe"
             result = _run(
@@ -478,25 +486,36 @@ class TestEraCheckRule:
 
 
 class TestEraCheckWiring:
-    """What reaches Test A, read off a spy at the production entry point."""
+    """What reaches Test A's engine, read off a spy at the production entry point.
+
+    The engine (:func:`gcpsig.mmd.permutation.linear_sum_permutation_test`, linear by
+    construction) takes the φ-weighted features, ``B`` and the seed. So c and the depth reach it
+    through the weighting, and the reason through the B floor ``epoch_replicate_p`` checks ahead
+    of it; T is the result's metadata (``config_echo``).
+    """
+
+    @staticmethod
+    def _weighted(features: np.ndarray, c: float, depth: int) -> np.ndarray:
+        return phi_weight(features, c=c, n_channels=N_CHANNELS, depth=depth)
 
     def test_test_a_is_called_as_registered(self, monkeypatch: pytest.MonkeyPatch) -> None:
         n = NULL_CONTROL_REPLICATE_FLOOR
         reps = _tiny_replicates(n)
         fake = _FakeTestA([0.5] * n)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         result = _run({"e": reps}, c_phi=1.5)
         assert len(fake.calls) == n
-        for rep, call in zip(reps, fake.calls, strict=True):
-            assert call["event"] is rep.event_features
-            assert call["baseline"] is rep.baseline_features
-            assert call["kernel"] == "linear"
-            assert call["c_phi"] == 1.5
+        for r, (rep, call) in enumerate(zip(reps, fake.calls, strict=True)):
+            assert np.array_equal(call["X"], self._weighted(rep.event_features, 1.5, 5))
+            assert np.array_equal(call["Y"], self._weighted(rep.baseline_features, 1.5, 5))
             assert call["B"] == B_PREREG == 10_000
-            assert call["depth"] == 5 and call["T_seconds"] == 900
-            assert call["exploratory_reason"] is None
+            assert call["seed"] == check_mod.era_check_seed("e", r)
+        # The weighting can tell c apart on these features (replicate 0's rows are zero).
+        other_c = self._weighted(reps[1].event_features, 0.5, 5)
+        assert not np.array_equal(fake.calls[1]["X"], other_c)
         seeds = [call["seed"] for call in fake.calls]
         assert len(set(seeds)) == n, "every replicate draws its own permutations"
+        assert result.config_echo["T_seconds"] == 900 and result.config_echo["depth"] == 5
         assert result.epochs[0].p_values == (0.5,) * n
 
     def test_a_non_default_configuration_reaches_test_a(
@@ -504,7 +523,7 @@ class TestEraCheckWiring:
     ) -> None:
         """The defaults above equal the registered values, so a mutant that ignores them passes."""
         fake = _FakeTestA([0.5] * 3)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         result = _run(
             {"a": _tiny_replicates(3, depth=4, window_seconds=30)},
             c_phi=2.0,
@@ -513,9 +532,14 @@ class TestEraCheckWiring:
             B=99,
             exploratory_reason="why",
         )
-        for call in fake.calls:
-            assert (call["depth"], call["T_seconds"], call["B"]) == (4, 30, 99)
-            assert call["exploratory_reason"] == "why"
+        reps = _tiny_replicates(3, depth=4, window_seconds=30)
+        assert len(fake.calls) == 3, (
+            "B = 99 ran: the reason reached the B floor ahead of the engine"
+        )
+        for rep, call in zip(reps, fake.calls, strict=True):
+            assert call["B"] == 99
+            assert np.array_equal(call["X"], self._weighted(rep.event_features, 2.0, 4))
+            assert np.array_equal(call["Y"], self._weighted(rep.baseline_features, 2.0, 4))
         assert {k: result.config_echo[k] for k in ("c_phi", "depth", "T_seconds", "B")} == {
             "c_phi": 2.0,
             "depth": 4,
@@ -532,7 +556,7 @@ class TestEraCheckFloors:
 
     def test_one_replicate_short_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
         fake = _FakeTestA([0.5] * 400)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         reps = {"a": _tiny_replicates(200), "b": _tiny_replicates(199)}
         with pytest.raises(ProtocolViolationError):
             _run(reps, c_phi=0.5)
@@ -540,29 +564,29 @@ class TestEraCheckFloors:
 
     def test_exactly_the_floor_is_accepted(self, monkeypatch: pytest.MonkeyPatch) -> None:
         fake = _FakeTestA([0.5] * 200)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         result = _run({"a": _tiny_replicates(200)}, c_phi=0.5)
         assert result.config_echo["n_replicates_by_epoch"] == {"a": 200}
 
     def test_a_reason_admits_a_short_epoch(self, monkeypatch: pytest.MonkeyPatch) -> None:
         fake = _FakeTestA([0.5] * 3)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         result = _run({"a": _tiny_replicates(3)}, c_phi=0.5, exploratory_reason="why")
         assert result.config_echo["exploratory_reason"] == "why"
-        assert fake.calls[0]["exploratory_reason"] == "why"
+        assert len(fake.calls) == 3, "the short epoch was scored"
 
     def test_b_below_the_floor_is_refused_before_scoring(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         fake = _FakeTestA([0.5] * 200)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         with pytest.raises(ProtocolViolationError):
             _run({"a": _tiny_replicates(200)}, c_phi=0.5, B=B_PREREG - 1)
         assert fake.calls == []
 
     def test_a_flag_is_not_a_reason(self, monkeypatch: pytest.MonkeyPatch) -> None:
         fake = _FakeTestA([0.5] * 4)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         with pytest.raises(TypeError):
             _run({"a": _tiny_replicates(1)}, c_phi=0.5, exploratory_reason=True)
         assert fake.calls == [], "refused by the runner, not by Test A"
@@ -571,7 +595,7 @@ class TestEraCheckFloors:
         """Before scoring: without its guard the empty epoch was caught only by the K-S test's
         own empty-stream refusal, after epoch a had been scored (vacuity V6)."""
         fake = _FakeTestA([0.5] * 4)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         with pytest.raises(ValueError):
             _run({}, c_phi=0.5, exploratory_reason="t")
         with pytest.raises(ValueError):
@@ -641,7 +665,7 @@ class TestEraCheckEpochIndependence:
     ) -> None:
         """All-integer labels sort without complaint, so only the label check refuses them."""
         fake = _FakeTestA([0.5] * 4)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         with pytest.raises(TypeError):
             run_era_check(
                 {label: _tiny_replicates(2) for label in labels},  # type: ignore[misc]
@@ -664,7 +688,7 @@ class TestEraCheckInputsRefusedBeforeScoring:
         self, monkeypatch: pytest.MonkeyPatch, alpha: float
     ) -> None:
         fake = _FakeTestA([0.5] * 400)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         with pytest.raises(ValueError):
             _run({"a": _tiny_replicates(200)}, c_phi=0.5, alpha=alpha)
         assert fake.calls == []
@@ -685,7 +709,7 @@ class TestEraCheckInputsRefusedBeforeScoring:
         self, monkeypatch: pytest.MonkeyPatch, event: np.ndarray, baseline: np.ndarray
     ) -> None:
         fake = _FakeTestA([0.5] * 10)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         bad = [
             *_tiny_replicates(2),
             EpochReplicate(
@@ -710,7 +734,7 @@ class TestEraCheckInputsRefusedBeforeScoring:
         """44 events against 1 baseline: C(45, 44) = 45 passes the floor; only the two-row
         minimum refuses it (vacuity V5)."""
         fake = _FakeTestA([0.5] * 10)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         reps = [_rep(44, 8), _rep(44, 1)]
         plan = (MergedEpoch(("a",), 2), MergedEpoch(("b",), 44))
         with pytest.raises(ValueError):
@@ -727,7 +751,7 @@ class TestEraCheckInputsRefusedBeforeScoring:
         can refuse: without one, alpha = 1.0 was refused as off the registered 0.05 first, and a
         bound of 1.1 passed (cr5, ``era_uniformity.py:773``)."""
         fake = _FakeTestA([0.5] * 400)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         with pytest.raises(ValueError):
             _run({"a": _tiny_replicates(200)}, c_phi=0.5, alpha=alpha, exploratory_reason="t")
         assert fake.calls == []
@@ -750,14 +774,18 @@ class TestEraCheckMeetsFloors:
         return [(i + 0.5) / n for i in range(n)]
 
     def test_the_registered_floors_are_met(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", _FakeTestA(self._uniform(200)))
+        monkeypatch.setattr(
+            check_mod, "linear_sum_permutation_test", _FakeTestA(self._uniform(200))
+        )
         assert _run({"a": _tiny_replicates(200)}, c_phi=0.5).meets_floors is True
 
     def test_one_replicate_short_with_a_reason_does_not(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(
-            check_mod, "run_test_a_on_features", _FakeTestA(self._uniform(200) + self._uniform(199))
+            check_mod,
+            "linear_sum_permutation_test",
+            _FakeTestA(self._uniform(200) + self._uniform(199)),
         )
         r = _run(
             {"a": _tiny_replicates(200), "b": _tiny_replicates(199)},
@@ -767,12 +795,16 @@ class TestEraCheckMeetsFloors:
         assert r.passed is True and r.meets_floors is False
 
     def test_b_one_short_with_a_reason_does_not(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", _FakeTestA(self._uniform(200)))
+        monkeypatch.setattr(
+            check_mod, "linear_sum_permutation_test", _FakeTestA(self._uniform(200))
+        )
         r = _run({"a": _tiny_replicates(200)}, c_phi=0.5, B=B_PREREG - 1, exploratory_reason="t")
         assert r.passed is True and r.meets_floors is False
 
     def test_a_reason_alone_does_not_unmeet_them(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", _FakeTestA(self._uniform(200)))
+        monkeypatch.setattr(
+            check_mod, "linear_sum_permutation_test", _FakeTestA(self._uniform(200))
+        )
         r = _run({"a": _tiny_replicates(200)}, c_phi=0.5, exploratory_reason="t")
         assert r.meets_floors is True
 
@@ -873,7 +905,7 @@ class TestEraCheckProducerContract:
     @pytest.fixture
     def spy(self, monkeypatch: pytest.MonkeyPatch) -> _FakeTestA:
         fake = _FakeTestA([0.5] * 400)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         return fake
 
     @staticmethod
@@ -963,7 +995,7 @@ class TestEraCheckProducerContract:
         plan = (MergedEpoch(("a",), 3),)
         reps = {"a": [_rep(3, 30)] * ERA_CHECK_REPLICATE_FLOOR}
         for c in (0.25, 0.5, 1.0, 1.5, 2.0, 3.0):
-            monkeypatch.setattr(check_mod, "run_test_a_on_features", _FakeTestA([0.5] * 200))
+            monkeypatch.setattr(check_mod, "linear_sum_permutation_test", _FakeTestA([0.5] * 200))
             assert run_era_check(reps, plan=plan, c_phi=c).config_echo["c_phi"] == c
 
     def test_a_plus_in_a_roster_label_is_refused_by_the_merge(self) -> None:
@@ -1045,7 +1077,7 @@ class TestEraFeaturesAndRuleHaveOneSource:
         monkeypatch.setattr(check_mod, "null_stream_rule", failing_rule)
         n = NULL_CONTROL_REPLICATE_FLOOR
         monkeypatch.setattr(
-            check_mod, "run_test_a_on_features", _FakeTestA([(i + 0.5) / n for i in range(n)])
+            check_mod, "linear_sum_permutation_test", _FakeTestA([(i + 0.5) / n for i in range(n)])
         )
         r = _run({"a": _tiny_replicates(n)}, c_phi=0.5)
         assert r.failing_epochs == ("a",) and r.adopt_era_augmented_match
@@ -1108,7 +1140,7 @@ class TestThePermutationGroupFloor:
 
     def test_the_check_refuses_a_set_below_the_floor(self, monkeypatch: pytest.MonkeyPatch) -> None:
         fake = _FakeTestA([0.5] * 10)
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         plan = (MergedEpoch(("a",), 2),)
         with pytest.raises(ValueError):
             run_era_check({"a": [_rep(2, 7)]}, plan=plan, c_phi=0.5, exploratory_reason="t")
@@ -1176,7 +1208,7 @@ class TestEraCheckRegisteredConfiguration:
     @pytest.fixture
     def spy(self, monkeypatch: pytest.MonkeyPatch) -> _FakeTestA:
         fake = _FakeTestA([(i % 200 + 0.5) / 200 for i in range(400)])
-        monkeypatch.setattr(check_mod, "run_test_a_on_features", fake)
+        monkeypatch.setattr(check_mod, "linear_sum_permutation_test", fake)
         return fake
 
     @pytest.mark.parametrize(

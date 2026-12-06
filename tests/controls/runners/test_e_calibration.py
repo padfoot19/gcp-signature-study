@@ -1,0 +1,316 @@
+"""§9.5's harness (:mod:`gcpsig.controls.runners.e_calibration`): the synthetic archive and the rules.
+
+Oracles, named before each assertion:
+
+- **the coverage's construction (the owner's fork (a)):** an egg reports exactly the seconds its
+  egg-host period is open in a year that keeps it; written by hand for a few periods and read back
+  through the index the matcher reads and the rosters the cut reads;
+- **random access by counter:** a second's trial does not depend on the window that reads it, so
+  two overlapping windows agree on their shared seconds, cell for cell;
+- **Binomial(200, ½):** the clean marginal's mean 100 and variance 50, within five standard errors
+  of a large draw, and only integers in 0 … 200;
+- **the plant's formula (fork (b)):** a planted trial is ``100 + √s(t)·(x − 100)`` of the clean
+  trial at the same cell, with ``s`` computed here from the span's ends; at ``a = 0`` the archives
+  are equal; the plant moves no valid cell;
+- **hand-computed P(adopt) tables** for the selection and its tie (fork (d): exact equality);
+- **a hand-traced bisection** for the sizing rule;
+- **the record contract:** a record without its seed, commit or a piece's timing is refused.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+from fractions import Fraction
+from typing import Any
+
+import numpy as np
+import pytest
+
+from gcpsig.alternatives.egghosts import Period
+from gcpsig.controls import era_freeze as ef
+from gcpsig.controls.runners import e_calibration as ec
+from gcpsig.eventset.index import DAY_SECONDS
+
+FIRST, LAST = date(2001, 1, 1), date(2001, 1, 10)
+
+
+def _period(egg: int, start: datetime | None, stop: datetime | None) -> Period:
+    return Period(
+        egg_id=egg,
+        family="Orion",
+        valid_from=start,
+        valid_to=stop,
+        latitude=None,
+        longitude=None,
+        row=egg,
+        basis="keyword",
+    )
+
+
+def _ts(day: int, hour: int = 0, minute: int = 0) -> datetime:
+    return datetime(2001, 1, day, hour, minute, tzinfo=UTC)
+
+
+PERIODS = [
+    _period(1, None, None),
+    _period(2, _ts(3, 12), None),  # starts at noon on 3 January
+    _period(3, None, _ts(6)),  # ends at the start of 6 January
+    _period(4, None, None),  # not kept
+    _period(100, None, None),  # unsynchronised: dropped
+]
+KEPT = {2001: [1, 2, 3, 100]}
+
+
+def _coverage() -> ec.Coverage:
+    return ec.coverage_of(PERIODS, KEPT, first_day=FIRST, last_day=LAST)
+
+
+class TestCoverage:
+    def test_each_egg_reports_its_open_seconds_in_a_kept_year(self) -> None:
+        cov = _coverage()
+        span_end = int(datetime(2001, 1, 11, tzinfo=UTC).timestamp())
+        start = int(datetime(2001, 1, 1, tzinfo=UTC).timestamp())
+        assert dict(cov.intervals) == {
+            1: ((start, span_end),),
+            2: ((int(_ts(3, 12).timestamp()), span_end),),
+            3: ((start, int(_ts(6).timestamp())),),
+        }
+
+    def test_a_year_that_does_not_keep_an_egg_drops_it(self) -> None:
+        cov = ec.coverage_of(
+            [_period(1, None, None)],
+            {2000: [1], 2001: []},
+            first_day=date(2000, 12, 30),
+            last_day=date(2001, 1, 2),
+        )
+        assert cov.intervals[1] == (
+            (
+                int(datetime(2000, 12, 30, tzinfo=UTC).timestamp()),
+                int(datetime(2001, 1, 1, tzinfo=UTC).timestamp()),
+            ),
+        )
+        rosters = cov.day_rosters()
+        assert rosters == (frozenset({1}), frozenset({1}), frozenset(), frozenset())
+
+    def test_the_rosters_are_each_day_s_reporting_eggs(self) -> None:
+        rosters = _coverage().day_rosters()
+        assert rosters[0] == frozenset({1, 3})  # 1 January
+        assert rosters[2] == frozenset({1, 2, 3})  # 3 January: egg 2 from noon
+        assert rosters[5] == frozenset({1, 2})  # 6 January: egg 3 has ended
+        assert len(rosters) == (LAST - FIRST).days + 1
+
+    def test_the_index_holds_exactly_the_open_seconds(self) -> None:
+        index = _coverage().index()
+        cells = index.days[date(2001, 1, 3)]
+        assert cells.egg_ids == (1, 2, 3)
+        valid = cells.valid(0, DAY_SECONDS)
+        assert valid[0].all() and valid[2].all()
+        assert not valid[1, : 12 * 3600].any() and valid[1, 12 * 3600 :].all()
+        straddle = index.window(_ts(3, 11, 50), 1200)
+        assert straddle.active_egg_ids == (1, 2, 3)
+        assert straddle.valid_cells == 1200 * 2 + 600
+
+    def test_it_reads_back_from_its_record(self) -> None:
+        cov = _coverage()
+        assert ec.Coverage.from_record(cov.as_record()) == cov
+
+
+class TestTrials:
+    def test_a_second_reads_the_same_trial_from_any_window(self) -> None:
+        archive = ec.TrialArchive(_coverage().index(), (11, 12))
+        a = archive.window(_ts(3, 11, 55), 900)
+        b = archive.window(_ts(3, 11, 55) + timedelta(seconds=301), 900)
+        assert a.egg_ids == b.egg_ids == (1, 2, 3)
+        assert np.array_equal(a.trial_sums[301:], b.trial_sums[:-301], equal_nan=True)
+        assert np.array_equal(a.valid_mask[301:], b.valid_mask[:-301])
+
+    def test_another_key_draws_other_trials(self) -> None:
+        index = _coverage().index()
+        a = ec.TrialArchive(index, (11, 12)).values(1, 10**9, 50)
+        b = ec.TrialArchive(index, (11, 13)).values(1, 10**9, 50)
+        c = ec.TrialArchive(index, (11, 12)).values(2, 10**9, 50)
+        assert not np.array_equal(a, b) and not np.array_equal(a, c)
+
+    def test_the_clean_marginal_is_binomial_200_one_half(self) -> None:
+        x = ec.TrialArchive(_coverage().index(), (5, 6)).values(1, 10**9, 200_000)
+        assert np.array_equal(x, np.round(x)) and x.min() >= 0 and x.max() <= 200
+        n = x.size
+        assert abs(x.mean() - 100) < 5 * np.sqrt(50 / n)
+        # var of the sample variance of a near-normal: 2σ⁴/n
+        assert abs(x.var() - 50) < 5 * np.sqrt(2 * 50**2 / n)
+
+    def test_the_plant_scales_the_deviation_by_the_drift(self) -> None:
+        index = _coverage().index()
+        clean = ec.TrialArchive(index, (7, 8))
+        planted = ec.TrialArchive(index, (7, 8), magnitude=1.5)
+        start = _ts(5, 6)
+        wc, wp = clean.window(start, 900), planted.window(start, 900)
+        assert wc.egg_ids == wp.egg_ids and np.array_equal(wc.valid_mask, wp.valid_mask)
+        t = np.arange(int(start.timestamp()), int(start.timestamp()) + 900)
+        t0 = datetime(2000, 1, 1, tzinfo=UTC).timestamp()
+        t1 = datetime(2016, 1, 1, tzinfo=UTC).timestamp()
+        s = 1 + 1.5 * (t - t0) / (t1 - t0)
+        expect = 100 + np.sqrt(s)[:, None] * (wc.trial_sums.astype(np.float64) - 100)
+        assert np.allclose(wp.trial_sums, expect, atol=1e-4, equal_nan=True)
+        assert not np.allclose(wp.trial_sums, wc.trial_sums, equal_nan=True)
+
+    def test_no_plant_is_the_clean_archive(self) -> None:
+        index = _coverage().index()
+        a = ec.TrialArchive(index, (7, 8)).window(_ts(4), 900)
+        b = ec.TrialArchive(index, (7, 8), magnitude=0.0).window(_ts(4), 900)
+        assert np.array_equal(a.trial_sums, b.trial_sums, equal_nan=True)
+
+    def test_a_negative_plant_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            ec.TrialArchive(_coverage().index(), (1, 2), magnitude=-0.5)
+
+    def test_the_drift_is_one_at_the_main_set_s_start_and_one_plus_a_at_its_end(self) -> None:
+        ends = np.array(
+            [
+                int(datetime(2000, 1, 1, tzinfo=UTC).timestamp()),
+                int(datetime(2016, 1, 1, tzinfo=UTC).timestamp()),
+            ]
+        )
+        assert np.allclose(ec.drift_scale(ends, 2.0), [1.0, 3.0])
+
+
+class TestSeeds:
+    def test_trial_keys_ignore_e_and_differ_by_set_and_redraw(self) -> None:
+        keys = {ec.trial_key(1, g, d) for g in range(3) for d in range(4)}
+        assert len(keys) == 12
+        assert ec.trial_key(1, 0, 0) == ec.trial_key(1, 0, 0)
+
+    def test_placement_streams_differ_by_e_set_group_and_replicate(self) -> None:
+        draws = {
+            ec.placement_rng(1, n, g, pos, r).integers(2**62)
+            for n in (2, 3)
+            for g in (0, 1)
+            for pos in ((0, 0), (0, 1), (1, 1))
+            for r in (0, 1)
+        }
+        assert len(draws) == 24
+
+
+class TestSelection:
+    def test_the_largest_difference_is_selected(self) -> None:
+        table = {
+            1: {"planted": (40, 100), "clean": (10, 100)},  # 0.30
+            2: {"planted": (70, 100), "clean": (20, 100)},  # 0.50
+            3: {"planted": (80, 100), "clean": (35, 100)},  # 0.45
+        }
+        chosen = ec.select_epoch_count(table)
+        assert chosen.selected == 2 and chosen.tied == (2,)
+        assert chosen.differences[3] == Fraction(45, 100)
+
+    def test_an_exact_tie_goes_to_the_smaller_e(self) -> None:
+        table = {
+            4: {"planted": (60, 100), "clean": (10, 100)},  # 1/2
+            7: {"planted": (120, 200), "clean": (20, 200)},  # 1/2 exactly
+            9: {"planted": (55, 100), "clean": (10, 100)},  # 0.45
+        }
+        chosen = ec.select_epoch_count(table)
+        assert chosen.selected == 4 and chosen.tied == (4, 7)
+
+    def test_a_difference_short_of_the_maximum_by_one_part_in_a_million_is_no_tie(self) -> None:
+        table = {
+            2: {"planted": (500_000, 1_000_000), "clean": (0, 1_000_000)},
+            5: {"planted": (500_001, 1_000_000), "clean": (0, 1_000_000)},
+        }
+        chosen = ec.select_epoch_count(table)
+        assert chosen.selected == 5 and chosen.tied == (5,)
+
+    @pytest.mark.parametrize(
+        "table",
+        [
+            {},
+            {11: {"planted": (1, 2), "clean": (0, 2)}},
+            {3: {"planted": (1, 2)}},
+            {3: {"planted": (3, 2), "clean": (0, 2)}},
+            {3: {"planted": (1, 0), "clean": (0, 2)}},
+        ],
+    )
+    def test_a_table_it_cannot_read_is_refused(
+        self, table: dict[int, dict[str, tuple[int, int]]]
+    ) -> None:
+        with pytest.raises(ValueError):
+            ec.select_epoch_count(table)
+
+
+class TestSizing:
+    def test_it_reads_the_top_of_the_bracket_first(self) -> None:
+        state = ec.sizing_state({}, a_max=4.0, steps=3)
+        assert state.next_magnitude == 4.0 and state.sized is None and state.reachable is None
+
+    def test_a_top_below_the_target_is_unreachable(self) -> None:
+        state = ec.sizing_state({4.0: (9, 100)}, a_max=4.0, steps=3)
+        assert state.reachable is False and state.next_magnitude is None and state.sized is None
+
+    def test_the_bisection_by_hand(self) -> None:
+        # 4 hits (0.2); 2 misses (0.09) so lo = 2; 3 hits (exactly 0.10) so hi = 3.
+        rates = {4.0: (20, 100), 2.0: (9, 100), 3.0: (10, 100)}
+        assert ec.sizing_state({4.0: (20, 100)}, a_max=4.0, steps=3).next_magnitude == 2.0
+        assert (
+            ec.sizing_state({4.0: (20, 100), 2.0: (9, 100)}, a_max=4.0, steps=3).next_magnitude
+            == 3.0
+        )
+        done = ec.sizing_state(rates, a_max=4.0, steps=3)
+        assert done.sized == 3.0 and done.reachable is True and done.next_magnitude is None
+        assert done.path == ((4.0, 20, 100), (2.0, 9, 100), (3.0, 10, 100))
+
+    def test_the_type_i_count_is_of_p_below_five_percent(self) -> None:
+        assert ec.type_i_count([0.01, 0.0499, 0.05, 0.5]) == (2, 4)
+
+    @pytest.mark.parametrize("kw", [{"a_max": 0.0, "steps": 2}, {"a_max": 4.0, "steps": 0}])
+    def test_a_bracket_it_cannot_bisect_is_refused(self, kw: dict[str, float]) -> None:
+        with pytest.raises(ValueError):
+            ec.sizing_state({}, a_max=float(kw["a_max"]), steps=int(kw["steps"]))
+
+    def test_a_sizing_p_below_the_b_floor_without_a_reason_is_refused_before_its_features(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The B floor at sizing_p's entry (the floor-wiring audit's guard for this module):
+        refused before any window is built; the mirror, with a reason, reaches the features."""
+        from gcpsig.mmd.permutation import ProtocolViolationError
+
+        built: list[int] = []
+
+        def features(*_a: object, **_k: object) -> object:
+            built.append(1)
+            raise RuntimeError("reached the features")
+
+        monkeypatch.setattr(ef, "epoch_replicate", features)
+        kw: dict[str, Any] = {"source": None, "c_phi": 0.5, "n_permutations": 99, "seed": 1}
+        with pytest.raises(ProtocolViolationError):
+            ec.sizing_p({}, **kw)
+        assert built == []
+        with pytest.raises(RuntimeError):
+            ec.sizing_p({}, **kw, exploratory_reason="the mirror")
+        assert built == [1]
+
+
+_DOC: dict[str, Any] = {
+    "git_commit": "a" * 40,
+    "record": {
+        "seed": 5,
+        "pieces": {"matching": {"wall_s": 1.0, "peak_rss_gb": 0.2}},
+    },
+}
+
+
+class TestRecords:
+    def test_a_whole_record_passes(self) -> None:
+        assert ec.record_failures(_DOC, seed=5, commit="a" * 40, pieces=("matching",)) == []
+
+    @pytest.mark.parametrize(
+        "doc",
+        [
+            {**_DOC, "git_commit": "b" * 40},
+            {**_DOC, "record": {**_DOC["record"], "seed": 6}},
+            {**_DOC, "record": {"seed": 5}},
+            {**_DOC, "record": {"seed": 5, "pieces": {"matching": {"wall_s": 1.0}}}},
+            {"git_commit": "a" * 40},
+        ],
+        ids=["another commit", "another seed", "no pieces", "no peak memory", "no record"],
+    )
+    def test_a_record_short_of_its_provenance_is_refused(self, doc: dict[str, Any]) -> None:
+        assert ec.record_failures(doc, seed=5, commit="a" * 40, pieces=("matching",))
