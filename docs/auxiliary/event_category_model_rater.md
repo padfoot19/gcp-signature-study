@@ -64,7 +64,7 @@
 | stage | round | file | SHA-256 | events | sealed (commit) |
 |---|---|---|---|---|---|
 | tuning | 1 | `/home/prayas/gcpsig-sealed/event_coding/rater_b_tuning_round1.json` | `22ca4a2a6ba1091b5dc9d8e9abcb2747c0b1f9b3ba61fbb70e444bb3297ad85c` | 42 | the commit that adds this row, 2026-12-05, before rater A submitted tuning |
-| tuning | 2 | — | — | 42 | not yet coded; rubric `da296b45…` (amendment 2026-12-07) |
+| tuning | 2 | `/home/prayas/gcpsig-sealed/event_coding/rater_b_tuning_round2.json` | `7fc11dc54176ab1520c3a82cf19c7612625aeb94dc887c450db9564fa0bfedc8` | 42 | the commit that adds this hash, 2026-12-07, under rubric `da296b45…`, before rater A submitted round 2 |
 
 **Where the tuning file is, and why not at step 4's path.** The agent could not write to `~/.claude/jobs/event_coding/`, because the Claude Code harness protects that folder. It wrote the file to the session's scratch directory instead and reported its path, hash and count. The session copied it unopened to the path above, outside the repository, and made it read-only. The copy's SHA-256 matches the hash the agent reported. Later stages are written to the same directory. Nothing else in the procedure changes, and the file stays unopened until rater A has submitted tuning.
 
