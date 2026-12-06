@@ -50,12 +50,18 @@ from gcpsig.acquisition.phase1_run import (
     read_released_cleaning,
 )
 from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.alternatives import population_density as pd_
 from gcpsig.alternatives.attribution import (
     CAVEAT_MASK_ROUTE_LOW_PRIOR,
+    FRACTION_NOT_ESTIMABLE,
     MECHANISM_MASK_ROUTE,
+    MECHANISM_SOCIOLOGICAL_EM,
+    REPORT_NO_RESIDUAL_SHOWN,
+    REPORT_OPPOSITE_SIGN,
     SECTION_7_5_MASK_MAGNITUDE_ONLY,
     SECTION_7_5_MASK_NOT_ENGAGED,
     SECTION_7_5_NO_SIGNATURE,
+    SECTION_7_5_RESIDUAL,
     BatteryVerdicts,
     Coordinate,
     MaskFamily,
@@ -4014,7 +4020,7 @@ class TestThePhase4Arms:
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 11
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 13
         assert written["day_of_year"]["status"] == "not_run"
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
@@ -5330,6 +5336,497 @@ class TestAnAttributedOutcomesStanding:
         )
 
 
+# ----------------------------------------------- §7.7's residual and fraction (amendment 2026-12-06)
+
+#: The verdicts that read §7.7 rule 2, Outcome 9, on a base Outcome 12.
+_RULE_2: dict[str, str] = {"population_density": "consistent", "event_category": "consistent"}
+#: K keeping §6.9.1 to §6.9.4, so that §6.9.2 carries a verdict and its residual block.
+_ALL_FOUR: tuple[str, ...] = ("§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4")
+
+
+def _line(a: float, b: float, *, noise: bool = True) -> dict[int, float]:
+    """Each unit's Δ on a + b·x over ``recs.RESIDUAL_X``, with its noise unless told otherwise."""
+    return {
+        u: a + b * x + (recs.RESIDUAL_NOISE[u] if noise else 0.0)
+        for u, x in recs.RESIDUAL_X.items()
+    }
+
+
+#: §7.7's residual blocks, each the real estimator's on a line (``recs.residual_block``):
+#: r = a + b·x_min at x_min = 4, Δ̄ = a + b·5.5, and the noise of order 0.002, so every interval
+#: lies far from the boundaries each test asserts it clear of, first.
+_BLOCKS: dict[str, Callable[[], dict[str, Any]]] = {
+    # r = 0.9, Δ̄ = 1.05: wholly on Δ̄'s side, positive.
+    "substantial_positive": lambda: recs.residual_block(_line(0.5, 0.1)),
+    # r = −0.9, Δ̄ = −1.05: wholly on Δ̄'s side, negative.
+    "substantial_negative": lambda: recs.residual_block(
+        {u: -d for u, d in _line(0.5, 0.1).items()}
+    ),
+    # r = 0 plus the noise at the least-exposed unit: the interval holds zero.
+    "no_residual_shown": lambda: recs.residual_line(-0.4, 0.1),
+    # r = −0.15, Δ̄ = 0.15: wholly on the other side.
+    "opposite_sign": lambda: recs.residual_line(-0.95, 0.2),
+    # Δ = 0.5·(x − 5.5), dyadic, so Δ̄ is exactly zero; an exact line, so the interval has no width.
+    "zero_mean": lambda: recs.residual_block(
+        {u: 0.5 * (x - 5.5) for u, x in recs.RESIDUAL_X.items()}
+    ),
+}
+
+
+def _with_residual(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    block: Mapping[str, Any],
+    verdicts: Mapping[str, str] = _RULE_2,
+    *,
+    gate: Gate | None = None,
+    surviving: tuple[str, ...] = _ALL_FOUR,
+    base_8: bool = False,
+    mask: MaskFamily = MaskFamily.NOT_SUPPORTED,
+    slope_stated: bool = True,
+) -> None:
+    """A base Outcome 12 (or 8), K keeping ``surviving``, and a battery record whose evaluation
+    reads ``verdicts`` and states ``block`` as §6.9.2's residual, as its driver writes one."""
+    if base_8:
+        _phase5_relational(world)
+    else:
+        _base_12(world, monkeypatch)
+    if gate is not None:
+        world.write_gate(gate)
+    _k(world, surviving_tests=surviving)
+    evaluation = recs.battery_evaluation(verdicts, residual=block, slope_stated=slope_stated)
+    _battery(world, monkeypatch, evaluation=evaluation, mask=mask)
+
+
+def _stated(block: Mapping[str, Any], reading: str, report: str | None) -> dict[str, Any]:
+    """What the report states of an estimable ``block``, typed from the block's numbers and the
+    reading and wording §7.7 gives it (the caller's oracle), in the report's own layout."""
+    r = block["residual"]
+    undefined = block["fraction_undefined"]
+    assert block["radius_km"] == 100.0 and block["confidence"] == pytest.approx(0.95)
+    return {
+        "estimable": True,
+        "reading": reading,
+        "why": None,
+        "section_7_5": SECTION_7_5_RESIDUAL if reading == "substantial" else None,
+        "report": report,
+        "decides": mso.FRACTION_DECIDES_NOTHING,
+        # §6.9.2's 100 km regressor and §7.7's "95% intervals" (asserted on the block first).
+        "radius_km": block["radius_km"],
+        "confidence": block["confidence"],
+        "n": 6,
+        "delta_bar": block["delta_bar"],
+        "residual": {
+            "estimate": r,
+            "se": block["residual_se"],
+            "interval": block["residual_interval"],
+            "sign": "positive" if r > 0 else "negative" if r < 0 else "zero",
+        },
+        "fraction": {
+            "estimate": None if undefined else block["fraction"],
+            "se": None if undefined else block["fraction_se"],
+            "interval": None if undefined else block["fraction_interval"],
+            "undefined": undefined,
+        },
+    }
+
+
+class TestTheResidualAndTheFraction:
+    """§7.7's residual at the least-exposed unit and attributable fraction, read by the composer
+    (``s1-attribution-residual-fraction``) through its entry points, ``compose_outcome_report`` and
+    ``scripts/study1_outcome.py``'s main.
+
+    Oracle: §7.7's text. "A residual is substantial when its interval lies wholly on Δ̄'s side of
+    zero", and "The result is then a §7.5 mixed pattern and not Outcome 9. Outcome 9's reading is
+    stated beside it, with its own standing, as §7.5 states a demoted reading, and Outcome 9 is not
+    the reported outcome" (amendment 2026-12-06, ninth entry). "Any other residual is reported as
+    'no residual shown'"; "A residual whose interval lies wholly on the other side is reported with
+    its sign"; "Where Δ̄ is zero, f is undefined and reported so"; "Every other attribution reports
+    it as not estimable" (fifth entry). Each block's interval and Δ̄ are asserted first, so the
+    expected reading is read by hand from the text, not from the block's own ``reading``. Outcome
+    9's standing is fork B's, typed by hand per case. Each routing has its positive control: the
+    other readings on the same world, and the same substantial block under another attribution."""
+
+    @pytest.mark.parametrize("sign", ["positive", "negative"])
+    def test_a_substantial_residual_makes_a_mixed_pattern_with_outcome_9_beside(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, sign: str
+    ) -> None:
+        block = _BLOCKS[f"substantial_{sign}"]()
+        low, high = block["residual_interval"]
+        side = 1.0 if sign == "positive" else -1.0
+        assert side * block["delta_bar"] > 0.0 and side * low > 0.0 and side * high > 0.0
+        _with_residual(world, monkeypatch, block)
+        report = mso.compose_outcome_report(world.inputs())
+        # The base outcome is reported as assembled; the overlay routes the result.
+        assert report["outcome"]["outcome"] == 12
+        battery = report["battery_attribution"]
+        got = battery["attribution"]
+        assert (got["rule"], got["outcome"], got["mechanism"]) == (
+            2,
+            None,
+            MECHANISM_SOCIOLOGICAL_EM,
+        )
+        assert got["section_7_5"] == SECTION_7_5_RESIDUAL
+        assert got["basis"] == "§7.7 rule 2" + mso.RESIDUAL_ROUTING_BASIS
+        assert battery["section_7_5_label"] == "mixed patterns"
+        # Outcome 9 is not the reported outcome, so no outcome's standing is the result's.
+        assert battery["outcome_standing"] is None
+        # Beside it, Outcome 9's reading with its own standing: fork B's join, on the default
+        # file, which demotes neither 12 nor 9.
+        assert battery["outcome_beside"] == {
+            "outcome": 9,
+            "rule": 2,
+            "mechanism": MECHANISM_SOCIOLOGICAL_EM,
+            "standing": "confirmatory",
+            "demoted_by": [],
+            "stated": mso.OUTCOME_BESIDE_SECTION_7_5,
+        }
+        standing = battery["attributed_standing"]
+        assert (standing["outcome"], standing["standing"]) == (9, "confirmatory")
+        assert standing["rule"] == ATTRIBUTED_STANDING_RULE
+        assert battery["residual_fraction"] == _stated(block, "substantial", SECTION_7_5_RESIDUAL)
+        assert battery["residual_fraction"]["residual"]["sign"] == sign
+
+    @pytest.mark.parametrize(
+        ("name", "reading", "report"),
+        [
+            ("no_residual_shown", "no_residual_shown", REPORT_NO_RESIDUAL_SHOWN),
+            ("opposite_sign", "opposite_sign", REPORT_OPPOSITE_SIGN),
+            ("zero_mean", "no_residual_shown", REPORT_NO_RESIDUAL_SHOWN),
+        ],
+    )
+    def test_any_other_residual_keeps_outcome_9_with_the_residual_beside_it(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        name: str,
+        reading: str,
+        report: str,
+    ) -> None:
+        block = _BLOCKS[name]()
+        low, high = block["residual_interval"]
+        if name == "no_residual_shown":
+            assert low < 0.0 < high and block["delta_bar"] > 0.0
+        elif name == "opposite_sign":
+            # Wholly on the other side of zero from Δ̄: reported with its sign, r's, negative.
+            assert block["delta_bar"] > 0.0 and high < 0.0
+        else:
+            # Δ̄ is zero, so it has no side: the residual, wholly negative, is neither substantial
+            # nor opposite, and the fraction, a share of Δ̄, is undefined.
+            assert block["delta_bar"] == 0.0 and high < 0.0
+        _with_residual(world, monkeypatch, block)
+        battery = mso.compose_outcome_report(world.inputs())["battery_attribution"]
+        got = battery["attribution"]
+        # Outcome 9 stays the reported outcome: the rules' reading, unrouted.
+        typed = _typed({**recs.QUIET_BATTERY, **_RULE_2})
+        assert got == mso._plain(asdict(attribute(BaseOutcome(12), typed)))
+        assert (got["rule"], got["outcome"], got["section_7_5"]) == (2, 9, None)
+        assert battery["section_7_5_label"] is None and battery["outcome_beside"] is None
+        assert battery["outcome_standing"] == battery["attributed_standing"]["standing"]
+        assert battery["outcome_standing"] == "confirmatory"
+        stated = battery["residual_fraction"]
+        assert stated == _stated(block, reading, report)
+        if name == "opposite_sign":
+            assert stated["residual"]["estimate"] < 0.0
+            assert stated["residual"]["sign"] == "negative"
+        if name == "zero_mean":
+            assert stated["fraction"] == {
+                "estimate": None,
+                "se": None,
+                "interval": None,
+                "undefined": pd_.FRACTION_UNDEFINED,
+            }
+        else:
+            # The fraction is reported in either case, and decides nothing.
+            assert stated["fraction"]["undefined"] is None
+            assert stated["fraction"]["estimate"] == block["fraction"] is not None
+
+    @pytest.mark.parametrize(
+        ("verdicts", "base_8", "mask", "rule", "outcome"),
+        [
+            pytest.param({"timing_archive": "consistent"}, False, None, 1, 10, id="rule-1"),
+            pytest.param({"device_family": "consistent"}, False, None, 3, 7, id="rule-3"),
+            pytest.param({}, False, None, 4, 12, id="rule-4"),
+            # §6.9.2 consistent and §6.9.3 not: a partial EMI signature, rule 5.
+            pytest.param({"population_density": "consistent"}, False, None, 5, None, id="rule-5"),
+            pytest.param(_RULE_2, True, MaskFamily.MAGNITUDE_AND_SIGN, None, None, id="mask-route"),
+            pytest.param(_RULE_2, True, MaskFamily.MAGNITUDE_ONLY, None, None, id="mask-magnitude"),
+            pytest.param(_RULE_2, True, MaskFamily.NOT_SUPPORTED, 4, 8, id="mask-not-supported"),
+        ],
+    )
+    def test_every_other_attribution_reads_it_not_estimable(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        verdicts: dict[str, str],
+        base_8: bool,
+        mask: MaskFamily | None,
+        rule: int | None,
+        outcome: int | None,
+    ) -> None:
+        """The record's §6.9.2 block reads substantial in every case, so a reading that let it
+        route anything but Outcome 9 would show. For a base Outcome 8 the four, rule 2 among them,
+        are descriptive (§7.7's scope). Positive control: the same block under rule 2 routes
+        (``test_a_substantial_residual_makes_a_mixed_pattern_with_outcome_9_beside``)."""
+        block = _BLOCKS["substantial_positive"]()
+        assert block["residual_interval"][0] > 0.0 and block["delta_bar"] > 0.0
+        _with_residual(
+            world,
+            monkeypatch,
+            block,
+            verdicts,
+            surviving=(*_ALL_FOUR, "§6.9.9") if base_8 else _ALL_FOUR,
+            base_8=base_8,
+            mask=mask or MaskFamily.NOT_SUPPORTED,
+        )
+        battery = mso.compose_outcome_report(world.inputs())["battery_attribution"]
+        got = battery["attribution"]
+        assert (got["rule"], got["outcome"]) == (rule, outcome)
+        assert got["section_7_5"] != SECTION_7_5_RESIDUAL
+        assert battery["residual_fraction"] == {
+            "estimable": False,
+            "reading": "not_estimable",
+            "why": FRACTION_NOT_ESTIMABLE,
+            "section_7_5": None,
+            "report": None,
+            "decides": None,
+            "residual": None,
+            "fraction": None,
+        }
+        assert battery["section_7_5_label"] is None and battery["outcome_beside"] is None
+
+    @pytest.mark.parametrize(
+        ("case", "gate", "joined", "named"),
+        [
+            ("nothing_demoted", Gate(), "confirmatory", []),
+            (
+                "base_by_6_8_4",
+                Gate(demoted=dict.fromkeys((1, 4, 6, 12), _XOR)),
+                "exploratory",
+                ["xor_ablation"],
+            ),
+            ("9_alone", Gate(demoted={9: ("attributed_key",)}), "exploratory", ["attributed_key"]),
+            ("9_unheld", Gate(unheld=(9,)), "undetermined", []),
+        ],
+    )
+    def test_outcome_9_beside_carries_its_own_standing(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        case: str,
+        gate: Gate,
+        joined: str,
+        named: list[str],
+    ) -> None:
+        """Outcome 9's standing beside the §7.5 result is the attributed standing (fork B): the
+        gate's standing for 9 joined with the base's demotions, typed here per case. §12.1 counts
+        it as §7.5's demoted readings are counted (amendment 2026-11-28, sixth and seventh
+        entries): an entry keyed by 9 where it is exploratory, naming the join's controls, none by
+        the base; the count incomplete where it is undetermined. Mirror: ``nothing_demoted``."""
+        _with_residual(world, monkeypatch, _BLOCKS["substantial_positive"](), gate=gate)
+        report = mso.compose_outcome_report(world.inputs())
+        battery = report["battery_attribution"]
+        assert battery["attribution"]["outcome"] is None
+        assert battery["outcome_standing"] is None
+        beside = battery["outcome_beside"]
+        assert (beside["outcome"], beside["standing"], beside["demoted_by"]) == (9, joined, named)
+        standing = battery["attributed_standing"]
+        assert (standing["standing"], standing["demoted_by"]) == (joined, named)
+        assert standing["gate"]["outcome"] == 9 and standing["base"]["outcome"] == 12
+        ledger = report["ledger"]
+        demotions = {
+            e["key"]: e["demoted_by"]
+            for e in ledger["entries"]
+            if e["category"] == "an outcome §10 reports as exploratory"
+        }
+        assert demotions == ({"outcome_9": named} if joined == "exploratory" else {})
+        assert (UNREAD_UNDETERMINED_STANDING in ledger["unread_sources"]) is (
+            joined == "undetermined"
+        )
+
+    def test_the_driver_writes_the_mixed_pattern_and_states_outcome_9_beside(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Through ``scripts/study1_outcome.py``: the written report routes a substantial residual
+        to §7.5 with Outcome 9 beside it, and the summary says so. Mirror: a residual with no
+        residual shown on the same world reads Outcome 9."""
+        _with_residual(world, monkeypatch, _BLOCKS["substantial_negative"]())
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 13
+        battery = written["battery_attribution"]
+        assert battery["attribution"]["outcome"] is None
+        assert battery["attribution"]["section_7_5"] == SECTION_7_5_RESIDUAL
+        assert battery["outcome_beside"]["outcome"] == 9
+        assert battery["residual_fraction"]["reading"] == "substantial"
+        said = capsys.readouterr().out
+        assert "§7.5 by §7.7 rule 2" in said
+        assert "beside it: Outcome 9, standing confirmatory" in said
+        assert "§7.7's residual: substantial" in said
+        shutil.rmtree(world.out)
+        evaluation = recs.battery_evaluation(_RULE_2, residual=_BLOCKS["no_residual_shown"]())
+        _battery(world, monkeypatch, evaluation=evaluation)
+        assert script.main(world.argv()) == 0
+        battery = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())[
+            "battery_attribution"
+        ]
+        assert (battery["attribution"]["outcome"], battery["outcome_beside"]) == (9, None)
+        said = capsys.readouterr().out
+        assert "Outcome 9 by §7.7 rule 2" in said and "beside it" not in said
+        assert "§7.7's residual: no residual shown" in said
+
+
+def _both_blocks(change: Callable[[dict[str, Any]], Any]) -> Callable[[dict[str, Any]], Any]:
+    """One change to §6.9.2's residual block, made where the record states it twice: in §6.9.2's
+    entry and in the evaluation it was copied from, so the copies still agree."""
+
+    def edit(d: dict[str, Any]) -> None:
+        change(d["primary"]["population_density"]["residual"])
+        change(d["evaluation"]["population_residual"])
+
+    return edit
+
+
+def _no_block(d: dict[str, Any]) -> None:
+    d["primary"]["population_density"].pop("residual")
+    d["evaluation"]["population_residual"] = None
+
+
+#: One change to §6.9.2's residual block, each found by one of its audits
+#: (:func:`mso.residual_record_failures`) and no other, on a record whose K keeps §6.9.2 and whose
+#: block reads no residual shown, the slope stated (the central evaluation's form).
+_RESIDUAL_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
+    "the_entry_against_its_evaluation": lambda d: d["primary"]["population_density"][
+        "residual"
+    ].update(residual=d["primary"]["population_density"]["residual"]["residual"] + 0.5),
+    "a_beta_other_than_the_slope": lambda d: d["primary"]["population_density"].update(
+        statistic=d["primary"]["population_density"]["statistic"] * 2.0
+    ),
+    "a_beta_moved_in_both_copies": _both_blocks(lambda b: b.update(beta=b["beta"] * 2.0)),
+    "no_block": _no_block,
+    "a_residual_not_finite": _both_blocks(lambda b: b.update(residual=float("nan"))),
+    "a_standard_error_infinite": _both_blocks(lambda b: b.update(residual_se=float("inf"))),
+    "an_interval_end_missing": _both_blocks(
+        lambda b: b.update(residual_interval=[b["residual_interval"][0], None])
+    ),
+    "a_count_not_a_count": _both_blocks(lambda b: b.update(n=6.0)),
+    "a_fraction_not_finite": _both_blocks(lambda b: b.update(fraction_se=float("nan"))),
+    "the_fraction_undefined_beside_a_mean": _both_blocks(
+        lambda b: b.update(fraction_undefined="the units' mean effect change is zero")
+    ),
+    "the_fraction_defined_at_a_zero_mean": _both_blocks(lambda b: b.update(delta_bar=0.0)),
+}
+
+
+class TestTheResidualBlocksGuards:
+    """The battery record's audit of §6.9.2's residual block (:func:`mso.residual_record_failures`),
+    each guard through the composer's entry points; and the reader's refusals
+    (:func:`gcpsig.alternatives.attribution.attributable_fraction`) where an Outcome-9 attribution
+    reads the block. Oracle: what the record's writers write (``battery_run.primary_entries``
+    copies ``evaluation.population_residual``; ``battery_eval`` states ``population_slope`` from the
+    one fit both read) and the fifth entry's estimator (finite numbers; f undefined exactly where
+    Δ̄ is zero). Mirror: the unchanged record."""
+
+    def _record(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, *, slope_stated: bool = True
+    ) -> dict[str, Any]:
+        _k(world, surviving_tests=_ALL_FOUR)
+        return _battery(
+            world, monkeypatch, evaluation=recs.battery_evaluation(slope_stated=slope_stated)
+        )
+
+    @pytest.mark.parametrize("slope_stated", [True, False], ids=["central", "period"])
+    def test_the_unchanged_record_passes(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, slope_stated: bool
+    ) -> None:
+        """``period``: a period-carried evaluation states no slope
+        (``battery_eval.evaluate_period``), so §6.9.2's entry carries none and β̂ is compared with
+        nothing; its block is read as written."""
+        doc = self._record(world, monkeypatch, slope_stated=slope_stated)
+        entry = doc["primary"]["population_density"]
+        assert entry["residual"] == doc["evaluation"]["population_residual"]
+        assert (entry["statistic"] is None) is (not slope_stated)
+        assert entry["residual"]["reading"] == "no_residual_shown"
+        assert mso.battery_record_failures(doc, registered=world.registered) == []
+        mso.compose_outcome_report(world.inputs())
+
+    def test_a_demoted_section_6_9_2_carries_no_block_and_is_not_audited(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Under the default K §6.9.2 is demoted: its entry carries no verdict and no block, and no
+        Outcome-9 attribution can read one, so its evaluation's block, broken here, is not
+        audited. Mirror: ``test_one_change_is_refused[a_residual_not_finite]``, the same change
+        with §6.9.2 kept."""
+        doc = _battery(world, monkeypatch)
+        assert "residual" not in doc["primary"]["population_density"]
+        world.edit("battery", lambda d: d["evaluation"]["population_residual"].update(n=None))
+        assert world.battery is not None
+        doc = json.loads(world.battery.read_text(encoding="utf-8"))
+        assert mso.battery_record_failures(doc, registered=world.registered) == []
+        mso.compose_outcome_report(world.inputs())
+
+    @pytest.mark.parametrize("name", sorted(_RESIDUAL_ONE_CHANGE))
+    def test_one_change_is_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        self._record(world, monkeypatch)
+        world.edit("battery", _RESIDUAL_ONE_CHANGE[name])
+        assert world.battery is not None
+        doc = json.loads(world.battery.read_text(encoding="utf-8"))
+        failures = mso.battery_record_failures(doc, registered=world.registered)
+        assert len(failures) == 1, failures
+        assert len(mso.residual_record_failures(doc, mso._parse_battery(doc))) == 1
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "battery"
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+    @pytest.mark.parametrize("attribution", ["outcome_9", "rule_4"])
+    @pytest.mark.parametrize("tamper", ["a_reading_its_interval_does_not_give", "not_estimable"])
+    def test_an_outcome_9_attribution_refuses_a_block_it_cannot_read(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, tamper: str, attribution: str
+    ) -> None:
+        """The reader's own refusals, through the composer: for Outcome 9, a block whose reading
+        is not the one its interval and Δ̄ give, and a block with no estimate (rule 2 reads §6.9.2
+        consistent, so its fit has one). Both pass the record's audit, which does not re-derive the
+        reading, and is not owed numbers where the reading is not estimable. Mirror: the same
+        record under rule 4, whose reading is not read, composes."""
+        block = _BLOCKS["no_residual_shown"]()
+        if tamper == "not_estimable":
+            # As the writer writes a fit with no interval, and so with no slope to compare.
+            block = {
+                **dict.fromkeys(block),
+                "radius_km": block["radius_km"],
+                "confidence": block["confidence"],
+                "reading": "not_estimable",
+                "not_estimable": pd_.NO_FIT,
+            }
+        else:
+            low, high = block["residual_interval"]
+            assert low < 0.0 < high
+            block = {**block, "reading": "substantial"}
+        _with_residual(
+            world,
+            monkeypatch,
+            block,
+            _RULE_2 if attribution == "outcome_9" else {},
+            slope_stated=tamper != "not_estimable",
+        )
+        assert world.battery is not None
+        doc = json.loads(world.battery.read_text(encoding="utf-8"))
+        assert mso.battery_record_failures(doc, registered=world.registered) == []
+        if attribution == "rule_4":
+            battery = mso.compose_outcome_report(world.inputs())["battery_attribution"]
+            assert battery["residual_fraction"]["why"] == FRACTION_NOT_ESTIMABLE
+            return
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "battery"
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+
 #: One change to the battery's record, each found by one of its audits and no other
 #: (:func:`mso.battery_record_failures`), on the default world's record: K's default battery keys
 #: (§6.9.2 and §6.9.9 demoted, no fallback), every verdict not supported, no dataset failed.
@@ -5370,8 +5867,13 @@ _BATTERY_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_surviving_test_demoted_with_no_cause": lambda d: d["primary"]["device_family"].update(
         verdicts=None, demoted="§10: the locked egg-host file failed (§11)"
     ),
+    # Written as an entry with a verdict is (since battery_run.SCHEMA_VERSION 2): with its slope and
+    # §7.7's residual block, both the evaluation's, so only the demotion's audit finds it.
     "a_k_demoted_test_with_a_verdict": lambda d: d["primary"]["population_density"].update(
-        verdicts={"0.05": "not_supported"}, demoted=None
+        verdicts={"0.05": "not_supported"},
+        demoted=None,
+        statistic=d["evaluation"]["population_slope"],
+        residual=d["evaluation"]["population_residual"],
     ),
     "the_mask_test_read_where_k_demoted_it": lambda d: d["mask_family"].update(
         verdict="not_supported", demoted=None

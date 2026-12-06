@@ -69,6 +69,7 @@ import pytest
 import gcpsig.alternatives.auxiliary as aux
 import gcpsig.alternatives.battery_run as br
 import gcpsig.alternatives.mask_family as mf
+import gcpsig.alternatives.population_density as pd_
 import gcpsig.controls.runners._verdict as verdict_module
 from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
 from gcpsig.alternatives.attribution import MaskFamily
@@ -917,19 +918,67 @@ def write_supplementaries_record(
 #: §6.9.1–§6.9.4's verdicts a battery evaluation reads by default: nothing supported.
 QUIET_BATTERY: dict[str, str] = dict.fromkeys(br.SECTIONS, "not_supported")
 
+#: Six units' regressors for §6.9.2's fit, out of order, so the least-exposed unit (unit 2, at 4.0)
+#: is not the first; x̄ = 5.5.
+RESIDUAL_X: dict[int, float] = {1: 6.5, 2: 4.0, 3: 5.0, 4: 7.0, 5: 4.5, 6: 6.0}
+#: Small deviations from a line, uncorrelated with it in sign.
+RESIDUAL_NOISE: dict[int, float] = {1: 0.002, 2: -0.002, 3: -0.001, 4: 0.001, 5: 0.002, 6: -0.002}
+
+
+def residual_block(deltas: Mapping[int, float]) -> dict[str, Any]:
+    """§7.7's residual block as the battery record writes it, on §6.9.2's fit of ``deltas``.
+
+    The units are :data:`RESIDUAL_X`'s, each with one event and one baseline window, regressed at
+    §6.9.2's 100 km radius by the real test
+    (:func:`gcpsig.alternatives.population_density.run_population_density_test`, its minimums set
+    low enough for six units) and written by the record's writer
+    (:func:`~gcpsig.alternatives.population_density.residual_entry`), through JSON as the record
+    holds it. The block's numbers are the estimator's; the readings the tests expect of them are
+    §7.7's, read by hand from the interval and Δ̄ each test asserts first.
+    """
+    effects = {
+        unit: pd_.EggEffect(egg_id=unit, delta=deltas[unit], event_windows=1, baseline_windows=1)
+        for unit in RESIDUAL_X
+    }
+    result = pd_.run_population_density_test(
+        effects, {pd_.RADIUS_KM: dict(RESIDUAL_X)}, min_events=1, min_eggs=3
+    )
+    block: dict[str, Any] = json.loads(json.dumps(pd_.residual_entry(result)))
+    return block
+
+
+def residual_line(a: float, b: float, *, noise: bool = True) -> dict[str, Any]:
+    """:func:`residual_block` on Δ = a + b·x, with :data:`RESIDUAL_NOISE` unless told otherwise."""
+    return residual_block(
+        {u: a + b * x + (RESIDUAL_NOISE[u] if noise else 0.0) for u, x in RESIDUAL_X.items()}
+    )
+
 
 def battery_evaluation(
-    verdicts: Mapping[str, str] | None = None, *, at_fallback: Mapping[str, str] | None = None
+    verdicts: Mapping[str, str] | None = None,
+    *,
+    at_fallback: Mapping[str, str] | None = None,
+    residual: Mapping[str, Any] | None = None,
+    slope_stated: bool = True,
 ) -> dict[str, Any]:
     """The battery evaluation's verdicts at both levels, as
     :func:`gcpsig.alternatives.battery_eval.evaluate_central` records them (``levels`` keyed by
     ``str`` of each level), with statistics beside them: ``verdicts`` at α over
-    :data:`QUIET_BATTERY`, and the same at α/4 but for ``at_fallback``."""
+    :data:`QUIET_BATTERY`, and the same at α/4 but for ``at_fallback``.
+
+    ``population_residual`` is §7.7's residual block (amendment 2026-12-06, fifth entry):
+    ``residual``, or by default one reading no residual shown (Δ = −0.4 + 0.1·x, which meets zero
+    at the least-exposed unit). ``population_slope`` is its fit's β̂, as
+    :func:`~gcpsig.alternatives.battery_eval.evaluate_central` states it, or ``None`` where
+    ``slope_stated`` is false, as :func:`~gcpsig.alternatives.battery_eval.evaluate_period` states
+    none."""
     at = {**QUIET_BATTERY, **(verdicts or {})}
+    block = dict(residual_line(-0.4, 0.1) if residual is None else residual)
     return {
         "levels": {"0.05": dict(at), "0.0125": {**at, **(at_fallback or {})}},
         "device_family_mmd2": {"Orion": 1e-4},
-        "population_slope": None,
+        "population_slope": block["beta"] if slope_stated else None,
+        "population_residual": block,
         "event_category_mmd2": {},
         "timing_p": 0.01,
     }

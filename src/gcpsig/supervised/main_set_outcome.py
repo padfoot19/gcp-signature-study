@@ -16,7 +16,11 @@ reported beside it:
    together, and the battery overlay owed; and §7.7's attribution on it
    (:func:`battery_attribution_report`): on a base Outcome 1, 4, 6, 8 or 12, the battery record's
    verdicts read by :func:`gcpsig.alternatives.attribution.attribute` at the base outcome's level,
-   or the overlay reported not run, or not applicable, with the reason;
+   or the overlay reported not run, or not applicable, with the reason; under the attribution,
+   §7.7's residual and attributable fraction from §6.9.2's entry (:func:`residual_fraction_report`),
+   a substantial residual making an Outcome-9 attribution a §7.5 mixed pattern with Outcome 9
+   stated beside it with its own standing (:func:`residual_routing`; amendment 2026-12-06, ninth
+   entry);
 2. Outcome 13's pre-committed reading (amendment 2026-11-28, third entry), when its pattern is
    satisfied: Phase 3's period reading alone at §7.1's zones, and the Phase-4 rule that carried the
    enrichment (:func:`outcome_13_reading`);
@@ -117,7 +121,9 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   the one commit, released on the Phase-1 verdict given here, tied to R, its span the main set, its
   registry the pinned snapshot), its echo of K is K's, its verdicts are at K's levels and are its
   own evaluation's, and a test carries none exactly where K's surviving tests or a dataset it
-  records failed demoted it; and it is tied to the other inputs: the Phase-3 record whose carrying
+  records failed demoted it, and §6.9.2's residual block is its evaluation's, its β̂ the slope the
+  entry states, its numbers finite where its reading is estimable
+  (:func:`residual_record_failures`); and it is tied to the other inputs: the Phase-3 record whose carrying
   reading §6.9.1–§6.9.4 stratified, and the Phase-5 record whose carrying reading §6.9.9 read, are
   the ones given here, by sha256, and their readings those records' own
   (:func:`battery_tie_failures`), and its era decision is the Phase-3 record's
@@ -157,7 +163,8 @@ References
   rate), 2026-11-13 (third entry: R, K and the verdicts' tie), 2026-11-19 (third entry: the
   table of 24), 2026-11-28 (first entry: the RBF cells' disclosure; third: Outcome 13's reading;
   sixth and seventh: the ledger and §7.5's demotions), 2026-11-29 (eighth entry: the Phase-1
-  hold).
+  hold), 2026-12-06 (fifth, seventh and ninth entries: §7.7's residual and fraction, and where a
+  substantial residual routes).
 """
 
 from __future__ import annotations
@@ -167,7 +174,7 @@ import json
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import date
 from enum import Enum
 from pathlib import Path
@@ -176,6 +183,7 @@ from typing import Any, Final
 import numpy as np
 import numpy.typing as npt
 
+import gcpsig.alternatives.attribution as at
 import gcpsig.alternatives.auxiliary as aux
 import gcpsig.alternatives.battery_run as br
 from gcpsig.acquisition.day_of_year import TOLERANCES, in_new_year_window, read_against
@@ -341,9 +349,17 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: (``phase5.eggs_left_out``), and D²'s windows left out of its contrast
 #: (``event_windows_without_d2`` and ``baseline_windows_without_d2`` in each arm's
 #: ``phase5.d2_pairs_left_out``).
+#: 13 since the same day (amendment 2026-12-06, fifth, seventh and ninth entries; 12 was taken the
+#: same day by a branch built beside this one): §7.7's residual at the least-exposed unit and
+#: attributable fraction, read from the battery record's §6.9.2 entry, are stated
+#: (``battery_attribution.residual_fraction``), not estimable for an attribution other than Outcome
+#: 9; a substantial residual makes an Outcome-9 attribution a §7.5 mixed pattern, so
+#: ``battery_attribution.attribution`` then names no outcome and carries the §7.5 text, with
+#: ``section_7_5_label`` added, and Outcome 9 is stated beside it with its own standing
+#: (``outcome_beside`` added).
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 11
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 13
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -2924,7 +2940,11 @@ def battery_record_failures(doc: Mapping[str, Any], *, registered: RegisteredVal
       :func:`~gcpsig.alternatives.battery_run.mask_demotion_reason`) re-derived from what the
       record holds: K's surviving tests (§9.4) and the auxiliary datasets it records failed (§10).
       Rule 4 leaves a demoted test out, so a demotion with no recorded cause could steer the
-      attribution.
+      attribution;
+    - §6.9.2's **residual block**, where §6.9.2 carries a verdict, is its evaluation's, its β̂ the
+      slope its entry states, and its numbers finite where its reading is estimable
+      (:func:`residual_record_failures`): a substantial residual routes an Outcome-9 attribution to
+      §7.5 (§7.7, amendment 2026-12-06, ninth entry).
 
     Its ties to the Phase-3 and Phase-5 records are :func:`battery_tie_failures`', and its commit
     and import tie :func:`commit_failures`'.
@@ -2976,6 +2996,7 @@ def battery_record_failures(doc: Mapping[str, Any], *, registered: RegisteredVal
                     f"{'reads ' + repr(at.get(test)) if isinstance(at, dict) else 'reads none'}"
                 )
     failures.extend(_demotion_failures(doc, reading, battery.surviving_tests))
+    failures.extend(residual_record_failures(doc, reading))
     return failures
 
 
@@ -3012,6 +3033,116 @@ def _demotion_failures(
             f"{br.MASK_SECTION} reads demoted {reading.mask_family_demoted!r}; K's surviving tests, "
             f"the record's failed datasets and its statistic give {owed!r}"
         )
+    return failures
+
+
+#: The numbers §7.7's residual block states where its reading is estimable, each a finite number
+#: (:func:`gcpsig.alternatives.population_density.residual_entry`); the fraction's are finite where
+#: the fraction is defined.
+_RESIDUAL_NUMBERS: Final[tuple[str, ...]] = (
+    "x_min",
+    "x_bar",
+    "delta_bar",
+    "beta",
+    "intercept",
+    "residual",
+    "residual_se",
+)
+_FRACTION_NUMBERS: Final[tuple[str, ...]] = ("fraction", "fraction_se")
+#: The residual's readings that rest on a fit: every one of §7.7's but ``not_estimable``.
+_ESTIMABLE_READINGS: Final[frozenset[str]] = frozenset(
+    r.value for r in at.Residual if r is not at.Residual.NOT_ESTIMABLE
+)
+
+
+def _canonical(value: object) -> str:
+    """``value`` as canonical JSON: two are equal exactly where type and value are, NaN with NaN."""
+    return json.dumps(value, sort_keys=True)
+
+
+def _residual_number_failures(block: Mapping[str, Any]) -> list[str]:
+    """Return where an estimable residual block states a number that is not a finite one.
+
+    The residual's numbers, its interval's two ends and its unit count always; the fraction's,
+    with its interval, where it is defined; and the fraction is undefined exactly where Δ̄ is
+    zero, the one case §7.7 leaves it undefined.
+    """
+    bad = [name for name in _RESIDUAL_NUMBERS if _number(block.get(name)) is None]
+    if type(block.get("n")) is not int:
+        bad.append("n")
+    if _interval(block.get("residual_interval")) is None:
+        bad.append("residual_interval")
+    defined = block.get("fraction_undefined") is None
+    if defined:
+        bad.extend(name for name in _FRACTION_NUMBERS if _number(block.get(name)) is None)
+        if _interval(block.get("fraction_interval")) is None:
+            bad.append("fraction_interval")
+    failures = []
+    if bad:
+        failures.append(
+            f"§6.9.2's residual reads {block.get('reading')!r} and states {bad} as no finite number"
+        )
+    delta_bar = _number(block.get("delta_bar"))
+    if delta_bar is not None and defined is (delta_bar == 0.0):
+        failures.append(
+            f"§6.9.2's residual states the fraction {'defined' if defined else 'undefined'} where "
+            f"Δ̄ = {delta_bar!r}: it is undefined exactly where Δ̄ is zero (§7.7)"
+        )
+    return failures
+
+
+def residual_record_failures(doc: Mapping[str, Any], reading: BatteryRecordReading) -> list[str]:
+    """Return why §6.9.2's residual block cannot be read as the record's own; empty is a pass.
+
+    §7.7's residual and fraction (amendment 2026-12-06, fifth entry) are written beside §6.9.2's
+    verdict (``primary.population_density.residual``,
+    :func:`gcpsig.alternatives.battery_run.primary_entries`) from the record's own evaluation
+    (``evaluation.population_residual``, :func:`gcpsig.alternatives.battery_eval.evaluate_central`).
+    For an Outcome-9 attribution the residual's reading decides where the result is reported: a
+    substantial residual makes it a §7.5 mixed pattern (§7.7, ninth entry). So, where §6.9.2
+    carries a verdict (a demoted entry carries no block, and no Outcome-9 attribution reads one):
+
+    - the entry's block is the **evaluation's**, compared exactly (as canonical JSON, so a NaN is
+      compared as written);
+    - it is a **block** (the record's form since its version 2);
+    - its β̂ is **the slope §6.9.2's entry states** (``statistic``, the evaluation's
+      ``population_slope``), compared exactly: the two read one fit. A period-carried record's
+      evaluation states no slope (:func:`gcpsig.alternatives.battery_eval.evaluate_period`), so its
+      entry's ``statistic`` is ``None`` and there is nothing to compare;
+    - where its reading is **estimable**, its numbers are finite
+      (:func:`_residual_number_failures`).
+
+    Whether the reading is the one its interval and Δ̄ give is
+    :func:`gcpsig.alternatives.attribution.attributable_fraction`'s check, made where the reading
+    is read: for an Outcome-9 attribution (:func:`residual_fraction_report`).
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §7.7, "Estimability, the residual and the fraction"; §6.9.2,
+      Reporting.
+    - ``docs/amendments.md`` 2026-12-06, fifth, seventh and ninth entries.
+    """
+    if reading.primary["population_density"].verdicts is None:
+        return []
+    written = reading.primary_entries["population_density"]
+    block = written.get("residual")
+    evaluation = doc.get("evaluation")
+    evaluated = evaluation.get("population_residual") if isinstance(evaluation, dict) else None
+    failures = []
+    if _canonical(block) != _canonical(evaluated):
+        failures.append(
+            "§6.9.2's entry states a residual block other than its evaluation's population_residual"
+        )
+    if not isinstance(block, dict):
+        return [*failures, f"§6.9.2's entry carries no residual block: {block!r}"]
+    statistic = written.get("statistic")
+    if statistic is not None and _canonical(block.get("beta")) != _canonical(statistic):
+        failures.append(
+            f"§6.9.2's residual reads β̂ = {block.get('beta')!r}; its entry states the slope "
+            f"{statistic!r}, and the two read one fit"
+        )
+    if block.get("reading") in _ESTIMABLE_READINGS:
+        failures.extend(_residual_number_failures(block))
     return failures
 
 
@@ -3137,6 +3268,133 @@ def attributed_outcome_standing(
     return None
 
 
+#: The §7.5 label of the result a substantial residual makes (§7.7, amendment 2026-12-06, ninth
+#: entry: "The result is then a §7.5 mixed pattern and not Outcome 9").
+RESIDUAL_SECTION_7_5_LABEL: Final[str] = "mixed patterns"
+#: What the basis of an Outcome-9 attribution a substantial residual routes to §7.5 adds.
+RESIDUAL_ROUTING_BASIS: Final[str] = (
+    "; a substantial residual: a §7.5 mixed pattern, not Outcome 9 (§7.7, amendment 2026-12-06, "
+    "ninth entry)"
+)
+#: How Outcome 9 is stated beside the §7.5 result a substantial residual makes.
+OUTCOME_BESIDE_SECTION_7_5: Final[str] = (
+    "Outcome 9's reading, stated beside the §7.5 result with its own standing, as §7.5 states a "
+    "demoted reading: §7.7 rule 2 matched (§6.9.2 and §6.9.3 consistent), and the substantial "
+    "residual makes the result a §7.5 mixed pattern, so Outcome 9 is not the reported outcome "
+    "(§7.7, amendment 2026-12-06, ninth entry). Its standing is the attributed standing: the "
+    "lock-in gate's standing for Outcome 9 joined with the base outcome's demotions "
+    "(attributed_standing; the owner's decision of 2026-12-06, fork B)."
+)
+#: Stated beside an estimable residual and fraction (§7.7).
+FRACTION_DECIDES_NOTHING: Final[str] = (
+    "The attributable fraction is reported in either case and decides nothing; only the "
+    "residual's reading routes, and only a substantial residual does (§7.7, amendment 2026-12-06, "
+    "fifth entry)."
+)
+
+
+def _sign(value: float) -> str:
+    return "positive" if value > 0.0 else "negative" if value < 0.0 else "zero"
+
+
+def residual_fraction_report(
+    attribution: Attribution, block: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """Return §7.7's residual and attributable fraction as the report states them for ``attribution``.
+
+    ``block`` is §6.9.2's residual as the battery record's §6.9.2 entry writes it
+    (``primary.population_density.residual``), audited by :func:`residual_record_failures`. It is
+    read by :func:`gcpsig.alternatives.attribution.attributable_fraction`, the one reader: for an
+    attribution other than Outcome 9, not estimable with its reason
+    (:data:`~gcpsig.alternatives.attribution.FRACTION_NOT_ESTIMABLE`), whatever the block holds; for
+    Outcome 9, the block's reading re-derived from its interval and Δ̄, with the residual r, its
+    standard error and interval, its sign, and the fraction with its standard error and interval,
+    or undefined with the reason where Δ̄ is zero. ``report`` is what §7.7 has the report state:
+    :data:`~gcpsig.alternatives.attribution.REPORT_NO_RESIDUAL_SHOWN`,
+    :data:`~gcpsig.alternatives.attribution.REPORT_OPPOSITE_SIGN` (r stated with its sign), or,
+    for a substantial residual, :data:`~gcpsig.alternatives.attribution.SECTION_7_5_RESIDUAL`,
+    which ``section_7_5`` carries too and :func:`residual_routing` routes. The fraction decides
+    nothing (:data:`FRACTION_DECIDES_NOTHING`).
+
+    Raises
+    ------
+    OutcomeInputError
+        With ``source`` ``"battery"``, for an Outcome-9 attribution, if the record gives no
+        estimable residual (rule 2 reads §6.9.2 consistent, so its fit has one), or its reading is
+        not the one its interval and Δ̄ give.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §7.7, "Estimability, the residual and the fraction"; §6.9.2,
+      Reporting.
+    - ``docs/amendments.md`` 2026-12-06, fifth, seventh and ninth entries.
+    """
+    try:
+        read = at.attributable_fraction(attribution, block)
+    except ValueError as refused:
+        raise OutcomeInputError("battery", [f"§7.7's residual cannot be read: {refused}"]) from None
+    if not read["estimable"]:
+        return {
+            "estimable": False,
+            "reading": read["reading"],
+            "why": read["why"],
+            "section_7_5": None,
+            "report": None,
+            "decides": None,
+            "residual": None,
+            "fraction": None,
+        }
+    numbers = read["residual"]
+    r = float(numbers["residual"])
+    undefined = numbers["fraction_undefined"]
+    return {
+        "estimable": True,
+        "reading": read["reading"],
+        "why": None,
+        "section_7_5": read["section_7_5"],
+        "report": read["report"],
+        "decides": FRACTION_DECIDES_NOTHING,
+        "radius_km": numbers["radius_km"],
+        "confidence": numbers["confidence"],
+        "n": numbers["n"],
+        "delta_bar": numbers["delta_bar"],
+        "residual": {
+            "estimate": r,
+            "se": numbers["residual_se"],
+            "interval": list(numbers["residual_interval"]),
+            "sign": _sign(r),
+        },
+        "fraction": {
+            "estimate": None if undefined is not None else numbers["fraction"],
+            "se": None if undefined is not None else numbers["fraction_se"],
+            "interval": None if undefined is not None else list(numbers["fraction_interval"]),
+            "undefined": undefined,
+        },
+    }
+
+
+def residual_routing(attribution: Attribution, fraction: Mapping[str, Any]) -> Attribution:
+    """Return the attribution as §7.7 reports it once its residual is read.
+
+    A substantial residual (``fraction["section_7_5"]`` set by :func:`residual_fraction_report`,
+    which only an Outcome-9 attribution's can be) makes the result a §7.5 mixed pattern and not
+    Outcome 9 (§7.7, amendment 2026-12-06, ninth entry). It is routed as every other §7.5 result
+    of the attribution is (rule 5, §6.9.9's magnitude tier, a battery that engaged nothing): the
+    attribution names no outcome and carries what the §7.5 report states
+    (:data:`~gcpsig.alternatives.attribution.SECTION_7_5_RESIDUAL`). Its rule and mechanism stay:
+    the mechanism is present, but partial. Outcome 9's reading is stated beside it by
+    :func:`battery_attribution_report`. Any other reading leaves the attribution as it is.
+    """
+    if fraction["section_7_5"] is None:
+        return attribution
+    return replace(
+        attribution,
+        outcome=None,
+        section_7_5=fraction["section_7_5"],
+        basis=attribution.basis + RESIDUAL_ROUTING_BASIS,
+    )
+
+
 def battery_attribution_report(
     reported: ReportedOutcome,
     battery: BatteryRecordReading | None,
@@ -3168,6 +3426,20 @@ def battery_attribution_report(
     fork B): ``attributed_standing`` states both components and the join, and the join is the
     outcome's standing. Rule 5, and §6.9.9's own routing of a base Outcome 8, name no outcome and
     give none.
+
+    §7.7's residual at the least-exposed unit and attributable fraction are read from §6.9.2's
+    entry under the attribution (:func:`residual_fraction_report`, ``residual_fraction``): not
+    estimable for any attribution but Outcome 9. For Outcome 9, a **substantial** residual makes
+    the result a §7.5 mixed pattern and not Outcome 9 (amendment 2026-12-06, ninth entry), routed
+    as the attribution's other §7.5 results are (:func:`residual_routing`): ``attribution`` names
+    no outcome and carries :data:`~gcpsig.alternatives.attribution.SECTION_7_5_RESIDUAL`,
+    ``section_7_5_label`` is :data:`RESIDUAL_SECTION_7_5_LABEL`, and ``outcome_standing`` is
+    ``None``, as for every result naming no outcome. Outcome 9's reading is stated beside it with
+    its own standing, "as §7.5 states a demoted reading": ``outcome_beside`` names it, its rule and
+    mechanism, its standing and the controls that demoted it, which are the attributed standing's
+    (fork B), stated in full under ``attributed_standing``. A residual reading "no residual shown"
+    or "opposite sign" leaves Outcome 9 the reported outcome, with the residual and fraction stated
+    beside it. The fraction decides nothing.
     """
     base = reported.base
     given = battery is not None
@@ -3192,6 +3464,12 @@ def battery_attribution_report(
     level = per_test_alpha(base.outcome, fallback_adopted=fallback)
     verdicts = battery_verdicts(battery, level)
     attribution: Attribution = attribute(base.outcome, verdicts)
+    # §7.7's residual and fraction, under the attribution applied (amendment 2026-12-06, fifth
+    # entry); a substantial one makes an Outcome-9 attribution a §7.5 mixed pattern (ninth entry).
+    fraction = residual_fraction_report(
+        attribution, battery.primary_entries["population_density"].get("residual")
+    )
+    routed = residual_routing(attribution, fraction)
     four = {br.SECTIONS[test]: getattr(verdicts, test).value for test in br.SECTIONS}
     attributed = attributed_outcome_standing(reported, battery, registered, lock_in)
     if base.outcome is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE:
@@ -3215,13 +3493,32 @@ def battery_attribution_report(
         },
         "engaged": engaged,
         "descriptive": descriptive,
-        "attribution": _plain(asdict(attribution)),
+        "attribution": _plain(asdict(routed)),
+        "section_7_5_label": (
+            None if fraction["section_7_5"] is None else RESIDUAL_SECTION_7_5_LABEL
+        ),
         "outcome_standing": (
-            reported.standing.value
-            if attribution.rule == 4
+            None
+            if routed.outcome is None
+            else reported.standing.value
+            if routed.rule == 4
             else None
             if attributed is None
             else attributed.standing.value
+        ),
+        # The ninth entry: beside the §7.5 result a substantial residual makes, Outcome 9's reading
+        # with its own standing, the attributed standing stated in full below.
+        "outcome_beside": (
+            None
+            if fraction["section_7_5"] is None or attributed is None
+            else {
+                "outcome": attributed.outcome,
+                "rule": attribution.rule,
+                "mechanism": attribution.mechanism,
+                "standing": attributed.standing.value,
+                "demoted_by": list(attributed.demoted_by),
+                "stated": OUTCOME_BESIDE_SECTION_7_5,
+            }
         ),
         "attributed_standing": (
             None
@@ -3235,6 +3532,7 @@ def battery_attribution_report(
                 "rule": ATTRIBUTED_STANDING_RULE,
             }
         ),
+        "residual_fraction": fraction,
         "entries": {
             "primary": _plain(dict(battery.primary_entries)),
             "mask_family": _plain(dict(battery.mask_family_entry)),

@@ -8281,8 +8281,10 @@ commitments:
       computes the residual and the fraction on §6.9.2's own fit; the battery record carries them
       beside §6.9.2's result (the evaluation's population_residual, §6.9.2's primary entry's
       residual; battery_run.SCHEMA_VERSION 2); attribution.attributable_fraction reads them under an
-      attribution, not estimable unless it is Outcome 9. The main-set composer does not yet call it,
-      so the report neither states the residual nor routes a substantial one to §7.5.
+      attribution, not estimable unless it is Outcome 9. The main-set composer did not yet call it;
+      it does since branch s1-residual-composer (agent 31, the same day), which states the residual
+      and routes a substantial one to §7.5 as a mixed pattern with Outcome 9 beside it (amendment
+      2026-12-06, ninth entry; s1-attribution-residual-fraction's note).
       2026-12-06, FORK B BUILT (branch s1-standing-b1, agent 16, item 1; the owner's decision,
       docs/preregistration_design_notes.md 2026-12-06 second entry). An outcome rules 1 to 3
       attribute (10, 9 or 7) takes the lock-in gate's standing for its own number joined with every
@@ -8385,8 +8387,10 @@ commitments:
       substantial, and the attribution is reported under §7.5 as "mechanism present but partial,
       residual signal remains"; any other residual is "no residual shown", never "mechanism
       sufficient"; one wholly on the other side is reported with its sign and routes nowhere. The
-      fraction is reported in either case and decides nothing.
-    status: implemented_unwired
+      fraction is reported in either case and decides nothing. A substantial residual makes the
+      result a §7.5 mixed pattern and not Outcome 9; Outcome 9's reading is stated beside it, with
+      its own standing, as §7.5 states a demoted reading (amendment 2026-12-06, ninth entry).
+    status: implemented
     symbols:
     - gcpsig.alternatives.population_density.residual_fraction
     - gcpsig.alternatives.population_density.residual_entry
@@ -8395,12 +8399,42 @@ commitments:
     - gcpsig.alternatives.attribution.fraction_estimable
     - gcpsig.alternatives.attribution.residual_reading
     - gcpsig.alternatives.attribution.Residual
+    - gcpsig.supervised.main_set_outcome.residual_fraction_report
+    - gcpsig.supervised.main_set_outcome.residual_routing
+    - gcpsig.supervised.main_set_outcome.residual_record_failures
     exercised_by:
     - tests/alternatives/test_attributable_fraction.py
+    - tests/supervised/test_main_set_outcome.py
     wired_into:
     - src/gcpsig/alternatives/battery_eval.py
+    - src/gcpsig/supervised/main_set_outcome.py
     note: >
-      BUILT 2026-12-06, UNWIRED AT THE REPORT (branch s1-attrib-fraction, agent 29). Filed the day
+      WIRED 2026-12-06 (branch s1-residual-composer, agent 31; the ninth entry's routing). The
+      composer's battery_attribution_report calls attribution.attributable_fraction on the
+      attribution it applies, at the base outcome's level, and the record's
+      primary.population_density.residual (main_set_outcome.residual_fraction_report), and states
+      the result as battery_attribution.residual_fraction: the reading; r, its standard error,
+      interval and sign; the fraction, its standard error and interval, or undefined with
+      fraction_undefined's reason where Δ̄ is zero; §7.7's wording; FRACTION_NOT_ESTIMABLE for any
+      attribution but Outcome 9. The reader's refusals reach the report as OutcomeInputError
+      ("battery"), so the driver exits 1. A substantial residual is routed as the attribution's other
+      §7.5 results are (main_set_outcome.residual_routing): the attribution names no outcome and
+      carries attribution.SECTION_7_5_RESIDUAL, its rule (2) and mechanism kept, section_7_5_label
+      "mixed patterns", and outcome_standing None as for every result naming no outcome; Outcome 9
+      is stated beside it (outcome_beside: outcome, rule, mechanism, standing, demoted_by) with its
+      own standing, fork B's attributed standing, stated in full under attributed_standing. The
+      ledger reads that standing as before: a demoted Outcome 9 beside the §7.5 result is an entry
+      keyed outcome_9, as a demoted outcome satisfied beside a §7.5 result is
+      (OUTCOME_REPORT_SCHEMA_VERSION 13). The battery record's audit gained
+      main_set_outcome.residual_record_failures: where §6.9.2 carries a verdict, its entry's block
+      is the evaluation's population_residual, its β̂ the slope the entry states (where one is
+      stated: battery_eval.evaluate_period states none, so a period-carried record's entry has
+      statistic None), and its numbers finite where its reading is estimable, the fraction undefined
+      exactly where Δ̄ is zero. Oracles: §7.7's sentences, each block's interval and Δ̄ asserted
+      before its reading is expected; fork B's join typed per case; the record's writers for the
+      audit. Through compose_outcome_report and scripts/study1_outcome.py's main, each guard with
+      its call-site mutant killed.
+      BUILT 2026-12-06 (branch s1-attrib-fraction, agent 29). Filed the day
       the amendment was made and built.
       Built: population_density.residual_fraction, beside §6.9.2's HC3 slope and reading its one fit
       (the shared _least_squares and _hc3_room, so the same residuals, leverages and refusals;
@@ -8417,11 +8451,7 @@ commitments:
       The evaluation also records attributable_fraction under its own attribution, a strong
       confirmation at α, which battery_run.battery_body drops from the archive's record as it drops
       the attribution (battery_run.CALIBRATION_ONLY): there the base outcome is the composer's.
-      OWED: the main-set composer (supervised/main_set_outcome.py) must call
-      attribution.attributable_fraction on the attribution it applies and the record's
-      primary.population_density.residual, state the result in battery_attribution, and route a
-      substantial residual to §7.5. Until then the report states neither, and this entry stays
-      implemented_unwired. Oracles: a five-unit fit worked on paper; the amendment's HC3 matrix on
+      The composer's call, owed until then, is the WIRED paragraph above. Oracles: a five-unit fit worked on paper; the amendment's HC3 matrix on
       the raw design in numpy; the delta method by finite differences; each reading through
       battery_eval.evaluate_central; the fraction's quantile against t₀.₉₇₅(n − 2) from a table at
       n = 5 and 20. The fraction's quantile, which the fifth entry did not name, was DECIDED by the
