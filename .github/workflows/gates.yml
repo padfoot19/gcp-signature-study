@@ -155,7 +155,12 @@ jobs:
           - name: the-rest
             paths: tests --ignore=tests/controls --ignore=tests/audit --ignore=tests/study2
     steps:
+      # Full history: the repo-split manifest's check reads every path the checked-out commit's
+      # history holds (gcpsig.audit.repo_split.history_paths, `git log HEAD`), and a depth-1
+      # checkout holds one commit, so its history-only entries read as matching nothing.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: astral-sh/setup-uv@v5
         with:
