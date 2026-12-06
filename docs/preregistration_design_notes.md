@@ -2670,3 +2670,16 @@ The ninth amendment entry of 2026-12-06 has §7.7 say that, where the residual i
 - **(b):** the gate's standing for Outcome 9 alone.
 
 The two differ only where the base outcome is demoted, and then they change only the standing stated beside the §7.5 result and its §12.1 ledger entry; the reported outcome is the §7.5 mixed pattern either way. (a) is taken because Outcome 9 stated beside the result is still an attribution from the base outcome, and carries what demoted that outcome. It is what the composer builds (`outcome_beside.standing`), tested under four gates in `tests/supervised/test_main_set_outcome.py::TestTheResidualAndTheFraction`.
+
+## 2026-12-07 (first entry) — the eighth entry's build: three readings kept as built, two gaps amended; §9.5's no-E case; the evidence job; the push
+
+*The owner's decisions of 2026-12-07.*
+
+1. **Kept as built** (agent 30, branch `s1-amend8-code`), where the eighth amendment entry of 2026-12-06 is silent:
+   - a short tile in the period reading takes its position out of all six schedules, and a block leaves the reading only when no position is left, as §5.3 already does for a tile that fails §4.2's null bar;
+   - a window of §7.8-A1's lagged correlation left with fewer than two eggs is left out of that reading's contrast and counted, mirroring §6.7;
+   - §6.9.9's "pairs so left out" counts, in each window read, the pairs the statistic reads that hold a zero-variance egg, summed over every event and baseline window.
+2. **Amended** (amendment 2026-12-07, second entry): a Phase-5 reading left without a contrast is recorded not run. With one reading left, Phase 5 is read by it alone; with neither, §10's Phase-5 demotion applies.
+3. **Amended** (amendment 2026-12-07, third entry): §9.5 selects no E when no E separates the archives or the plant is out of reach, and lock-in waits for the owner.
+4. **§9.5's sizing evidence** (agent 34's job, 100 replicates at the sizing's geometry) runs on the charged queue, so the free queue stays with the agents' test runs: Vanda job 1710654, from a clone at `1476fe38`, submitted 2026-12-07.
+5. **Main pushed** at `1476fe38`, after the full Vanda suite passed there (12,118).

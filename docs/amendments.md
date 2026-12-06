@@ -13208,3 +13208,56 @@ The sentence then goes on as now ("the calibration and measurement scripts under
 - `docs/alternatives_diagnostics.md` 2026-12-07 — **basis**. Round 1's κ, read under the rubric at `6496090e…`, is what fired the contingency. It stays the round-1 reading. The final κ is round 2's.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-07.
+
+## 2026-12-07 (second entry) — §6.7: a Phase-5 reading left without a contrast is recorded not run; with one reading left, Phase 5 is read by it alone
+
+**Status of analysis at time of amendment:** none on the archive. The eighth entry of 2026-12-06 is built (agent 30, branch `s1-amend8-code`, merged 2026-12-07) and has not run.
+- **Found by:** that build. The eighth entry leaves out a window or tile with fewer than two Phase-5 eggs. It gives no rule for what is left afterwards, and the code raises, taking Phase 5 down, in two cases:
+  - the central joint test is left with fewer than two event windows or fewer than two baseline windows;
+  - the period reading is left with no block.
+- **Decided:** by the owner on 2026-12-07, the recommended option. Of the same build's other three questions, the owner kept items 1–3 as built (`docs/preregistration_design_notes.md` 2026-12-07, first entry).
+
+**Sections affected:**
+- `pre_registration.md` §6.7, item 1, after the eighth entry's sentences.
+- **No cascade into `proposal_v2.tex`:** its Phase-5 text names the per-egg series, the matrices and the joint test, and says nothing about how a reading with too few windows is read.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §6.7, item 1, after "In an arm it refuses the arm's Phase-5 run (§8). *(Amendment 2026-12-06, eighth entry: the primary run had no rule and raised.)*", add:
+> A reading left by these rules with fewer than two event windows or fewer than two baseline windows, or a period reading left with no block, is recorded as not run, with its reason, and decides nothing, as D² is. With one of the two readings not run, Phase 5 is read by the other alone, its p not doubled, as §5.3 reads an event with fewer than five admissible weeks by the central rule alone. With neither run, Phase 5 is reported as not run, and §7's outcomes read it as §10 reads a Phase 5 demoted by its own Type-I control. *(Amendment 2026-12-07, second entry: both cases raised and took the whole Phase 5 run down.)*
+
+**Why.**
+- A reading with no contrast has no p. Recording it as not run says so, and nothing is computed from it.
+- When one reading is left, Phase 5 is read on what exists, as §5.3 already does for an event.
+- When neither is left, the existing §10 demotion is reused rather than a new routing.
+
+**Chosen over:** leaving both cases to raise, which loses the headline Phase 5 report to a run with no windows.
+
+**What it does not settle:** how often either case happens on the archive. At 465 events neither is expected, and measuring it would read the archive.
+
+**Measurements affected:** none. Every such case raised, so no recorded measurement contains one.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-07.
+
+## 2026-12-07 (third entry) — §9.5: no E is selected when no E separates the archives, or when the plant is out of reach; lock-in waits for the owner
+
+**Status of analysis at time of amendment:** none. §9.5's harness, pilot job and K's producer are built; the pilot is running on synthetic data (dated measurement, its own seed), and no real §9.5 replicate has run.
+- **Found by:** the build of K's producer (agent 36, 2026-12-07). §9.5's selection, "the E that maximises P(adopt | planted) − P(adopt | clean), with a tie going to the smaller E", picks an E even when every difference is zero or below. In that case no E lets the era check detect the planted imbalance, so the selected E would carry no calibration. The design note's Q6 (2026-12-06) already sends a plant out of reach in the bracket back to the owner, but the binding text does not.
+- **Decided:** by the owner on 2026-12-07, the recommended option.
+
+**Sections affected:**
+- `pre_registration.md` §9.5, the **Selection** bullet.
+- **No cascade into `proposal_v2.tex`:** its era text says only that the epochs' number is "set by a synthetic calibration" (amendment 2026-12-05, second entry). It states no selection rule.
+- `proposal_study2.tex` is not affected.
+
+**The change.** In §9.5, at the end of the **Selection** bullet, after "It is written to `configs/registered.yaml` at K.", add:
+> If the largest difference is zero or below, or if the planted archive cannot reach the target Type-I within the design note's bracket, no E is selected: nothing is written to `configs/registered.yaml` for E, lock-in waits, and the decision returns to the protocol owner, recorded as an amendment. *(Amendment 2026-12-07, third entry.)*
+
+**Why.** An E that does not separate a planted imbalance from a clean archive calibrates nothing. Selecting one by the argmax would look like a calibration result while carrying none.
+
+**Chosen over:** the argmax as written, which picks an E whatever the differences.
+
+**What it does not settle:** what the owner would then choose. For example, D2's check on a fixed E, a widened bracket, or §10's demotion of the era check.
+
+**Measurements affected:** none. No real §9.5 replicate has run, and the pilot (its own seed) selects no E.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-07.
