@@ -12844,3 +12844,105 @@ The epochs and the merge plan are written with their inputs' hashes. They are co
 **Measurements affected:** none. No recorded measurement read an event category or a rater's code.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-05.
+
+## 2026-12-06 — §7.7's Outcome-8 routing now that §6.9.9 is built: a §6.9.9 left out, demoted or not evaluable, sends a base Outcome 8 to §7.5
+
+**Status of analysis at time of amendment:** none on the archive. §6.9.9's coordinate, its validation and the battery's archive runner are built, and none has been run on the archive.
+- **Found by:** building the main-set composer's §7.7 attribution (2026-12-06). §7.7's scope paragraph still reads "Until §6.9.9 is built", and the case it covered did not end when §6.9.9 was built. §6.9.9 can still be left out: §10 demotes it on a power shortfall or a failed egg-host file, and its statistic can be undefined on the archive. No binding text says how an undefined statistic reads.
+- **Decided:** by the owner. The undefined statistic reads as demoted, with the reason "not evaluable" (2026-12-05, `docs/preregistration_design_notes.md` 2026-12-05 fourth entry, item 1). A base Outcome 8 whose §6.9.9 is left out goes to §7.5 under rule 4 (2026-12-06, fork A, the same file's 2026-12-06 second entry). Both have been built since then (`battery_run.UNDEFINED_READING`, `3270cc8a`). This entry moves them into the protocol's text.
+
+**Sections affected:**
+- `pre_registration.md` §6.9.9, the decision rule: a fourth reading, "not evaluable".
+- `pre_registration.md` §7.7, the scope paragraph on aggregate-invisible signals.
+- **No cascade into `proposal_v2.tex`:** its Outcome-8 qualification lets a finding stand as novel only when the mask-family coordinate does not support the mask-phase mechanism. A coordinate that is left out cannot reach that verdict, and the proposal says nothing of one that is left out.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. §6.9.9's decision rule gains a fourth bullet, after "Not supported":
+   > - **Not evaluable** — the permutation test is undefined when no event of Phase 5's carrying reading holds a read deterministic pair, or none holds a read any-Mindsong pair. §6.9.9 is then left out, as a demoted test is, and named with the reason "not evaluable". A base Outcome 8 goes to §7.5 (§7.7 scope). *(Amendment 2026-12-06.)*
+2. In §7.7's scope paragraph, the sentence beginning "**Until §6.9.9 is built**" becomes:
+   > **Where §6.9.9 is left out** — demoted (§10: a power shortfall, or a failed egg-host file under the auxiliary-data contingency), or not evaluable (§6.9.9's decision rule) — a base Outcome 8 routes to **§7.5** with this caveat explicitly recorded (the battery could not have attributed it), as rule 4 reads a result whose every engaged test is left out. *(Amendment 2026-12-06: this read "Until §6.9.9 is built", written before §6.9.9 was built, and named no other case.)*
+
+**Why.** Rule 4 already leaves a demoted test out, and it sends a result whose every engaged test is left out to §7.5. §6.9.9's calibration paragraph says the same of a power shortfall. For a base Outcome 8 the only engaged test is §6.9.9, so the demoted cases need no new rule; the sentence only stops pointing at a state that has passed. The undefined statistic is the new reading. It is read as §10's auxiliary-data row reads a test whose input cannot be had: the test is left out, and no outcome that needs it is asserted.
+
+**Chosen over:**
+- **reading an undefined statistic as "not supported"**, under which a base Outcome 8 would stand as a battery-survivor of a test that never ran;
+- **reading a left-out §6.9.9 as leaving the base Outcome 8 standing without attribution**, as the runner's reason text and the 2026-12-05 design note first said. Rule 4 contradicts that.
+
+**What it does not settle.** How often the statistic is undefined on the archive is not measured.
+- At the battery geometry it does not arise: every one of the 468 events holds at least 15 PEAR/Orion eggs and 18 Mindsong eggs.
+- On the archive it depends on which eggs are active in each event's windows and baselines, and that can only be read from the archive.
+
+**The original text.** §7.7, the scope paragraph:
+
+> **Until §6.9.9 is built**, a base Outcome 8 with a mundane-mechanism question routes to **§7.5** with this caveat explicitly recorded (the battery could not have attributed it).
+
+**Measurements affected:** none. No recorded measurement read §6.9.9 on the archive or routed a base Outcome 8.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-05 and 2026-12-06.
+
+## 2026-12-06 (second entry) — §6.9.9's validation runs on the battery lock's own draw of its geometry: the central plan §9.4's lock reads
+
+**Status of analysis at time of amendment:** none on the archive. The validation's design measurement has run (synthetic sets only). Its lock-in search and final reading have not.
+- **Found by:** the battery audit (2026-12-06, `3df60b62`). Amendment 2026-12-03 fixes the validation's geometry: "§9.4's battery geometry: the main set's calendar, each year's roster from the egg-host table thinned to 65 eggs a year, families from §6.9.1's map". It does not say which draw of the thinning is used. The thinning is random, and the draw matters. On the battery plan of 2026-11-22 the thinning changed the rosters of 414 of the 468 events, and §6.9.9's power turns on each event's mix of PEAR/Orion and Mindsong eggs.
+- **Decided:** by the owner on 2026-12-06, the recommended option of three (`docs/preregistration_design_notes.md` 2026-12-06 third entry, item 4).
+
+**Sections affected:**
+- `pre_registration.md` §6.9.9, the validation's geometry.
+- `pre_registration.md` Appendix A, the §6.9.9 row.
+- **No cascade into `proposal_v2.tex`:** it does not state the validation's geometry.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. §6.9.9's "The validation", the **Geometry** bullet, gains a closing sentence:
+   > The rosters are the battery lock's own draw of this geometry: the central plan §9.4's lock reads, built at its seed from `RNG_SEED`. §6.9.9 is so validated on the rosters the battery's power cells and nulls are read on, and the lock refuses a validation run on any other plan. *(Amendment 2026-12-06, second entry.)*
+2. Appendix A's §6.9.9 row: "validated at §9.4's battery geometry at Phase 5's (v) 80% crossing there" becomes "validated at §9.4's battery geometry, on the battery lock's plan, at Phase 5's (v) 80% crossing there", and its tag becomes "_(amendments 2026-12-03; 2026-12-06, second entry)_".
+
+**Why.** §9.4 holds §6.9.9's validation to be "a §9.4 gate for every other purpose". Read on the same draw as the rest of the gate, the battery's verdict rests on one set of rosters, fixed by `RNG_SEED` before any result. Nobody chooses a draw after seeing one. The plan reads no archive file and depends on neither c nor §9.2's threshold, so it can be built before R, and the choice delays nothing.
+
+**Chosen over:**
+- **the battery plan of 2026-11-22** (seed 2026112030), on which the design measurement ran. §6.9.9's power would then describe rosters the rest of the battery is not read on;
+- **a plan on a seed of its own.** It is independent of the battery, but puts two draws in one §9.4 verdict and gains nothing.
+
+**What it does not settle.** How far the crossing and §6.9.9's power move between draws of the geometry is not measured. The lock-in search's grid runs from half to twice the provisional point, and adds two multiples where there is no crossing, so a moderate shift stays inside it.
+
+**The original text.** §6.9.9's Geometry bullet ends:
+
+> Generator (v) is injected over each event's central windows, as §6.8(v) injects it.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-12-04 — **unaffected**. The design measurement ran on the battery plan of 2026-11-22 and fixed only the provisional point, 8.739 × ρ_w, which centres the lock-in search's grid. The search finds the crossing again on the lock's plan at 200 sets a multiple. The measurement stands as recorded.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
+
+## 2026-12-06 (third entry) — §7.8-D3: the modules inside `controls/` that run on the main set are quarantined by rule, six as of this date, not the two the text named
+
+**Status of analysis at time of amendment:** none on the archive. This brings the text up to the quarantine as built and enforced, and changes no rule the code applies.
+- **Found by:** the K-step wiring and the era check (2026-12-06). §7.8-D3 names two modules inside `controls/` that run on the main set and are kept off the anchors. The structural test (`tests/controls/test_anchor_quarantine.py`, `_MAIN_SET_MODULES_IN_CONTROLS`) has quarantined more since:
+  - three from 2026-11-28, when the §6.6 run's chunked driver joined;
+  - four from 2026-12-05, with §8's Phase-4 arms;
+  - six from 2026-12-06, with §7.8-D2's era check and its freeze.
+- **Decided:** by the owner on 2026-12-06, on this draft.
+
+**Sections affected:**
+- `pre_registration.md` §7.8-D3, the quarantine sentence.
+- **No cascade into `proposal_v2.tex`:** it does not describe the anchor quarantine.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §7.8-D3, "The calibration code is the `controls/` subtree, except its two modules that run on the main set (`controls/runners/phase4_anomaly_scan.py`, Phase 4's main-set run, and `controls/genuineness.py`, §6.8.6's gate), together with" becomes:
+
+> The calibration code is the `controls/` subtree, except the modules in it that run on the main set, which the test lists by name (six as of 2026-12-06: Phase 4's main-set run, `controls/runners/phase4_anomaly_scan.py`; its chunked driver, `controls/phase4_run.py`; §8's arms of that run, `controls/phase4_arms.py`; §6.8.6's gate, `controls/genuineness.py`; §7.8-D2's era check, `controls/runners/era_check.py`; and its freeze, `controls/era_freeze.py`) *(amendment 2026-12-06, third entry: this named only the first and fourth, as "its two modules")*, together with
+
+The sentence then goes on as now ("the calibration and measurement scripts under `scripts/` that the test lists by name").
+
+**Why.** The commitment is that nothing run on the main set reaches the anchors. A module list in the protocol goes stale each time a main-set module is built inside `controls/`, as this one did three times since 2026-11-28. The rule now says which modules it covers by what they do, and the test holds the names. That is how the sentence already treats `scripts/`. The six are named because a reader checking the quarantine against the code needs them.
+
+**Chosen over:** naming the six with no rule. That goes stale again at the next main-set module inside `controls/`.
+
+**The original text.** §7.8-D3:
+
+> The calibration code is the `controls/` subtree, except its two modules that run on the main set (`controls/runners/phase4_anomaly_scan.py`, Phase 4's main-set run, and `controls/genuineness.py`, §6.8.6's gate), together with the calibration and measurement scripts under `scripts/` that the test lists by name.
+
+**Measurements affected:** none. No measurement read the quarantine.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
