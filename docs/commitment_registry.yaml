@@ -15154,7 +15154,7 @@ commitments:
       the units of the design measurements' fixed-date model, against the tolerances they set for
       the replaced test. It decides nothing: the headline's New-Year exclusion is unconditional.
       Its construction is fixed in full before lock-in.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.acquisition.day_of_year.in_new_year_window
       - gcpsig.acquisition.day_of_year.day_statistic
@@ -15166,11 +15166,53 @@ commitments:
       - gcpsig.acquisition.day_of_year.CLUSTER
       - gcpsig.acquisition.day_of_year.READING
       - gcpsig.acquisition.day_of_year.TOLERANCES
+      - gcpsig.acquisition.phase1_run.day_of_year_diagnostic
+      - gcpsig.acquisition.phase1_run.DayOfYearResult
+      - gcpsig.acquisition.phase1_run.day_of_year_construction
+      - gcpsig.acquisition.phase1_run.departure_record
+      - gcpsig.acquisition.phase1_run.DAY_OF_YEAR_FILE
+      - gcpsig.acquisition.phase1_run.DAY_OF_YEAR_DECIDES
+      - gcpsig.supervised.main_set_outcome.day_of_year_record_failures
+      - gcpsig.supervised.main_set_outcome.read_day_of_year_record
+      - gcpsig.supervised.main_set_outcome.day_of_year_report
+      - gcpsig.supervised.main_set_outcome.NOT_RUN_DAY_OF_YEAR
     exercised_by:
       - tests/acquisition/test_day_of_year.py
-    wired_into: []
+      - tests/acquisition/test_phase1_run_driver.py
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
+      - scripts/study1_phase1_run.py
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
-      BUILT 2026-12-05, UNWIRED, NOT RUN. gcpsig.acquisition.day_of_year: per UTC day, the sum of
+      2026-12-06, latest (branch s1-ledger-doy): WIRED, NOT RUN. The owner's decision of 2026-12-06
+      (docs/preregistration_design_notes.md fourth entry, item 1): its own step of Phase 1's driver,
+      with its own record. gcpsig.acquisition.phase1_run.day_of_year_diagnostic, called by
+      scripts/study1_phase1_run.py day-of-year and by STEP=day_of_year of
+      scripts/hpc/phase1/study1_phase1_run.pbs (PHASE1_VERDICT required), in order before any
+      trial value is read: the main set's contact after K (require_contact); the record written
+      once; A_W from K's configs/registered.yaml (day_of_year.fixed_date_unit, --registered, the
+      repository's by default); the Phase-1 hold (require_reproduced: reproduced, at this commit,
+      covering the main set), as the real Phases 3-5 are held; the whole span's primary cleaning,
+      the one that verdict names (read_released_cleaning, arm primary). It reads the main set's
+      days (config.MAIN_SET) and writes phase1_day_of_year.json through write_verdict, naming the
+      verdict and the cleaning as the real runs do (phase1_verdict, phase1_cleaning), at the
+      driver's end check. The composer reads the record as an optional input beside §6.6
+      (MainSetInputs.day_of_year; scripts/study1_outcome.py --day-of-year-record), held as the
+      other released runs are (one commit, released on the Phase-1 verdict given, its primary
+      cleaning the one that verdict names, import tie to R) and audited by
+      day_of_year_record_failures: its own commit the hold's, the primary cleaning alone, the
+      main set's span, K's unit exactly, the module's construction, finite figures, each side at
+      least two days, estimate, interval and readings re-derived from the ratio and K's unit,
+      the ratio inside its interval, and the calendar profile accounting for every main-set day,
+      each side's days and seconds, and the departure's variance ratio (to 1e-9). Reported as the
+      report's day_of_year block (schema 10), or not run (NOT_RUN_DAY_OF_YEAR). It decides
+      nothing and enters no ledger. Tested through the Phase-1 driver's main on a fetched and
+      cleaned archive (hand oracle for the days and seconds read; the module called directly for
+      the figures) and through compose_outcome_report and the composer's main (30 one-change
+      refusals, each by exactly one guard; K rewritten at another unit, file and values). Every
+      call site and guard mutation-checked.
+      BUILT 2026-12-05, UNWIRED, NOT RUN (earlier). gcpsig.acquisition.day_of_year: per UTC day, the sum of
       the squared network z (Window.network_z_series, §4.2's unsynchronised eggs excluded) over
       the seconds some egg reports; the window is the days within three days of 1 January by
       calendar date (leap years counted); the departure is r = V_W / V_R - 1 of the two pooled

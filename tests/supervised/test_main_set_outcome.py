@@ -27,10 +27,12 @@ import hashlib
 import importlib.util
 import json
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +41,8 @@ import pytest
 
 import gcpsig.alternatives.battery_run as br
 import gcpsig.supervised.main_set_outcome as mso
+from gcpsig.acquisition import phase1_run
+from gcpsig.acquisition.day_of_year import TOLERANCES, DayStatistic, read_against
 from gcpsig.acquisition.phase1_run import (
     CLEAN_RECORD,
     RELEASED_CLEANING_KEYS,
@@ -57,6 +61,7 @@ from gcpsig.alternatives.attribution import (
     MaskFamily,
     attribute,
 )
+from gcpsig.config import MAIN_SET
 from gcpsig.controls.phase4_arms import (
     ARM_REFUSAL_FILE,
     ARM_REFUSAL_RULE,
@@ -131,7 +136,7 @@ from gcpsig.supervised.phase3.run import (
     phase3_verdict,
 )
 from gcpsig.supervised.supplementaries_run import SupplementariesRun
-from tests.acquisition.phase1_days import phase1_envelope
+from tests.acquisition.phase1_days import AFTER_K, phase1_envelope
 from tests.controls import test_phase4_arms as p4arms
 from tests.controls.test_phase4_run_driver import Setup, _run_all, drv, setup  # noqa: F401
 from tests.network.test_phase5_run import EVENTS, LAST, _event, _WithExtremes
@@ -324,6 +329,9 @@ class World:
     phase4_arm_refusals: tuple[Path, ...] = ()
     #: §6.9's battery record, written only by the tests that read it (:func:`_battery`).
     battery: Path | None = None
+    #: §6.6's day-of-year diagnostic's record, written only by the tests that read it
+    #: (:func:`_day_of_year`).
+    day_of_year: Path | None = None
 
     def edit(self, name: str, change: Callable[[dict[str, Any]], Any]) -> None:
         """Change one input on disk. Phase 1's verdict is named by Phases 3, 4 and 5 by its sha256
@@ -331,7 +339,8 @@ class World:
         named by the supplementaries' record where it read one, and both by the battery's, so an
         edit to either re-points those: only the change made is a change. §8's Phase-4 arms name
         Phase 4's verdict by its sha256 and are not re-pointed, so no test edits Phase 1 beside
-        them."""
+        them. The day-of-year record names Phase 1's verdict as Phases 3 and 5 do, and is re-pointed
+        likewise."""
         path: Path = getattr(self, name)
         doc = json.loads(path.read_text(encoding="utf-8"))
         change(doc)
@@ -353,6 +362,7 @@ class World:
                 "phase5",
                 *(("supplementaries",) if self.supplementaries else ()),
                 *(("battery",) if self.battery else ()),
+                *(("day_of_year",) if self.day_of_year else ()),
             ):
                 self.edit(run, lambda d: d["phase1_verdict"].update(sha256=sha))
 
@@ -385,11 +395,15 @@ class World:
                 mso.InputDocument.read(path) for path in self.phase4_arm_refusals
             ),
             battery=None if self.battery is None else mso.InputDocument.read(self.battery),
+            day_of_year=(
+                None if self.day_of_year is None else mso.InputDocument.read(self.day_of_year)
+            ),
         )
 
     def argv(self) -> list[str]:
         given = [] if self.supplementaries is None else [str(self.supplementaries)]
         battery = [] if self.battery is None else ["--battery-record", str(self.battery)]
+        doy = [] if self.day_of_year is None else ["--day-of-year-record", str(self.day_of_year)]
         arms = [a for path in self.phase4_arms for a in ("--phase4-arm-verdict", str(path))]
         refusals = [
             a for path in self.phase4_arm_refusals for a in ("--phase4-arm-refusal", str(path))
@@ -397,6 +411,7 @@ class World:
         return [
             *(["--supplementaries-record", *given] if given else []),
             *battery,
+            *doy,
             *arms,
             *refusals,
             *self._argv(),
@@ -3685,14 +3700,17 @@ class TestThePhase4Arms:
         2026-12-06), then to 9, when §6.9.5's ledger entry took the weekday/weekend contrast once and
         each scheme's strata, and the ledger listed the battery's archive run unread where the
         outcome engages the battery (the owner's decisions of 2026-12-06, fifth entry, items 1 and
-        2). Oracle: the decision's number, read from the file the driver writes, beside the keys
-        that changed. A pin by design: moving the version is a decision of its own, and this
-        names the one that set it."""
+        2), then to 10, when §6.6's day-of-year diagnostic was reported beside §6.6
+        (``day_of_year``; the owner's decision of 2026-12-06, fourth entry, item 1). Oracle: the
+        decision's number, read from the file the driver writes, beside the keys that changed. A
+        pin by design: moving the version is a decision of its own, and this names the one that
+        set it."""
         _phase4_arms(world, "out_of_bound_excluded")
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 9
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 10
+        assert written["day_of_year"]["status"] == "not_run"
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
         assert all("reasons" in e for e in written["ledger"]["entries"])
@@ -5641,3 +5659,307 @@ class TestKsPhaseDemotions:
             demoted_phase_reasons={"Phase 5": ("x failed",)},
         )
         assert mso.compose_outcome_report(world.inputs(gate=good))["phase_demotions"]
+
+
+# ---------------------------------------------------------- §6.6's day-of-year diagnostic
+
+#: Main-set days on which no egg reports a second, as the archive's gaps leave them: one in the
+#: baseline, one in §6.6's window (29 December – 4 January).
+_DOY_UNREPORTED: tuple[date, ...] = (date(2003, 6, 1), date(2010, 12, 30))
+
+
+def _main_set_day_statistics() -> tuple[DayStatistic, ...]:
+    """A statistic for every main-set day, standing in for the archive's: a chi-square sum over
+    the day's seconds, as the network z of a null day gives, and none on :data:`_DOY_UNREPORTED`."""
+    first, last = MAIN_SET
+    rng = np.random.default_rng(20261206)
+    days, day = [], first
+    while day <= last:
+        if day in _DOY_UNREPORTED:
+            days.append(DayStatistic(day, 0.0, 0))
+        else:
+            n = int(rng.integers(43_200, 86_401))
+            days.append(DayStatistic(day, float(rng.chisquare(n)), n))
+        day += timedelta(days=1)
+    return tuple(days)
+
+
+_DOY_DAYS = _main_set_day_statistics()
+
+
+def _day_of_year(world: World, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Run Phase 1's day-of-year step as the real run does, at R, on the world's Phase-1 verdict,
+    the primary cleaning it names (the Phase-4 run's archive) and K's file as the world holds it,
+    and give its record to the composer; return the record.
+
+    The archive's day statistics stand in (:data:`_DOY_DAYS`; the Phase-1 driver's tests read a
+    real archive): the stand-in checks it is asked for the main set's days of that archive. The
+    record's import manifest is R's, as every world record's is (``recs.tie_manifest``)."""
+    out = world.tmp / "day_of_year"
+    shutil.rmtree(out, ignore_errors=True)
+    archive = world.phase4_setup.archive
+
+    def statistics(processed_dir: Path, first: date, last: date) -> tuple[DayStatistic, ...]:
+        assert (Path(processed_dir), first, last) == (archive, *MAIN_SET)
+        return _DOY_DAYS
+
+    monkeypatch.setattr(phase1_run, "archive_day_statistics", statistics)
+    phase1_run.day_of_year_diagnostic(
+        archive,
+        out,
+        phase1_verdict=world.phase1,
+        registered_path=world.registered_path,
+        state=AFTER_K,
+        git_head=world.repo.registration,
+    )
+    path = out / phase1_run.DAY_OF_YEAR_FILE
+    doc: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    doc["import_manifest"] = recs.tie_manifest(world.repo.blobs)
+    path.write_text(json.dumps(doc, indent=2, sort_keys=True))
+    world.day_of_year = path
+    return doc
+
+
+def _first_file(d: dict[str, Any]) -> None:
+    files = d["import_manifest"]["files"]
+    files[sorted(files)[0]] = "0" * 40
+
+
+def _departure(**change: Any) -> Callable[[dict[str, Any]], None]:
+    return lambda d: d["result"]["departure"].update(change)
+
+
+def _bump(key: str, by: float) -> Callable[[dict[str, Any]], None]:
+    def edit(d: dict[str, Any]) -> None:
+        d["result"]["departure"][key] += by
+
+    return edit
+
+
+def _new_year_row(d: dict[str, Any]) -> None:
+    row = next(r for r in d["result"]["calendar_profile"] if (r["month"], r["day"]) == (1, 1))
+    row["mean_sq"] *= 1.01
+
+
+def _interval_end(d: dict[str, Any]) -> None:
+    d["result"]["departure"]["interval"][1] += 1e-9
+
+
+def _interval_away(d: dict[str, Any]) -> None:
+    """The ratio interval moved off its departure, the interval and its readings moved with it,
+    so only the interval's holding its own estimate is wrong."""
+    departure, unit = d["result"]["departure"], d["result"]["fixed_date_unit"]
+    departure["ratio_interval"] = [end + 1.0 for end in departure["ratio_interval"]]
+    departure["interval"] = [end / unit for end in departure["ratio_interval"]]
+    interval = (departure["interval"][0], departure["interval"][1])
+    departure["readings"] = {name: read_against(interval, tol) for name, tol in TOLERANCES.items()}
+
+
+def _profile_swapped(d: dict[str, Any]) -> None:
+    rows = d["result"]["calendar_profile"]
+    rows[0], rows[1] = rows[1], rows[0]
+
+
+def _unit_doubled(d: dict[str, Any]) -> None:
+    """The record's unit changed and nothing else: its estimate is still the ratio's in K's."""
+    d["result"]["fixed_date_unit"] *= 2
+
+
+#: One change to the record on disk, each seen by exactly one guard, and the input the composer
+#: names in refusing it: ``"inputs"`` for the checks across the inputs (:func:`commit_failures`),
+#: ``"day_of_year"`` for the record's own audit (:func:`day_of_year_record_failures`).
+_DOY_ONE_CHANGE: dict[str, tuple[Callable[[dict[str, Any]], Any], str]] = {
+    "another_control": (lambda d: d.update(control_id="phase1_reproduction"), "day_of_year"),
+    "released_on_another_verdict": (
+        lambda d: d["phase1_verdict"].update(sha256="0" * 64),
+        "inputs",
+    ),
+    "released_at_another_commit": (
+        lambda d: d["phase1_verdict"].update(git_commit="f" * 40),
+        "day_of_year",
+    ),
+    "written_at_another_commit": (lambda d: d.update(git_commit="f" * 40), "inputs"),
+    "another_primary_cleaning": (
+        lambda d: d["phase1_cleaning"]["primary"].update(record_sha256="0" * 64),
+        "inputs",
+    ),
+    "naming_the_arms_cleaning": (
+        lambda d: d["phase1_cleaning"].update(error_list=None),
+        "day_of_year",
+    ),
+    "naming_no_cleaning": (lambda d: d.pop("phase1_cleaning"), "day_of_year"),
+    "not_rs_code": (_first_file, "inputs"),
+    "another_span": (lambda d: d["result"]["span"].update(first_day="1999-12-31"), "day_of_year"),
+    "another_construction": (
+        lambda d: d["result"]["construction"]["tolerances"].update(all_events_2026_09_23=0.2),
+        "day_of_year",
+    ),
+    "deciding_something": (lambda d: d["result"].update(decides="Outcome 1"), "day_of_year"),
+    "an_estimate_of_its_own": (_bump("estimate", 1e-3), "day_of_year"),
+    "an_interval_of_its_own": (_interval_end, "day_of_year"),
+    "an_interval_not_holding_its_departure": (_interval_away, "day_of_year"),
+    "a_unit_not_ks": (_unit_doubled, "day_of_year"),
+    "a_reading_of_its_own": (
+        _departure(readings={"full_rule_2026_09_20": "beyond", "all_events_2026_09_23": "beyond"}),
+        "day_of_year",
+    ),
+    "a_figure_not_finite": (_departure(standard_error=float("nan")), "day_of_year"),
+    "a_side_of_one_day": (_departure(window_days=1), "day_of_year"),
+    # A count JSON reads as a float: the profile's sums compare equal to it, so only the record's
+    # own count check sees it.
+    "a_count_not_whole": (
+        lambda d: d["result"]["departure"].update(
+            window_days=float(d["result"]["departure"]["window_days"])
+        ),
+        "day_of_year",
+    ),
+    "a_season_of_no_year": (
+        lambda d: d["result"]["departure"]["by_season"].update(season=0.0),
+        "day_of_year",
+    ),
+    "window_seconds_of_its_own": (_bump("window_seconds", 1), "day_of_year"),
+    "a_profile_mean_of_its_own": (_new_year_row, "day_of_year"),
+    "a_profile_out_of_order": (_profile_swapped, "day_of_year"),
+    # Not a number at all: the ratio's sum could not be taken, so only the row check refuses it.
+    "a_profile_mean_not_a_number": (
+        lambda d: d["result"]["calendar_profile"][0].update(mean_sq="1.0"),
+        "day_of_year",
+    ),
+    "a_profile_mean_not_finite": (
+        lambda d: d["result"]["calendar_profile"][0].update(mean_sq=float("inf")),
+        "day_of_year",
+    ),
+    "a_profile_row_of_other_fields": (
+        lambda d: d["result"]["calendar_profile"][0].update(weekday="Sat"),
+        "day_of_year",
+    ),
+    "unreported_days_not_a_list": (
+        lambda d: d["result"].update(days_unreported=dict.fromkeys(d["result"]["days_unreported"])),
+        "day_of_year",
+    ),
+    "a_profile_row_of_no_date": (
+        lambda d: d["result"]["calendar_profile"][0].update(day=32),
+        "day_of_year",
+    ),
+    "an_unreported_day_more": (
+        lambda d: d["result"]["days_unreported"].insert(1, "2005-05-05"),
+        "day_of_year",
+    ),
+    "an_unreported_day_of_the_tuning_set": (
+        lambda d: d["result"]["days_unreported"].__setitem__(0, "1999-12-30"),
+        "day_of_year",
+    ),
+}
+
+
+def _normal(report: Mapping[str, Any]) -> dict[str, Any]:
+    normal: dict[str, Any] = json.loads(json.dumps(mso._plain(dict(report))))
+    return normal
+
+
+class TestTheDayOfYearDiagnostic:
+    """§6.6's day-of-year diagnostic, "a label-free Phase-1 profile" deciding nothing, read by the
+    composer as an optional input beside §6.6 or reported not run (the owner's decision of
+    2026-12-06, ``docs/preregistration_design_notes.md`` fourth entry, item 1). Its record is the
+    one Phase 1's own step writes (:func:`_day_of_year`), read through ``compose_outcome_report``
+    and ``scripts/study1_outcome.py``'s main. Oracles: the record's bytes read here; the stand-in
+    days, counted by hand; the report composed without the record, for what it decides."""
+
+    @staticmethod
+    def _reports(world: World) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The report as the composer returns it and as the driver writes it."""
+        composed = _normal(mso.compose_outcome_report(world.inputs()))
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        return composed, written
+
+    def test_not_given_it_is_reported_not_run(self, world: World) -> None:
+        for report in self._reports(world):
+            assert report["day_of_year"] == {
+                "given": False,
+                "status": "not_run",
+                "why": mso.NOT_RUN_DAY_OF_YEAR,
+                "decides": phase1_run.DAY_OF_YEAR_DECIDES,
+            }
+            assert "day_of_year" not in report["inputs"]
+
+    def test_given_it_is_reported_beside_section_6_6_and_decides_nothing(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Everything else the report holds, the outcome and the ledger among it, is the report's
+        without the record. Hand oracle for what the step read: 16 years of 29 December – 4
+        January, 7 days each, less 1999's three tuning-set days and plus 2015's, so 112 window days
+        and 5,732 baseline days, less one unreported day on each side; seasons 2000 to 2016."""
+        without = _normal(mso.compose_outcome_report(world.inputs()))
+        doc = _day_of_year(world, monkeypatch)
+        assert world.day_of_year is not None
+        sha = hashlib.sha256(world.day_of_year.read_bytes()).hexdigest()
+        result = {key: value for key, value in doc["result"].items() if key != "inputs"}
+        for report in self._reports(world):
+            block = report["day_of_year"]
+            assert block == {"given": True, "status": "reported", **result}
+            assert report["inputs"]["day_of_year"] == {
+                "path": str(world.day_of_year),
+                "sha256": sha,
+            }
+            assert block["days_unreported"] == [d.isoformat() for d in _DOY_UNREPORTED]
+            departure = block["departure"]
+            assert (departure["window_days"], departure["baseline_days"]) == (111, 5731)
+            assert sorted(departure["by_season"]) == [str(y) for y in range(2000, 2017)]
+            assert block["fixed_date_unit"] == world.registered.day_of_year.fixed_date_unit
+            kept = set(report) - {"day_of_year", "inputs", "composer_commit"}
+            assert {k: report[k] for k in kept} == {k: without[k] for k in kept}
+
+    @pytest.mark.parametrize("name", sorted(_DOY_ONE_CHANGE))
+    def test_one_change_is_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        """Each change refused by exactly one guard, naming the input, through both entry points;
+        the driver writes no report. The mirror is the record unchanged (the test above)."""
+        _day_of_year(world, monkeypatch)
+        change, source = _DOY_ONE_CHANGE[name]
+        world.edit("day_of_year", change)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == source
+        assert len(refused.value.failures) == 1, refused.value.failures
+        assert script.main(world.argv()) == 1
+        assert not (world.out / mso.OUTCOME_REPORT_FILE).exists()
+
+    def test_its_unit_is_ks(self, world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+        """K rewritten at twice its A_W, as the driver reads it (the file) and as the composer is
+        given it (the values): the record written at the old K is refused by both; the step run
+        again reads the new file, and its record is read by both."""
+        _day_of_year(world, monkeypatch)
+        unit = world.registered.day_of_year.fixed_date_unit
+        world.registered = dataclasses.replace(
+            world.registered,
+            day_of_year=dataclasses.replace(world.registered.day_of_year, fixed_date_unit=2 * unit),
+        )
+        world.registered_path.unlink()  # write_registered refuses to overwrite a K
+        write_registered(world.registered, world.registered_path)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "day_of_year"
+        assert script.main(world.argv()) == 1
+        doc = _day_of_year(world, monkeypatch)
+        assert doc["result"]["fixed_date_unit"] == 2 * unit
+        for report in self._reports(world):
+            assert report["day_of_year"]["fixed_date_unit"] == 2 * unit
+
+    def test_the_phase1_verdict_it_names_is_the_one_given(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Phase 1's verdict changed and every run re-pointed but this record: refused, by the
+        check across the inputs; the record re-pointed too, the report is written."""
+        _day_of_year(world, monkeypatch)
+        kept = world.day_of_year
+        world.day_of_year = None
+        world.edit("phase1", lambda d: d.update(notes="the verdict, changed"))
+        world.day_of_year = kept
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "inputs"
+        sha = hashlib.sha256(world.phase1.read_bytes()).hexdigest()
+        world.edit("day_of_year", lambda d: d["phase1_verdict"].update(sha256=sha))
+        assert self._reports(world)[1]["day_of_year"]["status"] == "reported"

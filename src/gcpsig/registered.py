@@ -94,7 +94,9 @@ producer; reader.
   §6.8.7's Z₀ (Appendix A, §6.8.5 structured-model sizes; amendment 2026-10-22, second entry).
   Anchor-derived, so it reaches the real-data path only through this file (§7.8-D3;
   ``docs/preregistration_design_notes.md`` 2026-12-05, item 7).
-  ``gcpsig.acquisition.day_of_year.new_year_departure``'s ``fixed_date_unit``, not wired.
+  ``gcpsig.acquisition.phase1_run.day_of_year_diagnostic``, Phase 1's day-of-year step, into
+  ``gcpsig.acquisition.day_of_year.new_year_departure``'s ``fixed_date_unit`` (2026-12-06); the
+  main-set outcome composer checks the record's unit against this file's.
 
 **§7.8-D2's era check**
 
@@ -610,7 +612,8 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         "in the units of the design measurements' fixed-date model",
         "float, finite and > 0",
         "the code: gcpsig.controls.phase4_fields.A_W (0.334·√(2/900), not §6.8.7's Z0)",
-        "gcpsig.acquisition.day_of_year.new_year_departure's fixed_date_unit (not wired)",
+        "gcpsig.acquisition.phase1_run.day_of_year_diagnostic, into "
+        "gcpsig.acquisition.day_of_year.new_year_departure's fixed_date_unit",
         (),
     ),
     RegisteredKey(

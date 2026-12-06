@@ -43,12 +43,22 @@ import requests
 
 from gcpsig.acquisition import phase1_run
 from gcpsig.acquisition.clean import clean_archive
+from gcpsig.acquisition.day_of_year import (
+    archive_day_statistics,
+    calendar_profile,
+    new_year_departure,
+)
 from gcpsig.acquisition.phase1_run import (
     CLEAN_RECORD,
+    DAY_OF_YEAR_CONTROL_ID,
+    DAY_OF_YEAR_DECIDES,
+    DAY_OF_YEAR_FILE,
     FETCH_COMPLETENESS,
     FETCH_MANIFEST,
     VERDICT_FILE,
     LockState,
+    day_of_year_construction,
+    departure_record,
     read_manifest,
 )
 from gcpsig.acquisition.registry import load_event_registry
@@ -70,7 +80,9 @@ from tests.acquisition.phase1_days import (
     FakeServer,
     ReachedError,
     day_bytes,
+    write_phase1_verdict,
 )
+from tests.test_registered import _document, _written
 
 UTC = timezone.utc
 _ROOT = Path(__file__).resolve().parents[2]
@@ -1009,6 +1021,310 @@ class TestTheReproduction:
         assert (prepared.out / VERDICT_FILE).is_file()
 
 
+# ----------------------------------------------------------- §6.6's day-of-year diagnostic
+
+#: The day-of-year step's main set, shrunk: 1-4 January are §6.6's window, 5-8 January its
+#: baseline, and 6 January a measured gap the server does not serve. The tuning set's two days, 30
+#: and 31 December, are window days by date that the step must not read.
+DOY_MAIN = (date(2000, 1, 1), date(2000, 1, 8))
+DOY_GAP = date(2000, 1, 6)
+#: The seconds each main-set day beyond :data:`SECONDS`'s is served with.
+DOY_SECONDS = 1500
+#: K's A_W in the fixture's registered.yaml: ``tests/test_registered.py``'s document's.
+UNIT = 1.5745e-2
+
+
+@dataclass
+class Released:
+    """A whole span cleaned after K, a reproduced Phase-1 verdict naming that cleaning, and K."""
+
+    archive: Path
+    error_list: Path
+    verdict: Path
+    registered: Path
+    out: Path
+    tmp: Path
+
+    def argv(
+        self, *, verdict: Path | None = None, archive: Path | None = None, out: Path | None = None
+    ) -> list[str]:
+        return [
+            "day-of-year",
+            "--archive",
+            str(self.archive if archive is None else archive),
+            "--phase1-verdict",
+            str(self.verdict if verdict is None else verdict),
+            "--registered",
+            str(self.registered),
+            "--out",
+            str(self.out if out is None else out),
+        ]
+
+    def verdict_with(self, name: str, **changes: Any) -> Path:
+        """Another Phase-1 verdict, ``changes`` made (:func:`write_phase1_verdict`'s)."""
+        given: dict[str, Any] = {
+            "first_day": TUNING[0],
+            "last_day": DOY_MAIN[1],
+            "clean_record_sha256": _sha(self.archive / CLEAN_RECORD),
+            "error_list_clean_record_sha256": _sha(self.error_list / CLEAN_RECORD),
+        }
+        return write_phase1_verdict(self.tmp / name / VERDICT_FILE, HEAD, **{**given, **changes})
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _registered(directory: Path, unit: float) -> Path:
+    """K's registered.yaml, its every other key ``tests/test_registered.py``'s, A_W ``unit``."""
+    document = _document()
+    document["day_of_year"]["fixed_date_unit"] = unit
+    directory.mkdir(parents=True, exist_ok=True)
+    return _written(document, directory)
+
+
+@pytest.fixture
+def released(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer) -> Released:
+    """The whole span fetched and cleaned after K under each arm's list, as the Phase-1 job cleans
+    it, with the main set moved onto :data:`DOY_MAIN`; a Phase-1 verdict that reproduces at this
+    commit, covers the main set, and names both cleanings, as ``reproduce`` names them; K's file."""
+    monkeypatch.setitem(phase1_run.SPANS, "main", DOY_MAIN)
+    monkeypatch.setitem(phase1_run.SPANS, "archive", (TUNING[0], DOY_MAIN[1]))
+    monkeypatch.setattr(phase1_run, "KNOWN_ABSENT_DAYS", frozenset({DOY_GAP}))
+    server.serve(
+        [d for d in _days(DOY_MAIN) if d not in SECONDS and d != DOY_GAP], range(DOY_SECONDS)
+    )
+    raw, archive, error_list = tmp_path / "raw", tmp_path / "archive", tmp_path / "error_list"
+    _fetch_all(monkeypatch, raw)
+    clone = _build_clone(raw, tmp_path)
+    _at(monkeypatch, AFTER_K)
+    for out, arm in ((archive, "primary"), (error_list, "error_list")):
+        argv = ["clean", "--raw", str(raw), "--out", str(out), "--span", "archive"]
+        assert run(*argv, "--clone-archive", str(clone), "--arm", arm) == 0
+    monkeypatch.setattr(phase1_run, "MAIN_SET", DOY_MAIN)
+    given = Released(
+        archive, error_list, tmp_path, _registered(tmp_path / "k", UNIT), tmp_path / "doy", tmp_path
+    )
+    given.verdict = given.verdict_with("p1")
+    return given
+
+
+class TestTheDayOfYearDiagnostic:
+    """§6.6's day-of-year diagnostic, "a label-free Phase-1 profile" deciding nothing, as its own
+    step of the Phase-1 driver (the owner's decision of 2026-12-06,
+    ``docs/preregistration_design_notes.md`` fourth entry, item 1), through the driver's ``main``.
+
+    Each refusal is shown to stop before the archive is read: ``archive_day_statistics``, the
+    step's one read of a trial value, is replaced by a stub that raises
+    :class:`~tests.acquisition.phase1_days.ReachedError`, and each has a mirror that reaches it. An
+    order refusal and the Phase-1 hold exit 3, any other refusal 1. Oracles: the days served, by
+    hand, for what the step reads; :mod:`gcpsig.acquisition.day_of_year` called directly on the
+    same archive for its figures (self-consistency, §3: §6.6's arithmetic is
+    ``tests/acquisition/test_day_of_year.py``'s).
+    """
+
+    def test_the_record_profiles_the_main_sets_days(
+        self, monkeypatch: pytest.MonkeyPatch, released: Released
+    ) -> None:
+        """Hand oracle for what is read: the window is 1-4 January, the tuning set's 30 and 31
+        December left out though their dates are the window's; the baseline 5, 7 and 8 January; the
+        gap listed unreported. Each day's seconds are the seconds it was served with."""
+        assert run(*released.argv()) == 0
+        envelope = read_verdict_envelope(released.out / DAY_OF_YEAR_FILE)
+        assert envelope["control_id"] == DAY_OF_YEAR_CONTROL_ID
+        assert envelope["git_commit"] == HEAD
+        result = envelope["result"]
+        assert result["span"] == {"first_day": "2000-01-01", "last_day": "2000-01-08"}
+        assert result["fixed_date_unit"] == UNIT
+        assert result["days_unreported"] == ["2000-01-06"]
+        served = {
+            date(2000, 1, 1): 2000,
+            date(2000, 1, 2): 900,
+            **{date(2000, 1, d): DOY_SECONDS for d in (3, 4, 5, 7, 8)},
+        }
+        departure = result["departure"]
+        window = [d for d in served if d.day <= 4]
+        assert (departure["window_days"], departure["window_seconds"]) == (
+            4,
+            sum(served[d] for d in window),
+        )
+        assert (departure["baseline_days"], departure["baseline_seconds"]) == (
+            3,
+            sum(served[d] for d in served if d not in window),
+        )
+        assert [
+            (r["month"], r["day"], r["n_seconds"], r["n_days"]) for r in result["calendar_profile"]
+        ] == [(d.month, d.day, served[d], 1) for d in sorted(served)]
+        days = archive_day_statistics(released.archive, *DOY_MAIN)
+        assert departure == json.loads(
+            json.dumps(departure_record(new_year_departure(days, fixed_date_unit=UNIT)))
+        )
+        assert result["calendar_profile"] == [
+            {"month": m, "day": d, "mean_sq": mean, "n_seconds": s, "n_days": n}
+            for (m, d), (mean, s, n) in calendar_profile(days).items()
+        ]
+        assert result["construction"] == json.loads(json.dumps(day_of_year_construction()))
+        assert result["decides"] == DAY_OF_YEAR_DECIDES
+
+    def test_the_record_names_what_released_it(
+        self, monkeypatch: pytest.MonkeyPatch, released: Released
+    ) -> None:
+        """The verdict by its path, sha256 and commit, and the cleaning it read by its record's
+        sha256, as the real Phases 3-5 name them; K's file by its sha256. Oracle: the files' bytes,
+        hashed here."""
+        assert run(*released.argv()) == 0
+        envelope = read_verdict_envelope(released.out / DAY_OF_YEAR_FILE)
+        doc = json.loads((released.out / DAY_OF_YEAR_FILE).read_text())
+        assert doc["phase1_verdict"]["sha256"] == _sha(released.verdict)
+        assert doc["phase1_verdict"]["git_commit"] == HEAD
+        assert set(doc["phase1_cleaning"]) == {"primary"}
+        assert doc["phase1_cleaning"]["primary"]["record_sha256"] == _sha(
+            released.archive / CLEAN_RECORD
+        )
+        assert envelope["result"]["inputs"]["registered"]["sha256"] == _sha(released.registered)
+        assert doc["import_manifest"]["files"]
+
+    def test_a_w_is_the_one_in_ks_file(
+        self, monkeypatch: pytest.MonkeyPatch, released: Released
+    ) -> None:
+        """The unit is read from the file the step is given, not held anywhere else: a K at twice
+        the unit gives the same variance ratio and half the estimate. The default is the
+        repository's ``configs/registered.yaml``."""
+        assert run(*released.argv()) == 0
+        doubled = _registered(released.tmp / "k2", 2 * UNIT)
+        other = released.tmp / "doy2"
+        argv = released.argv(out=other)
+        argv[argv.index("--registered") + 1] = str(doubled)
+        assert run(*argv) == 0
+        one, two = (
+            read_verdict_envelope(out / DAY_OF_YEAR_FILE)["result"] for out in (released.out, other)
+        )
+        assert two["fixed_date_unit"] == 2 * UNIT
+        assert two["departure"]["ratio_departure"] == one["departure"]["ratio_departure"]
+        assert two["departure"]["estimate"] == one["departure"]["ratio_departure"] / (2 * UNIT)
+        default = released.tmp / "doy3"
+        argv = released.argv(out=default)
+        at = argv.index("--registered")
+        monkeypatch.setattr(drv, "DEFAULT_REGISTERED_PATH", doubled)
+        assert run(*argv[:at], *argv[at + 2 :]) == 0
+        assert read_verdict_envelope(default / DAY_OF_YEAR_FILE)["result"]["fixed_date_unit"] == (
+            2 * UNIT
+        )
+
+    def test_before_k_it_reads_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, released: Released
+    ) -> None:
+        """The Lock-in clause: no main-set file is read before K."""
+        _stub(monkeypatch, "archive_day_statistics")
+        _at(monkeypatch, AFTER_R)
+        assert run(*released.argv()) == 3
+        _at(monkeypatch, DRAFT)
+        assert run(*released.argv()) == 3
+        _at(monkeypatch, AFTER_K)
+        with pytest.raises(ReachedError):
+            run(*released.argv())
+
+    @pytest.mark.parametrize(
+        "verdict",
+        ["not_reproduced", "another_commit", "short_of_the_main_set", "no_file", "not_a_verdict"],
+    )
+    def test_the_phase1_hold_releases_it(
+        self, monkeypatch: pytest.MonkeyPatch, released: Released, verdict: str
+    ) -> None:
+        """Held as the real Phases 3-5 are (:func:`gcpsig.acquisition.phase1_run.
+        require_reproduced`): a verdict that does not reproduce, was written at another commit, or
+        does not cover the main set exits 3, as does a path with no verdict. The mirror,
+        :meth:`test_the_hold_s_mirror_reaches_the_archive`."""
+        _stub(monkeypatch, "archive_day_statistics")
+        if verdict == "not_reproduced":
+            path = released.verdict_with("v", reproduced=False)
+        elif verdict == "another_commit":
+            path = write_phase1_verdict(
+                released.tmp / "v" / VERDICT_FILE,
+                "f" * 40,
+                first_day=TUNING[0],
+                last_day=DOY_MAIN[1],
+                clean_record_sha256=_sha(released.archive / CLEAN_RECORD),
+            )
+        elif verdict == "short_of_the_main_set":
+            path = released.verdict_with("v", last_day=DOY_MAIN[1] - timedelta(days=1))
+        elif verdict == "no_file":
+            path = released.tmp / "absent.json"
+        else:
+            path = released.tmp / "junk.json"
+            path.write_text("[]")
+        assert run(*released.argv(verdict=path)) == 3
+        assert not released.out.exists()
+
+    def test_the_hold_s_mirror_reaches_the_archive(
+        self, monkeypatch: pytest.MonkeyPatch, released: Released
+    ) -> None:
+        _stub(monkeypatch, "archive_day_statistics")
+        with pytest.raises(ReachedError):
+            run(*released.argv())
+
+    @pytest.mark.parametrize(
+        "broken", ["the_arms_cleaning", "a_cleaning_the_verdict_does_not_name", "parquet_rewritten"]
+    )
+    def test_the_archive_is_the_cleaning_the_verdict_names(
+        self, monkeypatch: pytest.MonkeyPatch, released: Released, broken: str
+    ) -> None:
+        """The whole span's primary cleaning at this commit, and the one the verdict names
+        (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`): §8's error-list arm's
+        cleaning, a valid cleaning of the span, is refused, as is the primary one under a verdict
+        naming another record. Each exits 1 before the archive is read."""
+        _stub(monkeypatch, "archive_day_statistics")
+        argv = released.argv()
+        if broken == "the_arms_cleaning":
+            argv = released.argv(archive=released.error_list)
+        elif broken == "a_cleaning_the_verdict_does_not_name":
+            argv = released.argv(verdict=released.verdict_with("v", clean_record_sha256="0" * 64))
+        else:
+            parquet = next(iter(sorted(released.archive.glob("*.parquet"))))
+            parquet.write_bytes(parquet.read_bytes() + b"\0")
+        assert run(*argv) == 1
+        assert not released.out.exists()
+
+    @pytest.mark.parametrize("k", ["absent", "a_unit_of_zero", "not_yaml"])
+    def test_k_s_file_must_hold_a_unit(
+        self, monkeypatch: pytest.MonkeyPatch, released: Released, k: str
+    ) -> None:
+        """Pre-lock the repository's file is absent by design; a file the loader refuses
+        (:class:`gcpsig.registered.RegisteredValuesError`) exits 1 likewise, before the archive."""
+        _stub(monkeypatch, "archive_day_statistics")
+        if k == "absent":
+            released.registered = released.tmp / "no_k.yaml"
+        elif k == "a_unit_of_zero":
+            released.registered = _registered(released.tmp / "k0", 0.0)
+        else:
+            released.registered.write_text("{not: [yaml")
+        assert run(*released.argv()) == 1
+        assert not released.out.exists()
+
+    def test_its_record_is_written_once(
+        self, monkeypatch: pytest.MonkeyPatch, released: Released
+    ) -> None:
+        """Refused before the archive is read again, not after."""
+        assert run(*released.argv()) == 0
+        written = (released.out / DAY_OF_YEAR_FILE).read_bytes()
+        _stub(monkeypatch, "archive_day_statistics")
+        assert run(*released.argv()) == 1
+        assert (released.out / DAY_OF_YEAR_FILE).read_bytes() == written
+
+    def test_code_that_moved_writes_no_record(
+        self, monkeypatch: pytest.MonkeyPatch, released: Released
+    ) -> None:
+        """The driver's end check (``unmoved``) runs before the record is written; the mirror is
+        every passing run above, where it is substituted by a no-op."""
+
+        def moved(_commit: str, _driver: Path) -> None:
+            raise RuntimeError("the code moved")
+
+        monkeypatch.setattr(drv, "unmoved", moved)
+        assert run(*released.argv()) == 1
+        assert not (released.out / DAY_OF_YEAR_FILE).exists()
+
+
 class TestTheStatus:
     def test_the_status_reads_no_trial_value_and_runs_before_r(
         self,
@@ -1193,6 +1509,17 @@ class TestTheJob:
         assert args[args.index("--published") + 1] == "/res.html"
         assert args[args.index("--out") + 1] == str(pinned.tmp / "out")
 
+    def test_the_day_of_year_diagnostic(self, pinned: PinnedJob) -> None:
+        """§6.6's day-of-year step, on the archive and the reproduce step's verdict, its record
+        under the job's output directory; K's file is the clone's own (the driver's default)."""
+        code, calls = pinned.run(STEP="day_of_year", PHASE1_VERDICT="/out/phase1_reproduction.json")
+        assert code == 0 and len(calls) == 1 and calls[0][1] == "day-of-year"
+        args = calls[0]
+        assert args[args.index("--archive") + 1] == str(pinned.tmp / "archive")
+        assert args[args.index("--phase1-verdict") + 1] == "/out/phase1_reproduction.json"
+        assert args[args.index("--out") + 1] == str(pinned.tmp / "out")
+        assert "--registered" not in args
+
     @pytest.mark.parametrize(
         "env",
         [
@@ -1203,6 +1530,8 @@ class TestTheJob:
             {"STEP": "reproduce", "REGISTRY": "", "PUBLISHED": "/p", "ERROR_LIST_ARCHIVE": "/el"},
             {"STEP": "reproduce", "REGISTRY": "/r", "PUBLISHED": "", "ERROR_LIST_ARCHIVE": "/el"},
             {"STEP": "reproduce", "REGISTRY": "/r", "PUBLISHED": "/p", "ERROR_LIST_ARCHIVE": ""},
+            {"STEP": "day_of_year"},
+            {"STEP": "day_of_year", "PHASE1_VERDICT": ""},
             {"STEP": "clean", "SPAN": ""},
             {"STEP": "clean"},
             {"STEP": "clean", "SPAN": "main"},
@@ -1215,6 +1544,8 @@ class TestTheJob:
             "empty_registry",
             "empty_published",
             "empty_error_list",
+            "no_phase1_verdict",
+            "empty_phase1_verdict",
             "empty_span",
             "no_span",
             "main_is_not_a_cleaning",
@@ -1234,3 +1565,4 @@ class TestTheJob:
             == 0
         )
         assert pinned.run(STEP="clean", SPAN="tuning")[0] == 0
+        assert pinned.run(STEP="day_of_year", PHASE1_VERDICT="/v")[0] == 0

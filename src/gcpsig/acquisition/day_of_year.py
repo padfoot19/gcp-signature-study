@@ -24,8 +24,11 @@ The construction
 4. **Its units.** The fixed-date model multiplies a window day's per-second network variance by
    ``1 + s·A_W`` (the design measurements' model, cited below), so ``s = r / A_W``. The unit
    ``A_W`` is the caller's (``fixed_date_unit``), read from ``configs/registered.yaml``
-   (the owner's decision, ``docs/preregistration_design_notes.md`` 2026-12-05, item 7; the
-   writer's key is owed, so no caller exists yet). The design scripts build it from GCP's published
+   (the owner's decision, ``docs/preregistration_design_notes.md`` 2026-12-05, item 7). Its caller
+   is Phase 1's day-of-year step, :func:`gcpsig.acquisition.phase1_run.day_of_year_diagnostic`,
+   which reads it from K's file and writes the record the main-set outcome composer reads beside
+   §6.6 (the owner's decision of 2026-12-06, ``docs/preregistration_design_notes.md`` fourth
+   entry, item 1). The design scripts build it from GCP's published
    effect size (``A_W`` in ``scripts/study1_phase4_targeted_power.py``), which §7.8-D3 lets reach
    the real-data analysis only through the calibration outputs frozen in
    ``configs/registered.yaml``; this module holds no copy of it and imports nothing that reaches
