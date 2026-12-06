@@ -27,6 +27,7 @@ import numpy as np
 import pytest
 
 from gcpsig.alternatives.egghosts import Period
+from gcpsig.controls import era_freeze as ef
 from gcpsig.controls.runners import e_calibration as ec
 from gcpsig.eventset.index import DAY_SECONDS
 
@@ -263,6 +264,28 @@ class TestSizing:
     def test_a_bracket_it_cannot_bisect_is_refused(self, kw: dict[str, float]) -> None:
         with pytest.raises(ValueError):
             ec.sizing_state({}, a_max=float(kw["a_max"]), steps=int(kw["steps"]))
+
+    def test_a_sizing_p_below_the_b_floor_without_a_reason_is_refused_before_its_features(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The B floor at sizing_p's entry (the floor-wiring audit's guard for this module):
+        refused before any window is built; the mirror, with a reason, reaches the features."""
+        from gcpsig.mmd.permutation import ProtocolViolationError
+
+        built: list[int] = []
+
+        def features(*_a: object, **_k: object) -> object:
+            built.append(1)
+            raise RuntimeError("reached the features")
+
+        monkeypatch.setattr(ef, "epoch_replicate", features)
+        kw: dict[str, Any] = {"source": None, "c_phi": 0.5, "n_permutations": 99, "seed": 1}
+        with pytest.raises(ProtocolViolationError):
+            ec.sizing_p({}, **kw)
+        assert built == []
+        with pytest.raises(RuntimeError):
+            ec.sizing_p({}, **kw, exploratory_reason="the mirror")
+        assert built == [1]
 
 
 _DOC: dict[str, Any] = {

@@ -333,7 +333,7 @@ def part_a(archive: str, replicate: int) -> dict[str, Any]:
             )
             for side in ("event_features", "baseline_features")
         }
-        kw = {
+        kw: dict[str, Any] = {
             "epoch": label,
             "replicate": replicate,
             "c_phi": PART_A_C,
@@ -376,19 +376,18 @@ def part_a(archive: str, replicate: int) -> dict[str, Any]:
 def _band(guard: float) -> Iterator[list[int]]:
     """Run the engine with its guard at ``guard``, counting the draws it hands back."""
     calls: list[int] = []
-    original_guard, original_stat = pm.SUM_ENGINE_GUARD, pm.linear_mmd_squared
+    names = vars(pm)  # the engine's module globals, which it reads at each call
+    original_guard, original_stat = names["SUM_ENGINE_GUARD"], names["linear_mmd_squared"]
 
     def counted(x: npt.NDArray[np.float64], y: npt.NDArray[np.float64]) -> float:
         calls.append(1)
         return float(original_stat(x, y))
 
-    pm.SUM_ENGINE_GUARD = guard  # type: ignore[misc]
-    pm.linear_mmd_squared = counted
+    names["SUM_ENGINE_GUARD"], names["linear_mmd_squared"] = guard, counted
     try:
         yield calls
     finally:
-        pm.SUM_ENGINE_GUARD = original_guard  # type: ignore[misc]
-        pm.linear_mmd_squared = original_stat
+        names["SUM_ENGINE_GUARD"], names["linear_mmd_squared"] = original_guard, original_stat
 
 
 def _draw_scales(
@@ -656,7 +655,7 @@ def cmd_summary(args: argparse.Namespace) -> int:
             "production_s_median": float(np.median([d["production_s"] for d in rows])),
             "baselines": [min(d["n_baselines"] for d in rows), max(d["n_baselines"] for d in rows)],
         }
-    summary = {
+    summary: dict[str, Any] = {
         "seed": MEASUREMENT_SEED,
         "before": BEFORE,
         "part_a": {

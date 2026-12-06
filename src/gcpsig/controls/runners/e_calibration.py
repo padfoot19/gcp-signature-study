@@ -76,6 +76,7 @@ from gcpsig.eventset.epochs import ERA_EPOCH_COUNTS, RosterEpochs
 from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.eventset.plan import PlannedWindow
+from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.paths.window import Window
 from gcpsig.supervised.phase3.run import HEADLINE_T
@@ -552,8 +553,21 @@ def sizing_p(
     """Return a sizing replicate's headline pooled Test A p on one archive, and its pieces' costs.
 
     The headline's Test A: every event's window against its §4.5 baselines, pooled, linear kernel,
-    at the headline depth and T, c and ``n_permutations`` permutations (§6.1).
+    at the headline depth and T, c and ``n_permutations`` permutations (§6.1), on production's
+    engine (``run_test_a_on_features``; the era check's sum engine is the check's alone). The B
+    floor is refused here, before the replicate's features are built, as Test A refuses it.
+
+    Raises
+    ------
+    ProtocolViolationError
+        If ``n_permutations`` is below the pre-registered floor and no ``exploratory_reason`` is
+        given.
     """
+    require_prereg_permutations(
+        n_permutations,
+        context="§9.5's sizing (the headline's pooled Test A)",
+        exploratory_reason=exploratory_reason,
+    )
     started = time.perf_counter()
     rep = ef.epoch_replicate(None, record, window_of=source)
     features = _piece(started)
