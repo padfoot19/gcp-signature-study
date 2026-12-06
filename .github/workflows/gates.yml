@@ -19,11 +19,15 @@
 
 name: gates
 
+# Started by hand only, since 2026-12-06 (the owner's decision). One run is about 180 billed
+# Actions minutes (six jobs), and the plan's 2,000 a month were 90% spent by 6 December, most of
+# them by pull-request runs. The merge gate is the full suite on Vanda
+# (scripts/hpc/gate/vanda_gate.sh), run before every merge to main; this workflow is the
+# secondary GitHub-side check, run deliberately: `gh workflow run gates --ref <branch>`. To
+# restore the automatic triggers, put back:
+#   push: {branches: [main]}
+#   pull_request: {branches-ignore: ["review/**"]}
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches-ignore: ["review/**"]
   workflow_dispatch:
 
 concurrency:
