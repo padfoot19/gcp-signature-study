@@ -5107,14 +5107,36 @@ commitments:
       - gcpsig.paths.window.Window.without_out_of_bound
       - gcpsig.paths.window.Window.with_start_offset
       - gcpsig.paths.window.Window.with_duration_scale
+      - gcpsig.supervised.phase3.features.ArmLeftNoSubpathError
     exercised_by:
       - tests/paths/test_window.py
       - tests/supervised/test_test_d.py
+      - tests/supervised/phase3/test_features.py
+      - tests/supervised/phase3/test_period.py
+      - tests/supervised/phase3/test_driver.py
     wired_into:
       - src/gcpsig/supervised/phase3/features.py
       - src/gcpsig/supervised/phase3/period.py
       - src/gcpsig/network/phase5_run.py
     note: >
+      2026-12-06 (branch s1-archive-provenance, agent 18): PHASE 3'S REFUSED ARMS ARE LISTED
+      REFUSED. §8's "a window the removal leaves with no complete sub-path refuses the arm's run" is
+      the protocol's outcome on the archives, and Phase 3 had recorded it inside "not_run" beside
+      the error-list arm given no archive. contrast_features and the period rule's tiles now raise
+      ArmLeftNoSubpathError (an ArmRunRefusedError naming the arm, window or tile, start, scale and
+      whose), prepare_phase3 keeps it in PreparedPhase3.refused_arms (its record()) apart from
+      not_run_arms, and the record's arms block carries "not_run" and "refused" (the prepare
+      step's fingerprints.json too), as Phase 4's arms list theirs. A window the removal leaves
+      only partly complete is not refused: its feature is the mean over the complete sub-paths
+      (tests/supervised/phase3/test_features.py, read from the arm's own window). The composer
+      reads the refusal (Phase3RecordReading.arms_refused, arms.refused.phase3), refuses a record
+      whose arm is not once run, not run or refused, and the report's schema is 6
+      (tests/supervised/test_main_set_outcome.py, TestAPhase3ArmRefused). Phase 5 is not changed:
+      it records no protocol refusal for an arm. Its run reads each arm's windows through
+      window_source and D² (network.phase5._second_moment), which raises ValueError on a window
+      with an egg of fewer than two measured seconds or no egg pair with a value, so an arm's
+      removal that leaves such a window stops the run rather than refusing the arm; whether §8's
+      refusal applies to Phase 5's arms, and in what unit, is open for the owner.
       RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: driver.prepare_phase3 runs
       ARMS = ("out_of_bound_excluded", "error_list") (driver.py:102, 283) on the headline's own
       matches, through contrast_features(..., arm=), whose windows drop the out-of-bound trials by

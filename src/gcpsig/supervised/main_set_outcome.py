@@ -277,10 +277,12 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: file, added (``battery_test_demotions``), each also a §12.1 ledger entry. 5 since the same day:
 #: an outcome §7.7's rules 1 to 3 attribute is given its standing (fork B, the owner's decision of
 #: 2026-12-06): ``battery_attribution.attributed_standing`` added, its ``outcome_standing`` set for
-#: rules 1 to 4, and ``outcome_standing_not_read`` removed. Nothing reads the
-#: report's version: the report is the run's last output, written once and read back whole
-#: (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 5
+#: rules 1 to 4, and ``outcome_standing_not_read`` removed. 6 since the same day: §8's arms the
+#: Phase-3 run refused at a window or tile are listed apart from those not run
+#: (``arms.refused.phase3`` added; until then a refusal sat in ``arms.not_run.phase3``). Nothing
+#: reads the report's version: the report is the run's last output, written once and read back
+#: whole (:func:`write_outcome_report`).
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 6
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -618,6 +620,9 @@ class Phase3RecordReading:
     gate: dict[str, Any]
     arms: tuple[ArmRow, ...]
     arms_not_run: dict[str, str]
+    #: §8's arms the run refused, each with the window or tile the arm's removal left with no
+    #: complete sub-path, as the record keeps it (2026-12-06): apart from an arm not run.
+    arms_refused: dict[str, dict[str, Any]]
     #: Test A's decision: the carrying reading's p, statistic and floor, and the central p.
     decision: TestADecision
     #: §7.6's quantities, the carrying rule's Test B at c = 0.5 and τ_s = 3.
@@ -959,6 +964,22 @@ def _strata(block: Mapping[str, Any]) -> ActiveEggStrataReading:
     )
 
 
+#: The fields a Phase-3 record keeps of an arm's refusal
+#: (:meth:`gcpsig.supervised.phase3.features.ArmLeftNoSubpathError.record`).
+_ARM_REFUSAL_FIELDS: Final[tuple[str, ...]] = ("reason", "unit", "start", "tau", "what")
+
+
+def _arm_refusal(block: object) -> dict[str, Any]:
+    """Parse one arm's refusal as a Phase-3 record keeps it: its unit, start, scale and words."""
+    if not isinstance(block, dict) or set(block) != set(_ARM_REFUSAL_FIELDS):
+        raise ValueError(f"an arm's refusal is not {_ARM_REFUSAL_FIELDS}: {block!r:.80}")
+    if block["unit"] not in ("window", "tile"):
+        raise ValueError(f"an arm's refusal names no window or tile: {block['unit']!r}")
+    if not all(isinstance(block[k], str) and block[k] for k in ("reason", "start", "what")):
+        raise ValueError(f"an arm's refusal is not stated: {block!r:.80}")
+    return {**block, "tau": _count(block["tau"])}
+
+
 def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordReading:
     """Parse the record's fields the report reads; any field missing or malformed raises.
 
@@ -1012,6 +1033,7 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
         gate=gate,
         arms=rows,
         arms_not_run={str(k): str(v) for k, v in arms["not_run"].items()},
+        arms_refused={str(k): _arm_refusal(v) for k, v in arms["refused"].items()},
         decision=TestADecision(
             p=_recorded_number(decision["p"], "Test A's decision p"),
             carrier=str(decision["carrier"]),
@@ -1183,9 +1205,20 @@ def arms_record_failures(reading: Phase3RecordReading) -> list[str]:
       rule's p twice, and the table reads every central-rule row beside one p;
     - the record's **window robustness** is §6.4's criterion on the carrying rule's p under the
       four smallest perturbations (amendment 2026-11-25: "The criterion reads the carrying rule's
-      own p"), so the four rows the table marks as deciding are the ones that decided.
+      own p"), so the four rows the table marks as deciding are the ones that decided;
+    - each of §8's two arms is **run, not run or refused, once**: an arm with rows was neither
+      left out for want of an archive nor refused at a window (2026-12-06).
     """
     failures = []
+    ran = {row.arm for row in reading.arms if row.arm in RECORD_ARMS}
+    kinds = (ran, set(reading.arms_not_run), set(reading.arms_refused))
+    unknown = sorted((set(reading.arms_not_run) | set(reading.arms_refused)) - set(RECORD_ARMS))
+    once = {arm: sum(arm in kind for kind in kinds) for arm in RECORD_ARMS}
+    if unknown or any(n != 1 for n in once.values()):
+        failures.append(
+            f"§8's arms are not each run, not run or refused once: ran {sorted(ran)}, not run "
+            f"{sorted(reading.arms_not_run)}, refused {sorted(reading.arms_refused)}"
+        )
     strata_labels = {stratum_label(lo, hi) for lo, hi in ACTIVE_EGG_STRATA}
     foreign = sorted(
         {
@@ -3806,9 +3839,12 @@ def arms_table(
        the primary Phase-4 verdict's.
 
     The count is the rows'. An arm §8 refused in Phase 4 is listed refused, with the window, the
-    step that met it, its complete sub-paths and the rule (``refused``); it has no row. An arm with
-    neither a Phase-4 verdict nor a refusal is listed not run (:data:`NOT_RUN_PHASE4_ARM`), and what
-    the record does not carry for a row is stated (:data:`ARMS_NOT_RECORDED`).
+    step that met it, its complete sub-paths and the rule (``refused``); it has no row. An arm §8
+    refused in Phase 3 is listed refused too, with the window or tile its removal left with no
+    complete sub-path, as the Phase-3 record keeps it, and an arm the Phase-3 run was given no
+    archive for is listed not run (2026-12-06). An arm with neither a Phase-4 verdict nor a refusal
+    is listed not run (:data:`NOT_RUN_PHASE4_ARM`), and what the record does not carry for a row is
+    stated (:data:`ARMS_NOT_RECORDED`).
     """
     refusals = dict(phase4_arm_refusals or {})
     rows = [ArmsTableRow(**asdict(row)) for row in phase3.arms]
@@ -3843,6 +3879,9 @@ def arms_table(
             },
         },
         "refused": {
+            # §8's refusals in Phase 3: the window or tile each arm's removal left with no complete
+            # sub-path, as the record keeps it (2026-12-06).
+            "phase3": {arm: dict(why) for arm, why in sorted(phase3.arms_refused.items())},
             "phase4": {
                 arm: {
                     "reason": refusal.reason,

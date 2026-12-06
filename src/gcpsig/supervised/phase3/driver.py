@@ -51,7 +51,7 @@ from gcpsig.eventset.plan import LOCKED_DURATIONS, PlannedWindow, plan_event_win
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.supervised.phase3.features import (
-    ArmRunRefusedError,
+    ArmLeftNoSubpathError,
     ContrastFeatures,
     contrast_features,
 )
@@ -104,6 +104,8 @@ from gcpsig.supervised.test_d import PERTURBATION_LABELS
 TAU_RUNG: Final[int] = 15
 #: The arms §8 re-runs on the headline's matches (D6).
 ARMS: Final[tuple[str, ...]] = ("out_of_bound_excluded", "error_list")
+#: Why §8's error-list arm is not run: the run was given no archive cleaned under its list.
+NOT_RUN_ERROR_LIST: Final[str] = "not run: no archive with GCP's error list applied was given"
 #: The null stratum's matching stream, after the headline's (0) and Test D's (1 … 12).
 _NULL_STRATUM_CONTRAST: Final[int] = 1 + len(PERTURBATION_LABELS)
 
@@ -116,7 +118,8 @@ class PreparedPhase3:
     tau_rung: ContrastFeatures
     headline_matched: tuple[tuple[PlannedWindow, MatchedWindow], ...]
     arms: dict[str, ContrastFeatures]
-    refused_arms: dict[str, str]
+    #: §8's arms not run, each with why: the error-list arm given no archive.
+    not_run_arms: dict[str, str]
     null_stratum: ContrastFeatures | None
     exclusions: dict[int, dict[str, object]]
     #: Each headline window's active-egg count: §4.5 criterion 3's, the eggs with a valid trial
@@ -130,6 +133,10 @@ class PreparedPhase3:
     #: :attr:`arms` (amendment 2026-11-26, second entry).
     period_arms: dict[str, PeriodBlocks] = field(default_factory=dict)
     period_arm_test_c: dict[str, ContrastFeatures] = field(default_factory=dict)
+    #: §8's arms refused, each with the window or tile its removal left with no complete sub-path
+    #: (:meth:`~gcpsig.supervised.phase3.features.ArmLeftNoSubpathError.record`): the protocol's
+    #: outcome on these archives, apart from an arm not run (2026-12-06).
+    refused_arms: dict[str, dict[str, object]] = field(default_factory=dict)
 
 
 def _matched(
@@ -221,7 +228,11 @@ def prepare_phase3(
     """Build every contrast a Phase-3 run reads from the archive.
 
     ``error_list_dir`` is the archive cleaned with GCP's error list applied (§8's error-list
-    arm); without one that arm is recorded as not run. ``era_epochs`` are §7.8-D2's frozen epochs
+    arm); without one that arm is recorded as not run (:attr:`PreparedPhase3.not_run_arms`). An
+    arm whose removal leaves a window or tile with no complete sub-path is recorded **refused**,
+    with the unit it met (:attr:`PreparedPhase3.refused_arms`; §8, 2026-12-06): the protocol's
+    outcome on these archives, which a re-run meets again, and not an arm not run. Any other
+    refusal of an arm is raised. ``era_epochs`` are §7.8-D2's frozen epochs
     when the era check adopted the era-augmented match (mitigation (ii), §10): every §4.5 match
     then keeps only candidates starting in the window's epoch. ``None`` is §4.5's match.
     """
@@ -291,20 +302,21 @@ def prepare_phase3(
     arms: dict[str, ContrastFeatures] = {}
     period_arms: dict[str, PeriodBlocks] = {}
     period_arm_test_c: dict[str, ContrastFeatures] = {}
-    refused: dict[str, str] = {}
+    not_run: dict[str, str] = {}
+    refused: dict[str, dict[str, object]] = {}
     sources = {"out_of_bound_excluded": processed_dir, "error_list": error_list_dir}
     for arm in ARMS:
         source = sources[arm]
         if source is None:
-            refused[arm] = "not run: no archive with GCP's error list applied was given"
+            not_run[arm] = NOT_RUN_ERROR_LIST
             continue
         try:
             central_arm = contrast_features(
                 source, headline_matched, tau=SUBPATH_TAU_HEADLINE, arm=arm
             )
             period_arm = period_arm_blocks(period, source, arm=arm, tau=SUBPATH_TAU_HEADLINE)
-        except ArmRunRefusedError as refusal:
-            refused[arm] = str(refusal)
+        except ArmLeftNoSubpathError as refusal:
+            refused[arm] = refusal.record()
             continue
         arms[arm] = central_arm
         period_arms[arm] = period_arm
@@ -318,7 +330,7 @@ def prepare_phase3(
         tau_rung=tau_rung,
         headline_matched=tuple(headline_matched),
         arms=arms,
-        refused_arms=refused,
+        not_run_arms=not_run,
         null_stratum=null_stratum,
         exclusions=exclusions,
         active_eggs=active,
@@ -326,6 +338,7 @@ def prepare_phase3(
         period_test_c=period_test_c_contrast(period),
         period_arms=period_arms,
         period_arm_test_c=period_arm_test_c,
+        refused_arms=refused,
     )
 
 
@@ -724,7 +737,10 @@ def run_phase3(
         "arms": {
             "count": table.count,
             "rows": [asdict(r) for r in table.rows],
-            "not_run": prepared.refused_arms,
+            "not_run": prepared.not_run_arms,
+            # §8's refusals: the window or tile each arm's removal left with no complete sub-path,
+            # the protocol's outcome on these archives, apart from an arm not run (2026-12-06).
+            "refused": prepared.refused_arms,
         },
         # §8's active-egg strata: each stratum's events, counts and Test A, the strata not run with
         # why, and the events under 4 active eggs, which enter none (amendment 2026-10-08, fourth

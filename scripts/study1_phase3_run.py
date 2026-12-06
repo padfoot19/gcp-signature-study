@@ -273,7 +273,15 @@ def main(argv: list[str] | None = None) -> int:
             rec.save_contrast(contrast, target / f"{name}.npz")
             prints[name] = rec.contrast_fingerprint(contrast)
         with open(target / "fingerprints.json", "x", encoding="utf-8") as handle:
-            json.dump({"fingerprints": prints, "not_run": prepared.refused_arms}, handle, indent=2)
+            json.dump(
+                {
+                    "fingerprints": prints,
+                    "not_run": prepared.not_run_arms,
+                    "refused": prepared.refused_arms,
+                },
+                handle,
+                indent=2,
+            )
         print(f"prepared {sorted(prints)} -> {target}")
         return 0
     if args.step == "test-c-block":

@@ -378,6 +378,8 @@ def phase3_body(
     carrying_locus: Mapping[str, Any] | None = None,
     decision: Mapping[str, Any] | None = None,
     test_d_p: Mapping[tuple[str, str], float] | None = None,
+    not_run_arms: Mapping[str, str] | None = None,
+    refused_arms: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The body ``run_phase3`` returns, with the script's additions, for a run at ``config``.
 
@@ -388,7 +390,9 @@ def phase3_body(
     replaces §8's arm rows; the active-egg strata's rows (:func:`strata`, read beside the
     decision's ``central_p``) follow them, as the driver appends them. Test D's two blocks are
     :func:`window_robustness_blocks`' at ``window_robust`` and the carrier, ``test_d_p`` setting a
-    perturbation's p by ``(rule, label)``.
+    perturbation's p by ``(rule, label)``. §8's arms not run and refused are ``not_run_arms``
+    (the error-list arm, given no archive, by default) and ``refused_arms`` (none by default), as
+    the driver keeps them (``PreparedPhase3.not_run_arms`` and ``refused_arms``).
 
     The carrying rule's Test B is the one the record's ``locus`` was read from: given a locus, it
     is :func:`locus_block`'s, whose own numbers §7.6 reads as that locus, as the driver's are;
@@ -509,7 +513,14 @@ def phase3_body(
         "echo": {},
         "null_stratum": None,
         "exclusions": {},
-        "arms": {"count": len(rows), "rows": rows, "not_run": {"error_list": "not run"}},
+        "arms": {
+            "count": len(rows),
+            "rows": rows,
+            "not_run": {"error_list": driver.NOT_RUN_ERROR_LIST}
+            if not_run_arms is None
+            else dict(not_run_arms),
+            "refused": {arm: dict(why) for arm, why in (refused_arms or {}).items()},
+        },
         "active_egg_strata": egg_strata.record(),
     }
 

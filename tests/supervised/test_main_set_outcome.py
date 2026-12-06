@@ -103,8 +103,8 @@ from gcpsig.supervised.period_rule import N_SHADOWS, BlockSums, Rule
 from gcpsig.supervised.phase3 import driver
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3 import reports as rp
-from gcpsig.supervised.phase3.driver import admit_archive_run
-from gcpsig.supervised.phase3.features import ContrastFeatures
+from gcpsig.supervised.phase3.driver import NOT_RUN_ERROR_LIST, admit_archive_run
+from gcpsig.supervised.phase3.features import ArmLeftNoSubpathError, ContrastFeatures
 from gcpsig.supervised.phase3.period import (
     PeriodBlocks,
     period_locus_result,
@@ -3151,6 +3151,69 @@ class TestTheCommitAndTheTie:
         assert not world.out.exists()
 
 
+class TestAPhase3ArmRefused:
+    """§8: "a window the removal leaves with no complete sub-path refuses the arm's run". A Phase-3
+    arm refused so is the protocol's outcome on the archives, and the report lists it **refused**,
+    with the window or tile, apart from an arm **not run** for want of an archive (2026-12-06, as
+    Phase 4's refusals are listed). Oracle: the refusal as the driver serialises it
+    (:meth:`~gcpsig.supervised.phase3.features.ArmLeftNoSubpathError.record`)."""
+
+    REFUSAL = ArmLeftNoSubpathError(
+        "out_of_bound_excluded", "tile", "2010-01-25T13:00:00+00:00", 3, "the tile"
+    ).record()
+
+    def test_a_refused_arm_is_listed_refused_not_not_run(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world.rewrite_phase3(
+            monkeypatch, arms=[], refused_arms={"out_of_bound_excluded": self.REFUSAL}
+        )
+        assert script.main(world.argv()) == 0
+        arms = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())["arms"]
+        assert arms["refused"]["phase3"] == {"out_of_bound_excluded": self.REFUSAL}
+        assert arms["not_run"]["phase3"] == {"error_list": NOT_RUN_ERROR_LIST}
+        # No Phase-3 row for the arm (the fixture's are its Tests A, B and C); Phase 5's and Phase
+        # 4's rows of the same arm are their own phases' and stay.
+        assert not any(
+            r["arm"] == "out_of_bound_excluded" and r["test"] in ("A", "B", "C")
+            for r in arms["rows"]
+        )
+        assert any(r["arm"] == "out_of_bound_excluded" for r in arms["rows"])
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            pytest.param(
+                {"refused_arms": {"out_of_bound_excluded": REFUSAL}}, id="refused-and-run"
+            ),
+            pytest.param(
+                {
+                    "arms": [],
+                    "refused_arms": {"out_of_bound_excluded": REFUSAL},
+                    "not_run_arms": dict.fromkeys(
+                        ("error_list", "out_of_bound_excluded"), NOT_RUN_ERROR_LIST
+                    ),
+                },
+                id="refused-and-not-run",
+            ),
+            pytest.param({"arms": []}, id="neither-run-nor-refused"),
+            pytest.param(
+                {"arms": [], "refused_arms": {"out_of_bound_excluded": {**REFUSAL, "unit": "day"}}},
+                id="a-refusal-at-no-window-or-tile",
+            ),
+        ],
+    )
+    def test_an_arm_not_once_run_not_run_or_refused_is_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, body: dict[str, Any]
+    ) -> None:
+        world.rewrite_phase3(monkeypatch, **body)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase3"
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+
 class TestThePhase1Hold:
     def test_a_verdict_that_does_not_read_reproduced_holds_the_report(self, world: World) -> None:
         """The hold's refusal exits 3; every other refusal 1 (§2.6: told apart by status). The runs
@@ -3414,16 +3477,18 @@ class TestThePhase4Arms:
         where the report's shape changes), then to 4, when K's battery-test demotions added
         ``battery_test_demotions`` (the same brief), then to 5, when an attributed outcome's
         standing (fork B) added ``battery_attribution.attributed_standing`` and removed
-        ``outcome_standing_not_read``. Oracle: the decision's number, read from the
+        ``outcome_standing_not_read``, then to 6, when the arms Phase 3 refused were listed apart
+        from those not run (``arms.refused.phase3``). Oracle: the decision's number, read from the
         file the driver writes, beside the keys that changed. A pin by design: moving the version
         is a decision of its own, and this names the one that set it."""
         _phase4_arms(world, "out_of_bound_excluded")
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 5
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 6
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert {"refused", "phase4_rows", "phase4_rules"} <= set(written["arms"])
+        assert set(written["arms"]["refused"]) == {"phase3", "phase4"}
         assert isinstance(written["arms"]["not_run"]["phase4"], dict)
 
     def test_the_driver_reads_the_arms(self, world: World) -> None:
@@ -4483,7 +4548,7 @@ class TestTheBatteryAttribution:
         world.battery.write_bytes(good)
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 5
+        assert written["schema_version"] == 6
         assert written["inputs"]["battery"]["sha256"] == hashlib.sha256(good).hexdigest()
         battery = written["battery_attribution"]
         assert (battery["status"], battery["attribution"]["outcome"]) == ("applied", 10)

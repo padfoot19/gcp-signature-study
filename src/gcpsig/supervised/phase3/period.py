@@ -52,7 +52,11 @@ from gcpsig.eventset.sets import sets_read
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, NoCompleteSubpathError, window_feature
 from gcpsig.paths.window import build_window
 from gcpsig.supervised import period_rule as pr
-from gcpsig.supervised.phase3.features import ArmRunRefusedError, ContrastFeatures, WindowSource
+from gcpsig.supervised.phase3.features import (
+    ArmLeftNoSubpathError,
+    ContrastFeatures,
+    WindowSource,
+)
 from gcpsig.supervised.phase3.run import HEADLINE_T, PERIOD_ARM
 from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
 from gcpsig.supervised.test_d import PERTURBATION_LABELS, perturbation_spec
@@ -115,7 +119,7 @@ def _tile_feature(
     ValueError
         On the primary analysis, if the tile has no complete sub-path, which the index read it to
         have.
-    ArmRunRefusedError
+    ArmLeftNoSubpathError
         On an arm, if its removal leaves the tile with no complete sub-path (§8).
     """
     if window_of is not None:
@@ -134,9 +138,7 @@ def _tile_feature(
                 f"the tile at {start.isoformat()} has no complete {tau}-second sub-path, which the "
                 "index read it to have: the archive differs from the index"
             ) from exc
-        raise ArmRunRefusedError(
-            f"the {arm} arm leaves the tile at {start.isoformat()} with no complete sub-path"
-        ) from exc
+        raise ArmLeftNoSubpathError(arm, "tile", start.isoformat(), tau, "the tile") from exc
 
 
 def _schedule_sums(
@@ -324,7 +326,7 @@ def period_arm_blocks(
     ------
     ValueError
         If ``arm`` is not one of :data:`PERIOD_ARMS`.
-    ArmRunRefusedError
+    ArmLeftNoSubpathError
         If the arm's removal leaves a kept tile with no complete sub-path: the arm's run is
         refused, as a window's is (§8).
     """

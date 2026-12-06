@@ -20,10 +20,14 @@ import pytest
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.eventset.plan import PlannedWindow
-from gcpsig.paths.features import window_feature
+from gcpsig.paths.features import complete_subpaths, window_feature
 from gcpsig.paths.signature import truncated_signature
 from gcpsig.paths.window import build_window
-from gcpsig.supervised.phase3.features import ArmRunRefusedError, contrast_features
+from gcpsig.supervised.phase3.features import (
+    ArmLeftNoSubpathError,
+    ArmRunRefusedError,
+    contrast_features,
+)
 
 UTC = timezone.utc
 DAY = date(2008, 3, 5)
@@ -102,10 +106,18 @@ def test_the_echo_reads_only_windows_with_every_second_reported(archive: Path) -
 
 
 def test_the_out_of_bound_arm_removes_those_trials(archive: Path) -> None:
+    """04:58-05:03: the arm's removal leaves the window only partly complete, its sub-paths after
+    05:00 broken and those before whole (read from the arm's own window here). §8 refuses a run
+    only at a window left with **none**, so the arm runs, its feature the mean over the complete
+    sub-paths (2026-12-06's refusal, :class:`ArmLeftNoSubpathError`, is not met)."""
     arm = contrast_features(
         archive, [_pair(13, _at(4, 58), (_at(7),), tau=3)], tau=3, arm="out_of_bound_excluded"
     )
     window = build_window(archive, _at(4, 58), 300).without_out_of_bound()
+    complete = complete_subpaths(window.reported_seconds(), tau=3)
+    assert 0 < complete.sum() < complete.size, "the fixture's window is partly complete"
+    primary_window = build_window(archive, _at(4, 58), 300)
+    assert complete.sum() < complete_subpaths(primary_window.reported_seconds(), tau=3).sum()
     assert np.array_equal(arm.events[0], window_feature(window, tau=3, depth=6))
     primary = contrast_features(archive, [_pair(13, _at(4, 58), (_at(7),), tau=3)], tau=3)
     assert not np.array_equal(arm.events[0], primary.events[0])
@@ -116,8 +128,59 @@ def test_an_arm_that_leaves_a_window_with_no_sub_path_is_refused(archive: Path) 
     3-second sub-path holds an empty second."""
     matched = [_pair(14, _at(5, 10), (_at(8),), tau=3)]
     contrast_features(archive, matched, tau=3)  # the primary analysis reads it
-    with pytest.raises(ArmRunRefusedError):
+    window = build_window(archive, _at(5, 10), 300).without_out_of_bound()
+    assert not complete_subpaths(window.reported_seconds(), tau=3).any()
+    with pytest.raises(ArmLeftNoSubpathError) as refused:
         contrast_features(archive, matched, tau=3, arm="out_of_bound_excluded")
+    # §8's refusal, the protocol's outcome, names the window it met (2026-12-06), and is still the
+    # arm-refusal family Phase 4's arms catch.
+    assert isinstance(refused.value, ArmRunRefusedError)
+    assert (refused.value.arm, refused.value.unit, refused.value.start, refused.value.tau) == (
+        "out_of_bound_excluded",
+        "window",
+        _at(5, 10).isoformat(),
+        3,
+    )
+    assert refused.value.what == "event 14's window"
+
+
+def test_an_arm_that_leaves_a_baseline_with_no_sub_path_is_refused_at_the_baseline(
+    archive: Path,
+) -> None:
+    """The event's window whole under the arm, one of its baselines in 05:00-06:00: the refusal
+    names the baseline, by its own start."""
+    matched = [_pair(17, _at(9), (_at(8), _at(5, 20)), tau=3)]
+    with pytest.raises(ArmLeftNoSubpathError) as refused:
+        contrast_features(archive, matched, tau=3, arm="out_of_bound_excluded")
+    assert (refused.value.unit, refused.value.start) == ("window", _at(5, 20).isoformat())
+    assert refused.value.what == "a baseline of event 17"
+
+
+def test_a_refusal_survives_a_worker_and_is_recorded_by_its_fields() -> None:
+    """Raised in a worker process, a refusal reaches the run as itself (pickled by its fields), and
+    the record keeps each field beside its words."""
+    import pickle
+
+    refusal = ArmLeftNoSubpathError(
+        "error_list", "tile", "2010-01-25T13:00:00+00:00", 3, "the tile"
+    )
+    back = pickle.loads(pickle.dumps(refusal))
+    assert type(back) is ArmLeftNoSubpathError
+    assert (back.arm, back.unit, back.start, back.tau, back.what) == (
+        "error_list",
+        "tile",
+        "2010-01-25T13:00:00+00:00",
+        3,
+        "the tile",
+    )
+    assert str(back) == str(refusal)
+    assert refusal.record() == {
+        "reason": str(refusal),
+        "unit": "tile",
+        "start": "2010-01-25T13:00:00+00:00",
+        "tau": 3,
+        "what": "the tile",
+    }
 
 
 def test_a_primary_window_with_no_sub_path_is_an_error_not_a_refusal(archive: Path) -> None:

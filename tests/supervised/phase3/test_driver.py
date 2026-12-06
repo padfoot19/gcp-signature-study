@@ -27,7 +27,8 @@ from gcpsig.eventset.index import build_archive_index
 from gcpsig.supervised.combination import Zone
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3 import reports as rp_strata
-from gcpsig.supervised.phase3.driver import prepare_phase3, run_phase3
+from gcpsig.supervised.phase3.driver import NOT_RUN_ERROR_LIST, prepare_phase3, run_phase3
+from gcpsig.supervised.phase3.features import ArmLeftNoSubpathError
 from gcpsig.supervised.phase3.run import Phase3Config, headline_test_c, phase3_verdict
 
 #: About 17 minutes before the second window rule: Test C's nested CV and Test D's twelve
@@ -107,11 +108,21 @@ def _registry() -> EventRegistry:
     return EventRegistry(events=tuple(events))
 
 
+#: The hours GCP's error list (as this fixture's error-list archive applies it) marks every egg
+#: rotten: event 1's whole window, so §8's error-list arm's removal leaves its central window with
+#: no complete sub-path, and §8 refuses the arm's run there.
+EMPTIED = (EVENT_DAYS[0], 12 * 3600, 14 * 3600)
+
+
 @pytest.fixture(scope="module")
 def setting(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The archive; beside it, the same trials with :data:`EMPTIED` marked rotten, as the arm's
+    cleaning marks a listed egg (``error_list``)."""
     d = tmp_path_factory.mktemp("archive")
+    el = tmp_path_factory.mktemp("error_list")
     rng = np.random.default_rng(2)
     writer = pq.ParquetWriter(d / "2007.parquet", PARQUET_SCHEMA)
+    el_writer = pq.ParquetWriter(el / "2007.parquet", PARQUET_SCHEMA)
     day = FIRST
     while day <= LAST:
         n_eggs = _eggs_on(day)
@@ -122,23 +133,31 @@ def setting(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         t, e = np.nonzero(valid)
         seconds = pd.date_range(pd.Timestamp(day, tz="UTC"), periods=86_400, freq="s")
         trials = rng.binomial(200, 0.5, size=t.size).astype(np.float32)
-        writer.write_table(
+        columns = {
+            "timestamp": pa.array(seconds[t]),
+            "egg_id": np.asarray((1, 2, 3, 4), dtype=np.int32)[e],
+            "trial_sum": trials,
+            # About 2% of trials flagged, so §8's out-of-bound arm reads other data than
+            # the primary analysis, which keeps them (the flag is synthetic: §4.2's is
+            # 145 or more and 55 or less).
+            "out_of_bound": trials >= 115,
+            "rotten": np.zeros(t.size, dtype=bool),
+        }
+        writer.write_table(pa.table(columns, schema=PARQUET_SCHEMA))
+        rotten = (day == EMPTIED[0]) & (t >= EMPTIED[1]) & (t < EMPTIED[2])
+        el_writer.write_table(
             pa.table(
                 {
-                    "timestamp": pa.array(seconds[t]),
-                    "egg_id": np.asarray((1, 2, 3, 4), dtype=np.int32)[e],
-                    "trial_sum": trials,
-                    # About 2% of trials flagged, so §8's out-of-bound arm reads other data than
-                    # the primary analysis, which keeps them (the flag is synthetic: §4.2's is
-                    # 145 or more and 55 or less).
-                    "out_of_bound": trials >= 115,
-                    "rotten": np.zeros(t.size, dtype=bool),
+                    **columns,
+                    "trial_sum": np.where(rotten, np.float32(np.nan), trials),
+                    "rotten": rotten,
                 },
                 schema=PARQUET_SCHEMA,
             )
         )
         day += timedelta(days=1)
     writer.close()
+    el_writer.close()
     registry = _registry()
     index = build_archive_index(d, FIRST, LAST)
     common: dict[str, Any] = {
@@ -147,11 +166,28 @@ def setting(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         "last_day": LAST,
         "config": CONFIG,
     }
-    prepared = prepare_phase3(d, registry, **common)
-    return {"dir": d, "registry": registry, "index": index, "prepared": prepared, "common": common}
+    # Given the error-list arm's archive, as a real run given ERROR_LIST is: §8 refuses that arm
+    # at event 1's window (test_preparing_twice_gives_the_same_contrasts), and the run's record
+    # carries the refusal as the driver makes it.
+    prepared = prepare_phase3(d, registry, error_list_dir=el, **common)
+    return {
+        "dir": d,
+        "error_list": el,
+        "registry": registry,
+        "index": index,
+        "prepared": prepared,
+        "common": common,
+    }
 
 
 def test_preparing_twice_gives_the_same_contrasts(setting: dict[str, Any]) -> None:
+    """The module's preparation was given the error-list arm's archive; the second is given none
+    (one more prepare, not two: the contrasts do not read that archive). The contrasts and the
+    out-of-bound arm are the same. Given the archive, §8 refuses the error-list arm at the window
+    its removal left with no complete sub-path, **refused** and not **not run** (2026-12-06): the
+    protocol's outcome on these archives. Given none, the arm is not run, and no arm is refused.
+    Oracle: :data:`EMPTIED`, the hours the arm's archive marks rotten, and event 1's headline
+    window, which they cover."""
     again = prepare_phase3(setting["dir"], setting["registry"], **setting["common"])
     first = setting["prepared"]
     assert {t: rec.contrast_fingerprint(c) for t, c in first.contrasts.items()} == {
@@ -161,7 +197,39 @@ def test_preparing_twice_gives_the_same_contrasts(setting: dict[str, Any]) -> No
         first.arms["out_of_bound_excluded"]
     ) == rec.contrast_fingerprint(again.arms["out_of_bound_excluded"])
     assert set(first.contrasts) == {60, 300, 900, 3600}
-    assert first.refused_arms == {"error_list": first.refused_arms["error_list"]}
+    # Given no archive, the error-list arm is not run, and no arm is refused: the out-of-bound
+    # arm's removal leaves every window a complete sub-path here.
+    assert again.not_run_arms == {"error_list": NOT_RUN_ERROR_LIST}
+    assert again.refused_arms == {}
+    # Given the arm's archive, the arm is refused at event 1's headline window, which the emptied
+    # hours cover, and is neither run nor recorded not run.
+    (window,) = [p for p, _ in first.headline_matched if p.event_id == 1]
+    day, lo, hi = EMPTIED
+    opened = datetime(day.year, day.month, day.day, tzinfo=UTC)
+    assert opened + timedelta(seconds=lo) <= window.t_start
+    assert window.t_start + timedelta(seconds=window.duration_seconds) <= opened + timedelta(
+        seconds=hi
+    )
+    assert first.not_run_arms == {} and set(first.arms) == {"out_of_bound_excluded"}
+    assert set(first.refused_arms) == {"error_list"}
+    refusal = first.refused_arms["error_list"]
+    assert (refusal["unit"], refusal["start"], refusal["what"]) == (
+        "window",
+        window.t_start.isoformat(),
+        "event 1's window",
+    )
+    assert "error_list" not in first.period_arms and "error_list" not in first.period_arm_test_c
+
+
+def test_the_record_lists_the_refused_arm_refused(ran: dict[str, Any]) -> None:
+    """The run's record carries the refusal as prepare made it, under "refused", and the arm has
+    no row: the table holds the out-of-bound arm's and the strata's rows alone."""
+    arms = ran["body"]["arms"]
+    assert arms["refused"] == ran["prepared"].refused_arms and set(arms["refused"]) == {
+        "error_list"
+    }
+    assert arms["not_run"] == {}
+    assert not any(row["arm"].startswith("error_list") for row in arms["rows"])
 
 
 @pytest.fixture(scope="module")
@@ -587,6 +655,8 @@ def test_the_outcome_composers_reader_reads_the_drivers_record(
     assert reading.period_event_ids == tuple(body["period_rule"]["event_ids"])
     assert reading.lag_excess == body["test_b_carrying_locus"]["lag_excess"]
     assert len(reading.arms) == body["arms"]["count"]
+    # §8's refusal, as the driver records it, is read as refused (2026-12-06).
+    assert reading.arms_refused == body["arms"]["refused"] and reading.arms_not_run == {}
     # §8's strata pass the reader's audits on the driver's own record: one stratum run, its row
     # in the table, and the events under 4 counted.
     strata = body["active_egg_strata"]
@@ -684,7 +754,17 @@ def test_the_composer_fixtures_record_has_the_drivers_shape(ran: dict[str, Any])
     from tests.supervised.main_set_records import phase3_body, shape, shapes_agree
 
     real = json.loads(json.dumps(ran["body"], default=rec._jsonable))
-    fake = json.loads(json.dumps(phase3_body(config=CONFIG), default=rec._jsonable))
+    # The fixture's arms at the run's partition (the error-list arm refused at a window), so the
+    # refusal's fields are compared too; its default, the arm not run, is the other partition.
+    refusal = ArmLeftNoSubpathError("error_list", "window", "2007-03-05T12:52:30+00:00", 3, "w")
+    fake = json.loads(
+        json.dumps(
+            phase3_body(
+                config=CONFIG, not_run_arms={}, refused_arms={"error_list": refusal.record()}
+            ),
+            default=rec._jsonable,
+        )
+    )
     assert set(fake) == set(real)
     read = (
         "span",
