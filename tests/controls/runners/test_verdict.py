@@ -22,6 +22,7 @@ from gcpsig.anomaly.enrichment import (
 )
 from gcpsig.controls.runners import _verdict
 from gcpsig.controls.runners._verdict import (
+    ENVELOPE_FIELDS,
     GIT_COMMIT_UNAVAILABLE,
     REQUIRED_VERDICT_FIELDS,
     VERDICT_SCHEMA_VERSION,
@@ -135,6 +136,58 @@ class TestVerdictSchema:
         assert loaded["git_commit"] == "abc123"
         assert loaded["notes"] == "hello"
         assert loaded["result"] == {"block_length_seconds": 4, "passed": True}
+
+    def test_a_verdict_without_extra_fields_is_the_envelope_alone(self, tmp_path: Path) -> None:
+        """Every verdict but the real Phase-4 run's is written as before 2026-12-06: the top level is
+        the six fields and the manifest, and ``extra`` is no name on disk. Oracle: the envelope's
+        names typed here."""
+        path = tmp_path / "v.json"
+        write_verdict(
+            _toy_result(),
+            path,
+            control_id="§9.3",
+            git_commit="abc123",
+            timestamp=_fixed_timestamp(),
+        )
+        assert set(json.loads(path.read_text())) == {
+            "schema_version",
+            "control_id",
+            "timestamp",
+            "git_commit",
+            "notes",
+            "result",
+            "import_manifest",
+        }
+
+    def test_extra_fields_are_written_at_the_top_level(self, tmp_path: Path) -> None:
+        """The real Phase-4 run's ``phase1_verdict`` sits beside the envelope's fields, under its
+        own name, and the returned payload holds it in ``extra``."""
+        path = tmp_path / "v.json"
+        named = {"sha256": "a" * 64, "git_commit": "abc123"}
+        payload = write_verdict(
+            _toy_result(),
+            path,
+            control_id="§9.3",
+            git_commit="abc123",
+            timestamp=_fixed_timestamp(),
+            extra={"phase1_verdict": named},
+        )
+        loaded = json.loads(path.read_text())
+        assert loaded["phase1_verdict"] == named and "extra" not in loaded
+        assert set(loaded) == REQUIRED_VERDICT_FIELDS | {"import_manifest", "phase1_verdict"}
+        assert payload.extra == {"phase1_verdict": named}
+        assert loaded["result"] == {"block_length_seconds": 4, "passed": True}
+
+    @pytest.mark.parametrize("name", sorted(ENVELOPE_FIELDS))
+    def test_an_extra_field_may_not_replace_the_envelopes(self, tmp_path: Path, name: str) -> None:
+        """Each of the envelope's own names, ``extra`` included, is refused before anything is
+        written. Oracle: the names typed in the test above, and the dataclass's ``extra``."""
+        assert {"import_manifest", "extra"} < ENVELOPE_FIELDS
+        assert ENVELOPE_FIELDS == REQUIRED_VERDICT_FIELDS | {"import_manifest", "extra"}
+        path = tmp_path / "v.json"
+        with pytest.raises(ValueError):
+            write_verdict(_toy_result(), path, control_id="§9.3", git_commit="x", extra={name: 1})
+        assert not path.exists()
 
     def test_payload_round_trips(self, tmp_path: Path) -> None:
         path = tmp_path / "v.json"

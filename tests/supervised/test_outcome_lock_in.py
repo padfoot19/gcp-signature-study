@@ -57,6 +57,7 @@ from gcpsig.supervised.outcome import (
     Section75Reading,
     assemble_base_outcome,
     assemble_reported_outcome,
+    attributed_standing,
 )
 from tests.controls.runners import test_aggregator as _aggregator_suite
 
@@ -126,9 +127,10 @@ def _pattern(outcome: int) -> OutcomeInputs:
     return inputs
 
 
-#: Outcomes the lock-in gate holds unreachable for no failed control: not yet implementable at the
-#: gate. Of them the assembly names 7 only.
-_NOT_IMPLEMENTABLE_AT_THE_GATE = frozenset({7, 9, 10})
+#: What a gate record whose not-yet-implementable table held 7, 9 and 10 wrote for them, as the
+#: lock-in gate did until 2026-12-06: unreachable, naming no control. The real gate holds none so
+#: since; :class:`LockInStanding.UNDETERMINED` is read on hand-built records carrying this.
+_NOT_YET_IMPLEMENTABLE: dict[int, list[str]] = {o: ["not yet implementable"] for o in (7, 9, 10)}
 
 
 # ---------------------------------------------------------------------------
@@ -209,8 +211,10 @@ class TestTheJoinOnTheRealGate:
         demoted: frozenset[int],
     ) -> None:
         """Every outcome the assembly names, under every row: exploratory naming the row's control
-        exactly when the row demotes it, 7 undetermined where no row demotes it (below), and
-        confirmatory otherwise. §6.8.6's validation row demotes 7 too (2026-11-28)."""
+        exactly when the row demotes it, and confirmatory otherwise. §6.8.6's validation row demotes
+        7 too (2026-11-28). Changed 2026-12-06: 7 read undetermined wherever no row demoted it,
+        since the gate held it not yet implementable; it left that table the same day, so a row
+        that does not name 7 leaves it confirmatory, as it leaves every other outcome."""
         (verdict_dir / deleted).unlink()
         gate = _gate(verdict_dir, config_path)
         assert gate.lock_in_permitted
@@ -221,8 +225,6 @@ class TestTheJoinOnTheRealGate:
             if outcome in demoted:
                 assert reported.standing is LockInStanding.EXPLORATORY, outcome
                 assert reported.demoted_by == (control,), outcome
-            elif outcome in _NOT_IMPLEMENTABLE_AT_THE_GATE:
-                assert reported.standing is LockInStanding.UNDETERMINED, outcome
             else:
                 assert reported.standing is LockInStanding.CONFIRMATORY, outcome
                 assert reported.demoted_by == (), outcome
@@ -252,14 +254,34 @@ class TestTheJoinOnTheRealGate:
         with pytest.raises(ValueError):
             assemble_reported_outcome(_pattern(1), gate)
 
-    def test_an_outcome_unreachable_for_no_failed_control_is_undetermined(
+    def test_a_triggered_gates_outcome_7_takes_the_gates_6_8_6_standing(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
-        """Outcome 7 by the gate triggering: the gate holds 7 unreachable as not yet implementable
-        and names no control. §10 gives a reading only for a demotion, so the join refuses to call
-        it either confirmatory or exploratory, and says why."""
+        """Outcome 7 by the gate triggering. Changed 2026-12-06: it read undetermined, the gate
+        holding 7 not yet implementable with no control named; since then the gate reads 7 through
+        §10's map, whose §6.8.6 gate-validation rows name it. Oracle: that row, "§6.8.6
+        gate-validation, either half of either arm ... or either verdict missing | demotes 1, 4, 6,
+        7, 12": confirmatory on the all-pass gate, exploratory naming the central arm with its
+        verdict missing."""
         gate = _gate(verdict_dir, config_path)
-        assert 7 in gate.unreachable_outcomes and 7 not in gate.demoted_by
+        assert gate.reachable_outcomes.get(7) is True
+        reported = assemble_reported_outcome(_pattern(7), gate)
+        assert reported.outcome is BaseOutcome.INSTRUMENTAL_CONFOUNDS
+        assert reported.standing is LockInStanding.CONFIRMATORY
+        assert reported.undetermined is None
+        (verdict_dir / "genuineness_validation.json").unlink()
+        gate = _gate(verdict_dir, config_path)
+        reported = assemble_reported_outcome(_pattern(7), gate)
+        assert reported.standing is LockInStanding.EXPLORATORY
+        assert reported.demoted_by == (GENUINENESS_VALIDATION_CONTROL_ID,)
+        assert reported.unreachable_reasons == tuple(gate.unreachable_outcomes[7])
+
+    def test_an_outcome_unreachable_for_no_failed_control_is_undetermined(self) -> None:
+        """A record holding Outcome 7 unreachable with no control named, as the gate's
+        not-yet-implementable table wrote it until 2026-12-06 (the table is kept, empty). §10
+        gives a reading only for a demotion, so the join refuses to call it either confirmatory or
+        exploratory, and says why. Hand-built: the real gate writes no such outcome now."""
+        gate = _record(unreachable=_NOT_YET_IMPLEMENTABLE)
         reported = assemble_reported_outcome(_pattern(7), gate)
         assert reported.standing is LockInStanding.UNDETERMINED
         assert reported.confirmatory is False
@@ -309,11 +331,12 @@ def _record(
     reachable: Mapping[int, Any] | None = None,
     unreachable: Mapping[int, list[str]] | None = None,
 ) -> LockInVerdict:
-    """A hand-built gate record shaped as :func:`aggregate_verdicts` writes one."""
+    """A hand-built gate record shaped as :func:`aggregate_verdicts` writes one: unreachable
+    exactly where demoted, one reason a key. Until 2026-12-06 it held 7, 9 and 10 unreachable with
+    no control named, as the gate did then (:data:`_NOT_YET_IMPLEMENTABLE`)."""
     demoted = dict(demoted or {})
     if unreachable is None:
-        unreachable = {o: ["not yet implementable"] for o in _NOT_IMPLEMENTABLE_AT_THE_GATE}
-        unreachable |= {o: [f"{key} failed" for key in keys] for o, keys in demoted.items()}
+        unreachable = {o: [f"{key} failed" for key in keys] for o, keys in demoted.items()}
     if reachable is None:
         reachable = {o: True for o in range(1, 14) if o not in unreachable}
     return LockInVerdict(
@@ -526,3 +549,176 @@ class TestSection75Demotions:
             demoted_by=(OUTCOME8_SET_CONTROL_ID,),
             unreachable_reasons=("failed",),
         )
+
+
+# ---------------------------------------------------------------------------
+# An attributed outcome's standing (fork B, the owner's decision of 2026-12-06)
+# ---------------------------------------------------------------------------
+
+_C = LockInStanding.CONFIRMATORY
+_E = LockInStanding.EXPLORATORY
+_U = LockInStanding.UNDETERMINED
+_XOR = XOR_ABLATION_CONTROL_ID
+_VALIDATION = GENUINENESS_VALIDATION_CONTROL_ID
+_PERIOD = GENUINENESS_PERIOD_CONTROL_ID
+
+
+class TestAnAttributedOutcomesStanding:
+    """``docs/preregistration_design_notes.md`` 2026-12-06 (second entry), fork B: an outcome §7.7's
+    rules 1 to 3 attribute (10, 9 or 7) "reads as: the lock-in gate's standing for the attributed
+    outcome's own number, joined with every demotion of the base outcome it was attributed from, so
+    an attributed result is never more confirmatory than the base it came from, nor than its own
+    number's standing".
+
+    Oracle: that rule applied by hand. Each case types the gate's standing for the attributed
+    number and the base outcome's demotions, and the expected join: exploratory naming every
+    control of either side (base first, each once) where either is demoted; undetermined where
+    either side has no reading and neither is demoted; confirmatory otherwise. Through the real
+    gate (:func:`aggregate_verdicts`) for the rows §10 has, and on hand-built records for the cells
+    it cannot write: an attributed number demoted while the base is not (every row naming 7 also
+    names 1, 4, 6 and 12, and none names 9 or 10), and an attributed number held with no control.
+    Every case goes through :func:`assemble_reported_outcome` first, as the composer does.
+    """
+
+    @pytest.mark.parametrize("attributed", [10, 9, 7], ids=["rule-1", "rule-2", "rule-3"])
+    def test_on_the_all_pass_gate_each_is_confirmatory(
+        self, verdict_dir: Path, config_path: Path, attributed: int
+    ) -> None:
+        gate = _gate(verdict_dir, config_path)
+        reported = assemble_reported_outcome(_pattern(12), gate)
+        got = attributed_standing(attributed, reported, gate)
+        assert got.outcome == attributed
+        assert (got.gate.standing, got.base.standing, got.standing) == (_C, _C, _C)
+        assert got.demoted_by == () and got.gate.demoted_by == () and got.base.demoted_by == ()
+        assert got.base.outcome == 12
+
+    @pytest.mark.parametrize("attributed", [10, 9, 7], ids=["rule-1", "rule-2", "rule-3"])
+    def test_a_base_demoted_by_6_8_4_demotes_it(
+        self, verdict_dir: Path, config_path: Path, attributed: int
+    ) -> None:
+        """§10's row "§6.8.4 | demotes 1, 4, 6, 12" demotes the base and names none of 7, 9, 10:
+        the gate's standing for the attributed number is confirmatory, the base's exploratory, and
+        the join exploratory naming §6.8.4."""
+        (verdict_dir / "xor_ablation.json").unlink()
+        gate = _gate(verdict_dir, config_path)
+        reported = assemble_reported_outcome(_pattern(12), gate)
+        got = attributed_standing(attributed, reported, gate)
+        assert (got.gate.standing, got.base.standing, got.standing) == (_C, _E, _E)
+        assert got.base.demoted_by == (_XOR,) and got.gate.demoted_by == ()
+        assert got.demoted_by == (_XOR,)
+        assert got.base.unreachable_reasons == tuple(gate.unreachable_outcomes[12])
+
+    @pytest.mark.parametrize(
+        ("attributed", "gate_side"),
+        [(10, _C), (9, _C), (7, _E)],
+        ids=["rule-1", "rule-2", "rule-3"],
+    )
+    def test_a_failed_gate_validation_demotes_both_sides_of_rule_3(
+        self, verdict_dir: Path, config_path: Path, attributed: int, gate_side: LockInStanding
+    ) -> None:
+        """§10's row "§6.8.6 gate-validation ... demotes 1, 4, 6, 7, 12": for rule 3 the gate
+        demotes the attributed 7 and the base 12 by the same control, named once; for rules 1 and 2
+        the attributed number stands and the base's demotion carries."""
+        (verdict_dir / "genuineness_validation.json").unlink()
+        gate = _gate(verdict_dir, config_path)
+        reported = assemble_reported_outcome(_pattern(12), gate)
+        got = attributed_standing(attributed, reported, gate)
+        assert (got.gate.standing, got.base.standing, got.standing) == (gate_side, _E, _E)
+        assert got.gate.demoted_by == ((_VALIDATION,) if gate_side is _E else ())
+        assert got.demoted_by == (_VALIDATION,)
+
+    @pytest.mark.parametrize(
+        ("record", "attributed", "gate_side", "base_side", "joined", "named"),
+        [
+            # The gate demotes the attributed number; the base stands.
+            pytest.param(
+                {"demoted": {10: ("archive_key",)}}, 10, _E, _C, _E, ("archive_key",), id="r1-gate"
+            ),
+            pytest.param({"demoted": {9: ("em_key",)}}, 9, _E, _C, _E, ("em_key",), id="r2-gate"),
+            pytest.param({"demoted": {7: (_PERIOD,)}}, 7, _E, _C, _E, (_PERIOD,), id="r3-gate"),
+            # Both demoted, by different controls: every one named, the base's first.
+            pytest.param(
+                {"demoted": {12: (_XOR,), 7: (_PERIOD,)}},
+                7,
+                _E,
+                _E,
+                _E,
+                (_XOR, _PERIOD),
+                id="r3-both",
+            ),
+            pytest.param(
+                {"demoted": {12: (_XOR, _VALIDATION), 9: (_VALIDATION, "em_key")}},
+                9,
+                _E,
+                _E,
+                _E,
+                (_XOR, _VALIDATION, "em_key"),
+                id="r2-shared-key-once",
+            ),
+            # The gate gives the attributed number no reading (its not-yet-implementable table, as
+            # until 2026-12-06): undetermined, unless the base is demoted.
+            pytest.param({"unheld": True}, 10, _U, _C, _U, (), id="r1-unread"),
+            pytest.param(
+                {"unheld": True, "demoted": {12: (_XOR,)}}, 9, _U, _E, _E, (_XOR,), id="r2-unread"
+            ),
+        ],
+    )
+    def test_the_rule_on_typed_records(
+        self,
+        record: dict[str, Any],
+        attributed: int,
+        gate_side: LockInStanding,
+        base_side: LockInStanding,
+        joined: LockInStanding,
+        named: tuple[str, ...],
+    ) -> None:
+        demoted: dict[int, tuple[str, ...]] = record.get("demoted", {})
+        unreachable = {o: [f"{key} failed" for key in keys] for o, keys in demoted.items()}
+        if record.get("unheld"):
+            unreachable = _NOT_YET_IMPLEMENTABLE | unreachable
+        gate = _record(demoted=demoted, unreachable=unreachable)
+        reported = assemble_reported_outcome(_pattern(12), gate)
+        assert reported.standing is base_side
+        got = attributed_standing(attributed, reported, gate)
+        assert (got.gate.standing, got.base.standing, got.standing) == (
+            gate_side,
+            base_side,
+            joined,
+        )
+        assert got.demoted_by == named
+        assert got.gate.demoted_by == tuple(demoted.get(attributed, ()))
+        assert got.gate.unreachable_reasons == tuple(unreachable.get(attributed, ()))
+
+    def test_the_base_outcome_1_reads_as_12_does(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Rules 1 to 3 apply to a base Outcome 1, 4, 6 or 12 alike: the base read is the base's
+        own number. Outcome 1 is demoted by §6.8.5's row, which names neither 12 nor 9."""
+        (verdict_dir / "phase4_enrichment_control.json").unlink()
+        gate = _gate(verdict_dir, config_path)
+        got = attributed_standing(9, assemble_reported_outcome(_pattern(1), gate), gate)
+        assert got.base.outcome == 1
+        assert got.demoted_by == (PHASE4_ENRICHMENT_CONTROL_ID + ".type_i",)
+        assert got.standing is _E
+        twelve = attributed_standing(9, assemble_reported_outcome(_pattern(12), gate), gate)
+        assert twelve.standing is _C
+
+    @pytest.mark.parametrize("attributed", [12, 8, 1])
+    def test_a_number_rules_1_to_3_do_not_attribute_is_refused(self, attributed: int) -> None:
+        """Rule 4 retains the base outcome, whose standing is its own; only 10, 9 and 7 are read
+        here. Mirror: ``test_the_rule_on_typed_records``."""
+        gate = _record()
+        with pytest.raises(ValueError):
+            attributed_standing(attributed, assemble_reported_outcome(_pattern(12), gate), gate)
+
+    def test_a_result_naming_no_outcome_is_refused(self) -> None:
+        gate = _record()
+        reported = assemble_reported_outcome(_inputs(phase5=Phase5Resolution.NO_VERDICT), gate)
+        assert reported.outcome is None
+        with pytest.raises(ValueError):
+            attributed_standing(9, reported, gate)
+
+    def test_a_record_refusing_lock_in_is_refused(self) -> None:
+        reported = assemble_reported_outcome(_pattern(12), _record())
+        with pytest.raises(ValueError):
+            attributed_standing(9, reported, _record(permitted=False))

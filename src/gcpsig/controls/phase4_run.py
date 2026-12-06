@@ -76,6 +76,14 @@ real run waits: the main-set clone's run takes no verdict, since the protocol bu
 pushes it through the scan before §11's check 2 reads the archive (amendment 2026-11-29, eighth
 entry), and neither does a dry run.
 
+The real run's verdict names the Phase-1 verdict its fit was released on, as Phases 3 and 5 name
+theirs: :func:`write_run_verdict` writes the fit's record of it beside the envelope's fields, as
+``phase1_verdict`` (its path, sha256, commit and span), and :func:`read_phase4_verdict` refuses a
+real verdict without one, or naming another commit than its own. The main-set outcome composer then
+holds it to the Phase-1 verdict it is given, by sha256, as it holds Phases 3 and 5 (2026-12-06,
+``s1-phase4-run-driver``). The field is the real run's alone: the dry run's verdict, the clone's,
+the one-process runner's and §6.8.5's control's are written as before.
+
 The archive's cleaning
 ----------------------
 A real run's :func:`fit_run` reads its archive as Phase 1 reads the archive it reproduces on: Phase
@@ -1238,14 +1246,63 @@ def write_run_verdict(
 ) -> VerdictPayload:
     """Write the run's verdict once, naming ``git_commit``: never over an existing one.
 
+    A real run's verdict names the Phase-1 verdict its fit was released on, beside the envelope's
+    fields: ``phase1_verdict``, the fit record's ``phase1_verdict_seen`` as the hold returned it
+    (:func:`gcpsig.acquisition.phase1_run.require_reproduced`: the verdict's path, sha256, commit
+    and span), the form in which Phases 3 and 5 record theirs. Any other run's verdict is written
+    as before, naming none: the hold releases only a real run.
+
     Raises
     ------
     FileExistsError
         If the verdict exists.
+    FileNotFoundError
+        If the run is not fitted.
+    ValueError
+        If a real fit's record names no Phase-1 verdict by a sha256, or one at another commit than
+        ``git_commit``: :func:`read_phase4_verdict` would refuse the verdict after the one write
+        it gets.
     """
+    fit_doc = read_fit_record(out_dir)
+    plan = plan_from_record(fit_doc)
+    extra: dict[str, Any] | None = None
+    if plan.kind == "real":
+        seen = fit_doc.get("phase1_verdict_seen")
+        problems = _released_on_failures(seen, git_commit=git_commit)
+        if problems:
+            raise ValueError(f"{out_dir}'s fit: " + "; ".join(problems))
+        assert isinstance(seen, dict)  # _released_on_failures refuses anything else
+        extra = {"phase1_verdict": dict(seen)}
     return write_phase4_anomaly_scan_verdict(
-        result, out_dir / VERDICT_FILE, allow_overwrite=False, notes=notes, git_commit=git_commit
+        result,
+        out_dir / VERDICT_FILE,
+        allow_overwrite=False,
+        notes=notes,
+        git_commit=git_commit,
+        extra=extra,
     )
+
+
+def _released_on_failures(seen: object, *, git_commit: object) -> list[str]:
+    """Why ``seen`` is not the Phase-1 verdict a real run at ``git_commit`` was released on.
+
+    Its sha256 names the verdict's bytes, which the main-set composer holds to the Phase-1 verdict
+    it is given, and its commit is the run's: the hold releases a run only on a verdict written at
+    the run's own commit (:func:`gcpsig.acquisition.phase1_run.require_reproduced`), and a fit and
+    the composition run at one commit (:func:`compose_run`).
+    """
+    if not isinstance(seen, dict):
+        return [f"no Phase-1 verdict it was released on is named: {seen!r:.80}"]
+    failures = []
+    sha = seen.get("sha256")
+    if not isinstance(sha, str) or _SHA256_HEX.fullmatch(sha) is None:
+        failures.append(f"the Phase-1 verdict it was released on has no sha256: {sha!r}")
+    if seen.get("git_commit") != git_commit:
+        failures.append(
+            f"it was released on a Phase-1 verdict at {seen.get('git_commit')!r}, not at its own "
+            f"commit {git_commit!r}"
+        )
+    return failures
 
 
 def run_status(out_dir: Path) -> dict[str, Any]:
@@ -1377,6 +1434,10 @@ def phase4_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
 
     Each check reads one thing the verdict records, and an empty list is a pass:
 
+    - it names the **Phase-1 verdict** its fit was released on (``phase1_verdict``, written by
+      :func:`write_run_verdict` since 2026-12-06), by a sha256, at the verdict's own commit; the
+      main-set composer holds that sha256 to the Phase-1 verdict it is given. A verdict written
+      before has none and is refused;
     - it is the Phase-4 run's verdict, at a known commit, and **real**: both copies of
       ``synthetic_stand_in`` say ``False`` (a dry run is the lock-in gate's to audit), and the echo's
       ``pseudorandom_clone`` says ``False`` (the main-set clone's scan is recorded under its own
@@ -1405,6 +1466,12 @@ def phase4_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
     if not isinstance(echo, dict):
         return ["the result has no config_echo"]
     failures.extend(_commit_failures(envelope))
+    if not _commit_failures(envelope):
+        failures.extend(
+            _released_on_failures(envelope.get("phase1_verdict"), git_commit=envelope["git_commit"])
+        )
+    elif not isinstance(envelope.get("phase1_verdict"), dict):
+        failures.append("the verdict names no Phase-1 verdict it was released on")
     if result.get("synthetic_stand_in") is not False or echo.get("synthetic_stand_in") is not False:
         failures.append(
             "the verdict is not a real run: synthetic_stand_in reads "

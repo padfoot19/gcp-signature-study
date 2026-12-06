@@ -37,8 +37,10 @@ conditions how every other result is read. But the *named* Outcome 10 ("the
 signal is archive-handling") is a §7.7 rule-1 **conjunction** — §6.9.4 consistent
 AND §6.9.1 ∧ §6.9.2 ∧ §6.9.3 all not-supported — so §6.9.4 is the trigger
 coordinate, not sufficient. This module emits the verdict-as-input; it does not
-select Outcome 10 (that is the §7.7 chunk, and §6.9.1/2/3 are unbuilt). Outcome
-10 stays in the aggregator's ``_NOT_YET_IMPLEMENTABLE_OUTCOMES`` with a refined reason.
+select Outcome 10 (that is §7.7's rule 1, :func:`gcpsig.alternatives.attribution.attribute`). Outcome
+10 stayed in the aggregator's ``_NOT_YET_IMPLEMENTABLE_OUTCOMES`` with a refined reason until
+2026-12-06, when §9.4's battery verdict reached the lock-in gate and 10 left the table: no row of
+§10 names it.
 
 This is a §6.9 **battery** test, not a §6.8 **lock-in control**: it populates a
 confound outcome rather than gating signal outcomes, so it lives under

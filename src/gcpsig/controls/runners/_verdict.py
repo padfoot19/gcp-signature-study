@@ -155,8 +155,9 @@ class VerdictPayload:
     """In-memory representation of one verdict JSON document.
 
     The on-disk JSON is ``{schema_version, control_id, timestamp,
-    git_commit, notes, result}`` where ``result`` is the runner's
-    structured result expanded via :func:`dataclasses.asdict`. This
+    git_commit, notes, result, import_manifest}`` where ``result`` is the runner's
+    structured result expanded via :func:`dataclasses.asdict`, beside any field of
+    :attr:`extra`, written at the top level under its own name. This
     dataclass mirrors that envelope so tests can round-trip without
     re-parsing JSON.
     """
@@ -172,6 +173,18 @@ class VerdictPayload:
     #: registration commit R through it (amendment 2026-11-13, third entry). Not a required field: a
     #: verdict without one is refused by that tie, not by the reader.
     import_manifest: dict[str, Any] = field(default_factory=dict)
+    #: Fields a writer records beside the envelope's, each written at the top level under its own
+    #: name (not under ``extra``), and none of them an envelope field. Empty for every verdict but
+    #: the real Phase-4 run's, which names the Phase-1 verdict it was released on
+    #: (``phase1_verdict``, :func:`gcpsig.controls.phase4_run.write_run_verdict`, 2026-12-06), as
+    #: Phases 3 and 5 name theirs: a verdict with none is written byte for byte as before.
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+#: The envelope's own top-level names, which :attr:`VerdictPayload.extra` may not reuse.
+ENVELOPE_FIELDS: Final[frozenset[str]] = frozenset(
+    {*REQUIRED_VERDICT_FIELDS, "import_manifest", "extra"}
+)
 
 
 def write_verdict(
@@ -185,6 +198,7 @@ def write_verdict(
     timestamp: datetime | None = None,
     repo_root: Path | None = None,
     manifest: dict[str, Any] | None = None,
+    extra: Mapping[str, Any] | None = None,
 ) -> VerdictPayload:
     """Write ``result`` as a verdict JSON file at ``path``.
 
@@ -226,6 +240,9 @@ def write_verdict(
         Optional override for the import manifest. If ``None``, :func:`import_manifest` is read
         in this process, at the moment of writing. Tests inject a fixed value through this
         parameter.
+    extra
+        Optional fields recorded beside the envelope's, each at the top level under its own name
+        (:attr:`VerdictPayload.extra`). Only the real Phase-4 run's writer passes one.
 
     Returns
     -------
@@ -237,6 +254,9 @@ def write_verdict(
     ------
     TypeError
         If ``result`` is not a dataclass instance.
+    ValueError
+        If a name of ``extra`` is not a string or is one of the envelope's own
+        (:data:`ENVELOPE_FIELDS`), which it would overwrite.
     FileExistsError
         If ``path`` exists and ``allow_overwrite`` is ``False``.
     FileNotFoundError
@@ -244,6 +264,10 @@ def write_verdict(
     """
     if not is_dataclass(result) or isinstance(result, type):
         raise TypeError(f"result must be a dataclass instance; got {type(result).__name__}")
+    beside = dict(extra or {})
+    clashing = sorted(repr(k) for k in beside if not isinstance(k, str) or k in ENVELOPE_FIELDS)
+    if clashing:
+        raise ValueError(f"extra fields {', '.join(clashing)} would replace the envelope's own")
     path = Path(path)
     if not path.parent.exists():
         raise FileNotFoundError(f"verdict file's parent directory does not exist: {path.parent}")
@@ -272,8 +296,11 @@ def write_verdict(
         notes=str(notes),
         result=asdict(result),
         import_manifest=import_manifest() if manifest is None else manifest,
+        extra=beside,
     )
-    sanitised = _json_sanitise(asdict(payload))
+    document = asdict(payload)
+    document.update(document.pop("extra"))
+    sanitised = _json_sanitise(document)
     # Atomic: a writer killed mid-write left a truncated file, which the lock-in gate refuses as
     # unreadable and ``allow_overwrite=False`` then kept the re-run from replacing (review, chunk 4,
     # S7). The temporary name matches no ``*.json`` glob, so a stale one is never read as a verdict.

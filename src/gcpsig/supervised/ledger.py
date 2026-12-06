@@ -70,8 +70,10 @@ not supply is :attr:`EntryState.NOT_RUN`: neither is dropped.
 **The count says when it is incomplete** (:attr:`MultipleComparisonLedger.unread_sources`). A caller
 that gives no record of the gate's battery-test demotions leaves them unread
 (:data:`UNREAD_BATTERY_DEMOTIONS`), and an outcome the join gives no standing leaves its own entry
-unknown (:data:`UNREAD_UNDETERMINED_STANDING`). While any source is unread, the total is a lower
-bound and :attr:`~MultipleComparisonLedger.count_is_complete` is ``False``.
+unknown (:data:`UNREAD_UNDETERMINED_STANDING`). The second fired for a triggered gate's Outcome 7
+until 2026-12-06, when the lock-in gate stopped holding 7, 9 and 10 not yet implementable; the gate
+holds none so since, and it fires only on a record that does. While any source is unread, the total
+is a lower bound and :attr:`~MultipleComparisonLedger.count_is_complete` is ``False``.
 
 It gates nothing
 ----------------

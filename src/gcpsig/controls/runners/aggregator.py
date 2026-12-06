@@ -113,10 +113,11 @@ outcome WARNING entries the operator must reckon with.
 Outcome reachability follows the named-outcome table in
 ``docs/pre_registration.md`` §7.4, all thirteen outcomes.
 Outcomes whose analysis infrastructure is not yet built are flagged as
-**not yet implementable** rather than failing the audit: outcomes
-7 / 9 / 10 are unreachable today (7 needs §6.9.1 and §7.7 rule 3, and the §6.8.6 gate-validation's
-verdict; 9 / 10 need the rest of the §6.9 alternative-mechanism battery and §7.7's
-attribution rule). Phase 4 became library-complete in chunks 5b and 6
+**not yet implementable** rather than failing the audit (:data:`_NOT_YET_IMPLEMENTABLE_OUTCOMES`);
+none is since 2026-12-06. Outcomes 7 / 9 / 10 were the last: they left the table when §9.4's
+battery lock-in verdict and §6.9.9's validation reached this gate, and are read through §10's map
+like any other (7 demoted by §6.8.6's gate-validation rows, 9 and 10 by no row; a demoted battery
+test changes §7.7's signature, not the outcome's reachability). Phase 4 became library-complete in chunks 5b and 6
 (2026-05-15 / 2026-05-16) and Phase 5 on 2026-06-14, at which point
 outcomes 1 / 6 / 8 — which depend on a Phase-5 verdict — left the
 unreachable set. Their Phase-5 null-side calibration has run through §6.8.1/§6.8.2's Phase-5
@@ -810,6 +811,26 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
 #: and the post-hoc diagnostics infrastructure land, the corresponding
 #: entries are removed and these outcomes become evaluable through the
 #: normal gate logic.
+#:
+#: **Empty since 2026-12-06**, kept and pinned by a test as :data:`_OUTCOMES_OWED_PHASE5_CONTROL`
+#: is, so the closed debt is documented. 7, 9 and 10 were the last: their reasons said no battery
+#: verdict reached this gate, and since the K-step wiring §9.4's battery lock-in verdict demotes
+#: §6.9.1-§6.9.4 here and §6.9.9's validation demotes §6.9.9 (:func:`_battery_test_demotions`), so
+#: they are evaluated through §10's map (:data:`_OUTCOMES_DEPENDING_ON`) like any other outcome.
+#: §10's rows name 7 (§6.8.6's gate-validation, both arms) and name neither 9 nor 10. A demoted or
+#: underpowered battery test does not make them unreachable: §10 demotes the test, not the outcome,
+#: and the test's absence changes the §7.7 signature (rule 4 leaves it out, and a signature that
+#: needs it consistent cannot be asserted). The owner's decision of 2026-12-06 (fork B,
+#: ``docs/preregistration_design_notes.md``, second entry) reads an attributed outcome's standing as
+#: this gate's for its number joined with its base outcome's demotions
+#: (:func:`gcpsig.supervised.outcome.attributed_standing`). The reasons they carried until then:
+#:
+#: - 7: no §6.9.1 verdict reached this gate (its archive run and §9.4's power calibration owed);
+#:   §6.8.6's validation demoted it when either arm failed or was missing.
+#: - 9: no §6.9.2 or §6.9.3 verdict reached this gate (their archive runs, §9.4's power calibration
+#:   and the locked event-category coding owed).
+#: - 10: §6.9.4 emitted a verdict, but Outcome 10 is §7.7 rule 1's conjunction with §6.9.1-§6.9.3
+#:   all not supported, and none of those reached this gate.
 _NOT_YET_IMPLEMENTABLE_OUTCOMES: Final[dict[int, list[str]]] = {
     # 2026-06-14: Phase 5 (network correlation) became library-complete, so
     # outcomes 1, 6 and 8 — which depend on a Phase-5 verdict — left this set
@@ -827,27 +848,7 @@ _NOT_YET_IMPLEMENTABLE_OUTCOMES: Final[dict[int, list[str]]] = {
     # 2026-11-20 battery build), so the reasons below say what is owed now: no battery verdict
     # reaches this gate, since the battery's archive runs and §9.4's power calibration
     # (s1-battery-power-calibration) are not built. Until then they read "not yet implemented".
-    7: [
-        "needs §6.9.1 (device-family) consistent + §7.7 rule 3: the test and the rule are built "
-        "(gcpsig.alternatives.device_family, gcpsig.alternatives.attribution), but no §6.9.1 "
-        "verdict reaches this gate (its archive run and §9.4's power calibration are owed); the "
-        "§6.8.6 genuineness gate's validation control is built, both arms, and demotes this "
-        "outcome if either fails or is missing (this named a post-hoc Phase-6 window-subset "
-        "diagnostic, which the 2026-07-08 amendment retired)"
-    ],
-    9: [
-        "needs §6.9.2 (population-density) AND §6.9.3 (event-category) both consistent + §7.7 "
-        "rule 2: the tests and the rule are built (gcpsig.alternatives.population_density, "
-        "event_category, attribution), but no §6.9.2 or §6.9.3 verdict reaches this gate (their "
-        "archive runs, §9.4's power calibration and the locked event-category coding are owed)"
-    ],
-    10: [
-        "§6.9.4 (archive-handling) is built and emits a verdict, but the named Outcome 10 is a "
-        "§7.7 rule-1 conjunction — §6.9.4 consistent AND §6.9.1/§6.9.2/§6.9.3 all not-supported "
-        "— and no §6.9.1-§6.9.3 verdict reaches this gate (the tests and §7.7's rules are built; "
-        "their archive runs and §9.4's power calibration are owed); the standalone §6.9.4 "
-        "verdict is reportable as an input but does not by itself select Outcome 10"
-    ],
+    # 2026-12-06: 7, 9 and 10 removed (above): the battery's verdicts reach this gate.
 }
 
 
@@ -906,9 +907,9 @@ _OUTCOMES_READ_THROUGH_PHASE5: Final[frozenset[int]] = frozenset({1, 4, 6, 8})
 #: Outcomes whose preconditions per §7.4 require each calibration
 #: gate. Ordered identically to the named outcomes in
 #: ``docs/pre_registration.md`` §7.4. Outcomes preempted by
-#: :data:`_NOT_YET_IMPLEMENTABLE_OUTCOMES` are deliberately omitted from
-#: the dependency lists below; once those phases land, they slot in
-#: here without restructuring the table.
+#: :data:`_NOT_YET_IMPLEMENTABLE_OUTCOMES` were omitted from
+#: the dependency lists below until they landed. None is since 2026-12-06: of the last three, §10
+#: names 7 (§6.8.6's gate-validation rows, below) and names neither 9 nor 10, so no row lists them.
 _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # §10's map, amendment 2026-09-25 (fourth entry). A demoted outcome is unreachable as a
     # confirmatory outcome. The Phase-3 calibrations (§6.8.1/§6.8.2's Test-A arm, §6.8.3's power
@@ -997,10 +998,10 @@ class LockInVerdict:
         Refusal and blocking entries flip :attr:`lock_in_permitted` to
         ``False``; warnings document demoted §7.4 outcomes (whether from
         pass-through gate failures or from not-yet-implementable phases)
-        without blocking lock-in. The list is never empty today: 7, 9 and 10
-        are not yet implementable, and a reachable Outcome 8 carries §7.7's
-        attribution caveat. (6 waited on generator (iii)'s set-level measurement
-        until the K4 build; a missing (iii) verdict now demotes {1, 4, 6}.)
+        without blocking lock-in. Until 2026-12-06 the list was never empty, since 7, 9
+        and 10 were held not yet implementable; they are read through §10's map since. (6
+        waited on generator (iii)'s set-level measurement until the K4 build; a missing (iii)
+        verdict now demotes {1, 4, 6}.)
     verdict_files_read
         Absolute paths of every JSON file the aggregator consulted,
         sorted lexicographically for determinism.
@@ -1053,10 +1054,11 @@ class LockInVerdict:
     #: it. §10 reports such an outcome "as exploratory, naming the failed control"; the control was
     #: named only in prose, so a consumer had to parse text (review finding S6, 2026-09-25). The
     #: §7.4 assembly reads it through ``gcpsig.supervised.outcome.assemble_reported_outcome``
-    #: (``s1-lock-in-exploratory-join``, 2026-11-28). A not-yet-evaluable outcome (7, 9, 10) has an
-    #: entry when a failing row names it, as §6.8.6's validation row names 7; until 2026-11-28 the
-    #: reachability loop skipped them before reading the gates, so 7 never had one.
-    #: :attr:`unreachable_outcomes` holds every unreachable outcome.
+    #: (``s1-lock-in-exploratory-join``, 2026-11-28). A not-yet-evaluable outcome has an entry when
+    #: a failing row names it; until 2026-11-28 the reachability loop skipped them before reading
+    #: the gates, so 7, then one, never had one. None is not yet evaluable since 2026-12-06, so every
+    #: unreachable outcome has an entry here. :attr:`unreachable_outcomes` holds every unreachable
+    #: outcome.
     demoted_by: dict[int, tuple[str, ...]] = field(default_factory=dict)
     #: ``True`` iff ``configs/registered.yaml`` holds exactly what each value's producer gives and
     #: is tied to R and to the lock record's R; ``None`` before K, when no lock record is given and
@@ -2491,10 +2493,10 @@ def _evaluate_outcome_reachability(
 ) -> tuple[dict[int, bool], dict[int, list[str]], dict[int, tuple[str, ...]]]:
     """Compute the §7.4 outcome reachability map.
 
-    Outcomes in :data:`_NOT_YET_IMPLEMENTABLE_OUTCOMES` are marked unreachable with their
-    reason, and every outcome, those included, is read against every pass-through gate in
-    :data:`_OUTCOMES_DEPENDING_ON` (§10's map): a failing row that names one adds its reason and
-    its key to :attr:`LockInVerdict.demoted_by`.
+    Outcomes in :data:`_NOT_YET_IMPLEMENTABLE_OUTCOMES` (none since 2026-12-06) are marked
+    unreachable with their reason, and every outcome, those included, is read against every
+    pass-through gate in :data:`_OUTCOMES_DEPENDING_ON` (§10's map): a failing row that names one
+    adds its reason and its key to :attr:`LockInVerdict.demoted_by`.
     """
     failing_gates = _collect_pass_through_failures(verdicts)
 

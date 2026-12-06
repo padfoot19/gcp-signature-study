@@ -40,8 +40,10 @@ Steps
   real run, still holding the clean record its fit read, by sha256); the
   §6.6 test, its three sensitivity arms, Outcome 5's Q and the seasonal amplitude are run on the
   chunks' field, and the verdict is written once. A real run's ``compose`` takes the clone's run
-  directory (``--clone-run``) and refuses before reading a score unless its verdict admits it. A
-  clone run's verdict also carries its Q against 18.42 and (c)'s diurnality. A real or a clone
+  directory (``--clone-run``) and refuses before reading a score unless its verdict admits it; its
+  verdict names the Phase-1 verdict its fit was released on (``phase1_verdict``, 2026-12-06), and a
+  fit record naming none is refused before the write. A clone run's verdict also carries its Q
+  against 18.42 and (c)'s diurnality. A real or a clone
   verdict is then read back as its reader reads it
   (:func:`gcpsig.controls.phase4_run.read_phase4_verdict`, :func:`~gcpsig.controls.phase4_run.
   read_clone_verdict`), and a verdict that does not read exits 1.

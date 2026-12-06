@@ -107,11 +107,15 @@ It reads the gate structurally (:class:`LockInDemotions`), never by importing
 ``gcpsig.controls.runners.aggregator``: the aggregator imports ``gcpsig.controls.anchor``, and
 this module is outside the calibration code §7.8-D3 quarantines the anchor to.
 
-One cell it refuses rather than reads. The gate holds Outcomes 7, 9 and 10 unreachable while no
-battery verdict reaches it, and this assembly names 7 when the §6.8.6 gate triggers. Where a failed
-control also demotes 7 (§6.8.6's validation row, read since 2026-11-28) it is
-:attr:`LockInStanding.EXPLORATORY`, naming it; where none does, §10 gives no reading, so 7 is
-:attr:`LockInStanding.UNDETERMINED`, with :data:`UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION`. A
+One cell it refuses rather than reads: an outcome the gate holds unreachable and names no control
+for. §10 gives no reading for that, so it is :attr:`LockInStanding.UNDETERMINED`, with
+:data:`UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION`. Until 2026-12-06 the gate held Outcomes 7, 9 and
+10 so, as not yet implementable, and this assembly names 7 when the §6.8.6 gate triggers; since then
+the gate states their standing through §10's map like any other's (7 demoted by §6.8.6's validation
+rows, 9 and 10 by no row), so a triggered gate's 7 is confirmatory or exploratory, and the cell is
+read only on a record whose not-yet-implementable table is not empty. An outcome §7.7's rules 1 to 3
+attribute takes the gate's standing for its own number joined with its base outcome's demotions
+(:func:`attributed_standing`; the owner's decision of 2026-12-06, fork B). A
 result naming no outcome (§7.5, or a refusal above) is :attr:`LockInStanding.NO_NAMED_OUTCOME`:
 §10's map is over named outcomes, and the result keeps its routing. A §7.5 result carries the
 standing of each named outcome it bears on (:class:`Section75Reading`): Outcomes 8 and 13 when its
@@ -131,6 +135,8 @@ References
 - ``docs/phase6_diagnostics.md`` 2026-11-06 (what the routing does to a true null).
 - ``docs/pre_registration.md`` §10 (the first bullet and its table: which failing control demotes
   which outcomes, and how a demoted outcome is reported), as amended 2026-09-25 (fourth entry).
+- ``docs/preregistration_design_notes.md`` 2026-12-06 (second entry, fork B: an attributed
+  outcome's standing).
 """
 
 from __future__ import annotations
@@ -981,6 +987,8 @@ class LockInStanding(str, Enum):
     #: The gate holds it unreachable and names no control that demoted it: not yet implementable at
     #: the gate. §10 gives no reading for that, so none is given here
     #: (:data:`UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION`). A finding for the owner, not a routing.
+    #: The gate's not-yet-implementable table is empty since 2026-12-06, when 7, 9 and 10 left it,
+    #: so the gate writes no such outcome; the reading stays for a record that holds one.
     UNDETERMINED = "undetermined"
     #: The assembly named no outcome: a §7.5 routing or a refusal. §10's map is over named outcomes
     #: and is not read.
@@ -1206,13 +1214,13 @@ def assemble_reported_outcome(inputs: OutcomeInputs, lock_in: LockInDemotions) -
     a Phase-3 calibration's demotes the outcomes that depend on it, and "an outcome whose other
     conditions the data meet is reported as exploratory, naming the failed control, not in a
     modified confirmatory form". The outcome is :func:`assemble_base_outcome`'s, unchanged; the
-    join reads the gate's record for it:
+    join reads the gate's record for its number (:func:`gate_standing`):
 
     - held reachable: :attr:`LockInStanding.CONFIRMATORY`;
     - held unreachable, with the controls that demoted it: :attr:`LockInStanding.EXPLORATORY`,
       naming them;
-    - held unreachable with no control named, as the gate holds the outcomes it cannot yet
-      evaluate: :attr:`LockInStanding.UNDETERMINED`, which §10 does not read;
+    - held unreachable with no control named, as the gate holds an outcome it cannot yet evaluate
+      (none since 2026-12-06): :attr:`LockInStanding.UNDETERMINED`, which §10 does not read;
     - no named outcome (§7.5, or a refusal): :attr:`LockInStanding.NO_NAMED_OUTCOME`, with the
       standing of each named outcome a §7.5 result bears on
       (:attr:`ReportedOutcome.section_7_5_readings`): Outcomes 8 and 13 where the pattern
@@ -1269,25 +1277,164 @@ def assemble_reported_outcome(inputs: OutcomeInputs, lock_in: LockInDemotions) -
             failed_controls=failed,
             section_7_5_readings=readings,
         )
-    number = int(base.outcome)
-    if number in lock_in.reachable_outcomes:
-        return ReportedOutcome(
-            base=base, standing=LockInStanding.CONFIRMATORY, failed_controls=failed
-        )
-    reasons = tuple(lock_in.unreachable_outcomes[number])
-    demoting = tuple(lock_in.demoted_by.get(number, ()))
-    if demoting:
-        return ReportedOutcome(
-            base=base,
-            standing=LockInStanding.EXPLORATORY,
-            demoted_by=demoting,
-            unreachable_reasons=reasons,
-            failed_controls=failed,
-        )
+    gate = gate_standing(int(base.outcome), lock_in)
     return ReportedOutcome(
         base=base,
-        standing=LockInStanding.UNDETERMINED,
-        unreachable_reasons=reasons,
-        undetermined=UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION,
+        standing=gate.standing,
+        demoted_by=gate.demoted_by,
+        unreachable_reasons=gate.unreachable_reasons,
+        undetermined=(
+            UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION
+            if gate.standing is LockInStanding.UNDETERMINED
+            else None
+        ),
         failed_controls=failed,
     )
+
+
+@dataclass(frozen=True)
+class GateStanding:
+    """The lock-in gate's standing for one §7.4 outcome number, as its record states it (§10).
+
+    Read for a number, whatever the assembly named: held reachable,
+    :attr:`LockInStanding.CONFIRMATORY`; held unreachable with the controls that demoted it,
+    :attr:`LockInStanding.EXPLORATORY`, naming them; held unreachable with no control named,
+    :attr:`LockInStanding.UNDETERMINED`, which §10 does not read.
+    """
+
+    outcome: int
+    standing: LockInStanding
+    #: The gate keys of the controls that demoted it, in the gate's order; empty where none did.
+    demoted_by: tuple[str, ...] = ()
+    #: The gate's reasons where it holds the number unreachable; empty where it is reachable.
+    unreachable_reasons: tuple[str, ...] = ()
+
+
+def gate_standing(outcome: int, lock_in: LockInDemotions) -> GateStanding:
+    """Return the lock-in gate's standing for the outcome numbered ``outcome``.
+
+    The reading :func:`assemble_reported_outcome` gives a named outcome, and §7.7's attributed
+    outcomes take for their own number (:func:`attributed_standing`). The record is read as it is:
+    whether it is one the gate writes is :func:`assemble_reported_outcome`'s check.
+
+    Raises
+    ------
+    KeyError
+        If the record places ``outcome`` in neither of its two maps.
+    """
+    number = int(outcome)
+    if number in lock_in.reachable_outcomes:
+        return GateStanding(outcome=number, standing=LockInStanding.CONFIRMATORY)
+    reasons = tuple(lock_in.unreachable_outcomes[number])
+    demoting = tuple(lock_in.demoted_by.get(number, ()))
+    return GateStanding(
+        outcome=number,
+        standing=LockInStanding.EXPLORATORY if demoting else LockInStanding.UNDETERMINED,
+        demoted_by=demoting,
+        unreachable_reasons=reasons,
+    )
+
+
+#: The outcomes §7.7's rules 1 to 3 attribute a base outcome to: 10 (archive handling), 9
+#: (sociological-EM) and 7 (instrumental). Rule 4 retains the base outcome, and rule 5 names none.
+ATTRIBUTED_OUTCOMES: Final[frozenset[int]] = frozenset({7, 9, 10})
+
+#: How an attributed outcome's standing is read: the owner's decision of 2026-12-06 (fork B).
+ATTRIBUTED_STANDING_RULE: Final[str] = (
+    "§7.7's rules 1 to 3 turn a base outcome into Outcome 10, 9 or 7, and no clause says how §10's "
+    "demotions apply to the attributed number. By the owner's decision of 2026-12-06 "
+    "(docs/preregistration_design_notes.md, 2026-12-06 second entry, fork B), it takes the lock-in "
+    "gate's standing for its own number joined with every demotion of the base outcome it was "
+    "attributed from, so it is never more confirmatory than either."
+)
+
+
+@dataclass(frozen=True)
+class AttributedStanding:
+    """An outcome §7.7's rules 1 to 3 attribute, with its standing at lock-in.
+
+    Both components and their join (:data:`ATTRIBUTED_STANDING_RULE`): the gate's standing for the
+    attributed number, the base outcome's as the join read it, and the join. The join is
+    :attr:`LockInStanding.EXPLORATORY` where either is demoted, naming every control that demoted
+    either, base first; otherwise :attr:`LockInStanding.UNDETERMINED` where either is; otherwise
+    :attr:`LockInStanding.CONFIRMATORY`.
+    """
+
+    #: The lock-in gate's standing for the attributed number (10, 9 or 7).
+    gate: GateStanding
+    #: The base outcome's standing, as :func:`assemble_reported_outcome` read it.
+    base: GateStanding
+    #: The join of the two.
+    standing: LockInStanding
+    #: Every control that demoted either, base first, each once: set exactly when ``standing`` is
+    #: ``EXPLORATORY``, what §10's "naming the failed control" names.
+    demoted_by: tuple[str, ...] = ()
+
+    @property
+    def outcome(self) -> int:
+        """The attributed outcome's number."""
+        return self.gate.outcome
+
+
+def attributed_standing(
+    attributed: int, reported: ReportedOutcome, lock_in: LockInDemotions
+) -> AttributedStanding:
+    """Return the standing at lock-in of the outcome §7.7's rules 1 to 3 attribute ``reported`` to.
+
+    Implements the owner's decision of 2026-12-06 (fork B, :data:`ATTRIBUTED_STANDING_RULE`): the
+    attributed outcome takes the lock-in gate's standing for its own number
+    (:func:`gate_standing`), joined with every demotion of the base outcome it was attributed
+    from (``reported.demoted_by``), so it is never more confirmatory than either. A demotion on
+    either side makes it exploratory, naming both sides' controls; a side the gate gives no reading
+    leaves it undetermined; otherwise it is confirmatory.
+
+    Parameters
+    ----------
+    attributed
+        The outcome the rules attributed: 10, 9 or 7 (:data:`ATTRIBUTED_OUTCOMES`).
+    reported
+        The base outcome read against the gate (:func:`assemble_reported_outcome`).
+    lock_in
+        The same record of the gate's demotions.
+
+    Returns
+    -------
+    AttributedStanding
+
+    Raises
+    ------
+    TypeError, ValueError
+        As :func:`assemble_reported_outcome`, for a record the gate does not write or that refuses
+        lock-in; ``ValueError`` too if ``attributed`` is not one of 7, 9 and 10, or ``reported``
+        names no outcome or one the battery does not modify.
+
+    References
+    ----------
+    - ``docs/preregistration_design_notes.md`` 2026-12-06 (second entry, fork B).
+    - ``docs/pre_registration.md`` §7.7 (rules 1 to 3), §10 (the first bullet and its table).
+    """
+    _failed_controls(lock_in)
+    if attributed not in ATTRIBUTED_OUTCOMES:
+        raise ValueError(
+            f"§7.7's rules 1 to 3 attribute Outcome 10, 9 or 7, not {attributed!r}: rule 4 retains "
+            "the base outcome, whose standing is its own"
+        )
+    if reported.outcome is None or not reported.base.battery_overlay_applies:
+        raise ValueError(
+            f"the battery attributes only a base Outcome 1, 4, 6, 8 or 12, not {reported.outcome!r}"
+        )
+    gate = gate_standing(attributed, lock_in)
+    base = GateStanding(
+        outcome=int(reported.outcome),
+        standing=reported.standing,
+        demoted_by=reported.demoted_by,
+        unreachable_reasons=reported.unreachable_reasons,
+    )
+    demoted_by = tuple(dict.fromkeys((*base.demoted_by, *gate.demoted_by)))
+    if demoted_by:
+        standing = LockInStanding.EXPLORATORY
+    elif LockInStanding.UNDETERMINED in (gate.standing, base.standing):
+        standing = LockInStanding.UNDETERMINED
+    else:
+        standing = LockInStanding.CONFIRMATORY
+    return AttributedStanding(gate=gate, base=base, standing=standing, demoted_by=demoted_by)

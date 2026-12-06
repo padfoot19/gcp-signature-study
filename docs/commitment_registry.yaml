@@ -7998,14 +7998,38 @@ commitments:
     - gcpsig.supervised.main_set_outcome.battery_tie_failures
     - gcpsig.supervised.main_set_outcome.compose_outcome_report
     - gcpsig.supervised.main_set_outcome.lock_in_test_failures
+    - gcpsig.supervised.outcome.attributed_standing
+    - gcpsig.supervised.outcome.AttributedStanding
+    - gcpsig.supervised.outcome.gate_standing
+    - gcpsig.supervised.outcome.ATTRIBUTED_STANDING_RULE
     exercised_by:
     - tests/alternatives/test_attribution.py
     - tests/supervised/test_main_set_outcome.py
     - tests/alternatives/test_battery_run_driver.py
+    - tests/supervised/test_outcome_lock_in.py
     wired_into:
     - src/gcpsig/supervised/main_set_outcome.py
     - scripts/study1_outcome.py
     note: >
+      2026-12-06, FORK B BUILT (branch s1-standing-b1, agent 16, item 1; the owner's decision,
+      docs/preregistration_design_notes.md 2026-12-06 second entry). An outcome rules 1 to 3
+      attribute (10, 9 or 7) takes the lock-in gate's standing for its own number joined with every
+      demotion of the base outcome it was attributed from: outcome.attributed_standing reads the
+      number off K's demotions file through outcome.gate_standing (the reading
+      assemble_reported_outcome now gives a named outcome, refactored onto it), and the join is
+      exploratory naming both sides' controls, base first, each once, where either is demoted;
+      undetermined where a side has no reading; otherwise confirmatory. The report's
+      battery_attribution states both components and the join (attributed_standing: gate, base,
+      standing, demoted_by, rule), outcome_standing is the join for rules 1 to 3 and the base's for
+      rule 4, and ATTRIBUTED_STANDING_NOT_READ is gone (OUTCOME_REPORT_SCHEMA_VERSION 5). It needed
+      the gate to state a standing for 7, 9 and 10, which it held not yet implementable: they left
+      aggregator._NOT_YET_IMPLEMENTABLE_OUTCOMES the same commit (s1-lock-in-gate). K's demotions
+      file needed no change: it already carried every outcome in reachable_outcomes or
+      unreachable_outcomes. Oracle: the design note's rule applied by hand to typed records, rules
+      1, 2 and 3 each, through the real gate (all-pass; §6.8.4 failed, the base demoted; §6.8.6's
+      validation missing, both sides of rule 3 demoted) and through compose_outcome_report and the
+      driver's main on K's file (a number the gate demotes while the base stands, both demoted by
+      different controls, a number held with no control named).
       2026-12-06, K'S DEMOTED TESTS READ (branch s1-attributed-standing): the tests rule 4 leaves out
       as demoted at lock-in are now tied to the lock-in gate's own record. The composer reads K's
       demotions file's demoted_tests and refuses one that is not the complement of K's surviving
@@ -8047,8 +8071,8 @@ commitments:
       2026-12-06, BOTH FORKS DECIDED by the owner as recommended (docs/preregistration_design_notes.md
       2026-12-06, second entry): (A) §7.5, applied by rewording battery_run.UNDEFINED_READING and
       correcting the 2026-12-05 note, no code path changed; (B) an attributed outcome's standing is
-      the lock-in gate's for its own number joined with its base outcome's demotions. B is NOT YET
-      BUILT: it touches the lock-in gate and follows the K-step wiring (branch s1-k-wiring).
+      the lock-in gate's for its own number joined with its base outcome's demotions. B was built
+      on branch s1-standing-b1 (the note above).
 
       2026-12-05, STILL UNWIRED, ONE STEP CLOSER: the battery's archive runner for §6.9.1-§6.9.4 is built (scripts/study1_battery_run.py, gcpsig.alternatives.battery_run): it writes each primary test's verdict at α and, under the fallback, α/4 as attribution's Coordinate values, a demoted test with its reason and no verdict, beside battery_eval's own attribution on the carrying reading. What remains is the main-set outcome composer reading that record and applying §7.7's rules at the base outcome's level (per_test_alpha); attribute is still called on the archive only inside battery_eval, against STRONG_CONFIRMATION, which is the calibration's reading, not the base outcome. The note below predates the runner.
 
@@ -13493,6 +13517,23 @@ commitments:
     wired_into:
       - scripts/study1_lock_k.py
     note: >
+      2026-12-06, 7, 9 AND 10 READ THROUGH §10'S MAP (branch s1-standing-b1, agent 16): they left
+      _NOT_YET_IMPLEMENTABLE_OUTCOMES, which is kept empty and pinned, as
+      _OUTCOMES_OWED_PHASE5_CONTROL is. Their reasons said no battery verdict reached the gate; §9.4's
+      battery lock-in verdict and §6.9.9's validation have since the K-step wiring (6545b876,
+      8660a7fc). Checked against §10: its rows name 7 (§6.8.6's gate-validation, both arms, already
+      in _OUTCOMES_DEPENDING_ON) and name neither 9 nor 10; its battery bullets demote a test, not an
+      outcome ("excluded from the §7.7 attribution rules"; "Any §7.7 signature requiring it is
+      modified"), so a demoted test leaves 7, 9 and 10 reachable and changes §7.7's signature
+      through rule 4. §10's auxiliary-dataset bullet ("no outcome requiring it can be asserted") is
+      read post-lock by the battery's record, which demotes the test, and rules 1 to 3 cannot assert
+      a signature whose defining test is demoted. Consequences: on the all-pass directory every
+      outcome is reachable and three warnings fewer are written; a triggered gate's Outcome 7 takes
+      its §6.8.6 standing (confirmatory, or exploratory naming the validation) where it read
+      undetermined; the ledger's UNREAD_UNDETERMINED_STANDING no longer fires for it; and fork B's
+      attributed outcomes read the gate's standing for their numbers (s1-battery-attribution-rules).
+      Tested through aggregate_verdicts (TestAllPass, the §6.8.6 row naming 7, every battery test
+      demoted leaving 7, 9, 10 reachable) and the K stage (the file states their standing).
       2026-12-06, BATTERY-TEST DEMOTIONS: §10 demotes a primary battery test that misses its §9.4
       target, and lock-in proceeds. The gate now reads §6.9.9's validation verdict through its
       auditing reader (s1-battery-mask-family-validation) and puts a failing, missing or unreadable
@@ -14013,6 +14054,8 @@ commitments:
       - gcpsig.supervised.lock_in_demotions.LockInRecord
       - gcpsig.supervised.main_set_outcome.lock_in_test_failures
       - gcpsig.supervised.main_set_outcome.battery_test_demotions_report
+      - gcpsig.supervised.outcome.gate_standing
+      - gcpsig.supervised.outcome.GateStanding
     exercised_by:
       - tests/supervised/test_outcome_lock_in.py
       - tests/supervised/test_main_set_outcome.py
@@ -14023,6 +14066,15 @@ commitments:
       - scripts/study1_outcome.py
       - scripts/study1_lock_k.py
     note: >
+      2026-12-06, OUTCOME 7 TAKES ITS §6.8.6 STANDING (branch s1-standing-b1, agent 16): the gate
+      reads 7, 9 and 10 through §10's map since 7, 9 and 10 left its not-yet-implementable table
+      (s1-lock-in-gate), so a triggered gate's Outcome 7 is confirmatory, or exploratory naming
+      §6.8.6's validation, where it read UNDETERMINED with every gate passing. The UNDETERMINED
+      reading is kept for a record holding an outcome with no control named, which the gate writes
+      for none now; the ledger's UNREAD_UNDETERMINED_STANDING fires only on such a record. The
+      join's per-number reading is gate_standing, which fork B's attributed outcomes read too
+      (s1-battery-attribution-rules). The "with every gate passing 7 stays undetermined" of
+      2026-11-28 below no longer holds.
       2026-12-06, THE COMPOSER READS THE FILE'S BATTERY TESTS (branch s1-attributed-standing). The
       same path carries them: the driver's read_lock_in_demotions record is MainSetInputs.lock_in,
       now typed lock_in_demotions.LockInRecord (the join's four fields and form 2's demoted_tests
@@ -15083,9 +15135,29 @@ commitments:
     exercised_by:
       - tests/controls/test_phase4_run.py
       - tests/controls/test_phase4_run_driver.py
+      - tests/controls/runners/test_verdict.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - scripts/study1_phase4_run.py
     note: >
+      2026-12-06, THE VERDICT NAMES THE PHASE-1 VERDICT IT WAS RELEASED ON (branch s1-standing-b1,
+      agent 16, item 2; agent 14's item 3, option a). write_run_verdict writes the fit record's
+      phase1_verdict_seen (the hold's record: path, sha256, commit, span) beside the envelope's
+      fields as phase1_verdict, the form Phases 3 and 5 record theirs in, and refuses before the one
+      write a real fit's record naming none by a sha256 or one at another commit than the verdict's.
+      The field goes through the shared writer as a top-level extra (_verdict.write_verdict's extra,
+      VerdictPayload.extra; envelope names refused), passed only by the real run's writer, so
+      Phase4AnomalyScanResult, the one-process runner's verdict, the dry run's, the clone's and
+      §6.8.5's control's are unchanged byte for byte. phase4_verdict_failures requires it on a real
+      verdict (its sha256, and its commit the envelope's), and the main-set composer's
+      _released_runs now holds Phase 4's sha256 to the Phase-1 verdict it is given, as Phases 3 and
+      5's (commit_failures). §8's arms need no field: an arm's fit holds its Phase-1 verdict to the
+      primary fit's phase1_verdict_seen, its composition reads the primary verdict (so its field)
+      at the same commit, and the composer ties each arm to the primary verdict by sha256. Tested
+      through scripts/study1_phase4_run.py's main (the verdict names the file the fit was given;
+      a dry run's verdict is the envelope alone; a fit record naming no release writes no
+      verdict), through the reading's one-change table, and through compose_outcome_report and
+      scripts/study1_outcome.py's main (another sha, no field, another commit).
       BUILT 2026-11-28, and not run: it runs after lock-in, from a clone pinned at R
       (scripts/hpc/phase4/study1_phase4_run.pbs refuses to run until PRECOMMIT_SHA is set there).
       gcpsig.controls.phase4_run and scripts/study1_phase4_run.py, in steps. fit: the runner's input

@@ -79,7 +79,7 @@ from gcpsig.network.phase5_run import INTERVAL_P
 from gcpsig.registered import RegisteredValues, load_registered
 from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.combination import Verdict, Zone, zone_of
-from gcpsig.supervised.ledger import EntryState, assemble_ledger
+from gcpsig.supervised.ledger import UNREAD_UNDETERMINED_STANDING, EntryState, assemble_ledger
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.lock_in_demotions import (
     BATTERY_PRIMARY_TESTS,
@@ -88,6 +88,7 @@ from gcpsig.supervised.lock_in_demotions import (
     write_lock_in_demotions,
 )
 from gcpsig.supervised.outcome import (
+    ATTRIBUTED_STANDING_RULE,
     SECTION_7_5_GATE_NOT_APPLICABLE,
     BaseOutcome,
     GenuinenessGate,
@@ -248,11 +249,15 @@ def _k_demotions(
 
 @dataclass
 class Gate:
-    """A LockInRecord as the gate writes one: 7, 9 and 10 unreachable, what is demoted, and the
-    battery tests demoted beside the default K's surviving tests."""
+    """A LockInRecord as the gate writes one: unreachable exactly where demoted, and the battery
+    tests demoted beside the default K's surviving tests. Until 2026-12-06 it also held 7, 9 and 10
+    unreachable with no control named, as the gate did then; ``unheld`` writes that shape for the
+    outcomes it names."""
 
     lock_in_permitted: bool = True
     demoted: Mapping[int, tuple[str, ...]] = field(default_factory=dict)
+    #: Outcomes held unreachable with no control named (the gate's not-yet-implementable table).
+    unheld: tuple[int, ...] = ()
     demoted_tests: Mapping[str, tuple[str, ...]] = field(
         default_factory=lambda: _k_demotions(_K_SURVIVING)[0]
     )
@@ -266,7 +271,7 @@ class Gate:
 
     @property
     def unreachable_outcomes(self) -> dict[int, list[str]]:
-        held = {o: ["not yet implementable at the gate"] for o in (7, 9, 10)}
+        held = {o: ["not yet implementable at the gate"] for o in self.unheld}
         held.update({o: [f"{', '.join(keys)} failed"] for o, keys in self.demoted.items()})
         return held
 
@@ -305,10 +310,12 @@ class World:
     battery: Path | None = None
 
     def edit(self, name: str, change: Callable[[dict[str, Any]], Any]) -> None:
-        """Change one input on disk. Phase 1's verdict is named by Phases 3 and 5 by its sha256,
-        so an edit to it re-points theirs, and the Phase-5 record is named by the supplementaries'
-        record where it read one, and both by the battery's, so an edit to either re-points those:
-        only the change made is a change."""
+        """Change one input on disk. Phase 1's verdict is named by Phases 3, 4 and 5 by its sha256
+        (Phase 4's since 2026-12-06), so an edit to it re-points theirs, and the Phase-5 record is
+        named by the supplementaries' record where it read one, and both by the battery's, so an
+        edit to either re-points those: only the change made is a change. §8's Phase-4 arms name
+        Phase 4's verdict by its sha256 and are not re-pointed, so no test edits Phase 1 beside
+        them."""
         path: Path = getattr(self, name)
         doc = json.loads(path.read_text(encoding="utf-8"))
         change(doc)
@@ -322,9 +329,11 @@ class World:
             sha = hashlib.sha256(path.read_bytes()).hexdigest()
             self.edit("battery", lambda d: d[f"{name}_record"].update(sha256=sha))
         if name == "phase1":
+            assert not (self.phase4_arms or self.phase4_arm_refusals), "arms are not re-pointed"
             sha = hashlib.sha256(path.read_bytes()).hexdigest()
             for run in (
                 "phase3",
+                "phase4",
                 "phase5",
                 *(("supplementaries",) if self.supplementaries else ()),
                 *(("battery",) if self.battery else ()),
@@ -607,8 +616,12 @@ class TestTheOutcome:
         self, world: World, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """§7.7: the §6.8.6 gate runs first on a rejection surviving Test D and, when it triggers,
-        gives Outcome 7; the gate holds 7 unreachable with no control named, so its standing is
-        undetermined (§10 reads only a demotion)."""
+        gives Outcome 7. Changed 2026-12-06: its standing was undetermined, the gate holding 7
+        unreachable with no control named; since then the gate reads 7 through §10's map, and 7
+        takes its §6.8.6 standing. Oracle: §10's row "§6.8.6 gate-validation ... demotes 1, 4, 6, 7,
+        12": confirmatory where K's file demotes nothing, exploratory naming the validation where
+        it fails; and, on a file in the old shape, undetermined still, with the ledger's count
+        incomplete."""
         world.rewrite_phase3(
             monkeypatch,
             zones=("clean_rejection", "clean_rejection", "clean_null"),
@@ -617,9 +630,21 @@ class TestTheOutcome:
             locus="correlation",
             gate="triggered",
         )
-        outcome = mso.compose_outcome_report(world.inputs())["outcome"]
+        report = mso.compose_outcome_report(world.inputs())
+        outcome = report["outcome"]
         assert outcome["outcome"] == BaseOutcome.INSTRUMENTAL_CONFOUNDS.value
-        assert outcome["standing"] == LockInStanding.UNDETERMINED.value
+        assert outcome["standing"] == LockInStanding.CONFIRMATORY.value
+        assert report["ledger"]["unread_sources"] == []
+        row = ("genuineness_validation",)
+        world.write_gate(Gate(demoted=dict.fromkeys((1, 4, 6, 7, 12), row)))
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["outcome"]["standing"] == LockInStanding.EXPLORATORY.value
+        assert written["outcome"]["demoted_by"] == list(row)
+        world.write_gate(Gate(unheld=(7, 9, 10)))
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["outcome"]["standing"] == LockInStanding.UNDETERMINED.value
+        assert report["ledger"]["unread_sources"] == [UNREAD_UNDETERMINED_STANDING]
 
     def test_a_full_null_reads_outcome_2_confirmatory(self, world: World) -> None:
         """§7.4 Outcome 2: all three tests clean null, Phase 4 not enriched, and Q under its band
@@ -3005,8 +3030,15 @@ class TestThePhase5Guards:
 
 
 def _set_commit(world: World, name: str, commit: str) -> None:
+    """Move one input to ``commit``: Phases 3 and 5 by the hold that released them, Phase 4's
+    verdict by its own commit and its hold's, which its reader holds equal (2026-12-06)."""
     if name in ("phase3", "phase5"):
         world.edit(name, lambda d: d["phase1_verdict"].update(git_commit=commit))
+    elif name == "phase4":
+        world.edit(
+            name,
+            lambda d: (d.update(git_commit=commit), d["phase1_verdict"].update(git_commit=commit)),
+        )
     else:
         world.edit(name, lambda d: d.update(git_commit=commit))
 
@@ -3042,13 +3074,54 @@ class TestTheCommitAndTheTie:
             == []
         )
 
-    @pytest.mark.parametrize("name", ["phase3", "phase5"])
+    @pytest.mark.parametrize("name", ["phase3", "phase4", "phase5"])
     def test_a_run_released_on_another_phase1_verdict_is_refused(
         self, world: World, name: str
     ) -> None:
+        """Phase 4 joined on 2026-12-06, when its verdict began naming the Phase-1 verdict its fit
+        was released on; through the composer and the driver too, so the sha's check is the one
+        that refuses (``source`` "inputs", exit 1)."""
         world.edit(name, lambda d: d["phase1_verdict"].update(sha256="e" * 64))
         failures = mso.commit_failures(world.inputs())
         assert len(failures) == 1, failures
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "inputs"
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+    def test_phase4_names_the_phase1_verdict_given(self, world: World) -> None:
+        """Oracle: the Phase-1 verdict file given to the composer, hashed here, and the runs'
+        commit R. The real Phase-4 driver wrote it (the ``world`` fixture runs it), from its fit's
+        hold."""
+        named = json.loads(world.phase4.read_text())["phase1_verdict"]
+        assert named["sha256"] == hashlib.sha256(world.phase1.read_bytes()).hexdigest()
+        assert named["git_commit"] == world.repo.registration
+
+    @pytest.mark.parametrize(
+        ("change", "source"),
+        [
+            pytest.param(lambda d: d.pop("phase1_verdict"), "inputs", id="none"),
+            pytest.param(
+                lambda d: d["phase1_verdict"].update(git_commit="d" * 40),
+                "phase4",
+                id="another_commit",
+            ),
+        ],
+    )
+    def test_a_phase4_verdict_not_released_at_its_commit_is_refused(
+        self, world: World, change: Callable[[dict[str, Any]], Any], source: str
+    ) -> None:
+        """A Phase-4 verdict naming no Phase-1 verdict, as one written before 2026-12-06 does, is
+        refused by the sha's check (``source`` "inputs"); one naming a Phase-1 verdict at another
+        commit than its own, by its reader (``source`` "phase4"). Mirror:
+        ``test_the_inputs_name_one_commit_r``."""
+        world.edit("phase4", change)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == source
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
 
     @pytest.mark.parametrize("change", ["dirty", "moved", "missing"])
     @pytest.mark.parametrize("name", ["phase1", "phase3", "phase4", "phase4_clone", "phase5"])
@@ -3339,14 +3412,16 @@ class TestThePhase4Arms:
         ``docs/preregistration_design_notes.md`` 2026-12-06), then to 3 the same day, when §7.7's
         attribution added ``battery_attribution`` (the composer build's brief: bump the version
         where the report's shape changes), then to 4, when K's battery-test demotions added
-        ``battery_test_demotions`` (the same brief). Oracle: the decision's number, read from the
+        ``battery_test_demotions`` (the same brief), then to 5, when an attributed outcome's
+        standing (fork B) added ``battery_attribution.attributed_standing`` and removed
+        ``outcome_standing_not_read``. Oracle: the decision's number, read from the
         file the driver writes, beside the keys that changed. A pin by design: moving the version
         is a decision of its own, and this names the one that set it."""
         _phase4_arms(world, "out_of_bound_excluded")
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 4
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 5
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert {"refused", "phase4_rows", "phase4_rules"} <= set(written["arms"])
         assert isinstance(written["arms"]["not_run"]["phase4"], dict)
@@ -4256,14 +4331,27 @@ class TestTheBatteryAttribution:
         assert got["demoted"] == ["§6.9.2"] and got["underpowered"] == underpowered
         typed = _typed(read)
         assert got == mso._plain(asdict(attribute(BaseOutcome(12), typed)))
+        assert "outcome_standing_not_read" not in battery  # removed with fork B (schema 5)
         if rule == 4:
             assert battery["outcome_standing"] == report["outcome"]["standing"]
-            assert battery["outcome_standing_not_read"] is None
+            assert battery["attributed_standing"] is None
+        elif rule in (1, 3):
+            # Fork B on the default K's file, which demotes no outcome: the gate's standing for
+            # the attributed number and the base's are confirmatory, and so is the join.
+            got_standing = battery["attributed_standing"]
+            assert got_standing["outcome"] == outcome
+            assert got_standing["gate"]["standing"] == LockInStanding.CONFIRMATORY.value
+            assert got_standing["base"] == {
+                "outcome": 12,
+                "standing": LockInStanding.CONFIRMATORY.value,
+                "demoted_by": [],
+                "unreachable_reasons": [],
+            }
+            assert battery["outcome_standing"] == got_standing["standing"] == "confirmatory"
+            assert got_standing["rule"] == ATTRIBUTED_STANDING_RULE
         else:
             assert battery["outcome_standing"] is None
-            assert battery["outcome_standing_not_read"] == (
-                mso.ATTRIBUTED_STANDING_NOT_READ if rule in (1, 3) else None
-            )
+            assert battery["attributed_standing"] is None
         assert battery["reading"]["test_a"] == {"carrier": "central", "carrying_half": "keep"}
 
     def test_rule_2_reads_population_and_category_where_k_kept_both(
@@ -4395,10 +4483,168 @@ class TestTheBatteryAttribution:
         world.battery.write_bytes(good)
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 4
+        assert written["schema_version"] == 5
         assert written["inputs"]["battery"]["sha256"] == hashlib.sha256(good).hexdigest()
         battery = written["battery_attribution"]
         assert (battery["status"], battery["attribution"]["outcome"]) == ("applied", 10)
+
+
+#: Each of §7.7's rules 1 to 3 on a base Outcome 12: the evaluation that reads it, the surviving tests
+#: K must keep for it (``None``: the default K, §6.9.2 and §6.9.9 demoted), and the outcome it
+#: attributes. Rule 2 needs §6.9.2 and §6.9.3 both engaged.
+_RULES_1_TO_3: dict[int, tuple[dict[str, str], tuple[str, ...] | None, int]] = {
+    1: ({"timing_archive": "consistent"}, None, 10),
+    2: (
+        {"population_density": "consistent", "event_category": "consistent"},
+        ("§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4"),
+        9,
+    ),
+    3: ({"device_family": "consistent"}, None, 7),
+}
+_XOR = ("xor_ablation",)
+_VALIDATION = ("genuineness_validation",)
+
+
+class TestAnAttributedOutcomesStanding:
+    """``docs/preregistration_design_notes.md`` 2026-12-06 (second entry), fork B, through the
+    composer's entry points (``compose_outcome_report`` and ``scripts/study1_outcome.py``'s main),
+    on K's demotions file as the composer reads it: an outcome §7.7's rules 1 to 3 attribute "reads
+    as: the lock-in gate's standing for the attributed outcome's own number, joined with every
+    demotion of the base outcome it was attributed from".
+
+    Oracle: the rule applied by hand to each typed file. The file is written as the gate writes one
+    (``Gate``): §10's rows the gate has (§6.8.4 demoting 1, 4, 6, 12; §6.8.6's validation demoting
+    1, 4, 6, 7, 12), a number the gate demotes while the base stands (a cell §10's map cannot write
+    for 7, 9 or 10, which tests the join's attributed side alone), and a number held with no
+    control named, as the gate held 7, 9 and 10 until 2026-12-06. The expected join is typed per
+    case: exploratory naming both sides' controls, base first, each once, where either is demoted;
+    undetermined where a side has no reading; confirmatory otherwise. The base outcome's own
+    standing and routing are unchanged by the attribution."""
+
+    def _attributed(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        rule: int,
+        gate: Gate,
+    ) -> dict[str, Any]:
+        evaluation, surviving, _ = _RULES_1_TO_3[rule]
+        _base_12(world, monkeypatch)
+        world.write_gate(gate)
+        if surviving is not None:
+            _k(world, surviving_tests=surviving)
+        _battery(world, monkeypatch, evaluation=recs.battery_evaluation(evaluation))
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["outcome"]["outcome"] == 12  # the base is reported as assembled
+        battery: dict[str, Any] = report["battery_attribution"]
+        assert battery["attribution"]["rule"] == rule
+        return {"report": report, "battery": battery}
+
+    @pytest.mark.parametrize("rule", [1, 2, 3])
+    @pytest.mark.parametrize(
+        ("case", "demoted", "unheld"),
+        [
+            ("nothing_demoted", {}, ()),
+            ("base_by_6_8_4", dict.fromkeys((1, 4, 6, 12), _XOR), ()),
+            ("validation_row", dict.fromkeys((1, 4, 6, 7, 12), _VALIDATION), ()),
+            ("attributed_number_alone", "attributed", ()),
+            ("both_by_different_controls", "both", ()),
+            ("attributed_number_unheld", {}, "attributed"),
+            ("unheld_beside_a_demoted_base", dict.fromkeys((1, 4, 6, 12), _XOR), "attributed"),
+        ],
+    )
+    def test_the_join_on_k_s_file(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        rule: int,
+        case: str,
+        demoted: dict[int, tuple[str, ...]] | str,
+        unheld: tuple[int, ...] | str,
+    ) -> None:
+        number = _RULES_1_TO_3[rule][2]
+        own = ("attributed_key",)
+        if demoted == "attributed":
+            demoted = {number: own}
+        elif demoted == "both":
+            demoted = {**dict.fromkeys((1, 4, 6, 12), _XOR), number: own}
+        assert isinstance(demoted, dict)
+        held = (number,) if unheld == "attributed" else ()
+        got = self._attributed(world, monkeypatch, rule, Gate(demoted=demoted, unheld=held))
+        battery, report = got["battery"], got["report"]
+        # The rule by hand: each side's standing as the file states it, then the join.
+        base_keys = list(demoted.get(12, ()))
+        gate_keys = list(demoted.get(number, ()))
+        gate_side = "exploratory" if gate_keys else "undetermined" if held else "confirmatory"
+        base_side = "exploratory" if base_keys else "confirmatory"
+        named = list(dict.fromkeys([*base_keys, *gate_keys]))
+        joined = (
+            "exploratory"
+            if named
+            else "undetermined"
+            if "undetermined" in (gate_side, base_side)
+            else "confirmatory"
+        )
+        expected_named = {
+            "nothing_demoted": [],
+            "base_by_6_8_4": ["xor_ablation"],
+            "validation_row": ["genuineness_validation"],
+            "attributed_number_alone": ["attributed_key"],
+            "both_by_different_controls": ["xor_ablation", "attributed_key"],
+            "attributed_number_unheld": [],
+            "unheld_beside_a_demoted_base": ["xor_ablation"],
+        }[case]
+        assert named == expected_named  # the hand rule agrees with the case's own reading
+        standing = battery["attributed_standing"]
+        assert standing["outcome"] == number
+        assert standing["gate"]["outcome"] == number
+        assert standing["gate"]["standing"] == gate_side
+        assert standing["gate"]["demoted_by"] == gate_keys
+        assert standing["base"]["outcome"] == 12
+        assert standing["base"]["standing"] == base_side
+        assert standing["base"]["demoted_by"] == base_keys
+        assert standing["standing"] == battery["outcome_standing"] == joined
+        assert standing["demoted_by"] == named
+        assert standing["rule"] == ATTRIBUTED_STANDING_RULE
+        # The base outcome's own standing is the report's outcome's, unchanged by the attribution.
+        assert report["outcome"]["standing"] == base_side
+        assert battery["base_standing"] == base_side
+
+    def test_rule_4_keeps_the_base_outcomes_standing(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Rule 4 retains the base outcome: its standing is the outcome's, with no attributed
+        standing, even where the file demotes 7, 9 and 10. Mirror: the cases above."""
+        _base_12(world, monkeypatch)
+        world.write_gate(
+            Gate(demoted={**dict.fromkeys((1, 4, 6, 12), _XOR), 7: ("k",), 9: ("k",), 10: ("k",)})
+        )
+        _battery(world, monkeypatch)
+        battery = mso.compose_outcome_report(world.inputs())["battery_attribution"]
+        assert battery["attribution"]["rule"] == 4
+        assert battery["outcome_standing"] == "exploratory" == battery["base_standing"]
+        assert battery["attributed_standing"] is None
+
+    def test_the_driver_writes_the_attributed_standing(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Through ``scripts/study1_outcome.py``: rule 3 on a file whose §6.8.6 validation row
+        failed reads Outcome 7 exploratory, the row named once though it demotes both sides."""
+        _base_12(world, monkeypatch)
+        world.write_gate(Gate(demoted=dict.fromkeys((1, 4, 6, 7, 12), _VALIDATION)))
+        _battery(
+            world, monkeypatch, evaluation=recs.battery_evaluation({"device_family": "consistent"})
+        )
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        standing = written["battery_attribution"]["attributed_standing"]
+        assert (standing["outcome"], standing["standing"]) == (7, "exploratory")
+        assert standing["demoted_by"] == ["genuineness_validation"]
+        assert (
+            standing["gate"]["demoted_by"]
+            == standing["base"]["demoted_by"]
+            == ["genuineness_validation"]
+        )
 
 
 #: One change to the battery's record, each found by one of its audits and no other

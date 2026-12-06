@@ -1489,31 +1489,34 @@ def _k_files(
 
 
 class TestAllPass:
-    #: On the all-pass fixture: 7, 9 and 10 are not yet implementable. 6 was demoted here until the
-    #: K4 build, because generator (iii)'s set-level measurement did not exist; the fixture now
+    #: On the all-pass fixture every outcome is reachable. 7, 9 and 10 were held not yet
+    #: implementable until 2026-12-06, when §9.4's battery verdict and §6.9.9's validation reached
+    #: the gate and the three left ``_NOT_YET_IMPLEMENTABLE_OUTCOMES`` (the owner's decision of
+    #: 2026-12-06, fork B, needs the gate's standing for them). 6 was demoted here until the K4
+    #: build, because generator (iii)'s set-level measurement did not exist; the fixture now
     #: carries passing (iii) and (iv) verdicts (amendment 2026-09-27, third entry).
-    UNREACHABLE: tuple[int, ...] = (7, 9, 10)
-    REACHABLE: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 8, 11, 12, 13)
+    UNREACHABLE: tuple[int, ...] = ()
+    REACHABLE: tuple[int, ...] = tuple(range(1, 14))
 
     def test_lock_in_permitted(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted
         assert _refusals(verdict) == []
         assert _blockings(verdict) == []
-        # Six warnings on a clean run: 7, 9 and 10 demoted, (iv)'s D⁽²⁾ reading, reported on every
-        # (iv) verdict (S4), §6.8(v)(a)'s per-summary breakdown, reported on every set-level
-        # §6.8(v) verdict (amendment 2026-10-07), and the import tie not read before registration
-        # (amendment 2026-11-13, third entry). Otherwise the set-level §6.8(v), §6.8.5, (i) and
-        # (iii) controls are present and passed, so they add nothing. The seventh is §6.8.7's
-        # period reading, which gates nothing and is reported whenever it reads (amendment
-        # 2026-11-30, third entry). Until 2026-12-06 an eighth said §6.9.9 was unbuilt; its
-        # validation passes here, so no warning names it (TestMaskFamilyValidationRow).
+        # Four warnings on a clean run: (iv)'s D⁽²⁾ reading, reported on every (iv) verdict (S4),
+        # §6.8(v)(a)'s per-summary breakdown, reported on every set-level §6.8(v) verdict
+        # (amendment 2026-10-07), and the import tie not read before registration (amendment
+        # 2026-11-13, third entry). Otherwise the set-level §6.8(v), §6.8.5, (i) and (iii) controls
+        # are present and passed, so they add nothing. The fourth is §6.8.7's period reading, which
+        # gates nothing and is reported whenever it reads (amendment 2026-11-30, third entry).
+        # Until 2026-12-06 an eighth said §6.9.9 was unbuilt; its validation passes here, so no
+        # warning names it (TestMaskFamilyValidationRow). The same day three more, one each for
+        # 7, 9 and 10 held not yet implementable, went: the gate reads them through §10's map.
         warnings = _warnings(verdict)
-        assert len(warnings) == 7, warnings
+        assert len(warnings) == 4, warnings
         (period_reading,) = [w for w in warnings if PERIOD_READING_CONTROL_ID in w]
         assert "reported, gating nothing" in period_reading, period_reading
-        for outcome in self.UNREACHABLE:
-            assert any(f"outcome {outcome} " in w and "demoted" in w for w in warnings)
+        assert not any(" demoted — " in w for w in warnings), warnings
         assert not any("§6.9.9" in w for w in warnings)
         (breakdown,) = [w for w in warnings if "per-summary breakdown" in w]
         assert "offdiagonal_mean" in breakdown, breakdown
@@ -1561,16 +1564,21 @@ class TestAllPass:
             MASK_FAMILY_VALIDATION_CONTROL_ID,
         }
 
-    def test_unimplementable_outcomes_marked_unreachable(
+    def test_7_9_and_10_are_read_through_the_gates_logic(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
+        """Changed 2026-12-06 (it was ``test_unimplementable_outcomes_marked_unreachable``, which
+        pinned 7, 9 and 10 unreachable, their reasons saying no battery verdict reached the gate).
+        §9.4's battery verdict and §6.9.9's validation reach it since the K-step wiring, so the
+        three are read through §10's map: on the all-pass directory nothing demotes them, and they
+        are reachable with no reason. Oracle: §10's table, whose rows name 7 only on a failed
+        §6.8.6 gate-validation and name neither 9 nor 10; and the aggregator's own comment, "these
+        outcomes become evaluable through the normal gate logic" when their inputs land."""
         verdict = aggregate_verdicts(verdict_dir, config_path)
         for outcome in (7, 9, 10):
-            assert outcome in verdict.unreachable_outcomes
-            assert outcome not in verdict.reachable_outcomes
-            assert any(
-                "reaches this gate" in r.lower() for r in verdict.unreachable_outcomes[outcome]
-            ), "each reason says what is owed: a battery verdict reaching the gate (2026-11-28)"
+            assert verdict.reachable_outcomes.get(outcome) is True, outcome
+            assert outcome not in verdict.unreachable_outcomes
+            assert outcome not in verdict.demoted_by
 
     def test_a_failed_genuineness_validation_names_7_among_its_demotions(
         self, verdict_dir: Path, config_path: Path
@@ -1592,13 +1600,15 @@ class TestAllPass:
             o for o, keys in verdict.demoted_by.items() if GENUINENESS_VALIDATION_CONTROL_ID in keys
         }
         assert demoted == {1, 4, 6, 7, 12}
-        reasons = verdict.unreachable_outcomes[7]
-        assert reasons[: len(clean.unreachable_outcomes[7])] == clean.unreachable_outcomes[7]
-        assert len(reasons) == len(clean.unreachable_outcomes[7]) + 1
+        # Since 2026-12-06 7 carries no not-yet-implementable reason ahead of the row's: on the
+        # clean directory it is reachable, and here its one reason is the row's, as 12's is.
+        assert 7 in clean.reachable_outcomes
+        assert verdict.unreachable_outcomes[7] == verdict.unreachable_outcomes[12]
+        assert len(verdict.unreachable_outcomes[7]) == 1
         assert 7 not in verdict.reachable_outcomes
         for outcome in (9, 10):  # no row of §10's table names them
             assert outcome not in verdict.demoted_by
-            assert verdict.unreachable_outcomes[outcome] == clean.unreachable_outcomes[outcome]
+            assert verdict.reachable_outcomes.get(outcome) is True
 
     def test_every_outcome_is_accounted_for(self, verdict_dir: Path, config_path: Path) -> None:
         """All thirteen §7.4 outcomes are reachable or unreachable, none neither (review K8).
@@ -1621,7 +1631,8 @@ class TestAllPass:
             _OUTCOMES_OWED_PHASE5_CONTROL,
         )
 
-        assert set(_NOT_YET_IMPLEMENTABLE_OUTCOMES) == {7, 9, 10}
+        # Empty since 2026-12-06: 7, 9 and 10, the last, are read through §10's map.
+        assert _NOT_YET_IMPLEMENTABLE_OUTCOMES == {}
         assert _OUTCOMES_OWED_PHASE5_CONTROL == frozenset()
         assert _OUTCOMES_MISSING_PHASE5_POWER_CONTROL == frozenset()
         # The set-level §6.8(v) control is audited; the per-window construction check is not.
@@ -1900,7 +1911,7 @@ class TestSeverityPrefixes:
             ), f"untagged entry: {entry!r}"
         assert _refusals(verdict), "expected at least one REFUSAL entry"
         assert _blockings(verdict), "expected at least one BLOCKING entry"
-        # WARNING entries always present (7, 9 and 10 are not yet implementable).
+        # WARNING entries present: the xor ablation's failure demotes outcomes.
         assert _warnings(verdict), "expected at least one WARNING entry"
         # REFUSAL + BLOCKING present → lock-in refused.
         assert not verdict.lock_in_permitted
@@ -4487,7 +4498,9 @@ class TestSeamsSmaller:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.demoted_by[4] == (XOR_ABLATION_CONTROL_ID,)
         assert set(verdict.demoted_by[6]) == {XOR_ABLATION_CONTROL_ID}
-        assert set(verdict.demoted_by) == set(verdict.unreachable_outcomes) - {7, 9, 10}
+        # Every unreachable outcome is demoted by a named control: none is held not yet
+        # implementable since 2026-12-06 (it read ``- {7, 9, 10}``).
+        assert set(verdict.demoted_by) == set(verdict.unreachable_outcomes)
 
     @pytest.mark.parametrize("tau", [None, 1])
     def test_the_xor_construction_is_audited(
@@ -5720,14 +5733,20 @@ class TestAMissingFieldIsNotAMeasuredFailure:
 
 
 class TestAllCalibrationFail:
-    def test_every_demoting_gate_failing_leaves_only_2_3_and_11(
+    def test_every_demoting_gate_failing_leaves_only_2_3_9_10_and_11(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
-        """Every demoting row at once: lock-in still proceeds, and only 2, 3 and 11 survive.
+        """Every demoting row at once: lock-in still proceeds, and only 2, 3, 9, 10 and 11 survive.
 
         Outcome 3 joined the survivors on 2026-09-26 (amendment, fourth entry): with its Phase-4
         arm removed it reads Test D alone, and no demoting row reads Test D — a Phase-3
         calibration failure blocks lock-in instead.
+
+        Outcomes 9 and 10 joined them on 2026-12-06, when they left the gate's not-yet-implementable
+        table (``docs/preregistration_design_notes.md`` 2026-12-06, second entry, fork B): §10's
+        table names neither in any row, so no failing row reaches them; they were unreachable here
+        only because the gate held them with no control named. Outcome 7 stays out, by §6.8.6's
+        validation rows, which fail here. Oracle: §10's table, read row by row.
 
         This pinned the contested reading that a failed §6.8.1/§6.8.2 Test-A arm demotes (K1); the
         Test-A arms now block, so they are not among the failures here. It was named "2, 8 and 11"
@@ -5776,7 +5795,8 @@ class TestAllCalibrationFail:
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
         # Every row of the map is failing, so the name's "every" is true.
         assert set(_collect_pass_through_failures(verdict.verdicts)) == set(_OUTCOMES_DEPENDING_ON)
-        assert set(verdict.reachable_outcomes) == {2, 3, 11}
+        assert set(verdict.reachable_outcomes) == {2, 3, 9, 10, 11}
+        assert set(verdict.demoted_by) == set(verdict.unreachable_outcomes)  # each by a control
 
 
 # ---------------------------------------------------------------------------
@@ -5896,15 +5916,24 @@ class TestExploratoryAndBatteryNoGate:
             assert all(token not in cid for cid in KNOWN_CONTROL_IDS)
             assert all(token not in gate_key for gate_key in _OUTCOMES_DEPENDING_ON)
 
-    def test_outcome_10_reason_refined_to_conjunction(self) -> None:
-        from gcpsig.controls.runners.aggregator import _NOT_YET_IMPLEMENTABLE_OUTCOMES
-
-        reason = " ".join(_NOT_YET_IMPLEMENTABLE_OUTCOMES[10])
-        # The refined reason names the §7.7 conjunction and the owed primaries,
-        # not the stale "§6.9.4 unbuilt".
-        assert "§7.7" in reason
-        assert "§6.9.1" in reason and "§6.9.2" in reason and "§6.9.3" in reason
-        assert "§6.9.4" in reason  # built, but only the trigger coordinate
+    def test_a_demoted_battery_test_leaves_7_9_and_10_reachable(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Changed 2026-12-06 (it was ``test_outcome_10_reason_refined_to_conjunction``, which read
+        Outcome 10's not-yet-implementable reason; 10 left that table the same day). §10's battery
+        bullet demotes the *test* that misses its §9.4 target, "excluded from the §7.7 attribution
+        rules", and "Any §7.7 signature requiring it is modified": the attributed outcome is not
+        made unreachable. With §9.4's battery verdict and §6.9.9's validation both missing, all
+        five primary tests are demoted, lock-in proceeds, and 7, 9 and 10 stay reachable.
+        Mirror: the all-pass directory, which demotes no test (``TestAllPass``)."""
+        (verdict_dir / "battery.json").unlink()
+        (verdict_dir / "mask_family_validation.json").unlink()
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert set(verdict.demoted_tests) == {"§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4", "§6.9.9"}
+        for outcome in (7, 9, 10):
+            assert verdict.reachable_outcomes.get(outcome) is True, outcome
+            assert outcome not in verdict.demoted_by
 
 
 # ---------------------------------------------------------------------------
@@ -6210,10 +6239,11 @@ class TestGenuinenessValidationRow:
     chunk 3, lens 1, K6): a failed or missing verdict demotes every outcome reading the gate
     (ninth entry), and lock-in could pass with the control never run.
 
-    Outcome 7 is not yet implementable on other grounds, so Outcome 6 carries the row's read.
+    Outcome 7 was not yet implementable on other grounds until 2026-12-06, so Outcome 6 carried the
+    row's read; since then 7 is reachable on the all-pass directory and the row demotes it too.
     """
 
-    _NAMED_ON_THE_GATE = (1, 4, 6, 12)
+    _NAMED_ON_THE_GATE = (1, 4, 6, 7, 12)
 
     @staticmethod
     def _rewrite(verdict_dir: Path, result: dict[str, Any]) -> None:
