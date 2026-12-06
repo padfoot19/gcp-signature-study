@@ -77,6 +77,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from gcpsig.atomicio import write_bytes_atomic
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import (
     GCP_ANCHOR_XI0,
@@ -122,7 +123,6 @@ from gcpsig.controls.runners.event_set_calibration import (
 from gcpsig.controls.runners.power_sweep import DEFAULT_C_GRID
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
-from gcpsig.study2.gdelt.streaming.atomicio import write_bytes_atomic
 
 
 def _jsonable(obj: Any) -> Any:
