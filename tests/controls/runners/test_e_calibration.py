@@ -14,6 +14,9 @@ Oracles, named before each assertion:
   are equal; the plant moves no valid cell;
 - **hand-computed P(adopt) tables** for the selection and its tie (fork (d): exact equality);
 - **a hand-traced bisection** for the sizing rule;
+- **production's p** for the sizing on the sum engine (Q12): on the same record, archive, c, B and
+  seed, ``run_test_a_on_features``'s p, at four small geometries from the merge floor up; and a
+  spy's view of the B and seed each engine is given;
 - **the record contract:** a record without its seed, commit or a piece's timing is refused.
 """
 
@@ -265,11 +268,13 @@ class TestSizing:
         with pytest.raises(ValueError):
             ec.sizing_state({}, a_max=float(kw["a_max"]), steps=int(kw["steps"]))
 
+    @pytest.mark.parametrize("engine", ec.SIZING_ENGINES)
     def test_a_sizing_p_below_the_b_floor_without_a_reason_is_refused_before_its_features(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, engine: str
     ) -> None:
-        """The B floor at sizing_p's entry (the floor-wiring audit's guard for this module):
-        refused before any window is built; the mirror, with a reason, reaches the features."""
+        """The B floor at sizing_p's entry (the floor-wiring audit's guard for this module), on
+        either engine: refused before any window is built; the mirror, with a reason, reaches the
+        features."""
         from gcpsig.mmd.permutation import ProtocolViolationError
 
         built: list[int] = []
@@ -279,13 +284,205 @@ class TestSizing:
             raise RuntimeError("reached the features")
 
         monkeypatch.setattr(ef, "epoch_replicate", features)
-        kw: dict[str, Any] = {"source": None, "c_phi": 0.5, "n_permutations": 99, "seed": 1}
+        kw: dict[str, Any] = {
+            "source": None,
+            "c_phi": 0.5,
+            "n_permutations": 99,
+            "seed": 1,
+            "engine": engine,
+        }
         with pytest.raises(ProtocolViolationError):
             ec.sizing_p({}, **kw)
         assert built == []
         with pytest.raises(RuntimeError):
             ec.sizing_p({}, **kw, exploratory_reason="the mirror")
         assert built == [1]
+
+
+#: The headline depth's feature dimension at four channels: 4 + 4² + … + 4⁵.
+_D5 = 1364
+_REASON = "a unit test of the sizing's engines, below the B floor"
+
+
+def _sizing_fixture(
+    n_events: int, per_event: int, seed: int
+) -> tuple[dict[str, Any], ec.TrialArchive]:
+    """A sizing replicate on the ten-day coverage: ``n_events`` T = 900 s windows, each with
+    ``per_event`` baselines, at seeded whole-second starts, read in a planted archive (a = 1).
+    Built as :func:`ec.sizing_record` holds a match, so ``sizing_p`` reads it as the driver's."""
+    from gcpsig.eventset.matching import MatchedWindow
+    from gcpsig.eventset.plan import PlannedWindow
+
+    rng = np.random.default_rng(seed)
+    lo = int(datetime(2001, 1, 1, tzinfo=UTC).timestamp())
+    hi = int(datetime(2001, 1, 11, tzinfo=UTC).timestamp()) - 900
+
+    def when() -> datetime:
+        return datetime.fromtimestamp(int(rng.integers(lo, hi)), UTC)
+
+    planned, matched = [], []
+    for k in range(n_events):
+        start = when()
+        baselines = tuple(sorted(when() for _ in range(per_event)))
+        planned.append(
+            PlannedWindow(
+                event_id=k,
+                duration_seconds=900,
+                t_start=start,
+                sample_set="main",
+                sub_duration=False,
+                include_rejected=False,
+            )
+        )
+        matched.append(
+            MatchedWindow(
+                window_start=start,
+                duration_seconds=900,
+                tau=3,
+                baselines=baselines,
+                pool_size=per_event,
+                pool_size_without_coverage=per_event,
+                pool_size_without_share=per_event,
+            )
+        )
+    archive = ec.TrialArchive(_coverage().index(), (seed, 1), magnitude=1.0)
+    return ec.sizing_record(0, planned, matched), archive
+
+
+class TestTheSizingEngines:
+    """§9.5's sizing on its two engines (the owner's decision of 2026-12-06, Q12): the real run's on
+    the era check's sum engine, the pilot's on production's.
+
+    Oracles: **production's p** (``run_test_a_on_features``, three Grams rebuilt a draw) on the same
+    record, archive, c, B and seed, which the sum engine must give draw for draw
+    (``docs/optimization_ledger.md`` row 26); and **the engine's arguments**, seen by a spy: the
+    sizing's B and permutation seed, as given, and the φ-weighted features at the headline depth.
+    """
+
+    @pytest.mark.parametrize(
+        ("n_events", "per_event", "c_phi"),
+        [(2, 4, 0.5), (2, 10, 3.0), (3, 10, 1.0), (8, 10, 0.5)],
+        ids=["2+8 (the merge floor)", "2+20", "3+30", "8+80"],
+    )
+    def test_the_sum_engine_s_p_is_production_s_on_the_same_draws(
+        self, n_events: int, per_event: int, c_phi: float
+    ) -> None:
+        """Three seeds a geometry, B = 999. The fixture can tell a wrong B or seed apart: the p
+        differs between the seeds (asserted), so an engine fed another stream would show. At 2 + 20
+        the sum form without its guard band moved all three p when this was written (0.764 →
+        0.76, 0.115 → 0.11, 0.941 → 0.938), so there the band is what keeps them production's."""
+        ps = []
+        for seed in (11, 12, 13):
+            record, archive = _sizing_fixture(n_events, per_event, seed)
+            kw: dict[str, Any] = {
+                "source": archive.window,
+                "c_phi": c_phi,
+                "n_permutations": 999,
+                "seed": 1_000 + seed,
+                "exploratory_reason": _REASON,
+            }
+            p_sum, pieces = ec.sizing_p(record, engine=ec.SIZING_ENGINE_SUM, **kw)
+            p_production, _ = ec.sizing_p(record, engine=ec.SIZING_ENGINE_PRODUCTION, **kw)
+            assert p_sum == p_production, (n_events, per_event, seed)
+            assert set(pieces) == {"features", "test_a"}
+            ps.append(p_sum)
+        assert len(set(ps)) > 1
+
+    def test_the_sum_engine_reads_the_sizing_s_b_and_seed_and_never_production_s(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[tuple[tuple[int, ...], tuple[int, ...], int, int | None]] = []
+        from gcpsig.mmd.permutation import linear_sum_permutation_test as engine
+
+        def spy(x: np.ndarray, y: np.ndarray, b: int, *, seed: int | None = None) -> Any:
+            seen.append((x.shape, y.shape, b, seed))
+            return engine(x, y, b, seed=seed)
+
+        def production(*_a: object, **_k: object) -> object:
+            raise AssertionError("the sum engine's sizing reached production's engine")
+
+        monkeypatch.setattr(ec, "linear_sum_permutation_test", spy)
+        monkeypatch.setattr(ec, "run_test_a_on_features", production)
+        record, archive = _sizing_fixture(3, 10, 21)
+        ec.sizing_p(
+            record,
+            source=archive.window,
+            c_phi=0.5,
+            n_permutations=77,
+            seed=4_242,
+            engine=ec.SIZING_ENGINE_SUM,
+            exploratory_reason=_REASON,
+        )
+        assert seen == [((3, _D5), (30, _D5), 77, 4_242)]
+
+    def test_production_s_engine_is_production_s_and_never_the_sum_engine(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The pilot's engine: ``run_test_a_on_features`` with its B, seed, c and depth."""
+        from gcpsig.paths.signature import HEADLINE_DEPTH
+
+        seen: list[dict[str, Any]] = []
+        from gcpsig.supervised.test_a import run_test_a_on_features as production
+
+        def spy(x: np.ndarray, y: np.ndarray, **k: Any) -> Any:
+            seen.append({"rows": (len(x), len(y)), **{n: k[n] for n in ("B", "seed", "c_phi")}})
+            assert k["depth"] == HEADLINE_DEPTH and k["kernel"] == "linear"
+            return production(x, y, **k)
+
+        def sums(*_a: object, **_k: object) -> object:
+            raise AssertionError("production's sizing reached the sum engine")
+
+        monkeypatch.setattr(ec, "run_test_a_on_features", spy)
+        monkeypatch.setattr(ec, "linear_sum_permutation_test", sums)
+        record, archive = _sizing_fixture(3, 10, 21)
+        ec.sizing_p(
+            record,
+            source=archive.window,
+            c_phi=0.5,
+            n_permutations=77,
+            seed=4_242,
+            engine=ec.SIZING_ENGINE_PRODUCTION,
+            exploratory_reason=_REASON,
+        )
+        assert seen == [{"rows": (3, 30), "B": 77, "seed": 4_242, "c_phi": 0.5}]
+
+    def test_an_unknown_engine_is_refused_before_its_features(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Refused before any window is built; the mirror, a known engine, reaches the features."""
+        built: list[int] = []
+
+        def features(*_a: object, **_k: object) -> object:
+            built.append(1)
+            raise RuntimeError("reached the features")
+
+        monkeypatch.setattr(ef, "epoch_replicate", features)
+        kw: dict[str, Any] = {"source": None, "c_phi": 0.5, "n_permutations": 10_000, "seed": 1}
+        for unknown in ("Sum", "gram", ""):
+            with pytest.raises(ValueError):
+                ec.sizing_p({}, engine=unknown, **kw)
+        assert built == []
+        with pytest.raises(RuntimeError):
+            ec.sizing_p({}, engine=ec.SIZING_ENGINE_SUM, **kw)
+        assert built == [1]
+
+    @pytest.mark.parametrize("c_phi", [0.0, -0.5, float("nan"), float("inf")])
+    def test_the_sum_engine_refuses_the_c_production_s_refuses(self, c_phi: float) -> None:
+        """The same exception type on either engine (production's ``_require_valid_c``)."""
+        record, archive = _sizing_fixture(2, 4, 31)
+        kw: dict[str, Any] = {
+            "source": archive.window,
+            "c_phi": c_phi,
+            "n_permutations": 99,
+            "seed": 1,
+            "exploratory_reason": _REASON,
+        }
+        refused = []
+        for engine in ec.SIZING_ENGINES:
+            with pytest.raises(ValueError) as refusal:
+                ec.sizing_p(record, engine=engine, **kw)
+            refused.append(type(refusal.value))
+        assert refused[0] is refused[1]
 
 
 _DOC: dict[str, Any] = {

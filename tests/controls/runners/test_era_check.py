@@ -303,9 +303,11 @@ class TestTheEngineIsTheEraCheckSAlone:
         )
         assert statistics == [linear_mmd_squared, linear_mmd_squared]
 
-    def test_only_the_era_check_names_the_sum_engine(self) -> None:
-        """Read off the source tree itself: every module that names the engine is its own module
-        or the era check's (the brief's scope, and the docstring's "its only caller")."""
+    def test_only_the_era_check_and_the_sizing_name_the_sum_engine(self) -> None:
+        """Read off the source tree itself: every module that names the engine is its own module,
+        the era check's, or §9.5's harness, whose sizing scores on it in the real run (the owner's
+        decision of 2026-12-06, Q12, design notes ninth entry; the docstring's "its callers").
+        Adding a caller is a reviewed edit here."""
         from pathlib import Path
 
         src = Path(ec.__file__).resolve().parents[2]
@@ -314,4 +316,8 @@ class TestTheEngineIsTheEraCheckSAlone:
             for p in src.rglob("*.py")
             if "linear_sum_permutation_test" in p.read_text(encoding="utf-8")
         )
-        assert naming == ["controls/runners/era_check.py", "mmd/permutation.py"]
+        assert naming == [
+            "controls/runners/e_calibration.py",
+            "controls/runners/era_check.py",
+            "mmd/permutation.py",
+        ]
