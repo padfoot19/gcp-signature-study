@@ -3,7 +3,8 @@ r"""§7.8-D2 mitigation (i)'s verdict: per roster epoch, Test A's null p-values 
 The pre-committed era check (amendment 2026-10-01, second entry; its epochs, placement and pool by
 amendment 2026-12-05, second entry). Each roster epoch, merged by :func:`merge_small_epochs` until
 it can be tested, carries at least 200 pseudo-event replicates; each replicate is scored by Test
-A's production feature entry, and the epoch's p-value stream is read by §6.8.1/§6.8.2's rule. Any
+A, its draws formed from sufficient sums with Test A's p (:func:`epoch_replicate_p`; the owner's
+decision of 2026-12-06), and the epoch's p-value stream is read by §6.8.1/§6.8.2's rule. Any
 epoch failing adopts the era-augmented §4.5 match before the headline run.
 
 * :func:`run_era_check` — the whole check on replicates held in memory.
@@ -48,10 +49,19 @@ from gcpsig.controls.runners.null_stream import (
 )
 from gcpsig.eventset.epochs import MERGED_SEPARATOR
 from gcpsig.eventset.matching import N_BASELINE
-from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError, require_prereg_permutations
-from gcpsig.paths.features import N_CHANNELS, SUBPATH_TAU_HEADLINE
-from gcpsig.paths.signature import HEADLINE_DEPTH, LOCKED_PHI_C_GRID, require_prereg_c
-from gcpsig.supervised.test_a import run_test_a_on_features
+from gcpsig.mmd.permutation import (
+    B_PREREG,
+    ProtocolViolationError,
+    linear_sum_permutation_test,
+    require_prereg_permutations,
+)
+from gcpsig.paths.features import N_CHANNELS, SUBPATH_TAU_HEADLINE, phi_weight
+from gcpsig.paths.signature import (
+    HEADLINE_DEPTH,
+    LOCKED_DEPTHS,
+    LOCKED_PHI_C_GRID,
+    require_prereg_c,
+)
 
 #: The check's window length, §6.1's headline T. Read from the event-set calibration's default
 #: until 2026-12-06; a test pins the two equal.
@@ -418,23 +428,44 @@ def epoch_replicate_p(
 ) -> float:
     """Return one replicate's Test A p, as :func:`run_era_check` scores it.
 
-    Test A's production feature entry (:func:`gcpsig.supervised.test_a.run_test_a_on_features`),
-    the linear kernel, the given c, ``B`` permutations, seeded by :func:`era_check_seed`. The
-    caller validates the replicate first (:func:`check_epoch_replicate`).
+    Test A on the replicate's features: the φ-weighted features at the given c and depth, the
+    linear kernel's unbiased MMD², ``B`` permutations seeded by :func:`era_check_seed`, the
+    Phipson–Smyth p. The caller validates the replicate first (:func:`check_epoch_replicate`).
+
+    **The engine is the era check's own** (the owner's decision of 2026-12-06,
+    ``docs/preregistration_design_notes.md`` 2026-12-06, fifth entry, item 3): Test A's
+    statistic and permutation draws, each draw's statistic formed from sufficient sums
+    (:func:`gcpsig.mmd.permutation.linear_sum_permutation_test`) where Test A's feature entry
+    (:func:`gcpsig.supervised.test_a.run_test_a_on_features`) rebuilds three Grams a draw. The p
+    is that entry's, draw for draw: the same seed and shuffles, the same observed statistic, and
+    every draw near it evaluated as that entry evaluates it (``docs/optimization_ledger.md`` row
+    26). It is the same in the real check and in §9.5's calibration of E, so §9.5 calibrates the
+    check as it runs. Headline Test A keeps its own engine. The refusals are that entry's, in its
+    order: the B floor, the depth, c, then the features' dimension.
+
+    Raises
+    ------
+    ProtocolViolationError
+        If ``B`` is below the floor without an ``exploratory_reason``.
+    ValueError
+        If ``depth`` is not a locked depth, ``c_phi`` is not positive and finite, a side's
+        features are not at ``depth``'s dimension, or as the engine refuses (fewer than two rows a
+        side, a non-finite statistic).
     """
-    return float(
-        run_test_a_on_features(
-            rep.event_features,
-            rep.baseline_features,
-            depth=depth,
-            T_seconds=T_seconds,
-            c_phi=c_phi,
-            kernel="linear",
-            B=B,
-            seed=era_check_seed(epoch, replicate, seed=seed),
-            exploratory_reason=exploratory_reason,
-        ).p_value
+    del T_seconds  # metadata in Test A's result; the p does not read it
+    require_prereg_permutations(
+        B,
+        context="§7.8-D2 era check (Test A by sufficient sums)",
+        exploratory_reason=exploratory_reason,
     )
+    if depth not in LOCKED_DEPTHS:
+        raise ValueError(f"depth must be one of {sorted(LOCKED_DEPTHS)}; got depth={depth}")
+    if not (math.isfinite(c_phi) and c_phi > 0.0):
+        raise ValueError(f"c_phi must be positive and finite; got {c_phi}")
+    X = phi_weight(rep.event_features, c=c_phi, n_channels=N_CHANNELS, depth=depth)
+    Y = phi_weight(rep.baseline_features, c=c_phi, n_channels=N_CHANNELS, depth=depth)
+    result = linear_sum_permutation_test(X, Y, B, seed=era_check_seed(epoch, replicate, seed=seed))
+    return float(result.p_value)
 
 
 def era_check_verdict(
@@ -530,18 +561,18 @@ def run_era_check(
 ) -> EraCheckResult:
     """§7.8-D2 mitigation (i): per epoch, Test A's null p-values must look uniform.
 
-    For each roster epoch, every replicate's pseudo-event set is scored by Test A's production
-    feature entry (:func:`gcpsig.supervised.test_a.run_test_a_on_features`, linear kernel, the
-    given c, B = 10,000 by default), and the epoch's p-value stream is tested by §6.8.1/§6.8.2's
-    rule: one-sample K–S against U(0, 1) at ``alpha`` and the binomial Type-I rate conjunct
-    (:func:`gcpsig.controls.runners.null_stream.type_i_rate_check`). The check passes only if
-    every epoch does. Each epoch's permutation seeds derive from the master seed and that epoch's
-    own label (:func:`era_check_seed`), so its verdict does not depend on which other epochs are
-    present or on the mapping's order (they derived from its sorted position; review, chunk 5,
-    invariants I3). Epochs are reported in the plan's chronological order. Every input is
-    validated against the plan before any replicate is scored: the epochs must be exactly the
-    plan's, and each set must have its epoch's registered event count — on the same windows a
-    2-event set passed where the registered 10 failed (review, chunk 5, seams S2).
+    For each roster epoch, every replicate's pseudo-event set is scored by Test A
+    (:func:`epoch_replicate_p`: linear kernel, the given c, B = 10,000 by default, its draws
+    formed from sufficient sums with Test A's p), and the epoch's p-value stream is tested by
+    §6.8.1/§6.8.2's rule: one-sample K–S against U(0, 1) at ``alpha`` and the binomial Type-I
+    rate conjunct (:func:`gcpsig.controls.runners.null_stream.type_i_rate_check`). The check
+    passes only if every epoch does. Each epoch's permutation seeds derive from the master seed
+    and that epoch's own label (:func:`era_check_seed`), so its verdict does not depend on which
+    other epochs are present or on the mapping's order (they derived from its sorted position;
+    review, chunk 5, invariants I3). Epochs are reported in the plan's chronological order. Every
+    input is validated against the plan before any replicate is scored: the epochs must be
+    exactly the plan's, and each set must have its epoch's registered event count — on the same
+    windows a 2-event set passed where the registered 10 failed (review, chunk 5, seams S2).
 
     It is :func:`era_check_verdict` applied to :func:`epoch_replicate_p` of every replicate, after
     :func:`check_epoch_replicate` has passed every one.

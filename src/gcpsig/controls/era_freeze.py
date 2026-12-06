@@ -93,7 +93,7 @@ from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.eventset.plan import LOCKED_DURATIONS, PlannedWindow, plan_event_windows
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
-from gcpsig.supervised.phase3.features import WindowSource, contrast_features
+from gcpsig.supervised.phase3.features import WindowSource, contrast_feature_matrices
 from gcpsig.supervised.phase3.run import HEADLINE_DEPTH, HEADLINE_T
 
 #: Where the freeze is committed, relative to the repository's root.
@@ -615,13 +615,20 @@ def epoch_replicate(
 ) -> EpochReplicate:
     """Build a placement's Test A replicate: its moved T-windows and their baselines' features.
 
-    Through production's feature builder (:func:`gcpsig.supervised.phase3.features.
-    contrast_features`), at τ_s = 3 and the headline depth, as §6.8.2's replicate reads Test A.
+    Through production's feature loop at τ_s = 3, as §6.8.2's replicate reads Test A, each
+    window's feature computed at the headline depth alone and no whole-window echo built
+    (:func:`gcpsig.supervised.phase3.features.contrast_feature_matrices`): the check reads Test A
+    at depth 5 and never the echo. The features are byte-identical to the depth-6 build's leading
+    levels, which this read until 2026-12-06 (``docs/optimization_ledger.md`` row 25; the owner's
+    decision, ``docs/preregistration_design_notes.md`` 2026-12-06, fifth entry, item 3).
     """
-    contrast = contrast_features(
-        processed_dir, placement_contrast(record), tau=SUBPATH_TAU_HEADLINE, window_of=window_of
+    events, baselines = contrast_feature_matrices(
+        processed_dir,
+        placement_contrast(record),
+        tau=SUBPATH_TAU_HEADLINE,
+        depth=HEADLINE_DEPTH,
+        window_of=window_of,
     )
-    events, baselines = contrast.at_depth(HEADLINE_DEPTH)
     return EpochReplicate(
         event_features=events,
         baseline_features=baselines,
