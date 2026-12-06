@@ -8308,6 +8308,7 @@ commitments:
     - gcpsig.alternatives.spectral_band.SAMPLING_HZ
     - gcpsig.alternatives.spectral_band.DEFAULT_BANDS
     - gcpsig.alternatives.spectral_band.EXPLORATORY
+    - gcpsig.alternatives.spectral_band.SpectralBandResult
     - gcpsig.alternatives.battery_run.exploratory_entries
     exercised_by:
     - tests/alternatives/test_spectral_band.py

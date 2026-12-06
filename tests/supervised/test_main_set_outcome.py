@@ -81,7 +81,7 @@ from gcpsig.eventset.index import build_archive_index
 from gcpsig.mmd.bootstrap import interval_above_zero
 from gcpsig.network import phase5_run as p5
 from gcpsig.network.phase5_run import INTERVAL_P
-from gcpsig.registered import RegisteredValues, load_registered
+from gcpsig.registered import RegisteredValues, load_registered, write_registered
 from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.combination import Verdict, Zone, zone_of
 from gcpsig.supervised.ledger import (
@@ -4479,10 +4479,13 @@ def _battery(world: World, monkeypatch: pytest.MonkeyPatch, **record: Any) -> di
 def _k(world: World, **battery: Any) -> None:
     """K's §9.4 battery keys as ``battery`` sets them, the rest of K as it is: where the surviving
     tests move, K's demotions file carries the gate's demotions beside them, as the gate writes
-    them at one K (it refuses lock-in otherwise)."""
+    them at one K (it refuses lock-in otherwise). K's ``registered.yaml`` is written with them, so
+    the driver, which reads the file, and the composer, given the values, read one K."""
     world.registered = dataclasses.replace(
         world.registered, battery=dataclasses.replace(world.registered.battery, **battery)
     )
+    world.registered_path.unlink()  # write_registered refuses to overwrite a K
+    write_registered(world.registered, world.registered_path)
     if "surviving_tests" in battery:
         world.write_tests(*_k_demotions(battery["surviving_tests"]))
 
