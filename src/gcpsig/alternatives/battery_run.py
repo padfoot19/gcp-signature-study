@@ -107,9 +107,11 @@ N_BOOT: Final[int] = 10_000
 B_TIMING: Final[int] = 10_000
 #: The record's name in the run's output directory, and its layout's version: 2 since 2026-12-06,
 #: when §6.9.2's entry and the evaluation gained §7.7's residual and fraction (``residual``,
-#: ``population_residual``; amendment 2026-12-06, fifth entry).
+#: ``population_residual``; amendment 2026-12-06, fifth entry); 3 since the same day, when
+#: §6.9.9's entry gained the pairs its windows left out for an egg of zero variance
+#: (``pairs_left_out``; amendment 2026-12-06, eighth entry).
 RECORD_FILE: Final[str] = "battery_record.json"
-SCHEMA_VERSION: Final[int] = 2
+SCHEMA_VERSION: Final[int] = 3
 #: What the evaluation records that answers the calibration's question, a strong confirmation at α,
 #: and not the archive's: §7.7's rules, and the fraction read under them. The base outcome, and so
 #: the attribution and whether the fraction is estimable, is the composer's.
@@ -665,7 +667,7 @@ def mask_family_excesses(
     prepared: PreparedPhase5,
     window_of: mf.WindowSource,
     family_of: FamilyOf,
-) -> list[mf.BlockExcess]:
+) -> mf.PairExcesses:
     """Return §6.9.9's pair excesses on the windows of the Phase-5 reading that carried.
 
     :func:`gcpsig.alternatives.mask_family.carrying_excesses`' reading, with only the carrying
@@ -687,7 +689,7 @@ def mask_family_excesses(
 
 
 def mask_family_entry(
-    excesses: Sequence[mf.BlockExcess],
+    excesses: mf.PairExcesses,
     *,
     surviving_tests: Sequence[str],
     seed: int,
@@ -703,6 +705,10 @@ def mask_family_entry(
     (:data:`UNDEFINED_READING`). Where the egg-host file failed (``auxiliary``, §10's reason) the
     test is not run, since no egg is read in a family, and the entry reads ``demoted``. Every reason
     that applies is given.
+
+    ``pairs_left_out`` is the number of pairs the windows left out for an egg of zero variance
+    (§6.9.9, amendment 2026-12-06, eighth entry; :class:`gcpsig.alternatives.mask_family.PairExcesses`),
+    ``None`` where no window was read because the egg-host file failed.
     """
     if auxiliary is not None:
         return {
@@ -713,10 +719,14 @@ def mask_family_entry(
             ),
             "undefined": None,
             "n_events": None,
+            "pairs_left_out": None,
         }
     try:
         result = mf.run_mask_family_test(
-            excesses, seed=seed, n_permutations=B_PREREG, exploratory_reason=exploratory_reason
+            excesses.blocks,
+            seed=seed,
+            n_permutations=B_PREREG,
+            exploratory_reason=exploratory_reason,
         )
     except ValueError as undefined:
         return {
@@ -726,7 +736,8 @@ def mask_family_entry(
                 surviving_tests=surviving_tests, auxiliary=None, undefined=True
             ),
             "undefined": str(undefined),
-            "n_events": len(excesses),
+            "n_events": len(excesses.blocks),
+            "pairs_left_out": int(excesses.pairs_left_out),
         }
     demoted = mask_demotion_reason(surviving_tests=surviving_tests, auxiliary=None, undefined=False)
     return {
@@ -737,6 +748,7 @@ def mask_family_entry(
         "sign_tier": result.sign_tier,
         "p": result.p_value,
         "result": {**asdict(result), "verdict": result.verdict.value},
+        "pairs_left_out": int(excesses.pairs_left_out),
     }
 
 

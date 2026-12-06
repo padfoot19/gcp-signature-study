@@ -804,6 +804,15 @@ class TestASection75Pattern:
 # --------------------------------------------------------------------------- Outcome 13's reading
 
 
+def _no_period_events(d: dict[str, Any]) -> None:
+    """The Phase-5 record of an event set with no period events: no period event named, and
+    every arm's period reading read none (the record ties its blocks to them; amendment
+    2026-12-06, eighth entry)."""
+    d["period_events"] = []
+    for arm in (d["primary"], *d["arms"].values()):
+        arm["period"]["n_blocks"] = 0
+
+
 def _enriched(world: World) -> None:
     """Phase 4 enriched: the headline's p below 0.01, the zone, the flag and Outcome 5 to match,
     and the two rules' p with ``full`` the smaller."""
@@ -875,7 +884,7 @@ class TestOutcome13sReading:
         self, world: World, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """No period events in Phase 3 or Phase 5: the design cannot tell."""
-        world.edit("phase5", lambda d: d.update(period_events=[]))
+        world.edit("phase5", _no_period_events)
         world.rewrite_phase3(monkeypatch, period_events=())
         _enriched(world)
         o13 = mso.compose_outcome_report(world.inputs())["outcome_13_reading"]
@@ -1700,6 +1709,7 @@ class TestBesideTheOutcome:
                 "d2_baseline_mean": m["baseline_mean"],
                 "event_inverse_participation": d["event_inverse_participation"],
                 "baseline_inverse_participation": d["baseline_inverse_participation"],
+                "d2_not_run": m["not_run"],
             }
 
         assert block["second_moment_and_diagnostics"] == stated(doc["primary"]["central"])
@@ -2949,7 +2959,57 @@ _PHASE5_ACCEPTED: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_window_with_no_d2": lambda d: d["primary"]["central"]["second_moment"].update(
         event_windows_left_out=1
     ),
+    # The mirrors of the amendment of 2026-12-06 (eighth entry): a primary window, and a primary
+    # tile, left with fewer than two eggs and left out, and D² not run, each as the driver writes
+    # it.
+    "a_window_left_out": lambda d: _window_left_out(d),
+    "an_event_left_with_no_baseline": lambda d: _window_left_out(d, without_baseline=True),
+    "a_tile_left_out": lambda d: _tile_left_out(d),
+    "d2_not_run": lambda d: _d2_not_run(d),
 }
+
+_D2_NOT_RUN = "fewer than two windows on a side of D²'s contrast have a D² (planted)"
+
+
+def _window_left_out(d: dict[str, Any], *, without_baseline: bool = False, **change: Any) -> None:
+    """The primary reading's last event left out, by its own window or for want of a baseline;
+    ``change`` then alters the record's ``windows_left_out``."""
+    central = d["primary"]["central"]
+    left = central["windows_left_out"]
+    if without_baseline:
+        left.update(events_without_baseline=[d["events"][-1]], baseline=2)
+    else:
+        left["event"] = [d["events"][-1]]
+    left.update(change)
+    central["n_events"] -= 1
+    central["eggs_left_out"]["event"].pop()
+    central["second_moment"]["event_pairs_left_out"].pop()
+
+
+def _tile_left_out(d: dict[str, Any], *, uncounted: bool = False) -> None:
+    """The primary period reading's last block left out, its one position's tile short."""
+    d["primary"]["period_tiles_left_out"] = {
+        "tiles": 1,
+        "positions": 1,
+        "blocks": [d["period_events"][-1]],
+    }
+    if not uncounted:
+        d["primary"]["period"]["n_blocks"] -= 1
+
+
+def _d2_not_run(d: dict[str, Any], **change: Any) -> None:
+    """The primary arm's D² not run, one event window keeping a D², as the driver writes it."""
+    central = d["primary"]["central"]
+    central["second_moment"].update(
+        p=None,
+        statistic=None,
+        event_mean=None,
+        baseline_mean=None,
+        not_run=_D2_NOT_RUN,
+        event_windows_left_out=central["n_events"] - 1,
+    )
+    central["second_moment"].update(change)
+
 
 _OOB = "out_of_bound_excluded"
 #: An out-of-bound arm refused at a window, as :meth:`gcpsig.network.phase5_run.
@@ -3064,6 +3124,31 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_refusal_left_with_two_eggs": lambda d: _refused_5(d, eggs=[3, 4], left_out=[1, 2]),
     "a_refusal_leaving_nothing_out": lambda d: _refused_5(d, left_out=[]),
     "a_refusal_of_another_unit": lambda d: _refused_5(d, unit="day"),
+    # The amendment of 2026-12-06 (eighth entry): windows and tiles left out, and D² not run, each
+    # malformed in one place.
+    "a_window_left_out_uncounted": lambda d: d["primary"]["central"]["windows_left_out"][
+        "event"
+    ].append(d["events"][-1]),
+    "a_window_left_out_naming_no_event": lambda d: _window_left_out(d, event=[999_999]),
+    "an_event_left_out_twice": lambda d: _window_left_out(
+        d, events_without_baseline=[d["events"][-1]], baseline=1
+    ),
+    "an_event_without_baseline_and_no_baseline_out": lambda d: _window_left_out(
+        d, without_baseline=True, baseline=0
+    ),
+    "an_arm_leaving_a_baseline_out": lambda d: d["arms"][_OOB]["central"][
+        "windows_left_out"
+    ].update(baseline=1),
+    "windows_left_out_of_another_form": lambda d: d["primary"]["central"][
+        "windows_left_out"
+    ].update(tiles=0),
+    "a_tile_left_out_taking_no_position": lambda d: d["primary"].update(
+        period_tiles_left_out={"tiles": 1, "positions": 0, "blocks": []}
+    ),
+    "a_block_left_out_uncounted": lambda d: _tile_left_out(d, uncounted=True),
+    "d2_not_run_stating_its_numbers": lambda d: _d2_not_run(d, p=0.5),
+    "d2_not_run_with_two_windows_a_side": lambda d: _d2_not_run(d, event_windows_left_out=0),
+    "d2_not_run_with_no_reason": lambda d: _d2_not_run(d, not_run=" "),
 }
 
 
@@ -3146,6 +3231,42 @@ class TestThePhase5Guards:
         assert primary["event_windows"][0] == 2 and primary["event_total"] == 2
         assert primary["period_tiles_with_any"] == 1 and primary["period_total"] == 3
         assert phase5["d2_pairs_left_out"]["primary"]["event_windows_without_d2"] == 1
+
+    def test_the_windows_left_out_and_d2_not_run_are_reported_and_d2_s_entry_not_run(
+        self, world: World
+    ) -> None:
+        """§6.7 (amendment 2026-12-06, eighth entry): the windows and tiles left out are reported
+        by arm, and D² recorded not run is stated with its reason and lists §12.1's D² entry not
+        run, 1/IPR's still reported. Oracle: the record's own counts and reason. Mirror: the
+        unchanged record reports none left out and D² reported."""
+        report = mso.compose_outcome_report(world.inputs())
+        phase5 = report["phase5"]
+        assert set(phase5["windows_left_out"]) == {"primary", _OOB, "error_list"}
+        assert phase5["windows_left_out"]["primary"] == {
+            "event_windows": 0,
+            "events": [],
+            "baseline_windows": 0,
+            "events_without_baseline": [],
+            "period_tiles": 0,
+            "period_positions": 0,
+            "period_blocks": [],
+        }
+        by_key = {e["key"]: e for e in report["ledger"]["entries"]}
+        assert by_key["d2"]["state"] == EntryState.REPORTED.value
+        world.edit("phase5", _PHASE5_ACCEPTED["a_window_left_out"])
+        world.edit("phase5", _PHASE5_ACCEPTED["a_tile_left_out"])
+        world.edit("phase5", _PHASE5_ACCEPTED["d2_not_run"])
+        doc = json.loads(world.phase5.read_text())
+        report = mso.compose_outcome_report(world.inputs())
+        primary = report["phase5"]["windows_left_out"]["primary"]
+        assert primary["events"] == [doc["events"][-1]] and primary["event_windows"] == 1
+        assert primary["period_blocks"] == [doc["period_events"][-1]]
+        assert (primary["period_tiles"], primary["period_positions"]) == (1, 1)
+        assert report["phase5"]["second_moment_and_diagnostics"]["d2_not_run"] == _D2_NOT_RUN
+        by_key = {e["key"]: e for e in report["ledger"]["entries"]}
+        assert by_key["d2"]["state"] == EntryState.NOT_RUN.value
+        assert by_key["d2"]["why_not_run"] == mso.NOT_RUN_PHASE5_D2 + _D2_NOT_RUN
+        assert by_key["inverse_ipr"]["state"] == EntryState.REPORTED.value
 
     def test_period_events_not_phase_3_s_are_refused(self, world: World) -> None:
         world.edit("phase5", lambda d: d.update(period_events=d["period_events"][:-1]))
@@ -4656,6 +4777,33 @@ class TestTheSupplementaries:
                 id="a1p-a-mean-not-a-number",
             ),
             pytest.param(lambda d: d.pop("lagged_correlation_period"), id="a1p-absent"),
+            # The amendment of 2026-12-06 (eighth entry): A1's counts left out, malformed.
+            pytest.param(
+                lambda d: d["lagged_correlation"]["result"]["event_windows_left_out"].append(0),
+                id="a1-a-window-left-out-uncounted",
+            ),
+            pytest.param(
+                lambda d: d["lagged_correlation"]["result"]["event_eggs_left_out"].pop(),
+                id="a1-eggs-left-out-one-window-short",
+            ),
+            pytest.param(
+                lambda d: d["lagged_correlation"]["result"]["baseline_windows_left_out"].append(
+                    10_000
+                ),
+                id="a1-a-baseline-left-out-not-its-own",
+            ),
+            pytest.param(
+                lambda d: d["lagged_correlation_period"]["result"].update(
+                    blocks_left_out=[123_456], tiles_left_out=1, positions_left_out=1
+                ),
+                id="a1p-a-block-left-out-not-phase5-s",
+            ),
+            pytest.param(
+                lambda d: d["lagged_correlation_period"]["result"].update(
+                    tiles_with_eggs_left_out=1
+                ),
+                id="a1p-a-tile-with-no-egg-left-out",
+            ),
         ],
     )
     def test_a_record_the_report_cannot_vouch_for_is_refused(
@@ -4671,6 +4819,36 @@ class TestTheSupplementaries:
         with pytest.raises(mso.OutcomeInputError) as refused:
             mso.compose_outcome_report(world.inputs())
         assert refused.value.source in {"supplementaries", "inputs"}
+
+    def test_a1_s_windows_and_blocks_left_out_are_read_and_reported(
+        self, world: World, supplementaries: SupplementariesRun, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The mirrors of the refusals above: A1's first event left out with one of its baselines,
+        one of its eggs left out of another window, and the period half's first block left out,
+        each as the driver writes it, are read, and the report states them. Oracle: the record's
+        own counts."""
+        _supplementaries(world, supplementaries, monkeypatch)
+
+        def left_out(d: dict[str, Any]) -> None:
+            r = d["lagged_correlation"]["result"]
+            r.update(event_windows_left_out=[0], n_event_windows=r["n_event_windows"] - 1)
+            r["event_eggs_left_out"] = [1, *r["event_eggs_left_out"][2:]]
+            period = d["lagged_correlation_period"]["result"]
+            period.update(
+                blocks_left_out=period["event_ids"][:1],
+                event_ids=period["event_ids"][1:],
+                n_tiles=period["n_tiles"][1:],
+                n_blocks=period["n_blocks"] - 1,
+                tiles_left_out=1,
+                positions_left_out=1,
+            )
+
+        world.edit("supplementaries", left_out)
+        report = mso.compose_outcome_report(world.inputs())
+        a1 = report["supplementaries"]["lagged_correlation"]
+        assert a1["event_windows_left_out"] == [0] and a1["event_eggs_left_out"][0] == 1
+        period = report["supplementaries"]["lagged_correlation_period"]["result"]
+        assert period["blocks_left_out"] and period["positions_left_out"] == 1
 
     def test_a1_s_period_half_is_not_run_where_the_central_reading_carried(
         self, world: World, supplementaries: SupplementariesRun, monkeypatch: pytest.MonkeyPatch
@@ -5892,6 +6070,9 @@ _BATTERY_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_phase3_record_named_by_no_sha": lambda d: d["phase3_record"].update(sha256="x" * 64),
     "the_mask_demoted_with_no_reason": lambda d: d["mask_family"].update(demoted=None),
     "the_mask_verdict_not_a_family": lambda d: d["mask_family"].update(verdict="maybe"),
+    # §6.9.9's pairs left out for an egg of zero variance (amendment 2026-12-06, eighth entry).
+    "the_mask_pairs_left_out_unstated": lambda d: d["mask_family"].update(pairs_left_out=None),
+    "the_mask_pairs_left_out_not_a_count": lambda d: d["mask_family"].update(pairs_left_out=-1),
     # §6.9.5's and §6.9.6's entries, which §12.1's ledger reads (the owner's decision, 2026-12-06).
     "an_exploratory_section_missing": lambda d: d["exploratory"].pop("§6.9.6"),
     "an_exploratory_section_the_run_does_not_write": lambda d: d["exploratory"].update(

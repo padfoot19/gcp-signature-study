@@ -6,6 +6,12 @@ left out of M_b and D² in every reading, and the number left out is reported. A
 arm leaves with fewer than two eggs refuses that arm's Phase-5 run, which is listed refused. A
 window with no valued D² pair has no D² and is left out of D²'s contrast.
 
+In the primary reading a window or tile left with fewer than two eggs is left out of the contrast
+and counted: an event window takes its event out, its baselines with it, a baseline window that
+baseline, an event left with no baseline leaves under §4.5's rule, and a tile takes its block
+position out. Where fewer than two windows a side have a D², D² is recorded not run (amendment
+2026-12-06, eighth entry).
+
 Everything here runs through Phase 5's archive entry points: :func:`run_phase5_on_archive` on
 an archive written by :class:`PseudoArchiveEmitter`, and :func:`read_arm`, the function it calls
 for each reading, given a window source that alters one window by hand. The archive is
@@ -31,10 +37,11 @@ from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.network import phase5_run as run
-from gcpsig.network.inputs import block_tile_starts, central_windows
-from gcpsig.network.period import tile_triple
-from gcpsig.network.phase5 import Phase5WindowLeftShortError
+from gcpsig.network.inputs import block_tile_starts, central_windows, period_triples
+from gcpsig.network.period import period_phase5_test, tile_triple
+from gcpsig.network.phase5 import run_phase5
 from gcpsig.paths.window import Window
+from gcpsig.supervised.ledger import Phase5LedgerValues
 from gcpsig.supervised.period_rule import TILE_SECONDS
 from gcpsig.supervised.phase3.period import prepare_period_blocks
 from gcpsig.supervised.phase3.run import HEADLINE_T
@@ -289,22 +296,192 @@ class TestThePrimary:
         record = run.phase5_record(run.Phase5Run(primary=arm), prepared)
         assert record["primary"]["central"]["eggs_left_out"]["event"] == expected
 
-    def test_a_window_left_with_one_egg_has_no_m_b_and_the_run_raises(
+    def test_a_window_left_with_one_egg_is_left_out_with_its_event_and_counted(
         self, plain: dict[str, Any]
     ) -> None:
-        """§6.7 gives such a window no M_b and states no rule for the primary run meeting one:
-        the run raises, naming it. Mirror: left with two eggs, the run reads it."""
+        """§6.7 gives such a window no M_b; the primary reading leaves it out, taking its event and
+        that event's baselines out of the contrast, and counts it (amendment 2026-12-06, eighth
+        entry). Oracle: :func:`run_phase5` on the windows with that event and its baselines taken
+        out by hand, at the arm's seeds. Mirror: left with two eggs, the window is read and
+        nothing is left out."""
         prepared, config, first = plain["prepared"], plain["config"], plain["first"]
-        source = run.window_source(plain["archive"])
-        with pytest.raises(Phase5WindowLeftShortError) as short:
-            run.read_arm(
-                prepared, config, _altered(source, first.t_start, _one_second_at(100.0, 1, 2, 3))
-            )
-        assert short.value.start == first.t_start and short.value.left_out == (2, 3, 4)
-        arm = run.read_arm(
-            prepared, config, _altered(source, first.t_start, _one_second_at(100.0, 2, 3))
+        k = plain["order"].index(first.event_id)
+        source = _altered(
+            run.window_source(plain["archive"]), first.t_start, _one_second_at(100.0, 1, 2, 3)
         )
-        assert max(arm.central.event_eggs_left_out) == 2
+        arm = run.read_arm(prepared, config, source)
+        central = central_windows(None, prepared.matched, window_of=source)
+        mine = [j for j, e in enumerate(central.baseline_events) if e == k]
+        assert mine, "the event has no baseline: the case is untested"
+        assert arm.events_left_out == (first.event_id,)
+        assert arm.baseline_windows_left_out == 0 and arm.events_without_baseline == ()
+        assert arm.central.n_event_windows == len(prepared.matched) - 1
+        assert arm.central.n_baseline_windows == len(central.baselines) - len(mine)
+        kept = [j for j in range(len(central.baselines)) if j not in mine]
+        oracle = run_phase5(
+            [w for i, w in enumerate(central.events) if i != k],
+            [central.baselines[j] for j in kept],
+            B=config.B,
+            seed=run._run_seed(config, 0),
+            exploratory_reason=config.exploratory_reason,
+            active_set_shortfall_reason=run.arm_shortfall_reason(
+                "primary", central.shortfall_reason()
+            ),
+            null_draws=config.null_draws,
+            baseline_events=[e - (e > k) for e in (central.baseline_events[j] for j in kept)],
+            bootstrap_resamples=config.bootstrap_resamples,
+            bootstrap_seed=run._run_seed(config, 1),
+        )
+        for got, want in (
+            (arm.central.joint_headline, oracle.joint_headline),
+            (arm.central.second_moment.ran(), oracle.second_moment.ran()),
+        ):
+            assert (got.observed, got.p_value) == (want.observed, want.p_value)
+        record = run.phase5_record(run.Phase5Run(primary=arm), prepared)
+        assert record["primary"]["central"]["windows_left_out"] == {
+            "event": [first.event_id],
+            "baseline": 0,
+            "events_without_baseline": [],
+        }
+        assert record["events"] == plain["order"]
+        mirror = run.read_arm(
+            prepared,
+            config,
+            _altered(
+                run.window_source(plain["archive"]), first.t_start, _one_second_at(100.0, 2, 3)
+            ),
+        )
+        assert max(mirror.central.event_eggs_left_out) == 2
+        assert mirror.events_left_out == () and mirror.baseline_windows_left_out == 0
+        assert mirror.central.n_event_windows == len(prepared.matched)
+
+    def test_a_baseline_window_left_with_one_egg_takes_that_baseline_out(
+        self, plain: dict[str, Any]
+    ) -> None:
+        """One of the first event's baselines left with one egg: that baseline leaves, its event
+        stays (oracle: the window counts from :func:`central_windows`, less one baseline). Mirror:
+        left with two eggs, it is read."""
+        prepared, config, first = plain["prepared"], plain["config"], plain["first"]
+        k = plain["order"].index(first.event_id)
+        plain_source = run.window_source(plain["archive"])
+        central = central_windows(None, prepared.matched, window_of=plain_source)
+        mine = [j for j, e in enumerate(central.baseline_events) if e == k]
+        assert len(mine) >= 2, "one baseline: leaving it out would take the event out"
+        start = central.baselines[mine[0]].t_start
+        arm = run.read_arm(
+            prepared, config, _altered(plain_source, start, _one_second_at(100.0, 1, 2, 3))
+        )
+        assert arm.baseline_windows_left_out == 1
+        assert arm.events_left_out == () and arm.events_without_baseline == ()
+        assert arm.central.n_event_windows == len(prepared.matched)
+        assert arm.central.n_baseline_windows == len(central.baselines) - 1
+        mirror = run.read_arm(
+            prepared, config, _altered(plain_source, start, _one_second_at(100.0, 2, 3))
+        )
+        assert mirror.baseline_windows_left_out == 0
+        assert mirror.central.n_baseline_windows == len(central.baselines)
+
+    def test_an_event_left_with_no_baseline_leaves_under_4_5_s_rule(
+        self, plain: dict[str, Any]
+    ) -> None:
+        """Every baseline of the first event left with one egg: each is counted out, and the event,
+        its own window read, leaves as §4.5 leaves an event with no baseline, named apart from an
+        event whose own window was left out. Mirror: one baseline left two eggs keeps the event."""
+        prepared, config, first = plain["prepared"], plain["config"], plain["first"]
+        k = plain["order"].index(first.event_id)
+        plain_source = run.window_source(plain["archive"])
+        central = central_windows(None, prepared.matched, window_of=plain_source)
+        starts = {
+            central.baselines[j].t_start for j, e in enumerate(central.baseline_events) if e == k
+        }
+
+        def source_with(change: Change, spared: datetime | None = None) -> run.WindowSource:
+            def window(t: datetime, seconds: int) -> Window:
+                built = plain_source(t, seconds)
+                return change(built) if t in starts and t != spared else built
+
+            return window
+
+        arm = run.read_arm(prepared, config, source_with(_one_second_at(100.0, 1, 2, 3)))
+        assert arm.events_without_baseline == (first.event_id,) and arm.events_left_out == ()
+        assert arm.baseline_windows_left_out == len(starts) >= 2
+        assert arm.central.n_event_windows == len(prepared.matched) - 1
+        record = run.phase5_record(run.Phase5Run(primary=arm), prepared)
+        assert record["primary"]["central"]["windows_left_out"] == {
+            "event": [],
+            "baseline": len(starts),
+            "events_without_baseline": [first.event_id],
+        }
+        spared = min(starts)
+        mirror = run.read_arm(prepared, config, source_with(_one_second_at(100.0, 1, 2, 3), spared))
+        assert mirror.events_without_baseline == ()
+        assert mirror.baseline_windows_left_out == len(starts) - 1
+        assert mirror.central.n_event_windows == len(prepared.matched)
+
+    def test_a_tile_left_with_one_egg_takes_its_position_and_block_out(
+        self, plain: dict[str, Any]
+    ) -> None:
+        """A shadow tile left with one egg: its block's one position leaves, so the block does,
+        and the period reading reads the rest. Oracle: :func:`period_phase5_test` on the unaltered
+        archive's block triples with that block dropped by hand. Mirror: left with two eggs, the
+        tile is read and nothing is left out."""
+        prepared, config, archive = plain["prepared"], plain["config"], plain["archive"]
+        source = run.window_source(archive)
+        central = central_windows(None, prepared.matched, window_of=source)
+        taken = {w.t_start for w in (*central.events, *central.baselines)}
+        blocks = prepared.period
+        b, tile = next(
+            (b, t)
+            for b, (starts, weeks, keep) in enumerate(
+                zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True)
+            )
+            for schedule in block_tile_starts(starts, weeks, keep)[1:]
+            for t in schedule
+            if t not in taken and int(keep.sum()) == 1
+        )
+        arm = run.read_arm(prepared, config, _altered(source, tile, _unmeasure(1, 2, 3)))
+        assert arm.period_tiles_left_out == 1 and arm.period_positions_left_out == 1
+        assert arm.period_blocks_left_out == (blocks.event_ids[b],)
+        assert arm.period.n_blocks == len(blocks.event_ids) - 1
+        whole = period_triples(
+            None,
+            blocks,
+            null_draws=config.null_draws,
+            exploratory_reason=config.exploratory_reason,
+            window_of=source,
+        )
+        oracle = period_phase5_test(
+            [t for i, t in enumerate(whole) if i != b],
+            n_permutations=config.B,
+            exploratory_reason=config.exploratory_reason,
+        )
+        assert arm.period == oracle
+        record = run.phase5_record(run.Phase5Run(primary=arm), prepared)
+        assert record["primary"]["period_tiles_left_out"] == {
+            "tiles": 1,
+            "positions": 1,
+            "blocks": [blocks.event_ids[b]],
+        }
+        assert record["period_events"] == list(blocks.event_ids)
+        mirror = run.read_arm(prepared, config, _altered(source, tile, _unmeasure(2, 3)))
+        assert mirror.period_tiles_left_out == 0 and mirror.period_blocks_left_out == ()
+        assert mirror.period.n_blocks == len(blocks.event_ids)
+
+    def test_through_the_archive_driver_the_primary_runs_where_the_arm_is_refused(
+        self, three_eggs: dict[str, Any]
+    ) -> None:
+        """Through :func:`run_phase5_on_archive`: the archive whose out-of-bound arm leaves windows
+        at 01:00 egg 4 alone refuses that arm, while the primary, on the same archive, reads every
+        window (each egg varies there) and leaves none out. The rule is the primary's own: the
+        arm's refusal does not reach it."""
+        prepared, config, archive = (
+            three_eggs["prepared"],
+            three_eggs["config"],
+            three_eggs["archive"],
+        )
+        r = run.run_phase5_on_archive(prepared, config, archive)
+        assert OOB in r.refusals and OOB not in r.arms
+        assert r.primary.events_left_out == () and r.primary.period_tiles_left_out == 0
 
 
 class TestTheRegisteredTriple:
@@ -330,6 +507,46 @@ class TestTheRegisteredTriple:
 
         np.testing.assert_array_equal(read(flat), read(without))
         assert not np.array_equal(read(_one_second_at(101.0, 2)(tile)), read(without))
+
+
+class TestD2NotRun:
+    def _halved(self, plain: dict[str, Any], spare: int) -> run.Phase5Arm:
+        """Every event window but the first ``spare`` (in the match's order) has no valued pair."""
+        prepared, config = plain["prepared"], plain["config"]
+        plain_source = run.window_source(plain["archive"])
+        starts = {w.t_start for w, _ in prepared.matched[spare:]}
+        change = _halves(0)
+
+        def window(t: datetime, seconds: int) -> Window:
+            built = plain_source(t, seconds)
+            return change(built) if t in starts and seconds == HEADLINE_T else built
+
+        return run.read_arm(prepared, config, window)
+
+    def test_d2_with_one_valued_event_window_is_recorded_not_run(
+        self, plain: dict[str, Any]
+    ) -> None:
+        """One event window keeps a D²: D² is not run, its numbers absent and its reason given, the
+        confirmatory tests read as before, and the composer's ledger lists D² not run with the
+        record's reason. Oracle for "as before": the same windows' joint headline, which D² does
+        not enter. Mirror: two valued windows a side, and D² runs."""
+        arm = self._halved(plain, 1)
+        moment = arm.central.second_moment
+        assert moment.result is None and moment.event_mean is None and moment.not_run
+        assert moment.event_windows_left_out == len(plain["prepared"].matched) - 1
+        with pytest.raises(ValueError):
+            moment.ran()
+        mirror = self._halved(plain, 2)
+        assert mirror.central.second_moment.result is not None
+        assert mirror.central.second_moment.not_run is None
+        assert mirror.central.second_moment.ran() is mirror.central.second_moment.result
+        record = run.phase5_record(run.Phase5Run(primary=arm), plain["prepared"])
+        block = record["primary"]["central"]["second_moment"]
+        assert block["p"] is None and block["statistic"] is None and block["event_mean"] is None
+        assert block["not_run"] == moment.not_run
+        values = Phase5LedgerValues.from_result(arm.central)
+        assert values.d2_not_run == moment.not_run and values.d2_p is None
+        assert Phase5LedgerValues.from_result(mirror.central).d2_not_run is None
 
 
 class TestD2:

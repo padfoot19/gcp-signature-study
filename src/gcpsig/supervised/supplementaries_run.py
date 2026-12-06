@@ -21,7 +21,7 @@ main-set outcome composer reads it into §12.1's ledger
     read from ``--phase5-record`` by :func:`read_phase5_carrier`): Phase 5's period tiles, each
     block's kept positions on the event's schedule and its five shadows, read through the tile
     iteration Phase 5's own period reading reads
-    (:func:`gcpsig.network.inputs.block_tile_starts`, :func:`~gcpsig.network.inputs.block_triples`),
+    (:func:`gcpsig.network.inputs.block_tile_starts`, :func:`~gcpsig.network.inputs.block_reads`),
     each tile against its own lagged null, then the event schedule's tiles against the shadows'
     (:func:`gcpsig.network.lagged.lagged_period_reading`). It runs over a process pool spawned once
     over blocks (:func:`lagged_period_triples`), holding only triples. Otherwise it is recorded not
@@ -30,7 +30,10 @@ main-set outcome composer reads it into §12.1's ledger
 
   Its null draws come from its own stream (:data:`gcpsig.network.lagged.LAGGED_NULL_STREAM`), K's
   §6.7 count of them, keyed by each window's start, so the draws do not depend on the order or the
-  process a window is read in.
+  process a window is read in. An egg with zero variance over a window or tile, or over a
+  lag-shifted span its matrix reads, is left out of that matrix, and a window or tile left with
+  fewer than two eggs is left out of its half; both are counted in the record (amendment
+  2026-12-06, eighth entry; :func:`gcpsig.network.lagged.lagged_eggs`).
 - **A2, the sub-window scan:** Test A's central windows at the headline T and their matched
   baselines, from :func:`gcpsig.supervised.phase3.driver.prepare_phase3`'s headline matches, each
   window built as Test A's contrast builds it (:data:`A2_WINDOWS`). It draws nothing.
@@ -99,13 +102,15 @@ from gcpsig.alternatives.stratified import StratumContrast
 from gcpsig.eventset.epochs import RosterEpochs
 from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.mmd.permutation import ProtocolViolationError
-from gcpsig.network.inputs import block_tile_starts, block_triples, central_windows
+from gcpsig.network.inputs import block_reads, block_tile_starts, central_windows, kept_positions
 from gcpsig.network.lagged import (
     LAGGED_NULL_STREAM,
     LaggedCorrelationResult,
     LaggedPeriodResult,
-    lag_augmented_triple,
+    LaggedTilesLeftOut,
+    LaggedWindowLeftShortError,
     lagged_period_reading,
+    lagged_triple,
     require_lagged_reading,
     run_lagged_correlation,
 )
@@ -128,8 +133,10 @@ from gcpsig.supervised.supplementary import (
 #: The record's file name, under the driver's ``--out``.
 RECORD_FILE: Final[str] = "supplementaries_record.json"
 #: The record's form; a record of another version is not this module's. Version 2 (2026-12-05)
-#: adds A1's period half and the Phase-5 record its carrier was read from.
-SCHEMA_VERSION: Final[int] = 2
+#: adds A1's period half and the Phase-5 record its carrier was read from. Version 3 (2026-12-06)
+#: adds A1's eggs, windows and tiles left out for zero variance (amendment 2026-12-06, eighth
+#: entry).
+SCHEMA_VERSION: Final[int] = 3
 
 #: Which windows A1 reads. A fork; the recommended value was ``"central"``: Phase 5's central
 #: windows and their matched baselines, the input
@@ -660,18 +667,55 @@ F64 = npt.NDArray[np.float64]
 _PeriodTask = tuple[str, tuple[datetime, ...], tuple[int, ...], npt.NDArray[np.bool_], int | None]
 
 
-def _lagged_period_block(task: _PeriodTask) -> F64:
-    """Return one block's ``(6, kept tiles, 3)`` lag-augmented triples, read from the archive.
+@dataclass(frozen=True, eq=False)
+class LaggedBlock:
+    """One block of A1's period half: its triples, and what was left out of its tiles.
+
+    The triples are ``None`` where the block kept no position; the counts are what the eggs with
+    no correlation left out (amendment 2026-12-06, eighth entry).
+    """
+
+    triples: F64 | None
+    #: The block's tiles that left an egg out, and the eggs they left out in all.
+    tiles_with_eggs_left_out: int
+    eggs_left_out: int
+    #: The tiles left with fewer than two eggs, and the positions they took out.
+    tiles_left_out: int
+    positions_left_out: int
+
+
+def _lagged_tile(window: Window, *, null_draws: int | None) -> tuple[F64 | None, int]:
+    """Return a tile's lag-augmented triple, ``None`` where it is left too short, and its eggs left out."""
+    try:
+        read = lagged_triple(window, null_draws=null_draws)
+    except LaggedWindowLeftShortError as short:
+        return None, len(short.left_out)
+    return read.triple, len(read.eggs_left_out)
+
+
+def _lagged_period_block(task: _PeriodTask) -> LaggedBlock:
+    """Return one block's lag-augmented triples and what was left out, read from the archive.
 
     Each tile is :func:`gcpsig.network.inputs.block_tile_starts`'s, built by Phase 5's primary
-    arm's window source and read by :func:`gcpsig.network.lagged.lag_augmented_triple` against its
-    own lagged null, seeded from the tile's start, one window held at a time.
+    arm's window source and read by :func:`gcpsig.network.lagged.lagged_triple` against its own
+    lagged null, seeded from the tile's start, one window held at a time. A tile left with fewer
+    than two eggs takes its position out of the block, as Phase 5's period reading does
+    (:func:`gcpsig.network.inputs.kept_positions`).
     """
     processed_dir, starts, weeks, keep, null_draws = task
-    return block_triples(
+    read = block_reads(
         window_source(processed_dir),
         block_tile_starts(starts, weeks, keep),
-        functools.partial(lag_augmented_triple, null_draws=null_draws),
+        functools.partial(_lagged_tile, null_draws=null_draws),
+    )
+    triples, tiles, positions = kept_positions([[t for t, _ in row] for row in read])
+    counts = [n for row in read for _, n in row]
+    return LaggedBlock(
+        triples=triples,
+        tiles_with_eggs_left_out=sum(1 for n in counts if n),
+        eggs_left_out=sum(counts),
+        tiles_left_out=tiles,
+        positions_left_out=positions,
     )
 
 
@@ -681,8 +725,8 @@ def lagged_period_triples(
     *,
     null_draws: int | None,
     workers: int = 1,
-) -> list[F64]:
-    """Return each block's ``(6, kept tiles, 3)`` lag-augmented triples: A1's period half's tiles.
+) -> list[LaggedBlock]:
+    """Return each block's lag-augmented triples and what was left out: A1's period half's tiles.
 
     The tiles are Phase 5's period tiles, the same seconds :func:`gcpsig.network.inputs.period_triples`
     reads. With ``workers`` above 1 the blocks are read over one process pool, spawned once and
@@ -694,8 +738,8 @@ def lagged_period_triples(
     Raises
     ------
     ValueError
-        If ``workers`` is below 1, or as :func:`gcpsig.network.lagged.lag_augmented_matrix` raises
-        on a tile; a refusal cancels the blocks not yet started.
+        If ``workers`` is below 1, or as the tiles' reading raises; a refusal cancels the blocks
+        not yet started.
     """
     if workers < 1:
         raise ValueError(f"workers must be at least 1; got {workers}")
@@ -749,6 +793,7 @@ def _lagged_central(
             central.baselines,
             null_draws=config.null_draws,
             exploratory_reason=config.exploratory_reason,
+            baseline_events=central.baseline_events,
         )
     except ProtocolViolationError:
         raise
@@ -791,8 +836,10 @@ def lagged_period(
     """Return A1's period half where Phase 5's period reading carried, or why it was not run.
 
     It runs only when the Phase-5 record's carrier is the period reading; otherwise it is recorded
-    not run with :func:`period_half_not_run`'s reason. A tile the lag-augmented construction
-    refuses records it not run with the refusal, as a central window does.
+    not run with :func:`period_half_not_run`'s reason. A tile left with fewer than two eggs takes
+    its position out of its block, and a block with none left leaves the half, each counted on the
+    result (amendment 2026-12-06, eighth entry). A tile the construction still refuses records the
+    half not run with the refusal, as a central window does.
 
     Raises
     ------
@@ -808,11 +855,27 @@ def lagged_period(
         exploratory_reason=config.exploratory_reason,
     )
     try:
-        triples = lagged_period_triples(
+        read = lagged_period_triples(
             processed_dir, blocks, null_draws=config.null_draws, workers=workers
         )
+        kept = [
+            (b.triples, int(e))
+            for b, e in zip(read, blocks.event_ids, strict=True)
+            if b.triples is not None
+        ]
         result = lagged_period_reading(
-            triples, event_ids=blocks.event_ids, null_draws=config.null_draws
+            [t for t, _ in kept],
+            event_ids=[e for _, e in kept],
+            null_draws=config.null_draws,
+            left_out=LaggedTilesLeftOut(
+                tiles_with_eggs_left_out=sum(b.tiles_with_eggs_left_out for b in read),
+                eggs_left_out=sum(b.eggs_left_out for b in read),
+                tiles_left_out=sum(b.tiles_left_out for b in read),
+                positions_left_out=sum(b.positions_left_out for b in read),
+                blocks_left_out=tuple(
+                    int(e) for b, e in zip(read, blocks.event_ids, strict=True) if b.triples is None
+                ),
+            ),
         )
     except ProtocolViolationError:
         raise

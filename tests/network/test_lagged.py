@@ -39,7 +39,13 @@ from gcpsig.network.lagged import (
     lagged_period_reading,
     run_lagged_correlation,
 )
-from gcpsig.network.phase5 import NULL_DRAWS, SUMMARY_NAMES, registered_triple, window_null_seed
+from gcpsig.network.phase5 import (
+    NULL_DRAWS,
+    SUMMARY_NAMES,
+    registered_triple,
+    window_null_seed,
+    zero_variance_eggs,
+)
 from gcpsig.network.statistics import correlation_matrix
 from gcpsig.paths.transforms import z_score
 from gcpsig.paths.window import Window
@@ -215,17 +221,172 @@ class TestRefusals:
         with pytest.raises(ValueError):
             lag_augmented_matrix(_null(4, n_eggs=1))
 
-    def test_a_fully_imputed_egg_is_refused_through_the_run(self) -> None:
-        """Through the real entry point: an egg with no valid trial has a zero-variance series,
-        whose correlation is undefined (as :func:`correlation_matrix` refuses it)."""
+    def test_the_matrix_itself_still_refuses_a_zero_variance_egg(self) -> None:
+        """:func:`lag_augmented_matrix` is the primitive: an egg with no valid trial has no
+        correlation, and the matrix refuses it, as :func:`correlation_matrix` does. The reading
+        leaves the egg out first (:class:`TestAnEggWithNoCorrelation`)."""
         sums = BinomialNullGenerator().generate(900, 4, seed=3)
         valid = np.ones((900, 4), dtype=bool)
         valid[:, 2] = False
-        dead = _window(sums, 9, valid)
         with pytest.raises(ValueError):
-            run_lagged_correlation(
-                [dead, _null(5)], [_null(6), _null(7)], null_draws=None, exploratory_reason=_REASON
-            )
+            lag_augmented_matrix(_window(sums, 9, valid))
+
+
+def _reporting(k: int, *, egg: int, seconds: int, n_eggs: int = 4, last: bool = False) -> Window:
+    """A null window whose egg ``egg`` (a column) reports only its first ``seconds`` seconds, or
+    its last with ``last``."""
+    sums = BinomialNullGenerator().generate(900, n_eggs, seed=2000 + k)
+    valid = np.ones((900, n_eggs), dtype=bool)
+    if last:
+        valid[: 900 - seconds, egg] = False
+    else:
+        valid[seconds:, egg] = False
+    return _window(sums, k, valid)
+
+
+def _without(window: Window, column: int) -> Window:
+    """The oracle's window: the same trials with one column taken out by hand."""
+    keep = [i for i in range(len(window.egg_ids)) if i != column]
+    return Window(
+        t_start=window.t_start,
+        duration_seconds=window.duration_seconds,
+        egg_ids=tuple(window.egg_ids[i] for i in keep),
+        trial_sums=np.ascontiguousarray(window.trial_sums[:, keep]),
+        valid_mask=np.ascontiguousarray(window.valid_mask[:, keep]),
+    )
+
+
+class TestAnEggWithNoCorrelation:
+    """§7.8-A1 (amendment 2026-12-06, eighth entry): an egg with zero variance over the window, or
+    over any lag-shifted span the matrix reads, is left out of that window's lag-augmented
+    matrix, and the number left out is reported."""
+
+    def test_an_egg_constant_only_over_a_lag_shifted_span_is_left_out_here_not_in_m_b(
+        self,
+    ) -> None:
+        """Egg 3 reports only its first 200 seconds: over the window it varies, so §6.7 keeps it
+        in M_b, but over ``[300, 900)``, the 300-s lag's span, it is all imputed zeros. Oracle: the
+        triple of the window with egg 3 taken out by hand, its own null at the window's seed.
+        Mirror: reporting 700 seconds, every span holds a measured second, nothing is left out
+        and the triple is the whole window's."""
+        window = _reporting(1, egg=2, seconds=200)
+        assert zero_variance_eggs(window) == ()
+        assert lagged.lagged_eggs(window) == (3,)
+        read = lagged.lagged_triple(window, null_draws=20)
+        assert read.eggs_left_out == (3,)
+        want = lag_augmented_triple(_without(window, 2), null_draws=20)
+        np.testing.assert_array_equal(read.triple, want)
+        mirror = _reporting(1, egg=2, seconds=700)
+        assert lagged.lagged_eggs(mirror) == ()
+        read = lagged.lagged_triple(mirror, null_draws=20)
+        assert read.eggs_left_out == ()
+        assert not np.array_equal(
+            read.triple, lag_augmented_triple(_without(mirror, 2), null_draws=20)
+        )
+
+    def test_an_egg_constant_only_over_the_leading_span_is_left_out_too(self) -> None:
+        """The other end: egg 3 reports only its last 200 seconds, so it is all imputed zeros over
+        ``[0, 600)``, the span the 300-s lag reads from the window's start. Oracle: the triple of
+        the window with egg 3 taken out by hand. Mirror: reporting its last 700 seconds, nothing is
+        left out."""
+        window = _reporting(1, egg=2, seconds=200, last=True)
+        assert zero_variance_eggs(window) == ()
+        assert lagged.lagged_eggs(window) == (3,)
+        read = lagged.lagged_triple(window, null_draws=20)
+        assert read.eggs_left_out == (3,)
+        want = lag_augmented_triple(_without(window, 2), null_draws=20)
+        np.testing.assert_array_equal(read.triple, want)
+        mirror = _reporting(1, egg=2, seconds=700, last=True)
+        assert lagged.lagged_eggs(mirror) == ()
+        assert lagged.lagged_triple(mirror, null_draws=20).eggs_left_out == ()
+
+    def test_the_run_counts_each_window_s_eggs_left_out(self) -> None:
+        """Through :func:`run_lagged_correlation`: the second event window leaves egg 3 out, and
+        the count is its own. Oracle: the event mean is the mean of the hand-pruned windows'
+        triples. Mirror: the plain windows leave nothing out."""
+        events = [_null(1, n_eggs=4), _reporting(2, egg=2, seconds=200), _null(3, n_eggs=4)]
+        baselines = [_null(4, n_eggs=4), _null(5, n_eggs=4)]
+        result = run_lagged_correlation(
+            events, baselines, null_draws=None, exploratory_reason=_REASON
+        )
+        assert result.event_eggs_left_out == (0, 1, 0)
+        assert result.baseline_eggs_left_out == (0, 0)
+        assert result.event_windows_left_out == () and result.n_event_windows == 3
+        pruned = [events[0], _without(events[1], 2), events[2]]
+        want = np.vstack([lag_augmented_triple(w, null_draws=None) for w in pruned]).mean(axis=0)
+        assert [s.event_mean for s in result.summaries] == pytest.approx(want.tolist(), abs=0)
+        mirror = run_lagged_correlation(
+            [events[0], events[2]], baselines, null_draws=None, exploratory_reason=_REASON
+        )
+        assert mirror.event_eggs_left_out == (0, 0)
+
+    def test_a_window_left_with_one_egg_is_left_out_with_its_event_and_counted(self) -> None:
+        """A two-egg event window whose second egg reports 200 seconds is left one egg: it has no
+        matrix, and is left out with its event's baselines, as §6.7's primary reading leaves a
+        window out. Oracle: the run on the windows without that event and its baselines, by hand.
+        Mirror: its egg reporting 700 seconds keeps two, and nothing is left out."""
+        short = _reporting(2, egg=1, seconds=200, n_eggs=2)
+        events = [_null(1, n_eggs=4), short, _null(3, n_eggs=4)]
+        baselines = [_null(10 + j, n_eggs=4) for j in range(6)]
+        owners = [0, 0, 1, 1, 2, 2]
+        result = run_lagged_correlation(
+            events,
+            baselines,
+            null_draws=None,
+            exploratory_reason=_REASON,
+            baseline_events=owners,
+        )
+        assert result.event_windows_left_out == (1,)
+        assert result.baseline_windows_left_out == () and result.events_without_baseline == ()
+        assert result.n_event_windows == 2 and result.n_baseline_windows == 4
+        oracle = run_lagged_correlation(
+            [events[0], events[2]],
+            [baselines[j] for j in (0, 1, 4, 5)],
+            null_draws=None,
+            exploratory_reason=_REASON,
+        )
+        assert result.summaries == oracle.summaries
+        events[1] = _reporting(2, egg=1, seconds=700, n_eggs=2)
+        mirror = run_lagged_correlation(
+            events,
+            baselines,
+            null_draws=None,
+            exploratory_reason=_REASON,
+            baseline_events=owners,
+        )
+        assert mirror.event_windows_left_out == () and mirror.n_event_windows == 3
+
+    def test_an_event_whose_baselines_are_all_left_out_leaves(self) -> None:
+        """Both baselines of the first event left one egg each: they are counted out and the
+        event leaves with them, named apart. Mirror: one of them keeps two eggs, and the event
+        stays."""
+        events = [_null(1, n_eggs=4), _null(2, n_eggs=4)]
+        baselines = [
+            _reporting(10, egg=1, seconds=200, n_eggs=2),
+            _reporting(11, egg=1, seconds=200, n_eggs=2),
+            _null(12, n_eggs=4),
+            _null(13, n_eggs=4),
+        ]
+        result = run_lagged_correlation(
+            events,
+            baselines,
+            baseline_events=[0, 0, 1, 1],
+            null_draws=None,
+            exploratory_reason=_REASON,
+        )
+        assert result.events_without_baseline == (0,)
+        assert result.baseline_windows_left_out == (0, 1) and result.event_windows_left_out == ()
+        assert result.n_event_windows == 1 and result.n_baseline_windows == 2
+        baselines[1] = _reporting(11, egg=1, seconds=700, n_eggs=2)
+        mirror = run_lagged_correlation(
+            events,
+            baselines,
+            baseline_events=[0, 0, 1, 1],
+            null_draws=None,
+            exploratory_reason=_REASON,
+        )
+        assert mirror.events_without_baseline == () and mirror.baseline_windows_left_out == (0,)
+        assert mirror.n_event_windows == 2
 
 
 # ---------------------------------------------------------------------------

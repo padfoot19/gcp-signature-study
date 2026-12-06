@@ -27,7 +27,16 @@ beside the zero-lag Phase 5 result as robustness against finite-propagation coup
    (:data:`LAGGED_STANDARDISED`).
 5. Event against baseline is each summary's event mean, baseline mean and their difference over
    the pooled samples, as §6.7 contrasts them (:data:`LAGGED_COMPARISON`).
-6. **The period half** (the owner's decision of 2026-12-05, ``docs/preregistration_design_notes.md``
+6. **An egg with no correlation** (amendment 2026-12-06, eighth entry): "An egg whose series has
+   zero variance over the window, or over any lag-shifted span the matrix reads, has no
+   correlation there. It is left out of that window's lag-augmented matrix, as §6.7 leaves it out
+   of M_b, and the number left out is reported." The test is §6.7's own
+   (:func:`gcpsig.network.phase5.zero_variance_series`) on each span (:func:`lagged_eggs`), and
+   the window's null is drawn on the eggs kept. A window or tile left with fewer than two eggs
+   has no lag-augmented matrix; the text is silent on it, and it is read as §6.7 reads a window
+   left with fewer than two Phase-5 eggs in the primary reading: left out and counted
+   (:func:`lagged_left_short`; :func:`gcpsig.network.phase5.kept_windows`).
+7. **The period half** (the owner's decision of 2026-12-05, ``docs/preregistration_design_notes.md``
    2026-12-05, item 1): where Phase 5's period reading carries, the same construction is read on
    Phase 5's period tiles, each block's kept positions on the event's schedule and its five
    shadows, each tile against its own lagged null. Each summary's event mean is a weighted mean
@@ -47,7 +56,8 @@ References
   its summaries, their standardisation), §5.1 (the z-increments), §12.1 (the ledger).
 - ``docs/amendments.md`` 2026-10-08 (second entry: the supplementary lags M_b), 2026-11-25 (the
   period rule's tiles and shadows), 2026-11-27 (each window's triple against its own null),
-  2026-11-28 (sixth entry: no p where no test is named).
+  2026-11-28 (sixth entry: no p where no test is named), 2026-12-06 (eighth entry: an egg with
+  zero variance over a span is left out).
 - ``docs/preregistration_design_notes.md`` 2026-12-05, item 1 (A1 on both window sets);
   ``docs/phase3_diagnostics.md`` 2026-12-05 (its price).
 - Pearson correlation of de-meaned series, as :func:`numpy.corrcoef` computes it.
@@ -57,13 +67,21 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Final, Literal
 
 import numpy as np
 import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
-from gcpsig.network.phase5 import NULL_DRAWS, SUMMARY_NAMES, require_null_draws
+from gcpsig.network.phase5 import (
+    NULL_DRAWS,
+    SUMMARY_NAMES,
+    kept_windows,
+    require_null_draws,
+    window_without,
+    zero_variance_series,
+)
 from gcpsig.network.statistics import matrix_summary_triple
 from gcpsig.paths.transforms import z_score
 from gcpsig.paths.window import Window
@@ -222,6 +240,99 @@ def lag_augmented_matrix(
     return np.asarray(_lag_augmented_batch(z[None], lags, maximum)[0], dtype=np.float64)
 
 
+def lagged_eggs(window: Window, *, lags: Sequence[int] = LAGS_SECONDS) -> tuple[int, ...]:
+    """Return the eggs, by id, with no correlation in the window's lag-augmented matrix (§7.8-A1).
+
+    An egg whose z-score series has zero variance over the window, or over any lag-shifted span
+    the matrix reads (seconds ``[0, T − |τ|)`` and ``[|τ|, T)`` for each lag), has none: §6.7's
+    test (:func:`gcpsig.network.phase5.zero_variance_series`), on each span. The lag-0 span is the
+    window, so every egg §6.7 leaves out of M_b is left out here too (amendment 2026-12-06, eighth
+    entry).
+
+    Raises
+    ------
+    ValueError
+        If the lags are not symmetric about 0 or leave fewer than two seconds to correlate.
+    """
+    z = z_score(window.trial_sums)
+    _check_lags(lags, z.shape[0])
+    flat = np.zeros(z.shape[1], dtype=bool)
+    for lag in sorted({abs(int(v)) for v in lags}):
+        for span in (z[: z.shape[0] - lag], z[lag:]):
+            flat |= zero_variance_series(span)
+    return tuple(window.egg_ids[i] for i in np.flatnonzero(flat))
+
+
+class LaggedWindowLeftShortError(ValueError):
+    """A window or tile left with fewer than two eggs once :func:`lagged_eggs` are left out.
+
+    It has no lag-augmented matrix. :func:`run_lagged_correlation` and A1's period half leave it
+    out and count it, as §6.7's primary reading leaves out a window with fewer than two Phase-5
+    eggs (amendment 2026-12-06, eighth entry); :func:`lagged_window` raises it.
+
+    Attributes
+    ----------
+    start
+        The window's start.
+    duration_seconds
+        Its length in seconds.
+    eggs
+        The eggs it is left with, by id.
+    left_out
+        The eggs left out, by id.
+    """
+
+    def __init__(
+        self,
+        start: datetime,
+        duration_seconds: int,
+        eggs: tuple[int, ...],
+        left_out: tuple[int, ...],
+    ) -> None:
+        self.start = start
+        self.duration_seconds = duration_seconds
+        self.eggs = eggs
+        self.left_out = left_out
+        super().__init__(
+            f"the {duration_seconds}-s window at {start.isoformat()} is left with eggs "
+            f"{list(eggs)} once eggs {list(left_out)}, with zero variance over it or a lag-shifted "
+            "span, are left out, so it has no lag-augmented matrix (§7.8-A1)"
+        )
+
+
+def lagged_left_short(
+    window: Window, *, lags: Sequence[int] = LAGS_SECONDS
+) -> LaggedWindowLeftShortError | None:
+    """Return the refusal a window left with fewer than two :func:`lagged_eggs` meets, or ``None``."""
+    left_out = lagged_eggs(window, lags=lags)
+    out = set(left_out)
+    eggs = tuple(e for e in window.egg_ids if e not in out)
+    if len(eggs) >= 2:
+        return None
+    return LaggedWindowLeftShortError(window.t_start, window.duration_seconds, eggs, left_out)
+
+
+def lagged_window(
+    window: Window, *, lags: Sequence[int] = LAGS_SECONDS
+) -> tuple[Window, tuple[int, ...]]:
+    """Return the window without its :func:`lagged_eggs`, and those eggs, by id.
+
+    A window with none left out is returned itself, so its reading is unchanged to the bit.
+
+    Raises
+    ------
+    LaggedWindowLeftShortError
+        If fewer than two eggs remain.
+    """
+    left_out = lagged_eggs(window, lags=lags)
+    kept = window_without(window, left_out)
+    if len(kept.egg_ids) < 2:
+        raise LaggedWindowLeftShortError(
+            window.t_start, window.duration_seconds, kept.egg_ids, left_out
+        )
+    return kept, left_out
+
+
 def lagged_null_seed(window: Window) -> np.random.SeedSequence:
     """Return a window's lagged null stream: the project's seed, :data:`LAGGED_NULL_STREAM`, its start."""
     return np.random.SeedSequence(
@@ -270,24 +381,53 @@ def lagged_null_moments(
     return np.asarray(moments, dtype=np.float64)
 
 
+@dataclass(frozen=True, eq=False)
+class LaggedTriple:
+    """A window's lag-augmented triple and the eggs its matrix left out (:func:`lagged_eggs`)."""
+
+    triple: F64
+    eggs_left_out: tuple[int, ...]
+
+
+def lagged_triple(window: Window, *, null_draws: int | None = LAGGED_NULL_DRAWS) -> LaggedTriple:
+    """Return a window's lag-augmented triple on the eggs it keeps, and the eggs it left out.
+
+    The eggs with no correlation over the window or a lag-shifted span are left out first
+    (:func:`lagged_window`; amendment 2026-12-06, eighth entry). The triple is the three §6.7
+    summaries of :func:`lag_augmented_matrix` on the eggs kept, at §7.8's lags and
+    :data:`LAG_MAXIMUM`; with ``null_draws``, less their null mean over their null SD, coordinate
+    by coordinate, the null drawn on the kept eggs' valid cells (:func:`lagged_null_moments`,
+    seeded by :func:`lagged_null_seed` from the window's start). ``None`` reads the raw triple.
+
+    Raises
+    ------
+    LaggedWindowLeftShortError
+        If fewer than two eggs are kept.
+    """
+    kept, left_out = lagged_window(window)
+    maximum = _lag_maximum()
+    raw = np.asarray(
+        matrix_summary_triple(lag_augmented_matrix(kept, maximum=maximum)), dtype=np.float64
+    )
+    if null_draws is None:
+        return LaggedTriple(raw, left_out)
+    moments = lagged_null_moments(
+        kept.valid_mask, draws=null_draws, seed=lagged_null_seed(window), maximum=maximum
+    )
+    return LaggedTriple(np.asarray((raw - moments[0]) / moments[1], dtype=np.float64), left_out)
+
+
 def lag_augmented_triple(window: Window, *, null_draws: int | None = LAGGED_NULL_DRAWS) -> F64:
     """Return a window's lag-augmented triple, read against its own null where ``null_draws`` is set.
 
-    The three §6.7 summaries of :func:`lag_augmented_matrix` at §7.8's lags and
-    :data:`LAG_MAXIMUM`; with ``null_draws``, less their null mean over their null SD, coordinate
-    by coordinate (:func:`lagged_null_moments`, seeded by :func:`lagged_null_seed`). ``None``
-    reads the raw triple.
+    :func:`lagged_triple`'s triple, the eggs with no correlation left out.
+
+    Raises
+    ------
+    LaggedWindowLeftShortError
+        If fewer than two eggs are kept.
     """
-    maximum = _lag_maximum()
-    raw = np.asarray(
-        matrix_summary_triple(lag_augmented_matrix(window, maximum=maximum)), dtype=np.float64
-    )
-    if null_draws is None:
-        return raw
-    moments = lagged_null_moments(
-        window.valid_mask, draws=null_draws, seed=lagged_null_seed(window), maximum=maximum
-    )
-    return np.asarray((raw - moments[0]) / moments[1], dtype=np.float64)
+    return lagged_triple(window, null_draws=null_draws).triple
 
 
 def require_lagged_reading(
@@ -344,12 +484,25 @@ class LaggedCorrelationResult:
     lags_seconds: tuple[int, ...]
     #: The three summaries in §6.7's order (:data:`gcpsig.network.phase5.SUMMARY_NAMES`).
     summaries: tuple[SummaryComparison, ...]
+    #: The event and baseline windows read, those left with fewer than two eggs left out.
     n_event_windows: int
     n_baseline_windows: int
     #: The null draws each window's triple was read against; ``None`` where the raw triple was.
     null_draws: int | None
     #: :data:`LAG_MAXIMUM` as the run read it.
     maximum: str
+    #: Per event window read, in order: the eggs its lag-augmented matrix left out, their series
+    #: of zero variance over it or a lag-shifted span (amendment 2026-12-06, eighth entry).
+    event_eggs_left_out: tuple[int, ...] = ()
+    #: The same per baseline window read.
+    baseline_eggs_left_out: tuple[int, ...] = ()
+    #: The event windows left with fewer than two eggs, by index in the event windows given: each
+    #: takes its event out, its baselines with it (:func:`gcpsig.network.phase5.kept_windows`).
+    event_windows_left_out: tuple[int, ...] = ()
+    #: The baseline windows left with fewer than two eggs, by index in the baseline windows given.
+    baseline_windows_left_out: tuple[int, ...] = ()
+    #: The events, by index, whose window was read but every one of whose baselines was left out.
+    events_without_baseline: tuple[int, ...] = ()
 
 
 def run_lagged_correlation(
@@ -358,13 +511,25 @@ def run_lagged_correlation(
     *,
     null_draws: int | None = LAGGED_NULL_DRAWS,
     exploratory_reason: str | None = None,
+    baseline_events: Sequence[int] | None = None,
 ) -> LaggedCorrelationResult:
     """Compare the lag-augmented matrix's three summaries between event and baseline windows.
+
+    A window left with fewer than two eggs once :func:`lagged_eggs` are left out has no
+    lag-augmented matrix and is left out of the comparison, as §6.7's primary reading leaves out a
+    window with fewer than two Phase-5 eggs (:func:`gcpsig.network.phase5.kept_windows` with
+    :func:`lagged_left_short`; amendment 2026-12-06, eighth entry): an event window takes its event
+    out, its baselines with it, a baseline window that baseline, and an event every one of whose
+    baselines is left out leaves too. Each is counted on the result.
 
     Parameters
     ----------
     event_windows, baseline_windows
         Phase 5's central windows and their matched baselines (§6.7), at least one of each.
+    baseline_events
+        Each baseline window's event, as its index in ``event_windows`` (Phase 5's
+        ``baseline_events``); ``None`` ties no baseline to an event, so a short window leaves its
+        own side alone.
     null_draws
         The draws each window's triple is read against; :data:`LAGGED_NULL_DRAWS` by default,
         ``None`` for the raw triple. Fewer than §6.7's, or ``None`` where
@@ -382,7 +547,7 @@ def run_lagged_correlation(
     Raises
     ------
     ValueError
-        If either sample is empty, or a window is refused by :func:`lag_augmented_matrix`.
+        If either sample is empty, before or after the short windows are left out.
     gcpsig.mmd.ProtocolViolationError
         If fewer draws than §6.7's are read without a reason.
 
@@ -401,10 +566,24 @@ def run_lagged_correlation(
         context="§7.8 lagged-correlation supplementary",
         exploratory_reason=exploratory_reason,
     )
-    events = np.vstack([lag_augmented_triple(w, null_draws=null_draws) for w in event_windows])
-    baselines = np.vstack(
-        [lag_augmented_triple(w, null_draws=null_draws) for w in baseline_windows]
+    kept = kept_windows(
+        event_windows,
+        baseline_windows,
+        baseline_events,
+        "leave_out",
+        short_of=lagged_left_short,
     )
+    if not kept.events or not kept.baselines:
+        raise ValueError(
+            f"the comparison keeps {len(kept.events)} event and {len(kept.baselines)} baseline "
+            "windows once those with fewer than two eggs are left out"
+        )
+    read_events = [lagged_triple(event_windows[k], null_draws=null_draws) for k in kept.events]
+    read_baselines = [
+        lagged_triple(baseline_windows[j], null_draws=null_draws) for j in kept.baselines
+    ]
+    events = np.vstack([r.triple for r in read_events])
+    baselines = np.vstack([r.triple for r in read_baselines])
     event_means = events.mean(axis=0)
     baseline_means = baselines.mean(axis=0)
     return LaggedCorrelationResult(
@@ -418,10 +597,15 @@ def run_lagged_correlation(
             )
             for k, name in enumerate(SUMMARY_NAMES)
         ),
-        n_event_windows=len(event_windows),
-        n_baseline_windows=len(baseline_windows),
+        n_event_windows=len(read_events),
+        n_baseline_windows=len(read_baselines),
         null_draws=null_draws,
         maximum=_lag_maximum(),
+        event_eggs_left_out=tuple(len(r.eggs_left_out) for r in read_events),
+        baseline_eggs_left_out=tuple(len(r.eggs_left_out) for r in read_baselines),
+        event_windows_left_out=kept.event_windows_left_out,
+        baseline_windows_left_out=kept.baseline_windows_left_out,
+        events_without_baseline=kept.events_without_baseline,
     )
 
 
@@ -454,6 +638,27 @@ class LaggedPeriodResult:
     null_draws: int | None
     #: :data:`LAG_MAXIMUM` as the run read it.
     maximum: str
+    #: What the eggs with no correlation left out (amendment 2026-12-06, eighth entry): the tiles
+    #: that left one out and the eggs they left out in all, over every tile read; the tiles left
+    #: with fewer than two eggs, the block positions they took out
+    #: (:func:`gcpsig.network.inputs.kept_positions`), and the events whose block kept none, which
+    #: :attr:`event_ids` does not name.
+    tiles_with_eggs_left_out: int = 0
+    eggs_left_out: int = 0
+    tiles_left_out: int = 0
+    positions_left_out: int = 0
+    blocks_left_out: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class LaggedTilesLeftOut:
+    """What A1's period half left out of its tiles, as :class:`LaggedPeriodResult` records it."""
+
+    tiles_with_eggs_left_out: int = 0
+    eggs_left_out: int = 0
+    tiles_left_out: int = 0
+    positions_left_out: int = 0
+    blocks_left_out: tuple[int, ...] = ()
 
 
 def lagged_period_reading(
@@ -461,6 +666,7 @@ def lagged_period_reading(
     *,
     event_ids: Sequence[int],
     null_draws: int | None,
+    left_out: LaggedTilesLeftOut | None = None,
 ) -> LaggedPeriodResult:
     """Return the period half's reading: each summary's event-schedule and shadow means, weighted.
 
@@ -474,6 +680,9 @@ def lagged_period_reading(
         The period rule's events, one a block, in block order.
     null_draws
         The draws each tile's triple was read against, recorded as read.
+    left_out
+        What the eggs with no correlation left out of the tiles, recorded as counted; ``None``
+        where nothing was.
 
     Returns
     -------
@@ -529,4 +738,9 @@ def lagged_period_reading(
         n_tiles=tuple(int(n) for n in n_tiles),
         null_draws=null_draws,
         maximum=_lag_maximum(),
+        tiles_with_eggs_left_out=0 if left_out is None else left_out.tiles_with_eggs_left_out,
+        eggs_left_out=0 if left_out is None else left_out.eggs_left_out,
+        tiles_left_out=0 if left_out is None else left_out.tiles_left_out,
+        positions_left_out=0 if left_out is None else left_out.positions_left_out,
+        blocks_left_out=() if left_out is None else tuple(int(e) for e in left_out.blocks_left_out),
     )

@@ -30,10 +30,11 @@ from gcpsig.network.inputs import (
     block_tile_starts,
     block_triples,
     central_windows,
+    period_tiles,
     period_triples,
 )
 from gcpsig.network.period import tile_triple
-from gcpsig.network.phase5 import NULL_DRAWS, NullTable
+from gcpsig.network.phase5 import NULL_DRAWS, NullTable, Phase5WindowLeftShortError
 from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised.phase3.features import WindowSource, contrast_features
@@ -374,3 +375,66 @@ class TestTheSharedTileIteration:
         got = block_triples(window_of, tiles, triple)
         assert built == [t for schedule in tiles for t in schedule]
         assert got.shape == (6, 1, 3) and got[:, 0, 0].tolist() == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+
+
+class TestATileLeftShort:
+    """§6.7's primary reading (amendment 2026-12-06, eighth entry): a tile left with fewer than two
+    Phase-5 eggs leaves the reading, and with it its block position on every schedule, since the
+    period rule keeps a position only where every schedule's tile admits; a block keeping no
+    position leaves too."""
+
+    @staticmethod
+    def _short_at(tile: datetime) -> Any:
+        """``_synthetic_window``, the tile at ``tile`` left one egg reporting."""
+
+        def window_of(start: datetime, seconds: int) -> Window:
+            window = _synthetic_window(start, seconds)
+            if start != tile:
+                return window
+            sums = np.array(window.trial_sums, copy=True)
+            sums[:, 1:] = np.nan
+            return Window(start, seconds, window.egg_ids, sums, ~np.isnan(sums))
+
+        return window_of
+
+    def test_a_short_shadow_tile_takes_its_position_out_of_every_schedule_and_no_more(self) -> None:
+        """A block of several positions, one shadow tile left one egg: that position leaves all
+        six schedules, the block's other positions are read, and no block leaves. Oracle: the
+        unaltered reading with that position deleted by hand. Mirror: under ``"refuse"`` the same
+        tile raises."""
+        blocks = _seeded_blocks(13)
+        b = next(i for i, keep in enumerate(blocks.kept) if int(keep.sum()) >= 2)
+        tiles = block_tile_starts(blocks.tile_starts[b], blocks.weeks[b], blocks.kept[b])
+        position = 1
+        kw: dict[str, Any] = {"null_draws": DRAWS, "exploratory_reason": REASON}
+        got = period_tiles(None, blocks, window_of=self._short_at(tiles[3][position]), **kw)
+        whole = period_triples(None, blocks, window_of=_synthetic_window, **kw)
+        assert (got.tiles_left_out, got.positions_left_out, got.blocks_left_out) == (1, 1, ())
+        assert got.event_ids == blocks.event_ids
+        for i, (g, w) in enumerate(zip(got.triples, whole, strict=True)):
+            want = np.delete(w, position, axis=1) if i == b else w
+            assert g.shape == want.shape and g.tobytes() == want.tobytes()
+        with pytest.raises(Phase5WindowLeftShortError):
+            period_tiles(
+                None,
+                blocks,
+                window_of=self._short_at(tiles[3][position]),
+                short_tiles="refuse",
+                **kw,
+            )
+
+    def test_a_block_whose_one_position_is_short_leaves_the_reading(self) -> None:
+        """A block of one position, its event tile left one egg: the block leaves and is named.
+        Oracle: the unaltered reading without that block. Mirror: the other blocks read as
+        before."""
+        blocks = _seeded_blocks(11)
+        b = next(i for i, keep in enumerate(blocks.kept) if int(keep.sum()) == 1)
+        tiles = block_tile_starts(blocks.tile_starts[b], blocks.weeks[b], blocks.kept[b])
+        kw: dict[str, Any] = {"null_draws": DRAWS, "exploratory_reason": REASON}
+        got = period_tiles(None, blocks, window_of=self._short_at(tiles[0][0]), **kw)
+        whole = period_triples(None, blocks, window_of=_synthetic_window, **kw)
+        assert (got.tiles_left_out, got.positions_left_out) == (1, 1)
+        assert got.blocks_left_out == (blocks.event_ids[b],)
+        assert got.event_ids == tuple(e for i, e in enumerate(blocks.event_ids) if i != b)
+        want = [w for i, w in enumerate(whole) if i != b]
+        assert [g.tobytes() for g in got.triples] == [w.tobytes() for w in want]

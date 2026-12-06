@@ -664,7 +664,7 @@ class TestTheReplicatesD2IsPhase5s:
             seed=int(p5_seq.generate_state(1, dtype=np.uint32)[0]),
             exploratory_reason="unit test: reference for the set-level D2 arm, not a verdict",
         )
-        assert out.p5_d2_p == pytest.approx(ref.second_moment.result.p_value, abs=1e-12)
+        assert out.p5_d2_p == pytest.approx(ref.second_moment.ran().p_value, abs=1e-12)
         assert out.p5_joint_p == pytest.approx(ref.joint_headline.p_value, abs=1e-12)
 
     def test_only_a_d2_curve_reports_d2_power(self) -> None:

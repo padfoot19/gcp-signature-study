@@ -421,6 +421,10 @@ def _mask_result(fires: bool) -> Any:
     )
 
 
+#: No event read and no pair left out: the excesses the stand-in tests are handed.
+_NONE = mf.PairExcesses((), 0)
+
+
 class TestSection699sEntry:
     SURVIVING = ("§6.9.1", "§6.9.9")
 
@@ -435,7 +439,7 @@ class TestSection699sEntry:
 
         monkeypatch.setattr(mf, "run_mask_family_test", run)
         entry = br.mask_family_entry(
-            [], surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None, auxiliary=None
+            _NONE, surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None, auxiliary=None
         )
         assert asked == [10_000]
         assert (entry["verdict"], entry["sign_tier"], entry["p"]) == (
@@ -451,7 +455,7 @@ class TestSection699sEntry:
     ) -> None:
         monkeypatch.setattr(mf, "run_mask_family_test", lambda *a, **kw: _mask_result(True))
         entry = br.mask_family_entry(
-            [], surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None, auxiliary=None
+            _NONE, surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None, auxiliary=None
         )
         assert entry["verdict"] == "demoted" and "§9.4" in entry["demoted"]
         assert entry["result"]["p_value"] == 0.004
@@ -466,14 +470,14 @@ class TestSection699sEntry:
 
         monkeypatch.setattr(mf, "run_mask_family_test", undefined)
         kept = br.mask_family_entry(
-            [], surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None, auxiliary=None
+            _NONE, surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None, auxiliary=None
         )
         assert kept["verdict"] == "demoted" and "result" not in kept
         assert kept["demoted"] == br.UNDEFINED_READING
         assert kept["undefined"] == "§6.9.9 reads no deterministic pair or no any-Mindsong pair"
         # K's demotion, where there is one, is the reason recorded; the undefined beside it.
         demoted = br.mask_family_entry(
-            [], surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None, auxiliary=None
+            _NONE, surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None, auxiliary=None
         )
         assert demoted["verdict"] == "demoted" and "§9.4" in demoted["demoted"]
         assert demoted["undefined"]
@@ -487,12 +491,12 @@ class TestSection699sEntry:
         monkeypatch.setattr(mf, "run_mask_family_test", never)
         reason = "§10: the locked egg-host file fails its hash (§11)"
         kept = br.mask_family_entry(
-            [], surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None, auxiliary=reason
+            _NONE, surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None, auxiliary=reason
         )
         assert kept["verdict"] == "demoted" and kept["demoted"] == reason
         assert "result" not in kept and kept["undefined"] is None
         both = br.mask_family_entry(
-            [], surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None, auxiliary=reason
+            _NONE, surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None, auxiliary=reason
         )
         assert both["demoted"] == f"{br.K_DEMOTED}; {reason}"
 

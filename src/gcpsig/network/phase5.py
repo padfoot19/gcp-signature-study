@@ -59,10 +59,10 @@ References
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Final
+from typing import Final, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -93,6 +93,15 @@ NULL_DRAWS: Final[int] = 1_000
 NULL_STREAM: Final[int] = 6_701
 #: Draws computed at once: memory holds this many ``(T, N)`` arrays.
 _NULL_CHUNK: Final[int] = 50
+
+#: What a reading does with a window or tile left with fewer than two Phase-5 eggs, which has no
+#: M_b (§6.7). ``"leave_out"`` is the primary reading's: the window is left out of the
+#: event-versus-baseline contrast, an event window taking its event out and a baseline window that
+#: baseline, and the number left out is reported (amendment 2026-12-06, eighth entry).
+#: ``"refuse"`` raises :class:`Phase5WindowLeftShortError`, which §8's arms turn into the arm's
+#: refusal (sixth entry).
+ShortWindows = Literal["leave_out", "refuse"]
+SHORT_WINDOWS: Final[tuple[str, ...]] = ("leave_out", "refuse")
 
 #: Names of the three §6.7 scalar summaries, in feature-vector order.
 SUMMARY_NAMES: Final[tuple[str, str, str]] = (
@@ -133,11 +142,16 @@ class SummaryTest:
 
 @dataclass(frozen=True)
 class SecondMomentTest:
-    """Exploratory D⁽²⁾ off-diagonal-mean MMD — the (iv)/Outcome-8 target."""
+    """Exploratory D⁽²⁾ off-diagonal-mean MMD — the (iv)/Outcome-8 target.
 
-    event_mean: float
-    baseline_mean: float
-    result: PermutationResult
+    Where fewer than two windows on either side have a D⁽²⁾, D⁽²⁾ is not run (§6.7, amendment
+    2026-12-06, eighth entry): ``result`` and the two means are ``None`` and ``not_run`` says why;
+    the per-window counts are kept, since they are the reason.
+    """
+
+    event_mean: float | None
+    baseline_mean: float | None
+    result: PermutationResult | None
     #: Per event window, in order: the egg pairs whose D⁽²⁾ entry has no value, because the two
     #: eggs share no measured second or one of them has a zero sum of squares on those they
     #: share. They are left out of that window's off-diagonal mean (amendment 2026-12-04,
@@ -149,6 +163,22 @@ class SecondMomentTest:
     #: and are left out of this contrast (amendment 2026-12-06, sixth entry).
     event_windows_left_out: int = 0
     baseline_windows_left_out: int = 0
+    #: Why D⁽²⁾ is not run, or ``None`` where it ran: fewer than two windows on a side of its
+    #: contrast have a D⁽²⁾ (amendment 2026-12-06, eighth entry).
+    not_run: str | None = None
+
+    def ran(self) -> PermutationResult:
+        """Return the test's result, for a caller that reads D⁽²⁾ only where it ran.
+
+        Raises
+        ------
+        ValueError
+            If D⁽²⁾ is not run (:attr:`not_run`), as :func:`run_phase5` raised before amendment
+            2026-12-06 (eighth entry) recorded it not run.
+        """
+        if self.result is None:
+            raise ValueError(f"D⁽²⁾ is not run: {self.not_run}")
+        return self.result
 
 
 @dataclass(frozen=True)
@@ -175,6 +205,8 @@ class Phase5Result:
     diagnostics: Phase5Diagnostics
     depth: int
     B: int
+    #: The event and baseline windows read: those given, less any left out with fewer than two
+    #: Phase-5 eggs (:attr:`event_windows_left_out`; amendment 2026-12-06, eighth entry).
     n_event_windows: int
     n_baseline_windows: int
 
@@ -218,12 +250,23 @@ class Phase5Result:
     #: caller asked for one (``bootstrap_resamples``); ``(None, None)`` where too few events allow
     #: one; ``None`` where not asked.
     joint_interval: tuple[float | None, float | None] | None = None
-    #: Per event window, in order: the eggs whose series has zero variance, so they are not one of
-    #: the window's Phase-5 eggs and are left out of its M_b and D⁽²⁾ (§6.7, amendment 2026-12-06,
-    #: sixth entry; :func:`phase5_eggs`).
+    #: Per event window read, in order: the eggs whose series has zero variance, so they are not
+    #: one of the window's Phase-5 eggs and are left out of its M_b and D⁽²⁾ (§6.7, amendment
+    #: 2026-12-06, sixth entry; :func:`phase5_eggs`).
     event_eggs_left_out: tuple[int, ...] = ()
-    #: The same per baseline window.
+    #: The same per baseline window read.
     baseline_eggs_left_out: tuple[int, ...] = ()
+    #: The event windows left with fewer than two Phase-5 eggs, by their index in the
+    #: ``event_windows`` given: each is left out of the contrast and takes its event out, its
+    #: baselines with it (§6.7, amendment 2026-12-06, eighth entry; :data:`ShortWindows`).
+    event_windows_left_out: tuple[int, ...] = ()
+    #: The baseline windows left with fewer than two Phase-5 eggs, by their index in the
+    #: ``baseline_windows`` given: each takes that baseline out.
+    baseline_windows_left_out: tuple[int, ...] = ()
+    #: The events, by their index in ``event_windows``, whose own window was read but every one of
+    #: whose baselines was left out, so §4.5's rule for an event with no baseline takes them out.
+    #: Read only where ``baseline_events`` was given.
+    events_without_baseline: tuple[int, ...] = ()
 
     __test__ = False
 
@@ -380,8 +423,10 @@ class Phase5WindowLeftShortError(ValueError):
     §6.7 (amendment 2026-12-06, sixth entry): an egg whose series in a window has zero variance is
     not one of the window's Phase-5 eggs, and "a window or tile left with fewer than two eggs has
     no M_b". In one of §8's arms the run that meets one is refused
-    (:class:`gcpsig.network.phase5_run.Phase5ArmRefusedError`). The protocol states no rule for
-    the primary analysis meeting one, and its run raises this.
+    (:class:`gcpsig.network.phase5_run.Phase5ArmRefusedError`), and a reading asked to refuse one
+    (``short_windows="refuse"``, :data:`ShortWindows`) raises this. In the primary reading such a
+    window or tile is left out of the contrast and counted instead (amendment 2026-12-06, eighth
+    entry), so the primary run does not raise it.
 
     Attributes
     ----------
@@ -422,15 +467,71 @@ class Phase5WindowLeftShortError(ValueError):
         return (type(self), (self.start, self.duration_seconds, self.eggs, self.left_out))
 
 
+def zero_variance_series(z: npt.NDArray[np.floating]) -> npt.NDArray[np.bool_]:
+    """Return, for each column of a ``(T, N)`` series, whether it has zero variance over its rows.
+
+    :func:`gcpsig.network.statistics.correlation_matrix`'s own test, on the same rows it reads
+    (one per egg, contiguous, float64), so a series this passes never meets that refusal. Shared
+    by :func:`zero_variance_eggs`, over a window, and by §7.8-A1's lagged correlation, over each
+    span its matrix reads (:func:`gcpsig.network.lagged.lagged_eggs`; amendment 2026-12-06,
+    eighth entry).
+    """
+    rows = np.ascontiguousarray(np.asarray(z).T, dtype=np.float64)
+    return np.asarray(rows.var(axis=1) == 0.0, dtype=np.bool_)
+
+
 def zero_variance_eggs(window: Window) -> tuple[int, ...]:
     """Return the eggs, by id, whose z-score series in the window has zero variance (§6.7).
 
     The series is the one M_b reads, null trials imputed at 0 (§5.1), and the test is
-    :func:`gcpsig.network.statistics.correlation_matrix`'s own, on the same rows: an egg with no
-    measured second, or one whose measured seconds all sit at the expectation.
+    :func:`gcpsig.network.statistics.correlation_matrix`'s own, on the same rows
+    (:func:`zero_variance_series`): an egg with no measured second, or one whose measured seconds
+    all sit at the expectation.
     """
-    rows = np.ascontiguousarray(z_score(window.trial_sums).T, dtype=np.float64)
-    return tuple(window.egg_ids[i] for i in np.flatnonzero(rows.var(axis=1) == 0.0))
+    flat = zero_variance_series(z_score(window.trial_sums))
+    return tuple(window.egg_ids[i] for i in np.flatnonzero(flat))
+
+
+def left_short(window: Window) -> Phase5WindowLeftShortError | None:
+    """Return the refusal a window left with fewer than two Phase-5 eggs meets, or ``None``.
+
+    The eggs left out are :func:`zero_variance_eggs`'; the refusal is the one :func:`phase5_eggs`
+    raises, built without copying the window, so a reading can leave the window out where the
+    protocol leaves it out (amendment 2026-12-06, eighth entry) and raise it where it refuses.
+    """
+    left_out = zero_variance_eggs(window)
+    out = set(left_out)
+    eggs = tuple(e for e in window.egg_ids if e not in out)
+    if len(eggs) >= 2:
+        return None
+    return Phase5WindowLeftShortError(window.t_start, window.duration_seconds, eggs, left_out)
+
+
+def window_without(window: Window, left_out: Sequence[int]) -> Window:
+    """Return the window without the eggs ``left_out``, by id; the window itself if none is.
+
+    The window kept holds the other eggs' columns, its roster unchanged, and no archive directory,
+    since it cannot be re-sliced from the archive. Shared by :func:`phase5_eggs` and §7.8-A1's
+    :func:`gcpsig.network.lagged.lagged_window`.
+    """
+    if not left_out:
+        return window
+    out = set(left_out)
+    columns = np.asarray(
+        [i for i, egg in enumerate(window.egg_ids) if egg not in out], dtype=np.intp
+    )
+    return replace(
+        window,
+        egg_ids=tuple(window.egg_ids[i] for i in columns),
+        trial_sums=np.ascontiguousarray(window.trial_sums[:, columns]),
+        valid_mask=np.ascontiguousarray(window.valid_mask[:, columns]),
+        out_of_bound=(
+            None
+            if window.out_of_bound is None
+            else np.ascontiguousarray(window.out_of_bound[:, columns])
+        ),
+        parquet_dir=None,
+    )
 
 
 def phase5_eggs(window: Window) -> tuple[Window, tuple[int, ...]]:
@@ -449,24 +550,7 @@ def phase5_eggs(window: Window) -> tuple[Window, tuple[int, ...]]:
         If fewer than two eggs remain: "a window or tile left with fewer than two eggs has no M_b".
     """
     left_out = zero_variance_eggs(window)
-    kept = window
-    if left_out:
-        out = set(left_out)
-        columns = np.asarray(
-            [i for i, egg in enumerate(window.egg_ids) if egg not in out], dtype=np.intp
-        )
-        kept = replace(
-            window,
-            egg_ids=tuple(window.egg_ids[i] for i in columns),
-            trial_sums=np.ascontiguousarray(window.trial_sums[:, columns]),
-            valid_mask=np.ascontiguousarray(window.valid_mask[:, columns]),
-            out_of_bound=(
-                None
-                if window.out_of_bound is None
-                else np.ascontiguousarray(window.out_of_bound[:, columns])
-            ),
-            parquet_dir=None,
-        )
+    kept = window_without(window, left_out)
     if len(kept.egg_ids) < 2:
         raise Phase5WindowLeftShortError(
             window.t_start, window.duration_seconds, kept.egg_ids, left_out
@@ -855,6 +939,103 @@ class _Inputs:
     active_egg_counts: tuple[int, ...]
     off_event_set: int | None
     null_draws: int | None
+    #: The windows read, after the windows left with fewer than two Phase-5 eggs are left out.
+    event_windows: tuple[Window, ...] = ()
+    baseline_windows: tuple[Window, ...] = ()
+    #: What was left out, by index in the windows given (:class:`Phase5Result`'s fields).
+    event_windows_left_out: tuple[int, ...] = ()
+    baseline_windows_left_out: tuple[int, ...] = ()
+    events_without_baseline: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class KeptWindows:
+    """The windows a reading keeps once its short windows are left out, and what it left out.
+
+    Each is an index into the windows given: the kept events and baselines in their order, each
+    kept baseline's event as its index among the kept events (``None`` where the windows were not
+    tied to events), and :class:`Phase5Result`'s three accounts of what was left out.
+    """
+
+    events: tuple[int, ...]
+    baselines: tuple[int, ...]
+    #: Each kept baseline's event, as its index among the kept events.
+    owners: tuple[int, ...] | None
+    event_windows_left_out: tuple[int, ...]
+    baseline_windows_left_out: tuple[int, ...]
+    events_without_baseline: tuple[int, ...]
+
+
+def kept_windows(
+    event_windows: Sequence[Window],
+    baseline_windows: Sequence[Window],
+    baseline_events: Sequence[int] | None,
+    short_windows: ShortWindows,
+    *,
+    short_of: Callable[[Window], ValueError | None] | None = None,
+) -> KeptWindows:
+    """Apply §6.7's rule for a window left with fewer than two Phase-5 eggs (:data:`ShortWindows`).
+
+    ``short_of`` returns a window's refusal where it is left too short, ``None`` where it is not:
+    :func:`left_short` by default, §6.7's eggs; §7.8-A1 passes its own, the eggs its lag-augmented
+    matrix leaves out (:func:`gcpsig.network.lagged.lagged_left_short`; amendment 2026-12-06,
+    eighth entry), and the rule is the same.
+
+    ``"refuse"`` raises at the first such window, the events' first and then the baselines', the
+    order the summaries were read in before amendment 2026-12-06 (eighth entry). ``"leave_out"``
+    leaves each out: an event window takes its event out, its baselines with it; a baseline window
+    takes that baseline out; and an event whose window is read but every one of whose baselines is
+    left out leaves under §4.5's rule for an event with no baseline. Without ``baseline_events``
+    the windows are not tied to events, and each short window leaves its own side alone.
+
+    Raises
+    ------
+    Phase5WindowLeftShortError
+        Under ``"refuse"``, at the first short window.
+    ValueError
+        If ``short_windows`` is neither rule.
+    """
+    if short_windows not in SHORT_WINDOWS:
+        raise ValueError(f"short_windows is {short_windows!r}; expected one of {SHORT_WINDOWS}")
+    short_of = left_short if short_of is None else short_of
+    short_events: list[int] = []
+    short_baselines: list[int] = []
+    for side, windows in ((short_events, event_windows), (short_baselines, baseline_windows)):
+        for k, window in enumerate(windows):
+            short = short_of(window)
+            if short is None:
+                continue
+            if short_windows == "refuse":
+                raise short
+            side.append(k)
+    out_events, out_baselines = set(short_events), set(short_baselines)
+    if baseline_events is None:
+        return KeptWindows(
+            events=tuple(k for k in range(len(event_windows)) if k not in out_events),
+            baselines=tuple(j for j in range(len(baseline_windows)) if j not in out_baselines),
+            owners=None,
+            event_windows_left_out=tuple(short_events),
+            baseline_windows_left_out=tuple(short_baselines),
+            events_without_baseline=(),
+        )
+    owners = [int(k) for k in baseline_events]
+    baselines = [
+        j
+        for j in range(len(baseline_windows))
+        if j not in out_baselines and owners[j] not in out_events
+    ]
+    held = {owners[j] for j in baselines}
+    without = tuple(k for k in range(len(event_windows)) if k not in out_events and k not in held)
+    events = tuple(k for k in range(len(event_windows)) if k in held)
+    index = {k: i for i, k in enumerate(events)}
+    return KeptWindows(
+        events=events,
+        baselines=tuple(baselines),
+        owners=tuple(index[owners[j]] for j in baselines),
+        event_windows_left_out=tuple(short_events),
+        baseline_windows_left_out=tuple(short_baselines),
+        events_without_baseline=without,
+    )
 
 
 def _read_inputs(
@@ -867,11 +1048,16 @@ def _read_inputs(
     null_draws: int | None,
     baseline_events: Sequence[int] | None,
     null_table: NullTable | None,
+    short_windows: ShortWindows,
 ) -> _Inputs:
     """Apply :func:`run_phase5`'s guards and read its windows' summaries and triples.
 
     Shared by :func:`run_phase5` and :func:`phase5_joint_headline`, so the joint headline read
     alone passes the same guards on the same windows. Raises as :func:`run_phase5` does.
+
+    The guards read the windows as given, the match's; the summaries read the windows kept once
+    those left with fewer than two Phase-5 eggs are left out or refused (:func:`kept_windows`).
+    With none left out, every window is read, in the same order, so the reading is unchanged.
     """
     if isinstance(exploratory_reason, str) and not exploratory_reason.strip():
         # `require_prereg_permutations` checks `isinstance(..., str)` and returns, so `""`
@@ -955,29 +1141,45 @@ def _read_inputs(
             exploratory_reason=exploratory_reason,
         )
         null_draws = null_table.draws
-    event_summaries = [_summarise_window(w, null_draws, null_table) for w in event_windows]
-    baseline_summaries = [_summarise_window(w, null_draws, null_table) for w in baseline_windows]
+    # §6.7: a window left with fewer than two Phase-5 eggs has no M_b. The primary reading leaves
+    # it out of the contrast; an arm refuses (amendment 2026-12-06, sixth and eighth entries).
+    kept = kept_windows(event_windows, baseline_windows, baseline_events, short_windows)
+    events = tuple(event_windows[k] for k in kept.events)
+    baselines = tuple(baseline_windows[j] for j in kept.baselines)
+    if len(events) < 2 or len(baselines) < 2:
+        raise ValueError(
+            f"Phase 5 keeps {len(events)} event and {len(baselines)} baseline windows once the "
+            "windows with fewer than two Phase-5 eggs are left out, and the unbiased MMD² needs "
+            "two a side (§6.7, amendment 2026-12-06, eighth entry)"
+        )
+    event_summaries = [_summarise_window(w, null_draws, null_table) for w in events]
+    baseline_summaries = [_summarise_window(w, null_draws, null_table) for w in baselines]
 
     event_triples = np.vstack([s.primary_triple for s in event_summaries])  # (n_event, 3)
     baseline_triples = np.vstack([s.primary_triple for s in baseline_summaries])
     # What is recorded counts the Phase-5 eggs each window's matrices read, so a departure §6.7's
     # leaving out makes is declared beside the match's (amendment 2026-12-06, sixth entry); the
     # guard above reads the match's, the active eggs.
-    if baseline_events is not None:
+    if kept.owners is not None:
         off_event_set = sum(
-            b.phase5_egg_ids != event_summaries[int(k)].phase5_egg_ids
-            for b, k in zip(baseline_summaries, baseline_events, strict=True)
+            b.phase5_egg_ids != event_summaries[k].phase5_egg_ids
+            for b, k in zip(baseline_summaries, kept.owners, strict=True)
         )
     return _Inputs(
         event_summaries=event_summaries,
         baseline_summaries=baseline_summaries,
         event_triples=event_triples,
         baseline_triples=baseline_triples,
-        n_event=n_event,
-        n_baseline=n_baseline,
+        n_event=len(events),
+        n_baseline=len(baselines),
         active_egg_counts=active_egg_counts,
         off_event_set=off_event_set,
         null_draws=null_draws,
+        event_windows=events,
+        baseline_windows=baselines,
+        event_windows_left_out=kept.event_windows_left_out,
+        baseline_windows_left_out=kept.baseline_windows_left_out,
+        events_without_baseline=kept.events_without_baseline,
     )
 
 
@@ -995,6 +1197,7 @@ def run_phase5(
     null_table: NullTable | None = None,
     bootstrap_resamples: int | None = None,
     bootstrap_seed: int | None = None,
+    short_windows: ShortWindows = "leave_out",
 ) -> Phase5Result:
     """Run the §6.7 cross-egg network-correlation analysis.
 
@@ -1091,6 +1294,15 @@ def run_phase5(
         standardised triples at the observed test's own median-heuristic bandwidth
         (:func:`gcpsig.mmd.bootstrap.rbf_event_bootstrap_interval`), which §7.1 reads at p ≥ 0.20
         to separate a clean null from tension. A real run passes Appendix A's 10,000.
+    short_windows
+        What a window left with fewer than two Phase-5 eggs does (:data:`ShortWindows`). The
+        default is the primary reading's (§6.7, amendment 2026-12-06, eighth entry): it is left
+        out of the contrast, an event window taking its event and that event's baselines out, a
+        baseline window that baseline, and an event every one of whose baselines is left out
+        leaving under §4.5's rule for an event with no baseline; each is reported
+        (:attr:`Phase5Result.event_windows_left_out`, ``baseline_windows_left_out``,
+        ``events_without_baseline``). ``"refuse"`` raises :class:`Phase5WindowLeftShortError`, as
+        §8's arms read it.
 
     Returns
     -------
@@ -1101,12 +1313,14 @@ def run_phase5(
     Raises
     ------
     ValueError
-        If either side has fewer than two windows, or ``B < 1``. If D⁽²⁾'s contrast keeps fewer
-        than two windows a side once the windows with no D⁽²⁾ are left out.
+        If either side has fewer than two windows, or ``B < 1``; or if fewer than two a side are
+        kept once the windows with fewer than two Phase-5 eggs are left out. (D⁽²⁾'s contrast
+        keeping fewer than two windows a side is not an error: D⁽²⁾ is recorded not run,
+        :attr:`SecondMomentTest.not_run`, amendment 2026-12-06, eighth entry.)
     Phase5WindowLeftShortError
-        A :class:`ValueError`: if a window has fewer than two Phase-5 eggs once the eggs whose
-        series has zero variance are left out (:func:`phase5_eggs`, amendment 2026-12-06, sixth
-        entry), so it has no M_b.
+        A :class:`ValueError`, under ``short_windows="refuse"`` only: if a window has fewer than
+        two Phase-5 eggs once the eggs whose series has zero variance are left out
+        (:func:`phase5_eggs`, amendment 2026-12-06, sixth entry), so it has no M_b.
     ProtocolViolationError
         If ``B`` is below the pre-registered floor and no ``exploratory_reason``
         was given. §6.7 specifies "the same MMD framework (B = 10,000
@@ -1149,6 +1363,7 @@ def run_phase5(
         null_draws=null_draws,
         baseline_events=baseline_events,
         null_table=null_table,
+        short_windows=short_windows,
     )
     event_summaries, baseline_summaries = inputs.event_summaries, inputs.baseline_summaries
     event_triples, baseline_triples = inputs.event_triples, inputs.baseline_triples
@@ -1207,20 +1422,25 @@ def run_phase5(
     baseline_valued = [s.second_moment_offdiag for s in baseline_summaries]
     event_d2 = np.array([[v] for v in event_valued if v is not None])  # (n_event valued, 1)
     baseline_d2 = np.array([[v] for v in baseline_valued if v is not None])
-    if len(event_d2) < 2 or len(baseline_d2) < 2:
-        raise ValueError(
-            f"D⁽²⁾'s contrast keeps {len(event_d2)} event and {len(baseline_d2)} baseline "
-            "windows once the windows with no D⁽²⁾ are left out, and the unbiased MMD² needs two "
-            "a side; §6.7 states no rule for this (amendment 2026-12-06, sixth entry)"
-        )
+    # Where fewer than two windows on a side have a D⁽²⁾ its MMD² is undefined: D⁽²⁾ is recorded
+    # not run, decides nothing, and the confirmatory tests read as if it were absent (§6.7,
+    # amendment 2026-12-06, eighth entry). Its seed is spawned with the others, so no stream moves.
+    ran = len(event_d2) >= 2 and len(baseline_d2) >= 2
     second_moment = SecondMomentTest(
-        event_mean=float(event_d2.mean()),
-        baseline_mean=float(baseline_d2.mean()),
-        result=_scalar_mmd(event_d2, baseline_d2, B, seeds[4]),
+        event_mean=float(event_d2.mean()) if ran else None,
+        baseline_mean=float(baseline_d2.mean()) if ran else None,
+        result=_scalar_mmd(event_d2, baseline_d2, B, seeds[4]) if ran else None,
         event_pairs_left_out=tuple(s.second_moment_pairs_left_out for s in event_summaries),
         baseline_pairs_left_out=tuple(s.second_moment_pairs_left_out for s in baseline_summaries),
         event_windows_left_out=n_event - len(event_d2),
         baseline_windows_left_out=n_baseline - len(baseline_d2),
+        not_run=None
+        if ran
+        else (
+            f"fewer than two windows on a side of D⁽²⁾'s contrast have a D⁽²⁾: {len(event_d2)} "
+            f"event and {len(baseline_d2)} baseline windows of {n_event} and {n_baseline} (§6.7, "
+            "amendment 2026-12-06, eighth entry)"
+        ),
     )
 
     diagnostics = Phase5Diagnostics(
@@ -1245,14 +1465,17 @@ def run_phase5(
         n_event_windows=n_event,
         n_baseline_windows=n_baseline,
         active_egg_counts=active_egg_counts,
-        event_coverage=float(np.mean([w.coverage for w in event_windows])),
-        baseline_coverage=float(np.mean([w.coverage for w in baseline_windows])),
+        event_coverage=float(np.mean([w.coverage for w in inputs.event_windows])),
+        baseline_coverage=float(np.mean([w.coverage for w in inputs.baseline_windows])),
         active_set_shortfall=active_set_shortfall_reason,
         null_draws=null_draws,
         baselines_off_event_set=off_event_set,
         joint_interval=joint_interval,
         event_eggs_left_out=tuple(s.eggs_left_out for s in event_summaries),
         baseline_eggs_left_out=tuple(s.eggs_left_out for s in baseline_summaries),
+        event_windows_left_out=inputs.event_windows_left_out,
+        baseline_windows_left_out=inputs.baseline_windows_left_out,
+        events_without_baseline=inputs.events_without_baseline,
     )
 
 
@@ -1267,6 +1490,7 @@ def phase5_joint_headline(
     null_draws: int | None = NULL_DRAWS,
     baseline_events: Sequence[int] | None = None,
     null_table: NullTable | None = None,
+    short_windows: ShortWindows = "leave_out",
 ) -> PermutationResult:
     """Return Phase 5's joint headline alone, as :func:`run_phase5` reports it.
 
@@ -1289,6 +1513,7 @@ def phase5_joint_headline(
         null_draws=null_draws,
         baseline_events=baseline_events,
         null_table=null_table,
+        short_windows=short_windows,
     )
     seeds = _child_seeds(seed, 5)
     event_std, baseline_std = _standardise_pooled(inputs.event_triples, inputs.baseline_triples)

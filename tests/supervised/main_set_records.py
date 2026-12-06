@@ -655,12 +655,14 @@ def phase5_exploratory_blocks(central: Phase5Result) -> dict[str, Any]:
     it.
     """
     moment, diagnostics = central.second_moment, central.diagnostics
+    test = moment.result
     return {
         "second_moment": {
-            "p": float(moment.result.p_value),
-            "statistic": float(moment.result.observed),
-            "event_mean": float(moment.event_mean),
-            "baseline_mean": float(moment.baseline_mean),
+            "p": None if test is None else float(test.p_value),
+            "statistic": None if test is None else float(test.observed),
+            "event_mean": None if moment.event_mean is None else float(moment.event_mean),
+            "baseline_mean": None if moment.baseline_mean is None else float(moment.baseline_mean),
+            "not_run": moment.not_run,
             "event_pairs_left_out": [int(n) for n in moment.event_pairs_left_out],
             "baseline_pairs_left_out": [int(n) for n in moment.baseline_pairs_left_out],
             "event_windows_left_out": int(moment.event_windows_left_out),
@@ -1138,7 +1140,7 @@ def write_battery_record(
     with monkeypatch.context() as mp:
         mp.setattr(mf, "run_mask_family_test", run_mask)
         mask_entry = br.mask_family_entry(
-            [],
+            mf.PairExcesses((), 0),
             surviving_tests=battery.surviving_tests,
             seed=1,
             exploratory_reason=None,

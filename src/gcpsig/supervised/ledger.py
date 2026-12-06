@@ -419,40 +419,64 @@ class Phase5LedgerValues:
     central block's ``second_moment`` and ``diagnostics``, from which the post-lock composer reads
     them (:func:`gcpsig.supervised.main_set_outcome.read_phase5_record`). Either way the entries
     are the same: the ledger reads these six numbers and nothing else of Phase 5.
+
+    Where D² is not run (fewer than two windows on a side of its contrast have a D²; §6.7,
+    amendment 2026-12-06, eighth entry), its four numbers are ``None`` and ``d2_not_run`` says why;
+    its entry is then listed not run, and 1/IPR's is reported as before.
     """
 
     #: D²'s permutation p (:class:`gcpsig.network.phase5.SecondMomentTest`), uncorrected.
-    d2_p: float
+    d2_p: float | None
     #: D²'s MMD² on the off-diagonal means.
-    d2_statistic: float
-    d2_event_mean: float
-    d2_baseline_mean: float
+    d2_statistic: float | None
+    d2_event_mean: float | None
+    d2_baseline_mean: float | None
     #: The event and baseline means of 1/IPR (:class:`gcpsig.network.phase5.Phase5Diagnostics`).
     event_inverse_participation: float
     baseline_inverse_participation: float
+    #: Why D² is not run, or ``None`` where it ran.
+    d2_not_run: str | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse D²'s numbers given beside a reason it is not run, or missing without one."""
+        numbers = (self.d2_p, self.d2_statistic, self.d2_event_mean, self.d2_baseline_mean)
+        if self.d2_not_run is None and any(v is None for v in numbers):
+            raise ValueError("D² ran, so its p, statistic and means are numbers")
+        if self.d2_not_run is not None and any(v is not None for v in numbers):
+            raise ValueError("D² is not run, so it has no p, statistic or means")
 
     @classmethod
     def from_result(cls, result: Phase5Result) -> Phase5LedgerValues:
-        """Return the six numbers as Phase 5's result carries them."""
+        """Return the six numbers as Phase 5's result carries them, D²'s ``None`` where not run."""
         moment, diagnostics = result.second_moment, result.diagnostics
+        test = moment.result
         return cls(
-            d2_p=float(moment.result.p_value),
-            d2_statistic=float(moment.result.observed),
-            d2_event_mean=float(moment.event_mean),
-            d2_baseline_mean=float(moment.baseline_mean),
+            d2_p=None if test is None else float(test.p_value),
+            d2_statistic=None if test is None else float(test.observed),
+            d2_event_mean=None if moment.event_mean is None else float(moment.event_mean),
+            d2_baseline_mean=None if moment.baseline_mean is None else float(moment.baseline_mean),
             event_inverse_participation=float(diagnostics.event_inverse_participation),
             baseline_inverse_participation=float(diagnostics.baseline_inverse_participation),
+            d2_not_run=None if test is not None else (moment.not_run or "D² is not run"),
         )
 
 
 def _phase5_entry(item: LedgerItem, phase5: Phase5LedgerValues) -> LedgerEntry:
     if item.category is Category.D2:
+        statistic, event, baseline = (
+            phase5.d2_statistic,
+            phase5.d2_event_mean,
+            phase5.d2_baseline_mean,
+        )
+        if phase5.d2_not_run is not None or statistic is None or event is None or baseline is None:
+            # §6.7 (amendment 2026-12-06, eighth entry): D² recorded not run decides nothing.
+            return _listed(item, EntryState.NOT_RUN)
         return _reported(
             item,
             (
-                _stat("MMD² (D² off-diagonal mean)", phase5.d2_statistic),
-                _stat("event mean of the D² off-diagonal mean", phase5.d2_event_mean),
-                _stat("baseline mean of the D² off-diagonal mean", phase5.d2_baseline_mean),
+                _stat("MMD² (D² off-diagonal mean)", statistic),
+                _stat("event mean of the D² off-diagonal mean", event),
+                _stat("baseline mean of the D² off-diagonal mean", baseline),
             ),
             p_value=phase5.d2_p,
         )
