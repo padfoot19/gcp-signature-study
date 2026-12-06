@@ -77,13 +77,20 @@ which writes the selected E to ``configs/registered.yaml``. The pilot runs at c 
 provisional value (``docs/phase6_diagnostics.md`` 2026-08-24; register S10); c does not move a
 price.
 
-**The pilot** (``plan --pilot``): E = 10 alone (the most merging), one placement set, 10 trial
-redraws, both archives, at a provisional plant ``a = 1`` (variance doubled by the span's end); 4
-sizing replicates at the bisection's first two magnitudes (``a_max`` = 4, then 2). Every record
-carries its seed, commit, and each piece's wall seconds and peak memory: ``matching`` for a
-placement or a sizing match, ``features_<archive>`` and ``test_a_<archive>`` for a scored
-replicate, ``features`` and ``test_a`` for a sizing p. It measures prices. Its P(adopt) and Type-I
-are reported, as ten checks and four replicates read, and select nothing.
+**The pilot** (``plan --pilot``): E = 10 alone (the most merging), one placement set, one trial
+redraw (the owner's decision of 2026-12-06, the note's Q8), both archives, at a provisional plant
+``a = 1`` (variance doubled by the span's end); 4 sizing replicates at the bisection's first two
+magnitudes (``a_max`` = 4, then 2). Every record carries its seed, commit, and each piece's wall
+seconds and peak memory: ``matching`` for a placement or a sizing match, ``features_<archive>``
+and ``test_a_<archive>`` for a scored replicate, ``features`` and ``test_a`` for a sizing p. It
+measures prices. Its P(adopt) and Type-I are reported, as one check an archive and four
+replicates read, and select nothing.
+
+**Its engines.** The checks score as the era check scores (the owner's decision of 2026-12-06,
+design notes fifth entry, item 3): each window's feature at depth 5 without the echo, and Test A
+by sufficient sums (``docs/optimization_ledger.md`` rows 25 and 26; measured against production
+at its geometry, ``docs/phase6_diagnostics.md`` 2026-12-06, second entry). The sizing is the
+headline's pooled Test A and keeps production's engine (``run_test_a_on_features``).
 
 Steps
 -----
@@ -177,7 +184,7 @@ DEFAULT_A_MAX: Final[float] = 4.0
 PILOT_SHAPE: Final[dict[str, Any]] = {
     "epochs": [10],
     "sets": 1,
-    "redraws": 10,
+    "redraws": 1,
     "sizing_replicates": 4,
     "sizing_steps": 2,
     "a_max": DEFAULT_A_MAX,

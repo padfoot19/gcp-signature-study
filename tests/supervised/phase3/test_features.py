@@ -20,12 +20,14 @@ import pytest
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.eventset.plan import PlannedWindow
-from gcpsig.paths.features import complete_subpaths, window_feature
+from gcpsig.paths.features import complete_subpaths, whole_window_echo, window_feature
 from gcpsig.paths.signature import truncated_signature
 from gcpsig.paths.window import build_window
+from gcpsig.supervised.phase3 import features as features_module
 from gcpsig.supervised.phase3.features import (
     ArmLeftNoSubpathError,
     ArmRunRefusedError,
+    contrast_feature_matrices,
     contrast_features,
 )
 
@@ -205,3 +207,75 @@ def test_only_the_locked_depths_are_read(archive: Path) -> None:
     features = contrast_features(archive, MATCHED[1:], tau=3)
     with pytest.raises(ValueError):
         features.at_depth(3)
+
+
+# ------------------------------------------------------- one depth, no echo (§7.8-D2's era check)
+
+
+@pytest.mark.parametrize("depth", [4, 5, 6])
+@pytest.mark.parametrize("arm", ["primary", "out_of_bound_excluded"])
+def test_the_matrices_are_the_depth_6_build_s_leading_levels_bit_for_bit(
+    archive: Path, depth: int, arm: str
+) -> None:
+    """``docs/optimization_ledger.md`` row 25: what the era check read until 2026-12-06 was
+    ``contrast_features(...).at_depth(5)``, the depth-6 build's leading levels. The windows include
+    00:30:10's, which no egg reports (no echo there), and 04:58's, partly complete under the arm."""
+    matched = [*MATCHED, _pair(13, _at(4, 58), (_at(7),), tau=3)]
+    events, baselines = contrast_feature_matrices(archive, matched, tau=3, depth=depth, arm=arm)
+    old_events, old_baselines = contrast_features(archive, matched, tau=3, arm=arm).at_depth(depth)
+    for new, old in ((events, old_events), (baselines, old_baselines)):
+        assert new.dtype == old.dtype and new.shape == old.shape
+        assert np.ascontiguousarray(new).tobytes() == np.ascontiguousarray(old).tobytes()
+
+
+def test_the_matrices_compute_each_window_at_its_depth_and_build_no_echo(
+    archive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The saving, read at the calls: every window's feature at depth 5, never 6, and the
+    whole-window echo never built. The mirror, ``contrast_features``, calls both (the spies'
+    positive control)."""
+    depths: list[int] = []
+    echoes: list[int] = []
+    feature, echo = window_feature, whole_window_echo
+
+    def feature_spy(window: object, *, tau: int, depth: int) -> object:
+        depths.append(depth)
+        return feature(window, tau=tau, depth=depth)  # type: ignore[arg-type]
+
+    def echo_spy(windows: object) -> object:
+        echoes.append(1)
+        return echo(windows)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(features_module, "window_feature", feature_spy)
+    monkeypatch.setattr(features_module, "whole_window_echo", echo_spy)
+    contrast_features(archive, MATCHED, tau=3)
+    assert set(depths) == {6} and echoes, "the spies see the depth-6 build and its echo"
+    depths.clear()
+    echoes.clear()
+    contrast_feature_matrices(archive, MATCHED, tau=3, depth=5)
+    assert depths == [5] * 7  # two events and their five baselines
+    assert echoes == []
+
+
+def test_the_matrices_refuse_a_depth_that_is_not_locked_and_what_the_contrast_refuses(
+    archive: Path,
+) -> None:
+    for depth in (3, 7):
+        with pytest.raises(ValueError):
+            contrast_feature_matrices(archive, MATCHED, tau=3, depth=depth)
+    with pytest.raises(ValueError):
+        contrast_feature_matrices(
+            archive, [MATCHED[0], _pair(16, _at(13), (_at(14),), t=900)], tau=3, depth=5
+        )
+    with pytest.raises(ValueError):
+        contrast_feature_matrices(archive, MATCHED, tau=15, depth=5)
+    with pytest.raises(ValueError):
+        contrast_feature_matrices(archive, MATCHED, tau=3, depth=5, arm="neither")
+    with pytest.raises(ArmLeftNoSubpathError):
+        contrast_feature_matrices(
+            archive,
+            [_pair(14, _at(5, 10), (_at(8),), tau=3)],
+            tau=3,
+            depth=5,
+            arm="out_of_bound_excluded",
+        )

@@ -24,8 +24,13 @@ Oracles:
   the same valid cells;
 - **the record contract**: ``compose`` refuses (exit 1, no result written) a record without its
   seed, at another commit, or without a piece's timing, and composes the untouched records;
-- **the pilot's shape**, as the note fixes it: one E, one set, ten redraws, both archives, four
-  sizing replicates at two magnitudes, a = 1, c = 0.5, its own seed.
+- **the pilot's shape**, as the note fixes it: one E, one set, one redraw (Q8, decided
+  2026-12-06), both archives, four sizing replicates at two magnitudes, a = 1, c = 0.5, its own
+  seed;
+- **the era check's engines** (ledger rows 25 and 26): each recorded p is production's, rebuilt
+  from the placements by the depth-6 build and ``run_test_a_on_features``, and each adoption the
+  verdict on those; ``run`` reaches the sum engine and never the Gram engine, ``size`` the
+  reverse.
 """
 
 from __future__ import annotations
@@ -182,7 +187,7 @@ class TestPilotShape:
         assert shape == {
             "epochs": [10],
             "sets": 1,
-            "redraws": 10,
+            "redraws": 1,
             "sizing_replicates": 4,
             "sizing_steps": 2,
             "a_max": 4.0,
@@ -191,13 +196,13 @@ class TestPilotShape:
         }
         assert ec.MEASUREMENT_SEED != RNG_SEED
 
-    def test_its_run_scores_one_e_one_set_ten_redraws_at_two_hundred(self) -> None:
+    def test_its_run_scores_one_e_one_set_one_redraw_at_two_hundred(self) -> None:
         plan = {**drv.PILOT_SHAPE, "replicates": 200}
         decided = {(10, 0): (MergedEpoch(("e00",), 40), MergedEpoch(("e01", "e02"), 60))}
         units = drv.check_units(plan, decided)
-        assert len(units) == 10 * 2 * 200
+        assert len(units) == 1 * 2 * 200
         assert {(n, g) for n, g, *_ in units} == {(10, 0)}
-        assert {d for _, _, d, _, _ in units} == set(range(10))
+        assert {d for _, _, d, _, _ in units} == {0}
 
     def test_the_plan_records_the_pilot_s_seed_reason_and_shape(
         self, pilot: dict[str, Any]
@@ -384,6 +389,109 @@ class TestTheCheckIsSevenEightD2s:
         assert sorted(seen) == sorted(
             (e, r) for e in ("e00", "e01") for r in range(3) for _ in "ab"
         )
+
+
+class TestTheCheckSEngine:
+    """The era check's two engine changes through ``main`` (``docs/optimization_ledger.md`` rows 25
+    and 26): ``run`` scores each check replicate's features at depth 5 without the echo and its
+    Test A by sufficient sums, and records production's p; ``size`` keeps production's Test A.
+    The oracle is the path the check took before 2026-12-06, rebuilt here from the placement records
+    and the archives: the depth-6 build read at depth 5 (``contrast_features(...).at_depth(5)``)
+    and production's Test A on it (``run_test_a_on_features``, three Grams a draw)."""
+
+    def test_each_recorded_p_and_adoption_is_production_s(
+        self, pilot: dict[str, Any], tmp_path: Path
+    ) -> None:
+        from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+        from gcpsig.supervised.phase3.features import contrast_features
+        from gcpsig.supervised.test_a import run_test_a_on_features
+
+        out = tmp_path / "out"
+        shutil.copytree(pilot["out"], out)
+        assert _compose(out) == 0
+        result = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))
+        plan = _plan(out)
+        merged = drv.merge_plans(out, plan, HEAD)[0][(2, 0)]
+        index = ec.Coverage.from_record(plan["coverage"]).index()
+        compared: list[float] = []
+        for check in result["checks"]:
+            d = check["redraw"]
+            key = ec.trial_key(ec.MEASUREMENT_SEED, 0, d)
+            for a, magnitude in (("clean", 0.0), ("planted", SHAPE["magnitude"])):
+                archive = ec.TrialArchive(index, key, magnitude=magnitude)
+                production: dict[str, list[float]] = {}
+                for m in merged:
+                    placements = store.read_records(
+                        out, f"placements/E02/g00/{m.label}", REPLICATES, HEAD
+                    )
+                    records = sorted(
+                        (out / f"checks/E02/g00/d{d:03d}/{m.label}").glob("*.json"),
+                        key=lambda q: int(q.stem),
+                    )
+                    production[m.label] = []
+                    for r, (placement, path) in enumerate(zip(placements, records, strict=True)):
+                        events, baselines = contrast_features(
+                            None,
+                            ef.placement_contrast(placement),
+                            tau=SUBPATH_TAU_HEADLINE,
+                            window_of=archive.window,
+                        ).at_depth(5)
+                        p = run_test_a_on_features(
+                            events,
+                            baselines,
+                            depth=5,
+                            T_seconds=900,
+                            c_phi=SHAPE["c_phi"],
+                            kernel="linear",
+                            B=PERMUTATIONS,
+                            seed=era.era_check_seed(m.label, r, seed=ec.MEASUREMENT_SEED),
+                            exploratory_reason="the oracle: production's Test A",
+                        ).p_value
+                        recorded = json.loads(path.read_text(encoding="utf-8"))["record"]["p"][a]
+                        assert recorded == p, (d, a, m.label, r)
+                        production[m.label].append(p)
+                        compared.append(p)
+                verdict = era.era_check_verdict(
+                    production,
+                    plan=merged,
+                    c_phi=SHAPE["c_phi"],
+                    B=PERMUTATIONS,
+                    seed=ec.MEASUREMENT_SEED,
+                    exploratory_reason="the oracle: production's Test A",
+                )
+                assert check["adopt"][a] == verdict.adopt_era_augmented_match
+        assert len(compared) == 2 * 2 * 2 * REPLICATES and len(set(compared)) > 1
+
+    def test_run_scores_by_sums_and_size_by_production_s_engine(self, tmp_path: Path) -> None:
+        import gcpsig.supervised.test_a as test_a
+
+        out = tmp_path / "out"
+        registry, egghosts = _inputs(tmp_path)
+        calls = {"sums": 0, "production": 0}
+        from gcpsig.mmd import permutation_test as production
+        from gcpsig.mmd.permutation import linear_sum_permutation_test as sums
+
+        def counted_sums(*a: Any, **k: Any) -> Any:
+            calls["sums"] += 1
+            return sums(*a, **k)
+
+        def counted_production(*a: Any, **k: Any) -> Any:
+            calls["production"] += 1
+            return production(*a, **k)
+
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            mp.setattr(drv, "PILOT_SHAPE", {**SHAPE, "redraws": 1, "sizing_replicates": 1})
+            mp.setattr(era, "linear_sum_permutation_test", counted_sums)
+            mp.setattr(test_a, "permutation_test", counted_production)
+            assert drv.main([*_plan_args(out, registry, egghosts), "--pilot"]) == 0
+            _until_done("place", out)
+            _until_done("size", out)
+            assert calls["sums"] == 0 and calls["production"] > 0
+            calls.update(sums=0, production=0)
+            assert drv.main(["run", "--out", str(out)]) == 0
+        # 2 epochs x 3 replicates x 2 archives, all by sums
+        assert calls == {"sums": 12, "production": 0}
 
 
 class TestComposeRefuses:
