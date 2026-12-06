@@ -302,14 +302,22 @@ def draw_group_placement(
     index: ArchiveIndex,
     pool: tuple[date, date],
     replicate: int,
+    rng: np.random.Generator | None = None,
 ) -> se.Placement:
     """Draw one pseudo-event set of a group of epochs: §6.8.2's placement, dates in the group.
 
     Each registered event of the group (:func:`group_events`) is moved by whole days within the
     group's span; its §4.5 baselines are drawn from ``pool``, the whole main set; an event with no
     baseline in either draw is drawn again (amendment 2026-12-05, second entry).
+
+    ``rng`` is the draw's stream; ``None``, the era check's, is :func:`placement_seed`'s for the
+    group and ``replicate``. §9.5's calibration draws the same placement on synthetic coverage
+    from streams of its own (:mod:`gcpsig.controls.runners.e_calibration`), so it never reads the
+    real check's.
     """
     first, last = group_span(calendar, members)
+    if rng is None:
+        rng = np.random.default_rng(placement_seed(group_label(members), replicate))
     return se.draw_placement(
         registry,
         group_events(planned, calendar, members),
@@ -317,7 +325,7 @@ def draw_group_placement(
         first_day=first,
         last_day=last,
         tau=SUBPATH_TAU_HEADLINE,
-        rng=np.random.default_rng(placement_seed(group_label(members), replicate)),
+        rng=rng,
         sample_set="main",
         pool_first_day=pool[0],
         pool_last_day=pool[1],
