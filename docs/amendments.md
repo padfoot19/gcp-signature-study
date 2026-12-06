@@ -13089,6 +13089,7 @@ The sentence then goes on as now ("the calibration and measurement scripts under
 
 **What it does not settle:** the interval's coverage at §6.9.2's unit counts is unmeasured. The fraction decides nothing, so no routing depends on it.
 
-**Measurements affected:** none. No recorded measurement computed the fraction or its interval.
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-12-06 — **unaffected**. It read the fraction's interval under both quantiles at §6.9.2's 154 units, where the two cover within 0.002 of each other, and its residual figures do not depend on the fraction's quantile. *(Corrected 2026-12-06, the owner's decision: this field read "none. No recorded measurement computed the fraction or its interval.", written before that measurement reached the repository.)*
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
