@@ -15135,9 +15135,29 @@ commitments:
     exercised_by:
       - tests/controls/test_phase4_run.py
       - tests/controls/test_phase4_run_driver.py
+      - tests/controls/runners/test_verdict.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - scripts/study1_phase4_run.py
     note: >
+      2026-12-06, THE VERDICT NAMES THE PHASE-1 VERDICT IT WAS RELEASED ON (branch s1-standing-b1,
+      agent 16, item 2; agent 14's item 3, option a). write_run_verdict writes the fit record's
+      phase1_verdict_seen (the hold's record: path, sha256, commit, span) beside the envelope's
+      fields as phase1_verdict, the form Phases 3 and 5 record theirs in, and refuses before the one
+      write a real fit's record naming none by a sha256 or one at another commit than the verdict's.
+      The field goes through the shared writer as a top-level extra (_verdict.write_verdict's extra,
+      VerdictPayload.extra; envelope names refused), passed only by the real run's writer, so
+      Phase4AnomalyScanResult, the one-process runner's verdict, the dry run's, the clone's and
+      §6.8.5's control's are unchanged byte for byte. phase4_verdict_failures requires it on a real
+      verdict (its sha256, and its commit the envelope's), and the main-set composer's
+      _released_runs now holds Phase 4's sha256 to the Phase-1 verdict it is given, as Phases 3 and
+      5's (commit_failures). §8's arms need no field: an arm's fit holds its Phase-1 verdict to the
+      primary fit's phase1_verdict_seen, its composition reads the primary verdict (so its field)
+      at the same commit, and the composer ties each arm to the primary verdict by sha256. Tested
+      through scripts/study1_phase4_run.py's main (the verdict names the file the fit was given;
+      a dry run's verdict is the envelope alone; a fit record naming no release writes no
+      verdict), through the reading's one-change table, and through compose_outcome_report and
+      scripts/study1_outcome.py's main (another sha, no field, another commit).
       BUILT 2026-11-28, and not run: it runs after lock-in, from a clone pinned at R
       (scripts/hpc/phase4/study1_phase4_run.pbs refuses to run until PRECOMMIT_SHA is set there).
       gcpsig.controls.phase4_run and scripts/study1_phase4_run.py, in steps. fit: the runner's input

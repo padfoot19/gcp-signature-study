@@ -83,6 +83,7 @@ from gcpsig.controls.phase4_scan_run import (
 from gcpsig.controls.pseudorandom_clone import CLONE_MARKER_NAME
 from gcpsig.controls.runners import phase4_anomaly_scan as runner
 from gcpsig.controls.runners import phase4_enrichment_control as control
+from gcpsig.controls.runners._verdict import REQUIRED_VERDICT_FIELDS
 from gcpsig.controls.runners.aggregator import PHASE4_ANOMALY_SCAN_CONTROL_ID, aggregate_verdicts
 from gcpsig.controls.runners.phase4_anomaly_scan import CONTROL_ID, compose_phase4_anomaly_scan
 from gcpsig.controls.runners.phase4_enrichment_control import diurnality_from_field, events_digest
@@ -1267,6 +1268,61 @@ class TestTheComposeStep:
             drv.main(setup.real_compose_args())
         assert (setup.out / VERDICT_FILE).read_bytes() == written
 
+    def test_a_real_verdict_names_the_phase1_verdict_it_was_released_on(self, setup: Setup) -> None:
+        """2026-12-06 (agent 14's item 3, option a): the real run's verdict names the Phase-1
+        verdict its fit was released on, beside the envelope's fields, in the form Phases 3 and 5
+        record theirs (the hold's record: path, sha256, commit, span). Oracle: the Phase-1 verdict
+        file the fit was given, hashed here, and the commit the run ran at. Mirror: the main-set
+        clone's verdict, which the hold does not release, names none, and the result block is the
+        runner's shape either way."""
+        _run_all(setup)
+        verdict = json.loads((setup.out / VERDICT_FILE).read_text())
+        named = verdict["phase1_verdict"]
+        assert named["sha256"] == _sha256(setup.phase1_verdict)
+        assert named["git_commit"] == HEAD == verdict["git_commit"]
+        assert Path(named["verdict"]).resolve() == setup.phase1_verdict.resolve()
+        fit = json.loads((run_dir(setup.out) / FIT_RECORD).read_text())
+        assert named == fit["phase1_verdict_seen"]
+        assert "phase1_verdict" not in verdict["result"]
+        clone = json.loads((setup.clone_out / CLONE_VERDICT_FILE).read_text())
+        assert "phase1_verdict" not in clone
+
+    def test_a_dry_runs_verdict_is_the_envelope_alone(self, setup: Setup) -> None:
+        """The hold releases only a real run, so a dry run's verdict names no Phase-1 verdict: its
+        top level is the envelope's, as before 2026-12-06. Mirror: the test above."""
+        assert drv.main(setup.fit_args(kind="--synthetic-stand-in")) == 0
+        for index in range(3):
+            assert drv.main(setup.scan_args(index)) == 0
+        assert drv.main(setup.compose_args()) == 0
+        verdict = json.loads((setup.out / VERDICT_FILE).read_text())
+        assert set(verdict) == REQUIRED_VERDICT_FIELDS | {"import_manifest"}
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            pytest.param(lambda d: d.update(phase1_verdict_seen=None), id="none"),
+            pytest.param(lambda d: d["phase1_verdict_seen"].update(sha256="0" * 63), id="no_sha"),
+            pytest.param(
+                lambda d: d["phase1_verdict_seen"].update(git_commit="d" * 40), id="another_commit"
+            ),
+        ],
+    )
+    def test_a_fit_record_naming_no_release_writes_no_verdict(
+        self, setup: Setup, change: Callable[[dict[str, Any]], Any]
+    ) -> None:
+        """The fit record's Phase-1 verdict is what the verdict names, so a record that names none,
+        or one the reading would refuse, is refused before the one write the verdict gets: the
+        read-back after writing would refuse it too, too late to compose again. Mirror: the
+        unedited record composes (``test_a_real_run_composes_reads_and_writes_once``)."""
+        _run_clone(setup)
+        assert drv.main(setup.fit_args()) == 0
+        for index in range(3):
+            assert drv.main(setup.scan_args(index)) == 0
+        _edit(run_dir(setup.out) / FIT_RECORD, change)
+        with pytest.raises(SystemExit):
+            drv.main(setup.real_compose_args())
+        assert not (setup.out / VERDICT_FILE).exists()
+
     def test_a_real_verdict_that_does_not_read_exits_after_writing(
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1923,6 +1979,10 @@ _ONE_CHANGE = {
     ),
     "q_unread": lambda d: d["result"].update(structure_q=None),
     "no_amplitude": lambda d: d["result"].update(seasonal_amplitude=None),
+    # 2026-12-06: the Phase-1 verdict the run was released on (write_run_verdict).
+    "no_phase1_verdict": lambda d: d.pop("phase1_verdict"),
+    "phase1_verdict_unhashed": lambda d: d["phase1_verdict"].update(sha256="0" * 63),
+    "phase1_verdict_at_another_commit": lambda d: d["phase1_verdict"].update(git_commit="d" * 40),
 }
 
 
@@ -1943,6 +2003,19 @@ class TestTheReading:
         assert len(failures) == 1, failures
         with pytest.raises(ValueError):
             read_phase4_verdict(envelope)
+
+    def test_a_verdict_at_no_commit_naming_no_release_lists_both(
+        self, verdict: dict[str, Any]
+    ) -> None:
+        """Where the verdict names no commit, the Phase-1 verdict's commit cannot be compared with
+        it, and its absence is still listed: two failures for two changes. Mirror: ``no_commit``
+        alone, one failure (``test_one_change_is_refused``)."""
+
+        def both(d: dict[str, Any]) -> None:
+            d.update(git_commit="unknown")
+            d.pop("phase1_verdict")
+
+        assert len(phase4_verdict_failures(_mutated(verdict, both))) == 2
 
     def test_an_enriched_headline_reads_enriched_and_not_outcome_5(
         self, verdict: dict[str, Any]

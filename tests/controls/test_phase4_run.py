@@ -350,6 +350,10 @@ class TestTheChunkedRunIsTheOneProcessRun:
         the empty days and the echo, which names the same archive, counts and constants."""
         assert built.driver_verdict["result"] == built.runner_verdict["result"]
         assert built.driver_verdict["git_commit"] == HEAD
+        # Beside the result, the chunked run names the Phase-1 verdict its fit was released on
+        # (2026-12-06), which the one-process runner, released by no hold, does not.
+        assert built.driver_verdict["phase1_verdict"]["git_commit"] == HEAD
+        assert "phase1_verdict" not in built.runner_verdict
 
     def test_the_fixture_is_not_saturated(self, built: Built) -> None:
         """What the equality above compares is live: the null has a shift, Q is read, and the arms

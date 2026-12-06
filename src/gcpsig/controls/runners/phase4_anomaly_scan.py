@@ -71,7 +71,7 @@ References
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
@@ -583,6 +583,7 @@ def write_phase4_anomaly_scan_verdict(
     timestamp: datetime | None = None,
     git_commit: str | None = None,
     repo_root: Path | None = None,
+    extra: Mapping[str, Any] | None = None,
 ) -> VerdictPayload:
     r"""Write a :class:`Phase4AnomalyScanResult` to disk via the Phase 6 envelope.
 
@@ -611,6 +612,10 @@ def write_phase4_anomaly_scan_verdict(
         envelope.
     timestamp, git_commit, repo_root
         Test injection hooks forwarded to :func:`write_verdict`.
+    extra
+        Forwarded to :func:`write_verdict`: fields beside the envelope's. Only the real chunked
+        run's writer passes one, the Phase-1 verdict it was released on
+        (:func:`gcpsig.controls.phase4_run.write_run_verdict`); the result is the same either way.
 
     Returns
     -------
@@ -627,6 +632,7 @@ def write_phase4_anomaly_scan_verdict(
         git_commit=git_commit,
         timestamp=timestamp,
         repo_root=repo_root,
+        extra=extra,
     )
 
 

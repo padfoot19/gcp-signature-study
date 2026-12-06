@@ -310,10 +310,12 @@ class World:
     battery: Path | None = None
 
     def edit(self, name: str, change: Callable[[dict[str, Any]], Any]) -> None:
-        """Change one input on disk. Phase 1's verdict is named by Phases 3 and 5 by its sha256,
-        so an edit to it re-points theirs, and the Phase-5 record is named by the supplementaries'
-        record where it read one, and both by the battery's, so an edit to either re-points those:
-        only the change made is a change."""
+        """Change one input on disk. Phase 1's verdict is named by Phases 3, 4 and 5 by its sha256
+        (Phase 4's since 2026-12-06), so an edit to it re-points theirs, and the Phase-5 record is
+        named by the supplementaries' record where it read one, and both by the battery's, so an
+        edit to either re-points those: only the change made is a change. §8's Phase-4 arms name
+        Phase 4's verdict by its sha256 and are not re-pointed, so no test edits Phase 1 beside
+        them."""
         path: Path = getattr(self, name)
         doc = json.loads(path.read_text(encoding="utf-8"))
         change(doc)
@@ -327,9 +329,11 @@ class World:
             sha = hashlib.sha256(path.read_bytes()).hexdigest()
             self.edit("battery", lambda d: d[f"{name}_record"].update(sha256=sha))
         if name == "phase1":
+            assert not (self.phase4_arms or self.phase4_arm_refusals), "arms are not re-pointed"
             sha = hashlib.sha256(path.read_bytes()).hexdigest()
             for run in (
                 "phase3",
+                "phase4",
                 "phase5",
                 *(("supplementaries",) if self.supplementaries else ()),
                 *(("battery",) if self.battery else ()),
@@ -3026,8 +3030,15 @@ class TestThePhase5Guards:
 
 
 def _set_commit(world: World, name: str, commit: str) -> None:
+    """Move one input to ``commit``: Phases 3 and 5 by the hold that released them, Phase 4's
+    verdict by its own commit and its hold's, which its reader holds equal (2026-12-06)."""
     if name in ("phase3", "phase5"):
         world.edit(name, lambda d: d["phase1_verdict"].update(git_commit=commit))
+    elif name == "phase4":
+        world.edit(
+            name,
+            lambda d: (d.update(git_commit=commit), d["phase1_verdict"].update(git_commit=commit)),
+        )
     else:
         world.edit(name, lambda d: d.update(git_commit=commit))
 
@@ -3063,13 +3074,54 @@ class TestTheCommitAndTheTie:
             == []
         )
 
-    @pytest.mark.parametrize("name", ["phase3", "phase5"])
+    @pytest.mark.parametrize("name", ["phase3", "phase4", "phase5"])
     def test_a_run_released_on_another_phase1_verdict_is_refused(
         self, world: World, name: str
     ) -> None:
+        """Phase 4 joined on 2026-12-06, when its verdict began naming the Phase-1 verdict its fit
+        was released on; through the composer and the driver too, so the sha's check is the one
+        that refuses (``source`` "inputs", exit 1)."""
         world.edit(name, lambda d: d["phase1_verdict"].update(sha256="e" * 64))
         failures = mso.commit_failures(world.inputs())
         assert len(failures) == 1, failures
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "inputs"
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+    def test_phase4_names_the_phase1_verdict_given(self, world: World) -> None:
+        """Oracle: the Phase-1 verdict file given to the composer, hashed here, and the runs'
+        commit R. The real Phase-4 driver wrote it (the ``world`` fixture runs it), from its fit's
+        hold."""
+        named = json.loads(world.phase4.read_text())["phase1_verdict"]
+        assert named["sha256"] == hashlib.sha256(world.phase1.read_bytes()).hexdigest()
+        assert named["git_commit"] == world.repo.registration
+
+    @pytest.mark.parametrize(
+        ("change", "source"),
+        [
+            pytest.param(lambda d: d.pop("phase1_verdict"), "inputs", id="none"),
+            pytest.param(
+                lambda d: d["phase1_verdict"].update(git_commit="d" * 40),
+                "phase4",
+                id="another_commit",
+            ),
+        ],
+    )
+    def test_a_phase4_verdict_not_released_at_its_commit_is_refused(
+        self, world: World, change: Callable[[dict[str, Any]], Any], source: str
+    ) -> None:
+        """A Phase-4 verdict naming no Phase-1 verdict, as one written before 2026-12-06 does, is
+        refused by the sha's check (``source`` "inputs"); one naming a Phase-1 verdict at another
+        commit than its own, by its reader (``source`` "phase4"). Mirror:
+        ``test_the_inputs_name_one_commit_r``."""
+        world.edit("phase4", change)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == source
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
 
     @pytest.mark.parametrize("change", ["dirty", "moved", "missing"])
     @pytest.mark.parametrize("name", ["phase1", "phase3", "phase4", "phase4_clone", "phase5"])

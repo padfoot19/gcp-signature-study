@@ -49,7 +49,9 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   record's demotions by K are held to those surviving tests by its own audit, so to the file too;
 - **one commit**, R or K: Phase 1's and Phase 4's verdicts and the clone's name it, and Phases 3
   and 5 name it through the Phase-1 verdict their hold released them on, whose sha256 must be the
-  Phase-1 verdict's given here (:func:`commit_failures`);
+  Phase-1 verdict's given here (:func:`commit_failures`); Phase 4's verdict names the Phase-1
+  verdict its fit was released on too, at its own commit (its reader's audit), and its sha256 is
+  held to the one given here in the same way (2026-12-06);
 - **tied to R**: every input's import manifest is clean and names R's blob for every module it
   imported (:func:`import_tie_failures`), as the lock-in gate ties a calibration verdict;
 - **Phase 1 reproduced** (the Phase-1 hold, amendment 2026-11-29, eighth entry):
@@ -2742,10 +2744,16 @@ class MainSetInputs:
 def _released_runs(inputs: MainSetInputs) -> tuple[str, ...]:
     """Return the inputs a Phase-1 hold released, by name.
 
-    Phases 3 and 5, and the supplementaries' and the battery's records where given.
+    Phases 3, 4 and 5, and the supplementaries' and the battery's records where given. Phase 4's
+    verdict has named the Phase-1 verdict its fit was released on since 2026-12-06
+    (:func:`gcpsig.controls.phase4_run.write_run_verdict`); until then its release was held only
+    at the fit, and the composer could not tie it to the Phase-1 verdict given here. Its clone's
+    run and §8's arms are not released by a hold: the clone's run takes no Phase-1 verdict, and an
+    arm's fit is held to the primary fit's, whose verdict the arm is tied to by sha256.
     """
     return (
         "phase3",
+        "phase4",
         "phase5",
         *(("supplementaries",) if inputs.supplementaries else ()),
         *(("battery",) if inputs.battery else ()),
@@ -2799,8 +2807,8 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
     - every input names **one commit**, and it is R, or K where K exists (K differs from R in its
       two files alone, which the freeze check holds); §8's Phase-4 arms' verdicts and refusal
       records name it as Phase 4's does;
-    - Phases 3 and 5, and the supplementaries and the battery where given, were released on **the
-      Phase-1 verdict given here**, by its sha256;
+    - Phases 3, 4 and 5, and the supplementaries and the battery where given, were released on
+      **the Phase-1 verdict given here**, by its sha256 (:func:`_released_runs`);
     - every input's **import manifest** is clean and R's (:func:`import_tie_failures`).
     """
     failures: list[str] = []
