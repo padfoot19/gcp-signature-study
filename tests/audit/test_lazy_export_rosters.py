@@ -52,14 +52,17 @@ def _lazy_packages() -> list[str]:
 LAZY_PACKAGES = _lazy_packages()
 
 
-def test_the_discovery_found_the_packages_it_is_supposed_to() -> None:
-    """A parametrisation over an empty list passes vacuously — so pin the floor and a member.
+def test_the_discovery_found_study_one_s_packages() -> None:
+    """A parametrisation over an empty list passes vacuously — so pin the floor and two members.
 
     The count is a floor, not an equality: adding a lazy package must not fail this test, it
-    must gain coverage from it.
+    must gain coverage from it. Eight is Study 1's and the shared code's count (acquisition,
+    anomaly, audit, controls, controls.runners, mmd, paths, supervised). Until 2026-12-06 the
+    floor was 18 and counted the second study's packages too; that pin moved to a private test
+    file with them (the repository split, step 1).
     """
-    assert len(LAZY_PACKAGES) >= 18, LAZY_PACKAGES
-    assert "gcpsig.study2.gdelt.l2" in LAZY_PACKAGES
+    assert len(LAZY_PACKAGES) >= 8, LAZY_PACKAGES
+    assert "gcpsig.acquisition" in LAZY_PACKAGES
     assert "gcpsig.audit" in LAZY_PACKAGES
 
 
