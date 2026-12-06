@@ -37,7 +37,10 @@ from gcpsig.alternatives.day_of_week import DayOfWeekResult, StratumEffect
 from gcpsig.alternatives.spectral_band import BandComparison, SpectralBandResult
 from gcpsig.audit._text import FENCE, heading_label
 from gcpsig.audit.commitments import _HEADING_NUMBER, _SECTION_HEADING
-from gcpsig.controls.runners.aggregator import OUTCOME8_SET_CONTROL_ID
+from gcpsig.controls.runners.aggregator import OUTCOME8_SET_CONTROL_ID, battery_test_key
+from gcpsig.controls.runners.mask_family_validation import (
+    CONTROL_ID as MASK_FAMILY_VALIDATION_CONTROL_ID,
+)
 from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONTROL_ID
 from gcpsig.controls.synthetic import BinomialNullGenerator
 from gcpsig.mmd import PermutationResult
@@ -53,6 +56,7 @@ from gcpsig.supervised import ledger as ledger_module
 from gcpsig.supervised.ledger import (
     LEDGER_ITEMS,
     NO_P_DEMOTED_OUTCOME,
+    NO_P_DEMOTED_TEST,
     NO_P_EXPLORATORY_BATTERY,
     NO_P_INVERSE_IPR,
     NO_P_SUPPLEMENTARY,
@@ -134,7 +138,8 @@ class TestTheEntriesAreTheDocuments:
         )
         assert sentence, "§12.1's opening sentence has moved"
         named = [part.strip() for part in sentence.group(1).split(", ")]
-        document_categories = [c for c in Category if c is not Category.LOCK_IN_DEMOTION]
+        demotions = {Category.LOCK_IN_DEMOTION, Category.BATTERY_TEST_DEMOTION}
+        document_categories = [c for c in Category if c not in demotions]
         assert named == [c.value for c in document_categories]
 
     def test_the_battery_entries_are_the_headings_marked_exploratory(self) -> None:
@@ -473,6 +478,7 @@ class TestTheSupplementaries:
             day_of_week=None,
             spectral_band=None,
             **(_NO_SUPPLEMENTARIES | {key: _SUPPLEMENTARIES[key]}),
+            battery_demotions=None,
             reported=_confirmatory(),
         )
         entry = _entry(ledger, key)
@@ -494,6 +500,7 @@ class TestTheSupplementaries:
                 day_of_week=None,
                 spectral_band=None,
                 **swapped,
+                battery_demotions=None,
                 reported=_confirmatory(),
             )
 
@@ -523,6 +530,7 @@ class TestTheSupplementaries:
                     "lagged_correlation_period": _LAGGED_PERIOD if period else None,
                 }
             ),
+            battery_demotions=None,
             reported=_confirmatory(),
         )
         entry = _entry(ledger, "lagged_correlation")
@@ -545,6 +553,7 @@ class TestTheSupplementaries:
             day_of_week=None,
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
             reported=_confirmatory(),
         )
         assert _entry(ledger, "lagged_correlation").state is EntryState.NOT_RUN
@@ -559,6 +568,7 @@ class TestTheSupplementaries:
                     _NO_SUPPLEMENTARIES
                     | {"lagged_correlation_period": _SUPPLEMENTARIES["lagged_correlation"]}
                 ),
+                battery_demotions=None,
                 reported=_confirmatory(),
             )
 
@@ -590,6 +600,7 @@ class TestWhatAnEntryCarries:
             day_of_week=None,
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
             reported=_confirmatory(),
         )
         entry = _entry(ledger, "d2")
@@ -611,6 +622,7 @@ class TestWhatAnEntryCarries:
             day_of_week=None,
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
             reported=_confirmatory(),
         )
         entry = _entry(ledger, "inverse_ipr")
@@ -642,6 +654,7 @@ class TestWhatAnEntryCarries:
                 day_of_week=None,
                 spectral_band=None,
                 **_NO_SUPPLEMENTARIES,
+                battery_demotions=None,
                 reported=_confirmatory(),
             )
             return _entry(ledger, "d2"), _entry(ledger, "inverse_ipr")
@@ -659,6 +672,7 @@ class TestWhatAnEntryCarries:
             day_of_week=_day_of_week(),
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
             reported=_confirmatory(),
         )
         entry = _entry(ledger, "day_of_week")
@@ -677,6 +691,7 @@ class TestWhatAnEntryCarries:
             day_of_week=None,
             spectral_band=_spectral_band(),
             **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
             reported=_confirmatory(),
         )
         entry = _entry(ledger, "spectral_band")
@@ -701,6 +716,7 @@ class TestWhatAnEntryCarries:
             day_of_week=None,
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
             reported=_confirmatory(),
         )
         entry = _entry(ledger, "d2")
@@ -716,6 +732,7 @@ class TestEveryEntryIsListed:
             day_of_week=None,
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
             reported=_confirmatory(),
         )
         assert [e.key for e in ledger.entries] == [item.key for item in LEDGER_ITEMS]
@@ -749,6 +766,7 @@ class TestEveryEntryIsListed:
                 day_of_week=None,
                 spectral_band=None,
                 **_NO_SUPPLEMENTARIES,
+                battery_demotions=None,
                 reported=_confirmatory(),
             )
 
@@ -759,6 +777,7 @@ class TestEveryEntryIsListed:
             spectral_band=_spectral_band(),
             **_SUPPLEMENTARIES,
             lagged_correlation_period=_LAGGED_PERIOD,
+            battery_demotions=None,
             reported=_confirmatory(),
         )
         owed = [e.key for e in ledger.entries if e.state is EntryState.OWED]
@@ -780,6 +799,7 @@ class TestTheJoinsDemotions:
             day_of_week=None,
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
             reported=reported,
         )
         assert ledger.total_entry_count == 12
@@ -809,6 +829,7 @@ class TestTheJoinsDemotions:
             day_of_week=None,
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
             reported=reported,
         )
         assert ledger.total_entry_count == 11
@@ -830,6 +851,7 @@ class TestASection75ResultsDemotions:
             day_of_week=None,
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
             reported=reported,
         )
 
@@ -866,6 +888,7 @@ class TestASection75ResultsDemotions:
             day_of_week=None,
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
             reported=reported,
         )
         assert ledger.total_entry_count == 11
@@ -893,6 +916,7 @@ class TestTheAmendedRuleIsTheDocuments:
             spectral_band=_spectral_band(),
             **_SUPPLEMENTARIES,
             lagged_correlation_period=_LAGGED_PERIOD,
+            battery_demotions=None,
             reported=_confirmatory(),
         )
         assert not any(e.state is EntryState.NOT_RUN for e in ledger.entries)
@@ -919,12 +943,13 @@ class TestTheCountSaysWhenItIsIncomplete:
     """A count that silently omits entries would defeat §12.1's purpose ("a sceptical reader
     should be able to count how many tests were run"), so what the assembly cannot read is listed."""
 
-    def test_the_batterys_lock_in_demotions_are_unread(self) -> None:
+    def test_with_no_record_of_the_gates_battery_demotions_they_are_unread(self) -> None:
         ledger = assemble_ledger(
             phase5=None,
             day_of_week=None,
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
             reported=_confirmatory(),
         )
         assert ledger.unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
@@ -944,6 +969,7 @@ class TestTheCountSaysWhenItIsIncomplete:
             day_of_week=None,
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
             reported=reported,
         )
         assert ledger.total_entry_count == 11
@@ -956,6 +982,7 @@ class TestTheCountSaysWhenItIsIncomplete:
             day_of_week=None,
             spectral_band=None,
             **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
             reported=reported,
         )
         assert UNREAD_UNDETERMINED_STANDING in ledger.unread_sources
@@ -963,6 +990,78 @@ class TestTheCountSaysWhenItIsIncomplete:
     def test_with_nothing_unread_the_count_is_complete(self) -> None:
         ledger = MultipleComparisonLedger(entries=(), unread_sources=())
         assert ledger.count_is_complete is True and ledger.total_entry_count == 0
+
+
+class TestTheGatesBatteryTestDemotions:
+    """§10: a primary battery test short of its §9.4 power target (or §6.9.3 with κ below 0.6
+    after its recode, or §6.9.9 by its validation) "is demoted to exploratory: reported
+    descriptively", so it is an analysis the protocol labels exploratory and an entry (§12.1, "What
+    enters it"). The oracle for each entry is that rule applied by hand to the gate's typed record:
+    one entry a demoted test, in section order after the document's eleven and the demoted outcomes,
+    naming the gate's keys as a demoted outcome's entry names its controls."""
+
+    #: The gate's record of two demotions, given out of section order on purpose.
+    _DEMOTED: ClassVar[dict[str, tuple[str, ...]]] = {
+        "§6.9.9": (MASK_FAMILY_VALIDATION_CONTROL_ID,),
+        "§6.9.2": (battery_test_key("§6.9.2"),),
+    }
+
+    def _ledger(
+        self,
+        battery_demotions: dict[str, tuple[str, ...]] | None,
+        reported: ReportedOutcome | None = None,
+    ) -> MultipleComparisonLedger:
+        return assemble_ledger(
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            battery_demotions=battery_demotions,
+            reported=_confirmatory() if reported is None else reported,
+        )
+
+    def test_each_demoted_test_is_an_entry_naming_the_gates_keys(self) -> None:
+        ledger = self._ledger(self._DEMOTED)
+        assert ledger.total_entry_count == 13
+        assert [e.key for e in ledger.entries[11:]] == ["test_6.9.2", "test_6.9.9"]
+        for entry, section in zip(ledger.entries[11:], ("§6.9.2", "§6.9.9"), strict=True):
+            assert entry.category is Category.BATTERY_TEST_DEMOTION
+            assert entry.section == "10" and section in entry.label
+            assert entry.state is EntryState.REPORTED and entry.statistics == ()
+            assert entry.p_value is None and entry.no_p_value == NO_P_DEMOTED_TEST
+            assert entry.demoted_by == self._DEMOTED[section]
+
+    def test_the_record_read_the_count_is_complete(self) -> None:
+        """The gate's record given, nothing of §10's battery demotions is left unread, whether it
+        demoted a test or none. Mirror: no record leaves them unread."""
+        for given in (self._DEMOTED, {}):
+            ledger = self._ledger(given)
+            assert ledger.unread_sources == () and ledger.count_is_complete is True
+        assert self._ledger({}).total_entry_count == 11
+        assert self._ledger(None).unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
+
+    def test_they_follow_the_demoted_outcomes(self) -> None:
+        reported = assemble_reported_outcome(
+            _pattern(1), _record(demoted={1: (XOR_ABLATION_CONTROL_ID,)})
+        )
+        assert reported.standing is LockInStanding.EXPLORATORY
+        ledger = self._ledger({"§6.9.1": (battery_test_key("§6.9.1"),)}, reported)
+        assert [e.key for e in ledger.entries[11:]] == ["outcome_1", "test_6.9.1"]
+        assert ledger.unread_sources == ()
+
+    @pytest.mark.parametrize(
+        "demoted",
+        [
+            pytest.param({"§6.9.5": ("x",)}, id="an-exploratory-test"),
+            pytest.param({"6.9.1": ("x",)}, id="a-section-misspelt"),
+            pytest.param({"§6.9.1": ()}, id="no-key"),
+        ],
+    )
+    def test_a_record_the_gate_does_not_write_is_refused(
+        self, demoted: dict[str, tuple[str, ...]]
+    ) -> None:
+        with pytest.raises(ValueError):
+            self._ledger(demoted)
 
 
 class TestEntryInvariants:
@@ -995,8 +1094,10 @@ class TestEntryInvariants:
     def test_only_a_demotion_names_controls(self) -> None:
         with pytest.raises(ValueError):
             self._entry(demoted_by=(XOR_ABLATION_CONTROL_ID,))
-        with pytest.raises(ValueError):
-            self._entry(category=Category.LOCK_IN_DEMOTION, p_value=None, no_p_value="x")
+        for category in (Category.LOCK_IN_DEMOTION, Category.BATTERY_TEST_DEMOTION):
+            with pytest.raises(ValueError):
+                self._entry(category=category, p_value=None, no_p_value="x")
+            self._entry(category=category, p_value=None, no_p_value="x", demoted_by=("k",))
 
     def test_a_p_value_is_a_probability(self) -> None:
         with pytest.raises(ValueError):

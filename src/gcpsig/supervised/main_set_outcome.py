@@ -21,7 +21,9 @@ reported beside it:
    satisfied: Phase 3's period reading alone at §7.1's zones, and the Phase-4 rule that carried the
    enrichment (:func:`outcome_13_reading`);
 3. the §12.1 ledger (:func:`gcpsig.supervised.ledger.assemble_ledger`), every entry listed with why
-   it was not run where it was not;
+   it was not run where it was not, with an entry for each primary battery test the lock-in gate
+   demoted at K, and those tests, with the gate's keys and reasons
+   (:func:`battery_test_demotions_report`);
 4. §8's arms in one counted table across Phases 3, 4 and 5 (:func:`arms_table`): the Phase-3
    record's out-of-bound, error-list and strata rows, §6.1's 23 combinations beside the headline
    (the depth and kernel arms and the other windows), Test D's twelve perturbations under each
@@ -41,6 +43,10 @@ The audits
 ----------
 Every input is read as a real run's on the main set, at one commit, tied to R:
 
+- **K's two readings of the battery's demotions agree** (:func:`lock_in_test_failures`): the
+  primary battery tests K's demotions file says the gate demoted are exactly those K's
+  ``registered.yaml`` leaves out of its surviving tests, as the gate held them at K. The battery
+  record's demotions by K are held to those surviving tests by its own audit, so to the file too;
 - **one commit**, R or K: Phase 1's and Phase 4's verdicts and the clone's name it, and Phases 3
   and 5 name it through the Phase-1 verdict their hold released them on, whose sha256 must be the
   Phase-1 verdict's given here (:func:`commit_failures`);
@@ -212,10 +218,14 @@ from gcpsig.supervised.level_locus import (
     LevelLocus,
     LocusQuantities,
 )
+from gcpsig.supervised.lock_in_demotions import (
+    BATTERY_PRIMARY_TESTS,
+    LockInRecord,
+    battery_demotions_problem,
+)
 from gcpsig.supervised.outcome import (
     BaseOutcome,
     GenuinenessGate,
-    LockInDemotions,
     OutcomeInputs,
     Phase5Reading,
     Phase5Resolution,
@@ -253,10 +263,12 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: arms table's shape (``not_run.phase4`` a dict; ``phase4_rows``, ``phase4_rules`` and ``refused``
 #: added; ``ArmsTableRow.p_value`` and ``headline_p`` optional, ``band`` and
 #: ``headline_statistic`` added) while it stayed at 1. 3 since the same day: §7.7's attribution
-#: added (``battery_attribution``; ``inputs.battery`` where a battery record is given). Nothing
-#: reads the report's version: the report is the run's last output, written once and read back
-#: whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 3
+#: added (``battery_attribution``; ``inputs.battery`` where a battery record is given). 4 since
+#: the same day: the primary battery tests the lock-in gate demoted at K, read from K's demotions
+#: file, added (``battery_test_demotions``), each also a §12.1 ledger entry. Nothing reads the
+#: report's version: the report is the run's last output, written once and read back whole
+#: (:func:`write_outcome_report`).
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 4
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -2672,8 +2684,10 @@ class MainSetInputs:
     phase4_clone: InputDocument
     phase5: InputDocument
     #: The lock-in gate's demotions, read at K
-    #: (:func:`gcpsig.supervised.lock_in_demotions.read_lock_in_demotions`).
-    lock_in: LockInDemotions
+    #: (:func:`gcpsig.supervised.lock_in_demotions.read_lock_in_demotions`): the outcomes it
+    #: demoted, which the join reads, and the primary battery tests it demoted
+    #: (:func:`lock_in_test_failures`).
+    lock_in: LockInRecord
     #: K's ``configs/registered.yaml``, loaded.
     registered: RegisteredValues
     #: R in full, from the pre-registration's header.
@@ -2799,6 +2813,66 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
     for name, manifest in manifests.items():
         failures.extend(import_tie_failures(name, manifest, inputs.blobs_at_r))
     return failures
+
+
+def lock_in_test_failures(lock_in: LockInRecord, *, surviving_tests: Sequence[str]) -> list[str]:
+    """Return why K's demotions file and K's registered values disagree on a battery test.
+
+    Empty when they agree. K holds §10's battery-test demotions twice: the lock-in gate's typed
+    record in K's demotions file (``LockInVerdict.demoted_tests``, with the gate keys and one reason
+    a key, :mod:`gcpsig.supervised.lock_in_demotions`), and ``battery.surviving_tests`` in
+    ``configs/registered.yaml``, from §9.4's battery verdict. The gate refuses lock-in unless the
+    two are complements over the five primary tests (the aggregator's survivors check), so a test
+    one of them demotes and the other keeps says the two files given are not one K's:
+
+    - the file's demotions are of the gate's form
+      (:func:`~gcpsig.supervised.lock_in_demotions.battery_demotions_problem`);
+    - a test the file demotes is not among K's surviving tests;
+    - a test K's surviving tests leave out is one the file demotes.
+
+    The battery record's demotions by K (``battery_run.K_DEMOTED``) are held to the same surviving
+    tests by its own audit (:func:`battery_record_failures`), so a record whose demotions by K are
+    not the file's is refused through one of the two: a test the file demotes that the record reads
+    engaged, or one the record reads demoted by K that the file does not demote.
+    """
+    problem = battery_demotions_problem(lock_in.demoted_tests, lock_in.demoted_test_reasons)
+    if problem is not None:
+        return [f"K's demotions file's battery-test demotions are not the gate's form: {problem}"]
+    failures: list[str] = []
+    for section in BATTERY_PRIMARY_TESTS:
+        keys = lock_in.demoted_tests.get(section)
+        kept = section in surviving_tests
+        if keys is not None and kept:
+            failures.append(
+                f"K's demotions file demotes {section} by {list(keys)} "
+                f"({list(lock_in.demoted_test_reasons[section])}), while K's registered.yaml keeps "
+                "it among the battery's surviving tests"
+            )
+        elif keys is None and not kept:
+            failures.append(
+                f"K's registered.yaml leaves {section} out of the battery's surviving tests, and K's "
+                "demotions file demotes it by nothing"
+            )
+    return failures
+
+
+def battery_test_demotions_report(lock_in: LockInRecord) -> dict[str, Any]:
+    """Return the primary battery tests the lock-in gate demoted at K, as K's demotions file has them.
+
+    Each by section, with the gate keys that demoted it and the gate's reason for each (§10: "naming
+    the failed control"). §10 reports a demoted test descriptively and leaves it out of §7.7's rules,
+    which ``battery_attribution`` applies where a battery record is given (a demoted §6.9.9 leaves a
+    base Outcome 8 no engaged test, so rule 4 reports it under §7.5); each is also a §12.1 ledger
+    entry (:func:`gcpsig.supervised.ledger.assemble_ledger`).
+    """
+    return {
+        section: {
+            "demoted_by": list(lock_in.demoted_tests[section]),
+            "reasons": list(lock_in.demoted_test_reasons[section]),
+        }
+        for section in BATTERY_PRIMARY_TESTS
+        if section in lock_in.demoted_tests
+    }
 
 
 # --------------------------------------------------------------------- the readings reported
@@ -3978,7 +4052,8 @@ def phase4_arm_refusal_failures(
 def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     """Read every input, audit it, and return the §7.4 outcome report.
 
-    The order: the registered values' R; the inputs' commits and their tie to R
+    The order: the registered values' R, and K's battery-test demotions against its surviving tests
+    (:func:`lock_in_test_failures`); the inputs' commits and their tie to R
     (:func:`commit_failures`); the Phase-1 hold at that commit; Phases 3 and 5 against K's
     registered values; Phase 4's two verdicts by their own readers, and §8's Phase-4 arms' verdicts
     and refusal records tied to the first (:func:`phase4_arm_failures`,
@@ -4008,6 +4083,11 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                 f"{inputs.registration}"
             ],
         )
+    disagree = lock_in_test_failures(
+        inputs.lock_in, surviving_tests=inputs.registered.battery.surviving_tests
+    )
+    if disagree:
+        raise OutcomeInputError("lock_in", disagree)
     tied = commit_failures(inputs)
     if tied:
         raise OutcomeInputError("inputs", tied)
@@ -4076,6 +4156,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         if supplementaries is None
         else supplementaries.per_event_distribution,
         origin_type_stratification=None,
+        battery_demotions=inputs.lock_in.demoted_tests,
         reported=reported,
     )
     outcome_13 = (
@@ -4108,6 +4189,8 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         "outcome": reported_outcome_report(reported),
         # §7.7: the battery's overlay on a base Outcome 1, 4, 6, 8 or 12, or why it is not applied.
         "battery_attribution": battery_attribution_report(reported, battery, inputs.registered),
+        # §10: the primary battery tests the lock-in gate demoted at K, naming its keys.
+        "battery_test_demotions": battery_test_demotions_report(inputs.lock_in),
         "outcome_13_reading": outcome_13,
         "phase1": _plain(asdict(phase1)),
         "phase3": {
