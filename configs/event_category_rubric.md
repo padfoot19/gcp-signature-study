@@ -1,11 +1,14 @@
 # Event-Category Coding Rubric (§6.9.3)
 
-> **STATUS: DRAFT — for user review. Not wired into any code path.**
+> **STATUS: pre-lock, round 2 (2026-12-07).**
 > This file is the coding rubric the pre-registration (§6.9.3, §11) reserves for
-> the double-coded event-category assignment. It is a *draft for review*: it is
-> **not** the locked rubric, it is **not** read by any module, and no coding has
-> been run against it. The locked version is frozen at OSF lock-in after the §9.4
-> reliability gate (below). Until then, treat every rule here as provisional.
+> the double-coded event-category assignment. No module reads it: the raters
+> apply it, and the battery runner reads their locked coding. Round 1 of the
+> tuning coding ran against its version `6496090e…` and read κ = 0.358, below
+> §9.4's 0.6 (`docs/alternatives_diagnostics.md` 2026-12-07). This version is the
+> one sharpening §9.4 allows (`docs/amendments.md` 2026-12-07): four boundaries,
+> each marked "the owner, 2026-12-07". Both raters recode the tuning events under
+> it once. It is frozen at OSF lock-in.
 
 ---
 
@@ -41,6 +44,13 @@ fields (`https://global-mind.org/pred_formal.html`, snapshot pinned at lock-in):
 Explicitly **out of bounds:** any GCP per-event Z / p / effect size, any ranking
 or "significant events" list, any figure or table derived from the archive.
 
+**What a rater identifies (the owner, 2026-12-07).** The world event the registry
+title names, on the window's date or within a day of it, from general reference
+sources. The window's hour matters only where rule 1 asks whether a scheduled
+moment falls inside a window, and for the multi-window and aftermath heuristics
+below. A short title is not by itself a reason for `unclassifiable`: that is
+coded for sparseness only when no world event matching the title can be found.
+
 ## 3. Category set
 
 The four categories are locked by §6.9.3; only their operational decision rules
@@ -75,6 +85,17 @@ scheduled low-broadcast observance?*
    codes `unclassifiable` when unsure. No audience figure is required: most
    events have none, and a numeric bar would empty the category. The κ gate
    (§5) tests whether the judgement is reliable.
+   *"Global" (the owner, 2026-12-07):* a mass live audience in many countries at
+   once, of the prototypes' kind. A live audience mainly in one country, however
+   large (a national legislative vote, a national sporting record), fails (b), and
+   the event is `scheduled_low_broadcast`.
+   *Rolling observances (the owner, 2026-12-07):* an observance that falls at each
+   time zone's own scheduled moment, such as New Year's midnight, meets (a) and (b)
+   when each of the event's windows brackets a zone's scheduled moment that was
+   watched live en masse there (a midnight countdown broadcast). The audience in (b)
+   is read across the zones together. This follows §6.9.3's prototype "synchronized
+   New Year broadcasts". A rolling observance whose windows bracket no such moment
+   is `scheduled_low_broadcast`.
 
 2. **`diffuse_onset`** — assign iff the event's impact **spread over hours as
    news propagated**, with **no single pre-scheduled synchronous broadcast
@@ -82,6 +103,12 @@ scheduled low-broadcast observance?*
    have happened at any hour").
    *Prototypes (§6.9.3):* sudden disasters (earthquakes, tsunamis), attacks
    (terror events), unexpected deaths announced and absorbed over hours.
+   *A scheduled moment is never diffuse (the owner, 2026-12-07):* an event whose
+   clock time was known in advance (a vote, a verdict, a market close, a
+   meditation or ceremony at an announced time) is never `diffuse_onset`, even
+   when its outcome was uncertain or its impact spread over hours afterwards. It is
+   `broadcast_synchronous` if rule 1 holds, and `scheduled_low_broadcast`
+   otherwise. `diffuse_onset` is for surprises.
 
 3. **`scheduled_low_broadcast`** — assign iff the event was **anticipated /
    scheduled** (rule 2 fails — onset was *not* a surprise) **but** lacked an
@@ -92,17 +119,18 @@ scheduled low-broadcast observance?*
    instant).
 
 4. **`unclassifiable`** — assign iff none of 1–3 cleanly applies, **or** the two
-   raters cannot agree (see §5). Also the default for events whose registry
-   description is too sparse to establish the scheduled-moment / broadcast facts.
+   raters cannot agree (see §5). Also the default for an event where no world
+   event matching its registry title can be found ("What a rater identifies", §2).
    `unclassifiable` events are **excluded from §6.9.3** but **retained** in the
    §6.1–§6.7 headline analysis.
 
 ### Tie-break / boundary heuristics (draft — the parts most likely to move at review)
 
-- **Scheduled multi-day observances broadcast at one climactic instant** (e.g. a
-  New Year spanning zones but with a single dominant synchronized broadcast)
-  → `broadcast_synchronous` if a single instant dominates the audience;
-  otherwise `scheduled_low_broadcast`.
+- **Rolling observances** (a New Year across time zones) → rule 1's rolling
+  clause. *(Until 2026-12-07 this read: "`broadcast_synchronous` if a single
+  instant dominates the audience; otherwise `scheduled_low_broadcast`". That
+  contradicted §6.9.3's prototype "synchronized New Year broadcasts" and split the
+  raters on every rolling window in round 1.)*
 - **A scheduled event that *becomes* a mass-broadcast breaking story**
   (anticipated, but a surprise development draws a live global audience) → judge
   by the **registered window**: if the window brackets the scheduled moment →
@@ -144,7 +172,9 @@ restate or modify it:
   tuning-set events. If **κ < 0.6**, this rubric is **sharpened and the events
   recoded once** before lock (§10 contingency); the final κ is reported. If κ
   remains < 0.6 after the single re-code, §6.9.3 is **demoted to exploratory**
-  and Outcome 9 routes per §7.7/§10.
+  and Outcome 9 routes per §7.7/§10. Round 1 read κ = 0.358
+  (`docs/alternatives_diagnostics.md` 2026-12-07); this version is the
+  sharpening, and round 2 is the one recode.
 - The rubric is committed and SHA-tracked as a locked auxiliary artifact (§11).
 
 ## 6. Coding record (per event, for the frozen CSV)
@@ -169,7 +199,12 @@ at coding time, not by this draft.)*
 2. ~~Handling of **multi-window** events~~ — **decided 2026-11-20 by the
    owner:** one category if every window meets the same rule, else
    `unclassifiable` (boundary heuristics).
-3. Whether `scheduled_low_broadcast` should be split (astronomical vs
+3. ~~Four boundaries that split the raters in round 1~~ — **decided 2026-12-07
+   by the owner** (§9.4's sharpening): a rolling observance by each zone's moment
+   (rule 1); "global" as many countries at once (rule 1); a scheduled moment is
+   never diffuse (rule 2); the named event identified by date, and
+   `unclassifiable` for sparseness only when none can be found (§2, rule 4).
+4. Whether `scheduled_low_broadcast` should be split (astronomical vs
    meditation/observance) — §6.9.3 keeps them together; flagged only. Not put to
    the owner: §6.9.3 locks the four categories, so a split would be an
    amendment.

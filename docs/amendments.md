@@ -13165,3 +13165,46 @@ The sentence then goes on as now ("the calibration and measurement scripts under
 - `docs/alternatives_diagnostics.md` 2026-12-06 — **unaffected**. It measured how often the residual reads substantial, not where a substantial residual routes.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
+
+## 2026-12-07 — §6.9.3 / §9.4: the tuning κ read 0.358, below 0.6, so the event-category rubric is sharpened on four boundaries and both raters recode the tuning events once
+
+**Status of analysis at time of amendment:** none on the archive. Both raters have coded the 42 tuning events once from registry metadata (round 1), and κ has been read on them (`docs/alternatives_diagnostics.md` 2026-12-07). No main-set event has been coded under a sealed or submitted stage. Rater A has not seen rater B's per-event codes.
+- **Found by:** the κ reading of 2026-12-07.
+- **Decided:** by the owner on 2026-12-07, choosing among options put to them at the level of rules, not events.
+
+**What fired.** §9.4: "If κ < 0.6 (moderate agreement), the `configs/event_category_rubric.md` rubric is sharpened and recoded before lock; the final κ is reported." §10: "The event-category rubric is sharpened and events recoded once before lock; if κ remains below 0.6, §6.9.3 is demoted to exploratory (Outcome 9 then routes as above). Recorded in `docs/amendments.md`." Round 1 read κ = 0.358, with 24 of 42 events coded alike. This entry is that record.
+
+**Sections affected:**
+- `configs/event_category_rubric.md`: its status header, §2 (a new paragraph, "What a rater identifies"), rule 1 (two clauses), rule 2 (one clause), rule 4 (its sparseness default), the boundary heuristics (the rolling-observance bullet), §5 (the gate bullet), and the open-questions list. Its SHA-256 moves from `6496090e…` to `da296b45…`.
+- `docs/auxiliary/event_category_model_rater.md`: round 2's rows. Rater B recodes under the recorded prompt with the sharpened rubric, and its codes are sealed before rater A submits round 2.
+- `pre_registration.md`: no text changes. §6.9.3's categories, §9.4's gate and §10's single recode apply as written, and each decision below reads §6.9.3's existing wording.
+- **No cascade into `proposal_v2.tex`:** its battery paragraph names the three event types and does not describe the rubric's rules.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**Where round 1 split.** The 18 disagreements fall on four boundaries the rubric left open, plus one isolated case. The diagnostics entry gives the classes and their counts.
+
+**The decision** (the owner, 2026-12-07), each the option recommended:
+1. **Rolling observances, by each zone's moment.** An observance that falls at each time zone's own scheduled moment, such as New Year's midnight, is `broadcast_synchronous` when each of its windows brackets a zone's scheduled moment watched live en masse there. The audience is read across the zones together. Otherwise it is `scheduled_low_broadcast`. This follows §6.9.3's prototype "synchronized New Year broadcasts", which the old tie-break ("`broadcast_synchronous` if a single instant dominates the audience") contradicted. Not chosen: keeping the tie-break.
+2. **"Global" is many countries at once.** Rule 1(b)'s live audience is a mass audience in many countries at once, of the prototypes' kind. A live audience mainly in one country, however large, fails it. This follows §6.9.3's "simultaneous live global audience". Not chosen: counting a very large national audience, which would have needed §6.9.3 itself amended.
+3. **A scheduled moment is never diffuse.** An event whose clock time was known in advance is `broadcast_synchronous` if rule 1 holds and `scheduled_low_broadcast` otherwise, however uncertain its outcome or however long its impact took to spread. This follows rule 2's "could have happened at any hour" and the rules' order. Not chosen: allowing `diffuse_onset` for a scheduled moment with an uncertain outcome.
+4. **The named event, identified by date.** A rater identifies the world event the registry title names, on the window's date or within a day of it. The window's hour matters only for rule 1's scheduled moment and for the multi-window and aftermath heuristics. `unclassifiable` for sparseness is coded only when no matching world event can be found. Not chosen: requiring the event at the window's hour to be established.
+
+**Why these options.** Each closes a boundary by reading the locked §6.9.3 text, not by adding a criterion. Each also removes a judgement on which the two raters split, without deciding any event's category in advance. Under each option the rater still judges the facts: whether a moment was scheduled, whether its live audience spanned many countries, and which world event a title names.
+
+**Round 2.**
+- Rater B recodes the 42 tuning events as a fresh agent, under the same recorded prompt (round 2), with this rubric. Its codes are sealed by SHA-256 in a commit before rater A submits.
+- Rater A recodes the same 42 on the coding page, starting from blank codes, and without seeing B's round-1 codes for any event.
+- κ is read once more and reported as the final κ. If it is still below 0.6, §6.9.3 is demoted to exploratory, and Outcome 9 routes per §7.7 / §10.
+- The main set is coded under this rubric after round 2.
+
+**The new text:** quoted in full in the rubric at `da296b45…`. Each changed clause is marked "(the owner, 2026-12-07)".
+
+**The original text** (the rubric at `6496090e…`):
+- the tie-break: "**Scheduled multi-day observances broadcast at one climactic instant** (e.g. a New Year spanning zones but with a single dominant synchronized broadcast) → `broadcast_synchronous` if a single instant dominates the audience; otherwise `scheduled_low_broadcast`";
+- rule 4's default: "Also the default for events whose registry description is too sparse to establish the scheduled-moment / broadcast facts";
+- rules 1 and 2 had no clause on "global", rolling observances or scheduled moments.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-12-07 — **basis**. Round 1's κ, read under the rubric at `6496090e…`, is what fired the contingency. It stays the round-1 reading. The final κ is round 2's.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-07.
