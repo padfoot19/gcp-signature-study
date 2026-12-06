@@ -3576,6 +3576,123 @@ class TestPassThroughGates:
         assert verdict.reachable_outcomes.get(6) is True
 
 
+class TestThePhaseDemotions:
+    """§10's first bullet: "A row demotes a phase only where the failed control is that phase's own
+    Type-I calibration: the Phase-5 arms of §6.8.1 and §6.8.2 demote Phase 5 to exploratory
+    supplementary analysis, and §6.8.5(a) does the same for Phase 4." Oracle: that sentence, read
+    with the missing-is-failed rule (amendment 2026-09-25, sixth entry) for a missing §6.8.5 verdict;
+    every other row demotes its outcomes and no phase. Driven through ``aggregate_verdicts`` on the
+    all-pass directory with one verdict changed."""
+
+    P5_1 = PSEUDORANDOM_CONTROL_ID + ".phase5"
+    P5_2 = SHUFFLED_EVENT_CONTROL_ID + ".phase5"
+    P4 = PHASE4_ENRICHMENT_CONTROL_ID + ".type_i"
+
+    @pytest.mark.parametrize(
+        ("name", "envelope_fn", "expected"),
+        [
+            (
+                "pseudorandom.json",
+                lambda: _envelope(
+                    PSEUDORANDOM_CONTROL_ID,
+                    _uniformity_result(PSEUDORANDOM_CONTROL_ID, phase5_passed=False),
+                ),
+                {"Phase 5": (PSEUDORANDOM_CONTROL_ID + ".phase5",)},
+            ),
+            (
+                "shuffled_event.json",
+                lambda: _envelope(
+                    SHUFFLED_EVENT_CONTROL_ID,
+                    _uniformity_result(SHUFFLED_EVENT_CONTROL_ID, phase5_passed=False),
+                ),
+                {"Phase 5": (SHUFFLED_EVENT_CONTROL_ID + ".phase5",)},
+            ),
+            (
+                "phase4_enrichment_control.json",
+                lambda: _envelope(
+                    PHASE4_ENRICHMENT_CONTROL_ID, _phase4_enrichment_result(type_i_passed=False)
+                ),
+                {"Phase 4": (PHASE4_ENRICHMENT_CONTROL_ID + ".type_i",)},
+            ),
+            (
+                "phase4_enrichment_control.json",
+                None,
+                {"Phase 4": (PHASE4_ENRICHMENT_CONTROL_ID + ".type_i",)},
+            ),
+            (
+                "xor_ablation.json",
+                lambda: _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result(passed=False)),
+                {},
+            ),
+            (
+                # §6.8.3's Phase-5 arm is a power calibration, not Phase 5's Type-I.
+                "event_set.json",
+                lambda: _envelope(
+                    EVENT_SET_CONTROL_ID, _event_set_result(phase5_powers=(0.1, 0.3, 0.85))
+                ),
+                {},
+            ),
+        ],
+        ids=["6.8.1-phase5", "6.8.2-phase5", "6.8.5a", "6.8.5-missing", "6.8.4", "6.8.3-phase5"],
+    )
+    def test_a_row_demotes_its_phase_only_where_it_is_the_phase_s_type_i(
+        self,
+        verdict_dir: Path,
+        config_path: Path,
+        name: str,
+        envelope_fn: Any,
+        expected: dict[str, tuple[str, ...]],
+    ) -> None:
+        if envelope_fn is None:
+            (verdict_dir / name).unlink()
+        else:
+            _write(verdict_dir / name, envelope_fn())
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert verdict.demoted_phases == expected
+        assert set(verdict.demoted_phase_reasons) == set(expected)
+        phase_warnings = [w for w in _warnings(verdict) if "supplementary analysis —" in w]
+        assert len(phase_warnings) == len(expected)
+        for phase, keys in expected.items():
+            # The row's outcomes are demoted by the same key, with the same reason.
+            (key,) = keys
+            (reason,) = verdict.demoted_phase_reasons[phase]
+            outcomes = {o for o, by in verdict.demoted_by.items() if key in by}
+            assert outcomes == set(_OUTCOMES_DEPENDING_ON[key]) and outcomes
+            assert all(reason in verdict.unreachable_outcomes[o] for o in outcomes)
+            (warning,) = phase_warnings
+            assert warning.startswith(f"WARNING: {phase} demoted") and reason in warning
+            assert ("Phases 3 and 5" in warning) is (phase == "Phase 4")
+
+    def test_both_phase_5_arms_failing_name_both_in_the_gate_s_order(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        for name, control in (
+            ("pseudorandom.json", PSEUDORANDOM_CONTROL_ID),
+            ("shuffled_event.json", SHUFFLED_EVENT_CONTROL_ID),
+        ):
+            _write(
+                verdict_dir / name,
+                _envelope(control, _uniformity_result(control, phase5_passed=False)),
+            )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.demoted_phases == {"Phase 5": (self.P5_1, self.P5_2)}
+        assert len(verdict.demoted_phase_reasons["Phase 5"]) == 2
+
+    def test_a_clean_run_demotes_no_phase(self, verdict_dir: Path, config_path: Path) -> None:
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert (verdict.demoted_phases, verdict.demoted_phase_reasons) == ({}, {})
+        assert not any("supplementary analysis —" in w for w in _warnings(verdict))
+
+    def test_the_map_is_section_10_s_three_rows(self) -> None:
+        """Oracle: §10's first bullet, which names three rows and two phases."""
+        assert aggregator.PHASES_DEMOTED_BY == {
+            self.P5_1: "Phase 5",
+            self.P5_2: "Phase 5",
+            self.P4: "Phase 4",
+        }
+
+
 class TestTheGeneratorBatteries:
     """§6.8 item 3's (iii) and (iv) at set level through the real gate (the K4 build).
 

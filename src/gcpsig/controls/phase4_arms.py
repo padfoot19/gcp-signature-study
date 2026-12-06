@@ -28,7 +28,8 @@ two rules and their min-p over the 834 whole-week shifts, and Q. The out-of-boun
 window's out-of-bound trials (:meth:`gcpsig.paths.window.Window.without_out_of_bound`); the
 error-list arm reads its trials from Phase 1's error-list cleaning
 (:func:`gcpsig.acquisition.phase1_run.clean_span` with ``arm="error_list"``), checked as Phase 1
-checks a cleaned archive (:func:`gcpsig.acquisition.phase1_run.read_clean_record`).
+checks a cleaned archive and held to the cleaning the Phase-1 verdict names for the arm
+(:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`, 2026-12-06).
 
 **A scored window the removal leaves short.** §8 refuses the arm's run when the removal leaves a
 window "with no complete sub-path". §6.6 scores only a window whose every sub-path is complete, and
@@ -102,7 +103,8 @@ What this does not check
 As the primary run: which archive ran is a path and a Phase-1 clean record, recorded and compared
 between steps. The out-of-bound arm's archive is the primary's by path, and holds the clean record
 the primary's fit read, by sha256; the error-list arm's is Phase 1's error-list cleaning by its
-record, at this commit, which lists its parquet by sha256. Each step after an arm's fit holds the
+record, at this commit, which lists its parquet by sha256, and is the record the Phase-1 verdict
+names for the arm (2026-12-06). Each step after an arm's fit holds the
 archive to the record that fit read (``archive_clean_record_sha256``), not to its parquet: a parquet
 rewritten between the steps under an unchanged record is not seen.
 
@@ -134,7 +136,7 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 
-from gcpsig.acquisition.phase1_run import CLEAN_RECORD, read_clean_record, require_reproduced
+from gcpsig.acquisition.phase1_run import read_released_cleaning, require_reproduced
 from gcpsig.anomaly import scan as scan_module
 from gcpsig.anomaly._holdout_cache import cache_key, cache_path, read_cache
 from gcpsig.anomaly.enrichment import (
@@ -465,9 +467,20 @@ def _seen_sha(doc: Mapping[str, Any], key: str, field: str) -> object:
 
 
 def _arm_archive_failures(
-    arm: str, archive: Path, primary_archive: Path, *, git_head: str
+    arm: str,
+    archive: Path,
+    primary_archive: Path,
+    *,
+    git_head: str,
+    phase1_seen: Mapping[str, Any],
 ) -> tuple[list[str], dict[str, Any] | None]:
-    """Why ``archive`` is not the arm's; and the error-list cleaning's record, for that arm."""
+    """Why ``archive`` is not the arm's; and the error-list cleaning's record, for that arm.
+
+    The error-list arm's archive is Phase 1's cleaning of the whole span under the arm's list at
+    ``git_head``, and the one the Phase-1 verdict that released the primary names for the arm
+    (``phase1_seen``, :func:`gcpsig.acquisition.phase1_run.read_released_cleaning`; 2026-12-06), so
+    another valid error-list cleaning is refused too.
+    """
     same = archive.resolve() == primary_archive.resolve()
     if arm == "out_of_bound_excluded":
         if not same:
@@ -482,11 +495,13 @@ def _arm_archive_failures(
             f"{primary_archive}"
         ], None
     try:
-        record = read_clean_record(archive, span="archive", git_head=git_head, arm="error_list")
-    except ValueError as exc:
+        record = read_released_cleaning(
+            archive, git_head=git_head, phase1_seen=phase1_seen, arm="error_list"
+        )
+    except (OSError, ValueError) as exc:
         return [str(exc)], None
     return [], {
-        "record_sha256": _sha256(archive / CLEAN_RECORD),
+        "record_sha256": record["record_sha256"],
         "arm": record["arm"],
         "git_head": record["git_head"],
     }
@@ -576,9 +591,11 @@ def fit_arm(
     7. the archive is a directory, and the arm's: the primary's for the out-of-bound arm (which the
        primary's fit read as Phase 1's primary cleaning, by its record, and which must still hold
        that record, by sha256: :func:`~gcpsig.controls.phase4_run._require_the_cleaning_read`); for
-       the error-list arm another, Phase 1's error-list cleaning of the whole span at ``git_head``
-       (:func:`gcpsig.acquisition.phase1_run.read_clean_record`); and not labelled a pseudorandom
-       clone (:func:`~gcpsig.controls.phase4_run._clone_label_of`, as a real run's fit refuses);
+       the error-list arm another, Phase 1's error-list cleaning of the whole span at ``git_head``,
+       the one the Phase-1 verdict names for the arm, by its record's sha256
+       (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`, 2026-12-06); and not labelled
+       a pseudorandom clone (:func:`~gcpsig.controls.phase4_run._clone_label_of`, as a real run's
+       fit refuses);
     8. the main-set clone is built (``clone_archive``,
        :func:`~gcpsig.controls.phase4_run.read_clone_label`), and is the clone the primary waited
        for, by its label's sha256.
@@ -649,7 +666,9 @@ def fit_arm(
     archive = Path(archive_dir)
     if not archive.is_dir():
         raise FileNotFoundError(f"archive_dir does not exist: {archive}")
-    failures, cleaning = _arm_archive_failures(arm, archive, primary_archive, git_head=git_head)
+    failures, cleaning = _arm_archive_failures(
+        arm, archive, primary_archive, git_head=git_head, phase1_seen=phase1_seen
+    )
     if failures:
         raise ValueError(f"{archive} is not the {arm} arm's archive: " + "; ".join(failures))
     if cleaning is None:

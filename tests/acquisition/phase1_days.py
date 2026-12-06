@@ -150,6 +150,7 @@ def phase1_envelope(
     first_day: date = ARCHIVE_START,
     last_day: date = ARCHIVE_END,
     clean_record_sha256: str | None = None,
+    error_list_clean_record_sha256: str | None = None,
 ) -> dict[str, Any]:
     """A Phase-1 verdict envelope in :func:`~gcpsig.acquisition.phase1_run.reproduce`'s form.
 
@@ -158,10 +159,15 @@ def phase1_envelope(
     pins are read from :mod:`gcpsig.acquisition.phase1_run` at call time, so a test that moves them
     gets a verdict on its own. ``clean_record_sha256``, where given, names the cleaning the checks
     read, by its record's sha256, as ``reproduce`` names it; the hold does not read it, and a real
-    Phase-4 fit does (:func:`gcpsig.controls.phase4_run.fit_run`).
+    run's reading of its archive does (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`).
+    ``error_list_clean_record_sha256``, where given, names §8's error-list arm's cleaning the same
+    way, under the key ``reproduce`` writes it (``RELEASED_CLEANING_KEYS``).
     """
     pin = load_published_correspondence(phase1_run.CORRESPONDENCE_PATH).snapshot_sha256
-    named = {} if clean_record_sha256 is None else {"clean_record_sha256": clean_record_sha256}
+    names = {"primary": clean_record_sha256, "error_list": error_list_clean_record_sha256}
+    named = {
+        phase1_run.RELEASED_CLEANING_KEYS[arm]: sha for arm, sha in names.items() if sha is not None
+    }
     return {
         "schema_version": "1",
         "control_id": phase1_run.CONTROL_ID,
@@ -219,14 +225,29 @@ def write_primary_cleaning(
     the ``primary`` arm, its list's sha256 as it stands, the commit, and every parquet by sha256.
     :func:`clean_whole_span` makes the archive and its record by Phase 1's own code.
     """
+    return _write_cleaning(directory, git_head, arm="primary", stand_in_year=stand_in_year)
+
+
+def write_error_list_cleaning(
+    directory: Path, git_head: str, *, stand_in_year: bytes | None = b"an error-list year"
+) -> str:
+    """:func:`write_primary_cleaning`'s twin for §8's error-list arm: ``directory`` as Phase 1's
+    cleaning of the whole span under the arm's list (``clean_span`` with ``arm="error_list"``) at
+    ``git_head`` leaves it; return the record's sha256."""
+    return _write_cleaning(directory, git_head, arm="error_list", stand_in_year=stand_in_year)
+
+
+def _write_cleaning(
+    directory: Path, git_head: str, *, arm: str, stand_in_year: bytes | None
+) -> str:
     directory.mkdir(parents=True, exist_ok=True)
     if stand_in_year is not None:
         (directory / "2000.parquet").write_bytes(stand_in_year)
-    spec = phase1_run.CLEAN_ARMS["primary"]
+    spec = phase1_run.CLEAN_ARMS[arm]
     record = {
         "complete": True,
         "span": "archive",
-        "arm": "primary",
+        "arm": arm,
         "rotten_egg_spec": {
             "path": str(spec),
             "sha256": hashlib.sha256(spec.read_bytes()).hexdigest(),

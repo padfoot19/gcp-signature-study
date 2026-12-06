@@ -91,6 +91,12 @@ TABLE_DRAWS: Final[int] = 1_000_000
 #: (``docs/alternatives_diagnostics.md`` 2026-12-04): Phase 5's central reading's 0.80 crossing for
 #: the genuine simulation at the battery geometry, 8.739 × ρ_w. The lock plan is written at it.
 PROVISIONAL_POINT: Final[float] = 8.739
+#: The seed stream of the plan the validation's lock-in run reads: the battery lock's central plan,
+#: built at ``lock_seed("central")`` of ``scripts/study1_battery_lockin.py``, whose
+#: ``STREAMS["central"]`` this is (amendment 2026-12-06, second entry). Typed here because a script
+#: is not importable from a module; ``tests/controls/runners/test_mask_family_validation.py`` pins
+#: :func:`battery_lock_central_seed` to that function.
+BATTERY_LOCK_CENTRAL_STREAM: Final[int] = 9_401
 PHASE5_REASON: Final[str] = (
     "§6.9.9's validation (amendment 2026-12-03): a calibration set of all-valid windows, Phase 5 "
     "read against a null table keyed by egg count, each key the window's own null at its count"
@@ -131,6 +137,55 @@ def events_from_battery_plan(plan: Mapping[str, Any]) -> tuple[ValidationEvent, 
             ValidationEvent(int(e["event_id"]), datetime.fromisoformat(e["t_start"]), eggs, fams)
         )
     return tuple(out)
+
+
+def battery_lock_central_seed() -> int:
+    """Return the seed the battery lock's central plan is built at, drawn from ``RNG_SEED``.
+
+    ``scripts/study1_battery_lockin.py``'s ``lock_seed("central")``: one draw of
+    ``SeedSequence(RNG_SEED, spawn_key=(9_401,))``. Its ``plan`` step refuses a central plan built
+    at another seed, and a §6.9.9 validation run on another plan than that one.
+    """
+    seq = np.random.SeedSequence(RNG_SEED, spawn_key=(BATTERY_LOCK_CENTRAL_STREAM,))
+    return int(seq.generate_state(1)[0])
+
+
+def lock_plan_failures(
+    *, provisional: float, battery_plan: Mapping[str, Any], exploratory_reason: str | None
+) -> list[str]:
+    """Return why a validation plan may not be the lock-in run's; ``[]`` if it may, or is a pilot.
+
+    The lock-in run is a plan with no exploratory reason, which is what the gate reads
+    (:data:`REGISTERED_ECHO`). Two of its values are fixed before it starts, and a run on either
+    other value would be refused only at the end, at K or at the battery lock, after its 2,200 or
+    more sets (seven search multiples of 200, then 400 of each simulation):
+
+    - **the provisional point**, :data:`PROVISIONAL_POINT`, which the design measurement fixed
+      before R (``docs/alternatives_diagnostics.md`` 2026-12-04) and the gate's echo audit holds;
+    - **the plan**, the battery lock's central plan, built at :func:`battery_lock_central_seed`
+      (amendment 2026-12-06, second entry: the validation is read on the rosters the battery's
+      power cells and nulls are read on). The plan's ``seed`` is the draw its rosters were thinned
+      at (``scripts/study1_battery_calibration.py``); the battery lock's ``plan`` step checks the
+      same field of the plan it reads, and the validation's digest against that plan's.
+
+    A plan with an exploratory reason is a pilot, which the gate refuses as a verdict, and is free
+    of both.
+    """
+    if exploratory_reason is not None:
+        return []
+    failures = []
+    if not _number(provisional) or float(provisional) != PROVISIONAL_POINT:
+        failures.append(
+            f"the provisional point {provisional!r} is not the design measurement's "
+            f"{PROVISIONAL_POINT} (docs/alternatives_diagnostics.md 2026-12-04)"
+        )
+    seed, want = battery_plan.get("seed"), battery_lock_central_seed()
+    if not _number(seed) or seed != want:
+        failures.append(
+            f"the battery plan was built at seed {seed!r}, not the battery lock's central seed "
+            f"{want} (amendment 2026-12-06, second entry)"
+        )
+    return failures
 
 
 def family_lookup(events: Sequence[ValidationEvent]) -> mf.FamilyOf:

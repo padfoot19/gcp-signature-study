@@ -542,14 +542,25 @@ def test_the_error_list_arm_reads_its_own_archive_with_out_of_bound_trials_kept(
 def test_a_tile_the_arms_removal_empties_refuses_the_arms_run(
     setting: dict[str, Any], flagged: dict[str, Any]
 ) -> None:
-    from gcpsig.supervised.phase3.features import ArmRunRefusedError
+    """§8's refusal at a tile: the protocol's outcome, naming the tile it met (2026-12-06), in
+    the arm-refusal family; the primary analysis on the same tile is an error, not a refusal.
+    Oracle: the fixture's one emptied tile, event 1's at 12:00 on 5 March."""
+    from gcpsig.supervised.phase3.features import ArmLeftNoSubpathError, ArmRunRefusedError
 
-    with pytest.raises(ArmRunRefusedError):
+    with pytest.raises(ArmLeftNoSubpathError) as refused:
         pp.period_arm_blocks(
             setting["blocks"], flagged["tile"], arm="out_of_bound_excluded", tau=TAU
         )
-    with pytest.raises(ValueError):
+    assert isinstance(refused.value, ArmRunRefusedError)
+    assert (refused.value.arm, refused.value.unit, refused.value.tau) == (
+        "out_of_bound_excluded",
+        "tile",
+        TAU,
+    )
+    assert refused.value.start == _t(2007, 3, 5, 12).isoformat()
+    with pytest.raises(ValueError) as primary:
         pp.period_arm_blocks(setting["blocks"], flagged["tile"], arm="primary", tau=TAU)
+    assert not isinstance(primary.value, ArmRunRefusedError)
 
 
 def test_an_arms_test_c_contrast_is_grouped_by_event_as_the_headlines_is(

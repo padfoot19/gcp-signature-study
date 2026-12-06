@@ -26,7 +26,8 @@ hand here):
   by :func:`~gcpsig.network.phase5_run.write_phase5_record`) on the pseudo-archive of
   ``tests/network/test_phase5_run.py``, with the fields a real run writes differently set as it
   writes them: the run's kind, the Phase-1 verdict its hold released it on
-  (:func:`gcpsig.supervised.phase3.driver.admit_archive_run`'s own return), the registered
+  (:func:`gcpsig.supervised.phase3.driver.admit_archive_run`'s own return), the cleanings it read
+  (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`'s own return), the registered
   configuration, a clean manifest, and the script's span and registry. Each central block's D² and
   1/IPR come from the run's own result (:func:`with_phase5_exploratory`), held to the driver's form
   once the driver writes them.
@@ -67,6 +68,8 @@ import gcpsig.alternatives.mask_family as mf
 import gcpsig.controls.runners._verdict as verdict_module
 from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
 from gcpsig.alternatives.attribution import MaskFamily
+from gcpsig.alternatives.day_of_week import DayOfWeekResult, StratumEffect
+from gcpsig.alternatives.spectral_band import BandComparison, SpectralBandResult
 from gcpsig.alternatives.stratified import StratumContrast
 from gcpsig.controls.genuineness import GenuinenessReport
 from gcpsig.controls.synthetic import BinomialNullGenerator
@@ -378,6 +381,8 @@ def phase3_body(
     carrying_locus: Mapping[str, Any] | None = None,
     decision: Mapping[str, Any] | None = None,
     test_d_p: Mapping[tuple[str, str], float] | None = None,
+    not_run_arms: Mapping[str, str] | None = None,
+    refused_arms: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The body ``run_phase3`` returns, with the script's additions, for a run at ``config``.
 
@@ -388,7 +393,9 @@ def phase3_body(
     replaces §8's arm rows; the active-egg strata's rows (:func:`strata`, read beside the
     decision's ``central_p``) follow them, as the driver appends them. Test D's two blocks are
     :func:`window_robustness_blocks`' at ``window_robust`` and the carrier, ``test_d_p`` setting a
-    perturbation's p by ``(rule, label)``.
+    perturbation's p by ``(rule, label)``. §8's arms not run and refused are ``not_run_arms``
+    (the error-list arm, given no archive, by default) and ``refused_arms`` (none by default), as
+    the driver keeps them (``PreparedPhase3.not_run_arms`` and ``refused_arms``).
 
     The carrying rule's Test B is the one the record's ``locus`` was read from: given a locus, it
     is :func:`locus_block`'s, whose own numbers §7.6 reads as that locus, as the driver's are;
@@ -509,7 +516,14 @@ def phase3_body(
         "echo": {},
         "null_stratum": None,
         "exclusions": {},
-        "arms": {"count": len(rows), "rows": rows, "not_run": {"error_list": "not run"}},
+        "arms": {
+            "count": len(rows),
+            "rows": rows,
+            "not_run": {"error_list": driver.NOT_RUN_ERROR_LIST}
+            if not_run_arms is None
+            else dict(not_run_arms),
+            "refused": {arm: dict(why) for arm, why in (refused_arms or {}).items()},
+        },
         "active_egg_strata": egg_strata.record(),
     }
 
@@ -571,10 +585,16 @@ def write_phase3_record(
     config: Phase3Config,
     commit: str,
     phase1_seen: dict[str, Any],
+    cleaning: Mapping[str, Any],
     manifest: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> Path:
-    """Write ``body`` as the record step writes a real run's, through the driver's writer."""
+    """Write ``body`` as the record step writes a real run's, through the driver's writer.
+
+    ``cleaning`` is what the run read of each archive, by arm, as the script records it
+    (``phase1_cleaning``: :func:`gcpsig.acquisition.phase1_run.read_released_cleaning`'s return
+    for each archive given, ``None`` for an arm given none).
+    """
     with monkeypatch.context() as mp:
         mp.setattr(verdict_module, "import_manifest", lambda: copy.deepcopy(manifest))
         rec.write_phase3_record(
@@ -582,6 +602,7 @@ def write_phase3_record(
                 **body,
                 "synthetic_stand_in": False,
                 "phase1_verdict": {**phase1_seen, "git_commit": commit},
+                "phase1_cleaning": copy.deepcopy(dict(cleaning)),
                 "registry": {
                     "path": "/data/raw/pred_formal.html",
                     "sha256": REGISTRY_SNAPSHOT_SHA256,
@@ -641,16 +662,19 @@ def realised_phase5(
     config: dict[str, Any],
     commit: str,
     phase1_seen: dict[str, Any],
+    cleaning: Mapping[str, Any],
     manifest: dict[str, Any],
 ) -> dict[str, Any]:
     """A dry run's Phase-5 record with the fields a real run writes set as it writes them.
 
     ``span`` and ``registry`` are the script's (``scripts/study1_phase5_run.py``), in the form the
-    driver's owner gave on 2026-12-04, the same as Phase 3's script writes them.
+    driver's owner gave on 2026-12-04, the same as Phase 3's script writes them; ``cleaning`` is
+    what the run read of each archive, by arm (``phase1_cleaning``, as Phase 3's).
     """
     out = copy.deepcopy(doc)
     out["synthetic_stand_in"] = False
     out["phase1_verdict"] = {**phase1_seen, "git_commit": commit}
+    out["phase1_cleaning"] = copy.deepcopy(dict(cleaning))
     out["span"] = {"first_day": "2000-01-01", "last_day": "2015-12-31"}
     out["registry"] = {"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256}
     out["provenance"]["config"] = copy.deepcopy(config)
@@ -800,6 +824,7 @@ def write_supplementaries_record(
     phase5: Path | None,
     commit: str,
     phase1_seen: dict[str, Any],
+    cleaning: Mapping[str, Any],
     manifest: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> Path:
@@ -840,6 +865,7 @@ def write_supplementaries_record(
         **sr.supplementaries_body(run, config=config, phase5_config=phase5_config),
         "synthetic_stand_in": False,
         "phase1_verdict": {**phase1_seen, "git_commit": commit},
+        "phase1_cleaning": copy.deepcopy(dict(cleaning)),
         "span": {"first_day": "2000-01-01", "last_day": "2015-12-31"},
         "registry": {"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256},
     }
@@ -871,6 +897,81 @@ def battery_evaluation(
     }
 
 
+#: §6.9.5's statistics the default record states, by scheme: its weekday/weekend contrast and its
+#: weekday and weekend MMD², each scheme's its own (dyadic, so they read back exactly).
+BATTERY_DAY_OF_WEEK: dict[str, tuple[float, float, float]] = {
+    "weekday_weekend": (0.5, 0.75, 0.25),
+    "seven_way": (-0.125, 0.375, 0.5),
+}
+#: §6.9.6's band-share differences the default record states, by band.
+BATTERY_BAND_SHARES: dict[str, float] = {"low": 0.0625, "mid": -0.1875, "high": 0.125}
+
+
+def battery_exploratory(
+    *, day_of_week_refused: str | None = None, spectral_band_refused: str | None = None
+) -> dict[str, Any]:
+    """§6.9.5's and §6.9.6's entries as :func:`gcpsig.alternatives.battery_run.exploratory_entries`
+    writes them, each producer's result by ``dataclasses.asdict``, at
+    :data:`BATTERY_DAY_OF_WEEK` and :data:`BATTERY_BAND_SHARES`; a section given a refusal carries
+    the reason and no result, as the writer writes one its function refuses."""
+
+    def day_of_week(scheme: str) -> dict[str, Any]:
+        contrast, weekday, weekend = BATTERY_DAY_OF_WEEK[scheme]
+        names = ("weekday", "weekend") if scheme == "weekday_weekend" else tuple("MTWRFSU")
+        return asdict(
+            DayOfWeekResult(
+                scheme=scheme,
+                strata=tuple(StratumEffect(n, 4, 0.25, 0.0, 0.5) for n in names),
+                weekday_mmd_squared=weekday,
+                weekend_mmd_squared=weekend,
+                weekday_weekend_difference=contrast,
+                n_baseline_windows=40,
+                config_echo={"scheme": scheme, "depth": 5, "n_boot": 10_000},
+            )
+        )
+
+    spectral = SpectralBandResult(
+        bands=tuple(
+            BandComparison(
+                name=name,
+                f_low=0.001 * i,
+                f_high=0.001 * (i + 1),
+                event_mean_share=0.25 + share,
+                baseline_mean_share=0.25,
+                share_difference=share,
+                share_ci95_low=share - 0.0625,
+                share_ci95_high=share + 0.0625,
+                event_mean_power=2.0,
+                baseline_mean_power=1.5,
+                power_difference=0.5,
+            )
+            for i, (name, share) in enumerate(BATTERY_BAND_SHARES.items())
+        ),
+        n_event_windows=10,
+        n_baseline_windows=40,
+        config_echo={"n_boot": 10_000},
+    )
+    reading = br.EXPLORATORY_READING
+    return {
+        "§6.9.5": (
+            {"reading": reading, "refused": day_of_week_refused}
+            if day_of_week_refused is not None
+            else {
+                "reading": reading,
+                "refused": None,
+                "schemes": {s: day_of_week(s) for s in br.DAY_OF_WEEK_SCHEMES},
+                "composition": None,
+                "composition_unread": "no coding was read",
+            }
+        ),
+        "§6.9.6": (
+            {"reading": reading, "refused": spectral_band_refused}
+            if spectral_band_refused is not None
+            else {"reading": reading, "refused": None, "result": asdict(spectral)}
+        ),
+    }
+
+
 def _mask_result(verdict: MaskFamily) -> mf.MaskFamilyResult:
     fires = verdict is not MaskFamily.NOT_SUPPORTED
     return mf.MaskFamilyResult(
@@ -896,11 +997,13 @@ def write_battery_record(
     phase5: Path,
     commit: str,
     phase1_seen: dict[str, Any],
+    cleaning: Mapping[str, Any],
     manifest: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
     evaluation: Mapping[str, Any] | None = None,
     mask: MaskFamily | None = MaskFamily.NOT_SUPPORTED,
     auxiliary_failures: Mapping[str, str] | None = None,
+    exploratory: Mapping[str, Any] | None = None,
 ) -> Path:
     """Write a battery record as ``scripts/study1_battery_run.py`` writes a real run's, through the
     record's own writers (:func:`~gcpsig.alternatives.battery_run.battery_body`,
@@ -912,6 +1015,7 @@ def write_battery_record(
     entry is its writer's on a test returning ``mask`` (``None``: its statistic undefined). The
     carrying readings are the Phase-3 and Phase-5 records' at ``phase3`` and ``phase5``, named by
     sha256, as the driver reads them; the fields the driver adds are set as a real run sets them.
+    §6.9.5's and §6.9.6's entries are ``exploratory`` (:func:`battery_exploratory`'s by default).
     """
     failures = dict(auxiliary_failures or {})
     battery = registered.battery
@@ -952,7 +1056,7 @@ def write_battery_record(
                 "carrier": doc5["primary"]["reading"]["carrier"],
             },
             mask_family=mask_entry,
-            exploratory={},
+            exploratory=battery_exploratory() if exploratory is None else dict(exploratory),
             registered=br.registered_echo(registered),
             inputs={
                 "auxiliary": {},
@@ -964,6 +1068,7 @@ def write_battery_record(
         ),
         "synthetic_stand_in": False,
         "phase1_verdict": {**phase1_seen, "git_commit": commit},
+        "phase1_cleaning": copy.deepcopy(dict(cleaning)),
         "span": {"first_day": "2000-01-01", "last_day": "2015-12-31"},
         "registry": {"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256},
     }
