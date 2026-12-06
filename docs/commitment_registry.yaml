@@ -27,6 +27,13 @@
 #   deferred            not built; the decision is recorded somewhere (needs `note`)
 #   absent              not built and NOT recorded elsewhere — the gap class (needs `note`)
 #   unaudited           nobody has checked; the registry's own honesty valve (needs `note`)
+#
+# STUDY 2's ENTRIES
+# Study 2's entries (ids `s2-`) moved on 2026-12-06 to a registry of their own, kept with Study 2's
+# code (the repository split, step 1); the same gate checks them there. This file holds Study 1's.
+# The coverage block below records the sweeps of both studies' sources, so it still names Study 2's
+# documents and s2- ids, and a few s1- notes name Study 2 files as prose, never in a field the gate
+# checks.
 
 coverage:
   audited_sources:
@@ -2105,7 +2112,6 @@ commitments:
     exercised_by:
       - tests/paths/test_window.py
       - tests/acquisition/test_rotten_list.py
-      - tests/study2/gdelt/sweep/test_archive_provider.py
     wired_into:
       - src/gcpsig/anomaly/scan.py
     note: >
@@ -2115,6 +2121,11 @@ commitments:
       default. Study 2 excludes them too since amendments.md 2026-11-11, stated in its provider rather
       than taken from this default (s2-unsynchronised-egg-exclusion). The two synthetic archives number their eggs 1-30, and the other controls build
       their windows by hand, so no recorded calibration moved. The cost and benefit: docs/phase2_diagnostics.md 2026-11-05.
+      2026-12-06 (the repository split, step 1): exercised_by also listed Study 2's provider test,
+      tests/study2/gdelt/sweep/test_archive_provider.py, which exercises the same default through
+      Study 2's provider. It is a citation, not what carries the claim (the two Study 1 files
+      above do), and the public repository does not hold it, so it is named here instead;
+      s2-unsynchronised-egg-exclusion lists it.
 
   - id: s1-rotten-egg-prose-arm
     study: 1
@@ -3329,7 +3340,6 @@ commitments:
       - tests/paths/test_window.py
       - tests/supervised/test_test_d.py
       - tests/anomaly/test_scan.py
-      - tests/study2/gdelt/sweep/test_archive_provider.py
     wired_into:
       - src/gcpsig/paths/features.py
       - src/gcpsig/anomaly/scan.py
@@ -3368,6 +3378,11 @@ commitments:
       at the production size): the linear tests hold at every imbalance tried, up to 6/60. RBF at
       tau_s = 3 fails from 3/60, so the pre-fixed rule's bound is 1/60 and the tolerance goes
       back to the owner, with four options listed there. Not amended.
+      .
+      2026-12-06 (the repository split, step 1): exercised_by also listed Study 2's provider test,
+      tests/study2/gdelt/sweep/test_archive_provider.py, one of the consumers' entry points the
+      power check above killed mutants through. The four Study 1 files above carry the claim, and
+      the public repository does not hold that one, so it is named here instead.
 
   - id: s1-path-lift-single-implementation
     study: 1
@@ -3683,8 +3698,6 @@ commitments:
       - src/gcpsig/supervised/test_d.py
       - src/gcpsig/network/phase5.py
       - src/gcpsig/alternatives/timing_archive.py
-      - src/gcpsig/study2/gdelt/sweep/split.py
-      - src/gcpsig/study2/gdelt/sweep/phi.py
     note: >
       Audit 2026-07-28 recorded this as unenforced; ENFORCED 2026-07-29. The constant
       B_PREREG = 10,000 had been pinned since the project's first weeks, but nothing
@@ -3756,6 +3769,13 @@ commitments:
       (driver.py:375) and by Phase3Config's own check (run.py:162); combined_verdict itself still
       takes Zones and checks no B, so a hand-zoned sub-floor result outside the driver is the
       residual case.)
+
+      2026-12-06 (the repository split, step 1): wired_into also listed Study 2's two guarded
+      verdict layers, src/gcpsig/study2/gdelt/sweep/split.py (run_time_split) and
+      src/gcpsig/study2/gdelt/sweep/phi.py (run_phi_sweep), the 2026-07-29 enforcement. They are
+      Study 2's composition, not this entry's, and the public repository does not hold them, so
+      they are named here instead. Study 2's own tests still raise the floor through both
+      (tests/mmd/test_prereg_permutations_study2.py); no s2- entry records it.
 
   - id: s1-truncation-depths
     study: 1
