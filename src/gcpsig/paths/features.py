@@ -221,9 +221,10 @@ def subpath_expected_signature(
         # a signature is translation-invariant, so starting at z_1 would make the
         # sub-path depend only on its tau-1 later increments and discard the
         # sub-window's first second entirely (amendment 2026-08-19). `lift_to_path` is
-        # the one place that restart lives, shared with `Window.network_path` and
-        # `Window.per_egg_paths` — which is how the 2026-08-19 fix reached only this
-        # call site for five days (amendment 2026-08-24).
+        # the one place that restart lives, shared with `Window.network_path` (and
+        # `Window.per_egg_paths` until its removal on 2026-12-06). Before 2026-08-24 each
+        # carried its own copy, which is how the 2026-08-19 fix reached only this call
+        # site for five days (amendment 2026-08-24).
         path = lift_to_path(segment, T=float(tau))
         sig = truncated_signature(path, depth)
         total = sig if total is None else total + sig

@@ -27,7 +27,6 @@ from gcpsig.controls.runners import lock_record as lock_record_module
 from gcpsig.controls.runners._verdict import write_verdict
 from gcpsig.controls.runners.aggregator import aggregate_verdicts
 from gcpsig.controls.runners.lock_record import (
-    DEFAULT_LOCK_RECORD_PATH,
     LOCK_RECORD_SCHEMA_VERSION,
     CalibrationLockRecord,
     VerdictFileEntry,
@@ -160,10 +159,6 @@ class TestTheFile:
         with pytest.raises(FileExistsError):
             write_lock_record(record, path)
         assert path.read_text() == "kept\n"
-
-    def test_k_puts_it_where_the_freeze_check_looks(self) -> None:
-        """``post_lock_freeze.K_FILES`` names the record; K may change nothing else."""
-        assert DEFAULT_LOCK_RECORD_PATH.parts[-2:] == ("configs", "calibration_lock_record.yaml")
 
 
 def _document(**changes: Any) -> dict[str, Any]:

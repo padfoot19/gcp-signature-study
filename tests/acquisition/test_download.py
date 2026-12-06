@@ -16,7 +16,6 @@ HEAD, which carries no trial value, and the live fetch is skipped until lock-in.
 from __future__ import annotations
 
 import gzip
-import json
 import time
 from datetime import date
 from pathlib import Path
@@ -36,12 +35,6 @@ from gcpsig.acquisition.download import (
     DownloadReport,
     _looks_like_gzip,
     download_archive,
-    download_event_registry,
-)
-from gcpsig.acquisition.registry import (
-    REGISTRY_HTML_URL,
-    parse_registry_html,
-    registry_to_json,
 )
 
 # ---------------------------------------------------------------------------
@@ -433,47 +426,6 @@ class TestAbsentIsNotFailed:
         assert report.absent_dates == (absent,)
         assert report.failed_dates == (failed,)
         assert report.n_requested == 4
-
-
-# ---------------------------------------------------------------------------
-# download_event_registry — the other public entry point in this module
-# ---------------------------------------------------------------------------
-
-
-def test_download_event_registry_writes_html_archive_and_json_sidecar(
-    tmp_path: Path, fixtures_dir: Path, requests_mock: rm_module.Mocker
-) -> None:
-    """Smoke test for the second public function in this module, which had none.
-
-    ``download_event_registry`` is in the Phase-1 spec §5 public surface and is
-    exported from ``gcpsig.acquisition``, but no test called it — so the body
-    size cap it reads (``_REGISTRY_MAX_BYTES``) was never evaluated on any
-    response, and a cap corrupted to a few dozen *bytes* would have rejected
-    every registry the project can download without a single test noticing.
-    """
-    html = (fixtures_dir / "registry_sample.html").read_text()
-    requests_mock.get(REGISTRY_HTML_URL, text=html)
-    json_path = tmp_path / "registry.json"
-
-    returned = download_event_registry(json_path)
-
-    assert returned == json_path
-    assert (tmp_path / "registry.html").read_text() == html
-    sidecar = json.loads(json_path.read_text())
-    assert sidecar == registry_to_json(parse_registry_html(html))
-    assert len(sidecar["events"]) == 11
-
-
-def test_download_event_registry_raises_on_non_200(
-    tmp_path: Path, requests_mock: rm_module.Mocker
-) -> None:
-    """A non-200 status is a ``RuntimeError`` naming the status, and writes nothing."""
-    requests_mock.get(REGISTRY_HTML_URL, status_code=503)
-    json_path = tmp_path / "registry.json"
-    with pytest.raises(RuntimeError, match="HTTP 503"):
-        download_event_registry(json_path)
-    assert not json_path.exists()
-    assert not (tmp_path / "registry.html").exists()
 
 
 def test_download_archive_rate_limit_paces_total_run(

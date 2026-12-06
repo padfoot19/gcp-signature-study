@@ -25,6 +25,7 @@ from gcpsig.supervised.phase3.features import ContrastFeatures
 from gcpsig.supervised.phase3.run import (
     LOCUS_C,
     Phase3Config,
+    TestAReading,
     bootstrap_seed,
     effect_interval,
     groups_for_test_c,
@@ -37,11 +38,8 @@ from gcpsig.supervised.phase3.run import (
     read_two_rules,
     run_test_a_grid,
     window_robust_two_rules,
-    zone_test_a,
     zone_test_a_two_rules,
-    zone_test_b,
     zone_test_b_two_rules,
-    zone_test_c,
 )
 from gcpsig.supervised.test_a import TestAResult, run_test_a_on_features
 from gcpsig.supervised.test_b import TestBResult
@@ -146,20 +144,15 @@ class TestTestAGrid:
 
 
 class TestZones:
-    @pytest.fixture(scope="class")
-    def headline(self, contrasts: dict[int, ContrastFeatures]) -> TestAResult:
-        events, baselines = contrasts[900].at_depth(5)
-        return run_test_a_on_features(
-            events,
-            baselines,
-            depth=5,
-            T_seconds=900,
-            c_phi=0.5,
-            kernel="linear",
-            B=200,
-            seed=None,
-            exploratory_reason="unit test",
-        )
+    """§7.1's zone table through the two-rule zoners, on a central-carrying reading.
+
+    Ported 2026-12-06 from the single-rule zoners ``zone_test_a``, ``zone_test_b`` and
+    ``zone_test_c``, which only these tests called and which were removed then (the owner's
+    decision, unused-code census). Test C's cells are read through
+    :func:`read_test_c_two_rules` in :class:`TestTwoWindowRules`; Test B's effect conjunct is
+    Test A's carrying statistic under the two rules (§6.2), so the single-rule test of Test B's
+    own total has no two-rule counterpart and was not ported.
+    """
 
     @pytest.mark.parametrize(
         ("p", "mmd", "interval", "zone"),
@@ -174,70 +167,33 @@ class TestZones:
         ],
     )
     def test_test_a_zone(
-        self, headline: TestAResult, p: float, mmd: float, interval: tuple[float, float], zone: Zone
+        self, p: float, mmd: float, interval: tuple[float, float], zone: Zone
     ) -> None:
-        assert zone_test_a(replace(headline, p_value=p, mmd_squared=mmd), interval, CONFIG) is zone
-
-    def test_test_b_reads_its_maxt_p_and_the_total(
-        self, contrasts: dict[int, ContrastFeatures]
-    ) -> None:
-        result = headline_test_b(contrasts[900], CONFIG, c_phi=0.5)
-        for threshold in (result.total_mmd_squared - 1e-9, result.total_mmd_squared + 1e-9):
-            config = replace(CONFIG, effect_threshold=threshold)
-            for interval in ((1e-4, 1e-3), (-1e-3, -1e-4)):
-                assert zone_test_b(result, interval, config) is zone_of(
-                    result.max_statistic_p_value,
-                    effect_exceeds_threshold=result.total_mmd_squared > threshold,
-                    effect_ci_excludes_null=interval[0] > 0,
-                )
+        reading = TestAReading(p, "central", mmd, CONFIG.effect_threshold, interval)
+        assert zone_test_a_two_rules(reading) is zone
 
     def test_test_b_reads_the_registered_family_wise_control(
         self, contrasts: dict[int, ContrastFeatures]
     ) -> None:
         """§10's fallback: K registers the control and the zone follows it (amendment 2026-11-14,
-        third entry). A result whose maxT p is marginal and whose Bonferroni p is not."""
+        third entry). A central result whose maxT p is marginal and whose Bonferroni p is not."""
         result = headline_test_b(contrasts[900], CONFIG, c_phi=0.5)
         moved = replace(
             result,
             level_p_values={1: 0.03, 2: 0.6, 3: 0.6, 4: 0.6, 5: 0.6},
             level_p_values_unadjusted={1: 0.02, 2: 0.5, 3: 0.5, 4: 0.5, 5: 0.5},
         )
-        interval = (1e-4, 1e-3)
-        effect = moved.total_mmd_squared > CONFIG.effect_threshold
-        by_max = zone_test_b(moved, interval, CONFIG)
-        by_bonferroni = zone_test_b(
-            moved, interval, replace(CONFIG, test_b_family_wise="bonferroni")
+        reading = TestAReading(0.002, "central", 2e-3, CONFIG.effect_threshold, (1e-4, 1e-3))
+        period = _period(pair=0.3, b_p=0.5)
+        by_max = zone_test_b_two_rules(reading, moved, period, CONFIG)
+        by_bonferroni = zone_test_b_two_rules(
+            reading, moved, period, replace(CONFIG, test_b_family_wise="bonferroni")
         )
-        assert by_max is zone_of(
-            0.03, effect_exceeds_threshold=effect, effect_ci_excludes_null=True
-        )
+        assert by_max is zone_of(0.03, effect_exceeds_threshold=True, effect_ci_excludes_null=True)
         assert by_bonferroni is zone_of(
-            0.1, effect_exceeds_threshold=effect, effect_ci_excludes_null=True
+            0.1, effect_exceeds_threshold=True, effect_ci_excludes_null=True
         )
         assert by_max is not by_bonferroni
-
-    def test_test_c_reads_its_permutation_p_its_floor_and_the_chosen_interval(
-        self, contrasts: dict[int, ContrastFeatures]
-    ) -> None:
-        result = headline_test_c(contrasts[900], CONFIG)
-        high = replace(result, full_signature_auc=0.6)
-        low = replace(result, full_signature_auc=0.52)
-        assert (
-            zone_test_c(high, label_permutation_p=0.001, auc_interval=(0.4, 0.7), config=CONFIG)
-            is Zone.CLEAN_REJECTION
-        )
-        assert (
-            zone_test_c(low, label_permutation_p=0.001, auc_interval=(0.4, 0.7), config=CONFIG)
-            is Zone.MARGINAL
-        )
-        assert (
-            zone_test_c(low, label_permutation_p=0.5, auc_interval=(0.51, 0.6), config=CONFIG)
-            is Zone.POWER_ESTIMATION_TENSION
-        )
-        assert (
-            zone_test_c(low, label_permutation_p=0.5, auc_interval=(0.4, 0.49), config=CONFIG)
-            is Zone.CLEAN_NULL
-        )
 
 
 def test_the_interval_is_the_event_bootstrap_of_the_headline_at_the_selected_c(

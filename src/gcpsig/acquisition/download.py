@@ -1,9 +1,7 @@
-"""Network fetchers for the GCP raw archive and Hypothesis Registry.
+"""Network fetcher for the GCP raw archive.
 
-Two public entry points:
+One public entry point:
 
-* :func:`download_event_registry` — fetches the live HTML page at
-  ``pred_formal.html`` (primary source, see ``registry.py``).
 * :func:`download_archive` — bulk download of GCP's daily ``basketdata-*.csv.gz``
   files, at the URL ``https://global-mind.org/wget.html`` documents. Every day of
   the requested span is asked for by that URL, in date order, and a 404 records the
@@ -11,6 +9,10 @@ Two public entry points:
   documented polite rate). Files are kept gzipped on disk;
   ``gcpsig.acquisition.parse.load_raw_day`` accepts both ``.csv`` and ``.csv.gz``
   paths transparently.
+
+The Hypothesis Registry fetcher, ``download_event_registry``, was removed on 2026-12-06 (the
+owner's decision): nothing called it, and the analysis reads the pinned registry snapshot
+(``gcpsig.acquisition.phase1_run.REGISTRY_SNAPSHOT_SHA256``).
 
 Status (2026-11-07): the daily files are served again, 9,679 days from 1998-08-05
 to 2025-10-31 with 429 of 1998-08-01 to 2026-04-03 missing. The per-year
@@ -27,12 +29,10 @@ References
 ----------
 - ``docs/phase1_acquisition_spec.md`` §5 (public API).
 - ``https://global-mind.org/wget.html`` — bulk-download protocol.
-- ``https://global-mind.org/pred_formal.html`` — registry HTML page.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import time
@@ -49,12 +49,6 @@ from gcpsig.acquisition._gcp_format import (
     DAILY_FILENAME_TEMPLATE,
     GZIP_MAGIC,
     PROJECT_URL,
-)
-from gcpsig.acquisition.registry import (
-    REGISTRY_HTML_URL,
-    EventRegistry,
-    parse_registry_html,
-    registry_to_json,
 )
 
 logger = logging.getLogger(__name__)
@@ -173,8 +167,6 @@ DEFAULT_MIN_SIZE_BYTES: Final[int] = 1024
 #: for a rule never in it.
 DEFAULT_USER_AGENT: Final[str] = f"gcpsig-reanalysis/0.1 (research; {PROJECT_URL})"
 
-_REGISTRY_MAX_BYTES: Final[int] = 50 * 1024 * 1024
-
 
 # ---------------------------------------------------------------------------
 # Reports
@@ -248,86 +240,6 @@ class _NonRetryableHTTPError(Exception):
 
 class _RetryableHTTPError(Exception):
     """Raised by ``_download_one`` for HTTP 5xx (retried with backoff)."""
-
-
-# ---------------------------------------------------------------------------
-# Public API — registry download (unchanged from earlier commit)
-# ---------------------------------------------------------------------------
-
-
-def download_event_registry(
-    output_path: Path | str = Path("data/raw/registry.json"),
-    *,
-    url: str = REGISTRY_HTML_URL,
-    timeout: float = DEFAULT_TIMEOUT_SECONDS,
-    user_agent: str = DEFAULT_USER_AGENT,
-    session: requests.Session | None = None,
-) -> Path:
-    """Fetch the live Hypothesis Registry HTML page and persist both forms.
-
-    The raw HTML is archived at ``output_path.with_suffix('.html')``; the
-    parsed structured representation (per
-    :func:`gcpsig.acquisition.registry.registry_to_json`) is written to
-    ``output_path`` itself.
-
-    Parameters
-    ----------
-    output_path
-        Destination for the parsed JSON sidecar. Defaults to
-        ``data/raw/registry.json`` per Phase 1 spec §5.
-    url
-        Override the source URL (useful for capturing a snapshot from a
-        local mirror).
-    timeout
-        Network timeout in seconds.
-    user_agent
-        Identifying User-Agent header value (Phase 1 polite-client
-        requirement).
-    session
-        Optional pre-built ``requests.Session`` (used by tests for HTTP
-        mocking).
-
-    Returns
-    -------
-    Path
-        The ``output_path`` (JSON sidecar) that was written.
-
-    Raises
-    ------
-    RuntimeError
-        If the HTTP request fails or returns a non-200 status, or if the
-        response body exceeds ``_REGISTRY_MAX_BYTES``.
-    ValueError
-        If the parsed HTML lacks the expected ``<table id='registry'>``.
-        Per-row failures are captured non-fatally on
-        ``EventRegistry.parse_errors``.
-    """
-    json_path = Path(output_path)
-    archive_path = json_path.with_suffix(".html")
-    json_path.parent.mkdir(parents=True, exist_ok=True)
-
-    sess = session if session is not None else _build_session(user_agent)
-    try:
-        with sess.get(url, timeout=timeout, stream=True) as response:
-            if response.status_code != 200:
-                raise RuntimeError(f"GET {url} returned HTTP {response.status_code}")
-            raw_bytes = response.raw.read(_REGISTRY_MAX_BYTES + 1, decode_content=True)
-    except requests.RequestException as exc:
-        raise RuntimeError(f"GET {url} failed: {exc}") from exc
-
-    if len(raw_bytes) > _REGISTRY_MAX_BYTES:
-        raise RuntimeError(f"GET {url} response exceeded {_REGISTRY_MAX_BYTES} bytes")
-
-    html = raw_bytes.decode("utf-8")
-    archive_path.write_text(html)
-
-    registry = parse_registry_html(html)
-    _write_registry_json_sidecar(registry, json_path)
-    return json_path
-
-
-def _write_registry_json_sidecar(registry: EventRegistry, path: Path) -> None:
-    path.write_text(json.dumps(registry_to_json(registry), indent=2) + "\n")
 
 
 # ---------------------------------------------------------------------------
@@ -578,9 +490,9 @@ def _classify_response(response: requests.Response, url: str) -> None:
 
     One home for a decision this module made in two places (review finding R4,
     2026-09-09): `_fetch_text` for year manifests and `_download_one` for daily files.
-    `download_event_registry` classifies inline, does not retry, and raises a different
-    type — it is a different decision, not a third copy of this one; the original wording
-    called it a third place and was wrong. The scaffolds around them were identical
+    `download_event_registry` (removed 2026-12-06, unused) classified inline, did not retry,
+    and raised a different type — a different decision, not a third copy of this one; the
+    original wording called it a third place and was wrong. The scaffolds around them were identical
     modulo indentation, and the classification was copied verbatim.
 
     That cost real coverage. Four one-line policy mutations, each applied to ONE loop:

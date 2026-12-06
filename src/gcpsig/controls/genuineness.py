@@ -267,11 +267,6 @@ class GenuinenessReport:
     #: Verdict under the 5 % and 15 % boundaries — the spec's robustness read.
     robustness: dict[float, GateVerdict]
 
-    @property
-    def axes_run(self) -> frozenset[Axis]:
-        """Axes represented in this report (all four are required)."""
-        return frozenset(s.axis for s in self.subsets)
-
 
 def integrity_subsets(
     metrics: npt.NDArray[np.float64],

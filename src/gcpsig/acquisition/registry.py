@@ -69,14 +69,6 @@ FIELD_SEPARATOR: Final[str] = "|"
 #: ``parse_registry_html`` and ignores this constant.
 DEFAULT_WITHIN_CELL_SEPARATOR: Final[str] = ";"
 
-#: URL of the live HTML page — the primary source of truth.
-REGISTRY_HTML_URL: Final[str] = "https://global-mind.org/pred_formal.html"
-
-#: URL of the CGI endpoint that produces the pipe-delimited dump.
-#: As of 2026-05-05 this returns HTTP 404; kept here so the fallback path
-#: can be exercised once it is restored.
-REGISTRY_CGI_URL: Final[str] = "https://global-mind.org/cgi-bin/pred_HTML_to_text-CGI.pl"
-
 #: Schema version this module reads and writes. §5.2 calls the override table
 #: "schema-versioned"; until 2026-09-09 the field was written and read by nothing on BOTH
 #: sides (review finding K4) — `load_window_overrides` never looked at it, and
@@ -92,7 +84,9 @@ REGISTRY_CGI_URL: Final[str] = "https://global-mind.org/cgi-bin/pred_HTML_to_tex
 #: ``#: URL of the live HTML page`` line and ``REGISTRY_HTML_URL`` reassigned that sentence
 #: to this frozenset and left two constants undocumented — the fifth instance of the
 #: detachment `tests/acquisition/test__gcp_format.py` was built to catch, in the one module
-#: that check did not open.
+#: that check did not open. (Both URL constants, ``REGISTRY_HTML_URL`` and
+#: ``REGISTRY_CGI_URL``, were removed 2026-12-06, the owner's decision: nothing read them
+#: after the registry fetcher went.)
 REGISTRY_SCHEMA_VERSION: Final[int] = 2
 
 #: Schema version of the manual override table (`configs/event_window_overrides.json`).
@@ -484,8 +478,7 @@ def load_event_registry(
 
     Dispatch is by file extension:
 
-    - ``.json`` reads the structured sidecar written by
-      :func:`download_event_registry`.
+    - ``.json`` reads the structured sidecar in :func:`registry_to_json`'s shape.
     - ``.html`` / ``.htm`` reads the live HTML page and parses on the fly
       via :func:`parse_registry_html` (lenient mode).
     - ``.txt`` reads the legacy pipe-delimited dump via

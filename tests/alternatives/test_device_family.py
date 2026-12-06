@@ -11,12 +11,9 @@ Oracles, by part:
 
 from __future__ import annotations
 
-import json
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from datetime import datetime, timezone
 
 import numpy as np
-import pytest
 
 from gcpsig.alternatives import device_family as df
 from gcpsig.alternatives.stratified import StratumContrast
@@ -156,7 +153,7 @@ def _strata(shift: float) -> tuple[list[StratumContrast], list[int]]:
     return strata, events
 
 
-def test_the_test_reads_the_shared_statistic_under_section_6_9_1_s_name(tmp_path: Path) -> None:
+def test_the_test_reads_the_shared_statistic_under_section_6_9_1_s_name() -> None:
     strata, events = _strata(1.0)
     result = df.run_device_family_test(strata, events, depth=2, c_phi=0.5, seed=3, n_boot=300)
     assert result.control_id == "§6.9.1" and result.verdict == "consistent"
@@ -165,24 +162,5 @@ def test_the_test_reads_the_shared_statistic_under_section_6_9_1_s_name(tmp_path
     assert df.run_device_family_test(
         quiet, events, depth=2, c_phi=0.5, seed=3, n_boot=300
     ).verdict == ("not_supported")
-    path = tmp_path / "device_family.json"
-    df.write_device_family_verdict(
-        result, path, git_commit="abcd", timestamp=datetime(2026, 11, 20, tzinfo=timezone.utc)
-    )
-    loaded = json.loads(path.read_text(encoding="utf-8"))
-    assert loaded["control_id"] == "§6.9.1" and loaded["result"]["verdict"] == "consistent"
-    assert loaded["result"]["contributing_events"] == dict.fromkeys(df.FAMILIES, 32)
-    assert len(loaded["result"]["pairs"]) == 3
-    with pytest.raises(FileExistsError):
-        df.write_device_family_verdict(result, path, git_commit="abcd")
-
-
-def test_another_control_s_result_is_not_written_as_section_6_9_1_s(tmp_path: Path) -> None:
-    from dataclasses import replace
-
-    strata, events = _strata(0.0)
-    result = df.run_device_family_test(strata, events, depth=2, c_phi=0.5, seed=3, n_boot=100)
-    with pytest.raises(ValueError):
-        df.write_device_family_verdict(replace(result, control_id="§6.9.3"), tmp_path / "v.json")
-    assert not (tmp_path / "v.json").exists()
-    assert T0 + timedelta(0) == T0
+    assert dict(result.contributing_events) == dict.fromkeys(df.FAMILIES, 32)
+    assert len(result.pairs) == 3

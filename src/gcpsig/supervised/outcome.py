@@ -87,9 +87,10 @@ What it deliberately does not do
   short of a clean rejection still does not keep a result from Outcome 2.
 - **It does not re-derive its inputs.** Zones come from §7.1 (``combination.zone_of``), the
   verdict from §7.2, the locus from §7.6 (``level_locus.classify_level_locus``), and the Phase-4,
-  §6.8.6 and §11 readings from their own runners. Phase 5's zone is read here from its own
-  runner's p and statistic (:func:`read_phase5_result`); the floor and the interval reading are
-  the caller's, from §9 and the §6.9.5 bootstrap.
+  §6.8.6 and §11 readings from their own runners. Phase 5's zone is read by :func:`read_phase5`
+  from its own runner's p and statistic (:func:`gcpsig.network.phase5_run.read_arm` calls it on
+  the carrying reading); the floor and the interval reading are the caller's, from §9 and the
+  §6.9.5 bootstrap.
 
 The lock-in join (2026-11-28)
 -----------------------------
@@ -145,16 +146,13 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import TYPE_CHECKING, Final, Literal, Protocol
+from typing import Final, Literal, Protocol
 
 import numpy as np
 
 from gcpsig.supervised.combination import Verdict, Zone, combined_verdict, zone_of
 from gcpsig.supervised.level_locus import LevelLocus, classify_level_locus
 from gcpsig.supervised.test_b import TestBResult
-
-if TYPE_CHECKING:
-    from gcpsig.network.phase5 import Phase5Result
 
 
 class BaseOutcome(int, Enum):
@@ -518,21 +516,6 @@ class Phase5Reading:
                 f"{self.effect_floor!r} are the {expected.value} zone, not {self.zone.value}"
             )
 
-    @property
-    def was_run(self) -> bool:
-        """Whether Phase 5 ran. ``False`` only for :data:`PHASE5_NOT_RUN`'s pattern."""
-        return self.zone is not None
-
-
-#: The reading of a Phase 5 that was not run: no zone, no verdict.
-PHASE5_NOT_RUN: Final[Phase5Reading] = Phase5Reading(
-    zone=None,
-    p_value=None,
-    joint_mmd2=None,
-    effect_floor=None,
-    resolution=Phase5Resolution.NO_VERDICT,
-)
-
 
 def read_phase5(
     p_value: float,
@@ -609,36 +592,6 @@ def read_phase5(
         joint_mmd2=statistic,
         effect_floor=floor,
         resolution=phase5_resolution(zone),
-    )
-
-
-def read_phase5_result(
-    result: Phase5Result,
-    *,
-    effect_floor: float | None,
-    effect_ci_excludes_null: bool | np.bool_,
-) -> Phase5Reading:
-    """Read a :func:`gcpsig.network.phase5.run_phase5` result as §7.4 does.
-
-    The test zoned is the **joint RBF headline** on the M_b triple (§6.7), not its linear
-    companion and not a per-summary test.
-
-    Parameters
-    ----------
-    result
-        Phase 5's result on the set being read.
-    effect_floor, effect_ci_excludes_null
-        As for :func:`read_phase5`.
-
-    Returns
-    -------
-    Phase5Reading
-    """
-    return read_phase5(
-        result.joint_headline.p_value,
-        result.joint_headline.observed,
-        effect_floor=effect_floor,
-        effect_ci_excludes_null=effect_ci_excludes_null,
     )
 
 

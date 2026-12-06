@@ -218,7 +218,7 @@ class TestCrossDayWindow:
 
 
 # ---------------------------------------------------------------------------
-# Window.network_path / per_egg_paths
+# Window.network_path
 # ---------------------------------------------------------------------------
 
 
@@ -233,19 +233,6 @@ class TestWindowPaths:
         assert path.shape == (2 * 60 + 1, 4)
         assert path.dtype == np.float64
         assert np.isfinite(path).all()
-
-    def test_per_egg_paths_keys_and_shapes(self, null_archive_dir: Path) -> None:
-        window = build_window(
-            null_archive_dir,
-            datetime(2020, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
-            60,
-        )
-        paths = window.per_egg_paths()
-        assert set(paths.keys()) == {1, 2, 3}
-        for p in paths.values():
-            assert p.shape == (2 * 60 + 1, 4)
-            assert p.dtype == np.float64
-            assert np.isfinite(p).all()
 
     def test_time_coordinate_range(self, null_archive_dir: Path) -> None:
         window = build_window(
@@ -269,24 +256,6 @@ class TestWindowPaths:
         # series handed n points for T seconds, which is no longer what §5.1 hands it.
         assert tau_lead.max() == pytest.approx(1.0)
         assert tau_lag.max() == pytest.approx(1.0)
-
-    def test_per_egg_path_endpoints_are_zero_at_start(self, null_archive_dir: Path) -> None:
-        # Morrill block layout for input channels (τ, S):
-        # columns are (τ_lead, S_lead, τ_lag, S_lag). At j=0 lead and lag both equal
-        # x_0 = (τ=0, S(0)). Since the 2026-08-24 origin restart S(0) is the prepended
-        # origin, so all four columns are 0 at j=0 — before it, S(0) = z(0) was the
-        # egg's first second, which the signature then discarded.
-        window = build_window(
-            null_archive_dir,
-            datetime(2020, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
-            60,
-        )
-        paths = window.per_egg_paths()
-        for p in paths.values():
-            assert p[0, 0] == 0.0  # τ_lead
-            assert p[0, 1] == 0.0  # S_lead — the origin
-            assert p[0, 2] == 0.0  # τ_lag
-            assert p[0, 3] == 0.0  # S_lag
 
 
 # ---------------------------------------------------------------------------
@@ -664,7 +633,8 @@ class TestEverySecondEntersTheWindowPaths:
 
     ``tests/paths/test_features.py::TestEverySecondEntersTheFeature`` has guarded this for
     the sub-path feature map since 2026-08-19. Nothing guarded the same property on
-    ``Window.network_path`` or ``Window.per_egg_paths``, which carry their own copy of the
+    ``Window.network_path`` or ``Window.per_egg_paths`` (removed 2026-12-06), which carried
+    their own copy of the
     §5.1 lift — so the amendment landed in one of four implementations and the divergence
     survived five days and a full test suite. Measured before the extension (T = 900,
     L = 5): slamming second 0 to the maximum trial value moved the network-path signature
@@ -693,20 +663,6 @@ class TestEverySecondEntersTheWindowPaths:
             "network_path is invariant to the window's first second — the cumulative sum "
             "is starting at z(0) again instead of at the origin"
         )
-
-    def test_first_second_moves_every_per_egg_path(self, null_archive_dir: Path) -> None:
-        w = build_window(null_archive_dir, datetime(2020, 1, 1, tzinfo=timezone.utc), 60)
-        bumped = Window(
-            t_start=w.t_start,
-            duration_seconds=w.duration_seconds,
-            egg_ids=w.egg_ids,
-            trial_sums=np.concatenate([w.trial_sums[:1] + 40.0, w.trial_sums[1:]]),
-            valid_mask=w.valid_mask,
-        )
-        before, after = w.per_egg_paths(), bumped.per_egg_paths()
-        for egg_id in w.egg_ids:
-            moved = np.abs(self._sig(before[egg_id]) - self._sig(after[egg_id])).max()
-            assert moved > 1.0, f"egg {egg_id}: its own first second is inert ({moved:.2e})"
 
     def test_network_path_is_exactly_the_m_equals_one_sub_path_case(
         self, null_archive_dir: Path

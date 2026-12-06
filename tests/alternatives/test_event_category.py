@@ -13,8 +13,6 @@ Oracles, by part:
 from __future__ import annotations
 
 import importlib.util
-import json
-from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -109,7 +107,7 @@ def test_an_event_with_no_category_or_a_category_section_6_9_3_lacks_is_refused(
         ec.category_contrasts(event_ids, owners, events, baselines, {**coding, 12: "sport"})
 
 
-def test_the_test_reads_the_shared_statistic_under_section_6_9_3_s_name(tmp_path: Path) -> None:
+def test_the_test_reads_the_shared_statistic_under_section_6_9_3_s_name() -> None:
     rng = np.random.default_rng(5)
     event_ids = list(range(120))
     owners = [e for e in event_ids for _ in range(2)]
@@ -128,14 +126,7 @@ def test_the_test_reads_the_shared_statistic_under_section_6_9_3_s_name(tmp_path
         (B, S): "consistent",
         (D, S): "not_supported",
     }
-    path = tmp_path / "event_category.json"
-    ec.write_event_category_verdict(
-        result, path, git_commit="abcd", timestamp=datetime(2026, 11, 20, tzinfo=timezone.utc)
-    )
-    loaded = json.loads(path.read_text(encoding="utf-8"))
-    assert loaded["control_id"] == "§6.9.3" and loaded["result"]["rejected"] is True
-    with pytest.raises(ValueError):
-        ec.write_event_category_verdict(replace(result, control_id="§6.9.1"), tmp_path / "v.json")
+    assert result.rejected is True
 
 
 def _record(number: int, description: str, *windows: tuple[datetime, datetime]) -> EventRecord:

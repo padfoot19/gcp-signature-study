@@ -93,8 +93,6 @@ RESAMPLED: Final[str] = "blocks, an event with its five shadows"
 SHADOW_BASELINES: Final[str] = "shadow_schedules"
 #: §6.9.4's per-test level, as its central reading has it.
 TIMING_ALPHA: Final[float] = 0.05
-#: The data-handling metrics, in §6.9.4's order.
-TIMING_METRICS: Final[tuple[str, ...]] = ("missing_trial_rate", "out_of_bound_rate", "churn")
 #: The stream §6.9.4's block null draws from, beside the period rule's own.
 TIMING_STREAM: Final[int] = 694
 

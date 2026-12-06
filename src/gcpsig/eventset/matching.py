@@ -101,12 +101,6 @@ def _at(seconds: int) -> datetime:
     return _EPOCH + timedelta(seconds=seconds)
 
 
-def time_of_day_distance(a: int, b: int) -> int:
-    """Seconds between two times of day, read circularly across midnight."""
-    d = abs(a % DAY_SECONDS - b % DAY_SECONDS)
-    return min(d, DAY_SECONDS - d)
-
-
 def _day_of_year_date(year: int, day_of_year: int) -> date:
     return date(year, 1, 1) + timedelta(days=day_of_year - 1)
 

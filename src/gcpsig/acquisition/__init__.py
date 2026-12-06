@@ -30,7 +30,6 @@ if TYPE_CHECKING:
     from gcpsig.acquisition.download import (
         DownloadReport,
         download_archive,
-        download_event_registry,
     )
     from gcpsig.acquisition.parse import RawDayData, load_raw_day
     from gcpsig.acquisition.registry import (
@@ -98,7 +97,6 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "clean_archive": ("clean", "clean_archive"),
     "composite_z": ("validate", "composite_z"),
     "download_archive": ("download", "download_archive"),
-    "download_event_registry": ("download", "download_event_registry"),
     "evaluate_event": ("validate", "evaluate_event"),
     "load_event_registry": ("registry", "load_event_registry"),
     "load_published_correspondence": ("reproduction", "load_published_correspondence"),
@@ -157,7 +155,6 @@ __all__ = [
     "clean_archive",
     "composite_z",
     "download_archive",
-    "download_event_registry",
     "evaluate_event",
     "load_event_registry",
     "load_published_correspondence",

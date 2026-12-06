@@ -193,7 +193,7 @@ def truncated_signature(
     path
         Piecewise-linear path of shape ``(n_samples, n_channels)``,
         ``n_samples ≥ 2``. Typically the output of
-        ``Window.network_path`` or ``Window.per_egg_paths``.
+        ``Window.network_path`` or :func:`gcpsig.paths.transforms.lift_to_path`.
     depth
         Truncation depth. Must lie in
         ``LOCKED_DEPTHS = {4, 5, 6}`` per

@@ -5,18 +5,21 @@ slice of the cleaned per-year parquet, materialised as a dense
 ``(duration_seconds, n_eggs)`` matrix of trial sums plus a boolean
 ``valid_mask`` recording which entries were non-null pre-imputation.
 
-The two path entry points are ``Window.network_path()`` — the §5.1
+The path entry point is ``Window.network_path()`` — the §5.1
 whole-window (``m = 1``) echo, which Phases 3 and 4 report descriptively
-alongside the sub-path feature map — and ``Window.per_egg_paths()``.
-Both produce ``float64`` piecewise-linear paths ready for
-``iisignature``.
+alongside the sub-path feature map. It produces a ``float64``
+piecewise-linear path ready for ``iisignature``.
 
-``per_egg_paths`` no longer feeds the Phase-5 primary: the 2026-06-24
-amendment moved that to ``M_b`` and ``D⁽²⁾``, built from the per-second
-z-increments directly (``gcpsig.network.phase5``), and it retains no
-production caller. It is kept for the §6.7 exploratory coupling
+``Window.per_egg_paths()``, one such path per egg, was removed on
+2026-12-06 (the owner's decision, unused-code census). It had fed the
+Phase-5 signature Gram until the 2026-06-24 amendment moved Phase 5 to
+``M_b`` and ``D⁽²⁾``, built from the per-second z-increments directly
+(``gcpsig.network.phase5``), and nothing called it after that. Its
+docstring said it was kept for the §6.7 exploratory coupling
 decomposition and the lagged-kernel supplementary, which
-``proposal_v2.tex`` §5.1 assigns to the per-egg paths.
+``proposal_v2.tex`` §5.1 assigns to the per-egg paths; neither called
+it. One egg's path is :func:`gcpsig.paths.transforms.lift_to_path` of
+that egg's z-scored column.
 
 References
 ----------
@@ -153,8 +156,9 @@ class Window:
         ``time_augment`` a ``T`` that does not match the series length, so the τ channel —
         a real signature coordinate — is rescaled and every level of every feature moves
         (measured: 30 rows against ``duration_seconds=60`` put τ at 0 → 0.483 instead of
-        0 → 1). With ``egg_ids`` longer than the array is wide, :meth:`per_egg_paths` raised
-        a bare ``IndexError`` from a NumPy column index rather than a contract error.
+        0 → 1). With ``egg_ids`` longer than the array is wide, ``per_egg_paths`` (removed
+        2026-12-06) raised a bare ``IndexError`` from a NumPy column index rather than a
+        contract error.
         Hand-constructed windows are a documented path (``parquet_dir=None``) used by the §9
         Phase-5 calibration, so nothing upstream validates these for them.
         """
@@ -321,7 +325,7 @@ class Window:
         5. Apply Morrill et al. 2021 lead-lag.
 
         Steps 3-5 are :func:`gcpsig.paths.transforms.lift_to_path`, shared
-        with :meth:`per_egg_paths` and with the §5.1 sub-path feature map —
+        with the §5.1 sub-path feature map —
         the whole-window path is then *exactly* the ``m = 1`` case of
         :func:`gcpsig.paths.features.subpath_expected_signature`, which
         ``docs/pre_registration.md`` §5.1 already calls it and which was
@@ -334,34 +338,6 @@ class Window:
             ``(τ_lead, S_lead, τ_lag, S_lag)`` (lead block then lag block).
         """
         return lift_to_path(self.network_z_series(), T=float(self.duration_seconds))
-
-    def per_egg_paths(self) -> dict[int, npt.NDArray[np.float64]]:
-        """Construct one lead-lag path per active egg, used by Phase 5.
-
-        Pipeline (per egg):
-
-        1. Z-score the egg's trial sums, imputing ``NaN`` as 0.
-        2. Cumulative sum **restarted at the origin**, so the egg's first
-           second enters its path (amendment 2026-08-19, extended here
-           2026-08-24).
-        3. Time-augment with ``τ(k) = k / duration_seconds``.
-        4. Apply Morrill et al. 2021 lead-lag.
-
-        Steps 2-4 are :func:`gcpsig.paths.transforms.lift_to_path`, shared
-        with :meth:`network_path`.
-
-        Returns
-        -------
-        dict[int, np.ndarray]
-            Mapping from ``egg_id`` to a float64 path of shape
-            ``(2 · duration_seconds + 1, 4)`` with columns
-            ``(τ_lead, S_lead, τ_lag, S_lag)`` (lead block then lag block).
-        """
-        z = z_score(self.trial_sums)
-        t_total = float(self.duration_seconds)
-        return {
-            int(egg_id): lift_to_path(z[:, j], T=t_total) for j, egg_id in enumerate(self.egg_ids)
-        }
 
     def without_out_of_bound(self) -> Window:
         """Return a copy with out-of-bound trials excluded — the §8 sensitivity arm.

@@ -142,7 +142,6 @@ from gcpsig.supervised.phase3.period import PERIOD_DEPTH
 from gcpsig.supervised.phase3.run import HEADLINE_T
 
 F32 = npt.NDArray[np.float32]
-F64 = npt.NDArray[np.float64]
 
 #: The lock-in verdict's control id: §10's §6.8.6 row, its period arm.
 CONTROL_ID: Final[str] = "§6.8.6 (period)"

@@ -272,9 +272,11 @@ class TestEveryConstantCarriesItsOwnJustification:
     #: implementation details rather than documented constants, which is a weaker reason and
     #: the true one; the check's own blindness to banner SCOPE (it inspects only the line
     #: immediately above) is recorded in the class docstring rather than papered over.
+    #: 2026-12-06: ``_REGISTRY_MAX_BYTES`` left with the registry fetcher it capped (the
+    #: owner's decision, unused-code census).
     BANNER_DOCUMENTED: Final[dict[str, frozenset[str]]] = {
         "validate": frozenset({"_EXACT_RECIPE_ROUTE", "_PATTERN_RECIPE_ROUTE"}),
-        "download": frozenset({"_REGISTRY_MAX_BYTES", "_DAILY_FILENAME_RE"}),
+        "download": frozenset({"_DAILY_FILENAME_RE"}),
         # `registry`'s private cell grammars and its include-value set: implementation
         # details of the two parsers, not documented constants. Its PUBLIC constants are
         # not exempt, and that is the half finding C1 broke.

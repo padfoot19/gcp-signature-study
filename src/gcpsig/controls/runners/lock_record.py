@@ -51,14 +51,10 @@ from typing import Any, Final
 import yaml
 
 from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
-from gcpsig.audit.post_lock_freeze import CALIBRATION_RECORD_REL
 from gcpsig.controls.runners._verdict import read_verdict_directory
 
 #: The record's schema version; a record declaring another is refused.
 LOCK_RECORD_SCHEMA_VERSION: Final[int] = 2
-
-#: Where K puts the record, in this repository.
-DEFAULT_LOCK_RECORD_PATH: Final[Path] = Path(__file__).resolve().parents[4] / CALIBRATION_RECORD_REL
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
