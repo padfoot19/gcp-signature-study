@@ -91,6 +91,7 @@ from gcpsig.controls.synthetic import PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.mmd.bootstrap import interval_above_zero
 from gcpsig.network import phase5_run as p5
+from gcpsig.network.phase5 import SUMMARY_NAMES
 from gcpsig.network.phase5_run import INTERVAL_P
 from gcpsig.registered import RegisteredValues, load_registered, write_registered
 from gcpsig.supervised import supplementaries_run as sr
@@ -102,6 +103,7 @@ from gcpsig.supervised.ledger import (
     UNREAD_BATTERY_RUN,
     UNREAD_UNDETERMINED_STANDING,
     EntryState,
+    Phase5LedgerValues,
     assemble_ledger,
 )
 from gcpsig.supervised.level_locus import LevelLocus
@@ -2969,7 +2971,34 @@ _PHASE5_ACCEPTED: dict[str, Callable[[dict[str, Any]], Any]] = {
     "an_event_left_with_no_baseline": lambda d: _window_left_out(d, without_baseline=True),
     "a_tile_left_out": lambda d: _tile_left_out(d),
     "d2_not_run": lambda d: _d2_not_run(d),
+    # The mirrors of §6.7's per-summary tests' two ties (2026-12-07): a p at exactly the floor a
+    # permutation p has at the registered B = 10,000, and a linear statistic at exactly the squared
+    # difference of its means, each the bound and each read.
+    "a_summary_p_at_the_floor_of_b": lambda d: _summary(d, "primary", "spectral_radius").update(
+        p=1 / (_REGISTERED_B + 1)
+    ),
+    "a_summary_statistic_at_its_means_bound": lambda d: _at_means_bound(
+        _summary(d, "error_list", "participation_ratio")
+    ),
 }
+
+#: K's registered B, which Phase 5's configuration reads (``Phase5Config.from_registered``).
+_REGISTERED_B = 10_000
+
+
+def _summary(d: dict[str, Any], arm: str, name: str) -> dict[str, Any]:
+    """One per-summary test of one arm's central block, in place."""
+    block = d["primary"] if arm == "primary" else d["arms"][arm]
+    test: dict[str, Any] = block["central"]["summary_tests"][name]
+    return test
+
+
+def _at_means_bound(test: dict[str, Any], *, beyond: float = 0.0) -> None:
+    """Set a linear statistic to the squared difference of its means, ``beyond`` past it."""
+    gap = (test["event_mean"] - test["baseline_mean"]) ** 2
+    scale = max(1.0, test["event_mean"] ** 2, test["baseline_mean"] ** 2)
+    test["statistic"] = gap + beyond * scale
+
 
 _D2_NOT_RUN = "fewer than two windows on a side of D²'s contrast have a D² (planted)"
 
@@ -3153,6 +3182,29 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "d2_not_run_stating_its_numbers": lambda d: _d2_not_run(d, p=0.5),
     "d2_not_run_with_two_windows_a_side": lambda d: _d2_not_run(d, event_windows_left_out=0),
     "d2_not_run_with_no_reason": lambda d: _d2_not_run(d, not_run=" "),
+    # §6.7's per-summary tests (the record's version 2, 2026-12-07): the version, and each block
+    # malformed or off one of its two ties in one place.
+    "a_record_of_the_first_form": lambda d: d.pop("schema_version"),
+    "an_arm_without_its_summary_tests": lambda d: d["arms"][_OOB]["central"].pop("summary_tests"),
+    "summary_tests_on_the_period_reading": lambda d: d["primary"]["period"].update(
+        summary_tests=d["primary"]["central"]["summary_tests"]
+    ),
+    "a_summary_missing": lambda d: d["arms"]["error_list"]["central"]["summary_tests"].pop(
+        "spectral_radius"
+    ),
+    "a_summary_test_of_another_form": lambda d: _summary(d, "primary", "offdiagonal_mean").update(
+        n_events=3
+    ),
+    "a_summary_p_as_text": lambda d: _as_text(_summary(d, _OOB, "offdiagonal_mean"), "p"),
+    # Half the floor a permutation p has at the registered B: p = (1 + #ge)/(B + 1) ≥ 1/(B + 1).
+    "a_summary_p_below_the_floor_of_b": lambda d: _summary(d, "primary", "offdiagonal_mean").update(
+        p=0.5 / (_REGISTERED_B + 1)
+    ),
+    "an_rbf_p_above_one": lambda d: _summary(d, "error_list", "spectral_radius").update(rbf_p=1.5),
+    # A millionth of the squared mean past the bound: a thousand times the allowance.
+    "a_summary_statistic_beyond_its_means": lambda d: _at_means_bound(
+        _summary(d, "primary", "participation_ratio"), beyond=1e-6
+    ),
 }
 
 
@@ -3345,14 +3397,15 @@ def _section_6_7_rule() -> str:
 
 
 #: What the Phase-5 driver writes in each central block (``gcpsig.network.phase5_run``'s record):
-#: the joint's p and statistic, its interval, the linear robustness p, the counts, D² and 1/IPR. No
-#: per-summary p, so none for the off-diagonal mean.
+#: the joint's p and statistic, its interval, the linear robustness p, the counts, D² and 1/IPR,
+#: and, since the record's version 2 (2026-12-07), §6.7's per-summary tests.
 _CENTRAL_KEYS: frozenset[str] = frozenset(
     {
         "p",
         "statistic",
         "interval",
         "linear_p",
+        "summary_tests",
         "n_events",
         "n_baselines",
         "null_draws",
@@ -3366,72 +3419,273 @@ _CENTRAL_KEYS: frozenset[str] = frozenset(
 )
 
 
+def _nonlinear_central(d: dict[str, Any], arm: str) -> dict[str, Any]:
+    """One arm's central block, in place."""
+    block: dict[str, Any] = d["primary"] if arm == "primary" else d["arms"][arm]
+    central: dict[str, Any] = block["central"]
+    return central
+
+
+def _nonlinear_ps(d: dict[str, Any], ps: Mapping[str, float], *, arm: str = "primary") -> None:
+    """Set the three p's §6.7's nonlinear reading reads on one arm's central reading, in place: D²'s
+    event-versus-baseline p (``ps["d2"]``), the off-diagonal mean's per-summary p
+    (``ps["offdiagonal"]``) and the central joint's own (``ps["joint"]``); a key left out is left."""
+    central = _nonlinear_central(d, arm)
+    if "d2" in ps:
+        central["second_moment"]["p"] = ps["d2"]
+    if "offdiagonal" in ps:
+        central["summary_tests"]["offdiagonal_mean"]["p"] = ps["offdiagonal"]
+    if "joint" in ps:
+        central["p"] = ps["joint"]
+
+
+def _level_numbers(text: str) -> list[float]:
+    """Every decimal in ``text`` (the level's statements in the real document)."""
+    return [float(n) for n in re.findall(r"\b0\.\d+\b", text)]
+
+
+#: The sentence each cell of the reading states, by its §6.7 clauses.
+_COUPLING_SMALL = f"{mso.NONLINEAR_COUPLING} {mso.NONLINEAR_SMALL_MAGNITUDE}"
+
+#: §6.7's reading on the primary arm's central reading, cell by cell (amendment 2026-12-07, fourth
+#: entry): the three p's set, then the reading the rule gives, worked out by hand. ``below`` is the
+#: largest double under the level, so each boundary has its mirror one step inside it.
+_BELOW = float(np.nextafter(0.05, 0.0))
+_NONLINEAR_CELLS: dict[str, tuple[dict[str, float], str, dict[str, bool]]] = {
+    # The positive control: both clauses, as the settling run's ω = 0.025 read (D² 0.981, the
+    # off-diagonal mean 0.059, the joint 0.051; docs/phase6_diagnostics.md 2026-11-28).
+    "coupling_at_small_magnitude": (
+        {"d2": 0.01, "offdiagonal": 0.5, "joint": 0.5},
+        _COUPLING_SMALL,
+        {"d2_present": True, "offdiagonal_mean_null": True, "joint_null": True},
+    ),
+    "coupling_the_joint_rejecting": (
+        {"d2": 0.01, "offdiagonal": 0.5, "joint": 0.01},
+        mso.NONLINEAR_COUPLING,
+        {"d2_present": True, "offdiagonal_mean_null": True, "joint_null": False},
+    ),
+    "d2_not_present": (
+        {"d2": 0.5, "offdiagonal": 0.5, "joint": 0.5},
+        mso.NONLINEAR_CONDITION_NOT_HELD,
+        {"d2_present": False, "offdiagonal_mean_null": True, "joint_null": True},
+    ),
+    "the_off_diagonal_mean_not_null": (
+        {"d2": 0.01, "offdiagonal": 0.01, "joint": 0.5},
+        mso.NONLINEAR_CONDITION_NOT_HELD,
+        {"d2_present": True, "offdiagonal_mean_null": False, "joint_null": True},
+    ),
+    "neither_half": (
+        {"d2": 0.5, "offdiagonal": 0.01, "joint": 0.01},
+        mso.NONLINEAR_CONDITION_NOT_HELD,
+        {"d2_present": False, "offdiagonal_mean_null": False, "joint_null": False},
+    ),
+    # The boundary on each half: present needs p < 0.05; null holds at 0.05.
+    "d2_at_the_level_is_not_present": (
+        {"d2": 0.05, "offdiagonal": 0.5, "joint": 0.5},
+        mso.NONLINEAR_CONDITION_NOT_HELD,
+        {"d2_present": False, "offdiagonal_mean_null": True, "joint_null": True},
+    ),
+    "d2_just_below_the_level_is_present": (
+        {"d2": _BELOW, "offdiagonal": 0.5, "joint": 0.5},
+        _COUPLING_SMALL,
+        {"d2_present": True, "offdiagonal_mean_null": True, "joint_null": True},
+    ),
+    "the_off_diagonal_mean_at_the_level_is_null": (
+        {"d2": 0.01, "offdiagonal": 0.05, "joint": 0.5},
+        _COUPLING_SMALL,
+        {"d2_present": True, "offdiagonal_mean_null": True, "joint_null": True},
+    ),
+    "the_off_diagonal_mean_just_below_is_not_null": (
+        {"d2": 0.01, "offdiagonal": _BELOW, "joint": 0.5},
+        mso.NONLINEAR_CONDITION_NOT_HELD,
+        {"d2_present": True, "offdiagonal_mean_null": False, "joint_null": True},
+    ),
+    "the_joint_at_the_level_is_null": (
+        {"d2": 0.01, "offdiagonal": 0.5, "joint": 0.05},
+        _COUPLING_SMALL,
+        {"d2_present": True, "offdiagonal_mean_null": True, "joint_null": True},
+    ),
+    "the_joint_just_below_is_not_null": (
+        {"d2": 0.01, "offdiagonal": 0.5, "joint": _BELOW},
+        mso.NONLINEAR_COUPLING,
+        {"d2_present": True, "offdiagonal_mean_null": True, "joint_null": False},
+    ),
+}
+
+
+def _nonlinear_stated(
+    ps: dict[str, float], reading: str, halves: dict[str, bool]
+) -> dict[str, Any]:
+    """The reading as the report states it where it is read."""
+    return {
+        "read": True,
+        "reading": reading,
+        "halves": halves,
+        "p_values": {"d2": ps["d2"], "offdiagonal_mean": ps["offdiagonal"], "joint": ps["joint"]},
+        "level": 0.05,
+        "rule": _section_6_7_rule(),
+        "why_not_read": [],
+        "decides": mso.NONLINEAR_DECIDES,
+    }
+
+
 class TestSection67sNonlinearReading:
     """§6.7's nonlinear reading beside D² (amendment 2026-11-28, fifth entry): "A present D² beside
     a null off-diagonal mean therefore indicates coupling in the squared increments with no linear
     correlation, whether or not the joint rejects, and a null joint beside it places that coupling
-    at small magnitude." Exploratory, as D² is; it decides nothing. Neither of its conditions can
-    be read: the protocol fixes no level for either, and the record carries no p for the
-    off-diagonal mean. So the report states it not read, and why, for the primary arm and each arm
-    with D². Where D² is recorded not run, that comes first, with the record's reason. Oracles: the
-    real document's sentence and paragraph, the real driver's record, and the record's own reason."""
+    at small magnitude." Read at §6.7's reading level, 0.05 (amendment 2026-12-07, fourth entry;
+    Appendix A's "§6.7 nonlinear reading level"), on each arm's central reading: D² present at
+    p < 0.05, the off-diagonal mean null at its own p ≥ 0.05, the joint null at the central
+    reading's own joint p ≥ 0.05, not doubled. Exploratory, as D² is: it decides nothing. Not
+    stated where D² is recorded not run, with the record's reason. Oracles: the real document's
+    sentence, paragraph and Appendix A row; the real driver's record, its p's set cell by cell;
+    and the reading worked out by hand for each cell."""
 
     def test_the_rule_stated_is_section_6_7_s_sentence_with_its_joint_qualifier(self) -> None:
         rule = _section_6_7_rule()
         assert mso.SECTION_6_7_NONLINEAR_RULE == rule
         assert rule.endswith("a null joint beside it places that coupling at small magnitude.")
 
-    def test_section_6_7_fixes_no_level_for_either_half(self) -> None:
-        """Tripwire on the real document: §6.7's D² paragraph states no α and no p threshold, which
-        is why the reading is not read (``mso.NONLINEAR_NOT_READ_NO_LEVEL``). A level written into
-        it fails here, and the reading is then owed."""
+    def test_the_level_is_the_one_section_6_7_and_appendix_a_fix(self) -> None:
+        """The level is written once, in the constant, and is the real document's: §6.7's three
+        statements of it (D² present below it; the off-diagonal mean and the joint null at or above
+        it) and Appendix A's row. Until 2026-12-07 §6.7 fixed none and the reading was not read."""
         paragraph = _d2_paragraph()
-        assert "present D²" in paragraph and "null off-diagonal mean" in paragraph  # the premise
-        assert "α" not in paragraph  # noqa: RUF001 (a significance level's alpha)
-        assert re.search(r"\bp\s*[<>≤≥]", paragraph) is None
+        statements = [
+            re.search(r"D² is present where its event-versus-baseline p is below ([0-9.]+)\.", paragraph),
+            re.search(r"The off-diagonal mean is null where its own p,.*?is ([0-9.]+) or above", paragraph),
+            re.search(r"The joint is null where the central reading's own joint p, not doubled, is ([0-9.]+) or above", paragraph),
+        ]  # fmt: skip
+        assert all(found is not None for found in statements), statements
+        in_section = [float(found.group(1).rstrip(".")) for found in statements if found]
+        row = next(
+            line
+            for line in _PREREG.splitlines()
+            if line.startswith("| §6.7 nonlinear reading level |")
+        )
+        assert "p < 0.05" in row and row.count("p ≥ 0.05") == 1 and "not doubled" in row
+        assert set(in_section) | set(_level_numbers(row)) == {mso.NONLINEAR_READING_LEVEL}
+        assert mso.NONLINEAR_READING_LEVEL == 0.05
 
-    def test_the_record_states_no_p_for_the_off_diagonal_mean(
+    def test_the_record_states_the_off_diagonal_mean_s_p_in_every_central_block(
         self, phase5_dry: dict[str, Any]
     ) -> None:
-        """Tripwire on the real driver's record: every central block carries the joint's p and
-        D²'s and nothing of §6.7's per-summary tests, which is why the reading says the
-        off-diagonal mean's p is absent (``mso.NONLINEAR_NOT_READ_OFFDIAGONAL``). A record that
-        starts carrying it fails here, and the reading is then owed its half."""
+        """Tripwire on the real driver's record: every central block carries the joint's p, D²'s
+        and §6.7's per-summary tests, the off-diagonal mean's among them, and the period reading
+        none. Until 2026-12-07 it carried no per-summary p, and the reading could not be read; a
+        record that stops carrying it fails here."""
         blocks = [phase5_dry["primary"]["central"]]
         blocks += [arm["central"] for arm in phase5_dry["arms"].values()]
         assert len(blocks) == 3
         for central in blocks:
             assert set(central) == _CENTRAL_KEYS
-        assert "offdiagonal" not in json.dumps(phase5_dry)
+            assert set(central["summary_tests"]) == set(SUMMARY_NAMES)
+            offdiagonal = central["summary_tests"]["offdiagonal_mean"]
+            assert 0.0 < offdiagonal["p"] <= 1.0
+        periods = [phase5_dry["primary"]["period"]]
+        periods += [arm["period"] for arm in phase5_dry["arms"].values()]
+        assert all("summary_tests" not in period for period in periods)
 
-    def test_each_arm_with_d2_states_the_reading_not_read_and_why(self, world: World) -> None:
-        """D² run on every arm: each reading is not read for the two reasons every record has.
-        Mirror: ``test_d2_not_run_is_stated_first_with_the_record_s_reason``."""
+    def test_each_arm_reads_its_own_central_reading_s_p_s(self, world: World) -> None:
+        """The record as the driver wrote it: each arm's reading is the rule applied to its own
+        central block's three p's, read from the record here."""
         report = mso.compose_outcome_report(world.inputs())
         phase5 = report["phase5"]
         doc = json.loads(world.phase5.read_text())
-        assert phase5["second_moment_and_diagnostics"]["d2_not_run"] is None
-        expected = {
-            "read": False,
-            "reading": None,
-            "rule": _section_6_7_rule(),
-            "why_not_read": [mso.NONLINEAR_NOT_READ_OFFDIAGONAL, mso.NONLINEAR_NOT_READ_NO_LEVEL],
-            "decides": mso.NONLINEAR_DECIDES,
-        }
-        assert phase5["nonlinear_reading"] == expected
-        arms = phase5["arms_nonlinear_reading"]
-        assert set(arms) == set(doc["arms"]) == set(phase5["arms_second_moment_and_diagnostics"])
-        assert all(arms[name] == expected for name in doc["arms"])
+        readings = {"primary": phase5["nonlinear_reading"], **phase5["arms_nonlinear_reading"]}
+        assert set(readings) == {"primary", *doc["arms"]} == {"primary", _OOB, "error_list"}
+        for arm, reading in readings.items():
+            central = _nonlinear_central(doc, arm)
+            ps = {
+                "d2": central["second_moment"]["p"],
+                "offdiagonal": central["summary_tests"]["offdiagonal_mean"]["p"],
+                "joint": central["p"],
+            }
+            halves = {
+                "d2_present": ps["d2"] < 0.05,
+                "offdiagonal_mean_null": ps["offdiagonal"] >= 0.05,
+                "joint_null": ps["joint"] >= 0.05,
+            }
+            if halves["d2_present"] and halves["offdiagonal_mean_null"]:
+                text = _COUPLING_SMALL if halves["joint_null"] else mso.NONLINEAR_COUPLING
+            else:
+                text = mso.NONLINEAR_CONDITION_NOT_HELD
+            assert reading == _nonlinear_stated(ps, text, halves), arm
         assert "exploratory" in mso.NONLINEAR_DECIDES and "§7.4" in mso.NONLINEAR_DECIDES
 
+    @pytest.mark.parametrize("cell", list(_NONLINEAR_CELLS))
+    def test_each_cell_of_the_reading_through_the_driver(self, world: World, cell: str) -> None:
+        """Each cell on the primary arm's central reading, composed and written by
+        ``scripts/study1_outcome.py``. The other arms keep the record's p's, so their readings are
+        the unedited record's (``test_each_arm_reads_its_own_central_reading_s_p_s``)."""
+        before = mso.compose_outcome_report(world.inputs())["phase5"]["arms_nonlinear_reading"]
+        ps, text, halves = _NONLINEAR_CELLS[cell]
+        world.edit("phase5", lambda d: _nonlinear_ps(d, ps))
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["phase5"]["nonlinear_reading"] == _nonlinear_stated(ps, text, halves)
+        assert report["phase5"]["arms_nonlinear_reading"] == before
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 15
+        assert written["phase5"]["nonlinear_reading"] == _nonlinear_stated(ps, text, halves)
+
+    def test_an_arm_reads_its_own_p_s_not_the_primary_s(self, world: World) -> None:
+        """The positive control's p's on §8's error-list arm alone: its reading is stated in full,
+        and the primary's is the unedited record's."""
+        before = mso.compose_outcome_report(world.inputs())["phase5"]["nonlinear_reading"]
+        ps, text, halves = _NONLINEAR_CELLS["coupling_at_small_magnitude"]
+        world.edit("phase5", lambda d: _nonlinear_ps(d, ps, arm="error_list"))
+        phase5 = mso.compose_outcome_report(world.inputs())["phase5"]
+        assert phase5["arms_nonlinear_reading"]["error_list"] == _nonlinear_stated(ps, text, halves)
+        assert phase5["nonlinear_reading"] == before
+        assert before["reading"] != text  # the mirror: the record's own p's do not read so
+
+    def test_the_joint_read_is_the_central_reading_s_own_not_the_doubled(
+        self, world: World
+    ) -> None:
+        """Phase 5's carrying reading is twice the smaller of the central and period p's; the
+        qualifier reads the central joint's own. Set the central joint's p at 0.03 and the period's
+        record as written: the carrying p is on the other side of 0.05 (the premise), and the
+        reading, the joint rejecting, states no small magnitude."""
+        ps = {"d2": 0.01, "offdiagonal": 0.5, "joint": 0.03}
+        world.edit("phase5", lambda d: _nonlinear_ps(d, ps))
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["phase5"]["p_value"] >= 0.05  # the carrying reading's p: the premise
+        reading = report["phase5"]["nonlinear_reading"]
+        assert reading["reading"] == mso.NONLINEAR_COUPLING
+        assert reading["halves"]["joint_null"] is False and reading["p_values"]["joint"] == 0.03
+
+    @pytest.mark.parametrize("cell", ["coupling_at_small_magnitude", "neither_half"])
+    def test_it_decides_nothing(self, world: World, cell: str) -> None:
+        """The reading stated in full, and its condition not holding: the readings differ (the
+        mirror) and nothing else in the report does, the stated p's and the inputs' hashes aside.
+        """
+        reports = []
+        for name in ("d2_not_present", cell):
+            ps = _NONLINEAR_CELLS[name][0]
+
+            def edit(d: dict[str, Any], ps: dict[str, float] = ps) -> None:
+                _nonlinear_ps(d, ps)
+
+            world.edit("phase5", edit)
+            reports.append(mso.compose_outcome_report(world.inputs()))
+        first, second = reports
+        assert first["phase5"]["nonlinear_reading"] != second["phase5"]["nonlinear_reading"]
+        for report in reports:
+            for key in ("nonlinear_reading", "summary_tests", "second_moment_and_diagnostics"):
+                report["phase5"].pop(key)
+            report.pop("inputs")
+            report.pop("ledger")
+        assert first == second
+
     @pytest.mark.parametrize("where", ["primary", "error_list"])
-    def test_d2_not_run_is_stated_first_with_the_record_s_reason(
+    def test_d2_not_run_is_not_stated_with_the_record_s_reason(
         self, world: World, where: str
     ) -> None:
-        """§6.7 (amendment 2026-12-06, eighth entry): D² recorded not run has no D² to read as
-        present, so the reading names that first, with the record's reason, on the arm whose D² is
-        not run and on no other. The reading decides nothing: the outcome is the one composed
-        with D² run. Through the driver too. Mirror: the other arm, D² run."""
+        """§6.7 (amendment 2026-12-06, eighth entry; amendment 2026-12-07, fourth entry): D²
+        recorded not run has no D² to read as present, so the reading is not stated on that arm,
+        with the record's reason, and is read on every other. The reading decides nothing: the
+        outcome is the one composed with D² run. Through the driver too."""
         before = mso.compose_outcome_report(world.inputs())
         world.edit("phase5", lambda d: _d2_not_run(d, arm=None if where == "primary" else where))
         report = mso.compose_outcome_report(world.inputs())
@@ -3439,25 +3693,129 @@ class TestSection67sNonlinearReading:
         readings = {"primary": phase5["nonlinear_reading"], **phase5["arms_nonlinear_reading"]}
         stated = {"primary": phase5["second_moment_and_diagnostics"]}
         stated.update(phase5["arms_second_moment_and_diagnostics"])
-        common = [mso.NONLINEAR_NOT_READ_OFFDIAGONAL, mso.NONLINEAR_NOT_READ_NO_LEVEL]
         for name, reading in readings.items():
-            assert (reading["read"], reading["reading"]) == (False, None)
             if name == where:
                 assert stated[name]["d2_not_run"] == _D2_NOT_RUN
-                assert reading["why_not_read"] == [
-                    mso.NONLINEAR_NOT_READ_D2 + _D2_NOT_RUN,
-                    *common,
-                ]
+                assert (reading["read"], reading["reading"], reading["halves"]) == (
+                    False,
+                    None,
+                    None,
+                )
+                assert reading["why_not_read"] == [mso.NONLINEAR_NOT_READ_D2 + _D2_NOT_RUN]
+                assert reading["p_values"]["d2"] is None
             else:
                 assert stated[name]["d2_not_run"] is None
-                assert reading["why_not_read"] == common
+                assert reading["read"] is True and reading["why_not_read"] == []
         assert report["outcome"] == before["outcome"]
         assert report["phase5"]["zone"] == before["phase5"]["zone"]
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 14
+        assert written["schema_version"] == 15
         assert written["phase5"]["nonlinear_reading"] == phase5["nonlinear_reading"]
         assert written["phase5"]["arms_nonlinear_reading"] == phase5["arms_nonlinear_reading"]
+
+    @pytest.mark.parametrize("d2_run", [True, False], ids=["d2_run", "d2_not_run"])
+    def test_without_the_per_summary_tests_it_is_not_stated(self, d2_run: bool) -> None:
+        """The record of the driver's version 2 always states the per-summary tests, and the
+        composer refuses one without them before this reads (``_PHASE5_ONE_CHANGE``'s
+        ``an_arm_without_its_summary_tests``), so this cell is read at the function: no
+        off-diagonal mean's p and no joint's, so not stated, saying so after D²'s reason where D²
+        is not run too."""
+        values = Phase5LedgerValues(
+            d2_p=0.01 if d2_run else None,
+            d2_statistic=0.1 if d2_run else None,
+            d2_event_mean=0.2 if d2_run else None,
+            d2_baseline_mean=0.1 if d2_run else None,
+            event_inverse_participation=0.5,
+            baseline_inverse_participation=0.5,
+            d2_not_run=None if d2_run else "planted",
+        )
+        reading = mso.nonlinear_reading(values, None)
+        assert (reading["read"], reading["reading"], reading["halves"]) == (False, None, None)
+        assert reading["p_values"] == {
+            "d2": 0.01 if d2_run else None,
+            "offdiagonal_mean": None,
+            "joint": None,
+        }
+        expected = [] if d2_run else [mso.NONLINEAR_NOT_READ_D2 + "planted"]
+        assert reading["why_not_read"] == [*expected, mso.NONLINEAR_NOT_READ_NO_P]
+
+
+class TestSection67sPerSummaryTests:
+    """§6.7: "Report p-values for each summary statistic individually and for the joint MMD on the
+    triple" (2026-12-07). The Phase-5 record carries each arm's three per-summary tests in its
+    central block (``gcpsig.network.phase5_run``'s version 2; that each p is ``primary_p_values``
+    on the run's windows is ``tests/network/test_phase5_run.py``'s), and the report states them
+    beside the joint, deciding nothing. Oracles: the real driver's record, read back from disk, and
+    the outcome composed from it unchanged; the refusals are ``_PHASE5_ONE_CHANGE``'s, one failure
+    each, and here through ``scripts/study1_outcome.py``."""
+
+    def test_each_arm_s_tests_are_stated_beside_its_joint_through_the_driver(
+        self, world: World
+    ) -> None:
+        doc = json.loads(world.phase5.read_text())
+        assert doc["schema_version"] == p5.RECORD_SCHEMA_VERSION == 2
+        stated = mso.compose_outcome_report(world.inputs())["phase5"]["summary_tests"]
+        blocks = {"primary": doc["primary"], **doc["arms"]}
+        assert set(stated) == set(blocks) == {"primary", _OOB, "error_list"}
+        for arm, block in blocks.items():
+            central = block["central"]
+            assert stated[arm] == {
+                "joint": {"p": central["p"], "statistic": central["statistic"]},
+                "per_summary": central["summary_tests"],
+                "decides": mso.SUMMARY_TESTS_DECIDE,
+            }, arm
+            assert set(stated[arm]["per_summary"]) == set(SUMMARY_NAMES)
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["phase5"]["summary_tests"] == stated
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 15
+
+    def test_they_decide_nothing(self, world: World) -> None:
+        """Every per-summary p of every arm moved to an end of its range: the stated p's move (the
+        mirror, so the comparison is not vacuous) and nothing else in the report does, the inputs'
+        hashes aside (the record's bytes changed) and §6.7's nonlinear reading, which reads the
+        off-diagonal mean's p (amendment 2026-12-07, fourth entry) and itself decides nothing
+        (``TestSection67sNonlinearReading.test_it_decides_nothing``)."""
+        before = mso.compose_outcome_report(world.inputs())
+
+        def moved(d: dict[str, Any]) -> None:
+            for arm in ("primary", _OOB, "error_list"):
+                for k, name in enumerate(SUMMARY_NAMES):
+                    end = 1 / (_REGISTERED_B + 1) if k % 2 == 0 else 1.0
+                    _summary(d, arm, name).update(p=end, rbf_p=end)
+
+        world.edit("phase5", moved)
+        after = mso.compose_outcome_report(world.inputs())
+        assert after["phase5"]["summary_tests"] != before["phase5"]["summary_tests"]
+        for report in (before, after):
+            for key in ("summary_tests", "nonlinear_reading", "arms_nonlinear_reading"):
+                report["phase5"].pop(key)
+            report.pop("inputs")
+        assert after == before
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "a_summary_p_below_the_floor_of_b",
+            "an_rbf_p_above_one",
+            "a_summary_statistic_beyond_its_means",
+            "a_record_of_the_first_form",
+        ],
+    )
+    def test_a_test_off_its_ties_is_refused_through_the_driver(
+        self, world: World, name: str
+    ) -> None:
+        """Exit 1 and no report. Mirror: each tie's bound itself, which composes."""
+        for bound in ("a_summary_p_at_the_floor_of_b", "a_summary_statistic_at_its_means_bound"):
+            world.edit("phase5", _PHASE5_ACCEPTED[bound])
+        mso.compose_outcome_report(world.inputs())
+        world.edit("phase5", _PHASE5_ONE_CHANGE[name])
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase5"
+        assert script.main(world.argv()) == 1
+        assert not (world.out / mso.OUTCOME_REPORT_FILE).exists()
 
 
 def _set_commit(world: World, name: str, commit: str) -> None:
@@ -4274,7 +4632,7 @@ class TestThePhase4Arms:
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 14
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 15
         assert written["day_of_year"]["status"] == "not_run"
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
@@ -5998,7 +6356,7 @@ class TestTheResidualAndTheFraction:
         _with_residual(world, monkeypatch, _BLOCKS["substantial_negative"]())
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 14
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 15
         battery = written["battery_attribution"]
         assert battery["attribution"]["outcome"] is None
         assert battery["attribution"]["section_7_5"] == SECTION_7_5_RESIDUAL

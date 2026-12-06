@@ -101,11 +101,16 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   a side of its contrast have a D² (amendment 2026-12-06, eighth entry): its ledger entry is then
   listed not run. Beside D², for the primary arm and each arm with D², the report states §6.7's
   nonlinear reading (:func:`nonlinear_reading`; amendment 2026-11-28, fifth entry), exploratory and
-  deciding nothing, and today **not read**, with why: §6.7 fixes no level at which D² is present or
-  the off-diagonal mean null, the record states no p for the off-diagonal mean, and, where D² is
-  not run, there is no D² to read. A record carrying neither, in every block, has them listed not run
-  with the reason; one carrying them anywhere else, one without the other, in some blocks and not
-  others, or in another form, is refused. Each arm's windows and tiles left with fewer than two
+  deciding nothing, read on the arm's central reading at §6.7's reading level, 0.05 (amendment
+  2026-12-07, fourth entry: D² present at p < 0.05, the off-diagonal mean and the central joint,
+  its own p not doubled, null at p ≥ 0.05); where D² is not run there is no D² to read, and the
+  reading is not stated, with why. A record carrying neither D² nor 1/IPR, in every block, has them
+  listed not run with the reason; one carrying them anywhere else, one without the other, in some
+  blocks and not others, or in another form, is refused. Each central block also carries §6.7's
+  three per-summary tests (the record's version 2, 2026-12-07), each p held to a permutation p at
+  the registered B and each linear statistic to within its means (:func:`summary_tests_failures`);
+  the report states them beside the joint test for every arm, deciding nothing
+  (:func:`summary_tests_report`). Each arm's windows and tiles left with fewer than two
   Phase-5 eggs, which the primary reading leaves out of its contrast and an arm refuses on, are
   read and reported (:class:`WindowsLeftOut`, :func:`windows_left_out_failures`; amendment
   2026-12-06, eighth entry). Its **era decision** is Phase 3's: the two records read
@@ -246,8 +251,10 @@ from gcpsig.network.lagged import (
     ShadowComparison,
     SummaryComparison,
 )
+from gcpsig.network.phase5 import SUMMARY_NAMES as PHASE5_SUMMARY_NAMES
 from gcpsig.network.phase5_run import ARMS as PHASE5_ARMS
 from gcpsig.network.phase5_run import INTERVAL_P, Phase5Config
+from gcpsig.network.phase5_run import RECORD_SCHEMA_VERSION as PHASE5_RECORD_SCHEMA_VERSION
 from gcpsig.network.phase5_run import REFUSAL_FIELDS as PHASE5_REFUSAL_FIELDS
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, SUBPATH_TAU_ROBUSTNESS
 from gcpsig.paths.signature import LOCKED_DEPTHS
@@ -379,9 +386,19 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: ledger's entry for an Outcome 9 stated beside a §7.5 mixed pattern says so
 #: (:data:`gcpsig.supervised.ledger.ATTRIBUTED_BESIDE_SECTION_7_5`), the label of a key it already
 #: had.
+#: 15 since the same day: §6.7's per-summary tests are stated beside the joint test, for every
+#: arm's central reading (``phase5.summary_tests``: the joint's p and statistic, and each summary's
+#: linear headline p and statistic, RBF p and means), read from the Phase-5 record's version 2
+#: (:data:`gcpsig.network.phase5_run.RECORD_SCHEMA_VERSION`), deciding nothing
+#: (:data:`SUMMARY_TESTS_DECIDE`); and §6.7's nonlinear reading is read at its level (amendment
+#: 2026-12-07, fourth entry; :data:`NONLINEAR_READING_LEVEL`) on each arm's central reading, from
+#: D²'s p, the off-diagonal mean's own p and the central joint's own p: ``read`` true, ``reading``
+#: §6.7's sentence or that its condition does not hold, with the new keys ``halves``, ``p_values``
+#: and ``level``; not stated only where D² is not run or the per-summary tests are absent. Its old
+#: reasons, the absent level and the absent p, are retired.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 14
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 15
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -1653,6 +1670,10 @@ class Phase5RecordReading:
     #: Each arm's windows and tiles left with fewer than two Phase-5 eggs, by arm: the primary
     #: reading leaves them out of its contrast (§6.7, amendment 2026-12-06, eighth entry).
     windows_left_out: dict[str, WindowsLeftOut] = field(default_factory=dict)
+    #: Each arm's central reading's three per-summary tests beside its joint test, by arm
+    #: (``"primary"`` or the arm's name): §6.7 reports each summary's p individually. Stated,
+    #: deciding nothing (:data:`SUMMARY_TESTS_DECIDE`).
+    summary_tests: dict[str, Phase5SummaryTests] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -1711,6 +1732,150 @@ class WindowsLeftOut:
     period_tiles: int
     period_positions: int
     period_blocks: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class Phase5SummaryTest:
+    """One of §6.7's per-summary tests on M_b, as a central block records it.
+
+    §6.7: "the three per-summary tests use the linear kernel as the headline (RBF as robustness)".
+    """
+
+    #: The linear-kernel headline's permutation p, and its unbiased MMD².
+    p: float
+    statistic: float
+    #: The RBF robustness check's permutation p.
+    rbf_p: float
+    #: The summary's mean over the event windows, and over the baseline windows.
+    event_mean: float
+    baseline_mean: float
+
+
+@dataclass(frozen=True)
+class Phase5SummaryTests:
+    """One arm's central reading: its joint test on the triple, and the three per-summary tests."""
+
+    #: The central block's joint test (RBF headline): its p and MMD².
+    joint_p: float
+    joint_statistic: float
+    #: Each summary's test, by :data:`gcpsig.network.phase5.SUMMARY_NAMES`.
+    tests: dict[str, Phase5SummaryTest]
+
+
+#: A per-summary test's fields exactly, as ``gcpsig.network.phase5_run`` writes them (2026-12-07).
+_SUMMARY_TEST_FIELDS: Final[frozenset[str]] = frozenset(
+    {"p", "statistic", "rbf_p", "event_mean", "baseline_mean"}
+)
+_SUMMARY_TESTS_KEY: Final[str] = "summary_tests"
+
+
+def _summary_tests(where: str, central: Mapping[str, Any], *, B: int) -> Phase5SummaryTests:
+    """Read one central block's per-summary tests; raise ``ValueError`` naming what is wrong.
+
+    The block names exactly §6.7's three summaries, each with exactly its fields, every one a
+    finite number (:func:`_number`). Two ties hold each test to the record's other numbers:
+
+    - **Each p is a permutation p at the registered B.** The run's p is ``(1 + #{T* ≥ T}) /
+      (B + 1)`` (:mod:`gcpsig.mmd.permutation`), so it lies in ``[1/(B + 1), 1]``, ``B`` the
+      configuration's, which :func:`phase5_record_failures` holds to K's. A p below that floor, or
+      above 1, is not one the run could give.
+    - **The linear statistic is at most the squared difference of the means.** On one column the
+      linear kernel's unbiased MMD² is ``(x̄ − ȳ)² − s²_x/n − s²_y/m`` exactly, ``s²`` the sample
+      variance (the unbiased estimator of Gretton et al. 2012 with ``k(x, y) = xy``), so it never
+      exceeds ``(x̄ − ȳ)²``, the means the block records. The allowance, ``1e-9`` of the larger
+      squared mean (or of 1), is several orders of magnitude above the summation's rounding.
+
+    The joint's p and statistic are read as finite numbers, to be stated beside them.
+
+    References
+    ----------
+    Gretton, Borgwardt, Rasch, Schölkopf & Smola (2012), "A kernel two-sample test", JMLR 13:
+    723–773 (the unbiased MMD² estimator). docs/pre_registration.md §6.7.
+    """
+    joint_p, joint_statistic = _number(central["p"]), _number(central["statistic"])
+    if joint_p is None or joint_statistic is None:
+        raise ValueError(f"{where}: the joint test's p or statistic is not a finite number")
+    block = central[_SUMMARY_TESTS_KEY]
+    if not isinstance(block, dict) or set(block) != set(PHASE5_SUMMARY_NAMES):
+        raise ValueError(f"{where}.summary_tests does not name {list(PHASE5_SUMMARY_NAMES)}")
+    tests: dict[str, Phase5SummaryTest] = {}
+    for name in PHASE5_SUMMARY_NAMES:
+        entry, here = block[name], f"{where}.summary_tests.{name}"
+        if not isinstance(entry, dict) or set(entry) != _SUMMARY_TEST_FIELDS:
+            raise ValueError(f"{here} is not {sorted(_SUMMARY_TEST_FIELDS)}")
+        numbers = {key: _number(entry[key]) for key in sorted(_SUMMARY_TEST_FIELDS)}
+        missing = sorted(key for key, value in numbers.items() if value is None)
+        if missing:
+            raise ValueError(f"{here}: {missing} are not finite numbers")
+        test = Phase5SummaryTest(**{key: float(entry[key]) for key in _SUMMARY_TEST_FIELDS})
+        for key, p in (("p", test.p), ("rbf_p", test.rbf_p)):
+            if not (p * (B + 1) >= 1.0 - 1e-9 and p <= 1.0):
+                raise ValueError(f"{here}.{key} {p!r} is not a permutation p at B = {B}")
+        gap = (test.event_mean - test.baseline_mean) ** 2
+        allowance = 1e-9 * max(1.0, test.event_mean**2, test.baseline_mean**2)
+        if test.statistic > gap + allowance:
+            raise ValueError(
+                f"{here}.statistic {test.statistic!r} exceeds the squared difference of its means "
+                f"{gap!r}, which the linear MMD² cannot"
+            )
+        tests[name] = test
+    return Phase5SummaryTests(joint_p=joint_p, joint_statistic=joint_statistic, tests=tests)
+
+
+def _arm_name(where: str) -> str:
+    """Return the arm a central block's path names: ``"primary"`` or the arm's own name."""
+    if where == "primary.central":
+        return "primary"
+    return where.removeprefix("arms.").removesuffix(".central")
+
+
+def summary_tests_failures(doc: Mapping[str, Any], *, B: int) -> list[str]:
+    """Return why the record's per-summary tests cannot be read, block by block; empty passes.
+
+    Every central block carries them (:data:`gcpsig.network.phase5_run.RECORD_SCHEMA_VERSION` 2,
+    2026-12-07), and nothing else does: the period reading has no per-summary test.
+    """
+    failures: list[str] = []
+    blocks = _central_blocks(doc)
+    allowed = {f"{where}.{_SUMMARY_TESTS_KEY}" for where in blocks}
+    found = _keys_anywhere(doc, frozenset({_SUMMARY_TESTS_KEY}))
+    stray = [path for path in found if path not in allowed]
+    if stray:
+        failures.append(
+            f"the Phase-5 record carries per-summary tests outside a central block: {stray}"
+        )
+    for where, central in blocks.items():
+        try:
+            _summary_tests(where, central, B=B)
+        except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
+            failures.append(f"{where}'s per-summary tests cannot be read: {unreadable!r}")
+    return failures
+
+
+def _summary_tests_by_arm(doc: Mapping[str, Any], *, B: int) -> dict[str, Phase5SummaryTests]:
+    """Every central block's per-summary tests by arm, from a record already audited."""
+    return {
+        _arm_name(where): _summary_tests(where, central, B=B)
+        for where, central in _central_blocks(doc).items()
+    }
+
+
+#: What the per-summary tests decide, stated beside them in the report.
+SUMMARY_TESTS_DECIDE: Final[str] = (
+    "Nothing: §6.7 reports each summary statistic's p individually beside the joint test on the "
+    "triple, the linear kernel's the headline (p) and the RBF's the robustness check (rbf_p). "
+    "§7.4 reads Phase 5 by the joint test under the two window rules (the zone above); no "
+    "per-summary p gates an outcome or enters §12.1's ledger, and the period reading has none."
+)
+
+
+def summary_tests_report(tests: Phase5SummaryTests) -> dict[str, Any]:
+    """Return what the report states of one arm's central reading: the joint, then each summary."""
+    return {
+        "joint": {"p": tests.joint_p, "statistic": tests.joint_statistic},
+        "per_summary": {name: asdict(tests.tests[name]) for name in PHASE5_SUMMARY_NAMES},
+        "decides": SUMMARY_TESTS_DECIDE,
+    }
 
 
 #: The two exploratory blocks a Phase-5 central block carries, and each one's fields exactly
@@ -2231,12 +2396,20 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
     - its **span** is the main set, and its **registry** the pinned snapshot, as Phase 3's;
     - its primary **zone** is §7.4's reading of its carrying reading, against the registered floor
       of the rule that carries;
+    - its **form** is this version's (:data:`gcpsig.network.phase5_run.RECORD_SCHEMA_VERSION`);
     - its **D² and 1/IPR**, where it carries them, are as :func:`phase5_exploratory` reads them;
+    - every central block's **per-summary tests** are as :func:`summary_tests_failures` reads
+      them, each p a permutation p at the registered B and each statistic within its means;
     - each of **§8's arms** reads as the primary does (:func:`_zone_of_arm`, :func:`_phase5_arm`),
       and its **period events** are event ids (:func:`_count`): their numbers numbers and their
       counts counts, so the report's read of them cannot refuse a record this passed.
     """
     failures = _real_run_failures(doc, "the Phase-5 record")
+    if doc.get("schema_version") != PHASE5_RECORD_SCHEMA_VERSION:
+        failures.append(
+            f"the Phase-5 record is of form {doc.get('schema_version')!r}, not "
+            f"{PHASE5_RECORD_SCHEMA_VERSION}"
+        )
     failures.extend(
         error_list_read_failures(
             doc.get("phase1_cleaning"), doc.get("not_run"), "the Phase-5 record"
@@ -2249,6 +2422,7 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
     failures.extend(_span_failures(doc, "the Phase-5 record"))
     failures.extend(_registry_failures(doc, "the Phase-5 run"))
     failures.extend(phase5_exploratory(doc)[2])
+    failures.extend(summary_tests_failures(doc, B=config.B))
     failures.extend(eggs_left_out_failures(doc))
     failures.extend(windows_left_out_failures(doc))
     failures.extend(phase5_arms_failures(doc))
@@ -2311,6 +2485,7 @@ def read_phase5_record(doc: Mapping[str, Any], *, config: Phase5Config) -> Phase
             windows_left_out={
                 name: _windows_left_out(arm, doc) for name, arm in _arm_blocks(doc).items()
             },
+            summary_tests=_summary_tests_by_arm(doc, B=config.B),
         )
     except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
         raise OutcomeInputError(
@@ -5431,81 +5606,130 @@ NONLINEAR_NOT_READ_D2: Final[str] = (
     "D² is recorded not run, so there is no D² to read as present (§6.7, amendment 2026-12-06, "
     "eighth entry). The record's reason: "
 )
-#: Why it is not read on every record: the off-diagonal mean's own p is not in it.
-NONLINEAR_NOT_READ_OFFDIAGONAL: Final[str] = (
-    "The Phase-5 record states no p for M_b's off-diagonal mean: its central block carries the "
-    "joint's p and D²'s, and §6.7's per-summary tests are not written to it "
-    "(gcpsig.network.phase5_run's record), so the off-diagonal mean cannot be read as null."
+#: Why it is not read where the record states no per-summary test for the central reading: no
+#: p for the off-diagonal mean, and none for the joint beside it. A record of the Phase-5 driver's
+#: version 2 always states them, so the composer refuses a record without them before this reads.
+NONLINEAR_NOT_READ_NO_P: Final[str] = (
+    "The record states no per-summary test for this central reading, so the off-diagonal mean's p "
+    "and the joint's are absent and neither half can be read (§6.7, amendment 2026-12-07, fourth "
+    "entry)."
 )
-#: Why it is not read on every record: nothing fixes when either half holds.
-NONLINEAR_NOT_READ_NO_LEVEL: Final[str] = (
-    "§6.7 and its amendment (2026-11-28, fifth entry) fix no level at which D² is present or the "
-    "off-diagonal mean null. §7.1's zones need a calibrated effect-size threshold and a 95% "
-    "interval, which neither test has, and the run the reading was settled on read each at "
-    "α = 0.05 as calibration power only (docs/phase6_diagnostics.md 2026-11-28). No level is "  # noqa: RUF001 (the diagnostics' alpha, verbatim)
-    "assumed here, so the reading is not stated until the protocol fixes one."
+#: §6.7's reading level, α (amendment 2026-12-07, fourth entry; Appendix A, "§6.7 nonlinear
+#: reading level"): D² is present at p below it, and the off-diagonal mean and the joint are null
+#: at p at or above it, each on the central reading, the joint's own p not doubled. A reading
+#: level, not a decision zone: unadjusted for the ledger, and deciding nothing. It is the level the
+#: settling run read (docs/phase6_diagnostics.md 2026-11-28).
+NONLINEAR_READING_LEVEL: Final[float] = 0.05
+#: The reading where its condition holds: §6.7's first clause.
+NONLINEAR_COUPLING: Final[str] = (
+    "Coupling in the squared increments with no linear correlation: D² is present beside a null "
+    "off-diagonal mean, whether or not the joint rejects (§6.7)."
+)
+#: Added where the joint is null too: §6.7's second clause.
+NONLINEAR_SMALL_MAGNITUDE: Final[str] = (
+    "The joint is null beside it, which places that coupling at small magnitude (§6.7)."
+)
+#: The reading where its condition does not hold: D² not present, or the off-diagonal mean not
+#: null, or both (``halves`` says which).
+NONLINEAR_CONDITION_NOT_HELD: Final[str] = (
+    "§6.7's condition does not hold: D² is not present beside a null off-diagonal mean, so the "
+    "reading indicates nothing about the kind of coupling."
 )
 #: What the reading decides.
 NONLINEAR_DECIDES: Final[str] = (
     "Nothing: the reading is exploratory, as D² is (§6.7; amendment 2026-11-28, fifth entry, item "
-    "2), and gates no §7.4 outcome (§12.1)."
+    "2), read at a reading level unadjusted for the ledger's other entries (amendment 2026-12-07, "
+    "fourth entry), and gates no §7.4 outcome (§12.1)."
 )
 
 
-def nonlinear_reading(values: Phase5LedgerValues) -> dict[str, Any]:
-    """Return §6.7's nonlinear reading of one arm's D², or why it is not read.
+def nonlinear_reading(
+    values: Phase5LedgerValues, tests: Phase5SummaryTests | None
+) -> dict[str, Any]:
+    """Return §6.7's nonlinear reading of one arm's central reading, or why it is not stated.
 
     §6.7 (amendment 2026-11-28, fifth entry): "A present D² beside a null off-diagonal mean
     therefore indicates coupling in the squared increments with no linear correlation, whether or
     not the joint rejects, and a null joint beside it places that coupling at small magnitude."
-    The reading is exploratory, as D² is, and decides nothing.
 
-    It is stated only from the record's numbers, and today it is never stated (``read`` false,
-    ``reading`` ``None``), because neither of its two conditions can be read:
+    Its level (amendment 2026-12-07, fourth entry; Appendix A, "§6.7 nonlinear reading level"),
+    :data:`NONLINEAR_READING_LEVEL`, on the central reading, where D²'s contrast is read:
 
-    - **D² present and the off-diagonal mean null have no rule.** §6.7, its amendment, §12.1 and
-      Appendix A fix no level for either. §7.1's zones are not reachable: a clean rejection needs
-      a calibrated effect-size threshold and a clean null a 95% interval, and neither test has
-      one. The basis run read both at α = 0.05, but as calibration power, which is not a reading
-      rule. Inventing a level would be analytical flexibility, so none is assumed
-      (:data:`NONLINEAR_NOT_READ_NO_LEVEL`).
-    - **The off-diagonal mean's p is absent.** §6.7 asks for each summary's p, and
-      :class:`gcpsig.network.phase5.Phase5Result` computes them, but the archive run's record
-      (``gcpsig.network.phase5_run``) writes the joint's p and D²'s only
-      (:data:`NONLINEAR_NOT_READ_OFFDIAGONAL`).
+    - **D² present** where its event-versus-baseline p is below the level;
+    - **the off-diagonal mean null** where its own p, §6.7's per-summary test on the same windows
+      (``tests``), is at or above it;
+    - **the joint null** where the central reading's own joint p (``tests.joint_p``, the RBF
+      headline), not doubled, is at or above it. Phase 5's carrying reading (twice the smaller of
+      the central and period p's) is not this p: the qualifier describes the size of the coupling
+      on the readings D² shares.
 
-    Where D² is recorded not run there is no D² to read as present, and that is stated first, with
-    the record's reason (:data:`NONLINEAR_NOT_READ_D2`).
+    Where D² is present and the off-diagonal mean null, the reading is
+    :data:`NONLINEAR_COUPLING`, whether or not the joint rejects, followed by
+    :data:`NONLINEAR_SMALL_MAGNITUDE` where the joint is null too; otherwise it is
+    :data:`NONLINEAR_CONDITION_NOT_HELD`. It is a reading level, not a decision zone: unadjusted
+    for the ledger, and the reading, like D², decides nothing (:data:`NONLINEAR_DECIDES`).
+
+    It is not stated (``read`` false, ``reading`` ``None``) where D² is recorded not run, with the
+    record's reason (:data:`NONLINEAR_NOT_READ_D2`), or where the record states no per-summary
+    test for the central reading (:data:`NONLINEAR_NOT_READ_NO_P`), both in that order where both
+    hold.
 
     Parameters
     ----------
     values
         One arm's D² and 1/IPR as the composer read them from its central block
         (:func:`phase5_exploratory`).
+    tests
+        The same central block's per-summary tests and joint p (:func:`_summary_tests`), or
+        ``None`` where the record states none.
 
     Returns
     -------
     dict
-        ``read`` (false), ``reading`` (``None``), ``rule`` (:data:`SECTION_6_7_NONLINEAR_RULE`),
-        ``why_not_read`` (the reasons, in order) and ``decides`` (:data:`NONLINEAR_DECIDES`).
+        ``read``; ``reading`` (the sentence stated, or ``None``); ``halves`` (``d2_present``,
+        ``offdiagonal_mean_null`` and ``joint_null``, or ``None``); ``p_values`` (the three p's
+        read, ``None`` each where absent); ``level``; ``rule``
+        (:data:`SECTION_6_7_NONLINEAR_RULE`); ``why_not_read`` (the reasons, in order, empty where
+        it is stated) and ``decides``.
 
     References
     ----------
-    docs/pre_registration.md §6.7 (the D² paragraph) and §12.1; docs/amendments.md 2026-11-28
-    (fifth entry) and 2026-12-06 (eighth entry); docs/phase6_diagnostics.md 2026-11-28.
+    docs/pre_registration.md §6.7 (the D² paragraph), §12.1 and Appendix A; docs/amendments.md
+    2026-11-28 (fifth entry), 2026-12-06 (eighth entry) and 2026-12-07 (fourth entry);
+    docs/phase6_diagnostics.md 2026-11-28.
     """
+    level = NONLINEAR_READING_LEVEL
+    offdiagonal_p = None if tests is None else tests.tests["offdiagonal_mean"].p
+    joint_p = None if tests is None else tests.joint_p
     why: list[str] = []
     if values.d2_not_run is not None:
         why.append(NONLINEAR_NOT_READ_D2 + values.d2_not_run)
-    why.append(NONLINEAR_NOT_READ_OFFDIAGONAL)
-    why.append(NONLINEAR_NOT_READ_NO_LEVEL)
-    return {
+    if tests is None:
+        why.append(NONLINEAR_NOT_READ_NO_P)
+    stated: dict[str, Any] = {
         "read": False,
         "reading": None,
+        "halves": None,
+        "p_values": {"d2": values.d2_p, "offdiagonal_mean": offdiagonal_p, "joint": joint_p},
+        "level": level,
         "rule": SECTION_6_7_NONLINEAR_RULE,
         "why_not_read": why,
         "decides": NONLINEAR_DECIDES,
     }
+    if why or values.d2_p is None or offdiagonal_p is None or joint_p is None:
+        return stated
+    halves = {
+        "d2_present": values.d2_p < level,
+        "offdiagonal_mean_null": offdiagonal_p >= level,
+        "joint_null": joint_p >= level,
+    }
+    if halves["d2_present"] and halves["offdiagonal_mean_null"]:
+        reading = NONLINEAR_COUPLING
+        if halves["joint_null"]:
+            reading += " " + NONLINEAR_SMALL_MAGNITUDE
+    else:
+        reading = NONLINEAR_CONDITION_NOT_HELD
+    return {**stated, "read": True, "reading": reading, "halves": halves}
 
 
 def _battery_refusals(battery: BatteryRecordReading) -> dict[str, str]:
@@ -5876,6 +6100,12 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         "phase5": {
             **_plain(asdict(phase5.zone)),
             "carrier": phase5.primary.carrier,
+            # §6.7: each summary's p, beside the joint test, for every arm's central reading:
+            # stated, deciding nothing (SUMMARY_TESTS_DECIDE).
+            "summary_tests": {
+                name: _plain(summary_tests_report(tests))
+                for name, tests in phase5.summary_tests.items()
+            },
             **(
                 {"not_in_record": ["second_moment (D²)", "diagnostics (1/IPR)"]}
                 if phase5.ledger_values is None
@@ -5886,11 +6116,15 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                     "arms_second_moment_and_diagnostics": {
                         name: _plain(asdict(v)) for name, v in phase5.arms_exploratory.items()
                     },
-                    # §6.7's nonlinear reading beside D², each arm's as the primary's: exploratory,
-                    # deciding nothing, and not read until the protocol fixes when its halves hold.
-                    "nonlinear_reading": nonlinear_reading(phase5.ledger_values),
+                    # §6.7's nonlinear reading beside D², each arm's as the primary's, on its
+                    # central reading at §6.7's reading level (amendment 2026-12-07, fourth
+                    # entry): exploratory, deciding nothing.
+                    "nonlinear_reading": nonlinear_reading(
+                        phase5.ledger_values, phase5.summary_tests.get("primary")
+                    ),
                     "arms_nonlinear_reading": {
-                        name: nonlinear_reading(v) for name, v in phase5.arms_exploratory.items()
+                        name: nonlinear_reading(v, phase5.summary_tests.get(name))
+                        for name, v in phase5.arms_exploratory.items()
                     },
                     # §6.7: the number of D² pairs left out, per window, for every arm.
                     "d2_pairs_left_out": {

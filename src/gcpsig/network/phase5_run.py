@@ -67,9 +67,11 @@ from gcpsig.network.period import (
 )
 from gcpsig.network.phase5 import (
     NULL_DRAWS,
+    SUMMARY_NAMES,
     Phase5Result,
     Phase5WindowLeftShortError,
     ShortWindows,
+    SummaryTest,
     run_phase5,
     zero_variance_eggs,
 )
@@ -92,6 +94,13 @@ MATCH_STREAM: Final[int] = 6_901
 RUN_STREAM: Final[int] = 6_902
 #: What the record names its streams by.
 STREAMS: Final[dict[str, int]] = {"matching": MATCH_STREAM, "run": RUN_STREAM}
+#: The record's layout version (``schema_version``, :func:`phase5_record`). 1, implicitly: records
+#: written before 2026-12-07 carry no version. 2 since 2026-12-07, when each central block gained
+#: §6.7's three per-summary tests (``summary_tests``: each summary's linear headline p and
+#: statistic, its RBF robustness p, and its event and baseline means), which
+#: :attr:`gcpsig.network.phase5.Phase5Result.primary_p_values` computed and the record had not
+#: carried, for every arm; the period reading has no per-summary test, so carries none.
+RECORD_SCHEMA_VERSION: Final[int] = 2
 
 
 @dataclass(frozen=True)
@@ -521,6 +530,17 @@ def _float_or_none(value: float | None) -> float | None:
     return None if value is None else float(value)
 
 
+def _summary_test_record(test: SummaryTest) -> dict[str, float]:
+    """One per-summary test as the record carries it: its two p's, its statistic and its means."""
+    return {
+        "p": float(test.headline.p_value),
+        "statistic": float(test.headline.observed),
+        "rbf_p": float(test.robustness.p_value),
+        "event_mean": float(test.event_mean),
+        "baseline_mean": float(test.baseline_mean),
+    }
+
+
 def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
     c, r = arm.central, arm.reading
     d2 = c.second_moment.result
@@ -543,6 +563,13 @@ def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
             "null_draws": c.null_draws,
             "baselines_off_event_set": c.baselines_off_event_set,
             "active_set_shortfall": c.active_set_shortfall,
+            # §6.7: "Report p-values for each summary statistic individually and for the joint MMD
+            # on the triple"; the three per-summary tests take the linear kernel as the headline
+            # (``p``, ``statistic``) and the RBF as robustness (``rbf_p``). Stated beside the
+            # joint, deciding nothing: §7.4 reads Phase 5 by the joint.
+            "summary_tests": {
+                name: _summary_test_record(getattr(c, name)) for name in SUMMARY_NAMES
+            },
             # Each window's eggs left out of its matrices, their series of zero variance, in
             # window order: §6.7 reports the number left out (amendment 2026-12-06, sixth entry).
             "eggs_left_out": {
@@ -602,12 +629,16 @@ def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
 
 
 def phase5_record(run: Phase5Run, prepared: PreparedPhase5) -> dict[str, Any]:
-    """Return the record's body: the primary reading, §8's arms, and who was read.
+    """Return the record's body: its layout version, the primary reading, §8's arms, who was read.
 
     An arm is run (``arms``), not run for want of an archive (``not_run``), or refused at a
-    window or tile (``refused``, amendment 2026-12-06, sixth entry), once.
+    window or tile (``refused``, amendment 2026-12-06, sixth entry), once. Each arm's central block
+    carries the joint test (``p``, ``statistic``, ``linear_p``) and §6.7's three per-summary tests
+    (``summary_tests``, by :data:`gcpsig.network.phase5.SUMMARY_NAMES`), whose headline p's are
+    :attr:`gcpsig.network.phase5.Phase5Result.primary_p_values` (:data:`RECORD_SCHEMA_VERSION`).
     """
     return {
+        "schema_version": RECORD_SCHEMA_VERSION,
         "primary": _arm_record(run.primary),
         "arms": {name: _arm_record(arm) for name, arm in run.arms.items()},
         "not_run": dict(run.refused_arms),

@@ -7444,14 +7444,40 @@ commitments:
       - gcpsig.network.statistics.participation_ratio
       - gcpsig.network.phase5.run_phase5
       - gcpsig.network.phase5.Phase5Result
+      - gcpsig.network.phase5_run.RECORD_SCHEMA_VERSION
+      - gcpsig.supervised.main_set_outcome.summary_tests_failures
+      - gcpsig.supervised.main_set_outcome.summary_tests_report
     exercised_by:
       - tests/network/test_statistics.py
       - tests/network/test_phase5.py
+      - tests/network/test_phase5_run.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/controls/runners/power_sweep.py
       - src/gcpsig/controls/runners/uniformity.py
       - src/gcpsig/controls/runners/event_set_calibration.py
+      - src/gcpsig/network/phase5_run.py
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      CORRECTION 2026-12-07 (branch s1-p5-summaries, agent 38): the statement's "four p-values are
+      reported" held on the calibration runners only. On the archive path the Phase-5 record
+      (network.phase5_run._arm_record) wrote the joint's p, its linear robustness p and D²'s, and
+      no per-summary p, so §6.7's "Report p-values for each summary statistic individually" was not
+      met where the real run reports. It is now: each central block, for the primary arm and each
+      of §8's arms, carries summary_tests, each summary's linear headline p and statistic, its RBF
+      robustness p and its event and baseline means (the record's version 2,
+      network.phase5_run.RECORD_SCHEMA_VERSION), equal to Phase5Result.primary_p_values computed
+      directly on the same windows (tests/network/test_phase5_run.py, through
+      run_phase5_on_archive). The composer refuses a record of another version and a block that is
+      malformed or off either of its two ties: each p at least 1/(B + 1) at K's registered B, and
+      each linear statistic at most the squared difference of its means, exact for the linear
+      MMD² on one column (main_set_outcome.summary_tests_failures). It states them beside the
+      joint for every arm (phase5.summary_tests, OUTCOME_REPORT_SCHEMA_VERSION 15), deciding
+      nothing. The period reading has no per-summary test (network.period runs the joint on the
+      tiles alone), so the four are the central reading's. Not tied: a p's place on the
+      (1 + k)/(B + 1) lattice (see the branch's report), and a p swapped between two summaries,
+      which no number in the record constrains; the writer's test pins the names.
+      .
       2026-12-04: THE NINE TESTS RUN ON A GATHERED POOLED GRAM (mmd.permutation.gram_permutation_test,
       docs/optimization_ledger.md row 23): σ and the pooled Gram built once per test, each draw
       permutation_test's own, its statistic off the Gram's blocks gathered in the shuffled order.
@@ -12620,13 +12646,16 @@ commitments:
       D2 beside a null M_b off-diagonal mean is reported as coupling in the squared increments with
       no linear correlation, whether or not the M_b joint rejects, and a null joint beside it as
       that coupling at small magnitude; exploratory, beside D2's own p in the §12.1 ledger.
-    status: absent
+    status: implemented
     symbols:
     - gcpsig.supervised.main_set_outcome.nonlinear_reading
     - gcpsig.supervised.main_set_outcome.SECTION_6_7_NONLINEAR_RULE
+    - gcpsig.supervised.main_set_outcome.NONLINEAR_READING_LEVEL
+    - gcpsig.supervised.main_set_outcome.NONLINEAR_COUPLING
+    - gcpsig.supervised.main_set_outcome.NONLINEAR_SMALL_MAGNITUDE
+    - gcpsig.supervised.main_set_outcome.NONLINEAR_CONDITION_NOT_HELD
     - gcpsig.supervised.main_set_outcome.NONLINEAR_NOT_READ_D2
-    - gcpsig.supervised.main_set_outcome.NONLINEAR_NOT_READ_OFFDIAGONAL
-    - gcpsig.supervised.main_set_outcome.NONLINEAR_NOT_READ_NO_LEVEL
+    - gcpsig.supervised.main_set_outcome.NONLINEAR_NOT_READ_NO_P
     exercised_by:
     - tests/supervised/test_main_set_outcome.py
     wired_into:
@@ -12686,3 +12715,34 @@ commitments:
       and the per-summary p in the record; then the reading, the present/null inversion and the
       joint-qualifier mutants. Tripwires: TestSection67sNonlinearReading fails if §6.7's D²
       paragraph gains an α or a p threshold, or if the driver's central block gains a key.
+      .
+      2026-12-07 (branch s1-p5-summaries, agent 38): REASON (2) IS DISCHARGED. The Phase-5 record's
+      central blocks now carry §6.7's per-summary tests, the off-diagonal mean's p among them
+      (network.phase5_run.RECORD_SCHEMA_VERSION 2; s1-phase5-primary-object's correction), and the
+      report states them beside the joint (phase5.summary_tests). NONLINEAR_NOT_READ_OFFDIAGONAL
+      is removed and the reading's why_not_read is NONLINEAR_NOT_READ_NO_LEVEL alone (after D²'s
+      not-run reason where there is one; OUTCOME_REPORT_SCHEMA_VERSION 15). The reading is still
+      not read and the status stays absent: reason (1), no level for either half, is the owner's,
+      and no level or reading was added. The central-block tripwire now expects summary_tests.
+      .
+      2026-12-07 (same branch, agent 38): READ, AND IMPLEMENTED. Amendment 2026-12-07 (fourth
+      entry; Appendix A's "§6.7 nonlinear reading level") fixed the level, and nonlinear_reading
+      now reads it on each arm's central reading, the primary's and each of §8's: D2 present at
+      its event-versus-baseline p < 0.05, the off-diagonal mean null at its own per-summary p >=
+      0.05, the joint null at the central reading's own joint p >= 0.05, not doubled (the 0.05 in
+      NONLINEAR_READING_LEVEL alone). It states NONLINEAR_COUPLING where D2 is present beside a
+      null off-diagonal mean, with NONLINEAR_SMALL_MAGNITUDE after it where the joint is null too,
+      and NONLINEAR_CONDITION_NOT_HELD otherwise, each with its three p's and halves; it decides
+      nothing. It is not stated where D2 is recorded not run (NONLINEAR_NOT_READ_D2, with the
+      record's reason) or where the per-summary tests are absent (NONLINEAR_NOT_READ_NO_P, which a
+      record of the driver's version 2 never reaches: the composer refuses one without them).
+      NONLINEAR_NOT_READ_NO_LEVEL is retired with the level's absence (and
+      NONLINEAR_NOT_READ_OFFDIAGONAL with the p's, above). OUTCOME_REPORT_SCHEMA_VERSION stays 15,
+      the bump that carries the per-summary tests: neither change had been committed apart. Tested
+      through compose_outcome_report and scripts/study1_outcome.py's main
+      (TestSection67sNonlinearReading): every cell, the boundary at exactly 0.05 on each half with
+      its mirror one double inside, the positive control (both clauses), an arm read on its own
+      p's, the joint's own p against the doubled one, and the reading deciding nothing; the level
+      is held to §6.7's three statements of it and Appendix A's row in the real document. The old
+      tripwire, that §6.7 states no level, is replaced by that test. How often the reading fires
+      on the archive is unmeasured.

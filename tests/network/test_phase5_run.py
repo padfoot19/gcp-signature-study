@@ -203,6 +203,71 @@ class TestRun:
         r = run.run_phase5_on_archive(setup["prepared"], setup["config"], archive)
         assert set(r.arms) == {"out_of_bound_excluded"} and set(r.refused_arms) == {"error_list"}
 
+    def test_every_arm_records_section_6_7_s_per_summary_tests_as_computed_on_its_windows(
+        self, setup: dict[str, Any], archive: Path, result: run.Phase5Run, tmp_path: Path
+    ) -> None:
+        """§6.7: "Report p-values for each summary statistic individually" (2026-12-07).
+
+        ``Phase5Result.primary_p_values`` computed them and the record carried the joint's alone.
+        Oracle: :func:`gcpsig.network.phase5.run_phase5` called here, on the central windows each
+        arm reads (:func:`gcpsig.network.inputs.central_windows` on its window source) with the
+        run's seed and counts, not the run's own result; each record's per-summary ``p`` is that
+        call's ``primary_p_values``, its ``rbf_p`` the RBF companion's, and the joint's ``p`` the
+        same call's joint.
+        """
+        import json
+
+        from gcpsig.network.phase5 import SUMMARY_NAMES, run_phase5
+
+        prepared, config = setup["prepared"], setup["config"]
+
+        def direct(arm: str) -> Any:
+            # The error-list arm's archive is this one (``result``'s ``error_list_dir``).
+            source = run.window_source(archive, arm)
+            central = central_windows(None, prepared.matched, window_of=source)
+            return run_phase5(
+                central.events,
+                central.baselines,
+                B=config.B,
+                seed=run._run_seed(config, 0),
+                exploratory_reason=config.exploratory_reason,
+                active_set_shortfall_reason=run.arm_shortfall_reason(
+                    arm, central.shortfall_reason()
+                ),
+                null_draws=config.null_draws,
+                baseline_events=central.baseline_events,
+                bootstrap_resamples=config.bootstrap_resamples,
+                bootstrap_seed=run._run_seed(config, 1),
+                short_windows="leave_out" if arm == "primary" else "refuse",
+            )
+
+        path = tmp_path / "phase5_record.json"
+        run.write_phase5_record(run.phase5_record(result, prepared), path, config=config)
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 2
+        blocks = {"primary": doc["primary"], **doc["arms"]}
+        assert set(blocks) == {"primary", "out_of_bound_excluded", "error_list"}
+        for arm, block in blocks.items():
+            want = direct(arm)
+            p_values = want.primary_p_values
+            # The premise, so a p written under another summary's name cannot pass: all differ.
+            assert len({p_values[name] for name in SUMMARY_NAMES}) == 3, arm
+            recorded = block["central"]["summary_tests"]
+            # The record is written with sorted keys, so the names are compared as a set.
+            assert set(recorded) == set(SUMMARY_NAMES), arm
+            for name in SUMMARY_NAMES:
+                test = getattr(want, name)
+                assert recorded[name] == {
+                    "p": p_values[name],
+                    "statistic": float(test.headline.observed),
+                    "rbf_p": float(test.robustness.p_value),
+                    "event_mean": test.event_mean,
+                    "baseline_mean": test.baseline_mean,
+                }, (arm, name)
+            assert block["central"]["p"] == p_values["joint"], arm
+        # The period reading has no per-summary test (§6.7 reads it by the joint alone).
+        assert all("summary_tests" not in block["period"] for block in blocks.values())
+
 
 class TestWindowSource:
     def test_the_out_of_bound_arm_reads_its_windows_without_those_trials(
