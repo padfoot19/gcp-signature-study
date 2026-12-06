@@ -12,6 +12,7 @@ Oracles:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import sys
@@ -328,7 +329,8 @@ def test_the_driver_s_table_is_the_module_s_key_for_key(
     battery.write_text(json.dumps(plan), encoding="utf-8")
     out = tmp_path / "run"
     argv = ["plan", "--battery-plan", str(battery), "--provisional", "1", "--out", str(out)]
-    assert drv.main([*argv, "--table-draws", "50"]) == 0
+    # A pilot: a plan with no reason is the lock-in run's, held to its point and plan (2026-12-06).
+    assert drv.main([*argv, "--table-draws", "50", "--exploratory-reason", REASON]) == 0
     assert drv.main(["table", "--workers", "2", "--out", str(out)]) == 0
     got = drv._table(out)
     want = mv.null_table(events, draws=50)
@@ -561,3 +563,175 @@ class TestTheGatesReading:
             "stream": 9_909,
             "provisional": 8.739,
         }
+
+
+def _driver(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """``scripts/study1_mask_family_validation.py``, loaded as its workers unpickle it."""
+    import importlib.util
+    from pathlib import Path
+
+    script = Path(__file__).parents[3] / "scripts" / "study1_mask_family_validation.py"
+    spec = importlib.util.spec_from_file_location("study1_mask_family_validation", script)
+    assert spec is not None and spec.loader is not None
+    drv = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "study1_mask_family_validation", drv)
+    spec.loader.exec_module(drv)
+    return drv
+
+
+class _Reached(Exception):  # noqa: N818 -- a signal that work began, not an error
+    """Raised by a stand-in for the work a step does once its guards have passed."""
+
+
+class TestTheLockInRunStartsOnlyAtItsPointAndPlan:
+    """§6.9.9's lock-in run is held to two values fixed before it starts (2026-12-06): the
+    provisional point, 8.739, which the design measurement fixed (``docs/alternatives_diagnostics.md``
+    2026-12-04) and the gate's echo audit holds; and the plan, the battery lock's central plan,
+    built at ``lock_seed("central")`` (amendment 2026-12-06, second entry, and the owner's decision
+    of the same day). A run on another of either was refused only at its end, after 2,200 or more
+    sets. A plan with no exploratory reason is the lock-in run's; a pilot's is free. Oracles: those
+    two decisions, and the battery lock-in driver's own ``lock_seed``. Each guard is driven through
+    the driver's ``main``; ``run`` and ``compose`` are stopped where their work would begin, by a
+    stand-in raising a type no refusal raises, so a refusal and a pass are told apart by type."""
+
+    @staticmethod
+    def _central(tmp_path: Any, seed: int | None) -> Any:
+        """A battery plan of two events at the battery geometry, built at ``seed``."""
+        events = (_event(0, FAMS), _event(1, FAMS[:5]))
+        plan: dict[str, Any] = {
+            "geometries": [
+                {
+                    "name": "main_thinned",
+                    "events": [
+                        {
+                            "event_id": e.event_id,
+                            "t_start": e.t_start.isoformat(),
+                            "eggs": list(e.eggs),
+                            "families": list(e.families),
+                        }
+                        for e in events
+                    ],
+                }
+            ]
+        }
+        if seed is not None:
+            plan["seed"] = seed
+        path = tmp_path / f"central_{seed}.json"
+        path.write_text(json.dumps(plan), encoding="utf-8")
+        return path
+
+    @staticmethod
+    def _plan_argv(battery: Any, provisional: str, out: Any, *extra: str) -> list[str]:
+        return [
+            "plan", "--battery-plan", str(battery), "--provisional", provisional,
+            "--out", str(out), "--table-draws", "50", *extra,
+        ]  # fmt: skip
+
+    def test_the_central_seed_is_the_battery_lock_s(self) -> None:
+        """Oracle: ``scripts/study1_battery_lockin.py``'s ``lock_seed("central")``, which builds the
+        plan its ``plan`` step reads, loaded from the script itself."""
+        from tests.controls.runners.test_battery_lockin_driver import d as lockin
+
+        assert mv.battery_lock_central_seed() == lockin.lock_seed("central")
+        assert mv.battery_lock_central_seed() != lockin.lock_seed("period")
+
+    def test_at_the_point_on_the_central_plan_the_lock_in_plan_is_written(
+        self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        drv = _driver(monkeypatch)
+        central = self._central(tmp_path, mv.battery_lock_central_seed())
+        out = tmp_path / "lock"
+        assert drv.main(self._plan_argv(central, "8.739", out)) == 0
+        plan = json.loads((out / drv.PLAN_FILE).read_text())
+        assert plan["provisional"] == mv.PROVISIONAL_POINT and plan["exploratory_reason"] is None
+        assert plan["n_permutations"] == 10_000
+
+    @pytest.mark.parametrize(
+        ("provisional", "seed"),
+        [
+            ("9.49", "central"),  # the design measurement's placeholder
+            ("8.74", "central"),  # the point as rounded in the entry's heading
+            ("8.739", 2026112030),  # the plan of 2026-11-22, the design measurement's
+            ("8.739", "lock_period"),  # the battery lock's other stream
+            ("8.739", None),  # a plan that names no seed
+        ],
+        ids=["placeholder", "rounded", "plan-2026-11-22", "period-seed", "no-seed"],
+    )
+    def test_off_its_point_or_plan_the_lock_in_plan_is_refused_and_not_written(
+        self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch, provisional: str, seed: Any
+    ) -> None:
+        from tests.controls.runners.test_battery_lockin_driver import d as lockin
+
+        drv = _driver(monkeypatch)
+        if seed == "central":
+            seed = mv.battery_lock_central_seed()
+        elif seed == "lock_period":
+            seed = lockin.lock_seed("period")
+        central = self._central(tmp_path, seed)
+        out = tmp_path / "lock"
+        assert drv.main(self._plan_argv(central, provisional, out)) == 1
+        assert not (out / drv.PLAN_FILE).exists()
+
+    def test_a_pilot_is_free_of_both(self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+        drv = _driver(monkeypatch)
+        other = self._central(tmp_path, 2026112030)
+        out = tmp_path / "pilot"
+        argv = self._plan_argv(other, "9.49", out, "--exploratory-reason", REASON)
+        assert drv.main([*argv, "--permutations", "99"]) == 0
+        assert json.loads((out / drv.PLAN_FILE).read_text())["provisional"] == 9.49
+
+    @pytest.mark.parametrize("step", ["run", "compose"])
+    @pytest.mark.parametrize("moved", [None, "provisional", "plan"])
+    def test_run_and_compose_refuse_a_lock_in_plan_moved_after_it_was_written(
+        self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch, step: str, moved: str | None
+    ) -> None:
+        """The plan step's file, edited to another point, or pointed at another plan with its
+        digest, is refused before the step's work begins; unedited, the work begins (the mirror)."""
+        drv = _driver(monkeypatch)
+        monkeypatch.setattr(drv, "start_state", lambda _driver: "0" * 40)
+
+        def reached(*_: Any, **__: Any) -> Any:
+            raise _Reached
+
+        monkeypatch.setattr(drv, "_draw", reached)
+        monkeypatch.setattr(mv, "compose_validation", reached)
+        central = self._central(tmp_path, mv.battery_lock_central_seed())
+        out = tmp_path / "lock"
+        assert drv.main(self._plan_argv(central, "8.739", out)) == 0
+        assert drv.main(["table", "--out", str(out)]) == 0
+        plan_path = out / drv.PLAN_FILE
+        plan = json.loads(plan_path.read_text())
+        if moved == "provisional":
+            plan["provisional"] = 9.49
+        elif moved == "plan":
+            other = self._central(tmp_path, 2026112030)
+            plan["battery_plan"] = str(other)
+            plan["battery_plan_sha256"] = hashlib.sha256(other.read_bytes()).hexdigest()
+        plan_path.write_text(json.dumps(plan))
+        argv = [step, "--out", str(out), *(["--index", "0"] if step == "run" else [])]
+        if moved is None:
+            with pytest.raises(_Reached):
+                drv.main(argv)
+        else:
+            assert drv.main(argv) == 1
+
+    def test_the_guard_reads_no_reason_as_the_lock_in_run(self) -> None:
+        """The rule itself: no reason, at the point, on the central seed, passes; each value moved
+        alone fails; a reason frees both."""
+        central = {"seed": mv.battery_lock_central_seed()}
+        assert (
+            mv.lock_plan_failures(provisional=8.739, battery_plan=central, exploratory_reason=None)
+            == []
+        )
+        assert (
+            len(
+                mv.lock_plan_failures(
+                    provisional=9.49, battery_plan={"seed": 1}, exploratory_reason=None
+                )
+            )
+            == 2
+        )
+        assert (
+            mv.lock_plan_failures(provisional=9.49, battery_plan={}, exploratory_reason=REASON)
+            == []
+        )

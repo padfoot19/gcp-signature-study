@@ -8420,6 +8420,8 @@ commitments:
       - gcpsig.controls.runners.mask_family_validation.compose_validation
       - gcpsig.controls.runners.mask_family_validation.events_from_battery_plan
       - gcpsig.controls.runners.mask_family_validation.validation_verdict_failures
+      - gcpsig.controls.runners.mask_family_validation.lock_plan_failures
+      - gcpsig.controls.runners.mask_family_validation.battery_lock_central_seed
       - gcpsig.controls.runners.aggregator.aggregate_verdicts
     exercised_by:
       - tests/controls/runners/test_mask_family_validation.py
@@ -8432,6 +8434,22 @@ commitments:
       - scripts/study1_lock_k.py
       - scripts/study1_battery_lockin.py
     note: >
+      2026-12-06, latest (branch s1-gate-k-fixes): THE LOCK-IN RUN CANNOT START OFF ITS POINT OR
+      PLAN. A run at another provisional point than 8.739, or on a plan other than the battery
+      lock's central plan, was refused only at its end (the gate's echo audit; the battery lock's
+      plan-sha check), after 2,200 or more sets. The driver now refuses it at the start:
+      mask_family_validation.lock_plan_failures, called from the plan step before plan.json is
+      written and again by run and compose on plan.json as written (exit 1). A plan with no
+      exploratory reason is the lock-in run's and must be at PROVISIONAL_POINT, on a battery plan
+      whose seed is battery_lock_central_seed() (scripts/study1_battery_lockin.py's
+      lock_seed("central"), pinned by a test that loads the script); a pilot with
+      --exploratory-reason is free of both. The guard is in the driver, not the PBS job, because
+      the driver is what every launch runs. mask_family_read is unchanged. Tested through the
+      driver's main (TestTheLockInRunStartsOnlyAtItsPointAndPlan: the placeholder 9.49, 8.74, the
+      2026-11-22 plan's seed, the period stream's seed and no seed refused with no plan written;
+      plan.json moved to 9.49 or another plan refused by run and compose, unmoved reaching the
+      work; a pilot written). Consequence: the design measurement's step (2026-12-04, placeholder
+      9.49 on the 2026-11-22 plan) would now need --exploratory-reason to be re-run.
       2026-12-06, later (branch s1-battery-audit): THE BATTERY'S LOCK READS IT THROUGH THE SAME
       READER. scripts/study1_battery_lockin.py's plan step, whose lock decide reads §6.9.9's
       outcome from, read the validation's stored passed alone; it now reads the file's bytes once
