@@ -31,7 +31,11 @@ Usage
 -----
 ``python scripts/mutation/adversarial_bugs.py --run`` applies each bug in turn,
 runs the suite, records whether it was caught and by which test, and restores the
-tree. ``--list`` prints the catalogue without touching anything.
+tree. ``--list`` prints the catalogue without touching anything. A bug whose target
+code no longer exists is **retired** (``Bug.retired``, a dated note): it keeps its id
+and its text, is never applied, and is reported as retired rather than as not run.
+Every bug that is not retired must anchor exactly once in the tree
+(``tests/audit/test_adversarial_anchors.py``).
 
 The catalogue here is Study 1's and the shared code's: sixteen bugs. The ten that target
 the second study's code moved on 2026-12-06 to a private catalogue beside this file (the
@@ -67,6 +71,9 @@ class Bug:
     prediction: str  # "caught" | "missed" — committed before the run
     edits: tuple[tuple[str, str, str], ...]  # (relpath, old, new)
     notes: str = ""
+    #: Why and since when the bug is retired, its target code gone; empty while it is live. A
+    #: retired bug keeps its id and text and is never applied (added 2026-12-07).
+    retired: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -283,6 +290,12 @@ BUGS: tuple[Bug, ...] = (
                 "            top_k_idx = np.argpartition(resampled, actual_top_k - 1)[:actual_top_k]",
             ),
         ),
+        retired="2026-12-07: its target is gone. The block-bootstrap top-k enrichment test, "
+        "§9.3's, was retired on 2026-09-25 with the top-500 test it served, and its code was "
+        "removed from anomaly/enrichment.py on 2026-10-08 (46f1be29; amendment 2026-10-08, "
+        "fifth entry), so this anchor has matched nothing since and the bug ran as a stale "
+        "anchor. Kept, id and text unchanged, as the record of what round 1 measured; never "
+        "applied.",
     ),
     Bug(
         bug_id="A14",
@@ -467,38 +480,78 @@ class Result:
     #: False when the suite did not run to a verdict — a pytest usage or collection exit, or
     #: the timeout. Such a run is neither caught nor missed (added 2026-09-23, seams lens S8).
     ran: bool = True
+    #: True for a retired bug (``Bug.retired``), which is never applied: not run, and not a stale
+    #: anchor either (added 2026-12-07).
+    retired: bool = False
 
 
 class StaleAnchorError(Exception):
     """A bug's anchor does not occur exactly once in this tree; nothing was left applied."""
 
 
-def _apply(bug: Bug) -> dict[str, str]:
-    """Apply every edit, returning the original text of each touched file.
+def _planned(bug: Bug, root: Path | None = None) -> dict[str, tuple[str, str]]:
+    """Return each file a bug touches, its text now and with every edit made, in memory.
+
+    The edits are made in order, as :func:`_apply` makes them, so a second edit to a file anchors
+    in the text the first left. Nothing is written. ``root`` is :data:`REPO` unless given.
 
     Raises
     ------
     StaleAnchorError
-        If an anchor matches other than exactly once, after restoring the bug's earlier edits.
-        It used to be ``SystemExit``, so one stale bug ended the whole run: A04's anchor has
-        been dead since ``7330123``, and ``--run`` (round 1 by default) stopped there, leaving
-        A05–A14 unrun and no results file (linear lens L6, 2026-09-24).
+        If an anchor matches other than exactly once, or its file cannot be read.
     """
-    originals: dict[str, str] = {}
+    root = REPO if root is None else root
+    texts: dict[str, tuple[str, str]] = {}
     for relpath, old, new in bug.edits:
-        path = REPO / relpath
-        text = path.read_text(encoding="utf-8")
-        if relpath not in originals:
-            originals[relpath] = text
-        if text.count(old) != 1:
-            for done, original in originals.items():
-                (REPO / done).write_text(original, encoding="utf-8")
+        if relpath in texts:
+            original, text = texts[relpath]
+        else:
+            try:
+                original = text = (root / relpath).read_text(encoding="utf-8")
+            except OSError as unreadable:
+                raise StaleAnchorError(
+                    f"{bug.bug_id}: {relpath} cannot be read: {unreadable}"
+                ) from None
+        count = text.count(old)
+        if count != 1:
             raise StaleAnchorError(
-                f"{bug.bug_id}: anchor for {relpath} matched {text.count(old)} times, "
+                f"{bug.bug_id}: anchor for {relpath} matched {count} times, "
                 "expected exactly 1 — the catalogue is stale against this tree."
             )
-        path.write_text(text.replace(old, new), encoding="utf-8")
-    return originals
+        texts[relpath] = (original, text.replace(old, new))
+    return texts
+
+
+def anchor_failures(bug: Bug, root: Path | None = None) -> list[str]:
+    """Return why a bug cannot be applied to the tree at ``root``; empty where it can.
+
+    :func:`_apply`'s rule, read-only: every anchor matches exactly once, in order (:func:`_planned`).
+    """
+    try:
+        _planned(bug, root)
+    except StaleAnchorError as stale:
+        return [str(stale)]
+    return []
+
+
+def _apply(bug: Bug) -> dict[str, str]:
+    """Apply every edit, returning the original text of each touched file.
+
+    Every anchor is checked before any file is written (:func:`_planned`), so a stale bug leaves
+    the tree as it was.
+
+    Raises
+    ------
+    StaleAnchorError
+        If an anchor matches other than exactly once, with nothing written. It used to be
+        ``SystemExit``, so one stale bug ended the whole run: A04's anchor has been dead since
+        ``7330123``, and ``--run`` (round 1 by default) stopped there, leaving A05–A14 unrun and
+        no results file (linear lens L6, 2026-09-24).
+    """
+    planned = _planned(bug)
+    for relpath, (_, edited) in planned.items():
+        (REPO / relpath).write_text(edited, encoding="utf-8")
+    return {relpath: original for relpath, (original, _) in planned.items()}
 
 
 def _restore(originals: dict[str, str]) -> None:
@@ -614,6 +667,22 @@ def run(
         if only and bug.bug_id not in only:
             continue
         print(f"[{bug.bug_id}] {bug.target} — {bug.summary}", flush=True)
+        if bug.retired:
+            print(f"    RETIRED — {bug.retired}", flush=True)
+            results.append(
+                Result(
+                    bug_id=bug.bug_id,
+                    caught=False,
+                    prediction=bug.prediction,
+                    agreed=None,
+                    first_failure=f"retired: {bug.retired}",
+                    n_failed=0,
+                    seconds=0.0,
+                    ran=False,
+                    retired=True,
+                )
+            )
+            continue
         try:
             originals = _apply(bug)
         except StaleAnchorError as exc:
@@ -675,10 +744,11 @@ def run(
         encoding="utf-8",
     )
     missed = [r for r in results if r.ran and not r.caught]
-    not_run = [r for r in results if not r.ran]
+    retired = [r for r in results if r.retired]
+    not_run = [r for r in results if not r.ran and not r.retired]
     print(
-        f"\n{sum(r.caught for r in results)}/{len(results)} caught; {len(missed)} missed; "
-        f"{len(not_run)} did not run to a verdict."
+        f"\n{sum(r.caught for r in results)}/{len(results) - len(retired)} caught; "
+        f"{len(missed)} missed; {len(not_run)} did not run to a verdict; {len(retired)} retired."
     )
     for r in missed:
         print(f"  MISSED {r.bug_id}")
@@ -713,6 +783,8 @@ def main(rounds: dict[str, tuple[Bug, ...]] | None = None) -> None:
             print(f"{bug.bug_id}  [{bug.bug_class}]  {bug.target}")
             print(f"    {bug.summary}")
             print(f"    predicted: {bug.prediction}")
+            if bug.retired:
+                print(f"    RETIRED: {bug.retired}")
         return
     only = {s.strip() for s in args.only.split(",") if s.strip()} or None
     run(args.workers, args.timeout, args.out, only, catalogue)
