@@ -37,6 +37,15 @@ Oracles:
   sizing p is production's (``run_test_a_on_features`` on the features rebuilt from the records,
   at the plan's B and the sizing's seed); the plan and each sizing record name the engine, and
   ``size`` and ``compose`` refuse a plan or a record that names another.
+- **the Lock-in clause's order** (2026-12-07; the design note's §14): a real ``plan`` and
+  ``compose`` exit 3 before their first read at a lock state short of R or past K
+  (``tests.acquisition.phase1_days``' DRAFT and AFTER_K), and run at AFTER_R, recording it; the
+  pilot and a stand-in never read the lock state (a spy on ``read_lock_state``);
+- **the verdict K reads** (2026-12-07): ``compose`` writes a verdict envelope under §9.5's control
+  id; the pilot's is refused as K's writer reads it (a ``ValueError``, not undecided), and a real
+  run whose plant is out of reach in the bracket composes a verdict that selects no E, which K's
+  writer refuses as undecided (``EpochCountUndecidedError``). The out-of-reach case is the small
+  set's own: no plant moves its p below 0.3 (above), so the first read, at a_max = 4, misses.
 """
 
 from __future__ import annotations
@@ -60,12 +69,13 @@ from gcpsig.controls.runners import e_calibration as ec
 from gcpsig.controls.runners import era_check as era
 from gcpsig.controls.runners import null_control_records as store
 from gcpsig.controls.runners.era_check import MergedEpoch
+from tests.acquisition.phase1_days import AFTER_K, AFTER_R, DRAFT
 from tests.controls import era_records as er
 
 _ROOT = Path(__file__).resolve().parents[3]
 _SCRIPT = _ROOT / "scripts" / "study1_e_calibration.py"
 HEAD = "c" * 40
-PENDING, REFUSED = 4, 1
+PENDING, REFUSED, ORDER_REFUSED = 4, 1, 3
 SPLIT = date(2001, 4, 1)
 SHAPE: dict[str, Any] = {
     "epochs": [2],
@@ -302,7 +312,7 @@ class TestTheCheckIsSevenEightD2s:
             _patch(mp)
             mp.setattr(era, "era_check_verdict", spy)
             assert drv.main(["compose", "--out", str(out)]) == 0
-        result = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))
+        result = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))["result"]
         assert len(result["checks"]) == 2 and len(calls) == 4  # 2 redraws x 2 archives
         for d in range(2):
             for a in ec.ARCHIVES:
@@ -324,7 +334,7 @@ class TestTheCheckIsSevenEightD2s:
         out = tmp_path / "out"
         shutil.copytree(pilot["out"], out)
         assert _compose(out) == 0
-        result = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))
+        result = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))["result"]
         plan = _plan(out)
         decided, owed = drv.merge_plans(out, plan, HEAD)
         assert not owed
@@ -415,7 +425,7 @@ class TestTheCheckSEngine:
         out = tmp_path / "out"
         shutil.copytree(pilot["out"], out)
         assert _compose(out) == 0
-        result = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))
+        result = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))["result"]
         plan = _plan(out)
         merged = drv.merge_plans(out, plan, HEAD)[0][(2, 0)]
         index = ec.Coverage.from_record(plan["coverage"]).index()
@@ -576,7 +586,9 @@ class _EngineSpies:
 def _real_plan_args(root: Path, out: Path, mp: pytest.MonkeyPatch) -> list[str]:
     """``plan --real`` on the small main set, its refusals met by stand-ins: the small span as the
     main set, the stand-in registry's hash as the pinned snapshot's, §9.4's central plan built on
-    this geometry, and §9.1's c read as 0.5. One sizing replicate, one read (at ``a_max``)."""
+    this geometry, and §9.1's c read as 0.5; the verdict's registered echo held to the same span and
+    hash. One sizing replicate, in the bracket the owner decided (a_max = 4, 8 reads); on this small
+    set the first read misses, so the sizing stops there. The lock state is after R (AFTER_R)."""
     registry, egghosts = _inputs(root)
     planned = ef.main_set_plan(er.small_registry())
     thinned, _ = drv.thinned_rosters(_periods(), planned)
@@ -603,6 +615,10 @@ def _real_plan_args(root: Path, out: Path, mp: pytest.MonkeyPatch) -> list[str]:
     mp.setattr(drv, "REGISTRY_SNAPSHOT_SHA256", drv._sha256(registry))
     mp.setattr(drv, "MAIN_SET", (er.SMALL_FIRST, er.SMALL_LAST))
     mp.setattr(drv, "_selected_c", lambda _path: 0.5)
+    mp.setattr(drv, "read_lock_state", lambda *_a, **_k: AFTER_R)
+    mp.setitem(ec.REGISTERED_ECHO, "first", er.SMALL_FIRST.isoformat())
+    mp.setitem(ec.REGISTERED_ECHO, "last", er.SMALL_LAST.isoformat())
+    mp.setitem(ec.REGISTERED_ECHO, "registry_sha256", drv._sha256(registry))
     return [
         "plan",
         "--registry",
@@ -617,8 +633,6 @@ def _real_plan_args(root: Path, out: Path, mp: pytest.MonkeyPatch) -> list[str]:
         "--event-set-verdict",
         str(verdict),
         "--sizing-replicates",
-        "1",
-        "--sizing-steps",
         "1",
     ]
 
@@ -741,13 +755,38 @@ class TestComposeRefuses:
         out = tmp_path / "out"
         shutil.copytree(pilot["out"], out)
         assert _compose(out) == 0 and (out / drv.RESULT_FILE).exists()
-        result = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))
+        result = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))["result"]
         assert {"matching", "features_clean", "test_a_planted", "sizing_test_a"} <= set(
             result["cost"]
         )
         assert result["selection"] is None  # the pilot selects nothing
         assert set(result["rates"]["2"]) == {"clean", "planted"}
         assert result["sizing"]["engine"] == ec.SIZING_ENGINE_PRODUCTION
+
+    def test_the_pilot_s_verdict_is_refused_as_k_reads_it(
+        self, pilot: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """Composed through ``main`` under §9.5's control id: a verdict K's writer refuses as not a
+        real run's (a ``ValueError``), never as an undecided one, and never gives an E."""
+        out = tmp_path / "out"
+        shutil.copytree(pilot["out"], out)
+        assert _compose(out) == 0
+        envelope = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))
+        assert envelope["control_id"] == ec.E_CALIBRATION_ID
+        assert envelope["result"]["kind"] == drv.PILOT
+        with pytest.raises(ValueError) as refused:
+            ec.selected_epoch_count(envelope, c_phi=0.5)
+        assert not isinstance(refused.value, ec.EpochCountUndecidedError)
+
+    def test_a_plan_written_at_another_commit(self, pilot: dict[str, Any], tmp_path: Path) -> None:
+        """Every record at this commit, the plan alone at another: refused, no result."""
+        out = tmp_path / "out"
+        shutil.copytree(pilot["out"], out)
+        plan = _plan(out)
+        plan["git_commit"] = "d" * 40
+        (out / drv.PLAN_FILE).write_text(json.dumps(plan), encoding="utf-8")
+        assert _compose(out) == REFUSED
+        assert not (out / drv.RESULT_FILE).exists()
 
     def test_a_sizing_record_scored_on_another_engine(
         self, pilot: dict[str, Any], tmp_path: Path
@@ -805,9 +844,11 @@ class TestComposeRefuses:
 
 class TestPlanRefuses:
     def test_a_real_run_without_its_inputs(self, tmp_path: Path) -> None:
+        """After R (the order admits it), so the refusal is the inputs' own."""
         registry, egghosts = _inputs(tmp_path)
         with pytest.MonkeyPatch.context() as mp:
             _patch(mp)
+            mp.setattr(drv, "read_lock_state", lambda *_a, **_k: AFTER_R)
             rc = drv.main(
                 [
                     "plan",
@@ -855,3 +896,132 @@ class TestCentralPlan:
         events[0] = {**events[0], "eggs": events[0]["eggs"][:-1]}
         assert drv.central_plan_failures(doc, thinned, planned)
         assert drv.central_plan_failures({**doc, "seed": seed + 1}, thinned, planned)
+
+
+# ------------------------------------------------------------------------------- the lock-in order
+
+
+class _ReachedError(Exception):
+    """A read the order check should have stopped before."""
+
+
+def _reached(*_a: Any, **_k: Any) -> Any:
+    raise _ReachedError
+
+
+def _code(argv: list[str]) -> int:
+    """``main``'s status as the job reads it: a ``SystemExit`` (the order's refusal) included."""
+    try:
+        return int(drv.main(argv))
+    except SystemExit as stop:
+        return stop.code if isinstance(stop.code, int) else REFUSED
+
+
+@pytest.fixture(scope="module")
+def real_out(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A real run planned and sized after R, before compose: its plant out of reach."""
+    root = tmp_path_factory.mktemp("e_calibration_real")
+    out = root / "out"
+    with pytest.MonkeyPatch.context() as mp:
+        _patch(mp)
+        assert drv.main(_real_plan_args(root, out, mp)) == 0
+        assert drv.main(["size", "--out", str(out)]) == 0
+    return out
+
+
+class TestTheLockInOrder:
+    """§9.5 runs after R and before K (the Lock-in clause; the design note's Q3 and §14)."""
+
+    @pytest.mark.parametrize("state", [DRAFT, AFTER_K], ids=["draft", "after-K"])
+    def test_a_real_plan_outside_the_window_exits_3_before_any_read(
+        self, tmp_path: Path, state: Any
+    ) -> None:
+        out = tmp_path / "out"
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            args = _real_plan_args(tmp_path, out, mp)
+            mp.setattr(drv, "read_lock_state", lambda *_a, **_k: state)
+            mp.setattr(drv, "load_event_registry", _reached)
+            mp.setattr(drv, "_selected_c", _reached)
+            assert _code(args) == ORDER_REFUSED
+        assert not (out / drv.PLAN_FILE).exists()
+
+    def test_after_r_a_real_plan_runs_and_records_its_state(self, real_out: Path) -> None:
+        """The positive control: the same plan at AFTER_R (``real_out``) is written, and records
+        the state it was admitted under."""
+        plan = _plan(real_out)
+        assert plan["kind"] == drv.REAL and plan["lock_state"] == AFTER_R.as_record()
+
+    @pytest.mark.parametrize("state", [DRAFT, AFTER_K], ids=["draft", "after-K"])
+    @pytest.mark.parametrize("kind", ["--pilot", "--synthetic-stand-in"])
+    def test_the_pilot_and_a_stand_in_never_read_the_lock_state(
+        self, tmp_path: Path, state: Any, kind: str
+    ) -> None:
+        out = tmp_path / "out"
+        registry, egghosts = _inputs(tmp_path)
+        read: list[Any] = []
+
+        def spy(*_a: Any, **_k: Any) -> Any:
+            read.append(state)
+            return state
+
+        extra = [kind]
+        if kind == "--synthetic-stand-in":
+            extra += ["--c-phi", "0.5", "--exploratory-reason", "a test of the order's exemption"]
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            mp.setattr(drv, "read_lock_state", spy)
+            assert _code([*_plan_args(out, registry, egghosts), *extra]) == 0
+        assert read == [] and _plan(out)["lock_state"] is None
+
+    @pytest.mark.parametrize("state", [DRAFT, AFTER_K], ids=["draft", "after-K"])
+    def test_a_real_compose_outside_the_window_exits_3_before_any_read(
+        self, real_out: Path, tmp_path: Path, state: Any
+    ) -> None:
+        out = tmp_path / "out"
+        shutil.copytree(real_out, out)
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            mp.setattr(drv, "read_lock_state", lambda *_a, **_k: state)
+            mp.setattr(drv, "sizing_of", _reached)
+            assert _code(["compose", "--out", str(out)]) == ORDER_REFUSED
+        assert not (out / drv.RESULT_FILE).exists()
+
+
+class TestARealRunOutOfReach:
+    """Q6's outcome through ``main``: a real run whose plant is out of reach in the bracket composes
+    a verdict that reads and selects no E; K's writer refuses it as undecided, and picks none."""
+
+    def test_its_verdict_reads_and_selects_no_e(self, real_out: Path, tmp_path: Path) -> None:
+        out = tmp_path / "out"
+        shutil.copytree(real_out, out)
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            for key, value in (
+                ("first", er.SMALL_FIRST.isoformat()),
+                ("last", er.SMALL_LAST.isoformat()),
+                ("registry_sha256", _plan(out)["registry_sha256"]),
+            ):
+                mp.setitem(ec.REGISTERED_ECHO, key, value)
+            mp.setattr(drv, "read_lock_state", lambda *_a, **_k: AFTER_R)
+            assert _code(["compose", "--out", str(out)]) == 0
+            envelope = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))
+            result = envelope["result"]
+            assert result["sizing"]["reachable"] is False
+            assert len(result["sizing"]["path"]) == 1 and result["sizing"]["path"][0][0] == 4.0
+            assert result["checks"] == [] and result["selection"] is None
+            assert result["lock_state"] == AFTER_R.as_record()
+            assert ec.verdict_failures(envelope, c_phi=0.5) == []
+            with pytest.raises(ec.EpochCountUndecidedError):
+                ec.selected_epoch_count(envelope, c_phi=0.5)
+
+    def test_a_real_plan_outside_the_bracket_is_refused(self, tmp_path: Path) -> None:
+        """The bracket the owner decided (Q6): a real plan asking another is refused at plan time,
+        as K's writer would refuse its verdict."""
+        out = tmp_path / "out"
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            args = _real_plan_args(tmp_path, out, mp)
+            assert _code([*args, "--a-max", "8"]) == REFUSED
+            assert _code([*args, "--sizing-steps", "4"]) == REFUSED
+        assert not (out / drv.PLAN_FILE).exists()

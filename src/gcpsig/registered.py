@@ -102,9 +102,12 @@ producer; reader.
 
 - ``era_check.epoch_count`` — §9.5 (amendment 2026-12-05, second entry). E, the number of roster
   epochs the main set's header rosters are cut into before the merge rule. An int in 1 .. 10.
-  **Not built: s1-era-epoch-count-calibration** (§9.5's synthetic calibration), so the writer
-  refuses and K cannot be written without it. ``scripts/study1_era_check.py``'s ``cut`` step,
-  through :func:`gcpsig.controls.era_freeze.cut_main_set`.
+  §9.5's verdict (``scripts/study1_e_calibration.py``'s ``compose``), ``result.selection.selected``
+  of a real run tied to R, read through
+  :func:`gcpsig.controls.runners.e_calibration.selected_epoch_count`; one that selects no E (its
+  plant out of reach in the bracket) is refused as undecided, never filled (2026-12-07; until then
+  the producer was not built, ``s1-era-epoch-count-calibration``). ``scripts/study1_era_check.py``'s
+  ``cut`` step, through :func:`gcpsig.controls.era_freeze.cut_main_set`.
 
 **The calibration's geometry, and R**
 
@@ -621,7 +624,7 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         "§9.5",
         "It is written to configs/registered.yaml at K",
         f"int in {ERA_EPOCH_COUNTS[0]} .. {ERA_EPOCH_COUNTS[-1]}",
-        "not built: s1-era-epoch-count-calibration",
+        "§9.5 (E calibration) result.selection.selected, a real run's tied to R",
         "scripts/study1_era_check.py's cut step (gcpsig.controls.era_freeze.cut_main_set)",
         ("Era-check epoch count",),
     ),

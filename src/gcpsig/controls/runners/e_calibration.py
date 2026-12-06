@@ -38,6 +38,13 @@ New here are only the synthetic archive and the calibration's own arithmetic:
 - :func:`sizing_p`, the headline's pooled Test A that sizes the plant, on a named engine: the
   era check's sum engine in the real run (the owner's decision of 2026-12-06, Q12), production's
   in the pilot, which was built and submitted before that decision.
+- The verdict (2026-12-07): the composed calibration is a lock-in verdict,
+  :class:`ECalibrationResult` under :data:`E_CALIBRATION_ID`, written by the driver's ``compose``
+  with its import manifest. :func:`verdict_failures` re-derives what it records (the rates and the
+  selection from its checks, the bisection's state from its path) and reads its echo against
+  :data:`REGISTERED_ECHO` and its lock states against the Lock-in clause's order;
+  :func:`selected_epoch_count` is what K's writer and the lock-in gate read, and raises
+  :class:`EpochCountUndecidedError` where §9.5 reached no E rather than pick one.
 
 References
 ----------
@@ -46,6 +53,7 @@ References
 - ``docs/preregistration_design_notes.md`` 2026-12-06 (fourth entry), item 7: the decided forks;
   (ninth entry), item 1: the sizing's engine (Q12).
 - ``docs/optimization_ledger.md`` row 26: the sum engine, measured against production.
+- ``docs/drafts/s9_5_design_note.md`` §6 (the bracket, Q6) and §14 (K's wiring, the order).
 - Salmon, Moraes, Dror & Shaw (2011), "Parallel random numbers: as easy as 1, 2, 3" (SC11): the
   Philox counter-based generator.
 - Clopper & Pearson (1934), Biometrika 26:404–413: the interval on each rate.
@@ -53,6 +61,7 @@ References
 
 from __future__ import annotations
 
+import json
 import math
 import resource
 import time
@@ -71,8 +80,14 @@ from gcpsig.acquisition._gcp_format import (
     TRIAL_THEORETICAL_MEAN,
     UNSYNCHRONISED_EGGS,
 )
+from gcpsig.acquisition.phase1_run import (
+    REGISTRY_SNAPSHOT_SHA256,
+    Contact,
+    LockState,
+    contact_failures,
+)
 from gcpsig.alternatives.egghosts import Period
-from gcpsig.config import MAIN_SET
+from gcpsig.config import MAIN_SET, RNG_SEED
 from gcpsig.controls import era_freeze as ef
 from gcpsig.controls.runners import era_check as era
 from gcpsig.controls.runners.level_locus_followup import clopper_pearson
@@ -81,7 +96,11 @@ from gcpsig.eventset.epochs import ERA_EPOCH_COUNTS, RosterEpochs
 from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.eventset.plan import PlannedWindow
-from gcpsig.mmd.permutation import linear_sum_permutation_test, require_prereg_permutations
+from gcpsig.mmd.permutation import (
+    B_PREREG,
+    linear_sum_permutation_test,
+    require_prereg_permutations,
+)
 from gcpsig.paths.features import N_CHANNELS, phi_weight
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.paths.window import Window
@@ -97,6 +116,16 @@ E_GRID: Final[tuple[int, ...]] = tuple(ERA_EPOCH_COUNTS)
 TARGET_TYPE_I: Final[Fraction] = Fraction(1, 10)
 #: The two archives, clean first.
 ARCHIVES: Final[tuple[str, str]] = ("clean", "planted")
+#: A run's kinds: §9.5's calibration after R, the pre-R pilot (a dated measurement at its own seed)
+#: and a synthetic stand-in (a dry run of the real one). Only a real run's verdict registers E.
+REAL_KIND: Final[str] = "real"
+PILOT_KIND: Final[str] = "pilot"
+STAND_IN_KIND: Final[str] = "synthetic_stand_in"
+#: The sizing's bracket: ``a_max`` = 4 read first, 8 reads in all (the owner's decision of
+#: 2026-12-06, the note's Q6). A target out of reach in it is reported and goes back to the owner;
+#: the run does not widen it.
+A_MAX: Final[float] = 4.0
+SIZING_STEPS: Final[int] = 8
 
 #: §9.5's streams, each under the run's seed: placements, check trials, the sizing match, the
 #: sizing trials and the sizing Test A permutations. The era check's own placement and permutation
@@ -779,3 +808,288 @@ def record_failures(
         ):
             failures.append(f"no {piece} timing")
     return failures
+
+
+# ------------------------------------------------------------------------------------- the verdict
+
+
+#: The construction a real run's verdict echoes (``config_echo``), each value §9.5's, Appendix A's
+#: or the owner's decision recorded in the design note: the run's seed, §4.3's main set, the pinned
+#: registry snapshot, §7.8-D2's 200 placements a group, B = 10,000, §9.5's grid, the bracket (Q6),
+#: a plant that is sized and not given, the sum engine for the sizing (Q12) and no exploratory
+#: reason. G and R (``sets``, ``redraws``; the note's open Q1 and Q7) are the owner's and are not
+#: held to a value here; the checks must number them.
+REGISTERED_ECHO: Final[dict[str, Any]] = {
+    "kind": REAL_KIND,
+    "seed": int(RNG_SEED),
+    "first": MAIN_SET[0].isoformat(),
+    "last": MAIN_SET[1].isoformat(),
+    "registry_sha256": REGISTRY_SNAPSHOT_SHA256,
+    "replicates": int(ef.PLACEMENTS_PER_EPOCH),
+    "n_permutations": int(B_PREREG),
+    "epochs": list(E_GRID),
+    "a_max": A_MAX,
+    "sizing_steps": SIZING_STEPS,
+    "magnitude": None,
+    "sizing_engine": SIZING_ENGINE_SUM,
+    "exploratory_reason": None,
+}
+
+
+class EpochCountUndecidedError(ValueError):
+    """§9.5 reached no E, so there is none to register: the reader refuses rather than pick one.
+
+    The one way it does (2026-12-07) is the bracket's outcome the owner decided goes back to them
+    (the design note's Q6): the plant's Type-I stays below 0.10 at ``a_max``, so no planted archive
+    exists to read P(adopt) on, no check runs, and §9.5's selection is undefined. A verdict whose
+    sizing is unfinished, or whose read is short of the grid, is not one ``compose`` writes and is
+    refused as not reading (:func:`verdict_failures`), not as undecided.
+    """
+
+
+@dataclass(frozen=True)
+class ECalibrationResult:
+    """A composed §9.5 calibration, as its verdict records it (``scripts/study1_e_calibration.py``).
+
+    The envelope's ``git_commit`` is the commit ``compose`` ran at, which every record and the plan
+    must name; its import manifest ties the verdict to R (the lock-in gate's rule).
+    """
+
+    #: :data:`REAL_KIND`, :data:`PILOT_KIND` or :data:`STAND_IN_KIND`.
+    kind: str
+    #: The plan's construction: its kind, seed, span, inputs' hashes, counts, bracket, c, engine,
+    #: reason, the commit it was written at (``plan_commit``), its bytes' sha256 and the lock
+    #: state it was admitted under (``lock_state``; ``None`` for a pilot or a stand-in).
+    config_echo: Mapping[str, Any]
+    #: The lock state ``compose`` was admitted under; ``None`` for a pilot or a stand-in.
+    lock_state: Mapping[str, Any] | None
+    seed: int
+    c_phi: float
+    #: The planted archive's magnitude: the sized one, or the pilot's or a stand-in's given one.
+    magnitude: float | None
+    #: The bisection: ``engine``, ``path`` (``[a, rejections, replicates]`` a read), ``sized``,
+    #: ``reachable`` and ``open``.
+    sizing: Mapping[str, Any]
+    #: Each E's P(adopt) on each archive, with its Clopper-Pearson interval (:func:`rate`).
+    rates: Mapping[str, Any]
+    #: ``selected``, ``tied`` and ``differences``; ``None`` for the pilot, a partial grid or a
+    #: plant out of reach.
+    selection: Mapping[str, Any] | None
+    #: One entry a check: ``E``, ``set``, ``redraw``, ``merged_epochs`` and ``adopt`` by archive.
+    checks: Sequence[Mapping[str, Any]]
+    #: Each (E, set)'s merged epoch count, keyed ``E05/g00``.
+    merged_epoch_counts: Mapping[str, int]
+    #: Each piece's price (wall seconds, peak memory).
+    cost: Mapping[str, Any]
+    features_s_per_window: Mapping[str, float]
+
+
+def adoption_counts(
+    checks: Iterable[Mapping[str, Any]],
+) -> dict[int, dict[str, list[bool]]]:
+    """Return each E's adoptions by archive, in the checks' order."""
+    adoptions: dict[int, dict[str, list[bool]]] = {}
+    for check in checks:
+        for archive in ARCHIVES:
+            adoptions.setdefault(int(check["E"]), {}).setdefault(archive, []).append(
+                bool(check["adopt"][archive])
+            )
+    return adoptions
+
+
+def rates_and_selection(
+    checks: Sequence[Mapping[str, Any]], *, kind: str
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Return each E's rates and §9.5's selection from the checks, as ``compose`` records them.
+
+    The selection is :func:`select_epoch_count`'s over every E of the grid, and ``None`` for the
+    pilot or a read that does not cover the grid.
+    """
+    adoptions = adoption_counts(checks)
+    rates = {
+        str(n): {a: rate(sum(v), len(v)) for a, v in by.items()} for n, by in adoptions.items()
+    }
+    if kind == PILOT_KIND or sorted(adoptions) != list(E_GRID):
+        return rates, None
+    chosen = select_epoch_count(
+        {n: {a: (sum(v), len(v)) for a, v in by.items()} for n, by in adoptions.items()}
+    )
+    return rates, {
+        "selected": chosen.selected,
+        "tied": list(chosen.tied),
+        "differences": {str(k): str(v) for k, v in chosen.differences.items()},
+    }
+
+
+def sizing_record_of(state: SizingState, engine: str) -> dict[str, Any]:
+    """Return the bisection's state as the verdict records it."""
+    return {
+        "engine": engine,
+        "path": [[a, k, n] for a, k, n in state.path],
+        "sized": state.sized,
+        "reachable": state.reachable,
+        "open": state.next_magnitude is not None,
+    }
+
+
+def order_failures(state: LockState) -> list[str]:
+    """Return why §9.5's real run may not run in ``state``; empty inside the Lock-in clause's window.
+
+    After R: the pre-registration records R, the step's commit contains it, and ``src/`` and the
+    driver are R's (:func:`gcpsig.acquisition.phase1_run.contact_failures`; §9.5 reads no archive
+    file, so R's conditions are the tuning set's, which are R's alone). Before K: no commit has
+    added ``configs/registered.yaml``, since K writes the E this run selects (the order §9.1, then
+    §9.5's sizing and read, then K: the note's Q3).
+    """
+    failures = contact_failures(state, Contact.TUNING)
+    if state.calibration_commit is not None:
+        failures.append(
+            f"the calibration commit K {state.calibration_commit[:12]} has added "
+            "configs/registered.yaml: §9.5 selects the E that K writes, so it runs before K"
+        )
+    return failures
+
+
+def _json(value: Any) -> Any:
+    return json.loads(json.dumps(value))
+
+
+def echo_deviations(echo: Mapping[str, Any]) -> list[str]:
+    """Return each key of :data:`REGISTERED_ECHO` an echo does not hold at its registered value."""
+    return [
+        f"{key}: expected {want!r}, got {echo.get(key, '<missing>')!r}"
+        for key, want in REGISTERED_ECHO.items()
+        if _json(echo.get(key)) != _json(want)
+    ]
+
+
+def _lock_state_failures(where: str, record: Any) -> list[str]:
+    if not isinstance(record, Mapping):
+        return [f"{where} records no lock state"]
+    try:
+        state = LockState(**record)
+    except TypeError:
+        return [f"{where}'s lock state is not one"]
+    return [f"{where} ran outside the Lock-in clause's window: {f}" for f in order_failures(state)]
+
+
+def _check_failures(
+    checks: Sequence[Mapping[str, Any]], echo: Mapping[str, Any], merged: Mapping[str, Any]
+) -> list[str]:
+    """Return why the checks are not one a (E, set, redraw) of the grid; empty if they are."""
+    try:
+        sets, redraws = int(echo["sets"]), int(echo["redraws"])
+        seen = sorted((int(c["E"]), int(c["set"]), int(c["redraw"])) for c in checks)
+    except (KeyError, TypeError, ValueError):
+        return ["its checks or its counts cannot be read"]
+    want = [(n, g, d) for n in E_GRID for g in range(sets) for d in range(redraws)]
+    if seen != want:
+        return [f"its checks are not one a (E, set, redraw) over E {E_GRID}, G = {sets}, {redraws}"]
+    failures: list[str] = []
+    for c in checks:
+        where = f"check E = {c['E']}, set {c['set']}, redraw {c['redraw']}"
+        adopt = c.get("adopt")
+        if not isinstance(adopt, Mapping) or any(type(adopt.get(a)) is not bool for a in ARCHIVES):
+            failures.append(f"{where} records no adoption")
+        count = merged.get(f"E{int(c['E']):02d}/g{int(c['set']):02d}")
+        if type(c.get("merged_epochs")) is not int or c["merged_epochs"] < 1:
+            failures.append(f"{where} records no epoch count")
+        elif count != c["merged_epochs"]:
+            failures.append(f"{where}: its merge is not its set's")
+    return failures
+
+
+def verdict_failures(envelope: Mapping[str, Any], *, c_phi: float | None) -> list[str]:
+    """Return every way ``envelope`` is not a real §9.5 verdict ``compose`` wrote; empty if none.
+
+    Its control id is :data:`E_CALIBRATION_ID` and its kind a real run's, not the pilot's or a
+    stand-in's. Its echo is :data:`REGISTERED_ECHO`'s, its c the one it ran at, and the event-set
+    verdict's selected c where ``c_phi`` is given. The plan and ``compose`` were each admitted
+    inside the Lock-in clause's window (:func:`order_failures`) and the plan was written at the
+    verdict's commit. The bisection's state is :func:`sizing_state`'s on its own path and finished,
+    and the plant the sized magnitude. With the target reached, the checks are one a (E, set,
+    redraw) of the grid and the rates and the selection are what they give
+    (:func:`rates_and_selection`); out of reach, no check is recorded and nothing is selected, the
+    one verdict that reads and selects no E. That R's code ran is the import tie's
+    (:func:`gcpsig.controls.runners._verdict.import_tie_failures`), read by its readers with R.
+    """
+    if envelope.get("control_id") != E_CALIBRATION_ID:
+        return [f"its control id is {envelope.get('control_id')!r}, not {E_CALIBRATION_ID!r}"]
+    result = envelope.get("result")
+    if not isinstance(result, Mapping):
+        return ["it has no result"]
+    if result.get("kind") != REAL_KIND:
+        return [
+            f"it is a {result.get('kind')!r} run's, not a real one's: only §9.5's real run sets E"
+        ]
+    echo, sizing = result.get("config_echo"), result.get("sizing")
+    checks, merged = result.get("checks"), result.get("merged_epoch_counts")
+    if not (
+        isinstance(echo, Mapping)
+        and isinstance(sizing, Mapping)
+        and isinstance(checks, list)
+        and isinstance(merged, Mapping)
+    ):
+        return ["its result lacks the echo, the sizing, the checks or the merge counts"]
+    failures = [f"its echo is off the registered construction, {d}" for d in echo_deviations(echo)]
+    if echo.get("c_phi") != result.get("c_phi") or result.get("seed") != echo.get("seed"):
+        failures.append("its c or its seed is not its plan's")
+    if c_phi is not None and result.get("c_phi") != c_phi:
+        failures.append(f"it ran at c = {result.get('c_phi')}, not the selected c = {c_phi}")
+    if echo.get("plan_commit") != envelope.get("git_commit"):
+        failures.append("its plan was written at another commit than the verdict's")
+    failures += _lock_state_failures("its plan", echo.get("lock_state"))
+    failures += _lock_state_failures("its compose", result.get("lock_state"))
+    if sizing.get("engine") != echo.get("sizing_engine"):
+        failures.append("its sizing was scored on another engine than its plan's")
+    if failures:
+        return failures
+    try:
+        path = {float(a): (int(k), int(n)) for a, k, n in sizing["path"]}
+        state = sizing_state(path, a_max=float(echo["a_max"]), steps=int(echo["sizing_steps"]))
+    except (KeyError, TypeError, ValueError) as unreadable:
+        return [f"its sizing cannot be read ({unreadable})"]
+    if _json(sizing_record_of(state, str(sizing["engine"]))) != _json(sizing):
+        return ["its sizing is not what its own path gives under the bisection"]
+    if state.reachable is None:
+        return ["its sizing is not finished, so no plant was sized for its checks"]
+    if result.get("magnitude") != state.sized:
+        failures.append(f"its plant {result.get('magnitude')} is not the sized {state.sized}")
+    if state.reachable is False:
+        if checks or result.get("rates") or result.get("selection") is not None:
+            failures.append("its plant is out of reach in the bracket, and it records a read")
+        return failures
+    failures += _check_failures(checks, echo, merged)
+    if failures:
+        return failures
+    rates, selection = rates_and_selection(checks, kind=REAL_KIND)
+    if _json(rates) != _json(result.get("rates")):
+        failures.append("its rates are not what its checks give")
+    if _json(selection) != _json(result.get("selection")):
+        failures.append("its selection is not what its checks give (§9.5: the maximum, a tie low)")
+    return failures
+
+
+def selected_epoch_count(envelope: Mapping[str, Any], *, c_phi: float | None) -> int:
+    """Return the E a real §9.5 verdict selects, as K registers it.
+
+    Raises
+    ------
+    ValueError
+        Listing :func:`verdict_failures`, if the verdict is not a real run's that reads.
+    EpochCountUndecidedError
+        If it reads and selects no E: the plant out of reach in the bracket (the design note's
+        Q6). No E is picked in its place.
+    """
+    failures = verdict_failures(envelope, c_phi=c_phi)
+    if failures:
+        raise ValueError("; ".join(failures))
+    result = envelope["result"]
+    sizing = result["sizing"]
+    if sizing["reachable"] is False:
+        raise EpochCountUndecidedError(
+            f"the plant's Type-I stays below {TARGET_TYPE_I} at a_max = {sizing['path'][0][0]}: the "
+            "target is out of reach in the bracket, so no planted archive is read and §9.5 selects "
+            "no E; the outcome goes back to the owner (the design note's Q6)"
+        )
+    return int(result["selection"]["selected"])

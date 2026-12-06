@@ -35,7 +35,7 @@ from gcpsig.controls.runners.lock_record import load_lock_record
 from gcpsig.controls.runners.registered_writer import compose_registered
 from gcpsig.registered import PROVISIONAL_MINIMUMS as PROVISIONAL
 from gcpsig.registered import Battery, BatteryMinimums, load_registered
-from tests.controls.runners import battery_records, mask_family_records
+from tests.controls.runners import battery_records, e_calibration_records, mask_family_records
 from tests.controls.runners import test_aggregator as _aggregator_suite
 from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
 from tests.controls.runners.test_aggregator import stand_in_unbuilt_producers
@@ -356,6 +356,62 @@ class TestTheWholeStep:
             ["--verdicts", str(verdict_dir), "--repo", str(_ROOT), "--out-dir", str(out)]
         )
         assert code == 2 and list(out.iterdir()) == []
+
+
+class TestTheEpochCountThroughTheStep:
+    """§9.5's E through ``main`` with no stand-in (2026-12-07): the real producer reads the planted
+    real verdict, tied to HEAD as R like every other verdict of the directory. Oracle: the E its
+    checks select under §9.5's rule, worked out by hand (``e_calibration_records``: 3). Each refusal
+    changes E's verdict alone, the passing step its control."""
+
+    def _rewrite_e(self, verdict_dir: Path, change: Any) -> None:
+        path = verdict_dir / e_calibration_records.FILE
+        doc = json.loads(path.read_text())
+        change(doc)
+        path.write_text(json.dumps(doc))
+
+    def test_k_registers_the_e_the_real_run_selects(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 0, capsys.readouterr().out
+        registered = load_registered(out / "registered.yaml")
+        assert registered.era_check.epoch_count == e_calibration_records.SELECTED == 3
+
+    def test_a_pilot_s_verdict_refuses_and_writes_nothing(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self._rewrite_e(verdict_dir, lambda d: d["result"].update(kind="pilot"))
+        code, out = _run(verdict_dir, tmp_path, tied)
+        printed = capsys.readouterr().out
+        assert code == 1 and list(out.iterdir()) == []
+        assert "era_check.epoch_count: failing" in printed
+
+    def test_a_verdict_off_r_refuses_and_writes_nothing(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self._rewrite_e(
+            verdict_dir,
+            lambda d: d["import_manifest"]["files"].update(
+                {"src/gcpsig/supervised/test_b.py": "0" * 40}
+            ),
+        )
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 1 and list(out.iterdir()) == []
+        assert "era_check.epoch_count: failing" in capsys.readouterr().out
+
+    def test_an_out_of_reach_plant_refuses_as_undecided(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Q6's outcome goes back to the owner: the step names it undecided and writes no E."""
+        manifest = json.loads((verdict_dir / e_calibration_records.FILE).read_text())
+        doc = e_calibration_records.envelope(reachable=False)
+        doc["import_manifest"] = manifest["import_manifest"]
+        e_calibration_records.write(verdict_dir, doc)
+        code, out = _run(verdict_dir, tmp_path, tied)
+        printed = capsys.readouterr().out
+        assert code == 1 and list(out.iterdir()) == []
+        assert "era_check.epoch_count: undecided" in printed
 
 
 class TestTheGateReadsWhatIsStaged:

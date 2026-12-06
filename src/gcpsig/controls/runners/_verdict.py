@@ -601,6 +601,66 @@ def import_manifest(code_root: Path = _CODE_ROOT) -> dict[str, Any]:
     return {"files": dict(sorted(files.items())), "driver": driver, "clean": dirty is False}
 
 
+def blobs_at(commit: str, code_root: Path = _CODE_ROOT) -> dict[str, str] | None:
+    """Return ``{path: blob}`` for every file at ``commit`` in the code's repository, or ``None``.
+
+    ``None`` when there is no repository, git cannot run, or ``commit`` is not one of its commits.
+    The lock-in gate's half of the import tie (:func:`import_tie_failures`); moved here from
+    :mod:`gcpsig.controls.runners.aggregator` on 2026-12-07 so that K's writer ties §9.5's verdict
+    to R by the gate's own rule (``registered_writer``, ``era_check.epoch_count``).
+    """
+    top = code_repository(code_root)
+    if top is None:
+        return None
+    try:
+        completed = subprocess.run(
+            ["git", "ls-tree", "-r", commit],
+            cwd=top,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    blobs: dict[str, str] = {}
+    for line in completed.stdout.splitlines():
+        meta, _, path = line.partition("\t")
+        parts = meta.split()
+        if len(parts) == 3 and parts[1] == "blob":
+            blobs[path] = parts[2]
+    return blobs
+
+
+def import_tie_failures(
+    control_id: str, envelope: Mapping[str, Any], blobs: Mapping[str, str]
+) -> list[str]:
+    """Return why ``envelope`` is not tied to the registration commit R; empty when it is.
+
+    The Lock-in clause (amendment 2026-11-13, third entry): every ``gcpsig`` module the verdict's
+    writing process imported, and its driver, at R's blob (``blobs``, :func:`blobs_at` at R), from
+    a clean tree (:func:`import_manifest`). At most one failure, the first that applies. The lock-in
+    gate reads every verdict by it (``aggregator._audit_import_tie``), and K's writer §9.5's.
+    """
+    manifest = envelope.get("import_manifest")
+    if not isinstance(manifest, Mapping):
+        manifest = {}
+    files = manifest.get("files")
+    if not isinstance(files, Mapping) or not files:
+        return [f"import tie: verdict {control_id!r} records no import manifest"]
+    if manifest.get("clean") is not True:
+        return [f"import tie: verdict {control_id!r} was written from a tree that was not clean"]
+    moved = sorted(path for path, blob in files.items() if blobs.get(path) != blob)
+    if moved:
+        return [
+            f"import tie: verdict {control_id!r} ran code other than R's: {moved[:5]}"
+            + (f" and {len(moved) - 5} more" if len(moved) > 5 else "")
+        ]
+    return []
+
+
 # --------------------------------------------------------------------- driver provenance
 # The drivers' start and end checks and the provenance a cluster record carries, built on the
 # resolvers above. Moved from gcpsig.controls.phase4_control_run on 2026-11-28 (which re-exports

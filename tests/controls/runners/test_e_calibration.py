@@ -511,3 +511,66 @@ class TestRecords:
     )
     def test_a_record_short_of_its_provenance_is_refused(self, doc: dict[str, Any]) -> None:
         assert ec.record_failures(doc, seed=5, commit="a" * 40, pieces=("matching",))
+
+
+# ------------------------------------------------------------------------------------- the verdict
+
+
+class TestTheVerdict:
+    """The verdict K reads E from (2026-12-07). Oracles: the planted real verdict's hand-worked
+    selection and bisection (``tests.controls.runners.e_calibration_records``: E = 3 of a tie at 3
+    and 7, sized at 2.34375), the Lock-in clause's window on the shared lock states, and Q6's
+    out-of-reach outcome. The guards are exercised through their callers in
+    ``test_registered_writer.py``, ``test_aggregator.py``, ``test_lock_k_driver.py`` and
+    ``test_e_calibration_driver.py``; this class names what each reads."""
+
+    def test_the_planted_real_verdict_selects_three(self) -> None:
+        from tests.controls.runners import e_calibration_records as records
+
+        envelope = records.envelope()
+        assert ec.verdict_failures(envelope, c_phi=records.C_PHI) == []
+        assert ec.selected_epoch_count(envelope, c_phi=records.C_PHI) == 3
+
+    def test_the_sizing_stops_at_exactly_the_target(self) -> None:
+        """The last read, 40 of 400, is exactly 0.10, which reaches the target (≥)."""
+        from tests.controls.runners import e_calibration_records as records
+
+        path = {float(a): (int(k), int(n)) for a, k, n in records.PATH}
+        state = ec.sizing_state(path, a_max=ec.A_MAX, steps=ec.SIZING_STEPS)
+        assert (state.sized, state.reachable, state.next_magnitude) == (2.34375, True, None)
+
+    def test_out_of_reach_it_reads_and_selects_no_e(self) -> None:
+        from tests.controls.runners import e_calibration_records as records
+
+        envelope = records.envelope(reachable=False)
+        assert ec.verdict_failures(envelope, c_phi=records.C_PHI) == []
+        with pytest.raises(ec.EpochCountUndecidedError):
+            ec.selected_epoch_count(envelope, c_phi=records.C_PHI)
+
+    def test_a_verdict_that_does_not_read_is_a_value_error_not_undecided(self) -> None:
+        from tests.controls.runners import e_calibration_records as records
+
+        envelope = records.envelope(reachable=False)
+        envelope["result"]["kind"] = ec.PILOT_KIND
+        with pytest.raises(ValueError) as refused:
+            ec.selected_epoch_count(envelope, c_phi=records.C_PHI)
+        assert not isinstance(refused.value, ec.EpochCountUndecidedError)
+
+    def test_an_unfinished_sizing_does_not_read(self) -> None:
+        """Two reads of eight: ``compose`` writes no verdict before the sizing ends, so one that
+        records an unfinished sizing is refused, not read as undecided."""
+        from tests.controls.runners import e_calibration_records as records
+
+        envelope = records.envelope()
+        result = envelope["result"]
+        result["sizing"].update(path=records.PATH[:2], sized=None, reachable=None, open=True)
+        result["magnitude"] = None
+        assert ec.verdict_failures(envelope, c_phi=records.C_PHI) != []
+
+    @pytest.mark.parametrize(
+        ("state", "admitted"), [("DRAFT", False), ("AFTER_R", True), ("AFTER_K", False)]
+    )
+    def test_the_order_is_after_r_and_before_k(self, state: str, admitted: bool) -> None:
+        from tests.acquisition import phase1_days
+
+        assert (ec.order_failures(getattr(phase1_days, state)) == []) is admitted
