@@ -13,8 +13,10 @@
 #   gcpsig.eventset.index as it stood at 03f9905e, read from git here, not retyped.
 # SEED: 2026120620 (MEASUREMENT_SEED in the script), fixed before any replicate.
 # COST: from the laptop's fixture-scale prototype, about 0.3-0.6 ms a candidate before and 0.06-0.26
-#   after, about 25,000 candidates a window, 92 window-matches each way plus 8 with the cache
+#   after, about 25,000 candidates a window, 84 window-matches each way plus 8 with the cache
 #   prototype, and an index build of about 6 minutes: about 30-45 minutes on one core.
+# MEASURED 2026-12-06 (job 1703658, IN-001, commit 3648fb9e): 18 min 21 s wall, peak 3.59 GB
+#   resident (index 3.44 GB packed); all 84 windows equal. docs/phase3_diagnostics.md 2026-12-06.
 # MEMORY: the packed index is about 3.7 GB (5,844 days, about 58 eggs a day, 10,800 bytes an egg);
 #   the quick smoke peaked at 0.22 GB over 0.036 GB packed. About 4.5 GB expected; 8 GB asked.
 # WALLTIME: 2 h, about 3-4 times the estimate. Not a flat 24 h (2026-11-30: a job killed at its

@@ -1674,6 +1674,8 @@ Generator (v) at 9ρ_w is all but invisible to every procedure. Test A is clean 
 **Options, not taken here** (the owner's):
 1. Run as built with a walltime of about 168 h.
 2. A per-day unpack cache in the matcher, byte-identical by construction. A window's candidates fall on about 195 days, so the unpack runs once a day, not once a candidate. It saves about 100 core-hours, a dollar, which the ledger's pricing rule calls not worth any risk to exactness. It is worth it only for wall time.
+
+   *(2026-12-06: built in another form, a read of only the window's own packed bytes, which was as fast as the cache and holds no state; the cache was measured beside it and not taken. Measured at the main set's scale it is byte-identical and 6.4 times faster a candidate at T = 900, not about 15 times. This entry's 2.0–2.3 ms a candidate does not reproduce: the old read cost 0.33–0.57 ms a candidate on Vanda, and 0.39–0.62 ms when this entry's own probe was re-run on the same workstation. See 2026-12-06.)*
 3. Have `record` load the contrasts `prepare` saved rather than preparing again, which saves about 31 h of wall time. Test C's blocks are already checked against them by fingerprint.
 
 *(Decided 2026-11-28 by the owner: option 1, a walltime of about 168 h, with `record` unchanged. Option 3 proved larger than stated here: `prepare` saves only Test C's contrasts, so `record` reading its state would mean saving every contrast, the matched headline windows, §8's arms and the period rule's blocks, and proving the record byte-identical either way, to save about 31 h of one job's wall time. The job file's submit lines carry the walltime.)*
@@ -2723,3 +2725,78 @@ On Vanda this is about 1.4 times these figures, the factor `docs/phase5_diagnost
   - The driver holds each window whole, about 0.3 to 0.6 MB a window. Over every tile that is 42 to 84 GB, so the period half streams its tiles.
   - How an event's tiles against its shadows become one reading follows Phase 5's period reading. It is unbuilt.
 - **No synthetic check of the period half's behaviour under the null is priced.** The protocol owes none for an exploratory supplementary.
+
+## 2026-12-06 — §4.5's matcher reads only a window's own packed bytes: identical on 84 windows at the main set's scale, 6.4 times faster a candidate at T = 900, not the 15 times expected; 2026-11-14's 2 ms a candidate does not reproduce
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic indexes only; no archive file read. **This entry measures; it moves no registered value.** It records the speed-up of `gcpsig.eventset.index.DayCells.valid` (commit `3648fb9e`; `docs/optimization_ledger.md` row 24), which the owner approved on 2026-12-06 to re-price §9.5 (`docs/preregistration_design_notes.md` 2026-12-06, fourth entry, item 7).
+
+**Why.** §9.5's calibration of E was priced at about 104,000 core-hours at G = 4, almost all of it §4.5's matcher at 50 s a window. That price rests on this file's 2026-11-14 entry, 2.0–2.3 ms a candidate, and its option 2 was a per-day unpack cache.
+
+**The profile first.** Run on the workstation (i7-9750H, idle, seed 2026120601), on a 120-day synthetic index of 65 eggs at 97% reporting, for one match at T = 900 with 1,573 candidates. Under cProfile the match took 0.83 s:
+- the whole-day `np.unpackbits` in `DayCells.valid`: 0.50 s, about 0.32 ms a read;
+- the window's reductions: 0.10 s;
+- `ArchiveIndex.window`'s own loop: 0.06 s;
+- `complete_subpaths`: 0.05 s;
+- `Fraction` arithmetic: about 0.03 s.
+
+So the unpack was the hot spot, at about three quarters of a candidate's cost. The 2026-11-14 entry's "saves about 100 core-hours" of 107 implied about 93%.
+
+**What was built, and why not the cache.** Three forms, each byte-identical, were prototyped on that index (µs a candidate, best of three):
+
+| T | whole-day unpack | per-day cache (4 days, read-only) | the window's bytes only |
+|---|---|---|---|
+| 60 | 399 | 74 | 64 |
+| 900 | 447 | 119 | 111 |
+| 3,600 | 586 | 245 | 256 |
+
+The read of only the window's bytes is as fast as the cache. It holds no state that a caller could alias, needs no memory bound, and serves every caller of `ArchiveIndex.window`, not only the matcher. It is the form built. A fourth form, a `window()` working on packed bytes throughout (a popcount per egg and an OR-reduce across eggs), saved 0–4% more at T ≤ 900 and was not taken.
+
+**The run.** Vanda job 1703658, on node IN-001 (Intel Xeon Gold 6438N), one core, free queue, at commit `3648fb9e`. The seed is 2026120620, `MEASUREMENT_SEED` in `scripts/study1_matcher_unpack_bench.py`, fixed before any replicate.
+- **Before:** `gcpsig.eventset.index` as it stood at `03f9905e`, read from git by the job (`scripts/hpc/bench/study1_matcher_unpack_vanda.pbs`) and patched onto the classes.
+- **After:** the commit.
+- **The index:** every day of the main set, 2000-01-01 to 2015-12-31. Of its 5,844 days, 5,812 are held, with 25 to 65 eggs a day (median 62). Per-egg reporting runs from 95% to 100%, with egg gaps, network outages and missing days as the script states. It is 3.44 GB packed.
+- **The windows:** each starts at a uniformly drawn second of the main set, so some sit near midnight and most sit off the byte grid. Its own interval is occupied, as a registered window's is.
+
+**Identity.** Before and after were compared on 84 windows, field by field: every field of every `MatchedWindow`, the stream's state after the draw, and the occupancy left behind. All were equal. The windows:
+- 48 in §4.5's plain match, 12 at each T, at τ_s = 3 for T = 60 and 900 and τ_s = 15 for T = 300 and 3,600;
+- 8 with Phase 5's exact active-egg-set preference at T = 900, drawing 5 to 10 baselines;
+- 8 under §7.8-D2's era match, on a calendar of four equal epochs;
+- two contrasts of 10 windows at T = 900 and τ_s = 15, through `match_contrast` with the occupancy carried, one of them with the preference.
+
+That is 2,113,991 candidate reads. A spy on `np.unpackbits` confirmed the switch on one probe window at T = 900: before, each of its 24,777 reads unpacked 10,800 bytes a row; after, 113 or 114. The cache prototype matched on its own 8 windows too.
+
+**Cost.** Each window had 25,168 candidates. Times are single-threaded, with numpy's default dispatch, in µs a candidate:
+
+| T | windows | before | after | ratio | a window, median, before → after |
+|---|---|---|---|---|---|
+| 60 | 12 | 334.6 | 31.2 | 10.7 | 8.45 s → 0.70 s |
+| 300 | 12 | 352.0 | 42.0 | 8.4 | 8.88 s → 1.15 s |
+| 900 | 12 | 385.3 | 59.9 | 6.4 | 9.73 s → 1.38 s |
+| 3,600 | 12 | 569.7 | 161.9 | 3.5 | 14.25 s → 4.15 s |
+| all 84 | | 371.8 | 64.3 | 5.8 | |
+
+- The exact-set windows cost 63.1 µs a candidate after.
+- The era windows read fewer candidates, so their 16.6 µs is counted against all candidates.
+- The per-day cache took 13.37 s against 12.12 s on its 8 windows at T = 900, 10% slower.
+- Peak resident memory was 3.59 GB, of which the index is 3.44 GB: the read adds none.
+- The job took 18 min 21 s of wall time and 1,059 s of user time.
+
+**Against the 15 times expected.** The saving is 6.4 times at the headline T = 900, falling from 10.7 at T = 60 to 3.5 at T = 3,600. It is not about 15 times, because a candidate's read is not only its unpack. One after-match at T = 900 took 2.0 s under cProfile on Vanda:
+- `ArchiveIndex.window`'s own per-egg loop: 0.62 s, 1.4 million dict lookups, about 56 a read;
+- the two reductions over the window's cells, a sum per egg and an any per second: 0.70 s;
+- the unpack itself: now 0.26 s.
+
+The first two grow with T, which is why the ratio falls as T grows.
+
+**2026-11-14's price does not reproduce.** Before the change, a candidate cost 0.33–0.57 ms at the main set's scale on Vanda, not 2.0–2.3 ms. The 2026-11-14 entry's own probe was re-run on the same workstation, idle (load 0.05): seed 2026111401, its 7-day archive of 65 eggs written to parquet and indexed, the window at noon, the old read. It gave 0.39–0.62 ms a candidate over three repetitions, the first included. The recorded figure is four to five times that. Its cause cannot be recovered, because the record did not note the workstation's load. So §9.5's 104,000 core-hours was about five times too high before this change, and the change takes off about another factor of seven.
+
+**What it means.**
+- **§9.5's matching.** The design note counts 10 E × G placement sets × 2 draws × 468 pseudo-events × 200 placements, at T = 900. At 1.38 s a window for the plain draw and 1.59 s for the exact-set draw (63.1 µs × 25,168), that is about 2,900–3,100 core-hours at G = 4 and 720–770 at G = 1. The note had 104,000 and 26,000. The old code, at 9.73 s a window as measured here, would have cost about 20,000 and 5,100.
+- **What the change does not touch.** §9.5's trial side: 8,000 checks of features and Test A permutations, which the design note leaves unmeasured ("about 4,600 core-h plus Test A's permutations"). Also the sizing's Test A replicates and the synthetic index's build. Matching is no longer the larger part of §9.5.
+- **Phase 3's run.** 2026-11-14 priced its 17 contrasts once at about 107 core-hours. At the after-costs measured here, they take about 3.3 core-hours of matching for 465 events; Test D's perturbed durations (450 s to 1,350 s) are interpolated between the measured T. A contrast of 465 events at T = 900 matches in about 11 minutes, against about 6.3 hours. The Phase-3 job's 168-hour walltime (decided 2026-11-28) was sized on the old price and is not changed here.
+
+**What this does not establish.**
+- **The index is neither §9.5's nor the archive's.** §9.5's has every egg report every second of its host period. A candidate's cost follows its egg count and T, which are matched here. It also follows how many candidates pass criterion 3 to reach criteria 5 and 6, which the real index decides.
+- **One node type was measured** (Xeon Gold 6438N). Atlas's nodes and the workstation at production scale were not.
+- **84 windows were compared, not a run.** The identity holds by construction, since each byte unpacks to its own eight bits, and the tests pin it on ranges and packings no window produces.
+- **One numpy behaviour bounds the construction.** `np.unpackbits` of an empty cut with `count > 0` returns unzeroed memory (numpy 2.4.6), so a read past the end of a short row keeps the whole-day path. No built index has such a row. The tests found this.

@@ -24,7 +24,8 @@ which cells are valid.
 :class:`gcpsig.eventset.matching.MatchedWindow`, the random stream's state after the draw, and the
 occupancy left behind, from the same seed and the same occupancy:
 
-- §4.5's plain match: 12 windows at each T of ``LOCKED_DURATIONS``, τ_s alternating 3 and 15;
+- §4.5's plain match: 12 windows at each T of ``LOCKED_DURATIONS``, τ_s alternating 3 and 15 with
+  the window, so 3 at T = 60 and 900 and 15 at T = 300 and 3,600;
 - Phase 5's exact active-egg-set preference: 8 windows at T = 900;
 - §7.8-D2's era match: 8 windows at T = 900, on a calendar of four equal epochs;
 - two contrasts of 10 windows at T = 900 and τ_s = 15 (``match_contrast``, the occupancy carried
