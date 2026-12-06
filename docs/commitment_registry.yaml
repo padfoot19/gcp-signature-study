@@ -9779,7 +9779,13 @@ commitments:
       them equal; the egg-host file, the locked coding and the two raters' sheets read null until
       frozen. Still absent: those four freezes themselves (the egg-host file waits on the owner's
       mapping review, the coding on the raters), and the device-family map and rubric, which §11
-      commits as configs rather than by hash.
+      commits as configs rather than by hash. 2026-12-06 (the census of unused code, branch
+      s1-wire-unused): the egg-host file has its builder, scripts/study1_egghosts_lock.py, where
+      gcpsig.alternatives.egghosts.write_locked had no caller outside the tests. It checks the
+      snapshot against the mapping's snapshot_sha256, writes the file once, reads it back as the
+      battery reads it (read_locked) and prints the manifest's egghosts line for the owner to
+      commit; tests/alternatives/test_egghosts_lock_driver.py drives it through main. Not run: the
+      mapping is still the owner's DRAFT, so this freeze, like the other three, stays absent.
 
   - id: s1-phase1-integrity-gate
     study: 1
