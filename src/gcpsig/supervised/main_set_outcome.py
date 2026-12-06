@@ -218,6 +218,8 @@ from gcpsig.supervised.ledger import (
     MultipleComparisonLedger,
     Phase5LedgerValues,
     assemble_ledger,
+    battery_run_owed,
+    day_of_week_failures,
 )
 from gcpsig.supervised.level_locus import (
     CORRELATION_LEVEL2_MIN,
@@ -294,10 +296,15 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: (``phase_demotions``). 8 since the same day (the owner's decision): each ledger entry carries
 #: ``reasons``, the reason the battery record states for a primary test its run left out, and
 #: §6.9.5's entry holds both schemes' statistics, each named by its scheme. (Two branches built 6
-#: and 7 apart on 2026-12-06; they were renumbered in merge order.)
+#: and 7 apart on 2026-12-06; they were renumbered in merge order.) 9 since the same day (the
+#: owner's decisions, docs/preregistration_design_notes.md 2026-12-06 fifth entry, items 1 and 2):
+#: §6.9.5's ledger entry holds the weekday/weekend contrast once and each scheme's per-stratum
+#: MMD², two and seven, named by scheme and stratum, in place of each scheme's contrast and two
+#: MMD² values; and the ledger's ``unread_sources`` lists the battery's archive run where the base
+#: outcome engages the battery and no battery record is given.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 8
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 9
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -2496,9 +2503,13 @@ def _day_of_week_result(scheme: str, raw: object) -> DayOfWeekResult:
     strata = raw["strata"]
     if not isinstance(strata, list):
         raise ValueError(f"§6.9.5's {scheme} strata are not a list: {strata!r}")
+    effects = tuple(StratumEffect(**s) for s in strata)
+    for effect in effects:
+        # Each stratum's MMD² is a §12.1 statistic (the owner's decision of 2026-12-06).
+        _figure(effect.mmd_squared, f"§6.9.5 {scheme} {effect.name} stratum")
     return DayOfWeekResult(
         scheme=scheme,
-        strata=tuple(StratumEffect(**s) for s in strata),
+        strata=effects,
         weekday_mmd_squared=_figure(raw["weekday_mmd_squared"], f"§6.9.5 {scheme} weekday"),
         weekend_mmd_squared=_figure(raw["weekend_mmd_squared"], f"§6.9.5 {scheme} weekend"),
         weekday_weekend_difference=_figure(
@@ -2628,8 +2639,11 @@ def battery_record_failures(doc: Mapping[str, Any], *, registered: RegisteredVal
     - its **form** is this version's (:data:`gcpsig.alternatives.battery_run.SCHEMA_VERSION`, its
       control id), and its entries parse: each of §6.9.1–§6.9.4 a verdict by level or the reason
       it has none, §6.9.9 a verdict, ``demoted`` with its reason; §6.9.5 and §6.9.6 each its
-      result (§6.9.5's under both schemes, each a finite statistic or none) or the reason the run
-      refused it, which §12.1's ledger reads;
+      result (§6.9.5's under both schemes, each a finite statistic or none, each stratum's MMD²
+      too) or the reason the run refused it, which §12.1's ledger reads; §6.9.5's as the ledger
+      reads it, each scheme with its own strata and one contrast
+      (:func:`gcpsig.supervised.ledger.day_of_week_failures`), so a record the ledger would refuse
+      is refused here as the battery's;
     - its **span** is the main set, and its **registry** the pinned snapshot, as Phase 3's;
     - it read **K's values**: its echo is K's c and §9.4's four battery keys
       (:func:`gcpsig.alternatives.battery_run.registered_echo`), compared exactly;
@@ -2666,6 +2680,8 @@ def battery_record_failures(doc: Mapping[str, Any], *, registered: RegisteredVal
         reading = _parse_battery(doc)
     except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
         return [*failures, f"the battery record cannot be read: {unreadable!r}"]
+    if reading.day_of_week is not None:
+        failures.extend(day_of_week_failures(reading.day_of_week))
     battery = registered.battery
     levels = br.entry_levels(fallback_adopted=battery.fallback_adopted)
     off_levels = sorted(
@@ -2879,7 +2895,9 @@ def battery_attribution_report(
     """
     base = reported.base
     given = battery is not None
-    if not base.battery_overlay_applies or base.outcome is None:
+    # The ledger reads the same predicate (battery_run_owed), so it lists the run unread exactly
+    # where this states the attribution not run.
+    if not battery_run_owed(reported) or base.outcome is None:
         return {
             "status": "not_applicable",
             "why": NOT_APPLICABLE_BATTERY,

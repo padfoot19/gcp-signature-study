@@ -6593,6 +6593,9 @@ commitments:
       - gcpsig.supervised.ledger.NO_P_DEMOTED_TEST
       - gcpsig.supervised.ledger.NO_P_LEFT_OUT_TEST
       - gcpsig.supervised.ledger.DAY_OF_WEEK_SCHEMES
+      - gcpsig.supervised.ledger.day_of_week_failures
+      - gcpsig.supervised.ledger.battery_run_owed
+      - gcpsig.supervised.ledger.UNREAD_BATTERY_RUN
       - gcpsig.supervised.main_set_outcome.attributed_outcome_standing
       - gcpsig.supervised.main_set_outcome.BatteryRecordReading
       - gcpsig.supervised.main_set_outcome.REFUSED_BATTERY_LEDGER
@@ -6603,7 +6606,30 @@ commitments:
     wired_into:
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
-      2026-12-06, latest (branch s1-gate-k-fixes; the owner's decision): A PRIMARY BATTERY TEST THE
+      2026-12-06, latest (branch s1-ledger-doy; the owner's decisions, design notes fifth entry,
+      items 1 and 2): §6.9.5 ENTERS THE CONTRAST ONCE AND EACH SCHEME'S STRATA, and A BATTERY RECORD
+      NOT GIVEN IS UNREAD WHERE THE OUTCOME ENGAGES THE BATTERY. (1) Option (c): the day_of_week
+      entry holds the weekday/weekend contrast's MMD² difference once, then each scheme's
+      per-stratum MMD² (StratumEffect), two for weekday_weekend and seven for seven_way, named
+      "<scheme>: <stratum> MMD²", no p; a stratum with too few events enters with no value. The
+      seven-way scheme's three statistics had repeated the weekday/weekend scheme's
+      (run_day_of_week_analysis computes the contrast whatever the scheme). day_of_week_failures
+      holds the results to what the ledger reads: both schemes under their own names, each
+      scheme's strata the producer's (day_of_week.STRATA, which the producer now names its strata
+      by), one contrast under both schemes, and the weekday_weekend strata its two MMD² values;
+      assemble_ledger raises ValueError on any, and the composer's battery_record_failures reads
+      the same rules (and a stratum's MMD² a finite number or none), so a record the ledger would
+      misread is refused as the battery's (OutcomeInputError). The battery record already carried
+      the strata (asdict); its writer is unchanged. (2) UNREAD_BATTERY_RUN is listed where
+      battery_left_out is None and battery_run_owed(reported): the base outcome's
+      battery_overlay_applies (1, 4, 6, 8, 12, BATTERY_OVERLAY_OUTCOMES), the predicate the
+      composer's battery_attribution_report now reads too, so the run is unread exactly where the
+      attribution is not run. A §7.5 result (Outcomes 8 and 13 together) names no base outcome and
+      owes none. Report version 9. Tested on assemble_ledger (every base outcome, a §7.5 result,
+      the mirror of a record read) and through compose_outcome_report and
+      scripts/study1_outcome.py's main (base 1, 4, 6, 8, 12 unread; 2 and 7 complete; 1 with a
+      record complete); the four record changes through the composer and the driver.
+      2026-12-06, earlier (branch s1-gate-k-fixes; the owner's decision): A PRIMARY BATTERY TEST THE
       RUN LEFT OUT IS AN ENTRY, and §6.9.5 and §6.9.6 are read from the battery record. In all three
       cases a primary test left out appears as a demoted entry (Category.BATTERY_TEST_DEMOTION,
       section 10, no statistic) with the reason its record states, verbatim, in the new
@@ -8212,6 +8238,7 @@ commitments:
     - gcpsig.alternatives.day_of_week.run_day_of_week_analysis
     - gcpsig.alternatives.day_of_week.DayOfWeekResult
     - gcpsig.alternatives.day_of_week.EXPLORATORY
+    - gcpsig.alternatives.day_of_week.STRATA
     - gcpsig.alternatives.battery_run.exploratory_entries
     - gcpsig.alternatives.battery_run.stratum_composition
     - gcpsig.supervised.ledger.DAY_OF_WEEK_SCHEMES
@@ -8225,7 +8252,14 @@ commitments:
     - src/gcpsig/alternatives/battery_run.py
     - scripts/study1_battery_run.py
     - src/gcpsig/supervised/main_set_outcome.py
-    note: 'READ INTO THE LEDGER 2026-12-06 (branch s1-gate-k-fixes; the owner''s decision): the
+    note: 'PER-STRATUM IN THE LEDGER 2026-12-06 (branch s1-ledger-doy; the owner''s decision,
+      design notes fifth entry, item 1, option (c)): §12.1''s ledger enters the weekday/weekend
+      contrast once and each scheme''s per-stratum MMD² (two and seven), named by scheme and
+      stratum, no p, in place of each scheme''s contrast and two MMD² values (the seven-way''s a
+      repeat). The strata''s names are one constant (day_of_week.STRATA), which the producer names
+      them by and the ledger holds a result to (ledger.day_of_week_failures); no number changes.
+
+      READ INTO THE LEDGER 2026-12-06 (branch s1-gate-k-fixes; the owner''s decision): the
       main-set composer reads the record''s §6.9.5 entry (main_set_outcome._parse_battery, both
       schemes rebuilt as DayOfWeekResult) and §12.1''s ledger enters both schemes, each scheme''s
       weekday/weekend contrast and its two MMD² values, no p. A refused §6.9.5 is listed not run

@@ -88,6 +88,7 @@ from gcpsig.supervised.ledger import (
     NO_P_DEMOTED_TEST,
     NO_P_EXPLORATORY_BATTERY,
     NO_P_LEFT_OUT_TEST,
+    UNREAD_BATTERY_RUN,
     UNREAD_UNDETERMINED_STANDING,
     EntryState,
     assemble_ledger,
@@ -5084,6 +5085,20 @@ _BATTERY_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_contrast_not_a_number": lambda d: d["exploratory"]["§6.9.5"]["schemes"][
         "weekday_weekend"
     ].update(weekday_weekend_difference="0.5"),
+    # The ledger enters the contrast once and each scheme's strata (the owner's decision of
+    # 2026-12-06, fifth entry, item 1); a record it would misread is refused as the battery's.
+    "a_stratum_not_a_number": lambda d: d["exploratory"]["§6.9.5"]["schemes"]["seven_way"][
+        "strata"
+    ][2].update(mmd_squared="0.15625"),
+    "a_stratum_of_another_name": lambda d: d["exploratory"]["§6.9.5"]["schemes"]["seven_way"][
+        "strata"
+    ][0].update(name="Monday"),
+    "a_seven_way_contrast_of_its_own": lambda d: d["exploratory"]["§6.9.5"]["schemes"][
+        "seven_way"
+    ].update(weekday_weekend_difference=-0.125),
+    "weekday_weekend_strata_not_the_contrasts": lambda d: d["exploratory"]["§6.9.5"]["schemes"][
+        "weekday_weekend"
+    ]["strata"][0].update(mmd_squared=0.625),
     "a_band_share_not_a_number": lambda d: d["exploratory"]["§6.9.6"]["result"]["bands"][0].update(
         share_difference=True
     ),
@@ -5178,6 +5193,9 @@ class TestTheBatteryRecordsGuards:
             pytest.param(_BATTERY_ONE_CHANGE["a_k_demoted_test_with_a_verdict"], id="audit"),
             pytest.param(_BATTERY_TIES["another_phase3_record"][1], id="tie"),
             pytest.param(_BATTERY_TIES["another_commit"][1], id="commit"),
+            pytest.param(
+                _BATTERY_ONE_CHANGE["a_seven_way_contrast_of_its_own"], id="day-of-week-contrast"
+            ),
         ],
     )
     def test_the_driver_refuses_a_record_it_cannot_read(
@@ -5318,6 +5336,83 @@ class TestKsBatteryTestDemotions:
         assert refused.value.source == "lock_in"
 
 
+def _phase5_null(world: World) -> None:
+    """Phase 5's carrying reading in the clean-null zone, its zone written to match: p at or over
+    0.20 and its interval holding zero (§7.1), so it reads null (Outcome 6's Phase 5)."""
+    world.edit("phase5", lambda d: _rezoned(d["primary"], p=0.5, interval=[-1.0, 1.0]))
+
+
+def _set_base(world: World, monkeypatch: pytest.MonkeyPatch, outcome: int) -> None:
+    """Write ``outcome``'s §7.4 conjuncts to the records the composer and the driver read; the
+    default world reads Outcome 2 (all three tests clean null)."""
+    if outcome in (1, 4, 6):
+        # A rejection in the correlation locus, the gate survived (§7.7 hands 1 / 4 / 6 to Phase
+        # 5): Phase 5 relational with Phase 4 enriched (1) or not (4, the tree's partial leaf,
+        # amendment 2026-09-18, third entry), or Phase 5 null (6).
+        _rejecting_with(world, monkeypatch)
+        if outcome == 6:
+            _phase5_null(world)
+        else:
+            _phase5_relational(world)
+        if outcome == 1:
+            _enriched(world)
+    elif outcome == 8:
+        # Test A null while Phase 5 is relational, Phase 4 not enriched.
+        _phase5_relational(world)
+    elif outcome == 12:
+        _base_12(world, monkeypatch)
+    elif outcome == 7:
+        # A rejection the §6.8.6 gate triggers on (§7.7, "genuineness first").
+        _rejecting_with(world, monkeypatch, gate="triggered")
+    else:
+        assert outcome == 2
+
+
+class TestABatteryRecordNotGiven:
+    """The owner's decision of 2026-12-06 (fifth entry, item 2): with no battery record given,
+    §12.1's ledger lists the battery's archive run unread only where the composed outcome engages
+    the battery, a base Outcome 1, 4, 6 or 12 (§6.9.1–§6.9.4) or 8 (§6.9.9), as §7.7's rule 4
+    engages them; elsewhere no record is owed and the count stays complete. Oracle: that list,
+    typed here; the report's attribution is not run exactly there (``battery_attribution_report``
+    reads the same predicate). Through ``compose_outcome_report`` and
+    ``scripts/study1_outcome.py``'s main, each on the records the world writes."""
+
+    @pytest.mark.parametrize(
+        ("outcome", "owed"),
+        [(1, True), (4, True), (6, True), (8, True), (12, True), (2, False), (7, False)],
+    )
+    def test_the_run_is_unread_exactly_where_the_outcome_engages_the_battery(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, outcome: int, owed: bool
+    ) -> None:
+        _set_base(world, monkeypatch, outcome)
+        composed = mso.compose_outcome_report(world.inputs())
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        for report in (composed, written):
+            assert report["outcome"]["outcome"] == outcome
+            assert report["outcome"]["standing"] == LockInStanding.CONFIRMATORY.value
+            ledger = report["ledger"]
+            assert ledger["unread_sources"] == ([UNREAD_BATTERY_RUN] if owed else [])
+            assert ledger["count_is_complete"] is (not owed)
+            status = report["battery_attribution"]["status"]
+            assert status == ("not_run" if owed else "not_applicable")
+
+    def test_a_record_given_reads_the_run(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mirror of the engaged cases: Outcome 1 with the battery's record given, the count is
+        complete."""
+        _set_base(world, monkeypatch, 1)
+        _battery(world, monkeypatch)
+        composed = mso.compose_outcome_report(world.inputs())
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        for report in (composed, written):
+            assert report["outcome"]["outcome"] == 1
+            assert report["ledger"]["unread_sources"] == []
+            assert report["ledger"]["count_is_complete"] is True
+
+
 #: §10's reasons the record writes for a failed dataset (``aux.demotions``), typed by hand.
 _RASTER_FAILED = "§10: the GPW population raster fails its sha256 (§11)"
 _EGGHOSTS_FAILED = "§10: the locked egg-host file fails its sha256 (§11)"
@@ -5328,12 +5423,14 @@ class TestTheBatteryRecordsLedgerEntries:
     """What §12.1's ledger reads from the battery's archive record (the owner's decision of
     2026-12-06). A primary test the run left out enters as a demoted test does, with the reason its
     record states and no statistic, in all three cases: K demoted it, §6.9.9 reads "not evaluable"
-    (amendment 2026-12-06, first entry), its auxiliary dataset failed (§10). §6.9.5 enters under
-    both its schemes, each scheme's weekday/weekend contrast and its two MMD² values; §6.9.6 each
+    (amendment 2026-12-06, first entry), its auxiliary dataset failed (§10). §6.9.5 enters the
+    weekday/weekend contrast once and each scheme's per-stratum MMD², two and seven, named by
+    scheme and stratum (the owner's decision of 2026-12-06, fifth entry, item 1); §6.9.6 each
     band's share difference; neither with a p. Oracles: the records built by hand
-    (``recs.battery_exploratory``'s numbers, typed in :data:`recs.BATTERY_DAY_OF_WEEK` and
-    :data:`recs.BATTERY_BAND_SHARES`; the reasons typed above), read through
-    ``compose_outcome_report`` and ``scripts/study1_outcome.py``'s main."""
+    (``recs.battery_exploratory``'s numbers, typed in :data:`recs.BATTERY_DAY_OF_WEEK`,
+    :data:`recs.BATTERY_STRATA` and :data:`recs.BATTERY_BAND_SHARES`, and typed again below; the
+    reasons typed above), read through ``compose_outcome_report`` and ``scripts/study1_outcome.py``'s
+    main."""
 
     @staticmethod
     def _ledgers(world: World) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -5354,15 +5451,19 @@ class TestTheBatteryRecordsLedgerEntries:
                 entry = by_key[key]
                 assert (entry["state"], entry["p_value"]) == ("reported", None)
                 assert entry["no_p_value"] == NO_P_EXPLORATORY_BATTERY
-            days = {s["name"]: s["value"] for s in by_key["day_of_week"]["statistics"]}
-            assert days == {
-                "weekday_weekend: weekday/weekend contrast (MMD² difference)": 0.5,
-                "weekday_weekend: weekday MMD²": 0.75,
-                "weekday_weekend: weekend MMD²": 0.25,
-                "seven_way: weekday/weekend contrast (MMD² difference)": -0.125,
-                "seven_way: weekday MMD²": 0.375,
-                "seven_way: weekend MMD²": 0.5,
-            }
+            days = [(s["name"], s["value"]) for s in by_key["day_of_week"]["statistics"]]
+            assert days == [
+                ("weekday/weekend contrast (MMD² difference)", 0.5),
+                ("weekday_weekend: weekday MMD²", 0.75),
+                ("weekday_weekend: weekend MMD²", 0.25),
+                ("seven_way: Mon MMD²", 0.03125),
+                ("seven_way: Tue MMD²", 0.09375),
+                ("seven_way: Wed MMD²", 0.15625),
+                ("seven_way: Thu MMD²", 0.21875),
+                ("seven_way: Fri MMD²", 0.28125),
+                ("seven_way: Sat MMD²", 0.34375),
+                ("seven_way: Sun MMD²", 0.40625),
+            ]
             bands = {s["name"]: s["value"] for s in by_key["spectral_band"]["statistics"]}
             assert bands == {
                 "low band share difference": 0.0625,

@@ -34,6 +34,7 @@ import numpy as np
 import pytest
 
 import gcpsig.alternatives.battery_run as br
+import gcpsig.alternatives.day_of_week as dow
 from gcpsig.alternatives.day_of_week import DayOfWeekResult, StratumEffect
 from gcpsig.alternatives.spectral_band import BandComparison, SpectralBandResult
 from gcpsig.audit._text import FENCE, heading_label
@@ -63,6 +64,7 @@ from gcpsig.supervised.ledger import (
     NO_P_LEFT_OUT_TEST,
     NO_P_SUPPLEMENTARY,
     UNREAD_BATTERY_DEMOTIONS,
+    UNREAD_BATTERY_RUN,
     UNREAD_UNDETERMINED_STANDING,
     Category,
     EntryState,
@@ -74,6 +76,7 @@ from gcpsig.supervised.ledger import (
     assemble_ledger,
 )
 from gcpsig.supervised.outcome import (
+    BaseOutcome,
     GenuinenessGate,
     LockInStanding,
     ReportedOutcome,
@@ -291,32 +294,53 @@ def phase5() -> Phase5Result:
     )
 
 
+#: The seven-way scheme's strata, typed as the producer names them, each with a distinct MMD²
+#: (odd 32nds, none equal to the contrast's 0.5, 0.75 or 0.25); Wednesday's stratum has too few
+#: events for one, as the producer reports such a stratum (``None``).
+_SEVEN_WAY: dict[str, float | None] = {
+    "Mon": 1 / 32,
+    "Tue": 3 / 32,
+    "Wed": None,
+    "Thu": 7 / 32,
+    "Fri": 9 / 32,
+    "Sat": 11 / 32,
+    "Sun": 13 / 32,
+}
+
+
 def _day_of_week() -> dict[str, DayOfWeekResult]:
-    """§6.9.5 under both its schemes, as the battery's run reads it, each with its own numbers."""
-    days = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-    return {
-        "weekday_weekend": DayOfWeekResult(
-            scheme="weekday_weekend",
-            strata=(
-                StratumEffect("weekday", 9, 0.75, 0.5, 1.0),
-                StratumEffect("weekend", 8, 0.25, 0.0, 0.5),
-            ),
-            weekday_mmd_squared=0.75,
-            weekend_mmd_squared=0.25,
-            weekday_weekend_difference=0.5,
-            n_baseline_windows=17,
-            config_echo={},
+    """§6.9.5 under both its schemes, as the battery's run reads it: one weekday/weekend contrast,
+    as the producer computes it whatever the scheme, and each scheme's own strata."""
+    pair = DayOfWeekResult(
+        scheme="weekday_weekend",
+        strata=(
+            StratumEffect("weekday", 9, 0.75, 0.5, 1.0),
+            StratumEffect("weekend", 8, 0.25, 0.0, 0.5),
         ),
-        "seven_way": DayOfWeekResult(
-            scheme="seven_way",
-            strata=tuple(StratumEffect(d, 2, 0.125 * i, None, None) for i, d in enumerate(days)),
-            weekday_mmd_squared=0.625,
-            weekend_mmd_squared=0.375,
-            weekday_weekend_difference=0.25,
-            n_baseline_windows=17,
-            config_echo={},
+        weekday_mmd_squared=0.75,
+        weekend_mmd_squared=0.25,
+        weekday_weekend_difference=0.5,
+        n_baseline_windows=17,
+        config_echo={},
+    )
+    seven = replace(
+        pair,
+        scheme="seven_way",
+        strata=tuple(
+            StratumEffect(day, 2 if value is not None else 1, value, None, None)
+            for day, value in _SEVEN_WAY.items()
         ),
-    }
+    )
+    return {"weekday_weekend": pair, "seven_way": seven}
+
+
+def _restrata(
+    results: dict[str, DayOfWeekResult], scheme: str, index: int, **change: Any
+) -> dict[str, DayOfWeekResult]:
+    """``results`` with ``scheme``'s stratum at ``index`` changed by ``change``."""
+    strata = list(results[scheme].strata)
+    strata[index] = replace(strata[index], **change)
+    return {**results, scheme: replace(results[scheme], strata=tuple(strata))}
 
 
 def _spectral_band() -> SpectralBandResult:
@@ -702,11 +726,14 @@ class TestWhatAnEntryCarries:
         assert moved[0].p_value == 0.5
         assert _stats(moved[1])["baseline mean of 1/IPR"] == 4.0
 
-    def test_day_of_week_carries_its_headline_contrast_and_no_p(self) -> None:
+    def test_day_of_week_carries_its_headline_contrast_once_and_each_stratum(self) -> None:
         """§6.9.5: "The weekday/weekend contrast is the headline descriptive comparison", with "no
-        pre-committed sharp null", and both schemes reported. No p, and the entry says no test is
-        named; each scheme's contrast and two MMD² values, named by the scheme (the owner's
-        decision of 2026-12-06; until then the ledger took one result)."""
+        pre-committed sharp null", "per-stratum effect size", and both schemes reported. No p, and
+        the entry says no test is named; the contrast once, then each scheme's strata, two and
+        seven, named by scheme and stratum (the owner's decision of 2026-12-06, fifth entry, item
+        1, option (c); until then each scheme carried the contrast, the seven-way's a repeat). A
+        stratum with too few events is entered with no value, not dropped. Oracle: the fixture's
+        values, typed again here."""
         ledger = assemble_ledger(
             phase5=None,
             day_of_week=_day_of_week(),
@@ -720,18 +747,114 @@ class TestWhatAnEntryCarries:
         entry = _entry(ledger, "day_of_week")
         assert entry.state is EntryState.REPORTED
         assert entry.p_value is None and entry.no_p_value == NO_P_EXPLORATORY_BATTERY
-        assert _stats(entry) == {
-            "weekday_weekend: weekday/weekend contrast (MMD² difference)": 0.5,
-            "weekday_weekend: weekday MMD²": 0.75,
-            "weekday_weekend: weekend MMD²": 0.25,
-            "seven_way: weekday/weekend contrast (MMD² difference)": 0.25,
-            "seven_way: weekday MMD²": 0.625,
-            "seven_way: weekend MMD²": 0.375,
-        }
+        assert [(s.name, s.value) for s in entry.statistics] == [
+            ("weekday/weekend contrast (MMD² difference)", 0.5),
+            ("weekday_weekend: weekday MMD²", 0.75),
+            ("weekday_weekend: weekend MMD²", 0.25),
+            ("seven_way: Mon MMD²", 0.03125),
+            ("seven_way: Tue MMD²", 0.09375),
+            ("seven_way: Wed MMD²", None),
+            ("seven_way: Thu MMD²", 0.21875),
+            ("seven_way: Fri MMD²", 0.28125),
+            ("seven_way: Sat MMD²", 0.34375),
+            ("seven_way: Sun MMD²", 0.40625),
+        ]
 
     def test_the_schemes_are_the_battery_runs(self) -> None:
-        """The ledger reads §6.9.5 under the schemes the battery's run writes, in its order."""
+        """The ledger reads §6.9.5 under the schemes the battery's run writes, in its order, and
+        holds each to its producer's strata."""
         assert ledger_module.DAY_OF_WEEK_SCHEMES == br.DAY_OF_WEEK_SCHEMES
+        assert tuple(dow.STRATA) == br.DAY_OF_WEEK_SCHEMES
+
+    def test_the_strata_are_the_producers(self) -> None:
+        """Oracle: the strata ``run_day_of_week_analysis`` returns under each scheme, on two
+        events, one on a Monday and one on a Saturday (2000-01-03 and 2000-01-08, by the
+        calendar), are the ones the ledger holds a result to (``STRATA``), in its order."""
+
+        def at(day: int) -> Window:
+            return replace(
+                _null_windows(1, 40 + day)[0],
+                t_start=datetime(2000, 1, day, 12, tzinfo=timezone.utc),
+            )
+
+        events = [at(3), at(8)]
+        baselines = [[at(10)], [at(15)]]
+        for scheme in br.DAY_OF_WEEK_SCHEMES:
+            result = dow.run_day_of_week_analysis(
+                events, baselines, depth=4, c_phi=1.0, scheme=scheme, n_boot=10, seed=1
+            )
+            assert tuple(s.name for s in result.strata) == dow.STRATA[scheme]
+        assert dow.STRATA == {
+            "weekday_weekend": ("weekday", "weekend"),
+            "seven_way": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+        }
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            pytest.param(
+                lambda r: _restrata(r, "seven_way", 0, name="Monday"),
+                id="a-stratum-of-another-name",
+            ),
+            pytest.param(
+                lambda r: {
+                    **r,
+                    "seven_way": replace(
+                        r["seven_way"],
+                        strata=(
+                            r["seven_way"].strata[1],
+                            r["seven_way"].strata[0],
+                            *r["seven_way"].strata[2:],
+                        ),
+                    ),
+                },
+                id="strata-out-of-order",
+            ),
+            pytest.param(
+                lambda r: {
+                    **r,
+                    "weekday_weekend": replace(
+                        r["weekday_weekend"], strata=r["weekday_weekend"].strata[:1]
+                    ),
+                },
+                id="a-stratum-missing",
+            ),
+            pytest.param(
+                lambda r: {
+                    **r,
+                    "seven_way": replace(r["seven_way"], weekday_weekend_difference=0.25),
+                },
+                id="a-seven-way-contrast-of-its-own",
+            ),
+            pytest.param(
+                lambda r: {**r, "seven_way": replace(r["seven_way"], weekend_mmd_squared=0.375)},
+                id="a-seven-way-weekend-of-its-own",
+            ),
+            pytest.param(
+                lambda r: _restrata(r, "weekday_weekend", 0, mmd_squared=0.625),
+                id="weekday-weekend-strata-not-the-contrasts",
+            ),
+        ],
+    )
+    def test_day_of_week_the_ledger_would_misread_is_refused(self, change: Any) -> None:
+        """The ledger names each stratum by the producer's name and enters the contrast once, so a
+        stratum of another name or order, or a contrast that differs between the schemes or from
+        the weekday/weekend scheme's strata, would be reported as something it is not: refused.
+        Mirror: the unchanged fixture is reported
+        (:meth:`test_day_of_week_carries_its_headline_contrast_once_and_each_stratum`)."""
+        changed = change(_day_of_week())
+        assert len(ledger_module.day_of_week_failures(changed)) == 1
+        with pytest.raises(ValueError):
+            assemble_ledger(
+                phase5=None,
+                day_of_week=changed,
+                spectral_band=None,
+                **_NO_SUPPLEMENTARIES,
+                battery_demotions=None,
+                battery_left_out=None,
+                reported=_confirmatory(),
+                attributed=None,
+            )
 
     @pytest.mark.parametrize(
         ("given", "error"),
@@ -1048,6 +1171,10 @@ class TestTheCountSaysWhenItIsIncomplete:
     should be able to count how many tests were run"), so what the assembly cannot read is listed."""
 
     def test_with_no_record_of_the_gates_battery_demotions_they_are_unread(self) -> None:
+        """On Outcome 1, which engages the battery, with no battery record given either, the
+        battery's run is unread too, after K's demotions (the owner's decision of 2026-12-06,
+        fifth entry, item 2; until then only the demotions were listed). Mirror: a battery record
+        read (none left out) leaves the demotions alone unread."""
         ledger = assemble_ledger(
             phase5=None,
             day_of_week=None,
@@ -1058,8 +1185,19 @@ class TestTheCountSaysWhenItIsIncomplete:
             reported=_confirmatory(),
             attributed=None,
         )
-        assert ledger.unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
+        assert ledger.unread_sources == (UNREAD_BATTERY_DEMOTIONS, UNREAD_BATTERY_RUN)
         assert ledger.count_is_complete is False
+        read = assemble_ledger(
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            battery_demotions=None,
+            battery_left_out={},
+            reported=_confirmatory(),
+            attributed=None,
+        )
+        assert read.unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
 
     def test_a_failed_control_adds_no_entry_where_the_outcome_stands(self) -> None:
         """§10, as amended 2026-11-28 (seventh entry): a row demotes the outcomes it names, and a
@@ -1190,6 +1328,61 @@ class TestTheCountSaysWhenItIsIncomplete:
         assert ledger.count_is_complete is True and ledger.total_entry_count == 0
 
 
+#: The base outcomes §7.7's rule 4 engages the battery on, typed from the owner's decision of
+#: 2026-12-06 (fifth entry, item 2): "a base Outcome 1, 4, 6 or 12 (§6.9.1–§6.9.4), or 8 (§6.9.9)".
+_ENGAGED: tuple[int, ...] = (1, 4, 6, 8, 12)
+#: Every other base outcome the assembly reaches.
+_UNENGAGED: tuple[int, ...] = (2, 3, 5, 7, 11, 13)
+
+
+class TestABatteryRecordNotGiven:
+    """The owner's decision of 2026-12-06 (fifth entry, item 2): with no battery record given, the
+    ledger lists the battery's archive run unread only where the composed outcome engages the
+    battery, as §7.7's rule 4 engages it; elsewhere no record is owed and the count stays complete.
+    K's demotions are given (``{}``) throughout, so the run is the only source in question."""
+
+    @staticmethod
+    def _ledger(reported: ReportedOutcome, left_out: dict[str, str] | None) -> Any:
+        return assemble_ledger(
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            battery_demotions={},
+            battery_left_out=left_out,
+            reported=reported,
+            attributed=None,
+        )
+
+    def test_every_base_outcome_is_classified(self) -> None:
+        assert sorted((*_ENGAGED, *_UNENGAGED)) == sorted(int(o) for o in BaseOutcome)
+
+    @pytest.mark.parametrize("outcome", _ENGAGED)
+    def test_an_engaged_outcome_with_no_record_leaves_the_run_unread(self, outcome: int) -> None:
+        """Mirror: the record read, leaving nothing out, the count is complete."""
+        reported = assemble_reported_outcome(_pattern(outcome), _record())
+        assert reported.base.outcome == outcome
+        unread = self._ledger(reported, None)
+        assert unread.unread_sources == (UNREAD_BATTERY_RUN,)
+        assert unread.count_is_complete is False
+        read = self._ledger(reported, {})
+        assert read.unread_sources == () and read.count_is_complete is True
+
+    @pytest.mark.parametrize("outcome", _UNENGAGED)
+    def test_an_unengaged_outcome_owes_no_record(self, outcome: int) -> None:
+        reported = assemble_reported_outcome(_pattern(outcome), _record())
+        assert reported.base.outcome == outcome
+        ledger = self._ledger(reported, None)
+        assert ledger.unread_sources == () and ledger.count_is_complete is True
+
+    def test_a_section_7_5_result_owes_no_record(self) -> None:
+        """A §7.5 result satisfying Outcomes 8 and 13 names no base outcome, so rule 4 engages
+        nothing, as the composer's attribution reads it (not applicable)."""
+        reported = assemble_reported_outcome(_inputs(**_EIGHT_AND_THIRTEEN), _record())
+        assert reported.base.outcome is None
+        assert self._ledger(reported, None).unread_sources == ()
+
+
 class TestTheGatesBatteryTestDemotions:
     """§10: a primary battery test short of its §9.4 power target (or §6.9.3 with κ below 0.6
     after its recode, or §6.9.9 by its validation) "is demoted to exploratory: reported
@@ -1234,19 +1427,23 @@ class TestTheGatesBatteryTestDemotions:
 
     def test_the_record_read_the_count_is_complete(self) -> None:
         """The gate's record given, nothing of §10's battery demotions is left unread, whether it
-        demoted a test or none. Mirror: no record leaves them unread."""
+        demoted a test or none. Mirror: no record leaves them unread. Outcome 1 engages the
+        battery, so a battery record is read here too, leaving nothing out (``left_out={}``):
+        without one its run would be unread (the owner's decision of 2026-12-06, fifth entry,
+        item 2; :class:`TestABatteryRecordNotGiven`)."""
         for given in (self._DEMOTED, {}):
-            ledger = self._ledger(given)
+            ledger = self._ledger(given, left_out={})
             assert ledger.unread_sources == () and ledger.count_is_complete is True
-        assert self._ledger({}).total_entry_count == 11
-        assert self._ledger(None).unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
+        assert self._ledger({}, left_out={}).total_entry_count == 11
+        assert self._ledger(None, left_out={}).unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
 
     def test_they_follow_the_demoted_outcomes(self) -> None:
+        """A battery record read, as Outcome 1 engages the battery (see above)."""
         reported = assemble_reported_outcome(
             _pattern(1), _record(demoted={1: (XOR_ABLATION_CONTROL_ID,)})
         )
         assert reported.standing is LockInStanding.EXPLORATORY
-        ledger = self._ledger({"§6.9.1": (battery_test_key("§6.9.1"),)}, reported)
+        ledger = self._ledger({"§6.9.1": (battery_test_key("§6.9.1"),)}, reported, left_out={})
         assert [e.key for e in ledger.entries[11:]] == ["outcome_1", "test_6.9.1"]
         assert ledger.unread_sources == ()
 
