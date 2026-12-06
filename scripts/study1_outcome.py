@@ -40,8 +40,10 @@ Steps
    too: absent, §7.7's attribution is reported not run where it is owed, with the reason; given, it
    is one of the runs, audited against K's battery values and tied to the Phase-3 and Phase-5
    records it read, and §7.7's rules are applied to the base outcome with its verdicts
-   (:func:`gcpsig.supervised.main_set_outcome.battery_attribution_report`). §6.6's day-of-year
-   diagnostic's record (``--day-of-year-record``, written by ``scripts/study1_phase1_run.py
+   (:func:`gcpsig.supervised.main_set_outcome.battery_attribution_report`), with §7.7's residual
+   and fraction under the attribution: a substantial residual makes an Outcome-9 attribution a §7.5
+   mixed pattern, with Outcome 9 stated beside it (amendment 2026-12-06, ninth entry). §6.6's
+   day-of-year diagnostic's record (``--day-of-year-record``, written by ``scripts/study1_phase1_run.py
    day-of-year``) is optional too: absent, the diagnostic is reported not run beside §6.6; given,
    it is one of the runs, audited against K's ``day_of_year.fixed_date_unit`` and tied to the
    Phase-1 verdict and the cleaning it names
@@ -322,6 +324,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"§7.7 at level {battery['level']}: {read} by {attribution['basis']}"
             f" ({attribution['mechanism'] or 'no mechanism attributed'})"
         )
+        beside = battery["outcome_beside"]
+        if beside is not None:
+            print(f"  beside it: Outcome {beside['outcome']}, standing {beside['standing']}")
+        print(f"§7.7's residual: {battery['residual_fraction']['reading'].replace('_', ' ')}")
     else:
         print(f"§7.7: {battery['status'].replace('_', ' ')}")
     print(f"§6.6's day-of-year diagnostic: {written['day_of_year']['status'].replace('_', ' ')}")
