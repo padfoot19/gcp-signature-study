@@ -57,14 +57,22 @@ def test_applying_that_mutant_changes_only_that_node(tmp_path: Path) -> None:
     assert spliced == _SHIFTED.replace("count + 1", str(mutant["mutated"]))
 
 
-def test_every_mutant_of_a_real_module_with_non_ascii_lines_parses_and_names_its_text() -> None:
+def test_every_mutant_of_a_study_one_module_with_non_ascii_lines_parses_and_names_its_text() -> (
+    None
+):
     """Against a real file, not only the one-line fixture above (testing_instructions §2.8).
 
-    ``l2/load.py`` is where the campaign met the defect. Every mutant of it must splice into a
-    module that parses, and a mutant on a non-ASCII line must record the node's real text — which
-    is checked by finding that text at the byte offsets ``ast`` itself would report.
+    The campaign met the defect in the second study's code, and that case moved to a private test
+    file on 2026-12-06 (the repository split, step 1). ``registered.py`` is Study 1's real file
+    here, chosen by measurement that day: of its 181 mutants, 4 sit on a non-ASCII line and all 4
+    come after the ``§`` of an f-string, where a byte column and a character column differ. With
+    the column conversion reverted to the byte offset, all 4 are lost as uncompilable and the
+    first assertion fails; ``audit/amendments.py``, with 10 such mutants of which 2 come after the
+    character, kept 4 and passed. Every mutant of it must splice into a module that parses,
+    and a mutant on a non-ASCII line must record the node's real text — which is checked by
+    finding that text at the byte offsets ``ast`` itself would report.
     """
-    rel = Path("src/gcpsig/study2/gdelt/l2/load.py")
+    rel = Path("src/gcpsig/registered.py")
     src = (REPO / rel).read_text(encoding="utf-8")
     lines = src.splitlines(keepends=True)
     mutants = collect_file(REPO / rel, REPO)
