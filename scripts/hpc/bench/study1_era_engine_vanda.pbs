@@ -1,0 +1,74 @@
+#!/bin/bash
+# ===========================================================================
+# The era check's two engine changes at production scale, before against after (NUS Vanda, free
+# queue): a dated measurement, docs/phase6_diagnostics.md 2026-12-06 (second entry) and
+# docs/optimization_ledger.md rows 25 and 26.
+#
+# WHY: the owner decided on 2026-12-06 (design notes, fifth entry, item 3) that §7.8-D2's era
+#   check, real and in §9.5, builds features at depth 5 without the echo (lever ii, claimed
+#   byte-identical) and scores Test A by sufficient sums (lever i, claimed ≤ULP on the statistic
+#   and no p changed), each measured against production before §9.5 relies on it.
+# WHAT: scripts/study1_era_engine_bench.py (its docstring states the archive, the geometries and the
+#   comparisons). "Before" is features.py, era_freeze.py and era_check.py as they stood at
+#   9dec75c7 (the merge preceding the levers), read from git here, not retyped.
+# SEED: 2026120622 (MEASUREMENT_SEED in the script), fixed before any replicate.
+# COST: from the laptop smoke, about 0.03 s a window after and 0.11 s before, so a Part A replicate
+#   (about 5,100 windows each way) is about 13 minutes; production's Test A at 468 + 4,680 rows
+#   about 1.4-2.8 h a run (20 runs), and its Part A runs about a quarter of that a replicate (40).
+#   About 160 core-hours in all, the units dealt round-robin over TASKS jobs, longest first.
+# MEMORY: the smoke peaked at 0.93 GB a process; at 5,148 rows production holds three Gram matrices
+#   of 0.21 GB each. About 2 GB a worker expected, 28 workers: 64 GB asked.
+# WALLTIME: 16 h, about 3-4 times the estimated 4-5 h wall at two jobs of 28 cores. Not a flat 24 h
+#   (2026-11-30: a job killed at its walltime can leave its debit held), though the free queue
+#   charges nothing. The run is resumable: a unit recorded is skipped on resubmission.
+# ENVIRONMENT: numpy's default dispatch and one BLAS thread a process, as
+#   scripts/hpc/lockin/study1_era_check.pbs and the §9.5 jobs run.
+#
+# SUBMIT: the tree is a commit sent to Vanda by scripts/hpc/gate/vanda_gate.sh --keep-tree, whose
+#   run directory holds tree/; VENV is that clone's .venv.
+#   T=<run dir>/tree; OUT=/scratch/e1353371/s1_era_engine/<date>; mkdir -p "$OUT"
+#   for K in 0 1; do qsub -v REPO=$T,VENV=$HOME/gcpsig-gates/.venv,OUTDIR=$OUT,TASK=$K,TASKS=2 \
+#     -o "$OUT/job_$K.log" $T/scripts/hpc/bench/study1_era_engine_vanda.pbs; done
+#   Then, after both: $VENV/bin/python $T/scripts/study1_era_engine_bench.py summary --out $OUT
+#   (PYTHONPATH=$T/src). It exits 1 if any feature array or any p differs, or a unit is missing.
+#   Read: $OUT/summary.json, $OUT/units/*.json, $OUT/time_$K.txt, $OUT/node_$K.txt.
+# ===========================================================================
+#PBS -q auto_free
+#PBS -l select=1:ncpus=28:mem=64gb
+#PBS -l walltime=16:00:00
+#PBS -j oe
+#PBS -N s1eraeng
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${VENV:?VENV not set}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${TASK:?TASK not set}"
+: "${TASKS:?TASKS not set}"
+module load git/2.45.1-GCCcore-13.3.0
+command -v git > /dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export PYTHONPATH="$REPO/src" PYTHONDONTWRITEBYTECODE=1
+WORKERS="${NCPUS:-28}"
+cd "$REPO"
+{
+  hostname
+  echo "job ${PBS_JOBID:-?} queue ${PBS_QUEUE:-?} task $TASK/$TASKS workers $WORKERS"
+  git rev-parse HEAD
+  git status --porcelain
+  "$VENV/bin/python" -c "import gcpsig; print(gcpsig.__file__)"
+  date -Is
+} > "$OUTDIR/node_$TASK.txt" 2>&1
+"$VENV/bin/python" -c "import gcpsig, sys; sys.exit(not gcpsig.__file__.startswith('$REPO/src/'))" ||
+  { echo "FATAL: gcpsig is not imported from $REPO/src"; exit 3; }
+BEFORE_DIR="$OUTDIR/before_9dec75c7_$TASK"
+mkdir -p "$BEFORE_DIR"
+git show 9dec75c7:src/gcpsig/supervised/phase3/features.py > "$BEFORE_DIR/features.py"
+git show 9dec75c7:src/gcpsig/controls/era_freeze.py > "$BEFORE_DIR/era_freeze.py"
+git show 9dec75c7:src/gcpsig/controls/runners/era_check.py > "$BEFORE_DIR/era_check.py"
+rc=0
+/usr/bin/time -v -o "$OUTDIR/time_$TASK.txt" "$VENV/bin/python" scripts/study1_era_engine_bench.py \
+  run --task "$TASK" --tasks "$TASKS" --workers "$WORKERS" --before-dir "$BEFORE_DIR" \
+  --out "$OUTDIR" > "$OUTDIR/run_$TASK.log" 2>&1 || rc=$?
+echo "rc=$rc" >> "$OUTDIR/node_$TASK.txt"
+date -Is >> "$OUTDIR/node_$TASK.txt"
+exit "$rc"
