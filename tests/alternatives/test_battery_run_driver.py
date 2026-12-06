@@ -733,7 +733,7 @@ class TestTheRecord:
             }
             assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
             assert set(doc["not_run"]) == {"§6.9.7", "§6.9.8"}
-            assert (doc["schema_version"], doc["control_id"]) == (3, br.CONTROL_ID)
+            assert (doc["schema_version"], doc["control_id"]) == (4, br.CONTROL_ID)
 
 
 # --------------------------------------------------------------------- guards before reading
