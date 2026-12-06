@@ -3682,14 +3682,17 @@ class TestThePhase4Arms:
         from those not run (``arms.refused.phase3``), then to 7, when the phases the gate demoted at
         K added ``phase_demotions`` (K's demotions file, form 3), then to 8, when each ledger entry
         gained ``reasons`` (a primary test the battery's run left out, the owner's decision of
-        2026-12-06). Oracle: the decision's number, read from the file the driver writes, beside the
-        keys that changed. A pin by design: moving the version is a decision of its own, and this
+        2026-12-06), then to 9, when §6.9.5's ledger entry took the weekday/weekend contrast once and
+        each scheme's strata, and the ledger listed the battery's archive run unread where the
+        outcome engages the battery (the owner's decisions of 2026-12-06, fifth entry, items 1 and
+        2). Oracle: the decision's number, read from the file the driver writes, beside the keys
+        that changed. A pin by design: moving the version is a decision of its own, and this
         names the one that set it."""
         _phase4_arms(world, "out_of_bound_excluded")
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 8
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 9
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
         assert all("reasons" in e for e in written["ledger"]["entries"])
