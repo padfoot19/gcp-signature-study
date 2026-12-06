@@ -236,6 +236,7 @@ from gcpsig.supervised.lock_in_demotions import (
 )
 from gcpsig.supervised.outcome import (
     ATTRIBUTED_STANDING_RULE,
+    AttributedStanding,
     BaseOutcome,
     GenuinenessGate,
     LockInDemotions,
@@ -2601,6 +2602,34 @@ def _battery_of(
     return reading
 
 
+def attributed_outcome_standing(
+    reported: ReportedOutcome,
+    battery: BatteryRecordReading | None,
+    registered: RegisteredValues,
+    lock_in: LockInDemotions,
+) -> AttributedStanding | None:
+    """Return the standing of the outcome §7.7's rules 1 to 3 attribute, or ``None`` if none does.
+
+    The attribution is :func:`battery_attribution_report`'s: §7.7's rules applied to the base
+    outcome and the battery record's verdicts at the base outcome's level, where the overlay is
+    owed and a record is given. Where rule 1, 2 or 3 names Outcome 10, 9 or 7, its standing is the
+    lock-in gate's for that number joined with every demotion of the base outcome
+    (:func:`gcpsig.supervised.outcome.attributed_standing`, fork B). ``None`` where no overlay is
+    owed or no record given, and where rule 4 retains the base outcome, or rule 5 or §6.9.9's
+    routing names none. The report states it (``battery_attribution.attributed_standing``) and the
+    §12.1 ledger reads it (:func:`gcpsig.supervised.ledger.assemble_ledger`'s ``attributed``), so
+    the two read one standing.
+    """
+    base = reported.base
+    if battery is None or not base.battery_overlay_applies or base.outcome is None:
+        return None
+    level = per_test_alpha(base.outcome, fallback_adopted=registered.battery.fallback_adopted)
+    attribution = attribute(base.outcome, battery_verdicts(battery, level))
+    if attribution.rule in (1, 2, 3) and attribution.outcome is not None:
+        return attributed_standing(int(attribution.outcome), reported, lock_in)
+    return None
+
+
 def battery_attribution_report(
     reported: ReportedOutcome,
     battery: BatteryRecordReading | None,
@@ -2655,11 +2684,7 @@ def battery_attribution_report(
     verdicts = battery_verdicts(battery, level)
     attribution: Attribution = attribute(base.outcome, verdicts)
     four = {br.SECTIONS[test]: getattr(verdicts, test).value for test in br.SECTIONS}
-    attributed = (
-        attributed_standing(int(attribution.outcome), reported, lock_in)
-        if attribution.rule in (1, 2, 3) and attribution.outcome is not None
-        else None
-    )
+    attributed = attributed_outcome_standing(reported, battery, registered, lock_in)
     if base.outcome is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE:
         engaged = {br.MASK_SECTION: verdicts.mask_family.value}
         at_alpha = battery_verdicts(battery, BATTERY_ALPHA)
@@ -4246,6 +4271,10 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         origin_type_stratification=None,
         battery_demotions=inputs.lock_in.demoted_tests,
         reported=reported,
+        # Fork B: an outcome §7.7's rules 1 to 3 attribute is entered under its own number.
+        attributed=attributed_outcome_standing(
+            reported, battery, inputs.registered, inputs.lock_in
+        ),
     )
     outcome_13 = (
         outcome_13_reading(phase3.period, phase4)

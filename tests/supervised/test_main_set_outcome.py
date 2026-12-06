@@ -4614,6 +4614,79 @@ class TestAnAttributedOutcomesStanding:
         # The base outcome's own standing is the report's outcome's, unchanged by the attribution.
         assert report["outcome"]["standing"] == base_side
         assert battery["base_standing"] == base_side
+        # §12.1 (agent 16's findings, 2026-12-06): the outcome reported is the attributed one, so
+        # its ledger entry is keyed by the attributed number, made where the join is exploratory
+        # and naming the join's controls, the base's first; none is keyed by the base. Its count is
+        # incomplete exactly where the join is undetermined.
+        ledger = report["ledger"]
+        demotions = {
+            e["key"]: e["demoted_by"]
+            for e in ledger["entries"]
+            if e["category"] == "an outcome §10 reports as exploratory"
+        }
+        assert demotions == ({f"outcome_{number}": named} if joined == "exploratory" else {})
+        assert (UNREAD_UNDETERMINED_STANDING in ledger["unread_sources"]) is (
+            joined == "undetermined"
+        )
+
+    @pytest.mark.parametrize(
+        ("case", "gate", "entries", "unread"),
+        [
+            (
+                # Finding (a): the base's demotion entered under the attributed number, the base's
+                # controls named; it was entered as outcome_12.
+                "demoted_base",
+                Gate(demoted=dict.fromkeys((1, 4, 6, 12), _XOR)),
+                {"outcome_10": ["xor_ablation"]},
+                [],
+            ),
+            (
+                # Finding (a): the attributed number demoted alone; it made no entry.
+                "attributed_number_alone",
+                Gate(demoted={10: ("attributed_key",)}),
+                {"outcome_10": ["attributed_key"]},
+                [],
+            ),
+            (
+                # Finding (b): the attributed number held with no control named and the base
+                # standing; the count read complete.
+                "attributed_number_unheld",
+                Gate(unheld=(10,)),
+                {},
+                [UNREAD_UNDETERMINED_STANDING],
+            ),
+            ("nothing_demoted", Gate(), {}, []),
+        ],
+    )
+    def test_the_driver_enters_the_attributed_outcome_in_the_ledger(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        case: str,
+        gate: Gate,
+        entries: dict[str, list[str]],
+        unread: list[str],
+    ) -> None:
+        """Through ``scripts/study1_outcome.py``: rule 1 on a base Outcome 12 attributes Outcome
+        10. Oracle: fork B's join typed per case, and §12.1's "an outcome §10 reports as
+        exploratory" for the attributed outcome reported. Mirror: ``nothing_demoted``."""
+        _base_12(world, monkeypatch)
+        world.write_gate(gate)
+        _battery(
+            world, monkeypatch, evaluation=recs.battery_evaluation({"timing_archive": "consistent"})
+        )
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["battery_attribution"]["attributed_standing"]["outcome"] == 10
+        ledger = written["ledger"]
+        demotions = {
+            e["key"]: e["demoted_by"]
+            for e in ledger["entries"]
+            if e["category"] == "an outcome §10 reports as exploratory"
+        }
+        assert demotions == entries
+        assert ledger["unread_sources"] == unread
+        assert ledger["count_is_complete"] is (not unread)
 
     def test_rule_4_keeps_the_base_outcomes_standing(
         self, world: World, monkeypatch: pytest.MonkeyPatch
@@ -4625,10 +4698,14 @@ class TestAnAttributedOutcomesStanding:
             Gate(demoted={**dict.fromkeys((1, 4, 6, 12), _XOR), 7: ("k",), 9: ("k",), 10: ("k",)})
         )
         _battery(world, monkeypatch)
-        battery = mso.compose_outcome_report(world.inputs())["battery_attribution"]
+        report = mso.compose_outcome_report(world.inputs())
+        battery = report["battery_attribution"]
         assert battery["attribution"]["rule"] == 4
         assert battery["outcome_standing"] == "exploratory" == battery["base_standing"]
         assert battery["attributed_standing"] is None
+        # The base retained is the outcome reported, so its entry is keyed by the base.
+        keyed = [e["key"] for e in report["ledger"]["entries"] if e["key"].startswith("outcome_")]
+        assert keyed == ["outcome_12"]
 
     def test_the_driver_writes_the_attributed_standing(
         self, world: World, monkeypatch: pytest.MonkeyPatch

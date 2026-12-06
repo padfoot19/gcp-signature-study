@@ -76,6 +76,7 @@ from gcpsig.supervised.outcome import (
     LockInStanding,
     ReportedOutcome,
     assemble_reported_outcome,
+    attributed_standing,
 )
 from gcpsig.supervised.supplementary import (
     CategoryLevel1,
@@ -486,6 +487,7 @@ class TestTheSupplementaries:
             **(_NO_SUPPLEMENTARIES | {key: _SUPPLEMENTARIES[key]}),
             battery_demotions=None,
             reported=_confirmatory(),
+            attributed=None,
         )
         entry = _entry(ledger, key)
         assert entry.state is EntryState.REPORTED
@@ -508,6 +510,7 @@ class TestTheSupplementaries:
                 **swapped,
                 battery_demotions=None,
                 reported=_confirmatory(),
+                attributed=None,
             )
 
     @pytest.mark.parametrize(
@@ -538,6 +541,7 @@ class TestTheSupplementaries:
             ),
             battery_demotions=None,
             reported=_confirmatory(),
+            attributed=None,
         )
         entry = _entry(ledger, "lagged_correlation")
         want = {
@@ -561,6 +565,7 @@ class TestTheSupplementaries:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
             reported=_confirmatory(),
+            attributed=None,
         )
         assert _entry(ledger, "lagged_correlation").state is EntryState.NOT_RUN
 
@@ -576,6 +581,7 @@ class TestTheSupplementaries:
                 ),
                 battery_demotions=None,
                 reported=_confirmatory(),
+                attributed=None,
             )
 
     def test_the_reason_quotes_section_7_8(self) -> None:
@@ -608,6 +614,7 @@ class TestWhatAnEntryCarries:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
             reported=_confirmatory(),
+            attributed=None,
         )
         entry = _entry(ledger, "d2")
         assert entry.state is EntryState.REPORTED
@@ -630,6 +637,7 @@ class TestWhatAnEntryCarries:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
             reported=_confirmatory(),
+            attributed=None,
         )
         entry = _entry(ledger, "inverse_ipr")
         assert entry.state is EntryState.REPORTED
@@ -662,6 +670,7 @@ class TestWhatAnEntryCarries:
                 **_NO_SUPPLEMENTARIES,
                 battery_demotions=None,
                 reported=_confirmatory(),
+                attributed=None,
             )
             return _entry(ledger, "d2"), _entry(ledger, "inverse_ipr")
 
@@ -680,6 +689,7 @@ class TestWhatAnEntryCarries:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
             reported=_confirmatory(),
+            attributed=None,
         )
         entry = _entry(ledger, "day_of_week")
         assert entry.state is EntryState.REPORTED
@@ -699,6 +709,7 @@ class TestWhatAnEntryCarries:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
             reported=_confirmatory(),
+            attributed=None,
         )
         entry = _entry(ledger, "spectral_band")
         assert entry.state is EntryState.REPORTED
@@ -724,6 +735,7 @@ class TestWhatAnEntryCarries:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
             reported=_confirmatory(),
+            attributed=None,
         )
         entry = _entry(ledger, "d2")
         assert entry.state is EntryState.REPORTED and entry.p_value == 1.0
@@ -740,6 +752,7 @@ class TestEveryEntryIsListed:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
             reported=_confirmatory(),
+            attributed=None,
         )
         assert [e.key for e in ledger.entries] == [item.key for item in LEDGER_ITEMS]
         assert ledger.total_entry_count == 11
@@ -774,6 +787,7 @@ class TestEveryEntryIsListed:
                 **_NO_SUPPLEMENTARIES,
                 battery_demotions=None,
                 reported=_confirmatory(),
+                attributed=None,
             )
 
     def test_an_unbuilt_entry_stays_owed_whatever_is_supplied(self, phase5: Phase5Result) -> None:
@@ -785,6 +799,7 @@ class TestEveryEntryIsListed:
             lagged_correlation_period=_LAGGED_PERIOD,
             battery_demotions=None,
             reported=_confirmatory(),
+            attributed=None,
         )
         owed = [e.key for e in ledger.entries if e.state is EntryState.OWED]
         assert owed == [item.key for item in LEDGER_ITEMS if item.producer is None]
@@ -807,6 +822,7 @@ class TestTheJoinsDemotions:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
             reported=reported,
+            attributed=None,
         )
         assert ledger.total_entry_count == 12
         entry = ledger.entries[-1]
@@ -843,6 +859,7 @@ class TestTheJoinsDemotions:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
             reported=reported,
+            attributed=None,
         )
         assert ledger.total_entry_count == 11
         assert all(e.category is not Category.LOCK_IN_DEMOTION for e in ledger.entries)
@@ -865,6 +882,7 @@ class TestASection75ResultsDemotions:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
             reported=reported,
+            attributed=None,
         )
 
     def test_neither_demoted_adds_no_entry(self) -> None:
@@ -902,6 +920,7 @@ class TestASection75ResultsDemotions:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
             reported=reported,
+            attributed=None,
         )
         assert ledger.total_entry_count == 11
 
@@ -930,6 +949,7 @@ class TestTheAmendedRuleIsTheDocuments:
             lagged_correlation_period=_LAGGED_PERIOD,
             battery_demotions=None,
             reported=_confirmatory(),
+            attributed=None,
         )
         assert not any(e.state is EntryState.NOT_RUN for e in ledger.entries)
         with_p = {e.category for e in ledger.entries if e.p_value is not None}
@@ -963,6 +983,7 @@ class TestTheCountSaysWhenItIsIncomplete:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
             reported=_confirmatory(),
+            attributed=None,
         )
         assert ledger.unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
         assert ledger.count_is_complete is False
@@ -983,6 +1004,7 @@ class TestTheCountSaysWhenItIsIncomplete:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
             reported=reported,
+            attributed=None,
         )
         assert ledger.total_entry_count == 11
         assert ledger.unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
@@ -1001,6 +1023,7 @@ class TestTheCountSaysWhenItIsIncomplete:
                 **_NO_SUPPLEMENTARIES,
                 battery_demotions=None,
                 reported=confirmed,
+                attributed=None,
             ).unread_sources
         )
         reported = assemble_reported_outcome(
@@ -1013,8 +1036,77 @@ class TestTheCountSaysWhenItIsIncomplete:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=None,
             reported=reported,
+            attributed=None,
         )
         assert UNREAD_UNDETERMINED_STANDING in ledger.unread_sources
+
+    @staticmethod
+    def _ledger(reported: ReportedOutcome, attributed: Any) -> Any:
+        return assemble_ledger(
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            battery_demotions={},
+            reported=reported,
+            attributed=attributed,
+        )
+
+    @pytest.mark.parametrize(
+        ("record", "key", "named", "unread"),
+        [
+            # The base demoted: entered under 10, naming the base's control (it was outcome_12).
+            (
+                {"demoted": dict.fromkeys((1, 4, 6, 12), ("xor",))},
+                "outcome_10",
+                ("xor",),
+                False,
+            ),
+            # 10 demoted alone: entered under 10 (it made no entry).
+            ({"demoted": {10: ("k10",)}}, "outcome_10", ("k10",), False),
+            # Both: the base's control first.
+            (
+                {"demoted": {**dict.fromkeys((1, 4, 6, 12), ("xor",)), 10: ("k10",)}},
+                "outcome_10",
+                ("xor", "k10"),
+                False,
+            ),
+            # 10 held with no control named and the base standing: undetermined, unread (the count
+            # read complete).
+            ({"unreachable": {10: ["held"]}}, None, (), True),
+            # Nothing demoted: no entry, nothing unread.
+            ({}, None, (), False),
+        ],
+        ids=["base", "attributed-alone", "both", "attributed-unheld", "none"],
+    )
+    def test_an_attributed_outcome_is_entered_under_its_own_number(
+        self, record: dict[str, Any], key: str | None, named: tuple[str, ...], unread: bool
+    ) -> None:
+        """§7.7's rule 1 on a base Outcome 12 attributes Outcome 10 (fork B, 2026-12-06). Oracle:
+        the join by hand per case. Mirror: the base's own ledger, with no attribution, keys the
+        base's demotion by 12 and reads the base's standing."""
+        gate = _record(**record)
+        reported = assemble_reported_outcome(_pattern(12), gate)
+        attributed = attributed_standing(10, reported, gate)
+        ledger = self._ledger(reported, attributed)
+        outcomes = {e.key: e.demoted_by for e in ledger.entries if e.key.startswith("outcome_")}
+        assert outcomes == ({} if key is None else {key: named})
+        assert (UNREAD_UNDETERMINED_STANDING in ledger.unread_sources) is unread
+        unattributed = self._ledger(reported, None)
+        base = {e.key: e.demoted_by for e in unattributed.entries if e.key.startswith("outcome_")}
+        assert base == ({"outcome_12": reported.demoted_by} if reported.demoted_by else {})
+        assert UNREAD_UNDETERMINED_STANDING not in unattributed.unread_sources
+
+    def test_an_attributed_standing_of_another_base_is_refused(self) -> None:
+        """An attribution read from another outcome than the one reported."""
+        gate = _record(demoted=dict.fromkeys((1, 4, 6, 12), ("xor",)))
+        twelve = assemble_reported_outcome(_pattern(12), gate)
+        attributed = attributed_standing(10, twelve, gate)
+        with pytest.raises(ValueError):
+            self._ledger(assemble_reported_outcome(_pattern(1), gate), attributed)
+        with pytest.raises(ValueError):
+            self._ledger(assemble_reported_outcome(_pattern(12), _record()), attributed)
+        assert self._ledger(twelve, attributed).entries
 
     def test_with_nothing_unread_the_count_is_complete(self) -> None:
         ledger = MultipleComparisonLedger(entries=(), unread_sources=())
@@ -1047,6 +1139,7 @@ class TestTheGatesBatteryTestDemotions:
             **_NO_SUPPLEMENTARIES,
             battery_demotions=battery_demotions,
             reported=_confirmatory() if reported is None else reported,
+            attributed=None,
         )
 
     def test_each_demoted_test_is_an_entry_naming_the_gates_keys(self) -> None:

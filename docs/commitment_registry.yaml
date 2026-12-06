@@ -6538,12 +6538,29 @@ commitments:
       - gcpsig.supervised.ledger.Category
       - gcpsig.supervised.ledger.Phase5LedgerValues
       - gcpsig.supervised.ledger.NO_P_DEMOTED_TEST
+      - gcpsig.supervised.main_set_outcome.attributed_outcome_standing
     exercised_by:
       - tests/supervised/test_ledger.py
       - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-06, latest (branch s1-gate-k-fixes; agent 16's two findings): AN ATTRIBUTED OUTCOME
+      IS ENTERED UNDER ITS OWN NUMBER. assemble_ledger takes attributed (required, None where no
+      rule of §7.7's 1 to 3 named an outcome), the AttributedStanding the report states
+      (main_set_outcome.attributed_outcome_standing, which battery_attribution_report now reads
+      too, so the report and the ledger read one standing). Where given, the outcome reported is
+      the attributed one: (a) its entry is keyed outcome_<10, 9 or 7>, made where the fork-B join is
+      exploratory, demoted_by the join's controls, the base's first; until now a demoted base was
+      entered as outcome_<base> and an attributed number the gate demoted alone made no entry; (b)
+      UNREAD_UNDETERMINED_STANDING reads the join's standing, so a number held with no control named
+      beside a standing base now leaves the count incomplete. Read: where a demotion on either side
+      makes the join exploratory, an undetermined side leaves nothing unread, the entry being known.
+      An attribution whose base is not the outcome reported is refused (ValueError). Rule 4, rule 5
+      and §6.9.9's routing of a base Outcome 8 give no attributed outcome, and the base keeps its
+      entry. Tested through compose_outcome_report (TestAnAttributedOutcomesStanding's 21 join
+      cases now check the ledger by hand) and scripts/study1_outcome.py's main (four cases: a
+      demoted base, 10 demoted alone, 10 unheld, nothing demoted), and on assemble_ledger directly.
       2026-12-06, UNREAD_BATTERY_DEMOTIONS RESOLVED (branch s1-attributed-standing): assemble_ledger
       takes battery_demotions, the primary battery tests the lock-in gate demoted at K with its keys
       (LockInVerdict.demoted_tests, from K's demotions file), required like every other keyword.

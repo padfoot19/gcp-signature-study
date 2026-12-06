@@ -30,7 +30,13 @@ To those the ledger adds each outcome the lock-in join reports as exploratory
 (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`), one entry naming its failed
 controls (§12.1, "What enters it", as amended 2026-11-28, sixth entry): the named outcome it
 demotes, or, beside a §7.5 result whose pattern satisfies Outcomes 8 and 13 together, each of the
-two a control demotes (§7.5, seventh entry). A demoted *phase* adds none: its tests are reported
+two a control demotes (§7.5, seventh entry). Where §7.7's rules 1 to 3 attribute the base outcome
+to Outcome 10, 9 or 7, the outcome reported is the attributed one, so its entry is keyed by the
+attributed number and stands on the attributed standing
+(:func:`gcpsig.supervised.outcome.attributed_standing`, fork B): exploratory where either side
+is demoted, naming every control that demoted either, the base's first (2026-12-06; until then
+the entry was keyed by the base number, and an attributed number the gate demoted alone made no
+entry). A demoted *phase* adds none: its tests are reported
 in its own tables, descriptively (§10, seventh entry). Not entries: §12's open class, §7.5's
 interpretive discussion, and the calibration streams of §6.8 and §9.
 
@@ -70,7 +76,8 @@ not supply is :attr:`EntryState.NOT_RUN`: neither is dropped.
 **The count says when it is incomplete** (:attr:`MultipleComparisonLedger.unread_sources`). A caller
 that gives no record of the gate's battery-test demotions leaves them unread
 (:data:`UNREAD_BATTERY_DEMOTIONS`), and an outcome the join gives no standing leaves its own entry
-unknown (:data:`UNREAD_UNDETERMINED_STANDING`). The second fired for a triggered gate's Outcome 7
+unknown (:data:`UNREAD_UNDETERMINED_STANDING`); for an attributed outcome, the join is the
+attributed standing, which is undetermined where a side has no reading and neither is demoted. The second fired for a triggered gate's Outcome 7
 until 2026-12-06, when the lock-in gate stopped holding 7, 9 and 10 not yet implementable; the gate
 holds none so since, and it fires only on a record that does. While any source is unread, the total
 is a lower bound and :attr:`~MultipleComparisonLedger.count_is_complete` is ``False``.
@@ -104,7 +111,7 @@ from gcpsig.alternatives.spectral_band import SpectralBandResult
 from gcpsig.network.lagged import LaggedCorrelationResult, LaggedPeriodResult
 from gcpsig.network.phase5 import Phase5Result
 from gcpsig.supervised.lock_in_demotions import BATTERY_PRIMARY_TESTS
-from gcpsig.supervised.outcome import LockInStanding, ReportedOutcome
+from gcpsig.supervised.outcome import AttributedStanding, LockInStanding, ReportedOutcome
 from gcpsig.supervised.supplementary import (
     CategoryLevel1,
     OriginStratification,
@@ -519,6 +526,7 @@ def assemble_ledger(
     origin_type_stratification: OriginStratification | None,
     battery_demotions: Mapping[str, Sequence[str]] | None,
     reported: ReportedOutcome,
+    attributed: AttributedStanding | None,
 ) -> MultipleComparisonLedger:
     """Assemble the §12.1 multiple-comparison ledger.
 
@@ -558,6 +566,14 @@ def assemble_ledger(
         (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`). An outcome it reports as
         exploratory is an entry, and so is each outcome a §7.5 result satisfies that a control
         demotes (Outcomes 8 and 13 together).
+    attributed
+        The standing of the outcome §7.7's rules 1 to 3 attributed ``reported`` to
+        (:func:`gcpsig.supervised.outcome.attributed_standing`); ``None`` where no rule of the
+        three applied (no battery overlay owed or given, rule 4 retaining the base, rule 5 or
+        §6.9.9's routing naming none). Where given, the outcome reported is the attributed one:
+        its entry is keyed ``outcome_<attributed number>``, made where the attributed standing is
+        exploratory and naming its controls, the base's first; and its standing, not the base's,
+        is the one read for :data:`UNREAD_UNDETERMINED_STANDING`.
 
     Returns
     -------
@@ -578,7 +594,8 @@ def assemble_ledger(
         result would be read under the wrong bullet.
     ValueError
         If ``battery_demotions`` names a section that is not a primary battery test, or a test
-        with no gate key.
+        with no gate key; or ``attributed`` was not read from ``reported`` (its base is another
+        outcome, or another standing).
     """
     supplementaries: dict[str, Supplementary | None] = {
         "lagged_correlation": lagged_correlation,
@@ -670,7 +687,31 @@ def assemble_ledger(
             raise RuntimeError(f"{item.key}: a built producer this assembly does not read")
 
     demoted: list[tuple[int, tuple[str, ...], str]] = []
-    if reported.standing is LockInStanding.EXPLORATORY and reported.outcome is not None:
+    if attributed is not None:
+        base = attributed.base
+        if (
+            reported.outcome is None
+            or base.outcome != int(reported.outcome)
+            or base.standing is not reported.standing
+            or base.demoted_by != reported.demoted_by
+        ):
+            raise ValueError(
+                f"the attributed standing was read from a base Outcome {base.outcome} "
+                f"({base.standing.value}, {list(base.demoted_by)}), not from the outcome reported "
+                f"({reported.outcome!r}, {reported.standing.value}, {list(reported.demoted_by)})"
+            )
+        # Fork B (2026-12-06): the attributed outcome is the one reported, on the join of the
+        # gate's standing for its own number and the base's; its entry names both sides' controls.
+        if attributed.standing is LockInStanding.EXPLORATORY:
+            demoted.append(
+                (
+                    attributed.outcome,
+                    attributed.demoted_by,
+                    f"attributed by §7.7 from a base Outcome {base.outcome}, reported as "
+                    "exploratory",
+                )
+            )
+    elif reported.standing is LockInStanding.EXPLORATORY and reported.outcome is not None:
         demoted.append((int(reported.outcome), reported.demoted_by, "reported as exploratory"))
     # §7.5 (amendment 2026-11-28, seventh entry): beside a result whose pattern satisfies Outcomes
     # 8 and 13 together, an outcome a control demotes is stated as demoted; the data meet its
@@ -720,6 +761,7 @@ def assemble_ledger(
         )
 
     unread = [] if battery_demotions is not None else [UNREAD_BATTERY_DEMOTIONS]
-    if reported.standing is LockInStanding.UNDETERMINED:
+    standing = reported.standing if attributed is None else attributed.standing
+    if standing is LockInStanding.UNDETERMINED:
         unread.append(UNREAD_UNDETERMINED_STANDING)
     return MultipleComparisonLedger(entries=tuple(entries), unread_sources=tuple(unread))
