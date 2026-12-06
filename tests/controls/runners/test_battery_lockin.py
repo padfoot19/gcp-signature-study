@@ -13,7 +13,9 @@ Oracles, by part:
 
 from __future__ import annotations
 
+import ast
 import importlib.util
+import math
 import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -22,6 +24,7 @@ from typing import Any
 
 import pytest
 
+from gcpsig.alternatives import event_category as ec
 from gcpsig.controls.runners import battery_lockin as bl
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 
@@ -466,6 +469,40 @@ class TestTheProcedure:
         v = _decide(_passing(), kappa=0.55).verdict
         assert v is not None and "§6.9.3" not in v["surviving_tests"]
         assert "κ" in v["outcomes"]["§6.9.3"]
+
+    @pytest.mark.parametrize(
+        ("kappa", "demoted"),
+        [(ec.KAPPA_MIN, False), (math.nextafter(ec.KAPPA_MIN, 0.0), True)],
+    )
+    def test_the_floor_the_decision_reads_is_event_category_s_kappa_min(
+        self, kappa: float, demoted: bool
+    ) -> None:
+        """Oracle: Appendix A's one κ floor, "Inter-rater κ floor 0.6 (§6.9.3, §9.4)", declared as
+        ``event_category.KAPPA_MIN``: §9.4 demotes on a final κ *below* it, so the value itself
+        survives and the float under it does not."""
+        v = _decide(_passing(), kappa=kappa).verdict
+        assert v is not None
+        assert ("§6.9.3" not in v["surviving_tests"]) is demoted
+
+
+def test_the_kappa_floor_is_bound_to_event_category_s_declaration() -> None:
+    """Oracle: the source (``docs/testing_instructions.md`` §2.2a). Two equal floats prove nothing
+    about where one came from, and the decision's floor was a re-typed 0.6 beside an unread
+    ``event_category.KAPPA_MIN`` until 2026-12-06: a change to the declared value would have
+    left the gate at the old one with every test green."""
+    tree = ast.parse(Path(bl.__file__).read_text(encoding="utf-8"))
+    (floor,) = [
+        n
+        for n in tree.body
+        if isinstance(n, ast.AnnAssign) and ast.unparse(n.target) == "KAPPA_FLOOR"
+    ]
+    assert floor.value is not None and ast.unparse(floor.value) == "KAPPA_MIN"
+    assert any(
+        isinstance(n, ast.ImportFrom)
+        and n.module == "gcpsig.alternatives.event_category"
+        and any(a.name == "KAPPA_MIN" and a.asname is None for a in n.names)
+        for n in tree.body
+    )
 
 
 class TestTheRowsReadAreTheSameReplicates:

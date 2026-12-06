@@ -61,7 +61,9 @@ CATEGORIES: Final[tuple[str, ...]] = (
 )
 #: Not cleanly assignable, or coded differently by the two raters: in no category's contrast.
 UNCLASSIFIABLE: Final[str] = "unclassifiable"
-#: §9.4 and §10: below this κ the rubric is sharpened and the events recoded once.
+#: §9.4 and §10: below this κ the rubric is sharpened and the events recoded once, and a final κ
+#: still below it demotes §6.9.3 (Appendix A's one κ floor). The lock-in decision reads it as
+#: :data:`gcpsig.controls.runners.battery_lockin.KAPPA_FLOOR`.
 KAPPA_MIN: Final[float] = 0.6
 #: A coding sheet's columns: what the rater reads, then what the rater writes.
 SHEET_READ: Final[tuple[str, ...]] = (
