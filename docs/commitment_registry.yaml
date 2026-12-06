@@ -3819,13 +3819,35 @@ commitments:
       - gcpsig.acquisition.phase1_run.ARM_SPANS
       - gcpsig.acquisition.phase1_run.clean_span
       - gcpsig.acquisition.phase1_run.read_clean_record
+      - gcpsig.acquisition.phase1_run.read_released_cleaning
     exercised_by:
       - tests/acquisition/test_rotten_list.py
       - tests/acquisition/test_phase1_run_driver.py
+      - tests/supervised/phase3/test_phase1_hold.py
+      - tests/network/test_phase5_run.py
+      - tests/controls/test_phase4_arms.py
     wired_into:
       - src/gcpsig/acquisition/phase1_run.py
       - scripts/study1_phase1_run.py
+      - scripts/study1_phase3_run.py
+      - scripts/study1_phase5_run.py
+      - src/gcpsig/controls/phase4_arms.py
     note: >
+      2026-12-06 (branch s1-archive-provenance, agent 18): THE DRIVERS CHECK THE ARM'S ARCHIVE.
+      Phase 1's reproduce reads the arm's cleaning (--error-list, required; the job's
+      ERROR_LIST_ARCHIVE, so the arm is cleaned before the verdict is composed) and names it in
+      the verdict as result.inputs.error_list_clean_record_sha256; §11's checks do not read it. A
+      real Phase-3 or Phase-5 run given --error-list, and §8's Phase-4 error-list arm, read that
+      archive with read_released_cleaning(arm="error_list") against the verdict that released the
+      run, before either archive is read: another cleaning, a verdict naming none (one written
+      before this date), no record, a parquet or the record rewritten, the primary's cleaning given
+      as the arm's, or a cleaning at another commit refuses the run, exiting 1, writing nothing
+      (tests/supervised/phase3/test_phase1_hold.py, tests/network/test_phase5_run.py,
+      tests/controls/test_phase4_arms.py, each beside its mirror). The record names the cleaning
+      read (phase1_cleaning.error_list) and the composer holds it to the verdict's name
+      (s1-phase1-integrity-gate). This closes the "Not built here" below; ERROR_LIST stays
+      optional in the Phase-3 and Phase-5 jobs, where a submission without it records the arm not
+      run, as before.
       WIRED 2026-12-05: the Phase-1 step that builds the arm's archive. `clean_span` takes
       `arm="error_list"` (CLEAN_ARMS maps it to PROSE_ARM_SPEC_PATH) and cleans the whole span a
       second time, into a new directory, under the same order as the primary cleaning (after K,
@@ -9684,7 +9706,10 @@ commitments:
       - gcpsig.acquisition.phase1_run.Phase1HoldError
       - gcpsig.acquisition.phase1_run.read_released_cleaning
       - gcpsig.acquisition.phase1_run.released_cleaning
+      - gcpsig.acquisition.phase1_run.RELEASED_CLEANING_KEYS
       - gcpsig.supervised.phase3.driver.admit_archive_run
+      - gcpsig.supervised.main_set_outcome.cleaning_named_failures
+      - gcpsig.supervised.main_set_outcome.cleaning_release_failures
     exercised_by:
       - tests/acquisition/test_reproduction.py
       - tests/acquisition/test_validate.py
@@ -9692,15 +9717,51 @@ commitments:
       - tests/acquisition/test_phase1_run_driver.py
       - tests/supervised/phase3/test_phase1_hold.py
       - tests/controls/test_phase4_run_driver.py
+      - tests/controls/test_phase4_arms.py
       - tests/network/test_phase5_run.py
+      - tests/supervised/test_supplementaries_run.py
+      - tests/alternatives/test_battery_run_driver.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/acquisition/phase1_run.py
       - src/gcpsig/supervised/phase3/driver.py
       - src/gcpsig/controls/phase4_run.py
+      - src/gcpsig/controls/phase4_arms.py
+      - src/gcpsig/supervised/main_set_outcome.py
       - scripts/study1_phase3_run.py
       - scripts/study1_phase4_run.py
       - scripts/study1_phase5_run.py
+      - scripts/study1_supplementaries_run.py
+      - scripts/study1_battery_run.py
     note: >
+      2026-12-06 (branch s1-archive-provenance, agent 18): EVERY RUN READS, AND RECORDS, THE
+      CLEANINGS THE VERDICT NAMES. (1) The supplementaries' and the battery's real runs call
+      read_released_cleaning on --processed in _admit, after the hold and before the Phase-3
+      record or any archive file is read: another cleaning, a verdict naming none, no record, a
+      parquet or the record rewritten, or a cleaning at another commit exits 1 and writes nothing;
+      a dry run reads no record (TestTheArchiveIsTheCleaningTheVerdictNames in
+      tests/supervised/test_supplementaries_run.py and tests/alternatives/test_battery_run_driver.py,
+      through each script's main with the hold and the reading real, each break beside its
+      mirror). (2) Phase 1's reproduce now reads the error-list arm's cleaning too
+      (--error-list, required; the job's ERROR_LIST_ARCHIVE), checks its record at the run's
+      commit, and names it in result.inputs as error_list_clean_record_sha256
+      (RELEASED_CLEANING_KEYS), beside clean_record_sha256; §11's two checks read the primary's
+      archive alone, so the verdict's reproduction is unchanged (test_phase1_run_driver.py). The
+      Phase-3 and Phase-5 drivers read --error-list, where given, with
+      read_released_cleaning(arm="error_list") before either archive is read, and §8's Phase-4
+      error-list arm reads its archive the same way (phase4_arms._arm_archive_failures), so all
+      three phases' error-list arms check against the one Phase-1 verdict. (3) Each real run's
+      record names what it read: phase1_cleaning, by arm, read_released_cleaning's return (Phase 3
+      and 5: primary and error_list, None where no archive was given; supplementaries and
+      battery: primary; Phase 4's verdict: primary, from the fit record's phase1_cleaning_seen,
+      written by write_run_verdict and required by phase4_verdict_failures). Each record's reader
+      in main_set_outcome requires the field on a real run (cleaning_named_failures; for Phases 3
+      and 5 an error-list arm run or refused names its cleaning and one not run names none,
+      error_list_read_failures), and compose_outcome_report refuses (source "inputs", exit 1) when
+      any released run names another cleaning than the Phase-1 verdict given names for that arm
+      (cleaning_release_failures in commit_failures), so the three phases, the supplementaries and
+      the battery cannot name different cleanings or different Phase-1 verdicts. The outcome
+      report's schema is 6.
       2026-12-06 (branch s1-battery-audit): PHASES 3 AND 5 READ THE CLEANING THE VERDICT NAMES, as
       the real Phase-4 fit has since earlier the same day. Agent 13's two helpers moved unchanged
       from controls.phase4_run to acquisition.phase1_run (released_cleaning, clean_record_sha256)
@@ -9714,10 +9775,10 @@ commitments:
       or one read_clean_record refuses exits 1 before the archive's first read, nothing written. A
       dry run reads no record. Tested through each script's main
       (tests/supervised/phase3/test_phase1_hold.py, tests/network/test_phase5_run.py), each break
-      beside its mirror; deleting either call site fails its tests. Not recorded: neither record
-      names the cleaning's sha256, and the supplementaries' and battery's runs, which also call the
-      hold, hold their Phase-3 and Phase-5 records to the verdict but read their own --processed by
-      path.
+      beside its mirror; deleting either call site fails its tests. Not recorded (until the entry
+      above): neither record named the cleaning's sha256, and the supplementaries' and battery's
+      runs, which also call the hold, held their Phase-3 and Phase-5 records to the verdict but
+      read their own --processed by path.
       2026-11-30 (branch s1-fold-2015): PHASE 5 HOLDS TOO, so the consequence is built for all
       three real-archive phases and the status is implemented. scripts/study1_phase5_run.py states
       --real or --synthetic-stand-in; a real run passes Phase 3's own admission

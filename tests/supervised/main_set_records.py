@@ -26,7 +26,8 @@ hand here):
   by :func:`~gcpsig.network.phase5_run.write_phase5_record`) on the pseudo-archive of
   ``tests/network/test_phase5_run.py``, with the fields a real run writes differently set as it
   writes them: the run's kind, the Phase-1 verdict its hold released it on
-  (:func:`gcpsig.supervised.phase3.driver.admit_archive_run`'s own return), the registered
+  (:func:`gcpsig.supervised.phase3.driver.admit_archive_run`'s own return), the cleanings it read
+  (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`'s own return), the registered
   configuration, a clean manifest, and the script's span and registry. Each central block's D² and
   1/IPR come from the run's own result (:func:`with_phase5_exploratory`), held to the driver's form
   once the driver writes them.
@@ -582,10 +583,16 @@ def write_phase3_record(
     config: Phase3Config,
     commit: str,
     phase1_seen: dict[str, Any],
+    cleaning: Mapping[str, Any],
     manifest: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> Path:
-    """Write ``body`` as the record step writes a real run's, through the driver's writer."""
+    """Write ``body`` as the record step writes a real run's, through the driver's writer.
+
+    ``cleaning`` is what the run read of each archive, by arm, as the script records it
+    (``phase1_cleaning``: :func:`gcpsig.acquisition.phase1_run.read_released_cleaning`'s return
+    for each archive given, ``None`` for an arm given none).
+    """
     with monkeypatch.context() as mp:
         mp.setattr(verdict_module, "import_manifest", lambda: copy.deepcopy(manifest))
         rec.write_phase3_record(
@@ -593,6 +600,7 @@ def write_phase3_record(
                 **body,
                 "synthetic_stand_in": False,
                 "phase1_verdict": {**phase1_seen, "git_commit": commit},
+                "phase1_cleaning": copy.deepcopy(dict(cleaning)),
                 "registry": {
                     "path": "/data/raw/pred_formal.html",
                     "sha256": REGISTRY_SNAPSHOT_SHA256,
@@ -652,16 +660,19 @@ def realised_phase5(
     config: dict[str, Any],
     commit: str,
     phase1_seen: dict[str, Any],
+    cleaning: Mapping[str, Any],
     manifest: dict[str, Any],
 ) -> dict[str, Any]:
     """A dry run's Phase-5 record with the fields a real run writes set as it writes them.
 
     ``span`` and ``registry`` are the script's (``scripts/study1_phase5_run.py``), in the form the
-    driver's owner gave on 2026-12-04, the same as Phase 3's script writes them.
+    driver's owner gave on 2026-12-04, the same as Phase 3's script writes them; ``cleaning`` is
+    what the run read of each archive, by arm (``phase1_cleaning``, as Phase 3's).
     """
     out = copy.deepcopy(doc)
     out["synthetic_stand_in"] = False
     out["phase1_verdict"] = {**phase1_seen, "git_commit": commit}
+    out["phase1_cleaning"] = copy.deepcopy(dict(cleaning))
     out["span"] = {"first_day": "2000-01-01", "last_day": "2015-12-31"}
     out["registry"] = {"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256}
     out["provenance"]["config"] = copy.deepcopy(config)
@@ -811,6 +822,7 @@ def write_supplementaries_record(
     phase5: Path | None,
     commit: str,
     phase1_seen: dict[str, Any],
+    cleaning: Mapping[str, Any],
     manifest: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> Path:
@@ -851,6 +863,7 @@ def write_supplementaries_record(
         **sr.supplementaries_body(run, config=config, phase5_config=phase5_config),
         "synthetic_stand_in": False,
         "phase1_verdict": {**phase1_seen, "git_commit": commit},
+        "phase1_cleaning": copy.deepcopy(dict(cleaning)),
         "span": {"first_day": "2000-01-01", "last_day": "2015-12-31"},
         "registry": {"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256},
     }
@@ -907,6 +920,7 @@ def write_battery_record(
     phase5: Path,
     commit: str,
     phase1_seen: dict[str, Any],
+    cleaning: Mapping[str, Any],
     manifest: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
     evaluation: Mapping[str, Any] | None = None,
@@ -975,6 +989,7 @@ def write_battery_record(
         ),
         "synthetic_stand_in": False,
         "phase1_verdict": {**phase1_seen, "git_commit": commit},
+        "phase1_cleaning": copy.deepcopy(dict(cleaning)),
         "span": {"first_day": "2000-01-01", "last_day": "2015-12-31"},
         "registry": {"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256},
     }

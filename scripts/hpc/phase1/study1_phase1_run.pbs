@@ -17,7 +17,9 @@
 #   STEP=reproduce: §11's two checks on ARCHIVE, the pinned registry snapshot (REGISTRY) and
 #     results-page snapshot (PUBLISHED), each event's window coverage reported; the verdict
 #     written once under OUTDIR and read back. It runs after K, once the main-set clone is built
-#     (amendment 2026-11-29, eighth entry); its failure holds the real-archive Phases 3-5.
+#     (amendment 2026-11-29, eighth entry); its failure holds the real-archive Phases 3-5. The
+#     verdict names the error-list arm's cleaning (ERROR_LIST_ARCHIVE, the ARM=error_list clean
+#     step's ARCHIVE, made first) beside ARCHIVE; the checks do not read it (2026-12-06).
 #   The fetch is not a step of this job: compute nodes have no internet.
 # ORDER: the Lock-in clause, refused by the driver before a step reads a byte: the tuning set's
 #   files after R; the main set's after K; the main set's first read after K is its clone's build,
@@ -56,7 +58,7 @@
 #   qsub -v STEP=clean,SPAN=archive,ARCHIVE=$HOME/s1_phase1_archive,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,$V "$J"
 #   qsub -v STEP=clean,SPAN=archive,ARM=error_list,ARCHIVE=$HOME/s1_phase1_error_list_archive,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,$V "$J"
 #   ... once the owner settles when §11 may run ...
-#   qsub -v STEP=reproduce,ARCHIVE=$HOME/s1_phase1_archive,REGISTRY=<pred_formal_2026-09-26.html>,PUBLISHED=<results.html of 2026-11-13>,$V "$J"
+#   qsub -v STEP=reproduce,ARCHIVE=$HOME/s1_phase1_archive,ERROR_LIST_ARCHIVE=$HOME/s1_phase1_error_list_archive,REGISTRY=<pred_formal_2026-09-26.html>,PUBLISHED=<results.html of 2026-11-13>,$V "$J"
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
 #PBS -q parallel
@@ -135,7 +137,9 @@ case "$STEP" in
   reproduce)
     : "${REGISTRY:?REGISTRY not set (the pinned pred_formal.html snapshot)}"
     : "${PUBLISHED:?PUBLISHED not set (the pinned results.html snapshot)}"
-    /usr/bin/time -v "$PY" "$SCRIPT" reproduce --archive "$ARCHIVE" --registry "$REGISTRY" \
+    : "${ERROR_LIST_ARCHIVE:?ERROR_LIST_ARCHIVE not set (the ARM=error_list cleaning, which the verdict names)}"
+    /usr/bin/time -v "$PY" "$SCRIPT" reproduce --archive "$ARCHIVE" \
+      --error-list "$ERROR_LIST_ARCHIVE" --registry "$REGISTRY" \
       --published "$PUBLISHED" --out "$OUTDIR" --notes "Phase-1 reproduction, job ${PBS_JOBID:-none}" \
       2>&1 | tee -a "$LOG"
     ;;

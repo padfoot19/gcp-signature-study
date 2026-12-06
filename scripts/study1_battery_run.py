@@ -45,8 +45,12 @@ The Phase-1 hold
 ----------------
 As the supplementaries' job (``scripts/study1_supplementaries_run.py``): ``--real`` names its
 commit and its Phase-1 verdict and is refused before it reads any archive file unless the verdict
-releases it (exit 3); ``--synthetic-stand-in`` is a dry run on a synthetic archive and takes no
-verdict. Before the record is written a real run checks nothing moved while it ran.
+releases it (exit 3), and released, its archive (``--processed``) must be the cleaning that verdict
+reproduced on, by its record's sha256
+(:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`, 2026-12-06): another cleaning, or
+none, is refused before the archive is read, exiting 1, and nothing is written.
+``--synthetic-stand-in`` is a dry run on a synthetic archive and takes no verdict and reads no
+record. Before the record is written a real run checks nothing moved while it ran.
 
 Usage::
 
@@ -74,7 +78,7 @@ import gcpsig.alternatives.auxiliary as aux
 import gcpsig.alternatives.battery_run as br
 import gcpsig.alternatives.egghosts as eh
 import gcpsig.alternatives.population_density as pd_
-from gcpsig.acquisition.phase1_run import Phase1HoldError
+from gcpsig.acquisition.phase1_run import Phase1HoldError, read_released_cleaning
 from gcpsig.acquisition.registry import load_event_registry
 from gcpsig.alternatives.event_category import read_coding_sheet
 from gcpsig.config import MAIN_SET
@@ -90,8 +94,15 @@ from gcpsig.supervised.phase3.run import Phase3Config
 ORDER_REFUSED = 3
 
 
-def _admit(args: argparse.Namespace) -> tuple[str | None, dict[str, Any] | None]:
-    """Pass the Phase-1 hold before any archive file is read: the run's commit and the verdict seen."""
+def _admit(
+    args: argparse.Namespace,
+) -> tuple[str | None, dict[str, Any] | None, dict[str, Any] | None]:
+    """Pass the Phase-1 hold before any archive file is read: the run's commit and the verdict seen.
+
+    Released, a real run's archive must be the cleaning the verdict reproduced on, by its record's
+    sha256 (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`; any other exits 1). A dry
+    run takes no verdict and reads no record.
+    """
     stand_in = bool(args.synthetic_stand_in)
     commit: str | None = None
     if not stand_in:
@@ -101,12 +112,22 @@ def _admit(args: argparse.Namespace) -> tuple[str | None, dict[str, Any] | None]
             raise SystemExit(f"FATAL: {exc}") from None
     verdict = Path(args.phase1_verdict) if args.phase1_verdict else None
     try:
-        return commit, admit_archive_run(verdict, synthetic_stand_in=stand_in, git_head=commit)
+        hold = admit_archive_run(verdict, synthetic_stand_in=stand_in, git_head=commit)
     except Phase1HoldError as held:
         print(f"refused by the Phase-1 hold: {held}", file=sys.stderr)
         raise SystemExit(ORDER_REFUSED) from None
     except ValueError as refused:
         raise SystemExit(f"refused: {refused}") from None
+    if stand_in:
+        return commit, hold, None
+    assert commit is not None and hold is not None
+    # The archive is the cleaning the releasing verdict reproduced on, by its record's sha256, as
+    # Phases 3 and 5 read theirs; the record carries it by arm, as theirs do (2026-12-06).
+    try:
+        cleaning = read_released_cleaning(Path(args.processed), git_head=commit, phase1_seen=hold)
+    except (OSError, ValueError) as refused:
+        raise SystemExit(f"refused: the archive's cleaning: {refused}") from None
+    return commit, hold, {"primary": cleaning}
 
 
 def _seen(path: Path) -> dict[str, str]:
@@ -190,7 +211,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
     except (OSError, ValueError) as refused:
         sys.exit(f"refused: a locked dataset that passed its hash: {refused}")
-    commit, hold = _admit(args)
+    commit, hold, cleaning = _admit(args)
     first, last = date.fromisoformat(args.first), date.fromisoformat(args.last)
     span = {"first_day": first.isoformat(), "last_day": last.isoformat()}
     registry_seen = _seen(args.registry)
@@ -329,6 +350,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
         "synthetic_stand_in": stand_in,
         "phase1_verdict": hold,
+        # The cleaning read, by its record's sha256, as Phases 3 and 5 record theirs (2026-12-06).
+        "phase1_cleaning": cleaning,
         "span": span,
         "registry": registry_seen,
     }

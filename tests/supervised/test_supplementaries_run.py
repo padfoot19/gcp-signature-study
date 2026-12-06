@@ -85,6 +85,20 @@ HOLD = {
 }
 
 
+#: What :func:`gcpsig.acquisition.phase1_run.read_released_cleaning` returns a released run of
+#: :data:`HOLD`, stood in where the archive is the suite's pseudo-archive, not a Phase-1 cleaning:
+#: the reading itself is driven through ``main`` on Phase 1's cleaning in
+#: :class:`TestTheArchiveIsTheCleaningTheVerdictNames`.
+CLEANING = {
+    "record_sha256": "e" * 64,
+    "span": "archive",
+    "arm": "primary",
+    "git_head": "c" * 40,
+    "first_day": "1998-08-01",
+    "last_day": "2026-04-03",
+}
+
+
 def _job(script: Path = _SCRIPT) -> Any:
     spec = importlib.util.spec_from_file_location(script.stem, script)
     assert spec is not None and spec.loader is not None
@@ -430,6 +444,7 @@ class TestTheRecord:
         doc.update(
             synthetic_stand_in=False,
             phase1_verdict={"sha256": "d" * 64, "git_commit": "c" * 40},
+            phase1_cleaning={"primary": {"record_sha256": "e" * 64, "arm": "primary"}},
             span={"first_day": "2000-01-01", "last_day": "2015-12-31"},
             registry={"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256},
         )
@@ -490,7 +505,8 @@ def _real(doc: dict[str, Any]) -> None:
 @pytest.fixture
 def held(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     """The script, its configurations this suite's, its first archive read raising
-    :class:`_ReachedError`, and a real run's commit and Phase-1 hold set at the call site."""
+    :class:`_ReachedError`, and a real run's commit and Phase-1 hold set at the call site, with
+    the reading of its archive's cleaning (:data:`CLEANING`)."""
     module = _job()
     _configs(monkeypatch)
 
@@ -501,6 +517,7 @@ def held(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     monkeypatch.setattr(module, "build_archive_index", reached)
     monkeypatch.setattr(module, "prepare_phase3", reached)
     monkeypatch.setattr(module, "start_state", lambda _driver: "c" * 40)
+    monkeypatch.setattr(module, "read_released_cleaning", lambda *a, **kw: dict(CLEANING))
 
     def hold(verdict: Path | None, *, synthetic_stand_in: bool, git_head: str | None) -> Any:
         assert git_head == "c" * 40 and not synthetic_stand_in
@@ -901,6 +918,121 @@ class TestTheHoldAndTheTree:
         assert refused.value.code not in (0, None, 3)
 
 
+class TestTheArchiveIsTheCleaningTheVerdictNames:
+    """A released real run reads the cleaning its Phase-1 verdict reproduced on (2026-12-06).
+
+    Through the script's ``main``, the hold and the reading real
+    (:func:`gcpsig.acquisition.phase1_run.require_reproduced` on a verdict written at the run's
+    commit, :func:`~gcpsig.acquisition.phase1_run.read_released_cleaning` on the archive), the
+    archive Phase 1's primary cleaning at that commit as Phase 1 leaves it
+    (:func:`tests.acquisition.phase1_days.write_primary_cleaning`), and the verdict naming its
+    record by sha256, the field ``reproduce`` names it by. The records the run reads are the real
+    ones released on that hold. Each case breaks one thing, and the run stops before the
+    archive's first read with the driver's refusal (a message, status 1), not the hold's 3,
+    writing nothing; its mirror reaches the read. Oracle: the record's sha256 hashed here.
+    """
+
+    COMMIT = "c" * 40
+
+    def _setup(
+        self, world: dict[str, Any], tmp_path: Path, *, archive_commit: str | None = None
+    ) -> tuple[Path, Path, list[str]]:
+        """The archive, the verdict naming it, and the real run's arguments on both."""
+        from gcpsig.supervised.phase3.driver import admit_archive_run
+        from tests.acquisition.phase1_days import write_phase1_verdict, write_primary_cleaning
+
+        archive = tmp_path / "processed"
+        named = write_primary_cleaning(archive, archive_commit or self.COMMIT)
+        verdict = write_phase1_verdict(
+            tmp_path / "p1" / "phase1_reproduction.json", self.COMMIT, clean_record_sha256=named
+        )
+        hold = admit_archive_run(verdict, synthetic_stand_in=False, git_head=self.COMMIT)
+        assert hold is not None
+
+        def released(doc: dict[str, Any]) -> None:
+            _real(doc)
+            doc["phase1_verdict"] = hold
+
+        argv = _argv(
+            world,
+            tmp_path / "out",
+            "--real",
+            "--phase1-verdict",
+            str(verdict),
+            phase3=_record(world, released, f"released-{tmp_path.name}"),
+            phase5=_record(world, released, f"released-{tmp_path.name}", source="phase5"),
+        )
+        argv[argv.index("--processed") + 1] = str(archive)
+        return archive, verdict, argv
+
+    @pytest.fixture
+    def real(self, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Any:
+        module = _job()
+        _configs(monkeypatch)
+
+        def reached(*a: Any, **kw: Any) -> Any:
+            raise _ReachedError
+
+        monkeypatch.setattr(module, "load_event_registry", reached)
+        monkeypatch.setattr(module, "build_archive_index", reached)
+        monkeypatch.setattr(module, "prepare_phase3", reached)
+        monkeypatch.setattr(module, "start_state", lambda _driver: self.COMMIT)
+        return module
+
+    def test_the_cleaning_the_verdict_names_reaches_the_archive(
+        self, real: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        _, _, argv = self._setup(world, tmp_path)
+        with pytest.raises(_ReachedError):
+            real.main(argv)
+
+    @pytest.mark.parametrize(
+        "broken",
+        [
+            "another_cleaning",
+            "names_none",
+            "no_record",
+            "another_commit",
+            "parquet_rewritten",
+            "record_rewritten",
+        ],
+    )
+    def test_an_archive_the_verdict_does_not_name_is_refused_before_it_is_read(
+        self, real: Any, world: dict[str, Any], tmp_path: Path, broken: str
+    ) -> None:
+        from gcpsig.acquisition.phase1_run import CLEAN_RECORD
+        from tests.acquisition.phase1_days import write_phase1_verdict
+
+        archive, verdict, argv = self._setup(
+            world, tmp_path, archive_commit="b" * 40 if broken == "another_commit" else None
+        )
+        if broken in ("another_cleaning", "names_none"):
+            # Another verdict, releasing the run as the first does, whose name for the cleaning
+            # is another record's, or none (a verdict written before 2026-12-06). The run stops
+            # at the reading, before the records released on the first are read.
+            other = hashlib.sha256(b"another cleaning's record").hexdigest()
+            extra = {"clean_record_sha256": other} if broken == "another_cleaning" else {}
+            verdict = write_phase1_verdict(tmp_path / "p2" / verdict.name, self.COMMIT, **extra)
+            argv[argv.index("--phase1-verdict") + 1] = str(verdict)
+        elif broken == "no_record":
+            (archive / CLEAN_RECORD).unlink()
+        elif broken == "parquet_rewritten":
+            (archive / "2000.parquet").write_bytes(b"a year cleaned again")
+        elif broken == "record_rewritten":
+            (archive / CLEAN_RECORD).write_text((archive / CLEAN_RECORD).read_text() + "\n")
+        with pytest.raises(SystemExit) as refused:
+            real.main(argv)
+        assert isinstance(refused.value.code, str)
+        assert not (tmp_path / "out").exists()
+
+    def test_a_dry_run_reads_no_record(
+        self, real: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """The suite's pseudo-archive has no clean record: a dry run reaches it."""
+        with pytest.raises(_ReachedError):
+            real.main(_argv(world, tmp_path / "out"))
+
+
 # ----------------------------------------------------------------------- guards after reading
 
 
@@ -916,6 +1048,7 @@ def prepared_once(
     monkeypatch.setattr(module, "prepare_phase3", lambda *a, **kw: e2e["prepared"])
     monkeypatch.setattr(module, "start_state", lambda _driver: "c" * 40)
     monkeypatch.setattr(module, "admit_archive_run", lambda *a, **kw: dict(HOLD))
+    monkeypatch.setattr(module, "read_released_cleaning", lambda *a, **kw: dict(CLEANING))
     module.real_record = _record(world, _real, "real-after")
     module.real_record5 = _record(world, _real, "real-after", source="phase5")
     return module
@@ -956,6 +1089,8 @@ class TestAfterTheArchiveIsRead:
         doc = json.loads((out / sr.RECORD_FILE).read_text(encoding="utf-8"))
         assert moved == ["c" * 40]
         assert doc["synthetic_stand_in"] is False and doc["phase1_verdict"] == HOLD
+        # The cleaning read, as the reading returned it, by arm (2026-12-06).
+        assert doc["phase1_cleaning"] == {"primary": CLEANING}
 
     def test_code_that_moved_while_running_writes_no_record(
         self,

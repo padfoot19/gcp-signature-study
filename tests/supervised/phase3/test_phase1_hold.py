@@ -45,7 +45,12 @@ from gcpsig.acquisition.phase1_run import CLEAN_RECORD, Phase1HoldError
 from gcpsig.controls.era_freeze import EraDecision
 from gcpsig.supervised.phase3.driver import admit_archive_run
 from tests._system_path import SYSTEM_PATH
-from tests.acquisition.phase1_days import HEAD, write_phase1_verdict, write_primary_cleaning
+from tests.acquisition.phase1_days import (
+    HEAD,
+    write_error_list_cleaning,
+    write_phase1_verdict,
+    write_primary_cleaning,
+)
 from tests.test_registered import _document, _written
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -233,6 +238,119 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
             drv.main(setup.argv(step, kind="--synthetic-stand-in"))
 
 
+@dataclass
+class WithErrorList:
+    """The fixture's run given §8's error-list arm's archive as Phase 1 leaves it (``el``), and a
+    verdict naming both cleanings as ``reproduce`` names them (``verdict``)."""
+
+    run: Run
+    el: Path
+    verdict: Path
+
+    def argv(self, step: str, *, verdict: Path | None = None, el: Path | None = None) -> list[str]:
+        return [
+            *self.run.argv(step, verdict=False),
+            "--phase1-verdict",
+            str(self.verdict if verdict is None else verdict),
+            "--error-list",
+            str(self.el if el is None else el),
+        ]
+
+
+@pytest.fixture
+def with_el(setup: Run, tmp_path: Path) -> WithErrorList:
+    el = tmp_path / "error_list"
+    named = write_error_list_cleaning(el, HEAD)
+    primary = hashlib.sha256((tmp_path / "processed" / CLEAN_RECORD).read_bytes()).hexdigest()
+    verdict = write_phase1_verdict(
+        tmp_path / "both" / "phase1_reproduction.json",
+        HEAD,
+        clean_record_sha256=primary,
+        error_list_clean_record_sha256=named,
+    )
+    return WithErrorList(run=setup, el=el, verdict=verdict)
+
+
+class TestTheErrorListArchiveIsTheCleaningTheVerdictNames:
+    """§8's error-list arm's archive (``--error-list``), where a real run is given one, is the arm's
+    cleaning the releasing verdict names, by its record's sha256 (2026-12-06), checked at each step
+    that reads it before either archive is read: another refuses the run, exiting 1, writing
+    nothing. Mirror: the archive as Phase 1 leaves it, named by the verdict, reaches the read.
+    Oracle: the record's sha256 hashed here and the verdict's ``error_list_clean_record_sha256``,
+    the key ``reproduce`` names it by."""
+
+    @pytest.mark.parametrize("step", STEPS)
+    def test_the_arm_s_cleaning_named_by_the_verdict_reaches_the_archive(
+        self, with_el: WithErrorList, step: str
+    ) -> None:
+        with pytest.raises(_ReachedError):
+            drv.main(with_el.argv(step))
+
+    @pytest.mark.parametrize("step", STEPS)
+    @pytest.mark.parametrize(
+        "broken",
+        [
+            "another_cleaning",
+            "names_none",
+            "no_record",
+            "parquet_rewritten",
+            "record_rewritten",
+            "the_primary_given_as_the_arm",
+            "another_commit",
+        ],
+    )
+    def test_an_error_list_archive_the_verdict_does_not_name_is_refused(
+        self, with_el: WithErrorList, tmp_path: Path, step: str, broken: str
+    ) -> None:
+        primary = hashlib.sha256((tmp_path / "processed" / CLEAN_RECORD).read_bytes()).hexdigest()
+        verdict, el = with_el.verdict, with_el.el
+        if broken == "another_cleaning":
+            verdict = write_phase1_verdict(
+                tmp_path / "other" / "phase1_reproduction.json",
+                HEAD,
+                clean_record_sha256=primary,
+                error_list_clean_record_sha256=hashlib.sha256(b"another record").hexdigest(),
+            )
+        elif broken == "names_none":
+            # A verdict written before 2026-12-06: it names the primary's cleaning alone.
+            verdict = write_phase1_verdict(
+                tmp_path / "none" / "phase1_reproduction.json", HEAD, clean_record_sha256=primary
+            )
+        elif broken == "no_record":
+            (el / CLEAN_RECORD).unlink()
+        elif broken == "parquet_rewritten":
+            (el / "2000.parquet").write_bytes(b"a year cleaned again")
+        elif broken == "record_rewritten":
+            (el / CLEAN_RECORD).write_text((el / CLEAN_RECORD).read_text() + "\n")
+        elif broken == "the_primary_given_as_the_arm":
+            el = tmp_path / "processed"
+        else:
+            # Phase 1's cleaning under the arm's list, at another commit, named by the verdict.
+            el = tmp_path / "el_elsewhere"
+            verdict = write_phase1_verdict(
+                tmp_path / "elsewhere" / "phase1_reproduction.json",
+                HEAD,
+                clean_record_sha256=primary,
+                error_list_clean_record_sha256=write_error_list_cleaning(el, "d" * 40),
+            )
+        before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
+        assert _exit_code(with_el.argv(step, verdict=verdict, el=el)) == 1
+        assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before
+
+    @pytest.mark.parametrize("step", STEPS)
+    def test_a_dry_run_reads_no_record_of_either(self, with_el: WithErrorList, step: str) -> None:
+        """Neither archive has a record: a dry run given both reaches the archive."""
+        (with_el.el / CLEAN_RECORD).unlink()
+        (with_el.run.tmp / "processed" / CLEAN_RECORD).unlink()
+        argv = [
+            *with_el.run.argv(step, kind="--synthetic-stand-in"),
+            "--error-list",
+            str(with_el.el),
+        ]
+        with pytest.raises(_ReachedError):
+            drv.main(argv)
+
+
 class TestADryRunTakesNoVerdict:
     @pytest.mark.parametrize("step", STEPS)
     def test_a_dry_run_reaches_the_archive_without_one(self, setup: Run, step: str) -> None:
@@ -304,6 +422,14 @@ class TestTheRecordNamesTheVerdict:
         assert drv.main(setup.argv("record")) == 0
         (body,) = written
         assert body["synthetic_stand_in"] is False
+        # The cleaning read, by its record's sha256 (2026-12-06): the primary's, the archive's
+        # record hashed here; the error-list arm's none, no archive given for it.
+        cleaning = body["phase1_cleaning"]
+        assert (
+            cleaning["primary"]["record_sha256"]
+            == hashlib.sha256((setup.tmp / "processed" / CLEAN_RECORD).read_bytes()).hexdigest()
+        )
+        assert cleaning["primary"]["arm"] == "primary" and cleaning["error_list"] is None
         assert (
             body["phase1_verdict"]["sha256"]
             == hashlib.sha256(setup.verdict.read_bytes()).hexdigest()
@@ -319,7 +445,36 @@ class TestTheRecordNamesTheVerdict:
         written.clear()
         assert drv.main(setup.argv("record", kind="--synthetic-stand-in")) == 0
         assert written[0]["synthetic_stand_in"] is True and written[0]["phase1_verdict"] is None
-        assert written[0]["era_check"] is None
+        assert written[0]["era_check"] is None and written[0]["phase1_cleaning"] is None
+
+    def test_the_record_names_the_error_list_arm_s_cleaning_where_given(
+        self, with_el: WithErrorList, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Given the arm's archive, the record names its cleaning beside the primary's, each by
+        its record's sha256 hashed here."""
+        written: list[dict[str, Any]] = []
+        contrast = SimpleNamespace()
+        monkeypatch.setattr(drv, "build_archive_index", lambda *_a, **_k: SimpleNamespace())
+        monkeypatch.setattr(drv, "prepare_phase3", lambda *_a, **_k: SimpleNamespace())
+        monkeypatch.setattr(drv, "_test_c_contrasts", lambda _p: {"primary": contrast})
+        monkeypatch.setattr(drv, "_blocks", lambda _out, _name: [{}])
+        monkeypatch.setattr(
+            drv, "headline_test_c", lambda *_a: SimpleNamespace(full_signature_auc=0.5)
+        )
+        monkeypatch.setattr(drv.rec, "compose_label_permutation", lambda *_a, **_k: object())
+        monkeypatch.setattr(drv, "run_phase3", lambda *_a, **_k: {"verdict": "inconclusive"})
+        monkeypatch.setattr(
+            drv.rec, "write_phase3_record", lambda body, _path, **_k: written.append(body)
+        )
+        assert drv.main(with_el.argv("record")) == 0
+        (body,) = written
+        for arm, where in (("primary", with_el.run.tmp / "processed"), ("error_list", with_el.el)):
+            named = body["phase1_cleaning"][arm]
+            assert (
+                named["record_sha256"]
+                == hashlib.sha256((where / CLEAN_RECORD).read_bytes()).hexdigest()
+            )
+            assert named["arm"] == arm
 
 
 # ------------------------------------------------------------------------------------ the job file

@@ -639,6 +639,11 @@ def test_the_outcome_composers_reader_reads_the_drivers_record(
         "span": {"first_day": MAIN_SET[0].isoformat(), "last_day": MAIN_SET[1].isoformat()},
         "synthetic_stand_in": False,
         "phase1_verdict": {"git_commit": "a" * 40, "sha256": "b" * 64},
+        # Run given the error-list arm's archive, as ``ran`` was: it names both cleanings.
+        "phase1_cleaning": {
+            "primary": {"record_sha256": "e" * 64, "arm": "primary"},
+            "error_list": {"record_sha256": "f" * 64, "arm": "error_list"},
+        },
         "registry": {"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256},
     }
     manifest = {"files": {"src/gcpsig/__init__.py": "c" * 40}, "driver": None, "clean": True}
