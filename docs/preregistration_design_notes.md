@@ -2639,3 +2639,16 @@ measurement mode, from a fresh clone at that pin (`~/gcpsig-routing-pilot`), out
 The composer now also accepts F, where F's only difference from K is the freeze file (`configs/era_freeze.json`, added or modified). This is the rule the owner chose for the era check's chain (fourth entry, item 2), and it is read through the same helper (`audit.post_lock_freeze.commit_chain_failures`). Everything else stays strict: one commit across the inputs, tied to R, with any other difference from K refused. The rejected alternative was a freeze kept outside the repository, so that the runs happen at K.
 
 The same build, under amendment 2026-12-06 (fourth entry: "every §4.5 match the main-set analyses make"), wires the era match into the supplementaries' and the battery's rebuilds of Phase 3's and Phase 5's matches, and requires the era-check field on real Phase-3 and Phase-5 records.
+
+## 2026-12-06 (eighth entry) — six forks from the composer's and the fraction's builds, decided as recommended
+
+*The owner's decisions, the same night ("yes, take the recommended option on all six").*
+
+1. **A primary Phase-5 window or tile with fewer than two Phase-5 eggs** is left out of Phase 5's event-versus-baseline contrast, and the number left out is reported, as §4.5 leaves out an event with no baseline. Admission has no egg-count floor, so such a window is reachable. The rejected options were refusing the primary run, which is what the code did, and a two-egg admission floor, which would change the event set for every phase.
+2. **D² with fewer than two windows with a value on either side of its contrast** is recorded as not run. It is exploratory and decides nothing, so it does not take Phase 5's confirmatory tests down with it.
+3. **The zero-variance rule reaches the §7.8-A1 lagged correlation and §6.9.9's mask-family pairs.** An egg with no correlation is left out of that window and counted, as §6.7 leaves it out of M_b (amendment 2026-12-06, sixth entry).
+4. **Confirmed:** in the primary reading, `baselines_off_event_set` counts Phase-5 egg sets, so an egg left out for zero variance is counted there without a shortfall declaration. Only the arms declare one (§8).
+5. **A substantial §7.7 residual makes the result a §7.5 mixed pattern, not Outcome 9.** Outcome 9's reading is stated beside it, as §7.5 states a demoted reading. §7.5 says "No fitting of mixed results into the nearest named outcome", and §7.7 sends the partial case there. The rejected alternative kept Outcome 9 with a §7.5 report beside it.
+6. **The seventh amendment entry's "Measurements affected"** now names `docs/alternatives_diagnostics.md` 2026-12-06 as unaffected. It had read "none", written before that measurement reached the repository.
+
+Items 1–3 and 5 change binding text and go to the owner as draft amendment entries before they are applied. Item 6 is applied. Item 4 changes nothing.
