@@ -6842,6 +6842,16 @@ commitments:
     - src/gcpsig/alternatives/battery_eval.py
     - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-07 (branch s1-reading-reports, agent 37): THE PERIOD FORM STATES ITS SLOPE.
+      battery_eval.evaluate_period now writes population_slope from the α-level fit, as
+      evaluate_central does (battery_run.SCHEMA_VERSION 4), so §6.9.2's entry carries its statistic
+      on either carrying reading, and residual_record_failures compares the block's β̂ with it
+      unconditionally (both None exactly where the fit has no interval). The parenthesis below,
+      "where one is stated: battery_eval.evaluate_period states none", describes the record before
+      version 4. Exercised through compose_outcome_report and scripts/study1_outcome.py's main on a
+      period-carried record whose evaluation is evaluate_period's own
+      (tests/supervised/main_set_records.period_battery_evaluation): a matching β̂ composes, a
+      changed one is refused as the battery's, each with its call-site mutant killed.
       WIRED 2026-12-06 (branch s1-residual-composer, agent 31; the ninth entry's routing). The
       composer's battery_attribution_report calls attribution.attributable_fraction on the
       attribution it applies, at the base outcome's level, and the record's

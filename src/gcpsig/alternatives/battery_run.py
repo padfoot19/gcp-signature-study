@@ -109,9 +109,13 @@ B_TIMING: Final[int] = 10_000
 #: when §6.9.2's entry and the evaluation gained §7.7's residual and fraction (``residual``,
 #: ``population_residual``; amendment 2026-12-06, fifth entry); 3 since the same day, when
 #: §6.9.9's entry gained the pairs its windows left out for an egg of zero variance
-#: (``pairs_left_out``; amendment 2026-12-06, eighth entry).
+#: (``pairs_left_out``; amendment 2026-12-06, eighth entry); 4 since 2026-12-07, when the period
+#: evaluation states §6.9.2's slope (``population_slope``, :func:`gcpsig.alternatives.battery_eval.
+#: evaluate_period`) as the central one does, so §6.9.2's entry carries its ``statistic`` on either
+#: carrying reading and the composer holds the residual block's β̂ to it on both (until then a
+#: period-carried entry's statistic was ``None`` and the check was skipped).
 RECORD_FILE: Final[str] = "battery_record.json"
-SCHEMA_VERSION: Final[int] = 3
+SCHEMA_VERSION: Final[int] = 4
 #: What the evaluation records that answers the calibration's question, a strong confirmation at α,
 #: and not the archive's: §7.7's rules, and the fraction read under them. The base outcome, and so
 #: the attribution and whether the fraction is estimable, is the composer's.

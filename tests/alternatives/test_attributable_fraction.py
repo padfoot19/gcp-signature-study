@@ -603,6 +603,17 @@ class TestTheRecord:
         assert record["population_residual"] == want and want["reading"] == "substantial"
         assert record["attribution"]["outcome"] == 9
         assert record["attributable_fraction"]["reading"] == "substantial"
+        # §6.9.2's slope, stated as the central record states it (since battery_run's version 4):
+        # the one fit's β̂, which the residual block carries, and the least-squares slope of the
+        # units' Δ on their regressor taken here from the raw design (oracle: _raw_sandwich, which
+        # reads nothing of the estimator). Mirror: the central record states it the same way.
+        units = sorted(effects, key=lambda unit: unit[0])
+        x = np.asarray([X[unit[0]] for unit in units])
+        y = np.asarray([effects[unit].delta for unit in units])
+        assert record["population_slope"] == want["beta"] is not None
+        assert record["population_slope"] == pytest.approx(_raw_sandwich(x, y)[0][1], rel=1e-12)
+        central = _evaluate(monkeypatch, deltas)
+        assert central["population_slope"] == central["population_residual"]["beta"]
 
     def test_section_6_9_2_s_entry_carries_the_block_and_the_archive_drops_the_reading(
         self, monkeypatch: pytest.MonkeyPatch

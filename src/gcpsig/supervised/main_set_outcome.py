@@ -3351,9 +3351,11 @@ def residual_record_failures(doc: Mapping[str, Any], reading: BatteryRecordReadi
       compared as written);
     - it is a **block** (the record's form since its version 2);
     - its β̂ is **the slope §6.9.2's entry states** (``statistic``, the evaluation's
-      ``population_slope``), compared exactly: the two read one fit. A period-carried record's
-      evaluation states no slope (:func:`gcpsig.alternatives.battery_eval.evaluate_period`), so its
-      entry's ``statistic`` is ``None`` and there is nothing to compare;
+      ``population_slope``), compared exactly on either carrying reading: the two read one fit, so
+      both are ``None`` exactly where the fit has no interval. Until the record's version 4
+      (2026-12-07) a period-carried evaluation stated no slope
+      (:func:`gcpsig.alternatives.battery_eval.evaluate_period`), its entry's ``statistic`` was
+      ``None``, and this check was skipped there;
     - where its reading is **estimable**, its numbers are finite
       (:func:`_residual_number_failures`).
 
@@ -3381,7 +3383,7 @@ def residual_record_failures(doc: Mapping[str, Any], reading: BatteryRecordReadi
     if not isinstance(block, dict):
         return [*failures, f"§6.9.2's entry carries no residual block: {block!r}"]
     statistic = written.get("statistic")
-    if statistic is not None and _canonical(block.get("beta")) != _canonical(statistic):
+    if _canonical(block.get("beta")) != _canonical(statistic):
         failures.append(
             f"§6.9.2's residual reads β̂ = {block.get('beta')!r}; its entry states the slope "
             f"{statistic!r}, and the two read one fit"

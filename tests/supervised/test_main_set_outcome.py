@@ -5561,7 +5561,6 @@ def _with_residual(
     surviving: tuple[str, ...] = _ALL_FOUR,
     base_8: bool = False,
     mask: MaskFamily = MaskFamily.NOT_SUPPORTED,
-    slope_stated: bool = True,
 ) -> None:
     """A base Outcome 12 (or 8), K keeping ``surviving``, and a battery record whose evaluation
     reads ``verdicts`` and states ``block`` as §6.9.2's residual, as its driver writes one."""
@@ -5572,7 +5571,7 @@ def _with_residual(
     if gate is not None:
         world.write_gate(gate)
     _k(world, surviving_tests=surviving)
-    evaluation = recs.battery_evaluation(verdicts, residual=block, slope_stated=slope_stated)
+    evaluation = recs.battery_evaluation(verdicts, residual=block)
     _battery(world, monkeypatch, evaluation=evaluation, mask=mask)
 
 
@@ -5880,6 +5879,11 @@ _RESIDUAL_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_beta_other_than_the_slope": lambda d: d["primary"]["population_density"].update(
         statistic=d["primary"]["population_density"]["statistic"] * 2.0
     ),
+    # Since the record's version 4 both forms state the slope, so one stated as none beside a
+    # block with a β̂ is a disagreement, not a form with nothing to compare.
+    "the_slope_unstated_beside_a_fit": lambda d: d["primary"]["population_density"].update(
+        statistic=None
+    ),
     "a_beta_moved_in_both_copies": _both_blocks(lambda b: b.update(beta=b["beta"] * 2.0)),
     "no_block": _no_block,
     "a_residual_not_finite": _both_blocks(lambda b: b.update(residual=float("nan"))),
@@ -5906,27 +5910,70 @@ class TestTheResidualBlocksGuards:
     Δ̄ is zero). Mirror: the unchanged record."""
 
     def _record(
-        self, world: World, monkeypatch: pytest.MonkeyPatch, *, slope_stated: bool = True
+        self, world: World, monkeypatch: pytest.MonkeyPatch, *, form: str = "central"
     ) -> dict[str, Any]:
+        """K keeping §6.9.2, and a battery record of ``form``: the central evaluation's, on the
+        world's central-carried Phase 3; or the period one, ``battery_eval.evaluate_period``'s own
+        record (``recs.period_battery_evaluation``) on a Phase 3 whose period rule carries, so the
+        record states it stratified the period reading, as the driver writes such a run's."""
         _k(world, surviving_tests=_ALL_FOUR)
-        return _battery(
-            world, monkeypatch, evaluation=recs.battery_evaluation(slope_stated=slope_stated)
-        )
+        if form == "central":
+            return _battery(world, monkeypatch, evaluation=recs.battery_evaluation())
+        world.rewrite_phase3(monkeypatch, carrier="period")
+        return _battery(world, monkeypatch, evaluation=recs.period_battery_evaluation(monkeypatch))
 
-    @pytest.mark.parametrize("slope_stated", [True, False], ids=["central", "period"])
+    @pytest.mark.parametrize("form", ["central", "period"])
     def test_the_unchanged_record_passes(
-        self, world: World, monkeypatch: pytest.MonkeyPatch, slope_stated: bool
+        self, world: World, monkeypatch: pytest.MonkeyPatch, form: str
     ) -> None:
-        """``period``: a period-carried evaluation states no slope
-        (``battery_eval.evaluate_period``), so §6.9.2's entry carries none and β̂ is compared with
-        nothing; its block is read as written."""
-        doc = self._record(world, monkeypatch, slope_stated=slope_stated)
+        """Either form states §6.9.2's slope (``period``: since the record's version 4, when
+        ``battery_eval.evaluate_period`` began stating it), and it is the residual block's β̂,
+        which the audit compares; on the period form it is the slope of Δ on the regressor taken
+        independently here (``numpy.polyfit`` on ``recs.RESIDUAL_X`` and the units' Δ), so the
+        record states the fit's slope and not some other number both copies agree on."""
+        doc = self._record(world, monkeypatch, form=form)
         entry = doc["primary"]["population_density"]
         assert entry["residual"] == doc["evaluation"]["population_residual"]
-        assert (entry["statistic"] is None) is (not slope_stated)
+        assert entry["statistic"] is not None
+        assert entry["statistic"] == entry["residual"]["beta"]
         assert entry["residual"]["reading"] == "no_residual_shown"
+        assert doc["reading"]["carrier"] == form
+        if form == "period":
+            # The producer's own form: evaluate_period's keys, not the central evaluation's.
+            assert "network_keep" in doc["evaluation"]
+            assert "device_family_mmd2" not in doc["evaluation"]
+            units = sorted(recs.RESIDUAL_X)
+            x = [recs.RESIDUAL_X[u] for u in units]
+            y = [-0.4 + 0.1 * recs.RESIDUAL_X[u] + recs.RESIDUAL_NOISE[u] for u in units]
+            assert entry["statistic"] == pytest.approx(np.polyfit(x, y, 1)[0], rel=1e-9)
         assert mso.battery_record_failures(doc, registered=world.registered) == []
         mso.compose_outcome_report(world.inputs())
+
+    @pytest.mark.parametrize("form", ["central", "period"])
+    def test_a_beta_other_than_the_slope_is_refused_on_either_form(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, form: str
+    ) -> None:
+        """The residual block's β̂ and §6.9.2's slope read one fit, so a slope changed in the entry
+        alone is refused on the period form as on the central one: one failure, the beta check's.
+        Mirror: ``test_the_unchanged_record_passes`` on the same form. Through the driver too."""
+        self._record(world, monkeypatch, form=form)
+        world.edit(
+            "battery",
+            lambda d: d["primary"]["population_density"].update(
+                statistic=d["primary"]["population_density"]["statistic"] * 2.0
+            ),
+        )
+        assert world.battery is not None
+        doc = json.loads(world.battery.read_text(encoding="utf-8"))
+        assert doc["reading"]["carrier"] == form
+        failures = mso.battery_record_failures(doc, registered=world.registered)
+        assert len(failures) == 1, failures
+        assert len(mso.residual_record_failures(doc, mso._parse_battery(doc))) == 1
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "battery"
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
 
     def test_a_demoted_section_6_9_2_carries_no_block_and_is_not_audited(
         self, world: World, monkeypatch: pytest.MonkeyPatch
@@ -5984,13 +6031,7 @@ class TestTheResidualBlocksGuards:
             low, high = block["residual_interval"]
             assert low < 0.0 < high
             block = {**block, "reading": "substantial"}
-        _with_residual(
-            world,
-            monkeypatch,
-            block,
-            _RULE_2 if attribution == "outcome_9" else {},
-            slope_stated=tamper != "not_estimable",
-        )
+        _with_residual(world, monkeypatch, block, _RULE_2 if attribution == "outcome_9" else {})
         assert world.battery is not None
         doc = json.loads(world.battery.read_text(encoding="utf-8"))
         assert mso.battery_record_failures(doc, registered=world.registered) == []
