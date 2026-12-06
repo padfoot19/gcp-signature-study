@@ -32,6 +32,12 @@ Usage
 ``python scripts/mutation/adversarial_bugs.py --run`` applies each bug in turn,
 runs the suite, records whether it was caught and by which test, and restores the
 tree. ``--list`` prints the catalogue without touching anything.
+
+The catalogue here is Study 1's and the shared code's: sixteen bugs. The ten that target
+the second study's code moved on 2026-12-06 to a private catalogue beside this file (the
+repository split, step 1), which calls :func:`main` with both, so that in the repository
+holding both studies its ``--run`` runs all twenty-six, as this file's did. Their ids are
+unchanged, so round 1 and round 2 here skip A11-A13 and B01, B06-B10 and B12.
 """
 
 from __future__ import annotations
@@ -271,69 +277,6 @@ BUGS: tuple[Bug, ...] = (
         ),
     ),
     Bug(
-        bug_id="A11",
-        target="study2/gdelt/families/base.py::trailing_robust_z",
-        summary="include the current bin in its own trailing baseline",
-        bug_class="lookahead-leakage",
-        rationale="``gv[lo:k]`` versus ``gv[lo:k + 1]`` is the single most common "
-        "slice slip in rolling-window code, and the inclusive form is what someone "
-        "writes when they think of the window as 'up to and including now'.",
-        harm="Every salience z is computed against a baseline containing the point "
-        "being scored, which shrinks large deviations toward the baseline and "
-        "systematically deflates exactly the extreme bins the sweep selects on.",
-        prediction="caught",
-        edits=(
-            (
-                "src/gcpsig/study2/gdelt/families/base.py",
-                "            base = gv[lo:k]",
-                "            base = gv[lo : k + 1]",
-            ),
-        ),
-    ),
-    Bug(
-        bug_id="A12",
-        target="study2/gdelt/anomaly/scan.py::run_anomaly_scan",
-        summary="score every bin, including the held-out ones used to fit the corpus",
-        bug_class="contract-violation",
-        rationale="'We have scores for the holdout too, why throw them away' is a "
-        "reasonable-sounding thought, and the return shape stays coherent.",
-        harm="Breaks the holdout-is-fit-only discipline the module's docstring "
-        "promises: a bin compared against a norm it helped set scores as less "
-        "anomalous than it is, biasing the enrichment.",
-        prediction="caught",
-        edits=(
-            (
-                "src/gcpsig/study2/gdelt/anomaly/scan.py",
-                "    scored_bins = blind.bins[scoring_idx]\n"
-                "    scored_stratum = blind.stratum[scoring_idx]\n"
-                "    scores = corpus.score(signatures[scoring_idx], scored_stratum)",
-                "    all_idx = np.arange(blind.n)\n"
-                "    scored_bins = blind.bins[all_idx]\n"
-                "    scored_stratum = blind.stratum[all_idx]\n"
-                "    scores = corpus.score(signatures[all_idx], scored_stratum)",
-            ),
-        ),
-    ),
-    Bug(
-        bug_id="A13",
-        target="study2/gdelt/binning/grid.py::bin_index_of",
-        summary="round an instant up to the next bin boundary instead of down",
-        bug_class="inclusivity",
-        rationale="'Align to the grid' does not say which way, and ceil is as natural "
-        "a reading as floor to someone adding the call.",
-        harm="Every mention on an exact boundary, and every mention generally, shifts "
-        "one bin later — so the whole L2 series is misaligned against the RNG "
-        "signatures it is swept against.",
-        prediction="caught",
-        edits=(
-            (
-                "src/gcpsig/study2/gdelt/binning/grid.py",
-                '    floored = align_to_grid(dt, mode="floor")',
-                '    floored = align_to_grid(dt, mode="ceil")',
-            ),
-        ),
-    ),
-    Bug(
         bug_id="A14",
         target="mmd/statistic.py::linear_mmd_squared",
         summary="compare X against itself in the cross term (stale-variable slip)",
@@ -373,31 +316,6 @@ BUGS: tuple[Bug, ...] = (
 # ---------------------------------------------------------------------------
 
 ROUND2: tuple[Bug, ...] = (
-    Bug(
-        bug_id="B01",
-        target="study2/gdelt/streaming/reduce_staged.py (heartbeat)",
-        summary="log the progress heartbeat one item off its cadence",
-        bug_class="known-uncovered",
-        rationale="Chunk L found ~30 heartbeat-arithmetic survivors and deliberately "
-        "left them alive on the ground that a progress log is not a result. This "
-        "checks that the gap is where the report says it is.",
-        harm="None to any result — a progress line logs at the wrong moment. Included "
-        "to calibrate a *known* gap, not to find an unknown one.",
-        prediction="missed",
-        edits=(
-            (
-                "src/gcpsig/study2/gdelt/streaming/reduce_staged.py",
-                "            if config.delete_raw and res.status in TERMINAL_STATUSES:\n"
-                "                staged_raw_path(config.staging_root, row.stream, row.slice_dt).unlink(\n"
-                "                    missing_ok=True\n                )\n            n_done += 1\n"
-                "            if config.heartbeat_every and n_done % config.heartbeat_every == 0:",
-                "            if config.delete_raw and res.status in TERMINAL_STATUSES:\n"
-                "                staged_raw_path(config.staging_root, row.stream, row.slice_dt).unlink(\n"
-                "                    missing_ok=True\n                )\n            n_done += 1\n"
-                "            if config.heartbeat_every and n_done % config.heartbeat_every == 1:",
-            ),
-        ),
-    ),
     Bug(
         bug_id="B02",
         target="alternatives/spectral_band.py::_bootstrap_difference_ci",
@@ -477,118 +395,6 @@ ROUND2: tuple[Bug, ...] = (
         ),
     ),
     Bug(
-        bug_id="B06",
-        target="study2/gdelt/l2/geid_map.py::_reduce_last_row_wins",
-        summary="use an unstable sort where the docstring promises last-row-wins",
-        bug_class="tie-break",
-        rationale='`kind="stable"` reads as a performance hint, so it is the kind of '
-        "argument that gets dropped. The docstring states the contract it "
-        "delivers — 'the last-occurring row for that key, exactly what "
-        "dict.update would have kept' — and nothing else enforces it.",
-        harm="For duplicate GEIDs the surviving row becomes arbitrary, so the "
-        "event->cluster map silently depends on sort internals rather than on "
-        "input order.",
-        prediction="missed",
-        # RE-ANCHORED 2026-09-12 (the l2/ chunk-2 reuse lens, R1). The edit below used to
-        # anchor inside `GeidMap.from_pairs`, whose three-line body occurred exactly once —
-        # and which NO production caller reaches: raising from it left all 13 CLI mirror tests
-        # green on both producers. So this bug was injected into, and caught in, code the
-        # 389,856-row artifact never executes, while its own `harm` field describes the
-        # production map. The reduction now has one declaration, on the path production runs.
-        edits=(
-            (
-                "src/gcpsig/study2/gdelt/l2/geid_map.py",
-                '    order = np.argsort(keys, kind="stable")\n'
-                "    sorted_keys = keys[order]\n"
-                "    run_ends = np.append(np.flatnonzero(np.diff(sorted_keys)), sorted_keys.size - 1)",
-                '    order = np.argsort(keys, kind="quicksort")\n'
-                "    sorted_keys = keys[order]\n"
-                "    run_ends = np.append(np.flatnonzero(np.diff(sorted_keys)), sorted_keys.size - 1)",
-            ),
-        ),
-    ),
-    Bug(
-        bug_id="B07",
-        target="study2/gdelt/families/base.py::trailing_robust_z",
-        summary="shorten the trailing baseline window by one bin",
-        bug_class="off-by-one",
-        rationale="`window_days * BINS_PER_DAY` versus that minus one is the classic "
-        "inclusive/exclusive confusion on a rolling span, and one bin in "
-        "~2,880 is invisible to inspection.",
-        harm="Every salience z is computed against a marginally different baseline. "
-        "Small, but it is a silent change to a pre-committed operator, and the "
-        "kind of drift that accumulates unnoticed across edits.",
-        prediction="missed",
-        edits=(
-            (
-                "src/gcpsig/study2/gdelt/families/base.py",
-                "    window = window_days * BINS_PER_DAY",
-                "    window = window_days * BINS_PER_DAY - 1",
-            ),
-        ),
-    ),
-    Bug(
-        bug_id="B08",
-        target="study2/gdelt/families/base.py::trailing_robust_z",
-        summary="drop the 1.4826 MAD-to-sigma scale factor",
-        bug_class="constant-omission",
-        rationale="The factor looks like a magic number and its purpose (making the MAD "
-        "a consistent estimator of sigma for Gaussian data) is not obvious at "
-        "the call site.",
-        harm="Depends on the consumer, which is the point of including it: every z is "
-        "rescaled by a constant, so anything reading *ranks* is unaffected while "
-        "anything reading a z *threshold* is not. A miss here would say the "
-        "suite pins the ranking but not the scale.",
-        prediction="missed",
-        edits=(
-            (
-                "src/gcpsig/study2/gdelt/families/base.py",
-                "                z[idx[k]] = (gv[k] - median) / (mad * MAD_SCALE)",
-                "                z[idx[k]] = (gv[k] - median) / mad",
-            ),
-        ),
-    ),
-    Bug(
-        bug_id="B09",
-        target="study2/gdelt/families/base.py::trailing_robust_z",
-        summary="accept a baseline one point shorter than the calibrated floor",
-        bug_class="boundary",
-        rationale="`< min_periods` versus `<= min_periods` on a guard is a coin-flip "
-        "when writing, and the diagnostics call MIN_PERIODS = 12 a calibrated "
-        "knee rather than a hard boundary.",
-        harm="Admits the degenerate-MAD regime the floor exists to exclude, which is "
-        "where spurious extreme |z| comes from — and extreme |z| is what the "
-        "sweep selects on.",
-        prediction="missed",
-        edits=(
-            (
-                "src/gcpsig/study2/gdelt/families/base.py",
-                "            if base.size < min_periods:",
-                "            if base.size < min_periods - 1:",
-            ),
-        ),
-    ),
-    Bug(
-        bug_id="B10",
-        target="study2/gdelt/families/base.py::percentile_rank",
-        summary="break rank ties downward instead of averaging them",
-        bug_class="tie-break",
-        rationale='`method="average"` versus `"min"` is a defensible-looking choice '
-        "either way, and the docstring's '(ties averaged)' is the only thing "
-        "that says which.",
-        harm="Tied salience values get the lowest rank in their group rather than the "
-        "mean, shifting the percentile of every tied bin — and ties are common "
-        "in count-derived families where many bins share a small integer value.",
-        prediction="missed",
-        edits=(
-            (
-                "src/gcpsig/study2/gdelt/families/base.py",
-                'out[valid] = rankdata(finite, method="average") / finite.size',
-                'out[valid] = rankdata(finite, method="min") / finite.size',
-            ),
-        ),
-    ),
-    Bug(
         bug_id="B11",
         target="controls/runners/uniformity.py (per-simulation seeding)",
         summary="give every simulation in a cell the same event draw",
@@ -627,25 +433,6 @@ ROUND2: tuple[Bug, ...] = (
                 "            sim_index=0,\n"
                 "        ).spawn(3)[0]\n"
                 "        features = [",
-            ),
-        ),
-    ),
-    Bug(
-        bug_id="B12",
-        target="study2/gdelt/anomaly/scan.py (result ordering)",
-        summary="return scored bins in descending order",
-        bug_class="contract",
-        rationale="A sort direction is a one-word change and the dataclass only "
-        "documents the order in prose ('int64, ascending').",
-        harm="Scores stay correctly paired with their bins, so nothing is numerically "
-        "wrong — but any consumer relying on the documented ascending order "
-        "(a merge, a searchsorted, a positional join) silently misaligns.",
-        prediction="missed",
-        edits=(
-            (
-                "src/gcpsig/study2/gdelt/anomaly/scan.py",
-                '    order = np.argsort(scored_bins, kind="stable")',
-                '    order = np.argsort(scored_bins, kind="stable")[::-1]',
             ),
         ),
     ),
@@ -883,8 +670,13 @@ def run(
         print(f"  MISSED {r.bug_id}")
 
 
-def main() -> None:
-    """CLI entry point."""
+def main(rounds: dict[str, tuple[Bug, ...]] | None = None) -> None:
+    """CLI entry point.
+
+    ``rounds`` maps ``--round``'s ``1`` and ``2`` to their catalogues, by default this file's
+    :data:`BUGS` and :data:`ROUND2`; ``all`` is the two in order. A catalogue kept beside this file
+    passes its own (since 2026-12-06).
+    """
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--run", action="store_true", help="apply each bug and run the suite")
     ap.add_argument("--list", action="store_true", help="print the catalogue")
@@ -900,7 +692,8 @@ def main() -> None:
     )
     args = ap.parse_args()
 
-    catalogue = {"1": BUGS, "2": ROUND2, "all": BUGS + ROUND2}[args.round]
+    rounds = rounds or {"1": BUGS, "2": ROUND2}
+    catalogue = {**rounds, "all": rounds["1"] + rounds["2"]}[args.round]
     if args.list or not args.run:
         for bug in catalogue:
             print(f"{bug.bug_id}  [{bug.bug_class}]  {bug.target}")
