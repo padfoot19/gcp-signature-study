@@ -38,6 +38,11 @@ What it deliberately does not check, each a choice:
 - **The comma form of a qualifier.** ``2026-10-09, second entry`` reads as an unqualified date,
   as the shared citation parser reads it, so it admits every entry of that day; only the
   parenthesised ``2026-10-09 (second entry)`` narrows to one.
+- **A tally beside a listed absent document, in the public Study 1 tree.** That tree does not
+  hold the documents on :data:`gcpsig.audit.public_absences.ABSENT_IN_PUBLIC_TREE`, so a tally
+  that no readable cited entry holds passes when its paragraph cites one of them (the owner's
+  decision of 2026-12-06). An absent document not on the list vouches for nothing, as before,
+  and a listed one that is present is read like any other.
 
 Two named exceptions, each with its reason: :data:`PINNED`, figures owed a record, which only
 shrinks (:data:`PINNED_CEILING`); and :data:`NOT_A_TALLY`, slash-separated integers that are not
@@ -54,6 +59,7 @@ from typing import Final
 
 from gcpsig.audit._text import FENCE
 from gcpsig.audit.measurement_cascade import _DIAGNOSTICS_HEADING, DOCS_DIR, citations
+from gcpsig.audit.public_absences import excused_absence
 
 _REPO_ROOT: Final = Path(__file__).resolve().parents[3]
 
@@ -189,12 +195,22 @@ def cited_tallies(text: str, path: str) -> Iterator[CitedTally]:
 
 
 def unrecorded(text: str, path: str) -> list[CitedTally]:
-    """Return the cited tallies in ``text`` that no cited entry holds."""
+    """Return the cited tallies in ``text`` that no cited entry holds.
+
+    A tally no readable cited entry holds is still not returned when its paragraph also cites a
+    document absent from this tree and on the public tree's closed list
+    (:data:`gcpsig.audit.public_absences.ABSENT_IN_PUBLIC_TREE`; the owner's decision of
+    2026-12-06): the entry that would vouch for it cannot be read here. A listed document that
+    is present is read like any other.
+    """
     out = []
     for item in cited_tallies(text, path):
         held = recorded_tallies(item.cited)
-        if held is None or item.figure not in held:
-            out.append(item)
+        if held is not None and item.figure in held:
+            continue
+        if any(excused_absence(DOCS_DIR, name) for name, _, _ in item.cited):
+            continue
+        out.append(item)
     return out
 
 

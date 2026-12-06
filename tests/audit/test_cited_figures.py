@@ -18,7 +18,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from gcpsig.audit import cited_figures as cf
+from gcpsig.audit.public_absences import ABSENT_IN_PUBLIC_TREE
 
 _ROOT = Path(__file__).resolve().parents[2]
 _FILE = "``docs/phase4_diagnostics.md``"
@@ -79,6 +82,54 @@ def test_arithmetic_and_lists_are_not_tallies() -> None:
         assert list(cf.tallies(text)) == [], text
     assert list(cf.tallies("50/10")) == []
     assert [f for _, f in cf.tallies("13/40 and 64/200")] == ["13/40", "64/200"]
+
+
+# --------------------------------------------------------------------------------------
+# The public Study 1 tree: only a listed document may be absent (the owner, 2026-12-06)
+#
+# `gcpsig.audit.public_absences`. Both tests run the gate's entry point, `check_all`, on a tree
+# written here, so they hold in either tree. The run on the simulated public tree itself is one of
+# the repository split's own tests, which only the private archive holds.
+# --------------------------------------------------------------------------------------
+
+_LISTED = min(ABSENT_IN_PUBLIC_TREE).removeprefix("docs/")
+
+
+def _tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, log: str) -> Path:
+    root = tmp_path / "repo"
+    (root / "docs").mkdir(parents=True)
+    (root / "docs" / "amendments.md").write_text(log, encoding="utf-8")
+    monkeypatch.setattr(cf, "DOCS_DIR", root / "docs")
+    return root
+
+
+def test_a_tally_beside_an_absent_document_passes_only_if_the_document_is_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a docs directory holding neither document: the listed one excuses, the other does not."""
+    root = _tree(
+        tmp_path,
+        monkeypatch,
+        f"It read 13/200 (``docs/{_LISTED}`` 2026-09-21).\n\n"
+        "It read 13/200 (``docs/phase4_diagnostics.md`` 2026-09-25).\n",
+    )
+    failures = cf.check_all(root)
+    assert len(failures) == 1 and "phase4_diagnostics.md" in failures[0], failures
+
+
+def test_a_listed_document_that_is_present_is_read_like_any_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The list excuses an absence, not a tally: a present listed document must hold it."""
+    root = _tree(
+        tmp_path,
+        monkeypatch,
+        f"It read 12/200 (``docs/{_LISTED}`` 2026-09-21).\n\n"
+        f"It read 13/200 (``docs/{_LISTED}`` 2026-09-21).\n",
+    )
+    (root / "docs" / _LISTED).write_text("## 2026-09-21 — a measurement\n\nIt read 12/200.\n")
+    failures = cf.check_all(root)
+    assert len(failures) == 1 and "13/200" in failures[0], failures
 
 
 # --------------------------------------------------------------------------------------

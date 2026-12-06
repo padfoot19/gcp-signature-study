@@ -47,6 +47,7 @@ from gcpsig.audit.measurement_cascade import (
     diagnostics_entries,
     measurements_field,
 )
+from gcpsig.audit.public_absences import ABSENT_IN_PUBLIC_TREE
 
 
 def _entry(body: str, heading: str = "2099-01-01 — synthetic entry") -> AmendmentEntry:
@@ -318,6 +319,60 @@ def test_diagnostics_headings_parse_with_and_without_qualifiers() -> None:
 
 def test_a_missing_diagnostics_file_yields_no_entries_rather_than_raising() -> None:
     assert diagnostics_entries("phase9_diagnostics.md") == set()
+
+
+# --------------------------------------------------------------------------------------
+# The public Study 1 tree: only a listed document may be absent (the owner, 2026-12-06)
+#
+# `gcpsig.audit.public_absences`. Both tests run the gate's entry point, `check_all`, on a log
+# and a docs directory written here, so they hold in either tree. The run on the simulated public
+# tree itself is one of the repository split's own tests, which only the private archive holds.
+# --------------------------------------------------------------------------------------
+
+_LISTED = min(ABSENT_IN_PUBLIC_TREE).removeprefix("docs/")
+
+
+def _one_entry_log(directory: Path, citation: str) -> Path:
+    directory.mkdir(parents=True)
+    path = directory / "amendments.md"
+    path.write_text(
+        "# Amendments\n\n## 2099-01-01 — synthetic entry\n\n"
+        f"**Measurements affected:** {citation} — re-run.\n\nBody.\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_an_absent_document_is_accepted_only_if_it_is_on_the_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a docs directory holding neither document: the listed one passes, the other fails."""
+    import gcpsig.audit.measurement_cascade as module
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    monkeypatch.setattr(module, "DOCS_DIR", docs)
+    listed = module.check_all(_one_entry_log(tmp_path / "a", f"`docs/{_LISTED}` 2026-09-21"))
+    unlisted = module.check_all(
+        _one_entry_log(tmp_path / "b", "`docs/phase6_diagnostics.md` 2026-08-25")
+    )
+    assert listed == []
+    assert len(unlisted) == 1 and "docs/phase6_diagnostics.md" in unlisted[0], unlisted
+
+
+def test_a_listed_document_that_is_present_is_checked_in_full(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The list excuses an absence, not a citation: a present listed document's dates are read."""
+    import gcpsig.audit.measurement_cascade as module
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / _LISTED).write_text("# Record\n\n## 2026-09-21 — a measurement\n\nbody\n")
+    monkeypatch.setattr(module, "DOCS_DIR", docs)
+    assert module.check_all(_one_entry_log(tmp_path / "a", f"`docs/{_LISTED}` 2026-09-21")) == []
+    wrong = module.check_all(_one_entry_log(tmp_path / "b", f"`docs/{_LISTED}` 1999-12-31"))
+    assert len(wrong) == 1 and "1999-12-31" in wrong[0], wrong
 
 
 # --------------------------------------------------------------------------------------
