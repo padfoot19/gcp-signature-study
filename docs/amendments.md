@@ -13026,3 +13026,45 @@ The sentence then goes on as now ("the calibration and measurement scripts under
 **Measurements affected:** none. No recorded measurement read §6.9.2's fit beyond β, and none read a residual or a fraction.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
+
+## 2026-12-06 (sixth entry) — Phase 5 on a window its matrices cannot read: an egg whose series has zero variance leaves that window's M_b and D², in every reading; a window or tile an arm leaves with fewer than two such eggs refuses the arm's Phase-5 run; a window with no valued D² pair has no D²
+
+**Status of analysis at time of amendment:** none on the archive. Phase 5's arms are built and not run.
+- **Found by:** the archive-provenance build (2026-12-06, agent 18). With an arm's eggs removed, Phase 5 raised and took its whole run down. The cause is that §8 gives Phase 3 a refusal for a window the arm's removal leaves with no complete sub-path, and gives Phase 5 none.
+- **Where it is reachable:**
+  - Mainly the out-of-bound arm, which keeps the primary's egg list and removes cells. An egg whose every trial in a window is out-of-bound has no measured second, so its series is zero and M_b's Pearson correlation is undefined (`network.statistics.correlation_matrix` raises).
+  - Rarely the primary: an egg with one measured second whose trial sum is exactly 100 also has a zero series.
+  - D²: the code raised for an egg with fewer than two measured seconds, which §6.7's pairwise-complete reading already covers ("has no value"). §6.7 is silent on a window where no pair has a value.
+- **Decided:** by the owner on 2026-12-06, option (b) of three, the primary included (`docs/preregistration_design_notes.md` 2026-12-06, sixth entry, item 1).
+
+**Sections affected:**
+- `pre_registration.md` §6.7, item 1 (M_b).
+- `pre_registration.md` §6.7, the D² paragraph.
+- `pre_registration.md` §8, the paragraph "Each is re-run as the headline reads it".
+- **No cascade into `proposal_v2.tex`:** its robustness set says the out-of-bound and error-list analyses re-run "Phase~5's joint test", and does not say how a window is read. This entry says how.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. §6.7, item 1. After "M_b's spectrum instead tracks the inter-egg correlation, λ_max = 1 + (N−1)ρ.", add:
+   > An egg whose series in a window has zero variance has no correlation. That is an egg with no measured second, which §8's out-of-bound arm can leave, or one whose measured seconds all sit at the expectation. It is not one of that window's Phase-5 eggs: it is left out of M_b and of D² for that window, in every reading, and the number left out is reported. A window or tile left with fewer than two eggs has no M_b. *(Amendment 2026-12-06, sixth entry: `correlation_matrix` raised on such a series, and took the whole run down.)*
+2. §6.7, the D² paragraph. After "A pair with no such second, or whose sum of squares on them is zero for either egg, has no value; it is left out of the off-diagonal mean, and the number left out is reported.", add:
+   > An egg with fewer than two measured seconds therefore has no valued pair. A window or tile where no pair has a value has no D². It is left out of D²'s event-versus-baseline contrast, and the number left out is reported. *(Amendment 2026-12-06, sixth entry.)*
+3. §8, after the paragraph "Each is re-run as the headline reads it …", add:
+   > Phase 5 reads an arm's windows as §6.7 reads any window. An egg the arm's removal leaves with no measured second is left out of that window's matrices, and the departure from the matched egg set is declared, as the error-list arm's is (amendment 2026-11-26, second entry). A window or tile the removal leaves with fewer than two eggs refuses the arm's Phase-5 run, as a window with no complete sub-path refuses Phase 3's. The run is listed refused, not "not run". *(Amendment 2026-12-06, sixth entry: §8 gave Phase 5 no refusal.)*
+
+**Why.**
+- It refuses only where the confirmatory matrix is undefined.
+- It is `build_window`'s active-egg rule (an egg with no measured trial in the window is not active), applied after an arm's removal rather than only before. The error-list arm already gets that from its own cleaned archive, so both arms are read alike.
+- The primary is included because the alternative there is no result: the headline run would raise.
+
+**Chosen over:**
+- **(a) refusing the arm's Phase-5 run on any window or tile holding such an egg.** One egg-window would cost the whole reading. In the out-of-bound arm that may be common, and the frequency cannot be measured without reading the archive.
+- **(c) recording the arm's Phase 5 as not run.** This loses the same information and blurs "refused" with "not run".
+
+**What it does not settle.**
+- **N can differ between an event and its baselines.** In the out-of-bound arm, a left-out egg can make an event's N differ from its exact-set baselines. That is §6.7's N-dependence, which the exact-set match is there to cancel. It is declared, not corrected, as the error-list arm's departures already are.
+- **Frequency.** How often any of this happens on the archive is unmeasured.
+
+**Measurements affected:** none. A window holding a zero-variance egg raised, so no recorded Phase-5 measurement contains one, and every recorded figure is computed as this entry reads it.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
