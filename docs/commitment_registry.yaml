@@ -9005,9 +9005,15 @@ commitments:
       - tests/mmd/test_bootstrap.py
     wired_into: []
     note: >
-      PRE-R PILOT BUILT 2026-12-05 on branch s1-routing-pilot, NOT SUBMITTED, NOTHING RUN (the
-      owner's decision of 2026-12-05; docs/preregistration_design_notes.md 2026-12-05, sixth
-      entry, committed before any replicate). The measurement mode is commit 92cee29: the driver's
+      PRE-R PILOT RUN AND READ (docs/phase6_diagnostics.md 2026-12-06): Vanda job 1699150 from a
+      clone at 8ac067ea, 24 cores by the owner's OK, exit 0 in 4 min 36 s; 8 records, one seed and
+      one commit, record_failures empty. Measured: at most 250 s and 1.74 GiB a generator task,
+      147 s a null one; the two bootstraps 2.5 s together, the locus 72 s. About 231 core-hours for
+      the lock-in run, inside its 245; every peak below the 3 GB sizing, so no request moved, and
+      the lock-in header's cost, memory and walltime paragraphs now cite the entry. Built
+      2026-12-05 on branch s1-routing-pilot (the owner's decision of 2026-12-05;
+      docs/preregistration_design_notes.md 2026-12-05, sixth entry, committed before any
+      replicate). The measurement mode is commit 92cee29: the driver's
       --measurement-seed (plan, task), refused unless generator_routing.MEASUREMENT_SEED =
       2026120503, fixed in code; the record carries the seed it was drawn at (measurement_seed);
       provenance carries cpu_s and piece_wall_s (the draws, Test C, Tests A/B with Phase 5, the
