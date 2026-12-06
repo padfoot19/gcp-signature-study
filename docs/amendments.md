@@ -12983,3 +12983,46 @@ The sentence then goes on as now ("the calibration and measurement scripts under
 **Measurements affected:** none. No recorded measurement ran Phase 5 under an era match.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
+
+## 2026-12-06 (fifth entry) — §7.7's attributable fraction: estimable only on §6.9.2's slope, so for an Outcome-9 attribution; its residual is the fit's prediction at the least-exposed unit, and a residual whose interval excludes zero is §7.5's "substantial residual"
+
+**Status of analysis at time of amendment:** none on the archive. §6.9.2's regression is built (`alternatives/population_density.py`, which the battery's archive runner reaches through `battery_eval`) and has not been run on the archive. Nothing computes the fraction.
+- **Found by:** the composer's build of §7.7's routing (2026-12-05). §7.7 asks for "the fraction of the headline effect size attributable to the matched mechanism's gradient" "where estimable", and sends "a substantial residual" to §7.5. It defines neither the estimator, the tests it is estimable on, nor "substantial", so nothing reports it.
+- **Decided:** by the owner on 2026-12-06, option A of five (`docs/preregistration_design_notes.md` 2026-12-06, fourth entry, item 6).
+
+**Sections affected:**
+- `pre_registration.md` §7.7, the paragraph "Attribution is 'consistent with,' not 'explained by.'"
+- `pre_registration.md` §6.9.2, Reporting.
+- **No cascade into `proposal_v2.tex`:** its Attribution paragraph reads "where estimable, the fraction of the effect attributable to the mechanism is reported", and leaves the specification to the pre-registration. This entry supplies that specification. The proposal does not mention the §7.5 routing.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. §7.7. After the paragraph's last sentence ("… the latter is itself reported under §7.5 if a substantial residual is found."), add:
+   > *Estimability, the residual and the fraction (amendment 2026-12-06, fifth entry).* The fraction is estimable only where the matched signature includes §6.9.2's slope, the one primary coordinate with a gradient. That is an Outcome-9 attribution (rule 2). Every other attribution reports it as not estimable: §6.9.1, §6.9.3, §6.9.4 and §6.9.9 compare strata or classes and carry no gradient. On §6.9.2's regression, at its 100 km regressor and over its contributing units, with x_min the smallest regressor value among them and x̄ their mean:
+   > - the **residual** is the effect change the fitted line predicts at the least-exposed unit, r = α̂ + β̂·x_min;
+   > - the **fraction** is the share of the units' mean effect change that the slope accounts for between that unit and the mean exposure, f = β̂·(x̄ − x_min) / (α̂ + β̂·x̄) = 1 − r / Δ̄, where Δ̄ = α̂ + β̂·x̄ is the units' mean Δ_egg. Where Δ̄ is zero, f is undefined and reported so.
+   >
+   > Both are reported with 95% intervals from the same fit's HC3 covariance of (α̂, β̂), (XᵀX)⁻¹ Xᵀ diag(eᵢ²/(1 − hᵢ)²) X (XᵀX)⁻¹. The residual's interval uses t₀.₉₇₅(n − 2), as β's does, and the fraction's comes by the delta method. A residual is **substantial** when its interval lies wholly on Δ̄'s side of zero: the effect persists, in the mean effect's direction, where the mechanism's exposure is least. The attribution is then reported under §7.5 as "mechanism present but partial, residual signal remains". Any other residual is reported as "no residual shown", never as "mechanism sufficient": an interval that contains zero is not evidence of sufficiency. A residual whose interval lies wholly on the other side is reported with its sign. The fraction is reported in either case and decides nothing.
+2. §6.9.2's Reporting paragraph. At the end, add:
+   > For an Outcome-9 attribution, the residual at the least-exposed unit and the attributable fraction, each with its interval (§7.7) *(amendment 2026-12-06, fifth entry)*.
+
+**Why.** The clause's own example, "the share of Phase 3 effect predicted by the §6.9.2 population slope", names the one primary test with a gradient. The share is read on §6.9.2's own scale, the units' mean Δ_egg, and not on Phase 3's MMD²: the slope predicts per-egg variance changes, and no rule maps those onto a signature MMD. The other coordinates are contrasts between strata or classes, so the clause's "where estimable" already excludes them. The residual is read at the least-exposed unit, inside the data, so it needs no extrapolation to a population no egg has. "Substantial" is read as the residual's interval lying wholly on the mean effect's side of zero. That needs no number picked now, and keeps the clause's asymmetry: a residual signal is routed to §7.5, and sufficiency is never claimed from a wide interval.
+
+**Chosen over:**
+- **a magnitude cut**, such as a residual of at least half of Δ̄: closer to the word "substantial", but its number has no basis;
+- **a cut calibrated on synthetic data at §9:** principled, but it costs core-hours and a design note;
+- **dropping the §7.5 routing**, reporting the fraction alone: this removes a pre-registered consequence;
+- **declaring the fraction not estimable everywhere:** this contradicts the clause's own example.
+
+**What it does not settle.**
+- **Power.** How often the residual's interval excludes zero when a partial mechanism is present is unmeasured. With the 20 or more units §6.9.2 requires, the interval may be wide, so "no residual shown" may be the common reading.
+- **A residual of the opposite sign to Δ̄**, with its interval clear of zero, means the line predicts a reversed effect at the least-exposed unit. It is reported with its sign and routes nowhere. Neither "sufficient" nor "partial" describes it, and the clause names no route for it.
+- **Other radii.** The fraction is read at the 100 km regressor only. The 50 km and 200 km radii stay robustness reports of β.
+
+**The original text.** §7.7:
+
+> Where estimable, the fraction of the headline effect size attributable to the matched mechanism's gradient (e.g. the share of Phase 3 effect predicted by the §6.9.2 population slope) is reported, so "mechanism present and sufficient" is distinguished from "mechanism present but partial, residual signal remains"; the latter is itself reported under §7.5 if a substantial residual is found.
+
+**Measurements affected:** none. No recorded measurement read §6.9.2's fit beyond β, and none read a residual or a fraction.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-06.
