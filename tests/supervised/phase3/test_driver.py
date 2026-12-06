@@ -625,13 +625,14 @@ def test_the_outcome_composers_reader_reads_the_drivers_record(
 ) -> None:
     """The composer's Phase-3 reader on the record this driver wrote. The fields a real run writes
     otherwise are set as it writes them: its kind, the Phase-1 verdict it was released on, the
-    registry it read, K's configuration, the main set's span and a clean manifest. Every other
-    field is the driver's, so the reader reads the driver's own shape (testing_instructions
-    §2.8)."""
+    registry it read, K's configuration, the main set's span, the era decision its era hold
+    released it on (``admit_era_verdict``'s own record) and a clean manifest. Every other field is
+    the driver's, so the reader reads the driver's own shape (testing_instructions §2.8)."""
     import gcpsig.controls.runners._verdict as verdict_module
     from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
     from gcpsig.config import MAIN_SET
     from gcpsig.supervised.main_set_outcome import read_phase3_record
+    from tests.supervised.main_set_records import era_decision
 
     body = ran["body"]
     config = replace(CONFIG, B=10_000, exploratory_reason=None)
@@ -647,6 +648,7 @@ def test_the_outcome_composers_reader_reads_the_drivers_record(
             "error_list": {"record_sha256": "f" * 64, "arm": "error_list"},
         },
         "registry": {"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256},
+        "era_check": era_decision(tmp_path / "era"),
     }
     manifest = {"files": {"src/gcpsig/__init__.py": "c" * 40}, "driver": None, "clean": True}
     monkeypatch.setattr(verdict_module, "import_manifest", lambda: manifest)

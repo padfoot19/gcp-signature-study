@@ -7431,6 +7431,7 @@ commitments:
       - gcpsig.controls.runners.shuffled_event.draw_placement
       - gcpsig.audit.post_lock_freeze.commit_chain_failures
       - gcpsig.audit.post_lock_freeze.ERA_FREEZE_REL
+      - gcpsig.supervised.main_set_outcome.run_commit_failures
     exercised_by:
       - tests/controls/runners/test_era_uniformity.py
       - tests/controls/runners/test_era_check.py
@@ -7441,11 +7442,26 @@ commitments:
       - tests/controls/runners/test_shuffled_event_pool_span.py
       - tests/audit/test_post_lock_freeze.py
       - tests/acquisition/test_phase1_run_driver.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - scripts/study1_era_check.py
       - src/gcpsig/acquisition/phase1_run.py
       - src/gcpsig/controls/phase4_run.py
+      - src/gcpsig/supervised/main_set_outcome.py
+      - scripts/study1_outcome.py
     note: >
+      THE COMPOSER ACCEPTS F, BUILT 2026-12-06 (the owner's decision, design notes 2026-12-06
+      seventh entry; branch s1-composer-f-p5). main_set_outcome.commit_failures accepted a run set
+      only if every input named one commit, R or K, so it would have refused every real run set,
+      which runs at the freeze commit F. run_commit_failures now accepts R, K, or a full 40-hex
+      commit that commit_chain_failures accepts against K (K the earlier commit): F's only
+      difference from K is configs/era_freeze.json, added or modified. Strict about everything
+      else: one commit across the inputs, tied to R; F where no K exists; a prefix or HEAD, which
+      git would resolve; F's tree committed off K's history; any other difference from K.
+      scripts/study1_outcome.py holds the composer's own commit to the same rule (exit 2) and
+      passes its --repo to the inputs (MainSetInputs.repo), where git reads F against K. The
+      truth table runs on a scratch repository (R, K on it, each cell on K) through
+      compose_outcome_report and the script's main (TestTheFreezeCommit).
       THE COMMIT CHAIN, DECIDED AND BUILT 2026-12-06 (the owner's decision 2B, design notes
       2026-12-06 fourth entry, item 2; branch s1-era-phase5). The freeze is committed between
       Phase 1's cleaning and its reproduction, so the reproduction and the main-set runs are made
@@ -7573,6 +7589,10 @@ commitments:
       - gcpsig.eventset.epochs.RosterEpochs
       - gcpsig.eventset.epochs.RosterEpochs.bounds
       - gcpsig.network.phase5_run.prepare_phase5
+      - gcpsig.supervised.supplementaries_run.lagged_correlation
+      - gcpsig.supervised.supplementaries_run.run_supplementaries
+      - gcpsig.supervised.main_set_outcome.era_named_failures
+      - gcpsig.supervised.main_set_outcome.era_tie_failures
     exercised_by:
       - tests/eventset/test_matching_epochs.py
       - tests/supervised/phase3/test_era_hold.py
@@ -7581,12 +7601,37 @@ commitments:
       - tests/network/test_phase5_era_match.py
       - tests/network/test_phase5_run.py
       - tests/supervised/test_main_set_outcome.py
+      - tests/supervised/test_rebuild_era_match.py
+      - tests/supervised/test_supplementaries_run.py
+      - tests/alternatives/test_battery_run_driver.py
     wired_into:
       - scripts/study1_phase3_run.py
       - src/gcpsig/supervised/phase3/driver.py
       - scripts/study1_phase5_run.py
       - src/gcpsig/supervised/main_set_outcome.py
+      - scripts/study1_supplementaries_run.py
+      - scripts/study1_battery_run.py
+      - src/gcpsig/supervised/supplementaries_run.py
     note: >
+      THE SUPPLEMENTARIES AND THE BATTERY WIRED 2026-12-06, NOT RUN (amendment 2026-12-06, fourth
+      entry, "every §4.5 match the main-set analyses make"; design notes 2026-12-06 seventh entry;
+      branch s1-composer-f-p5). Both jobs rebuild Phase 3's match (prepare_phase3) and Phase 5's
+      (prepare_phase5; the supplementaries' through run_supplementaries -> lagged_correlation), so
+      a real run of either names the era check's verdict (--era-verdict; the job's ERA_VERDICT)
+      and is held by the same admission (era_freeze.admit_era_verdict at K's c and E, fail closed,
+      exit 3), after the Phase-1 hold and the cleaning's check and before the archive's first read;
+      a dry run given one exits 1. When the verdict adopts the era match, both rebuilds take the
+      merged epochs; not adopted, both take None. Each record carries era_check. Tested through
+      each script's main (the hold's ten cells, its order after the Phase-1 hold and the
+      cleaning, the dry run, the epochs each prepare is handed) and each job file run by bash.
+      THE COMPOSER REQUIRES THE DECISION ON EVERY REAL RECORD: Phase 3's, Phase 5's, the
+      supplementaries' and the battery's records each name one era decision in
+      admit_era_verdict's form (era_named_failures, in each reader's real-run audit: two sha256
+      digests, failing epochs a list of labels, merged epochs a non-empty list, adopted exactly
+      when an epoch failed), and the supplementaries' and the battery's must be Phase 3's
+      (era_tie_failures, read through era_record_failures). No protocol text keeps a real record
+      made before the era hold was built, so the earlier tolerance of two records naming none is
+      gone. The period rule's shadow tiles are not a §4.5 match and are unchanged.
       PHASE 5 WIRED 2026-12-06 (amendment 2026-12-06, fourth entry; the owner's decision 3A,
       design notes 2026-12-06 fourth entry, item 3), NOT RUN (branch s1-era-phase5). A real
       Phase-5 run (scripts/study1_phase5_run.py, job scripts/hpc/phase5/study1_phase5_run.pbs)
@@ -7604,7 +7649,8 @@ commitments:
       sha256, decision or epochs, or where one names a decision and the other none
       (era_freeze.era_record_failures; a minimal check in compose_outcome_report, beside the
       period-events check). By the same amendment §6.8.1's and §6.8.2's controls are not re-run
-      under the era match. NOT COVERED (left for the owner): the §7.8 supplementaries
+      under the era match. NOT COVERED (left for the owner; WIRED 2026-12-06, the paragraph
+      above): the §7.8 supplementaries
       (scripts/study1_supplementaries_run.py) and §6.9's battery (scripts/study1_battery_run.py)
       rebuild Phase 3's and Phase 5's §4.5 matches through prepare_phase3 / prepare_phase5 without
       the era epochs and take no era verdict.

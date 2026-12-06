@@ -31,6 +31,10 @@ hand here):
   configuration, a clean manifest, and the script's span and registry. Each central block's D² and
   1/IPR come from the run's own result (:func:`with_phase5_exploratory`), held to the driver's form
   once the driver writes them.
+- **The era decision** each real Phase-3, Phase-5, supplementaries and battery record names
+  (``era_check``): :func:`gcpsig.controls.era_freeze.admit_era_verdict`'s own record, on the era
+  check's verdict as its ``compose`` writes it (:func:`tests.controls.era_records.write_era_verdict`),
+  :func:`era_decision`. Each writer below sets it as its driver sets it.
 - **Phase 1.** :func:`tests.acquisition.phase1_days.phase1_envelope`, the verdict's form, with the
   import manifest :func:`gcpsig.controls.runners._verdict.write_verdict` adds to every verdict.
 - **Phase 4** and the main-set clone: the real driver on its substituted scan
@@ -71,6 +75,7 @@ from gcpsig.alternatives.attribution import MaskFamily
 from gcpsig.alternatives.day_of_week import DayOfWeekResult, StratumEffect
 from gcpsig.alternatives.spectral_band import BandComparison, SpectralBandResult
 from gcpsig.alternatives.stratified import StratumContrast
+from gcpsig.controls.era_freeze import admit_era_verdict
 from gcpsig.controls.genuineness import GenuinenessReport
 from gcpsig.controls.synthetic import BinomialNullGenerator
 from gcpsig.network.lagged import (
@@ -119,6 +124,8 @@ from gcpsig.supervised.test_d import (
     perturbation_spec,
 )
 from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
+from tests.acquisition.phase1_days import HEAD
+from tests.controls import era_records as er
 from tests.controls.test_genuineness import _gate, _roster
 
 
@@ -578,6 +585,28 @@ def _arm_row(arm: str, test: str) -> dict[str, Any]:
     )
 
 
+def era_decision(directory: Path, *, failing: Sequence[str] = ()) -> dict[str, Any]:
+    """The era decision a real run records (``era_check``), as the era check's hold releases it.
+
+    :func:`gcpsig.controls.era_freeze.admit_era_verdict`'s own record, on a verdict written as
+    the era check's ``compose`` writes one (:func:`tests.controls.era_records.write_era_verdict`)
+    on the freeze it commits, with ``failing`` its failing epochs (none: the match not adopted),
+    written under ``directory``. Its commit is the era test's (``HEAD``): the record names none.
+    """
+    freeze = er.freeze_bytes()
+    verdict = er.write_era_verdict(
+        directory / "era_check.json", freeze, git_commit=HEAD, failing=failing
+    )
+    return admit_era_verdict(
+        verdict,
+        freeze_bytes_committed=freeze,
+        git_head=HEAD,
+        processed_dir=directory / "no_archive",
+        c_phi=0.5,
+        epoch_count=er.EPOCH_COUNT,
+    ).record
+
+
 def write_phase3_record(
     body: dict[str, Any],
     path: Path,
@@ -588,12 +617,14 @@ def write_phase3_record(
     cleaning: Mapping[str, Any],
     manifest: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
+    era_check: Mapping[str, Any],
 ) -> Path:
     """Write ``body`` as the record step writes a real run's, through the driver's writer.
 
     ``cleaning`` is what the run read of each archive, by arm, as the script records it
     (``phase1_cleaning``: :func:`gcpsig.acquisition.phase1_run.read_released_cleaning`'s return
-    for each archive given, ``None`` for an arm given none).
+    for each archive given, ``None`` for an arm given none); ``era_check`` the era decision its
+    era hold released it on (:func:`era_decision`).
     """
     with monkeypatch.context() as mp:
         mp.setattr(verdict_module, "import_manifest", lambda: copy.deepcopy(manifest))
@@ -607,6 +638,7 @@ def write_phase3_record(
                     "path": "/data/raw/pred_formal.html",
                     "sha256": REGISTRY_SNAPSHOT_SHA256,
                 },
+                "era_check": copy.deepcopy(dict(era_check)),
             },
             path,
             config=config,
@@ -664,6 +696,7 @@ def realised_phase5(
     phase1_seen: dict[str, Any],
     cleaning: Mapping[str, Any],
     manifest: dict[str, Any],
+    era_check: Mapping[str, Any],
 ) -> dict[str, Any]:
     """A dry run's Phase-5 record with the fields a real run writes set as it writes them.
 
@@ -677,6 +710,7 @@ def realised_phase5(
     out["phase1_cleaning"] = copy.deepcopy(dict(cleaning))
     out["span"] = {"first_day": "2000-01-01", "last_day": "2015-12-31"}
     out["registry"] = {"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256}
+    out["era_check"] = copy.deepcopy(dict(era_check))
     out["provenance"]["config"] = copy.deepcopy(config)
     out["provenance"]["import_manifest"] = copy.deepcopy(manifest)
     return out
@@ -827,6 +861,7 @@ def write_supplementaries_record(
     cleaning: Mapping[str, Any],
     manifest: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
+    era_check: Mapping[str, Any],
 ) -> Path:
     """Write ``run`` as the supplementaries' driver writes a real run's, through its own writer.
 
@@ -868,6 +903,7 @@ def write_supplementaries_record(
         "phase1_cleaning": copy.deepcopy(dict(cleaning)),
         "span": {"first_day": "2000-01-01", "last_day": "2015-12-31"},
         "registry": {"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256},
+        "era_check": copy.deepcopy(dict(era_check)),
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     with monkeypatch.context() as mp:
@@ -1017,6 +1053,7 @@ def write_battery_record(
     cleaning: Mapping[str, Any],
     manifest: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
+    era_check: Mapping[str, Any],
     evaluation: Mapping[str, Any] | None = None,
     mask: MaskFamily | None = MaskFamily.NOT_SUPPORTED,
     auxiliary_failures: Mapping[str, str] | None = None,
@@ -1088,6 +1125,7 @@ def write_battery_record(
         "phase1_cleaning": copy.deepcopy(dict(cleaning)),
         "span": {"first_day": "2000-01-01", "last_day": "2015-12-31"},
         "registry": {"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256},
+        "era_check": copy.deepcopy(dict(era_check)),
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     with monkeypatch.context() as mp:

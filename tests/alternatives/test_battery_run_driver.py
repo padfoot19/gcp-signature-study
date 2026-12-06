@@ -60,6 +60,7 @@ from gcpsig.alternatives.attribution import Coordinate
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.alternatives.event_category import CATEGORIES, UNCLASSIFIABLE, cohens_kappa
 from gcpsig.config import RNG_SEED
+from gcpsig.controls.era_freeze import EraDecision
 from gcpsig.controls.synthetic import PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.network import phase5_run as p5
@@ -135,6 +136,17 @@ def _job() -> Any:
 
 class _ReachedError(Exception):
     """The run passed every guard before its first archive read."""
+
+
+#: What the era check's hold hands a released run, stood in here: the hold, which a real run meets
+#: after the Phase-1 hold and the cleaning's check, has its own tests through this driver
+#: (``tests/supervised/test_rebuild_era_match.py``).
+ERA_RELEASED = EraDecision(adopted=False, epochs=None, record={"stood_in": True})
+
+
+def _era_released(module: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(module, "committed_freeze", lambda _repo: b"")
+    monkeypatch.setattr(module, "admit_era_verdict", lambda *_a, **_k: ERA_RELEASED)
 
 
 def _sheet(path: Path, coding: dict[int, str]) -> Path:
@@ -650,7 +662,7 @@ class TestTheRecord:
             assert primary["timing_archive"]["p"] == doc["evaluation"]["timing_p"]
 
     def test_the_composer_reads_the_record_the_driver_writes(
-        self, e2e: dict[str, Any], world: dict[str, Any]
+        self, e2e: dict[str, Any], world: dict[str, Any], tmp_path: Path
     ) -> None:
         """The seam: each rule's record, with the fields a real run writes differently set as it
         writes them, passes the main-set composer's audit against the K it ran on, and parses to
@@ -668,6 +680,7 @@ class TestTheRecord:
                     "path": "/data/raw/pred_formal.html",
                     "sha256": REGISTRY_SNAPSHOT_SHA256,
                 },
+                era_check=recs.era_decision(tmp_path / carrier),
             )
             doc["provenance"]["exploratory_reason"] = None
             assert mso.battery_record_failures(doc, registered=registered) == []
@@ -732,6 +745,7 @@ def held(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any]) -> Iterator[Any
     monkeypatch.setattr(module, "load_event_registry", reached)
     monkeypatch.setattr(module, "build_archive_index", reached)
     monkeypatch.setattr(module, "prepare_phase3", reached)
+    _era_released(module, monkeypatch)
     yield module
 
 
@@ -1059,10 +1073,12 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
 def prepared_once(
     e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> Any:
-    """The script with the end-to-end run's prepare standing in for its own."""
+    """The script with the end-to-end run's prepare standing in for its own, and a real run's era
+    hold released (:data:`ERA_RELEASED`)."""
     module = _job()
     _setup(monkeypatch, module, world)
     monkeypatch.setattr(module, "prepare_phase3", lambda *a, **kw: e2e["prepared"])
+    _era_released(module, monkeypatch)
     return module
 
 
@@ -1164,6 +1180,8 @@ class TestTheGuardsAfterTheArchive:
             record = json.loads((tmp_path / "out" / br.RECORD_FILE).read_text(encoding="utf-8"))
             assert record["phase1_verdict"] == HOLD and record["synthetic_stand_in"] is False
             assert record["phase1_cleaning"] == {"primary": CLEANING}
+            # The era decision its era hold released it on (amendment 2026-12-06, fourth entry).
+            assert record["era_check"] == ERA_RELEASED.record
             assert asked == ["c" * 40]
             return
         with pytest.raises(SystemExit) as refused:

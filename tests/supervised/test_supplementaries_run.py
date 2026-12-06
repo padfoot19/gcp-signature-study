@@ -46,6 +46,7 @@ import gcpsig.controls.runners._verdict as verdict_module
 import gcpsig.supervised.main_set_outcome as mso
 from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
 from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.controls.era_freeze import EraDecision
 from gcpsig.controls.synthetic import PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.mmd.permutation import ProtocolViolationError
@@ -129,6 +130,17 @@ CONFIG5 = p5.Phase5Config(
 
 class _ReachedError(Exception):
     """The run passed every guard before its first archive read."""
+
+
+#: What the era check's hold hands a released run, stood in here: the hold, which a real run meets
+#: after the Phase-1 hold and the cleaning's check, has its own tests through this driver
+#: (``tests/supervised/test_rebuild_era_match.py``).
+ERA_RELEASED = EraDecision(adopted=False, epochs=None, record={"stood_in": True})
+
+
+def _era_released(module: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(module, "committed_freeze", lambda _repo: b"")
+    monkeypatch.setattr(module, "admit_era_verdict", lambda *_a, **_k: ERA_RELEASED)
 
 
 # ------------------------------------------------------------------------------------ fixtures
@@ -437,9 +449,12 @@ class TestTheRecord:
         assert doc["not_run"] == sr.NOT_RUN
         assert set(sr.RUN) <= set(doc) and not set(sr.RUN) & set(doc["not_run"])
 
-    def test_the_composer_reads_the_record_the_driver_writes(self, e2e: dict[str, Any]) -> None:
+    def test_the_composer_reads_the_record_the_driver_writes(
+        self, e2e: dict[str, Any], tmp_path: Path
+    ) -> None:
         """The seam: the driver's record, with the fields a real run writes differently set as it
-        writes them, passes the composer's audit and parses to the results the driver computed."""
+        writes them (the era decision as ``admit_era_verdict`` records it), passes the composer's
+        audit and parses to the results the driver computed."""
         doc = json.loads(json.dumps(e2e["doc"]))
         doc.update(
             synthetic_stand_in=False,
@@ -447,6 +462,7 @@ class TestTheRecord:
             phase1_cleaning={"primary": {"record_sha256": "e" * 64, "arm": "primary"}},
             span={"first_day": "2000-01-01", "last_day": "2015-12-31"},
             registry={"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256},
+            era_check=recs.era_decision(tmp_path),
         )
         doc["provenance"]["exploratory_reason"] = None
         assert mso.supplementaries_record_failures(doc, config=CONFIG, phase5_config=CONFIG5) == []
@@ -518,6 +534,7 @@ def held(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     monkeypatch.setattr(module, "prepare_phase3", reached)
     monkeypatch.setattr(module, "start_state", lambda _driver: "c" * 40)
     monkeypatch.setattr(module, "read_released_cleaning", lambda *a, **kw: dict(CLEANING))
+    _era_released(module, monkeypatch)
 
     def hold(verdict: Path | None, *, synthetic_stand_in: bool, git_head: str | None) -> Any:
         assert git_head == "c" * 40 and not synthetic_stand_in
@@ -987,6 +1004,7 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
         monkeypatch.setattr(module, "build_archive_index", reached)
         monkeypatch.setattr(module, "prepare_phase3", reached)
         monkeypatch.setattr(module, "start_state", lambda _driver: self.COMMIT)
+        _era_released(module, monkeypatch)
         return module
 
     def test_the_cleaning_the_verdict_names_reaches_the_archive(
@@ -1054,6 +1072,7 @@ def prepared_once(
     monkeypatch.setattr(module, "start_state", lambda _driver: "c" * 40)
     monkeypatch.setattr(module, "admit_archive_run", lambda *a, **kw: dict(HOLD))
     monkeypatch.setattr(module, "read_released_cleaning", lambda *a, **kw: dict(CLEANING))
+    _era_released(module, monkeypatch)
     module.real_record = _record(world, _real, "real-after")
     module.real_record5 = _record(world, _real, "real-after", source="phase5")
     return module
@@ -1096,6 +1115,8 @@ class TestAfterTheArchiveIsRead:
         assert doc["synthetic_stand_in"] is False and doc["phase1_verdict"] == HOLD
         # The cleaning read, as the reading returned it, by arm (2026-12-06).
         assert doc["phase1_cleaning"] == {"primary": CLEANING}
+        # The era decision its era hold released it on (amendment 2026-12-06, fourth entry).
+        assert doc["era_check"] == ERA_RELEASED.record
 
     def test_code_that_moved_while_running_writes_no_record(
         self,
@@ -1578,5 +1599,8 @@ def test_the_job_carries_the_post_lock_guards() -> None:
     text = job.read_text(encoding="utf-8")
     assert "#PBS -l select=1:ncpus=8:" in text and "#PBS -l walltime=336:00:00" in text
     assert '--workers "$NCPUS"' in code
-    assert 'KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT")' in code
+    assert ': "${ERA_VERDICT:?set ERA_VERDICT' in code
+    assert (
+        'KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT" --era-verdict "$ERA_VERDICT")' in code
+    )
     assert "KIND_ARGS=(--synthetic-stand-in)" in code and '"${KIND_ARGS[@]}"' in code

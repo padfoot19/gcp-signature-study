@@ -53,16 +53,23 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   primary battery tests K's demotions file says the gate demoted are exactly those K's
   ``registered.yaml`` leaves out of its surviving tests, as the gate held them at K. The battery
   record's demotions by K are held to those surviving tests by its own audit, so to the file too;
-- **one commit**, R or K: Phase 1's and Phase 4's verdicts and the clone's name it, and Phases 3
-  and 5 name it through the Phase-1 verdict their hold released them on, whose sha256 must be the
-  Phase-1 verdict's given here (:func:`commit_failures`); Phase 4's verdict names the Phase-1
-  verdict its fit was released on too, at its own commit (its reader's audit), and its sha256 is
-  held to the one given here in the same way (2026-12-06);
+- **one commit**, R, K, or the freeze commit F, whose only difference from K is §7.8-D2's era
+  freeze (:func:`run_commit_failures`, read through the era check's own chain rule; the owner's
+  decision of 2026-12-06, seventh entry): Phase 1's and Phase 4's verdicts and the clone's name
+  it, and Phases 3 and 5 name it through the Phase-1 verdict their hold released them on, whose
+  sha256 must be the Phase-1 verdict's given here (:func:`commit_failures`); Phase 4's verdict
+  names the Phase-1 verdict its fit was released on too, at its own commit (its reader's audit),
+  and its sha256 is held to the one given here in the same way (2026-12-06);
 - **tied to R**: every input's import manifest is clean and names R's blob for every module it
   imported (:func:`import_tie_failures`), as the lock-in gate ties a calibration verdict;
 - **Phase 1 reproduced** (the Phase-1 hold, amendment 2026-11-29, eighth entry):
   :func:`gcpsig.acquisition.phase1_run.phase1_hold_failures` at the runs' commit, refused as a
   :class:`~gcpsig.acquisition.phase1_run.Phase1HoldError`;
+- **the era decision** every real run that makes or rebuilds a §4.5 match was released on
+  (``era_check``; §10, amendment 2026-12-06, fourth entry): Phase 3's, Phase 5's, the
+  supplementaries' and the battery's records each name one, in the form
+  :func:`gcpsig.controls.era_freeze.admit_era_verdict` records it (:func:`era_named_failures`; the
+  owner's decision of 2026-12-06, seventh entry), and all four name Phase 3's;
 - **Phase 3's record** (:func:`phase3_record_failures`): a real run, its span the main set, its
   registry the pinned snapshot, its configuration the registered one, its verdict §7.2's of its
   own zones, its §7.6 locus the rule's on the quantities it carries
@@ -97,7 +104,8 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   commit, released on the Phase-1 verdict given here, tied to R, its span the main set, its
   registry the pinned snapshot, its two configurations K's), and tied to the other inputs: the
   Phase-3 record it read the carrying rule from is the one given here, by sha256, and A1's events
-  are the Phase-5 record's (:func:`supplementaries_tie_failures`). A1's period half (the owner's
+  are the Phase-5 record's (:func:`supplementaries_tie_failures`), and its era decision is the
+  Phase-3 record's (:func:`era_tie_failures`). A1's period half (the owner's
   decision of 2026-12-05) ran only where Phase 5's period reading carried: the Phase-5 record it
   read its carrier from is the one given here, by sha256, and its blocks are that record's
   period-rule events; a period half run when the central reading carried is refused, and one not
@@ -112,7 +120,8 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   records failed demoted it; and it is tied to the other inputs: the Phase-3 record whose carrying
   reading §6.9.1–§6.9.4 stratified, and the Phase-5 record whose carrying reading §6.9.9 read, are
   the ones given here, by sha256, and their readings those records' own
-  (:func:`battery_tie_failures`).
+  (:func:`battery_tie_failures`), and its era decision is the Phase-3 record's
+  (:func:`era_tie_failures`).
 - **§6.6's day-of-year diagnostic's record**, optional (:func:`day_of_year_record_failures`),
   written by Phase 1's day-of-year step
   (:func:`gcpsig.acquisition.phase1_run.day_of_year_diagnostic`): absent, it is reported not run
@@ -195,8 +204,9 @@ from gcpsig.alternatives.attribution import (
 from gcpsig.alternatives.day_of_week import DayOfWeekResult, StratumEffect
 from gcpsig.alternatives.spectral_band import BandComparison, SpectralBandResult
 from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
+from gcpsig.audit.post_lock_freeze import ERA_FREEZE_REL, commit_chain_failures
 from gcpsig.config import MAIN_SET
-from gcpsig.controls.era_freeze import era_record_failures
+from gcpsig.controls.era_freeze import ERA_RECORD_FIELDS, era_record_failures
 from gcpsig.controls.genuineness import AxisStatus, GateVerdict
 from gcpsig.controls.phase4_arms import (
     SECTION_8_ARMS,
@@ -509,6 +519,59 @@ def error_list_read_failures(named: object, not_run: object, what: str) -> list[
     return []
 
 
+def era_named_failures(named: object, what: str) -> list[str]:
+    """Why ``named`` is not a real run's record of the era decision it was released on; empty if it is.
+
+    §10 adopts §7.8-D2's era-augmented match, once any epoch fails, "in every §4.5 match the
+    main-set analyses make" (amendment 2026-12-06, fourth entry), so every real run that makes or
+    rebuilds one (Phase 3, Phase 5, the supplementaries and the battery) is released by the era
+    check's verdict (:func:`gcpsig.controls.era_freeze.admit_era_verdict`) and records the decision
+    it was released on (``era_check``, :attr:`~gcpsig.controls.era_freeze.EraDecision.record`). A
+    real record names one: the owner's decision of 2026-12-06 (seventh entry) requires the field,
+    and no protocol text keeps a real run made before the era hold was built. It holds each of
+    :data:`~gcpsig.controls.era_freeze.ERA_RECORD_FIELDS`: the verdict and the freeze by sha256,
+    the merged epochs as a non-empty list, the failing epochs as a list of labels, and the decision
+    the era check's own rule gives them (the match adopted exactly when an epoch failed,
+    :func:`gcpsig.controls.runners.era_check.era_check_verdict`). Whether two records name one
+    decision is :func:`gcpsig.controls.era_freeze.era_record_failures`'.
+    """
+    if not isinstance(named, dict):
+        return [f"{what} names no era decision it was released on: {named!r:.80}"]
+    missing = [key for key in ERA_RECORD_FIELDS if key not in named]
+    if missing:
+        return [f"{what}'s era decision has no {missing}"]
+    failures = [
+        f"{what}'s era decision names its {key} by no sha256: {named[key]!r:.80}"
+        for key in ("sha256", "freeze_sha256")
+        if not (isinstance(named[key], str) and _SHA256.fullmatch(named[key]))
+    ]
+    failing = named["failing_epochs"]
+    if not (isinstance(failing, list) and all(isinstance(label, str) for label in failing)):
+        failures.append(f"{what}'s era decision names its failing epochs as {failing!r:.80}")
+    elif named["adopted"] is not bool(failing):
+        failures.append(
+            f"{what}'s era decision reads adopted {named['adopted']!r} with failing epochs "
+            f"{failing}: the match is adopted exactly when an epoch fails"
+        )
+    merged = named["merged_epochs"]
+    if not (isinstance(merged, list) and merged):
+        failures.append(f"{what}'s era decision names its merged epochs as {merged!r:.80}")
+    return failures
+
+
+def era_tie_failures(phase3: object, other: object, what: str) -> list[str]:
+    """Why ``what``'s era decision is not the Phase-3 record's; empty when it is.
+
+    The supplementaries and the battery rebuild Phase 3's and Phase 5's §4.5 matches from the
+    archive (``prepare_phase3``, ``prepare_phase5``), and §10 adopts the era match in every one of
+    them (amendment 2026-12-06, fourth entry), so each rebuild takes the decision Phase 3's run
+    took: one verdict, one freeze, one decision. Read by the rule the composer holds Phase 3's and
+    Phase 5's records to (:func:`gcpsig.controls.era_freeze.era_record_failures`), whose messages
+    call the second record Phase 5's; here they name it ``what``.
+    """
+    return [failure.replace("Phase 5", what) for failure in era_record_failures(phase3, other)]
+
+
 def _real_run_failures(record: Mapping[str, Any], what: str) -> list[str]:
     failures = []
     if record.get("synthetic_stand_in") is not False:
@@ -518,6 +581,7 @@ def _real_run_failures(record: Mapping[str, Any], what: str) -> list[str]:
         )
     failures.extend(_released_on(record, what))
     failures.extend(cleaning_named_failures(record.get("phase1_cleaning"), what))
+    failures.extend(era_named_failures(record.get("era_check"), what))
     return failures
 
 
@@ -2355,6 +2419,9 @@ def _supplementaries_of(
 ) -> SupplementariesReading | None:
     """Read and tie the supplementaries' record given, or ``None`` where none is.
 
+    Its ties are to the Phase-3 and Phase-5 records given, and to Phase 3's era decision
+    (:func:`era_tie_failures`): its rebuilds of their §4.5 matches take the one they took.
+
     Raises
     ------
     OutcomeInputError
@@ -2373,7 +2440,12 @@ def _supplementaries_of(
         phase5_events = _ints(events, "the Phase-5 record's events")
     except ValueError as unreadable:
         raise OutcomeInputError("supplementaries", [str(unreadable)]) from None
-    tied = supplementaries_tie_failures(
+    tied = era_tie_failures(
+        inputs.phase3.document.get("era_check"),
+        inputs.supplementaries.document.get("era_check"),
+        "the supplementaries' record",
+    )
+    tied += supplementaries_tie_failures(
         reading,
         phase3_sha256=inputs.phase3.sha256,
         phase3_carrier=phase3.carrier,
@@ -2841,6 +2913,9 @@ def _battery_of(
 ) -> BatteryRecordReading | None:
     """Read and tie the battery record given, or ``None`` where none is.
 
+    Its ties are to the Phase-3 and Phase-5 records given, and to Phase 3's era decision
+    (:func:`era_tie_failures`): its rebuilds of their §4.5 matches take the one they took.
+
     Raises
     ------
     OutcomeInputError
@@ -2849,7 +2924,12 @@ def _battery_of(
     if inputs.battery is None:
         return None
     reading = read_battery_record(inputs.battery.document, registered=inputs.registered)
-    tied = battery_tie_failures(
+    tied = era_tie_failures(
+        inputs.phase3.document.get("era_check"),
+        inputs.battery.document.get("era_check"),
+        "the battery record",
+    )
+    tied += battery_tie_failures(
         reading,
         phase3_sha256=inputs.phase3.sha256,
         phase3_carrier=phase3.carrier,
@@ -3283,6 +3363,44 @@ class MainSetInputs:
     #: ``scripts/study1_phase1_run.py day-of-year``), or ``None``, when it is reported not run
     #: (:data:`NOT_RUN_DAY_OF_YEAR`).
     day_of_year: InputDocument | None = None
+    #: The repository R, K and the freeze commit F are commits of, which git reads F's difference
+    #: from K in (:func:`run_commit_failures`); ``None``, this one, as
+    #: :func:`gcpsig.audit.post_lock_freeze.commit_chain_failures` reads it by default.
+    repo: Path | None = None
+
+
+def run_commit_failures(
+    commit: object, *, registration: str, calibration: str | None, repo: Path | None = None
+) -> list[str]:
+    """Return why ``commit`` is not one the main set's runs may name; empty when it is.
+
+    The runs name R, or K where K exists, or the **freeze commit F**: a full commit hash whose only
+    difference from K is §7.8-D2's era freeze (:data:`~gcpsig.audit.post_lock_freeze.
+    ERA_FREEZE_REL`, added or modified). D2 commits the freeze as a file "before Phase 1 computes
+    any statistic of a trial value", and amendment 2026-12-05 (second entry) keeps it in the
+    repository, so the headline runs at F; by the owner's decision of 2026-12-06 (seventh entry,
+    ``docs/preregistration_design_notes.md``) F is read through the era check's own chain rule,
+    :func:`~gcpsig.audit.post_lock_freeze.commit_chain_failures` with K as the earlier commit, and
+    everything else stays strict. So a commit that is not a full hash (a prefix, a branch or
+    ``HEAD``, which git would resolve) is refused before git reads it, as is F where no K exists:
+    F is read against K.
+
+    ``repo`` is where git reads F against K (by default this repository).
+    """
+    if commit == registration or (calibration is not None and commit == calibration):
+        return []
+    named = f"the inputs ran at {commit!r}, which is neither R {registration} nor K {calibration}"
+    if calibration is None:
+        return [f"{named}, and no K exists to read a freeze commit against"]
+    if not isinstance(commit, str) or _COMMIT.fullmatch(commit) is None:
+        return [f"{named}, nor a full commit hash"]
+    chain = commit_chain_failures(calibration, commit, repo)
+    if chain:
+        return [
+            f"{named}, nor the freeze commit F on K, differing from it by {ERA_FREEZE_REL} "
+            f"alone: {'; '.join(chain)}"
+        ]
+    return []
 
 
 def _released_runs(inputs: MainSetInputs) -> tuple[str, ...]:
@@ -3351,11 +3469,13 @@ def _phase4_arm_documents(inputs: MainSetInputs) -> list[tuple[str, InputDocumen
 
 
 def commit_failures(inputs: MainSetInputs) -> list[str]:
-    """Return why the inputs are not one run's at R or K, tied to R; empty when they are.
+    """Return why the inputs are not one run's at R, K or F, tied to R; empty when they are.
 
     - every input names **one commit**, and it is R, or K where K exists (K differs from R in its
-      two files alone, which the freeze check holds); §8's Phase-4 arms' verdicts and refusal
-      records name it as Phase 4's does;
+      two files alone, which the freeze check holds), or the freeze commit F, which differs from K
+      by §7.8-D2's era freeze alone (:func:`run_commit_failures`; the owner's decision of
+      2026-12-06, seventh entry); §8's Phase-4 arms' verdicts and refusal records name it as Phase
+      4's does;
     - Phases 3, 4 and 5, and the supplementaries, the battery and the day-of-year diagnostic where
       given, were released on **the Phase-1 verdict given here**, by its sha256 (:func:`_released_runs`), and read **the
       cleanings it names**, by arm (:func:`cleaning_release_failures`, 2026-12-06);
@@ -3366,13 +3486,14 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
     if len(set(map(str, commits.values()))) != 1:
         failures.append(f"the inputs do not name one commit: {commits}")
     else:
-        commit = next(iter(commits.values()))
-        allowed = {inputs.registration, *([inputs.calibration] if inputs.calibration else [])}
-        if commit not in allowed:
-            failures.append(
-                f"the inputs ran at {commit!r}, which is neither R {inputs.registration} nor K "
-                f"{inputs.calibration}"
+        failures.extend(
+            run_commit_failures(
+                next(iter(commits.values())),
+                registration=inputs.registration,
+                calibration=inputs.calibration,
+                repo=inputs.repo,
             )
+        )
     for name in _released_runs(inputs):
         doc = getattr(inputs, name).document
         seen = doc.get("phase1_verdict")

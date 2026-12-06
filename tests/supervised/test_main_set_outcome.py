@@ -319,6 +319,9 @@ class World:
     phase5: Path
     phase4_setup: Setup
     out: Path
+    #: The era decision every real record here was released on (``era_check``,
+    #: :func:`recs.era_decision`): the match not adopted.
+    era: dict[str, Any]
     #: §7.8's supplementaries' record, written only by the tests that read it
     #: (:func:`_supplementaries`).
     supplementaries: Path | None = None
@@ -506,6 +509,7 @@ def _phase3(
         cleaning=_phase1_cleaning(world, error_list=error_list_read),
         manifest=recs.tie_manifest(world.repo.blobs),
         monkeypatch=monkeypatch,
+        era_check=world.era,
     )
 
 
@@ -585,6 +589,7 @@ def world(
         phase5=tmp_path / "p5" / "phase5_record.json",
         phase4_setup=setup,
         out=tmp_path / "report",
+        era=recs.era_decision(tmp_path / "era"),
     )
     w.phase3.parent.mkdir()
     recs.write_json(
@@ -596,6 +601,7 @@ def world(
             phase1_seen=_phase1_seen(w),
             cleaning=_phase1_cleaning(w, error_list=True),
             manifest=manifest,
+            era_check=w.era,
         ),
     )
     _phase3(w, monkeypatch)
@@ -3005,6 +3011,19 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
 }
 
 
+#: Each era decision one field away from another, each well formed (:func:`mso.era_named_failures`
+#: accepts it): another verdict, another freeze, the other decision on the same epochs.
+_ERA_OTHERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "another_verdict": lambda era: {**era, "sha256": "b" * 64},
+    "another_freeze": lambda era: {**era, "freeze_sha256": "e" * 64},
+    "another_decision": lambda era: {
+        **era,
+        "adopted": not era["adopted"],
+        "failing_epochs": [] if era["adopted"] else ["e00"],
+    },
+}
+
+
 class TestThePhase5Guards:
     def test_the_unchanged_record_reads(self, world: World) -> None:
         config = p5.Phase5Config.from_registered(world.registered)
@@ -3053,36 +3072,16 @@ class TestThePhase5Guards:
             mso.compose_outcome_report(world.inputs())
         assert refused.value.source == "phase5"
 
-    @pytest.mark.parametrize(
-        "change",
-        ["another_verdict", "another_freeze", "another_decision", "phase5_none", "phase3_none"],
-    )
+    @pytest.mark.parametrize("change", sorted(_ERA_OTHERS))
     def test_an_era_decision_not_phase_3_s_is_refused(self, world: World, change: str) -> None:
         """§10 adopts the era match in Phase 3's and Phase 5's §4.5 matches alike (amendment
         2026-12-06, fourth entry), so the two records name one era-check verdict on one freeze and
         one decision (``era_check``, as ``admit_era_verdict`` records it). Mirror: one decision,
-        named by two paths, composes."""
-        era = {
-            "path": "/phase3/era_check.json",
-            "sha256": "a" * 64,
-            "freeze_sha256": "f" * 64,
-            "adopted": True,
-            "failing_epochs": ["e00"],
-            "merged_epochs": {"labels": ["e00", "e01+e02"]},
-        }
-        world.edit("phase3", lambda d: d.update(era_check=era))
-        world.edit("phase5", lambda d: d.update(era_check={**era, "path": "/phase5/era.json"}))
+        named by two paths, composes. A record naming none is refused by its own reader
+        (``TestTheEraDecision``)."""
+        world.edit("phase5", lambda d: d.update(era_check={**world.era, "path": "/p5/era.json"}))
         mso.compose_outcome_report(world.inputs())
-        other: dict[str, Any] | None = {
-            "another_verdict": {**era, "sha256": "b" * 64},
-            "another_freeze": {**era, "freeze_sha256": "e" * 64},
-            "another_decision": {**era, "adopted": False, "failing_epochs": []},
-            "phase5_none": None,
-            "phase3_none": era,
-        }[change]
-        if change == "phase3_none":
-            world.edit("phase3", lambda d: d.update(era_check=None))
-        world.edit("phase5", lambda d: d.update(era_check=other))
+        world.edit("phase5", lambda d: d.update(era_check=_ERA_OTHERS[change](world.era)))
         with pytest.raises(mso.OutcomeInputError) as refused:
             mso.compose_outcome_report(world.inputs())
         assert refused.value.source == "phase5"
@@ -3246,6 +3245,201 @@ class TestTheCommitAndTheTie:
         _set_commit(world, "phase4", "d" * 40)
         assert script.main(world.argv()) == 1
         assert not world.out.exists()
+
+
+# ------------------------------------------------------------------ the freeze commit F
+
+
+_FREEZE = "configs/era_freeze.json"
+_RUNS = ("phase1", "phase3", "phase4", "phase4_clone", "phase5")
+
+
+@dataclass
+class Chain:
+    """A clone of the world's repository with K committed on R: the place F is read against K."""
+
+    path: Path
+    k: str
+
+    def commit(self, changes: Mapping[str, str | None], message: str) -> str:
+        """Commit ``changes`` (a path's new text, or ``None`` to remove it) on HEAD; its hash."""
+        for rel, text in changes.items():
+            if text is None:
+                (self.path / rel).unlink()
+            else:
+                (self.path / rel).parent.mkdir(parents=True, exist_ok=True)
+                (self.path / rel).write_text(text)
+        _git(self.path, "add", "-A")
+        _git(self.path, "commit", "-q", "--allow-empty", "-m", message)
+        return _git(self.path, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def chain(world: World, tmp_path: Path) -> Chain:
+    """R, then K (its two files, as the K step commits them), in a clone the world now reads.
+
+    The world's records still name R; a test moves them (:func:`_at`)."""
+    path = tmp_path / "chain"
+    subprocess.run(
+        ["git", "clone", "-q", str(world.repo.path), str(path)], check=True, capture_output=True
+    )
+    head = Chain(path, "")
+    k = head.commit(
+        {
+            "configs/registered.yaml": "a K stand-in\n",
+            "configs/calibration_lock_record.yaml": "a lock record stand-in\n",
+        },
+        "K",
+    )
+    world.repo = Repo(path, world.repo.registration, world.repo.blobs)
+    return Chain(path, k)
+
+
+def _at(world: World, commit: str, names: Sequence[str] = _RUNS) -> None:
+    for name in names:
+        _set_commit(world, name, commit)
+
+
+def _inputs_at(world: World, chain: Chain, *, calibration: str | None = "K") -> mso.MainSetInputs:
+    inputs = world.inputs()
+    return dataclasses.replace(
+        inputs, calibration=chain.k if calibration == "K" else calibration, repo=chain.path
+    )
+
+
+#: Each commit the runs might name, built on K, and whether the composer accepts it. Oracle: the
+#: owner's decision (``docs/preregistration_design_notes.md`` 2026-12-06, seventh entry): "also
+#: accepts F, where F's only difference from K is the freeze file (``configs/era_freeze.json``,
+#: added or modified) ... Everything else stays strict", through the era chain's own rule.
+F_CELLS: dict[str, tuple[dict[str, str | None], bool]] = {
+    "the_freeze_added": ({_FREEZE: "{}\n"}, True),
+    "the_freeze_and_code": ({_FREEZE: "{}\n", "src/gcpsig/__init__.py": "a = 2\n"}, False),
+    "the_freeze_and_k_s_file": ({_FREEZE: "{}\n", "configs/registered.yaml": "another\n"}, False),
+    "another_config_only": ({"configs/rotten_eggs_source.txt": "a list\n"}, False),
+    "the_freeze_at_another_path": ({"configs/era_freeze_v2.json": "{}\n"}, False),
+    "nothing": ({}, False),
+}
+
+
+class TestTheFreezeCommit:
+    """The composer reads the runs at the freeze commit F as it reads them at K (the owner's
+    decision of 2026-12-06, seventh entry), in a scratch repository: R, K on it, then each cell
+    on K. Every input names the cell's commit; the mirrors are R and K themselves
+    (``TestTheCommitAndTheTie``)."""
+
+    @pytest.mark.parametrize("cell", sorted(F_CELLS))
+    def test_only_the_freeze_may_differ_from_k(self, world: World, chain: Chain, cell: str) -> None:
+        changes, accepted = F_CELLS[cell]
+        f = chain.commit(changes, cell)
+        _at(world, f)
+        inputs = _inputs_at(world, chain)
+        if accepted:
+            assert mso.commit_failures(inputs) == []
+            report = mso.compose_outcome_report(inputs)
+            assert report["run_commit"] == f
+            assert (report["registration_commit"], report["calibration_commit"]) == (
+                world.repo.registration,
+                chain.k,
+            )
+        else:
+            assert len(mso.commit_failures(inputs)) == 1
+            with pytest.raises(mso.OutcomeInputError) as refused:
+                mso.compose_outcome_report(inputs)
+            assert refused.value.source == "inputs"
+
+    def test_the_freeze_modified_on_a_k_that_held_one_is_accepted(
+        self, world: World, chain: Chain
+    ) -> None:
+        """The decision's "added or modified": K's tree with a freeze in it, F's another."""
+        chain.commit({_FREEZE: "{}\n"}, "a freeze")
+        held = Chain(chain.path, _git(chain.path, "rev-parse", "HEAD"))
+        f = held.commit({_FREEZE: '{"cut": 2}\n'}, "F")
+        _at(world, f)
+        inputs = dataclasses.replace(world.inputs(), calibration=held.k, repo=chain.path)
+        assert mso.commit_failures(inputs) == []
+        removed = held.commit({_FREEZE: None}, "the freeze removed")
+        _at(world, removed)
+        inputs = dataclasses.replace(world.inputs(), calibration=held.k, repo=chain.path)
+        assert len(mso.commit_failures(inputs)) == 1
+
+    def test_a_freeze_commit_off_k_s_history_is_refused(self, world: World, chain: Chain) -> None:
+        """F's own tree committed on R, beside K: its tree differs from K's by the freeze alone,
+        so only the chain's ancestry refuses it. Mirror: F itself, accepted."""
+        f = chain.commit({_FREEZE: "{}\n"}, "F")
+        apart = _git(
+            chain.path, "commit-tree", f"{f}^{{tree}}", "-p", world.repo.registration, "-m", "apart"
+        )
+        _at(world, f)
+        assert mso.commit_failures(_inputs_at(world, chain)) == []
+        _at(world, apart)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(_inputs_at(world, chain))
+        assert refused.value.source == "inputs"
+
+    def test_without_k_a_freeze_commit_is_refused(self, world: World, chain: Chain) -> None:
+        f = chain.commit({_FREEZE: "{}\n"}, "F")
+        _at(world, f)
+        assert mso.commit_failures(_inputs_at(world, chain)) == []  # the mirror, with K
+        assert len(mso.commit_failures(_inputs_at(world, chain, calibration=None))) == 1
+
+    @pytest.mark.parametrize("spelling", ["prefix", "HEAD"])
+    def test_f_not_named_by_its_full_hash_is_refused(
+        self, world: World, chain: Chain, spelling: str
+    ) -> None:
+        """Git resolves both, and both name F: a record names a full hash, so neither is one.
+        Mirror: F's full hash, ``the_freeze_added`` above."""
+        f = chain.commit({_FREEZE: "{}\n"}, "F")
+        _at(world, f[:12] if spelling == "prefix" else "HEAD")
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(_inputs_at(world, chain))
+        assert refused.value.source == "inputs"
+
+    @pytest.mark.parametrize("name", _RUNS)
+    def test_one_input_at_k_beside_the_others_at_f_is_refused(
+        self, world: World, chain: Chain, name: str
+    ) -> None:
+        """One commit across the inputs: K and F are each accepted, and not together."""
+        f = chain.commit({_FREEZE: "{}\n"}, "F")
+        _at(world, f)
+        _set_commit(world, name, chain.k)
+        failures = mso.commit_failures(_inputs_at(world, chain))
+        assert len(failures) == 1 and "one commit" in failures[0]
+
+    def test_the_driver_composes_at_f(
+        self, world: World, chain: Chain, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Through ``scripts/study1_outcome.py``: K read from the repository (the commit that first
+        added ``registered.yaml``), the runs at F, the composer's own clone at F."""
+        f = chain.commit({_FREEZE: "{}\n"}, "F")
+        _at(world, f)
+        monkeypatch.setattr(script, "start_state", lambda _driver: f)
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert (written["run_commit"], written["composer_commit"]) == (f, f)
+        assert written["calibration_commit"] == chain.k
+
+    def test_the_driver_refuses_runs_at_a_commit_that_is_not_f(
+        self, world: World, chain: Chain
+    ) -> None:
+        g = chain.commit({_FREEZE: "{}\n", "configs/rotten_eggs_source.txt": "a list\n"}, "G")
+        _at(world, g)
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+    def test_the_driver_refuses_its_own_commit_where_it_is_not_f(
+        self, world: World, chain: Chain, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The composer's own clone is held to the same rule (exit 2), the runs at R; mirror:
+        the composer at F, ``test_the_driver_composes_at_f``."""
+        g = chain.commit({_FREEZE: "{}\n", "src/gcpsig/__init__.py": "a = 2\n"}, "G")
+        monkeypatch.setattr(script, "start_state", lambda _driver: g)
+        assert script.main(world.argv()) == 2
+        assert not world.out.exists()
+        f = Chain(chain.path, chain.k)
+        _git(chain.path, "checkout", "-q", "-b", "f", chain.k)
+        at_f = f.commit({_FREEZE: "{}\n"}, "F")
+        monkeypatch.setattr(script, "start_state", lambda _driver: at_f)
+        assert script.main(world.argv()) == 0
 
 
 def _sha256(path: Path) -> str:
@@ -4133,6 +4327,7 @@ def _supplementaries(
         cleaning={"primary": _phase1_cleaning(world, error_list=False)["primary"]},
         manifest=recs.tie_manifest(world.repo.blobs),
         monkeypatch=monkeypatch,
+        era_check=world.era,
     )
     world.supplementaries = path
     doc: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
@@ -4525,7 +4720,7 @@ def _battery(world: World, monkeypatch: pytest.MonkeyPatch, **record: Any) -> di
         cleaning={"primary": _phase1_cleaning(world, error_list=False)["primary"]},
         manifest=recs.tie_manifest(world.repo.blobs),
         monkeypatch=monkeypatch,
-        **record,
+        **{"era_check": world.era, **record},
     )
     world.battery = path
     doc: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
@@ -5997,3 +6192,142 @@ class TestTheDayOfYearDiagnostic:
         sha = hashlib.sha256(world.phase1.read_bytes()).hexdigest()
         world.edit("day_of_year", lambda d: d["phase1_verdict"].update(sha256=sha))
         assert self._reports(world)[1]["day_of_year"]["status"] == "reported"
+
+
+# ------------------------------------------------------------------------ the era decision
+
+#: The real records that make or rebuild a §4.5 match, by the source the composer refuses each as.
+_ERA_RECORDS = ("phase3", "phase5", "supplementaries", "battery")
+
+#: An era decision malformed in one way, each refused by :func:`mso.era_named_failures`. Oracle:
+#: the record :func:`gcpsig.controls.era_freeze.admit_era_verdict` writes (``recs.era_decision``),
+#: whose fields hold two sha256 digests, a non-empty list of merged epochs, a list of failing
+#: epochs' labels, and the decision the era check's rule gives them (``era_check_verdict``: the
+#: match adopted exactly when an epoch fails).
+_ERA_MALFORMED: dict[str, Callable[[dict[str, Any]], object]] = {
+    "not_a_mapping": lambda era: "the era check's verdict",
+    "no_sha256": lambda era: {k: v for k, v in era.items() if k != "sha256"},
+    "no_merged_epochs_field": lambda era: {k: v for k, v in era.items() if k != "merged_epochs"},
+    "sha256_not_a_digest": lambda era: {**era, "sha256": "A" * 64},
+    "freeze_sha256_not_a_digest": lambda era: {**era, "freeze_sha256": era["freeze_sha256"][:12]},
+    "failing_epochs_not_labels": lambda era: {**era, "failing_epochs": "e00"},
+    "adopted_with_no_failing_epoch": lambda era: {**era, "adopted": True},
+    "not_adopted_with_a_failing_epoch": lambda era: {**era, "failing_epochs": ["e00"]},
+    "adopted_not_a_bool": lambda era: {**era, "adopted": 0},
+    "merged_epochs_empty": lambda era: {**era, "merged_epochs": []},
+}
+
+
+def _every_era_record(
+    world: World, supplementaries: SupplementariesRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The world with the supplementaries' and the battery's records given beside Phases 3 and 5."""
+    _supplementaries(world, supplementaries, monkeypatch)
+    _battery(world, monkeypatch)
+
+
+class TestTheEraDecision:
+    """Every real record that makes or rebuilds a §4.5 match names the era decision its era hold
+    released it on, and all four name Phase 3's: §10 adopts the era match "in every §4.5 match the
+    main-set analyses make" (amendment 2026-12-06, fourth entry), the supplementaries and the
+    battery rebuild Phase 3's and Phase 5's matches, and the owner's decision of 2026-12-06 (seventh
+    entry) requires the field on the real records. No protocol text keeps a real record made before
+    the era hold was built, so none is kept. Through ``compose_outcome_report`` and
+    ``scripts/study1_outcome.py``; mirror: the four records at one decision compose
+    (:meth:`test_one_decision_on_every_record_composes`)."""
+
+    @pytest.mark.parametrize("failing", [(), ("e00",)], ids=["not_adopted", "adopted"])
+    def test_one_decision_on_every_record_composes(
+        self,
+        world: World,
+        supplementaries: SupplementariesRun,
+        monkeypatch: pytest.MonkeyPatch,
+        failing: tuple[str, ...],
+    ) -> None:
+        world.era = recs.era_decision(world.tmp / "era_decided", failing=failing)
+        assert world.era["adopted"] is bool(failing)
+        for name in ("phase3", "phase5"):
+            world.edit(name, lambda d: d.update(era_check=world.era))
+        _every_era_record(world, supplementaries, monkeypatch)
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["supplementaries"]["given"] is True
+        assert world.battery is not None
+        assert report["inputs"]["battery"]["sha256"] == _sha256(world.battery)
+
+    @pytest.mark.parametrize("named", ["absent", "none"])
+    @pytest.mark.parametrize("name", _ERA_RECORDS)
+    def test_a_real_record_naming_no_era_decision_is_refused(
+        self,
+        world: World,
+        supplementaries: SupplementariesRun,
+        monkeypatch: pytest.MonkeyPatch,
+        name: str,
+        named: str,
+    ) -> None:
+        _every_era_record(world, supplementaries, monkeypatch)
+        if named == "absent":
+            world.edit(name, lambda d: d.pop("era_check"))
+        else:
+            world.edit(name, lambda d: d.update(era_check=None))
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == name
+
+    @pytest.mark.parametrize("name", _ERA_RECORDS)
+    def test_a_real_record_naming_no_era_decision_is_refused_through_the_driver(
+        self,
+        world: World,
+        supplementaries: SupplementariesRun,
+        monkeypatch: pytest.MonkeyPatch,
+        name: str,
+    ) -> None:
+        _every_era_record(world, supplementaries, monkeypatch)
+        world.edit(name, lambda d: d.pop("era_check"))
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+    @pytest.mark.parametrize("cell", sorted(_ERA_MALFORMED))
+    def test_a_malformed_era_decision_is_refused(self, world: World, cell: str) -> None:
+        """One field at a time, on Phase 3's record and Phase 5's alike, so the two still agree and
+        only the form refuses: by Phase 3's reader, the first to read one."""
+        assert mso.era_named_failures(world.era, "the record") == []
+        malformed = _ERA_MALFORMED[cell](world.era)
+        assert len(mso.era_named_failures(malformed, "the record")) == 1
+        for name in ("phase3", "phase5"):
+            world.edit(name, lambda d: d.update(era_check=malformed))
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase3"
+
+    @pytest.mark.parametrize("change", sorted(_ERA_OTHERS))
+    @pytest.mark.parametrize("name", ["supplementaries", "battery"])
+    def test_a_rebuild_s_era_decision_not_phase_3_s_is_refused(
+        self,
+        world: World,
+        supplementaries: SupplementariesRun,
+        monkeypatch: pytest.MonkeyPatch,
+        name: str,
+        change: str,
+    ) -> None:
+        """The supplementaries' and the battery's rebuilds take Phase 3's decision
+        (:func:`mso.era_tie_failures`). Mirror: Phase 3's decision named by another path, read."""
+        _every_era_record(world, supplementaries, monkeypatch)
+        world.edit(name, lambda d: d.update(era_check={**world.era, "path": "/elsewhere.json"}))
+        mso.compose_outcome_report(world.inputs())
+        world.edit(name, lambda d: d.update(era_check=_ERA_OTHERS[change](world.era)))
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == name
+
+    @pytest.mark.parametrize("name", ["supplementaries", "battery"])
+    def test_a_rebuild_s_era_decision_not_phase_3_s_is_refused_through_the_driver(
+        self,
+        world: World,
+        supplementaries: SupplementariesRun,
+        monkeypatch: pytest.MonkeyPatch,
+        name: str,
+    ) -> None:
+        _every_era_record(world, supplementaries, monkeypatch)
+        world.edit(name, lambda d: d.update(era_check=_ERA_OTHERS["another_freeze"](world.era)))
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()

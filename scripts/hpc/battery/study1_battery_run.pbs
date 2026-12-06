@@ -11,7 +11,7 @@
 # gcpsig.alternatives.battery_run, through the same evaluation §9.4 calibrated,
 # gcpsig.alternatives.battery_eval). Runs after K and after Phase 3's and Phase 5's record steps,
 # from a clone pinned at the registration commit R, once, from $OUT with this file copied there:
-#   qsub -v KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,PHASE3_RECORD=<P3OUT>/phase3_record.json,PHASE5_RECORD=<P5OUT>/phase5_record.json,EGGHOSTS=<locked egg-host file>,RASTER=<GPW raster>,CODING_LOCKED=<locked coding>,CODING_FIRST=<sheet>,CODING_SECOND=<sheet> <this file>
+#   qsub -v KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,ERA_VERDICT=<ERAOUT>/era_check.json,PHASE3_RECORD=<P3OUT>/phase3_record.json,PHASE5_RECORD=<P5OUT>/phase5_record.json,EGGHOSTS=<locked egg-host file>,RASTER=<GPW raster>,CODING_LOCKED=<locked coding>,CODING_FIRST=<sheet>,CODING_SECOND=<sheet> <this file>
 # THE PHASE-1 HOLD (proposal_v2.tex, Phase 1: "On failure: a Phase 1 hold"; it covers the
 # real-archive Phases 3-5, amendment 2026-11-29, eighth entry, and this job reads the archive as
 # they do): a real run (KIND=real) is refused before it reads a file unless PHASE1_VERDICT is the
@@ -21,6 +21,13 @@
 # reads the rule that carried Test A from it, and the driver refuses one that is not this run's.
 # PHASE5_RECORD is Phase 5's record, held to the same, from which §6.9.9 reads the rule that carried
 # Phase 5.
+# THE ERA CHECK'S HOLD (§7.8-D2, §10; amendment 2026-12-06, fourth entry, "every §4.5 match the
+# main-set analyses make"): this job rebuilds Phase 3's and Phase 5's §4.5 matches, so a real run
+# also names ERA_VERDICT, the era check's verdict (scripts/hpc/lockin/study1_era_check.pbs writes
+# it), composed at this commit on the freeze HEAD commits; the driver holds the run (exit 3) on a
+# missing or invalid one, and matches both rebuilds within each event's frozen epoch when it adopts
+# the era match. The job refuses an unset or empty ERA_VERDICT for a real run, and any ERA_VERDICT
+# for a dry run, before the interpreter runs.
 # EGGHOSTS and RASTER are §11's locked datasets; CODING_LOCKED is §6.9.3's locked coding and
 # CODING_FIRST and CODING_SECOND the two raters' sheets it reconciles, all three or none, none only
 # where no coding is frozen or K demoted §6.9.3. The driver checks each against the SHA-256 frozen
@@ -92,13 +99,17 @@ fi
 case "$KIND" in
   real)
     : "${PHASE1_VERDICT:?set PHASE1_VERDICT to the Phase-1 verdict (the Phase-1 hold)}"
+    : "${ERA_VERDICT:?set ERA_VERDICT to the era check's verdict (the era check's hold)}"
     if [ "$REGISTERED" != "configs/registered.yaml" ]; then
       echo "FATAL: a real run reads K's configs/registered.yaml, not $REGISTERED"; exit 3
     fi
-    KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT") ;;
+    KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT" --era-verdict "$ERA_VERDICT") ;;
   dry)
     if [ -n "${PHASE1_VERDICT:-}" ]; then
       echo "FATAL: a dry run takes no Phase-1 verdict"; exit 3
+    fi
+    if [ -n "${ERA_VERDICT:-}" ]; then
+      echo "FATAL: a dry run takes no era verdict"; exit 3
     fi
     KIND_ARGS=(--synthetic-stand-in) ;;
   *) echo "FATAL: set KIND to real or dry; got '$KIND'"; exit 3 ;;
