@@ -5934,3 +5934,18 @@ The sizing's price on the sum engine is not measured here: the pilot sizes on pr
 **What it decides.** Nothing by itself. Under amendment 2026-12-07 (third entry), a plant out of reach at a_max selects no E, writes nothing to `configs/registered.yaml` for E, and lock-in waits for the owner. The probe forecasts that outcome for the real run, and that a wider bracket would not change it. Both go to the owner.
 
 **Cost.** Work by piece (wall-seconds summed): matching 80.9 h, features 9.0 h at a = 4 and 18.1 h for the two diagnostic reads, Test A 1.2 h and 2.3 h. That is ≈ 111.5 core-hours, against the ≈ 112 priced.
+
+## 2026-12-07 (third entry) — the sum engine at §9.5's sizing geometry: across 100 sizing replicates, every c and plants from a = 0.5 to 4, no p differs from production's; the largest draw difference is 7.2e-16 of the scale, and the nearest distinct draw sits 191,569 times that away
+
+**What ran.** Vanda job `1710654` (charged queue, `CFP05-SF-180`), seed **2026120634**, with plan sha256 `9c1cfa01…`. Part C scored 100 sizing replicates at the real sizing's geometry: 468 events of 2000–2015, 4,660 baselines, the headline pooled Test A at B = 10,000 with φ-weighted depth-5 features. Each replicate was scored twice, once on the sum engine (`controls.runners.e_calibration.sizing_p`, `engine="sum"`) and once on production's (`run_test_a_on_features`), with the same features, seed and B. Replicate r was planted at magnitude `[4, 2, 1, 3, 0.5][r % 5]`, and c cycled over the six grid values (16–17 replicates each). Host CN-008. Exit 0. Walltime 7 h 50 m, CPU time 197 h 37 m. Output: `/scratch/e1353371/s1_sizing_engine/2026-12-07/sizing_summary.json`, with `sizing_units/C_000.json` … `C_099.json`.
+
+**Result.**
+- **Every p identical:** `p_differ` 0 of 100, and 0 in every c and every magnitude cell. The observed statistic is equal on both engines (`observed_equal: true`), and no comparison with it flipped, guarded or not (`flips_guarded` 0, `flips_sum_form` 0, `p_differ_sum_form_unguarded` 0).
+- **The draws.** The largest difference in a draw was 7.2e-16 of the terms' scale, which is 5.4e-7 of the guard band. The nearest distinct draw to the observed statistic sat 191,569 times that difference away, and 0.090 of the band.
+- **The band** handed 16 draws back to production's evaluation. None was a redraw of the observed labelling, and none tied it bit for bit in production.
+- **Relative and ULP measures.** `max_rel_delta` is 7.5e-7 and `max_ulps` 4.3e9. Both are measured on draws whose value sits near zero, where ULPs and relative error say nothing about a comparison. The scale- and band-relative figures above are the ones that decide one.
+- **Cost a replicate (median):** matching 679 s, features 76.5 s, Test A on the sum engine 8.9 s, Test A on production's engine 6,476 s. Peak memory 0.68 GB.
+
+**What it settles.** Optimization ledger row 26's extension to §9.5's sizing was "pending measurement". It is now **≤ULP with no p changed**, measured at the sizing's own geometry, every c, and plants from 0.5 to 4. This is the measurement the second entry above leaned on when it read the probe's rates through the sum engine.
+
+**Caveats.** There are 100 replicates, against the real sizing's 400 a read. The plants stop at a = 4, so the probe's diagnostic reads at a = 40 and 400 are outside what this covers. Those reads decide nothing.
