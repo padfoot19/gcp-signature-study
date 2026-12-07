@@ -114,9 +114,12 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   joint p and linear p, D²'s, each per-summary p and RBF p, and each period reading's) is
   ``(1 + k)/(B + 1)`` at K's registered B, read at that B and never at one the record states, so a
   record computed at another B is refused (:func:`permutation_p_failures`, 2026-12-07). Each
-  arm's carrying p is twice the smaller of its central and period p's, at most 1, as §6.7 combines
-  them (:func:`carrying_p_failures`, 2026-12-07). Each
-  arm's windows and tiles left with fewer than two
+  arm's carrying reading is §6.7's: twice the smaller of its central and period p's, at most 1,
+  the smaller carrying; or the one reading run, read alone, its p not doubled; or none, where
+  neither ran; its carrier, statistic, floor and interval the carrier's own
+  (:func:`carrying_reading_failures`, 2026-12-07). A reading left without a contrast is recorded
+  not run with its reason (:func:`readings_not_run_failures`; amendment 2026-12-07, second
+  entry). Each arm's windows and tiles left with fewer than two
   Phase-5 eggs, which the primary reading leaves out of its contrast and an arm refuses on, are
   read and reported (:class:`WindowsLeftOut`, :func:`windows_left_out_failures`; amendment
   2026-12-06, eighth entry). Its **era decision** is Phase 3's: the two records read
@@ -296,10 +299,13 @@ from gcpsig.supervised.level_locus import (
 from gcpsig.supervised.lock_in_demotions import (
     BATTERY_PRIMARY_TESTS,
     DEMOTABLE_PHASES,
+    OUTCOMES_READ_THROUGH_PHASE5,
     PHASE_4,
+    PHASE_5,
     LockInRecord,
     battery_demotions_problem,
     phase_demotions_problem,
+    with_phase_demotion,
 )
 from gcpsig.supervised.outcome import (
     ATTRIBUTED_STANDING_RULE,
@@ -402,9 +408,20 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: §6.7's sentence or that its condition does not hold, with the new keys ``halves``, ``p_values``
 #: and ``level``; not stated only where D² is not run or the per-summary tests are absent. Its old
 #: reasons, the absent level and the absent p, are retired.
+#: 16 since the same day (amendment 2026-12-07, second entry), reading the Phase-5 record's version
+#: 3: a Phase-5 reading recorded not run is stated with its reason (``phase5.readings_not_run`` by
+#: arm, and ``phase5.not_run`` where neither of the primary's ran); with one not run, Phase 5 is
+#: read by the other alone, its p not doubled; with neither, the zone is §7.4's reading of a Phase
+#: 5 not run and §7's outcomes read it as §10 reads a Phase 5 demoted by its own Type-I control
+#: (``phase_demotions`` names Phase 5, demoted by :data:`PHASE5_NOT_RUN_KEY`, and the outcomes read
+#: through Phase 5 are held unreachable by it); a central reading not run has its per-summary tests,
+#: its D² and 1/IPR and its nonlinear reading stated not run with its reason, and no per-window eggs
+#: left out (``central_not_run`` in ``phase5.eggs_left_out``); an arm with neither reading run is
+#: listed not run in ``arms.not_run.phase5`` and has no row. The carrying reading is now tied whole:
+#: its carrier, statistic, floor and interval, not its p alone (:func:`carrying_reading_failures`).
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 15
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 16
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -416,6 +433,25 @@ NOT_RUN_PHASE5_LEDGER: Final[str] = (
     "Not run: this Phase-5 record (gcpsig.network.phase5_run.phase5_record) carries neither "
     "second_moment (D²) nor diagnostics (1/IPR) in any central block, so neither is read; nothing "
     "is put in their place."
+)
+#: The key under which §7's outcomes read a Phase 5 not run "as §10 reads a Phase 5 demoted by its
+#: own Type-I control" (amendment 2026-12-07, second entry): it demotes Phase 5 and the outcomes
+#: read through it (:data:`gcpsig.supervised.lock_in_demotions.OUTCOMES_READ_THROUGH_PHASE5`) as
+#: the gate's ``pseudorandom_control.phase5`` would, so the report names it where §10 names the
+#: failed control. It is not a control: no control failed, and the report says so.
+PHASE5_NOT_RUN_KEY: Final[str] = "phase5.not_run"
+#: Why Phase 5 is reported not run, and how §7 reads it; the two readings' reasons follow.
+PHASE5_NOT_RUN: Final[str] = (
+    "Not run: neither of Phase 5's readings has a contrast, so Phase 5 is reported as not run, and "
+    "§7's outcomes read it as §10 reads a Phase 5 demoted by its own Type-I control (§6.7, "
+    "amendment 2026-12-07, second entry); no control failed. The readings' reasons: "
+)
+#: Why an entry, a per-summary test or a reading of a central reading recorded not run is not
+#: stated; the record's reason follows.
+NOT_RUN_PHASE5_CENTRAL: Final[str] = (
+    "Not run: the Phase-5 record states its central reading not run (§6.7, amendment 2026-12-07, "
+    "second entry: fewer than two event windows or fewer than two baseline windows, so no "
+    "contrast; it decides nothing), so nothing is read on it. The record's reason: "
 )
 #: Why §6.9.5's and §6.9.6's ledger entries are not run when no battery record is given.
 NOT_RUN_BATTERY_LEDGER: Final[str] = (
@@ -1638,13 +1674,36 @@ def read_phase3_record(doc: Mapping[str, Any], *, config: Phase3Config) -> Phase
 
 @dataclass(frozen=True)
 class Phase5ArmReading:
-    """One reading of Phase 5's joint test as §8's table reads it: an arm, or the primary."""
+    """One reading of Phase 5's joint test as §8's table reads it: an arm, or the primary.
 
-    p: float
-    statistic: float
-    carrier: str
-    n_events: int
-    n_baselines: int
+    Its p, statistic, carrier and counts are the carrying reading's: the two readings combined, or
+    the one that ran read alone (amendment 2026-12-07, second entry). Each is ``None`` where neither
+    reading ran, so Phase 5 is not run on that arm.
+    """
+
+    p: float | None
+    statistic: float | None
+    carrier: str | None
+    n_events: int | None
+    n_baselines: int | None
+
+
+@dataclass(frozen=True)
+class ReadingsNotRun:
+    """Why each of an arm's two readings is recorded not run; ``None`` where it ran (§6.7).
+
+    Amendment 2026-12-07 (second entry): "A reading left by these rules with fewer than two event
+    windows or fewer than two baseline windows, or a period reading left with no block, is recorded
+    as not run, with its reason, and decides nothing, as D² is."
+    """
+
+    central: str | None
+    period: str | None
+
+    @property
+    def neither(self) -> bool:
+        """Whether neither reading ran: Phase 5 is not run on this arm."""
+        return self.central is not None and self.period is not None
 
 
 @dataclass(frozen=True)
@@ -1678,8 +1737,18 @@ class Phase5RecordReading:
     windows_left_out: dict[str, WindowsLeftOut] = field(default_factory=dict)
     #: Each arm's central reading's three per-summary tests beside its joint test, by arm
     #: (``"primary"`` or the arm's name): §6.7 reports each summary's p individually. Stated,
-    #: deciding nothing (:data:`SUMMARY_TESTS_DECIDE`).
+    #: deciding nothing (:data:`SUMMARY_TESTS_DECIDE`). An arm whose central reading is not run has
+    #: none.
     summary_tests: dict[str, Phase5SummaryTests] = field(default_factory=dict)
+    #: Each arm's readings recorded not run, with their reasons, by arm (amendment 2026-12-07,
+    #: second entry).
+    readings_not_run: dict[str, ReadingsNotRun] = field(default_factory=dict)
+
+    @property
+    def not_run(self) -> bool:
+        """Whether neither of the primary's readings ran: Phase 5 is reported not run (§6.7)."""
+        primary = self.readings_not_run.get("primary")
+        return primary is not None and primary.neither
 
 
 @dataclass(frozen=True)
@@ -1714,6 +1783,9 @@ class EggsLeftOut:
     baseline: tuple[int, ...]
     period_tiles: int
     period_eggs: int
+    #: Why the central reading is not run, where it is: no matrix was read, so no window's eggs
+    #: are counted and ``event`` and ``baseline`` are empty (amendment 2026-12-07, second entry).
+    central_not_run: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1857,6 +1929,90 @@ def _summary_tests(where: str, central: Mapping[str, Any], *, B: int) -> Phase5S
     return Phase5SummaryTests(joint_p=joint_p, joint_statistic=joint_statistic, tests=tests)
 
 
+#: The key under which a reading states why it is not run, ``None`` where it ran (the Phase-5
+#: record's version 3; amendment 2026-12-07, second entry).
+_NOT_RUN: Final[str] = "not_run"
+#: A central reading recorded not run states its reason, the windows it kept and what the rules
+#: left out, and nothing else: no contrast was read, so nothing was computed.
+_CENTRAL_NOT_RUN_FIELDS: Final[frozenset[str]] = frozenset(
+    {_NOT_RUN, "n_events", "n_baselines", "windows_left_out"}
+)
+#: A period reading recorded not run states its reason and its blocks, none.
+_PERIOD_NOT_RUN_FIELDS: Final[frozenset[str]] = frozenset({_NOT_RUN, "n_blocks"})
+#: The carrying reading's five fields, each ``None`` where neither reading ran.
+_READING_FIELDS: Final[frozenset[str]] = frozenset(
+    {"p", "carrier", "statistic", "floor", "interval"}
+)
+
+
+def _not_run(block: object) -> bool:
+    """Whether a reading's block states a reason it is not run (§6.7, 2026-12-07 second entry).
+
+    Whether the reason is one, and the block of its form, is :func:`readings_not_run_failures`'s.
+    """
+    return isinstance(block, dict) and block.get(_NOT_RUN) is not None
+
+
+def _a_count(value: object) -> bool:
+    """Whether ``value`` is a count as the record writes one: an ``int``, not a ``bool``."""
+    return type(value) is int and value >= 0
+
+
+def readings_not_run_failures(doc: Mapping[str, Any]) -> list[str]:
+    """Return why the record's readings are not each run or recorded not run of its form.
+
+    §6.7 (amendment 2026-12-07, second entry): "A reading left by these rules with fewer than two
+    event windows or fewer than two baseline windows, or a period reading left with no block, is
+    recorded as not run, with its reason, and decides nothing, as D² is." Every arm's central and
+    period blocks state ``not_run``, ``None`` or a reason (a non-blank string). A central reading
+    not run is exactly its reason, its kept counts and its windows left out, the counts leaving
+    fewer than two windows on a side; one that ran keeps two a side. A period reading not run is
+    exactly its reason and ``n_blocks`` 0; one that ran reads two blocks at least, which its test
+    needs. A count that is not one is another guard's, and is not compared, so one fault is one
+    failure.
+    """
+    failures: list[str] = []
+    for name, arm in _arm_blocks(doc).items():
+        if not isinstance(arm, dict):
+            continue
+        for rule, form in (
+            ("central", _CENTRAL_NOT_RUN_FIELDS),
+            ("period", _PERIOD_NOT_RUN_FIELDS),
+        ):
+            block, where = arm.get(rule), f"{name}.{rule}"
+            if not isinstance(block, dict):
+                continue
+            if _NOT_RUN not in block:
+                failures.append(f"{where} states no not_run: neither run nor recorded not run")
+                continue
+            why = block[_NOT_RUN]
+            keys = ("n_events", "n_baselines") if rule == "central" else ("n_blocks",)
+            counts = [block.get(key) for key in keys]
+            kept = [n for n in counts if _a_count(n) and isinstance(n, int)]
+            whole = len(kept) == len(counts)
+            if why is None:
+                least = 2  # two windows a side, or two blocks
+                if whole and min(kept) < least:
+                    failures.append(
+                        f"{where} ran on {kept}: a {rule} reading with fewer than {least} "
+                        "is recorded not run (§6.7, amendment 2026-12-07, second entry)"
+                    )
+                continue
+            if not (isinstance(why, str) and why.strip()):
+                failures.append(f"{where}.not_run {why!r:.80} is not a reason")
+            elif set(block) != form:
+                failures.append(
+                    f"{where} is recorded not run and is not {sorted(form)}: {sorted(block)}"
+                )
+            elif not whole:
+                failures.append(f"{where} is recorded not run on {counts!r:.80}, not counts")
+            elif (min(kept) >= 2) if rule == "central" else (kept != [0]):
+                failures.append(
+                    f"{where} is recorded not run on {kept}, which leaves it a contrast"
+                )
+    return failures
+
+
 def _arm_name(where: str) -> str:
     """Return the arm a central block's path names: ``"primary"`` or the arm's own name."""
     if where == "primary.central":
@@ -1867,8 +2023,9 @@ def _arm_name(where: str) -> str:
 def summary_tests_failures(doc: Mapping[str, Any], *, B: int) -> list[str]:
     """Return why the record's per-summary tests cannot be read, block by block; empty passes.
 
-    Every central block carries them (:data:`gcpsig.network.phase5_run.RECORD_SCHEMA_VERSION` 2,
-    2026-12-07), and nothing else does: the period reading has no per-summary test.
+    Every central block that ran carries them (:data:`gcpsig.network.phase5_run.
+    RECORD_SCHEMA_VERSION` 2, 2026-12-07), and nothing else does: the period reading has no
+    per-summary test, and a central reading recorded not run has none (version 3).
     """
     failures: list[str] = []
     blocks = _central_blocks(doc)
@@ -1880,6 +2037,8 @@ def summary_tests_failures(doc: Mapping[str, Any], *, B: int) -> list[str]:
             f"the Phase-5 record carries per-summary tests outside a central block: {stray}"
         )
     for where, central in blocks.items():
+        if _not_run(central):
+            continue  # no contrast, so no test: its form is readings_not_run_failures'
         try:
             _summary_tests(where, central, B=B)
         except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
@@ -1888,10 +2047,14 @@ def summary_tests_failures(doc: Mapping[str, Any], *, B: int) -> list[str]:
 
 
 def _summary_tests_by_arm(doc: Mapping[str, Any], *, B: int) -> dict[str, Phase5SummaryTests]:
-    """Every central block's per-summary tests by arm, from a record already audited."""
+    """Every central block's per-summary tests by arm, from a record already audited.
+
+    A central reading recorded not run has none (amendment 2026-12-07, second entry).
+    """
     return {
         _arm_name(where): _summary_tests(where, central, B=B)
         for where, central in _central_blocks(doc).items()
+        if not _not_run(central)
     }
 
 
@@ -1905,7 +2068,7 @@ def permutation_p_failures(doc: Mapping[str, Any], *, B: int) -> list[str]:
     the per-summary tests' (:func:`_summary_tests`) and D²'s (:func:`_exploratory_values`). The
     carrying reading's p is not a permutation p (twice the smaller of the central and period
     p's, capped at 1: :func:`gcpsig.supervised.period_rule.combined_p` and §7.4) and is not read
-    here: :func:`carrying_p_failures` ties it to the two.
+    here: :func:`carrying_reading_failures` ties it to the two.
 
     The linear and period p's are read by nothing else, so one that is not a finite number is
     refused here; the joint p is read as one by :func:`_summary_tests`, which refuses it there.
@@ -1926,8 +2089,8 @@ def permutation_p_failures(doc: Mapping[str, Any], *, B: int) -> list[str]:
             (f"{name}.period.p", period, "p", True),
         )
         for where, block, key, own in sites:
-            if not isinstance(block, dict):
-                continue
+            if not isinstance(block, dict) or _not_run(block):
+                continue  # a reading not run has no p (amendment 2026-12-07, second entry)
             p = _number(block.get(key))
             if p is None:
                 if own:
@@ -1938,10 +2101,11 @@ def permutation_p_failures(doc: Mapping[str, Any], *, B: int) -> list[str]:
 
 
 #: The allowance on an arm's carrying p against twice the smaller of its central and period p's,
-#: at most 1 (:func:`carrying_p_failures`), derived as :data:`_PERMUTATION_P_TOLERANCE` is, from the
-#: rounding between the run's p's and the record's. There is none: ``min`` returns one of its
-#: arguments, doubling a double in (0, 1] only moves its exponent (the smallest p a run writes,
-#: 1/(B + 1), is far above the subnormals), and ``min(1.0, ·)`` again returns an argument. So
+#: at most 1, or the one reading's own p where the other is not run (:func:`carrying_reading_failures`),
+#: derived as :data:`_PERMUTATION_P_TOLERANCE` is, from the rounding between the run's p's and the
+#: record's. There is none: ``min`` returns one of its arguments, doubling a double in (0, 1] only
+#: moves its exponent (the smallest p a run writes, 1/(B + 1), is far above the subnormals), and
+#: ``min(1.0, ·)`` again returns an argument; a reading read alone is its own p, copied. So
 #: :func:`gcpsig.supervised.period_rule.combined_p` rounds nothing, the check's own three
 #: operations round nothing, and JSON writes each double by its shortest round-trip form and reads
 #: it back exactly. The bound is zero and so is the allowance: a carrying p one unit in the last
@@ -1949,26 +2113,38 @@ def permutation_p_failures(doc: Mapping[str, Any], *, B: int) -> list[str]:
 _CARRYING_P_TOLERANCE: Final[float] = 0.0
 
 
-def carrying_p_failures(doc: Mapping[str, Any]) -> list[str]:
-    """Return each arm whose carrying p is not §6.7's combination of its two p's; empty passes.
+def carrying_reading_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> list[str]:
+    """Return each arm whose carrying reading is not the one §6.7 makes of its two; empty passes.
 
     §6.7 as amended 2026-11-25: Phase 5's decision p is twice the smaller of the central joint
     test's p (its RBF headline, ``central.p``) and the period reading's (``period.p``), at most 1,
-    and the record writes it as the reading's ``p`` (:func:`gcpsig.network.period.phase5_two_rules`).
-    Each arm, the primary and each of §8's arms run, is held to it within
+    and "the reading with the smaller p carries, the central one on a tie", its statistic "read
+    against its own floor" with its own interval (:func:`gcpsig.network.period.phase5_two_rules`).
+    Amendment 2026-12-07 (second entry): "With one of the two readings not run, Phase 5 is read by
+    the other alone, its p not doubled", and with neither run nothing carries. So, for each arm, the
+    primary and each of §8's arms run:
+
+    - **both ran**: the carrier is the reading with the smaller p, the central one on a tie, and
+      the p twice that p, at most 1;
+    - **one ran**: the carrier is that reading and the p its own p, not doubled;
+    - **neither ran**: the reading's five fields are each ``None``;
+
+    and where a reading carries, the reading's **statistic** and **interval** are the carrier's own
+    (``central.statistic`` and ``central.interval``, the joint-RBF MMD² and its event bootstrap;
+    or ``period.statistic`` and ``period.interval``), each exactly as the record writes it, and its
+    **floor** is the carrier's registered one (``config``, K's: §6.7's for the central reading, the
+    period reading's §9.2 floor for the period one). The p is held within
     :data:`_CARRYING_P_TOLERANCE`. The combination is written out here from §6.7, not read through
-    :func:`gcpsig.supervised.period_rule.combined_p`: that is the writer's own function, and a check
-    that called it would agree with any error in it.
+    :func:`gcpsig.supervised.period_rule.combined_p` or the writer's own functions, which a check
+    that called them would agree with in any error. Until 2026-12-07 (agent 42) only the p was
+    tied, and only the primary's floor; the carrier, statistic and interval were not.
 
     A p that is not a finite number is refused by its own reader (the reading's by
     :func:`_phase5_arm`, the central p by :func:`_summary_tests`, the period p by
-    :func:`permutation_p_failures`), so an arm with one is passed over here and the record is
-    refused once for it.
-
-    The amendment of 2026-12-07 (second entry) reads Phase 5 by one reading alone, its p not
-    doubled, where the other is recorded not run. The record has no such case yet: the driver
-    writes both readings for every arm it runs, and that entry is not built on the record side.
-    Until it is, every arm is read with both.
+    :func:`permutation_p_failures`), so a comparison that needs one is passed over here and the
+    record is refused once for it. Whether a reading is run or recorded not run is read from its
+    ``not_run`` (:func:`readings_not_run_failures` holds its form). One failure an arm, naming each
+    field that is off.
     """
     failures: list[str] = []
     for name, arm in _arm_blocks(doc).items():
@@ -1979,15 +2155,50 @@ def carrying_p_failures(doc: Mapping[str, Any]) -> list[str]:
             isinstance(reading, dict) and isinstance(central, dict) and isinstance(period, dict)
         ):
             continue
-        p, c, q = _number(reading.get("p")), _number(central.get("p")), _number(period.get("p"))
-        if p is None or c is None or q is None:
+        central_ran, period_ran = not _not_run(central), not _not_run(period)
+        if not (central_ran or period_ran):
+            stated = sorted(k for k in reading if reading[k] is not None)
+            if stated or set(reading) != _READING_FIELDS:
+                failures.append(
+                    f"{name}.reading states {stated or sorted(reading)}, where neither reading ran "
+                    "and nothing carries (§6.7, amendment 2026-12-07, second entry)"
+                )
             continue
-        combined = min(1.0, 2.0 * min(c, q))
-        if abs(p - combined) > _CARRYING_P_TOLERANCE:
-            failures.append(
-                f"{name}.reading.p {p!r} is not twice the smaller of its central p {c!r} and its "
-                f"period p {q!r}, at most 1 ({combined!r}; §6.7)"
+        c = _number(central.get("p")) if central_ran else None
+        q = _number(period.get("p")) if period_ran else None
+        if (central_ran and c is None) or (period_ran and q is None):
+            continue  # each p's own reader refuses it
+        if c is not None and q is not None:
+            carrier, expected = ("central" if c <= q else "period"), min(1.0, 2.0 * min(c, q))
+            how = f"twice the smaller of its central p {c!r} and its period p {q!r}, at most 1"
+        elif c is not None:
+            carrier, expected, how = "central", c, "the central p alone, not doubled"
+        else:
+            assert q is not None
+            carrier, expected, how = "period", q, "the period p alone, not doubled"
+        block = central if carrier == "central" else period
+        floor = config.effect_floor if carrier == "central" else config.period_floor
+        off: list[str] = []
+        if reading.get("carrier") != carrier:
+            off.append(f"its carrier {reading.get('carrier')!r} is not the {carrier} reading")
+        p = reading.get("p")
+        if p is None:
+            off.append(f"it states no p where the {carrier} reading carries")
+        elif _number(p) is not None and abs(float(p) - expected) > _CARRYING_P_TOLERANCE:
+            off.append(f"its p {p!r} is not {how} ({expected!r})")
+        for key in ("statistic", "interval"):
+            if not _same(reading.get(key), block.get(key)):
+                off.append(
+                    f"its {key} {reading.get(key)!r} is not the {carrier} reading's "
+                    f"{block.get(key)!r}"
+                )
+        if not _json_equal(reading.get("floor"), floor):
+            off.append(
+                f"its floor {reading.get('floor')!r} is not the {carrier} reading's registered "
+                f"floor {floor!r}"
             )
+        if off:
+            failures.append(f"{name}.reading is not its carrying reading (§6.7): {'; '.join(off)}")
     return failures
 
 
@@ -2193,15 +2404,12 @@ def _counts(value: object, n: object, what: str) -> tuple[int, ...]:
 
 
 def _eggs_left_out(arm: Mapping[str, Any]) -> EggsLeftOut:
-    """Read one arm block's eggs left out; raise ``ValueError`` naming what is wrong."""
+    """Read one arm block's eggs left out; raise ``ValueError`` naming what is wrong.
+
+    A central reading recorded not run read no matrix, so counts no window's eggs (amendment
+    2026-12-07, second entry): its ``event`` and ``baseline`` are empty and its reason is stated.
+    """
     central = arm["central"]
-    block = central["eggs_left_out"]
-    if not isinstance(block, dict) or set(block) != {"event", "baseline"}:
-        raise ValueError(
-            f"central.eggs_left_out is not its event and baseline counts: {block!r:.80}"
-        )
-    event = _counts(block["event"], central["n_events"], "central.eggs_left_out.event")
-    baseline = _counts(block["baseline"], central["n_baselines"], "central.eggs_left_out.baseline")
     period = arm["period_eggs_left_out"]
     if not isinstance(period, dict) or set(period) != {"tiles", "eggs"}:
         raise ValueError(f"period_eggs_left_out is not its tiles and eggs: {period!r:.80}")
@@ -2210,6 +2418,21 @@ def _eggs_left_out(arm: Mapping[str, Any]) -> EggsLeftOut:
         raise ValueError(f"period_eggs_left_out {period!r:.80} is not tiles within the eggs")
     if (tiles == 0) != (eggs == 0):
         raise ValueError(f"period_eggs_left_out {period!r:.80} has eggs without tiles")
+    if _not_run(central):
+        return EggsLeftOut(
+            event=(),
+            baseline=(),
+            period_tiles=tiles,
+            period_eggs=eggs,
+            central_not_run=str(central[_NOT_RUN]),
+        )
+    block = central["eggs_left_out"]
+    if not isinstance(block, dict) or set(block) != {"event", "baseline"}:
+        raise ValueError(
+            f"central.eggs_left_out is not its event and baseline counts: {block!r:.80}"
+        )
+    event = _counts(block["event"], central["n_events"], "central.eggs_left_out.event")
+    baseline = _counts(block["baseline"], central["n_baselines"], "central.eggs_left_out.baseline")
     return EggsLeftOut(event=event, baseline=baseline, period_tiles=tiles, period_eggs=eggs)
 
 
@@ -2405,10 +2628,11 @@ def phase5_exploratory(
     """Read the record's D² and 1/IPR: the primary arm's, each §8 arm's, and every failure.
 
     The blocks live in each arm's central block and nowhere else. A block carries both or
-    neither; every central block carries them, or none does (one function writes them all); and
-    each is in its exact form, with finite numbers, D²'s p a permutation p at the registered ``B``
-    and 1/IPR's means positive. With no block anywhere the primary's values are ``None`` and the ledger lists the two
-    entries not run.
+    neither; every central block that ran carries them, or none does (one function writes them
+    all); and each is in its exact form, with finite numbers, D²'s p a permutation p at the
+    registered ``B`` and 1/IPR's means positive. With no block anywhere the primary's values are
+    ``None`` and the ledger lists the two entries not run. A central reading recorded not run
+    computed neither, and has no values here (amendment 2026-12-07, second entry).
     """
     failures: list[str] = []
     blocks = _central_blocks(doc)
@@ -2416,10 +2640,13 @@ def phase5_exploratory(
     stray = [path for path in _keys_anywhere(doc, _EXPLORATORY_KEYS) if path not in allowed]
     if stray:
         failures.append(f"the Phase-5 record carries D² or 1/IPR outside a central block: {stray}")
-    # A block carrying either counts as carrying; one without the other fails its read below.
+    # A block carrying either counts as carrying; one without the other fails its read below. A
+    # central reading recorded not run computed neither (amendment 2026-12-07, second entry): it is
+    # not among the blocks that carry them or do not, and either key in it is the form check's.
     carrying = {
         where: isinstance(central, dict) and any(key in central for key in _EXPLORATORY_KEYS)
         for where, central in blocks.items()
+        if not _not_run(central)
     }
     if len(set(carrying.values())) > 1:
         without = sorted(where for where, carries in carrying.items() if not carries)
@@ -2447,6 +2674,11 @@ def _phase5_arm(arm: Mapping[str, Any]) -> Phase5ArmReading:
     carries are counts (:func:`_count`): ``int()`` would read ``"40"``, ``True`` and ``40.0`` as
     40, and a period count of ``"8"`` times five shadows as ``"88888"``.
 
+    A reading with no p is the reading of an arm on which neither reading ran (amendment 2026-12-07,
+    second entry): nothing carries, and every field is ``None``. Whether neither ran, and whether
+    the rest of the reading says so, is :func:`carrying_reading_failures`'s, so one fault is one
+    failure.
+
     Raises
     ------
     ValueError
@@ -2455,6 +2687,8 @@ def _phase5_arm(arm: Mapping[str, Any]) -> Phase5ArmReading:
     """
     reading = arm["reading"]
     carrier = reading["carrier"]
+    if reading["p"] is None:
+        return Phase5ArmReading(None, None, None, None, None)
     p, statistic = _number(reading["p"]), _number(reading["statistic"])
     if p is None or statistic is None:
         raise ValueError("the reading's p or statistic is not a number")
@@ -2468,6 +2702,18 @@ def _phase5_arm(arm: Mapping[str, Any]) -> Phase5ArmReading:
     return Phase5ArmReading(p, statistic, carrier, counts[0], counts[1])
 
 
+#: §7.4's reading of a Phase 5 not run, as the record writes a zone: no zone, no p, no MMD², no
+#: floor, and no verdict (:class:`gcpsig.supervised.outcome.Phase5Reading`; amendment 2026-12-07,
+#: second entry).
+_NOT_RUN_ZONE_RECORDED: Final[dict[str, Any]] = {
+    "zone": None,
+    "p_value": None,
+    "joint_mmd2": None,
+    "effect_floor": None,
+    "resolution": Phase5Resolution.NO_VERDICT.value,
+}
+
+
 def _zone_of_arm(arm: Mapping[str, Any]) -> Phase5Reading:
     """Return the recorded zone, checked by its constructor and against §7.4's reading of the arm.
 
@@ -2476,6 +2722,11 @@ def _zone_of_arm(arm: Mapping[str, Any]) -> Phase5Reading:
     take ``"0.3"`` for 0.3 and ``True`` for 1, and a recorded ``True`` compares equal to a statistic
     of 1.0. The reading's statistic and floor are refused as numbers by
     :func:`~gcpsig.supervised.outcome.read_phase5`.
+
+    Where the reading has no p, nothing carries (neither reading ran, amendment 2026-12-07, second
+    entry), and the recorded zone is §7.4's reading of a Phase 5 not run, written out here from
+    :class:`gcpsig.supervised.outcome.Phase5Reading`'s own statement of it: no zone, no p, no MMD²,
+    no floor, and no verdict (:data:`_NOT_RUN_ZONE_RECORDED`).
 
     Raises
     ------
@@ -2488,6 +2739,18 @@ def _zone_of_arm(arm: Mapping[str, Any]) -> Phase5Reading:
         read_phase5`).
     """
     zone = arm["zone"]
+    if arm["reading"]["p"] is None:
+        if not _json_equal(zone, _NOT_RUN_ZONE_RECORDED):
+            raise ValueError(
+                f"the recorded zone {zone!r:.120} is not §7.4's reading of a Phase 5 not run"
+            )
+        return Phase5Reading(
+            zone=None,
+            p_value=None,
+            joint_mmd2=None,
+            effect_floor=None,
+            resolution=Phase5Resolution.NO_VERDICT,
+        )
     floor = zone["effect_floor"]
     recorded = Phase5Reading(
         zone=None if zone["zone"] is None else Zone(zone["zone"]),
@@ -2531,7 +2794,9 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
       exploratory reason;
     - its **span** is the main set, and its **registry** the pinned snapshot, as Phase 3's;
     - its primary **zone** is §7.4's reading of its carrying reading, against the registered floor
-      of the rule that carries;
+      of the rule that carries, or of a Phase 5 not run where neither reading ran;
+    - every arm's two readings are each **run or recorded not run** with a reason, in their form
+      (:func:`readings_not_run_failures`; amendment 2026-12-07, second entry);
     - its **form** is this version's (:data:`gcpsig.network.phase5_run.RECORD_SCHEMA_VERSION`);
     - its **D² and 1/IPR**, where it carries them, are as :func:`phase5_exploratory` reads them;
     - every central block's **per-summary tests** are as :func:`summary_tests_failures` reads
@@ -2540,8 +2805,10 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
       RBF p, and the period reading's, is ``(1 + k)/(B + 1)`` at K's registered B
       (:func:`_permutation_p`, :func:`permutation_p_failures`), read at that B and never at one
       the record states, so a record computed at another B is refused;
-    - each arm's **carrying p** is twice the smaller of its central and period p's, at most 1
-      (:func:`carrying_p_failures`, §6.7);
+    - each arm's **carrying reading** is §6.7's: twice the smaller of its central and period p's,
+      at most 1, the smaller carrying; the one that ran alone, not doubled; or none; its carrier,
+      statistic, floor (the carrier's registered one, ``config``) and interval the carrier's own
+      (:func:`carrying_reading_failures`);
     - each of **§8's arms** reads as the primary does (:func:`_zone_of_arm`, :func:`_phase5_arm`),
       and its **period events** are event ids (:func:`_count`): their numbers numbers and their
       counts counts, so the report's read of them cannot refuse a record this passed.
@@ -2568,23 +2835,19 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
     failures.extend(phase5_exploratory(doc, B=B)[2])
     failures.extend(summary_tests_failures(doc, B=B))
     failures.extend(permutation_p_failures(doc, B=B))
-    failures.extend(carrying_p_failures(doc))
+    failures.extend(readings_not_run_failures(doc))
+    failures.extend(carrying_reading_failures(doc, config=config))
     failures.extend(eggs_left_out_failures(doc))
     failures.extend(windows_left_out_failures(doc))
     failures.extend(phase5_arms_failures(doc))
     try:
         primary = doc["primary"]
         _zone_of_arm(primary)
-        reading = _phase5_arm(primary)
-        floor = primary["reading"]["floor"]
+        _phase5_arm(primary)
     except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
         return [*failures, f"the Phase-5 record cannot be read: {unreadable!r}"]
-    registered_floor = config.effect_floor if reading.carrier == "central" else config.period_floor
-    if floor != registered_floor:
-        failures.append(
-            f"the carrying {reading.carrier} reading is read against {floor!r}, not the registered "
-            f"floor {registered_floor!r}"
-        )
+    # The carrying reading's floor, every arm's, is the carrier's registered one:
+    # carrying_reading_failures holds it (2026-12-07; until then the primary's alone, here).
     try:
         for arm in doc["arms"].values():
             _zone_of_arm(arm)
@@ -2632,6 +2895,12 @@ def read_phase5_record(doc: Mapping[str, Any], *, config: Phase5Config) -> Phase
                 name: _windows_left_out(arm, doc) for name, arm in _arm_blocks(doc).items()
             },
             summary_tests=_summary_tests_by_arm(doc, B=config.B),
+            readings_not_run={
+                name: ReadingsNotRun(
+                    central=arm["central"][_NOT_RUN], period=arm["period"][_NOT_RUN]
+                )
+                for name, arm in _arm_blocks(doc).items()
+            },
         )
     except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
         raise OutcomeInputError(
@@ -3042,7 +3311,7 @@ def supplementaries_tie_failures(
     phase3_carrying_half: str | None,
     phase5_event_ids: Sequence[int],
     phase5_sha256: str,
-    phase5_carrier: str,
+    phase5_carrier: str | None,
     phase5_period_event_ids: Sequence[int],
 ) -> list[str]:
     """Return why the supplementaries' record is not tied to the Phase-3 and Phase-5 records given.
@@ -3062,6 +3331,9 @@ def supplementaries_tie_failures(
       the reason the record states (the record's form requires one,
       :func:`supplementaries_record_failures`);
     - where it ran, its blocks are **the Phase-5 record's period-rule events**, in block order.
+
+    ``phase5_carrier`` is ``None`` where neither of Phase 5's readings ran (amendment 2026-12-07,
+    second entry): no reading carried, so a period half that ran is refused as above.
     """
     failures = []
     if reading.phase3_record_sha256 != phase3_sha256:
@@ -3747,7 +4019,7 @@ def battery_tie_failures(
     phase3_carrier: str,
     phase3_carrying_half: str | None,
     phase5_sha256: str,
-    phase5_carrier: str,
+    phase5_carrier: str | None,
 ) -> list[str]:
     """Return why the battery record is not tied to the Phase-3 and Phase-5 records given.
 
@@ -3756,7 +4028,9 @@ def battery_tie_failures(
       is then not compared): §6.9.1–§6.9.4 stratify Test A's carrying reading (amendment
       2026-11-26, second entry);
     - §6.9.9 read **the Phase-5 record given here**, by its sha256, on its carrying reading
-      (§6.9.9, "The magnitude statistic").
+      (§6.9.9, "The magnitude statistic"). Where neither of Phase 5's readings ran nothing carries
+      (``phase5_carrier`` ``None``; amendment 2026-12-07, second entry), and a record that read a
+      carrier is refused.
     """
     failures = []
     if reading.phase3_record_sha256 != phase3_sha256:
@@ -5568,6 +5842,20 @@ def _phase4_rules(arms: Mapping[str, Phase4ArmReading]) -> dict[str, Any]:
     }
 
 
+#: Why one of §8's Phase-5 arms on which neither reading ran has no row; its readings' reasons
+#: follow (amendment 2026-12-07, second entry).
+ARMS_PHASE5_NEITHER_RUN: Final[str] = (
+    "Not run: neither of Phase 5's readings has a contrast on this arm, so it has no Phase-5 result "
+    "and no row (§6.7, amendment 2026-12-07, second entry). The readings' reasons: "
+)
+#: The reading of a Phase-5 arm's row beside a headline Phase 5 not run: §8 reads an arm beside
+#: the headline, and there is none to read it beside.
+ARMS_BESIDE_PHASE5_NOT_RUN: Final[str] = (
+    "stated beside no headline: the primary Phase 5 is not run (§6.7, amendment 2026-12-07, second "
+    "entry), so §8's reading of an arm beside it does not apply; reported, deciding nothing"
+)
+
+
 def arms_table(
     phase3: Phase3RecordReading,
     phase5: Phase5RecordReading,
@@ -5606,7 +5894,16 @@ def arms_table(
     rows += grid_arm_rows(phase3)
     rows += window_robustness_rows(phase3)
     headline_p = phase5.primary.p
+    # §6.7 (amendment 2026-12-07, second entry): an arm with neither reading run is not run, with
+    # its readings' reasons, and has no row; one read alone has its row, its p its reading's own.
+    phase5_not_run = dict(phase5.arms_not_run)
     for name, arm in sorted(phase5.arms.items()):
+        if arm.p is None or arm.statistic is None or arm.carrier is None:
+            why = phase5.readings_not_run[name]
+            phase5_not_run[name] = (
+                f"{ARMS_PHASE5_NEITHER_RUN}central: {why.central} period: {why.period}"
+            )
+            continue
         rows.append(
             ArmsTableRow(
                 arm=name,
@@ -5616,7 +5913,11 @@ def arms_table(
                 n_events=arm.n_events,
                 n_baselines=arm.n_baselines,
                 headline_p=headline_p,
-                reading=arms_reading(arm.p, headline_p),
+                reading=(
+                    ARMS_BESIDE_PHASE5_NOT_RUN
+                    if headline_p is None
+                    else arms_reading(arm.p, headline_p)
+                ),
                 carrier=arm.carrier,
             )
         )
@@ -5626,7 +5927,7 @@ def arms_table(
         "rows": [asdict(row) for row in rows],
         "not_run": {
             "phase3": dict(sorted(phase3.arms_not_run.items())),
-            "phase5": dict(sorted(phase5.arms_not_run.items())),
+            "phase5": dict(sorted(phase5_not_run.items())),
             "phase4": {
                 arm: NOT_RUN_PHASE4_ARM
                 for arm in SECTION_8_ARMS
@@ -5734,7 +6035,15 @@ NOT_RUN_PHASE5_D2: Final[str] = (
 
 
 def _phase5_d2_not_run(phase5: Phase5RecordReading) -> dict[str, str]:
-    """Why D²'s ledger entry is not run where the primary arm's record states it not run."""
+    """Why D²'s ledger entry is not run where the primary arm's record states it not run.
+
+    Where the primary's central reading is recorded not run, D² and 1/IPR are not run with it, on
+    its reason (amendment 2026-12-07, second entry).
+    """
+    primary = phase5.readings_not_run.get("primary")
+    if primary is not None and primary.central is not None:
+        why = NOT_RUN_PHASE5_CENTRAL + primary.central
+        return {"d2": why, "inverse_ipr": why}
     values = phase5.ledger_values
     if values is None or values.d2_not_run is None:
         return {}
@@ -5790,7 +6099,10 @@ NONLINEAR_DECIDES: Final[str] = (
 
 
 def nonlinear_reading(
-    values: Phase5LedgerValues, tests: Phase5SummaryTests | None
+    values: Phase5LedgerValues | None,
+    tests: Phase5SummaryTests | None,
+    *,
+    central_not_run: str | None = None,
 ) -> dict[str, Any]:
     """Return §6.7's nonlinear reading of one arm's central reading, or why it is not stated.
 
@@ -5818,16 +6130,20 @@ def nonlinear_reading(
     It is not stated (``read`` false, ``reading`` ``None``) where D² is recorded not run, with the
     record's reason (:data:`NONLINEAR_NOT_READ_D2`), or where the record states no per-summary
     test for the central reading (:data:`NONLINEAR_NOT_READ_NO_P`), both in that order where both
-    hold.
+    hold; or where the central reading itself is recorded not run (``central_not_run``, its
+    reason), which reads neither D² nor a per-summary test (:data:`NOT_RUN_PHASE5_CENTRAL`;
+    amendment 2026-12-07, second entry).
 
     Parameters
     ----------
     values
         One arm's D² and 1/IPR as the composer read them from its central block
-        (:func:`phase5_exploratory`).
+        (:func:`phase5_exploratory`); ``None`` exactly where the central reading is not run.
     tests
         The same central block's per-summary tests and joint p (:func:`_summary_tests`), or
         ``None`` where the record states none.
+    central_not_run
+        The record's reason the central reading is not run, or ``None`` where it ran.
 
     Returns
     -------
@@ -5845,6 +6161,19 @@ def nonlinear_reading(
     docs/phase6_diagnostics.md 2026-11-28.
     """
     level = NONLINEAR_READING_LEVEL
+    if (values is None) != (central_not_run is not None):
+        raise ValueError("D² and 1/IPR are read exactly where the central reading ran")
+    if values is None:
+        return {
+            "read": False,
+            "reading": None,
+            "halves": None,
+            "p_values": {"d2": None, "offdiagonal_mean": None, "joint": None},
+            "level": level,
+            "rule": SECTION_6_7_NONLINEAR_RULE,
+            "why_not_read": [NOT_RUN_PHASE5_CENTRAL + str(central_not_run)],
+            "decides": NONLINEAR_DECIDES,
+        }
     offdiagonal_p = None if tests is None else tests.tests["offdiagonal_mean"].p
     joint_p = None if tests is None else tests.joint_p
     why: list[str] = []
@@ -6045,6 +6374,17 @@ def phase4_arm_refusal_failures(
     return readings, failures
 
 
+def _centrals_not_run(phase5: Phase5RecordReading) -> dict[str, str]:
+    """Each arm's reason its central reading is recorded not run, by arm (2026-12-07, second)."""
+    return {name: r.central for name, r in phase5.readings_not_run.items() if r.central is not None}
+
+
+def _phase5_not_run_text(phase5: Phase5RecordReading) -> str:
+    """Why Phase 5 is reported not run: :data:`PHASE5_NOT_RUN` and the primary's two reasons."""
+    primary = phase5.readings_not_run["primary"]
+    return f"{PHASE5_NOT_RUN}central: {primary.central} period: {primary.period}"
+
+
 def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     """Read every input, audit it, and return the §7.4 outcome report.
 
@@ -6143,6 +6483,20 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         else read_day_of_year_record(inputs.day_of_year.document, registered=inputs.registered)
     )
 
+    # §6.7 (amendment 2026-12-07, second entry): with neither reading run, Phase 5 is reported not
+    # run and §7's outcomes read it as §10 reads a Phase 5 demoted by its own Type-I control: the
+    # gate's own demotion, Phase 5 and the outcomes read through it, applied to the gate's record,
+    # so every reader below reads it as it reads the gate's (no second routing). Its zone is §7.4's
+    # reading of a Phase 5 not run, which routes as no verdict.
+    lock_in: LockInRecord = inputs.lock_in
+    if phase5.not_run:
+        lock_in = with_phase_demotion(
+            inputs.lock_in,
+            phase=PHASE_5,
+            key=PHASE5_NOT_RUN_KEY,
+            reason=_phase5_not_run_text(phase5),
+            outcomes=OUTCOMES_READ_THROUGH_PHASE5,
+        )
     reported = assemble_reported_outcome(
         OutcomeInputs(
             verdict=phase3.verdict,
@@ -6156,12 +6510,10 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
             genuineness_gate=phase3.genuineness_gate,
             phase1_integrity_reproduced=phase1.reproduced,
         ),
-        inputs.lock_in,
+        lock_in,
     )
     # §7.7's overlay, read once: the report states it and the ledger labels its entry from it.
-    battery_attribution = battery_attribution_report(
-        reported, battery, inputs.registered, inputs.lock_in
-    )
+    battery_attribution = battery_attribution_report(reported, battery, inputs.registered, lock_in)
     ledger = assemble_ledger(
         phase5=phase5.ledger_values,
         day_of_week=None if battery is None else battery.day_of_week,
@@ -6176,15 +6528,13 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         if supplementaries is None
         else supplementaries.per_event_distribution,
         origin_type_stratification=None,
-        battery_demotions=inputs.lock_in.demoted_tests,
+        battery_demotions=lock_in.demoted_tests,
         # The owner's decision of 2026-12-06: a primary test the run left out is an entry, with
         # the reason its record states (a failed dataset, §6.9.9 not evaluable, K's demotion).
         battery_left_out=None if battery is None else battery.left_out,
         reported=reported,
         # Fork B: an outcome §7.7's rules 1 to 3 attribute is entered under its own number.
-        attributed=attributed_outcome_standing(
-            reported, battery, inputs.registered, inputs.lock_in
-        ),
+        attributed=attributed_outcome_standing(reported, battery, inputs.registered, lock_in),
         # The ninth entry: Outcome 9 stated beside the §7.5 mixed pattern a substantial residual
         # makes, which the report states as outcome_beside, is labelled so in the ledger.
         attributed_beside_section_7_5=battery_attribution.get("outcome_beside") is not None,
@@ -6221,9 +6571,10 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         # §7.7: the battery's overlay on a base Outcome 1, 4, 6, 8 or 12, or why it is not applied.
         "battery_attribution": battery_attribution,
         # §10: the primary battery tests the lock-in gate demoted at K, naming its keys.
-        "battery_test_demotions": battery_test_demotions_report(inputs.lock_in),
-        # §10: the phases the lock-in gate demoted at K, with the failure stated beside each.
-        "phase_demotions": phase_demotions_report(inputs.lock_in),
+        "battery_test_demotions": battery_test_demotions_report(lock_in),
+        # §10: the phases the lock-in gate demoted at K, with the failure stated beside each, and
+        # Phase 5 where it is not run (amendment 2026-12-07, second entry).
+        "phase_demotions": phase_demotions_report(lock_in),
         "outcome_13_reading": outcome_13,
         "phase1": _plain(asdict(phase1)),
         "phase3": {
@@ -6246,31 +6597,66 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         "phase5": {
             **_plain(asdict(phase5.zone)),
             "carrier": phase5.primary.carrier,
+            # §6.7: Phase 5 not run where neither of the primary's readings ran, and each arm's
+            # readings recorded not run, with their reasons (amendment 2026-12-07, second entry).
+            "not_run": _phase5_not_run_text(phase5) if phase5.not_run else None,
+            "readings_not_run": {
+                name: {"central": r.central, "period": r.period}
+                for name, r in phase5.readings_not_run.items()
+            },
             # §6.7: each summary's p, beside the joint test, for every arm's central reading:
-            # stated, deciding nothing (SUMMARY_TESTS_DECIDE).
+            # stated, deciding nothing (SUMMARY_TESTS_DECIDE); not run beside a central reading
+            # not run.
             "summary_tests": {
-                name: _plain(summary_tests_report(tests))
-                for name, tests in phase5.summary_tests.items()
+                **{
+                    name: _plain(summary_tests_report(tests))
+                    for name, tests in phase5.summary_tests.items()
+                },
+                **{
+                    name: {"not_run": NOT_RUN_PHASE5_CENTRAL + why}
+                    for name, why in _centrals_not_run(phase5).items()
+                },
             },
             **(
                 {"not_in_record": ["second_moment (D²)", "diagnostics (1/IPR)"]}
-                if phase5.ledger_values is None
+                if phase5.ledger_values is None and "primary" not in _centrals_not_run(phase5)
                 else {
                     # The primary arm's are the ledger's two entries; §8's arms' are reported
-                    # beside them and, as the arms are, outside the §12.1 ledger.
-                    "second_moment_and_diagnostics": _plain(asdict(phase5.ledger_values)),
+                    # beside them and, as the arms are, outside the §12.1 ledger. A central
+                    # reading not run has neither, and says so.
+                    "second_moment_and_diagnostics": (
+                        _plain(asdict(phase5.ledger_values))
+                        if phase5.ledger_values is not None
+                        else {
+                            "not_run": NOT_RUN_PHASE5_CENTRAL + _centrals_not_run(phase5)["primary"]
+                        }
+                    ),
                     "arms_second_moment_and_diagnostics": {
-                        name: _plain(asdict(v)) for name, v in phase5.arms_exploratory.items()
+                        **{name: _plain(asdict(v)) for name, v in phase5.arms_exploratory.items()},
+                        **{
+                            name: {"not_run": NOT_RUN_PHASE5_CENTRAL + why}
+                            for name, why in _centrals_not_run(phase5).items()
+                            if name != "primary"
+                        },
                     },
                     # §6.7's nonlinear reading beside D², each arm's as the primary's, on its
                     # central reading at §6.7's reading level (amendment 2026-12-07, fourth
                     # entry): exploratory, deciding nothing.
                     "nonlinear_reading": nonlinear_reading(
-                        phase5.ledger_values, phase5.summary_tests.get("primary")
+                        phase5.ledger_values,
+                        phase5.summary_tests.get("primary"),
+                        central_not_run=_centrals_not_run(phase5).get("primary"),
                     ),
                     "arms_nonlinear_reading": {
-                        name: nonlinear_reading(v, phase5.summary_tests.get(name))
-                        for name, v in phase5.arms_exploratory.items()
+                        **{
+                            name: nonlinear_reading(v, phase5.summary_tests.get(name))
+                            for name, v in phase5.arms_exploratory.items()
+                        },
+                        **{
+                            name: nonlinear_reading(None, None, central_not_run=why)
+                            for name, why in _centrals_not_run(phase5).items()
+                            if name != "primary"
+                        },
                     },
                     # §6.7: the number of D² pairs left out, per window, for every arm.
                     "d2_pairs_left_out": {

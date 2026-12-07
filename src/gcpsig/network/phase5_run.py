@@ -27,6 +27,11 @@ M_b triple against its own null (amendment 2026-11-27):
    the contrast instead and the number left out reported: an event window takes its event out, a
    baseline window that baseline, an event left with no baseline leaves under §4.5's rule, and a
    tile takes its block position out (amendment 2026-12-06, eighth entry).
+4. A reading left with fewer than two event windows or two baseline windows, or a period reading
+   left with no block, is recorded not run with its reason and decides nothing; with one not run,
+   Phase 5 is read by the other alone, its p not doubled; with neither, nothing carries and the
+   zone is §7.4's reading of a Phase 5 not run (amendment 2026-12-07, second entry). A reading
+   given too few windows before any is left out is recorded not run too, on its own reason.
 
 Nothing here reads a trial before the caller has read the archive; a run on the main set waits on
 lock-in.
@@ -35,7 +40,7 @@ References
 ----------
 - ``docs/pre_registration.md`` §4.5, §5.3, §6.7, §7.1, §7.4, §7.8-D2, §8, §10.
 - ``docs/amendments.md`` 2026-11-25; 2026-11-26 (second entry); 2026-11-27; 2026-11-29 (sixth
-  entry); 2026-12-06 (fourth, sixth and eighth entries).
+  entry); 2026-12-06 (fourth, sixth and eighth entries); 2026-12-07 (second entry).
 """
 
 from __future__ import annotations
@@ -58,16 +63,24 @@ from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.eventset.matching import MatchedWindow, match_contrast
 from gcpsig.eventset.plan import LOCKED_DURATIONS, PlannedWindow, plan_event_windows
 from gcpsig.mmd.permutation import B_PREREG, require_prereg_permutations
-from gcpsig.network.inputs import CentralWindows, central_windows, period_tiles
+from gcpsig.network.inputs import (
+    CentralWindows,
+    PeriodReadingLeftNoBlockError,
+    central_windows,
+    period_tiles,
+)
 from gcpsig.network.period import (
     PeriodPhase5Result,
     Phase5Reading,
     period_phase5_test,
+    phase5_central_alone,
+    phase5_period_alone,
     phase5_two_rules,
 )
 from gcpsig.network.phase5 import (
     NULL_DRAWS,
     SUMMARY_NAMES,
+    Phase5ReadingNotRunError,
     Phase5Result,
     Phase5WindowLeftShortError,
     ShortWindows,
@@ -78,7 +91,7 @@ from gcpsig.network.phase5 import (
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised.outcome import Phase5Reading as Phase5Zone
-from gcpsig.supervised.outcome import read_phase5
+from gcpsig.supervised.outcome import Phase5Resolution, read_phase5
 from gcpsig.supervised.phase3.period import PeriodBlocks
 from gcpsig.supervised.phase3.run import BOOTSTRAP_RESAMPLES, HEADLINE_T
 
@@ -99,8 +112,15 @@ STREAMS: Final[dict[str, int]] = {"matching": MATCH_STREAM, "run": RUN_STREAM}
 #: §6.7's three per-summary tests (``summary_tests``: each summary's linear headline p and
 #: statistic, its RBF robustness p, and its event and baseline means), which
 #: :attr:`gcpsig.network.phase5.Phase5Result.primary_p_values` computed and the record had not
-#: carried, for every arm; the period reading has no per-summary test, so carries none.
-RECORD_SCHEMA_VERSION: Final[int] = 2
+#: carried, for every arm; the period reading has no per-summary test, so carries none. 3 since
+#: 2026-12-07, when a reading left without a contrast became one recorded not run (amendment
+#: 2026-12-07, second entry): each arm's ``central`` and ``period`` carry ``not_run``, ``None`` where
+#: the reading ran and its reason where it did not; a central reading not run is its block's
+#: ``not_run``, ``n_events``, ``n_baselines`` and ``windows_left_out`` alone, and a period reading not
+#: run its ``not_run`` and ``n_blocks`` (0) alone; with one reading not run the ``reading`` is the
+#: other's, its p not doubled, and with neither its five fields are ``None`` and its zone is §7.4's
+#: reading of a Phase 5 not run.
+RECORD_SCHEMA_VERSION: Final[int] = 3
 
 
 @dataclass(frozen=True)
@@ -155,12 +175,38 @@ class PreparedPhase5:
 
 
 @dataclass(frozen=True)
-class Phase5Arm:
-    """One reading of Phase 5 under both rules: the primary or one of §8's arms."""
+class CentralNotRun:
+    """The central reading recorded not run: why, and the windows it kept (§6.7).
 
-    central: Phase5Result
-    period: PeriodPhase5Result
-    reading: Phase5Reading
+    Amendment 2026-12-07 (second entry): a reading with fewer than two event windows or fewer than
+    two baseline windows "is recorded as not run, with its reason, and decides nothing, as D² is".
+    The counts are the windows kept (:class:`gcpsig.network.phase5.Phase5ReadingNotRunError`).
+    """
+
+    reason: str
+    n_events: int
+    n_baselines: int
+
+
+@dataclass(frozen=True)
+class Phase5Arm:
+    """One reading of Phase 5 under both rules: the primary or one of §8's arms.
+
+    Either reading may be recorded not run (amendment 2026-12-07, second entry): the central one
+    where it has fewer than two event windows or two baseline windows, the period one where it has
+    no block. With one not run, Phase 5 is read by the other alone, its p not doubled
+    (:func:`gcpsig.network.period.phase5_central_alone`, :func:`~gcpsig.network.period.
+    phase5_period_alone`); with neither run, :attr:`carrying` is ``None`` and the zone is §7.4's
+    reading of a Phase 5 not run, which gives no verdict. :attr:`central`, :attr:`period` and
+    :attr:`reading` read the results where they exist and refuse where they do not.
+    """
+
+    #: The central joint test, or ``None`` where it is not run (:attr:`central_not_run`).
+    central_result: Phase5Result | None
+    #: The period reading, or ``None`` where it is not run (:attr:`period_not_run`).
+    period_result: PeriodPhase5Result | None
+    #: The reading carrying Phase 5's p: the two combined, the one run alone, or ``None``.
+    carrying: Phase5Reading | None
     zone: Phase5Zone
     #: The events whose baselines fell back from the exact active-egg set (§6.7).
     fell_back: tuple[int, ...]
@@ -181,6 +227,78 @@ class Phase5Arm:
     period_tiles_left_out: int = 0
     period_positions_left_out: int = 0
     period_blocks_left_out: tuple[int, ...] = ()
+    #: Why the central reading is not run, and what it kept; ``None`` where it ran.
+    central_not_run: CentralNotRun | None = None
+    #: Why the period reading is not run; ``None`` where it ran.
+    period_not_run: str | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse an arm whose readings and not-run reasons disagree.
+
+        Raises
+        ------
+        ValueError
+            If a reading is both run and not run, or neither; or if a reading carries where
+            neither ran, or none carries where one did.
+        """
+        if (self.central_result is None) == (self.central_not_run is None):
+            raise ValueError("the central reading is either run or recorded not run, exactly one")
+        if (self.period_result is None) == (self.period_not_run is None):
+            raise ValueError("the period reading is either run or recorded not run, exactly one")
+        neither = self.central_result is None and self.period_result is None
+        if (self.carrying is None) != neither:
+            raise ValueError("a reading carries exactly where one of the two ran")
+
+    @property
+    def central(self) -> Phase5Result:
+        """The central joint test.
+
+        Raises
+        ------
+        ValueError
+            If it is recorded not run, with its reason.
+        """
+        if self.central_result is None:
+            assert self.central_not_run is not None
+            raise ValueError(self.central_not_run.reason)
+        return self.central_result
+
+    @property
+    def period(self) -> PeriodPhase5Result:
+        """The period reading.
+
+        Raises
+        ------
+        ValueError
+            If it is recorded not run, with its reason.
+        """
+        if self.period_result is None:
+            raise ValueError(self.period_not_run)
+        return self.period_result
+
+    @property
+    def reading(self) -> Phase5Reading:
+        """The reading carrying Phase 5's p.
+
+        Raises
+        ------
+        ValueError
+            If neither reading ran, so Phase 5 is not run.
+        """
+        if self.carrying is None:
+            raise ValueError("neither of Phase 5's readings ran, so none carries (§6.7)")
+        return self.carrying
+
+
+#: §7.4's reading of a Phase 5 not run: no zone, p or MMD², and no verdict (amendment 2026-12-07,
+#: second entry; :class:`gcpsig.supervised.outcome.Phase5Reading`).
+NOT_RUN_ZONE: Final[Phase5Zone] = Phase5Zone(
+    zone=None,
+    p_value=None,
+    joint_mmd2=None,
+    effect_floor=None,
+    resolution=Phase5Resolution.NO_VERDICT,
+)
 
 
 class Phase5ArmRefusedError(ValueError):
@@ -390,6 +508,14 @@ def read_arm(
     entry): the central reading's by :func:`gcpsig.network.phase5.run_phase5`, the period
     reading's by :func:`gcpsig.network.inputs.period_tiles`.
 
+    A reading left with fewer than two event windows or two baseline windows, or a period reading
+    left with no block, is recorded not run with its reason (§6.7, amendment 2026-12-07, second
+    entry): :class:`gcpsig.network.phase5.Phase5ReadingNotRunError` and
+    :class:`gcpsig.network.inputs.PeriodReadingLeftNoBlockError`, each carrying what was left out.
+    With one reading not run Phase 5 is read by the other alone, its p not doubled; with neither,
+    nothing carries and the zone is :data:`NOT_RUN_ZONE`. A reading given too few windows before
+    any is left out is recorded not run too, on its own reason.
+
     Raises
     ------
     Phase5ArmRefusedError
@@ -399,6 +525,8 @@ def read_arm(
     # §6.7: the primary reading leaves a window or tile with fewer than two Phase-5 eggs out of
     # its contrast; §8 refuses an arm's run on one (amendment 2026-12-06, sixth and eighth entries).
     short: ShortWindows = "leave_out" if arm == "primary" else "refuse"
+    result: Phase5Result | None = None
+    central_not_run: CentralNotRun | None = None
     try:
         result = run_phase5(
             central.events,
@@ -415,6 +543,21 @@ def read_arm(
         )
     except Phase5WindowLeftShortError as left:
         raise _refusal(arm, "window", left, _whose(central, left)) from left
+    except Phase5ReadingNotRunError as none:
+        # §6.7: no contrast, so recorded not run with its reason (amendment 2026-12-07, second
+        # entry); what the rules left out is reported as where it ran.
+        central_not_run = CentralNotRun(str(none), none.n_events, none.n_baselines)
+        own, baselines_out, without = (
+            none.event_windows_left_out,
+            none.baseline_windows_left_out,
+            none.events_without_baseline,
+        )
+    else:
+        own, baselines_out, without = (
+            result.event_windows_left_out,
+            result.baseline_windows_left_out,
+            result.events_without_baseline,
+        )
     tiles: list[int] = []
 
     def counted(start: datetime, seconds: int) -> Window:
@@ -422,6 +565,8 @@ def read_arm(
         tiles.append(len(zero_variance_eggs(tile)))
         return tile
 
+    period: PeriodPhase5Result | None = None
+    period_not_run: str | None = None
     try:
         read = period_tiles(
             None,
@@ -433,37 +578,82 @@ def read_arm(
         )
     except Phase5WindowLeftShortError as left:
         raise _refusal(arm, "tile", left, "the tile") from left
-    period = period_phase5_test(
-        list(read.triples), n_permutations=config.B, exploratory_reason=config.exploratory_reason
-    )
-    reading = phase5_two_rules(
-        float(result.joint_headline.p_value),
-        float(result.joint_headline.observed),
-        config.effect_floor,
-        period,
-        config.period_floor,
-        central_interval=result.joint_interval,
-    )
-    # §7.1 reads the interval only at p ≥ 0.20; below it the flag is not consulted.
-    excludes = reading.interval_excludes_null if reading.p >= INTERVAL_P else False
-    zone = read_phase5(
-        reading.p, reading.statistic, effect_floor=reading.floor, effect_ci_excludes_null=excludes
-    )
+    except PeriodReadingLeftNoBlockError as none:
+        period_not_run = str(none)
+        tiles_out, positions_out, blocks_out = (
+            none.tiles_left_out,
+            none.positions_left_out,
+            none.blocks_left_out,
+        )
+    else:
+        period = period_phase5_test(
+            list(read.triples),
+            n_permutations=config.B,
+            exploratory_reason=config.exploratory_reason,
+        )
+        tiles_out, positions_out, blocks_out = (
+            read.tiles_left_out,
+            read.positions_left_out,
+            read.blocks_left_out,
+        )
+    reading = _carrying(result, period, config)
+    if reading is None:
+        zone = NOT_RUN_ZONE
+    else:
+        # §7.1 reads the interval only at p ≥ 0.20; below it the flag is not consulted.
+        excludes = reading.interval_excludes_null if reading.p >= INTERVAL_P else False
+        zone = read_phase5(
+            reading.p,
+            reading.statistic,
+            effect_floor=reading.floor,
+            effect_ci_excludes_null=excludes,
+        )
     return Phase5Arm(
-        central=result,
-        period=period,
-        reading=reading,
+        central_result=result,
+        period_result=period,
+        carrying=reading,
         zone=zone,
         fell_back=central.fell_back,
         period_tiles_with_eggs_left_out=sum(1 for n in tiles if n),
         period_eggs_left_out=sum(tiles),
-        events_left_out=tuple(central.event_ids[k] for k in result.event_windows_left_out),
-        baseline_windows_left_out=len(result.baseline_windows_left_out),
-        events_without_baseline=tuple(central.event_ids[k] for k in result.events_without_baseline),
-        period_tiles_left_out=read.tiles_left_out,
-        period_positions_left_out=read.positions_left_out,
-        period_blocks_left_out=read.blocks_left_out,
+        events_left_out=tuple(central.event_ids[k] for k in own),
+        baseline_windows_left_out=len(baselines_out),
+        events_without_baseline=tuple(central.event_ids[k] for k in without),
+        period_tiles_left_out=tiles_out,
+        period_positions_left_out=positions_out,
+        period_blocks_left_out=blocks_out,
+        central_not_run=central_not_run,
+        period_not_run=period_not_run,
     )
+
+
+def _carrying(
+    result: Phase5Result | None, period: PeriodPhase5Result | None, config: Phase5Config
+) -> Phase5Reading | None:
+    """Return the reading carrying Phase 5's p from the readings that ran (§6.7).
+
+    Both: twice the smaller p, at most 1 (:func:`gcpsig.network.period.phase5_two_rules`). One:
+    that reading alone, its p not doubled (amendment 2026-12-07, second entry). Neither: ``None``.
+    """
+    if result is not None and period is not None:
+        return phase5_two_rules(
+            float(result.joint_headline.p_value),
+            float(result.joint_headline.observed),
+            config.effect_floor,
+            period,
+            config.period_floor,
+            central_interval=result.joint_interval,
+        )
+    if result is not None:
+        return phase5_central_alone(
+            float(result.joint_headline.p_value),
+            float(result.joint_headline.observed),
+            config.effect_floor,
+            result.joint_interval,
+        )
+    if period is not None:
+        return phase5_period_alone(period, config.period_floor)
+    return None
 
 
 def _whose(central: CentralWindows, short: Phase5WindowLeftShortError) -> str:
@@ -541,77 +731,109 @@ def _summary_test_record(test: SummaryTest) -> dict[str, float]:
     }
 
 
-def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
-    c, r = arm.central, arm.reading
+def _windows_left_out_record(arm: Phase5Arm) -> dict[str, Any]:
+    """Return the windows left with fewer than two Phase-5 eggs, out of the contrast (§6.7).
+
+    The events whose own window was, the baseline windows, and the events §4.5's rule took out once
+    each of their baselines was (amendment 2026-12-06, eighth entry).
+    """
+    return {
+        "event": [int(e) for e in arm.events_left_out],
+        "baseline": int(arm.baseline_windows_left_out),
+        "events_without_baseline": [int(e) for e in arm.events_without_baseline],
+    }
+
+
+def _reading_record(r: Phase5Reading | None) -> dict[str, Any]:
+    """Return the carrying reading's five fields; each ``None`` where neither ran (§6.7)."""
+    if r is None:
+        return dict.fromkeys(("p", "carrier", "statistic", "floor", "interval"))
+    return {
+        "p": r.p,
+        "carrier": r.carrier,
+        "statistic": r.statistic,
+        "floor": r.floor,
+        "interval": r.interval,
+    }
+
+
+def _period_record(arm: Phase5Arm) -> dict[str, Any]:
+    """Return the period reading, or its reason and its blocks (none) where not run (§6.7)."""
+    if arm.period_result is None:
+        # Amendment 2026-12-07, second entry: no block, so no contrast and nothing computed.
+        return {"not_run": arm.period_not_run, "n_blocks": 0}
+    return {**asdict(arm.period_result), "not_run": None}
+
+
+def _central_record(arm: Phase5Arm) -> dict[str, Any]:
+    """Return the central reading, or its reason and the windows kept where not run (§6.7)."""
+    c = arm.central_result
+    if c is None:
+        # Amendment 2026-12-07, second entry: fewer than two windows a side, so no contrast and
+        # nothing computed; what the rules left out is reported as where it ran.
+        why = arm.central_not_run
+        assert why is not None
+        return {
+            "not_run": why.reason,
+            "n_events": int(why.n_events),
+            "n_baselines": int(why.n_baselines),
+            "windows_left_out": _windows_left_out_record(arm),
+        }
     d2 = c.second_moment.result
     return {
+        "not_run": None,
+        "p": float(c.joint_headline.p_value),
+        "statistic": float(c.joint_headline.observed),
+        "interval": c.joint_interval,
+        "linear_p": float(c.joint_robustness.p_value),
+        "n_events": c.n_event_windows,
+        "n_baselines": c.n_baseline_windows,
+        "null_draws": c.null_draws,
+        "baselines_off_event_set": c.baselines_off_event_set,
+        "active_set_shortfall": c.active_set_shortfall,
+        # §6.7: "Report p-values for each summary statistic individually and for the joint MMD
+        # on the triple"; the three per-summary tests take the linear kernel as the headline
+        # (``p``, ``statistic``) and the RBF as robustness (``rbf_p``). Stated beside the
+        # joint, deciding nothing: §7.4 reads Phase 5 by the joint.
+        "summary_tests": {name: _summary_test_record(getattr(c, name)) for name in SUMMARY_NAMES},
+        # Each window's eggs left out of its matrices, their series of zero variance, in
+        # window order: §6.7 reports the number left out (amendment 2026-12-06, sixth entry).
+        "eggs_left_out": {
+            "event": [int(n) for n in c.event_eggs_left_out],
+            "baseline": [int(n) for n in c.baseline_eggs_left_out],
+        },
+        "windows_left_out": _windows_left_out_record(arm),
+        # §6.7's exploratory D⁽²⁾ and its 1/IPR diagnostic, for §12.1's ledger (the outcome
+        # composer's reader; s1-phase5-exploratory-arm). D⁽²⁾ gates nothing.
+        "second_moment": {
+            # None where D⁽²⁾ is not run, with the reason (amendment 2026-12-06, eighth entry).
+            "p": None if d2 is None else float(d2.p_value),
+            "statistic": None if d2 is None else float(d2.observed),
+            "event_mean": _float_or_none(c.second_moment.event_mean),
+            "baseline_mean": _float_or_none(c.second_moment.baseline_mean),
+            "not_run": c.second_moment.not_run,
+            # Each window's count of pairs with no D² value, in window order: §6.7 reports
+            # the number left out per window (amendment 2026-12-04, third entry).
+            "event_pairs_left_out": [int(n) for n in c.second_moment.event_pairs_left_out],
+            "baseline_pairs_left_out": [int(n) for n in c.second_moment.baseline_pairs_left_out],
+            # The windows with no valued pair, so no D², left out of its contrast (amendment
+            # 2026-12-06, sixth entry).
+            "event_windows_left_out": int(c.second_moment.event_windows_left_out),
+            "baseline_windows_left_out": int(c.second_moment.baseline_windows_left_out),
+        },
+        "diagnostics": {
+            "event_inverse_participation": float(c.diagnostics.event_inverse_participation),
+            "baseline_inverse_participation": float(c.diagnostics.baseline_inverse_participation),
+        },
+    }
+
+
+def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
+    return {
         "zone": asdict(arm.zone),
-        "reading": {
-            "p": r.p,
-            "carrier": r.carrier,
-            "statistic": r.statistic,
-            "floor": r.floor,
-            "interval": r.interval,
-        },
-        "central": {
-            "p": float(c.joint_headline.p_value),
-            "statistic": float(c.joint_headline.observed),
-            "interval": c.joint_interval,
-            "linear_p": float(c.joint_robustness.p_value),
-            "n_events": c.n_event_windows,
-            "n_baselines": c.n_baseline_windows,
-            "null_draws": c.null_draws,
-            "baselines_off_event_set": c.baselines_off_event_set,
-            "active_set_shortfall": c.active_set_shortfall,
-            # §6.7: "Report p-values for each summary statistic individually and for the joint MMD
-            # on the triple"; the three per-summary tests take the linear kernel as the headline
-            # (``p``, ``statistic``) and the RBF as robustness (``rbf_p``). Stated beside the
-            # joint, deciding nothing: §7.4 reads Phase 5 by the joint.
-            "summary_tests": {
-                name: _summary_test_record(getattr(c, name)) for name in SUMMARY_NAMES
-            },
-            # Each window's eggs left out of its matrices, their series of zero variance, in
-            # window order: §6.7 reports the number left out (amendment 2026-12-06, sixth entry).
-            "eggs_left_out": {
-                "event": [int(n) for n in c.event_eggs_left_out],
-                "baseline": [int(n) for n in c.baseline_eggs_left_out],
-            },
-            # The windows left with fewer than two Phase-5 eggs, out of the contrast: the events
-            # whose own window was, the baseline windows, and the events §4.5's rule took out once
-            # each of their baselines was (§6.7, amendment 2026-12-06, eighth entry).
-            "windows_left_out": {
-                "event": [int(e) for e in arm.events_left_out],
-                "baseline": int(arm.baseline_windows_left_out),
-                "events_without_baseline": [int(e) for e in arm.events_without_baseline],
-            },
-            # §6.7's exploratory D⁽²⁾ and its 1/IPR diagnostic, for §12.1's ledger (the outcome
-            # composer's reader; s1-phase5-exploratory-arm). D⁽²⁾ gates nothing.
-            "second_moment": {
-                # None where D⁽²⁾ is not run, with the reason (amendment 2026-12-06, eighth entry).
-                "p": None if d2 is None else float(d2.p_value),
-                "statistic": None if d2 is None else float(d2.observed),
-                "event_mean": _float_or_none(c.second_moment.event_mean),
-                "baseline_mean": _float_or_none(c.second_moment.baseline_mean),
-                "not_run": c.second_moment.not_run,
-                # Each window's count of pairs with no D² value, in window order: §6.7 reports
-                # the number left out per window (amendment 2026-12-04, third entry).
-                "event_pairs_left_out": [int(n) for n in c.second_moment.event_pairs_left_out],
-                "baseline_pairs_left_out": [
-                    int(n) for n in c.second_moment.baseline_pairs_left_out
-                ],
-                # The windows with no valued pair, so no D², left out of its contrast (amendment
-                # 2026-12-06, sixth entry).
-                "event_windows_left_out": int(c.second_moment.event_windows_left_out),
-                "baseline_windows_left_out": int(c.second_moment.baseline_windows_left_out),
-            },
-            "diagnostics": {
-                "event_inverse_participation": float(c.diagnostics.event_inverse_participation),
-                "baseline_inverse_participation": float(
-                    c.diagnostics.baseline_inverse_participation
-                ),
-            },
-        },
-        "period": asdict(arm.period),
+        "reading": _reading_record(arm.carrying),
+        "central": _central_record(arm),
+        "period": _period_record(arm),
         # The period reading's tiles that left eggs out, and the eggs left out (§6.7).
         "period_eggs_left_out": {
             "tiles": arm.period_tiles_with_eggs_left_out,
@@ -636,6 +858,9 @@ def phase5_record(run: Phase5Run, prepared: PreparedPhase5) -> dict[str, Any]:
     carries the joint test (``p``, ``statistic``, ``linear_p``) and §6.7's three per-summary tests
     (``summary_tests``, by :data:`gcpsig.network.phase5.SUMMARY_NAMES`), whose headline p's are
     :attr:`gcpsig.network.phase5.Phase5Result.primary_p_values` (:data:`RECORD_SCHEMA_VERSION`).
+    Each arm's central and period blocks state ``not_run``: ``None`` where the reading ran, its
+    reason where it is recorded not run, the block then holding only what was kept and left out
+    (amendment 2026-12-07, second entry).
     """
     return {
         "schema_version": RECORD_SCHEMA_VERSION,

@@ -684,12 +684,16 @@ def with_phase5_exploratory(doc: dict[str, Any], run: Phase5Run) -> dict[str, An
 
     Until the driver writes them (its owner's change after the Phase-5 hoist) they are added here.
     Once it does, each block it wrote must equal the one built here, key for key and bit for bit:
-    a form that drifted from the composer's reader fails here rather than at lock.
+    a form that drifted from the composer's reader fails here rather than at lock. A central
+    reading recorded not run computed neither, and has none (amendment 2026-12-07, second entry).
     """
     out = copy.deepcopy(doc)
-    pairs = [(out["primary"]["central"], run.primary.central)]
-    pairs += [(out["arms"][name]["central"], arm.central) for name, arm in run.arms.items()]
+    pairs = [(out["primary"]["central"], run.primary.central_result)]
+    pairs += [(out["arms"][name]["central"], arm.central_result) for name, arm in run.arms.items()]
     for central, result in pairs:
+        if result is None:
+            assert central["not_run"], central
+            continue
         for key, block in phase5_exploratory_blocks(result).items():
             if key in central:
                 assert central[key] == block, (key, central[key], block)

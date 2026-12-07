@@ -15,6 +15,7 @@ Two layers:
 
 from __future__ import annotations
 
+import pickle
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -31,7 +32,10 @@ from gcpsig.controls.synthetic import (
 from gcpsig.mmd import linear_mmd_squared, permutation_test, rbf_mmd_squared
 from gcpsig.mmd.permutation import ProtocolViolationError
 from gcpsig.network.phase5 import (
+    CENTRAL_GIVEN_TOO_FEW,
+    CENTRAL_LEFT_TOO_FEW,
     SUMMARY_NAMES,
+    Phase5ReadingNotRunError,
     Phase5Result,
     SummaryTest,
     _child_seeds,
@@ -162,7 +166,9 @@ class TestStructure:
     def test_too_few_windows_rejected(self) -> None:
         one = _windows(BinomialNullGenerator(), 1, seed0=10, n_seconds=120)
         many = _windows(BinomialNullGenerator(), 3, seed0=900, n_seconds=120)
-        with pytest.raises(ValueError, match="≥2 event and ≥2 baseline"):
+        # The type is the behaviour (amendment 2026-12-07, second entry: the driver records the
+        # reading not run on it); until then this pinned the message's wording.
+        with pytest.raises(Phase5ReadingNotRunError):
             run_phase5(one, many, B=100, exploratory_reason=_SUB_FLOOR)
 
     def test_invalid_b_rejected(self) -> None:
@@ -1451,3 +1457,33 @@ class TestTheGramHoistMovesNoP:
         baselines = _windows(BinomialNullGenerator(), 30, seed0=200, n_seconds=60)
         with pytest.raises(ProtocolViolationError):
             phase5_joint_headline(events, baselines, B=99, seed=4)
+
+
+class TestAReadingWithoutAContrast:
+    """§6.7 (amendment 2026-12-07, second entry): a reading with fewer than two event windows or
+    two baseline windows has no contrast, and :func:`run_phase5` raises the typed
+    :class:`Phase5ReadingNotRunError` its driver records not run, a ``ValueError`` still, so a
+    caller reading windows of its own is refused as before. Oracle: the counts given."""
+
+    @pytest.mark.parametrize(("n_events", "n_baselines"), [(1, 4), (4, 1), (0, 4)])
+    def test_too_few_windows_a_side_raise_the_typed_error_with_the_counts(
+        self, n_events: int, n_baselines: int
+    ) -> None:
+        events = _windows(BinomialNullGenerator(), n_events, seed0=10, n_seconds=120)
+        baselines = _windows(BinomialNullGenerator(), n_baselines, seed0=50, n_seconds=120)
+        with pytest.raises(Phase5ReadingNotRunError) as refused:
+            run_phase5(events, baselines, B=99, exploratory_reason=_SUB_FLOOR)
+        assert isinstance(refused.value, ValueError)
+        assert (refused.value.n_events, refused.value.n_baselines) == (n_events, n_baselines)
+        assert refused.value.given and refused.value.event_windows_left_out == ()
+        assert str(refused.value).startswith(CENTRAL_GIVEN_TOO_FEW)
+
+    def test_the_error_pickles_as_itself(self) -> None:
+        """It crosses a process boundary whole: a pool worker's raise reaches the driver typed."""
+        error = Phase5ReadingNotRunError(1, 3, False, (0, 2), (5,), (1,))
+        again = pickle.loads(pickle.dumps(error))
+        assert type(again) is Phase5ReadingNotRunError and str(again) == str(error)
+        assert (again.n_events, again.n_baselines, again.given) == (1, 3, False)
+        assert again.event_windows_left_out == (0, 2)
+        assert (again.baseline_windows_left_out, again.events_without_baseline) == ((5,), (1,))
+        assert str(again).startswith(CENTRAL_LEFT_TOO_FEW)

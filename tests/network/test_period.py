@@ -209,3 +209,43 @@ def test_an_interval_that_is_not_an_interval_cannot_be_read() -> None:
         assert reading.carrier == "period"
         with pytest.raises(ValueError):
             _ = reading.interval_excludes_null
+
+
+class TestOneReadingAlone:
+    """§6.7 (amendment 2026-12-07, second entry): "With one of the two readings not run, Phase 5
+    is read by the other alone, its p not doubled". Oracle: the sentence, the reading's own p,
+    statistic, floor and interval read back unchanged."""
+
+    @pytest.mark.parametrize("p", [0.002, 0.3, 0.6, 1.0])
+    def test_the_central_reading_alone_is_its_own_p_against_its_own_floor(self, p: float) -> None:
+        reading = np5.phase5_central_alone(p, 3e-3, 2.239e-3, (1e-3, 5e-3))
+        assert (reading.p, reading.carrier) == (p, "central")
+        assert (reading.statistic, reading.floor, reading.interval) == (
+            3e-3,
+            2.239e-3,
+            (1e-3, 5e-3),
+        )
+        assert reading.p != min(1.0, 2 * p) or p == 1.0  # not doubled
+
+    @pytest.mark.parametrize("p", [0.002, 0.3, 0.6, 1.0])
+    def test_the_period_reading_alone_is_its_own_p_against_its_own_floor(self, p: float) -> None:
+        period = np5.PeriodPhase5Result(
+            statistic=2e-3, p=p, n_blocks=400, n_permutations=10_000, interval=(-2e-3, 6e-3)
+        )
+        reading = np5.phase5_period_alone(period, 1.437e-3)
+        assert (reading.p, reading.carrier) == (p, "period")
+        assert (reading.statistic, reading.floor, reading.interval) == (
+            2e-3,
+            1.437e-3,
+            (-2e-3, 6e-3),
+        )
+
+    @pytest.mark.parametrize("p", [0.0, -0.1, 1.0000001, float("nan")])
+    def test_a_p_outside_0_to_1_is_refused(self, p: float) -> None:
+        with pytest.raises(ValueError):
+            np5.phase5_central_alone(p, 3e-3, 2.239e-3)
+        period = np5.PeriodPhase5Result(
+            statistic=2e-3, p=p, n_blocks=400, n_permutations=10_000, interval=(-2e-3, 6e-3)
+        )
+        with pytest.raises(ValueError):
+            np5.phase5_period_alone(period, 1.437e-3)

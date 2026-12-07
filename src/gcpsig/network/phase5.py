@@ -467,6 +467,100 @@ class Phase5WindowLeftShortError(ValueError):
         return (type(self), (self.start, self.duration_seconds, self.eggs, self.left_out))
 
 
+#: Why the central reading is recorded not run where the windows **given** are fewer than two a
+#: side, before any is left out: fewer than two matched events, which the amendment's "left by
+#: these rules" does not name. Recorded not run on the owner's instruction of 2026-12-07 (agent
+#: 42's brief), its own reason so the owner's decision on the case changes it here alone.
+CENTRAL_GIVEN_TOO_FEW: Final[str] = (
+    "Not run: the central reading was given fewer than two event windows or fewer than two "
+    "baseline windows before any was left out, so it has no contrast; recorded not run as §6.7 "
+    "records a reading left so by its rules (amendment 2026-12-07, second entry), a reading the "
+    "amendment's words do not name"
+)
+#: Why the central reading is recorded not run where the windows **kept** are, once §6.7's rule for
+#: a window with fewer than two Phase-5 eggs has left some out: the case the amendment names.
+CENTRAL_LEFT_TOO_FEW: Final[str] = (
+    "Not run: once the windows with fewer than two Phase-5 eggs were left out (amendment "
+    "2026-12-06, eighth entry), the central reading kept fewer than two event windows or fewer "
+    "than two baseline windows, so it has no contrast; a reading left so by these rules is "
+    "recorded not run and decides nothing (§6.7, amendment 2026-12-07, second entry)"
+)
+
+
+class Phase5ReadingNotRunError(ValueError):
+    """A reading with fewer than two event windows or two baseline windows: it has no contrast.
+
+    §6.7 (amendment 2026-12-07, second entry): "A reading left by these rules with fewer than two
+    event windows or fewer than two baseline windows, or a period reading left with no block, is
+    recorded as not run, with its reason, and decides nothing, as D² is." The unbiased MMD² needs two
+    windows a side, so :func:`run_phase5` has no p to give, and raises this where it raised a bare
+    ``ValueError`` before; Phase 5's archive driver records the reading not run
+    (:func:`gcpsig.network.phase5_run.read_arm`). A ``ValueError`` still, so a caller that reads
+    Phase 5 on windows of its own making, a calibration's, is refused as it was.
+
+    Raised where the windows given are fewer than two a side (``given``, its reason
+    :data:`CENTRAL_GIVEN_TOO_FEW`) and where the windows kept are, once those left with fewer than
+    two Phase-5 eggs are left out (:func:`kept_windows`; its reason :data:`CENTRAL_LEFT_TOO_FEW`).
+    The second is the case the amendment names; the first is recorded not run too, on its own
+    reason, the owner's to decide.
+
+    Attributes
+    ----------
+    n_events, n_baselines
+        The event and baseline windows the reading kept: those given, less those left out.
+    given
+        Whether the windows given were already fewer than two a side, so none was screened.
+    event_windows_left_out, baseline_windows_left_out, events_without_baseline
+        :class:`Phase5Result`'s three accounts of what was left out, each by index in the windows
+        given; empty where ``given``.
+    """
+
+    def __init__(
+        self,
+        n_events: int,
+        n_baselines: int,
+        given: bool,
+        event_windows_left_out: tuple[int, ...] = (),
+        baseline_windows_left_out: tuple[int, ...] = (),
+        events_without_baseline: tuple[int, ...] = (),
+    ) -> None:
+        self.n_events = n_events
+        self.n_baselines = n_baselines
+        self.given = given
+        self.event_windows_left_out = event_windows_left_out
+        self.baseline_windows_left_out = baseline_windows_left_out
+        self.events_without_baseline = events_without_baseline
+        if given:
+            counts = f"given {n_events} event and {n_baselines} baseline window(s)"
+        else:
+            counts = (
+                f"kept {n_events} event and {n_baselines} baseline window(s), "
+                f"{len(event_windows_left_out)} event and {len(baseline_windows_left_out)} "
+                f"baseline window(s) left out and {len(events_without_baseline)} event(s) left "
+                "with no baseline"
+            )
+        super().__init__(f"{CENTRAL_GIVEN_TOO_FEW if given else CENTRAL_LEFT_TOO_FEW}: {counts}")
+
+    def __reduce__(
+        self,
+    ) -> tuple[
+        type[Phase5ReadingNotRunError],
+        tuple[int, int, bool, tuple[int, ...], tuple[int, ...], tuple[int, ...]],
+    ]:
+        """Pickle by the fields, so the error raised in a worker reaches the run as itself."""
+        return (
+            type(self),
+            (
+                self.n_events,
+                self.n_baselines,
+                self.given,
+                self.event_windows_left_out,
+                self.baseline_windows_left_out,
+                self.events_without_baseline,
+            ),
+        )
+
+
 def zero_variance_series(z: npt.NDArray[np.floating]) -> npt.NDArray[np.bool_]:
     """Return, for each column of a ``(T, N)`` series, whether it has zero variance over its rows.
 
@@ -1081,10 +1175,9 @@ def _read_inputs(
     n_event = len(event_windows)
     n_baseline = len(baseline_windows)
     if n_event < 2 or n_baseline < 2:
-        raise ValueError(
-            "Phase 5 needs ≥2 event and ≥2 baseline windows for the unbiased MMD²; "
-            f"got {n_event} event, {n_baseline} baseline"
-        )
+        # The unbiased MMD² needs two windows a side: the reading has no contrast (§6.7, amendment
+        # 2026-12-07, second entry). A ValueError still, as it was.
+        raise Phase5ReadingNotRunError(n_event, n_baseline, given=True)
 
     if active_set_shortfall_reason is not None:
         if not isinstance(active_set_shortfall_reason, str):
@@ -1147,10 +1240,15 @@ def _read_inputs(
     events = tuple(event_windows[k] for k in kept.events)
     baselines = tuple(baseline_windows[j] for j in kept.baselines)
     if len(events) < 2 or len(baselines) < 2:
-        raise ValueError(
-            f"Phase 5 keeps {len(events)} event and {len(baselines)} baseline windows once the "
-            "windows with fewer than two Phase-5 eggs are left out, and the unbiased MMD² needs "
-            "two a side (§6.7, amendment 2026-12-06, eighth entry)"
+        # §6.7: a reading left by these rules with fewer than two windows a side is recorded not
+        # run (amendment 2026-12-07, second entry); the archive driver records it so.
+        raise Phase5ReadingNotRunError(
+            len(events),
+            len(baselines),
+            False,
+            kept.event_windows_left_out,
+            kept.baseline_windows_left_out,
+            kept.events_without_baseline,
         )
     event_summaries = [_summarise_window(w, null_draws, null_table) for w in events]
     baseline_summaries = [_summarise_window(w, null_draws, null_table) for w in baselines]
@@ -1313,10 +1411,13 @@ def run_phase5(
     Raises
     ------
     ValueError
-        If either side has fewer than two windows, or ``B < 1``; or if fewer than two a side are
-        kept once the windows with fewer than two Phase-5 eggs are left out. (D⁽²⁾'s contrast
-        keeping fewer than two windows a side is not an error: D⁽²⁾ is recorded not run,
-        :attr:`SecondMomentTest.not_run`, amendment 2026-12-06, eighth entry.)
+        If ``B < 1``. (D⁽²⁾'s contrast keeping fewer than two windows a side is not an error:
+        D⁽²⁾ is recorded not run, :attr:`SecondMomentTest.not_run`, amendment 2026-12-06, eighth
+        entry.)
+    Phase5ReadingNotRunError
+        A :class:`ValueError`: if either side has fewer than two windows, or fewer than two a side
+        are kept once the windows with fewer than two Phase-5 eggs are left out. The reading has no
+        contrast; the archive driver records it not run (amendment 2026-12-07, second entry).
     Phase5WindowLeftShortError
         A :class:`ValueError`, under ``short_windows="refuse"`` only: if a window has fewer than
         two Phase-5 eggs once the eggs whose series has zero variance are left out

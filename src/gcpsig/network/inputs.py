@@ -34,7 +34,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import TypeVar
+from typing import Final, TypeVar
 
 import numpy as np
 import numpy.typing as npt
@@ -261,6 +261,73 @@ class PeriodTiles:
     blocks_left_out: tuple[int, ...] = ()
 
 
+#: Why the period reading is recorded not run where the period rule **gave** it no block: no event
+#: kept a position under §5.3's rule, before any tile was read. The amendment's "left with no
+#: block" does not name it; recorded not run on the owner's instruction of 2026-12-07 (agent 42's
+#: brief), its own reason so the owner's decision on the case changes it here alone.
+PERIOD_GIVEN_NO_BLOCK: Final[str] = (
+    "Not run: the period rule gave the period reading no block, so it has no contrast; recorded not "
+    "run as §6.7 records a period reading left with no block (amendment 2026-12-07, second "
+    "entry), a reading the amendment's words do not name"
+)
+#: Why the period reading is recorded not run where every block it was given lost its every
+#: position to tiles left with fewer than two Phase-5 eggs: the case the amendment names.
+PERIOD_LEFT_NO_BLOCK: Final[str] = (
+    "Not run: once the tiles with fewer than two Phase-5 eggs were left out, their positions with "
+    "them (amendment 2026-12-06, eighth entry), the period reading was left with no block, so it "
+    "has no contrast; it is recorded not run and decides nothing (§6.7, amendment 2026-12-07, "
+    "second entry)"
+)
+
+
+class PeriodReadingLeftNoBlockError(ValueError):
+    """The period reading with no block: it has no contrast, and is recorded not run (§6.7).
+
+    Amendment 2026-12-07 (second entry): "[...] or a period reading left with no block, is recorded
+    as not run, with its reason, and decides nothing, as D² is." Raised by :func:`period_tiles`
+    where no block keeps a position: the blocks given were none (its reason
+    :data:`PERIOD_GIVEN_NO_BLOCK`), or every one lost its every position to tiles left with fewer
+    than two Phase-5 eggs (:data:`PERIOD_LEFT_NO_BLOCK`, the case the amendment names). Phase 5's
+    archive driver records the reading not run (:func:`gcpsig.network.phase5_run.read_arm`). A
+    ``ValueError``, as it was before it was typed.
+
+    Attributes
+    ----------
+    tiles_left_out, positions_left_out, blocks_left_out
+        :class:`PeriodTiles`' three accounts: the tiles left out, the positions they took out, and
+        the events whose block kept none, in block order; empty where no block was given.
+    """
+
+    def __init__(
+        self, tiles_left_out: int, positions_left_out: int, blocks_left_out: tuple[int, ...]
+    ) -> None:
+        self.tiles_left_out = tiles_left_out
+        self.positions_left_out = positions_left_out
+        self.blocks_left_out = blocks_left_out
+        if blocks_left_out:
+            reason = (
+                f"{PERIOD_LEFT_NO_BLOCK}: {len(blocks_left_out)} block(s) left out, "
+                f"{positions_left_out} position(s) taken out by {tiles_left_out} tile(s)"
+            )
+        else:
+            reason = PERIOD_GIVEN_NO_BLOCK
+        super().__init__(reason)
+
+    @property
+    def given(self) -> bool:
+        """Whether the period rule gave the reading no block, so none was left out."""
+        return not self.blocks_left_out
+
+    def __reduce__(
+        self,
+    ) -> tuple[type[PeriodReadingLeftNoBlockError], tuple[int, int, tuple[int, ...]]]:
+        """Pickle by the fields, so the error raised in a worker reaches the run as itself."""
+        return (
+            type(self),
+            (self.tiles_left_out, self.positions_left_out, self.blocks_left_out),
+        )
+
+
 def period_tiles(
     processed_dir: Path | str | None,
     blocks: PeriodBlocks,
@@ -292,8 +359,10 @@ def period_tiles(
     Phase5WindowLeftShortError
         Under ``"refuse"``, at the first tile with fewer than two Phase-5 eggs.
     ValueError
-        If ``short_tiles`` is neither rule, a block holds no kept tile (:func:`kept_positions`),
-        or no block keeps a position.
+        If ``short_tiles`` is neither rule, or a block holds no kept tile (:func:`kept_positions`).
+    PeriodReadingLeftNoBlockError
+        A :class:`ValueError`: if no block keeps a position, whether the blocks given were none or
+        every one was left out (amendment 2026-12-07, second entry).
     """
     if short_tiles not in SHORT_WINDOWS:
         raise ValueError(f"short_tiles is {short_tiles!r}; expected one of {SHORT_WINDOWS}")
@@ -330,7 +399,9 @@ def period_tiles(
         triples.append(block)
         event_ids.append(int(event_id))
     if not triples:
-        raise ValueError("no block keeps a position once the tiles with fewer than two eggs leave")
+        # §6.7: a period reading left with no block is recorded not run (amendment 2026-12-07,
+        # second entry); the archive driver records it so.
+        raise PeriodReadingLeftNoBlockError(tiles_out, positions_out, tuple(left))
     return PeriodTiles(
         triples=tuple(triples),
         event_ids=tuple(event_ids),
