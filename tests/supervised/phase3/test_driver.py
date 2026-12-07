@@ -829,3 +829,69 @@ def test_a_contrast_round_trips_through_its_file(setting: dict[str, Any], tmp_pa
     np.testing.assert_array_equal(back.echo_baselines, headline.echo_baselines)
     with pytest.raises(FileExistsError):
         rec.save_contrast(headline, tmp_path / "c.npz")
+
+
+@pytest.fixture(scope="module")
+def ran_marginal(setting: dict[str, Any], ran: dict[str, Any]) -> dict[str, Any]:
+    """``run_phase3`` again on ``ran``'s inputs and Test C reads, with Test A's zone read as
+    marginal. That is a rejecting zone (§7.4), so the driver takes the signed shift's branch.
+    Only the zone is forced; the branch's inputs are the run's own."""
+    import gcpsig.supervised.phase3.driver as driver_module
+    from gcpsig.supervised.phase3.run import read_two_rules as real
+
+    def marginal(*args: Any, **kwargs: Any) -> Any:
+        return replace(real(*args, **kwargs), test_a=Zone.MARGINAL)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(driver_module, "read_two_rules", marginal)
+        body: dict[str, Any] = run_phase3(
+            setting["prepared"],
+            CONFIG,
+            processed_dir=setting["dir"],
+            index=setting["index"],
+            registry=setting["registry"],
+            first_day=FIRST,
+            last_day=LAST,
+            test_c_reads={"primary": ran["read"], "period": ran["period_read"], **ran["arm_reads"]},
+        )
+    return body
+
+
+class TestTheSignedShiftThroughTheDriver:
+    """§7.4 (Outcome 1's direction disclosure, and Outcome 8's note (iii); amendment 2026-07-19):
+    whenever Test A rejects, the signed aggregate shift S is reported. It is read on the headline
+    echo's windows at T = 900 s, with both one-sided p's from one stream of B permutations.
+
+    Oracle: that statement, through ``signed_shift``. The protocol fixes the inputs: the echo rows
+    of the headline contrast, T, the config's B and S's own stream (``signed_shift_seed``). The
+    statistic itself is pinned independently, against mean z², by ``test_reports.py``. The counts
+    are the echo's own rows."""
+
+    def test_a_rejecting_zone_reports_s_on_the_headline_echo(
+        self, ran: dict[str, Any], ran_marginal: dict[str, Any]
+    ) -> None:
+        from gcpsig.supervised.phase3.reports import signed_shift, signed_shift_seed
+
+        assert ran_marginal["zones"]["A"] == Zone.MARGINAL.value
+        headline = ran["headline"]
+        want = signed_shift(
+            headline.echo_events,
+            headline.echo_baselines,
+            T_seconds=900,
+            B=CONFIG.B,
+            seed=signed_shift_seed(CONFIG),
+            exploratory_reason=CONFIG.exploratory_reason,
+        )
+        got = ran_marginal["signed_shift"]
+        assert got == dataclasses_asdict(want)
+        assert (got["n_events"], got["n_baselines"], got["B"]) == (
+            headline.echo_events.shape[0],
+            headline.echo_baselines.shape[0],
+            CONFIG.B,
+        )
+
+    def test_a_zone_that_does_not_reject_reports_none(self, ran: dict[str, Any]) -> None:
+        from gcpsig.supervised.phase3.run import TEST_A_REJECTING_ZONES
+
+        assert Zone(ran["body"]["zones"]["A"]) not in TEST_A_REJECTING_ZONES
+        assert ran["body"]["signed_shift"] is None
