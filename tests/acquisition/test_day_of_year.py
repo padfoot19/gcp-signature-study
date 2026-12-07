@@ -22,7 +22,7 @@ import ast
 import math
 import subprocess
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -31,8 +31,10 @@ import pytest
 from gcpsig.acquisition import day_of_year as doy
 from gcpsig.acquisition.clean import clean_archive
 from gcpsig.acquisition.day_of_year import DayStatistic
+from gcpsig.anomaly.enrichment import NEW_YEAR_EXCLUSION_DATES
 from gcpsig.config import MAIN_SET
 from gcpsig.controls.anchor import GCP_ANCHOR_Z0
+from gcpsig.controls.phase4_fields import ControlGrid, StructureModel, realise_structure
 from tests.controls.gcp_days import write_gcp_day
 
 A_W = GCP_ANCHOR_Z0 * math.sqrt(2.0 / 900.0)
@@ -95,6 +97,31 @@ class TestTheWindow:
         """2000-01-01..04 and 2015-12-29..31 are the span's partial seasons, and the New Years
         of 2001 to 2015 its fifteen whole ones: 4 + 15 × 7 + 3."""
         assert int(IN_WINDOW.sum()) == 4 + 15 * 7 + 3
+
+    def test_the_window_is_the_headline_exclusion_and_the_fixed_date_model_on_every_day(
+        self,
+    ) -> None:
+        """§6.6's window is written three times, and the three are one window (review round 11,
+        O-R1 = F-R2): :func:`~gcpsig.acquisition.day_of_year.in_new_year_window`, this diagnostic's; the
+        headline exclusion's seven dates (``anomaly.enrichment.NEW_YEAR_EXCLUSION_DATES``,
+        Appendix A "Phase-4 headline event exclusion"), the window the diagnostic reports on; and
+        the days ``phase4_fields.realise_structure`` raises under the New-Year model alone, the
+        bump whose size, A_W, is the diagnostic's unit. An amendment that moves one copy fails
+        here until it moves the others.
+
+        Oracle: each copy read through its own reader, on every day from 1998 to 2026, leap and
+        common years alike; and §6.6's count, 4 days of 1998's season, 28 whole seasons of 7, and 3
+        days of 2027's, so the three cannot agree by all being empty."""
+        first, last = date(1998, 1, 1), date(2026, 12, 31)
+        days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+        diagnostic = np.array([doy.in_new_year_window(d) for d in days])
+        headline = np.array([(d.month, d.day) in NEW_YEAR_EXCLUSION_DATES for d in days])
+        grid = ControlGrid(datetime(1998, 1, 1, tzinfo=timezone.utc), len(days))
+        model = StructureModel("new_year_alone", newyear=1.0)
+        raised = realise_structure(grid, model, np.random.default_rng(0)).var_day != 1.0
+        assert int(diagnostic.sum()) == 4 + 28 * 7 + 3
+        assert np.array_equal(diagnostic, headline)
+        assert np.array_equal(diagnostic, raised)
 
 
 class TestThePlantedBump:
