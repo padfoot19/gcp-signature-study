@@ -6160,6 +6160,12 @@ commitments:
       - gcpsig.controls.runners.e_calibration.SIZING_PROBE_ID
       - gcpsig.controls.runners.e_calibration.SizingReachResult
       - gcpsig.controls.runners.e_calibration.sizing_reach
+      - gcpsig.controls.runners.e_calibration.PROBE_DIAGNOSTIC_MAGNITUDES
+      - gcpsig.controls.runners.e_calibration.span_position
+      - gcpsig.controls.runners.e_calibration.span_positions
+      - gcpsig.controls.runners.e_calibration.first_order_contrast
+      - gcpsig.controls.runners.e_calibration.span_record
+      - gcpsig.controls.runners.e_calibration.diagnostic_beyond_bracket
     exercised_by:
       - tests/controls/runners/test_e_calibration.py
       - tests/controls/runners/test_e_calibration_driver.py
@@ -6292,6 +6298,25 @@ commitments:
       main (plan, size, compose; the engine spies and production's p rebuilt; a positive control,
       a variance raised in the registered windows, reaching 4 of 4, and the drift's own read
       missing at the small set) and the job under bash.
+      THE PROBE'S DIAGNOSTIC READS BEYOND THE BRACKET, BUILT, NOT RUN, 2026-12-07 (the owner's
+      request, relayed by the coordinator before submission; agent 38): the same 400 replicates
+      read at a = 40 and a = 400 beside a = 4 (PROBE_DIAGNOSTIC_MAGNITUDES, the plan's
+      diagnostic_magnitudes), each replicate's match drawn once and read at all three magnitudes
+      with its one trial key and one permutation seed (size reads every owed magnitude in one
+      round, sizing_reads_owed); whether it reaches is still the bisection's first read at
+      a_max = 4 alone, and a_max stays 4. The reads beyond are recorded as
+      diagnostic_beyond_bracket, each Type-I with its Clopper–Pearson interval, decides false and
+      no reaches (diagnostic_beyond_bracket); each replicate's mean span position, events against
+      baselines, from its match (span_positions, span_record), and the drift's first-order
+      contrast a·(b − e)/(1 + a·e) beside every rate (first_order_contrast). The seed stays
+      2026120701: every stream is keyed by the replicate alone, so the read at 4 is the one the
+      probe without them drew. The probe now reads the egg-host snapshot only (a locked file is
+      refused). Priced at about 112 core-hours, 400 × (735 + 3 × 91) s; the job's pin moved with
+      it. Tested through main: three reads a replicate on one match (spies on the match and the
+      sizing p), a plant present only beyond the bracket reading n of n there while the read at
+      4 misses and the probe does not reach, every diagnostic p moved to 1/10001 moving nothing
+      outside the diagnostic block, and the span positions and contrast against drift_scale
+      averaged over each window's seconds.
   - id: s1-era-block-restricted-null
     study: 1
     source: >

@@ -50,6 +50,7 @@ Oracles:
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import importlib.util
 import json
@@ -1133,26 +1134,46 @@ class TestARealRunOutOfReach:
 
 #: The probe's replicates at the small main set: four, its shape's 400 cut down as the pilot's is.
 PROBE_REPLICATES = 4
+#: The probe's three reads: a_max, which decides, and the two beyond the bracket, which do not.
+PROBE_READS = (4.0, 40.0, 400.0)
 _SRC_AND_SCRIPTS = (_ROOT / "src", _ROOT / "scripts")
 _SEED_FILES = ("e_calibration.py", "study1_e_calibration.py")
+_MAPPING = _ROOT / "configs" / "device_family_mapping.yaml"
+#: A stand-in egg-host snapshot: an empty ``<markers>`` table, which the real parser reads.
+_SNAPSHOT_TEXT = "<markers></markers>\n"
 
 
-def _as_probe(mp: pytest.MonkeyPatch, registry: Path) -> None:
+def _probe_inputs(root: Path) -> tuple[Path, Path]:
+    """The stand-in registry, and a stand-in egg-host snapshot in place of the pilot's."""
+    registry, _ = _inputs(root)
+    snapshot = root / "markers.xml"
+    snapshot.write_text(_SNAPSHOT_TEXT, encoding="utf-8")
+    return registry, snapshot
+
+
+def _as_probe(mp: pytest.MonkeyPatch, registry: Path, snapshot: Path) -> None:
     """The probe's refusals met by stand-ins, as a real plan's are (:func:`_real_plan_args`): the
-    small span as the main set, the stand-in registry's hash as the pinned snapshot's; and its
-    shape's 400 replicates cut to :data:`PROBE_REPLICATES`, the rest of the shape the probe's."""
+    small span as the main set, the stand-in registry's hash as the pinned snapshot's; its shape's
+    400 replicates cut to :data:`PROBE_REPLICATES`, the rest of the shape the probe's; and the
+    egg-host snapshot read under the real draft mapping with its pin moved to the stand-in's bytes
+    (so the driver's sha check runs as written), its periods the small set's."""
     mp.setattr(drv, "REGISTRY_SNAPSHOT_SHA256", drv._sha256(registry))
     mp.setattr(drv, "MAIN_SET", (er.SMALL_FIRST, er.SMALL_LAST))
     mp.setattr(drv, "PROBE_SHAPE", {**drv.PROBE_SHAPE, "sizing_replicates": PROBE_REPLICATES})
+    pinned = dataclasses.replace(
+        eh.load_mapping(_MAPPING), snapshot_sha256=eh.snapshot_sha256(snapshot)
+    )
+    mp.setattr(eh, "load_mapping", lambda _path: pinned)
+    mp.setattr(eh, "build_periods", lambda _rows, _mapping: _periods())
 
 
-def _probe_args(out: Path, registry: Path, egghosts: Path, *extra: str) -> list[str]:
+def _probe_args(out: Path, registry: Path, snapshot: Path, *extra: str) -> list[str]:
     return [
         "plan",
         "--registry",
         str(registry),
-        "--egghosts",
-        str(egghosts),
+        "--snapshot",
+        str(snapshot),
         "--out",
         str(out),
         "--sizing-probe",
@@ -1170,13 +1191,20 @@ def _event_window_plant(seconds: Any, magnitude: float) -> Any:
     return s
 
 
+def _plant_beyond_the_bracket(seconds: Any, magnitude: float) -> Any:
+    """The same plant above the bracket's a_max = 4 alone, and none at or below it."""
+    if magnitude > ec.A_MAX:
+        return _event_window_plant(seconds, magnitude)
+    return np.ones(np.shape(seconds), dtype=np.float64)
+
+
 def _run_probe(root: Path, mp: pytest.MonkeyPatch) -> Path:
     """The probe end to end through ``main``: plan, size until done, compose."""
     out = root / "out"
-    registry, egghosts = _inputs(root)
+    registry, snapshot = _probe_inputs(root)
     _patch(mp)
-    _as_probe(mp, registry)
-    assert drv.main(_probe_args(out, registry, egghosts)) == 0
+    _as_probe(mp, registry, snapshot)
+    assert drv.main(_probe_args(out, registry, snapshot)) == 0
     _until_done("size", out)
     assert drv.main(["compose", "--out", str(out)]) == 0
     return out
@@ -1195,21 +1223,61 @@ def _probe_record(out: Path) -> dict[str, Any]:
     return doc
 
 
+def _read_at(out: Path, a: float) -> list[dict[str, Any]]:
+    """The p records of the read at ``a``, in replicate order."""
+    folder = out / "sizing" / f"a{a!r}"
+    return [
+        json.loads(path.read_text(encoding="utf-8"))["record"]
+        for path in sorted(folder.glob("*.json"), key=lambda q: int(q.stem))
+    ]
+
+
+def _match_records(out: Path) -> list[dict[str, Any]]:
+    return [
+        json.loads(store.record_path(out, "sizing/match", r).read_text(encoding="utf-8"))["record"]
+        for r in range(PROBE_REPLICATES)
+    ]
+
+
 def _cp_upper_at_zero(n: int) -> float:
     """Clopper–Pearson's 95% upper end at 0 of ``n``, in closed form: ``1 − 0.025^(1/n)``."""
     return float(1.0 - 0.025 ** (1.0 / n))
 
 
+def _mean_scale(start: str, duration_seconds: int, a: float) -> float:
+    """The oracle: a window's mean planted variance scale, ``drift_scale`` over its seconds."""
+    first = int(datetime.fromisoformat(start).timestamp())
+    seconds = np.arange(first, first + duration_seconds, dtype=np.int64)
+    return float(np.mean(ec.drift_scale(seconds, a)))
+
+
+def _scales(match: Mapping[str, Any], a: float) -> tuple[float, float]:
+    """The oracle: a match's mean planted scale on its event windows and on its baseline windows,
+    read from the record's own fields (not through the harness's reader)."""
+    events = [
+        _mean_scale(e["t_window"]["t_start"], e["t_window"]["duration_seconds"], a)
+        for e in match["events"]
+    ]
+    baselines = [
+        _mean_scale(b, m["duration_seconds"], a) for m in match["test_a"] for b in m["baselines"]
+    ]
+    return float(np.mean(events)), float(np.mean(baselines))
+
+
 class TestTheSizingReachProbe:
     """§9.5's sizing reach probe (2026-12-07), through ``main``: the sizing's first read alone, at
     a = a_max = 4 on the real sizing's geometry, count and engine, B = 10,000, c = 0.5, its own
-    seed. Oracles: the shape as the coordinator's brief fixes it; the share of recorded p below
-    0.05 counted from the records here, its interval in closed form at the two ends a count can
-    reach (0 of n and n of n), and "reaches" as §9.5's target, 1/10 compared exactly; the engine
-    spies (:class:`_EngineSpies`) and production's p rebuilt from the records
-    (:func:`_production_sizing_p`). The positive control is a plant strong enough at this size, a
-    variance raised in the registered windows themselves; the mirror is the drift, which no
-    magnitude makes reach here."""
+    seed, and beside it the owner's diagnostic reads at a = 40 and 400 on the same replicates,
+    matches and seeds, which decide nothing. Oracles: the shape as the coordinator's brief fixes
+    it; the share of recorded p below 0.05 counted from each read's records here, its interval in
+    closed form at the two ends a count can reach (0 of n and n of n), and "reaches" as §9.5's
+    target, 1/10 compared exactly; the engine spies (:class:`_EngineSpies`) and production's p
+    rebuilt from the records (:func:`_production_sizing_p`); spies on the match and on the sizing
+    p for the pairing; and the drift's mean planted scale over each window's seconds for the span
+    positions and the first-order contrast. The positive control is a plant strong enough at this
+    size, a variance raised in the registered windows themselves; the mirror is the drift, which
+    no magnitude makes reach here; and a plant present only beyond the bracket separates the read
+    that decides from the reads that do not."""
 
     def test_its_shape(self) -> None:
         assert drv.PROBE_SHAPE == {
@@ -1221,7 +1289,10 @@ class TestTheSizingReachProbe:
             "a_max": 4.0,
             "magnitude": None,
             "c_phi": 0.5,
+            "diagnostic_magnitudes": [40.0, 400.0],
         }
+        assert ec.PROBE_DIAGNOSTIC_MAGNITUDES == (40.0, 400.0)
+        assert all(a > ec.A_MAX for a in ec.PROBE_DIAGNOSTIC_MAGNITUDES)
         assert drv.SIZING_ENGINE[drv.PROBE] == ec.SIZING_ENGINE_SUM
         assert drv.SEED[drv.PROBE] == ec.PROBE_SEED
 
@@ -1246,6 +1317,7 @@ class TestTheSizingReachProbe:
         assert plan["n_permutations"] == 10_000 and plan["c_phi"] == 0.5
         assert plan["sizing_engine"] == ec.SIZING_ENGINE_SUM
         assert (plan["a_max"], plan["sizing_steps"], plan["magnitude"]) == (4.0, 1, None)
+        assert plan["diagnostic_magnitudes"] == [40.0, 400.0]
         assert plan["epochs"] == [] and plan["lock_state"] is None
         assert plan["exploratory_reason"] == drv.PROBE_REASON
         assert (plan["first"], plan["last"]) == (
@@ -1253,21 +1325,34 @@ class TestTheSizingReachProbe:
             er.SMALL_LAST.isoformat(),
         )
         assert plan["events"] == len(ef.main_set_plan(er.small_registry()))
+        source = plan["egghosts"]
+        assert source["draft"] is True and "egghosts_locked" not in source
+        assert source["egghosts_snapshot"].endswith("markers.xml")
+        assert source["snapshot_sha256"] == hashlib.sha256(_SNAPSHOT_TEXT.encode()).hexdigest()
+        assert source["mapping_sha256"] == hashlib.sha256(_MAPPING.read_bytes()).hexdigest()
 
-    def test_it_reads_a_max_once_and_nothing_else(self, probe: Path) -> None:
-        """One read, at 4, on every replicate: no bisection, no placement, no check."""
-        assert [p.name for p in sorted((probe / "sizing").glob("a*"))] == ["a4.0"]
-        records = _sizing_records(probe)
-        assert sorted(r["replicate"] for r in records) == list(range(PROBE_REPLICATES))
-        assert {r["magnitude"] for r in records} == {4.0}
-        assert {r["seed"] for r in records} == {ec.PROBE_SEED}
+    def test_it_reads_a_max_and_beyond_on_every_replicate_and_nothing_else(
+        self, probe: Path
+    ) -> None:
+        """Three reads, at 4, 40 and 400, each on every replicate: no bisection, no placement, no
+        check."""
+        assert [p.name for p in sorted((probe / "sizing").glob("a*"))] == [
+            "a4.0",
+            "a40.0",
+            "a400.0",
+        ]
+        for a in PROBE_READS:
+            records = _read_at(probe, a)
+            assert [r["replicate"] for r in records] == list(range(PROBE_REPLICATES))
+            assert {r["magnitude"] for r in records} == {a}
+            assert {r["seed"] for r in records} == {ec.PROBE_SEED}
         assert not (probe / "placements").exists() and not (probe / "checks").exists()
 
     def test_its_record_is_the_read_counted_from_the_records(self, probe: Path) -> None:
         envelope = _probe_record(probe)
         assert envelope["control_id"] == ec.SIZING_PROBE_ID
         result = envelope["result"]
-        ps = [r["p"] for r in _sizing_records(probe)]
+        ps = [r["p"] for r in _read_at(probe, 4.0)]
         k, n = sum(p < 0.05 for p in ps), len(ps)
         assert (k, n) == (0, PROBE_REPLICATES)  # the drift does not reach at this size
         reach = result["reach"]
@@ -1277,13 +1362,54 @@ class TestTheSizingReachProbe:
         assert lo == 0.0 and hi == pytest.approx(_cp_upper_at_zero(n), rel=1e-9)
         assert reach["reaches"] is False
         assert result["sizing"]["path"] == [[4.0, k, n]]
+        beyond = result["diagnostic_beyond_bracket"]
+        assert beyond["decides"] is False and beyond["a_max"] == 4.0
+        assert [d["a"] for d in beyond["reads"]] == [40.0, 400.0]
+        for d in beyond["reads"]:
+            ps = [r["p"] for r in _read_at(probe, d["a"])]
+            assert (d["type_i"]["k"], d["type_i"]["n"]) == (sum(p < 0.05 for p in ps), len(ps))
+            assert set(d) == {"a", "type_i", "first_order_contrast"}
         assert (result["seed"], result["c_phi"], result["n_permutations"]) == (
             ec.PROBE_SEED,
             0.5,
             10_000,
         )
-        assert set(result["cost"]) == {"sizing_features", "sizing_matching", "sizing_test_a"}
+        assert result["config_echo"]["diagnostic_magnitudes"] == [40.0, 400.0]
+        assert set(result["cost"]) == {
+            "sizing_features",
+            "sizing_matching",
+            "sizing_test_a",
+            "diagnostic_features",
+            "diagnostic_test_a",
+        }
+        assert result["cost"]["sizing_matching"]["n"] == PROBE_REPLICATES
+        assert result["cost"]["diagnostic_test_a"]["n"] == 2 * PROBE_REPLICATES
         assert not (probe / drv.RESULT_FILE).exists()  # never §9.5's verdict
+
+    def test_its_span_positions_and_contrast_are_the_drift_s(self, probe: Path) -> None:
+        """Each replicate's mean planted scale on its events and on its baselines, from the
+        match's own fields and ``drift_scale`` over each window's seconds: at a = 1 they are the
+        span positions plus one, and at each read's a their ratio less one is the contrast."""
+        result = _probe_record(probe)["result"]
+        matches = _match_records(probe)
+        spans = result["span_positions"]["replicates"]
+        assert [s["replicate"] for s in spans] == list(range(PROBE_REPLICATES))
+        for s, match in zip(spans, matches, strict=True):
+            e, b = _scales(match, 1.0)
+            assert s["events"] == pytest.approx(e - 1.0, rel=1e-12)
+            assert s["baselines"] == pytest.approx(b - 1.0, rel=1e-12)
+            assert s["baselines_minus_events"] == pytest.approx(b - e, rel=1e-6, abs=1e-12)
+        diffs = [s["baselines_minus_events"] for s in spans]
+        summary = result["span_positions"]["baselines_minus_events"]
+        assert (summary["least"], summary["greatest"]) == (min(diffs), max(diffs))
+        reads = [result["reach"], *result["diagnostic_beyond_bracket"]["reads"]]
+        assert [r["a"] for r in reads] == list(PROBE_READS)
+        for read in reads:
+            contrasts = [(lambda eb: eb[1] / eb[0] - 1.0)(_scales(m, read["a"])) for m in matches]
+            got = read["first_order_contrast"]
+            assert got["mean"] == pytest.approx(float(np.mean(contrasts)), rel=1e-6, abs=1e-12)
+            assert got["least"] == pytest.approx(min(contrasts), rel=1e-6, abs=1e-12)
+            assert got["greatest"] == pytest.approx(max(contrasts), rel=1e-6, abs=1e-12)
 
     def test_k_s_reader_refuses_it(self, probe: Path) -> None:
         """K's writer reads E from §9.5's verdict alone: the probe's record is refused as not one
@@ -1294,38 +1420,135 @@ class TestTheSizingReachProbe:
             ec.selected_epoch_count(envelope, c_phi=None)
         assert not isinstance(refused.value, ec.EpochCountUndecidedError)
 
-    def test_it_sizes_on_the_sum_engine_at_b_10000_and_its_seed(self, tmp_path: Path) -> None:
-        """The spies see the sum engine at the probe's B and the sizing's permutation seed under
-        the probe's seed, and production's engine never; the recorded p is production's."""
+    def test_each_replicate_is_matched_once_and_read_at_every_magnitude_on_it(
+        self, tmp_path: Path
+    ) -> None:
+        """One ``size`` round reads all three magnitudes and leaves nothing owed. Each replicate's
+        match is drawn once (a spy on ``sizing_match``: four calls, not twelve), and every
+        magnitude reads that match at the replicate's one trial key and one permutation seed (a
+        spy on the sizing p): the three reads are paired."""
         out = tmp_path / "out"
-        registry, egghosts = _inputs(tmp_path)
+        registry, snapshot = _probe_inputs(tmp_path)
+        matched: list[int] = []
+        scored: list[tuple[int, float, tuple[int, int], int, str]] = []
+        original_match, original_p = drv.sizing_match, ec.sizing_p
+
+        def match_spy(*a: Any, **k: Any) -> Any:
+            matched.append(int(k["replicate"]))
+            return original_match(*a, **k)
+
+        def p_spy(record: Mapping[str, Any], **k: Any) -> Any:
+            archive = k["source"].__self__
+            key = (int(archive.key[0]), int(archive.key[1]))
+            contrast = json.dumps([record["events"], record["test_a"]], sort_keys=True)
+            scored.append((int(record["replicate"]), archive.magnitude, key, k["seed"], contrast))
+            return original_p(record, **k)
+
         with pytest.MonkeyPatch.context() as mp:
             _patch(mp)
-            _as_probe(mp, registry)
-            assert drv.main(_probe_args(out, registry, egghosts)) == 0
+            _as_probe(mp, registry, snapshot)
+            assert drv.main(_probe_args(out, registry, snapshot)) == 0
+            mp.setattr(drv, "sizing_match", match_spy)
+            mp.setattr(ec, "sizing_p", p_spy)
+            assert drv.main(["size", "--out", str(out)]) == 0
+        assert sorted(matched) == list(range(PROBE_REPLICATES))
+        stored = _match_records(out)
+        for r in range(PROBE_REPLICATES):
+            mine = [s for s in scored if s[0] == r]
+            assert [s[1] for s in mine] == list(PROBE_READS)
+            assert {s[2] for s in mine} == {ec.sizing_trial_key(ec.PROBE_SEED, r)}
+            assert {s[3] for s in mine} == {ec.sizing_test_a_seed(ec.PROBE_SEED, r)}
+            assert {s[4] for s in mine} == {
+                json.dumps([stored[r]["events"], stored[r]["test_a"]], sort_keys=True)
+            }
+        for a in PROBE_READS:
+            assert [r["p"] for r in _read_at(out, a)] != []
+
+    def test_it_sizes_on_the_sum_engine_at_b_10000_and_its_seed(self, tmp_path: Path) -> None:
+        """The spies see the sum engine at the probe's B and the sizing's permutation seed under
+        the probe's seed, three times a replicate, and production's engine never; each read's
+        recorded p is production's."""
+        out = tmp_path / "out"
+        registry, snapshot = _probe_inputs(tmp_path)
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            _as_probe(mp, registry, snapshot)
+            assert drv.main(_probe_args(out, registry, snapshot)) == 0
             spies = _EngineSpies(mp)
             assert drv.main(["size", "--out", str(out)]) == 0
         assert sorted(spies.sums) == sorted(
-            (10_000, ec.sizing_test_a_seed(ec.PROBE_SEED, r)) for r in range(PROBE_REPLICATES)
+            (10_000, ec.sizing_test_a_seed(ec.PROBE_SEED, r))
+            for r in range(PROBE_REPLICATES)
+            for _ in PROBE_READS
         )
         assert spies.production == []
-        record = _sizing_records(out)[0]
-        assert record["p"] == _production_sizing_p(out, record)
+        for a in PROBE_READS:
+            record = _read_at(out, a)[0]
+            assert record["p"] == _production_sizing_p(out, record)
 
     def test_the_positive_control_a_strong_plant_reaches(self, tmp_path: Path) -> None:
         """The probe's own a = 4 as a variance raised five-fold inside the registered windows: every
-        p is below 0.05, so the read is n of n, its interval [0.025^(1/n), 1], and it reaches."""
+        p is below 0.05, so the read is n of n, its interval [0.025^(1/n), 1], and it reaches; the
+        reads beyond, a stronger plant still, are n of n too."""
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(ec, "drift_scale", _event_window_plant)
             out = _run_probe(tmp_path, mp)
-        ps = [r["p"] for r in _sizing_records(out)]
+        ps = [r["p"] for r in _read_at(out, 4.0)]
         assert len(ps) == PROBE_REPLICATES and all(p < 0.05 for p in ps)
-        reach = _probe_record(out)["result"]["reach"]
+        result = _probe_record(out)["result"]
+        reach = result["reach"]
         n = PROBE_REPLICATES
         assert (reach["type_i"]["k"], reach["type_i"]["n"]) == (n, n)
         lo, hi = reach["type_i"]["interval"]
         assert lo == pytest.approx(0.025 ** (1.0 / n), rel=1e-9) and hi == 1.0
         assert reach["reaches"] is True
+        beyond = result["diagnostic_beyond_bracket"]["reads"]
+        assert [(d["type_i"]["k"], d["type_i"]["n"]) for d in beyond] == [(n, n), (n, n)]
+
+    def test_whether_it_reaches_is_read_at_a_max_alone(self, tmp_path: Path) -> None:
+        """A plant present only beyond the bracket: the reads at 40 and 400 are n of n, and the
+        read at 4, on the clean archive, misses; so the probe does not reach. Mirror: the positive
+        control, the same plant at 4 too, reaches."""
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(ec, "drift_scale", _plant_beyond_the_bracket)
+            out = _run_probe(tmp_path, mp)
+        n = PROBE_REPLICATES
+        assert sum(r["p"] < 0.05 for r in _read_at(out, 4.0)) == 0  # the premise
+        for a in PROBE_READS[1:]:
+            assert all(r["p"] < 0.05 for r in _read_at(out, a))
+        result = _probe_record(out)["result"]
+        assert result["reach"]["reaches"] is False
+        assert (result["reach"]["type_i"]["k"], result["reach"]["type_i"]["n"]) == (0, n)
+        assert result["sizing"]["path"] == [[4.0, 0, n]]
+        assert result["sizing"]["reachable"] is False
+        beyond = result["diagnostic_beyond_bracket"]
+        assert beyond["decides"] is False
+        assert [(d["type_i"]["k"], d["type_i"]["n"]) for d in beyond["reads"]] == [(n, n), (n, n)]
+
+    def test_the_reads_beyond_the_bracket_decide_nothing(self, probe: Path, tmp_path: Path) -> None:
+        """Every diagnostic p moved to the lattice's least, 1/10001: the reads beyond are n of n,
+        and nothing outside them moves, the reach, the sizing and the record's every other field.
+        They carry no ``reaches`` and ``decides`` stays false."""
+        out = tmp_path / "out"
+        shutil.copytree(probe, out)
+        (out / drv.PROBE_RESULT_FILE).unlink()
+        for a in PROBE_READS[1:]:
+            for path in (out / "sizing" / f"a{a!r}").glob("*.json"):
+                doc = json.loads(path.read_text(encoding="utf-8"))
+                doc["record"]["p"] = 1 / 10_001
+                path.write_text(json.dumps(doc), encoding="utf-8")
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            assert drv.main(["compose", "--out", str(out)]) == 0
+        before = _probe_record(probe)["result"]
+        after = _probe_record(out)["result"]
+        beyond = after.pop("diagnostic_beyond_bracket")
+        before.pop("diagnostic_beyond_bracket")
+        assert after == before
+        n = PROBE_REPLICATES
+        assert beyond["decides"] is False
+        assert [(d["type_i"]["k"], d["type_i"]["n"]) for d in beyond["reads"]] == [(n, n), (n, n)]
+        assert all("reaches" not in d for d in beyond["reads"])
 
     @pytest.mark.parametrize(
         ("k", "n", "reaches"),
@@ -1341,33 +1564,56 @@ class TestTheSizingReachProbe:
 
     def test_compose_before_the_read_writes_nothing(self, tmp_path: Path) -> None:
         out = tmp_path / "out"
-        registry, egghosts = _inputs(tmp_path)
+        registry, snapshot = _probe_inputs(tmp_path)
         with pytest.MonkeyPatch.context() as mp:
             _patch(mp)
-            _as_probe(mp, registry)
-            assert drv.main(_probe_args(out, registry, egghosts)) == 0
+            _as_probe(mp, registry, snapshot)
+            assert drv.main(_probe_args(out, registry, snapshot)) == 0
             assert drv.main(["compose", "--out", str(out)]) == REFUSED
         assert not (out / drv.PROBE_RESULT_FILE).exists()
 
-    @pytest.mark.parametrize("tampered", [False, True], ids=["mirror", "a_record_without_seed"])
+    @pytest.mark.parametrize(
+        ("folder", "change"),
+        [
+            (None, None),
+            ("a4.0", "seed"),
+            ("a400.0", "seed"),
+            ("a40.0", "engine"),
+            ("a400.0", "missing"),
+        ],
+        ids=[
+            "mirror",
+            "a_max_without_seed",
+            "beyond_without_seed",
+            "beyond_on_production",
+            "beyond_short",
+        ],
+    )
     def test_compose_refuses_a_record_that_cannot_vouch(
-        self, probe: Path, tmp_path: Path, tampered: bool
+        self, probe: Path, tmp_path: Path, folder: str | None, change: str | None
     ) -> None:
-        """Its records are read as a calibration's sizing is: one without its seed is refused, and
-        nothing is written. Mirror: the same copy untouched composes."""
+        """Every read's records are read as a calibration's sizing is: one without its seed or
+        scored on another engine is refused, as is a read beyond the bracket short of a replicate,
+        and nothing is written. Mirror: the same copy untouched composes."""
         out = tmp_path / "out"
         shutil.copytree(probe, out)
         (out / drv.PROBE_RESULT_FILE).unlink()
-        if tampered:
-            path = next((out / "sizing" / "a4.0").glob("*.json"))
-            doc = json.loads(path.read_text(encoding="utf-8"))
-            doc["record"].pop("seed")
-            path.write_text(json.dumps(doc), encoding="utf-8")
+        if folder is not None:
+            path = out / "sizing" / folder / "003.json"
+            if change == "missing":
+                path.unlink()
+            else:
+                doc = json.loads(path.read_text(encoding="utf-8"))
+                if change == "seed":
+                    doc["record"].pop("seed")
+                else:
+                    doc["record"]["engine"] = ec.SIZING_ENGINE_PRODUCTION
+                path.write_text(json.dumps(doc), encoding="utf-8")
         with pytest.MonkeyPatch.context() as mp:
             _patch(mp)
             rc = drv.main(["compose", "--out", str(out)])
-        assert rc == (REFUSED if tampered else 0)
-        assert (out / drv.PROBE_RESULT_FILE).exists() is not tampered
+        assert rc == (0 if folder is None else REFUSED)
+        assert (out / drv.PROBE_RESULT_FILE).exists() is (folder is None)
 
     @pytest.mark.parametrize(
         "extra",
@@ -1393,29 +1639,58 @@ class TestTheSizingReachProbe:
         """Each flag the probe's shape or geometry fixes is refused, at its own value too, and no
         plan is written. Mirror: ``test_the_plan_is_the_probe_s``, the bare plan written."""
         out = tmp_path / "out"
-        registry, egghosts = _inputs(tmp_path)
+        registry, snapshot = _probe_inputs(tmp_path)
         with pytest.MonkeyPatch.context() as mp:
             _patch(mp)
-            _as_probe(mp, registry)
-            assert drv.main(_probe_args(out, registry, egghosts, *extra)) == REFUSED
+            _as_probe(mp, registry, snapshot)
+            assert drv.main(_probe_args(out, registry, snapshot, *extra)) == REFUSED
+        assert not (out / drv.PLAN_FILE).exists()
+
+    def test_its_plan_refuses_the_locked_egghost_file(self, tmp_path: Path) -> None:
+        """The probe reads the egg-host snapshot the pilot read, never a locked file. Mirror:
+        ``test_the_plan_is_the_probe_s``, the snapshot's plan written."""
+        out = tmp_path / "out"
+        registry, snapshot = _probe_inputs(tmp_path)
+        _, egghosts = _inputs(tmp_path)
+        args = _probe_args(out, registry, snapshot)
+        args[args.index("--snapshot") : args.index("--snapshot") + 2] = [
+            "--egghosts",
+            str(egghosts),
+        ]
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            _as_probe(mp, registry, snapshot)
+            assert drv.main(args) == REFUSED
+        assert not (out / drv.PLAN_FILE).exists()
+
+    def test_its_plan_refuses_a_snapshot_off_the_mapping_s_pin(self, tmp_path: Path) -> None:
+        """A snapshot whose bytes are not the ones the mapping pins is refused, by the driver's own
+        sha check. Mirror: ``test_the_plan_is_the_probe_s``, the pinned bytes planned."""
+        out = tmp_path / "out"
+        registry, snapshot = _probe_inputs(tmp_path)
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            _as_probe(mp, registry, snapshot)
+            snapshot.write_text("<markers> </markers>\n", encoding="utf-8")
+            assert drv.main(_probe_args(out, registry, snapshot)) == REFUSED
         assert not (out / drv.PLAN_FILE).exists()
 
     def test_its_plan_refuses_another_registry(self, tmp_path: Path) -> None:
         """Off the pinned snapshot's sha256 (here the real pin, which the stand-in is not)."""
         out = tmp_path / "out"
-        registry, egghosts = _inputs(tmp_path)
+        registry, snapshot = _probe_inputs(tmp_path)
         with pytest.MonkeyPatch.context() as mp:
             _patch(mp)
-            _as_probe(mp, registry)
+            _as_probe(mp, registry, snapshot)
             mp.setattr(drv, "REGISTRY_SNAPSHOT_SHA256", REGISTRY_SNAPSHOT_SHA256)
-            assert drv.main(_probe_args(out, registry, egghosts)) == REFUSED
+            assert drv.main(_probe_args(out, registry, snapshot)) == REFUSED
         assert not (out / drv.PLAN_FILE).exists()
 
     @pytest.mark.parametrize("state", [DRAFT, AFTER_K], ids=["draft", "after-K"])
     def test_it_never_reads_the_lock_state(self, tmp_path: Path, state: Any) -> None:
         """A dated measurement before R, as the pilot is: its plan never reads the lock state."""
         out = tmp_path / "out"
-        registry, egghosts = _inputs(tmp_path)
+        registry, snapshot = _probe_inputs(tmp_path)
         read: list[Any] = []
 
         def spy(*_a: Any, **_k: Any) -> Any:
@@ -1424,7 +1699,7 @@ class TestTheSizingReachProbe:
 
         with pytest.MonkeyPatch.context() as mp:
             _patch(mp)
-            _as_probe(mp, registry)
+            _as_probe(mp, registry, snapshot)
             mp.setattr(drv, "read_lock_state", spy)
-            assert _code(_probe_args(out, registry, egghosts)) == 0
+            assert _code(_probe_args(out, registry, snapshot)) == 0
         assert read == [] and _plan(out)["lock_state"] is None
