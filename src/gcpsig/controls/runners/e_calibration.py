@@ -55,6 +55,11 @@ New here are only the synthetic archive and the calibration's own arithmetic:
   (:data:`PROBE_SEED`) of whether the real sizing can reach its target. Its record is
   :class:`SizingReachResult` under :data:`SIZING_PROBE_ID`, the read's Type-I with its interval
   and whether it reaches (:func:`sizing_reach`); it is not §9.5's verdict and selects nothing.
+  Beside it, the owner's diagnostic reads beyond the bracket (:data:`PROBE_DIAGNOSTIC_MAGNITUDES`,
+  a = 40 and 400) on the same replicates, matches and seeds, which decide nothing
+  (:func:`diagnostic_beyond_bracket`), and each replicate's mean span positions, events against
+  baselines (:func:`span_positions`), from which the drift's first-order contrast at each a
+  (:func:`first_order_contrast`).
 
 References
 ----------
@@ -170,6 +175,12 @@ PROBE_KIND: Final[str] = "sizing_probe"
 PROBE_SEED: Final[int] = 2026120701
 #: The control id the probe's record carries, apart from :data:`E_CALIBRATION_ID`.
 SIZING_PROBE_ID: Final[str] = "§9.5 (sizing reach probe)"
+#: The probe's diagnostic reads beyond the bracket (the owner's request, 2026-12-07): a = 40 and
+#: a = 400, on the same replicates, matches, trial keys and permutation seeds as its read at a_max,
+#: so every difference between the three reads is paired. They are recorded as diagnosis and decide
+#: nothing (:func:`diagnostic_beyond_bracket`): whether the real sizing reaches is read at a_max = 4
+#: alone, and the bracket's a_max stays 4.
+PROBE_DIAGNOSTIC_MAGNITUDES: Final[tuple[float, ...]] = (40.0, 400.0)
 
 #: The pilot's c: the provisional value (``docs/phase6_diagnostics.md`` 2026-08-24; register S10).
 #: A real run reads §9.1's selected c from the event-set verdict.
@@ -843,6 +854,134 @@ def sizing_reach(state: SizingState) -> dict[str, Any]:
     }
 
 
+def span_position(start: datetime, duration_seconds: int) -> float:
+    """Return a window's mean position in the drift's span, over the seconds it reads.
+
+    ``(t − t0)/(t1 − t0)`` averaged over the window's seconds ``start`` to
+    ``start + duration_seconds − 1``, t0 and t1 the drift's span (:data:`DRIFT_START`,
+    :data:`DRIFT_END`). The planted scale is linear in t (:func:`drift_scale`), so the window's mean
+    planted variance scale is ``1 + a`` times this.
+    """
+    t0, t1 = DRIFT_START.timestamp(), DRIFT_END.timestamp()
+    return (start.timestamp() + (duration_seconds - 1) / 2 - t0) / (t1 - t0)
+
+
+def span_positions(record: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a sizing match's mean span positions: its events', its baselines' and the difference.
+
+    Each window as the pooled Test A reads it (:func:`gcpsig.controls.era_freeze.placement_contrast`,
+    one row an event window and one a baseline window), at :func:`span_position`. The difference is
+    the baselines' mean minus the events'; at a magnitude ``a`` it gives the drift's first-order
+    contrast (:func:`first_order_contrast`).
+
+    Raises
+    ------
+    ValueError
+        If the match has no event or no baseline.
+    """
+    events: list[float] = []
+    baselines: list[float] = []
+    for window, match in ef.placement_contrast(record):
+        events.append(span_position(window.t_start, window.duration_seconds))
+        baselines.extend(span_position(b, match.duration_seconds) for b in match.baselines)
+    if not events or not baselines:
+        raise ValueError(
+            f"replicate {record.get('replicate')!r}: a match with {len(events)} events and "
+            f"{len(baselines)} baselines has no contrast"
+        )
+    e, b = float(np.mean(events)), float(np.mean(baselines))
+    return {
+        "replicate": int(record["replicate"]),
+        "events": e,
+        "baselines": b,
+        "baselines_minus_events": b - e,
+    }
+
+
+def first_order_contrast(
+    positions: Sequence[Mapping[str, Any]], magnitude: float
+) -> dict[str, Any]:
+    """Return the drift's first-order contrast at ``magnitude`` over the replicates' matches.
+
+    Per replicate, the relative difference of the mean planted variance scale between its
+    baselines and its events, ``a·(b − e)/(1 + a·e)`` with ``e`` and ``b`` their mean span positions
+    (:func:`span_positions`): the mean variance contrast Test A sees at first order. Its mean, least
+    and greatest over the replicates.
+
+    Raises
+    ------
+    ValueError
+        If no replicate is given.
+    """
+    if not positions:
+        raise ValueError("no replicate's span positions")
+    a = float(magnitude)
+    values = [
+        a * float(p["baselines_minus_events"]) / (1.0 + a * float(p["events"])) for p in positions
+    ]
+    return {"mean": float(np.mean(values)), "least": min(values), "greatest": max(values)}
+
+
+def span_record(positions: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Return the probe's span positions as its record carries them.
+
+    The drift's span, each replicate's (:func:`span_positions`), and the difference's mean, least
+    and greatest.
+
+    Raises
+    ------
+    ValueError
+        If no replicate is given.
+    """
+    if not positions:
+        raise ValueError("no replicate's span positions")
+    differences = [float(p["baselines_minus_events"]) for p in positions]
+    return {
+        "span": [DRIFT_START.isoformat(), DRIFT_END.isoformat()],
+        "replicates": [dict(p) for p in positions],
+        "baselines_minus_events": {
+            "mean": float(np.mean(differences)),
+            "least": min(differences),
+            "greatest": max(differences),
+        },
+    }
+
+
+def diagnostic_beyond_bracket(
+    counts: Mapping[float, tuple[int, int]],
+    positions: Sequence[Mapping[str, Any]],
+    *,
+    a_max: float,
+) -> dict[str, Any]:
+    """Return the probe's reads beyond the bracket as diagnosis that decides nothing.
+
+    Each magnitude above ``a_max`` (:data:`PROBE_DIAGNOSTIC_MAGNITUDES`), in order: its Type-I with
+    its Clopper–Pearson 95% interval (:func:`rate`) and the drift's first-order contrast beside it
+    (:func:`first_order_contrast`). ``decides`` is ``False`` and no read carries a ``reaches``:
+    whether the sizing reaches its target is the bisection's first read at ``a_max`` alone
+    (:func:`sizing_reach`), and a read beyond the bracket moves nothing §9.5 decides.
+
+    Raises
+    ------
+    ValueError
+        If a magnitude is not above ``a_max``, or a count is impossible.
+    """
+    reads = []
+    for a, (k, n) in sorted(counts.items()):
+        if not float(a) > float(a_max):
+            raise ValueError(f"a diagnostic read at a = {a} is not beyond the bracket's {a_max}")
+        if not (n > 0 and 0 <= k <= n):
+            raise ValueError(f"an impossible count at {a}: {k} of {n}")
+        reads.append(
+            {
+                "a": float(a),
+                "type_i": rate(int(k), int(n)),
+                "first_order_contrast": first_order_contrast(positions, float(a)),
+            }
+        )
+    return {"decides": False, "a_max": float(a_max), "reads": reads}
+
+
 # ------------------------------------------------------------------------------------- records
 
 
@@ -1063,10 +1202,17 @@ class SizingReachResult:
     #: The bisection at its first read: ``engine``, ``path``, ``sized``, ``reachable``, ``open``
     #: (:func:`sizing_record_of`).
     sizing: Mapping[str, Any]
-    #: The read: ``a``, ``type_i`` with its interval, ``target`` and ``reaches``
-    #: (:func:`sizing_reach`).
+    #: The read that decides, at ``a_max``: ``a``, ``type_i`` with its interval, ``target`` and
+    #: ``reaches`` (:func:`sizing_reach`), and the drift's ``first_order_contrast`` beside it.
     reach: Mapping[str, Any]
-    #: Each piece's price (wall seconds, peak memory): the sizing's match, features and Test A.
+    #: The reads beyond the bracket, at :data:`PROBE_DIAGNOSTIC_MAGNITUDES` on the same replicates:
+    #: each Type-I with its interval and contrast, ``decides`` ``False``
+    #: (:func:`diagnostic_beyond_bracket`).
+    diagnostic_beyond_bracket: Mapping[str, Any]
+    #: Each replicate's match's mean span positions, events and baselines (:func:`span_record`).
+    span_positions: Mapping[str, Any]
+    #: Each piece's price (wall seconds, peak memory): the sizing's match, features and Test A at
+    #: a_max, and the diagnostic reads' features and Test A.
     cost: Mapping[str, Any]
 
 

@@ -119,22 +119,35 @@ and R: the sizing's first read alone, as a dated pre-R measurement. Fixed here b
 replicate (:data:`PROBE_SHAPE`):
 
 - the real sizing's geometry: every main-set event on the pinned registry snapshot at its
-  registered window, against §4.5 baselines matched on the coverage index, the egg-host snapshot
-  the pilot read (or the locked file, as given);
+  registered window, against §4.5 baselines matched on the coverage index, and the egg-host
+  snapshot the pilot read (``--snapshot`` under the draft mapping's pin; a locked file is refused);
 - the headline's pooled Test A on the sum engine (the real sizing's, Q12), B = 10,000, c = 0.5 (the
   provisional c every §9.5 price was measured at);
-- 400 replicates at a = 4 only (one read, no bisection), each with its own match and trials, on
+- 400 replicates read at a = 4 (one read, no bisection), each with its own match and trials, on
   §9.5's sizing streams 9_503 to 9_505;
+- beside it, the owner's diagnostic reads beyond the bracket (2026-12-07): a = 40 and a = 400
+  (:data:`~gcpsig.controls.runners.e_calibration.PROBE_DIAGNOSTIC_MAGNITUDES`) on the same 400
+  replicates, each replicate's match drawn once and read at all three magnitudes with its one
+  trial key and one permutation seed, so the three reads are paired;
 - its own seed, :data:`~gcpsig.controls.runners.e_calibration.PROBE_SEED` (2026120701), fixed in
-  code before any replicate and different from every other §9.5 seed.
+  code before any replicate and different from every other §9.5 seed. The diagnostic reads add no
+  stream: each stream is keyed by the replicate alone, so the read at a = 4 is the one a probe
+  without them draws.
 
-It refuses another span, registry, B or any flag its shape fixes. ``size`` reads it as it reads a
-real sizing. ``compose`` writes ``OUT/sizing_probe.json`` under
-:data:`~gcpsig.controls.runners.e_calibration.SIZING_PROBE_ID`, not §9.5's verdict: the read's
-Type-I (the share of p < 0.05) with its Clopper–Pearson interval, and whether it reaches 0.10 by
-the bisection's own rule (:func:`~gcpsig.controls.runners.e_calibration.sizing_reach`). It sizes
-no plant, places and checks nothing, and selects nothing. Priced at about 92 core-hours from the
-pilot's pieces, 400 × (735 + 81 + 10) s.
+It refuses another span, registry, B, the locked egg-host file or any flag its shape fixes.
+``size`` reads each replicate at every magnitude owed (:func:`sizing_reads_owed`).
+``compose`` writes ``OUT/sizing_probe.json`` under
+:data:`~gcpsig.controls.runners.e_calibration.SIZING_PROBE_ID`, not §9.5's verdict: the read at
+a = 4, its Type-I (the share of p < 0.05) with its Clopper–Pearson interval, and whether it reaches
+0.10 by the bisection's own rule (:func:`~gcpsig.controls.runners.e_calibration.sizing_reach`),
+decided there alone; the reads at a = 40 and 400 as ``diagnostic_beyond_bracket``, each Type-I with
+its interval, recorded as diagnosis that decides nothing (``decides`` false, no ``reaches``); and
+each replicate's mean span position, events against baselines, from its match
+(:func:`~gcpsig.controls.runners.e_calibration.span_positions`), so the drift's first-order
+contrast ``a·(b − e)/(1 + a·e)`` sits beside each rate. It sizes no plant, places and checks
+nothing, and selects nothing. Priced at about 112 core-hours from the pilot's pieces: each
+replicate's match once (735 s, about 82 core-hours) and each magnitude's features and Test A
+(81 + 10 s, about 10 core-hours a magnitude), 400 × (735 + 3 × 91) s.
 
 **Its engines.** The checks score as the era check scores (the owner's decision of 2026-12-06,
 design notes fifth entry, item 3): each window's feature at depth 5 without the echo, and Test A
@@ -175,8 +188,9 @@ Steps
   needs next, at every E and set. Exits 4 while another round is owed, 0 once every plan is
   decided.
 - ``size --task K --tasks N --workers W --out OUT``: the sizing matches not yet drawn, and the p of
-  each replicate at the bisection's next magnitude, on the plan's engine. Exits 4 while another
-  magnitude is owed.
+  each replicate at the bisection's next magnitude, on the plan's engine (on a probe's plan, with
+  its diagnostic reads in the same round, every magnitude on the replicate's one match). Exits 4
+  while another magnitude is owed.
 - ``run --task K --tasks N --workers W --out OUT``: every replicate of every check owed, on both
   archives. A real run's plant is the sized ``a``; the pilot's its provisional one.
 - ``compose --out OUT``: the rates, the selection (a real or stand-in run over the whole grid), the
@@ -307,8 +321,9 @@ PILOT_REASON = (
 )
 #: The sizing reach probe's shape (2026-12-07), fixed before any replicate: the sizing's first read
 #: alone, at the bracket's top a_max = 4, on the real sizing's 400 replicates, no bisection (one
-#: read), at the provisional c every §9.5 price was measured at. No E is read: it places and checks
-#: nothing.
+#: read), at the provisional c every §9.5 price was measured at; and beside it the owner's
+#: diagnostic reads beyond the bracket, a = 40 and 400, on the same replicates, matches and seeds,
+#: which decide nothing. No E is read: it places and checks nothing.
 PROBE_SHAPE: Final[dict[str, Any]] = {
     "epochs": [],
     "sets": 1,
@@ -318,6 +333,7 @@ PROBE_SHAPE: Final[dict[str, Any]] = {
     "a_max": ec.A_MAX,
     "magnitude": None,
     "c_phi": ec.PILOT_C_PHI,
+    "diagnostic_magnitudes": list(ec.PROBE_DIAGNOSTIC_MAGNITUDES),
 }
 PROBE_REASON = (
     "§9.5's sizing reach probe: a dated pre-R measurement at its own seed and the provisional c, "
@@ -588,7 +604,11 @@ def cmd_plan(args: argparse.Namespace) -> int:
         ]
         if given:
             raise ValueError(f"the sizing reach probe's shape is fixed; it takes none of {given}")
-        shape = {**PROBE_SHAPE, "epochs": list(PROBE_SHAPE["epochs"])}
+        shape = {
+            **PROBE_SHAPE,
+            "epochs": list(PROBE_SHAPE["epochs"]),
+            "diagnostic_magnitudes": [float(a) for a in PROBE_SHAPE["diagnostic_magnitudes"]],
+        }
         reason = PROBE_REASON
     replicates = args.replicates or ef.PLACEMENTS_PER_EPOCH
     permutations = args.permutations or B_PREREG
@@ -630,6 +650,11 @@ def cmd_plan(args: argparse.Namespace) -> int:
             raise ValueError("the sizing reach probe reads the whole main set at B = 10,000")
         if _sha256(Path(args.registry)) != REGISTRY_SNAPSHOT_SHA256:
             raise ValueError("the sizing reach probe reads the pinned registry snapshot")
+        if args.egghosts:
+            raise ValueError(
+                "the sizing reach probe reads the egg-host snapshot the pilot read (--snapshot, "
+                "under the mapping's pin), not a locked file"
+            )
     elif kind == STAND_IN:
         if shape["c_phi"] is None:
             raise ValueError("a stand-in run takes --c-phi")
@@ -876,69 +901,103 @@ def sizing_match(
     )
 
 
-def _size_one(unit: tuple[int, float]) -> dict[str, Any]:
-    replicate, magnitude = unit
+def sizing_reads_owed(out: Path, plan: Mapping[str, Any], commit: str) -> tuple[float, ...]:
+    """Return the magnitudes the sizing reads next, in order; empty once nothing is owed.
+
+    The bisection's next magnitude (:func:`sizing_of`), and on a sizing reach probe's plan each of
+    its diagnostic reads beyond the bracket (``diagnostic_magnitudes``) not yet recorded in full.
+    Any other plan owes at most its bisection's one magnitude a round.
+    """
+    state = sizing_of(out, plan, commit)
+    owed: tuple[float, ...] = () if state.next_magnitude is None else (float(state.next_magnitude),)
+    if plan["kind"] == PROBE:
+        done = sizing_rates(out, plan, commit)
+        owed += tuple(float(a) for a in plan["diagnostic_magnitudes"] if float(a) not in done)
+    return owed
+
+
+def _sizing_match_record(replicate: int) -> dict[str, Any]:
+    """Return a sizing replicate's match: the one recorded, else drawn now and recorded once."""
     w = _WORKER
     out, plan, commit, seed = w["out"], w["plan"], w["commit"], int(w["seed"])
     path = store.record_path(out, _sizing_dir(None), replicate)
     if path.exists():
-        match = json.loads(path.read_text(encoding="utf-8"))["record"]
-    else:
-        started = time.perf_counter()
-        matched = sizing_match(
-            plan,
-            registry=w["registry"],
-            planned=w["planned"],
-            index=w["index"],
-            seed=seed,
-            replicate=replicate,
-        )
-        matching = {"wall_s": time.perf_counter() - started, "peak_rss_gb": ec.peak_rss_gb()}
-        match = {
-            **ec.sizing_record(replicate, w["planned"], matched),
-            "seed": seed,
-            "pieces": {"matching": matching},
-        }
-        _write(out, _sizing_dir(None), match, commit)
-    archive = ec.TrialArchive(w["index"], ec.sizing_trial_key(seed, replicate), magnitude=magnitude)
-    engine = w["engine"]
-    p, pieces = ec.sizing_p(
-        match,
-        source=archive.window,
-        c_phi=float(plan["c_phi"]),
-        n_permutations=int(plan["n_permutations"]),
-        seed=ec.sizing_test_a_seed(seed, replicate),
-        engine=engine,
-        exploratory_reason=plan["exploratory_reason"],
+        recorded: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))["record"]
+        return recorded
+    started = time.perf_counter()
+    matched = sizing_match(
+        plan,
+        registry=w["registry"],
+        planned=w["planned"],
+        index=w["index"],
+        seed=seed,
+        replicate=replicate,
     )
-    return {
-        "replicate": replicate,
-        "magnitude": magnitude,
+    matching = {"wall_s": time.perf_counter() - started, "peak_rss_gb": ec.peak_rss_gb()}
+    match = {
+        **ec.sizing_record(replicate, w["planned"], matched),
         "seed": seed,
-        "engine": engine,
-        "p": p,
-        "pieces": pieces,
+        "pieces": {"matching": matching},
     }
+    _write(out, _sizing_dir(None), match, commit)
+    return match
+
+
+def _size_one(unit: tuple[int, tuple[float, ...]]) -> list[dict[str, Any]]:
+    """Score one sizing replicate at each of its owed magnitudes, every one on the same match.
+
+    The match is drawn (or read) once (:func:`_sizing_match_record`), and each magnitude reads it
+    at the replicate's one trial key and one permutation seed: every difference between the
+    magnitudes is paired (common random numbers).
+    """
+    replicate, magnitudes = unit
+    w = _WORKER
+    plan, seed, engine = w["plan"], int(w["seed"]), w["engine"]
+    match = _sizing_match_record(replicate)
+    records = []
+    for magnitude in magnitudes:
+        archive = ec.TrialArchive(
+            w["index"], ec.sizing_trial_key(seed, replicate), magnitude=magnitude
+        )
+        p, pieces = ec.sizing_p(
+            match,
+            source=archive.window,
+            c_phi=float(plan["c_phi"]),
+            n_permutations=int(plan["n_permutations"]),
+            seed=ec.sizing_test_a_seed(seed, replicate),
+            engine=engine,
+            exploratory_reason=plan["exploratory_reason"],
+        )
+        records.append(
+            {
+                "replicate": replicate,
+                "magnitude": magnitude,
+                "seed": seed,
+                "engine": engine,
+                "p": p,
+                "pieces": pieces,
+            }
+        )
+    return records
 
 
 def cmd_size(args: argparse.Namespace) -> int:
-    """Read the sizing replicates at the bisection's next magnitude."""
+    """Read the sizing replicates at the magnitudes owed (:func:`sizing_reads_owed`)."""
     commit = _start()
     out = Path(args.out)
     plan = _plan(out)
     engine = sizing_engine(plan)
-    state = sizing_of(out, plan, commit)
-    if state.next_magnitude is None:
+    owed = sizing_reads_owed(out, plan, commit)
+    if not owed:
+        state = sizing_of(out, plan, commit)
         print(f"sizing done: a = {state.sized} (reachable: {state.reachable}); path {state.path}")
         return 0
-    magnitude = state.next_magnitude
-    units = [(s, magnitude) for s in range(int(plan["sizing_replicates"]))]
-    todo = [
-        u
-        for u in _mine(units, args.task, args.tasks)
-        if not store.recorded(out, _sizing_dir(magnitude), u[0], commit)
-    ]
-    print(f"sizing at a = {magnitude} on the {engine} engine: {len(todo)} replicates here")
+    todo = []
+    for s in _mine(range(int(plan["sizing_replicates"])), args.task, args.tasks):
+        magnitudes = tuple(a for a in owed if not store.recorded(out, _sizing_dir(a), s, commit))
+        if magnitudes:
+            todo.append((s, magnitudes))
+    print(f"sizing at a = {list(owed)} on the {engine} engine: {len(todo)} replicates here")
     registry, planned = _registry(plan)
     _WORKER.update(
         out=out,
@@ -951,15 +1010,16 @@ def cmd_size(args: argparse.Namespace) -> int:
         engine=engine,
     )
 
-    def write(record: dict[str, Any]) -> None:
-        _write(out, _sizing_dir(record["magnitude"]), record, commit)
-        print(
-            f"sizing a = {record['magnitude']} {record['replicate']}: p = {record['p']:.4f}",
-            flush=True,
-        )
+    def write(records: list[dict[str, Any]]) -> None:
+        for record in records:
+            _write(out, _sizing_dir(record["magnitude"]), record, commit)
+            print(
+                f"sizing a = {record['magnitude']} {record['replicate']}: p = {record['p']:.4f}",
+                flush=True,
+            )
 
     _pool_map(_size_one, todo, args.workers, write)
-    return PENDING if sizing_of(out, plan, commit).next_magnitude is not None else 0
+    return PENDING if sizing_reads_owed(out, plan, commit) else 0
 
 
 # ---------------------------------------------------------------------------------------- run
@@ -1137,6 +1197,30 @@ def _echo(out: Path, plan: Mapping[str, Any]) -> dict[str, Any]:
     return echo
 
 
+def _sizing_read(
+    out: Path, plan: Mapping[str, Any], commit: str, magnitude: float, engine: str
+) -> list[dict[str, Any]]:
+    """Return one magnitude's p records, each checked as the plan's.
+
+    Each is held to the plan's seed, ``commit``, its pieces' timings
+    (:func:`~gcpsig.controls.runners.e_calibration.record_failures`) and the plan's engine.
+    """
+    records = _checked(
+        _records(out, _sizing_dir(magnitude), int(plan["sizing_replicates"])),
+        seed=int(plan["seed"]),
+        commit=commit,
+        pieces=("features", "test_a"),
+        where=_sizing_dir(magnitude),
+    )
+    for rec in records:
+        if rec.get("engine") != engine:
+            raise ValueError(
+                f"{_sizing_dir(magnitude)}: replicate {rec.get('replicate')} was scored on "
+                f"the {rec.get('engine')!r} engine, not the plan's {engine!r}"
+            )
+    return records
+
+
 def sizing_costs(
     out: Path,
     plan: Mapping[str, Any],
@@ -1144,50 +1228,48 @@ def sizing_costs(
     sizing: ec.SizingState,
     engine: str,
     costs: dict[str, list[dict[str, float]]],
-) -> None:
+) -> list[dict[str, Any]]:
     """Read every sizing record on ``sizing``'s path into ``costs``, refusing one that cannot vouch.
 
-    Each read's p records and each replicate's match are held to the plan's seed and ``commit``
-    with their pieces' timings (:func:`~gcpsig.controls.runners.e_calibration.record_failures`),
-    and each p to the plan's engine.
+    Each read's p records (:func:`_sizing_read`) and each replicate's match are held to the plan's
+    seed and ``commit`` with their pieces' timings
+    (:func:`~gcpsig.controls.runners.e_calibration.record_failures`), and each p to the plan's
+    engine. Returns the replicates' match records, as checked; none where nothing is read.
     """
-    seed, n = int(plan["seed"]), int(plan["sizing_replicates"])
     for magnitude, _, _ in sizing.path:
-        for rec in _checked(
-            _records(out, _sizing_dir(magnitude), n),
-            seed=seed,
-            commit=commit,
-            pieces=("features", "test_a"),
-            where=_sizing_dir(magnitude),
-        ):
-            if rec.get("engine") != engine:
-                raise ValueError(
-                    f"{_sizing_dir(magnitude)}: replicate {rec.get('replicate')} was scored on "
-                    f"the {rec.get('engine')!r} engine, not the plan's {engine!r}"
-                )
+        for rec in _sizing_read(out, plan, commit, magnitude, engine):
             costs.setdefault("sizing_features", []).append(rec["pieces"]["features"])
             costs.setdefault("sizing_test_a", []).append(rec["pieces"]["test_a"])
-    if sizing.path:
-        for rec in _checked(
-            _records(out, _sizing_dir(None), n),
-            seed=seed,
-            commit=commit,
-            pieces=("matching",),
-            where=_sizing_dir(None),
-        ):
-            costs.setdefault("sizing_matching", []).append(rec["pieces"]["matching"])
+    if not sizing.path:
+        return []
+    matches = _checked(
+        _records(out, _sizing_dir(None), int(plan["sizing_replicates"])),
+        seed=int(plan["seed"]),
+        commit=commit,
+        pieces=("matching",),
+        where=_sizing_dir(None),
+    )
+    for rec in matches:
+        costs.setdefault("sizing_matching", []).append(rec["pieces"]["matching"])
+    return matches
 
 
 def compose_probe(out: Path, plan: Mapping[str, Any], commit: str) -> ec.SizingReachResult:
     """Return the sizing reach probe's result: its first read's Type-I, interval and reach.
 
     Its records are read as :func:`compose` reads a sizing's (:func:`sizing_costs`), and a plan
-    written at another commit than ``commit`` is refused.
+    written at another commit than ``commit`` is refused. Whether it reaches is the bisection's
+    first read at a_max alone (:func:`~gcpsig.controls.runners.e_calibration.sizing_reach`). Its
+    diagnostic reads beyond the bracket are read the same way (:func:`_sizing_read`) and recorded
+    as diagnosis that decides nothing
+    (:func:`~gcpsig.controls.runners.e_calibration.diagnostic_beyond_bracket`), each beside the
+    drift's first-order contrast from the replicates' matches
+    (:func:`~gcpsig.controls.runners.e_calibration.span_positions`).
 
     Raises
     ------
     LookupError
-        If the first read is not recorded on every replicate.
+        If the first read or a diagnostic read is not recorded on every replicate.
     """
     if plan.get("kind") != PROBE:
         raise ValueError(f"a {plan.get('kind')!r} plan is not the sizing reach probe's")
@@ -1199,16 +1281,34 @@ def compose_probe(out: Path, plan: Mapping[str, Any], commit: str) -> ec.SizingR
     sizing = sizing_of(out, plan, commit)
     if sizing.reachable is None:
         raise LookupError(f"the sizing's first read is not recorded in full ({sizing.path}); size")
+    beyond = [float(a) for a in plan["diagnostic_magnitudes"]]
+    recorded = sizing_rates(out, plan, commit)
+    missing = [a for a in beyond if a not in recorded]
+    if missing:
+        raise LookupError(f"the diagnostic reads at a = {missing} are not recorded in full; size")
     costs: dict[str, list[dict[str, float]]] = {}
-    sizing_costs(out, plan, commit, sizing, engine, costs)
+    matches = sizing_costs(out, plan, commit, sizing, engine, costs)
+    counts = {}
+    for a in beyond:
+        records = _sizing_read(out, plan, commit, a, engine)
+        counts[a] = ec.type_i_count(float(r["p"]) for r in records)
+        costs.setdefault("diagnostic_features", []).extend(r["pieces"]["features"] for r in records)
+        costs.setdefault("diagnostic_test_a", []).extend(r["pieces"]["test_a"] for r in records)
+    positions = [ec.span_positions(m) for m in matches]
+    reach = ec.sizing_reach(sizing)
+    reach["first_order_contrast"] = ec.first_order_contrast(positions, reach["a"])
     return ec.SizingReachResult(
         kind=PROBE,
-        config_echo=_echo(out, plan),
+        config_echo={**_echo(out, plan), "diagnostic_magnitudes": beyond},
         seed=int(plan["seed"]),
         c_phi=float(plan["c_phi"]),
         n_permutations=int(plan["n_permutations"]),
         sizing=ec.sizing_record_of(sizing, engine),
-        reach=ec.sizing_reach(sizing),
+        reach=reach,
+        diagnostic_beyond_bracket=ec.diagnostic_beyond_bracket(
+            counts, positions, a_max=float(plan["a_max"])
+        ),
+        span_positions=ec.span_record(positions),
         cost={piece: _cost(entries) for piece, entries in sorted(costs.items())},
     )
 
@@ -1374,8 +1474,15 @@ def _compose_probe(out: Path, plan: Mapping[str, Any], commit: str) -> int:
     print(
         f"sizing reach probe at a = {read['a']}: Type-I {read['type_i']['k']} of "
         f"{read['type_i']['n']}, 95% interval {read['type_i']['interval']}; reaches "
-        f"{read['target']}: {read['reaches']}"
+        f"{read['target']}: {read['reaches']}; first-order contrast "
+        f"{read['first_order_contrast']['mean']:.4%}"
     )
+    for d in probe.diagnostic_beyond_bracket["reads"]:
+        print(
+            f"  diagnosis beyond the bracket, decides nothing: a = {d['a']}: Type-I "
+            f"{d['type_i']['k']} of {d['type_i']['n']}, 95% interval {d['type_i']['interval']}; "
+            f"first-order contrast {d['first_order_contrast']['mean']:.4%}"
+        )
     return 0
 
 

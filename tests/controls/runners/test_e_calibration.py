@@ -34,6 +34,8 @@ from gcpsig.alternatives.egghosts import Period
 from gcpsig.controls import era_freeze as ef
 from gcpsig.controls.runners import e_calibration as ec
 from gcpsig.eventset.index import DAY_SECONDS
+from gcpsig.eventset.matching import MatchedWindow
+from gcpsig.eventset.plan import PlannedWindow
 
 FIRST, LAST = date(2001, 1, 1), date(2001, 1, 10)
 
@@ -519,6 +521,118 @@ class TestTheSizingEngines:
                 ec.sizing_p(record, engine=engine, **kw)
             refused.append(type(refusal.value))
         assert refused[0] is refused[1]
+
+
+#: The drift's span in seconds: 2000-01-01 to 2016-01-01, sixteen years with four leap days, so
+#: 2008-01-01 (2,922 days in) is its exact middle.
+_SPAN_S = (16 * 365 + 4) * DAY_SECONDS
+_MIDDLE = datetime(2008, 1, 1, tzinfo=UTC)
+#: Two replicates' span positions, events against baselines, at the main set's scale.
+_POSITIONS: list[dict[str, Any]] = [
+    {"replicate": 0, "events": 0.51, "baselines": 0.514, "baselines_minus_events": 0.514 - 0.51},
+    {"replicate": 1, "events": 0.51, "baselines": 0.519, "baselines_minus_events": 0.519 - 0.51},
+]
+
+
+def _one_event_match(
+    event: datetime, baselines: tuple[datetime, ...], replicate: int = 0
+) -> dict[str, Any]:
+    """A one-event sizing match at T = 900 s, held as :func:`ec.sizing_record` holds one."""
+    planned = PlannedWindow(
+        event_id=1,
+        duration_seconds=900,
+        t_start=event,
+        sample_set="main",
+        sub_duration=False,
+        include_rejected=False,
+    )
+    matched = MatchedWindow(
+        window_start=event,
+        duration_seconds=900,
+        tau=3,
+        baselines=baselines,
+        pool_size=len(baselines),
+        pool_size_without_coverage=len(baselines),
+        pool_size_without_share=len(baselines),
+    )
+    return ec.sizing_record(replicate, [planned], [matched])
+
+
+class TestTheProbeSDiagnosis:
+    """The sizing reach probe's diagnosis beside its read (2026-12-07): each match's span positions,
+    the drift's first-order contrast, and the reads beyond the bracket, which decide nothing.
+
+    Oracles: positions worked by hand on the drift's span (2008-01-01 its exact middle) and as the
+    mean of :func:`ec.drift_scale` over a window's seconds less one at a = 1; the contrast as the
+    ratio of the mean planted scales less one, ``(1 + a·b)/(1 + a·e) − 1``; and §9.5's bracket
+    (a_max = 4), beyond which a read decides nothing.
+    """
+
+    def test_the_span_and_its_middle(self) -> None:
+        assert (ec.DRIFT_END - ec.DRIFT_START).total_seconds() == _SPAN_S
+        assert ec.span_position(_MIDDLE, 1) == 0.5
+        assert ec.span_position(ec.DRIFT_START, 1) == 0.0
+        assert ec.span_position(_MIDDLE, 900) == pytest.approx(0.5 + 449.5 / _SPAN_S, rel=1e-15)
+
+    def test_a_window_s_position_is_its_mean_planted_scale_less_one(self) -> None:
+        """At a = 1 the window's mean planted scale is 1 + its position: the mean over the
+        seconds it reads, not its start."""
+        start = datetime(2003, 5, 17, 6, 41, 3, tzinfo=UTC)
+        seconds = np.arange(int(start.timestamp()), int(start.timestamp()) + 900, dtype=np.int64)
+        mean_scale = float(np.mean(ec.drift_scale(seconds, 1.0)))
+        assert ec.span_position(start, 900) == pytest.approx(mean_scale - 1.0, rel=1e-12)
+        assert ec.span_position(start, 900) != ec.span_position(start, 1)
+
+    def test_a_match_s_positions_by_hand(self) -> None:
+        """One event at the middle; its baselines at the span's first and last 900 s."""
+        last = ec.DRIFT_END - timedelta(seconds=900)
+        got = ec.span_positions(_one_event_match(_MIDDLE, (ec.DRIFT_START, last), replicate=7))
+        assert got["replicate"] == 7
+        assert got["events"] == pytest.approx(0.5 + 449.5 / _SPAN_S, rel=1e-15)
+        assert got["baselines"] == pytest.approx((_SPAN_S - 1) / (2 * _SPAN_S), rel=1e-15)
+        assert got["baselines_minus_events"] == pytest.approx(-450 / _SPAN_S, rel=1e-6)
+
+    def test_a_match_without_a_baseline_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            ec.span_positions(_one_event_match(_MIDDLE, ()))
+
+    @pytest.mark.parametrize("a", [4.0, 40.0, 400.0])
+    def test_the_contrast_is_the_ratio_of_the_mean_planted_scales(self, a: float) -> None:
+        got = ec.first_order_contrast(_POSITIONS, a)
+        ratios = [(1 + a * p["baselines"]) / (1 + a * p["events"]) - 1 for p in _POSITIONS]
+        assert got["mean"] == pytest.approx(float(np.mean(ratios)), rel=1e-9)
+        assert got["least"] == pytest.approx(min(ratios), rel=1e-9)
+        assert got["greatest"] == pytest.approx(max(ratios), rel=1e-9)
+
+    def test_the_span_record_carries_each_replicate_and_the_difference(self) -> None:
+        got = ec.span_record(_POSITIONS)
+        assert got["span"] == ["2000-01-01T00:00:00+00:00", "2016-01-01T00:00:00+00:00"]
+        assert got["replicates"] == _POSITIONS
+        diff = got["baselines_minus_events"]
+        assert diff["least"] == pytest.approx(0.004, rel=1e-9)
+        assert diff["greatest"] == pytest.approx(0.009, rel=1e-9)
+        assert diff["mean"] == pytest.approx(0.0065, rel=1e-9)
+
+    @pytest.mark.parametrize("fn", [ec.span_record, lambda p: ec.first_order_contrast(p, 4.0)])
+    def test_no_replicate_is_refused(self, fn: Any) -> None:
+        with pytest.raises(ValueError):
+            fn([])
+
+    def test_the_reads_beyond_the_bracket_decide_nothing(self) -> None:
+        """Each read's Type-I with its interval and its contrast, in order of a; ``decides`` false
+        and no read carrying a ``reaches``, whatever its count."""
+        got = ec.diagnostic_beyond_bracket({400.0: (10, 10), 40.0: (0, 10)}, _POSITIONS, a_max=4.0)
+        assert got["decides"] is False and got["a_max"] == 4.0
+        assert [r["a"] for r in got["reads"]] == [40.0, 400.0]
+        assert all(set(r) == {"a", "type_i", "first_order_contrast"} for r in got["reads"])
+        assert got["reads"][1]["type_i"] == ec.rate(10, 10)
+        assert got["reads"][0]["first_order_contrast"] == ec.first_order_contrast(_POSITIONS, 40.0)
+
+    @pytest.mark.parametrize("a", [4.0, 2.0])
+    def test_a_read_inside_the_bracket_is_refused(self, a: float) -> None:
+        """At or below a_max a read is the bisection's, not diagnosis. Mirror: the reads above."""
+        with pytest.raises(ValueError):
+            ec.diagnostic_beyond_bracket({a: (0, 10)}, _POSITIONS, a_max=4.0)
 
 
 _DOC: dict[str, Any] = {

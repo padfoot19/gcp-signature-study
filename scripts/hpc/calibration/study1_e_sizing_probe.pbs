@@ -14,25 +14,35 @@
 #   main-set event on the pinned registry snapshot at its registered window, against §4.5
 #   baselines matched on the coverage index, the egg-host snapshot the pilot read), the headline's
 #   pooled Test A on the sum engine (the real sizing's, Q12), B = 10,000, c = 0.5, 400 replicates
-#   at a = 4 only, no bisection. One job, all in OUTDIR: plan.json once, the sizing round on the
-#   node's 72 cores, then compose: OUTDIR/sizing_probe.json, the read's Type-I (the share of
-#   p < 0.05) with its Clopper–Pearson interval and whether it reaches 0.10, and each piece's cost.
+#   read at a = 4, no bisection; and beside it, at the owner's request (2026-12-07), the same 400
+#   replicates read at a = 40 and a = 400, each replicate's match drawn once and read at all three
+#   magnitudes on its one trial key and one permutation seed (paired). One job, all in OUTDIR:
+#   plan.json once, the sizing round on the node's 72 cores (all three reads in one round), then
+#   compose: OUTDIR/sizing_probe.json, the read at a = 4 with its Type-I (the share of p < 0.05),
+#   Clopper–Pearson interval and whether it reaches 0.10, decided there alone; the reads at 40 and
+#   400 as diagnostic_beyond_bracket (Type-I and interval, deciding nothing); each replicate's mean
+#   span position, events against baselines, with the drift's first-order contrast
+#   a·(b − e)/(1 + a·e) beside every rate; and each piece's cost.
 # SEED: 2026120701 (e_calibration.PROBE_SEED), fixed in code before any replicate, recorded in every
 #   record, and different from every other §9.5 seed (RNG_SEED, the pilot's 2026120621, the
-#   sizing-engine bench's 2026120634).
+#   sizing-engine bench's 2026120634). Unchanged by the reads beyond the bracket: every stream is
+#   keyed by the replicate alone, so the read at a = 4 is the one the probe without them draws.
 # c: 0.5, provisional (docs/phase6_diagnostics.md 2026-08-24; register S10), the c every §9.5 price
 #   was measured at; the real run reads §9.1's selected c.
 # INPUTS: the pinned registry snapshot and the egg-host snapshot of 2026-11-20 under the DRAFT
 #   mapping configs/device_family_mapping.yaml, the pilot's two inputs (its plan.json names them).
 # COST (the pilot's measured pieces, docs/phase6_diagnostics.md 2026-12-07, single-threaded): each
-#   replicate's match 735 s, features 81 s, and Test A on the sum engine about 10 s (the design
-#   note's 9.8 s; the evidence job 1710654 measures it): 400 x 826 s, about 92 core-h of work. On 72
-#   cores, ceil(400 / 72) = 6 waves of about 826 s, about 1.4 h, so about 99 core-h charged.
+#   replicate's match once, 735 s (about 82 core-h over 400), and each magnitude's features 81 s and
+#   Test A on the sum engine about 10 s (the design note's 9.8 s; the evidence job 1710654 measures
+#   it), about 10 core-h a magnitude: 400 x (735 + 3 x 91) s = 400 x 1,008 s, about 112 core-h of
+#   work. On 72 cores, one replicate a worker at a time, ceil(400 / 72) = 6 waves of about 1,008 s,
+#   about 1.7 h, so about 121 core-h charged.
 # MEMORY: the pilot's sizing match and features used at most 0.31 GB a process, and its largest
-#   piece, production's Test A, 0.63 GB; the sum engine holds sums, not Grams. At 0.63 GB a worker,
-#   72 workers about 45 GB; 68 GB asked (+50%). (batch_cpu grants about 6.9 GB a core whatever is
+#   piece, production's Test A, 0.63 GB; the sum engine holds sums, not Grams, and a worker reads
+#   its three magnitudes one after another, so its peak is one read's. At 0.63 GB a worker, 72
+#   workers about 45 GB; 68 GB asked (+50%). (batch_cpu grants about 6.9 GB a core whatever is
 #   asked; the figure is the job's own.)
-# WALLTIME: about 1.4 h measured-equivalent; 4.5 h asked (about 3x). Not a flat 24 h: a Vanda job
+# WALLTIME: about 1.7 h measured-equivalent; 5 h asked (about 3x). Not a flat 24 h: a Vanda job
 #   killed at its walltime can leave its last debit held (2026-11-30). A resubmitted job skips what
 #   is recorded.
 # CORES: 72, one node, single-threaded workers. On 2026-11-29 batch_cpu requests under 24 cores
@@ -53,13 +63,14 @@
 #   REG=$(python3 -c "import json; print(json.load(open('$PILOT'))['registry'])")
 #   EGG=$(python3 -c "import json; print(json.load(open('$PILOT'))['egghosts']['egghosts_snapshot'])")
 #   qsub -v REPO=$R,OUTDIR=$OUT,REGISTRY=$REG,SNAPSHOT=$EGG,CAL_VENV=$HOME/gcpsig-gates/.venv "$J"
-#   Read: $OUT/sizing_probe.json (reach, cost) and the job's /usr/bin/time -v lines in $OUT/logs.
+#   Read: $OUT/sizing_probe.json (reach, diagnostic_beyond_bracket, span_positions, cost) and the
+#   job's /usr/bin/time -v lines in $OUT/logs.
 #   Record them in docs/phase6_diagnostics.md, dated, with the seed.
 # ===========================================================================
 #PBS -P CFP05-SF-180
 #PBS -q auto
 #PBS -l select=1:ncpus=72:mem=68gb
-#PBS -l walltime=04:30:00
+#PBS -l walltime=05:00:00
 #PBS -j oe
 #PBS -N s1eProbe
 set -euo pipefail
@@ -68,7 +79,7 @@ set -euo pipefail
 : "${REGISTRY:?REGISTRY not set (the pinned registry snapshot)}"
 : "${SNAPSHOT:?SNAPSHOT not set (the egg-host snapshot the pilot read)}"
 CAL_VENV="${CAL_VENV:-$REPO/.venv}"
-PRECOMMIT_SHA="2f526177"
+PRECOMMIT_SHA="4944dcd7"
 DRIVER=scripts/study1_e_calibration.py
 # Every script the driver imports, guarded with it: §9.4's thinning and its lock-in seed.
 IMPORTED=(scripts/study1_battery_calibration.py scripts/study1_battery_lockin.py scripts/study1_period_battery_calibration.py scripts/study1_period_rule.py scripts/study1_tree_power.py)
@@ -116,7 +127,8 @@ if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__f
   echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
 fi
 
-# The sizing exits 4 while a read is owed; the probe's one read leaves none, so a 4 after it, or
+# The sizing exits 4 while a read is owed; one round reads every replicate at all three
+# magnitudes, so a later round only retries what a failed one left, and a 4 after three rounds, or
 # any other nonzero exit, stops the job.
 rounds() {
   local rc
