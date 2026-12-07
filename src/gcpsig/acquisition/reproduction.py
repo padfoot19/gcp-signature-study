@@ -1106,57 +1106,70 @@ def reproduce_published_result(
     return Phase1Reproduction(published_record=record, pipeline=pipeline)
 
 
+def _number(value: float) -> float | None:
+    """Return a composite or a Z as a report holds it: ``None`` where it could not be computed."""
+    return value if math.isfinite(value) else None
+
+
+def published_record_report(record: PublishedRecordCheck) -> dict[str, object]:
+    """Return §11's check 1 as plain data: the ``published_record`` block of the report.
+
+    :func:`reproduction_report` carries it unchanged, and so does the record of check 1's own
+    step, run before registration (:func:`gcpsig.acquisition.phase1_run.check_published`). Every
+    value is a ``str``, ``int``, ``float``, ``bool``, ``None``, list or dict; a composite that
+    could not be computed is ``None``.
+    """
+    return {
+        "passed": record.passed,
+        "snapshot_sha256": record.snapshot_sha256,
+        "expected_count": record.expected_count,
+        # The count compared with expected_count, and the two kinds of value it is made of.
+        "count": record.count,
+        "count_registry_events": len(record.event_ids),
+        "count_without_registry_row": len(record.published_without_registry_row),
+        "count_matches": record.count_matches,
+        "total": record.total,
+        "band": record.band,
+        "composites": {c.value: _number(v) for c, v in record.composites.items()},
+        "returns_total": {c.value: v for c, v in record.returns_total.items()},
+        "composition": None if record.composition is None else record.composition.value,
+        "event_ids": list(record.event_ids),
+        "accepted_without_published_z": list(record.accepted_without_published_z),
+        "published_not_accepted": list(record.published_not_accepted),
+        "published_without_registry_row": list(record.published_without_registry_row),
+        "correspondence": {
+            "snapshot_sha256": record.correspondence.snapshot_sha256,
+            "renumbered": {
+                str(table): registry_number
+                for table, registry_number in sorted(record.correspondence.renumbered.items())
+            },
+            "published_without_registry_row": sorted(
+                record.correspondence.published_without_registry_row
+            ),
+            "accepted_without_published_value": sorted(
+                record.correspondence.accepted_without_published_value
+            ),
+        },
+        "approximate_numbers": list(record.approximate_numbers),
+        "unreadable_published_rows": [list(row) for row in record.unreadable_published_rows],
+        "registry_parse_errors": [list(row) for row in record.registry_parse_errors],
+    }
+
+
 def reproduction_report(reproduction: Phase1Reproduction) -> dict[str, object]:
     """Return the two checks as plain data, for the lock record and the write-up.
 
     §11 has the events left out, each with its reason, and every computed event's difference from
     its published value reported whatever the result; this is that report, and it is the same for
     a pass and a fail. Every value is a ``str``, ``int``, ``float``, ``bool``, ``None``, list or
-    dict, so ``json.dumps`` takes it. A composite that could not be computed is ``None``.
+    dict, so ``json.dumps`` takes it. A composite that could not be computed is ``None``. Check 1's
+    block is :func:`published_record_report`.
     """
-
-    def number(value: float) -> float | None:
-        return value if math.isfinite(value) else None
-
-    record = reproduction.published_record
+    number = _number
     pipeline = reproduction.pipeline
     report: dict[str, object] = {
         "reproduced": reproduction.reproduced,
-        "published_record": {
-            "passed": record.passed,
-            "snapshot_sha256": record.snapshot_sha256,
-            "expected_count": record.expected_count,
-            # The count compared with expected_count, and the two kinds of value it is made of.
-            "count": record.count,
-            "count_registry_events": len(record.event_ids),
-            "count_without_registry_row": len(record.published_without_registry_row),
-            "count_matches": record.count_matches,
-            "total": record.total,
-            "band": record.band,
-            "composites": {c.value: number(v) for c, v in record.composites.items()},
-            "returns_total": {c.value: v for c, v in record.returns_total.items()},
-            "composition": None if record.composition is None else record.composition.value,
-            "event_ids": list(record.event_ids),
-            "accepted_without_published_z": list(record.accepted_without_published_z),
-            "published_not_accepted": list(record.published_not_accepted),
-            "published_without_registry_row": list(record.published_without_registry_row),
-            "correspondence": {
-                "snapshot_sha256": record.correspondence.snapshot_sha256,
-                "renumbered": {
-                    str(table): registry_number
-                    for table, registry_number in sorted(record.correspondence.renumbered.items())
-                },
-                "published_without_registry_row": sorted(
-                    record.correspondence.published_without_registry_row
-                ),
-                "accepted_without_published_value": sorted(
-                    record.correspondence.accepted_without_published_value
-                ),
-            },
-            "approximate_numbers": list(record.approximate_numbers),
-            "unreadable_published_rows": [list(row) for row in record.unreadable_published_rows],
-            "registry_parse_errors": [list(row) for row in record.registry_parse_errors],
-        },
+        "published_record": published_record_report(reproduction.published_record),
         "pipeline": None,
     }
     if pipeline is not None:

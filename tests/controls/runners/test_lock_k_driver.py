@@ -267,6 +267,11 @@ class TestTheWholeStep:
         registered, record = out / "registered.yaml", out / "calibration_lock_record.yaml"
         assert load_registered(registered) == compose_registered(verdict_dir, registration=tied)
         assert load_lock_record(record).registration_commit == tied
+        # §11, check 1: the results page's snapshot "is fixed by its sha256 in the lock record";
+        # the digest docs/phase1_diagnostics.md 2026-11-13 records for the page (review round 11).
+        assert load_lock_record(record).published_snapshot_sha256 == (
+            "e13d7abe3365296fc58679c2b7cf8635618e35f25e4632b91883fee2bd1cb064"
+        )
         for path in (registered, record):
             assert hashlib.sha256(path.read_bytes()).hexdigest() in printed
         commits = [line for line in printed.splitlines() if "git commit" in line]

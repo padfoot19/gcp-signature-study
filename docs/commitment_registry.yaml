@@ -9183,7 +9183,7 @@ commitments:
       the recipe's chi-square composite; the two pages are read through a correspondence fixed
       with the snapshot that names each way they are known to differ, and any other difference,
       or a named one that is absent, fails; the check reads no RNG data, is run before
-      registration, and reads a snapshot pinned by its sha256. (2) On the events of check 1 whose recipe the pipeline implements at
+      registration, and reads a snapshot fixed by its sha256 in the lock record. (2) On the events of check 1 whose recipe the pipeline implements at
       registration and for every day of whose window the archive holds data, the pipeline's
       composite lies within 0.05 of the composite of GCP's published values for the same events,
       by the composition check 1 identifies; the events left out, each with its reason, and every
@@ -9200,12 +9200,37 @@ commitments:
       - gcpsig.acquisition.reproduction.load_published_correspondence
       - gcpsig.acquisition.reproduction.published_by_registry_number
       - gcpsig.acquisition.reproduction.DEFAULT_CORRESPONDENCE_PATH
+      - gcpsig.acquisition.reproduction.published_record_report
+      - gcpsig.acquisition.phase1_run.check_published
+      - gcpsig.acquisition.phase1_run.read_check_published
+      - gcpsig.acquisition.phase1_run.read_pinned_snapshots
+      - gcpsig.acquisition.phase1_run.published_snapshot_pin
+      - gcpsig.controls.runners.lock_record.build_lock_record
     exercised_by:
       - tests/acquisition/test_reproduction.py
       - tests/acquisition/test_phase1_run_driver.py
+      - tests/controls/runners/test_lock_record.py
     wired_into:
       - src/gcpsig/acquisition/phase1_run.py
+      - scripts/study1_phase1_run.py
+      - scripts/study1_lock_k.py
     note: >
+      CHECK 1 BEFORE REGISTRATION, BUILT 2026-12-08 (review round 11, B3 = F-K1, the owner's
+      approval of 2026-12-07). §11 says check 1 "is run before this document is registered" and
+      its only production caller was reproduce, which refuses before K; its one run was by hand on
+      2026-11-13, before the Include-column change e6693ac4. scripts/study1_phase1_run.py
+      check-published (phase1_run.check_published) runs check 1 alone on the two pinned snapshots
+      (read_pinned_snapshots, shared with reproduce: the registry against REGISTRY_SNAPSHOT_SHA256,
+      the results page against the correspondence's snapshot_sha256) and no archive file, so no
+      contact order holds it and it runs in a draft. Its record (phase1_check_published.json) is
+      written once whether the check passes or fails, says whether the header named R when it ran
+      (before_registration), and is read back by read_check_published, which re-derives each
+      check's passed from its figures. Its checks are a tuple (PUBLISHED_CHECKS), so the
+      renumbering check of round 11's B4, still in amendment drafting, is one more entry; B4 is
+      not built. NOT YET RUN on the pages: running it is the step the protocol names before R. (c)
+      below is closed: K's lock record (schema version 3) carries published_snapshot_sha256, the
+      correspondence's pin (phase1_run.published_snapshot_pin), beside registry_snapshot_sha256,
+      and check_lock_record reports a record naming another page, which the lock-in gate refuses.
       WIRED 2026-11-29, NOT RUN, AND HELD: gcpsig.acquisition.phase1_run.reproduce composes both
       checks (reproduce_published_result) on the pinned snapshots, loading the results page with
       the committed correspondence's snapshot_sha256 as its pin and the registry against
@@ -9217,7 +9242,8 @@ commitments:
       once the main-set clone is built (phase1_run.SECTION_11_TIMING_SETTLED, True since that
       day; see s1-phase1-integrity-gate; corrected 2026-12-07, review round 11, K6). (b) below
       is closed for the trigger: the driver calls both checks.
-      (c) stands: the snapshots' sha256 are code pins, not a lock record. The record follows.
+      (c) stood until 2026-12-08: the snapshots' sha256 were code pins, not a lock record (closed
+      above). The record follows.
 
 
       CHECK 1 RUN 2026-11-13 at the owner's go-ahead (docs/phase1_diagnostics.md 2026-11-13;
@@ -10336,6 +10362,11 @@ commitments:
       - scripts/study1_lock_k.py
       - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-12-08 (review round 11, B3): the record also fixes GCP's results page,
+      published_snapshot_sha256, the committed correspondence's pin, for §11's check 1 ("the
+      snapshot of the table it reads is fixed by its sha256 in the lock record"); schema version 3,
+      no version-2 record having been written. check_lock_record reports a record naming another
+      page (see s1-phase1-reproduction-tolerance).
       2026-12-06 (the owner's decision, unused-code census, option (i)):
       lock_record.DEFAULT_LOCK_RECORD_PATH is removed: scripts/study1_lock_k.py places the record
       at post_lock_freeze.CALIBRATION_RECORD_REL directly, the path the freeze check reads, and

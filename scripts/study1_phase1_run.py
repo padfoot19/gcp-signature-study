@@ -10,6 +10,8 @@ record names.
 
 The order (the Lock-in clause), refused by machine before a step reads a byte:
 
+- §11's check 1 (``check-published``) reads GCP's two published pages and no archive file, and
+  "is run before this document is registered": no order holds it, and it runs in a draft;
 - the tuning set's files after the registration commit R (``fetch --span tuning``,
   ``clean --span tuning``);
 - the main set's files after the calibration commit K (``fetch --span main``, with the OSF update
@@ -26,6 +28,11 @@ A refusal by the order, or by the hold, exits 3; any other refusal exits 1.
 
 Steps
 -----
+- ``check-published``: §11's check 1 on the pinned registry and results-page snapshots, each
+  refused unless it is the pinned one, before registration (review round 11, B3): GCP's published
+  per-event values number 500 and compose to 7.310 within 0.002. Its record is written once under
+  ``--out``, whether the check passes or fails, says whether the step ran before registration, and
+  is read back; a record that does not read exits 1.
 - ``fetch``: every day of the span not yet fetched, one request a day, each outcome appended to
   the raw directory's manifest (a fetched day with its sha256); resumable. Prints the span's
   completeness: which days are missing, and why. Runs on a login node (Atlas's compute nodes have
@@ -54,6 +61,8 @@ Steps
 
 Usage::
 
+    python scripts/study1_phase1_run.py check-published --registry REG.html \
+        --published RESULTS.html --out CHECK1_OUT
     python scripts/study1_phase1_run.py fetch --raw RAW --span tuning
     python scripts/study1_phase1_run.py clean --raw RAW --out TUNING_ARCHIVE --span tuning
     python scripts/study1_phase1_run.py fetch --raw RAW --span main --k-osf-update OSF_REF
@@ -82,6 +91,7 @@ from typing import Any
 
 from gcpsig.acquisition.download import DEFAULT_RATE_LIMIT_BPS
 from gcpsig.acquisition.phase1_run import (
+    CHECK_PUBLISHED_FILE,
     CLEAN_ARMS,
     CLEAN_SPANS,
     DAY_OF_YEAR_FILE,
@@ -89,9 +99,11 @@ from gcpsig.acquisition.phase1_run import (
     VERDICT_FILE,
     ContactOrderError,
     LockState,
+    check_published,
     clean_span,
     day_of_year_diagnostic,
     fetch_span,
+    read_check_published,
     read_lock_state,
     read_phase1_verdict,
     reproduce,
@@ -126,6 +138,31 @@ def _print_completeness(report: dict[str, Any]) -> None:
     print(json.dumps({k: v for k, v in report.items() if k != "missing"}, indent=1))
     for row in report["missing"]:
         print(f"  missing {row['day']}: {row['status']} -- {row['why']}")
+
+
+def cmd_check_published(args: argparse.Namespace) -> int:
+    """Run §11's check 1 on the two pinned snapshots, before registration; write its record once."""
+    commit, state = _start()
+    out = Path(args.out)
+    check_published(
+        Path(args.registry),
+        Path(args.published),
+        out,
+        state=state,
+        git_head=commit,
+        notes=args.notes,
+        before_record=lambda: _end_check(commit),
+    )
+    try:
+        reading = read_check_published(read_verdict_envelope(out / CHECK_PUBLISHED_FILE))
+    except ValueError as exc:
+        raise SystemExit(f"the record was written and does not read: {exc}") from None
+    print(
+        f"wrote {out / CHECK_PUBLISHED_FILE}: check 1 passed={reading.passed} on {reading.count} "
+        f"published values, composition {reading.composition}; run before registration: "
+        f"{reading.before_registration}"
+    )
+    return 0
 
 
 def cmd_fetch(args: argparse.Namespace) -> int:
@@ -238,6 +275,12 @@ def cmd_status(args: argparse.Namespace) -> int:
 def _parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("check-published")
+    p.add_argument("--registry", required=True, help="the pinned pred_formal.html snapshot")
+    p.add_argument("--published", required=True, help="the pinned results.html snapshot")
+    p.add_argument("--out", required=True, help="where its record is written, once")
+    p.add_argument("--notes", default="")
+    p.set_defaults(fn=cmd_check_published)
     f = sub.add_parser("fetch")
     f.add_argument("--raw", required=True, help="the raw directory: daily files and the manifest")
     f.add_argument("--span", required=True, choices=FETCH_SPANS)

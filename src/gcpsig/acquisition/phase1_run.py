@@ -51,6 +51,13 @@ protocol does not yet allow:
 
 Steps
 -----
+0. :func:`check_published` — §11's check 1 alone, before registration: "It is run before this
+   document is registered". It reads the two pinned snapshots (:func:`read_pinned_snapshots`) and
+   no archive file, so no contact order holds it, and writes its record once
+   (:data:`CHECK_PUBLISHED_FILE`), read back by :func:`read_check_published`, which re-derives each
+   check's ``passed`` (review round 11, B3 = F-K1; until then check 1's only production caller was
+   :func:`reproduce`, after K). The results page's pin is in K's lock record beside the registry's
+   (:func:`published_snapshot_pin`).
 1. :func:`fetch_span` — every day of the tuning or the main set requested by the date walk
    (:func:`~gcpsig.acquisition.download.download_archive`, one day a call), resumable: a day the
    manifest records as fetched is not asked for again, and every outcome is appended to the
@@ -204,9 +211,13 @@ from gcpsig.acquisition.reproduction import (
     PUBLISHED_TOTAL_Z,
     Composition,
     Phase1Reproduction,
+    PublishedCorrespondence,
+    PublishedResults,
     _within,
+    check_published_record,
     load_published_correspondence,
     load_published_results,
+    published_record_report,
     reproduce_published_result,
     reproduction_report,
 )
@@ -1387,6 +1398,76 @@ def _same_fetch(primary: Mapping[str, Any], arm: Mapping[str, Any]) -> None:
         )
 
 
+@dataclass(frozen=True)
+class PinnedSnapshots:
+    """GCP's two pages as §11's checks read them, each the snapshot its pin names.
+
+    Read by :func:`read_pinned_snapshots`, for check 1 before registration
+    (:func:`check_published`) and for both checks after K (:func:`reproduce`).
+    """
+
+    #: sha256 of the registry snapshot's bytes: :data:`REGISTRY_SNAPSHOT_SHA256`.
+    registry_sha256: str
+    #: The registry, read with the committed window overrides.
+    registry: EventRegistry
+    #: The results page, its ``sha256`` the correspondence's pin.
+    published: PublishedResults
+    #: The committed correspondence (:data:`CORRESPONDENCE_PATH`), which pins the results page.
+    correspondence: PublishedCorrespondence
+
+
+def published_snapshot_pin() -> str:
+    """Return the results page's pin: the committed correspondence's ``snapshot_sha256``.
+
+    §11, check 1: "the snapshot of the table it reads is fixed by its sha256 in the lock record".
+    The pin is the correspondence's, fixed with the snapshot; K's lock record writes this value
+    beside the registry's (:mod:`gcpsig.controls.runners.lock_record`, review round 11, B3).
+
+    Raises
+    ------
+    ValueError
+        If the correspondence pins no snapshot, or cannot be read
+        (:func:`~gcpsig.acquisition.reproduction.load_published_correspondence`).
+    """
+    pin = load_published_correspondence(CORRESPONDENCE_PATH).snapshot_sha256
+    if pin is None:
+        raise ValueError(f"{CORRESPONDENCE_PATH} pins no results-page snapshot")
+    return pin
+
+
+def read_pinned_snapshots(registry_path: Path, published_path: Path) -> PinnedSnapshots:
+    """Read the registry and results-page snapshots, refusing either unless it is the pinned one.
+
+    The registry's pin is :data:`REGISTRY_SNAPSHOT_SHA256` (§4.1); the results page's is the
+    committed correspondence's ``snapshot_sha256`` (§11, check 1). Neither page holds an RNG value.
+
+    Raises
+    ------
+    ValueError
+        If either snapshot's sha256 is not its pin, or the correspondence pins none.
+    FileNotFoundError
+        If a snapshot does not exist.
+    """
+    registry_sha = _sha256(Path(registry_path))
+    if registry_sha != REGISTRY_SNAPSHOT_SHA256:
+        raise ValueError(
+            f"{registry_path}: sha256 {registry_sha} is not the pinned registry snapshot "
+            f"{REGISTRY_SNAPSHOT_SHA256}"
+        )
+    correspondence = load_published_correspondence(CORRESPONDENCE_PATH)
+    if correspondence.snapshot_sha256 is None:
+        raise ValueError(f"{CORRESPONDENCE_PATH} pins no results-page snapshot")
+    published = load_published_results(
+        Path(published_path), expected_sha256=correspondence.snapshot_sha256
+    )
+    return PinnedSnapshots(
+        registry_sha256=registry_sha,
+        registry=load_event_registry(Path(registry_path)),
+        published=published,
+        correspondence=correspondence,
+    )
+
+
 def reproduce(
     archive_dir: Path,
     registry_path: Path,
@@ -1439,24 +1520,15 @@ def reproduce(
     error_list = Path(error_list_archive)
     arm_record = read_clean_record(error_list, span="archive", git_head=git_head, arm="error_list")
     _same_fetch(clean_record, arm_record)
-    registry_sha = _sha256(Path(registry_path))
-    if registry_sha != REGISTRY_SNAPSHOT_SHA256:
-        raise ValueError(
-            f"{registry_path}: sha256 {registry_sha} is not the pinned registry snapshot "
-            f"{REGISTRY_SNAPSHOT_SHA256}"
-        )
-    correspondence = load_published_correspondence(CORRESPONDENCE_PATH)
-    if correspondence.snapshot_sha256 is None:
-        raise ValueError(f"{CORRESPONDENCE_PATH} pins no results-page snapshot")
-    published = load_published_results(
-        Path(published_path), expected_sha256=correspondence.snapshot_sha256
-    )
+    snapshots = read_pinned_snapshots(registry_path, published_path)
+    registry_sha, published = snapshots.registry_sha256, snapshots.published
+    correspondence = snapshots.correspondence
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     verdict = out / VERDICT_FILE
     if verdict.exists():
         raise FileExistsError(f"{verdict} is written already; a verdict is written once")
-    registry: EventRegistry = load_event_registry(Path(registry_path))
+    registry: EventRegistry = snapshots.registry
     reproduction = reproduce_published_result(archive, registry, published, correspondence)
     by_id = {event.id: event for event in registry.events if event.include_status != "rejected"}
     events = [by_id[i] for i in reproduction.published_record.event_ids]
@@ -1741,6 +1813,217 @@ def read_phase1_verdict(envelope: Mapping[str, Any]) -> Phase1Reading:
         published_sha256=str(result["inputs"]["published_sha256"]),
         first_day=span[0],
         last_day=span[1],
+    )
+
+
+# --------------------------------------------------------------- check 1, before registration
+
+#: The record of check 1's own step, run before registration: its own control id, so no other
+#: record reads as it.
+CHECK_PUBLISHED_CONTROL_ID: Final[str] = "phase1_check_published"
+#: That record, under its output directory.
+CHECK_PUBLISHED_FILE: Final[str] = f"{CHECK_PUBLISHED_CONTROL_ID}.json"
+
+
+@dataclass(frozen=True)
+class PublishedCheck:
+    """One check the pre-registration step runs on GCP's two pinned pages.
+
+    ``run`` returns the check's block, with its ``passed``, as the record carries it; ``failures``
+    lists each way a stored block's ``passed`` disagrees with the figures stored beside it, so the
+    record's reader re-derives it rather than trusting it.
+    """
+
+    #: The key the record gives the block.
+    name: str
+    run: Callable[[PinnedSnapshots], dict[str, Any]]
+    failures: Callable[[Mapping[str, Any]], list[str]]
+
+
+def _published_record_block(snapshots: PinnedSnapshots) -> dict[str, Any]:
+    """§11's check 1 on the two pinned pages, as the reproduction's verdict carries it too."""
+    return published_record_report(
+        check_published_record(snapshots.published, snapshots.registry, snapshots.correspondence)
+    )
+
+
+#: The checks :func:`check_published` runs, in order, each under its own key in the record. §11's
+#: check 1 is the only one. A check the protocol adds on the two pages (round 11's B4, each named
+#: renumbering verified against both snapshots, is in amendment drafting) is one more entry here:
+#: the record's ``passed`` is every check's, and its reader re-derives each.
+PUBLISHED_CHECKS: Final[tuple[PublishedCheck, ...]] = (
+    PublishedCheck("published_record", _published_record_block, _published_record_failures),
+)
+
+
+@dataclass(frozen=True)
+class CheckPublishedResult:
+    """What check 1's pre-registration record carries."""
+
+    #: Every check of :data:`PUBLISHED_CHECKS` passed.
+    passed: bool
+    #: Each check's block, by its name.
+    checks: dict[str, dict[str, Any]]
+    #: The pre-registration's header recorded no R at the step's commit, as committed: the run is
+    #: §11's "run before this document is registered". At R itself the header is still a draft.
+    before_registration: bool
+    #: The two snapshots and the correspondence, by sha256, and the lock state the step ran under.
+    inputs: dict[str, Any]
+
+
+def check_published(
+    registry_path: Path,
+    published_path: Path,
+    out_dir: Path,
+    *,
+    state: LockState,
+    git_head: str,
+    notes: str = "",
+    before_record: Callable[[], None] = _no_check,
+) -> CheckPublishedResult:
+    """Run §11's check 1 on the two pinned snapshots and write its record once.
+
+    §11, check 1: "This check reads GCP's published results and no RNG data. It is run before this
+    document is registered, and the snapshot of the table it reads is fixed by its sha256 in the
+    lock record. If it fails, the event list or the composition is not GCP's, and the difference
+    is resolved by amendment before registration." Its only production caller had been
+    :func:`reproduce`, which runs after K, so nothing ran it before registration; its one run was
+    by hand, on 2026-11-13 (review round 11, B3 = F-K1). This step reads the registry and the
+    results page, each refused unless it is the pinned snapshot (:func:`read_pinned_snapshots`),
+    and no archive file, so the Lock-in clause's order does not hold it: it runs in a draft. The
+    record says whether it ran before registration, and is written whether the check passes or
+    fails, for the failure is diagnosed from it.
+
+    Raises
+    ------
+    ValueError
+        If a snapshot is not the pinned one, or the correspondence pins none.
+    FileNotFoundError
+        If a snapshot does not exist.
+    FileExistsError
+        If the record is written already.
+    """
+    snapshots = read_pinned_snapshots(registry_path, published_path)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / CHECK_PUBLISHED_FILE
+    if target.exists():
+        raise FileExistsError(f"{target} is written already; the record is written once")
+    checks = {check.name: check.run(snapshots) for check in PUBLISHED_CHECKS}
+    result = CheckPublishedResult(
+        passed=all(block["passed"] is True for block in checks.values()),
+        checks=checks,
+        before_registration=state.registration_commit is None and not state.registration_unreadable,
+        inputs={
+            "registry_sha256": snapshots.registry_sha256,
+            "published_sha256": snapshots.published.sha256,
+            "correspondence_sha256": _sha256(CORRESPONDENCE_PATH),
+            "lock_state": state.as_record(),
+        },
+    )
+    before_record()
+    write_verdict(
+        result, target, control_id=CHECK_PUBLISHED_CONTROL_ID, notes=notes, git_commit=git_head
+    )
+    return result
+
+
+def _before_registration(lock_state: object) -> bool | None:
+    """Whether a recorded lock state is a draft's: no R, and none unreadable; ``None`` if malformed."""
+    if not isinstance(lock_state, dict):
+        return None
+    r, unreadable = lock_state.get("registration_commit"), lock_state.get("registration_unreadable")
+    if not isinstance(unreadable, bool) or not (r is None or isinstance(r, str)):
+        return None
+    return r is None and not unreadable
+
+
+@dataclass(frozen=True)
+class CheckPublishedReading:
+    """Check 1's pre-registration record as its reader reads it."""
+
+    #: Every check passed, re-derived from each check's figures.
+    passed: bool
+    before_registration: bool
+    #: The commit the step ran at.
+    git_commit: str
+    registry_sha256: str
+    published_sha256: str
+    #: Check 1's figures: the values it composed, and the composition that returns the total.
+    count: int
+    composition: str | None
+
+
+def check_published_failures(envelope: Mapping[str, Any]) -> list[str]:
+    """Return every way ``envelope`` is not a record :func:`check_published` wrote; empty if it is.
+
+    Its control id is :data:`CHECK_PUBLISHED_CONTROL_ID` and its commit a full hash; its inputs are
+    the pinned snapshots; it holds a block for each check of :data:`PUBLISHED_CHECKS` and no other,
+    each ``passed`` the one its figures give, the record's ``passed`` every check's; and its
+    ``before_registration`` is what its lock state gives. A malformed block is a failure listed
+    here, never an exception.
+    """
+    failures: list[str] = []
+    if envelope.get("control_id") != CHECK_PUBLISHED_CONTROL_ID:
+        failures.append(
+            f"its control id is {envelope.get('control_id')!r}, not {CHECK_PUBLISHED_CONTROL_ID!r}"
+        )
+    if not _COMMIT_HEX.fullmatch(str(envelope.get("git_commit"))):
+        failures.append(f"its commit {envelope.get('git_commit')!r} is not a full hash")
+    result = envelope.get("result")
+    if not isinstance(result, dict):
+        return [*failures, "it has no result"]
+    inputs = result.get("inputs")
+    if not isinstance(inputs, dict):
+        return [*failures, "it records no inputs"]
+    if inputs.get("registry_sha256") != REGISTRY_SNAPSHOT_SHA256:
+        failures.append("its registry is not the pinned snapshot")
+    pin = load_published_correspondence(CORRESPONDENCE_PATH).snapshot_sha256
+    if pin is None or inputs.get("published_sha256") != pin:
+        failures.append("its results page is not the snapshot the correspondence is pinned to")
+    before = _before_registration(inputs.get("lock_state"))
+    if before is None or result.get("before_registration") is not before:
+        failures.append(
+            f"it reads before_registration={result.get('before_registration')!r} where its lock "
+            f"state gives {before}"
+        )
+    checks = result.get("checks")
+    names = [check.name for check in PUBLISHED_CHECKS]
+    if not isinstance(checks, dict) or sorted(checks) != sorted(names):
+        return [*failures, f"its checks are not {names}"]
+    for check in PUBLISHED_CHECKS:
+        block = checks[check.name]
+        if not isinstance(block, dict):
+            failures.append(f"its {check.name} block is not an object")
+            continue
+        failures.extend(check.failures(block))
+    derived = all(isinstance(b, dict) and b.get("passed") is True for b in checks.values())
+    if result.get("passed") is not derived:
+        failures.append(f"it reads passed={result.get('passed')!r} where its checks give {derived}")
+    return failures
+
+
+def read_check_published(envelope: Mapping[str, Any]) -> CheckPublishedReading:
+    """Read check 1's pre-registration record, refusing one :func:`check_published_failures` faults.
+
+    Raises
+    ------
+    ValueError
+        Listing every failure.
+    """
+    failures = check_published_failures(envelope)
+    if failures:
+        raise ValueError("not check 1's record: " + "; ".join(failures))
+    result = envelope["result"]
+    record = result["checks"]["published_record"]
+    return CheckPublishedReading(
+        passed=bool(result["passed"]),
+        before_registration=bool(result["before_registration"]),
+        git_commit=str(envelope["git_commit"]),
+        registry_sha256=str(result["inputs"]["registry_sha256"]),
+        published_sha256=str(result["inputs"]["published_sha256"]),
+        count=int(record["count"]),
+        composition=record.get("composition"),
     )
 
 
