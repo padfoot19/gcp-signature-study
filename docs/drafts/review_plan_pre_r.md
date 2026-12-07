@@ -367,7 +367,7 @@ The three rounds above recorded 6, 6 and 11 such decisions, and a round cannot c
 
 ## 9. The round plan
 
-**Run in parallel, batched (owner, 2026-12-07).** The owner moved review to parallel rounds (`docs/review_process.md`, "Parallel rounds"): wave 1's six lenses run together on a frozen commit, wave 2 reads the fixes, up to three disjoint rounds are open at once, and at most 8 agents run in all. The fourteen rounds below are grouped into batches so that code still being built is reviewed last:
+**Run in parallel, batched (owner, 2026-12-07).** The owner moved review to parallel rounds (`docs/review_process.md`, "Parallel rounds"): wave 1's six lenses run together on a frozen commit, wave 2 reads the fixes, up to three disjoint rounds are open at once, and at most 12 agents run in all (8 when the plan was approved; the owner raised it to 12 the same day). The fourteen rounds below are grouped into batches so that code still being built is reviewed last:
 
 | batch | rounds open together |
 |---|---|

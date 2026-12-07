@@ -34,10 +34,12 @@ time, and several lenses on one surface at a time. Agent 39's sizing of the pre-
 about 42 review-days. Each reason serial order was adopted for is kept below with what now
 does its job (§"What replaces each reason"). The rules:
 
-- **At most 8 agents at once, of every kind together**: finders, verifiers, fixers, fix-review,
+- **At most 12 agents at once, of every kind together**: finders, verifiers, fixers, fix-review,
   vacuity, linear, and build agents. **At most 3 rounds open**, on disjoint file lists, each with
-  its own named S0. Launches go a few minutes apart. *(Owner, 2026-12-07. Fan-outs of ten and
-  eleven agents lost every finder in the `scripts/` round and five of eleven on 2026-09-02.)*
+  its own named S0. Launches go a few minutes apart. *(Owner, 2026-12-07: 8 when the plan was
+  approved, raised to 12 the same afternoon. Fan-outs of ten and eleven agents lost every finder
+  in the `scripts/` round and five of eleven on 2026-09-02, which is why findings are written to
+  file as they are verified and a cut-off agent is resumed, not relaunched.)*
 - **A lens writes each finding to its file the moment it is verified**, at
   `.review-wip/<round>/review_<lens>.md`, not at the end. An agent cut off by a session limit is
   resumed by SendMessage from that file, never relaunched blind. A round stops between waves with
@@ -134,7 +136,7 @@ retracted three agent claims two agents agreeing would have waved through.
 |---|---|---|
 | every later lens reads the earlier lenses' fixes | `l2/` chunk 2: 14 of 52 findings were in code the same round had just written, and the last two lenses found 8 | wave 2 runs after every fix has landed. Fix-review reads only the round's fix diff and what depends on it; test-vacuity, then linear, read the fixed tree |
 | the 8-finding cap buys new findings | 2026-09-01: 4 of 11 were cross-lens duplicates | lane remits in every wave-1 brief; duplicates merged at adjudication and counted. Cross-lens convergence comes back as corroboration in the Sources column |
-| no fan-out cliff | all ten finders lost in `scripts/`, five of eleven on 2026-09-02 | at most 8 agents at once, launches spaced out, findings written to file as found, resume by SendMessage |
+| no fan-out cliff | all ten finders lost in `scripts/`, five of eleven on 2026-09-02 | at most 12 agents at once, launches spaced out, findings written to file as found, resume by SendMessage |
 | one angle per commit | a readable `git log`, a revertible fix | still one commit per lens |
 
 The orchestrator's re-run, which serial order made affordable for every finding, now covers every
