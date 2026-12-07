@@ -53,6 +53,7 @@ from gcpsig.acquisition.phase1_run import (
     ContactOrderError,
     Phase1HoldError,
     completeness_report,
+    configs_failures,
     contact_failures,
     phase1_hold_failures,
     phase1_verdict_failures,
@@ -249,6 +250,37 @@ class TestTheLockState:
         assert state.calibration_commit == k and state.k_descends_from_r
         assert contact_failures(state, Contact.MAIN) == []
 
+    def test_configs_moved_since_k_is_read_and_closes_both(self, repo: _Repo) -> None:
+        """Review round 11, C1: the paths under ``configs/`` that differ from K's, the era freeze
+        aside (amendment 2026-12-05, second entry), are read from the commits; an edit before K
+        is K's own and is not."""
+        (repo.root / "configs").mkdir()
+        (repo.root / "configs" / "rotten_eggs.json").write_text("[]\n")
+        r = repo.commit("R")
+        _record_r(repo, r)
+        (repo.root / "configs" / "rotten_eggs.json").write_text('["before K"]\n')
+        repo.commit("before K")
+        assert repo.state().configs_moved_since_k == ()
+        (repo.root / "configs" / "registered.yaml").write_text("schema_version: 1\n")
+        repo.commit("K")
+        assert repo.state().configs_moved_since_k == ()
+        (repo.root / "configs" / "era_freeze.json").write_text("{}\n")
+        repo.commit("F")
+        state = repo.state()
+        assert state.configs_moved_since_k == ()
+        assert contact_failures(state, Contact.MAIN) == []
+        (repo.root / "configs" / "rotten_eggs.json").write_text('["after K"]\n')
+        (repo.root / "configs" / "added.json").write_text("{}\n")
+        repo.commit("after K")
+        state = repo.state()
+        assert state.configs_moved_since_k == ("configs/added.json", "configs/rotten_eggs.json")
+        assert state.as_record()["configs_moved_since_k"] == [
+            "configs/added.json",
+            "configs/rotten_eggs.json",
+        ]
+        assert contact_failures(state, Contact.TUNING)
+        assert contact_failures(state, Contact.MAIN)
+
     def test_code_moved_since_r_closes_both(self, repo: _Repo) -> None:
         r = repo.commit("R")
         _record_r(repo, r)
@@ -336,6 +368,15 @@ class TestTheContactRules:
         state = replace(AFTER_K, **change)
         assert contact_failures(state, Contact.TUNING) == []
         assert contact_failures(state, Contact.MAIN)
+
+    def test_configs_moved_since_k_closes_both(self) -> None:
+        """Review round 11, C1: once K is in the step's history every step that reads ``configs/``
+        holds it to K's, the tuning set's as the main set's."""
+        state = replace(AFTER_K, configs_moved_since_k=("configs/rotten_eggs.json",))
+        assert contact_failures(state, Contact.TUNING)
+        assert contact_failures(state, Contact.MAIN)
+        assert len(configs_failures(state)) == 1
+        assert configs_failures(AFTER_K) == []
 
     def test_a_refusal_is_its_own_type(self) -> None:
         """Typed, so the driver tells an order refusal (exit 3) from a bad input (exit 1)."""

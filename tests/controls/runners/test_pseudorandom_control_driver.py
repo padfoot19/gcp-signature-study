@@ -84,6 +84,7 @@ def _state(*, registered: bool) -> LockState:
         code_at_r=registered,
         calibration_commit=None,
         k_descends_from_r=False,
+        configs_moved_since_k=(),
     )
 
 

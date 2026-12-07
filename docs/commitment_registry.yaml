@@ -2256,13 +2256,30 @@ commitments:
       - gcpsig.acquisition.phase1_run.clean_span
       - gcpsig.acquisition.phase1_run.read_lock_state
       - gcpsig.acquisition.phase1_run.require_contact
+      - gcpsig.acquisition.phase1_run.configs_failures
       - gcpsig.acquisition.phase1_run.ContactOrderError
     exercised_by:
       - tests/acquisition/test_phase1_run.py
       - tests/acquisition/test_phase1_run_driver.py
+      - tests/audit/test_configs_held_to_k.py
     wired_into:
       - scripts/study1_phase1_run.py
     note: >
+      CONFIGS/ HELD TO K 2026-12-08 (review round 11, C1, the owner's approval of 2026-12-07): the
+      guards held src/ and the driver to R and nothing held configs/, so edits committed after K to
+      rotten_eggs.json and the correspondence passed. read_lock_state now reads the paths under
+      configs/ that differ between K and the step's commit (LockState.configs_moved_since_k), the
+      era freeze (configs/era_freeze.json, added at F after K) aside, and contact_failures refuses
+      either set on any (configs_failures), as check-published does, which reads the
+      correspondence; the start check already held the working tree's configs/ clean. The eight
+      jobs that run after K (phase1, era check, phase3, phase4 run and arms, phase5, battery,
+      supplementaries) refuse, before the interpreter runs, when K is in HEAD's history and
+      configs/ is not K's, committed or in the working tree, the freeze aside. Before K nothing is
+      held. Tested through the driver on a scratch repository (an edit after K refused, the same
+      edit before K not; the freeze admitted) and through each real job in one
+      (tests/audit/test_configs_held_to_k.py). A CONSEQUENCE FOR THE OWNER: check_freeze admits a
+      registered.yaml changed after K when a post-lock amendment names it; every post-K step now
+      refuses it.
       BUILT 2026-11-29, and not run: Phase 1 has its driver (gcpsig.acquisition.phase1_run,
       scripts/study1_phase1_run.py; the clean and reproduce steps' job is
       scripts/hpc/phase1/study1_phase1_run.pbs, which refuses until PRECOMMIT_SHA is set at R; the

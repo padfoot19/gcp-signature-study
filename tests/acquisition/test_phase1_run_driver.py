@@ -472,6 +472,115 @@ class TestTheOrderAsTheRepositoryRecordsIt:
         assert result["inputs"]["lock_state"]["registration_commit"] == r
 
 
+#: Each change to ``configs/`` committed after K, and whether a step at that commit may still read
+#: the archive. Oracle: the owner's approval of round 11's C1 (2026-12-07), "the step guard also
+#: holds configs/ to K", and §7.8-D2's freeze, the one ``configs/`` path added after K, at F
+#: (amendment 2026-12-05, second entry). A change outside ``configs/`` and ``src/`` (a document)
+#: is the mirror: the guard reads ``configs/`` and nothing beside it.
+CONFIGS_AFTER_K: dict[str, tuple[dict[str, str | None], bool]] = {
+    "an_edit": ({"configs/rotten_eggs.json": '["edited"]\n'}, False),
+    "the_correspondence_edited": ({"configs/published_results_correspondence.json": "{}\n"}, False),
+    "a_new_file": ({"configs/added.json": "{}\n"}, False),
+    "a_deletion": ({"configs/rotten_eggs.json": None}, False),
+    "the_freeze": ({ERA_FREEZE_REL: "{}\n"}, True),
+    "the_freeze_and_an_edit": (
+        {ERA_FREEZE_REL: "{}\n", "configs/rotten_eggs.json": '["edited"]\n'},
+        False,
+    ),
+    "a_document": ({"docs/notes.md": "after K\n"}, True),
+}
+
+
+class TestConfigsHeldToK:
+    """Review round 11, C1: the step guard held ``src/`` and the driver to R and not ``configs/``,
+    so edits after K to GCP's error list and the results page's correspondence passed in a toy
+    repository while an ``src/`` edit was refused. Here with the driver's own ``read_lock_state``
+    on a scratch repository, as :class:`TestTheOrderAsTheRepositoryRecordsIt` reads it: a refusal
+    exits 3 and requests nothing, the mirror fetches the span."""
+
+    @pytest.fixture
+    def repo(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Repo:
+        repo = _Repo(tmp_path / "repo")
+        (repo.root / "configs").mkdir()
+        (repo.root / "configs" / "rotten_eggs.json").write_text("[]\n")
+        (repo.root / "configs" / "published_results_correspondence.json").write_text("[]\n")
+        monkeypatch.setattr(drv, "_REPO", repo.root)
+        monkeypatch.setattr(drv, "__file__", str(repo.driver))
+        return repo
+
+    @staticmethod
+    def _change(repo: _Repo, changes: dict[str, str | None], message: str) -> str:
+        for rel, text in changes.items():
+            path = repo.root / rel
+            if text is None:
+                path.unlink()
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+        return repo.commit(message)
+
+    @staticmethod
+    def _calibrate(repo: _Repo) -> str:
+        (repo.root / "configs" / "registered.yaml").write_text("schema_version: 1\n")
+        return repo.commit("K")
+
+    @pytest.mark.parametrize("cell", list(CONFIGS_AFTER_K), ids=list(CONFIGS_AFTER_K))
+    def test_a_change_after_k(
+        self, repo: _Repo, tmp_path: Path, server: FakeServer, cell: str
+    ) -> None:
+        changes, allowed = CONFIGS_AFTER_K[cell]
+        _record_r(repo, repo.commit("R"))
+        self._calibrate(repo)
+        self._change(repo, changes, "after K")
+        argv = ["fetch", "--raw", str(tmp_path / "raw"), "--span", "main", "--k-osf-update", OSF]
+        status = run(*argv)
+        if allowed:
+            assert status == 0 and server.calls == _days(MAIN)
+        else:
+            assert status == 3 and server.calls == []
+            assert not (tmp_path / "raw").exists()
+
+    def test_the_tuning_set_after_k_is_held_too(
+        self, repo: _Repo, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """Every step that reads ``configs/`` after K, the tuning set's among them."""
+        _record_r(repo, repo.commit("R"))
+        self._calibrate(repo)
+        self._change(repo, CONFIGS_AFTER_K["an_edit"][0], "after K")
+        assert run("fetch", "--raw", str(tmp_path / "raw"), "--span", "tuning") == 3
+        assert server.calls == []
+
+    def test_the_same_edit_before_k_is_not_held(
+        self, repo: _Repo, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """Before K ``configs/`` may still change: the edit after R and before K is K's own, and a
+        step before K and one after it both run."""
+        _record_r(repo, repo.commit("R"))
+        self._change(repo, CONFIGS_AFTER_K["an_edit"][0], "after R, before K")
+        assert run("fetch", "--raw", str(tmp_path / "raw"), "--span", "tuning") == 0
+        assert server.calls == _days(TUNING)
+        self._calibrate(repo)
+        argv = ["fetch", "--raw", str(tmp_path / "raw"), "--span", "main", "--k-osf-update", OSF]
+        assert run(*argv) == 0
+        assert server.calls == _days(TUNING) + _days(MAIN)
+
+    def test_check_1_reads_configs_and_is_held_after_k(
+        self, repo: _Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """check-published reads the correspondence from ``configs/`` and no archive file: before K
+        an edit there leaves it running, after K it exits 3 with no record written."""
+        registry, published = _snapshots(tmp_path, monkeypatch)
+        _record_r(repo, repo.commit("R"))
+        edit = CONFIGS_AFTER_K["the_correspondence_edited"][0]
+        self._change(repo, edit, "after R, before K")
+        assert run(*_check_argv(registry, published, tmp_path / "before_k")) == 0
+        self._calibrate(repo)
+        self._change(repo, {"configs/rotten_eggs.json": '["after K"]\n'}, "after K")
+        _stub(monkeypatch, "read_pinned_snapshots")
+        assert run(*_check_argv(registry, published, tmp_path / "after_k")) == 3
+        assert not (tmp_path / "after_k").exists()
+
+
 class TestTheCleaning:
     def test_before_r_the_cleaning_reads_nothing(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer

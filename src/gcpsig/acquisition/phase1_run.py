@@ -29,6 +29,12 @@ protocol does not yet allow:
   (:func:`gcpsig.audit.post_lock_freeze.calibration_commit`), and must descend from R, as a later
   commit than R. The OSF filing cannot be checked from the repository, so the main-set fetch
   takes the filing's reference as a stated attestation and records it; it does not verify it.
+- **Once K is in the step's history, ``configs/`` is K's** (review round 11, C1), for every step
+  and either set: every path under it is K's at the step's commit, but §7.8-D2's freeze
+  (:data:`gcpsig.audit.post_lock_freeze.ERA_FREEZE_REL`), which the freeze commit F adds after K
+  (amendment 2026-12-05, second entry). ``src/`` and the driver are held to R, ``configs/`` to K,
+  the commit that writes the calibrated values; before K it may still change, and is not held.
+  The step's start check holds the working tree's ``configs/`` clean; this holds its commits.
 - **The main set's first read after K is its pseudorandom clone.** The Lock-in clause: "The first
   read of the main set's files after K builds a pseudorandom clone of the main set and pushes it
   through the Phase-4 scan (§6.8 item 5 (a-iv))." The clone is built by the Phase-4 driver's
@@ -224,6 +230,7 @@ from gcpsig.acquisition.reproduction import (
 from gcpsig.acquisition.rotten_list import PROSE_ARM_SPEC_PATH
 from gcpsig.acquisition.validate import route_recipe
 from gcpsig.audit.post_lock_freeze import (
+    ERA_FREEZE_REL,
     PREREG_REL,
     calibration_commit,
     commit_chain_failures,
@@ -409,6 +416,9 @@ class LockState:
     calibration_commit: str | None
     #: R is an ancestor of K, and K is not R.
     k_descends_from_r: bool
+    #: The paths under ``configs/`` that differ between K and the step's commit, §7.8-D2's freeze
+    #: aside (:data:`~gcpsig.audit.post_lock_freeze.ERA_FREEZE_REL`), sorted; empty before K.
+    configs_moved_since_k: tuple[str, ...]
 
     def as_record(self) -> dict[str, Any]:
         """Return the state as a record carries it."""
@@ -420,6 +430,7 @@ class LockState:
             "code_at_r": self.code_at_r,
             "calibration_commit": self.calibration_commit,
             "k_descends_from_r": self.k_descends_from_r,
+            "configs_moved_since_k": list(self.configs_moved_since_k),
         }
 
 
@@ -459,12 +470,15 @@ def read_lock_state(repo: Path, *, driver: Path) -> LockState:
     the pre-registration, so an uncommitted header naming the step's own commit as R would
     otherwise open the tuning set (review round 11, F-I3). K must descend from R strictly: a K that
     is R itself, ``configs/registered.yaml`` added in the registration commit, is not a calibration
-    after registration (review round 11, O-I4).
+    after registration (review round 11, O-I4). Once K is in the step's history, the paths under
+    ``configs/`` that differ between K and the step's commit are read, the era freeze aside
+    (review round 11, C1; :func:`contact_failures` refuses on any).
 
     Raises
     ------
     RuntimeError
-        If git cannot name the step's commit, or cannot read the pre-registration at it.
+        If git cannot name the step's commit, cannot read the pre-registration at it, or cannot
+        compare ``configs/`` with K's.
     """
     repo = Path(repo).resolve()
     done = _git(["rev-parse", "HEAD"], repo)
@@ -498,16 +512,47 @@ def read_lock_state(repo: Path, *, driver: Path) -> LockState:
         code_at_r=code_at_r,
         calibration_commit=k,
         k_descends_from_r=bool(k and r and k != r and _is_ancestor(r, k, repo)),
+        configs_moved_since_k=() if k is None else _configs_moved(k, head, repo),
     )
+
+
+def _configs_moved(k: str, head: str, repo: Path) -> tuple[str, ...]:
+    """Return the paths under ``configs/`` that differ between ``k`` and ``head``, the freeze aside.
+
+    Renames are two paths, as the era chain reads them.
+    """
+    listed = _git(["diff", "--name-only", "--no-renames", k, head, "--", "configs"], repo)
+    if listed is None or listed.returncode != 0:
+        raise RuntimeError(f"git cannot compare configs/ at K {k[:12]} with {head[:12]}")
+    return tuple(sorted(p for p in listed.stdout.splitlines() if p and p != ERA_FREEZE_REL))
+
+
+def configs_failures(state: LockState) -> list[str]:
+    """Return why ``configs/`` is not K's at the step's commit; empty before K, or where it is.
+
+    Review round 11, C1: the step guard held ``src/`` and the driver to R and nothing held
+    ``configs/``, so an edit committed after K to GCP's error list or to the results page's
+    correspondence was read by every later step. Each path under ``configs/`` must be K's but
+    §7.8-D2's freeze, which the freeze commit F adds after K (amendment 2026-12-05, second
+    entry; :data:`~gcpsig.audit.post_lock_freeze.ERA_FREEZE_REL`).
+    """
+    if not state.configs_moved_since_k:
+        return []
+    k = (state.calibration_commit or "")[:12]
+    return [
+        f"configs/ differs from the calibration commit K {k}'s by "
+        f"{list(state.configs_moved_since_k)}"
+    ]
 
 
 def contact_failures(state: LockState, contact: Contact) -> list[str]:
     """Return each reason the Lock-in clause does not yet allow ``contact``; empty if it does.
 
     The tuning set needs R recorded, readable and in the step's history, with ``src/`` and the
-    driver R's; the main set needs that and K, descending from R.
+    driver R's; the main set needs that and K, descending from R. Either needs ``configs/`` K's
+    once K is in the step's history (:func:`configs_failures`).
     """
-    failures: list[str] = []
+    failures = configs_failures(state)
     if state.registration_unreadable:
         failures.append("the header names a registration commit R that git cannot read")
     elif state.registration_commit is None:
@@ -1890,12 +1935,16 @@ def check_published(
     :func:`reproduce`, which runs after K, so nothing ran it before registration; its one run was
     by hand, on 2026-11-13 (review round 11, B3 = F-K1). This step reads the registry and the
     results page, each refused unless it is the pinned snapshot (:func:`read_pinned_snapshots`),
-    and no archive file, so the Lock-in clause's order does not hold it: it runs in a draft. The
-    record says whether it ran before registration, and is written whether the check passes or
-    fails, for the failure is diagnosed from it.
+    and no archive file, so the Lock-in clause's order does not hold it: it runs in a draft. It
+    reads the correspondence from ``configs/``, which is held to K once K is in the step's history
+    (:func:`configs_failures`, review round 11, C1). The record says whether it ran before
+    registration, and is written whether the check passes or fails, for the failure is diagnosed
+    from it.
 
     Raises
     ------
+    ContactOrderError
+        If K is in the step's history and ``configs/`` is not K's.
     ValueError
         If a snapshot is not the pinned one, or the correspondence pins none.
     FileNotFoundError
@@ -1903,6 +1952,9 @@ def check_published(
     FileExistsError
         If the record is written already.
     """
+    moved = configs_failures(state)
+    if moved:
+        raise ContactOrderError("; ".join(moved))
     snapshots = read_pinned_snapshots(registry_path, published_path)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -2433,6 +2485,7 @@ __all__ = [
     "Phase1RunResult",
     "clean_span",
     "completeness_report",
+    "configs_failures",
     "contact_failures",
     "day_of_year_construction",
     "day_of_year_diagnostic",
