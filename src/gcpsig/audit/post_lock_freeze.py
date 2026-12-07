@@ -70,6 +70,28 @@ def registration_commit(prereg_text: str) -> str | None:
     return match.group("sha") if match else None
 
 
+def committed_registration(repo: Path, commit: str = "HEAD") -> str | None:
+    """Return R as the pre-registration's header records it at ``commit`` in ``repo``.
+
+    The header is read from the file as committed (``git show commit:docs/pre_registration.md``),
+    not from the working tree, which no step's cleanliness check holds: an uncommitted header naming
+    a commit as R would otherwise stand for a registration nobody committed. Review round 11
+    closed this in the Phase-1 lock state (F-I3, ``348ea7ed``) and its wave 2 found the same read
+    in the two lock-in scripts (``scripts/study1_lock_k.py``, ``scripts/study1_outcome.py``); all
+    three read R here. The hash is returned as the header writes it, unresolved; ``None`` while
+    the header is a draft.
+
+    Raises
+    ------
+    RuntimeError
+        If git cannot read the pre-registration at ``commit`` in ``repo``.
+    """
+    shown = _git(["show", f"{commit}:{PREREG_REL}"], Path(repo))
+    if shown is None:
+        raise RuntimeError(f"git cannot read {PREREG_REL} at {commit} in {repo}")
+    return registration_commit(shown)
+
+
 def frozen_regions(prereg_text: str) -> dict[str, str]:
     """Return each frozen region's text, keyed by the name an amendment uses for it.
 

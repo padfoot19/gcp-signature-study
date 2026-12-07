@@ -183,7 +183,8 @@ def _git(repo: Path, *args: str) -> str:
 
 @dataclass
 class Repo:
-    """A scratch repository whose one commit is R, and R's blobs for the modules the runs import."""
+    """A scratch repository: R, R's blobs for the modules the runs import, and on R the commit
+    whose pre-registration header records it, which the composer reads R from."""
 
     path: Path
     registration: str
@@ -207,7 +208,17 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> Repo:
         rel: _git(path, "rev-parse", f"{head}:{rel}")
         for rel in ("src/gcpsig/__init__.py", "src/gcpsig/supervised/outcome.py")
     }
+    (path / "docs").mkdir()
+    (path / "docs" / "pre_registration.md").write_text(_header(head))
+    _git(path, "add", "-A")
+    _git(path, "commit", "-q", "-m", "record R")
     return Repo(path, head, blobs)
+
+
+def _header(r: str | None) -> str:
+    """A pre-registration whose header records ``r`` as R, or none (a draft)."""
+    code = f"the registration commit R `{r}`" if r else "_R to be recorded_"
+    return f"# P\n\n**Companion code:** {code}\n\n---\n"
 
 
 def _phase5_dry(
@@ -392,7 +403,6 @@ class World:
     registered: RegisteredValues
     lock_record: Path
     demotions: Path
-    prereg: Path
     phase1: Path
     phase3: Path
     phase4: Path
@@ -511,7 +521,6 @@ class World:
             "--demotions", str(self.demotions),
             "--out", str(self.out),
             "--repo", str(self.repo.path),
-            "--prereg", str(self.prereg),
             "--registered", str(self.registered_path),
             "--lock-record", str(self.lock_record),
         ]  # fmt: skip
@@ -629,8 +638,6 @@ def world(
         demoted_tests=gate.demoted_tests,
         demoted_test_reasons=gate.demoted_test_reasons,
     )
-    prereg = tmp_path / "pre_registration.md"
-    prereg.write_text(f"# P\n\n**Companion code:** the registration commit R `{r}`\n\n---\n")
     # Phase 1's verdict at R, with the manifest every verdict carries.
     phase1 = recs.write_json(
         tmp_path / "p1" / "phase1_reproduction.json",
@@ -662,7 +669,6 @@ def world(
         registered=registered,
         lock_record=lock_record,
         demotions=demotions,
-        prereg=prereg,
         phase1=phase1,
         phase3=tmp_path / "p3" / "phase3_record.json",
         phase4=setup.out / VERDICT_FILE,
@@ -5087,9 +5093,41 @@ class TestTheLock:
             mso.compose_outcome_report(other)
         assert refused.value.source == "lock_in"
 
-    def test_a_draft_pre_registration_is_refused(self, world: World) -> None:
-        world.prereg.write_text("# P\n\n**Companion code:** _R to be recorded_\n\n---\n")
+    def test_a_draft_pre_registration_is_refused(self, world: World, chain: Chain) -> None:
+        chain.commit({"docs/pre_registration.md": _header(None)}, "a draft header")
         assert script.main(world.argv()) == 2
+        assert not world.out.exists()
+
+    @pytest.mark.parametrize("committed", [False, True], ids=["in_the_working_tree", "committed"])
+    def test_r_is_the_headers_as_committed(
+        self, world: World, chain: Chain, monkeypatch: pytest.MonkeyPatch, committed: bool
+    ) -> None:
+        """Review round 11, wave 2: the composer read R from the working tree's file, the pattern
+        F-I3 closed in the Phase-1 lock state (``348ea7ed``). Through ``main``, R stopped where it
+        is first used (the composer's commit check, stubbed to record it): a header naming R
+        edited into the working tree of a draft is refused (2, the check unreached); committed, it
+        is R. With R committed, an uncommitted header naming another commit (K) changes nothing.
+        Mirrors ``tests/acquisition/test_phase1_run_driver.py``'s test of the same name."""
+        r = world.repo.registration
+        seen: list[str] = []
+
+        def commit_check(_commit: object, *, registration: str, **_kw: object) -> list[str]:
+            seen.append(registration)
+            return ["reached"]
+
+        monkeypatch.setattr(script, "run_commit_failures", commit_check)
+        header = chain.path / "docs" / "pre_registration.md"
+        chain.commit({"docs/pre_registration.md": _header(None)}, "a draft header")
+        header.write_text(_header(r))
+        if committed:
+            chain.commit({}, "record R again")
+        assert script.main(world.argv()) == 2
+        assert seen == ([r] if committed else [])
+        if committed:
+            header.write_text(_header(chain.k))
+            assert script.main(world.argv()) == 2
+            assert seen == [r, r]
+        assert not world.out.exists()
 
     def test_a_composer_at_neither_r_nor_k_is_refused(
         self, world: World, monkeypatch: pytest.MonkeyPatch

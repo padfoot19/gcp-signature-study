@@ -7,8 +7,10 @@ Oracles, by part:
   moved; a K file committed; a branch off R), as ``tests/audit/test_post_lock_freeze.py`` builds
   its own.
 - **The whole step**: this repository's HEAD as R, the lock-in gate's all-pass directory tied to
-  HEAD's blobs (``test_aggregator.py``'s import-tie helpers), and a pre-registration whose header
-  records that R, written under ``tmp_path``. The files K writes go under ``tmp_path`` too: the
+  HEAD's blobs (``test_aggregator.py``'s import-tie helpers), and the committed header read as
+  recording that R (the driver's :func:`~gcpsig.audit.post_lock_freeze.committed_registration`
+  answering HEAD, since this repository's own header is a draft; how the driver reads the header
+  is tested on the scratch repository). The files K writes go under ``tmp_path`` too: the
   repository's ``configs/`` is never written (CLAUDE.md: absent pre-lock). The values are read
   back with the loader and compared with the writer's composition of the same directory.
 - **Never commits**: HEAD and ``git status`` of this repository before and after, and the source:
@@ -30,7 +32,7 @@ from typing import Any
 
 import pytest
 
-from gcpsig.audit.post_lock_freeze import CALIBRATION_RECORD_REL, REGISTERED_REL
+from gcpsig.audit.post_lock_freeze import CALIBRATION_RECORD_REL, PREREG_REL, REGISTERED_REL
 from gcpsig.controls.runners.lock_record import load_lock_record
 from gcpsig.controls.runners.registered_writer import compose_registered
 from gcpsig.registered import PROVISIONAL_MINIMUMS as PROVISIONAL
@@ -67,12 +69,10 @@ def _git(repo: Path, *args: str) -> str:
     ).stdout.strip()
 
 
-def _prereg(directory: Path, sha: str | None) -> Path:
+def _header(sha: str | None) -> str:
     """A pre-registration whose header records ``sha`` as R, or none (a draft)."""
     code = f"the registration commit R `{sha}`" if sha else "_R to be recorded at registration_"
-    path = directory / "pre_registration.md"
-    path.write_text(f"# Pre-Registration\n\n**Companion code:** {code}\n\n---\n\n## 9.\n", "utf-8")
-    return path
+    return f"# Pre-Registration\n\n**Companion code:** {code}\n\n---\n\n## 9.\n"
 
 
 # ---------------------------------------------------------------------------
@@ -148,12 +148,13 @@ class TestRAndTheFreeze:
         assert driver.freeze_failures(repo, later) != []
 
     def test_r_is_read_from_the_header_and_resolved_in_full(
-        self, scratch: tuple[Path, str], tmp_path: Path
+        self, scratch: tuple[Path, str]
     ) -> None:
         repo, r = scratch
-        text = _prereg(tmp_path, r[:12]).read_text(encoding="utf-8")
-        assert driver.resolve_registration(repo, text) == r
-        assert driver.resolve_registration(repo, text, given=r) == r
+        _write(repo, PREREG_REL, _header(r[:12]))
+        _commit(repo, "record R")
+        assert driver.resolve_registration(repo) == r
+        assert driver.resolve_registration(repo, given=r) == r
 
     @pytest.mark.parametrize(
         ("case", "cause"),
@@ -169,11 +170,60 @@ class TestRAndTheFreeze:
         """Each by its own guard: a draft would also fail to resolve, at the same status."""
         repo, r = scratch
         sha = {"draft": None, "disagrees": r, "not-a-commit": "f" * 40}[case]
-        text = _prereg(tmp_path, sha).read_text(encoding="utf-8")
+        _write(repo, PREREG_REL, _header(sha))
+        _commit(repo, "a header")
         given = "e" * 40 if case == "disagrees" else None
         with pytest.raises(driver.KRefused) as refused:
-            driver.resolve_registration(repo, text, given=given)
+            driver.resolve_registration(repo, given=given)
         assert (refused.value.code, refused.value.cause) == (2, cause)
+
+    def test_a_repository_with_no_pre_registration_is_refused(
+        self, scratch: tuple[Path, str]
+    ) -> None:
+        repo, _ = scratch
+        with pytest.raises(driver.KRefused) as refused:
+            driver.resolve_registration(repo)
+        assert refused.value.code == 2
+
+    @pytest.mark.parametrize("committed", [False, True], ids=["in_the_working_tree", "committed"])
+    def test_r_is_the_headers_as_committed(
+        self,
+        scratch: tuple[Path, str],
+        verdict_dir: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        committed: bool,
+    ) -> None:
+        """Review round 11, wave 2: the driver read R from the working tree's file, the pattern
+        F-I3 closed in the Phase-1 lock state (``348ea7ed``). Through ``main``, R stopped where
+        it is first used (the freeze check, stubbed to record it): a header naming R edited into
+        the working tree of a draft is refused (2, the freeze check unreached); committed, it is
+        R. And with R committed, an uncommitted header naming another commit changes nothing.
+        Mirrors ``tests/acquisition/test_phase1_run_driver.py``'s test of the same name."""
+        repo, r = scratch
+        _write(repo, "docs/notes.md", "a later commit\n")
+        later = _commit(repo, "later")
+        _write(repo, PREREG_REL, _header(None))
+        _commit(repo, "the draft")
+        seen: list[str] = []
+
+        def freeze(_repo: Path, registration: str) -> list[str]:
+            seen.append(registration)
+            raise driver.KRefused(2, "reached", [])
+
+        monkeypatch.setattr(driver, "freeze_failures", freeze)
+        out = tmp_path / "configs"
+        out.mkdir()
+        argv = ["--verdicts", str(verdict_dir), "--repo", str(repo), "--out-dir", str(out)]
+        _write(repo, PREREG_REL, _header(r))
+        if committed:
+            _commit(repo, "record R")
+        assert driver.main(argv) == 2
+        assert seen == ([r] if committed else [])
+        if committed:
+            _write(repo, PREREG_REL, _header(later))
+            assert driver.main(argv) == 2
+            assert seen == [r, r]
 
     def test_main_refuses_a_freeze_failure_before_composing(
         self,
@@ -190,10 +240,11 @@ class TestRAndTheFreeze:
         stand_in_unbuilt_producers(monkeypatch)
         out = tmp_path / "configs"
         out.mkdir()
+        _write(repo, PREREG_REL, _header(r))
+        _commit(repo, "record R")
         code = driver.main(
-            ["--verdicts", str(verdict_dir), "--repo", str(repo),
-             "--prereg", str(_prereg(tmp_path, r)), "--out-dir", str(out)]
-        )  # fmt: skip
+            ["--verdicts", str(verdict_dir), "--repo", str(repo), "--out-dir", str(out)]
+        )
         assert code == 2 and list(out.iterdir()) == []
 
 
@@ -226,23 +277,25 @@ class TestTheDriverRunsGitReadOnly:
 
 
 @pytest.fixture
-def tied(verdict_dir: Path) -> str:
-    """The all-pass directory tied to this repository's HEAD, which stands for R."""
+def tied(verdict_dir: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """The all-pass directory tied to this repository's HEAD, which stands for R, the committed
+    header read as recording it."""
     head, blobs = _aggregator_suite._head_and_blobs(*_aggregator_suite._TIED)
     _aggregator_suite._tie_every_verdict(
         verdict_dir, {"files": blobs, "driver": None, "clean": True}
     )
+    monkeypatch.setattr(driver, "committed_registration", lambda _repo, commit="HEAD": head)
     return head
 
 
 def _run(verdicts: Path, tmp_path: Path, head: str, *extra: str) -> tuple[int, Path]:
+    """Run the step on this repository at ``head``, which the ``tied`` fixture's header names."""
     out = tmp_path / "configs"
     out.mkdir(exist_ok=True)
-    prereg = _prereg(tmp_path, head)
     code = driver.main(
-        ["--verdicts", str(verdicts), "--repo", str(_ROOT), "--prereg", str(prereg),
-         "--out-dir", str(out), *extra]
-    )  # fmt: skip
+        ["--verdicts", str(verdicts), "--repo", str(_ROOT), "--out-dir", str(out), *extra]
+    )
+    assert driver.committed_registration(_ROOT) == head
     return code, out
 
 

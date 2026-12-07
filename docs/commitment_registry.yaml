@@ -11386,12 +11386,27 @@ commitments:
       - gcpsig.audit.post_lock_freeze.check_freeze
       - gcpsig.audit.post_lock_freeze.frozen_regions
       - gcpsig.audit.post_lock_freeze.registration_commit
+      - gcpsig.audit.post_lock_freeze.committed_registration
       - gcpsig.audit.post_lock_freeze.calibration_commit
     exercised_by:
       - tests/audit/test_post_lock_freeze.py
+      - tests/acquisition/test_phase1_run_driver.py
+      - tests/controls/runners/test_lock_k_driver.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/audit/post_lock_freeze.py
+      - src/gcpsig/acquisition/phase1_run.py
+      - scripts/study1_lock_k.py
+      - scripts/study1_outcome.py
     note: >
+      2026-12-08 (review round 11, wave 2's cut-list lead): scripts/study1_lock_k.py and
+      scripts/study1_outcome.py read R from the working tree's pre-registration (--prereg, by
+      default REPO/docs/pre_registration.md), the pattern F-I3 closed in read_lock_state
+      (348ea7ed). All three now read R from the header as committed at HEAD through one helper,
+      committed_registration (git show HEAD:docs/pre_registration.md), and --prereg is removed
+      from both scripts. Tested through each entry point on a scratch repository: a header naming
+      R edited into a draft's working tree is refused, committed it is R, and with R committed an
+      uncommitted edit naming another commit changes nothing.
       FILED by the Lock-in clause reconciliation (2026-10-08). Lock-time by design. The amendment
       half is gated (s1-amendment-format's post-lock field); what is not is the freeze itself:
       nothing yet checks that a post-lock edit to Appendix A, §7 or §4 is matched by an amendment

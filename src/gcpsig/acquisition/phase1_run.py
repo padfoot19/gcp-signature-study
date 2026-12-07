@@ -233,10 +233,9 @@ from gcpsig.acquisition.rotten_list import PROSE_ARM_SPEC_PATH
 from gcpsig.acquisition.validate import route_recipe
 from gcpsig.audit.post_lock_freeze import (
     ERA_FREEZE_REL,
-    PREREG_REL,
     calibration_commit,
     commit_chain_failures,
-    registration_commit,
+    committed_registration,
 )
 from gcpsig.config import MAIN_SET, TUNING_SET
 from gcpsig.controls.phase4_run import read_clone_label
@@ -470,7 +469,9 @@ def read_lock_state(repo: Path, *, driver: Path) -> LockState:
     R is read from the pre-registration's header as committed at the step's commit, not from the
     working tree: the start and end checks hold ``src/``, the driver and ``configs/`` clean, not
     the pre-registration, so an uncommitted header naming the step's own commit as R would
-    otherwise open the tuning set (review round 11, F-I3). K must descend from R strictly: a K that
+    otherwise open the tuning set (review round 11, F-I3). The two lock-in scripts read it the
+    same way, through the same helper
+    (:func:`gcpsig.audit.post_lock_freeze.committed_registration`). K must descend from R strictly: a K that
     is R itself, ``configs/registered.yaml`` added in the registration commit, is not a calibration
     after registration (review round 11, O-I4). Once K is in the step's history, the paths under
     ``configs/`` that differ between K and the step's commit are read, the era freeze aside
@@ -487,10 +488,7 @@ def read_lock_state(repo: Path, *, driver: Path) -> LockState:
     if done is None or done.returncode != 0 or not _COMMIT_HEX.fullmatch(done.stdout.strip()):
         raise RuntimeError(f"git cannot name the commit of {repo}")
     head = done.stdout.strip()
-    shown = _git(["show", f"{head}:{PREREG_REL}"], repo)
-    if shown is None or shown.returncode != 0:
-        raise RuntimeError(f"git cannot read {PREREG_REL} at {head[:12]}")
-    header_r = registration_commit(shown.stdout)
+    header_r = committed_registration(repo, head)
     r: str | None = None
     unreadable = False
     head_contains_r = False
