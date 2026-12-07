@@ -125,6 +125,39 @@ def test_the_out_of_bound_arm_removes_those_trials(archive: Path) -> None:
     assert not np.array_equal(arm.events[0], primary.events[0])
 
 
+def test_the_error_list_arm_reads_its_archive_with_out_of_bound_trials_kept(archive: Path) -> None:
+    """§8's error-list arm reads its own cleaning of the archive as it is: out-of-bound trials
+    kept, as the primary analysis keeps them; only the out-of-bound arm removes them. Oracle: the
+    arm's linear MMD² at the headline depth on features each computed alone from ``build_window``
+    on the arm's archive (here the fixture's, standing in for it), against the same statistic with
+    the out-of-bound trials removed, which the fixture's 04:58 and 05:58 windows make differ.
+    Until round 1 (reuse R3) nothing pinned the central rule's copy of this choice: an arm map
+    that also removed them on the error-list arm passed every test in this file, while the period
+    rule's tiles, deciding it themselves, kept them."""
+    from gcpsig.mmd import linear_mmd_squared
+
+    matched = [
+        _pair(21, _at(4, 58), (_at(5, 58), _at(7))),
+        _pair(22, _at(9, 15, 30), (_at(10), _at(11))),
+    ]
+    arm = contrast_features(archive, matched, tau=3, arm="error_list")
+    assert arm.arm == "error_list"
+    events, baselines = arm.at_depth(5)
+
+    def oracle(removed: bool) -> float:
+        def row(start: datetime) -> np.ndarray:
+            window = build_window(archive, start, 300)
+            window = window.without_out_of_bound() if removed else window
+            return window_feature(window, tau=3, depth=5)
+
+        e = np.asarray([row(p.t_start) for p, _ in matched])
+        b = np.asarray([row(s) for _, m in matched for s in m.baselines])
+        return float(linear_mmd_squared(e, b))
+
+    assert float(linear_mmd_squared(events, baselines)) == oracle(removed=False)
+    assert oracle(removed=True) != oracle(removed=False), "the fixture's trials must matter"
+
+
 def test_an_arm_that_leaves_a_window_with_no_sub_path_is_refused(archive: Path) -> None:
     """05:00-06:00: egg 1 alone, every third trial out of bound, so with them removed every
     3-second sub-path holds an empty second."""

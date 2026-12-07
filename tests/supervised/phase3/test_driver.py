@@ -390,6 +390,27 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
     assert arm_rows_["A"]["carrier"] == ("central" if arm_central.p_value <= pair else "period")
     assert arm_rows_["A"]["headline_p"] == body["test_a_decision"]["p"]
     assert arm_rows_["C"]["headline_p"] == body["test_c"]["decision"]["p"]
+    # Test B's decision p under the two rules (§6.2, §5.3): the carrying rule's family-wise p
+    # under the registered control, read off the record's own Test B and period blocks. Nothing
+    # pinned the table's B headline p until round 1 (reuse R2), so a change to the zone's rule left
+    # it, and each arm's B p, on the superseded one.
+    assert CONFIG.test_b_family_wise == "max_statistic"
+    headline_b = (
+        body["test_b"]["max_statistic_p_value"]
+        if body["test_a_decision"]["carrier"] == "central"
+        else body["period_rule"]["test_b_p"]
+    )
+    assert arm_rows_["B"]["headline_p"] == headline_b
+    from gcpsig.supervised.phase3.run import headline_test_b as central_test_b
+
+    arm_b = (
+        central_test_b(
+            prepared.arms["out_of_bound_excluded"], CONFIG, c_phi=CONFIG.c_phi
+        ).max_statistic_p_value
+        if arm_rows_["A"]["carrier"] == "central"
+        else arm_period.test_b_p
+    )
+    assert arm_rows_["B"]["p_value"] == arm_b
     arm_c = arm_reads["out_of_bound_excluded"].p
     arm_period_c = arm_reads[period_arm_name("out_of_bound_excluded")].p
     assert arm_rows_["C"]["p_value"] == min(1.0, 2.0 * min(arm_c, arm_period_c))

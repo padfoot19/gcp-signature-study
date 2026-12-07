@@ -254,18 +254,17 @@ def test_test_ds_pair_is_the_rule_on_the_moved_tiles_built_directly(
 
 
 @pytest.mark.parametrize("label", PERTURBATION_LABELS)
-def test_a_moved_tile_is_where_window_moves_a_window(setting: dict[str, Any], label: str) -> None:
+def test_a_moved_tile_is_where_test_d_moves_a_window(setting: dict[str, Any], label: str) -> None:
+    """Oracle: Test D's own span of a 900-s window at the tile's start (``test_d._perturbed_span``,
+    what Test D reads before it re-slices), not a restatement of its anchor. Until round 1 (reuse
+    R1) this pin typed ``anchor="centre"`` itself and the tiles re-typed it too, so Test D's anchor
+    changed alone left every period test green; now the tiles must move as Test D's windows do."""
+    from gcpsig.supervised import test_d
+
     start = _t(2007, 3, 5, 12)
     window = build_window(setting["dir"], start, 900)
-    from gcpsig.supervised.test_d import perturbation_spec
-
-    kind, magnitude = perturbation_spec(label)
-    want = (
-        window.start_offset_span(int(magnitude))
-        if kind == "start_offset"
-        else window.duration_scale_span(magnitude, anchor="centre")
-    )
-    assert pp.moved_span(start, label) == want
+    kind, magnitude = test_d.perturbation_spec(label)
+    assert pp.moved_span(start, label) == test_d._perturbed_span(window, kind, magnitude)
 
 
 def test_a_moved_shadow_tile_on_registered_time_is_refused_and_an_event_tile_is_not(

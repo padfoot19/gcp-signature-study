@@ -436,7 +436,7 @@ class Window:
         window at all: §6.4's perturbations check §4.3's sets on the span first, because the
         replication set is held out completely (amendment 2026-11-10, second entry).
         """
-        return self.t_start + timedelta(seconds=int(offset_seconds)), self.duration_seconds
+        return offset_span(self.t_start, self.duration_seconds, offset_seconds)
 
     def with_duration_scale(
         self, scale: float, *, anchor: Literal["start", "centre"] = "start"
@@ -499,22 +499,7 @@ class Window:
             If ``scale`` is not a positive finite float, the rounded duration is non-positive, or
             ``anchor`` is neither ``"start"`` nor ``"centre"``.
         """
-        if not np.isfinite(scale) or scale <= 0.0:
-            raise ValueError(f"scale must be a positive finite float; got {scale}")
-        new_duration = round(self.duration_seconds * scale)
-        if new_duration <= 0:
-            raise ValueError(
-                f"scaled duration rounds to {new_duration} seconds, which is non-positive; "
-                f"original duration={self.duration_seconds}, scale={scale}"
-            )
-        if anchor == "start":
-            new_start = self.t_start
-        elif anchor == "centre":
-            offset = self.duration_seconds // 2 - new_duration // 2
-            new_start = self.t_start + timedelta(seconds=offset)
-        else:
-            raise ValueError(f"anchor must be 'start' or 'centre'; got {anchor!r}")
-        return new_start, new_duration
+        return scaled_span(self.t_start, self.duration_seconds, scale, anchor=anchor)
 
     def _keep_arm(self, child: Window) -> Window:
         """Give a re-slice its parent's §8 arm, as ``excluded_eggs`` gives it the parent's rule.
@@ -525,6 +510,53 @@ class Window:
         run that did not (review, ``supervised/`` chunk 1, K4).
         """
         return child.without_out_of_bound() if self.out_of_bound_excluded else child
+
+
+def offset_span(
+    t_start: datetime, duration_seconds: int, offset_seconds: int
+) -> tuple[datetime, int]:
+    """Return the span of a ``duration_seconds`` window at ``t_start`` moved ``offset_seconds``.
+
+    :meth:`Window.start_offset_span`'s arithmetic, for a caller with a span and no window (the
+    period rule's tiles, through :func:`gcpsig.supervised.test_d.perturbed_span`).
+    """
+    return t_start + timedelta(seconds=int(offset_seconds)), duration_seconds
+
+
+def scaled_span(
+    t_start: datetime,
+    duration_seconds: int,
+    scale: float,
+    *,
+    anchor: Literal["start", "centre"] = "start",
+) -> tuple[datetime, int]:
+    """Return the span of a ``duration_seconds`` window at ``t_start`` with its duration scaled.
+
+    :meth:`Window.duration_scale_span`'s arithmetic, for a caller with a span and no window: the
+    new duration is ``round(duration_seconds * scale)``; ``"centre"`` starts it
+    ``⌊T/2⌋ − ⌊T′/2⌋`` seconds later.
+
+    Raises
+    ------
+    ValueError
+        If ``scale`` is not a positive finite float, the rounded duration is non-positive, or
+        ``anchor`` is neither ``"start"`` nor ``"centre"``.
+    """
+    if not np.isfinite(scale) or scale <= 0.0:
+        raise ValueError(f"scale must be a positive finite float; got {scale}")
+    new_duration = round(duration_seconds * scale)
+    if new_duration <= 0:
+        raise ValueError(
+            f"scaled duration rounds to {new_duration} seconds, which is non-positive; "
+            f"original duration={duration_seconds}, scale={scale}"
+        )
+    if anchor == "start":
+        new_start = t_start
+    elif anchor == "centre":
+        new_start = t_start + timedelta(seconds=duration_seconds // 2 - new_duration // 2)
+    else:
+        raise ValueError(f"anchor must be 'start' or 'centre'; got {anchor!r}")
+    return new_start, new_duration
 
 
 #: §4.2's bar: an event whose window has more than 30% null cells, over the window's (second ×

@@ -28,7 +28,13 @@ from gcpsig.paths.features import (
     subpath_expected_signature,
     window_feature,
 )
-from gcpsig.paths.window import Window, build_window, centred_window_start
+from gcpsig.paths.window import (
+    Window,
+    build_window,
+    centred_window_start,
+    offset_span,
+    scaled_span,
+)
 
 
 @pytest.fixture
@@ -502,6 +508,27 @@ class TestWithDurationScale:
         np.testing.assert_array_equal(
             w.trial_sums, wide.trial_sums[60 + offset : 60 + offset + new_duration]
         )
+
+    @pytest.mark.parametrize(
+        ("scale", "new_duration", "offset"),
+        [(0.5, 60, 30), (0.75, 90, 15), (0.625, 75, 23), (1.25, 150, -15), (1.5, 180, -30)],
+    )
+    def test_the_span_functions_need_no_window(
+        self, scale: float, new_duration: int, offset: int
+    ) -> None:
+        """``scaled_span`` and ``offset_span``, the arithmetic the methods delegate to since round 1
+        (reuse R1: the period rule's tiles read it with no window). Oracle: the table above."""
+        t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        assert scaled_span(t_start, 120, scale, anchor="centre") == (
+            t_start + timedelta(seconds=offset),
+            new_duration,
+        )
+        assert scaled_span(t_start, 120, scale) == (t_start, new_duration)
+        assert offset_span(t_start, 120, -offset) == (t_start - timedelta(seconds=offset), 120)
+        with pytest.raises(ValueError):
+            scaled_span(t_start, 120, 0.0)
+        with pytest.raises(ValueError):
+            scaled_span(t_start, 120, scale, anchor="end")  # type: ignore[arg-type]
 
     def test_the_default_anchor_is_the_start(self, two_day_null_archive_dir: Path) -> None:
         t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)

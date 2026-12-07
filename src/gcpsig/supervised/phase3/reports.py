@@ -62,6 +62,7 @@ from gcpsig.supervised.phase3.run import (
     HEADLINE_KERNEL,
     HEADLINE_T,
     Phase3Config,
+    carrying_family_wise_p,
     headline_test_b,
 )
 from gcpsig.supervised.test_a import TestAResult, run_test_a_on_features
@@ -293,22 +294,15 @@ def arm_rows_two_rules(
     events, baselines = contrast.at_depth(HEADLINE_DEPTH)
     central_a = _headline_test_a(events, baselines, config)
     central_b = headline_test_b(contrast, config, c_phi=config.c_phi)
-    control = config.test_b_family_wise
     central_counts = (len(contrast.event_ids), len(contrast.baseline_event_ids))
     period_counts = (period.n_blocks, period.n_blocks * N_SHADOWS)
     p_a, carrier = combined_p(central_a.p_value, period.p_pair)
+    # Test B's p is the zone's own derivation (round 1, reuse R2).
+    p_b = carrying_family_wise_p(carrier, central_b, period, config)
     if carrier == "central":
-        statistic, p_b, counts = (
-            central_a.mmd_squared,
-            central_b.family_wise_p_value(control),
-            central_counts,
-        )
+        statistic, counts = central_a.mmd_squared, central_counts
     else:
-        statistic, p_b, counts = (
-            period.carrying_statistic,
-            period.family_wise_p(control),
-            period_counts,
-        )
+        statistic, counts = period.carrying_statistic, period_counts
     rows = [
         ArmRow(
             contrast.arm,

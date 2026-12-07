@@ -424,18 +424,30 @@ def zone_test_a_two_rules(reading: TestAReading) -> Zone:
     )
 
 
+def carrying_family_wise_p(
+    carrier: Rule, central: TestBResult, period: PeriodResult, config: Phase3Config
+) -> float:
+    """Return Test B's decision p under §5.3's two window rules: the carrying rule's family-wise p.
+
+    ``carrier`` is the rule that carries Test A; the family-wise control is the registered one for
+    either rule (``config.test_b_family_wise``). The one derivation: the zone
+    (:func:`zone_test_b_two_rules`), the headline p §8's arms are set beside, and each arm's own
+    Test B p (:func:`gcpsig.supervised.phase3.reports.arm_rows_two_rules`) all read it. Until
+    round 1 (reuse R2) each derived it.
+    """
+    if carrier == "central":
+        return central.family_wise_p_value(config.test_b_family_wise)
+    return period.family_wise_p(config.test_b_family_wise)
+
+
 def zone_test_b_two_rules(
     reading: TestAReading, central: TestBResult, period: PeriodResult, config: Phase3Config
 ) -> Zone:
     """§7.1's zone for Test B: the carrying rule's family-wise p, Test A's effect conjunct (§6.2).
 
-    The family-wise control is the registered one for either rule (``config.test_b_family_wise``).
+    The p is :func:`carrying_family_wise_p`'s.
     """
-    p = (
-        central.family_wise_p_value(config.test_b_family_wise)
-        if reading.carrier == "central"
-        else period.family_wise_p(config.test_b_family_wise)
-    )
+    p = carrying_family_wise_p(reading.carrier, central, period, config)
     return zone_of(
         p,
         effect_exceeds_threshold=bool(reading.statistic > reading.floor),
