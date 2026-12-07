@@ -329,6 +329,7 @@ Each chain starts at an entry point of §2.1. Line numbers are at `450099a8`.
   - `signed_shift_seed` is added, because the stream is part of what the protocol fixes.
   - The branch is driven since 2026-12-07 by `tests/supervised/phase3/test_driver.py::TestTheSignedShiftThroughTheDriver`.
   - **Open, the owner's question:** nothing downstream reads the field. §7.4 (Outcome 1's direction disclosure, and Outcome 8's note (iii)) says the statistic "is reported alongside the verdict" whenever Test A rejects. `main_set_outcome` and `study1_outcome.py` never read it.
+  - *Decided 2026-12-07 (the owner approved reporting it; branch `s1-signed-shift-report`).* The composer now reads the field and states it in the report's `signed_shift_reading` whenever Test A rejects. Where Test A does not reject, the report says S is not stated and why. The reader refuses a record whose S is out of place, comes from another B, is not finite, or whose direction its numbers do not give. The direction rule now has one copy, `reports.py::shift_direction`, which `signed_shift` calls and the composer's guard re-reads. So the slot's row gains `shift_direction` (not re-measured). The composer's functions decide no outcome, so the slot gains none of them. They are read with round 3's file, `main_set_outcome.py`.
 
 **What this does to §9.** Round 8 now pins no slot, and round 9 pins five.
 

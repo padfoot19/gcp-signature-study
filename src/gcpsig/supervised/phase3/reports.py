@@ -164,12 +164,25 @@ def signed_shift(
         permuted[b] = first / n - (total - first) / m
     p_excess = float((1 + np.sum(permuted >= observed)) / (B + 1))
     p_deficit = float((1 + np.sum(permuted <= observed)) / (B + 1))
-    direction: Direction = "indeterminate"
-    if observed < 0 and p_deficit < alpha:
-        direction = "deficit"
-    elif observed > 0 and p_excess < alpha:
-        direction = "excess"
+    direction = shift_direction(observed, p_excess, p_deficit, alpha=alpha)
     return SignedShift(observed, p_excess, p_deficit, direction, n, m, B)
+
+
+def shift_direction(
+    statistic: float, p_excess: float, p_deficit: float, *, alpha: float = ARMS_ALPHA
+) -> Direction:
+    """Return the direction §7.4 reads from S and its two one-sided p-values.
+
+    Deficit when S < 0 and its p is below ``alpha``, excess when S > 0 and its p is, else
+    indeterminate (§7.4 Outcome 8, binding consequence (iii)). The rule's one copy:
+    :func:`signed_shift` reads its direction here, and the outcome report re-reads the record's
+    (:func:`gcpsig.supervised.main_set_outcome.signed_shift_failures`).
+    """
+    if statistic < 0 and p_deficit < alpha:
+        return "deficit"
+    if statistic > 0 and p_excess < alpha:
+        return "excess"
+    return "indeterminate"
 
 
 def signed_shift_seed(config: Phase3Config) -> int:

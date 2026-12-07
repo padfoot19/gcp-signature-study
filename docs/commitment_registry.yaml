@@ -8302,12 +8302,32 @@ commitments:
       - gcpsig.supervised.phase3.reports.window_netvar
       - gcpsig.supervised.phase3.reports.signed_shift_seed
       - gcpsig.supervised.phase3.reports.SIGNED_SHIFT_STREAM
+      - gcpsig.supervised.phase3.reports.shift_direction
+      - gcpsig.supervised.main_set_outcome.signed_shift_reading
+      - gcpsig.supervised.main_set_outcome.signed_shift_failures
+      - gcpsig.supervised.main_set_outcome.SIGNED_SHIFT_READINGS
+      - gcpsig.supervised.main_set_outcome.SIGNED_SHIFT_STAMP
     exercised_by:
       - tests/supervised/phase3/test_reports.py
       - tests/supervised/phase3/test_driver.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      REPORTED 2026-12-07 (the owner's decision on agent 41's round-0 finding 1: the outcome
+      report never read the record's S). The composer reads the Phase-3 record's signed_shift and
+      states it beside the verdict whenever Test A rejects (main_set_outcome.signed_shift_reading,
+      report key signed_shift_reading, schema 16): S, its two one-sided p's, the direction, §7.4's
+      sentence for that direction (quoted; a test holds each quote to §7.4's text), whether
+      Outcome 1 is called, and the stamp. Where Test A does not reject it says it is not stated,
+      naming the zone and why. The reader refuses a record whose S is absent beside a rejection,
+      present without one, from another B, not finite, or whose direction its own numbers do not
+      give under §7.4's rule (signed_shift_failures, through the rule's one copy, now
+      reports.shift_direction, which signed_shift also calls). It decides nothing: a test composes
+      the report on Outcome 1's pattern with S in each direction and with S taken from the reading,
+      and the outcome and every other part of the report are the same. Call-site mutants recorded
+      in the commit.
       WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.driver.run_phase3 computes S on a Test-A rejection, which scripts/study1_phase3_run.py
       runs after K from a clone pinned at R; nothing has run it on the archive.
       BUILT 2026-11-14 (the Phase-3 driver, piece 6). S reads each echo window's network variance
