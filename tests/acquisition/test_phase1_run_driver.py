@@ -23,6 +23,7 @@ and that coverage changes no Z, and leaves §11's arithmetic to ``test_reproduct
 
 from __future__ import annotations
 
+import functools
 import gzip
 import hashlib
 import importlib.util
@@ -43,6 +44,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 import pytest
 import requests
+import requests_mock as rm_module
 
 from gcpsig.acquisition import phase1_run, reproduction
 from gcpsig.acquisition.clean import clean_archive
@@ -51,6 +53,7 @@ from gcpsig.acquisition.day_of_year import (
     calendar_profile,
     new_year_departure,
 )
+from gcpsig.acquisition.download import DAILY_URL_TEMPLATE, download_archive
 from gcpsig.acquisition.phase1_run import (
     CLEAN_RECORD,
     DAY_OF_YEAR_CONTROL_ID,
@@ -88,7 +91,7 @@ from tests.acquisition.phase1_days import (
     day_bytes,
     write_phase1_verdict,
 )
-from tests.acquisition.test_phase1_run import _Repo
+from tests.acquisition.test_phase1_run import _record_r, _Repo
 from tests.controls.gcp_days import write_gcp_day
 from tests.test_registered import _document, _written
 
@@ -120,6 +123,10 @@ def _load_driver() -> ModuleType:
 
 
 drv = _load_driver()
+
+
+#: ``requests``' own send, kept for the tests that answer GCP's route with ``requests_mock``.
+_REQUEST = requests.Session.request
 
 
 def _refuse_network(*_args: object, **_kwargs: object) -> Any:
@@ -313,6 +320,139 @@ class TestTheFetch:
 
 
 # ----------------------------------------------------------------------------------- the cleaning
+
+
+def _url(day: date) -> str:
+    return DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day)
+
+
+class TestWhyADayFailed:
+    """Through the driver's fetch and clean with the real fetcher
+    (:func:`~gcpsig.acquisition.download.download_archive`, one attempt a request), GCP's route
+    answered by ``requests_mock`` (review round 11). 2014-01-01 passes the cleaning only when it
+    failed as the 46-byte body the server sent on 2026-11-07, not as a timeout or a status
+    (F-S-D = F-I1); a truncated body is recorded failed, not fetched, so the next fetch asks for
+    it again (O-I3). Where the cleaning stopped is read as elsewhere here: passed reaches the
+    stubbed ``clean_archive``, refused exits 1 before it."""
+
+    @pytest.fixture
+    def route(
+        self, monkeypatch: pytest.MonkeyPatch, requests_mock: rm_module.Mocker
+    ) -> rm_module.Mocker:
+        monkeypatch.setattr(requests.Session, "request", _REQUEST)
+        fetcher = functools.partial(download_archive, max_retries=0)
+        monkeypatch.setattr(phase1_run, "download_archive", fetcher)
+        _at(monkeypatch, AFTER_R)
+        return requests_mock
+
+    @pytest.mark.parametrize(
+        ("response", "passes"),
+        [
+            ({"content": b"<html>no such day</html>".ljust(46, b" ")}, True),
+            ({"exc": requests.ConnectTimeout}, False),
+            ({"status_code": 503}, False),
+        ],
+        ids=["the_46_byte_body", "a_timeout", "a_5xx"],
+    )
+    def test_2014_01_01_passes_the_cleaning_only_as_the_body_measured(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        route: rm_module.Mocker,
+        response: dict[str, Any],
+        passes: bool,
+    ) -> None:
+        days = (date(2013, 12, 31), date(2014, 1, 1), date(2014, 1, 2))
+        monkeypatch.setitem(phase1_run.SPANS, "tuning", (days[0], days[-1]))
+        for day in (days[0], days[2]):
+            route.get(_url(day), content=day_bytes(day, range(1200), seed=1))
+        route.get(_url(days[1]), **response)
+        raw, out = tmp_path / "raw", tmp_path / "tuning"
+        assert run("fetch", "--raw", str(raw), "--span", "tuning", "--rate-limit-bps", "0") == 0
+        assert read_manifest(raw)[days[1]].status == "failed"
+        _stub(monkeypatch, "clean_archive")
+        argv = ("clean", "--raw", str(raw), "--out", str(out), "--span", "tuning")
+        if passes:
+            with pytest.raises(ReachedError):
+                run(*argv)
+        else:
+            assert run(*argv) == 1
+            assert not out.exists()
+
+    def test_a_truncated_body_is_failed_and_asked_for_again(
+        self, tmp_path: Path, route: rm_module.Mocker
+    ) -> None:
+        day, other = TUNING
+        whole = day_bytes(day, range(1200), seed=1)
+        route.get(_url(other), content=day_bytes(other, range(1200), seed=1))
+        route.get(_url(day), content=whole[:-100])
+        raw = tmp_path / "raw"
+        argv = ("fetch", "--raw", str(raw), "--span", "tuning", "--rate-limit-bps", "0")
+        assert run(*argv) == 0
+        rec = read_manifest(raw)[day]
+        assert (rec.status, rec.reason, rec.body_bytes) == (
+            "failed",
+            "incomplete_gzip",
+            len(whole) - 100,
+        )
+        assert not (raw / f"basketdata-{day.isoformat()}.csv.gz").exists()
+        route.get(_url(day), content=whole)
+        assert run(*argv) == 0
+        rec = read_manifest(raw)[day]
+        assert rec.status == "fetched" and rec.sha256 == hashlib.sha256(whole).hexdigest()
+        assert [r.url for r in route.request_history].count(_url(day)) == 2
+
+
+class TestTheOrderAsTheRepositoryRecordsIt:
+    """The lock state read by the driver's own ``read_lock_state``, not substituted, from a scratch
+    repository standing for the project, with the driver's file in it (review round 11). R is the
+    header's as committed at the step's commit, not the working tree's (F-I3); K is a commit after
+    R, not R itself (O-I4). Each through the fetch step: a refusal exits 3 and requests nothing,
+    the mirror fetches the span."""
+
+    @pytest.fixture
+    def repo(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Repo:
+        repo = _Repo(tmp_path / "repo")
+        monkeypatch.setattr(drv, "_REPO", repo.root)
+        monkeypatch.setattr(drv, "__file__", str(repo.driver))
+        return repo
+
+    @pytest.mark.parametrize("committed", [False, True], ids=["in_the_working_tree", "committed"])
+    def test_r_is_the_headers_as_committed(
+        self, repo: _Repo, tmp_path: Path, server: FakeServer, committed: bool
+    ) -> None:
+        head = repo.commit("a draft")
+        repo.header(f"the registration commit R `{head}`, filed on OSF")
+        if committed:
+            repo.commit("record R")
+        status = run("fetch", "--raw", str(tmp_path / "raw"), "--span", "tuning")
+        if committed:
+            assert status == 0 and server.calls == _days(TUNING)
+        else:
+            assert status == 3 and server.calls == []
+            assert not (tmp_path / "raw").exists()
+
+    @pytest.mark.parametrize("k_is_r", [True, False], ids=["k_is_r", "k_after_r"])
+    def test_k_is_a_commit_after_r(
+        self, repo: _Repo, tmp_path: Path, server: FakeServer, k_is_r: bool
+    ) -> None:
+        def calibrate() -> None:
+            (repo.root / "configs").mkdir()
+            (repo.root / "configs" / "registered.yaml").write_text("schema_version: 1\n")
+
+        if k_is_r:
+            calibrate()
+        r = repo.commit("R")
+        _record_r(repo, r)
+        if not k_is_r:
+            calibrate()
+            repo.commit("K")
+        argv = ["fetch", "--raw", str(tmp_path / "raw"), "--span", "main", "--k-osf-update", OSF]
+        status = run(*argv)
+        if k_is_r:
+            assert status == 3 and server.calls == []
+        else:
+            assert status == 0 and server.calls == _days(MAIN)
 
 
 class TestTheCleaning:
@@ -1177,7 +1317,8 @@ class TestTheReproduction:
 
         Oracle: the span the fixture cleaned, (``TUNING[0]``, ``MAIN[1]``). This run's verdict does
         not reproduce (check 1 counts six values, not 500), so it is made to reproduce here, the
-        two checks and their combination together, to isolate the span: against the real main set
+        two checks' figures, their passes and their combination together, to isolate the span:
+        against the real main set
         it is a dry run's verdict and the hold refuses it on that alone; against a main set of the
         fixture's own it releases.
         """
@@ -1188,7 +1329,9 @@ class TestTheReproduction:
             "last_day": MAIN[1].isoformat(),
         }
         report = envelope["result"]["reproduction"]
-        report["published_record"]["passed"] = report["pipeline"]["passed"] = True
+        record, pipeline = report["published_record"], report["pipeline"]
+        record.update(count=record["expected_count"], count_matches=True, passed=True)
+        pipeline.update(published_composite=pipeline["pipeline_composite"], passed=True)
         report["reproduced"] = True
         assert phase1_run.phase1_verdict_failures(envelope) == []
         assert len(phase1_run.phase1_hold_failures(envelope, git_head=HEAD)) == 1

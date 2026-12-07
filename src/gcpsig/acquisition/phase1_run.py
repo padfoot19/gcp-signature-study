@@ -19,15 +19,16 @@ protocol does not yet allow:
 - **The tuning set** (§4.3, 1998-08-01 to 1999-12-31) after the registration commit R. The
   Lock-in clause: "Registration comes first because the archive is read only after it (§11). The
   calibration then runs: the pseudorandom clone is built from the tuning set's files, which are
-  read only after registration." R is read from the pre-registration's header, as the post-lock
-  freeze reads it (:func:`gcpsig.audit.post_lock_freeze.registration_commit`); the step's commit
-  must contain R, and ``src/`` and the driver must be R's.
+  read only after registration." R is read from the pre-registration's header as committed at
+  the step's commit, as the post-lock freeze reads it
+  (:func:`gcpsig.audit.post_lock_freeze.registration_commit`); the step's commit must contain R,
+  and ``src/`` and the driver must be R's.
 - **The main set** (2000-01-01 to 2015-12-31) after the calibration commit K. The Lock-in clause:
   "Before any main-set file is read:", whose first item is "K's hash and the manifest are filed on
   OSF as an update to the registration". K is the commit that first added ``configs/registered.yaml``
-  (:func:`gcpsig.audit.post_lock_freeze.calibration_commit`), and must descend from R. The OSF
-  filing cannot be checked from the repository, so the main-set fetch takes the filing's
-  reference as a stated attestation and records it; it does not verify it.
+  (:func:`gcpsig.audit.post_lock_freeze.calibration_commit`), and must descend from R, as a later
+  commit than R. The OSF filing cannot be checked from the repository, so the main-set fetch
+  takes the filing's reference as a stated attestation and records it; it does not verify it.
 - **The main set's first read after K is its pseudorandom clone.** The Lock-in clause: "The first
   read of the main set's files after K builds a pseudorandom clone of the main set and pushes it
   through the Phase-4 scan (§6.8 item 5 (a-iv))." The clone is built by the Phase-4 driver's
@@ -53,7 +54,8 @@ Steps
 1. :func:`fetch_span` — every day of the tuning or the main set requested by the date walk
    (:func:`~gcpsig.acquisition.download.download_archive`, one day a call), resumable: a day the
    manifest records as fetched is not asked for again, and every outcome is appended to the
-   manifest (:data:`FETCH_MANIFEST`), a fetched day with its sha256 and size. The completeness
+   manifest (:data:`FETCH_MANIFEST`), a fetched day with its sha256 and size, a failed one with
+   why it failed and the size of a body refused (since 2026-12-07). The completeness
    report (:func:`completeness_report`) says which days of the span are missing and why: absent (a
    404) or failed, and whether the day is one of those GCP's server did not serve on 2026-11-07
    (:data:`KNOWN_ABSENT_DAYS`, :data:`KNOWN_UNDERSIZED_DAYS`).
@@ -187,11 +189,22 @@ from gcpsig.acquisition.day_of_year import (
     calendar_profile,
     new_year_departure,
 )
-from gcpsig.acquisition.download import DEFAULT_RATE_LIMIT_BPS, download_archive
+from gcpsig.acquisition.download import (
+    BODY_FAILURES,
+    DEFAULT_RATE_LIMIT_BPS,
+    FAILURE_REASONS,
+    download_archive,
+)
 from gcpsig.acquisition.registry import EventRecord, EventRegistry, load_event_registry
 from gcpsig.acquisition.reproduction import (
     DEFAULT_CORRESPONDENCE_PATH,
+    PIPELINE_BAND,
+    PUBLISHED_EVENT_COUNT,
+    PUBLISHED_RECORD_BAND,
+    PUBLISHED_TOTAL_Z,
+    Composition,
     Phase1Reproduction,
+    _within,
     load_published_correspondence,
     load_published_results,
     reproduce_published_result,
@@ -279,9 +292,13 @@ KNOWN_ABSENT_DAYS: Final[frozenset[date]] = frozenset(
     + [date(2015, 12, d) for d in range(14, 32)]
 )
 #: Days served on 2026-11-07 with a body too small to hold a day: ``basketdata-2014-01-01.csv.gz``
-#: at 46 bytes, which the fetch's size floor refuses, so it lands among the failed days (the same
-#: entry).
+#: at 46 bytes, which the fetch refuses as a body (below the size floor, or not a gzip stream: the
+#: entry records the size, not the bytes), so it lands among the failed days (the same entry).
 KNOWN_UNDERSIZED_DAYS: Final[frozenset[date]] = frozenset({date(2014, 1, 1)})
+#: The size of the body GCP's server sent for 2014-01-01 on 2026-11-07
+#: (``docs/phase1_diagnostics.md`` 2026-11-07). A failure of that day passes the cleaning only as
+#: this body refused, not as a timeout or a status (review round 11, F-S-D = F-I1).
+KNOWN_UNDERSIZED_BYTES: Final[int] = 46
 
 #: The registry snapshot the analysis reads, ``pred_formal.html`` as saved on 2026-09-26: the
 #: snapshot the Phase-4 calendar was built from and §11's check 1 was run on
@@ -367,8 +384,8 @@ class LockState:
 
     #: The commit the step runs at.
     head: str
-    #: R as the pre-registration's header records it, resolved to a full hash; ``None`` while the
-    #: document is a draft.
+    #: R as the pre-registration's header records it at the step's commit, resolved to a full
+    #: hash; ``None`` while the document is a draft.
     registration_commit: str | None
     #: The header names R but git cannot resolve it to a commit.
     registration_unreadable: bool
@@ -379,7 +396,7 @@ class LockState:
     #: K, the commit that first added ``configs/registered.yaml`` in the step's history; ``None``
     #: before calibration.
     calibration_commit: str | None
-    #: R is an ancestor of K.
+    #: R is an ancestor of K, and K is not R.
     k_descends_from_r: bool
 
     def as_record(self) -> dict[str, Any]:
@@ -403,6 +420,7 @@ def _git(args: Sequence[str], repo: Path) -> subprocess.CompletedProcess[str] | 
             cwd=repo,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             check=False,
             timeout=_GIT_TIMEOUT_SECONDS,
         )
@@ -425,17 +443,27 @@ def read_lock_state(repo: Path, *, driver: Path) -> LockState:
     driver
         The driver script, whose bytes must be R's as ``src/``'s must.
 
+    R is read from the pre-registration's header as committed at the step's commit, not from the
+    working tree: the start and end checks hold ``src/``, the driver and ``configs/`` clean, not
+    the pre-registration, so an uncommitted header naming the step's own commit as R would
+    otherwise open the tuning set (review round 11, F-I3). K must descend from R strictly: a K that
+    is R itself, ``configs/registered.yaml`` added in the registration commit, is not a calibration
+    after registration (review round 11, O-I4).
+
     Raises
     ------
     RuntimeError
-        If git cannot name the step's commit.
+        If git cannot name the step's commit, or cannot read the pre-registration at it.
     """
     repo = Path(repo).resolve()
     done = _git(["rev-parse", "HEAD"], repo)
     if done is None or done.returncode != 0 or not _COMMIT_HEX.fullmatch(done.stdout.strip()):
         raise RuntimeError(f"git cannot name the commit of {repo}")
     head = done.stdout.strip()
-    header_r = registration_commit((repo / PREREG_REL).read_text(encoding="utf-8"))
+    shown = _git(["show", f"{head}:{PREREG_REL}"], repo)
+    if shown is None or shown.returncode != 0:
+        raise RuntimeError(f"git cannot read {PREREG_REL} at {head[:12]}")
+    header_r = registration_commit(shown.stdout)
     r: str | None = None
     unreadable = False
     head_contains_r = False
@@ -458,7 +486,7 @@ def read_lock_state(repo: Path, *, driver: Path) -> LockState:
         head_contains_r=head_contains_r,
         code_at_r=code_at_r,
         calibration_commit=k,
-        k_descends_from_r=bool(k and r and _is_ancestor(r, k, repo)),
+        k_descends_from_r=bool(k and r and k != r and _is_ancestor(r, k, repo)),
     )
 
 
@@ -531,6 +559,11 @@ class DayRecord:
     status: str
     sha256: str | None
     size: int | None
+    #: A failed day's reason (:data:`gcpsig.acquisition.download.FAILURE_REASONS`), and the size
+    #: of the body refused where one was. ``None`` on a line written before 2026-12-07, which
+    #: recorded neither (review round 11, F-S-D = F-I1).
+    reason: str | None = None
+    body_bytes: int | None = None
 
 
 #: A day line's outcomes: the server's file, its 404, or a failed request.
@@ -572,6 +605,12 @@ def read_manifest(raw_dir: Path) -> dict[date, DayRecord]:
             isinstance(sha, str) and _SHA256_HEX.fullmatch(sha) and type(size) is int and size >= 0
         ):
             raise ValueError(f"{path}: line {number} records a fetch without a sha256 and size")
+        reason, body = doc.get("reason"), doc.get("body_bytes")
+        if status == "failed" and not (
+            (reason is None or reason in FAILURE_REASONS)
+            and (body is None or (type(body) is int and body >= 0))
+        ):
+            raise ValueError(f"{path}: line {number} records a failure of another form")
         try:
             day = date.fromisoformat(str(doc.get("day")))
         except ValueError as exc:
@@ -581,6 +620,8 @@ def read_manifest(raw_dir: Path) -> dict[date, DayRecord]:
             status=str(status),
             sha256=sha if status == "fetched" else None,
             size=size if status == "fetched" else None,
+            reason=reason if status == "failed" else None,
+            body_bytes=body if status == "failed" else None,
         )
     return days
 
@@ -717,7 +758,10 @@ def fetch_span(
         elif report.absent_dates == (day,):
             line["status"] = "absent"
         elif report.failed_dates == (day,):
-            line["status"] = "failed"
+            failure = next((f for f in report.failures if f.day == day), None)
+            if failure is None:
+                raise ValueError(f"the fetcher's report for {day} says no reason for its failure")
+            line.update(status="failed", reason=failure.reason, body_bytes=failure.size)
         else:
             raise ValueError(f"the fetcher's report for {day} names no outcome: {report!r}")
         line["git_head"] = git_head
@@ -752,16 +796,29 @@ def _missing_why(day: date, rec: DayRecord | None) -> tuple[str, str, bool]:
             "stays absent, a change in the archive to record",
             False,
         )
+    how = (
+        "for a reason not recorded"
+        if rec.reason is None
+        else f"as {rec.reason}" + (f", a {rec.body_bytes}-byte body" if rec.body_bytes else "")
+    )
     if day in KNOWN_UNDERSIZED_DAYS:
+        if rec.reason in BODY_FAILURES and rec.body_bytes == KNOWN_UNDERSIZED_BYTES:
+            return (
+                "failed",
+                f"the request failed {how}: the {KNOWN_UNDERSIZED_BYTES}-byte body this day was "
+                "served at on 2026-11-07",
+                True,
+            )
         return (
             "failed",
-            "the request failed; on 2026-11-07 this day was served at 46 bytes, below the size floor",
-            True,
+            f"the request failed {how}, not as the {KNOWN_UNDERSIZED_BYTES}-byte body this day "
+            "was served at on 2026-11-07: ask again",
+            False,
         )
     return (
         "failed",
-        "the request failed (an exhausted retry, a client error other than 404, or a body that is "
-        "not a gzip stream above the size floor): ask again",
+        f"the request failed {how} (an exhausted retry, a client error other than 404, or a body "
+        "that is not a complete gzip stream above the size floor): ask again",
         False,
     )
 
@@ -772,7 +829,8 @@ def completeness_report(raw_dir: Path, span: str = "archive") -> dict[str, Any]:
     A missing day is ``not_requested``, ``absent`` (the server answered 404) or ``failed``, each
     with the reason, and ``passable`` when it is a day the server did not hold on 2026-11-07
     (:data:`KNOWN_ABSENT_DAYS`, :data:`KNOWN_UNDERSIZED_DAYS`), which the cleaning accepts as the
-    archive's own gap. Reads the manifest and nothing else.
+    archive's own gap: an absent day by its 404, and 2014-01-01 only by its failure, a body of
+    :data:`KNOWN_UNDERSIZED_BYTES` refused for its content. Reads the manifest and nothing else.
 
     Raises
     ------
@@ -1486,6 +1544,99 @@ def _coverage_failures(rows: object, compared: set[int]) -> list[str]:
     return failures
 
 
+def _composite(value: object) -> float:
+    """Return a stored composite as a float.
+
+    ``NaN`` for one not computed (written ``null``) or not a number, which no band holds
+    (:func:`gcpsig.acquisition.reproduction._within`).
+    """
+    return float(value) if isinstance(value, int | float) and type(value) is not bool else math.nan
+
+
+def _published_record_failures(record: Mapping[str, Any]) -> list[str]:
+    """Return how check 1's ``passed`` disagrees with the figures stored beside it; empty if not.
+
+    Re-derived as :func:`gcpsig.acquisition.reproduction.check_published_record` derives it: the
+    count is the 500 published values, a composition returns 7.310 within 0.002 (ΣZ/√n first),
+    and the accepted events with no published value are the correspondence's (review round 11,
+    O-S4 = O-I2).
+    """
+    count, expected = record.get("count"), record.get("expected_count")
+    if type(count) is not int or expected != PUBLISHED_EVENT_COUNT:
+        return [f"check 1 does not count its values against {PUBLISHED_EVENT_COUNT}"]
+    failures: list[str] = []
+    if record.get("count_matches") is not (count == expected):
+        failures.append(f"check 1 reads count_matches={record.get('count_matches')!r} on {count}")
+    if record.get("total") != PUBLISHED_TOTAL_Z or record.get("band") != PUBLISHED_RECORD_BAND:
+        failures.append("check 1 was not read against the published total and its band")
+    composites, returns = record.get("composites"), record.get("returns_total")
+    if not isinstance(composites, dict) or not isinstance(returns, dict):
+        return [*failures, "check 1 records no composites"]
+    found = {
+        c: _within(_composite(composites.get(c.value)), PUBLISHED_TOTAL_Z, PUBLISHED_RECORD_BAND)
+        for c in Composition
+    }
+    for c, within in found.items():
+        if returns.get(c.value) is not within:
+            failures.append(f"check 1's {c.value} composite reads returns_total, not {within}")
+    composition = next((c.value for c in Composition if found[c]), None)
+    if record.get("composition") != composition:
+        failures.append(
+            f"check 1 names {record.get('composition')!r}, its composites {composition}"
+        )
+    without = record.get("accepted_without_published_z")
+    correspondence = record.get("correspondence")
+    named = (
+        correspondence.get("accepted_without_published_value")
+        if isinstance(correspondence, dict)
+        else None
+    )
+    if not (isinstance(without, list) and isinstance(named, list)) or not all(
+        type(i) is int for i in [*without, *named]
+    ):
+        return [*failures, "check 1 does not list its events without a value against the names"]
+    derived = count == expected and composition is not None and set(without) == set(named)
+    if record.get("passed") is not derived:
+        failures.append(
+            f"check 1 reads passed={record.get('passed')!r}; its figures give {derived}"
+        )
+    return failures
+
+
+def _pipeline_failures(pipeline: Mapping[str, Any]) -> list[str]:
+    """Return how check 2's ``passed`` disagrees with the figures stored beside it; empty if not.
+
+    Its compared events are objects with whole registry numbers and its omissions a list; it
+    passes only on a compared event at least and the two composites within its band, 0.05, as
+    :func:`gcpsig.acquisition.reproduction.check_pipeline_against_published` reads them (review
+    round 11, O-S4 = O-I2).
+    """
+    failures: list[str] = []
+    compared, left_out = pipeline.get("compared"), pipeline.get("left_out")
+    if not isinstance(compared, list) or not all(
+        isinstance(c, dict) and type(c.get("event_id")) is int for c in compared
+    ):
+        failures.append("check 2's compared events are not a list of events by number")
+    if not isinstance(left_out, list):
+        failures.append("check 2's events left out are not a list")
+    if failures or not isinstance(compared, list):
+        return failures
+    if pipeline.get("band") != PIPELINE_BAND:
+        failures.append(f"check 2 was not read against its band, {PIPELINE_BAND}")
+    within = _within(
+        _composite(pipeline.get("pipeline_composite")),
+        _composite(pipeline.get("published_composite")),
+        PIPELINE_BAND,
+    )
+    derived = bool(compared) and within
+    if pipeline.get("passed") is not derived:
+        failures.append(
+            f"check 2 reads passed={pipeline.get('passed')!r} on {len(compared)} compared events; "
+            f"its composites give {derived}"
+        )
+    return failures
+
+
 def _span_of(inputs: Mapping[str, Any]) -> tuple[date, date] | None:
     """Return the verdict's span, ``(first_day, last_day)``, or ``None`` unless two ordered dates."""
     span = inputs.get("span")
@@ -1505,10 +1656,12 @@ def phase1_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
     """Return every way ``envelope`` is not a Phase-1 verdict this module wrote; empty if it is.
 
     Its control id is :data:`CONTROL_ID` and its commit a full hash; its inputs are the pinned
-    snapshots and the cleaned archive's span, two ordered ISO dates; ``reproduced`` is the two
-    checks' passes combined; and every coverage row counts whole seconds, reads the coverage its
-    counts give, and agrees with check 2 on whether the event was compared, with a row for every
-    compared event.
+    snapshots and the cleaned archive's span, two ordered ISO dates; each check's ``passed`` is
+    the one the figures stored beside it give (:func:`_published_record_failures`,
+    :func:`_pipeline_failures`), and ``reproduced`` the two passes combined; and every coverage
+    row counts whole seconds, reads the coverage its counts give, and agrees with check 2 on
+    whether the event was compared, with a row for every compared event. A malformed block is a
+    failure listed here, never an exception, so the hold refuses it by its own type.
     """
     failures: list[str] = []
     if envelope.get("control_id") != CONTROL_ID:
@@ -1535,6 +1688,9 @@ def phase1_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
     pipeline = report.get("pipeline")
     if pipeline is not None and not isinstance(pipeline, dict):
         return [*failures, "its check 2 is not an object"]
+    failures.extend(_published_record_failures(record))
+    if pipeline is not None:
+        failures.extend(_pipeline_failures(pipeline))
     derived = (
         record.get("passed") is True and pipeline is not None and pipeline.get("passed") is True
     )
@@ -1542,12 +1698,13 @@ def phase1_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
         failures.append(
             f"it reads reproduced={report.get('reproduced')!r} where its two checks give {derived}"
         )
+    rows = (pipeline or {}).get("compared", [])
     compared = {
-        c.get("event_id") for c in (pipeline or {}).get("compared", []) if isinstance(c, dict)
+        c["event_id"]
+        for c in (rows if isinstance(rows, list) else [])
+        if isinstance(c, dict) and type(c.get("event_id")) is int
     }
-    failures.extend(
-        _coverage_failures(result.get("window_coverage"), {c for c in compared if type(c) is int})
-    )
+    failures.extend(_coverage_failures(result.get("window_coverage"), compared))
     return failures
 
 
@@ -1976,6 +2133,7 @@ __all__ = [
     "FETCH_MANIFEST",
     "FETCH_SPANS",
     "KNOWN_ABSENT_DAYS",
+    "KNOWN_UNDERSIZED_BYTES",
     "KNOWN_UNDERSIZED_DAYS",
     "REGISTRY_SNAPSHOT_SHA256",
     "RELEASED_CLEANING_KEYS",
