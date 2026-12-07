@@ -2297,8 +2297,11 @@ commitments:
       pre-registration's header, the step's commit containing it, src/ and the driver R's); the main
       set's after K (the commit first adding configs/registered.yaml, descending from R), the main
       fetch naming the OSF update that filed K (recorded, not verified); and the whole span's
-      cleaning only once the main-set clone is labelled built at the same commit (the Lock-in
-      clause's "first read of the main set's files after K"). An order refusal is
+      cleaning only once the main-set clone is labelled built at the same commit (or one differing
+      from it by the era freeze alone) and was drawn from exactly the main-set days the fetch
+      manifest records as fetched, read from the clone's own label in its raw directory at the
+      path recorded when it was built, which is therefore kept there (round 11, F-S-B) (the
+      Lock-in clause's "first read of the main set's files after K"). An order refusal is
       ContactOrderError and exits 3. Each guard is driven through the driver with a mirror, and 31
       call-site mutants of the driver, the library and the job are each killed. NOT CHECKED: that K
       was filed on OSF, and any read outside these steps. The span fetched is Study 1's (6,362

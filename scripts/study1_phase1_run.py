@@ -18,7 +18,11 @@ The order (the Lock-in clause), refused by machine before a step reads a byte:
   that filed K named);
 - the main set's first read after K is its pseudorandom clone's build (the Phase-4 driver's
   ``clone`` step), so the whole span's cleaning (``clean --span archive``) refuses until that
-  clone's cleaned archive is labelled built at this commit (``--clone-archive``);
+  clone's cleaned archive is labelled built at this commit, or at one differing from it by the era
+  freeze alone (``--clone-archive``), and the clone was drawn from exactly the main-set days the
+  fetch manifest records as fetched. Those days are read from the clone's own label in its raw
+  directory (the Phase-4 job's ``CLONE_RAW``) at the path recorded when it was built, so that
+  directory is kept there, on this host, until the whole span is cleaned under both arms;
 - §11's reproduction (``reproduce``) runs after K, on the whole span's cleaning, which waits for
   the clone (amendment 2026-11-29, eighth entry; its failure holds the real-archive Phases 3–5).
 - §6.6's day-of-year diagnostic (``day-of-year``) runs after K and after the reproduction, held as
@@ -298,7 +302,10 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument(
         "--clone-archive",
         default=None,
-        help="the whole span's: the main-set clone's cleaned archive, built at this commit",
+        help=(
+            "the whole span's: the main-set clone's cleaned archive, built at this commit from the "
+            "main set as fetched, its raw directory still where it was built"
+        ),
     )
     c.add_argument(
         "--arm",

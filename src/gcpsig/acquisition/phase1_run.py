@@ -41,10 +41,18 @@ protocol does not yet allow:
   ``clone`` step from the fetched raw files (:func:`gcpsig.controls.phase4_run.build_main_set_clone`),
   so the fetch comes before it and is not a read in the clause's sense: it stores and hashes the
   bytes and parses no value. Cleaning parses every value, so cleaning the whole span refuses until
-  the main-set clone's cleaned archive is labelled built at the same commit
-  (:func:`gcpsig.controls.phase4_run.read_clone_label`), the check the Phase-4 real fit makes. The
-  Phase-4 driver's docstring records the same of this step, the real archive's own cleaning
-  outside that driver (:mod:`gcpsig.controls.phase4_run`, since 2026-11-29).
+  the main-set clone's cleaned archive is labelled built at the same commit, or at an earlier one
+  differing from it by the era freeze alone (:func:`gcpsig.controls.phase4_run.read_clone_label`,
+  the check the Phase-4 real fit makes), and until that clone is of the main set as fetched:
+  drawn from exactly the main-set days the fetch manifest records as fetched
+  (:func:`_main_set_clone_seen`, review round 11, F-S-B). The days are read from the label the
+  clone wrote in its raw directory (the Phase-4 job's ``CLONE_RAW``), at the absolute path
+  recorded when it was built, so that directory, a full-size synthetic copy of the main set, is
+  kept where it was built, on the host the cleaning runs on, until the whole span is cleaned
+  under both arms: deleted, moved, or built on another host, the cleaning refuses (exit 3) until
+  the clone is built again. The Phase-4 driver's docstring records the same of this step, the
+  real archive's own cleaning outside that driver (:mod:`gcpsig.controls.phase4_run`, since
+  2026-11-29).
 - **§11's whole-archive reproduction runs after K, once the main-set clone is built**
   (amendment 2026-11-29, eighth entry; the owner's decision on this build's first question).
   Check 2 reads the event windows of GCP's published events, 465 of whose 499 analysed events lie
@@ -977,6 +985,11 @@ def _main_set_clone_seen(
     between two passes of the fetch is of fewer days, and its Q, reported beside Outcome 5's, would
     be of another coverage than the archive's (review round 11, F-S-B). The days are compared, not
     the bytes: the clone's builder reads the raw directory by listing.
+
+    The clone's days are read from its own label in its raw directory, at the absolute path its
+    cleaned archive's label recorded when it was built (:func:`_cloned_days`). That directory must
+    therefore still be there, on this host, when the whole span is cleaned, under either arm:
+    deleted, moved, or built on another host, the cleaning refuses until the clone is built again.
 
     Raises
     ------

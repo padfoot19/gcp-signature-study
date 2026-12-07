@@ -9,7 +9,11 @@
 #   STEP=clean SPAN=tuning: the tuning set's fetched files (RAW) cleaned into ARCHIVE, a new
 #     directory, after R.
 #   STEP=clean SPAN=archive: the whole §4.1 span cleaned into ARCHIVE after K, once the main set's
-#     pseudorandom clone is built at this commit (CLONE_ARCHIVE, the Phase-4 job's STEP=clone).
+#     pseudorandom clone is built at this commit (CLONE_ARCHIVE, the Phase-4 job's STEP=clone) from
+#     exactly the main-set days RAW's manifest records as fetched. Those days are read from the
+#     clone's own label in its raw directory (the Phase-4 job's CLONE_RAW), at the absolute path
+#     recorded when it was built: keep that directory there, on this host, until both arms are
+#     cleaned; without it the step exits 3 until the clone is built again.
 #     ARM=error_list cleans it again, into an ARCHIVE of its own, under §8's error-list arm (GCP's
 #     list with the exclusions errors.html's prose states, amendment 2026-11-05, third entry): the
 #     archive the Phase-3 and Phase-5 jobs take as --error-list. ARM defaults to primary, GCP's
