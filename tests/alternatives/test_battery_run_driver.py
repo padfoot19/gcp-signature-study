@@ -43,6 +43,7 @@ import rasterio
 import yaml
 from rasterio.transform import from_origin
 
+import gcpsig.alternatives.auxiliary as aux
 import gcpsig.alternatives.battery_eval as be
 import gcpsig.alternatives.battery_run as br
 import gcpsig.alternatives.day_of_week as dow
@@ -888,8 +889,12 @@ class TestTheRecord:
         # not the locked coding's against either (which would read another value).
         want = cohens_kappa(world["first_coding"], world["second_coding"])
         assert want != cohens_kappa(world["coding"], world["second_coding"])
+        # The world's events are all the main set's, so §9.4's κ, on the tuning set, reads none.
+        assert br.tuning_event_ids(world["registry"]) == []
         for doc in e2e["docs"].values():
-            assert doc["inputs"]["kappa"] == {"kappa": want, "undefined": None}
+            kappa = doc["inputs"]["kappa"]
+            assert kappa["all_coded"] == {"events": 14, "kappa": want, "undefined": None}
+            assert kappa["tuning_set"]["events"] == 0 and kappa["tuning_set"]["kappa"] is None
 
     def test_the_entries_read_k_s_surviving_tests_and_level(
         self, e2e: dict[str, Any], world: dict[str, Any]
@@ -929,6 +934,13 @@ class TestTheRecord:
             )
             doc["provenance"]["exploratory_reason"] = None
             assert mso.battery_record_failures(doc, registered=registered) == []
+            # Its §10 checks are held to R's manifest (round 8, S4): this run's, the world's, ties;
+            # the repository's freezes none of the world's planted files, and refuses it.
+            surviving = registered.battery.surviving_tests
+            ran_on = aux.read_manifest(world["manifest"])
+            assert mso.battery_manifest_failures(doc, ran_on, surviving_tests=surviving) == []
+            repository = aux.read_manifest(aux.DEFAULT_MANIFEST_PATH)
+            assert mso.battery_manifest_failures(doc, repository, surviving_tests=surviving)
             reading = mso.read_battery_record(doc, registered=registered)
             assert (reading.carrier, reading.carrying_half) == (carrier, "flip")
             assert reading.phase3_record_sha256 == recorded["phase3_record"]["sha256"]
@@ -1037,8 +1049,6 @@ class TestTheGuardsBeforeTheArchive:
     def test_the_repository_s_manifest_is_read_by_default(
         self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        import gcpsig.alternatives.auxiliary as aux
-
         read: list[Path] = []
         real = aux.read_manifest
 
@@ -1326,6 +1336,39 @@ def prepared_once(
 
 
 class TestTheGuardsAfterTheArchive:
+    def test_the_record_states_section_9_4_s_kappa_beside_the_whole_sheet_s(
+        self,
+        prepared_once: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Round 8, S2. Oracle: §9.4, κ "is computed on the tuning-set events" and κ < 0.6 demotes
+        §6.9.3 (the lock's κ, ``scripts/study1_battery_lockin.py``'s ``coding_of``), computed here
+        from its definition. The world's archive holds main-set events only, so the plan's
+        tuning set is stood in by events 1 to 7, through the reader the driver calls, which is
+        shown the run's registry. Event 2, where the sheets differ, is among them, so the two κ
+        differ. Until 2026-12-08 the record stated only the whole sheet's, as "κ"."""
+        seen: list[Any] = []
+        tuning = [1, 2, 3, 4, 5, 6, 7]
+
+        def plan_tuning(registry: Any) -> list[int]:
+            seen.append(registry)
+            return tuning
+
+        monkeypatch.setattr(br, "tuning_event_ids", plan_tuning)
+        assert prepared_once.main(_argv(world, tmp_path / "out")) == 0
+        doc = json.loads((tmp_path / "out" / br.RECORD_FILE).read_text(encoding="utf-8"))
+        first, second = world["first_coding"], world["second_coding"]
+        lock = cohens_kappa({e: first[e] for e in tuning}, {e: second[e] for e in tuning})
+        whole = cohens_kappa(first, second)
+        assert lock != whole
+        assert len(seen) == 1 and seen[0] is world["registry"]
+        assert doc["inputs"]["kappa"] == {
+            "tuning_set": {"events": 7, "kappa": lock, "undefined": None},
+            "all_coded": {"events": 14, "kappa": whole, "undefined": None},
+        }
+
     @pytest.mark.parametrize("field", ["events", "period_events"])
     def test_a_phase5_record_whose_events_no_rebuild_gives_is_refused_before_a_window(
         self,

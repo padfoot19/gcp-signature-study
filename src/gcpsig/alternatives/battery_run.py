@@ -46,7 +46,8 @@ period puts no egg in a §6.9.1 family and no egg at a site; no raster gives no 
 reads every event ``unclassifiable``, §6.9.3's default, and §6.9.5 reports no composition. The
 locked coding is read where it and the two raters' sheets pass, and fails §6.9.3's own checks
 (:func:`coding_failure`) where it is not their reconciliation or leaves out an event the run reads.
-κ is reported from the sheets (:func:`kappa_entry`).
+κ is reported from the sheets on the tuning-set events, §9.4's, and on every event they code, each
+labelled (:func:`kappa_entry`).
 
 References
 ----------
@@ -78,13 +79,20 @@ import gcpsig.alternatives.population_density as pd_
 import gcpsig.alternatives.spectral_band as sb
 import gcpsig.alternatives.timing_archive as ta
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
+from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.alternatives import period_battery as pb
 from gcpsig.alternatives import stratified
 from gcpsig.alternatives.attribution import Coordinate, MaskFamily
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.alternatives.egghosts import EggSite
-from gcpsig.alternatives.event_category import UNCLASSIFIABLE, cohens_kappa, reconcile
+from gcpsig.alternatives.event_category import (
+    UNCLASSIFIABLE,
+    cohens_kappa,
+    reconcile,
+    tuning_kappa,
+)
 from gcpsig.config import RNG_SEED
+from gcpsig.eventset.plan import LOCKED_DURATIONS, plan_event_windows
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.inputs import central_windows
 from gcpsig.network.phase5_run import Phase5Config, PreparedPhase5
@@ -96,6 +104,7 @@ from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.phase3.driver import PreparedPhase3
 from gcpsig.supervised.phase3.period import PERIOD_DEPTH, PeriodBlocks
+from gcpsig.supervised.phase3.run import HEADLINE_T
 
 #: The primary tests of §6.9.1–§6.9.4 by the name a battery record reads them under, in section order.
 SECTIONS: Final[dict[str, str]] = {
@@ -128,8 +137,9 @@ B_SPECTRAL: Final[int] = 10_000
 #: when a central evaluation keeps what §6.9.1-§6.9.4's Reporting names and was computed and
 #: dropped (round 8, K2-K4): §6.9.4's whole result (``timing_report``), each stratum's bootstrap
 #: interval, §6.9.1's exclusions, and §6.9.2's interval at each level, slope at each radius and
-#: units left out; and §6.9.1's and §6.9.3's bootstraps draw B_bs = 5,000 (:data:`B_BS`), not
-#: 10,000 (K1).
+#: units left out; §6.9.1's and §6.9.3's bootstraps draw B_bs = 5,000 (:data:`B_BS`), not
+#: 10,000 (K1); and ``inputs.kappa`` states §9.4's κ, on the tuning-set events, beside the whole
+#: sheet's, each labelled (S2, :func:`kappa_entry`).
 RECORD_FILE: Final[str] = "battery_record.json"
 SCHEMA_VERSION: Final[int] = 5
 #: What the evaluation records that answers the calibration's question, a strong confirmation at α,
@@ -614,12 +624,38 @@ def coding_failure(
     return None
 
 
-def kappa_entry(first: Mapping[int, str], second: Mapping[int, str]) -> dict[str, Any]:
-    """Return §6.9.3's inter-rater agreement as reported: Cohen's κ, or why it is undefined."""
-    try:
-        return {"kappa": cohens_kappa(first, second), "undefined": None}
-    except ValueError as undefined:
-        return {"kappa": None, "undefined": str(undefined)}
+def tuning_event_ids(registry: EventRegistry) -> list[int]:
+    """Return the tuning set's planned events at the headline T, on which §9.4 reads κ."""
+    plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
+    return [w.event_id for w in plan.of("tuning", HEADLINE_T)]
+
+
+def kappa_entry(
+    first: Mapping[int, str], second: Mapping[int, str], tuning: Sequence[int]
+) -> dict[str, Any]:
+    """Return §6.9.3's inter-rater agreement as reported: Cohen's κ, each labelled by its events.
+
+    ``tuning_set`` is §9.4's κ, on the tuning-set events (``tuning``,
+    :func:`tuning_event_ids`), read as the lock reads it
+    (:func:`gcpsig.alternatives.event_category.tuning_kappa`): the κ whose value under 0.6 demotes
+    §6.9.3 (§10). ``all_coded`` is on every event the two sheets code, the tuning set's and the
+    main set's, and decides nothing. Each carries the number of events it reads and its κ, or why
+    it is undefined.
+
+    Round 8, S2: until 2026-12-08 the record stated only the second, as "κ", so a record could
+    read κ < 0.6 beside a §6.9.3 verdict §10 let stand on the lock's κ.
+    """
+
+    def entry(events: int, kappa: Callable[[], float]) -> dict[str, Any]:
+        try:
+            return {"events": events, "kappa": float(kappa()), "undefined": None}
+        except ValueError as undefined:
+            return {"events": events, "kappa": None, "undefined": str(undefined)}
+
+    return {
+        "tuning_set": entry(len(tuning), lambda: tuning_kappa(first, second, tuning)),
+        "all_coded": entry(len(first), lambda: cohens_kappa(first, second)),
+    }
 
 
 def phase5_record_failures(

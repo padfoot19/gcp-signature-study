@@ -471,3 +471,46 @@ def read_locked(path: Path) -> list[Period]:
             )
         )
     return periods
+
+
+def locked_source(path: Path) -> dict[str, str]:
+    """Return a plan's record of the egg-host locked file it reads: its path and sha256.
+
+    The form :func:`gcpsig.controls.runners.e_calibration.egghosts_failures` holds to the sha256
+    ``configs/auxiliary_manifest.yaml`` pins.
+    """
+    return {"egghosts_locked": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
+def read_plan_periods(
+    *, egghosts: Path | None, snapshot: Path | None, mapping_path: Path
+) -> tuple[list[Period], dict[str, Any]]:
+    """Return the egg-host periods a calibration plan reads, and its record of what it read.
+
+    The locked file (``egghosts``, :func:`read_locked`; recorded by :func:`locked_source`), or a
+    draft: the snapshot under the mapping at ``mapping_path`` (:func:`build_periods`), recorded by
+    the snapshot's and the mapping's sha256 and marked ``draft``. A real lock reads the locked file
+    (§9.4: "every egg with a period open at its start in the egg-host locked file"); a draft is a
+    design run's or a pilot's. Shared by §9.4's harness and §9.5's
+    (``scripts/study1_battery_calibration.py``, ``scripts/study1_e_calibration.py``; round 8, S3).
+
+    Raises
+    ------
+    ValueError
+        If neither or both are given, or the snapshot is not the one the mapping was written for.
+    """
+    if (egghosts is None) == (snapshot is None):
+        raise ValueError("give the egg-host locked file or a snapshot (a draft), one of them")
+    if egghosts is not None:
+        return read_locked(egghosts), locked_source(egghosts)
+    assert snapshot is not None
+    mapping = load_mapping(mapping_path)
+    if snapshot_sha256(snapshot) != mapping.snapshot_sha256:
+        raise ValueError("the snapshot is not the one the mapping was written for")
+    periods = build_periods(parse_markers(snapshot.read_text(encoding="utf-8")), mapping)
+    return periods, {
+        "egghosts_snapshot": str(snapshot),
+        "snapshot_sha256": mapping.snapshot_sha256,
+        "mapping_sha256": hashlib.sha256(mapping_path.read_bytes()).hexdigest(),
+        "draft": True,
+    }

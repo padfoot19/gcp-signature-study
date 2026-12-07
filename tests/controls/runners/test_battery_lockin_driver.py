@@ -9,6 +9,9 @@ The decision itself (:mod:`gcpsig.controls.runners.battery_lockin`) is tested in
 - **The plans**: each harness's own task table and design reader on what the driver writes.
 - **Gathering**: records written in each harness's own format, read back in decide's shape.
 - **Sizing owed**: the commands as each harness's files appear.
+- **The egg-host file** (``plan --real``): §9.4's geometry is "from the egg-host locked file", the
+  file the archive run reads under ``configs/auxiliary_manifest.yaml``'s sha256; a locked file
+  built by ``scripts/study1_egghosts_lock.py``, its sha256 pinned in a planted manifest.
 - **§6.9.9's validation** (``plan``, ``compose``): verdicts its records compose to, planted by
   ``tests/controls/runners/mask_family_records.py`` through production's ``compose_validation``;
   the battery plan by the sha256 of the file the step is given; the file the lock recorded by the
@@ -636,3 +639,101 @@ def test_the_job_runs_this_driver_and_its_harnesses_behind_the_lock_in_guards() 
     assert "gcpsig.__file__" in job and 'PYTHONPATH="$REPO/src"' in job
     assert 'sed "s|^python |$PY |"' in job and "owed.txt" in job
     assert "plan --real --event-set-verdict" in job
+
+
+# ------------------------------------------------------------------- the egg-host locked file
+
+
+class _ReachedError(Exception):
+    """The plan step got past the egg-host check to the verdicts it reads."""
+
+
+class TestARealLockReadsTheLockedEggHostFile:
+    """Round 8, S3. Oracle: §9.4, Geometry: "An event's roster is every egg with a period open at
+    its start in the egg-host locked file (§6.9.1)", which the archive run reads only where its
+    sha256 is the one ``configs/auxiliary_manifest.yaml`` pins, the rule §9.5's real plan is held
+    to (:func:`gcpsig.controls.runners.e_calibration.egghosts_failures`). Here the owner corrects a
+    row of the mapping after the locked file was built and pinned: a plan that read the snapshot
+    under the corrected mapping, or a locked file rebuilt from it, is not the file the archive run
+    reads. Until 2026-12-08 the harness read the snapshot under the mapping at run time, recorded
+    only the snapshot's sha256, and the lock checked nothing."""
+
+    def _plans(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+        from gcpsig.alternatives import egghosts as eh
+        from gcpsig.controls.runners import e_calibration as ecal
+        from tests.alternatives.test_egghosts_lock_driver import _driver, _inputs
+
+        lock_driver = _driver()
+        snapshot, mapping = _inputs(tmp_path)
+        locked = lock_driver.build_locked(snapshot, mapping, tmp_path / "locked.csv")
+        manifest = tmp_path / "auxiliary_manifest.yaml"
+        manifest.write_text(
+            "".join(
+                f"{name}: {locked.sha256 if name == 'egghosts' else 'null'}\n"
+                for name in (
+                    "egghosts",
+                    "raster",
+                    "event_category",
+                    "event_category_first",
+                    "event_category_second",
+                )
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(ecal, "AUXILIARY_MANIFEST", manifest)
+        pinned = eh.read_plan_periods(egghosts=locked.path, snapshot=None, mapping_path=mapping)
+        corrected = mapping.read_text(encoding="utf-8").replace(
+            "{family: Mindsong, from: '2001-08-10'", "{family: Orion, from: '2001-08-10'"
+        )
+        assert corrected != mapping.read_text(encoding="utf-8")
+        mapping.write_text(corrected, encoding="utf-8")
+        draft = eh.read_plan_periods(egghosts=None, snapshot=snapshot, mapping_path=mapping)
+        rebuilt = lock_driver.build_locked(snapshot, mapping, tmp_path / "rebuilt.csv")
+        again = eh.read_plan_periods(egghosts=rebuilt.path, snapshot=None, mapping_path=mapping)
+        # The correction moves an egg's family: the geometry the two files give differs.
+        assert pinned[0] != again[0] and draft[0] == again[0]
+        plans = {}
+        for name, (_, source) in {"pinned": pinned, "draft": draft, "rebuilt": again}.items():
+            path = tmp_path / f"central_plan_{name}.json"
+            path.write_text(json.dumps({**_central_plan(), "egghosts": source}), encoding="utf-8")
+            plans[name] = path
+        return plans
+
+    @staticmethod
+    def _argv(plan: Path, out: Path) -> list[str]:
+        given = ("--event-set-verdict", "--period-floors-verdict", "--mask-family-verdict")
+        return [
+            "plan",
+            "--real",
+            *(a for flag in given for a in (flag, str(out / "unread.json"))),
+            "--central-plan", str(plan),
+            "--calendar", str(out / "unread.json"),
+            "--first-rater", str(out / "unread.csv"),
+            "--second-rater", str(out / "unread.csv"),
+            "--registry", str(out / "unread.html"),
+            "--out", str(out),
+        ]  # fmt: skip
+
+    @pytest.mark.parametrize("plan", ["draft", "rebuilt"])
+    def test_a_mapping_corrected_after_the_locked_file_was_built_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, plan: str
+    ) -> None:
+        plans = self._plans(tmp_path, monkeypatch)
+        reached: list[Any] = []
+        monkeypatch.setattr(d, "read_verdict_envelope", lambda *a: reached.append(a))
+        out = tmp_path / "lock"
+        assert d.main(self._argv(plans[plan], out)) == 1
+        assert reached == [] and not (out / d.LOCK_FILE).exists()
+
+    def test_the_pinned_locked_file_s_plan_is_read_on(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The control: the plan from the file the manifest pins passes on to the verdicts."""
+        plans = self._plans(tmp_path, monkeypatch)
+
+        def reached(*a: Any) -> Any:
+            raise _ReachedError
+
+        monkeypatch.setattr(d, "read_verdict_envelope", reached)
+        with pytest.raises(_ReachedError):
+            d.main(self._argv(plans["pinned"], tmp_path / "lock"))

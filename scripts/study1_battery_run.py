@@ -426,7 +426,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "auxiliary": {name: asdict(c) for name, c in checked.items()},
                 "auxiliary_failures": failures,
                 "coding_note": coding_note,
-                "kappa": br.kappa_entry(sheets[1], sheets[2]) if sheets is not None else None,
+                "kappa": (
+                    None
+                    if sheets is None
+                    else br.kappa_entry(sheets[1], sheets[2], br.tuning_event_ids(registry))
+                ),
             },
             auxiliary=demoted,
         ),

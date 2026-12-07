@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, ClassVar
 
@@ -30,6 +30,7 @@ import gcpsig.alternatives.battery_run as br
 import gcpsig.alternatives.mask_family as mf
 import gcpsig.alternatives.timing_archive as ta
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
+from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.alternatives.event_category import CATEGORIES
 from gcpsig.network.phase5_run import Phase5Config
@@ -37,6 +38,7 @@ from gcpsig.paths.window import Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised import supplementaries_run as sr
+from tests.network.test_phase5_run import _event as _registry_event
 
 EGGS = tuple(range(1, 13))
 FAMILY = {e: FAMILIES[(e - 1) // 4] for e in EGGS}
@@ -424,16 +426,39 @@ class TestTheCoding:
         second = {**self.SECOND, 4: "diffuse_onset"}
         assert br.coding_failure(self.LOCKED, self.FIRST, second, [1]) is not None
 
-    def test_kappa_is_cohens_on_the_two_sheets(self) -> None:
-        # By hand: p_o = 2/3; first's counts B1 D1 S1, second's B1 S2: p_e = (1 + 2) / 9 = 1/3,
-        # κ = (2/3 − 1/3) / (1 − 1/3) = 1/2.
-        got = br.kappa_entry(self.FIRST, self.SECOND)
-        assert got["undefined"] is None and math.isclose(got["kappa"], 0.5, rel_tol=1e-12)
+    def test_kappa_is_cohens_on_the_tuning_set_and_on_every_coded_event_each_labelled(
+        self,
+    ) -> None:
+        """Round 8, S2. Oracle: §9.4, κ "is computed on the tuning-set events", by hand. On all
+        three: p_o = 2/3; first's counts B1 D1 S1, second's B1 S2: p_e = (1 + 2) / 9 = 1/3,
+        κ = (2/3 − 1/3) / (1 − 1/3) = 1/2. On the tuning set, events 1 and 2: p_o = 1/2; first's
+        B1 D1, second's B1 S1: p_e = 1/4, κ = (1/2 − 1/4) / (3/4) = 1/3."""
+        got = br.kappa_entry(self.FIRST, self.SECOND, [1, 2])
+        assert set(got) == {"tuning_set", "all_coded"}
+        tuning, every = got["tuning_set"], got["all_coded"]
+        assert (tuning["events"], tuning["undefined"]) == (2, None)
+        assert math.isclose(tuning["kappa"], 1 / 3, rel_tol=1e-12)
+        assert (every["events"], every["undefined"]) == (3, None)
+        assert math.isclose(every["kappa"], 0.5, rel_tol=1e-12)
 
     def test_kappa_undefined_is_reported_with_its_reason(self) -> None:
         one = dict.fromkeys((1, 2), "diffuse_onset")
-        got = br.kappa_entry(one, one)
-        assert got["kappa"] is None and got["undefined"]
+        got = br.kappa_entry(one, one, [1])
+        assert all(got[k]["kappa"] is None and got[k]["undefined"] for k in got)
+        # A tuning-set event no rater coded leaves §9.4's κ undefined; the whole sheet's is read.
+        uncoded = br.kappa_entry(self.FIRST, self.SECOND, [1, 4])
+        assert uncoded["tuning_set"]["kappa"] is None and uncoded["tuning_set"]["undefined"]
+        assert uncoded["all_coded"]["undefined"] is None
+
+    def test_the_tuning_set_events_are_the_plan_s_at_the_headline_duration(self) -> None:
+        """Oracle: the tuning set is 1998-08-01 to 1999-12-31 (``gcpsig.config.TUNING_SET``)."""
+        registry = EventRegistry(
+            events=(
+                _registry_event(0, date(1999, 6, 1), 3),
+                _registry_event(1, date(2010, 1, 25), 3),
+            )
+        )
+        assert br.tuning_event_ids(registry) == [1]
 
     def test_with_no_coding_read_every_event_reads_unclassifiable(self) -> None:
         assert br.unread_coding([3, 1, 3]) == {1: "unclassifiable", 3: "unclassifiable"}

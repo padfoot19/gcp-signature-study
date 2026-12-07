@@ -127,6 +127,27 @@ def cohens_kappa(first: Mapping[int, str], second: Mapping[int, str]) -> float:
     return (observed - expected) / (1.0 - expected)
 
 
+def tuning_kappa(
+    first: Mapping[int, str], second: Mapping[int, str], tuning: Sequence[int]
+) -> float:
+    """Return Cohen's κ of the two raters on the tuning-set events: §9.4's κ.
+
+    §9.4: "Inter-rater Cohen's κ for the double-coded event categories is computed on the
+    tuning-set events. If κ < 0.6" §6.9.3 is demoted (§10). The lock reads it
+    (``scripts/study1_battery_lockin.py``) and the battery record states it
+    (:func:`gcpsig.alternatives.battery_run.kappa_entry`), from this one function.
+
+    Raises
+    ------
+    ValueError
+        If a tuning-set event is uncoded by either rater, or as :func:`cohens_kappa` raises.
+    """
+    missing = [e for e in tuning if e not in first or e not in second]
+    if missing:
+        raise ValueError(f"tuning events uncoded: {missing[:5]}")
+    return cohens_kappa({e: first[e] for e in tuning}, {e: second[e] for e in tuning})
+
+
 def coding_sheet_rows(events: Iterable[EventRecord]) -> list[dict[str, str]]:
     """Return a coding sheet's rows, one per event in registry-number order, the rater's blank.
 

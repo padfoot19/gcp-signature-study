@@ -6767,6 +6767,11 @@ commitments:
       it is coded against, configs/event_category_rubric.md, DOES exist. Note the cross-dependency:
       §6.9.5''s Reporting clause requires the per-stratum event-category composition, so this artefact
       also gates a clause of a test recorded elsewhere as archive-only.
+      ROUND 8 (2026-12-08, S2): the battery record states §9.4''s κ, on the tuning-set events
+      (event_category.tuning_kappa, which the lock''s coding_of reads too), beside the whole
+      sheet''s, each labelled (battery_run.kappa_entry: tuning_set, all_coded); until then it
+      stated only the whole sheet''s, as κ, so a record could read κ < 0.6 beside a §6.9.3 verdict
+      the lock''s κ kept.
 
       '
   - id: s1-battery-depth-facets
@@ -11621,6 +11626,14 @@ commitments:
       2026-12-04: "(owner question)" stood here, and it was answered: the owner's decision of
       2026-11-29 (s1-registered-values, question 4) and amendment 2026-11-30 (second entry) make
       the battery's run read the locked minimums from registered.yaml, a build owed before R.
+      ROUND 8 (2026-12-08, S3): the harness's plan step read the egg-host snapshot under the
+      mapping at run time and recorded only the snapshot's sha256, so a mapping corrected after the
+      locked file was built moved K's geometry with nothing to say so. It now reads the locked
+      file (--egghosts) or a draft (--snapshot), through egghosts.read_plan_periods, which §9.5's
+      harness shares, and records which as the plan's egghosts; the lock-in's real plan step
+      refuses a plan not read from the file the auxiliary manifest pins
+      (e_calibration.egghosts_failures, §9.5's rule). The coding's half of the seam (the raters'
+      sheets the lock reads carry no hash check) is not closed.
 
   - id: s1-structural-blinding
     study: 1
@@ -11874,6 +11887,7 @@ commitments:
       - gcpsig.alternatives.battery_run.primary_entries
       - gcpsig.alternatives.battery_run.mask_family_entry
       - gcpsig.alternatives.battery_run.coding_failure
+      - gcpsig.supervised.main_set_outcome.battery_manifest_failures
     exercised_by:
       - tests/alternatives/test_auxiliary.py
       - tests/alternatives/test_battery_run.py
@@ -11900,6 +11914,13 @@ commitments:
       compose_outcome_report and scripts/study1_outcome.py's main (tests/supervised/
       test_main_set_outcome.py, TestTheBatteryRecordsLedgerEntries: the raster's one reader, the
       egg-host file's three).
+      ROUND 8 (2026-12-08, S4): the run checks each dataset against the manifest it is handed
+      (--auxiliary-manifest), and the composer re-derived the demotions from the record's own
+      failures, so a run checked against another manifest passed with demotions it never made.
+      The composer now holds each recorded check to R's manifest
+      (main_set_outcome.battery_manifest_failures; the manifest read only where its blob is R's,
+      auxiliary_manifest_at_r): its frozen sha256 R's, a pass R's bytes, a failure recorded, the
+      egg-host file and raster always checked and the coding all or none.
 
   - id: s1-synthetic-injection-power-gate
     study: 1

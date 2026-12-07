@@ -17,7 +17,8 @@ Steps
   half's floor at that c and N_cal (the period-floors verdict), §6.9.9's validation verdict, read
   through its auditing reader and on this battery's plan (:func:`mask_family_read`), and
   the battery geometry: the central harness's own plan (its ``plan`` step at :func:`lock_seed`'s
-  central seed), its events' categories from the two raters' reconciled coding with Cohen's κ on
+  central seed; a real run's read from the egg-host locked file the auxiliary manifest pins,
+  :func:`gcpsig.controls.runners.e_calibration.egghosts_failures`), its events' categories from the two raters' reconciled coding with Cohen's κ on
   the tuning-set events (a real run), or the plan's random thirds (a dry run). Written once to
   ``DIR/lock.json``.
 - ``owed``: :func:`decide` over every record gathered so far. Sizing is owed first, on each
@@ -69,6 +70,7 @@ from gcpsig.alternatives import event_category as ec
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.phase4_scan_run import write_exclusive
+from gcpsig.controls.runners import e_calibration as ecal
 from gcpsig.controls.runners import mask_family_validation as mv
 from gcpsig.controls.runners._verdict import read_verdict_envelope, start_state, write_verdict
 from gcpsig.controls.runners.phase4_enrichment_control import load_main_set_calendar
@@ -145,13 +147,11 @@ def tuning_event_ids(registry: Path) -> list[int]:
     """
     from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
     from gcpsig.acquisition.registry import load_event_registry
-    from gcpsig.eventset.plan import LOCKED_DURATIONS, plan_event_windows
-    from gcpsig.supervised.phase3.run import HEADLINE_T
+    from gcpsig.alternatives import battery_run as br
 
     if _sha256(registry) != REGISTRY_SNAPSHOT_SHA256:
         raise ValueError(f"{registry} is not the pinned registry snapshot")
-    plan = plan_event_windows(load_event_registry(registry), durations=LOCKED_DURATIONS)
-    return [w.event_id for w in plan.of("tuning", HEADLINE_T)]
+    return br.tuning_event_ids(load_event_registry(registry))
 
 
 def coding_of(
@@ -166,11 +166,7 @@ def coding_of(
         uncoded.
     """
     locked = ec.reconcile(first, second)
-    missing = [e for e in tuning if e not in first]
-    if missing:
-        raise ValueError(f"tuning events uncoded: {missing[:5]}")
-    kappa = ec.cohens_kappa({e: first[e] for e in tuning}, {e: second[e] for e in tuning})
-    return locked, float(kappa)
+    return locked, float(ec.tuning_kappa(first, second, tuning))
 
 
 def mask_family_read(path: Path, central_plan: Path) -> dict[str, Any]:
@@ -320,12 +316,19 @@ def cmd_plan(args: argparse.Namespace) -> int:
     """Fix the lock values, the geometry and its categories, once; read no archive file."""
     out = Path(args.out)
     kind = REAL if args.real else STAND_IN
+    base = json.loads(Path(args.central_plan).read_text(encoding="utf-8"))
+    if kind == REAL:
+        # §9.4's geometry is "from the egg-host locked file", the one the archive run reads under
+        # the auxiliary manifest's sha256: a plan built from a draft snapshot, or from a locked file
+        # the manifest does not pin, is refused, as §9.5's real plan is (round 8, S3).
+        refused = ecal.egghosts_failures(base)
+        if refused:
+            raise ValueError("a real lock's central plan " + "; ".join(refused))
     values = lock_values(
         read_verdict_envelope(Path(args.event_set_verdict)),
         read_verdict_envelope(Path(args.period_floors_verdict)),
     )
     mask_family = mask_family_read(Path(args.mask_family_verdict), Path(args.central_plan))
-    base = json.loads(Path(args.central_plan).read_text(encoding="utf-8"))
     if int(base["seed"]) != lock_seed("central"):
         raise ValueError("the central plan was not built at the lock's central seed")
     coding, kappa = None, None

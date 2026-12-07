@@ -101,7 +101,7 @@ reported beside it.
 
 Usage::
 
-    plan     --registry R --snapshot S --raster G --network-size Y --out plan.json
+    plan     --registry R (--egghosts LOCKED | --snapshot S) --raster G --network-size Y --out plan.json
     size     --plan plan.json --geometry g --cell c --out sized/      (one sizing search)
     task     --plan plan.json --sized sized/ --task k --out records/   (one block of replicates)
     compose  --plan plan.json --sized sized/ --records records/ --out battery.json
@@ -947,7 +947,13 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
     """Read the registry, the egg-host periods and the raster into the geometries.
 
     ``args.seed`` thins the rosters and splits the categories, and every draw is spread from it;
-    without one, the design runs' :data:`SEED`.
+    without one, the design runs' :data:`SEED`. The periods are the egg-host locked file's
+    (``args.egghosts``) or a draft's (``args.snapshot`` under the repository's mapping), read
+    through :func:`gcpsig.alternatives.egghosts.read_plan_periods`, and the plan records which as
+    ``egghosts``: §9.4's geometry is "from the egg-host locked file", and the battery lock-in holds
+    a real lock's plan to the sha256 the auxiliary manifest pins (round 8, S3; until 2026-12-08 the
+    plan read the snapshot under the mapping at run time and recorded only the snapshot's sha256,
+    so a mapping corrected after the locked file was built moved K's geometry and nothing said so).
     """
     seed = int(getattr(args, "seed", SEED))
     import rasterio
@@ -956,12 +962,16 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
     from gcpsig.alternatives import egghosts as eh
     from gcpsig.eventset.plan import plan_event_windows
 
-    mapping = eh.load_mapping(
-        Path(__file__).resolve().parents[1] / "configs" / "device_family_mapping.yaml"
-    )
-    if eh.snapshot_sha256(args.snapshot) != mapping.snapshot_sha256:
-        raise SystemExit("the snapshot is not the one the mapping was written for")
-    periods = eh.build_periods(eh.parse_markers(args.snapshot.read_text(encoding="utf-8")), mapping)
+    try:
+        periods, source = eh.read_plan_periods(
+            egghosts=getattr(args, "egghosts", None),
+            snapshot=getattr(args, "snapshot", None),
+            mapping_path=Path(__file__).resolve().parents[1]
+            / "configs"
+            / "device_family_mapping.yaml",
+        )
+    except ValueError as refused:
+        raise SystemExit(str(refused)) from refused
     family_of, site_of = eh.family_of(periods), eh.site_of(periods)
     plan = plan_event_windows(load_event_registry(args.registry))
     sizes = (
@@ -1010,7 +1020,9 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
         "threshold": THRESHOLD,
         "c_phi": C_PHI,
         "network_size": sizes,
-        "snapshot_sha256": mapping.snapshot_sha256,
+        # The egg-host file the geometry read: the locked file by its sha256, which a real lock is
+        # held to (scripts/study1_battery_lockin.py), or a draft snapshot under the mapping.
+        "egghosts": source,
         "geometries": [geometry_to_json(Geometry(n, ev, log_population)) for n, ev in geometries],
         "cells": [c.name for c in cells()],
         "sizing": "headline",
@@ -1448,7 +1460,9 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("plan")
     p.add_argument("--registry", type=Path, required=True)
-    p.add_argument("--snapshot", type=Path, required=True)
+    egghosts = p.add_mutually_exclusive_group(required=True)
+    egghosts.add_argument("--egghosts", type=Path, default=None, help="the egg-host locked file")
+    egghosts.add_argument("--snapshot", type=Path, default=None, help="a snapshot (a draft)")
     p.add_argument("--raster", type=Path, required=True)
     p.add_argument("--network-size", default="", help='JSON {"year": eggs}; empty keeps every egg')
     p.add_argument("--null-replicates", type=int, default=2_000)
