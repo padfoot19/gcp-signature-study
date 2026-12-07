@@ -425,10 +425,11 @@ coverage:
                  #   RNG_SEED for the pipeline, audited by the gate      s1-rng-seed-scope
                  #   a gating control's streams unread by its design's    s1-control-fresh-streams
                  #     measurements; echoed, audited (2026-10-21)
-                 #   the lock-in commit hash at the top                  s1-calibration-lock-record (absent)
+                 #   the lock-in commit hash at the top                  s1-calibration-lock-record
                  #   Z = 7.31 reproduced, else a Phase-1 hold            s1-phase1-integrity-gate,
                  #     "reproduced" is two checks since amendment        s1-phase1-reproduction-tolerance (both
-                 #     2026-11-10, seventh entry                           built 2026-11-11, unwired, neither run)
+                 #     2026-11-10, seventh entry                           wired 2026-11-29; check 1 run
+                 #                                                         2026-11-13, check 2 not run)
                  #   auxiliary data captured, hashed, frozen             s1-auxiliary-data-freeze (absent; raster + manifest done)
                  #   §6.9.8's origin coding exploratory, not locked      s1-battery-local-time-and-distance
                  #   a dataset missing or failing -> §10                 s1-auxiliary-dataset-contingency (implemented)
@@ -454,7 +455,7 @@ coverage:
                  #   post-lock: what the unamended protocol would have     s1-amendment-format
                  #     produced (switches on at the header's lock date)
                  #   amendments are not retroactive                        s1-amendments-not-retroactive (absent)
-                 #   binding at OSF registration with the hash recorded    s1-calibration-lock-record (absent)
+                 #   binding at OSF registration with the hash recorded    s1-calibration-lock-record
                  #   post-lock: Appendix A, §7 and §4's splits fixed       s1-post-lock-freeze (absent)
                  #   main set only after lock and §9 passed               s1-lock-in-gate, s1-phase4-run-driver
                  #   the verdicts it reads tied to the lock commit        s1-lock-in-verdict-commit-tie (absent;
@@ -507,7 +508,7 @@ coverage:
                  # registry snapshot. Six E1s, all decided by the owner (amendments.md 2026-10-08,
                  # sixth entry); seven earlier filings had recorded them as open. Their separable
                  # commitments:
-                 #   §4.1 span 1998-08-01 to 2015-12-31                 s1-archive-span (absent: no driver)
+                 #   §4.1 span 1998-08-01 to 2015-12-31                 s1-archive-span
                  #   §4.1 the bulk daily files; out-of-bound disclosure  s1-archive-acquisition-endpoint
                  #   §4.1 leap seconds dropped and counted               s1-leap-second-representation
                  #   §4.1 the HTML registry, pinned at lock              s1-registry-representation-independence
@@ -515,10 +516,10 @@ coverage:
                  #   §4.2 unsynchronised eggs out of Phases 3-5          s1-unsynchronised-egg-exclusion
                  #   §4.2 out-of-bound flagged and retained              s1-out-of-bound-sensitivity
                  #   §4.2 out-of-support values nulled and counted       s1-trial-sum-support-bound
-                 #   §4.2 > 30% null (delivering eggs), stratum          s1-high-null-event-exclusion (absent)
-                 #   §4.2 unspecified events excluded, reported          s1-unspecified-event-exclusion (absent)
+                 #   §4.2 > 30% null (delivering eggs), stratum          s1-high-null-event-exclusion
+                 #   §4.2 unspecified events excluded, reported          s1-unspecified-event-exclusion
                  #   §4.2 the Include column, Phase 4 only               s1-phase4-event-set-curation
-                 #   §4.2 a hedged Yes? (moot on the snapshot)           s1-hedged-include-verdict (absent)
+                 #   §4.2 a hedged Yes?, decided 2026-12-05              s1-hedged-include-verdict
                  #   §4.4 no event-count threshold                       (negative; nothing sets one)
                  #   §4.4 observed effects against the §9.2 benchmark    s1-zone-effect-inputs (absent)
                  # §4.4's "majority of 500+ formal events": 448 of the snapshot's 509 events lie
@@ -2040,11 +2041,17 @@ commitments:
   - id: s1-rotten-egg-exclusion
     study: 1
     source: >
-      pre_registration.md §4.2, first bullet
+      pre_registration.md §4.2, first bullet ("Trials on GCP's published error list are
+      excluded"; "An updated list is not picked up: adopting one is an amendment"), as
+      amended by amendments.md 2026-11-05 (third entry)
     statement: >
-      "Trials flagged as 'rotten egg' by the GCP's published criteria are excluded." The
-      masking machinery, its per-egg time windows, and the provenance record of which spec
-      was applied.
+      Trials on GCP's published error list, the "Official Error List" errors.html links, are
+      excluded. The list is fixed by a snapshot, configs/rotten_eggs_source.txt, pinned by its
+      sha256, and an updated list is not picked up: adopting one is an amendment. Its rows are
+      read under three rules (an end is inclusive to the second; a day past its month's end
+      reads as that month's last day; an open end runs to the archive's close), and any other
+      shape fails the build. The masking machinery, its per-egg time windows, and the
+      provenance record of which list was applied.
     status: implemented
     symbols:
       - gcpsig.acquisition.clean.RottenEggPeriod
@@ -2064,8 +2071,10 @@ commitments:
       parse_error_list itself runs only where the committed spec is generated
       (rotten_list.write_specs, which no script calls) and in a Study-2 measurement; production
       reads the committed configs/rotten_eggs.json. The one-reason "still implemented_unwired"
-      below no longer holds; its second clause stands: no downstream reader checks the sidecar's
-      digest. The history follows.
+      below no longer holds. Its second clause is overtaken for the clean record:
+      phase1_run.read_clean_record refuses a cleaning whose record's rotten_egg_spec sha256 is
+      not the arm's list as it stands; the per-year sidecars' own digests are still read by no
+      downstream reader (corrected 2026-12-07, review round 11, K6). The history follows.
       CRITERIA SUPPLIED 2026-11-05 (amendments.md 2026-11-05, third entry). GCP publishes the list,
       at global-mind.org/rotteneggs/, linked from errors.html as the "Official Error List" that
       "must be used for formal analyses". configs/rotten_eggs_source.txt holds its bytes, pinned by
@@ -2124,9 +2133,10 @@ commitments:
       - src/gcpsig/anomaly/scan.py
     note: >
       The exclusion is build_window's default, so a Study 1 caller cannot forget it, and Window
-      carries the rule so that Test D's re-slices keep it. Phase 4 is the composition that exists
-      today. Phases 3 and 5 take windows from a driver not yet built, and inherit it from the same
-      default. Study 2 excludes them too since amendments.md 2026-11-11, stated in its provider rather
+      carries the rule so that Test D's re-slices keep it. Phase 4 was the composition that
+      existed when this was written; Phases 3 and 5 now have their drivers
+      (supervised/phase3/driver.py, network/phase5_run.py) and take their windows from the same
+      default (corrected 2026-12-07, review round 11, K6: this read 'a driver not yet built'). Study 2 excludes them too since amendments.md 2026-11-11, stated in its provider rather
       than taken from this default (s2-unsynchronised-egg-exclusion). The two synthetic archives number their eggs 1-30, and the other controls build
       their windows by hand, so no recorded calibration moved. The cost and benefit: docs/phase2_diagnostics.md 2026-11-05.
       2026-12-06 (the repository split, step 1): exercised_by also listed Study 2's provider test,
@@ -9012,7 +9022,8 @@ commitments:
     source: >
       docs/pre_registration.md §11 ("Reproduced means that two checks both pass"; "must number
       500 and compose to 7.310 within"; "the composite of GCP's published values for the same
-      events"), as amended by docs/amendments.md 2026-11-10 (seventh entry), and Appendix A
+      events"), as amended by docs/amendments.md 2026-11-10 (seventh entry), 2026-11-13 (fourth
+      entry), 2026-11-29 (eighth entry) and 2026-12-04 (second entry), and Appendix A
       ("Phase-1 reproduction, the published record"; "Phase-1 reproduction, the pipeline");
       docs/phase1_acquisition_spec.md §8, §14
     statement: >
@@ -9051,9 +9062,11 @@ commitments:
       phase1_run.REGISTRY_SNAPSHOT_SHA256 (ee5479c1..., the Phase-4 calendar's snapshot, kept equal
       to scripts/study1_phase4_control_sizing.py's copy by a test), and records reproduction_report
       unchanged in a verdict written once and read back; on a synthetic archive the recorded report
-      equals the module's on the same inputs. The step refuses on the real archive until the owner
-      settles when §11's whole-archive check may run (phase1_run.SECTION_11_TIMING_SETTLED; see
-      s1-phase1-integrity-gate). (b) below is closed for the trigger: the driver calls both checks.
+      equals the module's on the same inputs. The step refused on the real archive until
+      amendment 2026-11-29 (eighth entry) settled when §11's whole-archive check runs, after K
+      once the main-set clone is built (phase1_run.SECTION_11_TIMING_SETTLED, True since that
+      day; see s1-phase1-integrity-gate; corrected 2026-12-07, review round 11, K6). (b) below
+      is closed for the trigger: the driver calls both checks.
       (c) stands: the snapshots' sha256 are code pins, not a lock record. The record follows.
 
 
@@ -9198,12 +9211,18 @@ commitments:
     source: >
       https://global-mind.org/recipe.html step 5 (Recipe #2, "Sum Variance"): W =
       Sum[z]/Sqrt[900] per 15-minute block per egg, df = blocks x regs;
-      docs/phase1_acquisition_spec.md §9; docs/pre_registration.md §11 (the gate this feeds)
+      docs/phase1_acquisition_spec.md §9; docs/pre_registration.md §11, check 2 ("The two agree
+      on a complete block"; "Both formulas' values for every event are reported"), as amended
+      by docs/amendments.md 2026-12-04 (second entry)
     statement: >
-      Recipe #2's per-cell statistic W = Sum[z]/Sqrt[900] and its df = blocks x eggs are
-      specified for COMPLETE data. The recipe page states no rule for a block containing
-      null seconds, for a block shorter than 900 seconds, or for blocks whose 900 rows are
-      not 900 consecutive seconds. All three occur in this archive.
+      For check 2's Recipe #2 events the pipeline computes each egg's 15-minute block statistic
+      two ways, the recipe's W = Sum[z]/Sqrt[900] with an unmeasured second counted as z = 0,
+      and W = Sum[z]/Sqrt[k] over the block's k measured seconds; blocks are consecutive
+      900-second intervals of the window's clock time, and a block in which an egg measured no
+      second has no cell for that egg. The comparison uses, for all these events, the formula
+      whose per-event values lie closer to GCP's published ones, by the smaller sum of absolute
+      differences, and the recipe's where the two sums differ by less than 0.0005 for each event
+      on which the formulas disagree; both formulas' values for every event are reported.
     status: implemented
     symbols:
       - gcpsig.acquisition.reproduction.choose_recipe_2_formula
@@ -9480,11 +9499,13 @@ commitments:
   - id: s1-hedged-include-verdict
     study: 1
     source: >
-      docs/pre_registration.md §4.2 (Inclusion and exclusion); docs/phase1_acquisition_spec.md
-      §11 (open questions)
+      docs/pre_registration.md §4.2 (Inclusion and exclusion: "A hedged acceptance, `Yes?` in
+      place of `Yes`, is an acceptance with a note"), as amended by docs/amendments.md
+      2026-12-05; docs/phase1_acquisition_spec.md §11 (open questions)
     statement: >
-      how a hedged ``Yes?`` in the registry's Include column routes — to accepted, to
-      accepted-with-note, or to a status of its own.
+      A hedged acceptance, ``Yes?`` in place of ``Yes`` in the registry's Include column, is an
+      acceptance with a note: it is admitted as ``Yes`` is, its comment, or the token ``Yes?``
+      where it has none, is its note, and the hedged events are reported by id.
     status: implemented
     symbols:
       - gcpsig.acquisition.registry._INCLUDE_RE
