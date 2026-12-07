@@ -335,7 +335,12 @@ from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.registered import load_registered
 from gcpsig.supervised.level_locus import LEVEL_SHARE_LOCK_MIN_RATE, level_share_region_rate
-from gcpsig.supervised.lock_in_demotions import BATTERY_PRIMARY_TESTS, PHASE_4, PHASE_5
+from gcpsig.supervised.lock_in_demotions import (
+    BATTERY_PRIMARY_TESTS,
+    OUTCOMES_READ_THROUGH_PHASE5,
+    PHASE_4,
+    PHASE_5,
+)
 from gcpsig.supervised.test_c import N_INNER_FOLDS, N_OUTER_FOLDS
 
 #: The five control ids below are literals; each producer module is authoritative and a test pins
@@ -926,8 +931,10 @@ _OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset()
 _OUTCOMES_MISSING_PHASE4_CONTROL: Final[frozenset[int]] = frozenset({1, 4, 5, 13})
 
 #: The outcomes read through Phase 5, whose Type-I §6.8.1's and §6.8.2's Phase-5 arms calibrate:
-#: 1, 4, 6 and 8 (see the rows in :data:`_OUTCOMES_DEPENDING_ON`). Typed once for both rows.
-_OUTCOMES_READ_THROUGH_PHASE5: Final[frozenset[int]] = frozenset({1, 4, 6, 8})
+#: 1, 4, 6 and 8 (see the rows in :data:`_OUTCOMES_DEPENDING_ON`). Typed once for both rows, in
+#: :mod:`gcpsig.supervised.lock_in_demotions`, since the outcome composer reads the same set for a
+#: Phase 5 recorded not run (amendment 2026-12-07, second entry) and cannot import this module.
+_OUTCOMES_READ_THROUGH_PHASE5: Final[frozenset[int]] = OUTCOMES_READ_THROUGH_PHASE5
 
 #: Outcomes whose preconditions per §7.4 require each calibration
 #: gate. Ordered identically to the named outcomes in
