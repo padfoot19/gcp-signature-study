@@ -307,11 +307,17 @@ def _mapped_periods(row: HostRow, written: Iterable[Mapping[str, Any]], basis: s
 def build_periods(rows: Sequence[HostRow], mapping: FamilyMapping) -> list[Period]:
     """Return every egg ID's periods, by egg ID and then time.
 
+    A later row for an egg ID ends the earlier row's open period where it begins (succession).
+
     Raises
     ------
     ValueError
         If the mapping names a row the table does not hold or holds under another site ID, a
-        period ends before it begins, or two periods of one egg ID overlap after succession.
+        period ends before it begins after succession, or two periods of one egg ID overlap after
+        it. Two rows that open one egg ID's periods at one instant are so refused: succession
+        leaves the earlier row's period ending where it begins. Until 2026-12-08 the check on a
+        period's ends ran before succession, so the row later in the file took the egg and the
+        other was left a period of no length, the file's order deciding which (round 8, I2).
     """
     by_index = {row.index: row for row in rows}
     for index, site_id in mapping.site_ids.items():
@@ -323,10 +329,6 @@ def build_periods(rows: Sequence[HostRow], mapping: FamilyMapping) -> list[Perio
             periods.extend(_mapped_periods(row, mapping.rows[row.index], mapping.bases[row.index]))
         else:
             periods.append(_default_period(row, mapping.keywords))
-    for p in periods:
-        if p.valid_from is not None and p.valid_to is not None and p.valid_to <= p.valid_from:
-            raise ValueError(f"row {p.row}: egg {p.egg_id}'s period ends before it begins")
-
     counts: dict[int, int] = {}
     for p in periods:
         counts[p.egg_id] = counts.get(p.egg_id, 0) + 1
@@ -349,6 +351,9 @@ def build_periods(rows: Sequence[HostRow], mapping: FamilyMapping) -> list[Perio
         if prior is not None and (prior.valid_to is None or prior.valid_to > start(p)):
             raise ValueError(f"egg {p.egg_id}: rows {prior.row} and {p.row} overlap")
         out.append(p)
+    for p in out:
+        if p.valid_from is not None and p.valid_to is not None and p.valid_to <= p.valid_from:
+            raise ValueError(f"row {p.row}: egg {p.egg_id}'s period ends before it begins")
     return out
 
 
