@@ -91,6 +91,7 @@ from gcpsig.controls.synthetic import PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.mmd.bootstrap import interval_above_zero
 from gcpsig.network import phase5_run as p5
+from gcpsig.network.inputs import PERIOD_GIVEN_NO_BLOCK
 from gcpsig.network.phase5 import SUMMARY_NAMES
 from gcpsig.network.phase5_run import INTERVAL_P
 from gcpsig.registered import RegisteredValues, load_registered, write_registered
@@ -880,12 +881,16 @@ class TestASection75Pattern:
 
 
 def _no_period_events(d: dict[str, Any]) -> None:
-    """The Phase-5 record of an event set with no period events: no period event named, and
-    every arm's period reading read none (the record ties its blocks to them; amendment
-    2026-12-06, eighth entry)."""
+    """The Phase-5 record of an event set with no period events: no period event named, and every
+    arm's period reading given no block, so recorded not run with the reason the driver writes
+    (``PERIOD_GIVEN_NO_BLOCK``, read from the network module), and each arm read by its central
+    reading alone (§6.7, amendment 2026-12-07, second entry). No tile was read, so none left an egg
+    out."""
     d["period_events"] = []
     for arm in (d["primary"], *d["arms"].values()):
-        arm["period"]["n_blocks"] = 0
+        arm["period"] = {"not_run": PERIOD_GIVEN_NO_BLOCK, "n_blocks": 0}
+        arm["period_eggs_left_out"] = {"tiles": 0, "eggs": 0}
+        _retied(arm, d["provenance"]["config"])
 
 
 def _enriched(world: World) -> None:
@@ -3067,12 +3072,20 @@ def _retied(arm: dict[str, Any], config: Mapping[str, Any]) -> None:
     """Write ``arm``'s reading again from its central and period p's, as the driver writes it
     (:func:`gcpsig.network.period.phase5_two_rules`, §6.7): twice the smaller, at most 1, carried by
     the smaller's reading (the central one on a tie) with that reading's statistic, interval and
-    registered floor (``config``, the record's configuration), and its zone recorded."""
-    central, period = arm["central"]["p"], arm["period"]["p"]
-    carrier = "central" if central <= period else "period"
+    registered floor (``config``, the record's configuration), and its zone recorded. With one of
+    the two readings recorded not run, the other carries alone, its p not doubled (§6.7, amendment
+    2026-12-07, second entry)."""
+    ran = [name for name in ("central", "period") if arm[name].get("not_run") is None]
+    if len(ran) == 2:
+        central, period = arm["central"]["p"], arm["period"]["p"]
+        carrier = "central" if central <= period else "period"
+        p = min(1.0, 2.0 * min(central, period))
+    else:
+        (carrier,) = ran
+        p = arm[carrier]["p"]
     _rezoned(
         arm,
-        p=min(1.0, 2.0 * min(central, period)),
+        p=p,
         carrier=carrier,
         statistic=arm[carrier]["statistic"],
         floor=config["effect_floor" if carrier == "central" else "period_floor"],
@@ -3622,9 +3635,11 @@ def _section_6_7_rule() -> str:
 
 #: What the Phase-5 driver writes in each central block (``gcpsig.network.phase5_run``'s record):
 #: the joint's p and statistic, its interval, the linear robustness p, the counts, D² and 1/IPR,
-#: and, since the record's version 2 (2026-12-07), §6.7's per-summary tests.
+#: since the record's version 2 (2026-12-07) §6.7's per-summary tests, and since its version 3
+#: (amendment 2026-12-07, second entry) ``not_run``, None in a block that ran.
 _CENTRAL_KEYS: frozenset[str] = frozenset(
     {
+        "not_run",
         "p",
         "statistic",
         "interval",
