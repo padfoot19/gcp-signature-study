@@ -91,6 +91,7 @@ from gcpsig.controls.synthetic import PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.mmd.bootstrap import interval_above_zero
 from gcpsig.network import phase5_run as p5
+from gcpsig.network.inputs import PERIOD_GIVEN_NO_BLOCK
 from gcpsig.network.phase5 import SUMMARY_NAMES
 from gcpsig.network.phase5_run import INTERVAL_P
 from gcpsig.registered import RegisteredValues, load_registered, write_registered
@@ -147,6 +148,7 @@ from gcpsig.supervised.supplementaries_run import SupplementariesRun
 from tests.acquisition.phase1_days import AFTER_K, phase1_envelope
 from tests.controls import test_phase4_arms as p4arms
 from tests.controls.test_phase4_run_driver import Setup, _run_all, drv, setup  # noqa: F401
+from tests.network.test_phase5_not_run import _Seam
 from tests.network.test_phase5_run import EVENTS, LAST, _event, _WithExtremes
 from tests.network.test_phase5_run import FIRST as P5_FIRST
 from tests.supervised import main_set_records as recs
@@ -208,10 +210,16 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> Repo:
     return Repo(path, head, blobs)
 
 
-def _phase5_dry(tmp_path_factory: pytest.TempPathFactory, *, B: int) -> dict[str, Any]:
+def _phase5_dry(
+    tmp_path_factory: pytest.TempPathFactory,
+    *,
+    B: int,
+    alter: Callable[[pytest.MonkeyPatch, p5.PreparedPhase5, Path], p5.PreparedPhase5] | None = None,
+) -> dict[str, Any]:
     """The real Phase-5 driver's record on the pseudo-archive of ``tests/network/test_phase5_run.py``:
     a dry run at ``B`` permutations, its bootstrap and null draws at that suite's exploratory
-    counts."""
+    counts. ``alter``, given, installs a seam for the run's duration and returns the matches the
+    run reads (``tests/network/test_phase5_not_run.py``'s, amendment 2026-12-07, second entry)."""
     archive = tmp_path_factory.mktemp("processed")
     offline = np.ones((86_400, 4), dtype=bool)
     offline[3_600:18_000] = False
@@ -241,7 +249,12 @@ def _phase5_dry(tmp_path_factory: pytest.TempPathFactory, *, B: int) -> dict[str
     prepared = p5.prepare_phase5(
         registry, blocks, index=index, first_day=P5_FIRST, last_day=LAST, config=config
     )
-    result = p5.run_phase5_on_archive(prepared, config, archive, error_list_dir=archive)
+    if alter is None:
+        result = p5.run_phase5_on_archive(prepared, config, archive, error_list_dir=archive)
+    else:
+        with pytest.MonkeyPatch.context() as mp:
+            prepared = alter(mp, prepared, archive)
+            result = p5.run_phase5_on_archive(prepared, config, archive, error_list_dir=archive)
     path = tmp_path_factory.mktemp("p5") / "phase5_record.json"
     body = {
         **p5.phase5_record(result, prepared),
@@ -267,6 +280,50 @@ def phase5_dry(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
 def phase5_dry_b99(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     """The same dry run at B = 99: a record computed at another B than K's."""
     return _phase5_dry(tmp_path_factory, B=99)
+
+
+def _one_match(
+    _mp: pytest.MonkeyPatch, prepared: p5.PreparedPhase5, _archive: Path
+) -> p5.PreparedPhase5:
+    """One matched event: every arm's central reading is given one event window, so is recorded
+    not run, and each arm is read by its period reading alone (amendment 2026-12-07, second)."""
+    return dataclasses.replace(prepared, matched=prepared.matched[:1])
+
+
+def _left_no_block(
+    mp: pytest.MonkeyPatch, prepared: p5.PreparedPhase5, _archive: Path
+) -> p5.PreparedPhase5:
+    """Every primary tile left with one Phase-5 egg: the primary's period reading is left with no
+    block and recorded not run, and the primary is read by its central reading alone."""
+    _Seam(mp, central=None, period=lambda _t: True)
+    return prepared
+
+
+def _left_no_reading(
+    mp: pytest.MonkeyPatch, prepared: p5.PreparedPhase5, _archive: Path
+) -> p5.PreparedPhase5:
+    """Every primary window and tile left with one Phase-5 egg: neither of the primary's readings
+    has a contrast, so Phase 5 is not run; §8's arms, on their own windows, read both."""
+    _Seam(mp, central=lambda _t: True, period=lambda _t: True)
+    return prepared
+
+
+@pytest.fixture(scope="module")
+def phase5_one_match(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The driver's record with every arm's central reading not run: at K's B, as the world's."""
+    return _phase5_dry(tmp_path_factory, B=10_000, alter=_one_match)
+
+
+@pytest.fixture(scope="module")
+def phase5_no_block(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The driver's record with the primary's period reading not run: at K's B."""
+    return _phase5_dry(tmp_path_factory, B=10_000, alter=_left_no_block)
+
+
+@pytest.fixture(scope="module")
+def phase5_no_reading(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The driver's record with neither of the primary's readings run: at K's B."""
+    return _phase5_dry(tmp_path_factory, B=10_000, alter=_left_no_reading)
 
 
 #: The default K's surviving tests (tests/test_registered.py): §6.9.2 and §6.9.9 are demoted.
@@ -824,12 +881,16 @@ class TestASection75Pattern:
 
 
 def _no_period_events(d: dict[str, Any]) -> None:
-    """The Phase-5 record of an event set with no period events: no period event named, and
-    every arm's period reading read none (the record ties its blocks to them; amendment
-    2026-12-06, eighth entry)."""
+    """The Phase-5 record of an event set with no period events: no period event named, and every
+    arm's period reading given no block, so recorded not run with the reason the driver writes
+    (``PERIOD_GIVEN_NO_BLOCK``, read from the network module), and each arm read by its central
+    reading alone (§6.7, amendment 2026-12-07, second entry). No tile was read, so none left an egg
+    out."""
     d["period_events"] = []
     for arm in (d["primary"], *d["arms"].values()):
-        arm["period"]["n_blocks"] = 0
+        arm["period"] = {"not_run": PERIOD_GIVEN_NO_BLOCK, "n_blocks": 0}
+        arm["period_eggs_left_out"] = {"tiles": 0, "eggs": 0}
+        _retied(arm, d["provenance"]["config"])
 
 
 def _enriched(world: World) -> None:
@@ -3168,14 +3229,22 @@ def _carrying_count_as_a_float(arm: dict[str, Any]) -> None:
         arm["period"]["n_blocks"] = float(arm["period"]["n_blocks"])
 
 
-def _rezoned(arm: dict[str, Any], *, joint: object = None, **reading: Any) -> None:
+def _rezoned(
+    arm: dict[str, Any], *, joint: object = None, mirror: bool = True, **reading: Any
+) -> None:
     """Change ``arm``'s carrying reading and record its zone as the driver records it.
 
     Oracle: §7.4's own reading of the changed reading (:func:`read_phase5`, its interval read at
     ``p ≥ 0.20``, as ``gcpsig.network.phase5_run`` reads an arm). With ``joint`` the zone's MMD² is
-    then spelled so: ``True`` beside a statistic of 1.0 is the value a bare read compares equal.
+    then spelled so: ``True`` beside a statistic of 1.0 is the value a bare read compares equal. A
+    changed statistic or interval is the carrier's own, so it is written into the carrier's block
+    too (:func:`_mirrored`), as the driver writes a reading from its carrier; with ``mirror``
+    false it is not, so the reading departs from its carrier.
     """
-    arm["reading"].update(reading)
+    if mirror:
+        _mirrored(arm, reading)
+    else:
+        arm["reading"].update(reading)
     r = arm["reading"]
     interval = (float(r["interval"][0]), float(r["interval"][1]))
     excludes = interval_above_zero(interval) if r["p"] >= INTERVAL_P else False
@@ -3197,7 +3266,7 @@ def _carried(
 ) -> None:
     """Move ``arm``'s carrying rule's own p to ``rule_p`` and its carrying p with it, as §6.7 ties
     them: twice the smaller of the central and period p's, at most 1 (2026-12-07,
-    :func:`mso.carrying_p_failures`). ``rule_p`` stays the smaller, so the same rule carries. The
+    :func:`mso.carrying_reading_failures`). ``rule_p`` stays the smaller, so the same rule carries. The
     rest of ``reading`` changes with it, and the zone is recorded as :func:`_rezoned` records it,
     or left as it was with ``rezone`` false."""
     carrier = arm["reading"]["carrier"]
@@ -3207,19 +3276,39 @@ def _carried(
     if rezone:
         _rezoned(arm, joint=joint, p=min(1.0, 2.0 * rule_p), **reading)
     else:
-        arm["reading"].update(p=min(1.0, 2.0 * rule_p), **reading)
+        _mirrored(arm, {"p": min(1.0, 2.0 * rule_p), **reading})
+
+
+def _mirrored(arm: dict[str, Any], reading: Mapping[str, Any]) -> None:
+    """Change ``arm``'s carrying reading, and write a changed statistic or interval into the
+    carrier's block too: §6.7 reads the carrier's statistic against its floor with its interval,
+    and the composer ties the reading's to the carrier's (:func:`mso.carrying_reading_failures`,
+    2026-12-07)."""
+    arm["reading"].update(reading)
+    carrier = arm["reading"]["carrier"]
+    for key in ("statistic", "interval"):
+        if key in reading:
+            arm[carrier][key] = copy.deepcopy(reading[key])
 
 
 def _retied(arm: dict[str, Any], config: Mapping[str, Any]) -> None:
     """Write ``arm``'s reading again from its central and period p's, as the driver writes it
     (:func:`gcpsig.network.period.phase5_two_rules`, §6.7): twice the smaller, at most 1, carried by
     the smaller's reading (the central one on a tie) with that reading's statistic, interval and
-    registered floor (``config``, the record's configuration), and its zone recorded."""
-    central, period = arm["central"]["p"], arm["period"]["p"]
-    carrier = "central" if central <= period else "period"
+    registered floor (``config``, the record's configuration), and its zone recorded. With one of
+    the two readings recorded not run, the other carries alone, its p not doubled (§6.7, amendment
+    2026-12-07, second entry)."""
+    ran = [name for name in ("central", "period") if arm[name].get("not_run") is None]
+    if len(ran) == 2:
+        central, period = arm["central"]["p"], arm["period"]["p"]
+        carrier = "central" if central <= period else "period"
+        p = min(1.0, 2.0 * min(central, period))
+    else:
+        (carrier,) = ran
+        p = arm[carrier]["p"]
     _rezoned(
         arm,
-        p=min(1.0, 2.0 * min(central, period)),
+        p=p,
         carrier=carrier,
         statistic=arm[carrier]["statistic"],
         floor=config["effect_floor" if carrier == "central" else "period_floor"],
@@ -3769,9 +3858,11 @@ def _section_6_7_rule() -> str:
 
 #: What the Phase-5 driver writes in each central block (``gcpsig.network.phase5_run``'s record):
 #: the joint's p and statistic, its interval, the linear robustness p, the counts, D² and 1/IPR,
-#: and, since the record's version 2 (2026-12-07), §6.7's per-summary tests.
+#: since the record's version 2 (2026-12-07) §6.7's per-summary tests, and since its version 3
+#: (amendment 2026-12-07, second entry) ``not_run``, None in a block that ran.
 _CENTRAL_KEYS: frozenset[str] = frozenset(
     {
+        "not_run",
         "p",
         "statistic",
         "interval",
@@ -4044,7 +4135,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["arms_nonlinear_reading"] == before
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 16
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 17
         assert written["phase5"]["nonlinear_reading"] == _nonlinear_stated(ps, text, halves)
 
     def test_an_arm_reads_its_own_p_s_not_the_primary_s(self, world: World) -> None:
@@ -4137,7 +4228,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["zone"] == before["phase5"]["zone"]
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 16
+        assert written["schema_version"] == 17
         assert written["phase5"]["nonlinear_reading"] == phase5["nonlinear_reading"]
         assert written["phase5"]["arms_nonlinear_reading"] == phase5["arms_nonlinear_reading"]
 
@@ -4292,18 +4383,18 @@ _CARRYING_ACCEPTED = (
 class TestTheCarryingPIsTiedToItsTwoReadings:
     """§6.7 (amendment 2026-11-25): each arm's carrying p is twice the smaller of its central joint
     p and its period p, at most 1, and the composer refuses a record whose carrying p is not
-    (:func:`mso.carrying_p_failures`, 2026-12-07). Oracle: §6.7's sentence, the arithmetic written
-    out in each change, at an allowance of zero (every operation between the run's p's and the
-    record's is exact). The second entry of 2026-12-07, one reading read alone with its p not
-    doubled, is not built on the record side (the driver writes both readings for every arm), so
-    only the two-reading case is read here."""
+    (:func:`mso.carrying_reading_failures`, 2026-12-07). Oracle: §6.7's sentence, the arithmetic
+    written out in each change, at an allowance of zero (every operation between the run's p's and
+    the record's is exact). One reading read alone, its p not doubled (amendment 2026-12-07,
+    second entry), is :class:`TestAPhase5ReadingNotRun`'s."""
 
     def test_the_world_s_record_doubles_the_smaller_below_the_cap(self, world: World) -> None:
         """The premise of the refusals: on the driver's own record every arm's carrying p is twice
         the smaller of its two p's, so the doubling is read, and under 1, so the cap is not; the
         cap is read by the mirror that reaches it."""
         doc = json.loads(world.phase5.read_text())
-        assert mso.carrying_p_failures(doc) == []
+        config = p5.Phase5Config.from_registered(world.registered)
+        assert mso.carrying_reading_failures(doc, config=config) == []
         arms = [doc["primary"], *doc["arms"].values()]
         assert len(arms) == 3
         for arm in arms:
@@ -4346,7 +4437,7 @@ class TestSection67sPerSummaryTests:
         self, world: World
     ) -> None:
         doc = json.loads(world.phase5.read_text())
-        assert doc["schema_version"] == p5.RECORD_SCHEMA_VERSION == 2
+        assert doc["schema_version"] == p5.RECORD_SCHEMA_VERSION == 3
         stated = mso.compose_outcome_report(world.inputs())["phase5"]["summary_tests"]
         blocks = {"primary": doc["primary"], **doc["arms"]}
         assert set(stated) == set(blocks) == {"primary", _OOB, "error_list"}
@@ -4361,7 +4452,7 @@ class TestSection67sPerSummaryTests:
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
         assert written["phase5"]["summary_tests"] == stated
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 16
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 17
 
     def test_they_decide_nothing(self, world: World) -> None:
         """Every per-summary p of every arm moved to an end of its range: the stated p's move (the
@@ -5224,7 +5315,7 @@ class TestThePhase4Arms:
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 16
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 17
         assert written["day_of_year"]["status"] == "not_run"
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
@@ -5628,20 +5719,17 @@ def _json(value: Any) -> Any:
 
 
 def _phase5_central(world: World) -> None:
-    """Phase 5's central reading carrying: read against the registered central floor, its zone
-    §7.4's reading of it as the driver writes one (``asdict`` of
-    :func:`gcpsig.supervised.outcome.read_phase5`'s reading)."""
-    floor = p5.Phase5Config.from_registered(world.registered).effect_floor
+    """Phase 5's central reading carrying, in a record the composer reads as the driver's: the
+    period reading's p moved to 1, the lattice's top, so the central p is the smaller, and the
+    reading written again from the two (:func:`_retied`): twice the central p, carried by the
+    central reading with its statistic, its interval and the registered central floor, its zone
+    §7.4's reading of it (agent 38's gap, closed 2026-12-07: until then this set the carrier and
+    floor alone, which the composer did not tie)."""
 
     def change(d: dict[str, Any]) -> None:
-        reading = d["primary"]["reading"]
-        reading.update(carrier="central", floor=floor)
-        p, interval = float(reading["p"]), reading["interval"]
-        excludes = interval_above_zero((interval[0], interval[1])) if p >= INTERVAL_P else False
-        zone = read_phase5(
-            p, reading["statistic"], effect_floor=floor, effect_ci_excludes_null=excludes
-        )
-        d["primary"]["zone"] = _json(asdict(zone))
+        d["primary"]["period"]["p"] = 1.0
+        _retied(d["primary"], d["provenance"]["config"])
+        assert d["primary"]["reading"]["carrier"] == "central"
 
     world.edit("phase5", change)
 
@@ -6948,7 +7036,7 @@ class TestTheResidualAndTheFraction:
         _with_residual(world, monkeypatch, _BLOCKS["substantial_negative"]())
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 16
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 17
         battery = written["battery_attribution"]
         assert battery["attribution"]["outcome"] is None
         assert battery["attribution"]["section_7_5"] == SECTION_7_5_RESIDUAL
@@ -8257,3 +8345,331 @@ class TestTheEraDecision:
         world.edit(name, lambda d: d.update(era_check=_ERA_OTHERS["another_freeze"](world.era)))
         assert script.main(world.argv()) == 1
         assert not world.out.exists()
+
+
+# ------------------------------------------------------- a Phase-5 reading not run (2026-12-07)
+
+
+def _with_phase5(world: World, dry: dict[str, Any]) -> dict[str, Any]:
+    """The world with ``dry`` as its Phase-5 record, realised as the world's own (its period events
+    are the world's, so Phase 3's record, which reads them, stands); the record is returned."""
+    realised = recs.realised_phase5(
+        dry,
+        config=asdict(p5.Phase5Config.from_registered(world.registered)),
+        commit=world.repo.registration,
+        phase1_seen=_phase1_seen(world),
+        cleaning=_phase1_cleaning(world, error_list=True),
+        manifest=recs.tie_manifest(world.repo.blobs),
+        era_check=world.era,
+    )
+    recs.write_json(world.phase5, realised)
+    return realised
+
+
+#: §10's table: "§6.8.1 or §6.8.2, Phase-5 arm | demotes 1, 4, 6, 8", typed here by hand.
+_SECTION_10_PHASE5_OUTCOMES = (1, 4, 6, 8)
+
+
+def _phase5_rows(report: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [r for r in report["arms"]["rows"] if r["test"] == "Phase 5 joint"]
+
+
+class TestAPhase5ReadingNotRun:
+    """§6.7 (amendment 2026-12-07, second entry): "A reading left by these rules with fewer than
+    two event windows or fewer than two baseline windows, or a period reading left with no block,
+    is recorded as not run, with its reason, and decides nothing, as D² is. With one of the two
+    readings not run, Phase 5 is read by the other alone, its p not doubled [...]. With neither
+    run, Phase 5 is reported as not run, and §7's outcomes read it as §10 reads a Phase 5 demoted
+    by its own Type-I control."
+
+    The records are the real Phase-5 driver's at K's B, its windows left without a contrast by
+    ``tests/network/test_phase5_not_run.py``'s seam (``phase5_one_match``, ``phase5_no_block``,
+    ``phase5_no_reading``). Through ``compose_outcome_report`` and ``scripts/study1_outcome.py``'s
+    main. Oracles: the record's own reading's p, un-doubled; the tree's outcome on the record's own
+    zone with the gate's record (:func:`assemble_reported_outcome`, typed by hand); and, for
+    neither, the tree's outcome for a §10-demoted Phase 5 on the same other inputs, its outcomes
+    typed from §10's table."""
+
+    def test_a_central_reading_not_run_is_read_by_the_period_reading_alone(
+        self, world: World, phase5_one_match: dict[str, Any]
+    ) -> None:
+        doc = _with_phase5(world, phase5_one_match)
+        primary = doc["primary"]
+        reason, q = primary["central"]["not_run"], primary["period"]["p"]
+        assert reason and 0.0 < q < 1.0  # so doubling it, capped at 1, would move it
+        report = mso.compose_outcome_report(world.inputs())
+        phase5 = report["phase5"]
+        assert phase5["p_value"] == q != min(1.0, 2.0 * q)
+        assert phase5["carrier"] == "period" and phase5["not_run"] is None
+        assert phase5["readings_not_run"]["primary"] == {"central": reason, "period": None}
+        not_run = mso.NOT_RUN_PHASE5_CENTRAL + reason
+        assert phase5["summary_tests"]["primary"] == {"not_run": not_run}
+        assert phase5["second_moment_and_diagnostics"] == {"not_run": not_run}
+        reading = phase5["nonlinear_reading"]
+        assert (reading["read"], reading["why_not_read"]) == (False, [not_run])
+        by_key = {e["key"]: e for e in report["ledger"]["entries"]}
+        for key in ("d2", "inverse_ipr"):
+            assert by_key[key]["state"] == EntryState.NOT_RUN.value
+            assert by_key[key]["why_not_run"] == not_run
+        oracle = assemble_reported_outcome(_typed_inputs(world), Gate())
+        assert report["outcome"] == _json(mso.reported_outcome_report(oracle))
+        assert report["phase_demotions"] == {}
+        # §8's arms, each read by its own period reading alone: a row each, its p its own.
+        rows = _phase5_rows(report)
+        assert sorted(r["arm"] for r in rows) == sorted(doc["arms"]) == sorted(p5.ARMS)
+        for row in rows:
+            arm = doc["arms"][row["arm"]]
+            assert arm["central"]["not_run"]
+            assert (row["p_value"], row["carrier"]) == (arm["period"]["p"], "period")
+            assert row["headline_p"] == q
+            assert phase5["arms_nonlinear_reading"][row["arm"]]["read"] is False
+        assert script.main(world.argv()) == 0
+
+    def test_a_period_reading_not_run_is_read_by_the_central_reading_alone(
+        self, world: World, phase5_no_block: dict[str, Any]
+    ) -> None:
+        doc = _with_phase5(world, phase5_no_block)
+        primary = doc["primary"]
+        c = primary["central"]["p"]
+        assert primary["period"] == {"not_run": primary["period"]["not_run"], "n_blocks": 0}
+        assert 0.0 < c < 1.0  # so doubling it, capped at 1, would move it
+        report = mso.compose_outcome_report(world.inputs())
+        phase5 = report["phase5"]
+        assert phase5["p_value"] == c != min(1.0, 2.0 * c)
+        assert phase5["carrier"] == "central"
+        assert phase5["readings_not_run"]["primary"] == {
+            "central": None,
+            "period": primary["period"]["not_run"],
+        }
+        # The central reading ran, so its per-summary tests and D² are read.
+        assert "not_run" not in phase5["summary_tests"]["primary"]
+        oracle = assemble_reported_outcome(_typed_inputs(world), Gate())
+        assert report["outcome"] == _json(mso.reported_outcome_report(oracle))
+        # The arms read both: twice the smaller, beside a headline read alone.
+        for row in _phase5_rows(report):
+            arm = doc["arms"][row["arm"]]
+            assert row["p_value"] == min(1.0, 2.0 * min(arm["central"]["p"], arm["period"]["p"]))
+        assert script.main(world.argv()) == 0
+
+    @pytest.mark.parametrize("pattern", ["outcome_2", "a_rejection"])
+    def test_neither_run_is_read_as_10_reads_a_demoted_phase_5(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        phase5_no_reading: dict[str, Any],
+        pattern: str,
+    ) -> None:
+        """Oracle: the tree's outcome on the same other inputs with Phase 5 demoted as §10 demotes
+        it, its outcomes typed from §10's table, and its zone §7.4's not-run one (no verdict). On
+        the rejection pattern a null Phase 5 would name Outcome 6, so a 'neither' read as a null is
+        not this; on both, a 'neither' read without the demotion names no failed control."""
+        doc = _with_phase5(world, phase5_no_reading)
+        if pattern == "a_rejection":
+            _rejecting_with(world, monkeypatch)
+        primary = doc["primary"]
+        assert primary["reading"] == dict.fromkeys(
+            ("p", "carrier", "statistic", "floor", "interval")
+        )
+        report = mso.compose_outcome_report(world.inputs())
+        phase5 = report["phase5"]
+        why = phase5["not_run"]
+        assert why.startswith(mso.PHASE5_NOT_RUN)
+        assert primary["central"]["not_run"] in why and primary["period"]["not_run"] in why
+        assert (phase5["zone"], phase5["p_value"], phase5["carrier"]) == (None, None, None)
+        assert phase5["resolution"] == Phase5Resolution.NO_VERDICT.value
+        typed = _typed_inputs(world)
+        assert typed.phase5 is Phase5Resolution.NO_VERDICT
+        key = mso.PHASE5_NOT_RUN_KEY
+        demoted = Gate(
+            demoted=dict.fromkeys(_SECTION_10_PHASE5_OUTCOMES, (key,)),
+            demoted_phases={"Phase 5": (key,)},
+            demoted_phase_reasons={"Phase 5": (why,)},
+        )
+        oracle = assemble_reported_outcome(typed, demoted)
+        assert report["outcome"] == _json(mso.reported_outcome_report(oracle))
+        assert key in report["outcome"]["failed_controls"]
+        assert report["phase_demotions"]["Phase 5"]["demoted_by"] == [key]
+        assert report["phase_demotions"]["Phase 5"]["reasons"] == [why]
+        null = assemble_reported_outcome(
+            dataclasses.replace(typed, phase5=Phase5Resolution.NULL), Gate()
+        )
+        if pattern == "a_rejection":
+            assert int(null.base.outcome or 0) == 6 != report["outcome"]["outcome"]
+        # The arms, on their own windows, read both and keep their rows, beside no headline.
+        rows = _phase5_rows(report)
+        assert sorted(r["arm"] for r in rows) == sorted(p5.ARMS)
+        assert {r["reading"] for r in rows} == {mso.ARMS_BESIDE_PHASE5_NOT_RUN}
+        assert {r["headline_p"] for r in rows} == {None}
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["phase5"]["not_run"] == why
+
+    @pytest.mark.parametrize("pattern", ["outcome_2", "a_rejection"])
+    def test_neither_run_reads_as_a_phase_5_the_gate_demoted_in_a_no_verdict_zone(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        phase5_no_reading: dict[str, Any],
+        pattern: str,
+    ) -> None:
+        """The same equivalence the other way: a record whose both readings ran, its zone one §7.4
+        reads as no verdict, beside a gate that demotes Phase 5 by §6.8.1's own key, is read to the
+        same outcome and standing as the record with neither run."""
+        if pattern == "a_rejection":
+            _rejecting_with(world, monkeypatch)
+
+        def no_verdict(d: dict[str, Any]) -> None:
+            d["primary"]["central"]["p"] = 250 / (_REGISTERED_B + 1)
+            d["primary"]["period"]["p"] = 5000 / (_REGISTERED_B + 1)
+            _retied(d["primary"], d["provenance"]["config"])
+            assert d["primary"]["zone"]["resolution"] == Phase5Resolution.NO_VERDICT.value
+
+        world.edit("phase5", no_verdict)
+        p5_key = "§6.8.1.phase5"
+        world.write_gate(
+            Gate(
+                demoted=dict.fromkeys(_SECTION_10_PHASE5_OUTCOMES, (p5_key,)),
+                demoted_phases={"Phase 5": (p5_key,)},
+                demoted_phase_reasons={"Phase 5": (f"{p5_key} failed",)},
+            )
+        )
+        demoted = mso.compose_outcome_report(world.inputs())["outcome"]
+        world.write_gate(Gate())
+        _with_phase5(world, phase5_no_reading)
+        not_run = mso.compose_outcome_report(world.inputs())["outcome"]
+        for name in ("outcome", "standing", "standing_undetermined"):
+            assert not_run[name] == demoted[name], name
+        assert not_run["failed_controls"] == [mso.PHASE5_NOT_RUN_KEY]
+        assert demoted["failed_controls"] == [p5_key]
+
+
+#: One change each to a record with a reading not run, each refused once (2026-12-07), and the
+#: fixture it is made on.
+_NOT_RUN_ONE_CHANGE: dict[str, tuple[str, Callable[[dict[str, Any]], Any]]] = {
+    "a_blank_reason": ("one_match", lambda d: d["primary"]["central"].update(not_run="  ")),
+    "a_not_run_central_carrying_a_p": (
+        "one_match",
+        lambda d: d["primary"]["central"].update(p=0.5),
+    ),
+    "a_not_run_central_carrying_d2": (
+        "one_match",
+        lambda d: d["arms"]["error_list"]["central"].update(second_moment={}),
+    ),
+    "a_not_run_period_carrying_a_p": (
+        "no_block",
+        lambda d: d["primary"]["period"].update(p=0.5),
+    ),
+    "a_run_period_stating_no_not_run": (
+        "no_block",
+        lambda d: d["arms"]["error_list"]["period"].pop("not_run"),
+    ),
+    # The p read alone, doubled, its zone rezoned so only the tie sees it.
+    "a_read_alone_p_doubled": (
+        "one_match",
+        lambda d: _rezoned(d["primary"], p=min(1.0, 2.0 * d["primary"]["period"]["p"])),
+    ),
+    "an_arm_s_read_alone_p_doubled": (
+        "one_match",
+        lambda d: _rezoned(d["arms"][_OOB], p=min(1.0, 2.0 * d["arms"][_OOB]["period"]["p"])),
+    ),
+    "a_central_p_read_alone_doubled": (
+        "no_block",
+        lambda d: _rezoned(d["primary"], p=min(1.0, 2.0 * d["primary"]["central"]["p"])),
+    ),
+    # The floor read alone the other reading's, its zone rezoned.
+    "a_read_alone_floor_the_central_s": (
+        "one_match",
+        lambda d: _rezoned(d["primary"], floor=d["provenance"]["config"]["effect_floor"]),
+    ),
+    "a_neither_run_reading_naming_a_carrier": (
+        "no_reading",
+        lambda d: d["primary"]["reading"].update(carrier="period"),
+    ),
+    "a_neither_run_zone_read_null": (
+        "no_reading",
+        lambda d: d["primary"]["zone"].update(resolution="null"),
+    ),
+}
+
+
+def _other(carrier: str) -> str:
+    return "period" if carrier == "central" else "central"
+
+
+def _other_floor(d: dict[str, Any], arm: dict[str, Any]) -> float:
+    key = "period_floor" if arm["reading"]["carrier"] == "central" else "effect_floor"
+    floor: float = d["provenance"]["config"][key]
+    return floor
+
+
+#: One change each to the world's both-run record that only the carrying reading's tie sees
+#: (agent 38's gap, closed 2026-12-07): the carrier, statistic, floor or interval the other
+#: reading's, each rezoned where it moves the zone.
+_CARRYING_TIE_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
+    "the_carrier_swapped": lambda d: d["primary"]["reading"].update(
+        carrier=_other(d["primary"]["reading"]["carrier"])
+    ),
+    "the_statistic_the_other_reading_s": lambda d: _rezoned(
+        d["primary"],
+        mirror=False,
+        statistic=d["primary"][_other(d["primary"]["reading"]["carrier"])]["statistic"],
+    ),
+    "the_interval_the_other_reading_s": lambda d: _rezoned(
+        d["primary"],
+        mirror=False,
+        interval=d["primary"][_other(d["primary"]["reading"]["carrier"])]["interval"],
+    ),
+    "the_floor_the_other_reading_s": lambda d: _rezoned(
+        d["primary"], floor=_other_floor(d, d["primary"])
+    ),
+    "an_arm_s_floor_the_other_reading_s": lambda d: _rezoned(
+        d["arms"][_OOB], floor=_other_floor(d, d["arms"][_OOB])
+    ),
+}
+
+
+class TestAPhase5ReadingNotRunIsRefusedOffItsForm:
+    """Each change is refused once by :func:`mso.phase5_record_failures`, so the composer and the
+    driver refuse the record; the unchanged record, its mirror, reads (the tests above, and the
+    premise asserted here before the change)."""
+
+    @pytest.mark.parametrize("name", sorted(_NOT_RUN_ONE_CHANGE))
+    def test_one_change_is_refused_through_the_driver(
+        self,
+        world: World,
+        phase5_one_match: dict[str, Any],
+        phase5_no_block: dict[str, Any],
+        phase5_no_reading: dict[str, Any],
+        name: str,
+    ) -> None:
+        which, change = _NOT_RUN_ONE_CHANGE[name]
+        dry = {
+            "one_match": phase5_one_match,
+            "no_block": phase5_no_block,
+            "no_reading": phase5_no_reading,
+        }[which]
+        _with_phase5(world, dry)
+        config = p5.Phase5Config.from_registered(world.registered)
+        assert mso.phase5_record_failures(json.loads(world.phase5.read_text()), config=config) == []
+        world.edit("phase5", change)
+        failures = mso.phase5_record_failures(json.loads(world.phase5.read_text()), config=config)
+        assert len(failures) == 1, failures
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase5"
+        assert script.main(world.argv()) == 1
+        assert not (world.out / mso.OUTCOME_REPORT_FILE).exists()
+
+    @pytest.mark.parametrize("name", sorted(_CARRYING_TIE_ONE_CHANGE))
+    def test_a_carrying_reading_off_its_carrier_is_refused_through_the_driver(
+        self, world: World, name: str
+    ) -> None:
+        config = p5.Phase5Config.from_registered(world.registered)
+        world.edit("phase5", _CARRYING_TIE_ONE_CHANGE[name])
+        doc = json.loads(world.phase5.read_text())
+        failures = mso.phase5_record_failures(doc, config=config)
+        assert len(failures) == 1, failures
+        assert mso.carrying_reading_failures(doc, config=config) == failures
+        with pytest.raises(mso.OutcomeInputError):
+            mso.compose_outcome_report(world.inputs())
+        assert script.main(world.argv()) == 1

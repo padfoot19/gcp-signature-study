@@ -259,8 +259,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         run.write_phase5_record(body, path, config=config)
     except (RuntimeError, FileExistsError) as refused:
         sys.exit(f"refused: {refused}")
-    zone = result.primary.zone
-    print(f"wrote {path}: {result.primary.reading.carrier} carries, zone {zone.zone}")
+    zone, carrying = result.primary.zone, result.primary.carrying
+    if carrying is None:
+        # §6.7: neither reading has a contrast, so Phase 5 is not run (amendment 2026-12-07,
+        # second entry); the record states both reasons.
+        print(f"wrote {path}: Phase 5 not run, neither reading has a contrast")
+    else:
+        print(f"wrote {path}: {carrying.carrier} carries, zone {zone.zone}")
     for arm, refusal in sorted(result.refusals.items()):
         print(f"§8's {arm} arm refused: {refusal['reason']}")
     return 0

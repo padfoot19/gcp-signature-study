@@ -77,6 +77,12 @@ BATTERY_PRIMARY_TESTS: Final[tuple[str, ...]] = (*SECTIONS.values(), MASK_SECTIO
 PHASE_4: Final[str] = "Phase 4"
 PHASE_5: Final[str] = "Phase 5"
 DEMOTABLE_PHASES: Final[tuple[str, ...]] = (PHASE_4, PHASE_5)
+#: The outcomes read through Phase 5, which §10 demotes with Phase 5 where its own Type-I control
+#: fails: "§6.8.1 or §6.8.2, Phase-5 arm | demotes 1, 4, 6, 8" (§10's table). The gate's two rows
+#: read it (:mod:`gcpsig.controls.runners.aggregator`), and so does the outcome composer for a
+#: Phase 5 recorded not run, which §7's outcomes read as §10 reads that demotion (amendment
+#: 2026-12-07, second entry). Typed once here, since the composer cannot import the gate.
+OUTCOMES_READ_THROUGH_PHASE5: Final[frozenset[int]] = frozenset({1, 4, 6, 8})
 
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -216,6 +222,81 @@ def phase_demotions_problem(
         if stray:
             return f"{phase} is demoted by {stray}, which demote no outcome"
     return None
+
+
+@dataclass(frozen=True)
+class PhaseDemotedRecord:
+    """A lock-in record with one more phase demotion applied: :func:`with_phase_demotion`'s.
+
+    The fields are :class:`LockInRecord`'s, so every reader of the gate's record reads it as one.
+    """
+
+    lock_in_permitted: bool
+    reachable_outcomes: Mapping[int, bool]
+    unreachable_outcomes: Mapping[int, Sequence[str]]
+    demoted_by: Mapping[int, tuple[str, ...]]
+    demoted_tests: Mapping[str, Sequence[str]]
+    demoted_test_reasons: Mapping[str, Sequence[str]]
+    demoted_phases: Mapping[str, Sequence[str]]
+    demoted_phase_reasons: Mapping[str, Sequence[str]]
+
+
+def with_phase_demotion(
+    record: LockInRecord,
+    *,
+    phase: str,
+    key: str,
+    reason: str,
+    outcomes: frozenset[int],
+) -> PhaseDemotedRecord:
+    """Return ``record`` with ``phase`` and ``outcomes`` demoted by ``key``, as §10 demotes them.
+
+    §10's first bullet: a row that demotes a phase demotes its outcomes too, each "reported as
+    exploratory, naming the failed control", and the phase "is reported descriptively rather than
+    inferentially, in its own tables, with the failure stated beside it". The gate writes that as
+    an outcome held unreachable with its demoting keys and reasons, and the phase with its keys
+    and reasons (:func:`phase_demotions_problem`'s form); this writes the same, so every reader of
+    the gate's record reads the demotion as it reads the gate's own and no second routing exists.
+    The outcome composer applies it for a Phase 5 recorded not run, which §7's outcomes read "as
+    §10 reads a Phase 5 demoted by its own Type-I control" (amendment 2026-12-07, second entry).
+
+    Each outcome held reachable moves to unreachable with ``reason``; one already unreachable keeps
+    its reasons and gains ``reason``; each gains ``key`` after the keys already demoting it. The
+    phase gains ``key`` and ``reason`` after any it already had. The rest is ``record``'s.
+
+    Raises
+    ------
+    ValueError
+        If ``phase`` is not one §10 demotes, ``key`` or ``reason`` is blank, or an outcome is not
+        one of §7.4's.
+    """
+    if phase not in DEMOTABLE_PHASES:
+        raise ValueError(f"{phase!r} is not a phase §10 demotes {DEMOTABLE_PHASES}")
+    if not key.strip() or not reason.strip():
+        raise ValueError("a demotion names its key and its reason")
+    stray = sorted(set(outcomes) - SECTION_7_4_OUTCOMES)
+    if stray:
+        raise ValueError(f"{stray} are not §7.4 outcomes")
+    reachable = {o: flag for o, flag in record.reachable_outcomes.items() if o not in outcomes}
+    unreachable = {o: tuple(r) for o, r in record.unreachable_outcomes.items()}
+    demoted_by = {o: tuple(keys) for o, keys in record.demoted_by.items()}
+    for outcome in sorted(outcomes):
+        unreachable[outcome] = (*unreachable.get(outcome, ()), reason)
+        demoted_by[outcome] = (*demoted_by.get(outcome, ()), key)
+    phases = {p: tuple(keys) for p, keys in record.demoted_phases.items()}
+    phase_reasons = {p: tuple(r) for p, r in record.demoted_phase_reasons.items()}
+    phases[phase] = (*phases.get(phase, ()), key)
+    phase_reasons[phase] = (*phase_reasons.get(phase, ()), reason)
+    return PhaseDemotedRecord(
+        lock_in_permitted=record.lock_in_permitted,
+        reachable_outcomes=reachable,
+        unreachable_outcomes=unreachable,
+        demoted_by=demoted_by,
+        demoted_tests=record.demoted_tests,
+        demoted_test_reasons=record.demoted_test_reasons,
+        demoted_phases=phases,
+        demoted_phase_reasons=phase_reasons,
+    )
 
 
 def lock_in_demotions_document(

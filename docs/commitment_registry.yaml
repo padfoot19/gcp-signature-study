@@ -4296,6 +4296,19 @@ commitments:
       _phase5_central re-carries the primary without moving a p. The second entry of 2026-12-07
       (one reading read alone, its p not doubled) is not built on the record side: the driver
       writes both readings for every arm, so only the two-reading case is read.
+      2026-12-07 (branch s1-p5-not-run, agent 42): BOTH GAPS CLOSED, NOT RUN. The tie is whole and
+      every arm's: carrying_p_failures became main_set_outcome.carrying_reading_failures, which
+      holds the carrier (the smaller p's reading, the central on a tie), the p, and the reading's
+      statistic and interval (the carrier block's own, compared exactly) and floor (the
+      carrier's registered one, K's config) for the primary and each of §8's arms; the
+      primary-only floor check in phase5_record_failures is folded into it. One reading read
+      alone is built on both sides (network.period.phase5_central_alone / phase5_period_alone,
+      its own p not doubled; the record's version 3; s1-phase5-reading-not-run). The tests'
+      _phase5_central now builds a consistent record (the period p moved to 1 and the reading
+      written again from the two), and their _rezoned / _carried write a changed statistic or
+      interval into the carrier's block. Tested through compose_outcome_report and the outcome
+      script with the carrier, statistic, interval and floor each the other reading's, the floor
+      on an arm as well, each refused once.
 
   - id: s1-phase5-period-interval
     study: 1
@@ -7753,6 +7766,88 @@ commitments:
       count malformed. Open, no rule stated: a primary run keeping fewer than two windows a side
       once short windows leave still raises ValueError, and a period reading with no block left
       raises ValueError.
+      2026-12-07 (amendment 2026-12-07, second entry; branch s1-p5-not-run, agent 42): the open
+      item CLOSED by the amendment, BUILT, WIRED, NOT RUN: both raises are now typed
+      (Phase5ReadingNotRunError, PeriodReadingLeftNoBlockError, each a ValueError still, so every
+      other caller is refused as before) and the archive driver records the reading not run with
+      its reason (s1-phase5-reading-not-run). A period reading left with exactly one block still
+      raises: the amendment names only "no block" (reported to the owner, not decided).
+
+  - id: s1-phase5-reading-not-run
+    study: 1
+    source: >
+      docs/pre_registration.md §6.7 item 1, as amended by docs/amendments.md 2026-12-07 (second
+      entry)
+    statement: >
+      A reading left by these rules with fewer than two event windows or fewer than two baseline
+      windows, or a period reading left with no block, is recorded as not run, with its reason,
+      and decides nothing, as D² is. With one of the two readings not run, Phase 5 is read by the
+      other alone, its p not doubled, as §5.3 reads an event with fewer than five admissible weeks
+      by the central rule alone. With neither run, Phase 5 is reported as not run, and §7's
+      outcomes read it as §10 reads a Phase 5 demoted by its own Type-I control.
+    status: implemented
+    symbols:
+      - gcpsig.network.phase5.Phase5ReadingNotRunError
+      - gcpsig.network.phase5.CENTRAL_GIVEN_TOO_FEW
+      - gcpsig.network.phase5.CENTRAL_LEFT_TOO_FEW
+      - gcpsig.network.inputs.PeriodReadingLeftNoBlockError
+      - gcpsig.network.inputs.PERIOD_GIVEN_NO_BLOCK
+      - gcpsig.network.inputs.PERIOD_LEFT_NO_BLOCK
+      - gcpsig.network.period.phase5_central_alone
+      - gcpsig.network.period.phase5_period_alone
+      - gcpsig.network.phase5_run.CentralNotRun
+      - gcpsig.network.phase5_run.Phase5Arm
+      - gcpsig.network.phase5_run.NOT_RUN_ZONE
+      - gcpsig.network.phase5_run.read_arm
+      - gcpsig.network.phase5_run.RECORD_SCHEMA_VERSION
+      - gcpsig.supervised.lock_in_demotions.OUTCOMES_READ_THROUGH_PHASE5
+      - gcpsig.supervised.lock_in_demotions.with_phase_demotion
+      - gcpsig.supervised.main_set_outcome.readings_not_run_failures
+      - gcpsig.supervised.main_set_outcome.carrying_reading_failures
+      - gcpsig.supervised.main_set_outcome.ReadingsNotRun
+      - gcpsig.supervised.main_set_outcome.PHASE5_NOT_RUN_KEY
+      - gcpsig.supervised.main_set_outcome.PHASE5_NOT_RUN
+      - gcpsig.supervised.main_set_outcome.NOT_RUN_PHASE5_CENTRAL
+      - gcpsig.supervised.main_set_outcome.ARMS_PHASE5_NEITHER_RUN
+      - gcpsig.supervised.main_set_outcome.ARMS_BESIDE_PHASE5_NOT_RUN
+      - gcpsig.supervised.main_set_outcome.OUTCOME_REPORT_SCHEMA_VERSION
+    exercised_by:
+      - tests/network/test_phase5_not_run.py
+      - tests/network/test_phase5.py
+      - tests/network/test_period.py
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/network/phase5_run.py
+      - src/gcpsig/supervised/main_set_outcome.py
+      - src/gcpsig/controls/runners/aggregator.py
+    note: >
+      BUILT 2026-12-07, WIRED, NOT RUN (branch s1-p5-not-run, agent 42). read_arm catches the
+      two typed errors and records the reading not run (Phase5Arm.central_not_run /
+      period_not_run; the record's version 3: each central and period block states "not_run",
+      None or the reason; a central block not run is exactly its reason, its kept counts and its
+      windows left out; a period block not run is its reason and n_blocks 0). With one reading run
+      the carrying reading is phase5_central_alone or phase5_period_alone: its own p, statistic,
+      floor and interval, not doubled; with neither, nothing carries (the record's reading is five
+      Nones) and the zone is NOT_RUN_ZONE (§7.4's not-run reading, no verdict). An arm can be not
+      run only at input level, since §8 refuses an arm on a short window. The composer (report
+      version 16) validates the form (readings_not_run_failures), ties every arm's carrying
+      reading whole (carrying_reading_failures), reports phase5.readings_not_run and
+      phase5.not_run, the per-summary tests, D², 1/IPR and the nonlinear reading not run beside a
+      central reading not run, lists an arm with neither run under arms.not_run.phase5, and, with
+      neither of the primary's run, applies §10's own Phase-5 demotion to the gate's record
+      (with_phase_demotion: Phase 5 and OUTCOMES_READ_THROUGH_PHASE5 by PHASE5_NOT_RUN_KEY), so
+      every reader of the gate's record reads it unchanged; the tree routes the not-run zone as no
+      verdict. A reading GIVEN fewer than two windows a side, or given no block, before any is
+      left out is recorded not run too, on its own reason (CENTRAL_GIVEN_TOO_FEW,
+      PERIOD_GIVEN_NO_BLOCK), the owner's to decide; one block left still raises. Tested through
+      run_phase5_on_archive and the Phase-5 job's main (tests/network/test_phase5_not_run.py: a
+      central reading left with one event window, with one baseline window, a period reading left
+      with no block, neither, an arm given one event, the arms read on their own beside a primary
+      not run, and the positive control; oracle the unaltered run's own reading, un-doubled), and
+      through compose_outcome_report and scripts/study1_outcome.py's main on the real driver's
+      records at K's B (TestAPhase5ReadingNotRun: oracle the tree's outcome, and for neither the
+      tree's outcome for a §10-demoted Phase 5 on the same inputs, both ways round), each form
+      fault refused once (TestAPhase5ReadingNotRunIsRefusedOffItsForm).
 
   - id: s1-phase5-exact-active-set-baseline
     study: 1
@@ -7982,6 +8077,16 @@ commitments:
       §6.8(v) re-runs before lock (s1-generator-routing-at-zones, absent); (3) the lock-in gate
       now lists Outcomes 1, 4 and 8 as not reached when the Phase-5 floor is undefined (the
       aggregator's ".phase5_floor" key, a conformance fix to §6.8).
+      2026-12-07 (amendment 2026-12-07, second entry; branch s1-p5-not-run, agent 42): a Phase 5
+      with neither reading run is zoned NOT_RUN_ZONE (no zone, no p, no verdict), which the tree
+      routes as no verdict; the composer then applies §10's Phase-5 demotion to the gate's
+      record (lock_in_demotions.with_phase_demotion, outcomes OUTCOMES_READ_THROUGH_PHASE5, the
+      one definition the gate's two Phase-5 rows also read, key
+      main_set_outcome.PHASE5_NOT_RUN_KEY), so "§7's outcomes read it as §10 reads a Phase 5
+      demoted by its own Type-I control" through the existing standing mechanism, no second
+      routing. Since no-verdict routing never names Outcome 1, 4, 6 or 8, the demotion moves no
+      routed standing; it shows in failed_controls and phase_demotions (reported to the owner,
+      not decided). s1-phase5-reading-not-run.
 
   - id: s1-robustness-arms-reading
     study: 1

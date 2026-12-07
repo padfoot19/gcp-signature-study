@@ -375,7 +375,7 @@ class TestAValidVerdictReleases:
         written: list[dict[str, Any]] = []
         result = SimpleNamespace(
             primary=SimpleNamespace(
-                zone=SimpleNamespace(zone="z"), reading=SimpleNamespace(carrier="c")
+                zone=SimpleNamespace(zone="z"), carrying=SimpleNamespace(carrier="c")
             ),
             refusals={},
         )

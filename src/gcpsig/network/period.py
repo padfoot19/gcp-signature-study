@@ -225,3 +225,50 @@ def phase5_two_rules(
     if carrier == "central":
         return Phase5Reading(p, carrier, central_statistic, central_floor, central_interval)
     return Phase5Reading(p, carrier, period.statistic, period_floor, period.interval)
+
+
+def _alone_p(p: float) -> float:
+    if not 0.0 < p <= 1.0:
+        raise ValueError(f"a p-value lies in (0, 1]; got {p}")
+    return float(p)
+
+
+def phase5_central_alone(
+    central_p: float,
+    central_statistic: float,
+    central_floor: float | None,
+    central_interval: tuple[float | None, float | None] | None = None,
+) -> Phase5Reading:
+    """Return Phase 5 read by its central reading alone, the period reading not run (§6.7).
+
+    Amendment 2026-12-07 (second entry): "With one of the two readings not run, Phase 5 is read by
+    the other alone, its p not doubled, as §5.3 reads an event with fewer than five admissible
+    weeks by the central rule alone." The decision p is the central joint-RBF p itself, and the
+    central reading carries with its own statistic, floor and interval, as
+    :func:`phase5_two_rules` has it carry where it is the smaller.
+
+    Raises
+    ------
+    ValueError
+        If ``central_p`` is not in ``(0, 1]``.
+    """
+    return Phase5Reading(
+        _alone_p(central_p), "central", central_statistic, central_floor, central_interval
+    )
+
+
+def phase5_period_alone(period: PeriodPhase5Result, period_floor: float) -> Phase5Reading:
+    """Return Phase 5 read by its period reading alone, the central reading not run (§6.7).
+
+    Amendment 2026-12-07 (second entry), as :func:`phase5_central_alone`: the decision p is the
+    period reading's own block-null p, not doubled, and the period reading carries with its
+    statistic, its floor (§9.2) and its permutation-shift interval.
+
+    Raises
+    ------
+    ValueError
+        If the period p is not in ``(0, 1]``.
+    """
+    return Phase5Reading(
+        _alone_p(period.p), "period", period.statistic, period_floor, period.interval
+    )
