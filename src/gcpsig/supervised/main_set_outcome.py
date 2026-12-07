@@ -110,7 +110,11 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   three per-summary tests (the record's version 2, 2026-12-07), each p held to a permutation p at
   the registered B and each linear statistic to within its means (:func:`summary_tests_failures`);
   the report states them beside the joint test for every arm, deciding nothing
-  (:func:`summary_tests_report`). Each arm's windows and tiles left with fewer than two
+  (:func:`summary_tests_report`). Every permutation p the record carries (each central block's
+  joint p and linear p, D²'s, each per-summary p and RBF p, and each period reading's) is
+  ``(1 + k)/(B + 1)`` at K's registered B, read at that B and never at one the record states, so a
+  record computed at another B is refused (:func:`permutation_p_failures`, 2026-12-07). Each
+  arm's windows and tiles left with fewer than two
   Phase-5 eggs, which the primary reading leaves out of its contrast and an arm refuses on, are
   read and reported (:class:`WindowsLeftOut`, :func:`windows_left_out_failures`; amendment
   2026-12-06, eighth entry). Its **era decision** is Phase 3's: the two records read
@@ -1768,6 +1772,34 @@ _SUMMARY_TEST_FIELDS: Final[frozenset[str]] = frozenset(
 )
 _SUMMARY_TESTS_KEY: Final[str] = "summary_tests"
 
+#: How far ``p·(B + 1)`` may sit from a whole number for ``p`` to be read as the permutation p
+#: ``(1 + k)/(B + 1)`` at ``B`` (:func:`_permutation_p`). The run writes each p as one correctly
+#: rounded float64 division (:mod:`gcpsig.mmd.permutation`, :func:`gcpsig.network.period.
+#: period_phase5_test`), so within half an ulp of the exact quotient, and a float's JSON round
+#: trip is exact (``repr`` is the shortest string that reads back to the same double). The
+#: product ``p·(B + 1)`` rounds once more, so it lies within ``(1 + k)·(2·2⁻⁵³ + 2⁻¹⁰⁶)`` of
+#: ``1 + k``: about ``(B + 1)·2⁻⁵²`` at most, ``2.2e-12`` at B = 10,000. ``1e-9`` is about 450 times
+#: that, and a billionth of the lattice's spacing (1 in these units), so no p the run writes is
+#: refused and a p off the lattice by more than ``1e-9/(B + 1)`` (about ``1e-13`` at B = 10,000)
+#: is. It is the allowance this module's floor check on the same product used before the lattice
+#: check replaced it (2026-12-07).
+_PERMUTATION_P_TOLERANCE: Final[float] = 1e-9
+
+
+def _permutation_p(p: float, B: int) -> bool:
+    """Whether ``p`` is a permutation p at ``B``: ``(1 + k)/(B + 1)`` for a whole ``0 ≤ k ≤ B``.
+
+    The run counts ``k`` permuted statistics at or above the observed one among ``B`` and writes
+    ``(1 + k)/(B + 1)`` (:mod:`gcpsig.mmd.permutation`), so its p's are that lattice and nothing
+    else: at least ``1/(B + 1)``, at most 1 (written as exactly 1.0, ``(B + 1)/(B + 1)``), and
+    ``p·(B + 1)`` whole to :data:`_PERMUTATION_P_TOLERANCE`. A record computed at another B
+    carries p's off it (at B = 99 every p but 1, since 100 and 10,001 share no factor).
+    ``p`` is a finite number; its reader checks that first.
+    """
+    scaled = p * (B + 1)
+    whole = round(scaled)
+    return 1 <= whole <= B + 1 and abs(scaled - whole) <= _PERMUTATION_P_TOLERANCE and p <= 1.0
+
 
 def _summary_tests(where: str, central: Mapping[str, Any], *, B: int) -> Phase5SummaryTests:
     """Read one central block's per-summary tests; raise ``ValueError`` naming what is wrong.
@@ -1776,9 +1808,10 @@ def _summary_tests(where: str, central: Mapping[str, Any], *, B: int) -> Phase5S
     finite number (:func:`_number`). Two ties hold each test to the record's other numbers:
 
     - **Each p is a permutation p at the registered B.** The run's p is ``(1 + #{T* ≥ T}) /
-      (B + 1)`` (:mod:`gcpsig.mmd.permutation`), so it lies in ``[1/(B + 1), 1]``, ``B`` the
-      configuration's, which :func:`phase5_record_failures` holds to K's. A p below that floor, or
-      above 1, is not one the run could give.
+      (B + 1)`` (:mod:`gcpsig.mmd.permutation`), so it is on that lattice (:func:`_permutation_p`),
+      ``B`` the registered one, which :func:`phase5_record_failures` passes from K's
+      configuration and never from the record's own. A p off the lattice, below its floor or above
+      1, is not one the run could give at that B.
     - **The linear statistic is at most the squared difference of the means.** On one column the
       linear kernel's unbiased MMD² is ``(x̄ − ȳ)² − s²_x/n − s²_y/m`` exactly, ``s²`` the sample
       variance (the unbiased estimator of Gretton et al. 2012 with ``k(x, y) = xy``), so it never
@@ -1809,7 +1842,7 @@ def _summary_tests(where: str, central: Mapping[str, Any], *, B: int) -> Phase5S
             raise ValueError(f"{here}: {missing} are not finite numbers")
         test = Phase5SummaryTest(**{key: float(entry[key]) for key in _SUMMARY_TEST_FIELDS})
         for key, p in (("p", test.p), ("rbf_p", test.rbf_p)):
-            if not (p * (B + 1) >= 1.0 - 1e-9 and p <= 1.0):
+            if not _permutation_p(p, B):
                 raise ValueError(f"{here}.{key} {p!r} is not a permutation p at B = {B}")
         gap = (test.event_mean - test.baseline_mean) ** 2
         allowance = 1e-9 * max(1.0, test.event_mean**2, test.baseline_mean**2)
@@ -1858,6 +1891,48 @@ def _summary_tests_by_arm(doc: Mapping[str, Any], *, B: int) -> dict[str, Phase5
         _arm_name(where): _summary_tests(where, central, B=B)
         for where, central in _central_blocks(doc).items()
     }
+
+
+def permutation_p_failures(doc: Mapping[str, Any], *, B: int) -> list[str]:
+    """Return each joint-test p of the record that is not a permutation p at ``B``; empty passes.
+
+    Every arm's central joint p (the RBF headline) and its linear p, and its period reading's p,
+    are each ``(1 + k)/(B + 1)`` as the run writes them (:func:`_permutation_p`), ``B`` the
+    registered one: a record computed at another B carries p's off that lattice, even where it
+    states K's B. The other p's of the record are held to the same lattice where they are read:
+    the per-summary tests' (:func:`_summary_tests`) and D²'s (:func:`_exploratory_values`). The
+    carrying reading's p is not a permutation p (twice the smaller of the central and period
+    p's, capped at 1: :func:`gcpsig.supervised.period_rule.combined_p` and §7.4) and is not read
+    here.
+
+    The linear and period p's are read by nothing else, so one that is not a finite number is
+    refused here; the joint p is read as one by :func:`_summary_tests`, which refuses it there.
+
+    References
+    ----------
+    Phipson & Smyth (2010), "Permutation P-values should never be zero", Stat. Appl. Genet. Mol.
+    Biol. 9(1): 39 (the ``(1 + k)/(B + 1)`` p). docs/pre_registration.md §6.7.
+    """
+    failures: list[str] = []
+    for name, arm in _arm_blocks(doc).items():
+        if not isinstance(arm, dict):
+            continue
+        central, period = arm.get("central"), arm.get("period")
+        sites = (
+            (f"{name}.central.p", central, "p", False),
+            (f"{name}.central.linear_p", central, "linear_p", True),
+            (f"{name}.period.p", period, "p", True),
+        )
+        for where, block, key, own in sites:
+            if not isinstance(block, dict):
+                continue
+            p = _number(block.get(key))
+            if p is None:
+                if own:
+                    failures.append(f"{where} {block.get(key)!r} is not a finite number")
+            elif not _permutation_p(p, B):
+                failures.append(f"{where} {p!r} is not a permutation p at B = {B}")
+    return failures
 
 
 #: What the per-summary tests decide, stated beside them in the report.
@@ -1937,8 +2012,11 @@ def _central_blocks(doc: Mapping[str, Any]) -> dict[str, Any]:
     return blocks
 
 
-def _exploratory_values(where: str, central: Mapping[str, Any]) -> Phase5LedgerValues:
-    """Read one central block's D² and 1/IPR; raise ``ValueError`` naming what is wrong."""
+def _exploratory_values(where: str, central: Mapping[str, Any], *, B: int) -> Phase5LedgerValues:
+    """Read one central block's D² and 1/IPR; raise ``ValueError`` naming what is wrong.
+
+    D²'s p, where it is run, is a permutation p at the registered ``B`` (:func:`_permutation_p`).
+    """
     moment, diagnostics = central["second_moment"], central["diagnostics"]
     if not isinstance(moment, dict) or set(moment) != _SECOND_MOMENT_FIELDS:
         raise ValueError(f"{where}.second_moment is not {sorted(_SECOND_MOMENT_FIELDS)}")
@@ -1969,8 +2047,10 @@ def _exploratory_values(where: str, central: Mapping[str, Any]) -> Phase5LedgerV
         baseline_inverse_participation=float(diagnostics["baseline_inverse_participation"]),
         d2_not_run=not_run,
     )
-    if values.d2_p is not None and not 0.0 <= values.d2_p <= 1.0:
-        raise ValueError(f"{where}.second_moment.p {values.d2_p!r} is not a probability")
+    if values.d2_p is not None and not _permutation_p(values.d2_p, B):
+        raise ValueError(
+            f"{where}.second_moment.p {values.d2_p!r} is not a permutation p at B = {B}"
+        )
     if values.event_inverse_participation <= 0 or values.baseline_inverse_participation <= 0:
         raise ValueError(f"{where}.diagnostics: a mean of 1/IPR is not positive")
     for key, n_key in _SECOND_MOMENT_COUNTS.items():
@@ -2264,14 +2344,14 @@ def phase5_arms_failures(doc: Mapping[str, Any]) -> list[str]:
 
 
 def phase5_exploratory(
-    doc: Mapping[str, Any],
+    doc: Mapping[str, Any], *, B: int
 ) -> tuple[Phase5LedgerValues | None, dict[str, Phase5LedgerValues], list[str]]:
     """Read the record's D² and 1/IPR: the primary arm's, each §8 arm's, and every failure.
 
     The blocks live in each arm's central block and nowhere else. A block carries both or
     neither; every central block carries them, or none does (one function writes them all); and
-    each is in its exact form, with finite numbers, D²'s p a probability and 1/IPR's means
-    positive. With no block anywhere the primary's values are ``None`` and the ledger lists the two
+    each is in its exact form, with finite numbers, D²'s p a permutation p at the registered ``B``
+    and 1/IPR's means positive. With no block anywhere the primary's values are ``None`` and the ledger lists the two
     entries not run.
     """
     failures: list[str] = []
@@ -2293,7 +2373,7 @@ def phase5_exploratory(
     for where, carries in carrying.items():
         if carries:
             try:
-                values[where] = _exploratory_values(where, blocks[where])
+                values[where] = _exploratory_values(where, blocks[where], B=B)
             except (KeyError, TypeError, ValueError) as unreadable:
                 failures.append(f"{where}'s D² and 1/IPR cannot be read: {unreadable!r}")
     arms = {
@@ -2400,6 +2480,10 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
     - its **D² and 1/IPR**, where it carries them, are as :func:`phase5_exploratory` reads them;
     - every central block's **per-summary tests** are as :func:`summary_tests_failures` reads
       them, each p a permutation p at the registered B and each statistic within its means;
+    - **every permutation p** it carries, the joint's, its linear p, D²'s, each per-summary p and
+      RBF p, and the period reading's, is ``(1 + k)/(B + 1)`` at K's registered B
+      (:func:`_permutation_p`, :func:`permutation_p_failures`), read at that B and never at one
+      the record states, so a record computed at another B is refused;
     - each of **§8's arms** reads as the primary does (:func:`_zone_of_arm`, :func:`_phase5_arm`),
       and its **period events** are event ids (:func:`_count`): their numbers numbers and their
       counts counts, so the report's read of them cannot refuse a record this passed.
@@ -2421,8 +2505,11 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
         failures.append("the Phase-5 record's configuration is not K's registered values")
     failures.extend(_span_failures(doc, "the Phase-5 record"))
     failures.extend(_registry_failures(doc, "the Phase-5 run"))
-    failures.extend(phase5_exploratory(doc)[2])
-    failures.extend(summary_tests_failures(doc, B=config.B))
+    # Every permutation p is read at K's B, never at a B the record states (2026-12-07).
+    B = config.B
+    failures.extend(phase5_exploratory(doc, B=B)[2])
+    failures.extend(summary_tests_failures(doc, B=B))
+    failures.extend(permutation_p_failures(doc, B=B))
     failures.extend(eggs_left_out_failures(doc))
     failures.extend(windows_left_out_failures(doc))
     failures.extend(phase5_arms_failures(doc))
@@ -2464,7 +2551,7 @@ def read_phase5_record(doc: Mapping[str, Any], *, config: Phase5Config) -> Phase
     if failures:
         raise OutcomeInputError("phase5", failures)
     seen = doc["phase1_verdict"]
-    ledger_values, arms_exploratory, _ = phase5_exploratory(doc)
+    ledger_values, arms_exploratory, _ = phase5_exploratory(doc, B=config.B)
     try:
         arms = {str(name): _phase5_arm(arm) for name, arm in doc["arms"].items()}
         for arm in doc["arms"].values():

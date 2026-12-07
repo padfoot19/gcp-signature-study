@@ -7515,6 +7515,22 @@ commitments:
       tiles alone), so the four are the central reading's. Not tied: a p's place on the
       (1 + k)/(B + 1) lattice (see the branch's report), and a p swapped between two summaries,
       which no number in the record constrains; the writer's test pins the names.
+      ON THE LATTICE, 2026-12-07 (same branch, agent 38): the lattice is now tied. Every
+      permutation p of the record, each central block's joint p and linear p, D²'s, each
+      per-summary p and RBF p, and each period reading's p, must be (1 + k)/(B + 1) at K's
+      registered B (main_set_outcome._permutation_p, permutation_p_failures), read at that B and
+      never at one the record states, so a record computed at another B is refused even where its
+      configuration states K's. The carrying reading's p (twice the smaller, capped at 1) is not a
+      permutation p and is not read. Tolerance 1e-9 on p·(B + 1), the module's floor check's own:
+      the run's one division and the check's one product put p·(B + 1) within (B + 1)·2⁻⁵², 2.2e-12
+      at B = 10,000, of the integer, so 1e-9 is about 450 times the rounding and a billionth of the
+      spacing. The composer's tests now compose on the real driver's record at B = 10,000 (it was
+      run at B = 99 under K's stated 10,000, which this check refuses); a record the driver wrote
+      at B = 99 is refused through compose_outcome_report and scripts/study1_outcome.py's main, on
+      exactly the p's other than 1 (100 and 10,001 share no factor), and passes read at its own B.
+      §6.7's nonlinear reading's level, 0.05, is no permutation p at B = 10,000 (500.05/10,001), so
+      a record never sits at it: the cells are read at the function at 0.05 exactly, and through
+      the driver at its lattice neighbours 500/10,001 and 501/10,001.
       .
       2026-12-04: THE NINE TESTS RUN ON A GATHERED POOLED GRAM (mmd.permutation.gram_permutation_test,
       docs/optimization_ledger.md row 23): σ and the pooled Gram built once per test, each draw
