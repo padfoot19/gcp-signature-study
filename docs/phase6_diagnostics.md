@@ -5908,3 +5908,29 @@ The sizing's price on the sum engine is not measured here: the pilot sizes on pr
 **What it does not show.** Nothing about P(adopt) at any E; the sizing's rate at any a; and the sum engine's sizing price, which the evidence job (1710654) is measuring.
 
 **Exposed, not fixed:** the real run writes one file per (E, set, redraw, merged epoch, replicate). Whether `/scratch` holds 4.4 million files under the user's inode quota is unmeasured; packing a check's replicates into one file would remove the question.
+
+## 2026-12-07 (second entry) — §9.5's sizing reach probe: the drift plant does not reach the 0.10 target at the bracket's top (0 of 400 at a = 4), and does not at a = 40 or 400 either (1.5%, 3.25%); the event-versus-baseline contrast it makes levels off near 1.4%, because matched baselines sit where their events do on the span
+
+**What ran.** Vanda job `1712269` (`scripts/hpc/calibration/study1_e_sizing_probe.pbs`, `CFP05-SF-180`, 72 cores, 68 GB requested), at `d3bcf9ab` (code `4944dcd7`, agent 38), on the pilot's inputs: the registry snapshot `pred_formal_2026-09-26.html` and the draft egg-host snapshot (sha256 `55518bd2…`, mapping `28810f4d…`). Seed **2026120701**, fixed in code before any replicate (`PROBE_SEED`). It is the sizing's first read alone (`scripts/study1_e_calibration.py plan --sizing-probe`). It reads the headline pooled Test A at c = 0.5, B = 10,000, on the 468 events of 2000–2015 with §4.5 baselines. The plant is `drift_scale(t) = 1 + a·(t − t0)/(t1 − t0)` over the main set's span, on every egg. Each of 400 replicates draws its match once and is read at a = 4, which decides reach (`a_max`), and at a = 40 and 400, which are diagnostic and decide nothing. All three reads share the replicate's trial key and Test A seed. Exit 0. Walltime 1 h 41 m 40 s, CPU time 111 h 07 m, so ≈ 122 core-hours charged (priced at ≈ 121). Output: `/scratch/e1353371/s1_e_sizing_probe/sizing_probe.json`.
+
+**Result.**
+
+| a | rejections | rate | Clopper–Pearson 95% | mean first-order contrast (least, greatest) |
+|---|---|---|---|---|
+| 4 (decides) | 0 of 400 | 0 | [0, 0.0092] | 0.0093 (−0.0030, 0.0203) |
+| 40 (diagnostic) | 6 of 400 | 0.015 | [0.0055, 0.0324] | 0.0131 (−0.0043, 0.0289) |
+| 400 (diagnostic) | 13 of 400 | 0.0325 | [0.0174, 0.0549] | 0.0137 (−0.0045, 0.0301) |
+
+`reaches: false`; the sizing's path is `[[4.0, 0, 400]]`, `reachable: false`, nothing sized. The target is 1/10 at a = 4, and the interval's top, 0.0092, is under a tenth of it.
+
+**Why, as far as this measures it.** A window's position on the span is the mean of `(t − t0)/(t1 − t0)` over its seconds, so its mean planted scale is exactly `1 + a·position`. Events average 0.510 of the way along the span and their matched baselines 0.516 (replicate 0). Over the 400 replicates the baselines sit later by a mean 0.0070 of the span (least −0.0023, greatest 0.0154). The relative difference in planted scale between the two sides is `a·(b − e)/(1 + a·e)`, which rises with a but levels off at `(b − e)/e`, about 0.014: it reads 0.0093 at a = 4, 0.0131 at 40 and 0.0137 at 400. So no larger a can give Test A more than about a 1.4% difference in scale to see, and the rejection rate climbs only from 0 to 3.25% across a hundredfold rise in a. This is the first-order cancellation the 2026-12-07 hypothesis named (`docs/drafts/s9_5_design_note.md` §11). It is measured here for the mean scale only. That the higher signature levels cancel too is shown only by the rates, not derived.
+
+**Caveats.**
+- The probe's seed is its own. The real run's sizing reads at its registered seed, so this forecasts that read but is not it.
+- The egg-host snapshot is the draft mapping's, as in the pilot.
+- `type_i` is the rejection rate under the plant, by the headline's own decision rule, as the harness defines it. That it reads 0 of 400 at a = 4, below a nominal 5%, is not explained here, and is owed a check before this rate is compared with any α.
+- The sum engine's agreement with production at this geometry rests on the 2026-12-06 (second entry) measurement. Evidence job `1710654`, which extends it, is not yet read.
+
+**What it decides.** Nothing by itself. Under amendment 2026-12-07 (third entry), a plant out of reach at a_max selects no E, writes nothing to `configs/registered.yaml` for E, and lock-in waits for the owner. The probe forecasts that outcome for the real run, and that a wider bracket would not change it. Both go to the owner.
+
+**Cost.** Work by piece (wall-seconds summed): matching 80.9 h, features 9.0 h at a = 4 and 18.1 h for the two diagnostic reads, Test A 1.2 h and 2.3 h. That is ≈ 111.5 core-hours, against the ≈ 112 priced.
