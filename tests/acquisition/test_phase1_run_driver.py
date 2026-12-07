@@ -1436,6 +1436,68 @@ class TestTheReproduction:
         reading = drv.read_phase1_verdict(envelope)
         assert (reading.n_compared, reading.n_left_out) == (4, 3)
 
+    @pytest.mark.parametrize(
+        ("value_908", "composite", "beyond"),
+        [(1.435, 19.341 / 7**0.5, False), (1.438, 19.344 / 7**0.5, True)],
+        ids=["within_rounding", "beyond_rounding"],
+    )
+    def test_the_departure_beside_rounding_is_disclosed_and_read_back(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        server: FakeServer,
+        settled: None,
+        value_908: float,
+        composite: float,
+        beyond: bool,
+    ) -> None:
+        """Round 11's K7 = C4. §11, check 1: the 2026-11-13 composite's departure, "within the band
+        by 0.0019. Rounding alone would put them within about 0.001 ... this is reported beside
+        the check". Oracle: the fixture's seven published values worked by hand, 17.906 and the
+        table-only row 908 over √7: 19.341/√7 = 7.31021, 0.00021 from 7.310, within rounding;
+        19.344/√7 = 7.31134, 0.00134 from it, inside the 0.002 band and beyond the 0.001 of
+        rounding alone. Written by the driver's reproduce step as typed fields of the verdict's
+        disclosure, read back by the verdict's reader."""
+        prepared = _prepare(monkeypatch, tmp_path, table_only={908: value_908})
+        assert run(*prepared.argv()) == 0
+        envelope = read_verdict_envelope(prepared.out / VERDICT_FILE)
+        disclosed = envelope["result"]["disclosures"][phase1_run.ROUNDING_EXCESS_DISCLOSURE]
+        excess = disclosed["rounding_excess"]
+        assert excess["composition"] == "stouffer"
+        assert excess["composite"] == pytest.approx(composite, abs=1e-12)
+        assert excess["departure"] == pytest.approx(composite - 7.31, abs=1e-12)
+        assert (excess["total"], excess["rounding_alone"]) == (7.31, 0.001)
+        assert excess["beyond_rounding"] is beyond
+        reading = drv.read_phase1_verdict(envelope).rounding_excess
+        assert reading.composition is reproduction.Composition.STOUFFER
+        assert reading.departure == pytest.approx(composite - 7.31, abs=1e-12)
+        assert reading.beyond_rounding is beyond
+
+    @pytest.mark.parametrize(
+        "edit", ["beyond_rounding", "departure", "composite", "the_block", "the_disclosures"]
+    )
+    def test_a_rounding_disclosure_its_figures_do_not_give_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None, edit: str
+    ) -> None:
+        """The reader re-derives the disclosure from check 1's own composition and composites; an
+        edited one, or none, is not a Phase-1 verdict. The unedited verdict reads (the mirror)."""
+        assert run(*prepared.argv()) == 0
+        envelope = read_verdict_envelope(prepared.out / VERDICT_FILE)
+        assert phase1_run.phase1_verdict_failures(envelope) == []
+        disclosures = envelope["result"]["disclosures"]
+        excess = disclosures[phase1_run.ROUNDING_EXCESS_DISCLOSURE]["rounding_excess"]
+        if edit == "beyond_rounding":
+            excess["beyond_rounding"] = not excess["beyond_rounding"]
+        elif edit in ("departure", "composite"):
+            excess[edit] += 0.001
+        elif edit == "the_block":
+            del disclosures[phase1_run.ROUNDING_EXCESS_DISCLOSURE]
+        else:
+            del envelope["result"]["disclosures"]
+        assert len(phase1_run.phase1_verdict_failures(envelope)) == 1
+        with pytest.raises(ValueError):
+            drv.read_phase1_verdict(envelope)
+
     def test_the_verdict_records_the_span_the_hold_reads(
         self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
     ) -> None:

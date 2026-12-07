@@ -126,6 +126,13 @@ PUBLISHED_TOTAL_Z: Final[float] = PHASE1_TARGET_Z
 #: (``docs/phase1_diagnostics.md`` 2026-11-10, part 0).
 PUBLISHED_RECORD_BAND: Final[float] = 0.002
 
+#: What rounding alone would put check 1's composite within: §11, check 1 (amendment 2026-11-13,
+#: fourth entry), "Rounding alone would put them within about 0.001". The figure of the band's own
+#: derivation above: a correct record fell outside 0.001 in 1% of the model's draws
+#: (``docs/phase1_diagnostics.md`` 2026-11-10, part 0). Reported beside the check
+#: (:func:`rounding_excess`); it decides nothing, and the band stays :data:`PUBLISHED_RECORD_BAND`.
+PUBLISHED_ROUNDING_ALONE: Final[float] = 0.001
+
 #: Check 2's band: the pipeline's composite against the published composite of the same events.
 #: The same constant as :data:`gcpsig.acquisition.validate.PHASE1_REPRODUCTION_TOLERANCE`, which
 #: has stood at 0.05 since the acquisition spec of 2026-05-04 and which §11 fixes for this
@@ -1104,6 +1111,77 @@ def reproduce_published_result(
         else check_pipeline_against_published(processed_dir, registry, published, record)
     )
     return Phase1Reproduction(published_record=record, pipeline=pipeline)
+
+
+@dataclass(frozen=True)
+class RoundingExcess:
+    """How far check 1's composite lies from GCP's total, beside what rounding alone gives.
+
+    §11, check 1 (amendment 2026-11-13, fourth entry): "The 500 values compose to 7.3119 as
+    ΣZ/√n, within the band by 0.0019. Rounding alone would put them within about 0.001, so a
+    value, or the set the total was computed on, differs from the table's; this is reported beside
+    the check." Review round 11 (K7 = C4, the owner's approval of 2026-12-07) found it in no record
+    the pipeline writes: the Phase-1 verdict carries it as a disclosure of its own
+    (``s1-phase1-check1-rounding-excess-disclosure``), and its reader reads it back. It decides
+    nothing.
+    """
+
+    #: The composition check 1 found returning the total, ``None`` if none did.
+    composition: Composition | None
+    #: Its composite of the published values; ``None`` with no composition.
+    composite: float | None
+    #: GCP's published total, :data:`PUBLISHED_TOTAL_Z`.
+    total: float
+    #: ``composite - total``, signed; ``None`` with no composition.
+    departure: float | None
+    #: :data:`PUBLISHED_ROUNDING_ALONE`.
+    rounding_alone: float
+    #: Whether ``|departure|`` exceeds rounding alone; ``None`` with no composition.
+    beyond_rounding: bool | None
+
+    def as_record(self) -> dict[str, object]:
+        """Return it as the verdict's disclosure holds it."""
+        return {
+            "composition": None if self.composition is None else self.composition.value,
+            "composite": self.composite,
+            "total": self.total,
+            "departure": self.departure,
+            "rounding_alone": self.rounding_alone,
+            "beyond_rounding": self.beyond_rounding,
+        }
+
+
+def rounding_excess(composition: Composition | None, composite: float | None) -> RoundingExcess:
+    """Return check 1's departure from GCP's total beside rounding alone (:class:`RoundingExcess`).
+
+    ``composite`` is ``composition``'s composite of the published values, as check 1 computed it.
+    The departure is ``composite - PUBLISHED_TOTAL_Z`` and is beyond rounding when its magnitude
+    exceeds :data:`PUBLISHED_ROUNDING_ALONE`. With no composition, or no finite composite, nothing
+    is computed.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §11, check 1; ``docs/amendments.md`` 2026-11-13 (fourth entry).
+    - ``docs/phase1_diagnostics.md`` 2026-11-13: the snapshot's 7.3119 as ΣZ/√n.
+    """
+    if composition is None or composite is None or not math.isfinite(composite):
+        return RoundingExcess(
+            composition=None,
+            composite=None,
+            total=PUBLISHED_TOTAL_Z,
+            departure=None,
+            rounding_alone=PUBLISHED_ROUNDING_ALONE,
+            beyond_rounding=None,
+        )
+    departure = composite - PUBLISHED_TOTAL_Z
+    return RoundingExcess(
+        composition=composition,
+        composite=composite,
+        total=PUBLISHED_TOTAL_Z,
+        departure=departure,
+        rounding_alone=PUBLISHED_ROUNDING_ALONE,
+        beyond_rounding=abs(departure) > PUBLISHED_ROUNDING_ALONE,
+    )
 
 
 def _number(value: float) -> float | None:

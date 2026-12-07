@@ -9335,6 +9335,43 @@ commitments:
       UNSUPPORTED — but "plausibly right" is not pre-registered. Per CLAUDE.md's do-not list,
       measuring a cut and setting it are two acts; this entry records the second as owed.
 
+  - id: s1-phase1-check1-rounding-excess-disclosure
+    study: 1
+    source: >-
+      docs/pre_registration.md §11, check 1 ("Rounding alone would put them within about 0.001,
+      so a value, or the set the total was computed on, differs from the table's; this is
+      reported beside the check"), as added by docs/amendments.md 2026-11-13 (fourth entry,
+      decision 1: "The 0.0019 and what it implies are reported beside it, and the band is not
+      moved"); docs/phase1_diagnostics.md 2026-11-13 ("The composite")
+    statement: >-
+      Beside check 1's result it is reported how far the published values' composite lies from
+      GCP's total, 7.310, and whether that departure is beyond what rounding alone allows (about
+      0.001), so that a value, or the set GCP's total was computed on, differing from the table's
+      is visible; the band, 0.002, is not moved.
+    status: implemented
+    symbols:
+      - gcpsig.acquisition.reproduction.PUBLISHED_ROUNDING_ALONE
+      - gcpsig.acquisition.reproduction.RoundingExcess
+      - gcpsig.acquisition.reproduction.rounding_excess
+      - gcpsig.acquisition.phase1_run.ROUNDING_EXCESS_DISCLOSURE
+    exercised_by:
+      - tests/acquisition/test_reproduction.py
+      - tests/acquisition/test_phase1_run_driver.py
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
+    note: >-
+      FILED by round 11's commitments lens at 4f6b437c (Fable K7 = C4) and BUILT 2026-12-08 on
+      the owner's approval of 2026-12-07 ("writing it into the verdict's disclosures"). The
+      Phase-1 verdict's disclosures carry this entry's id with typed fields, the composition
+      check 1 found returning the total, its composite, the total, the signed departure, the
+      0.001 of rounding alone and whether the departure is beyond it
+      (reproduction.rounding_excess); the verdict's reader re-derives them from check 1's stored
+      composition and composites and refuses a verdict whose disclosure they do not give, and
+      Phase1Reading carries them. Not run on the pages here: on the 2026-11-13 snapshot the
+      record gives 7.3119 as ΣZ/√n, a departure of 0.0019, beyond rounding. The outcome report
+      does not carry it (main_set_outcome reads Phase1Reading for reproduced alone); the verdict
+      is where it is reported.
+
   - id: s1-high-null-event-exclusion
     study: 1
     source: "docs/pre_registration.md §4.2 (Inclusion and exclusion), third bullet"

@@ -214,6 +214,49 @@ class TestTheCutsArePinned:
 # ---------------------------------------------------------------------------
 
 
+class TestTheRoundingExcess:
+    """§11, check 1 (amendment 2026-11-13, fourth entry): "The 500 values compose to 7.3119 as
+    ΣZ/√n, within the band by 0.0019. Rounding alone would put them within about 0.001 ... this
+    is reported beside the check" (round 11's K7 = C4). Oracle: that sentence's figures."""
+
+    def test_rounding_alone_is_section_11s_figure(self) -> None:
+        assert reproduction.PUBLISHED_ROUNDING_ALONE == 0.001
+
+    def test_the_2026_11_13_composite_departs_beyond_rounding(self) -> None:
+        excess = reproduction.rounding_excess(Composition.STOUFFER, 7.3119)
+        assert excess.departure == pytest.approx(0.0019, abs=1e-12)
+        assert excess.beyond_rounding is True
+        assert excess.as_record() == {
+            "composition": "stouffer",
+            "composite": 7.3119,
+            "total": 7.31,
+            "departure": excess.departure,
+            "rounding_alone": 0.001,
+            "beyond_rounding": True,
+        }
+
+    @pytest.mark.parametrize(
+        ("composite", "beyond"), [(7.3105, False), (7.3085, True), (7.309, False)]
+    )
+    def test_the_departure_is_signed_and_read_by_its_size(
+        self, composite: float, beyond: bool
+    ) -> None:
+        excess = reproduction.rounding_excess(Composition.STOUFFER, composite)
+        assert excess.departure == pytest.approx(composite - 7.31, abs=1e-12)
+        assert excess.beyond_rounding is beyond
+
+    @pytest.mark.parametrize(
+        ("composition", "composite"),
+        [(None, 7.3119), (Composition.STOUFFER, None), (Composition.CHI2_600, math.nan)],
+    )
+    def test_nothing_is_computed_without_a_composition_or_a_composite(
+        self, composition: Composition | None, composite: float | None
+    ) -> None:
+        excess = reproduction.rounding_excess(composition, composite)
+        assert (excess.composition, excess.composite, excess.departure) == (None, None, None)
+        assert excess.beyond_rounding is None
+
+
 class TestCompositions:
     def test_stouffer_is_the_sum_over_root_n(self) -> None:
         assert stouffer_composite([1.0, 2.0, 3.0]) == pytest.approx(6.0 / math.sqrt(3.0), rel=1e-15)

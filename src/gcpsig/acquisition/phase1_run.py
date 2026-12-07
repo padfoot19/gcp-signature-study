@@ -219,6 +219,7 @@ from gcpsig.acquisition.reproduction import (
     Phase1Reproduction,
     PublishedCorrespondence,
     PublishedResults,
+    RoundingExcess,
     _within,
     check_published_record,
     load_published_correspondence,
@@ -226,6 +227,7 @@ from gcpsig.acquisition.reproduction import (
     published_record_report,
     reproduce_published_result,
     reproduction_report,
+    rounding_excess,
 )
 from gcpsig.acquisition.rotten_list import PROSE_ARM_SPEC_PATH
 from gcpsig.acquisition.validate import route_recipe
@@ -1362,6 +1364,11 @@ class Phase1RunResult:
     inputs: dict[str, Any]
 
 
+#: The verdict's disclosure of check 1's departure from GCP's total beside rounding alone (§11,
+#: check 1, "this is reported beside the check"), keyed by its registry entry.
+ROUNDING_EXCESS_DISCLOSURE: Final[str] = "s1-phase1-check1-rounding-excess-disclosure"
+
+
 def _disclosures(events: Sequence[EventRecord], reproduction: Phase1Reproduction) -> dict[str, Any]:
     """Return the registry items that bear on a number this step reports, each with its status.
 
@@ -1370,7 +1377,17 @@ def _disclosures(events: Sequence[EventRecord], reproduction: Phase1Reproduction
     formulas_differ`, the events its tie is counted over), not from the window coverage: a
     window every second of which has a row can still hold a null trial, and on it the formulas
     differ (round 11's finding C3; until 2026-12-07 the list was the partly covered events).
+
+    The rounding item is §11's "reported beside the check" (:data:`ROUNDING_EXCESS_DISCLOSURE`):
+    check 1's departure from GCP's total beside rounding alone, as typed fields
+    (:class:`~gcpsig.acquisition.reproduction.RoundingExcess`), which the reader re-derives from
+    check 1's own figures (round 11's K7 = C4).
     """
+    record = reproduction.published_record
+    excess = rounding_excess(
+        record.composition,
+        None if record.composition is None else record.composites[record.composition],
+    )
     pipeline = reproduction.pipeline
     choice = pipeline.recipe_2 if pipeline is not None else None
     recipe_2 = [] if choice is None else [e.event_id for e in choice.events]
@@ -1403,6 +1420,17 @@ def _disclosures(events: Sequence[EventRecord], reproduction: Phase1Reproduction
             "what_it_touches": (
                 "these events are admitted, each with its comment, or 'Yes?' where it has none, "
                 "as its note"
+            ),
+        },
+        ROUNDING_EXCESS_DISCLOSURE: {
+            "status": (
+                "decided: amendment 2026-11-13 (fourth entry). §11, check 1: the departure beyond "
+                "rounding alone is reported beside the check, and the band is not moved"
+            ),
+            "rounding_excess": excess.as_record(),
+            "what_it_touches": (
+                "nothing check 1 decides: a departure beyond rounding alone means a published "
+                "value, or the set GCP's total was computed on, differs from the table's"
             ),
         },
         "s1-clean-archive-output-scope": {
@@ -1625,6 +1653,9 @@ class Phase1Reading:
     #: The first and last days of the cleaned archive the checks read.
     first_day: date
     last_day: date
+    #: Check 1's departure from GCP's total beside rounding alone, the verdict's disclosure
+    #: (:data:`ROUNDING_EXCESS_DISCLOSURE`).
+    rounding_excess: RoundingExcess
 
 
 def _coverage_failures(rows: object, compared: set[int]) -> list[str]:
@@ -1668,6 +1699,37 @@ def _composite(value: object) -> float:
     (:func:`gcpsig.acquisition.reproduction._within`).
     """
     return float(value) if isinstance(value, int | float) and type(value) is not bool else math.nan
+
+
+def _rounding_excess_of(record: Mapping[str, Any]) -> RoundingExcess:
+    """Return check 1's departure beside rounding alone, from the figures its block stores."""
+    named = record.get("composition")
+    composites = record.get("composites")
+    composition = next((c for c in Composition if c.value == named), None)
+    composite = (
+        _composite(composites.get(composition.value))
+        if composition is not None and isinstance(composites, dict)
+        else None
+    )
+    return rounding_excess(composition, composite)
+
+
+def _rounding_excess_failures(disclosures: object, record: Mapping[str, Any]) -> list[str]:
+    """Return how the verdict's rounding disclosure disagrees with check 1's figures; empty if not.
+
+    The disclosure's typed fields must be those :func:`_rounding_excess_of` re-derives from the
+    composition and composites check 1 stored (round 11's K7 = C4).
+    """
+    if not isinstance(disclosures, dict):
+        return ["it records no disclosures"]
+    block = disclosures.get(ROUNDING_EXCESS_DISCLOSURE)
+    if not isinstance(block, dict) or not isinstance(block.get("rounding_excess"), dict):
+        return [f"its disclosures carry no {ROUNDING_EXCESS_DISCLOSURE}"]
+    stored = block["rounding_excess"]
+    derived = _rounding_excess_of(record).as_record()
+    if stored != derived:
+        return [f"its rounding disclosure reads {stored!r}; check 1's figures give {derived!r}"]
+    return []
 
 
 def _published_record_failures(record: Mapping[str, Any]) -> list[str]:
@@ -1775,7 +1837,9 @@ def phase1_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
     Its control id is :data:`CONTROL_ID` and its commit a full hash; its inputs are the pinned
     snapshots and the cleaned archive's span, two ordered ISO dates; each check's ``passed`` is
     the one the figures stored beside it give (:func:`_published_record_failures`,
-    :func:`_pipeline_failures`), and ``reproduced`` the two passes combined; and every coverage
+    :func:`_pipeline_failures`), and ``reproduced`` the two passes combined; its disclosure of
+    check 1's departure beside rounding alone is the one check 1's figures give
+    (:func:`_rounding_excess_failures`); and every coverage
     row counts whole seconds, reads the coverage its counts give, and agrees with check 2 on
     whether the event was compared, with a row for every compared event. A malformed block is a
     failure listed here, never an exception, so the hold refuses it by its own type.
@@ -1806,6 +1870,7 @@ def phase1_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
     if pipeline is not None and not isinstance(pipeline, dict):
         return [*failures, "its check 2 is not an object"]
     failures.extend(_published_record_failures(record))
+    failures.extend(_rounding_excess_failures(result.get("disclosures"), record))
     if pipeline is not None:
         failures.extend(_pipeline_failures(pipeline))
     derived = (
@@ -1858,6 +1923,7 @@ def read_phase1_verdict(envelope: Mapping[str, Any]) -> Phase1Reading:
         published_sha256=str(result["inputs"]["published_sha256"]),
         first_day=span[0],
         last_day=span[1],
+        rounding_excess=_rounding_excess_of(report["published_record"]),
     )
 
 
@@ -2472,6 +2538,7 @@ __all__ = [
     "KNOWN_UNDERSIZED_DAYS",
     "REGISTRY_SNAPSHOT_SHA256",
     "RELEASED_CLEANING_KEYS",
+    "ROUNDING_EXCESS_DISCLOSURE",
     "SECTION_11_TIMING_SETTLED",
     "SPANS",
     "VERDICT_FILE",

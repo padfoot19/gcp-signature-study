@@ -649,6 +649,9 @@ def _envelope(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]
                     "compared": False,
                 },
             ],
+            # The writer's disclosure of check 1's departure beside rounding (round 11, C4),
+            # :func:`phase1_envelope`'s: check 1's figures are its.
+            "disclosures": phase1_envelope("d" * 40)["result"]["disclosures"],
         },
     }
 

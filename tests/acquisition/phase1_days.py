@@ -239,6 +239,20 @@ def phase1_envelope(
                 }
                 for event in (1, 2)
             ],
+            # §11's "reported beside the check", worked by hand from check 1's figures above: the
+            # ΣZ/√n composite is the total itself, so it departs by nothing, within rounding alone.
+            "disclosures": {
+                phase1_run.ROUNDING_EXCESS_DISCLOSURE: {
+                    "rounding_excess": {
+                        "composition": "stouffer",
+                        "composite": PUBLISHED_TOTAL_Z,
+                        "total": PUBLISHED_TOTAL_Z,
+                        "departure": 0.0,
+                        "rounding_alone": 0.001,
+                        "beyond_rounding": False,
+                    }
+                }
+            },
         },
     }
 
