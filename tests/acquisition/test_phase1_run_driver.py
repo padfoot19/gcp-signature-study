@@ -366,6 +366,45 @@ class TestTheCleaning:
         with pytest.raises(ReachedError):
             run(*argv, "--clone-archive", str(here))
 
+    def test_a_clone_built_between_two_passes_of_the_fetch_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """The whole span's cleaning waits for the clone of the main set as fetched (review round
+        11, F-S-B). A clone built while a main-set day had failed, then fetched by a second pass,
+        is of fewer days than the cleaning reads: refused as the order refuses, before any daily
+        file is read. The mirror, the clone built again after the second pass, reaches the
+        cleaning. Oracle: the days the server answered on each pass."""
+        raw = tmp_path / "raw"
+        server.failing.add(MAIN[1])
+        _fetch_all(monkeypatch, raw)
+        partial = _build_clone(raw, tmp_path / "partial")
+        server.failing.clear()
+        assert run("fetch", "--raw", str(raw), "--span", "main", "--k-osf-update", OSF) == 0
+        _stub(monkeypatch, "clean_archive")
+        argv = ["clean", "--raw", str(raw), "--out", str(tmp_path / "out"), "--span", "archive"]
+        assert run(*argv, "--clone-archive", str(partial)) == 3
+        assert not (tmp_path / "out").exists()
+        whole = _build_clone(raw, tmp_path / "whole")
+        with pytest.raises(ReachedError):
+            run(*argv, "--clone-archive", str(whole))
+
+    def test_a_clone_of_a_day_the_fetch_does_not_hold_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """The other side of F-S-B: a daily file in the raw directory that the fetch did not
+        write, a main-set day past the shrunk span here, is cloned by the clone's builder, which
+        lists the directory, and is not cleaned. That clone is not of the main set as fetched."""
+        raw = tmp_path / "raw"
+        _fetch_all(monkeypatch, raw)
+        stray = MAIN[1] + timedelta(days=1)
+        (raw / f"basketdata-{stray.isoformat()}.csv.gz").write_bytes(
+            day_bytes(stray, range(60), seed=1)
+        )
+        with_stray = _build_clone(raw, tmp_path / "with_stray")
+        _stub(monkeypatch, "clean_archive")
+        argv = ["clean", "--raw", str(raw), "--out", str(tmp_path / "out"), "--span", "archive"]
+        assert run(*argv, "--clone-archive", str(with_stray)) == 3
+
     def test_the_tuning_set_takes_no_clone(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
     ) -> None:
@@ -899,6 +938,50 @@ class TestTheReproduction:
         _stub(monkeypatch, "reproduce_published_result")
         with pytest.raises(ReachedError):
             run(*prepared.argv())
+
+    @pytest.mark.parametrize(
+        "cell", ["another_fetch_other_bytes", "the_manifest_moved_between", "a_day_read_elsewhere"]
+    )
+    def test_the_arm_must_be_cleaned_from_the_primarys_fetch(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        prepared: Prepared,
+        settled: None,
+        tmp_path: Path,
+        cell: str,
+    ) -> None:
+        """§8's arm differs from the primary analysis by its list alone only if both cleanings read
+        one fetch (review round 11, O-S3): the same fetch manifest by sha256, and the same file on
+        every day both cleaned. An arm cleaned from another fetch whose server sent other bytes for
+        one day, one cleaned after the fetch ran again (its manifest moved, its files not), and one
+        whose record reads one day from other bytes, each exit 1 before §11 is computed. The
+        mirror, the arm the fixture cleaned from the primary's fetch, reaches it
+        (:meth:`test_the_mirror_of_the_error_list_archive_reaches_the_reproduction`)."""
+        _stub(monkeypatch, "reproduce_published_result")
+        arm = prepared.error_list
+        if cell != "a_day_read_elsewhere":
+            raw = tmp_path / "raw"
+            if cell == "another_fetch_other_bytes":
+                other = FakeServer()
+                for day, seconds in SECONDS.items():
+                    other.serve([day], seconds, seed=2 if day == MAIN[0] else 1)
+                monkeypatch.setattr(phase1_run, "download_archive", other)
+                raw = tmp_path / "raw_again"
+                _fetch_all(monkeypatch, raw)
+            else:
+                assert run("fetch", "--raw", str(raw), "--span", "main", "--k-osf-update", OSF) == 0
+            _at(monkeypatch, AFTER_K)
+            arm = tmp_path / "arm_again"
+            argv = ["clean", "--raw", str(raw), "--out", str(arm), "--span", "archive"]
+            argv += ["--clone-archive", str(tmp_path / "clone_archive"), "--arm", "error_list"]
+            assert run(*argv) == 0
+        else:
+            record = arm / CLEAN_RECORD
+            doc = json.loads(record.read_text())
+            doc["raw_sha256"][MAIN[0].isoformat()] = "0" * 64
+            record.write_text(json.dumps(doc))
+        assert run(*prepared.argv(error_list=arm)) == 1
+        assert not (prepared.out / VERDICT_FILE).exists()
 
     def test_the_reproduction_takes_the_error_list_archive(
         self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None

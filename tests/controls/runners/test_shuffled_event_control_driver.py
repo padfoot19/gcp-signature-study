@@ -13,13 +13,17 @@ replicates (``null_records``), so the driver's own steps run to a verdict quickl
   :func:`~gcpsig.controls.runners.shuffled_event.lock_in_seeds`, B = 10,000 and the registered
   null draws, the whole tuning span;
 - the Lock-in clause's order (:func:`gcpsig.acquisition.phase1_run.contact_failures`) on stated
-  lock states.
+  lock states;
+- Phase 1's own fetch and cleaning of tuning days
+  (``tests.acquisition.phase1_days.clean_tuning_span``), for the tuning archive a real run reads
+  (:class:`TestTheTuningArchive`, the guard production calls; elsewhere a recorder stands in it).
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -39,6 +43,7 @@ from gcpsig.controls.runners.uniformity import SHUFFLED_EVENT_CONTROL_ID
 from gcpsig.eventset.plan import LOCKED_DURATIONS, plan_event_windows
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.phase5 import NULL_DRAWS
+from tests.acquisition.phase1_days import clean_tuning_span
 from tests.controls.runners import null_records
 from tests.controls.runners.test_aggregator import config_path, verdict_dir
 from tests.controls.runners.test_shuffled_event_study_driver import _event
@@ -89,6 +94,10 @@ class Seen:
         self.reads: list[dict[str, Any]] = []
         self.indexes: list[tuple[Any, ...]] = []
         self.states = 0
+        #: The tuning archives the guard was asked about, with the commit: (processed, commit).
+        self.archives: list[tuple[str, str]] = []
+        #: The real guard, kept as the module had it before the fixture's stand-in.
+        self.admit: Any = None
 
 
 INDEX = object()
@@ -122,6 +131,12 @@ def driver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seen: Seen) -> Modul
     monkeypatch.setattr(module, "build_archive_index", index)
     monkeypatch.setattr(module, "read_lock_state", lock_state)
     monkeypatch.setattr(se, "read_placement", read)
+    seen.admit = module.admit_tuning_archive
+    monkeypatch.setattr(
+        module,
+        "admit_tuning_archive",
+        lambda plan, commit: seen.archives.append((plan["processed"], commit)),
+    )
     (tmp_path / "registry.html").write_text("a planted registry", encoding="utf-8")
     (tmp_path / "processed").mkdir()
     return module
@@ -159,6 +174,41 @@ def _run_all(module: ModuleType, out: Path, tasks: int = 2) -> None:
         assert (
             _main(module, "run", "--task", str(task), "--tasks", str(tasks), "--out", str(out)) == 0
         )
+
+
+#: Two tuning days Phase 1 fetches and cleans for :class:`TestTheTuningArchive`.
+TUNING_DAYS = (date(1999, 2, 10), date(1999, 2, 11))
+
+
+class TestTheTuningArchive:
+    """A real run reads the tuning archive only as Phase 1's cleaning of the tuning set (review
+    round 11, O-S2 = F-S-C), by the guard production calls before the archive's index is built
+    (``admit_tuning_archive``, the real one here). A directory with no Phase-1 record, and Phase
+    1's cleaning made at another commit, exit 1 before any read; the mirror, the cleaning Phase 1
+    made at the run's commit, is indexed and read."""
+
+    @pytest.mark.parametrize("cell", ["phase1s", "no_record", "a_cleaning_at_another_commit"])
+    def test_only_phase_1s_tuning_cleaning_is_read(
+        self,
+        driver: ModuleType,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        verdict_dir: Path,
+        seen: Seen,
+        cell: str,
+    ) -> None:
+        monkeypatch.setattr(driver, "admit_tuning_archive", seen.admit)
+        if cell != "no_record":
+            made_at = "f" * 40 if cell == "a_cleaning_at_another_commit" else COMMIT
+            _, cleaned = clean_tuning_span(tmp_path / "phase1", days=TUNING_DAYS, git_head=made_at)
+            shutil.copytree(cleaned, tmp_path / "processed", dirs_exist_ok=True)
+        out = tmp_path / "run"
+        assert _real_plan(driver, tmp_path, monkeypatch, verdict_dir / "event_set.json") == 0
+        status = _main(driver, "run", "--out", str(out), "--pilot", "1")
+        if cell == "phase1s":
+            assert status == 0 and len(seen.indexes) == 1 and len(seen.reads) == 1
+        else:
+            assert status == 1 and seen.indexes == [] and seen.reads == []
 
 
 class TestTheRealRun:
@@ -203,6 +253,7 @@ class TestTheRealRun:
             plan_event_windows(_registry(), durations=LOCKED_DURATIONS).of("tuning", 900)
         )
         assert seen.indexes == [(str((tmp_path / "processed").resolve()), *TUNING_SET)]
+        assert seen.archives == [(str((tmp_path / "processed").resolve()), COMMIT)]
         assert [r["replicate"] for r in seen.reads] == [0, 1, 2]
         for call in seen.reads:
             p = call["replicate"]
@@ -232,7 +283,7 @@ class TestTheRealRun:
         with pytest.raises(SystemExit) as refused:
             _main(driver, "run", "--out", str(out))
         assert refused.value.code == driver.ORDER_REFUSED
-        assert seen.indexes == [] and seen.reads == []
+        assert seen.indexes == [] and seen.reads == [] and seen.archives == []
         assert not (out / driver.RECORDS).exists()
 
     @pytest.mark.parametrize(

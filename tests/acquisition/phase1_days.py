@@ -309,3 +309,24 @@ def clean_whole_span(
             arm=arm,
         )
     return Path(out)
+
+
+def clean_tuning_span(root: Path, *, days: Sequence[date], git_head: str) -> tuple[Path, Path]:
+    """Fetch and clean ``days`` as Phase 1 fetches and cleans the tuning set; return both dirs.
+
+    With the tuning span moved onto ``days`` for the call alone, :class:`FakeServer` serves each
+    day a minute of synthetic records, :func:`~gcpsig.acquisition.phase1_run.fetch_span` fetches
+    them after R into ``root/phase1_raw``, and :func:`~gcpsig.acquisition.phase1_run.clean_span`
+    cleans them into ``root/phase1_tuning`` at ``git_head``. So the raw directory holds Phase 1's
+    files and manifest, and the cleaning Phase 1's record of them, which the tuning set's lock-in
+    controls read (review round 11, O-S2 = F-S-C).
+    """
+    server = FakeServer()
+    server.serve(days, range(60))
+    raw, cleaned = Path(root) / "phase1_raw", Path(root) / "phase1_tuning"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(phase1_run, "download_archive", server)
+        mp.setitem(phase1_run.SPANS, "tuning", (min(days), max(days)))
+        phase1_run.fetch_span(raw, "tuning", state=AFTER_R, git_head=git_head)
+        phase1_run.clean_span(raw, cleaned, "tuning", state=AFTER_R, git_head=git_head)
+    return raw, cleaned

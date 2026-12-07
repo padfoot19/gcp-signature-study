@@ -208,6 +208,7 @@ from gcpsig.audit.post_lock_freeze import (
 from gcpsig.config import MAIN_SET, TUNING_SET
 from gcpsig.controls.phase4_run import read_clone_label
 from gcpsig.controls.phase4_scan_run import read_record, write_exclusive
+from gcpsig.controls.pseudorandom_clone import CLONE_MARKER_NAME
 from gcpsig.controls.runners._verdict import read_verdict_envelope, write_verdict
 from gcpsig.registered import load_registered
 
@@ -821,14 +822,54 @@ def completeness_report(raw_dir: Path, span: str = "archive") -> dict[str, Any]:
 # ----------------------------------------------------------------------------------- the cleaning
 
 
-def _main_set_clone_seen(clone_archive: Path | None, *, git_head: str) -> dict[str, Any]:
+def _cloned_days(label: Mapping[str, Any]) -> set[str]:
+    """Return the days the main-set clone was drawn from, as the clone directory's label lists them.
+
+    The cleaned clone's label names the clone directory and the sha256 of that directory's own
+    label (:func:`~gcpsig.controls.pseudorandom_clone.clone_archive`'s), which lists each cloned
+    file by its day.
+
+    Raises
+    ------
+    ContactOrderError
+        If that label is not there, is not the one the cleaned clone's label names, is not
+        complete, or lists its files in another form.
+    """
+    path = Path(str(label.get("clone_directory"))) / CLONE_MARKER_NAME
+    if not path.is_file() or _sha256(path) != label.get("clone_label_sha256"):
+        raise ContactOrderError(
+            f"the main-set clone's own label, {path}, is not there or is not the one its cleaned "
+            "archive names, so the days it cloned cannot be read"
+        )
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    files = doc.get("files") if isinstance(doc, dict) else None
+    if (
+        not isinstance(doc, dict)
+        or doc.get("complete") is not True
+        or not isinstance(files, list)
+        or not all(isinstance(f, dict) and isinstance(f.get("day"), str) for f in files)
+    ):
+        raise ContactOrderError(f"{path} is not a complete clone's label listing its days")
+    return {f["day"] for f in files}
+
+
+def _main_set_clone_seen(
+    clone_archive: Path | None, *, git_head: str, raw_dir: Path
+) -> dict[str, Any]:
     """Read the built main-set clone the whole span's cleaning waits for.
+
+    The clone must be of the main set as fetched: drawn from exactly the main-set days the fetch
+    manifest in ``raw_dir`` records as fetched, the days the cleaning then cleans. A clone built
+    between two passes of the fetch is of fewer days, and its Q, reported beside Outcome 5's, would
+    be of another coverage than the archive's (review round 11, F-S-B). The days are compared, not
+    the bytes: the clone's builder reads the raw directory by listing.
 
     Raises
     ------
     ContactOrderError
         With no clone archive, or one :func:`~gcpsig.controls.phase4_run.read_clone_label`
-        refuses: the main set's first read after K is its clone's build.
+        refuses, or a clone whose days are not the main set's fetched days: the main set's first
+        read after K is its clone's build.
     """
     if clone_archive is None:
         raise ContactOrderError(
@@ -842,10 +883,25 @@ def _main_set_clone_seen(clone_archive: Path | None, *, git_head: str) -> dict[s
             "the main-set clone is not shown built at this commit, nor at an earlier one "
             f"differing from it by the era freeze alone: {exc}"
         ) from exc
+    manifest = read_manifest(Path(raw_dir))
+    fetched = {
+        day.isoformat()
+        for day in span_days("main")
+        if (rec := manifest.get(day)) is not None and rec.status == "fetched"
+    }
+    cloned = _cloned_days(label)
+    if cloned != fetched:
+        missing, extra = sorted(fetched - cloned), sorted(cloned - fetched)
+        raise ContactOrderError(
+            "the main-set clone is not of the main set as fetched: "
+            f"{len(missing)} fetched day(s) it did not clone {missing[:5]}, {len(extra)} day(s) "
+            f"it cloned that the fetch does not hold {extra[:5]}; build it again from the fetch"
+        )
     return {
         "archive": str(Path(clone_archive).resolve()),
         "label_sha256": label["label_sha256"],
         "git_head": label["git_head"],
+        "days_cloned": len(cloned),
     }
 
 
@@ -905,7 +961,8 @@ def clean_span(
     ------
     ContactOrderError
         If the Lock-in clause does not yet allow the span, or the whole span is asked for before
-        the main-set clone is shown built. Raised before any file is read.
+        the main-set clone is shown built, from the main set's fetched days
+        (:func:`_main_set_clone_seen`). Raised before any daily file is read.
     ValueError
         If ``span`` is not ``"tuning"`` or ``"archive"``; ``arm`` is not one of
         :data:`CLEAN_ARMS`, or is §8's arm on the tuning set; a clone archive is given for the
@@ -924,7 +981,7 @@ def clean_span(
     require_contact(state, contact)
     clone: dict[str, Any] | None = None
     if span == "archive":
-        clone = _main_set_clone_seen(clone_archive, git_head=git_head)
+        clone = _main_set_clone_seen(clone_archive, git_head=git_head, raw_dir=Path(raw_dir))
     elif clone_archive is not None:
         raise ValueError("the tuning set's cleaning waits for no clone; pass no clone archive")
     out = Path(out_dir)
@@ -1244,6 +1301,34 @@ def _disclosures(events: Sequence[EventRecord], reproduction: Phase1Reproduction
     }
 
 
+def _same_fetch(primary: Mapping[str, Any], arm: Mapping[str, Any]) -> None:
+    """Refuse the two whole-span cleanings unless they were made from the same fetched bytes.
+
+    §8's error-list arm is the same span cleaned under another list, so the comparison of the
+    two is of the lists alone only if both read one fetch: the same fetch manifest, by its
+    sha256, and the same file on every day both cleaned (review round 11, O-S3).
+
+    Raises
+    ------
+    ValueError
+        If the records name different fetch manifests, or a day both cleaned from different bytes.
+    """
+    if primary.get("fetch_manifest_sha256") != arm.get("fetch_manifest_sha256"):
+        raise ValueError(
+            "the primary cleaning and §8's error-list arm's were not made from one fetch: their "
+            "records name different fetch manifests; clean both from the same fetch"
+        )
+    raw_p, raw_a = primary.get("raw_sha256"), arm.get("raw_sha256")
+    if not isinstance(raw_p, dict) or not isinstance(raw_a, dict):
+        raise ValueError("a cleaning's record lists no raw file by sha256")
+    differ = sorted(day for day in raw_p.keys() & raw_a.keys() if raw_p[day] != raw_a[day])
+    if differ:
+        raise ValueError(
+            "the primary cleaning and §8's error-list arm's read different files on "
+            f"{len(differ)} day(s), {differ[:5]}; clean both from the same fetch"
+        )
+
+
 def reproduce(
     archive_dir: Path,
     registry_path: Path,
@@ -1279,7 +1364,8 @@ def reproduce(
     ValueError
         If the archive is not this driver's whole-span cleaning, made at this commit or at an
         earlier one differing from it by the era freeze alone, or ``error_list_archive`` is not the
-        error-list arm's (:func:`read_clean_record`), or a snapshot is not the pinned one.
+        error-list arm's (:func:`read_clean_record`), or the two were not cleaned from the same
+        fetched bytes (:func:`_same_fetch`), or a snapshot is not the pinned one.
     FileExistsError
         If the verdict is already written.
     """
@@ -1293,7 +1379,8 @@ def reproduce(
     archive = Path(archive_dir)
     clean_record = read_clean_record(archive, span="archive", git_head=git_head)
     error_list = Path(error_list_archive)
-    read_clean_record(error_list, span="archive", git_head=git_head, arm="error_list")
+    arm_record = read_clean_record(error_list, span="archive", git_head=git_head, arm="error_list")
+    _same_fetch(clean_record, arm_record)
     registry_sha = _sha256(Path(registry_path))
     if registry_sha != REGISTRY_SNAPSHOT_SHA256:
         raise ValueError(

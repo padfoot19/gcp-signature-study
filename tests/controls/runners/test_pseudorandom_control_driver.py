@@ -13,7 +13,10 @@ verdict quickly, and one dry run reads two replicates through the real one. Orac
   §4.2's error list (the reader's default, never passed);
 - the real replicate called directly with the same arguments, for the dry run through it;
 - the Lock-in clause's order (:func:`gcpsig.acquisition.phase1_run.contact_failures`) on stated
-  lock states.
+  lock states;
+- Phase 1's own fetch and cleaning of tuning days
+  (``tests.acquisition.phase1_days.clean_tuning_span``), for the raw files a real run clones
+  (:class:`TestTheTuningFiles`, the guard production calls; elsewhere a recorder stands in it).
 """
 
 from __future__ import annotations
@@ -29,7 +32,7 @@ from typing import Any
 
 import pytest
 
-from gcpsig.acquisition.phase1_run import LockState
+from gcpsig.acquisition.phase1_run import FETCH_MANIFEST, LockState
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.config import TUNING_SET
 from gcpsig.controls.runners import pseudorandom_substrate as ps
@@ -39,6 +42,7 @@ from gcpsig.controls.runners.null_control_verdict import null_control_verdict_fa
 from gcpsig.controls.runners.null_stream import PSEUDORANDOM_CONTROL_ID
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.phase5 import NULL_DRAWS
+from tests.acquisition.phase1_days import clean_tuning_span, day_bytes
 from tests.controls.runners import null_records
 from tests.controls.runners.test_aggregator import config_path, verdict_dir
 from tests.controls.runners.test_pseudorandom_substrate import raw
@@ -88,6 +92,10 @@ def reads() -> list[dict[str, Any]]:
     return []
 
 
+#: The real guard on a real run's raw files, kept as the module had it before a test's stand-in.
+REAL_ADMIT: dict[str, Any] = {}
+
+
 @pytest.fixture
 def driver(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reads: list[dict[str, Any]]
@@ -105,6 +113,8 @@ def driver(
     monkeypatch.setattr(module, "load_event_registry", lambda path: _registry())
     monkeypatch.setattr(module, "read_lock_state", lambda repo, *, driver: _state(registered=True))
     monkeypatch.setattr(ps, "pseudorandom_replicate", read)
+    REAL_ADMIT["admit_tuning_files"] = module.admit_tuning_files
+    monkeypatch.setattr(module, "admit_tuning_files", lambda plan, commit: None)
     (tmp_path / "registry.html").write_text("a planted registry", encoding="utf-8")
     (tmp_path / "raw").mkdir()
     (tmp_path / "work").mkdir()
@@ -135,7 +145,8 @@ def _real_plan(
     monkeypatch.setattr(
         module, "REGISTRY_SNAPSHOT_SHA256", module._sha256(tmp_path / "registry.html")
     )
-    return _plan(module, tmp_path, "--real", "--event-set-verdict", str(event_set))
+    real = ("--real", "--event-set-verdict", str(event_set))
+    return _plan(module, tmp_path, *real, "--tuning-archive", str(tmp_path / "tuning"))
 
 
 def _run(module: ModuleType, out: Path, *extra: str) -> int:
@@ -253,6 +264,87 @@ class TestTheRealRun:
         argv = ("--real", "--event-set-verdict", str(verdict_dir / "event_set.json"))
         assert _plan(driver, tmp_path, *argv) == 1
         assert not (tmp_path / "run" / driver.PLAN_FILE).exists()
+
+    def test_a_real_plan_names_phase_1s_tuning_cleaning(
+        self,
+        driver: ModuleType,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        verdict_dir: Path,
+    ) -> None:
+        """The cleaning whose record vouches for the raw files (review round 11, O-S2 = F-S-C):
+        a real plan without it is refused and written nowhere."""
+        monkeypatch.setattr(
+            driver, "REGISTRY_SNAPSHOT_SHA256", driver._sha256(tmp_path / "registry.html")
+        )
+        argv = ("--real", "--event-set-verdict", str(verdict_dir / "event_set.json"))
+        assert _plan(driver, tmp_path, *argv) == 1
+        assert not (tmp_path / "run" / driver.PLAN_FILE).exists()
+
+
+#: Two tuning days Phase 1 fetches and cleans for :class:`TestTheTuningFiles`.
+TUNING_DAYS = (date(1999, 2, 10), date(1999, 2, 11))
+
+
+class TestTheTuningFiles:
+    """A real run clones only Phase 1's tuning-set files (review round 11, O-S2 = F-S-C), by the
+    guard production calls before the first clone (``admit_tuning_files``, the real one here):
+    the raw files the clone builder lists must be the ones Phase 1's cleaning of the tuning set
+    read, by its record, and its fetch manifest's. Each refusal exits 1 and draws no replicate;
+    the mirror, Phase 1's raw directory and cleaning as made, reaches the replicate."""
+
+    @pytest.mark.parametrize(
+        "cell",
+        [
+            "phase1s",
+            "no_cleaning",
+            "a_cleaning_at_another_commit",
+            "a_file_changed",
+            "a_day_added",
+            "a_day_the_manifest_now_fails",
+        ],
+    )
+    def test_only_phase_1s_tuning_files_are_cloned(
+        self,
+        driver: ModuleType,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        verdict_dir: Path,
+        reads: list[dict[str, Any]],
+        cell: str,
+    ) -> None:
+        monkeypatch.setattr(driver, "admit_tuning_files", REAL_ADMIT["admit_tuning_files"])
+        made_at = "f" * 40 if cell == "a_cleaning_at_another_commit" else COMMIT
+        raw, cleaned = clean_tuning_span(tmp_path / "phase1", days=TUNING_DAYS, git_head=made_at)
+        first = raw / f"basketdata-{TUNING_DAYS[0].isoformat()}.csv.gz"
+        if cell == "no_cleaning":
+            cleaned = tmp_path / "not_a_cleaning"
+            cleaned.mkdir()
+        elif cell == "a_file_changed":
+            data = bytearray(first.read_bytes())
+            data[-9] ^= 0xFF  # inside the gzip trailer's CRC: the same size, other bytes
+            first.write_bytes(bytes(data))
+        elif cell == "a_day_added":
+            stray = date(1999, 2, 12)
+            (raw / f"basketdata-{stray.isoformat()}.csv.gz").write_bytes(
+                day_bytes(stray, range(60), seed=1)
+            )
+        elif cell == "a_day_the_manifest_now_fails":
+            line = {"kind": "day", "day": TUNING_DAYS[0].isoformat(), "status": "failed"}
+            with (raw / FETCH_MANIFEST).open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(line) + "\n")
+        monkeypatch.setattr(
+            driver, "REGISTRY_SNAPSHOT_SHA256", driver._sha256(tmp_path / "registry.html")
+        )
+        plan = ["plan", "--real", "--event-set-verdict", str(verdict_dir / "event_set.json")]
+        plan += ["--registry", str(tmp_path / "registry.html"), "--raw", str(raw)]
+        plan += ["--tuning-archive", str(cleaned), "--out", str(tmp_path / "run")]
+        assert _main(driver, *plan) == 0
+        status = _run(driver, tmp_path / "run", "--pilot", "1")
+        if cell == "phase1s":
+            assert status == 0 and [r["replicate"] for r in reads] == [0]
+        else:
+            assert status == 1 and reads == []
 
 
 class TestADryRun:
@@ -515,6 +607,7 @@ def test_the_job_runs_this_driver_behind_the_lock_in_guards() -> None:
     assert 'run --task "$TASK" --tasks "$TASKS"' in job and '--pilot "$PILOT"' in job
     assert '--work "$WORK"' in job
     assert "plan --real --event-set-verdict" in job and '--raw "$RAW"' in job
+    assert '--tuning-archive "$TUNING_ARCHIVE"' in job
 
 
 def test_the_event_set_id_it_reads_is_the_calibration_s_own() -> None:
