@@ -5859,3 +5859,52 @@ CPU time is within 1% of wall time in every task, so nothing else on the node sl
 **What it moves.** The era check's two engine changes stand as claimed: row 25 byte-identical, row 26 ≤ULP with no p changed. §9.5's design note (`docs/drafts/s9_5_design_note.md`, §10 and §11) and the pilot's job header take these prices in place of the workstation's. Nothing registered moves.
 
 **What it does not show.** Part B's 260 replicates and Part A's 1,600 cover the era check's epoch sizes from the merge floor to the whole main set, not every input; the band's width is an argument plus this measurement. Both parts ran on Vanda's Xeon nodes with OpenBLAS; the observed statistic and every handed-back draw are production's own arithmetic on any CPU. Batching iisignature's per-sub-path calls, which would lower the features, the largest piece, is unmeasured.
+
+## 2026-12-07 — §9.5's pilot read: every piece costs within 16% of the design note's price, so the real run's table stands; its four sizing replicates at the bracket's top (a = 4) gave no rejection, which four cannot tell from the 0.10 target
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic data only. This is §9.5's pilot (`docs/drafts/s9_5_design_note.md` §11): one check per archive at E = 10 and four sizing replicates. It prices the pieces. It selects no E and sizes no plant, and its P(adopt) and sizing rate are reported only.
+
+**What ran.**
+- **Code:** `scripts/study1_e_calibration.py` at `f4801d6a`. Vanda clone `~/gcpsig-e-calibration`, environment `~/gcpsig-gates/.venv`. Job `scripts/hpc/calibration/study1_e_calibration_pilot.pbs`, 72 cores, on `batch_cpu` under CFP05-SF-180 (the owner moved it off the free queue, design notes 2026-12-06, ninth entry, correction).
+- **Jobs:**
+  - 1709210 `STEP=place`: 00:54:55 → 02:43:13 SGT, 1:48:17 wall, 4.2 GB.
+  - 1709211 `STEP=run`: 0:08:48, 11.0 GB.
+  - 1709212 `STEP=compose`: 25 s, 0.26 GB.
+  - Each exited 0.
+- **Plan:** kind `pilot`, E = 10, one set, one redraw, magnitude a = 1 (provisional), c = 0.5, 4 sizing replicates, sizing on production's engine (the pilot's kind), seed 2026120621 (the pilot's own).
+- **Output:** on Vanda `/scratch/e1353371/s1_e_calibration_pilot/` (4,017 files, 176 MB). Local copies outside the repository: `e_calibration.json` (md5 `85302477…`) and `plan.json` (md5 `c4decf11…`).
+
+**Prices**, from each record's own wall seconds (single-threaded process seconds), against §10 and §11 of the design note:
+
+| piece | units | measured | the note's price | ratio |
+|---|---|---|---|---|
+| matching (placements, E = 10, one set) | 2,000 | 82.3 core-h (148 s a unit) | 77 core-h | 1.07 |
+| features, clean archive | 2,000 | 4.39 core-h (15.5 ms a window) | 4.8 core-h (16.9 ms) | 0.91 |
+| features, planted archive | 2,000 | 4.54 core-h (16.1 ms a window) | 4.8 core-h | 0.95 |
+| Test A by sums, clean | 2,000 | 0.45 core-h | 0.42 core-h | 1.07 |
+| Test A by sums, planted | 2,000 | 0.44 core-h | 0.42 core-h | 1.05 |
+| sizing match | 4 | 735 s a replicate | 648 s (72 core-h / 400) | 1.13 |
+| sizing features | 4 | 81 s a replicate | 88 s | 0.92 |
+| sizing Test A, production's engine | 4 | 5,576 s a replicate | 6,646 s | 0.84 |
+| **total** | | **99.2 core-h** | ~103 core-h | 0.96 |
+
+Peak memory was 0.63 GB a process at most (the sizing's production Test A); every other piece used 0.31 GB or less.
+
+**What the prices mean for the real run.** No piece is more than 16% off its price, and the two that dominate are within 7% (matching) and 9% (features). The note's decided table (§10) therefore stands as the real run's price at the pilot's resolution. Matching scaled by 1.07 moves G = 4's total by about +220 core-h.
+- G = 4, R = 400: ~45,800.
+- G = 1, R = 100: ~11,600.
+
+The sizing's price on the sum engine is not measured here: the pilot sizes on production's engine. The running evidence job (Vanda 1710654) measures it.
+
+**Compose.** It read 4,017 record files in 25 s of job wall time. At the same rate, the real run's at most 4.4 million unit files (R = 400) would compose in about 7.6 h, and 1.1 million (R = 100) in about 1.9 h. Time is not the binding limit. The number of files on `/scratch` may be, and is not measured here.
+
+**The one check.** At E = 10 (ten merged epochs), the clean archive adopted and the planted archive adopted. One check is one draw of P(adopt), and a = 1 is not a sized plant, so it estimates nothing.
+
+**The sizing.** The bisection's first read, at the bracket's top (a_max = 4), on four replicates:
+- The four p were 0.294, 0.329, 0.448 and 0.315. None is below 0.05, so the read is 0 of 4, and `sizing_state` reported the target unreachable in the bracket (`reachable: false`, `sized: null`). This is the rule the third entry of 2026-12-07 makes binding for the real run.
+- **Four replicates cannot decide it.** At a true rate of 0.10, 0 of 4 has probability 0.656. Under the uniform null, the probability that all four p exceed 0.29 is 0.25. The read is consistent with the target being reachable and with its not being reachable.
+- **It is a warning, not a result.** If the real sizing (400 replicates, SE about 0.015 at 0.10) also reads below 0.10 at a = 4, §9.5 selects no E and the decision returns to the owner, before any check is run. The sizing's first read costs about 92 core-h on the sum engine (400 × (735 + 81 + 10) s), against 11,600–45,800 for the whole run.
+
+**What it does not show.** Nothing about P(adopt) at any E; the sizing's rate at any a; and the sum engine's sizing price, which the evidence job (1710654) is measuring.
+
+**Exposed, not fixed:** the real run writes one file per (E, set, redraw, merged epoch, replicate). Whether `/scratch` holds 4.4 million files under the user's inode quota is unmeasured; packing a check's replicates into one file would remove the question.

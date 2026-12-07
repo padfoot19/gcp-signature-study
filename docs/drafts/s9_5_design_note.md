@@ -260,6 +260,8 @@ Both are the owner's decision (design notes 2026-12-06, fifth entry, item 3), ap
 
 At production's engines and 10 redraws it had been priced at about 2,300 core-hours.
 
+**Read 2026-12-07** (`docs/phase6_diagnostics.md` 2026-12-07): 99.2 core-hours measured. Every piece came within 16% of its price, and matching and features within 9%, so §10's table stands. The four sizing replicates at a = 4 read 0 of 4, which cannot be told from the 0.10 target.
+
 **Walltime.**
 
 - `STEP=place`: the placements are about 1.1 h on 68 cores, but the sizing beside them is about 3.9 h (the matches, then two magnitudes of about 1.9 h one after the other on 4 cores). Submitted at 16 h.
