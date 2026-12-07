@@ -115,11 +115,20 @@ class ArmLeftNoSubpathError(ArmRunRefusedError):
 
 @dataclass(frozen=True, eq=False)
 class ContrastFeatures:
-    """One contrast's features at depth 6, with the rows' owners and the echo's."""
+    """One contrast's features, with the rows' owners and the echo's.
+
+    A central contrast (:func:`contrast_features`) holds depth 6's features, so
+    :meth:`at_depth` reads any of §6.1's depths from it. The period reading's Test C contrast
+    (:func:`gcpsig.supervised.phase3.period.period_test_c_contrast`, on the headline and on §8's
+    arms) holds depth 5's schedule means and no echo: it is read at depth 5 only, and
+    :meth:`at_depth` does not check the width, so a deeper read of it returns depth 5's columns.
+    """
 
     duration_seconds: int
     tau: int
-    #: ``"primary"``, ``"out_of_bound_excluded"`` or ``"error_list"``.
+    #: The central contrasts' ``"primary"``, ``"out_of_bound_excluded"`` or ``"error_list"``; the
+    #: period reading's ``"period"`` or ``"period_<arm>"``
+    #: (:func:`gcpsig.supervised.phase3.run.period_arm_name`).
     arm: str
     #: One row per event window, in the contrast's order.
     event_ids: tuple[int, ...]
@@ -279,8 +288,10 @@ def _contrast(
     """Run the one loop behind :func:`contrast_features` and :func:`contrast_feature_matrices`.
 
     Each window's feature at ``depth``; its echo, at depth 6, only ``with_echo``. The result's
-    arrays are ``depth``'s, so only :func:`contrast_features`' (``depth`` 6) may be returned to a
-    caller as a :class:`ContrastFeatures`, whose :meth:`~ContrastFeatures.at_depth` reads depth 6.
+    arrays are ``depth``'s, so of this loop's builds only :func:`contrast_features`' (``depth`` 6)
+    is returned to a caller as a :class:`ContrastFeatures`, from which
+    :meth:`~ContrastFeatures.at_depth` reads every locked depth. (The period reading's Test C
+    contrast is a :class:`ContrastFeatures` at depth 5, built elsewhere and read at depth 5.)
     """
     if arm not in {"primary", "out_of_bound_excluded", "error_list"}:
         raise ValueError(f"unknown arm {arm!r}")

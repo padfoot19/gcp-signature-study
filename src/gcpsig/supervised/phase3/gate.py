@@ -20,9 +20,14 @@ eggs over its kept tiles, and its §6.9.4 metrics are the mean of its kept tiles
 one length, so the mean is the pooled reading).
 
 **Cost.** The central gate re-matches the contrast once a leave-out, about 90 on the main set's
-roster (each egg, sixteen years, the decile, six tertiles and the sliver), each about as costly as
-the headline's matching (about 110 core-hours on the archive: ``docs/phase3_diagnostics.md``
-2026-11-14). The period gate rebuilds its tiles once an egg.
+roster (each egg, sixteen years, the decile, six tertiles and the sliver), each one contrast at
+T = 900, about as costly as the headline contrast's own matching. ``docs/phase3_diagnostics.md``
+2026-11-14 priced that at about 6.3 core-hours (451 windows at about 50 s); its 107 core-hours is
+the whole run's matching, about 7,700 windows in 17 contrasts, which this note quoted for one
+leave-out until round 1 (C2). Since the matcher reads only a window's own bytes (2026-12-06), a
+T = 900 contrast of 465 events matches in about 11 minutes, so the gate's matching is about
+90 × 0.2 ≈ 17 core-hours, against about 570 on the older price; each leave-out also rebuilds its
+contrast's features. The period gate rebuilds its tiles once an egg.
 
 References
 ----------

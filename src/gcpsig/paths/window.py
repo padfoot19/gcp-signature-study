@@ -538,7 +538,10 @@ def exceeds_null_bar(window: Window) -> bool:
     The cells are :attr:`Window.coverage`'s, so a window with no delivering egg, all of whose
     cells are null, exceeds it. Counted in integers against :data:`NULL_FRACTION_BAR`, so a window
     exactly at 30% is admitted, as "> 30%" says. Read by §6.4's perturbed windows (amendment
-    2026-11-10, second entry); the headline exclusion (``s1-high-null-event-exclusion``) is unbuilt.
+    2026-11-10, second entry). The headline's exclusion (``s1-high-null-event-exclusion``) reads
+    the same bar on the archive index's cells (:func:`gcpsig.eventset.admission.exceeds_null_bar`),
+    held to agree with this one by ``tests/eventset/test_admission.py``; until round 1 this said it
+    was unbuilt.
     """
     total = int(window.valid_mask.size)
     if total == 0:

@@ -17,10 +17,15 @@ null in the family of exchangeable distributions.
 The harness is deliberately statistic-agnostic: callers pass any
 ``(X, Y) -> float`` callable as ``statistic_func``.
 
-**Who actually calls it, enumerated 2026-09-01 rather than asserted.**
-Test A (`supervised/test_a.py`), the §6.7 Phase-5 verdict layer
-(`network/phase5.py`) and the §6.9.4 battery test
-(`alternatives/timing_archive.py`) — ten call sites in `src/`.
+**Who actually calls it, enumerated 2026-12-08 rather than asserted**
+(first enumerated 2026-09-01). Test A (`supervised/test_a.py`, two call
+sites) and the §6.9.4 battery test (`alternatives/timing_archive.py`,
+three) — five call sites in `src/`. The §6.7 Phase-5 verdict layer
+(`network/phase5.py`) called it until 2026-12-04 (`ce776284`) and now
+calls :func:`gram_permutation_test`, which makes this engine's draws on
+a pooled Gram built once (five call sites). §7.8-D2's era check and
+§9.5's calibration of E call :func:`linear_sum_permutation_test` (below).
+Until round 1 (C5) this paragraph still named Phase 5 and ten call sites.
 
 **Who does not, though this docstring used to say they did.** Test B
 runs its own loop, because it shares one index stream across levels

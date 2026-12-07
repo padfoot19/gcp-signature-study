@@ -35,8 +35,14 @@
 # 36 h and record (prepare again, then Test D's twelve contrasts) about 4.5 days single-threaded,
 # priced before the 2015 fold (about 7% more now). The owner chose on 2026-11-28 to run them as
 # built with -l walltime=168:00:00, as above; record still prepares again rather than reading
-# prepare's state, since only Test C's contrasts are saved. The 24 h here fits a Test C block. Memory is unmeasured at archive scale: 32 GB is a placeholder
-# to replace from prepare's peak.
+# prepare's state, since only Test C's contrasts are saved. That pricing left out record's
+# §6.8.6 genuineness gate (phase3/gate.py), which re-matches one T = 900 contrast for each of
+# about 90 leave-outs and rebuilds its features: about 90 x 6.3 h = 570 h of matching at the
+# 2026-11-14 price, which no 168 h walltime holds. Since 2026-12-06 (the matcher reads only a
+# window's own bytes) a T = 900 contrast of 465 events matches in about 11 minutes, so the gate's
+# matching is about 17 h and the rest of record's matching about 3.3 h; the gate's feature
+# rebuilds are unpriced (round 1, claims C2). The 24 h here fits a Test C block. Memory is
+# unmeasured at archive scale: 32 GB is a placeholder to replace from prepare's peak.
 #
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
 # lesson). Until then the job refuses to run. The values are K's configs/registered.yaml in the
