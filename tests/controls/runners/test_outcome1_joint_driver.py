@@ -18,10 +18,14 @@ Oracles, by part:
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import math
+import re
+import subprocess
 import sys
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -38,6 +42,7 @@ from gcpsig.controls.phase4_knn_archives import feature_span, monomial_block_sum
 from gcpsig.eventset.matching import Occupancy
 from gcpsig.paths.window import centred_window_start
 from gcpsig.supervised import period_rule as pr
+from tests._system_path import SYSTEM_PATH
 
 _ROOT = Path(__file__).parents[3]
 _PATH = _ROOT / "scripts" / "study1_outcome1_joint.py"
@@ -744,3 +749,206 @@ def test_a_task_writes_its_record_once_naming_its_commit_and_stores_scores_where
     assert (out / "p4_r0002_scores.npz").exists() and not (out / "p4_r0003_scores.npz").exists()
     with pytest.raises(ValueError):
         driver.run_task(plan, 10, out)
+
+
+# The Atlas job, at a stand-in pin.
+
+_JOB = _ROOT / "scripts" / "hpc" / "calibration" / "study1_outcome1_joint.pbs"
+_PIN = re.compile(r'^PRECOMMIT_SHA="([0-9a-f]{7,40})"$', re.M)
+#: Every ``scripts/`` module the driver imports, transitively: what the job must refuse to run
+#: against if any differs from the pin.
+_IMPORTED = (
+    "study1_outcome1_joint.py",
+    "study1_outcome1_joint_probe.py",
+    "study1_parity_tree.py",
+    "study1_period_tree.py",
+    "study1_period_rule.py",
+    "study1_parity_rule.py",
+    "study1_tree_power.py",
+)
+
+
+def test_the_listed_modules_are_the_driver_s_whole_import_graph() -> None:
+    """Oracle: the import statements of the driver and of each module it reaches, parsed here."""
+    seen: set[str] = set()
+    todo = [_PATH.name]
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        parsed = ast.parse((_ROOT / "scripts" / name).read_text(encoding="utf-8"))
+        for node in ast.walk(parsed):
+            mods = [a.name for a in node.names] if isinstance(node, ast.Import) else []
+            if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                mods = [node.module]
+            todo += [
+                f"{m.split('.')[0]}.py"
+                for m in mods
+                if (_ROOT / "scripts" / f"{m.split('.')[0]}.py").exists()
+            ]
+    assert seen == set(_IMPORTED)
+
+
+@dataclass
+class _PinnedJob:
+    """The job at a stand-in pin: a repository holding ``src/`` and the driver's modules,
+    ``PRECOMMIT_SHA`` set to its commit, and an interpreter that records each call."""
+
+    job: Path
+    calls: Path
+    tmp: Path
+
+    def git(self, *args: str) -> None:
+        repo = str(self.tmp / "repo")
+        subprocess.run(
+            ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            env={"PATH": SYSTEM_PATH, "HOME": str(self.tmp), "GIT_CONFIG_NOSYSTEM": "1"},
+            check=True,
+            capture_output=True,
+            timeout=60,
+        )
+
+    def run(self, **env: str) -> tuple[int, list[list[str]]]:
+        base = {
+            "PATH": SYSTEM_PATH,
+            "HOME": str(self.tmp),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "REPO": str(self.tmp / "repo"),
+            "OUTDIR": str(self.tmp / "out"),
+            "CAL_VENV": str(self.tmp / "venv"),
+        }
+        done = subprocess.run(
+            ["bash", str(self.job)],
+            env={**base, **env},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        text = self.calls.read_text() if self.calls.exists() else ""
+        return done.returncode, [
+            c.strip("\n").split("\n") for c in text.split("---\n") if c.strip()
+        ]
+
+
+@pytest.fixture
+def pinned(tmp_path: Path) -> _PinnedJob:
+    text = _JOB.read_text(encoding="utf-8")
+    (pin,) = _PIN.finditer(text)
+    repo = tmp_path / "repo"
+    (repo / "src" / "gcpsig").mkdir(parents=True)
+    (repo / "src" / "gcpsig" / "__init__.py").write_text("")
+    (repo / "scripts").mkdir()
+    for name in _IMPORTED:
+        (repo / "scripts" / name).write_text("# stand-in\n")
+    calls = tmp_path / "calls"
+    job = _PinnedJob(job=tmp_path / "job.pbs", calls=calls, tmp=tmp_path)
+    job.git("init", "-q")
+    job.git("add", "-A")
+    job.git("commit", "-q", "-m", "pin")
+    sha = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        env={"PATH": SYSTEM_PATH, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"},
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    job.job.write_text(text.replace(pin.group(0), f'PRECOMMIT_SHA="{sha}"'))
+    venv = tmp_path / "venv" / "bin"
+    venv.mkdir(parents=True)
+    (venv / "python").write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "-c" ]; then exit 0; fi\n'
+        f"printf '%s\\n' \"$@\" >> {calls}\n"
+        f"echo --- >> {calls}\n"
+    )
+    (venv / "python").chmod(0o755)
+    return job
+
+
+class TestTheJob:
+    """The job's steps, under the calibration jobs' guards, at a stand-in clone. Oracle: the
+    arguments a stand-in interpreter is given, and the driver's import graph."""
+
+    def test_the_pin_holds_this_driver_and_its_seed(self) -> None:
+        (pin,) = _PIN.finditer(_JOB.read_text(encoding="utf-8"))
+        done = subprocess.run(
+            ["git", "-C", str(_ROOT), "show", f"{pin.group(1)}:scripts/study1_outcome1_joint.py"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if done.returncode != 0:
+            pytest.skip(f"the pin {pin.group(1)} is not in this checkout's history")
+        assert "SEED: Final[int] = 2026120741" in done.stdout
+        assert all(f'"{step}"' in done.stdout for step in ("plan", "packs", "task", "compose"))
+
+    def test_a_task_runs_under_the_memory_timer(self, pinned: _PinnedJob) -> None:
+        code, calls = pinned.run(STEP="run", PBS_ARRAY_INDEX="799")
+        out = pinned.tmp / "out"
+        assert code == 0 and len(calls) == 1
+        assert calls[0][1:] == [
+            "task",
+            "--plan",
+            str(out / "plan.json"),
+            "--index",
+            "799",
+            "--out",
+            str(out / "records"),
+        ]
+
+    def test_the_plan_step_plans_on_the_calendar(self, pinned: _PinnedJob) -> None:
+        code, calls = pinned.run(STEP="plan", CALENDAR="cal.json")
+        out = pinned.tmp / "out"
+        assert code == 0
+        assert calls == [
+            [calls[0][0], "plan", "--calendar", "cal.json", "--out", str(out / "plan.json")]
+        ]
+
+    @pytest.mark.parametrize(
+        ("env", "tail"),
+        [
+            ({}, ["--out", "{out}/result.json"]),
+            (
+                {"FIRST": "3", "RESULT": "{out}/pilot.json"},
+                ["--out", "{out}/pilot.json", "--first", "3"],
+            ),
+        ],
+        ids=["the-pass", "the-pilot"],
+    )
+    def test_the_compose_step_reads_the_records(
+        self, pinned: _PinnedJob, env: dict[str, str], tail: list[str]
+    ) -> None:
+        out = str(pinned.tmp / "out")
+        code, calls = pinned.run(STEP="compose", **{k: v.format(out=out) for k, v in env.items()})
+        assert code == 0 and len(calls) == 1
+        head = ["compose", "--plan", f"{out}/plan.json", "--records", f"{out}/records"]
+        assert calls[0][1:] == head + [t.format(out=out) for t in tail]
+
+    @pytest.mark.parametrize(
+        "env",
+        [{"STEP": "run"}, {"STEP": "plan"}, {"STEP": "summary"}, {"PBS_ARRAY_INDEX": "0"}],
+        ids=["run-without-a-task", "plan-without-a-calendar", "an-unknown-step", "no-step"],
+    )
+    def test_a_step_without_what_it_needs_runs_nothing(
+        self, pinned: _PinnedJob, env: dict[str, str]
+    ) -> None:
+        code, calls = pinned.run(**env)
+        assert code != 0 and calls == []
+
+    @pytest.mark.parametrize("name", _IMPORTED)
+    def test_a_clone_whose_driver_moved_runs_nothing(self, pinned: _PinnedJob, name: str) -> None:
+        """Each module the driver imports is guarded, in the working tree and once committed."""
+        assert pinned.run(STEP="run", PBS_ARRAY_INDEX="0")[0] == 0  # the clone at its pin runs
+        pinned.calls.unlink()
+        (pinned.tmp / "repo" / "scripts" / name).write_text("# moved\n")
+        assert pinned.run(STEP="run", PBS_ARRAY_INDEX="0") == (3, [])
+        pinned.git("commit", "-qam", "moved")
+        assert pinned.run(STEP="run", PBS_ARRAY_INDEX="0") == (3, [])
+
+    def test_a_clone_with_an_untracked_module_under_src_runs_nothing(
+        self, pinned: _PinnedJob
+    ) -> None:
+        (pinned.tmp / "repo" / "src" / "gcpsig" / "shadow.py").write_text("")
+        assert pinned.run(STEP="run", PBS_ARRAY_INDEX="0") == (3, [])
