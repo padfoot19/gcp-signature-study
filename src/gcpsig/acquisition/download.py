@@ -387,9 +387,10 @@ def download_archive(
         # that `min_size_bytes` guarded the read side of its own decision and not the write
         # side; here the gzip question was guarded on the write side and not the read side.
         #
-        # This is the population that matters: `GZIP_MAGIC`'s doc-comment argues
-        # `download_archive` has no production caller, so an operator following GCP's
-        # published `wget` protocol deposits files that never pass the write-side check.
+        # This is the population that matters: `GZIP_MAGIC`'s doc-comment argues that an
+        # operator following GCP's published `wget` protocol deposits files that never pass
+        # the write-side check (`download_archive` had no production caller when this was
+        # written; since 2026-11-29 `phase1_run.fetch_span` is one, and the wget route stays).
         # Measured: a 1,095-byte interstitial under the canonical name was skipped, counted,
         # and reported `is_complete=True` while `load_raw_day` refused the same file.
         if (
@@ -456,9 +457,9 @@ def download_archive(
         report.n_requested,
         report.n_downloaded,
         report.n_skipped,
-        # `download_archive` has no production caller, so nothing persists the returned
-        # dataclass — this log IS the record, and every loss mode must reach it (review
-        # finding S7, 2026-09-09).
+        # Every loss mode must reach this log (review finding S7, 2026-09-09). Its production
+        # caller, `phase1_run.fetch_span` (since 2026-11-29), persists each day's outcome in
+        # its fetch manifest; any other caller has only the returned dataclass and this log.
         report.n_absent,
         report.n_failed,
         report.within_pre_registered_span,

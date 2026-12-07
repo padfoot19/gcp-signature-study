@@ -138,6 +138,10 @@ PIPELINE_BAND: Final[float] = PHASE1_REPRODUCTION_TOLERANCE
 #: GCP prints each Z to three decimals, so a printed value lies within 0.0005 of its own.
 RECIPE_2_TIE_PER_EVENT: Final[float] = 0.0005
 
+#: Check 2's reason for leaving out a published event check 1 composes and the registry holds no
+#: row for (§11: "The events left out, each with its reason ... are reported").
+NO_REGISTRY_ROW: Final[str] = "no registry row"
+
 #: The header cell of the event-number column of GCP's per-event table, case-folded. With
 #: :data:`_Z_HEADER` it identifies the table: the one row of the page that carries both.
 _EVENT_HEADER: Final[str] = "event"
@@ -433,18 +437,26 @@ def parse_published_results_html(html: str | bytes) -> PublishedResults:
 def load_published_results(path: Path | str, *, expected_sha256: str | None) -> PublishedResults:
     """Read a snapshot of GCP's results page, pinned by its sha256.
 
-    §11: the first check "reads a snapshot of the table fixed by its sha256". The digest is of the
-    file's bytes as stored.
+    The first check "reads a snapshot of the table fixed by its sha256" (``docs/amendments.md``
+    2026-11-10, seventh entry; §11 now reads "the snapshot of the table it reads is fixed by its
+    sha256 in the lock record"). The digest is of the file's bytes as stored.
+
+    Where the pin lives: the committed correspondence's ``snapshot_sha256``
+    (``configs/published_results_correspondence.json``), which
+    :func:`gcpsig.acquisition.phase1_run.reproduce` passes here and
+    :func:`gcpsig.acquisition.phase1_run.phase1_verdict_failures` reads again. The lock record K
+    writes holds the registry snapshot's sha256 and not this one (the registry's
+    ``s1-phase1-reproduction-tolerance``, open item (c)).
 
     Parameters
     ----------
     path
         The snapshot, the page's HTML as fetched.
     expected_sha256
-        The digest the lock record holds for the snapshot, as 64 hex characters. ``None`` says no
-        digest is recorded yet: the returned :attr:`PublishedResults.sha256` is then the one to
-        record. Required, with no default, so that reading an unpinned snapshot is something the
-        caller states.
+        The digest the snapshot is pinned to, as 64 hex characters: the correspondence's
+        ``snapshot_sha256``. ``None`` says no digest is recorded yet: the returned
+        :attr:`PublishedResults.sha256` is then the one to record. Required, with no default, so
+        that reading an unpinned snapshot is something the caller states.
 
     Returns
     -------
@@ -571,9 +583,11 @@ class PublishedRecordCheck:
     #: The registry's events of check 1, ascending registry numbers: accepted, and carrying a
     #: published value through the correspondence.
     event_ids: tuple[int, ...]
-    #: ``len(event_ids)`` and the published events with no registry row number
-    #: :data:`PUBLISHED_EVENT_COUNT`.
+    #: :attr:`count` is :data:`PUBLISHED_EVENT_COUNT`.
     count_matches: bool
+    #: The number of values the check composed and compared with :data:`PUBLISHED_EVENT_COUNT`:
+    #: ``len(event_ids)`` and the published events with no registry row.
+    count: int
     #: Each composition of the published values over ``event_ids`` and the published events with
     #: no registry row.
     composites: Mapping[Composition, float]
@@ -598,7 +612,7 @@ class PublishedRecordCheck:
     #: Carried from the table and the registry, so a row neither could read is not invisible.
     unreadable_published_rows: tuple[tuple[int, str, str], ...]
     registry_parse_errors: tuple[tuple[int, str, str], ...]
-    #: sha256 of the snapshot read, for the lock record; ``None`` if the table had no file.
+    #: sha256 of the snapshot read, carried into §11's report; ``None`` if the table had no file.
     snapshot_sha256: str | None
     #: The cuts the check was read against, echoed.
     expected_count: int = PUBLISHED_EVENT_COUNT
@@ -693,6 +707,7 @@ def check_published_record(
         passed=count_matches and composition is not None and named_as_found,
         event_ids=event_ids,
         count_matches=count_matches,
+        count=len(values),
         composites=MappingProxyType(composites),
         returns_total=MappingProxyType(returns_total),
         composition=composition,
@@ -746,6 +761,11 @@ class Recipe2Choice:
     tie: float
     #: Every compared Recipe #2 event, ascending by number.
     events: tuple[Recipe2Event, ...]
+    #: The events of :attr:`events` on which the two formulas' Z differ, ascending: the events the
+    #: choice can move, and the count :attr:`tie` is taken over. A block whose every second is
+    #: measured gives both formulas the same value, so an event is here when one of its blocks
+    #: holds an absent second or a null trial, whatever its window's coverage by row.
+    formulas_differ: tuple[int, ...]
 
 
 def choose_recipe_2_formula(events: Sequence[Recipe2Event]) -> Recipe2Choice:
@@ -773,8 +793,8 @@ def choose_recipe_2_formula(events: Sequence[Recipe2Event]) -> Recipe2Choice:
     ordered = tuple(sorted(events, key=lambda e: e.event_id))
     recipe_sum = math.fsum(abs(e.recipe_z - e.published_z) for e in ordered)
     corrected_sum = math.fsum(abs(e.corrected_z - e.published_z) for e in ordered)
-    differ = sum(1 for e in ordered if e.recipe_z != e.corrected_z)
-    tie = RECIPE_2_TIE_PER_EVENT * differ
+    differ = tuple(e.event_id for e in ordered if e.recipe_z != e.corrected_z)
+    tie = RECIPE_2_TIE_PER_EVENT * len(differ)
     corrected = corrected_sum < recipe_sum and recipe_sum - corrected_sum >= tie
     return Recipe2Choice(
         formula=Recipe2Formula.CORRECTED if corrected else Recipe2Formula.RECIPE,
@@ -782,6 +802,7 @@ def choose_recipe_2_formula(events: Sequence[Recipe2Event]) -> Recipe2Choice:
         corrected_sum=corrected_sum,
         tie=tie,
         events=ordered,
+        formulas_differ=differ,
     )
 
 
@@ -815,8 +836,15 @@ class PipelineCheck:
     difference: float
     #: Every compared event, ascending by number.
     compared: tuple[EventComparison, ...]
-    #: Every event of check 1 that was not compared: ``(event number, reason)``, ascending.
+    #: Every registry event of check 1 that was not compared: ``(registry number, reason)``,
+    #: ascending.
     left_out: tuple[tuple[int, str], ...]
+    #: Check 1's published events with no registry row, which it composes into the 500 and this
+    #: check cannot compute, having no recipe or window for them: ``(table number, reason)``,
+    #: ascending, the reason :data:`NO_REGISTRY_ROW`. Kept apart from :attr:`left_out` because a
+    #: table number can be another event's registry number (the committed correspondence's table
+    #: 347 has no registry row; the registry's 347 is the table's 346).
+    left_out_without_registry_row: tuple[tuple[int, str], ...]
     #: The cut, echoed.
     band: float = PIPELINE_BAND
     #: The Recipe #2 formula used and what chose it; ``None`` if no Recipe #2 event was compared.
@@ -883,7 +911,10 @@ def check_pipeline_against_published(
     An event is left out for one of three reasons, read in this order and none of them its value:
     its recipe is not implemented; the archive holds no data for a day of its window; or it has
     no usable statistic (:func:`gcpsig.acquisition.validate.evaluate_event`'s reason: no time
-    window, every trial null or masked, or a window shorter than its recipe's block).
+    window, every trial null or masked, or a window shorter than its recipe's block). Check 1's
+    published events with no registry row are left out too, by their table numbers, for that
+    reason (:data:`NO_REGISTRY_ROW`), so the compared and left-out events together are the
+    events check 1 counted (:attr:`PipelineCheck.left_out_without_registry_row`).
 
     The reproduction follows GCP's own procedure, so out-of-bound trials are removed here, where
     the analysis retains them (§4.2), and the seven unsynchronised eggs are kept.
@@ -1017,6 +1048,9 @@ def check_pipeline_against_published(
         difference=pipeline_composite - published_composite,
         compared=tuple(compared),
         left_out=tuple(left_out),
+        left_out_without_registry_row=tuple(
+            (number, NO_REGISTRY_ROW) for number in record.published_without_registry_row
+        ),
         recipe_2=choice,
     )
 
@@ -1092,7 +1126,10 @@ def reproduction_report(reproduction: Phase1Reproduction) -> dict[str, object]:
             "passed": record.passed,
             "snapshot_sha256": record.snapshot_sha256,
             "expected_count": record.expected_count,
-            "count": len(record.event_ids),
+            # The count compared with expected_count, and the two kinds of value it is made of.
+            "count": record.count,
+            "count_registry_events": len(record.event_ids),
+            "count_without_registry_row": len(record.published_without_registry_row),
             "count_matches": record.count_matches,
             "total": record.total,
             "band": record.band,
@@ -1141,7 +1178,14 @@ def reproduction_report(reproduction: Phase1Reproduction) -> dict[str, object]:
                 }
                 for c in pipeline.compared
             ],
-            "left_out": [{"event_id": i, "reason": reason} for i, reason in pipeline.left_out],
+            # Registry events by their registry number; then check 1's published events with no
+            # registry row, by their table number and with no registry number, so the two cannot
+            # be read as one (a table number can be another event's registry number).
+            "left_out": [{"event_id": i, "reason": reason} for i, reason in pipeline.left_out]
+            + [
+                {"event_id": None, "table_number": n, "reason": reason}
+                for n, reason in pipeline.left_out_without_registry_row
+            ],
             "recipe_2": None,
         }
         choice = pipeline.recipe_2
@@ -1156,6 +1200,7 @@ def reproduction_report(reproduction: Phase1Reproduction) -> dict[str, object]:
                 "recipe_sum": number(choice.recipe_sum),
                 "corrected_sum": number(choice.corrected_sum),
                 "tie": choice.tie,
+                "formulas_differ": list(choice.formulas_differ),
                 "events": [
                     {
                         "event_id": e.event_id,

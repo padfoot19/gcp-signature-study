@@ -494,6 +494,13 @@ def chi2_to_equivalent_chi2_600(chi2: float, df: int) -> float:
         # `±inf` this floor used to manufacture (finding L1).
         log_cdf = float(stats.chi2.logcdf(chi2, df))
         return float(stats.chi2.ppf(max(math.exp(log_cdf), 5e-324), COMPOSITE_DF_PER_EVENT))
+    if p > 0.5:
+        # The lower tail is the small one: carry it through the cdf. `chi2.isf(p, 600)` with p
+        # just below 1 reads the tail mass from the last bits of p, so an event deflated to
+        # Z in [-8.29, -5.63] converted to a χ² whose Z was off by up to 0.08, the error
+        # `composite_z` then read back (review round 11, finding C2; docs/phase1_diagnostics.md
+        # 2026-12-07). p <= 0.5 and p rounded to 1 take the branches they took before.
+        return float(stats.chi2.ppf(stats.chi2.cdf(chi2, df), COMPOSITE_DF_PER_EVENT))
     if p > 0:
         return float(stats.chi2.isf(p, COMPOSITE_DF_PER_EVENT))
     log_p = float(stats.chi2.logsf(chi2, df))
@@ -578,6 +585,12 @@ def composite_z(chi2_600_values: list[float]) -> float:
         # Lower tail: norm.isf(p) = norm.ppf(1 - p) = norm.ppf(cdf), from log cdf.
         log_cdf = max(float(stats.chi2.logcdf(total_chi2, total_df)), LOG_P_FLOOR)
         return float(ndtri_exp(log_cdf))
+    if p > 0.5:
+        # The lower tail is the small one: read it through the cdf. `norm.isf(p)` with p just
+        # below 1 reads the tail mass from the last bits of p, and was off by up to 0.08 for
+        # Z in [-8.29, -5.63] (review round 11, finding C2; docs/phase1_diagnostics.md
+        # 2026-12-07). p <= 0.5 and p rounded to 1 take the branches they took before.
+        return float(stats.norm.ppf(stats.chi2.cdf(total_chi2, total_df)))
     return float(stats.norm.isf(p))
 
 

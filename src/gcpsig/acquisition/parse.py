@@ -378,8 +378,9 @@ def _open_basket_file(path: Path) -> IO[str]:
     # By CONTENT, not by name (review finding R5, 2026-09-09). This dispatched on the
     # ``.gz`` suffix while `download._looks_like_gzip` checked the magic bytes — the same
     # question answered twice by different evidence. The producer's check is not reachable
-    # for every file: `download_archive` has no production caller, and this module's own
-    # sibling documents the ``wget`` protocol GCP publishes as the route an operator uses,
+    # for every file: a file can arrive by a route other than `download_archive` (whose one
+    # production caller, since 2026-11-29, is `phase1_run.fetch_span`), and this module's
+    # own sibling documents the ``wget`` protocol GCP publishes as the route an operator uses,
     # which deposits files that never pass it. Measured on such a file, the producer
     # rejected it and this line gzip-opened it, raising `gzip.BadGzipFile` three frames down
     # — a type outside this function's documented set, caught by nobody, aborting a whole

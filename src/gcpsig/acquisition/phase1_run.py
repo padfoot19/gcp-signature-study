@@ -36,8 +36,8 @@ protocol does not yet allow:
   bytes and parses no value. Cleaning parses every value, so cleaning the whole span refuses until
   the main-set clone's cleaned archive is labelled built at the same commit
   (:func:`gcpsig.controls.phase4_run.read_clone_label`), the check the Phase-4 real fit makes. The
-  Phase-4 driver's own docstring records that the real archive's cleaning "outside this driver, is
-  not made to wait"; this step is that cleaning, and it waits.
+  Phase-4 driver's docstring records the same of this step, the real archive's own cleaning
+  outside that driver (:mod:`gcpsig.controls.phase4_run`, since 2026-11-29).
 - **§11's whole-archive reproduction runs after K, once the main-set clone is built**
   (amendment 2026-11-29, eighth entry; the owner's decision on this build's first question).
   Check 2 reads the event windows of GCP's published events, 465 of whose 499 analysed events lie
@@ -110,14 +110,16 @@ check 2, take no verdict.
 **The cleanings the verdict names.** The verdict names the cleaning its two checks read, by its
 record's sha256 (``clean_record_sha256``, written by :func:`reproduce`), and §8's error-list arm's
 cleaning of the whole span beside it (``error_list_clean_record_sha256``, since 2026-12-06): Phase
-1's driver cleans both before the reproduction runs, at the commit the reproduction runs at, and
-:func:`reproduce` refuses without the arm's. The arm's cleaning is not read by either check, so
+1's driver cleans both before the reproduction runs, at the reproduction's commit or at the commit
+before §7.8-D2's era freeze (the commit chain above), and :func:`reproduce` refuses without the
+arm's. The arm's cleaning is not read by either check, so
 naming it changes nothing §11 computes; it ties the archive the arm's runs read to the verdict
 that releases them, as the primary's is tied (:data:`RELEASED_CLEANING_KEYS`).
 :func:`read_released_cleaning` reads a released run's archive as Phase 1's cleaning of the whole
-span under the arm's list at the run's commit (:func:`read_clean_record`) and refuses it unless its
-record is the one the releasing verdict names for that arm (:func:`released_cleaning`), so a run
-reads the very cleaning Phase 1 named and not another valid one. Its callers, each after the hold
+span under the arm's list, made at the run's commit or at an earlier one differing from it by the
+era freeze alone (:func:`read_clean_record`), and refuses it unless its record is the one the
+releasing verdict names for that arm (:func:`released_cleaning`), so a run reads the very cleaning
+Phase 1 named and not another valid one. Its callers, each after the hold
 and before the archive's first read, exempting a dry run as the hold does: the real Phase-4 fit
 (:func:`gcpsig.controls.phase4_run.fit_run`, whose scan and compose then hold the archive to the
 record the fit read), and §8's error-list arm's Phase-4 fit
@@ -196,7 +198,7 @@ from gcpsig.acquisition.reproduction import (
     reproduction_report,
 )
 from gcpsig.acquisition.rotten_list import PROSE_ARM_SPEC_PATH
-from gcpsig.acquisition.validate import RecipeKind, route_recipe
+from gcpsig.acquisition.validate import route_recipe
 from gcpsig.audit.post_lock_freeze import (
     PREREG_REL,
     calibration_commit,
@@ -837,7 +839,8 @@ def _main_set_clone_seen(clone_archive: Path | None, *, git_head: str) -> dict[s
         label = read_clone_label(Path(clone_archive), git_head=git_head)
     except ValueError as exc:
         raise ContactOrderError(
-            f"the main-set clone is not shown built at this commit: {exc}"
+            "the main-set clone is not shown built at this commit, nor at an earlier one "
+            f"differing from it by the era freeze alone: {exc}"
         ) from exc
     return {
         "archive": str(Path(clone_archive).resolve()),
@@ -892,7 +895,9 @@ def clean_span(
     state, git_head, before_record
         As :func:`fetch_span`.
     clone_archive
-        For the whole span: the main-set clone's cleaned archive, labelled built at ``git_head``.
+        For the whole span: the main-set clone's cleaned archive, labelled built at ``git_head``
+        or at an earlier commit differing from it by §7.8-D2's era freeze alone
+        (:func:`~gcpsig.controls.phase4_run.read_clone_label`).
     arm
         ``"primary"`` (GCP's published list) or ``"error_list"`` (§8's arm, the whole span only).
 
@@ -1186,20 +1191,19 @@ class Phase1RunResult:
     inputs: dict[str, Any]
 
 
-def _disclosures(
-    events: Sequence[EventRecord], coverage: Sequence[Mapping[str, Any]]
-) -> dict[str, Any]:
-    """Return the registry items that bear on a number this step reports, each with its status."""
-    recipe_2 = [
-        row["event_id"]
-        for row in coverage
-        if row["compared"] and row["recipe_kind"] == RecipeKind.RECIPE_2.value
-    ]
-    recipe_2_partial = [
-        row["event_id"]
-        for row in coverage
-        if row["event_id"] in recipe_2 and row["coverage"] != "full"
-    ]
+def _disclosures(events: Sequence[EventRecord], reproduction: Phase1Reproduction) -> dict[str, Any]:
+    """Return the registry items that bear on a number this step reports, each with its status.
+
+    The Recipe #2 item names the compared Recipe #2 events on which the two formulas' Z differ,
+    read from the choice itself (:attr:`~gcpsig.acquisition.reproduction.Recipe2Choice.
+    formulas_differ`, the events its tie is counted over), not from the window coverage: a
+    window every second of which has a row can still hold a null trial, and on it the formulas
+    differ (round 11's finding C3; until 2026-12-07 the list was the partly covered events).
+    """
+    pipeline = reproduction.pipeline
+    choice = pipeline.recipe_2 if pipeline is not None else None
+    recipe_2 = [] if choice is None else [e.event_id for e in choice.events]
+    differ = [] if choice is None else list(choice.formulas_differ)
     hedged = sorted(event.id for event in events if event.include_hedged)
     return {
         "s1-recipe2-coverage-bias": {
@@ -1209,11 +1213,14 @@ def _disclosures(
                 "pipeline report's recipe_2 block gives both and the choice"
             ),
             "compared_recipe_2_events": recipe_2,
-            "partly_covered": recipe_2_partial,
+            "formulas_differ": differ,
             "what_it_touches": (
-                "these events' pipeline Z: the recipe's formula divides each block's sum by the "
-                "nominal √900 and the corrected one by √k over its k measured seconds, so the two "
-                "differ only on a block with an absent or a null second (the partly covered events)"
+                "the pipeline Z of the events in formulas_differ: the recipe's formula divides "
+                "each block's sum by the nominal √900 and the corrected one by √k over its k "
+                "measured seconds, so the two differ on an event one of whose blocks holds an "
+                "absent second or a null trial, whether or not its window is fully covered by "
+                "row; on the other compared Recipe #2 events they agree and the choice moves "
+                "nothing"
             ),
         },
         "s1-hedged-include-verdict": {
@@ -1258,7 +1265,9 @@ def reproduce(
 
     The verdict names the cleaning the checks read by its record's sha256, and §8's error-list
     arm's cleaning of the whole span beside it (``error_list_archive``, :func:`clean_span` with
-    ``arm="error_list"`` at this commit), which the checks do not read: the verdict is what
+    ``arm="error_list"``, at this commit or at an earlier one differing from it by §7.8-D2's era
+    freeze alone, as :func:`read_clean_record` reads both), which the checks do not read: the
+    verdict is what
     releases the arm's runs, and its name for the arm's archive is the one they are held to
     (:func:`read_released_cleaning`). Phase 1's driver makes both cleanings before this step.
 
@@ -1268,9 +1277,9 @@ def reproduce(
         If the Lock-in clause does not allow the main set, or while
         :data:`SECTION_11_TIMING_SETTLED` is false: both before any file is read.
     ValueError
-        If the archive is not this driver's whole-span cleaning at this commit, or
-        ``error_list_archive`` is not the error-list arm's (:func:`read_clean_record`), or a
-        snapshot is not the pinned one.
+        If the archive is not this driver's whole-span cleaning, made at this commit or at an
+        earlier one differing from it by the era freeze alone, or ``error_list_archive`` is not the
+        error-list arm's (:func:`read_clean_record`), or a snapshot is not the pinned one.
     FileExistsError
         If the verdict is already written.
     """
@@ -1310,7 +1319,7 @@ def reproduce(
     result = Phase1RunResult(
         reproduction=reproduction_report(reproduction),
         window_coverage=coverage,
-        disclosures=_disclosures(events, coverage),
+        disclosures=_disclosures(events, reproduction),
         inputs={
             "registry_sha256": registry_sha,
             "published_sha256": published.sha256,
@@ -1623,8 +1632,9 @@ def read_released_cleaning(
 
     The archive a real run of Phases 3-5 reads is the one Phase 1 cleans for the primary analysis,
     or for §8's error-list arm the one Phase 1 cleans under the arm's list: the whole §4.1 span
-    (:func:`clean_span` with ``span="archive"`` and ``arm``), at ``git_head``, its parquet the
-    parquet its record lists, by name and sha256 (:func:`read_clean_record`). And it is the
+    (:func:`clean_span` with ``span="archive"`` and ``arm``), at ``git_head`` or at an earlier
+    commit differing from it by §7.8-D2's era freeze alone, its parquet the parquet its record
+    lists, by name and sha256 (:func:`read_clean_record`). And it is the
     cleaning the Phase-1 verdict that released the run names for that arm, by its record's sha256
     (:func:`released_cleaning`): for the primary analysis, the cleaning §11's checks read; so a
     valid cleaning other than that one is refused too. Called after the hold
@@ -1751,8 +1761,9 @@ def day_of_year_diagnostic(
     4. **The Phase-1 hold** (:func:`require_reproduced`): a reproduced verdict at this commit
        covering the main set, as the real runs of Phases 3–5 are held, since the cleaning a released
        run reads is the one that verdict names.
-    5. **The cleaning**: ``archive_dir`` is Phase 1's primary cleaning of the whole span at this
-       commit and the one the verdict names (:func:`read_released_cleaning`).
+    5. **The cleaning**: ``archive_dir`` is Phase 1's primary cleaning of the whole span, made at
+       this commit or at an earlier one differing from it by §7.8-D2's era freeze alone, and the
+       one the verdict names (:func:`read_released_cleaning`).
 
     Then it reads the main set's days (:data:`gcpsig.config.MAIN_SET`, §4.3;
     :func:`~gcpsig.acquisition.day_of_year.archive_day_statistics`, which reads trial values alone

@@ -30,7 +30,7 @@ import pyarrow.parquet as pq
 import pytest
 from scipy import optimize, stats
 
-from gcpsig.acquisition import reproduction
+from gcpsig.acquisition import phase1_run, reproduction
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.acquisition.registry import EventRecord, EventRegistry, IncludeStatus, ParseError
 from gcpsig.acquisition.reproduction import (
@@ -63,12 +63,17 @@ from gcpsig.acquisition.validate import (
     PHASE1_REPRODUCTION_TOLERANCE,
     PHASE1_TARGET_Z,
     RecipeKind,
+    composite_z,
     reproduce_stouffer_z,
 )
 
 UTC = timezone.utc
 RECIPE_1 = "Stouffer Z Meanshift"
 UNSUPPORTED_RECIPE = "Device Variance"
+#: How far ``composite_z`` of one χ² on 600 df may sit from the Z its p was read from: the
+#: identity holds to 7.5e-14 on the grid (``docs/phase1_diagnostics.md`` 2026-12-07), where it
+#: was off by up to 0.08 before; ten times the measured worst.
+IDENTITY_TOLERANCE = 1e-12
 
 
 # ---------------------------------------------------------------------------
@@ -235,6 +240,19 @@ class TestCompositions:
     @pytest.mark.parametrize("z", [-4.0, -2.06, -0.3, 0.0, 0.421, 3.209, 5.0])
     def test_one_events_chi2_composite_is_its_own_z(self, z: float) -> None:
         assert chi2_600_composite([z]) == pytest.approx(z, abs=1e-8)
+
+    def test_one_events_chi2_composite_is_its_own_z_at_every_thousandth(self) -> None:
+        """The identity :func:`z_to_equivalent_chi2_600` states, "``composite_z`` on the one
+        value returns ``z``", at every thousandth from -8.3 to 8.3. Oracle: the identity itself,
+        the two functions reading one p each way. Round 11's C2: it failed from -8.29 to -5.63,
+        by up to 0.08, where ``composite_z`` read the lower tail out of the last bits of an
+        upper-tail p just below 1; the seven scores above never entered that band. Check 2
+        reads each event's Z through ``composite_z`` (``recipe_z``, ``corrected_z``,
+        ``pipeline_z``), against a Recipe #2 tie of 0.0005 an event."""
+        grid = [k / 1000 for k in range(-8300, 8301)]
+        errors = [abs(composite_z([z_to_equivalent_chi2_600(z)]) - z) for z in grid]
+        worst = max(range(len(grid)), key=errors.__getitem__)
+        assert errors[worst] < IDENTITY_TOLERANCE, (grid[worst], errors[worst])
 
     def test_the_chi2_composite_is_the_recipes_on_several_events(self) -> None:
         values = _draws(seed=5, n=40)
@@ -959,6 +977,50 @@ class TestThePipelineCheck:
         published = {c.event_id: c.published_z for c in check.compared}
         assert published[4] == archive.hand_z[4] + 0.25
         assert {c.event_id: c.difference for c in check.compared}[4] == pytest.approx(-0.25)
+
+    def test_a_published_event_with_no_registry_row_is_left_out_by_its_table_number(
+        self, tmp_path: Path
+    ) -> None:
+        """Round 11's K2 and I5. §11: "The events left out, each with its reason ... are reported";
+        the table's row 4 is an event of check 1 with no registry row, so check 2 cannot compute
+        it and leaves it out for that reason. Its table number is the registry number of another
+        event, registry 4 (the table's row 5), as the committed correspondence's table 347 has
+        no registry row and the registry's 347 is the table's 346: the row must not read as
+        registry 4's, which is compared.
+        Oracle: the correspondence, written out here, counted by hand: four registry events and
+        one table row, five values."""
+        archive = _Archive(tmp_path)
+        table = _pinned(
+            {1: archive.hand_z[1], 2: archive.hand_z[2], 3: archive.hand_z[3], 4: 9.0}
+            | {5: archive.hand_z[4]}
+        )
+        registry = archive.registry()
+        correspondence = _correspondence(table, renumbered={5: 4}, table_only={4})
+        record = replace(
+            check_published_record(table, registry, correspondence),
+            composition=Composition.STOUFFER,
+        )
+        check = check_pipeline_against_published(archive.dir, registry, table, record)
+        assert record.count == 5 and record.event_ids == (1, 2, 3, 4)
+        assert [c.event_id for c in check.compared] == [1, 2, 3, 4]
+        assert check.left_out == ()
+        assert check.left_out_without_registry_row == ((4, reproduction.NO_REGISTRY_ROW),)
+        report = reproduction_report(Phase1Reproduction(published_record=record, pipeline=check))
+        published_record = report["published_record"]
+        assert isinstance(published_record, dict)
+        assert published_record["count"] == 5
+        assert published_record["count_registry_events"] == 4
+        assert published_record["count_without_registry_row"] == 1
+        pipeline = report["pipeline"]
+        assert isinstance(pipeline, dict)
+        assert pipeline["left_out"] == [
+            {"event_id": None, "table_number": 4, "reason": reproduction.NO_REGISTRY_ROW}
+        ]
+        coverage = phase1_run.window_coverage(
+            archive.dir, archive.events, Phase1Reproduction(published_record=record, pipeline=check)
+        )
+        row = next(r for r in coverage if r["event_id"] == 4)
+        assert row["compared"] is True and row["left_out_reason"] is None
 
     def test_each_events_pipeline_z_is_recipe_1_by_hand(self, tmp_path: Path) -> None:
         archive = _Archive(tmp_path)

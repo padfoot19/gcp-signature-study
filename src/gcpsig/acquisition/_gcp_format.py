@@ -197,8 +197,10 @@ DAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
 #: answered twice by different evidence (review finding R5, 2026-09-09): `download.py`
 #: checked the magic bytes, while `parse._open_basket_file` dispatched on the ``.gz``
 #: SUFFIX. Round 4 hardened the producer and left the consumer, and the consumer's copy is
-#: the direction that stays reachable — `download_archive` has no production caller, and
-#: `download.py`'s own docstring says the library follows the ``wget`` protocol GCP
+#: the direction that stays reachable — files reach the consumer by routes other than
+#: `download_archive` (whose one production caller, since 2026-11-29, is
+#: `phase1_run.fetch_span`), and `download.py`'s own docstring says the library follows
+#: the ``wget`` protocol GCP
 #: publishes, so an operator running that command deposits files that never pass the
 #: producer's check at all. Measured on such a file: the producer rejects it and the
 #: consumer gzip-opens it, raising `gzip.BadGzipFile` three frames down.
