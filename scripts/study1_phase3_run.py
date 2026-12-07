@@ -59,7 +59,12 @@ Steps
 - ``test-c-block --contrast NAME --index K``: one block of label permutations, written once.
 - ``record``: prepare again (deterministic, so the blocks' fingerprints must match), compose each
   contrast's Test C p and interval (the permutation shift, amendment 2026-11-19), run Tests A to
-  D, the zones, the verdict and the reports, and write the record under its provenance.
+  D, the zones, the verdict and the reports, and write the record under its provenance. The
+  record is written once, so the step refuses, writing nothing, unless the contrasts it prepares
+  are the ones ``prepare`` saved (``OUT/contrasts/fingerprints.json``: the same contrasts, and
+  the same arms not run and refused) and every one of them has its blocks: the headline's two
+  readings and both readings of each of §8's arms that ran (round 1, K1: an arm's Test C row
+  left out "until its blocks arrive" could never arrive).
 
 Usage::
 
@@ -257,6 +262,47 @@ def _blocks(out: Path, name: str) -> list[dict[str, Any]]:
     ]
 
 
+def _saved_by_prepare(
+    prepared: PreparedPhase3, contrasts: dict[str, ContrastFeatures]
+) -> dict[str, Any]:
+    """Return what ``prepare`` writes to ``fingerprints.json`` for these contrasts, as JSON reads it."""
+    saved = {
+        "fingerprints": {name: rec.contrast_fingerprint(c) for name, c in contrasts.items()},
+        "not_run": prepared.not_run_arms,
+        "refused": prepared.refused_arms,
+    }
+    read: dict[str, Any] = json.loads(json.dumps(saved))
+    return read
+
+
+def _unlike_prepare(
+    out: Path, prepared: PreparedPhase3, contrasts: dict[str, ContrastFeatures]
+) -> str | None:
+    """Return why ``record``'s contrasts are not the ones ``prepare`` saved, or ``None``.
+
+    ``prepare`` saved the Test C contrasts whose blocks were computed, and the arms it did not run
+    or refused, in ``OUT/contrasts/fingerprints.json``. ``record`` prepares again; given another
+    ``--error-list`` than ``prepare`` was (seams S1's addendum), it would record an arm not run
+    beside blocks computed for it, or an arm run with no blocks. Each contrast's own blocks are
+    held to its fingerprint when they are composed; this holds the set.
+    """
+    path = out / "contrasts" / "fingerprints.json"
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return f"{path} is absent: prepare has not run for this OUT"
+    mine = _saved_by_prepare(prepared, contrasts)
+    differ = sorted(key for key in mine if saved.get(key) != mine[key])
+    if differ:
+        return (
+            f"this step's {differ} are not prepare's ({path}): it prepared "
+            f"{sorted(mine['fingerprints'])}, not run {sorted(mine['not_run'])}, refused "
+            f"{sorted(mine['refused'])}; prepare saved {sorted(saved.get('fingerprints', {}))}, "
+            f"not run {sorted(saved.get('not_run', {}))}, refused {sorted(saved.get('refused', {}))}"
+        )
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run one step."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -302,21 +348,13 @@ def main(argv: list[str] | None = None) -> int:
         prepared, _ = _prepare(args, config)
         target = args.out / "contrasts"
         target.mkdir(parents=True, exist_ok=True)
-        prints = {}
-        for name, contrast in _test_c_contrasts(prepared).items():
+        contrasts = _test_c_contrasts(prepared)
+        for name, contrast in contrasts.items():
             rec.save_contrast(contrast, target / f"{name}.npz")
-            prints[name] = rec.contrast_fingerprint(contrast)
+        saved = _saved_by_prepare(prepared, contrasts)
         with open(target / "fingerprints.json", "x", encoding="utf-8") as handle:
-            json.dump(
-                {
-                    "fingerprints": prints,
-                    "not_run": prepared.not_run_arms,
-                    "refused": prepared.refused_arms,
-                },
-                handle,
-                indent=2,
-            )
-        print(f"prepared {sorted(prints)} -> {target}")
+            json.dump(saved, handle, indent=2)
+        print(f"prepared {sorted(saved['fingerprints'])} -> {target}")
         return 0
     if args.step == "test-c-block":
         blocks = rec.permutation_blocks(config.B)
@@ -335,12 +373,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wrote {path}")
         return 0
     prepared, (registry, index, first, last, hold, seen, era, cleaning) = _prepare(args, config)
+    contrasts = _test_c_contrasts(prepared)
+    unlike = _unlike_prepare(args.out, prepared, contrasts)
+    if unlike is not None:
+        sys.exit(f"refused: {unlike}")
     test_c_reads = {}
-    for name, contrast in _test_c_contrasts(prepared).items():
+    for name, contrast in contrasts.items():
         block_docs = _blocks(args.out, name)
         if not block_docs:
-            print(f"{name}: no Test C blocks; its row waits on them")
-            continue
+            # The record is written once: a row left out here could never be added (round 1, K1).
+            sys.exit(
+                f"refused: {name} has no Test C blocks; every contrast prepare saved is composed "
+                "before the record is written"
+            )
         observed = headline_test_c(contrast, config).full_signature_auc
         try:
             test_c_reads[name] = rec.compose_label_permutation(
@@ -348,8 +393,6 @@ def main(argv: list[str] | None = None) -> int:
             )
         except ValueError as refused:
             sys.exit(f"refused: {name}: {refused}")
-    if "primary" not in test_c_reads:
-        sys.exit("refused: the headline's Test C blocks are not complete")
     body = run_phase3(
         prepared,
         config,

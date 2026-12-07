@@ -1571,7 +1571,11 @@ def arms_record_failures(reading: Phase3RecordReading) -> list[str]:
       four smallest perturbations (amendment 2026-11-25: "The criterion reads the carrying rule's
       own p"), so the four rows the table marks as deciding are the ones that decided;
     - each of §8's two arms is **run, not run or refused, once**: an arm with rows was neither
-      left out for want of an archive nor refused at a window (2026-12-06).
+      left out for want of an archive nor refused at a window (2026-12-06);
+    - an arm that ran holds **each of Tests A, B and C once** (:data:`RECORD_ARM_TESTS`): the
+      record is written once, so an arm written without its Test C row, its blocks absent when
+      the record step ran, would state §8's table one result short with nothing saying so
+      (round 1, K1).
     """
     failures = []
     ran = {row.arm for row in reading.arms if row.arm in RECORD_ARMS}
@@ -1582,6 +1586,18 @@ def arms_record_failures(reading: Phase3RecordReading) -> list[str]:
         failures.append(
             f"§8's arms are not each run, not run or refused once: ran {sorted(ran)}, not run "
             f"{sorted(reading.arms_not_run)}, refused {sorted(reading.arms_refused)}"
+        )
+    held = {
+        arm: sorted(
+            row.test for row in reading.arms if row.arm == arm and row.test in RECORD_ARM_TESTS
+        )
+        for arm in sorted(ran)
+    }
+    short = {arm: tests for arm, tests in held.items() if tests != sorted(RECORD_ARM_TESTS)}
+    if short:
+        failures.append(
+            f"§8's arms that ran hold Tests {short}, not each of A, B and C once: an arm re-runs "
+            "Tests A, B and C (amendment 2026-11-12, decision 3), and the record is its only copy"
         )
     strata_labels = {stratum_label(lo, hi) for lo, hi in ACTIVE_EGG_STRATA}
     foreign = sorted(

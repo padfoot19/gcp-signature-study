@@ -9,7 +9,12 @@
 # docs/preregistration_design_notes.md 2026-11-14). Runs after K, from a clone pinned at the
 # registration commit R. Three submissions, in order, from $OUT with this file copied there:
 #   qsub -l walltime=168:00:00 -v STEP=prepare,KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,ERA_VERDICT=<ERAOUT>/era_check.json <this file>
-#   qsub -J 0-99 -v STEP=test-c-block,CONTRAST=primary <this file>      (and each arm that ran)
+#   qsub -J 0-99 -v STEP=test-c-block,CONTRAST=<name> <this file>   once for every contrast prepare
+#     saved, as $OUT/contrasts/fingerprints.json lists them: primary and period (the headline's two
+#     readings), and for each of §8's arms that ran (neither not run nor refused) the arm and its
+#     period reading: out_of_bound_excluded and period_out_of_bound_excluded; error_list and
+#     period_error_list where ERROR_LIST was given. record refuses, writing nothing, while any of
+#     them has no blocks (round 1, K1: the record is written once).
 #   qsub -l walltime=168:00:00 -v STEP=record,KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,ERA_VERDICT=<ERAOUT>/era_check.json <this file>
 # THE PHASE-1 HOLD (proposal_v2.tex, Phase 1: "On failure: a Phase 1 hold"): prepare and record read
 # the archive, and a real run (KIND=real) is refused before it reads a file unless PHASE1_VERDICT

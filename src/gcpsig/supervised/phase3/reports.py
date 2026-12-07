@@ -276,8 +276,10 @@ def arm_rows_two_rules(
     the smaller of its two readings' label-permutation p (amendment 2026-11-26, second entry).
     ``period`` is the period rule on the arm's blocks
     (:func:`gcpsig.supervised.phase3.period.period_arm_blocks`). ``test_c`` is the arm's central
-    ``(AUC, p)`` then its period ``(AUC, p)``; ``None`` leaves C's row out until both are
-    composed. ``headline_p`` holds the headline's decision p per test.
+    ``(AUC, p)`` then its period ``(AUC, p)``; ``None`` leaves C's row out, and nothing adds it
+    later: the record is written once, and its step refuses while any contrast it prepares has no
+    blocks (``scripts/study1_phase3_run.py``; round 1, K1). ``headline_p`` holds the headline's
+    decision p per test.
 
     Raises
     ------

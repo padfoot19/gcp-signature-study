@@ -4445,11 +4445,21 @@ commitments:
       - tests/supervised/phase3/test_period.py
       - tests/supervised/phase3/test_reports.py
       - tests/supervised/phase3/test_driver.py
+      - tests/supervised/phase3/test_record_step.py
       - tests/network/test_phase5_run.py
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
       - scripts/study1_phase5_run.py
     note: >
+      2026-12-08 (round 1, K1): an arm's Test C row could be left out of the record, which is
+      written once: scripts/study1_phase3_run.py's record step skipped a contrast with no blocks
+      ("its row waits on them"), so an arm whose two Test C contrasts had none was written with A
+      and B alone, and main_set_outcome.arms_record_failures accepted it. The step now refuses,
+      writing nothing, unless every contrast it prepares (the headline's two readings, and both
+      readings of each arm that ran) has its blocks and the set is the one prepare saved
+      (fingerprints.json, so an --error-list given to one step and not the other is refused); and
+      the reader refuses an arm that ran without each of A, B and C once. Tested through the script
+      (test_record_step.py) and through scripts/study1_outcome.py.
       FILED 2026-11-26 with the amendment and BUILT the same day. prepare_phase3 builds each arm's
       period blocks from the primary's (events, weeks, kept positions, so admission reads the
       primary's cells) with the arm's trials, and its period Test C contrast
