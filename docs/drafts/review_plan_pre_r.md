@@ -8,7 +8,7 @@
 - **22,721 added lines execute.** That is the measured floor, and 20,259 of those lines are inside functions.
 - **42,409 lines is the plan's scope.** It counts every added line of the functions that run (36,564), plus functions one static call away (637), plus the battery-period harness steps no test drives through `main` (472), plus module-level code (4,736).
 - Against everything added since the base, 82,544 lines of `src/` and `scripts/` (the owner's "82,700"), that is **52%**. The owner's restriction halves the review. It does not shrink it to a few rounds.
-- **14 rounds.** Thirteen fall between 2,102 and 3,454 lines. One is the outcome composer, `main_set_outcome.py`, a single file of 4,851 lines that is read in two linear passes. The 24 unpinned slots are pinned alongside 9 of the rounds.
+- **14 rounds.** Thirteen fall between 2,102 and 3,454 lines. One is the outcome composer, `main_set_outcome.py`, a single file of 4,851 lines that is read in two linear passes. The 24 unpinned slots are pinned alongside 9 of the rounds (8 since 2026-12-07: round 8's four battery slots moved to round 9, §6.1).
 - **About 31–42 review-days**, roughly six weeks if review is the only work. The tests these rounds name come to 66,281 added lines. If every lens read them as closely as the source, it would be about 73 days.
 - **By files, the path is as wide as the import graph's 120–160.** Almost every module the entry points import runs some line added since the base, because the gate, the outcome composer and the phase runners read nearly every producer built since then. By lines it is narrower. Counting every added line of the 123 files, as the import graph's 53k–65k does, gives 63,253. The plan leaves out about 4,000 of those, in functions no verdict reaches, and 16,810 module-level docstrings, comments, imports and blank lines.
 
@@ -159,6 +159,11 @@ The per-file figures (added, executed, plan lines) are in the round lists of §9
    A ninth slot is different. `outcome8-direction`'s `signed_shift` is called by `run_phase3`, which runs, but on a branch no test takes through an entry point. `window_netvar` is called only from `signed_shift`.
 
    This is a sizing finding, not a review finding. It says nothing about whether the code is right. It does mean that pinning starts by re-deriving each slot's deciding functions from the production path, as the 2026-11-10 pins had to for `era-check`.
+
+   *Re-pointed 2026-12-07 (round 0, agent 41).* §6.1 traces each of the eight from the entry points of §2.1, and §6's rows now name what production calls.
+   - All four of round 8's battery slots move to round 9, where their period reading's tests are (`period_battery.py`). `battery-timing-archive` named no dead function, but it named only the central route: `run_period_timing_test` was missing from it.
+   - A test now takes `signed_shift`'s branch through `run_phase3`.
+   - Item 2's `task` and `size` steps, and item 4's two `main`s, are now driven by tests.
 4. **Two of the X producers' `main` never runs in any test:** `study1_level_share_directional` and `study1_phase4_control_run`. Neither script has an added line since the base. The library code they call is on the path by other routes. The Phase-4 control re-run is owed after the 2015 fold.
 5. **The tests are bigger than the code.**
    - The 123 test files that mirror the plan's files add 66,281 lines since the base, against 42,409 plan lines.
@@ -242,21 +247,23 @@ Pinning needs three things (`docs/verdict_surface_audit_2026-11-09.md`):
 - a demonstrated mutation kill;
 - a degenerate-input battery.
 
-The campaign covers each slot's **whole** deciding functions, not only their delta. The lines of those functions that predate the base come to 1,586. They are reviewed only through the campaigns, and appear in §9's round table as "pre-base lines".
+The campaign covers each slot's **whole** deciding functions, not only their delta. The lines of those functions that predate the base come to 1,586 (1,560 since the re-pointing of 2026-12-07, §6.1). They are reviewed only through the campaigns, and appear in §9's round table as "pre-base lines".
 
 A slot is pinned in the round that holds the last of its deciding functions. The functions below are the ones the registry names for each slot, at `d17d4f41`. "Lines / added" is the function's length and how many of its lines were added since the base. The last column says whether each one ran under an entry context. §4, item 3, explains why several do not.
+
+*2026-12-07 (round 0):* eight rows were re-pointed at the functions production calls. A ninth, `outcome8-direction`, was re-derived, and a tenth, `battery-timing-archive`, gained its period route. §6.1 gives each one's call chain. The sizes of the functions added are at `450099a8`, counted the same way as agent 39's: a nested function's lines are its own. Their last column was not re-measured.
 
 | slot | round | deciding functions (registry), lines / added since base | executed through an entry? |
 |---|---|---|---|
 | `combined-verdict` | 1 | `supervised/combination.py::combined_verdict` 37/2; `supervised/combination.py::zone_for_combination` 13/0 | all |
-| `outcome8-direction` | 1 | `supervised/phase3/reports.py::signed_shift` 46/46; `supervised/phase3/reports.py::window_netvar` 9/9 | not: `signed_shift`, `window_netvar` |
+| `outcome8-direction` | 1 | `supervised/phase3/reports.py::signed_shift` 46/46; `supervised/phase3/reports.py::window_netvar` 9/9; `supervised/phase3/reports.py::signed_shift_seed` 4/4 (re-derived 2026-12-07, §6.1: the stream added) | not at `d17d4f41`: `signed_shift`, `window_netvar`; since 2026-12-07 a test takes the branch through `run_phase3` |
 | `test-d-robustness` | 1 | `supervised/test_d.py::run_test_d` 197/43; `supervised/test_d.py::window_robust` 20/20; `supervised/phase3/run.py::run_headline_test_d` 97/60 | all |
 | `zone-test-a` | 1 | `supervised/combination.py::zone_of` 48/0; `supervised/phase3/run.py::zone_test_a_two_rules` 7/7; `supervised/phase3/run.py::effect_interval` 21/21; `mmd/bootstrap.py::event_bootstrap_interval` 39/39; `mmd/bootstrap.py::interval_above_zero` 18/18 | all |
 | `zone-test-b` | 1 | `supervised/combination.py::zone_of` 48/0; `supervised/phase3/run.py::zone_test_b_two_rules` 17/17; `supervised/test_b.py::TestBResult.max_statistic_p_value` 20/6 | all |
-| `zone-test-c` | 1 | `supervised/combination.py::zone_of` 48/0; `supervised/phase3/run.py::read_test_c_two_rules` 26/26; `supervised/test_c.py::permutation_shift_interval` 39/39; `supervised/test_c.py::label_permutation_p` 14/14; `supervised/test_c.py::label_permutation_aucs` 73/73; `supervised/phase3/record.py::compose_label_permutation` 46/46; `supervised/phase3/record.py::compose_label_permutation_p` 11/11; `supervised/phase3/record.py::run_permutation_block` 25/25 | not: `compose_label_permutation_p` |
+| `zone-test-c` | 1 | `supervised/combination.py::zone_of` 48/0; `supervised/phase3/run.py::read_test_c_two_rules` 26/26; `supervised/test_c.py::permutation_shift_interval` 39/39; `supervised/test_c.py::label_permutation_p` 14/14; `supervised/test_c.py::label_permutation_aucs` 73/73; `supervised/phase3/record.py::compose_label_permutation` 46/46; `supervised/phase3/record.py::run_permutation_block` 25/25 (re-pointed 2026-12-07, §6.1: `compose_label_permutation_p` dropped) | all; not re-measured |
 | `attribution-rule` | 2 | `alternatives/attribution.py::attribute` 100/73; `alternatives/attribution.py::per_test_alpha` 24/24; `alternatives/attribution.py::residual_reading` 23/23; `alternatives/attribution.py::attributable_fraction` 53/53; `alternatives/attribution.py::fraction_estimable` 3/3; `supervised/outcome.py::attributed_standing` 62/62; `supervised/outcome.py::gate_standing` 23/23 | all |
-| `level-locus` | 2 | `supervised/level_locus.py::classify_level_locus` 27/2; `supervised/level_locus.py::in_level_share_region` 14/1; `supervised/level_locus.py::in_correlation_region` 12/2; `supervised/level_locus.py::in_directional_region` 12/1 | not: `in_level_share_region`, `in_correlation_region`, `in_directional_region` |
-| `lag-reading` | 3 | `supervised/lag_structure.py::classify_lag_structure` 24/1; `supervised/lag_structure.py::lag_contrast` 9/1; `supervised/lag_structure.py::classify_lag_readout` 27/20; `supervised/lag_structure.py::lag_readout_contrast` 16/15; `supervised/main_set_outcome.py::lag_reading` 31/31 | not: `classify_lag_structure`, `lag_contrast` |
+| `level-locus` | 2 | `supervised/level_locus.py::classify_level_locus` 27/2; `supervised/level_locus.py::_require_readable` 19/0; `supervised/level_locus.py::LocusQuantities.of` 9/9; `supervised/level_locus.py::LocusQuantities.locus` 13/13; `supervised/level_locus.py::LocusQuantities.in_level_share_region` 3/3; `supervised/level_locus.py::LocusQuantities.in_correlation_region` 3/3; `supervised/level_locus.py::LocusQuantities.in_directional_region` 3/3; `supervised/level_locus.py::_level_share_region` 11/11; `supervised/outcome.py::locus_for` 30/8 (re-pointed 2026-12-07, §6.1: the three module-level region functions dropped) | not re-measured |
+| `lag-reading` | 3 | `supervised/lag_structure.py::classify_lag_readout` 27/20; `supervised/lag_structure.py::lag_readout_contrast` 16/15; `supervised/lag_structure.py::_require_lag_readout` 23/13; `supervised/main_set_outcome.py::lag_reading` 31/31 (re-pointed 2026-12-07, §6.1: `classify_lag_structure` and `lag_contrast` dropped, the guard added) | not re-measured |
 | `named-outcome` | 3 | `supervised/outcome.py::assemble_base_outcome` 18/18; `supervised/outcome.py::assemble_reported_outcome` 83/83; `supervised/main_set_outcome.py::compose_outcome_report` 256/256 | all |
 | `zone-phase5-joint-rbf` | 3 | `supervised/combination.py::zone_of` 48/0; `supervised/outcome.py::phase5_resolution` 21/21; `supervised/main_set_outcome.py::_zone_of_arm` 49/49 | all |
 | `lock-in-permitted` | 4 | `controls/runners/aggregator.py::aggregate_verdicts` 171/88; `controls/runners/aggregator.py::_check_blocking_gates` 96/10; `controls/runners/_verdict.py::import_manifest` 39/39; `controls/runners/_verdict.py::import_tie_failures` 25/25; `supervised/lock_in_demotions.py::lock_in_demotions_bytes` 17/17 | all |
@@ -265,13 +272,79 @@ A slot is pinned in the round that holds the last of its deciding functions. The
 | `control-shuffled-event` | 5 | `controls/runners/null_control_verdict.py::compose_null_control` 29/29; `controls/runners/null_control_verdict.py::null_control_verdict_failures` 49/49; `controls/runners/shuffled_event.py::read_placement` 139/137; `controls/runners/shuffled_event.py::lock_in_seeds` 7/5; `controls/runners/aggregator.py::_check_blocking_gates` 96/10 | all |
 | `control-shuffled-phase5` | 5 | `controls/runners/null_control_verdict.py::compose_null_control` 29/29; `controls/runners/shuffled_event.py::read_placement` 139/137 | all |
 | `control-synthetic-injection` | 5 | `controls/runners/event_set_calibration.py::run_generator_battery` 206/33; `controls/runners/event_set_calibration.py::derive_generator_battery` 70/7; `controls/runners/event_set_calibration.py::generator_i_grid` 30/30; `controls/runners/aggregator.py::_generator_iii_failures` 49/4; `controls/runners/aggregator.py::_event_set_test_a_failure` 31/0; `controls/runners/aggregator.py::_warning_entries_for_generator_i` 40/40; `controls/runners/aggregator.py::_warning_entries_for_generator_iv` 49/9 | all |
-| `battery-device-family` | 8 | `alternatives/device_family.py::run_device_family_test` 37/37; `alternatives/device_family.py::family_contrasts` 82/74; `alternatives/stratified.py::run_stratified_test` 51/51; `alternatives/stratified.py::paired_bootstrap` 52/52; `alternatives/battery_eval.py::evaluate_central` 144/144; `alternatives/battery_eval.py::evaluate_period` 112/92 | not: `run_device_family_test` |
-| `battery-event-category` | 8 | `alternatives/event_category.py::run_event_category_test` 37/37; `alternatives/event_category.py::category_contrasts` 54/54; `alternatives/event_category.py::reconcile` 18/18; `alternatives/event_category.py::cohens_kappa` 24/24; `alternatives/stratified.py::run_stratified_test` 51/51 | not: `run_event_category_test` |
-| `battery-population` | 8 | `alternatives/population_density.py::run_population_density_test` 88/81; `alternatives/population_density.py::egg_site_effects` 16/16; `alternatives/population_density.py::ols_slope` 26/26; `alternatives/battery_eval.py::evaluate_central` 144/144; `alternatives/battery_eval.py::evaluate_period` 112/92 | not: `egg_site_effects` |
-| `battery-timing-archive` | 8 | `alternatives/timing_archive.py::run_timing_archive_test` 159/0; `alternatives/timing_archive.py::data_handling_feature` 43/0 | all |
+| `battery-device-family` | **9** (8 until 2026-12-07) | `alternatives/device_family.py::family_contrasts` 82/74; `alternatives/stratified.py::run_stratified_test` 51/51; `alternatives/stratified.py::paired_bootstrap` 52/52; `alternatives/stratified.py::compose_stratified` 81/81; `alternatives/stratified.py::decide` 12/12; `alternatives/battery_eval.py::evaluate_central` 144/144; `alternatives/battery_eval.py::evaluate_period` 112/92; `alternatives/period_battery.py::PeriodAccumulator.family_strata` 23/23; `alternatives/period_battery.py::run_period_stratified_test` 60/60 (re-pointed 2026-12-07, §6.1: `run_device_family_test` dropped, the period route added) | not re-measured |
+| `battery-event-category` | **9** (8 until 2026-12-07) | `alternatives/event_category.py::category_contrasts` 54/54; `alternatives/event_category.py::reconcile` 18/18; `alternatives/event_category.py::cohens_kappa` 24/24; `alternatives/stratified.py::run_stratified_test` 51/51; `alternatives/stratified.py::compose_stratified` 81/81; `alternatives/stratified.py::decide` 12/12; `alternatives/battery_eval.py::category_strata` 12/12; `alternatives/battery_eval.py::evaluate_central` 144/144; `alternatives/battery_eval.py::evaluate_period` 112/92; `alternatives/period_battery.py::category_period_strata` 32/32; `alternatives/period_battery.py::run_period_stratified_test` 60/60 (re-pointed 2026-12-07, §6.1: `run_event_category_test` dropped, the period route added) | not re-measured |
+| `battery-population` | **9** (8 until 2026-12-07) | `alternatives/population_density.py::run_population_density_test` 88/81; `alternatives/population_density.py::site_effects_from_squares` 38/38; `alternatives/population_density.py::window_mean_squares` 11/11; `alternatives/population_density.py::ols_slope` 26/26; `alternatives/battery_eval.py::evaluate_central` 144/144; `alternatives/battery_eval.py::evaluate_period` 112/92; `alternatives/period_battery.py::PeriodAccumulator.site_effects` 14/14 (re-pointed 2026-12-07, §6.1: `egg_site_effects` dropped, the period route added) | not re-measured |
+| `battery-timing-archive` | **9** (8 until 2026-12-07) | `alternatives/timing_archive.py::run_timing_archive_test` 159/0; `alternatives/timing_archive.py::data_handling_feature` 43/0; `alternatives/period_battery.py::run_period_timing_test` 71/71 (added 2026-12-07, §6.1: the period route) | all, for the first two; the third not measured |
 | `battery-mask-family` | 9 | `alternatives/mask_family.py::run_mask_family_test` 73/73; `alternatives/mask_family.py::block_excess` 27/27; `alternatives/mask_family.py::magnitude_statistic` 37/37; `alternatives/mask_family.py::pair_class` 8/8; `alternatives/battery_run.py::mask_family_entry` 62/62 | all |
-| `phase1-integrity` | 11 | `acquisition/reproduction.py::reproduce_published_result` 35/35; `acquisition/reproduction.py::check_published_record` 81/81; `acquisition/reproduction.py::check_pipeline_against_published` 152/152; `acquisition/reproduction.py::reproduction_report` 97/95; `acquisition/validate.py::reproduce_stouffer_z` 149/5 | not: `reproduce_stouffer_z` |
-| `phase4-enrichment` | 13 | `anomaly/enrichment.py::aggregate_enrichment` 125/0; `controls/runners/phase4_anomaly_scan.py::compose_phase4_anomaly_scan` 147/95; `controls/runners/phase4_anomaly_scan.py::run_phase4_anomaly_scan` 125/50 | not: `run_phase4_anomaly_scan` |
+| `phase1-integrity` | 11 | `acquisition/reproduction.py::reproduce_published_result` 35/35; `acquisition/reproduction.py::check_published_record` 81/81; `acquisition/reproduction.py::check_pipeline_against_published` 152/152; `acquisition/reproduction.py::reproduction_report` 97/95; `acquisition/reproduction.py::Phase1Reproduction.reproduced` 4/4; `acquisition/validate.py::evaluate_event` 89/35; `acquisition/validate.py::composite_z` 61/0; `acquisition/phase1_run.py::reproduce` 94/94 (re-pointed 2026-12-07, §6.1: `reproduce_stouffer_z` dropped) | not re-measured |
+| `phase4-enrichment` | 13 | `anomaly/enrichment.py::aggregate_enrichment` 125/0; `controls/runners/phase4_anomaly_scan.py::compose_phase4_anomaly_scan` 147/95; `controls/runners/phase4_anomaly_scan.py::check_phase4_inputs` 65/27; `controls/runners/phase4_anomaly_scan.py::write_phase4_anomaly_scan_verdict` 60/6; `controls/phase4_run.py::compose_run` 57/57; `controls/phase4_run.py::_compose_field` 23/23; `controls/phase4_run.py::write_run_verdict` 49/49 (re-pointed 2026-12-07, §6.1: `run_phase4_anomaly_scan` dropped) | not re-measured |
+
+### 6.1 Re-pointed at what production calls, 2026-12-07 (round 0)
+
+**Where a slot's deciding functions are written down.** The registry's slots (`coverage.verdict_surface.slots`) carry `id`, `source`, `alphabet` and `pinned`, and no function. The gate (`_check_verdict_surface`, `VERDICT_PIN_CEILING`) reads only those fields and the count. The functions a pinned slot was pinned on are in `docs/verdict_surface_pins_2026-11-10.tsv` and in the Pins section of `docs/verdict_surface_audit_2026-11-09.md`. For an unpinned slot they exist only in §6's table, which agent 39 derived from the commitments' `symbols`. That table is what was re-pointed. The commitments still name the old functions, which is honest: they are where each commitment was first built.
+
+**Nothing was deleted.** A function production does not call is marked below, and stays. Deleting it is a finding for its round, with `Dependents checked:`.
+
+Each chain starts at an entry point of §2.1. Line numbers are at `450099a8`.
+
+- **`phase4-enrichment`** (round 13, unchanged).
+  - Chain: `scripts/study1_phase4_run.py:345 main` → `:232 cmd_compose` → `:251 controls/phase4_run.py:1076 compose_run` → `:1132 _compose_field` (`:1020`) → `:1027 runners/phase4_anomaly_scan.py:428 compose_phase4_anomaly_scan`, which calls `check_phase4_inputs` at `:503` and `aggregate_enrichment` at `:522`.
+  - Verdict: `study1_phase4_run.py:253 write_run_verdict` (`phase4_run.py:1258`) → `:1299 write_phase4_anomaly_scan_verdict` (`:577`).
+  - Read back by `phase4_run.read_phase4_verdict` (`:1597`, from `main_set_outcome.py:6111`).
+  - `run_phase4_anomaly_scan` (`:234`) has no caller in `src/` or `scripts/`: only tests, and its export in `controls/runners/__init__.py`. It composes through the same `compose_phase4_anomaly_scan` (`:344`).
+- **`phase1-integrity`** (round 11, unchanged).
+  - Chain: `scripts/study1_phase1_run.py:306 main` → `:170 cmd_reproduce` → `acquisition/phase1_run.py:1240 reproduce` → `:1306 reproduction.py:1038 reproduce_published_result`, which calls `check_published_record` (`:1066` → `:629`) and `check_pipeline_against_published` (`:1070` → `:870`).
+  - The second calls `validate.route_recipe` (`:941`), `validate.evaluate_event` (`:955`) and `validate.composite_z` (`:979`–`:1011`).
+  - The verdict is `Phase1Reproduction.reproduced` (`:1033`). `reproduction_report` is at `phase1_run.py:1311`, and the verdict is read back by `read_phase1_verdict` (`:1458`, from `main_set_outcome.py:6103`).
+  - `validate.reproduce_stouffer_z` (`:940`) has no production caller. It is kept on purpose as the acquisition spec's 2004 comparison (`reproduction.py`'s docstring).
+  - `route_recipe` (33/0) is a dispatch and decides nothing, so it is not listed.
+- **`zone-test-c`** (round 1, unchanged).
+  - Chain: `scripts/study1_phase3_run.py:346 compose_label_permutation` (`record.py:118`) → `:351 run_phase3` → `driver.py:496 read_test_c_two_rules`.
+  - `compose_label_permutation_p` (`record.py:166`) is a one-line `.p` of the composed record, called only by tests.
+- **`battery-device-family`, `battery-event-category`, `battery-population`** (round 8 → **9**).
+  - Entry: `scripts/study1_battery_run.py:191 main` → `:318 central_battery_data` (`battery_run.py:197`) or `:323 period_accumulator` → `:377 run_primary` (`battery_run.py:280`) → `:303 battery_eval.evaluate_central` (`:245`) or `:318 evaluate_period` (`:391`).
+  - Central route:
+    - `evaluate_central` calls `run_stratified_test` itself, with §6.9.1's control on `family_strata` (`:275`, `:283`) and §6.9.3's on `category_strata` (`:203` → `ec.category_contrasts`). The fallback level is at `:347`.
+    - Population: `pd_.site_effects_from_squares` and `run_population_density_test` (`:312`–`:313`, `:362`), on the squares `add_event` collects (`:165`–`:166`).
+  - Period route:
+    - `evaluate_period` reads `acc.family_strata` (`:422`), `pb.category_period_strata` (`:423`) and `acc.site_effects` (`:424`).
+    - It runs `pb.run_period_stratified_test` (`:427`, called at `:449`–`:450` and `:472`–`:475`) and `run_population_density_test` (`:439`–`:440`).
+  - Both routes compose through `stratified.compose_stratified` and `decide`.
+  - `run_device_family_test`, `run_event_category_test` and `egg_site_effects` wrap the same primitives and have no production caller: tests only. `reconcile` and `cohens_kappa` stay listed, because production calls both (`battery_run.py:522`, `:537`; `study1_battery_lockin.py:168`, `:172`).
+  - The period route's functions live in `period_battery.py`, a round-9 file, so these slots move there.
+- **`battery-timing-archive`** (round 8 → **9**).
+  - Its row named only the central route (`run_timing_archive_test`, via `battery_run.production_timing_p`). The period route is `evaluate_period:452` → `pb.run_period_timing_test` (`period_battery.py:707`), on the vectors the tiles carry (`period_battery.py:401`). It is added to the row.
+- **`level-locus`** (round 2, unchanged).
+  - Chain: `study1_phase3_run.py:351 run_phase3` → `driver.py:533 locus_input` (`run.py:516`) → `:544 phase3_verdict` (`run.py:545`) → `run.py:568 outcome.locus_for` (`:598`) → `:627 classify_level_locus` → `level_locus.py:313 LocusQuantities.of(result).locus()`.
+  - `locus()` reads the three region methods (`:195`–`:206`) and `_level_share_region` (`:138`). `_require_readable` guards the record.
+  - The module-level `in_level_share_region`, `in_correlation_region` and `in_directional_region` are not dead. The verification runners call them (`level_locus_verification`, `level_locus_persistence_verification`, `lag_structure_verification`, `level_locus_followup`); production does not.
+  - `main_set_outcome.locus_profile_failures` (`:1486`, `:1616`) re-reads the record's locus through the same `locus()` and refuses on a mismatch. It is a refusal, not a second decider, so it is not listed (it is in round 3).
+- **`lag-reading`** (round 3, unchanged).
+  - Chain: `scripts/study1_outcome.py:180 main` → `:282 main_set_outcome.compose_outcome_report` (`:6048`) → `:6299 lag_reading` (`:4777`) → `:4792 classify_lag_readout` and `:4793 lag_readout_contrast`, both behind `_require_lag_readout` (`lag_structure.py:195`), which is added.
+  - `classify_lag_structure` and `lag_contrast` are called only by `lag_structure_verification` (a dated measurement) and by tests.
+- **`outcome8-direction`** (round 1, unchanged; re-derived).
+  - Chain: `study1_phase3_run.py:351 run_phase3` → `driver.py:522 read_two_rules` → `:598`–`:609`: when Test A's zone is in `TEST_A_REJECTING_ZONES` (clean rejection or marginal, `run.py:542`), the driver calls `signed_shift` on the headline echo at T = 900 s and the config's B, on its own stream (`signed_shift_seed`).
+  - `signed_shift` → `window_netvar` (`reports.py:152`–`:153`). The result is the record's `signed_shift` field (`driver.py:731`), written by `study1_phase3_run.py:376`.
+  - `signed_shift_seed` is added, because the stream is part of what the protocol fixes.
+  - The branch is driven since 2026-12-07 by `tests/supervised/phase3/test_driver.py::TestTheSignedShiftThroughTheDriver`.
+  - **Open, the owner's question:** nothing downstream reads the field. §7.4 (Outcome 1's direction disclosure, and Outcome 8's note (iii)) says the statistic "is reported alongside the verdict" whenever Test A rejects. `main_set_outcome` and `study1_outcome.py` never read it.
+
+**What this does to §9.** Round 8 now pins no slot, and round 9 pins five.
+
+The campaign's pre-base lines were recounted from the re-pointed table by agent 39's rule: a function's length less its added lines, with each function counted in the first round that names it. The rule reproduces the old figures exactly (1,586). The new figures, by round:
+
+| round | old | new |
+|---|---|---|
+| 2 | 86 | 93 |
+| 3 | 39 | 18 |
+| 8 | 237 | 0 |
+| 9 | 0 | 237 |
+| 11 | 146 | 117 |
+| 13 | 252 | 269 |
+| total | 1,586 | 1,560 |
+
+§9's round table carries the new figures. Its other columns are agent 39's and were not re-run: no file moved between rounds, so the files and plan lines are unchanged.
 
 ## 7. What the paused `supervised/` round already read
 
@@ -391,20 +464,22 @@ The three rounds above recorded 6, 6 and 11 such decisions, and a round cannot c
 | round | what | files | added in files | executed | **plan lines** | mirror tests (added lines) | slots pinned | pre-base lines (campaign) |
 |---|---|---|---|---|---|---|---|---|
 | 1 | Phase 3's tests and their zones (resumes `supervised/` chunks 1 and 3) | 16 | 4,584 | 1,749 | **3,350** | 15 (4,446) | 6 | 301 |
-| 2 | The outcome's readings (resumes `supervised/` chunk 2) | 8 | 3,719 | 1,100 | **2,534** | 7 (4,132) | 2 | 86 |
-| 3 | The outcome composer | 1 | 5,952 | 2,405 | **4,851** | 1 (7,306) | 3 | 39 |
+| 2 | The outcome's readings (resumes `supervised/` chunk 2) | 8 | 3,719 | 1,100 | **2,534** | 7 (4,132) | 2 | 93 |
+| 3 | The outcome composer | 1 | 5,952 | 2,405 | **4,851** | 1 (7,306) | 3 | 18 |
 | 4 | The lock-in gate and K | 8 | 4,460 | 1,908 | **3,070** | 6 (5,389) | 1 | 169 |
 | 5 | The null controls and the event-set calibration's verdict | 16 | 4,104 | 1,221 | **2,328** | 16 (4,441) | 5 | 356 |
 | 6 | The calibration gates: Test B's cells, the period floors, §6.8.6's period arm | 10 | 6,116 | 1,637 | **3,097** | 12 (6,146) | 0 | 0 |
 | 7 | The era check and §9.5's E | 5 | 4,743 | 1,808 | **3,258** | 6 (3,450) | 0 | 0 |
-| 8 | The battery's tests | 11 | 4,289 | 1,855 | **3,069** | 12 (3,906) | 4 | 237 |
-| 9 | The battery's period rule and mask family | 6 | 4,656 | 956 | **2,427** | 6 (3,815) | 1 | 0 |
+| 8 | The battery's tests | 11 | 4,289 | 1,855 | **3,069** | 12 (3,906) | 0 | 0 |
+| 9 | The battery's period rule and mask family | 6 | 4,656 | 956 | **2,427** | 6 (3,815) | 5 | 237 |
 | 10 | The battery lock-in and its central harness | 3 | 3,051 | 922 | **2,102** | 3 (2,365) | 0 | 0 |
-| 11 | Phase 1 | 9 | 4,245 | 1,761 | **3,064** | 8 (5,109) | 1 | 146 |
+| 11 | Phase 1 | 9 | 4,245 | 1,761 | **3,064** | 8 (5,109) | 1 | 117 |
 | 12 | Phase 3's driver, the supplementaries and the event sets | 13 | 5,207 | 2,258 | **3,454** | 14 (6,273) | 0 | 0 |
-| 13 | Phase 4 | 10 | 4,818 | 1,852 | **3,426** | 9 (5,523) | 1 | 252 |
+| 13 | Phase 4 | 10 | 4,818 | 1,852 | **3,426** | 9 (5,523) | 1 | 269 |
 | 14 | Phase 5 | 7 | 3,309 | 1,289 | **2,379** | 8 (3,980) | 0 | 0 |
-| | **total** | **123** | 63,253 | 22,721 | **42,409** | 123 (66,281) | 24 | 1,586 |
+| | **total** | **123** | 63,253 | 22,721 | **42,409** | 123 (66,281) | 24 | 1,560 |
+
+*2026-12-07 (round 0):* the last two columns follow §6.1's re-pointing. Round 8's four battery slots, and their campaign's 237 pre-base lines, moved to round 9, and rounds 2, 3, 11 and 13 changed with their slots' functions. The other columns are agent 39's as measured.
 
 ### The rounds, file by file
 
@@ -533,7 +608,7 @@ Mirror tests (6 files, 3,450 added lines): `controls/runners/test_e_calibration.
 
 #### Round 8: The battery's tests (3,069 plan lines)
 
-Slots pinned with it: `battery-device-family`, `battery-population`, `battery-event-category`, `battery-timing-archive`.
+Slots pinned with it: none since 2026-12-07. Its four battery slots, `battery-device-family`, `battery-population`, `battery-event-category` and `battery-timing-archive`, are pinned with round 9, where their period route is (§6.1). This round still reads their central route.
 
 | file | added | executed | plan lines |
 |---|---|---|---|
@@ -553,7 +628,16 @@ Mirror tests (12 files, 3,906 added lines): `alternatives/test_auxiliary.py`, `a
 
 #### Round 9: The battery's period rule and mask family (2,427 plan lines)
 
-Slots pinned with it: `battery-mask-family`.
+Slots pinned with it: `battery-mask-family`, and since 2026-12-07 `battery-device-family`, `battery-population`, `battery-event-category` and `battery-timing-archive` (§6.1).
+
+Notes for this round, from round 0 (2026-12-07):
+
+- **A constant typed out twice.** `battery_eval.evaluate_period` passes the control ids as the literals `"§6.9.1"` and `"§6.9.3"` (l. 449–450, 472–475). `evaluate_central` passes `df.CONTROL_ID` and `ec.CONTROL_ID` for the same tests. If one is changed and not the other, the two readings of one test name different controls. This is for the reuse lens.
+- **The lock-in reads the period table unconfigured.** `study1_battery_lockin.py` computes the harness's main task table with the harness module's default cells: `_run_commands` l. 575 calls `period.tasks`, and `gather` l. 307 calls `period.read_records`. The harness's `task` step first sets its cells from the design (`configure`). The two tables agree because:
+  - the missing-data nulls are the only design-dependent part of the table;
+  - `bl.NULL_CELLS` and the harness's `NULL_CELLS` name the same cells in the same order (`~r0.2`).
+  
+  `test_period_battery_calibration_driver.py::TestTheLockInDrivesTask` pins that agreement end to end. It emits the lock-in's own lines on the real 14,000-task table, and reads them back through `gather`, whose stray check would refuse a mismatch. The seam itself is for the seams lens.
 
 | file | added | executed | plan lines |
 |---|---|---|---|
