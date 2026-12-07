@@ -6155,10 +6155,16 @@ commitments:
       - gcpsig.controls.runners.e_calibration.egghosts_failures
       - gcpsig.controls.runners.e_calibration.locked_egghosts_sha256
       - gcpsig.controls.runners.e_calibration.EggHostsNotLockedError
+      - gcpsig.controls.runners.e_calibration.PROBE_KIND
+      - gcpsig.controls.runners.e_calibration.PROBE_SEED
+      - gcpsig.controls.runners.e_calibration.SIZING_PROBE_ID
+      - gcpsig.controls.runners.e_calibration.SizingReachResult
+      - gcpsig.controls.runners.e_calibration.sizing_reach
     exercised_by:
       - tests/controls/runners/test_e_calibration.py
       - tests/controls/runners/test_e_calibration_driver.py
       - tests/controls/runners/test_e_calibration_job.py
+      - tests/controls/runners/test_e_sizing_probe_job.py
       - tests/controls/runners/test_registered_writer.py
       - tests/controls/runners/test_aggregator.py
       - tests/controls/runners/test_lock_k_driver.py
@@ -6268,6 +6274,24 @@ commitments:
       §9.1's verdict read; the matching pin and count write the plan) and through the lock-in
       job's refusal path (a driver exiting 1 on plan exits the job 1 under pipefail, no
       "finished:").
+      THE SIZING REACH PROBE, BUILT, NOT RUN, 2026-12-07 (branch s1-sizing-reach, agent 38; the
+      owner's request after the pilot's 0 of 4 at a = 4, docs/phase6_diagnostics.md 2026-12-07):
+      the sizing's first read alone, a dated pre-R measurement of the fork the third entry of
+      2026-12-07 opens (below 0.10 at a = 4, §9.5 selects no E). A fourth kind on the driver
+      (plan --sizing-probe, e_calibration.PROBE_KIND), its shape fixed before any replicate
+      (the driver's PROBE_SHAPE: 400 replicates at a = 4, one read, c = 0.5, no E read) on the
+      real sizing's geometry (the whole main set, the pinned registry snapshot, B = 10,000, each
+      refused otherwise, as is any flag the shape fixes), the sum engine, and its own seed
+      (PROBE_SEED, 2026120701). size reads it as a real sizing; compose writes its own record
+      (SizingReachResult under SIZING_PROBE_ID, OUT/sizing_probe.json): the read's Type-I with its
+      Clopper–Pearson interval and whether it reaches 0.10 by sizing_state's own rule
+      (sizing_reach). It is not §9.5's verdict: K's reader refuses it as not one. No guard on the
+      real kind moved. Its job is scripts/hpc/calibration/study1_e_sizing_probe.pbs (Vanda,
+      CFP05-SF-180, 72 cores, about 92 core-hours of work), NOT SUBMITTED: the coordinator
+      submits it after reading the sum-engine evidence job 1710654. Tested through the driver's
+      main (plan, size, compose; the engine spies and production's p rebuilt; a positive control,
+      a variance raised in the registered windows, reaching 4 of 4, and the drift's own read
+      missing at the small set) and the job under bash.
   - id: s1-era-block-restricted-null
     study: 1
     source: >

@@ -246,6 +246,9 @@ _RUNS_AGAIN = frozenset(
         # written to these rules from the start.
         "study1_level_locus_followup.pbs",
         "study1_period_reading_pilot.pbs",
+        # §9.5's sizing reach probe (2026-12-07), a dated pre-R measurement, written to these rules
+        # from the start.
+        "study1_e_sizing_probe.pbs",
         "study1_phase4_control_run.pbs",
         "study1_phase4_control_sizing.pbs",
         "study1_phase4_recall_run.pbs",
