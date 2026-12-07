@@ -13,7 +13,7 @@ from dataclasses import asdict as dataclasses_asdict
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
@@ -30,6 +30,9 @@ from gcpsig.supervised.phase3 import reports as rp_strata
 from gcpsig.supervised.phase3.driver import NOT_RUN_ERROR_LIST, prepare_phase3, run_phase3
 from gcpsig.supervised.phase3.features import ArmLeftNoSubpathError
 from gcpsig.supervised.phase3.run import Phase3Config, headline_test_c, phase3_verdict
+
+if TYPE_CHECKING:
+    from gcpsig.supervised.main_set_outcome import Phase3RecordReading as MainSetPhase3Reading
 
 #: About 17 minutes before the second window rule: Test C's nested CV and Test D's twelve
 #: contrasts on a synthetic archive. The rule adds its tiles' features, 2 hours of tiles for each of
@@ -620,22 +623,27 @@ def test_the_record_names_its_span_and_the_period_rules_events(ran: dict[str, An
     assert len(body["period_rule"]["event_ids"]) == body["period_rule"]["events"]
 
 
-def test_the_outcome_composers_reader_reads_the_drivers_record(
-    ran: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The composer's Phase-3 reader on the record this driver wrote. The fields a real run writes
-    otherwise are set as it writes them: its kind, the Phase-1 verdict it was released on, the
-    registry it read, K's configuration, the main set's span, the era decision its era hold
-    released it on (``admit_era_verdict``'s own record) and a clean manifest. Every other field is
-    the driver's, so the reader reads the driver's own shape (testing_instructions §2.8)."""
+#: K's configuration, as a real run's record states it: the unit test's at §6.1's B and with no
+#: exploratory reason.
+REAL_CONFIG = replace(CONFIG, B=10_000, exploratory_reason=None)
+
+
+def _composer_reading(
+    body: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> MainSetPhase3Reading:
+    """The composer's Phase-3 reader on ``body``, a record this driver wrote. The fields a real run
+    writes otherwise are set as it writes them: its kind, the Phase-1 verdict it was released on,
+    the registry it read, K's configuration (:data:`REAL_CONFIG`), the main set's span, the era
+    decision its era hold released it on (``admit_era_verdict``'s own record) and a clean manifest.
+    Every other field is the driver's, so the reader reads the driver's own shape
+    (testing_instructions §2.8)."""
     import gcpsig.controls.runners._verdict as verdict_module
     from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
     from gcpsig.config import MAIN_SET
     from gcpsig.supervised.main_set_outcome import read_phase3_record
     from tests.supervised.main_set_records import era_decision
 
-    body = ran["body"]
-    config = replace(CONFIG, B=10_000, exploratory_reason=None)
+    config = REAL_CONFIG
     real = {
         **body,
         "config": dataclasses_asdict(config),
@@ -654,7 +662,15 @@ def test_the_outcome_composers_reader_reads_the_drivers_record(
     monkeypatch.setattr(verdict_module, "import_manifest", lambda: manifest)
     path = tmp_path / "phase3_record.json"
     rec.write_phase3_record(real, path, config=config)
-    reading = read_phase3_record(json.loads(path.read_text()), config=config)
+    return read_phase3_record(json.loads(path.read_text()), config=config)
+
+
+def test_the_outcome_composers_reader_reads_the_drivers_record(
+    ran: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The composer's Phase-3 reader on the record this driver wrote (:func:`_composer_reading`)."""
+    body = ran["body"]
+    reading = _composer_reading(body, tmp_path, monkeypatch)
     assert reading.verdict.value == body["verdict"]
     assert [z.value for z in (reading.test_a_zone, reading.test_b_zone, reading.test_c_zone)] == [
         body["zones"][k] for k in "ABC"
@@ -895,3 +911,32 @@ class TestTheSignedShiftThroughTheDriver:
 
         assert Zone(ran["body"]["zones"]["A"]) not in TEST_A_REJECTING_ZONES
         assert ran["body"]["signed_shift"] is None
+
+    def test_the_outcome_composers_reader_reads_the_drivers_s(
+        self, ran_marginal: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The composer's Phase-3 reader (:func:`_composer_reading`) on the record the driver wrote
+        with Test A rejecting: it is read with no failure, so S's block is the shape the reader
+        reads and its direction the one §7.4's rule gives on its own numbers, and S is the
+        driver's. The run's B is the unit test's 20 and the record states K's 10,000, as
+        :data:`REAL_CONFIG` does, so S's B is stated with it; every other field of S is the
+        driver's."""
+        shift = {**ran_marginal["signed_shift"], "B": REAL_CONFIG.B}
+        reading = _composer_reading({**ran_marginal, "signed_shift": shift}, tmp_path, monkeypatch)
+        assert reading.test_a_zone is Zone.MARGINAL
+        assert reading.signed_shift is not None
+        assert dataclasses_asdict(reading.signed_shift) == shift
+
+    def test_the_composer_fixtures_s_has_the_drivers_fields(
+        self, ran_marginal: dict[str, Any]
+    ) -> None:
+        """``tests/supervised/main_set_records.signed_shift_block`` types S's block by hand; this
+        holds it to the driver's, read back from JSON: the same fields, each of the same type."""
+        from tests.supervised.main_set_records import signed_shift_block
+
+        real = json.loads(json.dumps(ran_marginal["signed_shift"]))
+        for direction in ("excess", "deficit", "indeterminate"):
+            fake = signed_shift_block(direction, B=CONFIG.B)
+            assert {k: type(v) for k, v in fake.items()} == {k: type(v) for k, v in real.items()}, (
+                direction
+            )

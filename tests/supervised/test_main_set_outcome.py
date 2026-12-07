@@ -1210,6 +1210,224 @@ class TestOutcome8sEffectSize:
         assert report["outcome_8_reading"]["reported"] is False
 
 
+def _outcome_1(world: World, monkeypatch: pytest.MonkeyPatch, **body: Any) -> None:
+    """§7.4 Outcome 1's pattern: a robust strong rejection with the correlation locus and the
+    gate survived (:func:`_rejecting`), Phase 4 enriched and Phase 5 relational."""
+    _rejecting(world, monkeypatch, **body)
+    _enriched(world)
+    _phase5_relational(world)
+
+
+def _beside_s(report: Mapping[str, Any]) -> dict[str, Any]:
+    """The report less S's reading and the inputs' hashes, which name the Phase-3 file's bytes."""
+    return {k: v for k, v in report.items() if k not in ("signed_shift_reading", "inputs")}
+
+
+#: One change each to the signed shift of a record whose Test A rejects (:func:`_rejecting`), each
+#: seen by one audit alone: :func:`mso.signed_shift_failures`, or the parse. The record's block is
+#: :func:`recs.signed_shift_block`'s excess. A text, a bool or a float where the driver writes a
+#: number or a count reads back, through ``float()`` or ``int()``, as the record's own value, so
+#: only the parse can see it.
+_SIGNED_SHIFT_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
+    "no_s_beside_a_rejection": lambda d: d.update(signed_shift=None),
+    "no_s_field": lambda d: d.pop("signed_shift"),
+    "s_from_another_b": lambda d: d["signed_shift"].update(B=_REGISTERED_B - 1),
+    "an_excess_recorded_as_a_deficit": lambda d: d["signed_shift"].update(direction="deficit"),
+    "an_excess_recorded_as_indeterminate": lambda d: d["signed_shift"].update(
+        direction="indeterminate"
+    ),
+    # Not finite, beside the direction §7.4's rule reads it as (a NaN S is neither sign; an
+    # infinite p is the deficit's, which the excess does not read), so only the finiteness sees it.
+    "a_statistic_not_finite": lambda d: d["signed_shift"].update(
+        statistic=float("nan"), direction="indeterminate"
+    ),
+    "a_p_not_finite": lambda d: d["signed_shift"].update(p_deficit=float("inf")),
+    "the_statistic_as_text": lambda d: _as_text(d["signed_shift"], "statistic"),
+    "a_p_as_text": lambda d: _as_text(d["signed_shift"], "p_excess"),
+    # True reads as 1.0, the deficit's p the excess cannot use, so only the parse sees it.
+    "a_p_as_a_bool": lambda d: d["signed_shift"].update(p_deficit=True),
+    "a_count_as_a_bool": lambda d: d["signed_shift"].update(n_events=True),
+    "a_count_as_a_float": lambda d: d["signed_shift"].update(n_baselines=21.0),
+    "b_as_a_float": lambda d: d["signed_shift"].update(B=float(_REGISTERED_B)),
+    "a_direction_off_the_three": lambda d: d["signed_shift"].update(direction="up"),
+    "an_extra_field": lambda d: d["signed_shift"].update(alpha=0.05),
+    "a_field_missing": lambda d: d["signed_shift"].pop("n_baselines"),
+    "not_a_block": lambda d: d.update(signed_shift=[d["signed_shift"]["statistic"]]),
+}
+
+
+class TestTheSignedShift:
+    """§7.4 Outcome 8, binding consequence (iii): "whenever the set-level Test A rejects, the
+    signed aggregate-shift statistic is reported alongside the verdict", with its two one-sided
+    permutation p-values; Outcome 1's direction disclosure: "an Outcome-1 call additionally reports"
+    it; and "the outcome stamp remains as the sign-blind rules produce it"
+    (``s1-direction-of-shift-disclosure``; the owner's decision of 2026-12-07). The oracle is the
+    record's own block (:func:`recs.signed_shift_block`, each direction typed from §7.4's rule),
+    §7.4's sentences, and, for the stamp, the report composed with S taken away."""
+
+    @staticmethod
+    def _stated(block: Mapping[str, Any], zone: str, *, outcome_1: bool) -> dict[str, Any]:
+        """S's reading as §7.4 states it: the record's block whole, beside the zone, the α its
+        direction is read at (0.05, §6.4's arms' α the driver reads it at), §7.4's sentence for
+        the direction, whether Outcome 1 is called, and the stamp."""
+        return {
+            "reported": True,
+            "test_a_zone": zone,
+            **block,
+            "alpha": 0.05,
+            "reading": mso.SIGNED_SHIFT_READINGS[block["direction"]],
+            "outcome_1": outcome_1,
+            "stamp": mso.SIGNED_SHIFT_STAMP,
+        }
+
+    def test_an_outcome_1_call_states_s_and_a_deficit_leaves_it_outcome_1(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Through ``scripts/study1_outcome.py``: a deficit beside Outcome 1, the case Outcome 1's
+        disclosure names, is stated with §7.4's sentence for a deficit, and Outcome 1 stands."""
+        block = recs.signed_shift_block("deficit", B=_REGISTERED_B)
+        _outcome_1(world, monkeypatch, signed_shift=block)
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["outcome"]["outcome"] == BaseOutcome.STRONG_CONFIRMATION.value
+        assert written["signed_shift_reading"] == self._stated(
+            block, "clean_rejection", outcome_1=True
+        )
+
+    def test_a_marginal_test_a_states_it_without_outcome_1(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Test A's marginal zone is a rejection (§7.4 Outcome 8 (iii), "whenever the set-level
+        Test A rejects"): S is stated there too, with no Outcome 1 called or satisfied."""
+        block = recs.signed_shift_block("indeterminate", B=_REGISTERED_B)
+        world.rewrite_phase3(
+            monkeypatch,
+            zones=("marginal", "clean_rejection", "clean_null"),
+            verdict="suggestive_confirmation",
+            window_robust=True,
+            locus="correlation",
+            gate="survived",
+            signed_shift=block,
+        )
+        report = mso.compose_outcome_report(world.inputs())
+        outcome = report["outcome"]
+        assert BaseOutcome.STRONG_CONFIRMATION.value not in [
+            outcome["outcome"],
+            *outcome["satisfied_outcomes"],
+        ]
+        assert report["signed_shift_reading"] == self._stated(block, "marginal", outcome_1=False)
+
+    @pytest.mark.parametrize(
+        ("zones", "verdict"),
+        [
+            (("clean_null", "clean_null", "clean_null"), "suggestive_null"),
+            (("indeterminate", "clean_null", "marginal"), "inconclusive"),
+        ],
+    )
+    def test_without_a_rejection_it_is_not_stated_and_says_why(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        zones: tuple[str, str, str],
+        verdict: str,
+    ) -> None:
+        """The run computes no S where Test A does not reject, and the report says so, naming the
+        zone, rather than stating nothing."""
+        world.rewrite_phase3(monkeypatch, zones=zones, verdict=verdict, gate="survived")
+        assert _phase3_doc(world)["signed_shift"] is None
+        reading = mso.compose_outcome_report(world.inputs())["signed_shift_reading"]
+        assert reading == {
+            "reported": False,
+            "test_a_zone": zones[0],
+            "why": mso.SIGNED_SHIFT_NOT_REPORTED,
+        }
+
+    def test_the_outcome_is_the_same_with_s_present_and_absent(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§7.4: "the outcome stamp remains as the sign-blind rules produce it". On Outcome 1's
+        pattern, the report with S in each direction, and with S taken from the composer's reading
+        of the record, is the same report apart from S's own reading: the outcome, its standing,
+        every other reading and the ledger. Absent is the composer's reader returning the record's
+        reading with no S (a record whose Test A rejects and holds no S is refused, so this is the
+        only way the composer meets a rejection without one)."""
+        reports: dict[str, dict[str, Any]] = {}
+        for direction in ("excess", "deficit", "indeterminate"):
+            block = recs.signed_shift_block(direction, B=_REGISTERED_B)
+            if not reports:
+                _outcome_1(world, monkeypatch, signed_shift=block)
+            else:
+                _rejecting(world, monkeypatch, signed_shift=block)
+            reports[direction] = mso.compose_outcome_report(world.inputs())
+            assert reports[direction]["signed_shift_reading"]["direction"] == direction
+        real = mso.read_phase3_record
+
+        def no_s(doc: Mapping[str, Any], *, config: Phase3Config) -> mso.Phase3RecordReading:
+            return dataclasses.replace(real(doc, config=config), signed_shift=None)
+
+        monkeypatch.setattr(mso, "read_phase3_record", no_s)
+        absent = mso.compose_outcome_report(world.inputs())
+        assert absent["signed_shift_reading"]["reported"] is False
+        assert absent["outcome"]["outcome"] == BaseOutcome.STRONG_CONFIRMATION.value
+        for direction, report in reports.items():
+            assert report["outcome"] == absent["outcome"], direction
+            assert _beside_s(report) == _beside_s(absent), direction
+
+    @pytest.mark.parametrize("name", sorted(_SIGNED_SHIFT_ONE_CHANGE))
+    def test_one_change_to_s_is_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        """Each change is one failure, and the reader refuses the record; the unchanged record
+        reads (the mirror)."""
+        _rejecting(world, monkeypatch)
+        config = Phase3Config.from_registered(world.registered)
+        doc = copy.deepcopy(_phase3_doc(world))
+        assert doc["signed_shift"] == recs.signed_shift_block("excess", B=_REGISTERED_B)
+        assert mso.phase3_record_failures(doc, config=config) == []
+        _SIGNED_SHIFT_ONE_CHANGE[name](doc)
+        failures = mso.phase3_record_failures(doc, config=config)
+        assert len(failures) == 1, failures
+        with pytest.raises(mso.OutcomeInputError):
+            mso.read_phase3_record(doc, config=config)
+
+    @pytest.mark.parametrize(
+        ("name", "status"),
+        [
+            ("no_s_beside_a_rejection", 1),
+            ("s_from_another_b", 1),
+            ("an_excess_recorded_as_a_deficit", 1),
+            ("a_statistic_not_finite", 1),
+            ("a_p_as_text", 1),
+            ("unchanged", 0),
+        ],
+    )
+    def test_the_guards_refuse_through_the_driver(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, name: str, status: int
+    ) -> None:
+        """Through ``scripts/study1_outcome.py``: a refusal exits 1 and writes nothing; the
+        unchanged record whose Test A rejects exits 0."""
+        _rejecting(world, monkeypatch)
+        if name != "unchanged":
+            world.edit("phase3", _SIGNED_SHIFT_ONE_CHANGE[name])
+        assert script.main(world.argv()) == status
+        assert (world.out / mso.OUTCOME_REPORT_FILE).exists() is (status == 0)
+
+    def test_its_readings_are_section_7_4_s_words(self) -> None:
+        """Oracle: the pre-registration's §7.4, emphasis removed; each direction's sentence is the
+        one naming that direction."""
+        section = _prereg_section("### 7.4", "### 7.5")
+        named = {
+            "deficit": "A deficit-direction rejection",
+            "excess": "an excess direction",
+            "indeterminate": "direction indeterminate",
+        }
+        assert set(mso.SIGNED_SHIFT_READINGS) == set(named)
+        for direction, words in named.items():
+            assert mso.SIGNED_SHIFT_READINGS[direction] in section, direction
+            assert words in mso.SIGNED_SHIFT_READINGS[direction], direction
+        assert mso.SIGNED_SHIFT_STAMP in section
+
+
 class TestOutcome11sRate:
     """Amendment 2026-11-06: Outcome 11's sentence is stated on many true nulls, "and the report
     reads it with this rate beside it" (``s1-outcome-report-obligations``)."""
@@ -2178,6 +2396,11 @@ _PHASE3_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     # "neither" is the default profile's own reading (its total is negative), so the one thing
     # wrong is the rejection the locus needs (locus_profile_failures would see any other locus).
     "a_locus_without_a_rejection": lambda d: d.update(locus="neither"),
+    # §7.4's S, which the driver computes only on Test A's rejection: this record's Test A is a
+    # clean null (TestTheSignedShift has the changes to a rejection's S).
+    "a_signed_shift_without_a_rejection": lambda d: d.update(
+        signed_shift=recs.signed_shift_block("excess", B=_REGISTERED_B)
+    ),
     "the_gate_on_another_rule": lambda d: d["gate"].update(rule="period"),
     "no_axes_parse": lambda d: d.update(zones={"A": "clean_null", "B": "clean_null"}),
     # §7.6's quantities: read at c = 0.5 and tau_s = 3, five levels.
@@ -3821,7 +4044,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["arms_nonlinear_reading"] == before
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 15
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 16
         assert written["phase5"]["nonlinear_reading"] == _nonlinear_stated(ps, text, halves)
 
     def test_an_arm_reads_its_own_p_s_not_the_primary_s(self, world: World) -> None:
@@ -3914,7 +4137,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["zone"] == before["phase5"]["zone"]
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 15
+        assert written["schema_version"] == 16
         assert written["phase5"]["nonlinear_reading"] == phase5["nonlinear_reading"]
         assert written["phase5"]["arms_nonlinear_reading"] == phase5["arms_nonlinear_reading"]
 
@@ -4138,7 +4361,7 @@ class TestSection67sPerSummaryTests:
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
         assert written["phase5"]["summary_tests"] == stated
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 15
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 16
 
     def test_they_decide_nothing(self, world: World) -> None:
         """Every per-summary p of every arm moved to an end of its range: the stated p's move (the
@@ -5001,7 +5224,7 @@ class TestThePhase4Arms:
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 15
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 16
         assert written["day_of_year"]["status"] == "not_run"
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
@@ -6725,7 +6948,7 @@ class TestTheResidualAndTheFraction:
         _with_residual(world, monkeypatch, _BLOCKS["substantial_negative"]())
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 15
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 16
         battery = written["battery_attribution"]
         assert battery["attribution"]["outcome"] is None
         assert battery["attribution"]["section_7_5"] == SECTION_7_5_RESIDUAL

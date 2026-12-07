@@ -198,7 +198,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import date
 from enum import Enum
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, get_args
 
 import numpy as np
 import numpy.typing as npt
@@ -319,12 +319,16 @@ from gcpsig.supervised.period_rule import N_SHADOWS
 from gcpsig.supervised.phase3.driver import ARMS as RECORD_ARMS
 from gcpsig.supervised.phase3.reports import (
     ACTIVE_EGG_STRATA,
+    ARMS_ALPHA,
     STRATA_RULE,
     STRATUM_EMPTY,
     STRATUM_TOO_FEW,
     ArmRow,
+    Direction,
+    SignedShift,
     arms_reading,
     arms_reading_of,
+    shift_direction,
     stratum_label,
 )
 from gcpsig.supervised.phase3.run import (
@@ -402,9 +406,14 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: §6.7's sentence or that its condition does not hold, with the new keys ``halves``, ``p_values``
 #: and ``level``; not stated only where D² is not run or the per-summary tests are absent. Its old
 #: reasons, the absent level and the absent p, are retired.
+#: 16 since the same day (the owner's decision of 2026-12-07 on round 0's finding 1): §7.4's
+#: signed aggregate shift S is stated beside the verdict whenever Test A rejects
+#: (``signed_shift_reading``: S, its two one-sided p-values, the direction, §7.4's reading of it
+#: and whether Outcome 1 is called), and where it does not, not stated and saying why. It decides
+#: nothing: the outcome is the sign-blind rules'.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 15
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 16
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -864,6 +873,10 @@ class Phase3RecordReading:
     #: §6.4's twelve perturbations under each window rule, by rule then label; the period rule's
     #: are empty for an event set with no period reading.
     test_d: dict[str, dict[str, PerturbationReading]]
+    #: §7.4's signed aggregate shift S, its two one-sided p-values and the direction read, as the
+    #: driver computed it on Test A's rejection; ``None`` where Test A did not reject and the run
+    #: computed none (:func:`signed_shift_failures`). Read only by :func:`signed_shift_reading`.
+    signed_shift: SignedShift | None
 
 
 #: §6.1's 24 combinations: every locked window, depth and kernel, each once.
@@ -1274,7 +1287,94 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
         tau_rung=_tau_rung(doc["tau_rung"]),
         strata=_strata(doc["active_egg_strata"]),
         test_d={"central": _test_d_central(doc["test_d"]), "period": _test_d_period(rule)},
+        signed_shift=_signed_shift(doc["signed_shift"]),
     )
+
+
+#: The fields of §7.4's signed shift as the Phase-3 driver records it, ``asdict`` of
+#: :class:`~gcpsig.supervised.phase3.reports.SignedShift`.
+SIGNED_SHIFT_FIELDS: Final[frozenset[str]] = frozenset(f.name for f in fields(SignedShift))
+#: The three directions §7.4 reads S as.
+SIGNED_SHIFT_DIRECTIONS: Final[dict[str, Direction]] = {d: d for d in get_args(Direction)}
+
+
+def _signed_shift(value: object) -> SignedShift | None:
+    """Parse the record's ``signed_shift``: ``None`` where the run computed none, else its block.
+
+    Its numbers by :func:`_recorded_number`, its counts by :func:`_count`, its direction one of
+    §7.4's three; the block holds exactly :data:`SIGNED_SHIFT_FIELDS`. Whether S belongs beside the
+    record's Test A, and whether its direction is the rule's on its numbers, is
+    :func:`signed_shift_failures`' to say.
+
+    Raises
+    ------
+    ValueError
+        If ``value`` is neither ``None`` nor the driver's block.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) != SIGNED_SHIFT_FIELDS:
+        raise ValueError(f"the signed shift {value!r} is not the driver's block")
+    direction = value["direction"]
+    if not isinstance(direction, str) or direction not in SIGNED_SHIFT_DIRECTIONS:
+        raise ValueError(f"the signed shift's direction {direction!r} is not one of §7.4's three")
+    return SignedShift(
+        statistic=_recorded_number(value["statistic"], "the signed shift's statistic"),
+        p_excess=_recorded_number(value["p_excess"], "the signed shift's p_excess"),
+        p_deficit=_recorded_number(value["p_deficit"], "the signed shift's p_deficit"),
+        direction=SIGNED_SHIFT_DIRECTIONS[direction],
+        n_events=_count(value["n_events"]),
+        n_baselines=_count(value["n_baselines"]),
+        B=_count(value["B"]),
+    )
+
+
+def signed_shift_failures(reading: Phase3RecordReading, *, config: Phase3Config) -> list[str]:
+    """Return why the record's §7.4 signed shift is not one the driver writes; empty when it is.
+
+    The driver computes S exactly when Test A rejects (``phase3.driver.run_phase3``, on
+    :data:`~gcpsig.supervised.phase3.run.TEST_A_REJECTING_ZONES`), from ``config.B`` label
+    permutations, and reads its direction by
+    :func:`~gcpsig.supervised.phase3.reports.shift_direction`. The report states S's numbers and
+    its direction side by side (:func:`signed_shift_reading`), so it re-applies the rule through
+    its one copy and refuses a record whose direction its own numbers do not give; a statistic or
+    p that is not finite gives one failure in place of that comparison.
+    """
+    shift, zone = reading.signed_shift, reading.test_a_zone
+    rejects = zone in TEST_A_REJECTING_ZONES
+    if shift is None:
+        if rejects:
+            return [
+                f"Test A rejects in {zone.value} and the record carries no signed shift: §7.4 "
+                "reports S whenever the set-level Test A rejects"
+            ]
+        return []
+    if not rejects:
+        return [
+            f"the record carries a signed shift beside Test A in {zone.value}: the driver computes "
+            "S only on Test A's rejection"
+        ]
+    failures = []
+    if shift.B != config.B:
+        failures.append(
+            f"the signed shift is read from {shift.B} permutations, not the registered B = "
+            f"{config.B}"
+        )
+    numbers = {
+        "statistic": shift.statistic,
+        "p_excess": shift.p_excess,
+        "p_deficit": shift.p_deficit,
+    }
+    unreadable = [name for name, value in numbers.items() if not math.isfinite(value)]
+    if unreadable:
+        return [*failures, f"the signed shift's {', '.join(unreadable)} not finite"]
+    read = shift_direction(shift.statistic, shift.p_excess, shift.p_deficit)
+    if read != shift.direction:
+        failures.append(
+            f"the record's signed shift reads {shift.direction}, where §7.4's rule on its own "
+            f"numbers gives {read}"
+        )
+    return failures
 
 
 def _span_failures(record: Mapping[str, Any], what: str) -> list[str]:
@@ -1549,6 +1649,9 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
     - where it holds a **locus**, §7.6's rule on those quantities gives it
       (:func:`locus_profile_failures`): a locus its own numbers do not give, or numbers the rule
       cannot read, would be reported beside each other unchallenged;
+    - it holds §7.4's **signed shift** exactly when Test A rejects, read from K's B, with the
+      direction §7.4's rule gives on its own numbers (:func:`signed_shift_failures`), for the same
+      reason;
     - §8's **active-egg strata** are cut as §8 cuts them, on the events' own counts, and agree
       with §8's table (:func:`strata_failures`);
     - what §8's table reads from it is the record's once: its own rows, §6.1's headline cell and
@@ -1614,6 +1717,7 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
         )
     if reading.locus is not None:
         failures.extend(locus_profile_failures(reading.locus, profile))
+    failures.extend(signed_shift_failures(reading, config=config))
     failures.extend(strata_failures(reading))
     failures.extend(arms_record_failures(reading))
     return failures
@@ -4987,6 +5091,64 @@ def outcome_8_reading(
     }
 
 
+#: §7.4's reading of each direction S takes, quoted from Outcome 8's binding consequence (iii),
+#: emphasis removed.
+SIGNED_SHIFT_READINGS: Final[dict[str, str]] = {
+    "deficit": (
+        "A deficit-direction rejection (S < 0, one-sided p < α) is not claimed as confirmation of "  # noqa: RUF001 (§7.4's alpha, verbatim)
+        "the (ii)-shaped effect and is discussed under the Outcome-8 family (cancellation-"
+        "structured correlation)"
+    ),
+    "excess": "an excess direction is consistent with Outcomes 1/6/7 as routed",
+    "indeterminate": "neither one-sided test small → direction indeterminate, reported as such",
+}
+#: §7.4's statement that S moves no outcome, quoted from the same consequence.
+SIGNED_SHIFT_STAMP: Final[str] = (
+    "A reporting-and-interpretation obligation only — the outcome stamp remains as the sign-blind "
+    "rules produce it"
+)
+#: Why S is not stated where Test A did not reject.
+SIGNED_SHIFT_NOT_REPORTED: Final[str] = (
+    "§7.4 reports S whenever the set-level Test A rejects (Outcome 8, binding consequence (iii)), "
+    "and an Outcome-1 call needs the §7.6 locus, read only on Test A's rejection; Test A did not "
+    "reject, and the run computed no S"
+)
+
+
+def signed_shift_reading(reported: ReportedOutcome, phase3: Phase3RecordReading) -> dict[str, Any]:
+    """Return §7.4's signed aggregate shift S beside the verdict, or that it is not stated and why.
+
+    §7.4 Outcome 8, binding consequence (iii): "whenever the set-level Test A rejects, the signed
+    aggregate-shift statistic is reported alongside the verdict", with its two one-sided
+    permutation p-values; and Outcome 1's direction disclosure: "an Outcome-1 call additionally
+    reports the signed aggregate-shift statistic and its one-sided permutation p-values". An
+    Outcome-1 call needs the §7.6 correlation locus, which the record holds only on Test A's
+    rejection, so the first case holds the second; ``outcome_1`` says whether Outcome 1 is called,
+    or satisfied with another outcome under §7.5. Every number is the record's, which holds S
+    exactly where Test A rejects (:func:`signed_shift_failures`), and the direction's reading is
+    §7.4's sentence for it (:data:`SIGNED_SHIFT_READINGS`).
+
+    It decides nothing: "the outcome stamp remains as the sign-blind rules produce it"
+    (:data:`SIGNED_SHIFT_STAMP`). The assembly reads no field of S.
+    """
+    shift = phase3.signed_shift
+    if shift is None:
+        return {
+            "reported": False,
+            "test_a_zone": phase3.test_a_zone.value,
+            "why": SIGNED_SHIFT_NOT_REPORTED,
+        }
+    return {
+        "reported": True,
+        "test_a_zone": phase3.test_a_zone.value,
+        **asdict(shift),
+        "alpha": ARMS_ALPHA,
+        "reading": SIGNED_SHIFT_READINGS[shift.direction],
+        "outcome_1": _satisfies(reported, BaseOutcome.STRONG_CONFIRMATION),
+        "stamp": SIGNED_SHIFT_STAMP,
+    }
+
+
 #: The rate at which a true null reads Outcome 11, as §7.4 Outcome 11's note states it: "about 36%
 #: since amendment 2026-11-19 left it empty" (amendment 2026-11-06: "the report reads it with this
 #: rate beside it").
@@ -6292,6 +6454,8 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
             },
         },
         "outcome_8_reading": outcome_8_reading(reported, phase3, inputs.registered),
+        # §7.4: S beside the verdict whenever Test A rejects, deciding nothing.
+        "signed_shift_reading": signed_shift_reading(reported, phase3),
         "outcome_11_reading": outcome_11_reading(reported),
         "locus_reading": locus_reading(phase3),
         "test_a_grid": grid_reading(phase3, inputs.registered),

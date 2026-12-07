@@ -61,7 +61,7 @@ from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -372,6 +372,37 @@ def gate_report(verdict: str = "not_applicable") -> GenuinenessReport:
     return _gate(_roster(), es_full=1e-9)
 
 
+#: The zones in which Test A rejects, typed from §7.1's zoning as the driver reads it for §7.4's
+#: signed shift: a clean rejection or the marginal zone.
+TEST_A_REJECTS: tuple[str, ...] = ("clean_rejection", "marginal")
+
+
+def signed_shift_block(direction: str, *, B: int) -> dict[str, Any]:
+    """§7.4's signed shift S in ``direction``, as the driver records it (``asdict`` of
+    ``SignedShift``) from ``B`` permutations.
+
+    Each direction is §7.4's rule on its own numbers, typed here: deficit, S < 0 with its p under
+    0.05; excess, S > 0 with its p under 0.05; indeterminate, neither p small. Each p is a count of
+    one stream over B + 1, the two counts summing past B + 1 as one stream's do. The counts of
+    windows are distinct, so a reader that swapped them is seen.
+    """
+    third = (B + 1) // 3
+    statistic, excess, deficit = {
+        "excess": (0.04, 3, B),
+        "deficit": (-0.04, B, 3),
+        "indeterminate": (0.01, third, B + 2 - third),
+    }[direction]
+    return {
+        "statistic": statistic,
+        "p_excess": excess / (B + 1),
+        "p_deficit": deficit / (B + 1),
+        "direction": direction,
+        "n_events": 7,
+        "n_baselines": 21,
+        "B": B,
+    }
+
+
 def phase3_body(
     *,
     config: Phase3Config,
@@ -395,6 +426,9 @@ def phase3_body(
     test_d_p: Mapping[tuple[str, str], float] | None = None,
     not_run_arms: Mapping[str, str] | None = None,
     refused_arms: Mapping[str, Mapping[str, Any]] | None = None,
+    signed_shift: Mapping[str, Any] | None | Literal["as the driver writes it"] = (
+        "as the driver writes it"
+    ),
 ) -> dict[str, Any]:
     """The body ``run_phase3`` returns, with the script's additions, for a run at ``config``.
 
@@ -413,7 +447,15 @@ def phase3_body(
     is :func:`locus_block`'s, whose own numbers §7.6 reads as that locus, as the driver's are;
     without one, a Test B on noise whose total is negative (§7.6 would read it neither).
     Under the central rule ``test_b_locus_c`` is the same block, as the driver writes it.
+
+    §7.4's ``signed_shift`` is, by default, as the driver writes it: an excess-direction block
+    (:func:`signed_shift_block`) where Test A rejects (:data:`TEST_A_REJECTS`) and ``None`` where it
+    does not; given, it is that block or ``None`` whatever the zones.
     """
+    if signed_shift == "as the driver writes it":
+        signed_shift = (
+            signed_shift_block("excess", B=config.B) if zones[0] in TEST_A_REJECTS else None
+        )
     test_b = _test_b_block(1)
     base = _test_b_block(2) if locus is None else locus_block(locus)
     carrying = {"rule": carrier, **base, **(carrying_locus or {})}
@@ -524,7 +566,7 @@ def phase3_body(
         "test_d": test_d,
         "test_b_locus_rule": carrier,
         "gate": driver._gate_block(report, carrier),
-        "signed_shift": None,
+        "signed_shift": None if signed_shift is None else dict(signed_shift),
         "echo": {},
         "null_stratum": None,
         "exclusions": {},
