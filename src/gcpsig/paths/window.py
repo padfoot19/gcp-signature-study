@@ -289,9 +289,11 @@ class Window:
         A second no egg reports has no network value: :meth:`network_z_series` carries ``0.0``
         there, which is a placeholder and not a measurement. The §5.1 feature leaves out every
         sub-path holding one (:func:`gcpsig.paths.features.window_feature`; amendment
-        2026-11-11, fourth entry). One egg reporting is enough: the network average divides by
-        the count of eggs that reported, so a second with few of them keeps its scale. All
-        ``False`` for a window with no active egg.
+        2026-11-11, fourth entry). One egg reporting is enough: the network average divides the
+        sum of the reporting eggs' z by √N(t), the square root of their count
+        (:func:`gcpsig.paths.transforms.network_average`), so a second with few of them keeps
+        its unit variance. (Until round 1 this said it divides by the count, which would not.)
+        All ``False`` for a window with no active egg.
         """
         return np.asarray(self.valid_mask.any(axis=1), dtype=np.bool_)
 
