@@ -154,7 +154,10 @@ class TestArchive:
         grid = ControlGrid(_ORIGIN, self.DAYS)
         span = feature_span()
         null = probe.null_block_z(5, grid)
-        assert np.array_equal(null, monomial_block_sums(self._whole(5)) @ span.projection)
+        # To the last bits, not exactly: a projection of the chunks and one of the whole can take
+        # different BLAS kernels. Equal on this workstation, they differed on Vanda (2026-12-07).
+        whole = monomial_block_sums(self._whole(5)) @ span.projection
+        np.testing.assert_allclose(null, whole, rtol=1e-12, atol=1e-10)
 
     def test_a_plant_straddling_two_chunks_scales_exactly_its_seconds(self) -> None:
         grid = ControlGrid(_ORIGIN, self.DAYS)
