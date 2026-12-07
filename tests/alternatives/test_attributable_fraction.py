@@ -287,7 +287,7 @@ def _windows(gap: bool) -> be.BatteryData:
         t = T0 + timedelta(days=k)
         event = _window(rng, t, gap=gap and k == 0)
         baselines = [_window(rng, t + timedelta(hours=h), gap=False) for h in (1, 2)]
-        be.add_event(data, k, t, event, baselines, lambda e, w: FAMILY[e], tau=3, depth=5)
+        be.add_event(data, k, event, baselines, lambda e, w: FAMILY[e], tau=3, depth=5)
     return data
 
 
@@ -324,7 +324,11 @@ def _evaluate(
 
     def stratified(strata: Any, event_ids: Any, *, control_id: str, **kw: Any) -> Any:
         return SimpleNamespace(
-            verdict=verdict[control_id], mmd2={}, contributing_events={}, pairs=()
+            verdict=verdict[control_id],
+            mmd2={},
+            mmd2_interval={},
+            contributing_events={},
+            pairs=(),
         )
 
     monkeypatch.setattr(be, "run_stratified_test", stratified)

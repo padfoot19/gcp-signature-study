@@ -177,18 +177,53 @@ def window_mean_squares(window: Window) -> dict[int, float]:
     }
 
 
+def window_squares(window: Window) -> tuple[datetime, dict[int, float]]:
+    """Return a window's own start and its ⟨z²⟩ by egg: what §6.9.2 sites a window's eggs by.
+
+    The one builder of what :func:`site_effects_from_squares` and the period route
+    (:class:`gcpsig.alternatives.period_battery.PeriodAccumulator`) read, so every window, event or
+    baseline, is sited at its own start: an egg's period in a window is its period's at the
+    window's start (§6.9.1's rule, whose file §6.9.2 reads), and an egg that moved is one unit at
+    each site (amendment 2026-11-20, third entry). Until 2026-12-08 the central route tagged each
+    baseline with its event's start (round 8, K7). §9.4's geometry could not see it, since there
+    every baseline shares its event's start and roster; on the archive §4.5's baselines lie in any
+    year of the set, so a moved egg's baselines joined its site at the event, and an egg installed
+    after the event lost its baselines as unsited.
+    """
+    return window.t_start, window_mean_squares(window)
+
+
+def sited(
+    start: datetime, by_egg: Mapping[int, float], site_of: SiteOf
+) -> tuple[list[tuple[EggSite, float]], list[int]]:
+    """Return a window's ⟨z²⟩ by unit, each egg sited at ``start``, and the eggs left unsited.
+
+    ``start`` is the window's own (:func:`window_squares`). An egg ``site_of`` gives no site there
+    is left out and listed, once a window.
+    """
+    units: list[tuple[EggSite, float]] = []
+    unsited: list[int] = []
+    for egg, value in by_egg.items():
+        unit = site_of(egg, start)
+        if unit is None:
+            unsited.append(egg)
+        else:
+            units.append((unit, value))
+    return units, unsited
+
+
 def egg_site_effects(
     events: Iterable[Window], baselines: Iterable[Window], site_of: SiteOf
 ) -> tuple[dict[EggSite, EggEffect], dict[int, int]]:
     """Return each egg-at-a-site's Δ, and per egg the windows left out for an uncertain site.
 
-    A window's egg is at the site ``site_of`` gives at the window's start. A unit's event mean
-    is over the event windows it was active in and its baseline mean over the baseline windows
-    it was active in, each window counted once; a unit active in no baseline window, or in no
-    event window, has no Δ and is not returned.
+    A window's egg is at the site ``site_of`` gives at the window's start (:func:`window_squares`).
+    A unit's event mean is over the event windows it was active in and its baseline mean over the
+    baseline windows it was active in, each window counted once; a unit active in no baseline
+    window, or in no event window, has no Δ and is not returned.
     """
     squares = [
-        (arm, window.t_start, window_mean_squares(window))
+        (arm, *window_squares(window))
         for arm, windows in (("event", events), ("baseline", baselines))
         for window in windows
     ]
@@ -200,8 +235,9 @@ def site_effects_from_squares(
 ) -> tuple[dict[EggSite, EggEffect], dict[int, int]]:
     """Return :func:`egg_site_effects`' result from each window's ⟨z²⟩ by egg, already taken.
 
-    ``squares`` holds, per window, its arm (``"event"`` or ``"baseline"``), its start and
-    :func:`window_mean_squares` of it, so a caller can stream windows and keep only these.
+    ``squares`` holds, per window, its arm (``"event"`` or ``"baseline"``) and
+    :func:`window_squares` of it, its own start and its ⟨z²⟩ by egg, so a caller can stream
+    windows and keep only these.
 
     Raises
     ------
@@ -214,11 +250,10 @@ def site_effects_from_squares(
     for arm, start, by_egg in squares:
         if arm not in sums:
             raise ValueError(f"a window's arm is 'event' or 'baseline'; got {arm!r}")
-        for egg, value in by_egg.items():
-            unit = site_of(egg, start)
-            if unit is None:
-                unsited[egg] = unsited.get(egg, 0) + 1
-                continue
+        units, lost = sited(start, by_egg, site_of)
+        for egg in lost:
+            unsited[egg] = unsited.get(egg, 0) + 1
+        for unit, value in units:
             sums[arm][unit] = sums[arm].get(unit, 0.0) + value
             counts[arm][unit] = counts[arm].get(unit, 0) + 1
     effects = {

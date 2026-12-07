@@ -46,7 +46,9 @@ from rasterio.transform import from_origin
 import gcpsig.alternatives.battery_eval as be
 import gcpsig.alternatives.battery_run as br
 import gcpsig.alternatives.day_of_week as dow
+import gcpsig.alternatives.device_family as df
 import gcpsig.alternatives.egghosts as eh
+import gcpsig.alternatives.event_category as ec
 import gcpsig.alternatives.mask_family as mf
 import gcpsig.alternatives.population_density as pd_
 import gcpsig.alternatives.spectral_band as sb
@@ -56,6 +58,7 @@ from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.alternatives import period_battery as pb
+from gcpsig.alternatives import stratified
 from gcpsig.alternatives.attribution import Coordinate
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.alternatives.event_category import CATEGORIES, UNCLASSIFIABLE, cohens_kappa
@@ -65,7 +68,8 @@ from gcpsig.controls.synthetic import PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.network import phase5_run as p5
 from gcpsig.network.inputs import central_windows
-from gcpsig.paths.window import build_window
+from gcpsig.paths.features import stack_window_features
+from gcpsig.paths.window import Window, build_window
 from gcpsig.registered import load_registered
 from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised.phase3 import record as rec
@@ -359,17 +363,38 @@ def e2e(world: dict[str, Any]) -> dict[str, Any]:
         eggs.append(min_family_eggs)
         return period(*a, min_family_eggs=min_family_eggs)
 
+    # Each bootstrap's draw count, by the run that asked for it: a spy on the functions the
+    # evaluation and the exploratory entries call, passing every call through.
+    boots: dict[str, dict[str, list[int]]] = {}
+
+    def spy(name: str, real: Any) -> Any:
+        def counted(*a: Any, n_boot: int, **kw: Any) -> Any:
+            boots[current[0]].setdefault(name, []).append(n_boot)
+            return real(*a, n_boot=n_boot, **kw)
+
+        return counted
+
+    current = [""]
     docs = {}
     with pytest.MonkeyPatch.context() as mp:
         _setup(mp, module, world)
         mp.setattr(module, "prepare_phase3", prepare)
         mp.setattr(br, "central_battery_data", central_seen)
         mp.setattr(br, "period_accumulator", period_seen)
+        mp.setattr(be, "run_stratified_test", spy("stratified", stratified.run_stratified_test))
+        mp.setattr(
+            pb, "run_period_stratified_test", spy("stratified", pb.run_period_stratified_test)
+        )
+        mp.setattr(
+            dow, "run_day_of_week_analysis", spy("day_of_week", dow.run_day_of_week_analysis)
+        )
+        mp.setattr(sb, "run_spectral_band_analysis", spy("spectral", sb.run_spectral_band_analysis))
         for carrier in ("period", "central"):
+            current[0], boots[carrier] = carrier, {}
             out = world["tmp"] / f"e2e-{carrier}"
             assert module.main(_argv(world, out, carrier=carrier)) == 0
             docs[carrier] = json.loads((out / br.RECORD_FILE).read_text(encoding="utf-8"))
-    return {**seen, "docs": docs, "eggs": eggs}
+    return {**seen, "docs": docs, "eggs": eggs, "boots": boots}
 
 
 # ----------------------------------------------------------------------------- what it read
@@ -459,7 +484,8 @@ class TestWhatTheRunRead:
             timing_seed=timing,
             half="flip",
             depth=5,
-            n_boot=10_000,
+            # B_bs = 5,000: §6.9.1, §6.9.3 and Appendix A (round 8, K1; 10,000 until 2026-12-08).
+            n_boot=5_000,
             b_timing=10_000,
             minimums=mins,
         )
@@ -468,50 +494,223 @@ class TestWhatTheRunRead:
         assert doc["evaluation"] == _as_json(_unattributed(want))
 
     def test_the_central_rule_s_battery_is_the_shared_one_on_its_matches(
-        self, e2e: dict[str, Any], world: dict[str, Any]
+        self, e2e: dict[str, Any], central: dict[str, Any]
     ) -> None:
-        k = _k(world)
-        mins = k["battery"]["minimums"]
-        data = be.new_battery_data()
-        for planned, match in e2e["prepared"].headline_matched:
-            be.add_event(
-                data,
-                planned.event_id,
-                planned.t_start,
-                _window(world, planned.t_start, planned.duration_seconds),
-                [_window(world, s, match.duration_seconds) for s in match.baselines],
-                eh.family_of(world["periods"]),
-                tau=3,
-                depth=5,
-                min_family_eggs=mins["eggs_per_family_per_event"],
-            )
-        boot, timing = _seeds()
-        asked: list[int] = []
-
-        def timing_p(d: be.BatteryData) -> float:
-            asked.append(1)
-            result = ta.run_timing_archive_test(
-                d.artefact_events, d.artefact_baselines, B=10_000, seed=timing
-            )
-            return float(result.joint_linear_p)
-
-        want = be.evaluate_central(
-            data,
-            coding=world["coding"],
-            site_of=eh.site_of(world["periods"]),
-            log_population=_log_population(world),
-            c_phi=k["c_phi"],
-            boot_seed=boot,
-            timing_p=timing_p,
-            depth=5,
-            n_boot=10_000,
-            minimums=mins,
-        )
         doc = e2e["docs"]["central"]
         # Some window misses a trial, so §6.9.4's p is computed and the comparison binds on it.
-        assert asked == [1]
+        assert central["asked"] == [1]
         assert doc["reading"]["carrier"] == "central"
-        assert doc["evaluation"] == _as_json(_unattributed(want))
+        # The run's own report of §6.9.4 beside it (round 8, K2), checked on its own below.
+        assert set(doc["evaluation"]) - set(central["want"]) == {"timing_report"}
+        evaluation = {k: v for k, v in doc["evaluation"].items() if k != "timing_report"}
+        assert evaluation == _as_json(_unattributed(central["want"]))
+
+
+@pytest.fixture(scope="module")
+def central(e2e: dict[str, Any], world: dict[str, Any]) -> dict[str, Any]:
+    """The central rule's battery built apart from the run on its matches' windows: the shared
+    evaluation, the data it read and §6.9.4's whole result on that data."""
+    k = _k(world)
+    mins = k["battery"]["minimums"]
+    data = be.new_battery_data()
+    events: list[tuple[int, Window]] = []
+    baselines: list[tuple[int, Window]] = []
+    for planned, match in e2e["prepared"].headline_matched:
+        event = _window(world, planned.t_start, planned.duration_seconds)
+        own = [_window(world, s, match.duration_seconds) for s in match.baselines]
+        events.append((planned.event_id, event))
+        baselines.extend((planned.event_id, b) for b in own)
+        be.add_event(
+            data,
+            planned.event_id,
+            event,
+            own,
+            eh.family_of(world["periods"]),
+            tau=3,
+            depth=5,
+            min_family_eggs=mins["eggs_per_family_per_event"],
+        )
+    boot, timing = _seeds()
+    asked: list[int] = []
+    timed: list[ta.TimingArchiveResult] = []
+
+    def timing_p(d: be.BatteryData) -> float:
+        asked.append(1)
+        timed.append(
+            ta.run_timing_archive_test(
+                d.artefact_events, d.artefact_baselines, B=10_000, seed=timing
+            )
+        )
+        return float(timed[-1].joint_linear_p)
+
+    want = be.evaluate_central(
+        data,
+        coding=world["coding"],
+        site_of=eh.site_of(world["periods"]),
+        log_population=_log_population(world),
+        c_phi=k["c_phi"],
+        boot_seed=boot,
+        timing_p=timing_p,
+        depth=5,
+        n_boot=5_000,
+        minimums=mins,
+    )
+    return {
+        "want": want,
+        "asked": asked,
+        "timed": timed,
+        "events": events,
+        "baselines": baselines,
+        "minimums": mins,
+        "c_phi": k["c_phi"],
+    }
+
+
+def test_section_6_9_4_s_record_keeps_what_its_reporting_names(
+    e2e: dict[str, Any], central: dict[str, Any]
+) -> None:
+    """Round 8, K2: until 2026-12-08 the run kept §6.9.4's deciding p alone. Oracle: §6.9.4's
+    Reporting clause, item by item, read off production's test run apart on the same windows at
+    the run's stream and B = 10,000: the joint MMD's p and effect size under the linear kernel and
+    the RBF, each metric's p and event and baseline means, and the out-of-bound rate ratio with
+    its Poisson and window-bootstrap intervals."""
+    (result,) = central["timed"]
+    report = e2e["docs"]["central"]["evaluation"]["timing_report"]
+    assert (report["run"], report["reason"], report["B"]) == (True, None, 10_000)
+    assert report["joint"] == {
+        "linear_p": result.joint_linear_p,
+        "linear_statistic": result.joint_linear_statistic,
+        "rbf_p": result.joint_rbf_p,
+        "rbf_statistic": result.joint_rbf_statistic,
+    }
+    assert sorted(report["per_metric"]) == sorted(ta.METRIC_NAMES)
+    for i, name in enumerate(ta.METRIC_NAMES):
+        assert report["per_metric"][name] == {
+            "p": result.per_metric_p[i],
+            "statistic": result.per_metric_statistic[i],
+            "event_mean": result.event_metric_means[i],
+            "baseline_mean": result.baseline_metric_means[i],
+        }
+    diagnostic = report["out_of_bound_diagnostic"]
+    assert diagnostic == _as_json(result.out_of_bound_diagnostic)
+    assert None not in (diagnostic["rate_ratio"], *diagnostic["rate_ratio_ci95"])
+    assert None not in diagnostic["rate_ratio_ci95_window_bootstrap"]
+
+
+def test_section_6_9_2_s_record_keeps_its_interval_radii_and_units_left_out(
+    e2e: dict[str, Any], world: dict[str, Any], central: dict[str, Any]
+) -> None:
+    """Round 8, K3. Oracle: §6.9.2's Reporting ("Slope β with 95% CI ... robustness across radii")
+    and its Decision rule's HC3 interval, read off production's test run apart on Δ taken from the
+    windows themselves (:func:`gcpsig.alternatives.population_density.egg_site_effects`, not the
+    run's streamed squares): β's interval at α and at the fallback's α/4, the slope and interval
+    at 50, 100 and 200 km, and the units left out by reason. The world's four eggs are under K's
+    contributing-egg minimum, so the record's slope fields are the absent ones here, its fields
+    present and the units left out stated; their values where a slope is fitted are held through
+    evaluate_central (``test_battery_eval.py``)."""
+    effects, _ = pd_.egg_site_effects(
+        [w for _, w in central["events"]],
+        [w for _, w in central["baselines"]],
+        eh.site_of(world["periods"]),
+    )
+    mins = central["minimums"]
+
+    def run(alpha: float) -> pd_.PopulationDensityResult:
+        return pd_.run_population_density_test(
+            effects,
+            _log_population(world),
+            min_events=mins["events_per_egg"],
+            min_eggs=mins["contributing_eggs"],
+            alpha=alpha,
+        )
+
+    at_alpha, at_fallback = run(0.05), run(0.0125)
+    evaluation = e2e["docs"]["central"]["evaluation"]
+    assert evaluation["population_interval"] == {
+        level: None if fit.slope is None else pytest.approx(list(fit.slope.interval), rel=1e-12)
+        for level, fit in (("0.05", at_alpha), ("0.0125", at_fallback))
+    }
+    assert set(evaluation["population_robustness"]) == {"50", "100", "200"}
+    for radius, fit in at_alpha.robustness.items():
+        assert evaluation["population_robustness"][radius] == (
+            None
+            if fit is None
+            else {
+                "beta": pytest.approx(fit.beta, rel=1e-12),
+                "interval": pytest.approx(list(fit.interval), rel=1e-12),
+            }
+        )
+    assert evaluation["population_excluded"] == _as_json(
+        {why: [list(u) for u in units] for why, units in at_alpha.excluded_eggs.items()}
+    )
+
+
+def test_section_6_9_1_s_record_keeps_each_stratum_s_interval_and_its_exclusions(
+    e2e: dict[str, Any], world: dict[str, Any], central: dict[str, Any]
+) -> None:
+    """Round 8, K4. Oracle: §6.9.1's four-egg rule's counts ("the per-family excluded-event count
+    is reported ... both counts are reported"), from production's family contrasts built apart in
+    one call over every window, not event by event as the run gathers them; and each stratum's
+    bootstrap interval, the figure §6.9.1's and §6.9.3's Reporting name, from production's tests
+    run apart on those contrasts at B_bs and the run's stream. The world's strata are under K's
+    minimums, so their intervals are the absent ones here; where a stratum reads one, the values are
+    held through evaluate_central (``test_battery_eval.py``)."""
+    mins = central["minimums"]
+    contrasts, exclusions = df.family_contrasts(
+        central["events"],
+        central["baselines"],
+        eh.family_of(world["periods"]),
+        tau=3,
+        depth=5,
+        min_eggs=mins["eggs_per_family_per_event"],
+    )
+    evaluation = e2e["docs"]["central"]["evaluation"]
+    assert evaluation["device_family_exclusions"] == {
+        f: {
+            "events_under_minimum": len(left.events_under_minimum),
+            "events_without_subpath": len(left.events_without_subpath),
+            "baselines_left_out": left.baselines_left_out,
+        }
+        for f, left in exclusions.items()
+    }
+    # The pseudo-archive leaves something out, so the counts bind.
+    assert sum(sum(c.values()) for c in evaluation["device_family_exclusions"].values()) > 0
+    boot, _ = _seeds()
+    result = df.run_device_family_test(
+        contrasts,
+        [e for e, _ in central["events"]],
+        depth=5,
+        c_phi=central["c_phi"],
+        seed=boot,
+        n_boot=5_000,
+        min_events=mins["events_per_family"],
+    )
+    assert evaluation["device_family_mmd2_interval"] == _as_json(
+        {f: None if ci is None else list(ci) for f, ci in result.mmd2_interval.items()}
+    )
+    ids = [e for e, _ in central["events"]]
+    features = stack_window_features(
+        [w for _, w in central["events"]] + [w for _, w in central["baselines"]], tau=3, depth=5
+    )
+    categories, _ = ec.category_contrasts(
+        ids,
+        [e for e, _ in central["baselines"]],
+        features[: len(ids)],
+        features[len(ids) :],
+        world["coding"],
+    )
+    by_category = ec.run_event_category_test(
+        categories,
+        ids,
+        depth=5,
+        c_phi=central["c_phi"],
+        seed=boot,
+        n_boot=5_000,
+        min_events=mins["events_per_category"],
+    )
+    assert evaluation["event_category_mmd2_interval"] == _as_json(
+        {c: None if ci is None else list(ci) for c, ci in by_category.mmd2_interval.items()}
+    )
 
 
 @pytest.mark.parametrize("carrier", ["period", "central"])
@@ -593,6 +792,37 @@ def test_section_6_9_9_is_the_mask_family_test_on_phase5_s_carrying_reading(
         "sha256": hashlib.sha256(world["phase5"][phase5_carrier].read_bytes()).hexdigest(),
         "carrier": phase5_carrier,
     }
+
+
+def _appendix_a(parameter: str) -> int:
+    """Appendix A's value for ``parameter``, a count, read from the pre-registration's table."""
+    text = (Path(__file__).resolve().parents[2] / "docs" / "pre_registration.md").read_text(
+        encoding="utf-8"
+    )
+    appendix = text[text.index("## Appendix A") :]
+    rows = [
+        [c.strip() for c in line.strip().strip("|").split("|")]
+        for line in appendix.splitlines()
+        if line.startswith(f"| {parameter} |")
+    ]
+    assert len(rows) == 1, rows
+    return int(rows[0][2].replace(",", ""))
+
+
+def test_each_bootstrap_draws_its_section_s_count_on_either_rule(e2e: dict[str, Any]) -> None:
+    """Spied through the driver (round 8, K1). Oracle: Appendix A's "Paired bootstrap resamples",
+    B_bs = 5,000, for §6.9.1's and §6.9.3's paired bootstrap at both levels, on either rule
+    (§6.9.1, §6.9.3; the run drew 10,000 until 2026-12-08); 10,000 for §6.9.5's and §6.9.6's, the
+    run's own, since neither section nor Appendix A locks a count."""
+    b_bs = _appendix_a("Paired bootstrap resamples")
+    assert b_bs == 5_000 == br.B_BS
+    assert _appendix_a("Battery MMD permutations") == 10_000 == br.B_TIMING
+    for carrier in ("period", "central"):
+        boots = e2e["boots"][carrier]
+        # §6.9.1 and §6.9.3, each at α and α/4 (and the central rule's three reported readings).
+        assert len(boots["stratified"]) == (4 if carrier == "period" else 10)
+        assert set(boots["stratified"]) == {b_bs}
+        assert boots["day_of_week"] == [10_000, 10_000] and boots["spectral"] == [10_000]
 
 
 def test_each_rule_reads_families_at_k_s_eggs_a_family_an_event(
@@ -733,7 +963,7 @@ class TestTheRecord:
             }
             assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
             assert set(doc["not_run"]) == {"§6.9.7", "§6.9.8"}
-            assert (doc["schema_version"], doc["control_id"]) == (4, br.CONTROL_ID)
+            assert (doc["schema_version"], doc["control_id"]) == (5, br.CONTROL_ID)
 
 
 # --------------------------------------------------------------------- guards before reading

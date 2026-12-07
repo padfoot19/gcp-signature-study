@@ -79,6 +79,7 @@ import gcpsig.alternatives.spectral_band as sb
 import gcpsig.alternatives.timing_archive as ta
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.alternatives import period_battery as pb
+from gcpsig.alternatives import stratified
 from gcpsig.alternatives.attribution import Coordinate, MaskFamily
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.alternatives.egghosts import EggSite
@@ -102,9 +103,18 @@ SECTIONS: Final[dict[str, str]] = {
     "event_category": "§6.9.3",
     "timing_archive": "§6.9.4",
 }
-#: The bootstrap draws of §6.9.1's and §6.9.3's paired bootstrap, and §6.9.4's permutations.
-N_BOOT: Final[int] = 10_000
+#: B_bs, §6.9.1's and §6.9.3's paired bootstrap resamples, on either carrying reading: 5,000
+#: (§6.9.1, §6.9.3, Appendix A's "Paired bootstrap resamples"), read from the module that owns the
+#: statistic, whose value §9.4's harnesses draw too. Until 2026-12-08 the run drew 10,000, one
+#: constant with §6.9.5's and §6.9.6's resamples (round 8, K1): neither registered nor calibrated.
+B_BS: Final[int] = stratified.N_BOOT
+#: §6.9.4's permutations, B = 10,000 (Appendix A's "Battery MMD permutations").
 B_TIMING: Final[int] = 10_000
+#: §6.9.5's bootstrap resamples. Neither its section nor Appendix A locks a count ("with
+#: bootstrap CIs"), so they are the run's own, as built (2026-12-05); its result echoes them.
+B_DAY_OF_WEEK: Final[int] = 10_000
+#: §6.9.6's bootstrap resamples, likewise locked by neither, likewise echoed in its result.
+B_SPECTRAL: Final[int] = 10_000
 #: The record's name in the run's output directory, and its layout's version: 2 since 2026-12-06,
 #: when §6.9.2's entry and the evaluation gained §7.7's residual and fraction (``residual``,
 #: ``population_residual``; amendment 2026-12-06, fifth entry); 3 since the same day, when
@@ -113,9 +123,14 @@ B_TIMING: Final[int] = 10_000
 #: evaluation states §6.9.2's slope (``population_slope``, :func:`gcpsig.alternatives.battery_eval.
 #: evaluate_period`) as the central one does, so §6.9.2's entry carries its ``statistic`` on either
 #: carrying reading and the composer holds the residual block's β̂ to it on both (until then a
-#: period-carried entry's statistic was ``None`` and the check was skipped).
+#: period-carried entry's statistic was ``None`` and the check was skipped); 5 since 2026-12-08,
+#: when a central evaluation keeps what §6.9.1-§6.9.4's Reporting names and was computed and
+#: dropped (round 8, K2-K4): §6.9.4's whole result (``timing_report``), each stratum's bootstrap
+#: interval, §6.9.1's exclusions, and §6.9.2's interval at each level, slope at each radius and
+#: units left out; and §6.9.1's and §6.9.3's bootstraps draw B_bs = 5,000 (:data:`B_BS`), not
+#: 10,000 (K1).
 RECORD_FILE: Final[str] = "battery_record.json"
-SCHEMA_VERSION: Final[int] = 4
+SCHEMA_VERSION: Final[int] = 5
 #: What the evaluation records that answers the calibration's question, a strong confirmation at α,
 #: and not the archive's: §7.7's rules, and the fraction read under them. The base outcome, and so
 #: the attribution and whether the fraction is estimable, is the composer's.
@@ -206,7 +221,6 @@ def central_battery_data(
         be.add_event(
             data,
             event.event_id,
-            event.t_start,
             event.window,
             list(event.baselines),
             family_of,
@@ -265,16 +279,81 @@ def log_population(
     return out
 
 
-def production_timing_p(seed: int) -> Callable[[be.BatteryData], float]:
-    """Return §6.9.4's deciding p as production computes it on a set's archive windows."""
+#: Why §6.9.4's report holds no test on a set none of whose windows misses a trial, flags one or
+#: loses a roster egg (:func:`gcpsig.alternatives.battery_eval.artefact_free`).
+ARTEFACT_FREE: Final[str] = (
+    "no window misses a trial, flags one or loses a roster egg: each window's three metrics are "
+    "zero, every permutation ties and p = 1, so the test is not run"
+)
 
-    def p(data: be.BatteryData) -> float:
-        result = ta.run_timing_archive_test(
-            data.artefact_events, data.artefact_baselines, B=B_TIMING, seed=seed
+
+@dataclass
+class ProductionTiming:
+    """§6.9.4 as production computes it on a set's archive windows, its whole result kept.
+
+    Called as the evaluation's ``timing_p`` (:func:`gcpsig.alternatives.battery_eval.
+    evaluate_central`), it returns the deciding p, the joint linear one, and keeps the result
+    :func:`timing_report` writes. Until 2026-12-08 the run kept that p alone (round 8, K2).
+    """
+
+    seed: int
+    result: ta.TimingArchiveResult | None = None
+
+    def __call__(self, data: be.BatteryData) -> float:
+        """Run §6.9.4 on ``data``'s archive windows at B = 10,000 and return its deciding p."""
+        self.result = ta.run_timing_archive_test(
+            data.artefact_events, data.artefact_baselines, B=B_TIMING, seed=self.seed
         )
-        return float(result.joint_linear_p)
+        return float(self.result.joint_linear_p)
 
-    return p
+
+def production_timing_p(seed: int) -> ProductionTiming:
+    """Return §6.9.4's deciding p as production computes it on a set's archive windows."""
+    return ProductionTiming(seed)
+
+
+def timing_report(timing: ProductionTiming, data: be.BatteryData) -> dict[str, Any]:
+    """Return what §6.9.4's Reporting names, from the test the evaluation ran.
+
+    The joint MMD's p and statistic, its effect size, under the linear kernel and the RBF; each
+    metric's p, statistic and event and baseline means; and the out-of-bound rate ratio with its
+    Poisson and window-bootstrap intervals (§6.9.4, Reporting, as amended 2026-09-07). Where the
+    evaluation ran no test (:data:`ARTEFACT_FREE`), the joint and per-metric results are ``None``
+    beside the reason, and the ratio is still reported, both counts zero.
+    """
+    result = timing.result
+    if result is None:
+        return {
+            "run": False,
+            "reason": ARTEFACT_FREE,
+            "B": None,
+            "joint": None,
+            "per_metric": None,
+            "out_of_bound_diagnostic": ta.out_of_bound_diagnostic(
+                data.artefact_events, data.artefact_baselines
+            ),
+        }
+    return {
+        "run": True,
+        "reason": None,
+        "B": result.B,
+        "joint": {
+            "linear_p": result.joint_linear_p,
+            "linear_statistic": result.joint_linear_statistic,
+            "rbf_p": result.joint_rbf_p,
+            "rbf_statistic": result.joint_rbf_statistic,
+        },
+        "per_metric": {
+            name: {
+                "p": result.per_metric_p[i],
+                "statistic": result.per_metric_statistic[i],
+                "event_mean": result.event_metric_means[i],
+                "baseline_mean": result.baseline_metric_means[i],
+            }
+            for i, name in enumerate(ta.METRIC_NAMES)
+        },
+        "out_of_bound_diagnostic": dict(result.out_of_bound_diagnostic),
+    }
 
 
 def run_primary(
@@ -300,18 +379,21 @@ def run_primary(
     if carrier == "central":
         if central is None:
             raise ValueError("the central reading carried, and its data was not given")
-        return be.evaluate_central(
+        timing = production_timing_p(seeds["timing"])
+        record = be.evaluate_central(
             central,
             coding=coding,
             site_of=site_of,
             log_population=log_pop,
             c_phi=c_phi,
             boot_seed=seeds["boot"],
-            timing_p=production_timing_p(seeds["timing"]),
+            timing_p=timing,
             depth=HEADLINE_DEPTH,
-            n_boot=N_BOOT,
+            n_boot=B_BS,
             minimums=minimums,
         )
+        record["timing_report"] = timing_report(timing, central)
+        return record
     if carrier == "period":
         if period is None:
             raise ValueError("the period rule carried, and its accumulated blocks were not given")
@@ -324,7 +406,7 @@ def run_primary(
             timing_seed=seeds["timing"],
             half=half,
             depth=PERIOD_DEPTH,
-            n_boot=N_BOOT,
+            n_boot=B_BS,
             b_timing=B_TIMING,
             minimums=minimums,
         )
@@ -791,9 +873,9 @@ def exploratory_entries(
     schemes, at the headline depth and the locked c, each stratum's composition beside it;
     §6.9.6 runs :func:`gcpsig.alternatives.spectral_band.run_spectral_band_analysis` on the event
     windows against their matched baselines, pooled, at the provisional bands it reports. Both
-    bootstraps draw 10,000 resamples. A section its function refuses (no events, or a window with no
-    power outside DC) carries the reason and no result: §6.9.6 has such a window excluded
-    deliberately and reported, never dropped. Where no coding is read (``coding_unread``, why) the
+    bootstraps draw 10,000 resamples (:data:`B_DAY_OF_WEEK`, :data:`B_SPECTRAL`). A section its
+    function refuses (no events, or a window with no power outside DC) carries the reason and no
+    result: §6.9.6 has such a window excluded deliberately and reported, never dropped. Where no coding is read (``coding_unread``, why) the
     composition is ``None`` beside the reason, not every event ``unclassifiable``.
     """
     windows = [e.window for e in events]
@@ -807,7 +889,7 @@ def exploratory_entries(
                 depth=HEADLINE_DEPTH,
                 c_phi=c_phi,
                 scheme=scheme,
-                n_boot=N_BOOT,
+                n_boot=B_DAY_OF_WEEK,
                 seed=seeds["day_of_week"],
             )
             for scheme in DAY_OF_WEEK_SCHEMES
@@ -826,7 +908,7 @@ def exploratory_entries(
         spectral = sb.run_spectral_band_analysis(
             windows,
             [w for group in groups for w in group],
-            n_boot=N_BOOT,
+            n_boot=B_SPECTRAL,
             seed=seeds["spectral"],
         )
     except ValueError as refused:

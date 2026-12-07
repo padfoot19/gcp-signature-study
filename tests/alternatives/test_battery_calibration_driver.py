@@ -832,13 +832,22 @@ class TestTheLevelsAtTheCallSite:
 
         def stratified(*a: Any, **kw: Any) -> Any:
             verdict = f"a{kw.get('alpha', 0.05)}e{kw['min_events']}"
-            return SimpleNamespace(verdict=verdict, mmd2={}, contributing_events={}, pairs=())
+            return SimpleNamespace(
+                verdict=verdict, mmd2={}, mmd2_interval={}, contributing_events={}, pairs=()
+            )
 
         def population(*a: Any, **kw: Any) -> Any:
             verdict = f"a{kw.get('alpha', 0.05)}e{kw['min_events']}g{kw['min_eggs']}"
-            # No slope, so no residual (§7.7's, amendment 2026-12-06, fifth entry).
+            # No slope, so no residual (§7.7's, amendment 2026-12-06, fifth entry), and nothing
+            # at another radius or left out (round 8, K3: the record keeps both).
             return SimpleNamespace(
-                verdict=verdict, slope=None, contributing_eggs=(), residual=None, radius_km=100.0
+                verdict=verdict,
+                slope=None,
+                contributing_eggs=(),
+                residual=None,
+                radius_km=100.0,
+                robustness={},
+                excluded_eggs={},
             )
 
         monkeypatch.setattr(bc, "N_BOOT", 50)

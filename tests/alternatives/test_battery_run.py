@@ -24,11 +24,13 @@ import numpy as np
 import pytest
 
 import gcpsig.alternatives.auxiliary as aux
+import gcpsig.alternatives.battery_eval as be
 import gcpsig.alternatives.battery_run as br
 import gcpsig.alternatives.mask_family as mf
 import gcpsig.alternatives.timing_archive as ta
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.alternatives.device_family import FAMILIES
+from gcpsig.alternatives.event_category import CATEGORIES
 from gcpsig.network.phase5_run import Phase5Config
 from gcpsig.paths.window import Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
@@ -144,6 +146,42 @@ def test_section_6_9_4_s_p_is_production_s_joint_linear_p(
     got = br.production_timing_p(5)(data)  # type: ignore[arg-type]
     want = ta.run_timing_archive_test(events, baselines, B=10_000, seed=5).joint_linear_p
     assert got == want
+
+
+def test_an_artefact_free_set_s_section_6_9_4_report_says_why_and_keeps_the_ratio() -> None:
+    """Round 8, K2, the branch the end-to-end run cannot reach: no window misses a trial, so the
+    evaluation runs no test (p = 1) and the report says why. Oracle, by hand: §6.9.4's ratio with
+    both counts zero is Haldane–Anscombe's (½/n_e)/(½/n_b) = n_b/n_e, here 2, with twice the
+    baseline seconds."""
+    data = be.new_battery_data()
+    for k in range(6):
+        t = T0 + timedelta(days=k)
+        baselines = [_synthetic(t + timedelta(hours=h), 60) for h in (1, 2)]
+        be.add_event(data, k, _synthetic(t, 60), baselines, lambda e, w: FAMILY[e], tau=3, depth=5)
+    units = {e: (e, 0.0, float(e)) for e in EGGS}
+    record = br.run_primary(
+        "central",
+        central=data,
+        period=None,
+        coding={k: CATEGORIES[k % 3] for k in range(6)},
+        site_of=lambda egg, when: units[egg],
+        log_pop={r: {u: 1.0 + 0.1 * u[0] for u in units.values()} for r in (50.0, 100.0, 200.0)},
+        c_phi=0.5,
+        minimums=PROVISIONAL_MINIMUMS,
+        seeds={"boot": 1, "timing": 2},
+        half="keep",
+    )
+    report = record["timing_report"]
+    assert record["timing_p"] == 1.0
+    assert (report["run"], report["reason"]) == (False, br.ARTEFACT_FREE)
+    assert (report["B"], report["joint"], report["per_metric"]) == (None, None, None)
+    diagnostic = report["out_of_bound_diagnostic"]
+    assert diagnostic["event_exposure"] * 2 == diagnostic["baseline_exposure"] == 12 * 60 * 12
+    assert (diagnostic["event_out_of_bound_count"], diagnostic["baseline_out_of_bound_count"]) == (
+        0,
+        0,
+    )
+    assert diagnostic["rate_ratio"] == pytest.approx(2.0, rel=1e-12)
 
 
 def test_run_primary_refuses_an_unknown_carrier_or_missing_data() -> None:

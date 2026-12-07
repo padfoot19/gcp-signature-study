@@ -150,6 +150,7 @@ import gcpsig.alternatives.device_family as df
 import gcpsig.alternatives.event_category as ec
 import gcpsig.alternatives.population_density as pd_
 import gcpsig.alternatives.timing_archive as ta
+from gcpsig.alternatives import stratified
 from gcpsig.alternatives.attribution import (
     Coordinate,
 )
@@ -205,7 +206,9 @@ SIZING_BASE: Final[int] = 1_000_000
 #: The search stops within this relative distance of the threshold, or after the steps.
 SIZING_TOLERANCE: Final[float] = 0.03
 SIZING_STEPS: Final[int] = 14
-N_BOOT: Final[int] = 5_000
+#: B_bs, §6.9.1's and §6.9.3's paired bootstrap resamples (Appendix A), read where the archive run
+#: reads it (:data:`gcpsig.alternatives.battery_run.B_BS`).
+N_BOOT: Final[int] = stratified.N_BOOT
 B_TIMING: Final[int] = 10_000
 #: The permutations of a curve cell's diagnostic: its injected stratum's own Test A.
 TARGET_B: Final[int] = 10_000
@@ -555,7 +558,6 @@ def simulate(
         be.add_event(
             data,
             spec.event_id,
-            spec.t_start,
             event,
             baselines,
             family_of,

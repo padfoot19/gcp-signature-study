@@ -6595,7 +6595,14 @@ commitments:
     wired_into:
     - src/gcpsig/alternatives/battery_eval.py
     - scripts/study1_battery_run.py
-    note: '2026-12-06 (the owner''s decision, unused-code census, option (i)): write_device_family_verdict is removed: the battery runner records §6.9.1 in its own record (gcpsig.alternatives.battery_run), and nothing called the writer.
+    note: '2026-12-08 (review round 8, K1, K4): the archive run drew 10,000 bootstrap resamples, not B_bs
+      = 5,000, on either carrying reading (battery_run.N_BOOT, shared with §6.9.5''s and §6.9.6''s); it
+      now draws stratified.N_BOOT (battery_run.B_BS), the count §9.4 calibrated, tied to Appendix A''s
+      row by tests/alternatives/test_battery_run_driver.py. The central record now keeps each
+      family''s bootstrap interval and §6.9.1''s exclusions by family (device_family_mmd2_interval,
+      device_family_exclusions); see s1-battery-depth-facets.
+
+      2026-12-06 (the owner''s decision, unused-code census, option (i)): write_device_family_verdict is removed: the battery runner records §6.9.1 in its own record (gcpsig.alternatives.battery_run), and nothing called the writer.
 
       WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): on the main set after K, §6.9.1 is read on Test A''s carrying reading at K''s minimums, each family from the locked egg-host file (egghosts.read_locked, family_of), at α and, under the fallback, α/4. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the locked egg-host file itself (built from configs/device_family_mapping.yaml, a DRAFT for the owner), and the composer''s §7.7 overlay, which reads the run''s record (s1-battery-attribution-rules). The note below predates the runner.
 
@@ -6632,10 +6639,15 @@ commitments:
       population-scaled power gate and the §10 demotion contingency.
 
       '
-    statement: 'per-egg event-minus-baseline difference in mean squared z-score regressed (OLS, between-egg)
-      on log10 population within 100 km of the egg from the locked GPW v4.11 2015 raster; slope beta
-      is the statistic, consistent iff its 95% CI excludes zero, underpowered below 20 contributing
-      eggs; robustness at R in {50, 100, 200} km.
+    statement: 'for each egg at a site (the unit: an egg that moved is one unit at each site, a window''s
+      egg sited at the window''s own start, a span whose site is uncertain excluded and its egg-windows
+      counted; amendment 2026-11-20, third entry), the event-minus-baseline difference in mean squared
+      z-score, regressed (OLS, between-unit) on log10 population within 100 km of the site from the
+      locked GPW v4.11 2015 raster, over units with >= 30 contributing events; slope beta is the
+      statistic, assessed by its 95% HC3 interval (amendment 2026-11-20, fourth entry): consistent iff
+      the interval excludes zero, underpowered below 20 contributing units or where the slope has no
+      HC3 interval (amendment 2026-11-21, third entry); reported with the interval, the contributing
+      units, and robustness at R in {50, 100, 200} km.
 
       '
     status: implemented
@@ -6652,7 +6664,18 @@ commitments:
     wired_into:
     - src/gcpsig/alternatives/battery_eval.py
     - scripts/study1_battery_run.py
-    note: '2026-12-06 (the owner''s decision, unused-code census, option (i)): egg_effects, verify_raster and write_population_density_verdict are removed; nothing in src/ or scripts/ called them. NOTE CORRECTED: the runner does not refuse a raster through verify_raster, as the WIRED paragraph below says; it checks it against the auxiliary manifest (alternatives.auxiliary.check, from scripts/study1_battery_run.py), whose raster entry is population_density.GPW_SHA256 (tests/alternatives/test_auxiliary.py).
+    note: '2026-12-08 (review round 8, K3, K6, K7): the statement is brought to the amended §6.9.2 (it read
+      "per-egg", with no HC3 interval and no no-interval rule). The central route sited every baseline
+      at its event''s start (K7); each window is now sited at its own start, through one builder the
+      central route, egg_site_effects and the period route share (population_density.window_squares,
+      population_density.sited); §9.4''s geometry could not see the defect, since there each baseline
+      shares its event''s start, and no recorded §9.4 record moves. The central record now keeps
+      β''s HC3 interval at each level its verdict is read at, the slope at each radius and the units
+      left out (battery_eval.evaluate_central: population_interval, population_robustness,
+      population_excluded); until then only β̂ was written (K3). The period evaluation does not yet
+      (review round 9).
+
+      2026-12-06 (the owner''s decision, unused-code census, option (i)): egg_effects, verify_raster and write_population_density_verdict are removed; nothing in src/ or scripts/ called them. NOTE CORRECTED: the runner does not refuse a raster through verify_raster, as the WIRED paragraph below says; it checks it against the auxiliary manifest (alternatives.auxiliary.check, from scripts/study1_battery_run.py), whose raster entry is population_density.GPW_SHA256 (tests/alternatives/test_auxiliary.py).
 
       WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): the driver refuses a raster that is not the frozen file (verify_raster) before the hold, reads each site''s log population at §6.9.2''s three radii through population_within (battery_run.log_population, a zero left out), and the shared battery runs run_population_density_test on the carrying reading''s site effects. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the locked egg-host file''s sites, and the composer''s overlay. The note below predates the runner.
 
@@ -6716,7 +6739,12 @@ commitments:
     wired_into:
     - src/gcpsig/alternatives/battery_run.py
     - scripts/study1_battery_run.py
-    note: '2026-12-06 (the owner''s decision, unused-code census, option (i)): write_event_category_verdict is removed: the battery runner records §6.9.3 in its own record, and nothing called the writer.
+    note: '2026-12-08 (review round 8, K1, K4): the archive run''s paired bootstrap draws B_bs = 5,000
+      (battery_run.B_BS), as §6.9.1''s, not 10,000; the central record now keeps each category''s
+      bootstrap interval (event_category_mmd2_interval). The depth facet is not built
+      (s1-battery-depth-facets).
+
+      2026-12-06 (the owner''s decision, unused-code census, option (i)): write_event_category_verdict is removed: the battery runner records §6.9.3 in its own record, and nothing called the writer.
 
       WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): the driver reads the two raters'' returned sheets (read_coding_sheet), both or neither, and battery_run.locked_coding reconciles them (reconcile); neither only where K demoted §6.9.3 (every event then read unclassifiable, §6.9.3''s default), and a coding that leaves out an event of the carrying reading is refused. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the raters'' codings and κ (K''s surviving_tests carries the demotion), and the composer''s overlay. The note below predates the runner.
 
@@ -6739,6 +6767,36 @@ commitments:
       it is coded against, configs/event_category_rubric.md, DOES exist. Note the cross-dependency:
       §6.9.5''s Reporting clause requires the per-stratum event-category composition, so this artefact
       also gates a clause of a test recorded elsewhere as archive-only.
+
+      '
+  - id: s1-battery-depth-facets
+    study: 1
+    source: 'docs/pre_registration.md §6.9.1 and §6.9.3, their Reporting clauses ("faceted by depth
+      L ∈ {4, 5, 6}"), with §6.9.1''s Test statistic (L = 5 among "all §6.1 locked parameters
+      unchanged") and §6.9.3''s ("all locked parameters unchanged").
+
+      '
+    statement: '§6.9.1''s figure of per-family MMD² with bootstrap CIs, and §6.9.3''s per-category
+      MMD² with bootstrap CIs, are faceted by depth L ∈ {4, 5, 6}.
+
+      '
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: 'Found by review round 8 (commitments lens, K4) at 2c0b1333; entered 2026-12-08 by its fixer.
+      NOT BUILT, AWAITING THE OWNER''S READING: the archive run evaluates §6.9.1 and §6.9.3 at
+      HEADLINE_DEPTH alone (battery_run.run_primary), so no L = 4 or L = 6 value exists to facet.
+      The fixer was told to build the facets only where the text says which depth decides and that
+      the facets decide nothing. §6.9.1 names L = 5 among its locked parameters, and §6.9.3 reaches
+      it only through "all locked parameters unchanged"; neither says the L = 4 and L = 6 facets
+      decide nothing, and §6.9.3''s list ("the §6.9.3 verdict; faceted by depth") can be read as a
+      verdict at each depth. Building them would also need features at depth 6 for every window and
+      baseline (L = 4 is a truncation of them). The rest of the lens''s proposed entry is built and
+      recorded where it belongs: each stratum''s bootstrap interval and §6.9.1''s exclusion counts
+      are now in the central record (battery_eval.evaluate_central: device_family_mmd2_interval,
+      event_category_mmd2_interval, device_family_exclusions; s1-battery-device-family,
+      s1-battery-event-category); the period record does not carry them yet (review round 9).
 
       '
   - id: s1-battery-timing-archive
@@ -6770,7 +6828,16 @@ commitments:
     - tests/alternatives/test_battery_run.py
     wired_into:
     - src/gcpsig/alternatives/battery_run.py
-    note: '2026-12-06 (the owner''s decision, unused-code census, option (i)): write_timing_archive_verdict is removed: the battery runner records §6.9.4 in its own record, and nothing called the writer.
+    note: '2026-12-08 (review round 8, K2): the central route''s record keeps §6.9.4''s Reporting clause
+      (battery_run.timing_report, the evaluation''s timing_report): the joint MMD''s p and statistic
+      under the linear kernel and the RBF, each metric''s p, statistic and event and baseline means,
+      and the out-of-bound rate ratio with its Poisson and window-bootstrap intervals; where no window
+      misses a trial and no test is run, the reason and the ratio. Until then the record kept the
+      deciding p alone. The period route''s record does not (s1-period-rule-battery, review round 9).
+      The entry''s ``statistic`` is still the p (battery_run.primary_entries), the joint statistic
+      being in timing_report.
+
+      2026-12-06 (the owner''s decision, unused-code census, option (i)): write_timing_archive_verdict is removed: the battery runner records §6.9.4 in its own record, and nothing called the writer.
 
       WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): on the central reading §6.9.4''s deciding p is production''s run_timing_archive_test''s joint_linear_p at B = 10,000 (battery_run.production_timing_p), on the run''s own stream; on the period reading, run_period_timing_test. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the composer''s overlay. The note below predates the runner.
 
@@ -11439,11 +11506,14 @@ commitments:
     study: 1
     source: >
       docs/pre_registration.md §9.4 (per-test power, provisional-constant verification), as amended
-      by docs/amendments.md 2026-10-08 (fifth entry); §10 (the demotion contingency); §Appendix A
-      ("Battery power target")
+      by docs/amendments.md 2026-10-08 (fifth entry) and 2026-11-21 (second entry: the main set's
+      geometry, not the tuning set); §10 (the demotion contingency); §Appendix A ("Battery power
+      target")
     statement: >
-      On the tuning set, before any main-set analysis, each primary battery test (§6.9.1-§6.9.4,
-      and §6.9.9 under its self-contained validation) reaches >= 80% power at alpha = 0.05 against
+      On synthetic data at the main set's geometry (every parsed main-set event at its headline
+      window with ten baselines on its roster, rosters thinned year by year to at most 65 eggs;
+      amendment 2026-11-21, second entry), before any main-set analysis, each primary battery test
+      (§6.9.1-§6.9.4, and §6.9.9 under its self-contained validation) reaches >= 80% power at alpha = 0.05 against
       its named synthetic injection, the §6.9.4 injection in both of its arms; and, if the §7.7
       fallback is adopted, at 0.0125, its per-test level for §6.9.1-§6.9.4 (amendment 2026-11-20,
       second entry; 0.010 before it). A test below either is demoted to exploratory. The

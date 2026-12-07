@@ -64,7 +64,7 @@ from gcpsig.alternatives.device_family import (
     restrict_to_family,
 )
 from gcpsig.alternatives.egghosts import EggSite
-from gcpsig.alternatives.population_density import EggEffect, SiteOf, window_mean_squares
+from gcpsig.alternatives.population_density import EggEffect, SiteOf, sited, window_squares
 from gcpsig.alternatives.stratified import ALPHA as STRATIFIED_ALPHA
 from gcpsig.alternatives.stratified import (
     MIN_EVENTS,
@@ -391,13 +391,15 @@ def read_tile(
             features[family] = window_feature(restricted, tau=tau, depth=depth)
         except NoCompleteSubpathError:
             failed[family] = "subpath"
+    # §6.9.2's squares at the tile's own start, by the builder the central route shares.
+    start, squares = window_squares(window) if battery else (window.t_start, {})
     return TileReading(
-        start=window.t_start,
+        start=start,
         network=net,
         network_read=network,
         family=features,
         failed=failed,
-        squares=window_mean_squares(window) if battery else {},
+        squares=squares,
         metrics=data_handling_feature(from_window(window)) if battery else None,
     )
 
@@ -486,11 +488,12 @@ class PeriodAccumulator:
             for p in kept:
                 for j, reading in enumerate(p):
                     arm = "event" if j == 0 else "shadow"
-                    for egg, value in reading.squares.items():
-                        unit = self.site_of(egg, reading.start)
-                        if unit is None:
-                            self._unsited[egg] = self._unsited.get(egg, 0) + 1
-                            continue
+                    # Each tile's eggs at the tile's own start, as the central route sites a
+                    # window's (gcpsig.alternatives.population_density.sited).
+                    units, lost = sited(reading.start, reading.squares, self.site_of)
+                    for egg in lost:
+                        self._unsited[egg] = self._unsited.get(egg, 0) + 1
+                    for unit, value in units:
                         held = self._site[arm].setdefault(unit, [0.0, 0.0])
                         held[0] += weight * value
                         held[1] += weight
