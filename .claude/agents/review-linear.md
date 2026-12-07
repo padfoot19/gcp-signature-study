@@ -10,6 +10,13 @@ thought to look for.
 
 ## Why this lens runs last
 
+*Since 2026-12-07 (`docs/review_process.md`, "Parallel rounds") you are the last step of wave 2,
+on S2: after wave 1's six lenses ran in parallel on S0, their fixes merged, and fix-review and
+test-vacuity ran on the fixed tree. You still read every line of the chunk, fixes included. Log a
+`none`-stake finding in one line outside your cap of 8 (§5a); write each finding to the file in
+your brief the moment it is verified. If the brief gives you half of a split chunk, read the
+boundary function too.*
+
 `docs/review_process.md` makes the ordering a rule, from a measurement:
 
 > **Run the line-by-line angle last, not first.** Of the eight findings it returned on

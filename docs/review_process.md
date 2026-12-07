@@ -2,21 +2,98 @@
 
 Written 2026-08-25 after the `src/gcpsig/paths/` round, so the protocol is not re-derived per
 surface. Restructured 2026-09-07: **no review branches, no generic pass, agents run one at a
-time.** Every rule below names the measurement or incident that produced it.
+time.** Restructured again 2026-12-07, at the owner's request: **the lenses run in two parallel
+waves, and up to three disjoint surfaces are open at once** (§"Parallel rounds"). Every rule
+below names the measurement or incident that produced it.
 
 ## The shape of a round
 
-1. Name the **chunk** (an explicit file list) and the commit sha. No branch is built.
-2. For each agent in the roster, **in order, one at a time**: launch it, verify its findings by
-   re-running them, fix, commit. Then the next.
-3. Run the mutation harness once, after the code fixes have landed; then the vacuity lens; then
-   the line-by-line lens last of all.
-4. Orchestrator reading pass over the chunk.
-5. Convert the round's recurring class into a `tests/audit/` gate.
-6. Write up, including what the round got wrong — with every corrections claim grepped back off
+*(Since 2026-12-07. From 2026-09-07 until then, step 2 ran the whole roster one agent at a
+time; that shape and its reasons are kept below, under "Why one at a time", with what now
+replaces each reason.)*
+
+1. Name the **chunk** (an explicit file list) and the commit sha, **S0**. No branch is built.
+2. **Wave 1.** Launch together, all on S0, every lens from 1 to 6 that passes its precondition
+   (§2). Start the mutation campaign at S0, on the clusters, at the same time.
+3. **Adjudicate and fix as each lens reports**, without waiting for the rest. Merge duplicates,
+   classify (§5a), verify by stake (§3, "Verification tiers"), and take every E1 to the owner. One
+   fixer agent per surface commits the fixes on a branch from S0, one commit per lens; the
+   orchestrator merges it, giving **S1**. Re-run the campaign on the functions the fixes touched.
+4. **Wave 2.** Fix-review (`review-fix-diff`, reading `git diff S0..S1`) and test-vacuity run
+   together on S1. Merge their fixes, giving **S2**. Then the line-by-line lens runs last, on S2.
+5. Orchestrator reading pass over the chunk.
+6. Convert the round's recurring class into a `tests/audit/` gate.
+7. Write up, including what the round got wrong — with every corrections claim grepped back off
    the files before it is written.
 
-### Why one at a time
+## Parallel rounds (owner, 2026-12-07)
+
+The owner asked for review to run in parallel two ways at once: several disjoint surfaces at a
+time, and several lenses on one surface at a time. Agent 39's sizing of the pre-R verdict path
+(`docs/drafts/review_plan_pre_r.md`: 14 rounds, 42,409 plan lines) put the serial process at
+about 42 review-days. Each reason serial order was adopted for is kept below with what now
+does its job (§"What replaces each reason"). The rules:
+
+- **At most 8 agents at once, of every kind together**: finders, verifiers, fixers, fix-review,
+  vacuity, linear, and build agents. **At most 3 rounds open**, on disjoint file lists, each with
+  its own named S0. Launches go a few minutes apart. *(Owner, 2026-12-07. Fan-outs of ten and
+  eleven agents lost every finder in the `scripts/` round and five of eleven on 2026-09-02.)*
+- **A lens writes each finding to its file the moment it is verified**, at
+  `.review-wip/<round>/review_<lens>.md`, not at the end. An agent cut off by a session limit is
+  resumed by SendMessage from that file, never relaunched blind. A round stops between waves with
+  everything before it committed.
+- **Each wave-1 brief names the other lenses' remits in one line each**, so a lens stays in its
+  lane. A finding in another lens's remit goes to the cut list as `→ <lens>`, not into the eight.
+- **Verification is split by stake** (owner, 2026-12-07; §3, "Verification tiers"). The
+  orchestrator reproduces every E1 and every finding whose stake is `number` or `verdict` (`[V]`).
+  A verifier agent that did not find it reproduces each `record` finding (`[R]`), and the
+  orchestrator spot-checks about one in five; a wrong `[R]` sends that verifier's whole batch
+  back to `[V]`.
+- **`none`-stake findings are logged, not chased.** §5a already says the class does not converge.
+  A lens gives each one a single line in a none-stake log outside its cap; it is not verified,
+  fixed or written up beyond a count, and the cap of 8 goes to `record`, `number` and `verdict`.
+  The exception is test-vacuity on a test that guards a verdict slot: that is pinning work, and
+  stays under the cap.
+- **Pipeline, not barrier.** A lens's verified findings go to the fixer as soon as that lens
+  reports. One commit per lens, so a bad fix stays revertible on its own. Commitments' fixes land
+  first when it has any, because protocol fixes ripple into code; the rest land in the order their
+  lenses report.
+- **The mutation campaign starts at S0, alongside wave 1.** After the fixes it re-runs only on the
+  functions they touched. Its wall time leaves the critical path, and its survivors reach
+  test-vacuity and the slot pins sooner.
+- **Every lens gets the coverage map up front**: which of the chunk's lines run under which
+  production entry point, and which under none (the review plan's measurement, Vanda job
+  1711087). Lenses spend their reading on executed code. The unexecuted branches go to invariants
+  as a priority list.
+- **E1s come to the owner in a daily batch**, with options and a recommendation. A round closes on
+  its code once every non-E1 finding is fixed. Its open E1s stay in the burn-down and block R,
+  not the next batch, unless the fix they imply changes code another open round reads.
+- **Seams that cross surfaces.** Wave 2 of a round runs on an integration commit that holds the
+  other open rounds' merged fixes. Once a surface's round has closed, any later merge that touches
+  its files gets a fix-review agent on that merge's diff before main moves. One delta round
+  before R reads whatever is left: every line changed after its round's S0 that no fix-review read.
+- **Shared files are the orchestrator's.** `docs/commitment_registry.yaml` is edited only by the
+  orchestrator, and the binding documents only on the owner's decision about the text. Fixers
+  propose registry edits in their reports.
+- **A linear pass over a chunk well past budget is split.** Two linear agents read the two halves
+  at once, and both read the function on the boundary. The first is round 3's composer, at 4,851
+  plan lines.
+
+### Measuring whether it pays
+
+The project's rule is to revert a change that misses its measured goal. Record for each round:
+
+- days from S0 to close;
+- the duplicate share in wave 1;
+- how many findings wave 2 makes against the round's own fixes;
+- agents cut off and resumed;
+- `[R]` spot-check failures.
+
+The first batch is the pilot, and its measures go to the owner before the second starts. If
+duplicates eat most of wave 1's budget, or wave 2 stops catching regressions in the round's own
+fixes, adjust the shape; if it does not deliver, go back to serial.
+
+### Why one at a time (2026-09-07 → 2026-12-07)
 
 Agents were run as a parallel fan-out until 2026-09-07. Serial is better for four reasons,
 three of them measured:
@@ -51,6 +128,19 @@ is fixed, agent 2 cannot independently confirm it. That is accepted because conv
 stronger — the orchestrator re-runs every finding before adopting it, a check that has already
 retracted three agent claims two agents agreeing would have waved through.
 
+### What replaces each reason (2026-12-07)
+
+| what serial order protected | measured as | what does that job now |
+|---|---|---|
+| every later lens reads the earlier lenses' fixes | `l2/` chunk 2: 14 of 52 findings were in code the same round had just written, and the last two lenses found 8 | wave 2 runs after every fix has landed. Fix-review reads only the round's fix diff and what depends on it; test-vacuity, then linear, read the fixed tree |
+| the 8-finding cap buys new findings | 2026-09-01: 4 of 11 were cross-lens duplicates | lane remits in every wave-1 brief; duplicates merged at adjudication and counted. Cross-lens convergence comes back as corroboration in the Sources column |
+| no fan-out cliff | all ten finders lost in `scripts/`, five of eleven on 2026-09-02 | at most 8 agents at once, launches spaced out, findings written to file as found, resume by SendMessage |
+| one angle per commit | a readable `git log`, a revertible fix | still one commit per lens |
+
+The orchestrator's re-run, which serial order made affordable for every finding, now covers every
+E1 and every `number` and `verdict` finding. `record` findings are reproduced by a verifier agent
+that did not find them, and spot-checked.
+
 ## 1. The chunk
 
 A round reviews an **explicit list of files at a named commit**, on `main`. Nothing is built,
@@ -72,6 +162,10 @@ them.
 closed *in this round*, plus the surface's prior write-ups. This is the mechanism the serial
 order exists to enable, and without it the 8-finding cap buys eight attempts instead of eight
 findings.
+
+*Since 2026-12-07* wave 1's lenses run together, so none of them sees the others' findings. Their
+briefs carry the prior write-ups and the other lenses' remits instead. Wave 2's briefs carry the
+round's full closed list.
 
 ### Which surface next, and what `network/` settled
 
@@ -2378,8 +2472,11 @@ have said had it been measuring nothing at all.**
 
 ## 2. The roster, in order, and the precondition each must pass
 
-Compute every precondition **before** spending anything. All are free. Run them **in this order,
-one at a time** (§"Why one at a time").
+Compute every precondition **before** spending anything. All are free. *Since 2026-12-07*
+(§"Parallel rounds"), **wave 1** is rows 1–6, launched together on S0. **Wave 2** is row 6b and
+row 7 together on S1, then row 8 alone on S2. The order column still says which fixes land first,
+and why each lens reads what it reads. From 2026-09-07 until then the rows ran one at a time, in
+this order (§"Why one at a time").
 
 | # | agent | precondition | why it sits here |
 |---|---|---|---|
@@ -2389,7 +2486,8 @@ one at a time** (§"Why one at a time").
 | 4 | `review-seams` | always | cross-file contracts, once the surface's own invariants are settled |
 | 5 | `review-reuse` | the chunk contains a helper, constant or derivation that also exists elsewhere | duplication and divergence |
 | 6 | `review-conformance` | the surface cites a paper absent from `test_provenance_audit.md` §12.1, **or** has uncited numerical method code | when it fires |
-| — | mutation harness | once per surface, **after** the code fixes have landed | the expensive instrument; its result is stable until the surface changes |
+| — | mutation harness | once per surface, **after** the code fixes have landed. *Since 2026-12-07:* started at S0 alongside wave 1, then re-run on the functions the fixes touched | the expensive instrument; its result is stable until the surface changes |
+| 6b | `review-fix-diff` | wave 2, always, once wave 1's fixes have merged (added 2026-12-07) | reads only `git diff S0..S1` and what depends on it, through lenses 1–6's checklists: the class serial order existed to catch |
 | 7 | `review-test-vacuity` | always, but **after** the mutation harness | its own brief scopes it to what the harness structurally cannot reach |
 | 8 | `review-linear` | always | **last** — it reads every fix the round made |
 
@@ -2708,6 +2806,11 @@ serial ordering removes even that check, so this pass is what replaces it.
 | `[M]` | mechanical — ships with a command and its output; re-runnable in seconds |
 | `[V]` | orchestrator reproduced it independently. **Mandatory** for anything proposing a code change |
 | `[A]` | agent's evidence alone; carried, re-checked at fix time |
+| `[R]` | reproduced by a verifier agent that did not make the finding, with its command and output kept. *Added 2026-12-07* for `record`-stake findings; the orchestrator spot-checks about one in five, and a wrong `[R]` sends that verifier's batch back to `[V]` |
+
+**Which tier a finding needs is set by its stake** (owner, 2026-12-07). Every E1, and every
+`number` or `verdict` finding, needs `[V]`. A `record` finding needs `[R]` or better. A `none`
+finding is logged and counted, not verified (§"Parallel rounds").
 
 `[V]`/`[A]` are inherited from `docs/proposal_v2_review_2026-08-16.md`; `[M]` is new, and most
 lens findings should reach it.
@@ -2729,7 +2832,9 @@ found both Tier-A rounds over-counting on exactly that seam.
 ## 4. Output layout
 
 - Per axis → `.review-wip/review_<axis>.md` (gitignored). Header naming authorities and the
-  `main` sha, a method note, severity counts, then findings.
+  `main` sha, a method note, severity counts, then findings. *Since 2026-12-07* the path is
+  `.review-wip/<round>/review_<lens>.md`, since three rounds can be open at once. Each finding is
+  appended the moment it is verified, so a lens cut off mid-run loses nothing.
 - Triage → `docs/<surface>_review_<date>.md`: §0 one-paragraph summary; §1 Tier 0 blocking
   (full prose, `[V]`); §2 Tier 1 substantive (table: `# | Defect | Sources | Authority | Class`);
   §3 Tier 2 completeness.

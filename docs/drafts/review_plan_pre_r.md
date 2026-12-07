@@ -367,6 +367,23 @@ The three rounds above recorded 6, 6 and 11 such decisions, and a round cannot c
 
 ## 9. The round plan
 
+**Run in parallel, batched (owner, 2026-12-07).** The owner moved review to parallel rounds (`docs/review_process.md`, "Parallel rounds"): wave 1's six lenses run together on a frozen commit, wave 2 reads the fixes, up to three disjoint rounds are open at once, and at most 8 agents run in all. The fourteen rounds below are grouped into batches so that code still being built is reviewed last:
+
+| batch | rounds open together |
+|---|---|
+| 0 | Round 0, a build agent: re-point the 8 off-path slots (§6) at the functions production calls, and drive the battery period calibration's `task` and `size` steps through `main`. Alongside it, the Phase 5 "not run" build (amendment 2026-12-07, second entry) |
+| 1 | R1 Phase 3 tests and zones · R11 Phase 1 · R8 battery tests |
+| 2 | R2 outcome readings · R13 Phase 4 · R9 battery period rule and mask family |
+| 3 | R4 lock-in gate and K · R5 null controls · R10 battery lock-in |
+| 4 | R6 calibration gates · R12 Phase 3 driver and supplementaries · R14 Phase 5, once the "not run" build has landed |
+| 5 | R3 outcome composer, with its linear pass split in two · R7 era check and §9.5, once the probe's changes have landed |
+| 6 | Delta round: every line changed after its round's S0 that no fix-review read |
+
+**Rough estimate, not measured:** 2–3 days a batch, so 2.5–3.5 weeks against about 6 run serially, before the owner's E1 decisions. Batch 1 is the pilot; its measures (days, duplicate share, wave-2 findings against the round's own fixes, agents resumed, `[R]` spot-check failures) go to the owner before batch 2 starts.
+
+The serial mechanics below are as sized on 2026-12-07, before that decision.
+
+
 **Budget.** About 3,000–3,500 **plan lines** a round. Thirteen of the fourteen rounds sit between 2,102 and 3,454. Round 3 is one file of 4,851 lines and is read in two linear passes. The unit is the code side, so the figures compare with the 82,544 lines of "all of it".
 
 `docs/review_process.md` §1 budgets src + tests. Each round's brief therefore names its mirror tests, and the vacuity lens and the campaign read them. The other lenses read the tests as the code needs them. That is how the `controls/` round ran its reduced roster. Read at full roster, the tests would roughly double the rounds (§8).

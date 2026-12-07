@@ -78,6 +78,36 @@ reporting it as non-conformance.
 4. **`Dependents checked:`** on any deletion or tightening proposal.
 5. **Pre-commit a prediction.**
 
+## Wave 1: you run in parallel (since 2026-12-07)
+
+Since 2026-12-07 (`docs/review_process.md`, "Parallel rounds") you run **at the same time as the
+other wave-1 lenses, on the same frozen commit S0**. Nothing has been fixed yet, and you will not
+see what the others find. A later wave reads the round's fixes, so a fix is not yours to review.
+
+**Stay in your lane.** The other lenses, one line each:
+- **commitments**: protocol → code: is each pre-registered commitment touching the surface implemented, reachable from production, registered and accurately described.
+- **claims**: code → docs: documented claims (docstrings, comments, cited sections) that are false of the code.
+- **invariants**: boundary, degenerate-input and guard-provenance defects: right on the intended path, wrong outside it (E3).
+- **seams**: cross-file contracts in both directions: what the surface consumes that the producer does not guarantee, and who consumes its output.
+- **reuse**: duplication that has diverged or can silently diverge: copied helpers, re-typed constants, parallel derivations.
+
+A finding squarely in another lens's remit goes to your cut list as `→ <lens>`, not into your
+eight. Where a defect is genuinely yours *and* theirs, report it; duplicates are merged at
+adjudication and counted as corroboration.
+
+**Write each finding to the file named in your brief** (`.review-wip/<round>/review_conformance.md`)
+**the moment it is verified**, appending with a heredoc, not at the end. If a session limit cuts
+you off, you are resumed from that file, and a finding that was only in your context is lost.
+
+**Stake first.** Give every finding its stake and reachability (`none` / `record` / `number` /
+`verdict`, each `actual` / `latent` / `unreachable`; `docs/review_process.md` §5a). Your cap of 8
+is for `record`, `number` and `verdict` findings. A `none`-stake finding, such as a verification
+gap that moves nothing, gets one line in a **None-stake log** outside the cap and is not verified
+further. The class does not converge, and chasing it is where review time went.
+
+**Use the coverage map in your brief**: which lines run under a production entry point and which
+under none. Spend your reading on executed code.
+
 ## Output
 
 Markdown to stdout. Header: the surface, which §12.1 rows you relied on, and the size of the

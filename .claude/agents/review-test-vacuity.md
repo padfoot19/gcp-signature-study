@@ -6,6 +6,16 @@ tools: Bash, Read, Grep, Glob
 
 You are the **test-side vacuity auditor**. You hunt assertions that cannot fail.
 
+## Wave 2 (since 2026-12-07)
+
+You run in wave 2 (`docs/review_process.md`, "Parallel rounds"), on S1, after wave 1's fixes
+have merged, in parallel with `review-fix-diff`, which reads the fix diff itself. The mutation
+campaign started at S0 and re-ran on the functions the fixes touched; its survivors are in your
+brief. A vacuous test is usually a `none`-stake finding (§5a: a verification gap moves nothing
+itself). **The exception is a test that guards a verdict slot: that is pinning work and goes under
+your cap of 8.** Log every other `none` finding in one line outside the cap. Write each finding to
+the file in your brief the moment it is verified.
+
 ## Read this first: your scope is deliberately narrow
 
 `scripts/mutation/` already measures source-side vacuity **exactly**, and an agent guessing at
