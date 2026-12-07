@@ -1,13 +1,13 @@
 # Outcome 1 measured jointly: the design and cost of one run (draft, 2026-12-07)
 
-**Status.** This is a draft for the owner and binds nothing. Nothing has been submitted. The only
-things run are the sizing probe (`scripts/study1_outcome1_joint_probe.py`), on the workstation, and
-its tests. The probe reads no archive file. It uses the 465-event calendar
+**Status.** This is a draft for the owner and binds nothing. Run so far: the sizing probe
+(`scripts/study1_outcome1_joint_probe.py`), on the workstation, and its tests; then, after the
+owner chose the 400-replicate pass, the joint driver's 3-replicate pilot on Atlas (Part 9). The probe reads no archive file. It uses the 465-event calendar
 (`calendar_465_events.json`, sha256 `6fac79fc…`, the pin `MAIN_SET_CALENDAR_SHA256`) and synthetic
 draws. Branch `s1-outcome1-reach`, from `main` at `d17d4f41`.
 
 **Numbering.** "§" always names a section of the pre-registration. This note's own sections are
-"Part 1" to "Part 8".
+"Part 0" to "Part 9".
 
 **The question.** Outcome 1 (§7.4) needs Phase 3, Phase 4 and Phase 5 to agree on one event set.
 Their rates under a true effect have been measured, but never on the same replicate:
@@ -514,6 +514,105 @@ If the run is read, these change. The disposition each would take is given.
   construction.
 - **phase6 2026-11-19** (the gate-share run, 321/400 Outcome 1 or 4, with Phase 4 taken present):
   as for R35.
+
+## Part 9 — The build, and the 3-replicate pilot on Atlas (2026-12-07/08)
+
+The owner chose the 400-replicate pass first, with the exact Phase-4 refit and without the N = 10 /
+N = 65 cells, on Atlas (2026-12-07). This part records what was built and what the pilot measured.
+It reads no rate: three replicates estimate nothing, and the reading rule was not run on them as a
+reading.
+
+### 9.1 What was built
+
+- `d93510a1`: `scripts/study1_outcome1_joint.py` (the archive, the plants, Matheron's derivation, the
+  geometry checked against production's tiles and §5.3's window, the joint source, both phases, the
+  plan / task / packs / compose steps, the reading rule of Part 4 and the seed 2026120741, all fixed
+  before any replicate), the source seam in `scripts/study1_parity_tree.py`'s `run_set`, and tests.
+- `49c97bac`: the Atlas job `scripts/hpc/calibration/study1_outcome1_joint.pbs`, pinned at
+  `d93510a1`, guarding `src/`, the driver and the six `scripts/` modules it imports.
+- `5c8488f0`: a probe test compared bit for bit two projections that take different BLAS kernels;
+  it failed on Vanda and now compares to rtol 10⁻¹².
+- Mutants: 20 planted faults in the reading rule, the source and the seam, each killed (pytest
+  exit 1) against unmutated controls (exit 0). Of 4 in the job's guard, 3 are killed by the job's
+  tests and all 4 by the guard audit; the fourth (the working-tree diff guard dropping the
+  imported modules) changes no behaviour, since the untracked-file check also refuses a modified
+  tracked file.
+- Vanda gate (job 1712064, at `5c8488f0`'s tree): 1,413 passed.
+
+### 9.2 The seam against a stored R35 record
+
+- On the tiny plan, the seamed `run_set` writes what the pre-seam one wrote, byte for byte (the test
+  fixture).
+- R35's set 560 (a null-only set of the plain family, written on Vanda's CN-079 at `ec41dbd8`) was
+  re-run here twice: through the pre-seam driver (`d17d4f41`'s file) and through the seamed one.
+  They agree with each other byte for byte. Both differ from Vanda's record in the same 20 values:
+  - 19 in the last bits (relative 10⁻¹⁶ to 3×10⁻⁹; the largest are period group statistics near
+    zero, absolute about 10⁻¹⁷);
+  - Test C's central AUC, **0.517806 here against 0.519114 on Vanda** (relative 2.5×10⁻³).
+  - Every p-value and every verdict is equal.
+- So the seam changes nothing. Test C's AUC moves in the third decimal between machines, which a
+  run on one machine type does not see. A Test C reading whose AUC sits within a few thousandths
+  of its floor (0.524) could read differently on another machine.
+
+### 9.3 The pilot
+
+Job 1054641 (parallel, 12 cores, 36 GB), one pack of replicates 0–2 (tasks 0, 1, 2, 400, 401,
+402), on one node, `cnode-33-43-36` (AWS hpc6a.48xlarge), from a clone made from a git bundle at
+`49c97bac`. Plan sha256 `a81edbc1…`, byte-identical to the workstation's plan on the same calendar
+(sha256 `6fac79fc…`). Every task exited 0. The job ran 16.8 h of wall time.
+
+**The validity checks.** The compose step (`--first 3`) was run here on copies of the records, since
+the Atlas compose job 1054642 waits in the serial queue.
+
+- **V1 held**: every cell and step present, 834 shifts and 429 headline events in every Phase-4 cell.
+- **V2 held**: the derived eggs miss the network z by at most 2.7×10⁻¹⁵ over 9.6×10⁹ seconds read.
+- **V4 held**: no null replicate reached Outcome 1 (limit 0 at n = 3).
+- **V3 failed, on this machine, by last bits of one statistic.** Of 15 stored Phase-4 results, 11
+  recompute with `t_full` differing by 1–3 ulp (relative ≤ 3×10⁻¹⁵). Every p, `p_full`,
+  `p_central`, `t_central`, `significant` and `n_shifts` recomputes exactly. `t_full` is a sum whose
+  order follows the CPU's SIMD dispatch, so the check as coded compares the machine, not the run.
+  Part 4's V3 asks that the p matches exactly; the code compares every field. With `t_full` compared
+  to a relative 10⁻¹² (a diagnostic, not the run's reading), V3 holds and the rest of the reading
+  runs end to end on the real records without error. Whether the Atlas compose passes depends on
+  the node it lands on. The correction is a compose-only change, and compose does not require its
+  own commit to be the records': it is the owner's to decide before the 400 pass is composed.
+
+**Cost on Atlas, per task, single-threaded:**
+
+| Task | Wall | User | System | Peak RSS |
+|---|---|---|---|---|
+| Phase 3, replicate 0 | 10.27 h | 36,599 s | 365 s | 3.74 GB |
+| Phase 3, replicate 1 | 10.47 h | 37,149 s | 537 s | 3.74 GB |
+| Phase 3, replicate 2 | 16.79 h | 60,019 s | 390 s | 3.75 GB |
+| Phase 4, each of 3 | 4.47 h | 7,874–8,281 s | 7,793–8,215 s | 2.20 GB |
+
+- Phase 3's spread is the period gate: 19,348 and 20,277 s on replicates 0 and 1, 41,139 s on
+  replicate 2. Its mean, 12.5 h, sits at the design's p95 (Part 5.1: 9.5 Vanda core-h, p95 12.5 h).
+- **Phase 4 spends half its time in the kernel.** Each task took 5.1×10⁹ minor page faults, about
+  20 TB of fresh pages. Production's `knn_scores` allocates its 128 × 168,307 distance block, and a
+  partitioned copy of it, afresh for every batch of 128 queries: about 344 MB a batch, 11,834
+  batches a scoring, five scorings a task. A fresh page costs about 0.41 s/GB on the Atlas login
+  node against 0.14 s/GB here; disabling transparent huge pages for the process changed nothing.
+  The workstation's Phase-4 tests spend 4% in the kernel, and the level-locus follow-up's tasks on
+  Atlas 0.2%. Reusing the two buffers would roughly halve Phase 4 on Atlas. It is a change to
+  `src/`, so it would move the pin and need its optimisation-ledger row; it is not made here.
+- The pilot charged 12 cores × 16.8 h ≈ 201 core-h for 50.9 core-h of task time.
+
+### 9.4 The 400 pass, sized from the pilot
+
+The 794 tasks left (397 of each kind) at the pilot's per-task times:
+
+| | Per replicate | 397 replicates |
+|---|---|---|
+| Phase 3 | 10.4 h (replicates 0 and 1) to 12.5 h (all three) | 4,120–4,960 core-h |
+| Phase 4 | 4.47 h | 1,775 core-h |
+| Task time | | **≈ 5,890–6,740 core-h** |
+
+Four packs of 24 cores (the 96-core, four-job cap) deal the tasks round-robin, Phase 3 first in
+each line: about 199 tasks and 1,470–1,690 core-h a pack, so **about 65–75 h of wall time** if all
+four run at once, and about 6,200–7,200 core-h charged. The first wave is 24 Phase-3 tasks at
+3.75 GB, 90 GB, so a pack asks 136 GB (measured + 50%). Walltime 240 h, over three times the
+expected. If fewer than four packs can run at once, the wall time scales up accordingly.
 
 ## Appendix: the probe's records
 
