@@ -5046,7 +5046,9 @@ class TestThePhase1Hold:
 
         def not_reproduced(d: dict[str, Any]) -> None:
             d["result"]["reproduction"]["reproduced"] = False
-            d["result"]["reproduction"]["pipeline"]["passed"] = False
+            # Check 2 failing as its figures give it: composites six bands apart (O-S4 = O-I2).
+            pipeline = d["result"]["reproduction"]["pipeline"]
+            pipeline.update(passed=False, pipeline_composite=pipeline["published_composite"] + 0.3)
 
         world.edit("phase1", not_reproduced)
         with pytest.raises(Phase1HoldError):

@@ -8,8 +8,9 @@
 #   project draws afresh for each replicate.
 # WHAT: scripts/study1_pseudorandom_control.py, one step per submission, chosen by STEP:
 #   STEP=plan (one job, light): c from the event-set verdict (EVENT_SET_VERDICT), the pinned registry
-#     snapshot (REGISTRY), the directory of the tuning span's raw daily files (RAW), written once to
-#     OUTDIR/plan.json. It reads no archive file.
+#     snapshot (REGISTRY), the directory of the tuning span's raw daily files (RAW) and Phase 1's
+#     cleaning of the tuning set (TUNING_ARCHIVE), whose record the run step holds RAW's files to,
+#     written once to OUTDIR/plan.json. It reads no archive file.
 #   STEP=run (array, one task a subjob): the replicates r with r mod TASKS = PBS_ARRAY_INDEX not yet
 #     recorded, each a clone of the tuning span drawn on RNG_SEED and r, cleaned with §4.2's list, and
 #     Test A and Phase 5 under both rules at B = 10,000 and the registered Phase-5 null draws,
@@ -36,7 +37,7 @@
 # SUBMIT (after R, from a clone pinned at R)
 #   J=$HOME/gcpsig-pseudorandom/scripts/hpc/lockin/study1_pseudorandom_control.pbs
 #   OUT=$HOME/s1_pseudorandom && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
-#   V=REPO=$HOME/gcpsig-pseudorandom,OUTDIR=$OUT,EVENT_SET_VERDICT=<verdict>,REGISTRY=<snapshot>,RAW=<tuning raw files>
+#   V=REPO=$HOME/gcpsig-pseudorandom,OUTDIR=$OUT,EVENT_SET_VERDICT=<verdict>,REGISTRY=<snapshot>,RAW=<tuning raw files>,TUNING_ARCHIVE=<Phase 1's tuning cleaning>
 #   qsub -l select=1:ncpus=1:mem=8gb -l walltime=01:00:00 -v STEP=plan,$V "$J"
 #   qsub -l select=1:ncpus=2:mem=16gb -v STEP=run,TASK=0,TASKS=1,WORKERS=2,PILOT=2,$V "$J"   # pilot
 #   qsub -J 0-3 -v STEP=run,TASKS=4,$V "$J"
@@ -93,8 +94,9 @@ case "$STEP" in
     : "${EVENT_SET_VERDICT:?EVENT_SET_VERDICT not set}"
     : "${REGISTRY:?REGISTRY not set}"
     : "${RAW:?RAW not set}"
+    : "${TUNING_ARCHIVE:?TUNING_ARCHIVE not set}"
     "$PY" "$SCRIPT" plan --real --event-set-verdict "$EVENT_SET_VERDICT" --registry "$REGISTRY" \
-      --raw "$RAW" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+      --raw "$RAW" --tuning-archive "$TUNING_ARCHIVE" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
     ;;
   run)
     TASK="${TASK:-${PBS_ARRAY_INDEX:-}}"

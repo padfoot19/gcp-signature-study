@@ -33,8 +33,10 @@ Steps
 **The order.** A real run reads the tuning set's trial values, which the Lock-in clause allows only
 after R: before it builds the archive's index its run step refuses, exiting 3, unless the
 pre-registration records R, the step's commit contains it, and ``src/`` and this driver are R's
-(:func:`gcpsig.acquisition.phase1_run.require_contact`). The Phase-1 hold does not apply: it holds
-the main set's analyses (amendment 2026-11-29, eighth entry). A dry run takes neither.
+(:func:`gcpsig.acquisition.phase1_run.require_contact`). It then reads the tuning archive only as
+Phase 1's cleaning of the tuning set, by that cleaning's record (:func:`admit_tuning_archive`),
+exiting 1 otherwise. The Phase-1 hold does not apply: it holds the main set's analyses (amendment
+2026-11-29, eighth entry). A dry run takes none of these.
 
 **A placement's seeds** are :func:`gcpsig.controls.runners.shuffled_event.lock_in_seeds`: RNG_SEED,
 stream 6_821, the placement and each draw's code, so a placement is the same whichever task reads
@@ -80,6 +82,7 @@ from gcpsig.acquisition.phase1_run import (
     REGISTRY_SNAPSHOT_SHA256,
     Contact,
     ContactOrderError,
+    read_clean_record,
     read_lock_state,
     require_contact,
 )
@@ -243,6 +246,24 @@ def admit_tuning_contact() -> dict[str, Any]:
     return state.as_record()
 
 
+def admit_tuning_archive(plan: dict[str, Any], commit: str) -> None:
+    """Refuse a real run's tuning archive unless it is Phase 1's cleaning of the tuning set.
+
+    The directory the plan names must hold Phase 1's record of its cleaning
+    (:func:`gcpsig.acquisition.phase1_run.read_clean_record`): complete, of the tuning span and
+    the primary arm, under §4.2's list as it stands, made at this commit (the run and Phase 1's
+    cleaning are both pinned at R), its parquet the parquet the record lists. So a directory Phase
+    1 did not make, or a cleaning of another span, list or commit, is refused before the first
+    read (review round 11, O-S2 = F-S-C).
+
+    Raises
+    ------
+    ValueError
+        As :func:`~gcpsig.acquisition.phase1_run.read_clean_record` refuses.
+    """
+    read_clean_record(Path(plan["processed"]), span="tuning", git_head=commit)
+
+
 _WORKER: dict[str, Any] = {}
 
 
@@ -290,6 +311,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         except ContactOrderError as refused:
             print(f"refused by the Lock-in clause's order: {refused}", file=sys.stderr)
             raise SystemExit(ORDER_REFUSED) from None
+        admit_tuning_archive(plan, commit)
     registry, planned = _registry(plan)
     first, last = _span(plan)
     _WORKER.update(

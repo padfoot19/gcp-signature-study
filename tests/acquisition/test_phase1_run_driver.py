@@ -23,12 +23,15 @@ and that coverage changes no Z, and leaves §11's arithmetic to ``test_reproduct
 
 from __future__ import annotations
 
+import functools
+import gzip
 import hashlib
 import importlib.util
 import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -36,18 +39,21 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 import pytest
 import requests
+import requests_mock as rm_module
 
-from gcpsig.acquisition import phase1_run
+from gcpsig.acquisition import phase1_run, reproduction
 from gcpsig.acquisition.clean import clean_archive
 from gcpsig.acquisition.day_of_year import (
     archive_day_statistics,
     calendar_profile,
     new_year_departure,
 )
+from gcpsig.acquisition.download import DAILY_URL_TEMPLATE, download_archive
 from gcpsig.acquisition.phase1_run import (
     CLEAN_RECORD,
     DAY_OF_YEAR_CONTROL_ID,
@@ -78,13 +84,15 @@ from tests.acquisition.phase1_days import (
     AFTER_K,
     AFTER_R,
     DRAFT,
+    EGGS,
     HEAD,
     FakeServer,
     ReachedError,
     day_bytes,
     write_phase1_verdict,
 )
-from tests.acquisition.test_phase1_run import _Repo
+from tests.acquisition.test_phase1_run import _record_r, _Repo
+from tests.controls.gcp_days import write_gcp_day
 from tests.test_registered import _document, _written
 
 UTC = timezone.utc
@@ -115,6 +123,10 @@ def _load_driver() -> ModuleType:
 
 
 drv = _load_driver()
+
+
+#: ``requests``' own send, kept for the tests that answer GCP's route with ``requests_mock``.
+_REQUEST = requests.Session.request
 
 
 def _refuse_network(*_args: object, **_kwargs: object) -> Any:
@@ -310,6 +322,139 @@ class TestTheFetch:
 # ----------------------------------------------------------------------------------- the cleaning
 
 
+def _url(day: date) -> str:
+    return DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day)
+
+
+class TestWhyADayFailed:
+    """Through the driver's fetch and clean with the real fetcher
+    (:func:`~gcpsig.acquisition.download.download_archive`, one attempt a request), GCP's route
+    answered by ``requests_mock`` (review round 11). 2014-01-01 passes the cleaning only when it
+    failed as the 46-byte body the server sent on 2026-11-07, not as a timeout or a status
+    (F-S-D = F-I1); a truncated body is recorded failed, not fetched, so the next fetch asks for
+    it again (O-I3). Where the cleaning stopped is read as elsewhere here: passed reaches the
+    stubbed ``clean_archive``, refused exits 1 before it."""
+
+    @pytest.fixture
+    def route(
+        self, monkeypatch: pytest.MonkeyPatch, requests_mock: rm_module.Mocker
+    ) -> rm_module.Mocker:
+        monkeypatch.setattr(requests.Session, "request", _REQUEST)
+        fetcher = functools.partial(download_archive, max_retries=0)
+        monkeypatch.setattr(phase1_run, "download_archive", fetcher)
+        _at(monkeypatch, AFTER_R)
+        return requests_mock
+
+    @pytest.mark.parametrize(
+        ("response", "passes"),
+        [
+            ({"content": b"<html>no such day</html>".ljust(46, b" ")}, True),
+            ({"exc": requests.ConnectTimeout}, False),
+            ({"status_code": 503}, False),
+        ],
+        ids=["the_46_byte_body", "a_timeout", "a_5xx"],
+    )
+    def test_2014_01_01_passes_the_cleaning_only_as_the_body_measured(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        route: rm_module.Mocker,
+        response: dict[str, Any],
+        passes: bool,
+    ) -> None:
+        days = (date(2013, 12, 31), date(2014, 1, 1), date(2014, 1, 2))
+        monkeypatch.setitem(phase1_run.SPANS, "tuning", (days[0], days[-1]))
+        for day in (days[0], days[2]):
+            route.get(_url(day), content=day_bytes(day, range(1200), seed=1))
+        route.get(_url(days[1]), **response)
+        raw, out = tmp_path / "raw", tmp_path / "tuning"
+        assert run("fetch", "--raw", str(raw), "--span", "tuning", "--rate-limit-bps", "0") == 0
+        assert read_manifest(raw)[days[1]].status == "failed"
+        _stub(monkeypatch, "clean_archive")
+        argv = ("clean", "--raw", str(raw), "--out", str(out), "--span", "tuning")
+        if passes:
+            with pytest.raises(ReachedError):
+                run(*argv)
+        else:
+            assert run(*argv) == 1
+            assert not out.exists()
+
+    def test_a_truncated_body_is_failed_and_asked_for_again(
+        self, tmp_path: Path, route: rm_module.Mocker
+    ) -> None:
+        day, other = TUNING
+        whole = day_bytes(day, range(1200), seed=1)
+        route.get(_url(other), content=day_bytes(other, range(1200), seed=1))
+        route.get(_url(day), content=whole[:-100])
+        raw = tmp_path / "raw"
+        argv = ("fetch", "--raw", str(raw), "--span", "tuning", "--rate-limit-bps", "0")
+        assert run(*argv) == 0
+        rec = read_manifest(raw)[day]
+        assert (rec.status, rec.reason, rec.body_bytes) == (
+            "failed",
+            "incomplete_gzip",
+            len(whole) - 100,
+        )
+        assert not (raw / f"basketdata-{day.isoformat()}.csv.gz").exists()
+        route.get(_url(day), content=whole)
+        assert run(*argv) == 0
+        rec = read_manifest(raw)[day]
+        assert rec.status == "fetched" and rec.sha256 == hashlib.sha256(whole).hexdigest()
+        assert [r.url for r in route.request_history].count(_url(day)) == 2
+
+
+class TestTheOrderAsTheRepositoryRecordsIt:
+    """The lock state read by the driver's own ``read_lock_state``, not substituted, from a scratch
+    repository standing for the project, with the driver's file in it (review round 11). R is the
+    header's as committed at the step's commit, not the working tree's (F-I3); K is a commit after
+    R, not R itself (O-I4). Each through the fetch step: a refusal exits 3 and requests nothing,
+    the mirror fetches the span."""
+
+    @pytest.fixture
+    def repo(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Repo:
+        repo = _Repo(tmp_path / "repo")
+        monkeypatch.setattr(drv, "_REPO", repo.root)
+        monkeypatch.setattr(drv, "__file__", str(repo.driver))
+        return repo
+
+    @pytest.mark.parametrize("committed", [False, True], ids=["in_the_working_tree", "committed"])
+    def test_r_is_the_headers_as_committed(
+        self, repo: _Repo, tmp_path: Path, server: FakeServer, committed: bool
+    ) -> None:
+        head = repo.commit("a draft")
+        repo.header(f"the registration commit R `{head}`, filed on OSF")
+        if committed:
+            repo.commit("record R")
+        status = run("fetch", "--raw", str(tmp_path / "raw"), "--span", "tuning")
+        if committed:
+            assert status == 0 and server.calls == _days(TUNING)
+        else:
+            assert status == 3 and server.calls == []
+            assert not (tmp_path / "raw").exists()
+
+    @pytest.mark.parametrize("k_is_r", [True, False], ids=["k_is_r", "k_after_r"])
+    def test_k_is_a_commit_after_r(
+        self, repo: _Repo, tmp_path: Path, server: FakeServer, k_is_r: bool
+    ) -> None:
+        def calibrate() -> None:
+            (repo.root / "configs").mkdir()
+            (repo.root / "configs" / "registered.yaml").write_text("schema_version: 1\n")
+
+        if k_is_r:
+            calibrate()
+        r = repo.commit("R")
+        _record_r(repo, r)
+        if not k_is_r:
+            calibrate()
+            repo.commit("K")
+        argv = ["fetch", "--raw", str(tmp_path / "raw"), "--span", "main", "--k-osf-update", OSF]
+        status = run(*argv)
+        if k_is_r:
+            assert status == 3 and server.calls == []
+        else:
+            assert status == 0 and server.calls == _days(MAIN)
+
+
 class TestTheCleaning:
     def test_before_r_the_cleaning_reads_nothing(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
@@ -360,6 +505,45 @@ class TestTheCleaning:
         here = _build_clone(raw, tmp_path / "here")
         with pytest.raises(ReachedError):
             run(*argv, "--clone-archive", str(here))
+
+    def test_a_clone_built_between_two_passes_of_the_fetch_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """The whole span's cleaning waits for the clone of the main set as fetched (review round
+        11, F-S-B). A clone built while a main-set day had failed, then fetched by a second pass,
+        is of fewer days than the cleaning reads: refused as the order refuses, before any daily
+        file is read. The mirror, the clone built again after the second pass, reaches the
+        cleaning. Oracle: the days the server answered on each pass."""
+        raw = tmp_path / "raw"
+        server.failing.add(MAIN[1])
+        _fetch_all(monkeypatch, raw)
+        partial = _build_clone(raw, tmp_path / "partial")
+        server.failing.clear()
+        assert run("fetch", "--raw", str(raw), "--span", "main", "--k-osf-update", OSF) == 0
+        _stub(monkeypatch, "clean_archive")
+        argv = ["clean", "--raw", str(raw), "--out", str(tmp_path / "out"), "--span", "archive"]
+        assert run(*argv, "--clone-archive", str(partial)) == 3
+        assert not (tmp_path / "out").exists()
+        whole = _build_clone(raw, tmp_path / "whole")
+        with pytest.raises(ReachedError):
+            run(*argv, "--clone-archive", str(whole))
+
+    def test_a_clone_of_a_day_the_fetch_does_not_hold_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """The other side of F-S-B: a daily file in the raw directory that the fetch did not
+        write, a main-set day past the shrunk span here, is cloned by the clone's builder, which
+        lists the directory, and is not cleaned. That clone is not of the main set as fetched."""
+        raw = tmp_path / "raw"
+        _fetch_all(monkeypatch, raw)
+        stray = MAIN[1] + timedelta(days=1)
+        (raw / f"basketdata-{stray.isoformat()}.csv.gz").write_bytes(
+            day_bytes(stray, range(60), seed=1)
+        )
+        with_stray = _build_clone(raw, tmp_path / "with_stray")
+        _stub(monkeypatch, "clean_archive")
+        argv = ["clean", "--raw", str(raw), "--out", str(tmp_path / "out"), "--span", "archive"]
+        assert run(*argv, "--clone-archive", str(with_stray)) == 3
 
     def test_the_tuning_set_takes_no_clone(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
@@ -498,6 +682,18 @@ def _with_prose_egg(server: FakeServer) -> None:
     """Every day served again with the prose's egg reporting beside the others."""
     for day, seconds in SECONDS.items():
         server.served[day] = day_bytes(day, seconds, seed=1, eggs=(1, 2, PROSE_EGG))
+
+
+def _day_bytes_with_a_null(day: date, seconds: list[int], *, second: int, egg_column: int) -> bytes:
+    """:func:`~tests.acquisition.phase1_days.day_bytes`'s day, by its own draw, with one trial
+    null: the egg's field at ``seconds[second]`` left empty, as GCP writes a null trial. The
+    second keeps its row, its other eggs' values."""
+    rng = np.random.default_rng([1, day.toordinal()])
+    values = rng.binomial(200, 0.5, size=(len(seconds), len(EGGS))).astype(np.float64)
+    values[second, egg_column] = np.nan
+    with tempfile.TemporaryDirectory() as scratch:
+        csv = write_gcp_day(Path(scratch), day, seconds, values, EGGS)
+        return gzip.compress(csv.read_bytes(), mtime=0)
 
 
 def _egg_values(archive: Path, egg: int) -> pd.Series:
@@ -708,8 +904,14 @@ class Prepared:
         ]
 
 
-def _snapshots(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
-    """The two snapshots, written here, with the pins moved onto them."""
+def _snapshots(
+    tmp: Path, monkeypatch: pytest.MonkeyPatch, *, table_only: dict[int, float] | None = None
+) -> tuple[Path, Path]:
+    """The two snapshots, written here, with the pins moved onto them.
+
+    ``table_only`` adds published rows the registry holds no row for, named so in the
+    correspondence, as the committed one names table rows 347 and 508."""
+    table_only = table_only or {}
     registry = tmp / "pred_formal.html"
     rows = [
         [str(i), f"synthetic {i}", b, e, "1-sec", rec, "Chisquare", inc]
@@ -717,7 +919,7 @@ def _snapshots(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     ]
     registry.write_text(_registry_html(rows))
     published = tmp / "results.html"
-    published.write_text(_results_html(PUBLISHED_Z))
+    published.write_text(_results_html({**PUBLISHED_Z, **table_only}))
     corr = tmp / "correspondence.json"
     corr.write_text(
         json.dumps(
@@ -725,7 +927,9 @@ def _snapshots(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
                 "schema_version": 1,
                 "snapshot_sha256": hashlib.sha256(published.read_bytes()).hexdigest(),
                 "renumbered": [],
-                "published_without_registry_row": [],
+                "published_without_registry_row": [
+                    {"table": n, "rationale": "no registry row"} for n in sorted(table_only)
+                ],
                 "accepted_without_published_value": [],
             }
         )
@@ -737,10 +941,11 @@ def _snapshots(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     return registry, published
 
 
-@pytest.fixture
-def prepared(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer) -> Prepared:
-    """The whole span fetched, its clone built, cleaned after K under each arm's list, as the
-    Phase-1 job cleans it before the reproduction; the snapshots pinned."""
+def _prepare(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, table_only: dict[int, float] | None = None
+) -> Prepared:
+    """The whole span fetched from the substituted server, its clone built, cleaned after K under
+    each arm's list, as the Phase-1 job cleans it before the reproduction; the snapshots pinned."""
     raw, archive = tmp_path / "raw", tmp_path / "archive"
     error_list = tmp_path / "error_list"
     _fetch_all(monkeypatch, raw)
@@ -750,8 +955,14 @@ def prepared(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
     assert run(*argv, "--clone-archive", str(clone)) == 0
     argv = ["clean", "--raw", str(raw), "--out", str(error_list), "--span", "archive"]
     assert run(*argv, "--clone-archive", str(clone), "--arm", "error_list") == 0
-    registry, published = _snapshots(tmp_path, monkeypatch)
+    registry, published = _snapshots(tmp_path, monkeypatch, table_only=table_only)
     return Prepared(archive, registry, published, tmp_path / "out", error_list)
+
+
+@pytest.fixture
+def prepared(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer) -> Prepared:
+    """:func:`_prepare` on the server's days as :data:`SECONDS` writes them."""
+    return _prepare(monkeypatch, tmp_path)
 
 
 @pytest.fixture
@@ -868,6 +1079,50 @@ class TestTheReproduction:
         with pytest.raises(ReachedError):
             run(*prepared.argv())
 
+    @pytest.mark.parametrize(
+        "cell", ["another_fetch_other_bytes", "the_manifest_moved_between", "a_day_read_elsewhere"]
+    )
+    def test_the_arm_must_be_cleaned_from_the_primarys_fetch(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        prepared: Prepared,
+        settled: None,
+        tmp_path: Path,
+        cell: str,
+    ) -> None:
+        """§8's arm differs from the primary analysis by its list alone only if both cleanings read
+        one fetch (review round 11, O-S3): the same fetch manifest by sha256, and the same file on
+        every day both cleaned. An arm cleaned from another fetch whose server sent other bytes for
+        one day, one cleaned after the fetch ran again (its manifest moved, its files not), and one
+        whose record reads one day from other bytes, each exit 1 before §11 is computed. The
+        mirror, the arm the fixture cleaned from the primary's fetch, reaches it
+        (:meth:`test_the_mirror_of_the_error_list_archive_reaches_the_reproduction`)."""
+        _stub(monkeypatch, "reproduce_published_result")
+        arm = prepared.error_list
+        if cell != "a_day_read_elsewhere":
+            raw = tmp_path / "raw"
+            if cell == "another_fetch_other_bytes":
+                other = FakeServer()
+                for day, seconds in SECONDS.items():
+                    other.serve([day], seconds, seed=2 if day == MAIN[0] else 1)
+                monkeypatch.setattr(phase1_run, "download_archive", other)
+                raw = tmp_path / "raw_again"
+                _fetch_all(monkeypatch, raw)
+            else:
+                assert run("fetch", "--raw", str(raw), "--span", "main", "--k-osf-update", OSF) == 0
+            _at(monkeypatch, AFTER_K)
+            arm = tmp_path / "arm_again"
+            argv = ["clean", "--raw", str(raw), "--out", str(arm), "--span", "archive"]
+            argv += ["--clone-archive", str(tmp_path / "clone_archive"), "--arm", "error_list"]
+            assert run(*argv) == 0
+        else:
+            record = arm / CLEAN_RECORD
+            doc = json.loads(record.read_text())
+            doc["raw_sha256"][MAIN[0].isoformat()] = "0" * 64
+            record.write_text(json.dumps(doc))
+        assert run(*prepared.argv(error_list=arm)) == 1
+        assert not (prepared.out / VERDICT_FILE).exists()
+
     def test_the_reproduction_takes_the_error_list_archive(
         self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
     ) -> None:
@@ -983,12 +1238,77 @@ class TestTheReproduction:
     def test_the_open_items_are_disclosed(
         self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
     ) -> None:
+        """Every second of 903's window is measured, so the two Recipe #2 formulas agree on it
+        and it is not among the events the choice can move."""
         assert run(*prepared.argv()) == 0
         disclosures = read_verdict_envelope(prepared.out / VERDICT_FILE)["result"]["disclosures"]
         assert disclosures["s1-hedged-include-verdict"]["events"] == [902]
         assert disclosures["s1-recipe2-coverage-bias"]["compared_recipe_2_events"] == [903]
-        assert disclosures["s1-recipe2-coverage-bias"]["partly_covered"] == []
+        assert disclosures["s1-recipe2-coverage-bias"]["formulas_differ"] == []
         assert "s1-clean-archive-output-scope" in disclosures
+
+    def test_a_fully_covered_event_with_a_null_trial_is_one_the_formulas_differ_on(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        server: FakeServer,
+        settled: None,
+    ) -> None:
+        """Round 11's C3: the disclosure named the partly covered events as the ones the two
+        Recipe #2 formulas differ on, and a window every second of which has a row can still hold
+        a null trial. Oracle: amendment 2026-12-04 (second entry), the recipe's block sum over
+        √900 against the corrected one over √k, k its measured seconds: one null trial in 903's
+        first block leaves 899 measured seconds in one (block, egg) cell, so the two differ there
+        (the report's own two Z, read as the precondition), and every second of the window still
+        has a row (coverage ``full``). The disclosure must name 903; the test above is its
+        mirror, the same event with no null trial, not named."""
+        day = MAIN[0]
+        server.served[day] = _day_bytes_with_a_null(day, SECONDS[day], second=10, egg_column=0)
+        prepared = _prepare(monkeypatch, tmp_path)
+        assert run(*prepared.argv()) == 0
+        result = read_verdict_envelope(prepared.out / VERDICT_FILE)["result"]
+        row = next(r for r in result["window_coverage"] if r["event_id"] == 903)
+        assert row["coverage"] == "full" and row["compared"] is True
+        (event,) = result["reproduction"]["pipeline"]["recipe_2"]["events"]
+        assert event["event_id"] == 903 and event["recipe_z"] != event["corrected_z"]
+        disclosed = result["disclosures"]["s1-recipe2-coverage-bias"]
+        assert disclosed["compared_recipe_2_events"] == [903]
+        assert disclosed["formulas_differ"] == [903]
+
+    def test_the_count_is_check_1s_and_every_event_it_counted_is_compared_or_left_out(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        server: FakeServer,
+        settled: None,
+    ) -> None:
+        """Round 11's I5 and K2. §11, check 1: the published values "must number 500", and they
+        include "a published event the registry holds no row for, which is composed into the
+        500"; check 2: "The events left out, each with its reason ... are reported". Oracle: the
+        fixture's pages, counted by hand: six registry events with a value and one table row,
+        908, with no registry row (its value keeps the seven composing to 7.310, so check 2 is
+        computed). The report's count is the seven check 1 compared with 500, the six and the one
+        beside it; check 2 compares 901-904 and leaves out 905, 906 and the table's 908, by its
+        table number, so compared and left out together are the seven."""
+        prepared = _prepare(monkeypatch, tmp_path, table_only={908: 1.435})
+        assert run(*prepared.argv()) == 0
+        envelope = read_verdict_envelope(prepared.out / VERDICT_FILE)
+        report = envelope["result"]["reproduction"]
+        record, pipeline = report["published_record"], report["pipeline"]
+        assert record["composition"] == "stouffer"
+        count = (record["count"], record["expected_count"], record["count_matches"])
+        assert count == (7, 500, False)
+        assert (record["count_registry_events"], record["count_without_registry_row"]) == (6, 1)
+        assert [c["event_id"] for c in pipeline["compared"]] == [901, 902, 903, 904]
+        registry_rows = [row for row in pipeline["left_out"] if row["event_id"] is not None]
+        table_rows = [row for row in pipeline["left_out"] if row["event_id"] is None]
+        assert [row["event_id"] for row in registry_rows] == [905, 906]
+        assert table_rows == [
+            {"event_id": None, "table_number": 908, "reason": reproduction.NO_REGISTRY_ROW}
+        ]
+        assert len(pipeline["compared"]) + len(pipeline["left_out"]) == record["count"]
+        reading = drv.read_phase1_verdict(envelope)
+        assert (reading.n_compared, reading.n_left_out) == (4, 3)
 
     def test_the_verdict_records_the_span_the_hold_reads(
         self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
@@ -997,7 +1317,8 @@ class TestTheReproduction:
 
         Oracle: the span the fixture cleaned, (``TUNING[0]``, ``MAIN[1]``). This run's verdict does
         not reproduce (check 1 counts six values, not 500), so it is made to reproduce here, the
-        two checks and their combination together, to isolate the span: against the real main set
+        two checks' figures, their passes and their combination together, to isolate the span:
+        against the real main set
         it is a dry run's verdict and the hold refuses it on that alone; against a main set of the
         fixture's own it releases.
         """
@@ -1008,7 +1329,9 @@ class TestTheReproduction:
             "last_day": MAIN[1].isoformat(),
         }
         report = envelope["result"]["reproduction"]
-        report["published_record"]["passed"] = report["pipeline"]["passed"] = True
+        record, pipeline = report["published_record"], report["pipeline"]
+        record.update(count=record["expected_count"], count_matches=True, passed=True)
+        pipeline.update(published_composite=pipeline["pipeline_composite"], passed=True)
         report["reproduced"] = True
         assert phase1_run.phase1_verdict_failures(envelope) == []
         assert len(phase1_run.phase1_hold_failures(envelope, git_head=HEAD)) == 1

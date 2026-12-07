@@ -33,9 +33,11 @@ References
 
 from __future__ import annotations
 
+import gzip
 import logging
 import os
 import time
+import zlib
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -173,6 +175,42 @@ DEFAULT_USER_AGENT: Final[str] = f"gcpsig-reanalysis/0.1 (research; {PROJECT_URL
 # ---------------------------------------------------------------------------
 
 
+#: Why a day's request failed (:class:`DayFailure`): a body the server sent that does not open
+#: with the gzip magic. The three body checks run in this order: the magic, the size floor, and
+#: the whole stream (review round 11, O-I3).
+FAILURE_NOT_GZIP: Final[str] = "not_gzip"
+#: A gzip body below the size floor, `DEFAULT_MIN_SIZE_BYTES` unless the caller sets another.
+FAILURE_BELOW_FLOOR: Final[str] = "below_size_floor"
+#: A gzip body above the floor that does not decompress to its end: a truncated stream.
+FAILURE_INCOMPLETE_GZIP: Final[str] = "incomplete_gzip"
+#: An HTTP status: a 5xx after the last retry, or a 4xx other than 404.
+FAILURE_HTTP_STATUS: Final[str] = "http_status"
+#: A request that got no answer: a connection error or a timeout.
+FAILURE_REQUEST: Final[str] = "request_error"
+#: The failures that refused a body, and so carry its size.
+BODY_FAILURES: Final[frozenset[str]] = frozenset(
+    {FAILURE_NOT_GZIP, FAILURE_BELOW_FLOOR, FAILURE_INCOMPLETE_GZIP}
+)
+#: Every failure's reason, the five above.
+FAILURE_REASONS: Final[frozenset[str]] = BODY_FAILURES | {FAILURE_HTTP_STATUS, FAILURE_REQUEST}
+
+
+@dataclass(frozen=True)
+class DayFailure:
+    """Why one day's request failed, as the last attempt failed.
+
+    Kept because a failure's date alone cannot say whether it is the archive's own gap: until
+    2026-12-07 a timeout, a 5xx and the 46-byte body GCP's server sent for 2014-01-01 on 2026-11-07
+    all reached the fetch manifest as the same ``failed`` (review round 11, F-S-D = F-I1).
+    """
+
+    day: date
+    #: One of :data:`FAILURE_REASONS`.
+    reason: str
+    #: The bytes of the body refused, for a reason in :data:`BODY_FAILURES`; ``None`` otherwise.
+    size: int | None
+
+
 @dataclass(frozen=True)
 class DownloadReport:
     """Summary of one ``download_archive`` invocation."""
@@ -193,8 +231,8 @@ class DownloadReport:
     n_skipped: int
     n_failed: int
     #: Days whose request failed in a way that says nothing about the archive: an exhausted
-    #: retry, a connection error, a 4xx other than 404, or a body that is not a gzip stream
-    #: above the size floor. A rerun may fetch them.
+    #: retry, a connection error, a 4xx other than 404, or a body that is not a complete gzip
+    #: stream above the size floor. A rerun may fetch them. Why each failed is in `failures`.
     failed_dates: tuple[date, ...]
     #: Days whose URL answered 404: the archive serves no file for them. Kept apart from
     #: `failed_dates` because the two answer different questions. Measured 2026-11-07, 429 of
@@ -208,6 +246,8 @@ class DownloadReport:
     #: False is not an error — fetching a neighbouring day to diagnose a format question
     #: is legitimate — but it must be visible in the record.
     within_pre_registered_span: bool = True
+    #: Why each of `failed_dates` failed, in the same order.
+    failures: tuple[DayFailure, ...] = ()
 
     @property
     def is_complete(self) -> bool:
@@ -240,6 +280,24 @@ class _NonRetryableHTTPError(Exception):
 
 class _RetryableHTTPError(Exception):
     """Raised by ``_download_one`` for HTTP 5xx (retried with backoff)."""
+
+
+class _BadBodyError(_RetryableHTTPError):
+    """Raised by ``_download_one`` for a body that is not a day's file; retried as a 5xx is."""
+
+    def __init__(self, message: str, *, reason: str, size: int) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.size = size
+
+
+def _failure(day: date, exc: Exception) -> DayFailure:
+    """Return why ``day`` failed, from the exception its last attempt raised."""
+    if isinstance(exc, _BadBodyError):
+        return DayFailure(day=day, reason=exc.reason, size=exc.size)
+    if isinstance(exc, (_RetryableHTTPError, _NonRetryableHTTPError)):
+        return DayFailure(day=day, reason=FAILURE_HTTP_STATUS, size=None)
+    return DayFailure(day=day, reason=FAILURE_REQUEST, size=None)
 
 
 # ---------------------------------------------------------------------------
@@ -373,6 +431,7 @@ def download_archive(
     n_skipped = 0
     n_failed = 0
     failed_dates: list[date] = []
+    failures: list[DayFailure] = []
     absent_dates: list[date] = []
     total_bytes = 0
 
@@ -387,9 +446,10 @@ def download_archive(
         # that `min_size_bytes` guarded the read side of its own decision and not the write
         # side; here the gzip question was guarded on the write side and not the read side.
         #
-        # This is the population that matters: `GZIP_MAGIC`'s doc-comment argues
-        # `download_archive` has no production caller, so an operator following GCP's
-        # published `wget` protocol deposits files that never pass the write-side check.
+        # This is the population that matters: `GZIP_MAGIC`'s doc-comment argues that an
+        # operator following GCP's published `wget` protocol deposits files that never pass
+        # the write-side check (`download_archive` had no production caller when this was
+        # written; since 2026-11-29 `phase1_run.fetch_span` is one, and the wget route stays).
         # Measured: a 1,095-byte interstitial under the canonical name was skipped, counted,
         # and reported `is_complete=True` while `load_raw_day` refused the same file.
         if (
@@ -423,6 +483,7 @@ def download_archive(
             logger.warning("Failed to download %s (%s): %s", day, url, exc)
             n_failed += 1
             failed_dates.append(day)
+            failures.append(_failure(day, exc))
             continue
         n_downloaded += 1
         total_bytes += bytes_written
@@ -449,6 +510,7 @@ def download_archive(
         total_bytes=total_bytes,
         elapsed_seconds=elapsed,
         within_pre_registered_span=(ARCHIVE_START <= start_date and end_date <= ARCHIVE_END),
+        failures=tuple(failures),
     )
     logger.info(
         "download_archive done: requested=%d downloaded=%d skipped=%d absent=%d failed=%d "
@@ -456,9 +518,9 @@ def download_archive(
         report.n_requested,
         report.n_downloaded,
         report.n_skipped,
-        # `download_archive` has no production caller, so nothing persists the returned
-        # dataclass — this log IS the record, and every loss mode must reach it (review
-        # finding S7, 2026-09-09).
+        # Every loss mode must reach this log (review finding S7, 2026-09-09). Its production
+        # caller, `phase1_run.fetch_span` (since 2026-11-29), persists each day's outcome in
+        # its fetch manifest; any other caller has only the returned dataclass and this log.
         report.n_absent,
         report.n_failed,
         report.within_pre_registered_span,
@@ -575,13 +637,32 @@ def _looks_like_gzip(path: Path) -> bool:
     the empty body and the plain-text error page, which are the failure modes the host
     actually produces. It does NOT prove the stream is complete — a truncated gzip still
     passes here and raises `EOFError` at read time — so `load_raw_day`'s documented
-    exception set names that case rather than pretending it cannot happen.
+    exception set names that case rather than pretending it cannot happen. A body this
+    run fetched is also read to its end before it is kept (`_is_complete_gzip`); a file
+    already on disk, which `resume` skips, is checked here alone.
     """
     try:
         with path.open("rb") as fh:
             return fh.read(len(GZIP_MAGIC)) == GZIP_MAGIC
     except OSError:
         return False
+
+
+def _is_complete_gzip(path: Path) -> bool:
+    """Report whether ``path`` decompresses as gzip to its end.
+
+    A truncated stream fails here with `EOFError`, as the cleaning's read would; so does a
+    body that opens with the magic and is not deflate data. Without it a truncated body of 1 KB
+    or more was kept, recorded `fetched`, never asked for again, and the cleaning then died on
+    it (review round 11, O-I3).
+    """
+    try:
+        with gzip.open(path, "rb") as fh:
+            while fh.read(1 << 20):
+                pass
+    except (OSError, EOFError, zlib.error):
+        return False
+    return True
 
 
 def _download_one(
@@ -622,8 +703,10 @@ def _download_one(
                     # An interstitial served at 200 is the host's DOCUMENTED current state,
                     # which is what makes this the live failure mode rather than a corner.
                     tmp.unlink(missing_ok=True)
-                    raise _RetryableHTTPError(
-                        f"{url} returned {bytes_written} bytes that are not a gzip stream"
+                    raise _BadBodyError(
+                        f"{url} returned {bytes_written} bytes that are not a gzip stream",
+                        reason=FAILURE_NOT_GZIP,
+                        size=bytes_written,
                     )
                 if bytes_written < min_size_bytes:
                     # SAME predicate as the resume check, which is the finding (review
@@ -640,9 +723,19 @@ def _download_one(
                     # n_failed=0, is_complete=True`. A 200-carrying error page is the
                     # documented current state of the host.
                     tmp.unlink(missing_ok=True)
-                    raise _RetryableHTTPError(
+                    raise _BadBodyError(
                         f"{url} returned {bytes_written} bytes, below the "
-                        f"{min_size_bytes}-byte completeness floor"
+                        f"{min_size_bytes}-byte completeness floor",
+                        reason=FAILURE_BELOW_FLOOR,
+                        size=bytes_written,
+                    )
+                if not _is_complete_gzip(tmp):
+                    tmp.unlink(missing_ok=True)
+                    raise _BadBodyError(
+                        f"{url} returned {bytes_written} bytes that do not decompress to the "
+                        "end of a gzip stream",
+                        reason=FAILURE_INCOMPLETE_GZIP,
+                        size=bytes_written,
                     )
                 _commit_atomically(tmp, target)
                 return bytes_written

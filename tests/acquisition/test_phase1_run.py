@@ -63,6 +63,7 @@ from gcpsig.acquisition.phase1_run import (
     require_reproduced,
     window_seconds_present,
 )
+from gcpsig.acquisition.reproduction import PIPELINE_BAND
 from gcpsig.audit.post_lock_freeze import registration_commit
 from gcpsig.config import MAIN_SET, TUNING_SET
 from tests._system_path import SYSTEM_PATH
@@ -380,8 +381,18 @@ class TestTheManifest:
             json.dumps({"kind": "day", "day": "1999-01-02", "status": "maybe"}),
             json.dumps({"kind": "day", "day": "1999-01-02", "status": "fetched", "size": 1}),
             json.dumps({"kind": "day", "day": "nope", "status": "absent"}),
+            json.dumps({"kind": "day", "day": "1999-01-02", "status": "failed", "reason": "x"}),
+            json.dumps({"kind": "day", "day": "1999-01-02", "status": "failed", "body_bytes": -1}),
         ],
-        ids=["not_json", "unknown_kind", "unknown_status", "fetched_without_sha", "no_day"],
+        ids=[
+            "not_json",
+            "unknown_kind",
+            "unknown_status",
+            "fetched_without_sha",
+            "no_day",
+            "unknown_failure",
+            "negative_body",
+        ],
     )
     def test_a_malformed_line_is_refused(self, tmp_path: Path, line: str) -> None:
         self._write(tmp_path, [line + "\n"])
@@ -413,15 +424,35 @@ class TestTheManifest:
         assert report["counts"] == {"fetched": 0, "absent": 3, "failed": 1, "not_requested": 1}
         assert not report["complete"] and not report["cleanable"]
 
-    def test_the_undersized_day_failing_passes(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        ("failure", "passable"),
+        [
+            ({"reason": "below_size_floor", "body_bytes": 46}, True),
+            ({"reason": "not_gzip", "body_bytes": 46}, True),
+            ({"reason": "below_size_floor", "body_bytes": 47}, False),
+            ({"reason": "request_error", "body_bytes": None}, False),
+            ({"reason": "http_status", "body_bytes": None}, False),
+            ({}, False),
+        ],
+        ids=["the_46_byte_body", "as_not_gzip", "another_body", "no_answer", "a_status", "no_why"],
+    )
+    def test_the_undersized_day_passes_only_as_the_body_measured(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        failure: dict[str, Any],
+        passable: bool,
     ) -> None:
+        """2014-01-01 passes the cleaning only when its failure is the 46-byte body the server
+        sent on 2026-11-07 (``docs/phase1_diagnostics.md``), refused for its content; a timeout, a
+        status, another body, or a line from before the reason was recorded does not (review
+        round 11, F-S-D = F-I1)."""
         monkeypatch.setitem(phase1_run.SPANS, "archive", (date(2014, 1, 1), date(2014, 1, 1)))
-        self._write(
-            tmp_path, [json.dumps({"kind": "day", "day": "2014-01-01", "status": "failed"}) + "\n"]
-        )
+        line = {"kind": "day", "day": "2014-01-01", "status": "failed", **failure}
+        self._write(tmp_path, [json.dumps(line) + "\n"])
         report = completeness_report(tmp_path, "archive")
-        assert report["cleanable"] and report["missing"][0]["known_2026_11_07"]
+        assert report["missing"][0]["known_2026_11_07"]
+        assert report["missing"][0]["passable"] is passable and report["cleanable"] is passable
 
     def test_a_measured_gap_now_served_is_named(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -531,6 +562,10 @@ def _envelope(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]
     )
     monkeypatch.setattr(phase1_run, "CORRESPONDENCE_PATH", corr)
     compared = [{"event_id": 1}, {"event_id": 2}]
+    # The checks' figures as the writer gives them (O-S4 = O-I2): check 1 one value short, so it
+    # fails; check 2's composites agree, so it passes.
+    checks = phase1_envelope("d" * 40)["result"]["reproduction"]
+    record = {**checks["published_record"], "count": 499, "count_matches": False}
     return {
         "control_id": CONTROL_ID,
         "git_commit": "d" * 40,
@@ -542,8 +577,9 @@ def _envelope(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]
             },
             "reproduction": {
                 "reproduced": False,
-                "published_record": {"passed": False},
+                "published_record": {**record, "passed": False},
                 "pipeline": {
+                    **checks["pipeline"],
                     "passed": True,
                     "compared": compared,
                     "left_out": [{"event_id": 3, "reason": "why"}],
@@ -644,6 +680,67 @@ def _verdict(tmp_path: Path, **changes: Any) -> Path:
     return write_phase1_verdict(tmp_path / "phase1_reproduction.json", HEAD, **changes)
 
 
+def _check(envelope: dict[str, Any], block: str) -> dict[str, Any]:
+    check: dict[str, Any] = envelope["result"]["reproduction"][block]
+    return check
+
+
+def _uncompared(envelope: dict[str, Any]) -> None:
+    """Leave the coverage rows agreeing that nothing was compared, so only check 2 is at fault."""
+    for row in envelope["result"]["window_coverage"]:
+        row["compared"] = False
+
+
+def _compared_nothing(envelope: dict[str, Any], *, composites: bool) -> None:
+    _check(envelope, "pipeline")["compared"] = []
+    if not composites:
+        _check(envelope, "pipeline").update(pipeline_composite=None, published_composite=None)
+    _uncompared(envelope)
+
+
+def _pop_compared(envelope: dict[str, Any]) -> None:
+    _check(envelope, "pipeline").pop("compared")
+    _uncompared(envelope)
+
+
+def _compared_null(envelope: dict[str, Any]) -> None:
+    _check(envelope, "pipeline")["compared"] = None
+    _uncompared(envelope)
+
+
+#: A releasing verdict made unsound one way each: a ``passed`` its own figures do not give, or a
+#: check block a reader cannot read (review round 11, O-S4 = O-I2). Oracles: §11's cuts, the
+#: 500 values composing to 7.310 within 0.002 and check 2's composites within 0.05 on the events
+#: it compared, and ``require_reproduced``'s contract that a verdict is refused by the hold's type.
+UNSOUND_CHECKS: dict[str, Any] = {
+    "check_1_a_value_short": lambda e: _check(e, "published_record").update(
+        count=499, count_matches=False
+    ),
+    "check_1_composites_off_the_total": lambda e: _check(e, "published_record").update(
+        composites={"stouffer": 7.4, "chi2_600": 7.2},
+        returns_total={"stouffer": False, "chi2_600": False},
+        composition=None,
+    ),
+    "check_1_an_event_without_a_value_unnamed": lambda e: _check(e, "published_record").update(
+        accepted_without_published_z=[7]
+    ),
+    "check_1_no_count": lambda e: _check(e, "published_record").pop("count"),
+    "check_2_six_bands_out": lambda e: _check(e, "pipeline").update(
+        pipeline_composite=1.0 + 6 * PIPELINE_BAND
+    ),
+    "check_1_read_against_another_band": lambda e: _check(e, "published_record").update(band=0.5),
+    "check_2_read_against_another_band": lambda e: _check(e, "pipeline").update(band=1.0),
+    "check_2_compared_nothing": lambda e: _compared_nothing(e, composites=True),
+    "check_2_compared_nothing_composites_null": lambda e: _compared_nothing(e, composites=False),
+    "check_2_no_left_out": lambda e: _check(e, "pipeline").pop("left_out"),
+    "check_2_no_compared": _pop_compared,
+    "check_2_compared_null": _compared_null,
+    "check_2_an_event_number_a_list": lambda e: _check(e, "pipeline")["compared"][0].update(
+        event_id=[1]
+    ),
+}
+
+
 class TestThePhase1Hold:
     """``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold". A real run of Phases 3-5 is
     released only by a Phase-1 verdict that reads reproduced, at its own commit, covering the main
@@ -685,6 +782,21 @@ class TestThePhase1Hold:
         assert phase1_verdict_failures(envelope) == []  # a well-formed verdict, read as failing
         with pytest.raises(Phase1HoldError):
             require_reproduced(_verdict(tmp_path, reproduced=False), git_head=HEAD)
+
+    @pytest.mark.parametrize("cell", sorted(UNSOUND_CHECKS))
+    def test_a_check_its_own_figures_do_not_pass_is_refused_as_the_hold(
+        self, tmp_path: Path, cell: str
+    ) -> None:
+        """Each check's ``passed`` is re-derived from the figures stored beside it, and a block a
+        reader cannot read is refused by the hold's type, not escaping as ``KeyError`` or
+        ``TypeError``: through ``require_reproduced``, which the real drivers of Phases 3-5 call.
+        The mirror, the same verdict unchanged, releases (the first test of this class)."""
+        envelope = phase1_envelope(HEAD)
+        UNSOUND_CHECKS[cell](envelope)
+        path = tmp_path / "phase1_reproduction.json"
+        path.write_text(json.dumps(envelope))
+        with pytest.raises(Phase1HoldError):
+            require_reproduced(path, git_head=HEAD)
 
     def test_another_commits_verdict_is_refused(self, tmp_path: Path) -> None:
         with pytest.raises(Phase1HoldError):

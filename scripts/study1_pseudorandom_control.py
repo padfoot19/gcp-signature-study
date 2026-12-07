@@ -13,10 +13,11 @@ has selected c and before K.
 
 Steps
 -----
-- ``plan --event-set-verdict FILE --registry FILE --raw DIR --out DIR --real``: the run's c (the
-  event-set verdict's §9.1 selection), the registry (a real run's must be the pinned snapshot,
-  :data:`gcpsig.acquisition.phase1_run.REGISTRY_SNAPSHOT_SHA256`) and the directory of the tuning
-  span's raw daily files, from which each replicate's clone is drawn, written once to
+- ``plan --event-set-verdict FILE --registry FILE --raw DIR --tuning-archive DIR --out DIR
+  --real``: the run's c (the event-set verdict's §9.1 selection), the registry (a real run's must
+  be the pinned snapshot, :data:`gcpsig.acquisition.phase1_run.REGISTRY_SNAPSHOT_SHA256`), the
+  directory of the tuning span's raw daily files, from which each replicate's clone is drawn, and
+  a real run's Phase-1 cleaning of the tuning set, which vouches for those files, written once to
   ``DIR/plan.json``. It reads no archive file. ``--synthetic-stand-in`` plans a dry run on a
   synthetic archive in the raw format instead; only a dry run may take ``--provisional``
   (c = 0.5), a narrower span (``--first``, ``--last``), or fewer permutations or Phase-5 null
@@ -35,8 +36,11 @@ Steps
 **The order.** A real run reads the tuning set's files, which the Lock-in clause allows only after
 R: before its first replicate reads them, its run step refuses, exiting 3, unless the
 pre-registration records R, the step's commit contains it, and ``src/`` and this driver are R's
-(:func:`gcpsig.acquisition.phase1_run.require_contact`). The Phase-1 hold does not apply: it holds
-the main set's analyses (amendment 2026-11-29, eighth entry). A dry run takes neither.
+(:func:`gcpsig.acquisition.phase1_run.require_contact`). It then clones only Phase 1's tuning-set
+files: the raw files must be the ones Phase 1's cleaning of the tuning set read (``--tuning-archive``
+at the plan), by that cleaning's record and the fetch manifest (:func:`admit_tuning_files`), exiting
+1 otherwise. The Phase-1 hold does not apply: it holds the main set's analyses (amendment
+2026-11-29, eighth entry). A dry run takes none of these.
 
 **A replicate's seeds** are ``pseudorandom_replicate``'s: the clone's draws on RNG_SEED, the
 clone's stream and the replicate (:func:`gcpsig.controls.pseudorandom_clone.clone_archive`), and
@@ -52,7 +56,7 @@ The job is ``scripts/hpc/lockin/study1_pseudorandom_control.pbs``, pinned at R.
 Usage::
 
     python scripts/study1_pseudorandom_control.py plan --event-set-verdict V --registry R \
-        --raw DIR --out OUT --real
+        --raw DIR --tuning-archive TUNING --out OUT --real
     python scripts/study1_pseudorandom_control.py run --task 0 --tasks 4 --workers 50 --out OUT
     python scripts/study1_pseudorandom_control.py compose --out OUT
 
@@ -87,12 +91,17 @@ from gcpsig.acquisition.phase1_run import (
     REGISTRY_SNAPSHOT_SHA256,
     Contact,
     ContactOrderError,
+    read_clean_record,
     read_lock_state,
+    read_manifest,
     require_contact,
 )
 from gcpsig.acquisition.registry import EventRegistry, load_event_registry
 from gcpsig.config import TUNING_SET
 from gcpsig.controls.phase4_scan_run import write_exclusive
+
+# The clone builder's own listing of a raw directory, so the files checked are the files it clones.
+from gcpsig.controls.pseudorandom_clone import _source_files as clone_sources
 from gcpsig.controls.runners._verdict import (
     read_verdict_envelope,
     start_state,
@@ -203,6 +212,11 @@ def cmd_plan(args: argparse.Namespace) -> int:
     registry_path = Path(args.registry).resolve()
     if kind == REAL and _sha256(registry_path) != REGISTRY_SNAPSHOT_SHA256:
         raise ValueError(f"{registry_path} is not the pinned registry snapshot")
+    if kind == REAL and not args.tuning_archive:
+        raise ValueError(
+            "a real run's raw files are Phase 1's fetch of the tuning set, read through Phase 1's "
+            "cleaning of it; name that cleaning (--tuning-archive)"
+        )
     n_events = n_tuning_events(load_event_registry(registry_path))
     plan = {
         "control_id": PSEUDORANDOM_CONTROL_ID,
@@ -212,6 +226,9 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "registry": str(registry_path),
         "registry_sha256": _sha256(registry_path),
         "raw": str(Path(args.raw).resolve()),
+        "tuning_archive": (
+            str(Path(args.tuning_archive).resolve()) if args.tuning_archive else None
+        ),
         "first": first.isoformat(),
         "last": last.isoformat(),
         "replicates": REPLICATES,
@@ -240,6 +257,43 @@ def admit_tuning_contact() -> dict[str, Any]:
     state = read_lock_state(_REPO, driver=Path(__file__))
     require_contact(state, Contact.TUNING)
     return state.as_record()
+
+
+def admit_tuning_files(plan: dict[str, Any], commit: str) -> None:
+    """Refuse a real run's raw directory unless its tuning-span files are Phase 1's, as cleaned.
+
+    Phase 1's cleaning of the tuning set is read by its record
+    (:func:`gcpsig.acquisition.phase1_run.read_clean_record`: complete, of the tuning span and the
+    primary arm, under §4.2's list as it stands, made at this commit, its parquet the parquet it
+    lists). The daily files the clone builder would clone from the raw directory, listed as it
+    lists them, must then be exactly the files that cleaning read, by day and sha256, and the
+    fetch manifest in the raw directory must still record each as fetched with that sha256. So a
+    directory Phase 1 did not fetch, a day missing or added, or a file changed since, is refused
+    before the first clone (review round 11, O-S2 = F-S-C).
+
+    Raises
+    ------
+    ValueError
+        As :func:`~gcpsig.acquisition.phase1_run.read_clean_record` refuses, or if the raw files
+        are not the cleaning's or the manifest's.
+    """
+    record = read_clean_record(Path(plan["tuning_archive"]), span="tuning", git_head=commit)
+    raw = Path(plan["raw"])
+    first, last = _span(plan)
+    listed = {day.isoformat(): _sha256(path) for day, path in clone_sources(raw, first, last)}
+    if listed != record.get("raw_sha256"):
+        raise ValueError(
+            f"the tuning-span daily files in {raw} are not the ones Phase 1's cleaning of the "
+            f"tuning set read ({plan['tuning_archive']}), by day and sha256"
+        )
+    manifest = read_manifest(raw)
+    recorded = {
+        day.isoformat(): rec.sha256
+        for day, rec in manifest.items()
+        if rec.status == "fetched" and first <= day <= last
+    }
+    if listed != recorded:
+        raise ValueError(f"the tuning-span daily files in {raw} are not its fetch manifest's")
 
 
 _WORKER: dict[str, Any] = {}
@@ -293,6 +347,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         except ContactOrderError as refused:
             print(f"refused by the Lock-in clause's order: {refused}", file=sys.stderr)
             raise SystemExit(ORDER_REFUSED) from None
+        admit_tuning_files(plan, commit)
     work = Path(args.work) if args.work else Path(tempfile.gettempdir())
     work.mkdir(parents=True, exist_ok=True)
     _WORKER.update(plan=plan, registry=_registry(plan), work=work)
@@ -396,6 +451,11 @@ def _parser() -> argparse.ArgumentParser:
     kind.add_argument("--synthetic-stand-in", action="store_true", help="a dry run")
     p.add_argument("--registry", required=True)
     p.add_argument("--raw", required=True, help="the tuning span's raw daily files")
+    p.add_argument(
+        "--tuning-archive",
+        default=None,
+        help="a real run's: Phase 1's cleaning of the tuning set, whose record vouches for --raw",
+    )
     p.add_argument("--out", required=True)
     p.add_argument("--first", default=None)
     p.add_argument("--last", default=None)

@@ -1951,3 +1951,52 @@ has no linked page on either list.
 So every difference between the two lists has a clerical reading: four registry windows typed
 wrong, eight results-table dates typed wrong, one event (Earthdance 2010) on the registry alone and
 two on the results alone. Nothing on either page says why the last three differ.
+
+## 2026-12-07 — a deflated event's Z was read from the last bits of a p just below 1 (review round 11, C2)
+
+**What was wrong.** `validate.composite_z` read every Z as `norm.isf(chi2.sf(…))`, and
+`validate.chi2_to_equivalent_chi2_600` every conversion as `chi2.isf(chi2.sf(…), 600)`, unless
+the p rounded to 1, where both took the log lower tail. For a deflated event the upper-tail p is
+just below 1, and the small tail the Z depends on, `1 − p`, survives only in p's last bits. Both
+functions lost it the same way. `reproduction.z_to_equivalent_chi2_600`'s docstring states the
+identity "``composite_z`` on the one value returns ``z``", and it failed. The measurement covered
+every thousandth from −8.3 to 8.3, 16,601 points:
+
+| | worst \|error\| | where | points above 1e-9 |
+|---|---|---|---|
+| before | **0.0825** | z = −8.292 | 2,504, all of z ∈ [−8.292, −5.626] |
+| after | 7.5e-14 | z = +6.399, a branch the fix does not touch | none |
+
+The chain check 2 runs, a raw χ² on `df` converted to 600 df and composed, was off by the same
+0.0825 at z = −8.292 for df = 48 (a Recipe #2 window of four blocks and twelve eggs), 600 and
+10,800 (a three-hour Recipe #1 event). After the fix the worst is 8.2e-14, 1.2e-13 and 8.2e-14,
+on the same grid of thousandths, with the raw χ² built from z's own small tail
+(`chi2.ppf(norm.cdf(z), df)` below 0). Check 2 reads every per-event Z through this chain
+(`recipe_z`, `corrected_z`, `pipeline_z`), against a Recipe #2 tie of 0.0005 an event. No event of
+any published record has been read through it yet: check 2 has not run.
+
+**The fix.** Both functions read the cdf when 0.5 < p < 1 (`norm.ppf(chi2.cdf(…))` and
+`chi2.ppf(chi2.cdf(…), 600)`). For p ≤ 0.5, z ≥ 0, and for p rounded to 1 the code is the code
+it was. It was checked byte for byte against the code at `4f6b437c`, comparing float to float:
+
+- `composite_z` of one value: 400,001 points with z ∈ [0, 40] and 317,001 with z ∈ [−40, −8.3]
+  gave 0 differences;
+- `composite_z` of 2, 5, 30 and 500 values drawn uniform on [300, 900], 2,000 draws each (seed
+  20261207, fixed in the script before the draws): the 4,418 sums whose p lies outside (0.5, 1)
+  gave 0 differences;
+- `chi2_to_equivalent_chi2_600` at df 48, 600, 3,600, 10,800 and 232,800, 100,001 points from
+  the median to 20·df and 100,001 from 0 to df/2: the 918,800 points whose p lies outside
+  (0.5, 1) gave 0 differences.
+
+Inside (0.5, 1), z ∈ (−8.29, 0), the old error was below 1e-9 above z = −5.626 and is now at the
+1e-13 level everywhere. This is a correctness fix and not an optimisation, so it has no row in
+`docs/optimization_ledger.md`.
+
+**Why the 2026-09-09 audit missed it.** Its second entry, §2, measured the *relative* error of
+the upper-tail p, `sf(T(χ², df), 600)` against `sf(χ², df)`. Of its 36 cells, four have p in
+(0.5, 1), and one is in the band: df 60, χ²/df 0.2, z = −6.902. There the relative error in p
+reads 0.0, and the Z read back was off by 1.4e-6. A relative error in a p near 1 cannot see an
+error in `1 − p`. The test that would have seen it is the identity the function's own docstring
+states, read back through `composite_z`. Round 11 asserts it in
+`tests/acquisition/test_reproduction.py` (every thousandth) and `tests/acquisition/test_validate.py`
+(the chain, every hundredth, three df), to 1e-12, about ten times the worst measured above.

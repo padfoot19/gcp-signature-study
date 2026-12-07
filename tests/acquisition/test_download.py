@@ -19,6 +19,7 @@ import gzip
 import time
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 import requests
@@ -32,6 +33,7 @@ from gcpsig.acquisition.download import (
     DEFAULT_USER_AGENT,
     RETRYABLE_STATUS_CEILING,
     RETRYABLE_STATUS_FLOOR,
+    DayFailure,
     DownloadReport,
     _looks_like_gzip,
     download_archive,
@@ -77,14 +79,26 @@ def _archive_holding_nothing(m: rm_module.Mocker) -> None:
 def _gzip_magic_body(n: int) -> bytes:
     """Exactly ``n`` bytes that begin with the gzip magic number.
 
-    For the rate-limiter tests only. `_download_one` checks the two-byte magic before
-    committing a download (review finding S2, 2026-09-09), and these tests need a body of
-    an EXACT length to compute expected sleeps — which real gzip output cannot give. The
-    body is deliberately not a valid stream: nothing here decompresses it, and the tests
-    measure the limiter, not the content.
+    For the resume test only, a file already on disk, which resume checks by its magic and
+    size alone. The body is deliberately not a valid stream. A body FETCHED is now read to
+    its end before it is kept (review round 11, O-I3), so the rate-limiter tests, which
+    fetch theirs, use :func:`_gzip_of_length` instead.
     """
     assert n >= 2, "a gzip body cannot be shorter than its magic number"
     return b"\x1f\x8b" + b"x" * (n - 2)
+
+
+def _gzip_of_length(n: int) -> bytes:
+    """A complete gzip stream of exactly ``n`` bytes, for the tests that fetch a body.
+
+    Stored (level-0) deflate blocks, so the length is the payload's plus a fixed overhead of
+    23 bytes up to 64 KiB; the rate-limiter tests need an EXACT length to compute expected
+    sleeps, and the fetch now refuses a body that does not decompress to its end.
+    """
+    overhead = len(gzip.compress(b"", compresslevel=0, mtime=0))
+    body = gzip.compress(b"x" * (n - overhead), compresslevel=0, mtime=0)
+    assert len(body) == n, "the stored-block overhead is not fixed at this length"
+    return body
 
 
 def _gzipped_payload(text: str | None = None, *, rows: int = 1200) -> bytes:
@@ -819,7 +833,7 @@ def test_rate_limiter_sleeps_one_chunk_worth_of_time_per_chunk(
     chunk, rate, n_chunks = 512, 4096, 8
     requests_mock.get(
         DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
-        content=_gzip_magic_body(chunk * n_chunks),
+        content=_gzip_of_length(chunk * n_chunks),
     )
 
     download_archive(
@@ -840,15 +854,15 @@ def test_rate_limiting_applies_at_the_slowest_positive_rate(
     """ "Set to 0 to disable" — so 1 byte per second is enabled, not disabled.
 
     ``rate_limit_bps > 0`` could widen to ``> 1`` and the only configuration
-    that would notice is the smallest positive one. Three bytes at 1 B/s is a
-    three-second transfer, which is instant on a clock the test owns.
+    that would notice is the smallest positive one. Thirty bytes at 1 B/s is a
+    thirty-second transfer, which is instant on a clock the test owns.
     """
     clock = _FakeClock()
     monkeypatch.setattr("gcpsig.acquisition.download.time", clock)
     day = date(2010, 1, 1)
     requests_mock.get(
         DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
-        content=_gzip_magic_body(3),
+        content=_gzip_of_length(30),
     )
 
     download_archive(
@@ -857,14 +871,14 @@ def test_rate_limiting_applies_at_the_slowest_positive_rate(
         output_dir=tmp_path,
         rate_limit_bps=1,
         chunk_size=1,
-        # This test's body is THREE bytes on purpose — it measures the limiter, not
-        # completeness. `_download_one` now rejects a body under `min_size_bytes`
-        # (finding I4), so the floor is lifted explicitly here rather than left to a
-        # fixture that happens to squeak past it.
+        # This test's body is thirty bytes on purpose, the smallest complete gzip stream
+        # near it — it measures the limiter, not completeness. `_download_one` now rejects a
+        # body under `min_size_bytes` (finding I4), so the floor is lifted explicitly here
+        # rather than left to a fixture that happens to squeak past it.
         min_size_bytes=0,
     )
 
-    assert clock.sleeps == [1.0, 1.0, 1.0]
+    assert clock.sleeps == [1.0] * 30
 
 
 def test_rate_limiter_never_sleeps_a_negative_duration(
@@ -885,9 +899,9 @@ def test_rate_limiter_never_sleeps_a_negative_duration(
     clock = _FakeClock(tick=1e-3)
     monkeypatch.setattr("gcpsig.acquisition.download.time", clock)
     day = date(2010, 1, 1)
-    # Gzip-magic-prefixed so the transport-level check accepts it (finding S2); the exact
+    # A complete gzip stream so the fetch keeps it (findings S2, O-I3); the exact
     # 2048-byte length is what the sleep arithmetic below depends on.
-    payload = _gzip_magic_body(2048)
+    payload = _gzip_of_length(2048)
     requests_mock.get(
         DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
         content=payload,
@@ -1213,6 +1227,69 @@ class TestDownloadedBytesMustBeGzip:
             rate_limit_bps=0,
         )
         assert report.n_downloaded == 1 and report.is_complete
+
+
+#: A whole archive body, and the same cut short of its end: above the floor, opening with the
+#: magic, and not a complete stream (review round 11, O-I3).
+_WHOLE = _gzipped_payload(rows=4000)
+_TRUNCATED = _WHOLE[:-100]
+
+
+class TestEveryFailureSaysWhy:
+    """Review round 11. A failed day carries why, and the size of a body refused, so the fetch
+    manifest can tell 2014-01-01's measured 46-byte body from a timeout or a status (F-S-D =
+    F-I1); and a body that does not decompress to its end is refused, not kept (O-I3). Oracles:
+    each body's length and construction, the status served, and ``gzip.decompress`` refusing
+    the truncated body."""
+
+    DAY = date(2014, 1, 1)
+
+    def test_the_truncated_body_is_what_the_case_says(self) -> None:
+        assert len(_TRUNCATED) >= DEFAULT_MIN_SIZE_BYTES
+        assert _TRUNCATED[:2] == b"\x1f\x8b"
+        with pytest.raises(EOFError):
+            gzip.decompress(_TRUNCATED)
+        assert gzip.decompress(_WHOLE)
+
+    @pytest.mark.parametrize(
+        ("response", "failure"),
+        [
+            ({"content": b"<html>no such day</html>".ljust(46, b" ")}, ("not_gzip", 46)),
+            ({"content": _gzip_of_length(46)}, ("below_size_floor", 46)),
+            ({"content": _TRUNCATED}, ("incomplete_gzip", len(_TRUNCATED))),
+            ({"status_code": 503}, ("http_status", None)),
+            ({"status_code": 403}, ("http_status", None)),
+            ({"exc": requests.ConnectionError}, ("request_error", None)),
+        ],
+        ids=["46_bytes_not_gzip", "46_bytes_of_gzip", "truncated", "a_5xx", "a_403", "no_answer"],
+    )
+    def test_a_failure_records_why_and_the_body_it_refused(
+        self,
+        tmp_path: Path,
+        requests_mock: rm_module.Mocker,
+        response: dict[str, Any],
+        failure: tuple[str, int | None],
+    ) -> None:
+        requests_mock.get(_url(self.DAY), **response)
+        report = download_archive(
+            start_date=self.DAY,
+            end_date=self.DAY,
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+            max_retries=0,
+        )
+        assert report.n_downloaded == 0 and report.failed_dates == (self.DAY,)
+        assert report.failures == (DayFailure(self.DAY, *failure),)
+        assert not (tmp_path / f"basketdata-{self.DAY.isoformat()}.csv.gz").exists()
+
+    def test_the_whole_body_is_kept(self, tmp_path: Path, requests_mock: rm_module.Mocker) -> None:
+        """The mirror: the same body uncut is a download, with no failure."""
+        requests_mock.get(_url(self.DAY), content=_WHOLE)
+        report = download_archive(
+            start_date=self.DAY, end_date=self.DAY, output_dir=tmp_path, rate_limit_bps=0
+        )
+        assert report.n_downloaded == 1 and report.failures == ()
+        assert (tmp_path / f"basketdata-{self.DAY.isoformat()}.csv.gz").read_bytes() == _WHOLE
 
 
 def test_the_completion_log_names_every_loss_mode(

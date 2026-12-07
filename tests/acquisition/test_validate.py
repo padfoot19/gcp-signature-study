@@ -67,6 +67,11 @@ from gcpsig.acquisition.validate import (
     _recipe_2_chi2_both,
 )
 
+#: How far one event's raw χ², converted to 600 df and composed, may come back from the Z its p
+#: was built from (``docs/phase1_diagnostics.md`` 2026-12-07: 1.0e-13 at worst on the grid, where
+#: it was off by up to 0.08 before round 11's C2 was fixed); ten times the measured worst.
+CHAIN_TOLERANCE = 1e-12
+
 # ---------------------------------------------------------------------------
 # Hand-computed Recipe #1 chi² on a tiny known-input array
 # ---------------------------------------------------------------------------
@@ -285,6 +290,29 @@ def test_composite_z_matches_direct_chi2_sf_isf_on_two_events() -> None:
     expected_p = stats.chi2.sf(sum(chi2_600s), 600 * 2)
     expected_z = stats.norm.isf(expected_p)
     assert z == pytest.approx(expected_z, rel=1e-12)
+
+
+@pytest.mark.parametrize("df", [48, 600, 10800])
+def test_an_events_chi2_converts_and_composes_to_its_own_z(df: int) -> None:
+    """Recipe step 6, "equivalent chi^2 on 600df (p-values are identical)", then one event's
+    composite: a raw χ² on ``df`` whose p is the normal score ``z``'s comes back as ``z``, at
+    every hundredth from -8.3 to 8.3. Oracle: the identity, the raw χ² built by ``scipy`` from
+    ``z``'s own tail, the small one (``chi2.ppf(norm.cdf(z))`` below 0).
+
+    Round 11's C2: from -8.29 to -5.63 both functions read a lower tail out of the last bits of
+    an upper-tail p just below 1, and the chain was off by up to 0.08 (at -8.29), whatever the
+    df: 48 is a Recipe #2 window of four blocks and twelve eggs, 10800 a three-hour Recipe #1
+    event. Each of check 2's per-event Z goes through this chain."""
+    worst = (0.0, 0.0)
+    for k in range(-830, 831):
+        z = k / 100
+        if z < 0:
+            raw = float(stats.chi2.ppf(stats.norm.cdf(z), df))
+        else:
+            raw = float(stats.chi2.isf(stats.norm.sf(z), df))
+        error = abs(composite_z([chi2_to_equivalent_chi2_600(raw, df)]) - z)
+        worst = max(worst, (error, z))
+    assert worst[0] < CHAIN_TOLERANCE, worst
 
 
 def test_composite_z_empty_input_returns_nan() -> None:

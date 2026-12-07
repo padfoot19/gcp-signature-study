@@ -35,9 +35,15 @@ import pytest
 
 from gcpsig.acquisition import phase1_run
 from gcpsig.acquisition._gcp_format import ARCHIVE_END, ARCHIVE_START
-from gcpsig.acquisition.download import DownloadReport
+from gcpsig.acquisition.download import FAILURE_REQUEST, DayFailure, DownloadReport
 from gcpsig.acquisition.phase1_run import LockState
-from gcpsig.acquisition.reproduction import load_published_correspondence
+from gcpsig.acquisition.reproduction import (
+    PIPELINE_BAND,
+    PUBLISHED_EVENT_COUNT,
+    PUBLISHED_RECORD_BAND,
+    PUBLISHED_TOTAL_Z,
+    load_published_correspondence,
+)
 from tests.controls.gcp_days import write_gcp_day
 
 HEAD = "c0ffee" * 6 + "abcd"
@@ -92,11 +98,16 @@ def day_bytes(day: date, seconds: Sequence[int], *, seed: int, eggs: Sequence[in
 
 @dataclass
 class FakeServer:
-    """GCP's daily-file route, substituted: the day's bytes, a 404, or a failure."""
+    """GCP's daily-file route, substituted: the day's bytes, a 404, or a failure.
+
+    A day in ``failing`` fails as a request with no answer does; a day in ``refused`` fails with
+    the stated reason and body size, as the fetcher reports a body it refuses.
+    """
 
     served: dict[date, bytes] = field(default_factory=dict)
     absent: set[date] = field(default_factory=set)
     failing: set[date] = field(default_factory=set)
+    refused: dict[date, tuple[str, int | None]] = field(default_factory=dict)
     calls: list[date] = field(default_factory=list)
 
     def serve(self, days: Iterable[date], seconds: Sequence[int], *, seed: int = 1) -> None:
@@ -119,8 +130,13 @@ class FakeServer:
         day = start_date
         self.calls.append(day)
         downloaded = absent = failed = 0
+        failures: tuple[DayFailure, ...] = ()
         if day in self.failing:
             failed = 1
+            failures = (DayFailure(day=day, reason=FAILURE_REQUEST, size=None),)
+        elif day in self.refused:
+            failed = 1
+            failures = (DayFailure(day, *self.refused[day]),)
         elif day in self.served:
             (Path(output_dir) / f"basketdata-{day.isoformat()}.csv.gz").write_bytes(
                 self.served[day]
@@ -140,6 +156,7 @@ class FakeServer:
             absent_dates=(day,) if absent else (),
             total_bytes=len(self.served.get(day, b"")) if downloaded else 0,
             elapsed_seconds=0.0,
+            failures=failures,
         )
 
 
@@ -155,7 +172,10 @@ def phase1_envelope(
     """A Phase-1 verdict envelope in :func:`~gcpsig.acquisition.phase1_run.reproduce`'s form.
 
     Check 1 passes; check 2 passes when ``reproduced``, so ``reproduced`` is the two checks'
-    passes combined, as the reader re-derives it. Two events are compared, each fully covered. The
+    passes combined, as the reader re-derives it. Each check carries the figures its ``passed`` is
+    re-derived from (review round 11, O-S4 = O-I2): check 1 counts 500 values whose ΣZ/√n is
+    7.310, its χ² composite outside the band; check 2's two composites agree, or lie six bands
+    apart when it fails. Two events are compared, each fully covered. The
     pins are read from :mod:`gcpsig.acquisition.phase1_run` at call time, so a test that moves them
     gets a verdict on its own. ``clean_record_sha256``, where given, names the cleaning the checks
     read, by its record's sha256, as ``reproduce`` names it; the hold does not read it, and a real
@@ -183,9 +203,25 @@ def phase1_envelope(
             },
             "reproduction": {
                 "reproduced": reproduced,
-                "published_record": {"passed": True},
+                "published_record": {
+                    "passed": True,
+                    "expected_count": PUBLISHED_EVENT_COUNT,
+                    "count": PUBLISHED_EVENT_COUNT,
+                    "count_matches": True,
+                    "total": PUBLISHED_TOTAL_Z,
+                    "band": PUBLISHED_RECORD_BAND,
+                    "composites": {"stouffer": PUBLISHED_TOTAL_Z, "chi2_600": 7.2},
+                    "returns_total": {"stouffer": True, "chi2_600": False},
+                    "composition": "stouffer",
+                    "accepted_without_published_z": [],
+                    "correspondence": {"accepted_without_published_value": []},
+                },
                 "pipeline": {
                     "passed": reproduced,
+                    "composition": "stouffer",
+                    "band": PIPELINE_BAND,
+                    "pipeline_composite": 1.0 if reproduced else 1.0 + 6 * PIPELINE_BAND,
+                    "published_composite": 1.0,
                     "compared": [{"event_id": 1}, {"event_id": 2}],
                     "left_out": [],
                 },
@@ -309,3 +345,24 @@ def clean_whole_span(
             arm=arm,
         )
     return Path(out)
+
+
+def clean_tuning_span(root: Path, *, days: Sequence[date], git_head: str) -> tuple[Path, Path]:
+    """Fetch and clean ``days`` as Phase 1 fetches and cleans the tuning set; return both dirs.
+
+    With the tuning span moved onto ``days`` for the call alone, :class:`FakeServer` serves each
+    day a minute of synthetic records, :func:`~gcpsig.acquisition.phase1_run.fetch_span` fetches
+    them after R into ``root/phase1_raw``, and :func:`~gcpsig.acquisition.phase1_run.clean_span`
+    cleans them into ``root/phase1_tuning`` at ``git_head``. So the raw directory holds Phase 1's
+    files and manifest, and the cleaning Phase 1's record of them, which the tuning set's lock-in
+    controls read (review round 11, O-S2 = F-S-C).
+    """
+    server = FakeServer()
+    server.serve(days, range(60))
+    raw, cleaned = Path(root) / "phase1_raw", Path(root) / "phase1_tuning"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(phase1_run, "download_archive", server)
+        mp.setitem(phase1_run.SPANS, "tuning", (min(days), max(days)))
+        phase1_run.fetch_span(raw, "tuning", state=AFTER_R, git_head=git_head)
+        phase1_run.clean_span(raw, cleaned, "tuning", state=AFTER_R, git_head=git_head)
+    return raw, cleaned
