@@ -992,11 +992,19 @@ commitments:
       - tests/paths/test_window.py
       - tests/supervised/phase3/test_run_test_d.py
       - tests/supervised/phase3/test_driver.py
+      - tests/supervised/phase3/test_reports.py
       - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-08 (round 1, invariants I3): the record's central curve (reports.robustness_curve)
+      keyed each excluded event by its position in the headline's matched list, which read as an
+      event id and was another event's, and dropped the matched-baseline counts TestDResult holds.
+      It now keys both by registry id, from the headline contrast's own events, and refuses ids that
+      are not one distinct id a window; tested on the driver's record (test_driver.py) and on the
+      curve with ids that are not their positions (test_reports.py). The outcome composer still
+      reads only the curve's MMD² and p (ARMS_NOT_RECORDED).
       REPORTED 2026-12-05 (the main-set outcome composer): until this date the outcome report
       carried Test D's verdict (window_robust) and nothing of its curve. §8's "Window robustness:
       Test D, full curve" is one of its arms, and every arm result is in §8's one table
@@ -8175,7 +8183,9 @@ commitments:
       DOES NOT CARRY, stated with the table (ARMS_NOT_RECORDED) and owed by the Phase-3 driver's
       owner: an event and baseline count for §6.1's cells (driver._test_a writes neither, though
       TestAResult holds n_event_paths and n_baseline_paths) and for the central Test D curve
-      (reports.robustness_curve writes none); and any statistic for the period rule's Test D
+      (reports.robustness_curve writes each perturbed window's matched-baseline count by registry
+      id since 2026-12-08, round 1 I3, and no total, which the composer does not yet sum); and any
+      statistic for the period rule's Test D
       (period_rule.test_d holds PeriodMove's p_pair, n_blocks and n_positions), where §8 asks for
       each result's statistic. Tested through compose_outcome_report and
       scripts/study1_outcome.py against §6.1's and §6.4's lists typed from the text

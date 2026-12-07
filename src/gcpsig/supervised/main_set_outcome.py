@@ -5778,9 +5778,10 @@ ARMS_NOT_RECORDED: Final[dict[str, str]] = {
         "so their rows state none."
     ),
     "test_d_central_counts": (
-        "Test D's curve in the Phase-3 record (test_d.curve) carries no event or baseline count "
-        "for a perturbation, only the events it excluded, so the central rule's Test D rows state "
-        "none."
+        "Test D's curve in the Phase-3 record (test_d.curve) carries, for each perturbation, the "
+        "events it excluded and each perturbed window's matched-baseline count, by registry id, "
+        "and no event or baseline total; this report does not sum them, so the central rule's "
+        "Test D rows state none."
     ),
     "test_d_period_statistic": (
         "The period rule's Test D in the Phase-3 record (period_rule.test_d) carries each "

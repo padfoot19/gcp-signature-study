@@ -602,12 +602,42 @@ def echo_report(contrast: ContrastFeatures, config: Phase3Config) -> dict[str, o
     }
 
 
-def robustness_curve(result: TestDResult) -> list[dict[str, object]]:
-    """Return Test D's curve: MMD² and p per perturbation, its band, and what each excluded.
+def robustness_curve(result: TestDResult, event_ids: Sequence[int]) -> list[dict[str, object]]:
+    """Return Test D's curve: MMD² and p per perturbation, its band, what each excluded, and counts.
 
     ``decides`` marks the four perturbations §6.4's criterion reads (amendment 2026-11-18). The
     bands are reported and gate nothing.
+
+    §6.4 reports "the excluded events, each with the rule that excluded it, and each perturbed
+    window's matched-baseline count ... per perturbation". :class:`~gcpsig.supervised.test_d.
+    TestDResult` keys both by the event's position in the windows Test D was given, so
+    ``event_ids`` names them: the registry id of each, in that order (the headline contrast's,
+    ``[planned.event_id for planned, _ in headline_matched]``). A row's ``excluded`` and
+    ``baseline_counts`` are keyed by registry id. Until round 1 (invariants I3) ``excluded`` was
+    keyed by the position, which read as an event id and was another event's, and the counts were
+    not written. The registered row matches nothing of its own: its windows are the headline's,
+    whose exclusions and short matches the record's ``exclusions`` hold, so both its maps are
+    empty.
+
+    Raises
+    ------
+    ValueError
+        If ``event_ids`` is not one distinct id per event window Test D read, or a perturbation's
+        exclusions or counts name a position outside it.
     """
+    ids = [int(e) for e in event_ids]
+    if len(ids) != result.n_event_windows or len(set(ids)) != len(ids):
+        raise ValueError(
+            f"Test D read {result.n_event_windows} event windows; {len(ids)} ids were given, "
+            f"{len(set(ids))} distinct: an exclusion or count keyed by position names no event"
+        )
+
+    def by_id(by_position: Mapping[int, object], label: str) -> dict[str, object]:
+        outside = sorted(i for i in by_position if not 0 <= i < len(ids))
+        if outside:
+            raise ValueError(f"Test D's {label} names positions {outside}, past its {len(ids)}")
+        return {str(ids[i]): v for i, v in sorted(by_position.items())}
+
     rows: list[dict[str, object]] = [
         {
             "perturbation": "registered",
@@ -617,9 +647,12 @@ def robustness_curve(result: TestDResult) -> list[dict[str, object]]:
             "decides": False,
             "same_band": True,
             "excluded": {},
+            "baseline_counts": {},
         }
     ]
     for label, perturbed in result.perturbation_results.items():
+        excluded = {i: str(r) for i, r in result.excluded_events.get(label, {}).items()}
+        counts = {i: int(n) for i, n in result.baseline_counts.get(label, {}).items()}
         rows.append(
             {
                 "perturbation": label,
@@ -628,9 +661,8 @@ def robustness_curve(result: TestDResult) -> list[dict[str, object]]:
                 "p_value": perturbed.p_value,
                 "decides": label in ROBUSTNESS_LABELS,
                 "same_band": result.band_consistency[label],
-                "excluded": {
-                    str(e): str(r) for e, r in result.excluded_events.get(label, {}).items()
-                },
+                "excluded": by_id(excluded, label),
+                "baseline_counts": by_id(counts, label),
             }
         )
     return rows

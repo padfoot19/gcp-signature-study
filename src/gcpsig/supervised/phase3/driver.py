@@ -725,7 +725,12 @@ def run_phase3(
                 "lag_excess_covariance": "read at tau_s = 3 only",
             },
         },
-        "test_d": {"is_robust": test_d.is_robust, "curve": robustness_curve(test_d)},
+        "test_d": {
+            "is_robust": test_d.is_robust,
+            "curve": robustness_curve(
+                test_d, [planned.event_id for planned, _ in prepared.headline_matched]
+            ),
+        },
         "test_b_locus_rule": reading.carrier,
         "gate": _gate_block(gate, reading.carrier),
         "signed_shift": shift,

@@ -462,17 +462,42 @@ def test_the_echo_reports_its_left_out_windows() -> None:
     assert report["test_a"] == {"statistic": direct.mmd_squared, "p_value": direct.p_value}
 
 
-def test_the_robustness_curve_reads_every_perturbation() -> None:
+def _test_d_result(**fields: Any) -> SimpleNamespace:
+    """A Test D result over five event windows: the fields ``robustness_curve`` reads."""
+
     def a(t: int, m: float, p: float) -> SimpleNamespace:
         return SimpleNamespace(T_seconds=t, mmd_squared=m, p_value=p)
 
-    result = SimpleNamespace(
-        unperturbed_result=a(900, 1e-3, 0.001),
-        perturbation_results={"start+60s": a(900, 9e-4, 0.002), "duration*0.5": a(450, 5e-4, 0.03)},
-        band_consistency={"start+60s": True, "duration*0.5": False},
-        excluded_events={"duration*0.5": {4: "null_fraction"}},
-    )
-    curve = rp.robustness_curve(result)  # type: ignore[arg-type]
+    base = {
+        "unperturbed_result": a(900, 1e-3, 0.001),
+        "perturbation_results": {
+            "start+60s": a(900, 9e-4, 0.002),
+            "duration*0.5": a(450, 5e-4, 0.03),
+        },
+        "band_consistency": {"start+60s": True, "duration*0.5": False},
+        "n_event_windows": 5,
+        "excluded_events": {
+            "start+60s": {},
+            "duration*0.5": {4: "null_fraction", 1: "no_baseline_match"},
+        },
+        "baseline_counts": {
+            "start+60s": {0: 10, 1: 9, 2: 10, 3: 4, 4: 10},
+            "duration*0.5": {0: 10, 1: 0, 2: 7, 3: 10},
+        },
+    }
+    return SimpleNamespace(**{**base, **fields})
+
+
+#: The registry ids of the five windows, in Test D's order: no id is its own position.
+EVENT_IDS = (31, 7, 112, 45, 9)
+
+
+def test_the_robustness_curve_reads_every_perturbation() -> None:
+    """Oracle: :data:`EVENT_IDS` read by position, so position 4 is event 9 and position 1 is
+    event 7. Until round 1 (invariants I3) the row read ``{"4": "null_fraction"}``, event 4's key
+    for another event's exclusion, and wrote no counts (§6.4: "the excluded events, each with the
+    rule that excluded it, and each perturbed window's matched-baseline count")."""
+    curve = rp.robustness_curve(_test_d_result(), EVENT_IDS)  # type: ignore[arg-type]
     assert [r["perturbation"] for r in curve] == ["registered", "start+60s", "duration*0.5"]
     assert curve[2] == {
         "perturbation": "duration*0.5",
@@ -481,11 +506,34 @@ def test_the_robustness_curve_reads_every_perturbation() -> None:
         "p_value": 0.03,
         "decides": False,
         "same_band": False,
-        "excluded": {"4": "null_fraction"},
+        "excluded": {"7": "no_baseline_match", "9": "null_fraction"},
+        "baseline_counts": {"31": 10, "7": 0, "112": 7, "45": 10},
     }
+    assert curve[1]["excluded"] == {}
+    assert curve[1]["baseline_counts"] == {"31": 10, "7": 9, "112": 10, "45": 4, "9": 10}
+    # The registered row matches nothing of its own: the headline's exclusions are the record's.
+    assert (curve[0]["excluded"], curve[0]["baseline_counts"]) == ({}, {})
     # §6.4's criterion reads the four smallest perturbations (amendment 2026-11-18): the curve
     # marks them, and neither the registered row nor a larger perturbation.
     assert [r["decides"] for r in curve] == [False, True, False]
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [EVENT_IDS[:4], (*EVENT_IDS, 3), (31, 7, 112, 7, 9)],
+    ids=["one_short", "one_over", "a_repeated_id"],
+)
+def test_the_curve_refuses_ids_that_do_not_name_each_window_once(ids: tuple[int, ...]) -> None:
+    """An id list not one distinct id a window would key an exclusion or a count to the wrong
+    event, or two events to one key."""
+    with pytest.raises(ValueError):
+        rp.robustness_curve(_test_d_result(), ids)  # type: ignore[arg-type]
+
+
+def test_the_curve_refuses_a_position_past_its_windows() -> None:
+    result = _test_d_result(excluded_events={"start+60s": {5: "null_fraction"}})
+    with pytest.raises(ValueError):
+        rp.robustness_curve(result, EVENT_IDS)  # type: ignore[arg-type]
 
 
 def test_the_null_stratum_reads_test_a_against_its_own_baselines() -> None:
