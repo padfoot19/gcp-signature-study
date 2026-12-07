@@ -136,7 +136,14 @@ Steps
   --synthetic-stand-in)``: the geometry, the coverage, the cut at every E of the grid, the seeds,
   the counts, c, the plant's bracket and the sizing's engine, written once to ``OUT/plan.json``.
   Reads no archive file. A real run also takes ``--central-plan`` (§9.4's lock-in central plan,
-  whose thinned rosters must be this plan's) and ``--event-set-verdict``.
+  whose thinned rosters must be this plan's) and ``--event-set-verdict``. It refuses up front,
+  before it loads the registry or reads §9.1's verdict, what ``compose`` would refuse days later: an
+  egg-host file whose sha256 is not the one the auxiliary manifest pins
+  (:func:`~gcpsig.controls.runners.e_calibration.egghosts_failures`, which raises
+  :class:`~gcpsig.controls.runners.e_calibration.EggHostsNotLockedError` while the manifest pins
+  none), and a sizing count other than the registered one
+  (:data:`~gcpsig.controls.runners.e_calibration.SIZING_REPLICATES`, read through
+  :data:`~gcpsig.controls.runners.e_calibration.REGISTERED_ECHO` as ``compose`` reads it).
 - ``place --task K --tasks N --workers W --out OUT``: one round of the placements the merge rule
   needs next, at every E and set. Exits 4 while another round is owed, 0 once every plan is
   decided.
@@ -387,11 +394,16 @@ def _write(out: Path, directory: str, record: Mapping[str, Any], commit: str) ->
 # -------------------------------------------------------------------------------------- plan
 
 
+def _locked_source(path: Path) -> dict[str, str]:
+    """Return the plan's record of the locked egg-host file it reads: its path and sha256."""
+    return {"egghosts_locked": str(path), "sha256": _sha256(path)}
+
+
 def _periods(args: argparse.Namespace) -> tuple[list[eh.Period], dict[str, Any]]:
     """Return the egg-host periods: the locked file, or the snapshot under the draft mapping."""
     if args.egghosts:
         path = Path(args.egghosts)
-        return eh.read_locked(path), {"egghosts_locked": str(path), "sha256": _sha256(path)}
+        return eh.read_locked(path), _locked_source(path)
     if not args.snapshot:
         raise ValueError("give --egghosts (the locked file) or --snapshot (a draft)")
     root = Path(__file__).resolve().parents[1]
@@ -518,6 +530,15 @@ def cmd_plan(args: argparse.Namespace) -> int:
             raise ValueError(
                 "a real run sizes in the bracket the owner decided (Q6): a_max 4, 8 reads"
             )
+        # What compose refuses (2026-12-07), refused here before anything runs: the sizing count
+        # compose reads against, and the egg-host file the auxiliary manifest pins (raising
+        # EggHostsNotLockedError while it pins none).
+        registered = ec.REGISTERED_ECHO["sizing_replicates"]
+        if shape["sizing_replicates"] != registered:
+            raise ValueError(f"a real run sizes at {registered} replicates a read (§9.5)")
+        refused = ec.egghosts_failures({"egghosts": _locked_source(Path(args.egghosts))})
+        if refused:
+            raise ValueError("a real run reads the locked egg-host file: " + "; ".join(refused))
         shape["c_phi"] = _selected_c(Path(args.event_set_verdict))
     elif kind == STAND_IN:
         if shape["c_phi"] is None:

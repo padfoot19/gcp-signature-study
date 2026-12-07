@@ -208,10 +208,10 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> Repo:
     return Repo(path, head, blobs)
 
 
-@pytest.fixture(scope="module")
-def phase5_dry(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+def _phase5_dry(tmp_path_factory: pytest.TempPathFactory, *, B: int) -> dict[str, Any]:
     """The real Phase-5 driver's record on the pseudo-archive of ``tests/network/test_phase5_run.py``:
-    a dry run, at that suite's exploratory configuration."""
+    a dry run at ``B`` permutations, its bootstrap and null draws at that suite's exploratory
+    counts."""
     archive = tmp_path_factory.mktemp("processed")
     offline = np.ones((86_400, 4), dtype=bool)
     offline[3_600:18_000] = False
@@ -224,7 +224,7 @@ def phase5_dry(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     config = p5.Phase5Config(
         effect_floor=1e-3,
         period_floor=1.437e-3,
-        B=99,
+        B=B,
         bootstrap_resamples=99,
         null_draws=30,
         exploratory_reason="a composer fixture",
@@ -251,6 +251,22 @@ def phase5_dry(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     p5.write_phase5_record(body, path, config=config)
     doc: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     return recs.with_phase5_exploratory(doc, result)
+
+
+@pytest.fixture(scope="module")
+def phase5_dry(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The dry run the world's Phase-5 record is, at K's registered B = 10,000, so every
+    permutation p it carries is one at the B its configuration states once realised
+    (:func:`recs.realised_phase5`): the composer reads each at K's B
+    (``TestPhase5PsOnThePermutationLattice``). Its bootstrap resamples and null draws stay at the
+    network suite's exploratory counts, which no check of the composer reads."""
+    return _phase5_dry(tmp_path_factory, B=10_000)
+
+
+@pytest.fixture(scope="module")
+def phase5_dry_b99(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The same dry run at B = 99: a record computed at another B than K's."""
+    return _phase5_dry(tmp_path_factory, B=99)
 
 
 #: The default K's surviving tests (tests/test_registered.py): §6.9.2 and §6.9.9 are demoted.
@@ -1692,11 +1708,13 @@ class TestBesideTheOutcome:
     def test_the_report_states_phase_5_s_d2_and_1_over_ipr_per_arm(self, world: World) -> None:
         """The primary arm's D² and 1/IPR are the ledger's; §8's arms' are stated beside them,
         each its own record block's, outside the ledger as the arms are. The fixture's error-list
-        arm reads the primary's archive, so one arm's p is moved first: the report must follow
-        each arm's own block, not the primary's."""
+        arm reads the primary's archive, so one arm's p is moved first, to another permutation p
+        at K's B: the report must follow each arm's own block, not the primary's."""
         world.edit(
             "phase5",
-            lambda d: d["arms"]["error_list"]["central"]["second_moment"].update(p=0.125),
+            lambda d: d["arms"]["error_list"]["central"]["second_moment"].update(
+                p=1250 / (_REGISTERED_B + 1)
+            ),
         )
         doc = json.loads(world.phase5.read_text())
         block = mso.compose_outcome_report(world.inputs())["phase5"]
@@ -1719,7 +1737,8 @@ class TestBesideTheOutcome:
         assert set(arms) == set(doc["arms"]) == {"out_of_bound_excluded", "error_list"}
         for name, arm in doc["arms"].items():
             assert arms[name] == stated(arm["central"])
-        assert arms["error_list"]["d2_p"] == 0.125 != block["second_moment_and_diagnostics"]["d2_p"]
+        moved = arms["error_list"]["d2_p"]
+        assert moved == 1250 / (_REGISTERED_B + 1) != block["second_moment_and_diagnostics"]["d2_p"]
 
     def test_the_report_states_each_arm_s_d2_pairs_left_out_per_window(self, world: World) -> None:
         """§6.7 reports the number of D² pairs left out per window (amendment 2026-12-04, third
@@ -2949,6 +2968,38 @@ def _rezoned(arm: dict[str, Any], *, joint: object = None, **reading: Any) -> No
     }
 
 
+#: K's registered B, which Phase 5's configuration reads (``Phase5Config.from_registered``).
+_REGISTERED_B = 10_000
+
+#: Each permutation p the Phase-5 record carries, by where one of each sits: an arm's central joint
+#: p (the RBF headline) and its linear p, D²'s, a per-summary test's p and its RBF p, and an arm's
+#: period reading's. Each is ``(1 + k)/(B + 1)`` as the run writes it, and the composer reads each
+#: at K's B (2026-12-07).
+_PERMUTATION_P_SITES: dict[str, Callable[[dict[str, Any]], tuple[dict[str, Any], str]]] = {
+    "joint": lambda d: (d["primary"]["central"], "p"),
+    "linear": lambda d: (d["arms"]["error_list"]["central"], "linear_p"),
+    "d2": lambda d: (d["primary"]["central"]["second_moment"], "p"),
+    "summary": lambda d: (_summary(d, _OOB, "offdiagonal_mean"), "p"),
+    "summary_rbf": lambda d: (_summary(d, "error_list", "participation_ratio"), "rbf_p"),
+    "period": lambda d: (d["arms"][_OOB]["period"], "p"),
+}
+#: A permutation p at K's B (k = 3,699); one at B = 99 near it (k = 36), which is not one at K's
+#: (0.37 · 10,001 = 3,700.37); and the point halfway between two of K's, inside [1/(B + 1), 1].
+_P_ON_THE_LATTICE = 3700 / (_REGISTERED_B + 1)
+_P_AT_B_99 = 37 / (99 + 1)
+_P_OFF_THE_LATTICE = 3700.5 / (_REGISTERED_B + 1)
+
+
+def _p_at(site: str, p: float) -> Callable[[dict[str, Any]], None]:
+    """The change setting the permutation p at ``site`` (:data:`_PERMUTATION_P_SITES`) to ``p``."""
+
+    def change(d: dict[str, Any]) -> None:
+        block, key = _PERMUTATION_P_SITES[site](d)
+        block[key] = p
+
+    return change
+
+
 #: Changes to the Phase-5 record the read accepts: each the mirror of a refusal below, the same
 #: reading with its numbers numbers.
 _PHASE5_ACCEPTED: dict[str, Callable[[dict[str, Any]], Any]] = {
@@ -2980,10 +3031,12 @@ _PHASE5_ACCEPTED: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_summary_statistic_at_its_means_bound": lambda d: _at_means_bound(
         _summary(d, "error_list", "participation_ratio")
     ),
-}
-
-#: K's registered B, which Phase 5's configuration reads (``Phase5Config.from_registered``).
-_REGISTERED_B = 10_000
+    # The mirrors of the lattice's refusals (2026-12-07): each permutation p moved to another of
+    # K's, and to each end of the lattice, 1/(B + 1) and 1.
+    **{f"the_{site}_p_elsewhere_on_the_lattice": _p_at(site, _P_ON_THE_LATTICE) for site in _PERMUTATION_P_SITES},
+    **{f"the_{site}_p_at_the_floor": _p_at(site, 1 / (_REGISTERED_B + 1)) for site in _PERMUTATION_P_SITES},
+    **{f"the_{site}_p_at_one": _p_at(site, 1.0) for site in _PERMUTATION_P_SITES},
+}  # fmt: skip
 
 
 def _summary(d: dict[str, Any], arm: str, name: str) -> dict[str, Any]:
@@ -3205,7 +3258,17 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_summary_statistic_beyond_its_means": lambda d: _at_means_bound(
         _summary(d, "primary", "participation_ratio"), beyond=1e-6
     ),
-}
+    # Every permutation p on K's lattice (2026-12-07): each moved halfway between two of K's, and
+    # to one at B = 99; and the two read by nothing else, spelled as text. Then the lattice's two
+    # ends, each a step past it within the tolerance on p·(B + 1): 0, which is p·(B + 1) whole
+    # (k = −1), and the double just above 1, 2e-12 from the whole B + 1. The run writes neither.
+    **{f"the_{site}_p_off_the_lattice": _p_at(site, _P_OFF_THE_LATTICE) for site in _PERMUTATION_P_SITES},
+    **{f"the_{site}_p_at_b_99": _p_at(site, _P_AT_B_99) for site in _PERMUTATION_P_SITES},
+    "the_linear_p_as_text": lambda d: _as_text(d["arms"]["error_list"]["central"], "linear_p"),
+    "the_period_p_as_text": lambda d: _as_text(d["arms"][_OOB]["period"], "p"),
+    "the_d2_p_zero": _p_at("d2", 0.0),
+    "the_joint_p_a_double_above_one": _p_at("joint", float(np.nextafter(1.0, 2.0))),
+}  # fmt: skip
 
 
 #: Each era decision one field away from another, each well formed (:func:`mso.era_named_failures`
@@ -3449,7 +3512,10 @@ _COUPLING_SMALL = f"{mso.NONLINEAR_COUPLING} {mso.NONLINEAR_SMALL_MAGNITUDE}"
 
 #: §6.7's reading on the primary arm's central reading, cell by cell (amendment 2026-12-07, fourth
 #: entry): the three p's set, then the reading the rule gives, worked out by hand. ``below`` is the
-#: largest double under the level, so each boundary has its mirror one step inside it.
+#: largest double under the level, so each boundary has its mirror one step inside it. These are
+#: read at the function (``test_each_cell_at_the_function``); a record carries only permutation p's
+#: at K's B, on which the level itself is not (0.05 · 10,001 = 500.05), so through the driver each
+#: p is its nearest lattice p on the same side of the level (:func:`_on_the_lattice`).
 _BELOW = float(np.nextafter(0.05, 0.0))
 _NONLINEAR_CELLS: dict[str, tuple[dict[str, float], str, dict[str, bool]]] = {
     # The positive control: both clauses, as the settling run's ω = 0.025 read (D² 0.981, the
@@ -3511,6 +3577,21 @@ _NONLINEAR_CELLS: dict[str, tuple[dict[str, float], str, dict[str, bool]]] = {
         {"d2_present": True, "offdiagonal_mean_null": True, "joint_null": False},
     ),
 }
+
+
+def _on_the_lattice(p: float) -> float:
+    """The permutation p at K's B nearest ``p`` on the same side of §6.7's level: 501/10,001 for
+    the level itself (the smallest at or above it) and 500/10,001 for the double just under it (the
+    largest below it), so each cell reads through the driver as it reads at the function."""
+    n = round(p * (_REGISTERED_B + 1))
+    if (n / (_REGISTERED_B + 1) < 0.05) != (p < 0.05):
+        n += 1 if p >= 0.05 else -1
+    return n / (_REGISTERED_B + 1)
+
+
+def _lattice_ps(ps: Mapping[str, float]) -> dict[str, float]:
+    """Each of a cell's p's on K's lattice (:func:`_on_the_lattice`)."""
+    return {key: _on_the_lattice(p) for key, p in ps.items()}
 
 
 def _nonlinear_stated(
@@ -3614,12 +3695,38 @@ class TestSection67sNonlinearReading:
         assert "exploratory" in mso.NONLINEAR_DECIDES and "§7.4" in mso.NONLINEAR_DECIDES
 
     @pytest.mark.parametrize("cell", list(_NONLINEAR_CELLS))
-    def test_each_cell_of_the_reading_through_the_driver(self, world: World, cell: str) -> None:
-        """Each cell on the primary arm's central reading, composed and written by
-        ``scripts/study1_outcome.py``. The other arms keep the record's p's, so their readings are
-        the unedited record's (``test_each_arm_reads_its_own_central_reading_s_p_s``)."""
-        before = mso.compose_outcome_report(world.inputs())["phase5"]["arms_nonlinear_reading"]
+    def test_each_cell_at_the_function(self, world: World, cell: str) -> None:
+        """Each cell at its exact p's, the level itself and the double just under it among them,
+        on the primary arm's central reading as the composer reads it from the world's record:
+        the boundary the lattice cannot carry (0.05 is no permutation p at K's B), so the rule's
+        own comparisons are read here, and through the driver on the lattice's neighbours."""
+        config = p5.Phase5Config.from_registered(world.registered)
+        read = mso.read_phase5_record(json.loads(world.phase5.read_text()), config=config)
+        assert read.ledger_values is not None
         ps, text, halves = _NONLINEAR_CELLS[cell]
+        values = dataclasses.replace(read.ledger_values, d2_p=ps["d2"])
+        recorded = read.summary_tests["primary"]
+        tests = dataclasses.replace(
+            recorded,
+            joint_p=ps["joint"],
+            tests={
+                **recorded.tests,
+                "offdiagonal_mean": dataclasses.replace(
+                    recorded.tests["offdiagonal_mean"], p=ps["offdiagonal"]
+                ),
+            },
+        )
+        assert mso.nonlinear_reading(values, tests) == _nonlinear_stated(ps, text, halves)
+
+    @pytest.mark.parametrize("cell", list(_NONLINEAR_CELLS))
+    def test_each_cell_of_the_reading_through_the_driver(self, world: World, cell: str) -> None:
+        """Each cell on the primary arm's central reading, its p's on K's lattice, composed and
+        written by ``scripts/study1_outcome.py``. The other arms keep the record's p's, so their
+        readings are the unedited record's (``test_each_arm_reads_its_own_central_reading_s_p_s``).
+        The boundary cells read the lattice's neighbours of the level, 500/10,001 and 501/10,001."""
+        before = mso.compose_outcome_report(world.inputs())["phase5"]["arms_nonlinear_reading"]
+        exact, text, halves = _NONLINEAR_CELLS[cell]
+        ps = _lattice_ps(exact)
         world.edit("phase5", lambda d: _nonlinear_ps(d, ps))
         report = mso.compose_outcome_report(world.inputs())
         assert report["phase5"]["nonlinear_reading"] == _nonlinear_stated(ps, text, halves)
@@ -3633,7 +3740,8 @@ class TestSection67sNonlinearReading:
         """The positive control's p's on §8's error-list arm alone: its reading is stated in full,
         and the primary's is the unedited record's."""
         before = mso.compose_outcome_report(world.inputs())["phase5"]["nonlinear_reading"]
-        ps, text, halves = _NONLINEAR_CELLS["coupling_at_small_magnitude"]
+        exact, text, halves = _NONLINEAR_CELLS["coupling_at_small_magnitude"]
+        ps = _lattice_ps(exact)
         world.edit("phase5", lambda d: _nonlinear_ps(d, ps, arm="error_list"))
         phase5 = mso.compose_outcome_report(world.inputs())["phase5"]
         assert phase5["arms_nonlinear_reading"]["error_list"] == _nonlinear_stated(ps, text, halves)
@@ -3644,16 +3752,17 @@ class TestSection67sNonlinearReading:
         self, world: World
     ) -> None:
         """Phase 5's carrying reading is twice the smaller of the central and period p's; the
-        qualifier reads the central joint's own. Set the central joint's p at 0.03 and the period's
-        record as written: the carrying p is on the other side of 0.05 (the premise), and the
-        reading, the joint rejecting, states no small magnitude."""
-        ps = {"d2": 0.01, "offdiagonal": 0.5, "joint": 0.03}
+        qualifier reads the central joint's own. Set the central joint's p at 0.03 (on K's lattice,
+        300/10,001) and the period's record as written: the carrying p is on the other side of 0.05
+        (the premise), and the reading, the joint rejecting, states no small magnitude."""
+        ps = _lattice_ps({"d2": 0.01, "offdiagonal": 0.5, "joint": 0.03})
         world.edit("phase5", lambda d: _nonlinear_ps(d, ps))
         report = mso.compose_outcome_report(world.inputs())
         assert report["phase5"]["p_value"] >= 0.05  # the carrying reading's p: the premise
         reading = report["phase5"]["nonlinear_reading"]
         assert reading["reading"] == mso.NONLINEAR_COUPLING
-        assert reading["halves"]["joint_null"] is False and reading["p_values"]["joint"] == 0.03
+        assert reading["halves"]["joint_null"] is False
+        assert reading["p_values"]["joint"] == ps["joint"] == 300 / (_REGISTERED_B + 1)
 
     @pytest.mark.parametrize("cell", ["coupling_at_small_magnitude", "neither_half"])
     def test_it_decides_nothing(self, world: World, cell: str) -> None:
@@ -3662,7 +3771,7 @@ class TestSection67sNonlinearReading:
         """
         reports = []
         for name in ("d2_not_present", cell):
-            ps = _NONLINEAR_CELLS[name][0]
+            ps = _lattice_ps(_NONLINEAR_CELLS[name][0])
 
             def edit(d: dict[str, Any], ps: dict[str, float] = ps) -> None:
                 _nonlinear_ps(d, ps)
@@ -3739,6 +3848,114 @@ class TestSection67sNonlinearReading:
         }
         expected = [] if d2_run else [mso.NONLINEAR_NOT_READ_D2 + "planted"]
         assert reading["why_not_read"] == [*expected, mso.NONLINEAR_NOT_READ_NO_P]
+
+
+def _realised_like(
+    doc: dict[str, Any], dry: dict[str, Any], *, config: dict[str, Any]
+) -> dict[str, Any]:
+    """``dry`` realised as the world realised its own record, ``doc``: the same Phase-1 verdict,
+    cleanings, manifest and era decision, read back from ``doc``; its configuration ``config``."""
+    seen = {k: v for k, v in doc["phase1_verdict"].items() if k != "git_commit"}
+    return recs.realised_phase5(
+        dry,
+        config=config,
+        commit=doc["phase1_verdict"]["git_commit"],
+        phase1_seen=seen,
+        cleaning=doc["phase1_cleaning"],
+        manifest=doc["provenance"]["import_manifest"],
+        era_check=doc["era_check"],
+    )
+
+
+def _off_k_s_lattice(doc: dict[str, Any]) -> int:
+    """The failures a record computed at B = 99 earns at K's B, counted by hand: every permutation
+    p but 1 is off K's lattice (``j/100`` is ``m/10,001`` only at ``j = 100``, as 100 and 10,001 =
+    73 · 137 share no factor), and the composer refuses each joint, linear and period p apart, and a
+    block's per-summary tests and its D² once each (each is read whole)."""
+    count = 0
+    for arm in (doc["primary"], *doc["arms"].values()):
+        central = arm["central"]
+        count += sum(p != 1.0 for p in (central["p"], central["linear_p"], arm["period"]["p"]))
+        tests = central["summary_tests"].values()
+        count += any(t[key] != 1.0 for t in tests for key in ("p", "rbf_p"))
+        count += central["second_moment"]["p"] not in (None, 1.0)
+    return count
+
+
+class TestPhase5PsOnThePermutationLattice:
+    """Every permutation p of the Phase-5 record is ``(1 + k)/(B + 1)`` at K's registered B, read
+    at that B and never at one the record states (2026-12-07): the joint's, its linear p, D²'s,
+    each per-summary p and RBF p, and each period reading's. This is what refuses a record computed
+    at another B: the world's own record is the real driver's at B = 10,000, the B its
+    configuration states. Oracles: the lattice's arithmetic (0.37 is a p at B = 99 and
+    0.37 · 10,001 = 3,700.37 is not whole; the point halfway between two of K's is on neither), the
+    real driver's record at B = 99, and its failures counted by hand (:func:`_off_k_s_lattice`).
+    Each change refused is ``_PHASE5_ONE_CHANGE``'s, one failure each; each mirror
+    ``_PHASE5_ACCEPTED``'s."""
+
+    @pytest.mark.parametrize("off", ["off_the_lattice", "at_b_99"])
+    @pytest.mark.parametrize("site", list(_PERMUTATION_P_SITES))
+    def test_a_p_off_k_s_lattice_is_refused_through_the_driver(
+        self, world: World, site: str, off: str
+    ) -> None:
+        world.edit("phase5", _PHASE5_ONE_CHANGE[f"the_{site}_p_{off}"])
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase5"
+        assert script.main(world.argv()) == 1
+        assert not (world.out / mso.OUTCOME_REPORT_FILE).exists()
+
+    @pytest.mark.parametrize("site", list(_PERMUTATION_P_SITES))
+    def test_the_mirror_another_p_on_k_s_lattice_is_read_through_the_driver(
+        self, world: World, site: str
+    ) -> None:
+        world.edit("phase5", _PHASE5_ACCEPTED[f"the_{site}_p_elsewhere_on_the_lattice"])
+        report = mso.compose_outcome_report(world.inputs())
+        if site == "joint":
+            assert report["phase5"]["summary_tests"]["primary"]["joint"]["p"] == _P_ON_THE_LATTICE
+        assert script.main(world.argv()) == 0
+        assert (world.out / mso.OUTCOME_REPORT_FILE).exists()
+
+    def test_a_record_computed_at_b_99_is_refused_on_its_p_s_though_it_states_k_s_b(
+        self, world: World, phase5_dry_b99: dict[str, Any]
+    ) -> None:
+        """The real driver's record at B = 99, realised as the world's is and stating K's
+        configuration: refused on each p off K's lattice and on nothing else, through the
+        composer and the driver. Premise: read at its own configuration, B = 99, it passes, so it
+        is a well-formed record and every refusal is its B."""
+        doc = json.loads(world.phase5.read_text())
+        config = p5.Phase5Config.from_registered(world.registered)
+        own = phase5_dry_b99["provenance"]["config"]
+        assert own["B"] == 99 and doc["provenance"]["config"]["B"] == config.B == _REGISTERED_B
+        stating_k = _realised_like(doc, phase5_dry_b99, config=doc["provenance"]["config"])
+        stating_99 = _realised_like(doc, phase5_dry_b99, config=own)
+        assert mso.phase5_record_failures(stating_99, config=p5.Phase5Config(**own)) == []
+        refused = mso.phase5_record_failures(stating_k, config=config)
+        assert len(refused) == _off_k_s_lattice(stating_k) > 0
+        # Read at K's B whatever B the record states: stating its own, it is refused on the same
+        # p's, and on its configuration besides.
+        honest = mso.phase5_record_failures(stating_99, config=config)
+        assert len(honest) == len(refused) + 1 and set(refused) < set(honest)
+
+        def replaced(d: dict[str, Any]) -> None:
+            d.clear()
+            d.update(copy.deepcopy(stating_k))
+
+        world.edit("phase5", replaced)
+        with pytest.raises(mso.OutcomeInputError) as read:
+            mso.compose_outcome_report(world.inputs())
+        assert read.value.source == "phase5"
+        assert script.main(world.argv()) == 1
+        assert not (world.out / mso.OUTCOME_REPORT_FILE).exists()
+
+    def test_the_world_s_record_is_the_driver_s_at_k_s_b(self, world: World) -> None:
+        """The premise of the composer's other Phase-5 tests: every p the world's record carries
+        is on K's lattice, so it is read (``TestThePhase5Guards.test_the_unchanged_record_reads``),
+        and it is the real driver's at that B, which no p of a B = 99 run is but 1."""
+        doc = json.loads(world.phase5.read_text())
+        assert _off_k_s_lattice(doc) > 0  # some p is not 1, so the lattice is read
+        assert mso.permutation_p_failures(doc, B=_REGISTERED_B) == []
+        assert mso.permutation_p_failures(doc, B=99) != []
 
 
 class TestSection67sPerSummaryTests:
