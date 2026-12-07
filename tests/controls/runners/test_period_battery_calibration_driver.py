@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+import shlex
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,6 +40,32 @@ def _load() -> ModuleType:
 
 driver = _load()
 cal = driver.cal
+#: The objects a step's ``configure`` would mutate in place, as this module imported them.
+_IMPORTED_RUN = driver.RUN
+_IMPORTED_CELLS = driver.CELLS
+
+
+def _fresh(monkeypatch: pytest.MonkeyPatch, *modules: ModuleType) -> None:
+    """Give each harness module a fresh process's ``RUN`` and ``CELLS``: its constants.
+
+    ``configure`` updates both in place. Copying the current dicts would carry an earlier step's
+    cells and floor into the next one.
+    """
+    for module in modules:
+        monkeypatch.setattr(
+            module,
+            "RUN",
+            {"c_phi": module.C_PHI, "keep_floor": module.KEEP_FLOOR, "seed": module.SEED},
+        )
+        monkeypatch.setattr(
+            module, "CELLS", {"power": module.POWER_CELLS, "null": module.NULL_CELLS}
+        )
+
+
+@pytest.fixture(autouse=True)
+def _fresh_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test starts as a fresh process: a test that configures a step leaves nothing behind."""
+    _fresh(monkeypatch, driver)
 
 
 def _geometry() -> Any:
@@ -635,3 +662,233 @@ class TestReadingAStageAtATime:
         (tmp_path / "stray_r9999.json").write_text("{}", encoding="utf-8")
         with pytest.raises(ValueError):
             driver.read_records(tmp_path, design, "main", sized, complete=False)
+
+
+class TestEachTestStartsFresh:
+    """``configure`` updates ``RUN`` and ``CELLS`` in place, so a test that ran ``main`` under a lock
+    design would leave the lock's cells and floor to the next test. Oracle: the module's constants."""
+
+    def test_no_test_reaches_the_objects_the_module_imported(self) -> None:
+        assert driver.RUN is not _IMPORTED_RUN and driver.CELLS is not _IMPORTED_CELLS
+        assert _IMPORTED_RUN == {
+            "c_phi": driver.C_PHI,
+            "keep_floor": driver.KEEP_FLOOR,
+            "seed": driver.SEED,
+        }
+        assert _IMPORTED_CELLS == {"power": driver.POWER_CELLS, "null": driver.NULL_CELLS}
+
+    def test_a_configured_step_does_not_reach_the_next(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        names = [c.name for c in driver.POWER_CELLS] + [c.name for c in cal.EXTRA_CATEGORY_CELLS]
+        names += [c.name for c in driver.NULL_CELLS]
+        design: dict[str, Any] = driver.design_record(
+            _geometry(), central_sha256="x" * 64, calendar_sha256=None, keep_floor=2e-6, cells=names
+        )
+        driver.configure(design)
+        # Positive control: the step did change the state it shares.
+        assert driver.RUN["keep_floor"] == 2e-6
+        assert set(cal.EXTRA_CATEGORY_CELLS) <= set(driver.CELLS["power"])
+        _fresh(monkeypatch, driver)  # what the next test's fixture does
+        assert driver.RUN == {
+            "c_phi": driver.C_PHI,
+            "keep_floor": driver.KEEP_FLOOR,
+            "seed": driver.SEED,
+        }
+        assert driver.CELLS == {"power": driver.POWER_CELLS, "null": driver.NULL_CELLS}
+
+
+# --- §9.4's lock-in drives ``task`` and ``size`` through ``main`` -------------------------------
+
+_HEAD = "abc1234"
+_SCRIPT_NAME = "study1_period_battery_calibration.py"
+
+
+def _lockin() -> ModuleType:
+    """The lock-in driver's test module, for its lock and its driver (imported late: it imports
+    :func:`_geometry` from here)."""
+    from tests.controls.runners import test_battery_lockin_driver as lt
+
+    return lt
+
+
+def _m_star() -> dict[str, float]:
+    """Each power cell's true crossing: a distinct point inside its grid, on no grid point."""
+    power = [c for c in driver.SLOTTED_CELLS if c not in driver.NULL_CELLS]
+    out: dict[str, float] = {}
+    for k, cell in enumerate(power):
+        lo, hi = driver.GRID_RANGE[cell.kind]
+        out[cell.name] = lo * (hi / lo) ** (0.23 + 0.5 * (k + 0.5) / len(power))
+    return out
+
+
+class TestTheLockInDrivesTask:
+    """§9.4's lock-in job runs this harness's ``task`` and ``size`` steps as the lines its ``owed``
+    step emits (``scripts/study1_battery_lockin.py``, ``sizing_owed`` and ``_run_commands``). These
+    tests run those lines through ``main`` on the real task table, with fake rows. The table is the
+    lock's: 100 sizing tasks, then 400 power and 2,000 null replicates, 14,000 main tasks.
+
+    Oracles:
+
+    - the sizing's magnitudes are the closed-form roots of a power law that the fake rows follow
+      exactly, at the lock's floor;
+    - the records the main lines write are those the lock-in's own ``gather`` reads back, each at
+      its task's replicate and the sized magnitude.
+
+    Each line runs as a fresh process would, with ``RUN`` and ``CELLS`` at the modules' defaults.
+    The lock-in therefore reads the table with the harness's default cells while ``main``
+    configures them from the design, and ``gather`` refuses a record off its own table.
+    """
+
+    @pytest.fixture
+    def lock(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+        lt = _lockin()
+        geometry = _geometry()
+        monkeypatch.setattr(lt.d, "_period_geometry", lambda lock: geometry)
+        monkeypatch.setattr(driver, "start_state", lambda path: _HEAD)
+        floor = float(lt.VALUES["keep_floor"])
+        m_star = _m_star()
+
+        def sizing(geometry: Any, replicate: int) -> dict[str, list[float | None]]:
+            spread = 1.0 + (replicate - 49.5) * 2.0**-10  # the median over 0-99 is exactly 1
+            return {
+                c.name: [floor * (g / m_star[c.name]) ** 2 * spread for g in driver.grid(c.kind)]
+                for c in driver.CELLS["power"]
+            }
+
+        def shared(
+            geometry: Any,
+            magnitudes: dict[str, float],
+            replicate: int,
+            *,
+            minimums: dict[str, int] | None = None,
+        ) -> dict[str, Any]:
+            cells = (*driver.CELLS["power"], cal.Cell("null"))
+            return {c.name: {"echo": replicate, "m": magnitudes.get(c.name)} for c in cells}
+
+        def missing(
+            geometry: Any, cell: Any, replicate: int, *, minimums: dict[str, int] | None = None
+        ) -> dict[str, Any]:
+            return {cell.name: {"echo": replicate, "rate": cell.rate}}
+
+        monkeypatch.setattr(driver, "run_sizing", sizing)
+        monkeypatch.setattr(driver, "run_shared", shared)
+        monkeypatch.setattr(driver, "run_missing", missing)
+        lock: dict[str, Any] = lt._lock(tmp_path)
+        return lock
+
+    def _owed(self, out: Path, lock: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        lt = _lockin()
+        _fresh(monkeypatch, lt.d.period)
+        lines: list[str] = lt.d.sizing_owed(out, lock, Path(lt.d.__file__).parent)
+        return [line for line in lines if _SCRIPT_NAME in line]
+
+    def _run(self, line: str, monkeypatch: pytest.MonkeyPatch) -> int:
+        argv = shlex.split(line)
+        assert argv[0] == "python" and Path(argv[1]).name == _SCRIPT_NAME
+        _fresh(monkeypatch, driver)
+        monkeypatch.setattr(sys, "argv", argv[1:])
+        return int(driver.main())
+
+    def _size(
+        self, out: Path, lock: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> dict[str, Any]:
+        first = self._owed(out, lock, monkeypatch)
+        assert len(first) == driver.SIZING_REPLICATES
+        assert all(" task " in line and "--part size" in line for line in first)
+        for line in first:
+            assert self._run(line, monkeypatch) == 0
+        second = self._owed(out, lock, monkeypatch)
+        assert len(second) == 1 and " size --plan " in second[0]
+        assert self._run(second[0], monkeypatch) == 0
+        assert self._owed(out, lock, monkeypatch) == []
+        sized: dict[str, Any] = json.loads(
+            (out / "runs" / "period" / "sized.json").read_text(encoding="utf-8")
+        )
+        return sized
+
+    def test_the_sizing_lines_size_each_cell_to_its_root_at_the_lock_s_floor(
+        self, tmp_path: Path, lock: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        sized = self._size(tmp_path, lock, monkeypatch)
+        design = json.loads((tmp_path / "runs" / "base" / "design.json").read_text("utf-8"))
+        assert sized["commit"] == _HEAD
+        assert sized["design_sha256"] == driver.design_digest(design)
+        power = driver.cells_of(lock["plan"]["cells"])["power"]
+        assert set(cal.EXTRA_CATEGORY_CELLS) <= set(power)
+        assert set(sized["cells"]) == {c.name for c in power}
+        m_star = _m_star()
+        for cell in power:
+            got = sized["cells"][cell.name]
+            assert got["status"] == "sized"
+            assert got["magnitude"] == pytest.approx(m_star[cell.name], rel=1e-9)
+
+    def test_the_main_lines_land_where_the_lock_in_reads_them(
+        self, tmp_path: Path, lock: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gcpsig.controls.runners import battery_lockin as bl
+
+        lt = _lockin()
+        sized = self._size(tmp_path, lock, monkeypatch)
+        power = [c.name for c in driver.cells_of(lock["plan"]["cells"])["power"]]
+        p = dict(PROVISIONAL_MINIMUMS)
+        owed = [
+            bl.Owed("period", "power", tuple(power), p, 3),
+            bl.Owed("period", "null", bl.NULL_CELLS, p, 3),
+        ]
+        _fresh(monkeypatch, lt.d.period)
+        lines = [
+            line
+            for line in lt.d._run_commands(tmp_path, lock, owed, Path(lt.d.__file__).parent)
+            if _SCRIPT_NAME in line
+        ]
+        key_dir = tmp_path / "runs" / "period" / bl.minimums_key(p)
+        design = json.loads((key_dir / "design.json").read_text("utf-8"))
+        # The real table: 2,000 shared replicates, then 2,000 of each of the six missing nulls.
+        assert (design["power_replicates"], design["null_replicates"]) == (400, 2_000)
+        nulls = [n for n in bl.NULL_CELLS if n != "null"]
+        assert len(driver.tasks(design, "main")) == 2_000 + 2_000 * len(nulls) == 14_000
+        indices = sorted(int(line.split("--index ")[1].split()[0]) for line in lines)
+        strided = [2_000 * (1 + k) + r for k in range(len(nulls)) for r in range(3)]
+        assert indices == [0, 1, 2, *strided]
+        for line in lines:
+            assert self._run(line, monkeypatch) == 0
+        _fresh(monkeypatch, lt.d.period)
+        got = lt.d.gather(tmp_path, lock)["period"][bl.minimums_key(p)]
+        assert set(got) == {*power, *bl.NULL_CELLS}
+        for name in (*power, "null"):
+            assert [(r["replicate"], r["echo"]) for r in got[name]] == [(0, 0), (1, 1), (2, 2)]
+        for name in power:
+            assert {r["m"] for r in got[name]} == {sized["cells"][name]["magnitude"]}
+        for name in nulls:
+            rate = float(name.split("~r")[1])
+            assert [(r["replicate"], r["echo"], r["rate"]) for r in got[name]] == [
+                (r, r, rate) for r in range(3)
+            ]
+
+    def test_a_task_outside_the_table_or_under_two_commits_is_refused_and_writes_nothing(
+        self, tmp_path: Path, lock: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        line = self._owed(tmp_path, lock, monkeypatch)[0]
+        assert "--index 0 " in line
+        records = Path(line.split("--out ")[1].split()[0])
+
+        def written() -> list[str]:
+            return sorted(p.name for p in records.iterdir()) if records.exists() else []
+
+        for index in (driver.SIZING_REPLICATES, -1):
+            with pytest.raises(SystemExit):
+                self._run(line.replace("--index 0 ", f"--index {index} "), monkeypatch)
+            assert written() == []
+
+        def two(path: Path) -> str:
+            return "def5678" if path.name == "study1_period_rule.py" else _HEAD
+
+        monkeypatch.setattr(driver, "start_state", two)
+        with pytest.raises(SystemExit):
+            self._run(line, monkeypatch)
+        assert written() == []
+        # Positive control: the same line under one commit writes its record.
+        monkeypatch.setattr(driver, "start_state", lambda path: _HEAD)
+        assert self._run(line, monkeypatch) == 0
+        assert written() == ["size_r0000.json"]
