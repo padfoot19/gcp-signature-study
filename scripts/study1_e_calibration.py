@@ -86,11 +86,13 @@ streams by every E, and the planted archive is the clean one under the plant: ev
 read takes is paired. P(adopt | archive, E) is the share of the G × redraws checks that adopt.
 The selection is :func:`~gcpsig.controls.runners.e_calibration.select_epoch_count`.
 
-**Seeds.** A real run draws from ``RNG_SEED`` on §9.5's streams 9_501–9_505, and scores Test A on
-the era check's own permutation seeds (:func:`~gcpsig.controls.runners.era_check.era_check_seed`,
-``RNG_SEED``), as the check registers them. The pre-R pilot draws everything from
-:data:`~gcpsig.controls.runners.e_calibration.MEASUREMENT_SEED` (2026120621), a dated measurement's
-own seed (amendment 2026-10-08), fixed here before any replicate.
+**Seeds** (:data:`SEED`). A real run draws from ``RNG_SEED`` on §9.5's streams 9_501–9_505, and
+scores Test A on the era check's own permutation seeds
+(:func:`~gcpsig.controls.runners.era_check.era_check_seed`, ``RNG_SEED``), as the check registers
+them. The pre-R pilot draws everything from
+:data:`~gcpsig.controls.runners.e_calibration.MEASUREMENT_SEED` (2026120621), and the sizing reach
+probe from :data:`~gcpsig.controls.runners.e_calibration.PROBE_SEED` (2026120701), each a dated
+measurement's own seed (amendment 2026-10-08), fixed here before any replicate.
 
 **c.** A real run reads §9.1's selected c from the event-set verdict (``--event-set-verdict``,
 ``result.selection.selected_c``). The order is §9.1, then §9.5's sizing, then its read, then K,
@@ -108,6 +110,31 @@ measures prices. Its P(adopt) and Type-I are reported, as one check an archive a
 replicates read, and select nothing. Priced at about 103 core-hours from the pieces measured on
 Vanda (``docs/phase6_diagnostics.md`` 2026-12-06, second entry; the note's §11): about 77 of
 placements, 10.5 of checks and 15.7 of sizing.
+
+**The sizing reach probe** (``plan --sizing-probe``; 2026-12-07). The pilot's sizing read 0 of 4
+at a = a_max = 4 (``docs/phase6_diagnostics.md`` 2026-12-07), which four replicates cannot tell
+from the 0.10 target. If the real sizing reads below 0.10 there, §9.5 selects no E and returns to
+the owner (amendment 2026-12-07, third entry), so the owner measures that fork before choosing G
+and R: the sizing's first read alone, as a dated pre-R measurement. Fixed here before any
+replicate (:data:`PROBE_SHAPE`):
+
+- the real sizing's geometry: every main-set event on the pinned registry snapshot at its
+  registered window, against §4.5 baselines matched on the coverage index, the egg-host snapshot
+  the pilot read (or the locked file, as given);
+- the headline's pooled Test A on the sum engine (the real sizing's, Q12), B = 10,000, c = 0.5 (the
+  provisional c every §9.5 price was measured at);
+- 400 replicates at a = 4 only (one read, no bisection), each with its own match and trials, on
+  §9.5's sizing streams 9_503 to 9_505;
+- its own seed, :data:`~gcpsig.controls.runners.e_calibration.PROBE_SEED` (2026120701), fixed in
+  code before any replicate and different from every other §9.5 seed.
+
+It refuses another span, registry, B or any flag its shape fixes. ``size`` reads it as it reads a
+real sizing. ``compose`` writes ``OUT/sizing_probe.json`` under
+:data:`~gcpsig.controls.runners.e_calibration.SIZING_PROBE_ID`, not §9.5's verdict: the read's
+Type-I (the share of p < 0.05) with its Clopper–Pearson interval, and whether it reaches 0.10 by
+the bisection's own rule (:func:`~gcpsig.controls.runners.e_calibration.sizing_reach`). It sizes
+no plant, places and checks nothing, and selects nothing. Priced at about 92 core-hours from the
+pilot's pieces, 400 × (735 + 81 + 10) s.
 
 **Its engines.** The checks score as the era check scores (the owner's decision of 2026-12-06,
 design notes fifth entry, item 3): each window's feature at depth 5 without the echo, and Test A
@@ -133,7 +160,7 @@ record scored on another engine than the plan's.
 Steps
 -----
 - ``plan --registry R (--egghosts LOCKED | --snapshot S) --out OUT (--real | --pilot |
-  --synthetic-stand-in)``: the geometry, the coverage, the cut at every E of the grid, the seeds,
+  --synthetic-stand-in | --sizing-probe)``: the geometry, the coverage, the cut at every E of the grid, the seeds,
   the counts, c, the plant's bracket and the sizing's engine, written once to ``OUT/plan.json``.
   Reads no archive file. A real run also takes ``--central-plan`` (§9.4's lock-in central plan,
   whose thinned rosters must be this plan's) and ``--event-set-verdict``. It refuses up front,
@@ -164,6 +191,8 @@ Steps
   verdict records the sizing and selects nothing, and K's writer refuses it as undecided. So does
   one whose largest P(adopt | planted) − P(adopt | clean) is zero or below: no E is selected
   (amendment 2026-12-07, third entry). The verdict records which (``no_selection``).
+  On a sizing reach probe's plan it writes the probe's own record instead
+  (``OUT/sizing_probe.json``, above).
 - ``status --out OUT``: what is recorded.
 
 Each recording step refuses a tree that cannot vouch for a run and checks nothing moved before each
@@ -183,7 +212,8 @@ lock-in gate's import tie (``registered_writer``, ``era_check.epoch_count``).
 
 The real run's job is ``scripts/hpc/lockin/study1_e_calibration.pbs``.
 
-The pilot's job is ``scripts/hpc/calibration/study1_e_calibration_pilot.pbs``.
+The pilot's job is ``scripts/hpc/calibration/study1_e_calibration_pilot.pbs``, and the sizing
+reach probe's ``scripts/hpc/calibration/study1_e_sizing_probe.pbs``.
 
 References
 ----------
@@ -247,6 +277,8 @@ PENDING = 4
 #: The exit of a refusal by the Lock-in clause's order, as the other lock-in drivers exit.
 ORDER_REFUSED = 3
 REAL, PILOT, STAND_IN = ec.REAL_KIND, ec.PILOT_KIND, ec.STAND_IN_KIND
+PROBE = ec.PROBE_KIND
+PROBE_RESULT_FILE = "sizing_probe.json"
 #: §9.4's thinning: "at most 65 eggs, the late-era network size of §6.8.7", every main-set year.
 NETWORK_SIZE: Final[int] = 65
 #: §9.4's central plan's geometry the gates read.
@@ -273,6 +305,39 @@ PILOT_REASON = (
     "the pre-R pilot of §9.5: a dated measurement at its own seed, provisional c and plant; it "
     "prices the pieces and selects nothing"
 )
+#: The sizing reach probe's shape (2026-12-07), fixed before any replicate: the sizing's first read
+#: alone, at the bracket's top a_max = 4, on the real sizing's 400 replicates, no bisection (one
+#: read), at the provisional c every §9.5 price was measured at. No E is read: it places and checks
+#: nothing.
+PROBE_SHAPE: Final[dict[str, Any]] = {
+    "epochs": [],
+    "sets": 1,
+    "redraws": 1,
+    "sizing_replicates": ec.SIZING_REPLICATES,
+    "sizing_steps": 1,
+    "a_max": ec.A_MAX,
+    "magnitude": None,
+    "c_phi": ec.PILOT_C_PHI,
+}
+PROBE_REASON = (
+    "§9.5's sizing reach probe: a dated pre-R measurement at its own seed and the provisional c, "
+    "the sizing's first read alone; it sizes no plant and selects nothing"
+)
+#: The plan's flags the probe's fixed shape replaces, which it refuses rather than ignore.
+PROBE_FIXED: Final[tuple[str, ...]] = (
+    "epochs",
+    "sets",
+    "redraws",
+    "sizing_replicates",
+    "sizing_steps",
+    "a_max",
+    "magnitude",
+    "c_phi",
+    "replicates",
+    "exploratory_reason",
+    "central_plan",
+    "event_set_verdict",
+)
 #: The sizing's Test A engine by the run's kind (:func:`gcpsig.controls.runners.e_calibration.
 #: sizing_p`): the era check's sum engine in a real run (the owner's decision of 2026-12-06, Q12;
 #: design notes ninth entry) and in a stand-in, its dry run; production's in the pilot, which was
@@ -281,6 +346,16 @@ SIZING_ENGINE: Final[dict[str, str]] = {
     REAL: ec.SIZING_ENGINE_SUM,
     STAND_IN: ec.SIZING_ENGINE_SUM,
     PILOT: ec.SIZING_ENGINE_PRODUCTION,
+    PROBE: ec.SIZING_ENGINE_SUM,
+}
+#: Each kind's seed: ``RNG_SEED`` for a real run and its stand-in, and each dated measurement's own
+#: (amendment 2026-10-08), the pilot's and the sizing reach probe's, fixed in code before any
+#: replicate.
+SEED: Final[dict[str, int]] = {
+    REAL: RNG_SEED,
+    STAND_IN: RNG_SEED,
+    PILOT: ec.MEASUREMENT_SEED,
+    PROBE: ec.PROBE_SEED,
 }
 
 _REFUSED = (
@@ -491,7 +566,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     """Fix the geometry, the coverage, the cuts, the seeds and the counts, once."""
     commit = _start()
     out = Path(args.out)
-    kind = REAL if args.real else PILOT if args.pilot else STAND_IN
+    kind = REAL if args.real else PILOT if args.pilot else PROBE if args.sizing_probe else STAND_IN
     lock_state = _admitted(kind)
     shape: dict[str, Any] = {
         "epochs": list(args.epochs or ec.E_GRID),
@@ -507,6 +582,14 @@ def cmd_plan(args: argparse.Namespace) -> int:
     if kind == PILOT:
         shape = {**PILOT_SHAPE, "epochs": list(PILOT_SHAPE["epochs"])}
         reason = PILOT_REASON
+    if kind == PROBE:
+        given = [
+            f"--{name.replace('_', '-')}" for name in PROBE_FIXED if getattr(args, name) is not None
+        ]
+        if given:
+            raise ValueError(f"the sizing reach probe's shape is fixed; it takes none of {given}")
+        shape = {**PROBE_SHAPE, "epochs": list(PROBE_SHAPE["epochs"])}
+        reason = PROBE_REASON
     replicates = args.replicates or ef.PLACEMENTS_PER_EPOCH
     permutations = args.permutations or B_PREREG
     first = date.fromisoformat(args.first) if args.first else MAIN_SET[0]
@@ -540,6 +623,13 @@ def cmd_plan(args: argparse.Namespace) -> int:
         if refused:
             raise ValueError("a real run reads the locked egg-host file: " + "; ".join(refused))
         shape["c_phi"] = _selected_c(Path(args.event_set_verdict))
+    elif kind == PROBE:
+        # The real sizing's geometry and B: the whole main set's events on the pinned registry
+        # snapshot, each against §4.5 baselines on the coverage index, at B = 10,000.
+        if (first, last) != MAIN_SET or permutations != B_PREREG:
+            raise ValueError("the sizing reach probe reads the whole main set at B = 10,000")
+        if _sha256(Path(args.registry)) != REGISTRY_SNAPSHOT_SHA256:
+            raise ValueError("the sizing reach probe reads the pinned registry snapshot")
     elif kind == STAND_IN:
         if shape["c_phi"] is None:
             raise ValueError("a stand-in run takes --c-phi")
@@ -550,7 +640,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         raise ValueError(f"every E must be on §9.5's grid {ec.E_GRID}")
     if shape["sets"] < 1 or shape["redraws"] < 1:
         raise ValueError("at least one placement set and one redraw")
-    seed = ec.MEASUREMENT_SEED if kind == PILOT else RNG_SEED
+    seed = SEED[kind]
     registry_path = Path(args.registry)
     registry = load_event_registry(registry_path)
     planned = [w for w in ef.main_set_plan(registry) if first <= w.t_start.date() <= last]
@@ -1040,6 +1130,89 @@ ECHOED: Final[tuple[str, ...]] = (
 )
 
 
+def _echo(out: Path, plan: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the plan's construction as a record echoes it, with its commit and bytes' sha256."""
+    echo = {key: plan.get(key) for key in ECHOED}
+    echo.update(plan_commit=plan["git_commit"], plan_sha256=_sha256(out / PLAN_FILE))
+    return echo
+
+
+def sizing_costs(
+    out: Path,
+    plan: Mapping[str, Any],
+    commit: str,
+    sizing: ec.SizingState,
+    engine: str,
+    costs: dict[str, list[dict[str, float]]],
+) -> None:
+    """Read every sizing record on ``sizing``'s path into ``costs``, refusing one that cannot vouch.
+
+    Each read's p records and each replicate's match are held to the plan's seed and ``commit``
+    with their pieces' timings (:func:`~gcpsig.controls.runners.e_calibration.record_failures`),
+    and each p to the plan's engine.
+    """
+    seed, n = int(plan["seed"]), int(plan["sizing_replicates"])
+    for magnitude, _, _ in sizing.path:
+        for rec in _checked(
+            _records(out, _sizing_dir(magnitude), n),
+            seed=seed,
+            commit=commit,
+            pieces=("features", "test_a"),
+            where=_sizing_dir(magnitude),
+        ):
+            if rec.get("engine") != engine:
+                raise ValueError(
+                    f"{_sizing_dir(magnitude)}: replicate {rec.get('replicate')} was scored on "
+                    f"the {rec.get('engine')!r} engine, not the plan's {engine!r}"
+                )
+            costs.setdefault("sizing_features", []).append(rec["pieces"]["features"])
+            costs.setdefault("sizing_test_a", []).append(rec["pieces"]["test_a"])
+    if sizing.path:
+        for rec in _checked(
+            _records(out, _sizing_dir(None), n),
+            seed=seed,
+            commit=commit,
+            pieces=("matching",),
+            where=_sizing_dir(None),
+        ):
+            costs.setdefault("sizing_matching", []).append(rec["pieces"]["matching"])
+
+
+def compose_probe(out: Path, plan: Mapping[str, Any], commit: str) -> ec.SizingReachResult:
+    """Return the sizing reach probe's result: its first read's Type-I, interval and reach.
+
+    Its records are read as :func:`compose` reads a sizing's (:func:`sizing_costs`), and a plan
+    written at another commit than ``commit`` is refused.
+
+    Raises
+    ------
+    LookupError
+        If the first read is not recorded on every replicate.
+    """
+    if plan.get("kind") != PROBE:
+        raise ValueError(f"a {plan.get('kind')!r} plan is not the sizing reach probe's")
+    if plan.get("git_commit") != commit:
+        raise ValueError(
+            f"the plan was written at {plan.get('git_commit')!r}, not at this commit {commit!r}"
+        )
+    engine = sizing_engine(plan)
+    sizing = sizing_of(out, plan, commit)
+    if sizing.reachable is None:
+        raise LookupError(f"the sizing's first read is not recorded in full ({sizing.path}); size")
+    costs: dict[str, list[dict[str, float]]] = {}
+    sizing_costs(out, plan, commit, sizing, engine, costs)
+    return ec.SizingReachResult(
+        kind=PROBE,
+        config_echo=_echo(out, plan),
+        seed=int(plan["seed"]),
+        c_phi=float(plan["c_phi"]),
+        n_permutations=int(plan["n_permutations"]),
+        sizing=ec.sizing_record_of(sizing, engine),
+        reach=ec.sizing_reach(sizing),
+        cost={piece: _cost(entries) for piece, entries in sorted(costs.items())},
+    )
+
+
 def compose(
     out: Path,
     plan: Mapping[str, Any],
@@ -1122,35 +1295,10 @@ def compose(
                     }
                 )
     rates, selection = ec.rates_and_selection(checks, kind=str(plan["kind"]))
-    for magnitude, _, _ in sizing.path:
-        for rec in _checked(
-            _records(out, _sizing_dir(magnitude), int(plan["sizing_replicates"])),
-            seed=seed,
-            commit=commit,
-            pieces=("features", "test_a"),
-            where=_sizing_dir(magnitude),
-        ):
-            if rec.get("engine") != engine:
-                raise ValueError(
-                    f"{_sizing_dir(magnitude)}: replicate {rec.get('replicate')} was scored on "
-                    f"the {rec.get('engine')!r} engine, not the plan's {engine!r}"
-                )
-            costs.setdefault("sizing_features", []).append(rec["pieces"]["features"])
-            costs.setdefault("sizing_test_a", []).append(rec["pieces"]["test_a"])
-    if sizing.path:
-        for rec in _checked(
-            _records(out, _sizing_dir(None), int(plan["sizing_replicates"])),
-            seed=seed,
-            commit=commit,
-            pieces=("matching",),
-            where=_sizing_dir(None),
-        ):
-            costs.setdefault("sizing_matching", []).append(rec["pieces"]["matching"])
-    echo = {key: plan.get(key) for key in ECHOED}
-    echo.update(plan_commit=plan["git_commit"], plan_sha256=_sha256(out / PLAN_FILE))
+    sizing_costs(out, plan, commit, sizing, engine, costs)
     return ec.ECalibrationResult(
         kind=str(plan["kind"]),
-        config_echo=echo,
+        config_echo=_echo(out, plan),
         lock_state=None if lock_state is None else dict(lock_state),
         seed=seed,
         c_phi=float(plan["c_phi"]),
@@ -1179,6 +1327,8 @@ def cmd_compose(args: argparse.Namespace) -> int:
     commit = _start()
     out = Path(args.out)
     plan = _plan(out)
+    if plan["kind"] == PROBE:
+        return _compose_probe(out, plan, commit)
     lock_state = _admitted(str(plan["kind"]))
     result = compose(out, plan, commit, lock_state=lock_state)
     unmoved(commit, Path(__file__))
@@ -1209,6 +1359,26 @@ def cmd_compose(args: argparse.Namespace) -> int:
     return 0
 
 
+def _compose_probe(out: Path, plan: Mapping[str, Any], commit: str) -> int:
+    """Write the sizing reach probe's record once, under its own id and file, and print its read."""
+    probe = compose_probe(out, plan, commit)
+    unmoved(commit, Path(__file__))
+    write_verdict(
+        probe,
+        out / PROBE_RESULT_FILE,
+        control_id=ec.SIZING_PROBE_ID,
+        notes="§9.5's sizing reach probe: the sizing's first read alone, a dated measurement",
+        git_commit=commit,
+    )
+    read = probe.reach
+    print(
+        f"sizing reach probe at a = {read['a']}: Type-I {read['type_i']['k']} of "
+        f"{read['type_i']['n']}, 95% interval {read['type_i']['interval']}; reaches "
+        f"{read['target']}: {read['reaches']}"
+    )
+    return 0
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     """Print what is recorded, by step."""
     out = Path(args.out)
@@ -1236,6 +1406,9 @@ def _parser() -> argparse.ArgumentParser:
     kind.add_argument("--real", action="store_true", help="§9.5's calibration, after R")
     kind.add_argument("--pilot", action="store_true", help="the pre-R pilot, its shape fixed")
     kind.add_argument("--synthetic-stand-in", action="store_true", help="a dry run")
+    kind.add_argument(
+        "--sizing-probe", action="store_true", help="the sizing's first read alone, pre-R"
+    )
     p.add_argument("--registry", required=True)
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--egghosts", default=None, help="the egg-host locked file")

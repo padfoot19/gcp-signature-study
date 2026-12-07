@@ -50,6 +50,11 @@ New here are only the synthetic archive and the calibration's own arithmetic:
   gate read, and raises :class:`EpochCountUndecidedError` where §9.5 reached no E rather than pick
   one, for either of the two causes the amendment of 2026-12-07 (third entry) names, recorded in
   the verdict (``no_selection``).
+- The sizing reach probe (2026-12-07, :data:`PROBE_KIND`): the sizing's first read alone, at the
+  bracket's top on the real sizing's geometry and count, a dated pre-R measurement at its own seed
+  (:data:`PROBE_SEED`) of whether the real sizing can reach its target. Its record is
+  :class:`SizingReachResult` under :data:`SIZING_PROBE_ID`, the read's Type-I with its interval
+  and whether it reaches (:func:`sizing_reach`); it is not §9.5's verdict and selects nothing.
 
 References
 ----------
@@ -150,6 +155,21 @@ SIZING_TEST_A_STREAM: Final[int] = 9_505
 #: The pre-R pilot's seed, a dated measurement's own (amendment 2026-10-08), fixed here before any
 #: replicate. The real calibration draws from ``RNG_SEED``.
 MEASUREMENT_SEED: Final[int] = 2026120621
+
+#: §9.5's sizing reach probe (2026-12-07): the sizing's first read alone, at the bracket's top
+#: (``a_max``) on the real sizing's geometry and count, a dated pre-R measurement of whether the
+#: real sizing can reach its target. If it cannot, §9.5 selects no E and returns to the owner
+#: (amendment 2026-12-07, third entry), so the owner reads this before choosing G and R. It sizes
+#: no plant and selects nothing; its record is :class:`SizingReachResult` under
+#: :data:`SIZING_PROBE_ID`, which K's writer never reads.
+PROBE_KIND: Final[str] = "sizing_probe"
+#: The probe's seed, a dated measurement's own (amendment 2026-10-08), fixed here before any
+#: replicate and different from every other seed §9.5 draws from: ``RNG_SEED`` (the real run's and
+#: a stand-in's), :data:`MEASUREMENT_SEED` (the pilot's) and the sizing-engine bench's 2026120634
+#: (``scripts/study1_era_engine_bench.py``).
+PROBE_SEED: Final[int] = 2026120701
+#: The control id the probe's record carries, apart from :data:`E_CALIBRATION_ID`.
+SIZING_PROBE_ID: Final[str] = "§9.5 (sizing reach probe)"
 
 #: The pilot's c: the provisional value (``docs/phase6_diagnostics.md`` 2026-08-24; register S10).
 #: A real run reads §9.1's selected c from the event-set verdict.
@@ -796,6 +816,33 @@ def rate(k: int, n: int) -> dict[str, Any]:
     return {"k": k, "n": n, "rate": k / n if n else None, "interval": clopper_pearson(k, n)}
 
 
+def sizing_reach(state: SizingState) -> dict[str, Any]:
+    """Return the sizing's first read as the reach probe reports it (:data:`PROBE_KIND`).
+
+    The magnitude read (``a``, the bracket's top), its Type-I (the share of p below Test A's
+    level, :func:`type_i_count`) with its Clopper–Pearson 95% interval (:func:`rate`), the target,
+    and whether the read reaches it. ``reaches`` is the bisection's own verdict on that one read,
+    :func:`sizing_state` at one step, so the probe says what the real sizing would conclude from
+    the same count: at a share below the target the real run stops there and selects no E
+    (amendment 2026-12-07, third entry).
+
+    Raises
+    ------
+    ValueError
+        If the first read is not recorded yet.
+    """
+    if not state.path:
+        raise ValueError("the sizing's first read is not recorded")
+    a, k, n = state.path[0]
+    first = sizing_state({a: (k, n)}, a_max=a, steps=1)
+    return {
+        "a": a,
+        "type_i": rate(k, n),
+        "target": str(TARGET_TYPE_I),
+        "reaches": first.reachable is True,
+    }
+
+
 # ------------------------------------------------------------------------------------- records
 
 
@@ -993,6 +1040,34 @@ class ECalibrationResult:
     #: Each piece's price (wall seconds, peak memory).
     cost: Mapping[str, Any]
     features_s_per_window: Mapping[str, float]
+
+
+@dataclass(frozen=True)
+class SizingReachResult:
+    """§9.5's sizing reach probe, as its record carries it (:data:`SIZING_PROBE_ID`).
+
+    Written by ``scripts/study1_e_calibration.py``'s ``compose`` on a probe's plan
+    (:data:`PROBE_KIND`): the sizing's first read alone, at the bracket's top. It sizes no plant,
+    runs no check and selects nothing, and it is not §9.5's verdict: K's writer reads E from
+    :data:`E_CALIBRATION_ID` alone.
+    """
+
+    #: :data:`PROBE_KIND`.
+    kind: str
+    #: The plan's construction (the driver's ``ECHOED``), the commit it was written at
+    #: (``plan_commit``) and its bytes' sha256.
+    config_echo: Mapping[str, Any]
+    seed: int
+    c_phi: float
+    n_permutations: int
+    #: The bisection at its first read: ``engine``, ``path``, ``sized``, ``reachable``, ``open``
+    #: (:func:`sizing_record_of`).
+    sizing: Mapping[str, Any]
+    #: The read: ``a``, ``type_i`` with its interval, ``target`` and ``reaches``
+    #: (:func:`sizing_reach`).
+    reach: Mapping[str, Any]
+    #: Each piece's price (wall seconds, peak memory): the sizing's match, features and Test A.
+    cost: Mapping[str, Any]
 
 
 def adoption_counts(
