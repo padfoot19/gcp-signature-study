@@ -95,6 +95,21 @@ The first batch is the pilot, and its measures go to the owner before the second
 duplicates eat most of wave 1's budget, or wave 2 stops catching regressions in the round's own
 fixes, adjust the shape; if it does not deliver, go back to serial.
 
+### Which model reviews (round 11 pilot, 2026-12-07; owner's decision)
+
+Round 11 (Phase 1, S0 `4f6b437c`) ran all six wave-1 lenses on both Fable 5.2 (effort `high`) and Opus 5.5. The two sets used the same brief and the same frozen tree, and each set was blind to the other. Every number- and verdict-stake finding was reproduced by the orchestrator; every record-stake finding was checked by a verifier of the other model.
+
+- **Results, after matching duplicates:**
+  - 17 distinct number- or verdict-stake defects;
+  - 8 found by Opus alone and 8 by Fable alone, so the models overlapped on **1**;
+  - none refuted on either side.
+  - One scope caveat: two of Fable's eight came from reading the pinned registry snapshot, which the brief did not list. The overlap is 1 in 15 without them.
+- **The rule fixed before the pilot** gave Fable for every finder, since it found verified number- and verdict-stake defects Opus missed.
+- **The measurement says more than the rule:** at this surface, one model alone misses about half of what two find.
+- **The owner's decision, 2026-12-07: Opus 5.5 for every review agent**, for simplicity and economy, under a tight schedule and token budget. The build process had been thorough.
+
+The finding counts and the match table are in round 11's write-up. The cost of the choice is the measurement above: expect a single-model round to leave findings of the kind the other model would have caught.
+
 ### Why one at a time (2026-09-07 → 2026-12-07)
 
 Agents were run as a parallel fan-out until 2026-09-07. Serial is better for four reasons,
