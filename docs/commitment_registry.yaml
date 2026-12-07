@@ -6247,6 +6247,16 @@ commitments:
       blocks saying so, and the driver's real compose exits 1. Not done: the real plan does not
       check the egg-host file or the sizing count at plan time, so a run on another file or count
       is refused only at compose.
+      REFUSED AT PLAN TIME, 2026-12-07 (branch s1-p5-summaries, agent 38): the real plan now
+      refuses, before it loads the registry or reads §9.1's verdict, an egg-host file whose sha256
+      is not the one the auxiliary manifest pins (egghosts_failures, raising
+      EggHostsNotLockedError while it pins none) and a sizing count other than REGISTERED_ECHO's
+      (SIZING_REPLICATES), so a run on another file or count no longer computes for days to be
+      refused at compose; the "Not done" above is closed. Tested through the driver's main and
+      cmd_plan (each refusal reached before a stand-in that raises if the registry is loaded or
+      §9.1's verdict read; the matching pin and count write the plan) and through the lock-in
+      job's refusal path (a driver exiting 1 on plan exits the job 1 under pipefail, no
+      "finished:").
   - id: s1-era-block-restricted-null
     study: 1
     source: >

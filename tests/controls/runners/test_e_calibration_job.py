@@ -66,6 +66,22 @@ class PinnedJob:
         job.write_text(edited, encoding="utf-8")
         return PinnedJob(job=job, calls=self.calls, repo=self.repo, tmp=self.tmp)
 
+    def refusing(self, step: str) -> PinnedJob:
+        """The job with its interpreter exiting 1 on the driver's ``step``, after recording the
+        call, as the driver's ``main`` exits on a refusal."""
+        (self.tmp / "venv" / "bin" / "python").write_text(
+            "#!/bin/sh\n"
+            'if [ "$1" = "-c" ]; then exit 0; fi\n'
+            f"printf '%s\\n' \"$@\" >> {self.calls}\n"
+            f"echo --- >> {self.calls}\n"
+            f'if [ "$2" = "{step}" ]; then echo "refused: a stand-in" >&2; exit 1; fi\n'
+        )
+        return self
+
+    def log(self, step: str) -> str:
+        """The step's log, as the job writes it under OUTDIR for its index 0."""
+        return (self.tmp / "out" / "logs" / f"e_calibration_{step}_00.log").read_text()
+
     def run(self, **env: str) -> tuple[int, list[list[str]]]:
         base = {
             "PATH": SYSTEM_PATH,
@@ -175,6 +191,26 @@ class TestTheCountsAreTheOwners:
             assert call[call.index(flag) + 1] == value
         # The bracket and the sizing's replicates are the driver's own (Q6), never the job's.
         assert not {"--a-max", "--sizing-steps", "--magnitude", "--c-phi"} & set(call)
+
+
+class TestARefusedPlanFailsTheJob:
+    """A real plan the driver refuses fails the job (2026-12-07): the egg-host file off the
+    auxiliary manifest's pin, the manifest pinning none, or another sizing count, each an exit 1 of
+    the driver's ``plan`` (``test_e_calibration_driver.py``, ``TestARealRunOutOfReach``). The job
+    runs under ``set -o pipefail``, so the driver's status survives ``tee``: the job exits 1 and
+    never logs ``finished:``, and no later step is submitted on a plan that was never written."""
+
+    @pytest.mark.parametrize("refuses", [True, False], ids=["refused", "mirror"])
+    def test_a_refused_plan_exits_1_and_does_not_finish(
+        self, pinned: PinnedJob, refuses: bool
+    ) -> None:
+        """Mirror: the same pinned job with the driver exiting 0 exits 0 and logs ``finished:``."""
+        job = pinned.with_counts("4", "400")
+        if refuses:
+            job = job.refusing("plan")
+        code, calls = job.run(**PLAN_ENV)
+        assert len(calls) == 1 and calls[0][:3] == [_DRIVER, "plan", "--real"]
+        assert (code, "finished:" in job.log("plan")) == ((1, False) if refuses else (0, True))
 
 
 class TestThePin:

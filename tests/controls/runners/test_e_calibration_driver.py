@@ -589,8 +589,10 @@ def _real_plan_args(root: Path, out: Path, mp: pytest.MonkeyPatch) -> list[str]:
     """``plan --real`` on the small main set, its refusals met by stand-ins: the small span as the
     main set, the stand-in registry's hash as the pinned snapshot's, §9.4's central plan built on
     this geometry, and §9.1's c read as 0.5; the verdict's registered echo held to the same span and
-    hash. One sizing replicate, in the bracket the owner decided (a_max = 4, 8 reads); on this small
-    set the first read misses, so the sizing stops there. The lock state is after R (AFTER_R)."""
+    hash. One sizing replicate, in the bracket the owner decided (a_max = 4, 8 reads), and the
+    registered echo's count held to it; on this small set the first read misses, so the sizing
+    stops there. The auxiliary manifest pins the egg-host file's own sha256, from its bytes, since
+    a real plan refuses any other (2026-12-07). The lock state is after R (AFTER_R)."""
     registry, egghosts = _inputs(root)
     planned = ef.main_set_plan(er.small_registry())
     thinned, _ = drv.thinned_rosters(_periods(), planned)
@@ -621,6 +623,8 @@ def _real_plan_args(root: Path, out: Path, mp: pytest.MonkeyPatch) -> list[str]:
     mp.setitem(ec.REGISTERED_ECHO, "first", er.SMALL_FIRST.isoformat())
     mp.setitem(ec.REGISTERED_ECHO, "last", er.SMALL_LAST.isoformat())
     mp.setitem(ec.REGISTERED_ECHO, "registry_sha256", drv._sha256(registry))
+    mp.setitem(ec.REGISTERED_ECHO, "sizing_replicates", 1)
+    e_calibration_records.lock_egghosts(mp, root, hashlib.sha256(egghosts.read_bytes()).hexdigest())
     return [
         "plan",
         "--registry",
@@ -1053,6 +1057,60 @@ class TestARealRunOutOfReach:
                 mp.setitem(ec.REGISTERED_ECHO, "sizing_replicates", ec.SIZING_REPLICATES)
             assert _code(["compose", "--out", str(out)]) == REFUSED
         assert not (out / drv.RESULT_FILE).exists()
+
+    @pytest.mark.parametrize(
+        "case", ["the manifest pins none", "another egg-host file", "another sizing count"]
+    )
+    def test_a_real_plan_off_the_lock_or_the_sizing_count_is_refused_before_any_read(
+        self, tmp_path: Path, case: str
+    ) -> None:
+        """What ``compose`` refuses of a real run (``test_a_real_compose_off_the_lock_or_the_
+        sizing_count_writes_nothing``), ``plan`` refuses up front (2026-12-07): the manifest
+        pinning no egg-host file, pinning another than the file's own sha256 (``"5" * 64``), or
+        two sizing replicates a read against the registered echo's one. Each exits 1 through
+        ``main`` and writes no plan, before the registry is loaded or §9.1's verdict read (each a
+        stand-in that raises if reached), so a real run is not computed for days to be refused at
+        compose. Mirror: ``test_the_mirror_a_real_plan_on_the_lock_and_the_count_is_written``."""
+        out = tmp_path / "out"
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            args = _real_plan_args(tmp_path, out, mp)
+            if case == "another sizing count":
+                assert args[-2:] == ["--sizing-replicates", "1"]
+                args = [*args[:-1], "2"]
+            else:
+                pinned = None if case == "the manifest pins none" else "5" * 64
+                e_calibration_records.lock_egghosts(mp, tmp_path, pinned)
+            mp.setattr(drv, "load_event_registry", _reached)
+            mp.setattr(drv, "_selected_c", _reached)
+            assert _code(args) == REFUSED
+        assert not (out / drv.PLAN_FILE).exists()
+
+    def test_the_manifest_pinning_none_is_refused_with_its_own_error(self, tmp_path: Path) -> None:
+        """The typed error a caller branches on: ``plan`` raises ``EggHostsNotLockedError`` (the
+        one ``compose`` raises) while the manifest pins nothing, and ``main`` refuses on it as on
+        any ``ValueError``."""
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            args = _real_plan_args(tmp_path, tmp_path / "out", mp)
+            e_calibration_records.lock_egghosts(mp, tmp_path, None)
+            mp.setattr(drv, "load_event_registry", _reached)
+            mp.setattr(drv, "_selected_c", _reached)
+            with pytest.raises(ec.EggHostsNotLockedError):
+                drv.cmd_plan(drv._parser().parse_args(args))
+        assert not (tmp_path / "out" / drv.PLAN_FILE).exists()
+
+    def test_the_mirror_a_real_plan_on_the_lock_and_the_count_is_written(
+        self, real_out: Path
+    ) -> None:
+        """The same plan with the manifest pinning the file's own sha256 and the registered count
+        (``real_out``): written, recording the locked file it read by that sha256 and the count."""
+        plan = _plan(real_out)
+        assert plan["egghosts"] == {
+            "egghosts_locked": str(real_out.parent / "egghosts_locked.csv"),
+            "sha256": _egghosts_sha256(real_out),
+        }
+        assert plan["sizing_replicates"] == 1
 
     def test_a_real_plan_outside_the_bracket_is_refused(self, tmp_path: Path) -> None:
         """The bracket the owner decided (Q6): a real plan asking another is refused at plan time,

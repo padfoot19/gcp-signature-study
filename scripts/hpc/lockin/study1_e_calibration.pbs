@@ -15,7 +15,10 @@
 #   (Q12). By STEP, all in OUTDIR:
 #   STEP=plan (1 core): plan.json once, from the pinned registry snapshot (REGISTRY), the locked
 #     egg-host file (EGGHOSTS), §9.4's lock-in central plan (CENTRAL_PLAN) and §9.1's event-set
-#     verdict (EVENT_SET_VERDICT, the selected c). It reads no archive file.
+#     verdict (EVENT_SET_VERDICT, the selected c). It reads no archive file. The driver refuses
+#     (exit 1, so the job exits 1 and writes no plan) an EGGHOSTS whose sha256 is not the one the
+#     auxiliary manifest pins, or a manifest pinning none, before it loads the registry or reads
+#     §9.1's verdict.
 #   STEP=size: the sizing, round by round (the driver exits 4 while a read is owed), until the
 #     plant is sized or out of reach in the bracket. Run it first: out of reach, no check runs.
 #   STEP=place: the placements, round by round, until every (E, set)'s merge plan is decided.
