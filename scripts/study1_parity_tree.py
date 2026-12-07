@@ -103,11 +103,11 @@ import statistics
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -586,9 +586,97 @@ def period_gate(
 # ---------------------------------------------------------------------------
 
 
-def run_set(plan: stage2.Plan, family: str, s: int) -> dict[str, Any]:
-    """Run one set of a family: every cell it holds, both rules, and what follows a rejection."""
-    stage, fam = STAGES[plan.stage], FAMILIES.index(family)
+class Source(Protocol):
+    """Where :func:`run_set` reads its seconds and its seeds: a set's draws.
+
+    :class:`TreeSource`, the default, is this driver's own: fresh blocks from :func:`block_stream`
+    and fresh baselines from :func:`baselines`, seeded by the set. Another source may read the same
+    blocks from elsewhere (the joint Outcome-1 run reads them from one archive a replicate,
+    ``scripts/study1_outcome1_joint.py``); :func:`run_set` reads every second and seed through it.
+    """
+
+    #: The schedules the period rule reads, as indices into ``plan.schedules``; ``None`` is all.
+    period_events: tuple[int, ...] | None
+
+    def index(self, name: str) -> int:
+        """Return a cell's index, which keys its draws and seeds."""
+        ...
+
+    def seq(self, *parts: int) -> np.random.SeedSequence:
+        """Return the seed sequence of one of the set's tests."""
+        ...
+
+    def event(self, cell: int, e: int, k: int) -> F32:
+        """Return schedule ``e``'s block ``k`` in a cell, with its margins."""
+        ...
+
+    def shadow(self, j: int, e: int, k: int) -> F32:
+        """Return shadow ``j`` of schedule ``e``'s block ``k``, with its margins."""
+        ...
+
+    def baselines(
+        self,
+        offset: int,
+        duration: int,
+        seed_seq: np.random.SeedSequence,
+        *,
+        with_triples: bool,
+    ) -> tuple[F64, F64 | None]:
+        """Return the central rule's baselines, each moved by ``offset`` and ``duration`` long.
+
+        Ten an event, event by event: event i's are rows 10·i to 10·i + 9.
+        """
+        ...
+
+
+class TreeSource:
+    """The driver's own draws for set ``s`` of a family, as :func:`run_set` read them before the seam."""
+
+    period_events: tuple[int, ...] | None = None
+
+    def __init__(self, plan: stage2.Plan, family: str, s: int) -> None:
+        self.plan, self.family, self.s = plan, family, s
+        self._key = (STAGES[plan.stage], FAMILIES.index(family), s)
+
+    def index(self, name: str) -> int:
+        """Return the cell's place among its stage's cells."""
+        return cell_index(self.plan.stage, name)
+
+    def seq(self, *parts: int) -> np.random.SeedSequence:
+        """Return ``SeedSequence([SEED, stage, family, set, *parts])``."""
+        return _seq(*self._key, *parts)
+
+    def event(self, cell: int, e: int, k: int) -> F32:
+        """Draw the block fresh, by :func:`block_stream`."""
+        return block_stream(self.plan, self.family, self.s, "event", cell, e, k)
+
+    def shadow(self, j: int, e: int, k: int) -> F32:
+        """Draw the shadow fresh, by :func:`block_stream`."""
+        return block_stream(self.plan, self.family, self.s, "shadow", 0, e, k, j)
+
+    def baselines(
+        self,
+        offset: int,
+        duration: int,
+        seed_seq: np.random.SeedSequence,
+        *,
+        with_triples: bool,
+    ) -> tuple[F64, F64 | None]:
+        """Draw fresh baselines of ``duration`` seconds; a fresh draw has no place to move from."""
+        return baselines(self.plan, self.family, duration, seed_seq, with_triples=with_triples)
+
+
+def run_set(
+    plan: stage2.Plan, family: str, s: int, *, source: Source | None = None
+) -> dict[str, Any]:
+    """Run one set of a family: every cell it holds, both rules, and what follows a rejection.
+
+    ``source`` gives every second and seed the set reads; by default :class:`TreeSource`, this
+    driver's own draws. Its ``period_events``, where set, are the schedules the period rule reads
+    (production leaves an event without five admissible shadows out of the rule); the central rule
+    reads them all.
+    """
+    src: Source = TreeSource(plan, family, s) if source is None else source
     geometry = plan.geometry
     depth = geometry.depth
     clock = time.process_time()
@@ -600,17 +688,31 @@ def run_set(plan: stage2.Plan, family: str, s: int) -> dict[str, Any]:
         seconds[key] = seconds.get(key, 0.0) + now - clock
         clock = now
 
-    y_c, y_c_tri = baselines(plan, family, TILE, _seq(stage, fam, s, 3), with_triples=True)
+    def int_seed(*parts: int) -> int:
+        return int(src.seq(*parts).generate_state(1, dtype=np.uint32)[0])
+
+    # The period rule's schedules, and each one's index among the plan's.
+    rows = tuple(range(len(plan.schedules))) if src.period_events is None else src.period_events
+    pplan = (
+        plan
+        if src.period_events is None
+        else replace(
+            plan,
+            schedules=tuple(plan.schedules[e] for e in rows),
+            extents=tuple(plan.extents[e] for e in rows),
+        )
+    )
+    y_c, y_c_tri = src.baselines(0, TILE, src.seq(3), with_triples=True)
     assert y_c_tri is not None
     lap("central_baselines")
 
     def shadow_draw(j: int) -> Callable[[int, int], F32]:
         def draw_shadow(e: int, k: int) -> F32:
-            return block_stream(plan, family, s, "shadow", 0, e, k, j)
+            return src.shadow(j, rows[e], k)
 
         return draw_shadow
 
-    shadows = [schedule_stats(plan, shadow_draw(j), with_triples=True) for j in range(SHADOWS)]
+    shadows = [schedule_stats(pplan, shadow_draw(j), with_triples=True) for j in range(SHADOWS)]
     lap("shadows")
     labels = stage2.perturbations()
     moved_baselines: dict[str, F64] = {}
@@ -618,11 +720,11 @@ def run_set(plan: stage2.Plan, family: str, s: int) -> dict[str, Any]:
 
     def baselines_moved(label: str) -> F64:
         if label not in moved_baselines:
-            moved_baselines[label] = baselines(
-                plan,
-                family,
-                labels[label][1],
-                _seq(stage, fam, s, 4, list(labels).index(label)),
+            offset, duration = labels[label]
+            moved_baselines[label] = src.baselines(
+                offset,
+                duration,
+                src.seq(4, list(labels).index(label)),
                 with_triples=False,
             )[0]
         return moved_baselines[label]
@@ -631,38 +733,37 @@ def run_set(plan: stage2.Plan, family: str, s: int) -> dict[str, Any]:
         if label not in moved_shadows:
             offset, duration = labels[label]
             moved_shadows[label] = [
-                schedule_stats(plan, shadow_draw(j), offset=offset, duration=duration)
+                schedule_stats(pplan, shadow_draw(j), offset=offset, duration=duration)
                 for j in range(SHADOWS)
             ]
         return moved_shadows[label]
 
     cells: dict[str, Any] = {}
     for name in plan.sets[s]:
-        ci = cell_index(plan.stage, name)
+        ci = src.index(name)
 
         def draw(e: int, k: int, ci: int = ci) -> F32:
-            return block_stream(plan, family, s, "event", ci, e, k)
+            return src.event(ci, e, k)
 
-        events = schedule_stats(plan, draw, with_triples=True)
+        def pdraw(e: int, k: int, ci: int = ci) -> F32:
+            return src.event(ci, rows[e], k)
+
+        events = schedule_stats(pplan, pdraw, with_triples=True)
         x_c, x_c_tri, _ = stage2.central_stats(plan, draw, with_triples=True)
         assert x_c_tri is not None
         lap("events")
-        central = stage2.central_a_b(x_c, y_c, plan, _int_seed(stage, fam, s, 5, ci, 0))
+        central = stage2.central_a_b(x_c, y_c, plan, int_seed(5, ci, 0))
         obs, perm = period_groups(
-            events, shadows, plan, seed=_int_seed(stage, fam, s, 5, ci, 1), n_perm=geometry.B
+            events, shadows, pplan, seed=int_seed(5, ci, 1), n_perm=geometry.B
         )
         assert perm is not None
         per = period_reading(obs, perm)
-        central["phase5"] = stage2.central_phase5(
-            x_c_tri, y_c_tri, plan, _int_seed(stage, fam, s, 5, ci, 2)
-        )
-        per["phase5"] = stage2.period_phase5(
-            events, shadows, plan, _int_seed(stage, fam, s, 5, ci, 3)
-        )
+        central["phase5"] = stage2.central_phase5(x_c_tri, y_c_tri, plan, int_seed(5, ci, 2))
+        per["phase5"] = stage2.period_phase5(events, shadows, pplan, int_seed(5, ci, 3))
         lap("tests")
         central["test_c_auc"] = float(
             run_test_c_on_features(
-                x_c, y_c, depth=depth, seed=_int_seed(stage, fam, s, 7, ci, 0)
+                x_c, y_c, depth=depth, seed=int_seed(7, ci, 0)
             ).full_signature_auc
         )
         xp, yp, groups = stage2.schedule_rows(events, shadows)
@@ -671,7 +772,7 @@ def run_set(plan: stage2.Plan, family: str, s: int) -> dict[str, Any]:
                 xp,
                 yp,
                 depth=depth,
-                seed=_int_seed(stage, fam, s, 7, ci, 1),
+                seed=int_seed(7, ci, 1),
                 groups=(np.arange(xp.shape[0]), groups),
             ).full_signature_auc
         )
@@ -695,17 +796,17 @@ def run_set(plan: stage2.Plan, family: str, s: int) -> dict[str, Any]:
                 x_d, _, _ = stage2.central_stats(plan, draw, offset=offset, duration=duration)
                 moved: dict[str, Any] = {
                     "central": stage2.central_a_b(
-                        x_d, baselines_moved(label), plan, _int_seed(stage, fam, s, 8, ci, 0)
+                        x_d, baselines_moved(label), plan, int_seed(8, ci, 0)
                     )["p"],
                     "period": None,
                 }
                 if moves_period:
-                    ev_d = schedule_stats(plan, draw, offset=offset, duration=duration)
+                    ev_d = schedule_stats(pplan, pdraw, offset=offset, duration=duration)
                     o, pm = period_groups(
                         ev_d,
                         shadows_moved(label),
-                        plan,
-                        seed=_int_seed(stage, fam, s, 8, ci, 1),
+                        pplan,
+                        seed=int_seed(8, ci, 1),
                         n_perm=geometry.B,
                     )
                     assert pm is not None
@@ -722,18 +823,16 @@ def run_set(plan: stage2.Plan, family: str, s: int) -> dict[str, Any]:
                 sums,
                 years=years,
                 geometry=geometry,
-                rng=np.random.default_rng(_seq(stage, fam, s, 6, ci, 0)),
+                rng=np.random.default_rng(src.seq(6, ci, 0)),
                 floor=CENTRAL_FLOORS["test_a"],
             )
             row["gate"]["central"] = stage2.gate_row(report)
-            row["locus"]["central"] = stage2.locus_row(
-                x_c, y_c, plan, _int_seed(stage, fam, s, 9, ci, 0), TILE
-            )
+            row["locus"]["central"] = stage2.locus_row(x_c, y_c, plan, int_seed(9, ci, 0), TILE)
             lap("gate_central")
         if any(carries.values()):
-            without = [schedule_stats(plan, draw, drop_egg=egg) for egg in range(N_EGGS)]
+            without = [schedule_stats(pplan, pdraw, drop_egg=egg) for egg in range(N_EGGS)]
             reports = period_gate(
-                plan,
+                pplan,
                 events,
                 shadows,
                 without,
@@ -742,12 +841,10 @@ def run_set(plan: stage2.Plan, family: str, s: int) -> dict[str, Any]:
                     "even": plan.floors["test_a_even"],
                     "odd": plan.floors["test_a_odd"],
                 },
-                rng=np.random.default_rng(_seq(stage, fam, s, 6, ci, 1)),
+                rng=np.random.default_rng(src.seq(6, ci, 1)),
             )
             row["gate"]["period"] = {part: stage2.gate_row(r) for part, r in reports.items()}
-            row["locus"]["period"] = stage2.locus_row(
-                xp, yp, plan, _int_seed(stage, fam, s, 9, ci, 1), TILE
-            )
+            row["locus"]["period"] = stage2.locus_row(xp, yp, pplan, int_seed(9, ci, 1), TILE)
             lap("gate_period")
         cells[name] = row
     return {"family": family, "set": s, "cells": cells, "seconds": seconds}
