@@ -637,6 +637,18 @@ def tied_r(verdict_dir: Path) -> str:
     return head
 
 
+def _sizing_read_at(doc: dict[str, Any], replicates: int, *, echoed: bool = False) -> None:
+    """§9.5's sizing read at ``replicates`` a read, each read's rejections scaled with it, so
+    every rate is what it was (``echoed``: the echo says so too)."""
+    result = doc["result"]
+    for read in result["sizing"]["path"]:
+        scale, rest = divmod(replicates * read[1], read[2])
+        assert rest == 0, read  # the premise: the rate is unchanged
+        read[1], read[2] = scale, replicates
+    if echoed:
+        result["config_echo"]["sizing_replicates"] = replicates
+
+
 def _rewrite_e(directory: Path, change: Any) -> None:
     """Change §9.5's verdict in place, keeping the manifest the directory was tied with."""
     path = directory / e_calibration_records.FILE
@@ -676,15 +688,13 @@ class TestTheEpochCountProducer:
             lambda d: d["result"]["config_echo"].update(sizing_engine="production"),
             # The pilot's 4 sizing replicates a read, echoed (2026-12-07).
             lambda d: d["result"]["config_echo"].update(sizing_replicates=4),
-            # 399 replicates at every read of the path, the echo still 400: the bisection's state
-            # is the same on these counts, so only the count itself refuses it.
-            lambda d: [read.__setitem__(2, 399) for read in d["result"]["sizing"]["path"]],
-            # 399 echoed and read alike, the path agreeing with its echo: only the registered
-            # count refuses it.
-            lambda d: (
-                d["result"]["config_echo"].update(sizing_replicates=399),
-                [read.__setitem__(2, 399) for read in d["result"]["sizing"]["path"]],
-            ),
+            # 4,000 replicates at every read of the path, the echo still 400, each read's
+            # rejections scaled with it: every rate, and so the bisection's state and the sizing
+            # record, is what it was, and only the path's count against the echo refuses it.
+            lambda d: _sizing_read_at(d, 4_000),
+            # 4,000 echoed and read alike, the path agreeing with its echo: only the registered
+            # count (REGISTERED_ECHO) refuses it.
+            lambda d: _sizing_read_at(d, 4_000, echoed=True),
             # Another egg-host file than the one the manifest pins, and the draft snapshot.
             lambda d: d["result"]["config_echo"]["egghosts"].update(sha256="5" * 64),
             lambda d: d["result"]["config_echo"].update(
@@ -703,8 +713,8 @@ class TestTheEpochCountProducer:
             "a wider bracket",
             "engine",
             "4 sizing replicates echoed",
-            "399 sizing replicates read",
-            "399 echoed and read",
+            "4,000 sizing replicates read",
+            "4,000 echoed and read",
             "another egg-host file",
             "the draft snapshot",
         ],
