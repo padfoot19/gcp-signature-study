@@ -93,6 +93,7 @@ from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.paths.window import Window, build_window
 from gcpsig.registered import RegisteredValues
 from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.phase3.driver import PreparedPhase3
 from gcpsig.supervised.phase3.period import PERIOD_DEPTH, PeriodBlocks
 
@@ -621,23 +622,6 @@ def kappa_entry(first: Mapping[int, str], second: Mapping[int, str]) -> dict[str
         return {"kappa": None, "undefined": str(undefined)}
 
 
-class Phase5RecordRefused(ValueError):  # noqa: N818 -- a refusal, as the other drivers name theirs
-    """The Phase-5 record cannot be read as this run's, with every reason found."""
-
-    def __init__(self, failures: Sequence[str]) -> None:
-        super().__init__("; ".join(failures))
-        self.failures = tuple(failures)
-
-
-@dataclass(frozen=True)
-class Phase5Carrying:
-    """What §6.9.9 reads from the Phase-5 record: the rule that carried Phase 5, and the file."""
-
-    carrier: str
-    path: str
-    sha256: str
-
-
 def phase5_record_failures(
     doc: Mapping[str, Any],
     *,
@@ -649,55 +633,24 @@ def phase5_record_failures(
 ) -> list[str]:
     """Return every reason ``doc`` is not the Phase-5 record of the run this one rebuilds.
 
-    The checks of :func:`gcpsig.supervised.supplementaries_run.phase3_record_failures`, read where
-    Phase 5's record holds them: its **kind**; the **Phase-1 verdict** its hold released it on, by
-    sha256 and commit (a dry run's none); its **span** and **registry** by sha256; its
-    **configuration** (``provenance.config``, where Phase 5's writer puts it, its exploratory
-    reason among its fields) K's registered values as this run reads them, compared exactly; a real
-    run's **import manifest** clean; and its primary reading's **carrier** a rule.
+    The supplementaries' checks, read the same way
+    (:func:`gcpsig.supervised.supplementaries_run.phase5_record_failures`): its **kind**, the
+    **Phase-1 verdict** its hold released it on, its **span**, its **registry**, its
+    **configuration** and a real run's **import manifest**, and its events and period-rule events
+    lists of event ids; and its primary reading's **carrier** a rule, which §6.9.9 reads. The
+    events are held to Phase 5's matches and blocks once the driver rebuilds them
+    (:func:`gcpsig.supervised.supplementaries_run.refuse_other_period_events`,
+    :func:`~gcpsig.supervised.supplementaries_run.refuse_other_events`). Until 2026-12-08 this
+    was a copy of those checks without the events (round 8, C4, R2).
     """
-    from gcpsig.supervised.main_set_outcome import _json_equal
-
-    failures: list[str] = []
-    kind = doc.get("synthetic_stand_in")
-    if kind is not synthetic_stand_in:
-        failures.append(
-            f"the Phase-5 record's synthetic_stand_in reads {kind!r}, this run's {synthetic_stand_in}"
-        )
-    seen = doc.get("phase1_verdict")
-    if phase1_verdict is None:
-        if seen is not None:
-            failures.append(
-                f"the Phase-5 record names a Phase-1 verdict, this dry run none: {seen!r}"
-            )
-    elif not isinstance(seen, dict) or any(
-        seen.get(key) != phase1_verdict.get(key) for key in ("sha256", "git_commit")
-    ):
-        failures.append(
-            "the Phase-5 record was released on another Phase-1 verdict or at another commit: "
-            f"{seen!r}, this run's {dict(phase1_verdict)!r}"
-        )
-    if doc.get("span") != dict(span):
-        failures.append(f"the Phase-5 record read the span {doc.get('span')!r}, this run {span}")
-    registry = doc.get("registry")
-    recorded_sha = registry.get("sha256") if isinstance(registry, dict) else None
-    if recorded_sha != registry_sha256:
-        failures.append(
-            f"the Phase-5 record read the registry {recorded_sha!r}, this run {registry_sha256}"
-        )
-    provenance = doc.get("provenance")
-    if not isinstance(provenance, dict):
-        failures.append("the Phase-5 record carries no provenance")
-    else:
-        if not _json_equal(provenance.get("config"), asdict(config)):
-            failures.append(
-                "the Phase-5 record's configuration is not this run's registered values"
-            )
-        manifest = provenance.get("import_manifest")
-        if not synthetic_stand_in and not (
-            isinstance(manifest, dict) and manifest.get("clean") is True
-        ):
-            failures.append("the Phase-5 record was written from a tree that was not clean")
+    failures = sr.phase5_record_failures(
+        doc,
+        synthetic_stand_in=synthetic_stand_in,
+        phase1_verdict=phase1_verdict,
+        span=span,
+        registry_sha256=registry_sha256,
+        config=config,
+    )
     try:
         carrier = doc["primary"]["reading"]["carrier"]
     except (KeyError, TypeError) as unreadable:
@@ -716,21 +669,24 @@ def read_phase5_carrier(
     span: Mapping[str, str],
     registry_sha256: str,
     config: Phase5Config,
-) -> Phase5Carrying:
-    """Read the Phase-5 record's carrying rule, refusing a record that is not this run's.
+) -> sr.Phase5Carrier:
+    """Read the Phase-5 record's carrier and events, refusing a record that is not this run's.
+
+    The supplementaries' reading of the record
+    (:class:`gcpsig.supervised.supplementaries_run.Phase5Carrier`), its carrier a rule.
 
     Raises
     ------
-    Phase5RecordRefused
+    gcpsig.supervised.supplementaries_run.Phase5RecordRefused
         If the file cannot be read as JSON, or :func:`phase5_record_failures` finds anything.
     """
     try:
         data = Path(path).read_bytes()
         doc = json.loads(data)
     except (OSError, ValueError) as unreadable:
-        raise Phase5RecordRefused([f"the Phase-5 record cannot be read: {unreadable}"]) from None
+        raise sr.Phase5RecordRefused([f"the Phase-5 record cannot be read: {unreadable}"]) from None
     if not isinstance(doc, dict):
-        raise Phase5RecordRefused([f"the Phase-5 record {path} is not a JSON object"])
+        raise sr.Phase5RecordRefused([f"the Phase-5 record {path} is not a JSON object"])
     failures = phase5_record_failures(
         doc,
         synthetic_stand_in=synthetic_stand_in,
@@ -740,16 +696,14 @@ def read_phase5_carrier(
         config=config,
     )
     if failures:
-        raise Phase5RecordRefused(failures)
-    return Phase5Carrying(
-        carrier=str(doc["primary"]["reading"]["carrier"]),
-        path=str(Path(path).resolve()),
-        sha256=hashlib.sha256(data).hexdigest(),
+        raise sr.Phase5RecordRefused(failures)
+    return sr._phase5_carrier(
+        doc, path=str(Path(path).resolve()), sha256=hashlib.sha256(data).hexdigest()
     )
 
 
 def mask_family_excesses(
-    carrier: str,
+    carrier: str | None,
     prepared: PreparedPhase5,
     window_of: mf.WindowSource,
     family_of: FamilyOf,
@@ -928,7 +882,7 @@ def battery_body(
     carrier: str,
     carrying_half: str,
     phase3_record: Mapping[str, str],
-    phase5_record: Mapping[str, str],
+    phase5_record: Mapping[str, str | None],
     mask_family: Mapping[str, Any],
     exploratory: Mapping[str, Any],
     registered: Mapping[str, Any],

@@ -3,25 +3,19 @@
 Descriptive only: it reports the headline (Test A) effect size restricted to each
 day-of-week stratum, with bootstrap CIs, and the weekday/weekend contrast.
 
-**One pre-registered reporting item is NOT implemented, and this note is the disclosure.**
 §6.9.5's Reporting clause lists three items: per-stratum effect sizes with CIs; the
 weekday/weekend contrast; and **"the event-category composition of each stratum (to expose
-the §6.9.3 confound)"**. The first two are here; the third is not, and `DayOfWeekResult`
-carries no field for it.
+the §6.9.3 confound)"**. The first two are this module's (:class:`DayOfWeekResult`); the third
+is the battery's archive run's, which reports each stratum's composition beside each scheme's
+result in §6.9.5's entry (:func:`gcpsig.alternatives.battery_run.stratum_composition`, since
+2026-12-05; a run that reads no coding reports none, and why). §6.9.5 is exploratory because
+"day-of-week is strongly correlated with event-category (§6.9.3) — weekend events skew
+broadcast-synchronous", so the composition is what lets a reader see that confound. *(Until
+2026-12-08 this paragraph said the third item was not implemented, blocked on the locked coding
+and tracked ``implemented_unwired``: true when written on 2026-09-01, where two review lenses
+found the gap, C6 and K6; false once the archive run reported it. Round 8, C3.)*
 
-That item is not decoration — it is the mechanism by which this test's own stated reason for
-being *exploratory* is made auditable. §6.9.5 is exploratory because "day-of-week is strongly
-correlated with event-category (§6.9.3) — weekend events skew broadcast-synchronous", so
-without the composition a reader gets stratum effect sizes with no way to see the confound the
-protocol says dominates them.
-
-The blocker is real: the composition needs `data/auxiliary/event_category_locked.csv`, the
-§6.9.3 human double-coding lock-in artefact, which does not exist. But it was **undisclosed**
-until 2026-09-01 — and `docs/phase5_diagnostics.md`'s dependency partition classifies §6.9.5
-as "archive only (UTC-derived)" with "Auxiliary to capture now: none", which is false for this
-clause. Tracked as `s1-battery-day-of-week` (`implemented_unwired`). Found by both lenses
-independently (C6 and K6). It
-**gates no §7.4 outcome**, carries **no sharp null / verdict**, and enters
+This module **gates no §7.4 outcome**, carries **no sharp null / verdict**, and enters
 **no** lock-in or §7.7 mapping set — exploratory because baselines are already
 day-of-week-matched and the axis is confounded with §6.9.3 event-category. The
 no-gate status is structural: this module produces a descriptive

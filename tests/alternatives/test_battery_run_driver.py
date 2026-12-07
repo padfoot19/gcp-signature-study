@@ -72,6 +72,7 @@ from gcpsig.paths.features import stack_window_features
 from gcpsig.paths.window import Window, build_window
 from gcpsig.registered import load_registered
 from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3.driver import PreparedPhase3
 from gcpsig.supervised.phase3.period import prepare_period_blocks
@@ -195,11 +196,16 @@ def _phase3_record(directory: Path, carrier: str, events: tuple[int, ...], regis
     return path
 
 
-def _phase5_record(directory: Path, carrier: str, registry: Path) -> Path:
+def _phase5_record(
+    directory: Path, carrier: str, registry: Path, prepared5: p5.PreparedPhase5
+) -> Path:
     """A dry Phase-5 record carrying ``carrier``, written by Phase 5's writer; only what §6.9.9's
-    reader checks is filled in."""
+    reader checks is filled in, its events and period-rule events Phase 5's on the world's blocks
+    as its driver writes them."""
     body = {
         "primary": {"reading": {"carrier": carrier}},
+        "events": [w.event_id for w, _ in prepared5.matched],
+        "period_events": list(prepared5.period.event_ids),
         "synthetic_stand_in": True,
         "phase1_verdict": None,
         "span": {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()},
@@ -240,6 +246,9 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     registry_file = tmp / "registry.html"
     registry_file.write_bytes(b"a planted registry")
     events = tuple(blocks.event_ids)
+    prepared5 = p5.prepare_phase5(
+        registry, blocks, index=index, first_day=FIRST, last_day=LAST, config=CONFIG5
+    )
     periods = [
         eh.Period(egg, family, None, None, lat, lon, row=egg, basis="planted")
         for egg, (family, lat, lon) in HOSTS.items()
@@ -298,7 +307,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             for carrier in ("period", "central")
         },
         "phase5": {
-            carrier: _phase5_record(tmp, carrier, registry_file)
+            carrier: _phase5_record(tmp, carrier, registry_file, prepared5)
             for carrier in ("central", "period")
         },
         "index": index,
@@ -1158,8 +1167,6 @@ class TestTheGuardsBeforeTheArchive:
     def test_a_real_run_without_a_releasing_verdict_exits_3_before_the_phase3_record(
         self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from gcpsig.supervised import supplementaries_run as sr
-
         def unread(*a: Any, **kw: Any) -> Any:
             raise AssertionError("the Phase-3 record was read before the hold")
 
@@ -1319,6 +1326,36 @@ def prepared_once(
 
 
 class TestTheGuardsAfterTheArchive:
+    @pytest.mark.parametrize("field", ["events", "period_events"])
+    def test_a_phase5_record_whose_events_no_rebuild_gives_is_refused_before_a_window(
+        self,
+        prepared_once: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        field: str,
+    ) -> None:
+        """Round 8, C4. Oracle: §6.9.9 reads the windows "of the Phase-5 reading that carried", so
+        a record whose matched events, or whose period-rule events, are not the ones Phase 5's
+        match rebuilds here was not written on this archive by this code. The record's own events
+        are reordered (matches and blocks are read in order); every other field is the world's,
+        which the end-to-end runs read. Refused once the matches are rebuilt and before any window
+        is read. Until 2026-12-08 the battery read neither field and ran on such a record."""
+        doc = json.loads(world["phase5"]["central"].read_text(encoding="utf-8"))
+        assert len(doc[field]) > 1
+        doc[field] = list(reversed(doc[field]))
+        other = tmp_path / "phase5_record.json"
+        other.write_text(json.dumps(doc), encoding="utf-8")
+
+        def reached(*a: Any, **kw: Any) -> Any:
+            raise _ReachedError
+
+        monkeypatch.setattr(br, "build_window", reached)
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(_argv(world, tmp_path / "out", phase5_record=other))
+        assert refused.value.code not in (0, None, 3)
+        assert not (tmp_path / "out" / br.RECORD_FILE).exists()
+
     def test_period_blocks_that_are_not_the_phase3_record_s_events_are_refused(
         self,
         prepared_once: Any,
@@ -1375,8 +1412,6 @@ class TestTheGuardsAfterTheArchive:
     ) -> None:
         """Mirror (``unmoved``): the same real run writes its record, naming the Phase-1 verdict
         and, by arm, the cleaning it read as the reading returned it (2026-12-06)."""
-        from gcpsig.supervised import supplementaries_run as sr
-
         asked: list[str] = []
 
         def moved(commit: str, driver: Path) -> None:
@@ -1402,11 +1437,12 @@ class TestTheGuardsAfterTheArchive:
                 sha256="e" * 64,
             ),
         )
+        phase5 = json.loads(world["phase5"]["central"].read_text(encoding="utf-8"))
         monkeypatch.setattr(
             br,
             "read_phase5_carrier",
-            lambda *a, **kw: br.Phase5Carrying(
-                carrier="central", path=str(world["phase5"]["central"]), sha256="f" * 64
+            lambda *a, **kw: sr._phase5_carrier(
+                phase5, path=str(world["phase5"]["central"]), sha256="f" * 64
             ),
         )
         monkeypatch.setattr(prepared_once, "unmoved", moved)

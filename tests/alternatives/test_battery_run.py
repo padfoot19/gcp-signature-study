@@ -15,6 +15,7 @@ Oracles, by part:
 
 from __future__ import annotations
 
+import json
 import math
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -35,6 +36,7 @@ from gcpsig.network.phase5_run import Phase5Config
 from gcpsig.paths.window import Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised import supplementaries_run as sr
 
 EGGS = tuple(range(1, 13))
 FAMILY = {e: FAMILIES[(e - 1) // 4] for e in EGGS}
@@ -555,6 +557,8 @@ def _phase5_doc(**change: Any) -> dict[str, Any]:
         "span": dict(SPAN),
         "registry": {"path": "/r.html", "sha256": "a" * 64},
         "primary": {"reading": {"carrier": "central"}},
+        "events": [3, 1, 2],
+        "period_events": [1, 2],
         "provenance": {"config": asdict(CONFIG5), "import_manifest": {"clean": True}},
     }
     doc.update(change)
@@ -585,13 +589,56 @@ class TestThePhase5RecordIsThisRuns:
             {"phase1_verdict": {**HOLD, "git_commit": "b" * 40}},
             {"span": {**SPAN, "last_day": "2014-12-31"}},
             {"registry": {"path": "/r.html", "sha256": "b" * 64}},
-            {"primary": {"reading": {"carrier": "combined"}}},
-            {"primary": {}},
+            {"events": ["3", 1, 2]},
+            {"period_events": [1, True]},
         ],
-        ids=["kind", "verdict", "commit", "span", "registry", "carrier", "no-reading"],
+        ids=["kind", "verdict", "commit", "span", "registry", "event-as-text", "event-as-bool"],
     )
     def test_each_field_changed_alone_is_refused(self, change: dict[str, Any]) -> None:
         assert len(_failures(_phase5_doc(**change))) == 1
+
+    @pytest.mark.parametrize(
+        "reading",
+        [{"reading": {"carrier": "combined"}}, {"reading": {"carrier": None}}, {}],
+        ids=["neither-rule", "none", "no-reading"],
+    )
+    def test_a_carrier_that_is_not_a_rule_is_refused(self, reading: dict[str, Any]) -> None:
+        """§6.9.9 reads the windows of the rule that carried Phase 5, so a record naming none is
+        refused here, where the supplementaries' reader passes it (it reads ``None`` as no
+        carrier). A carrier neither rule, or none to read, the supplementaries' checks refuse too."""
+        failures = _failures(_phase5_doc(primary=reading))
+        assert failures and all("carr" in f for f in failures)
+        assert sr.phase5_record_failures(
+            _phase5_doc(primary=reading),
+            synthetic_stand_in=False,
+            phase1_verdict=HOLD,
+            span=SPAN,
+            registry_sha256="a" * 64,
+            config=CONFIG5,
+        ) == ([] if reading == {"reading": {"carrier": None}} else failures[:1])
+
+    def test_the_record_s_events_and_carrier_are_read_as_the_supplementaries_read_them(
+        self, tmp_path: Any
+    ) -> None:
+        path = tmp_path / "phase5_record.json"
+        path.write_text(json.dumps(_phase5_doc()), encoding="utf-8")
+        got = br.read_phase5_carrier(
+            path,
+            synthetic_stand_in=False,
+            phase1_verdict=HOLD,
+            span=SPAN,
+            registry_sha256="a" * 64,
+            config=CONFIG5,
+        )
+        assert (got.carrier, got.event_ids, got.period_event_ids) == ("central", (3, 1, 2), (1, 2))
+        assert got == sr.read_phase5_carrier(
+            path,
+            synthetic_stand_in=False,
+            phase1_verdict=HOLD,
+            span=SPAN,
+            registry_sha256="a" * 64,
+            config=CONFIG5,
+        )
 
     @pytest.mark.parametrize(
         ("where", "spelled"),
