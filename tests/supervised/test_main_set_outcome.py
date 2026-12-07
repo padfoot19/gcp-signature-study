@@ -777,14 +777,15 @@ class TestTheOutcome:
 
 def _phase5_relational(world: World) -> None:
     """Phase 5's carrying reading in the clean-rejection zone, its zone written to match: p under
-    0.005 and the statistic over its floor (§7.1)."""
+    0.005 and the statistic over its floor (§7.1). The carrying rule's own p is 5/10,001, so the
+    carrying p is twice it, 10/10,001 (§6.7, :func:`_carried`)."""
 
     def change(d: dict[str, Any]) -> None:
         reading, zone = d["primary"]["reading"], d["primary"]["zone"]
-        reading.update(p=0.001, statistic=1.0)
+        _carried(d["primary"], 5 / (_REGISTERED_B + 1), rezone=False, statistic=1.0)
         zone.update(
             zone="clean_rejection",
-            p_value=0.001,
+            p_value=reading["p"],
             joint_mmd2=1.0,
             effect_floor=reading["floor"],
             resolution="relational",
@@ -2968,6 +2969,41 @@ def _rezoned(arm: dict[str, Any], *, joint: object = None, **reading: Any) -> No
     }
 
 
+def _carried(
+    arm: dict[str, Any], rule_p: float, *, rezone: bool = True, joint: object = None, **reading: Any
+) -> None:
+    """Move ``arm``'s carrying rule's own p to ``rule_p`` and its carrying p with it, as §6.7 ties
+    them: twice the smaller of the central and period p's, at most 1 (2026-12-07,
+    :func:`mso.carrying_p_failures`). ``rule_p`` stays the smaller, so the same rule carries. The
+    rest of ``reading`` changes with it, and the zone is recorded as :func:`_rezoned` records it,
+    or left as it was with ``rezone`` false."""
+    carrier = arm["reading"]["carrier"]
+    other = arm["period" if carrier == "central" else "central"]["p"]
+    assert rule_p < other, (rule_p, other)
+    arm[carrier]["p"] = rule_p
+    if rezone:
+        _rezoned(arm, joint=joint, p=min(1.0, 2.0 * rule_p), **reading)
+    else:
+        arm["reading"].update(p=min(1.0, 2.0 * rule_p), **reading)
+
+
+def _retied(arm: dict[str, Any], config: Mapping[str, Any]) -> None:
+    """Write ``arm``'s reading again from its central and period p's, as the driver writes it
+    (:func:`gcpsig.network.period.phase5_two_rules`, §6.7): twice the smaller, at most 1, carried by
+    the smaller's reading (the central one on a tie) with that reading's statistic, interval and
+    registered floor (``config``, the record's configuration), and its zone recorded."""
+    central, period = arm["central"]["p"], arm["period"]["p"]
+    carrier = "central" if central <= period else "period"
+    _rezoned(
+        arm,
+        p=min(1.0, 2.0 * min(central, period)),
+        carrier=carrier,
+        statistic=arm[carrier]["statistic"],
+        floor=config["effect_floor" if carrier == "central" else "period_floor"],
+        interval=arm[carrier]["interval"],
+    )
+
+
 #: K's registered B, which Phase 5's configuration reads (``Phase5Config.from_registered``).
 _REGISTERED_B = 10_000
 
@@ -2990,12 +3026,26 @@ _P_AT_B_99 = 37 / (99 + 1)
 _P_OFF_THE_LATTICE = 3700.5 / (_REGISTERED_B + 1)
 
 
+#: The sites of :data:`_PERMUTATION_P_SITES` an arm's carrying p is read from, by that arm: its
+#: central joint p and its period p (§6.7, twice the smaller, at most 1).
+_CARRYING_SITES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "joint": lambda d: d["primary"],
+    "period": lambda d: d["arms"][_OOB],
+}
+
+
 def _p_at(site: str, p: float) -> Callable[[dict[str, Any]], None]:
-    """The change setting the permutation p at ``site`` (:data:`_PERMUTATION_P_SITES`) to ``p``."""
+    """The change setting the permutation p at ``site`` (:data:`_PERMUTATION_P_SITES`) to ``p``.
+
+    At a site the carrying p is read from (:data:`_CARRYING_SITES`) the arm's reading is written
+    again from its two p's as the driver writes it (:func:`_retied`), so the record changes at that
+    p alone and the carrying p's tie (2026-12-07) holds."""
 
     def change(d: dict[str, Any]) -> None:
         block, key = _PERMUTATION_P_SITES[site](d)
         block[key] = p
+        if site in _CARRYING_SITES:
+            _retied(_CARRYING_SITES[site](d), d["provenance"]["config"])
 
     return change
 
@@ -3004,7 +3054,9 @@ def _p_at(site: str, p: float) -> Callable[[dict[str, Any]], None]:
 #: reading with its numbers numbers.
 _PHASE5_ACCEPTED: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_statistic_of_one": lambda d: _rezoned(d["primary"], statistic=1.0),
-    "an_interval_read_above_zero": lambda d: _rezoned(d["primary"], p=0.5, interval=[1.0, 2.0]),
+    "an_interval_read_above_zero": lambda d: _carried(
+        d["primary"], 2500 / (_REGISTERED_B + 1), interval=[1.0, 2.0]
+    ),
     # The mirrors of the amendment of 2026-12-06 (sixth entry): an arm refused at a window, eggs
     # left out of a window and of a tile, and a window with no D², each as the driver writes it.
     "an_arm_refused_at_a_window": lambda d: _refused_5(d),
@@ -3036,7 +3088,22 @@ _PHASE5_ACCEPTED: dict[str, Callable[[dict[str, Any]], Any]] = {
     **{f"the_{site}_p_elsewhere_on_the_lattice": _p_at(site, _P_ON_THE_LATTICE) for site in _PERMUTATION_P_SITES},
     **{f"the_{site}_p_at_the_floor": _p_at(site, 1 / (_REGISTERED_B + 1)) for site in _PERMUTATION_P_SITES},
     **{f"the_{site}_p_at_one": _p_at(site, 1.0) for site in _PERMUTATION_P_SITES},
+    # The mirrors of the carrying p's tie (2026-12-07): the carrying rule's own p moved and the
+    # carrying p twice it; and both p's above one half, so twice the smaller is capped at 1.
+    "the_carrying_rule_s_p_moved_with_its_reading": lambda d: _carried(
+        d["primary"], 2500 / (_REGISTERED_B + 1)
+    ),
+    "the_carrying_p_capped_at_one": lambda d: _both_above_one_half(d["primary"], d),
 }  # fmt: skip
+
+
+def _both_above_one_half(arm: dict[str, Any], d: dict[str, Any]) -> None:
+    """``arm``'s central p 7,000/10,001 and its period p 6,000/10,001, its reading written again
+    from them (:func:`_retied`): the period reading carries, and twice its p, 12,000/10,001, is
+    capped at 1."""
+    arm["central"]["p"] = 7000 / (_REGISTERED_B + 1)
+    arm["period"]["p"] = 6000 / (_REGISTERED_B + 1)
+    _retied(arm, d["provenance"]["config"])
 
 
 def _summary(d: dict[str, Any], arm: str, name: str) -> dict[str, Any]:
@@ -3164,8 +3231,11 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_1_over_ipr_not_positive": lambda d: d["primary"]["central"]["diagnostics"].update(
         baseline_inverse_participation=0.0
     ),
-    "a_zone_off_its_reading": lambda d: d["primary"]["reading"].update(
-        p=0.001 if d["primary"]["reading"]["p"] >= 0.005 else 0.5
+    # The carrying p moved across 0.005 with its rule's own p (:func:`_carried`), its zone left.
+    "a_zone_off_its_reading": lambda d: _carried(
+        d["primary"],
+        (5 if d["primary"]["reading"]["p"] >= 0.005 else 2500) / (_REGISTERED_B + 1),
+        rezone=False,
     ),
     # The carrying reading's floor and its zone's moved together off the registered floor, by an
     # amount that moves no zone: only the registered-floor check sees it.
@@ -3187,7 +3257,9 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
         0, float(d["period_events"][0])
     ),
     "the_zone_mmd2_as_a_bool": lambda d: _rezoned(d["primary"], statistic=1.0, joint=True),
-    "an_interval_end_as_a_bool": lambda d: _rezoned(d["primary"], p=0.5, interval=[True, 2.0]),
+    "an_interval_end_as_a_bool": lambda d: _carried(
+        d["primary"], 2500 / (_REGISTERED_B + 1), interval=[True, 2.0]
+    ),
     # The amendment of 2026-12-06 (sixth entry): D²'s windows left out, the eggs left out, and an
     # arm refused, each malformed in one place.
     "d2_windows_left_out_leaving_one": lambda d: d["primary"]["central"]["second_moment"].update(
@@ -3268,6 +3340,19 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "the_period_p_as_text": lambda d: _as_text(d["arms"][_OOB]["period"], "p"),
     "the_d2_p_zero": _p_at("d2", 0.0),
     "the_joint_p_a_double_above_one": _p_at("joint", float(np.nextafter(1.0, 2.0))),
+    # The carrying p off §6.7's combination of its two p's (2026-12-07), each rezoned so the zone
+    # check reads it: the smaller p not doubled; one unit in the last place off, the allowance
+    # being zero; and an arm's carrying p twice the larger.
+    "a_carrying_p_not_doubled": lambda d: _rezoned(
+        d["primary"], p=min(d["primary"]["central"]["p"], d["primary"]["period"]["p"])
+    ),
+    "a_carrying_p_one_ulp_off": lambda d: _rezoned(
+        d["primary"], p=float(np.nextafter(d["primary"]["reading"]["p"], 1.0))
+    ),
+    "an_arm_carrying_p_twice_the_larger": lambda d: _rezoned(
+        d["arms"][_OOB],
+        p=min(1.0, 2.0 * max(d["arms"][_OOB]["central"]["p"], d["arms"][_OOB]["period"]["p"])),
+    ),
 }  # fmt: skip
 
 
@@ -3500,6 +3585,9 @@ def _nonlinear_ps(d: dict[str, Any], ps: Mapping[str, float], *, arm: str = "pri
         central["summary_tests"]["offdiagonal_mean"]["p"] = ps["offdiagonal"]
     if "joint" in ps:
         central["p"] = ps["joint"]
+        # The joint p is one of the two the carrying p is read from (§6.7): the reading is
+        # written again from them, as the driver writes it (:func:`_retied`, 2026-12-07).
+        _retied(d["primary"] if arm == "primary" else d["arms"][arm], d["provenance"]["config"])
 
 
 def _level_numbers(text: str) -> list[float]:
@@ -3764,10 +3852,17 @@ class TestSection67sNonlinearReading:
         assert reading["halves"]["joint_null"] is False
         assert reading["p_values"]["joint"] == ps["joint"] == 300 / (_REGISTERED_B + 1)
 
-    @pytest.mark.parametrize("cell", ["coupling_at_small_magnitude", "neither_half"])
+    @pytest.mark.parametrize(
+        "cell", ["coupling_at_small_magnitude", "the_off_diagonal_mean_not_null"]
+    )
     def test_it_decides_nothing(self, world: World, cell: str) -> None:
         """The reading stated in full, and its condition not holding: the readings differ (the
         mirror) and nothing else in the report does, the stated p's and the inputs' hashes aside.
+
+        Each cell keeps the central joint's p at 0.5, above the period reading's, so the carrying p
+        is the record's own: a joint p below it moves the carrying p with it (§6.7's tie,
+        2026-12-07), which is a decision moving, not the reading. ``neither_half`` (joint 0.01) was
+        the second cell until that tie was read.
         """
         reports = []
         for name in ("d2_not_present", cell):
@@ -3956,6 +4051,63 @@ class TestPhase5PsOnThePermutationLattice:
         assert _off_k_s_lattice(doc) > 0  # some p is not 1, so the lattice is read
         assert mso.permutation_p_failures(doc, B=_REGISTERED_B) == []
         assert mso.permutation_p_failures(doc, B=99) != []
+
+
+#: The changes to the carrying p that §6.7's tie refuses (``_PHASE5_ONE_CHANGE``'s), and their
+#: mirrors (``_PHASE5_ACCEPTED``'s).
+_CARRYING_REFUSED = (
+    "a_carrying_p_not_doubled",
+    "a_carrying_p_one_ulp_off",
+    "an_arm_carrying_p_twice_the_larger",
+)
+_CARRYING_ACCEPTED = (
+    "the_carrying_rule_s_p_moved_with_its_reading",
+    "the_carrying_p_capped_at_one",
+)
+
+
+class TestTheCarryingPIsTiedToItsTwoReadings:
+    """§6.7 (amendment 2026-11-25): each arm's carrying p is twice the smaller of its central joint
+    p and its period p, at most 1, and the composer refuses a record whose carrying p is not
+    (:func:`mso.carrying_p_failures`, 2026-12-07). Oracle: §6.7's sentence, the arithmetic written
+    out in each change, at an allowance of zero (every operation between the run's p's and the
+    record's is exact). The second entry of 2026-12-07, one reading read alone with its p not
+    doubled, is not built on the record side (the driver writes both readings for every arm), so
+    only the two-reading case is read here."""
+
+    def test_the_world_s_record_doubles_the_smaller_below_the_cap(self, world: World) -> None:
+        """The premise of the refusals: on the driver's own record every arm's carrying p is twice
+        the smaller of its two p's, so the doubling is read, and under 1, so the cap is not; the
+        cap is read by the mirror that reaches it."""
+        doc = json.loads(world.phase5.read_text())
+        assert mso.carrying_p_failures(doc) == []
+        arms = [doc["primary"], *doc["arms"].values()]
+        assert len(arms) == 3
+        for arm in arms:
+            smaller = min(arm["central"]["p"], arm["period"]["p"])
+            assert arm["reading"]["p"] == 2.0 * smaller < 1.0
+
+    @pytest.mark.parametrize("name", _CARRYING_REFUSED)
+    def test_a_carrying_p_off_its_two_p_s_is_refused_through_the_driver(
+        self, world: World, name: str
+    ) -> None:
+        world.edit("phase5", _PHASE5_ONE_CHANGE[name])
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase5"
+        assert script.main(world.argv()) == 1
+        assert not (world.out / mso.OUTCOME_REPORT_FILE).exists()
+
+    @pytest.mark.parametrize("name", _CARRYING_ACCEPTED)
+    def test_the_mirror_is_read_through_the_driver(self, world: World, name: str) -> None:
+        world.edit("phase5", _PHASE5_ACCEPTED[name])
+        doc = json.loads(world.phase5.read_text())
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["phase5"]["p_value"] == doc["primary"]["reading"]["p"]
+        if name == "the_carrying_p_capped_at_one":
+            assert report["phase5"]["p_value"] == 1.0 < 2 * doc["primary"]["period"]["p"]
+        assert script.main(world.argv()) == 0
+        assert (world.out / mso.OUTCOME_REPORT_FILE).exists()
 
 
 class TestSection67sPerSummaryTests:
@@ -7135,7 +7287,10 @@ class TestKsBatteryTestDemotions:
 def _phase5_null(world: World) -> None:
     """Phase 5's carrying reading in the clean-null zone, its zone written to match: p at or over
     0.20 and its interval holding zero (§7.1), so it reads null (Outcome 6's Phase 5)."""
-    world.edit("phase5", lambda d: _rezoned(d["primary"], p=0.5, interval=[-1.0, 1.0]))
+    world.edit(
+        "phase5",
+        lambda d: _carried(d["primary"], 2500 / (_REGISTERED_B + 1), interval=[-1.0, 1.0]),
+    )
 
 
 def _set_base(world: World, monkeypatch: pytest.MonkeyPatch, outcome: int) -> None:

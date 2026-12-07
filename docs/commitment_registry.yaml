@@ -4285,6 +4285,17 @@ commitments:
       concern reaches tiles against shadows; nothing restates §6.7's matching rules for tiles. The
       provisional period floor was measured with every egg count at thirty
       (s1-period-rule-floors).
+      TIED ON THE RECORD, 2026-12-07 (branch s1-sizing-reach, agent 38): the outcome composer
+      refuses a Phase-5 record any of whose arms carries a p that is not twice the smaller of its
+      central p and period p, at most 1 (main_set_outcome.carrying_p_failures, read by
+      phase5_record_failures), the combination written out from §6.7 rather than read through
+      combined_p, the writer's own function. Allowance zero: min and min(1, ·) return an
+      argument and doubling a double in (0, 1] is exact, so the record's p is the recomputation
+      bit for bit. Not tied: the carrier (the reading with the smaller p, the central on a tie)
+      and the reading's statistic, floor and interval as its carrier's; the tests' own
+      _phase5_central re-carries the primary without moving a p. The second entry of 2026-12-07
+      (one reading read alone, its p not doubled) is not built on the record side: the driver
+      writes both readings for every arm, so only the two-reading case is read.
 
   - id: s1-phase5-period-interval
     study: 1

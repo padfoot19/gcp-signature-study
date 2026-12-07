@@ -114,6 +114,8 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   joint p and linear p, D²'s, each per-summary p and RBF p, and each period reading's) is
   ``(1 + k)/(B + 1)`` at K's registered B, read at that B and never at one the record states, so a
   record computed at another B is refused (:func:`permutation_p_failures`, 2026-12-07). Each
+  arm's carrying p is twice the smaller of its central and period p's, at most 1, as §6.7 combines
+  them (:func:`carrying_p_failures`, 2026-12-07). Each
   arm's windows and tiles left with fewer than two
   Phase-5 eggs, which the primary reading leaves out of its contrast and an arm refuses on, are
   read and reported (:class:`WindowsLeftOut`, :func:`windows_left_out_failures`; amendment
@@ -1903,7 +1905,7 @@ def permutation_p_failures(doc: Mapping[str, Any], *, B: int) -> list[str]:
     the per-summary tests' (:func:`_summary_tests`) and D²'s (:func:`_exploratory_values`). The
     carrying reading's p is not a permutation p (twice the smaller of the central and period
     p's, capped at 1: :func:`gcpsig.supervised.period_rule.combined_p` and §7.4) and is not read
-    here.
+    here: :func:`carrying_p_failures` ties it to the two.
 
     The linear and period p's are read by nothing else, so one that is not a finite number is
     refused here; the joint p is read as one by :func:`_summary_tests`, which refuses it there.
@@ -1932,6 +1934,60 @@ def permutation_p_failures(doc: Mapping[str, Any], *, B: int) -> list[str]:
                     failures.append(f"{where} {block.get(key)!r} is not a finite number")
             elif not _permutation_p(p, B):
                 failures.append(f"{where} {p!r} is not a permutation p at B = {B}")
+    return failures
+
+
+#: The allowance on an arm's carrying p against twice the smaller of its central and period p's,
+#: at most 1 (:func:`carrying_p_failures`), derived as :data:`_PERMUTATION_P_TOLERANCE` is, from the
+#: rounding between the run's p's and the record's. There is none: ``min`` returns one of its
+#: arguments, doubling a double in (0, 1] only moves its exponent (the smallest p a run writes,
+#: 1/(B + 1), is far above the subnormals), and ``min(1.0, ·)`` again returns an argument. So
+#: :func:`gcpsig.supervised.period_rule.combined_p` rounds nothing, the check's own three
+#: operations round nothing, and JSON writes each double by its shortest round-trip form and reads
+#: it back exactly. The bound is zero and so is the allowance: a carrying p one unit in the last
+#: place off is not one the run wrote.
+_CARRYING_P_TOLERANCE: Final[float] = 0.0
+
+
+def carrying_p_failures(doc: Mapping[str, Any]) -> list[str]:
+    """Return each arm whose carrying p is not §6.7's combination of its two p's; empty passes.
+
+    §6.7 as amended 2026-11-25: Phase 5's decision p is twice the smaller of the central joint
+    test's p (its RBF headline, ``central.p``) and the period reading's (``period.p``), at most 1,
+    and the record writes it as the reading's ``p`` (:func:`gcpsig.network.period.phase5_two_rules`).
+    Each arm, the primary and each of §8's arms run, is held to it within
+    :data:`_CARRYING_P_TOLERANCE`. The combination is written out here from §6.7, not read through
+    :func:`gcpsig.supervised.period_rule.combined_p`: that is the writer's own function, and a check
+    that called it would agree with any error in it.
+
+    A p that is not a finite number is refused by its own reader (the reading's by
+    :func:`_phase5_arm`, the central p by :func:`_summary_tests`, the period p by
+    :func:`permutation_p_failures`), so an arm with one is passed over here and the record is
+    refused once for it.
+
+    The amendment of 2026-12-07 (second entry) reads Phase 5 by one reading alone, its p not
+    doubled, where the other is recorded not run. The record has no such case yet: the driver
+    writes both readings for every arm it runs, and that entry is not built on the record side.
+    Until it is, every arm is read with both.
+    """
+    failures: list[str] = []
+    for name, arm in _arm_blocks(doc).items():
+        if not isinstance(arm, dict):
+            continue
+        reading, central, period = arm.get("reading"), arm.get("central"), arm.get("period")
+        if not (
+            isinstance(reading, dict) and isinstance(central, dict) and isinstance(period, dict)
+        ):
+            continue
+        p, c, q = _number(reading.get("p")), _number(central.get("p")), _number(period.get("p"))
+        if p is None or c is None or q is None:
+            continue
+        combined = min(1.0, 2.0 * min(c, q))
+        if abs(p - combined) > _CARRYING_P_TOLERANCE:
+            failures.append(
+                f"{name}.reading.p {p!r} is not twice the smaller of its central p {c!r} and its "
+                f"period p {q!r}, at most 1 ({combined!r}; §6.7)"
+            )
     return failures
 
 
@@ -2484,6 +2540,8 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
       RBF p, and the period reading's, is ``(1 + k)/(B + 1)`` at K's registered B
       (:func:`_permutation_p`, :func:`permutation_p_failures`), read at that B and never at one
       the record states, so a record computed at another B is refused;
+    - each arm's **carrying p** is twice the smaller of its central and period p's, at most 1
+      (:func:`carrying_p_failures`, §6.7);
     - each of **§8's arms** reads as the primary does (:func:`_zone_of_arm`, :func:`_phase5_arm`),
       and its **period events** are event ids (:func:`_count`): their numbers numbers and their
       counts counts, so the report's read of them cannot refuse a record this passed.
@@ -2510,6 +2568,7 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
     failures.extend(phase5_exploratory(doc, B=B)[2])
     failures.extend(summary_tests_failures(doc, B=B))
     failures.extend(permutation_p_failures(doc, B=B))
+    failures.extend(carrying_p_failures(doc))
     failures.extend(eggs_left_out_failures(doc))
     failures.extend(windows_left_out_failures(doc))
     failures.extend(phase5_arms_failures(doc))
