@@ -16,8 +16,9 @@ what wrote them, not the AUCs. A refusal is exit 1 with no record written and ``
 called; each has a mirror that writes the record (``docs/testing_instructions.md`` §2.5).
 
 Oracles: the contrasts the stood-in ``prepare_phase3`` returns, each of which the protocol has the
-record read (the headline's two readings, and both readings of each arm that ran); and the
-``--error-list`` each step was given.
+record read (the headline's two readings, and both readings of each arm that ran); the
+``--error-list`` each step was given; and, for what drew a block (round 1, seams S3), the
+configuration and the code the ``record`` step itself runs.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -233,3 +234,38 @@ class TestTheRecordPreparesWhatPrepareSaved:
         """No ``fingerprints.json``: nothing says which contrasts the blocks were for."""
         assert world.step("record") == 1
         assert not world.record.exists()
+
+
+class TestTheRecordComposesOnlyBlocksDrawnUnderItsOwnRunAndCode:
+    """Round 1, seams S3: a block left in ``OUT/test_c/`` by an earlier run, or written outside the
+    job script, is skipped by ``test-c-block`` as already recorded, and its fingerprint covers what
+    Test C reads, not what drew it. The mirror is
+    :meth:`TestEveryContrastIsComposedBeforeTheRecord.test_every_contrast_with_its_blocks_is_composed_and_the_record_written`."""
+
+    def test_a_block_written_under_another_config_is_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One contrast's block drawn under another Test C seed: the fingerprint matches, so
+        until round 1 it composed, and its p and interval moved."""
+        assert world.step("prepare") == 0
+        world.blocks(*CONTRASTS[:-1])
+        monkeypatch.setattr(drv, "_config", lambda _path: replace(CONFIG, test_c_seed=7))
+        world.blocks(CONTRASTS[-1])
+        monkeypatch.setattr(drv, "_config", lambda _path: CONFIG)
+        assert world.step("record") == 1
+        assert not world.record.exists()
+        assert world.ran == []
+
+    def test_a_block_written_by_another_commits_code_is_refused(self, world: World) -> None:
+        """A block whose writer imported Test C at another blob: another commit's code."""
+        assert world.step("prepare") == 0
+        world.blocks(*CONTRASTS)
+        path = world.out / "test_c" / ARM / "block_0000.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        files = doc["provenance"]["import_manifest"]["files"]
+        assert files["src/gcpsig/supervised/test_c.py"] != "0" * 40
+        files["src/gcpsig/supervised/test_c.py"] = "0" * 40
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        assert world.step("record") == 1
+        assert not world.record.exists()
+        assert world.ran == []

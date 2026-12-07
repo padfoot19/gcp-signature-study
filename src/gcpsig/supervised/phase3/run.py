@@ -35,9 +35,13 @@ contrasts' feature matrices (:mod:`gcpsig.supervised.phase3.features`) and the r
 
 **Seeds** (§11). Every permutation test is called with ``seed=None``, so it draws from
 ``SeedSequence([RNG_SEED, n_e, n_b])``, the harness rule (:func:`gcpsig.mmd.permutation.
-_resolve_rng`). The record names that rule and the counts it read. The event bootstrap and Test C's
-cross-validation draw from their own streams beside ``RNG_SEED``, fixed here
-(:data:`BOOTSTRAP_STREAM`, and Test C's ``seed``).
+_resolve_rng`), n_e and n_b the test's own event and baseline rows. The record names that rule
+(``provenance.seed_rule``, :data:`gcpsig.supervised.phase3.record.SEED_RULE`); the counts are each
+contrast's, which the run re-derives, and §6.1's cells do not record theirs (until round 1, seams
+S2, this said the record named the rule and the counts, and it named neither). The event bootstrap
+and Test C's cross-validation draw from their own streams beside ``RNG_SEED``, fixed here
+(:data:`BOOTSTRAP_STREAM`, and Test C's ``seed``); every stream is in the record's
+``provenance.streams`` (:data:`gcpsig.supervised.phase3.record.STREAMS`).
 
 References
 ----------

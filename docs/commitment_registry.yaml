@@ -3256,13 +3256,26 @@ commitments:
       - gcpsig.supervised.test_c.label_permutation_p
       - gcpsig.supervised.phase3.record.run_permutation_block
       - gcpsig.supervised.phase3.record.compose_label_permutation_p
+      - gcpsig.supervised.phase3.record.block_provenance_failures
     exercised_by:
       - tests/supervised/test_test_c.py
       - tests/supervised/phase3/test_run.py
       - tests/supervised/phase3/test_driver.py
+      - tests/supervised/phase3/test_record.py
+      - tests/supervised/phase3/test_record_step.py
     wired_into:
       - src/gcpsig/supervised/phase3/record.py
     note: >
+      2026-12-08 (round 1, seams S3): the label permutations are drawn in other processes than the
+      record's, and their block documents carried no provenance, so the record's import manifest
+      (the one thing the composer ties to R) did not cover them, and a block under another seed or
+      another commit's code, left in OUT/test_c or written outside the job script, composed. Each
+      block now carries its seeds and its process's import manifest (record.block_provenance), and
+      compose_label_permutation refuses a block whose seeds are not the run's or whose code is not
+      the composing process's own, or, in a registered run, one drawn from a tree that was not
+      clean. Tested in test_record.py and through scripts/study1_phase3_run.py (test_record_step.py).
+      The record's provenance also lists every stream the run draws from and names the seed=None
+      rule (seams S2).
       2026-12-06 (the owner's decision, unused-code census, option (i)): zone_test_c is removed
       (nothing in src/ or scripts/ called it). Test C is zoned in production by
       phase3.run.read_test_c_two_rules, through the driver, on the label-permutation p and the
