@@ -457,6 +457,8 @@ The three rounds above recorded 6, 6 and 11 such decisions, and a round cannot c
 
 The serial mechanics below are as sized on 2026-12-07, before that decision.
 
+*2026-12-08 (owner): reduced roster.* Batch 1 hit the 5-hour usage limit three times. Each round now runs two wave-1 lenses (protocol, behaviour), plus conformance only for a method not yet checked. There is no wave 2 and no linear pass, and at most 4 agents run at once, so two rounds are open together. Batch 1's measurements and what replaces each dropped lens are in `docs/review_process.md` §"Reduced roster". Expected cost is about 1.0 M tokens a round, against about 2.5 M as batch 1 ran; the batch order above is unchanged.
+
 
 **Budget.** About 3,000–3,500 **plan lines** a round. Thirteen of the fourteen rounds sit between 2,102 and 3,454. Round 3 is one file of 4,851 lines and is read in two linear passes. The unit is the code side, so the figures compare with the 82,544 lines of "all of it".
 

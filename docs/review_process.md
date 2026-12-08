@@ -3,7 +3,9 @@
 Written 2026-08-25 after the `src/gcpsig/paths/` round, so the protocol is not re-derived per
 surface. Restructured 2026-09-07: **no review branches, no generic pass, agents run one at a
 time.** Restructured again 2026-12-07, at the owner's request: **the lenses run in two parallel
-waves, and up to three disjoint surfaces are open at once** (§"Parallel rounds"). Every rule
+waves, and up to three disjoint surfaces are open at once** (§"Parallel rounds"). Cut on
+2026-12-08, at the owner's request, after the first batch's measurements: **two lenses a round,
+no wave 2, no linear pass, at most 4 agents at once** (§"Reduced roster"). Every rule
 below names the measurement or incident that produced it.
 
 ## The shape of a round
@@ -109,6 +111,66 @@ Round 11 (Phase 1, S0 `4f6b437c`) ran all six wave-1 lenses on both Fable 5.2 (e
 - **The owner's decision, 2026-12-07: Opus 5.5 for every review agent**, for simplicity and economy, under a tight schedule and token budget. The build process had been thorough.
 
 The finding counts and the match table are in round 11's write-up. The cost of the choice is the measurement above: expect a single-model round to leave findings of the kind the other model would have caught.
+
+## Reduced roster (owner, 2026-12-08)
+
+Batch 1 (rounds 1, 8 and 11) ran the full parallel roster on Opus 5.5. In about 12 hours it hit the 5-hour usage limit three times, and each time every running agent was cut off. The owner asked for the workload to come down. Batch 1 was the pilot that §"Measuring whether it pays" said would be measured, so the cut follows its numbers.
+
+**What batch 1 measured.** Token figures are each agent's total as reported when it finished.
+
+| | round 1 | round 8 |
+|---|---|---|
+| wave 1, six lenses | 1.08 M tokens | 1.47 M tokens |
+| findings in the caps | 19 | 24 |
+| duplicates across lenses | 2 (11%) | 6 (25%); one defect was found by four lenses |
+
+Wave 2 ran only on round 11:
+- fix-diff found **nothing in the cap** and cost 357 k tokens;
+- test-vacuity found three E4 test gaps and no code defect, at 330 k.
+
+Unique E1, number and verdict findings by lens, rounds 1 and 8 together (`.review-wip/R1/adjudication.md`, `.review-wip/R8/adjudication.md`):
+
+| lens | unique E1, number and verdict findings | tokens, both rounds |
+|---|---|---|
+| commitments | 6 | 0.46 M |
+| seams | 3 | 0.53 M |
+| invariants | 3 | 0.60 M |
+| reuse | 3: one E3, and two E4 test gaps (the class the campaign measures) | 0.20 M |
+| conformance | 1; every method named in round 8 checked conformant | 0.56 M |
+| claims | 0: one stale binding text (E5 · record), the rest docstrings | 0.20 M |
+
+A round run in full cost about 2.5 M tokens. The eleven rounds left, plus the delta round, came to about 28 M at that rate.
+
+**The roster since 2026-12-08:**
+
+- **Wave 1 is two lenses,** launched together on S0, with merged remits written into the brief:
+  - **protocol** (`review-commitments`, plus the binding-text half of `review-claims`): it walks protocol → code over the sections the round touches. It flags binding text left stale by an amendment, such as round 1's "five criteria" against six;
+  - **behaviour** (`review-invariants` plus `review-seams`): degenerate inputs, guards and cross-file contracts on the verdict path. It reads the coverage map's executed functions first, and gives the not-executed ones a reachability verdict only. The precondition script's duplicate-name list goes into its brief as leads, in place of a reuse lens.
+- **Conformance runs only for a method not yet checked.** The brief lists the methods already checked so the lens does not re-derive them. As of rounds 1, 8 and 11 these are:
+  - the MMD estimator and the permutation engines;
+  - the event bootstrap;
+  - Test B's Westfall–Young and Test C's label permutation;
+  - HC3, κ, the delta method and the percentile bootstrap.
+- **Stake rule:** a lens reports only E1, `number` and `verdict` findings, plus a `record` finding where the protocol itself requires the record item ("…is reported"). Everything else gets one line in the none-stake log and is not verified. **The cap is 6.**
+- **No wave 2 and no linear pass.** Each is replaced:
+  - *fix-diff:* the fixer shows each fix's test failing under a mutated call site (exit 1) with an unmutated control passing. The orchestrator reads the fixer's diff before merging, and the full Vanda gate runs on the merge;
+  - *test-vacuity:* the mutation campaign measures source-side vacuity exactly. Its coverage map is extended to `scripts/`, so the drivers are mutated too;
+  - *linear:* pinning a slot needs an independent oracle, a mutation kill and a degenerate-input battery (`docs/verdict_surface_audit_2026-11-09.md`). The behaviour lens and the campaign supply these.
+- **Campaigns** stay one per round, started at S0, priced in two stages: coverage and baseline first, then the mutant stage at its measured price.
+- **Survivor adjudication:** one agent per batch, not per round.
+- **Verification:** the orchestrator re-runs every E1, `number` and `verdict` finding (`[V]`). `record` findings are carried on the lens's evidence (`[A]`). No `[R]` verifier agents run.
+- **At most 4 agents run at once,** of every kind together (owner, 2026-12-08). Two rounds are open at once, at two lenses each. A round's fixer takes a slot as its lenses finish.
+- **The delta round** reads every fixer diff since its round's S0, with one protocol lens and one behaviour lens. This is where the dropped fix-diff work goes, so the delta round grows, but it runs once.
+
+**Expected cost:** about 1.0 M tokens a round (0.6 M wave 1, 0.3 M fixer, 0.1 M adjudication), so about 11–12 M for what is left.
+
+**What the cut gives up, and how it is watched:**
+
+- Claims at docstring stake, and reuse's latent duplicates, go unfound. Neither moved a number or a verdict in batch 1.
+- Fix-diff's regression check now rests on the fixer's mutants and the gate.
+- After batch 2, measure the same tables and compare them with batch 1. If the two-lens roster misses a class that batch 1's dropped lenses caught, that goes to the owner before batch 3.
+
+The sections above and §2's table are kept as the record of what ran until 2026-12-08.
 
 ### Why one at a time (2026-09-07 → 2026-12-07)
 
@@ -2493,7 +2555,9 @@ Compute every precondition **before** spending anything. All are free. *Since 20
 (§"Parallel rounds"), **wave 1** is rows 1–6, launched together on S0. **Wave 2** is row 6b and
 row 7 together on S1, then row 8 alone on S2. The order column still says which fixes land first,
 and why each lens reads what it reads. From 2026-09-07 until then the rows ran one at a time, in
-this order (§"Why one at a time").
+this order (§"Why one at a time"). *Since 2026-12-08* (§"Reduced roster"), wave 1 is a
+protocol lens (rows 1 and 2's binding-text half) and a behaviour lens (rows 3 and 4, with row 5's
+leads), with row 6 only for a method not yet checked. Rows 6b, 7 and 8 are not run.
 
 | # | agent | precondition | why it sits here |
 |---|---|---|---|
