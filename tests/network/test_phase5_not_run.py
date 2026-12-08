@@ -339,6 +339,6 @@ class TestNeitherReadingRun:
         assert module.main() == 0
         assert "Phase 5 not run" in capsys.readouterr().out
         doc = json.loads((out / "phase5_record.json").read_text(encoding="utf-8"))
-        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 3
+        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 5
         assert doc["primary"]["reading"]["carrier"] is None
         assert doc["primary"]["central"]["not_run"] and doc["primary"]["period"]["not_run"]

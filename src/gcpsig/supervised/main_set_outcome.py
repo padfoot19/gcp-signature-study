@@ -2713,8 +2713,11 @@ def windows_left_out_report(counts: WindowsLeftOut) -> dict[str, Any]:
 def _phase5_refusal(block: object) -> dict[str, Any]:
     """Parse one arm's refusal as the Phase-5 record keeps it; raise ``ValueError`` if malformed.
 
-    A refusal is a window or tile §8 refused the arm at: one left with fewer than two eggs once
-    at least one was left out (amendment 2026-12-06, sixth entry).
+    A refusal is a window or tile §8 refused the arm at: one the arm's removal left with fewer
+    than two eggs (amendment 2026-12-06, sixth entry), by taking eggs off it (``removed``), by
+    leaving eggs with zero variance (``left_out``), or both
+    (:class:`gcpsig.network.phase5_run.Phase5ArmRefusedError`). One naming neither met a window
+    already short before any removal, and is refused here.
     """
     if not isinstance(block, dict) or set(block) != PHASE5_REFUSAL_FIELDS:
         raise ValueError(f"an arm's refusal is not {sorted(PHASE5_REFUSAL_FIELDS)}: {block!r:.80}")
@@ -2722,13 +2725,14 @@ def _phase5_refusal(block: object) -> dict[str, Any]:
         raise ValueError(f"an arm's refusal names no window or tile: {block['unit']!r}")
     if not all(isinstance(block[k], str) and block[k].strip() for k in ("reason", "start", "what")):
         raise ValueError(f"an arm's refusal is not stated: {block!r:.80}")
-    for key in ("eggs", "left_out"):
+    for key in ("eggs", "left_out", "removed"):
         if not isinstance(block[key], list) or any(type(e) is not int for e in block[key]):
             raise ValueError(f"an arm's refusal names its {key} by no egg ids: {block[key]!r:.80}")
-    if len(block["eggs"]) >= 2 or not block["left_out"]:
+    if len(block["eggs"]) >= 2 or not (block["left_out"] or block["removed"]):
         raise ValueError(
             f"an arm's refusal names a window left with {len(block['eggs'])} eggs, "
-            f"{len(block['left_out'])} left out: not a window with no M_b"
+            f"{len(block['left_out'])} left out and {len(block['removed'])} removed: not a window "
+            "the arm's removal left with no M_b"
         )
     return dict(block)
 
