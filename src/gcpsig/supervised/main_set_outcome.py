@@ -434,7 +434,9 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: (``phase4.sensitivity_arm_p_values`` by arm, ``None`` for the Peace-Day arm where it has no
 #: scored event; :attr:`~gcpsig.controls.phase4_run.Phase4Reading.sensitivity_arm_p_values`). The
 #: same round's K2 made ``phase4.n_skipped`` and ``phase4.n_partial`` the whole grid's, holdout
-#: included, with no key of their own moved.
+#: included, with no key of their own moved. Within 18 as well (review round 14, I1, merged the
+#: same series before any report was written): each refusal copied into ``arms.refused.phase5``
+#: carries ``removed``, the eggs the arm's own removal took from the primary's window.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
 OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 18
