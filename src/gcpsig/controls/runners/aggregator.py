@@ -80,8 +80,9 @@ outcome WARNING entries the operator must reckon with.
      the set-level §6.8(v) curve and dual pole); or a §9 effect-size floor is missing, off its ρ or
      c, or under its count or median rule (amendment 2026-09-25, ninth entry);
    - once the registration commit R is recorded, a verdict whose import manifest is missing, was
-     written from a dirty tree, or names a blob other than R's for a module it imported or for its
-     driver (amendment 2026-11-13, third entry);
+     written from a dirty tree, names no driver of the repository's (review round 4, K3), or names
+     a blob other than R's for a module it imported or for its driver (amendment 2026-11-13, third
+     entry);
    - after K (``lock_record`` given), a verdict directory that is not the record's, and a
      ``registered.yaml`` value that is not what its producer's verdict gives, that no producer
      gives, or a file tied to another R than the gate's or the record's;

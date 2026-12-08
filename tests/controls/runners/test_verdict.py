@@ -844,6 +844,23 @@ class TestTheImportManifest:
         assert manifest["driver"] is None, "pytest's __main__ in .venv/ is not a driver"
         assert isinstance(manifest["clean"], bool)
 
+    def test_a_manifest_naming_no_driver_is_not_tied(self) -> None:
+        """Review round 4, K3, on the manifest a process records: pytest's, whose ``__main__`` is
+        no driver of the repository's, as a script outside it or untracked in it is not. Every
+        module it lists is held at its own blob here, so only the driver can refuse it; with a
+        driver named and hashed at R, the same modules are tied (the mirror)."""
+        from gcpsig.controls.runners._verdict import import_manifest, import_tie_failures
+
+        recorded = {**import_manifest(), "clean": True}
+        assert recorded["driver"] is None
+        blobs = dict(recorded["files"])
+        assert len(import_tie_failures("x", {"import_manifest": recorded}, blobs)) == 1
+        script, blob = "scripts/study1_e_calibration.py", "a" * 40
+        driven = {**recorded, "driver": script, "files": {**blobs, script: blob}}
+        assert import_tie_failures("x", {"import_manifest": driven}, {**blobs, script: blob}) == []
+        unhashed = {**driven, "files": blobs}
+        assert len(import_tie_failures("x", {"import_manifest": unhashed}, blobs)) == 1
+
     def test_the_writer_records_it(self, tmp_path: Path) -> None:
         path = tmp_path / "v.json"
         write_verdict(_toy_result(), path, control_id="§9.3", git_commit="abc123")

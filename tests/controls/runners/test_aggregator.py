@@ -3166,7 +3166,18 @@ def _head_and_blobs(*rels: str) -> tuple[str, dict[str, str]]:
     return head, {rel: git("rev-parse", f"{head}:{rel}") for rel in rels}
 
 
-_TIED = ("src/gcpsig/__init__.py", "src/gcpsig/supervised/test_b.py")
+#: The driver every tied manifest here names, a script of this repository's at R's blob: the tie
+#: refuses a manifest with no driver it can tie (review round 4, K3). Tests run under pytest's
+#: ``__main__``, which ``import_manifest`` names no driver for, so the manifests are built here.
+_DRIVER = "scripts/study1_e_calibration.py"
+_TIED = ("src/gcpsig/__init__.py", "src/gcpsig/supervised/test_b.py", _DRIVER)
+
+
+def _tied_manifest() -> tuple[str, dict[str, Any]]:
+    """This repository's HEAD, standing for R, and a manifest tied to it: :data:`_TIED`'s modules
+    and driver at HEAD's blobs, from a clean tree."""
+    head, blobs = _head_and_blobs(*_TIED)
+    return head, {"files": blobs, "driver": _DRIVER, "clean": True}
 
 
 def _tie_every_verdict(verdict_dir: Path, manifest: dict[str, Any]) -> None:
@@ -3188,8 +3199,8 @@ class TestTheImportTie:
     expected blobs are read from git, not from the gate."""
 
     def test_a_verdict_at_r_s_blobs_is_tied(self, verdict_dir: Path, config_path: Path) -> None:
-        head, blobs = _head_and_blobs(*_TIED)
-        _tie_every_verdict(verdict_dir, {"files": blobs, "driver": None, "clean": True})
+        head, manifest = _tied_manifest()
+        _tie_every_verdict(verdict_dir, manifest)
         verdict = aggregate_verdicts(verdict_dir, config_path, registration=head)
         assert verdict.import_tie_passed is True
         assert not any("import tie" in r for r in verdict.lock_in_failure_reasons)
@@ -3201,13 +3212,18 @@ class TestTheImportTie:
             ("dirty", "not clean"),
             ("moved", "ran code other than R's"),
             ("absent-at-r", "ran code other than R's"),
+            # Review round 4, K3: a driver outside the repository, or untracked in it, is
+            # recorded as None, and one named but not hashed cannot be read at R either.
+            ("driverless", "no driver"),
+            ("driver-unhashed", "no driver"),
+            ("driver-moved", "ran code other than R's"),
         ],
     )
     def test_a_verdict_off_r_is_refused(
         self, verdict_dir: Path, config_path: Path, change: str, message: str
     ) -> None:
-        head, blobs = _head_and_blobs(*_TIED)
-        _tie_every_verdict(verdict_dir, {"files": blobs, "driver": None, "clean": True})
+        head, manifest = _tied_manifest()
+        _tie_every_verdict(verdict_dir, manifest)
         target = verdict_dir / "pseudorandom.json"
         doc = json.loads(target.read_text())
         if change == "missing":
@@ -3216,8 +3232,15 @@ class TestTheImportTie:
             doc["import_manifest"]["clean"] = False
         elif change == "moved":
             doc["import_manifest"]["files"]["src/gcpsig/supervised/test_b.py"] = "0" * 40
-        else:
+        elif change == "absent-at-r":
             doc["import_manifest"]["files"]["src/gcpsig/not_in_r.py"] = "1" * 40
+        elif change == "driverless":
+            doc["import_manifest"]["driver"] = None
+            del doc["import_manifest"]["files"][_DRIVER]
+        elif change == "driver-unhashed":
+            del doc["import_manifest"]["files"][_DRIVER]
+        else:
+            doc["import_manifest"]["files"][_DRIVER] = "0" * 40
         target.write_text(json.dumps(doc))
         verdict = aggregate_verdicts(verdict_dir, config_path, registration=head)
         assert verdict.import_tie_passed is False

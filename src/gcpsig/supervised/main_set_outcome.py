@@ -710,7 +710,9 @@ def import_tie_failures(what: str, manifest: object, blobs_at_r: Mapping[str, st
 
     The Lock-in clause (amendment 2026-11-13, third entry), as the lock-in gate reads a calibration
     verdict's: every ``gcpsig`` module the writing process imported, and its driver, at R's blob,
-    from a clean tree.
+    from a clean tree. A manifest naming no driver whose blob it records (``None``: a script
+    outside the repository, or untracked in it) is refused, as the gate refuses one (review round
+    4, K3: both read the driver as optional until 2026-12-08).
     """
     if not isinstance(manifest, dict):
         return [f"{what} records no import manifest"]
@@ -719,6 +721,9 @@ def import_tie_failures(what: str, manifest: object, blobs_at_r: Mapping[str, st
         return [f"{what} records no import manifest"]
     if manifest.get("clean") is not True:
         return [f"{what} was written from a tree that was not clean"]
+    driver = manifest.get("driver")
+    if not isinstance(driver, str) or driver not in files:
+        return [f"{what} names no driver whose blob it records (driver {driver!r})"]
     moved = sorted(path for path, blob in files.items() if blobs_at_r.get(path) != blob)
     if moved:
         return [f"{what} ran code other than R's: {moved[:5]}"]

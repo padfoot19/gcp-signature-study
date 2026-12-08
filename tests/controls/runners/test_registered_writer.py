@@ -630,10 +630,8 @@ E_KEY = "era_check.epoch_count"
 @pytest.fixture
 def tied_r(verdict_dir: Path) -> str:
     """The all-pass directory tied to this repository's HEAD, which stands for R."""
-    head, blobs = _aggregator_suite._head_and_blobs(*_aggregator_suite._TIED)
-    _aggregator_suite._tie_every_verdict(
-        verdict_dir, {"files": blobs, "driver": None, "clean": True}
-    )
+    head, manifest = _aggregator_suite._tied_manifest()
+    _aggregator_suite._tie_every_verdict(verdict_dir, manifest)
     return head
 
 
@@ -806,8 +804,19 @@ class TestTheEpochCountProducer:
             lambda m: m["files"].update({"src/gcpsig/supervised/test_b.py": "0" * 40}),
             lambda m: m.update(clean=False),
             lambda m: m.update(files={}),
+            # Review round 4, K3: a driver outside the repository, or untracked in it.
+            lambda m: m.update(driver=None),
+            lambda m: m["files"].pop(m["driver"]),
+            lambda m: m["files"].update({m["driver"]: "0" * 40}),
         ],
-        ids=["a module at another blob", "a dirty tree", "no manifest"],
+        ids=[
+            "a module at another blob",
+            "a dirty tree",
+            "no manifest",
+            "no driver",
+            "a driver unhashed",
+            "a driver at another blob",
+        ],
     )
     def test_a_result_not_composed_by_r_s_code_is_refused(
         self, verdict_dir: Path, tied_r: str, change: Any

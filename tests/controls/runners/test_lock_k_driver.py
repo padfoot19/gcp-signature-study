@@ -291,10 +291,8 @@ class TestTheDriverRunsGitReadOnly:
 def tied(verdict_dir: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     """The all-pass directory tied to this repository's HEAD, which stands for R, the committed
     header read as recording it."""
-    head, blobs = _aggregator_suite._head_and_blobs(*_aggregator_suite._TIED)
-    _aggregator_suite._tie_every_verdict(
-        verdict_dir, {"files": blobs, "driver": None, "clean": True}
-    )
+    head, manifest = _aggregator_suite._tied_manifest()
+    _aggregator_suite._tie_every_verdict(verdict_dir, manifest)
     monkeypatch.setattr(driver, "committed_registration", lambda _repo, commit="HEAD": head)
     stand_in_the_start(monkeypatch, head)
     return head

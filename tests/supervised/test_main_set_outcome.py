@@ -4621,11 +4621,17 @@ class TestTheCommitAndTheTie:
         assert script.main(world.argv()) == 1
         assert not world.out.exists()
 
-    @pytest.mark.parametrize("change", ["dirty", "moved", "missing"])
+    @pytest.mark.parametrize(
+        "change", ["dirty", "moved", "missing", "driverless", "driver-unhashed", "driver-moved"]
+    )
     @pytest.mark.parametrize("name", ["phase1", "phase3", "phase4", "phase4_clone", "phase5"])
     def test_a_manifest_not_tied_to_r_is_refused(
         self, world: World, name: str, change: str
     ) -> None:
+        """Review round 4, K3 added the driver's three: a manifest naming no driver (a script
+        outside the repository, or untracked in it), one naming a driver it does not hash, and one
+        whose driver is at another blob than R's."""
+
         def edit(d: dict[str, Any]) -> None:
             manifest = (
                 d["provenance"]["import_manifest"]
@@ -4636,8 +4642,15 @@ class TestTheCommitAndTheTie:
                 manifest["clean"] = False
             elif change == "moved":
                 manifest["files"]["src/gcpsig/__init__.py"] = "f" * 40
-            else:
+            elif change == "missing":
                 manifest["files"] = {}
+            elif change == "driverless":
+                manifest["driver"] = None
+                del manifest["files"][recs.TIE_DRIVER]
+            elif change == "driver-unhashed":
+                del manifest["files"][recs.TIE_DRIVER]
+            else:
+                manifest["files"][recs.TIE_DRIVER] = "f" * 40
 
         world.edit(name, edit)
         failures = mso.commit_failures(world.inputs())
@@ -4645,6 +4658,20 @@ class TestTheCommitAndTheTie:
 
     def test_an_input_off_r_is_refused_through_the_driver(self, world: World) -> None:
         _set_commit(world, "phase4", "d" * 40)
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+    def test_a_driverless_manifest_is_refused_through_the_driver(self, world: World) -> None:
+        """Review round 4, K3, through the composer's entry point: Phase 4's verdict written by a
+        script outside the repository (its manifest's driver None, as ``import_manifest`` records
+        one) composes no report. Mirror: the default world's driver run composes one, exit 0
+        (``test_the_gate_s_demotions_are_read_from_the_k_step_s_file``)."""
+
+        def driverless(d: dict[str, Any]) -> None:
+            d["import_manifest"]["driver"] = None
+            del d["import_manifest"]["files"][recs.TIE_DRIVER]
+
+        world.edit("phase4", driverless)
         assert script.main(world.argv()) == 1
         assert not world.out.exists()
 

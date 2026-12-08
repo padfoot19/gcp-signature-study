@@ -133,10 +133,18 @@ from tests.acquisition.phase1_days import HEAD
 from tests.controls import era_records as er
 from tests.controls.test_genuineness import _gate, _roster
 
+#: The driver every main-set manifest here names. The composer refuses a manifest naming no driver
+#: whose blob it records (review round 4, K3); the world's scratch R holds no script, so one of
+#: its committed files stands for the driver, as a run under ``python -m`` names its module. All
+#: the tie reads of it is its path among the files and its blob at R.
+TIE_DRIVER = "src/gcpsig/supervised/outcome.py"
+
 
 def tie_manifest(blobs: dict[str, str]) -> dict[str, Any]:
-    """An import manifest tied to R: R's blobs for the modules named, from a clean tree."""
-    return {"files": dict(blobs), "driver": None, "clean": True}
+    """An import manifest tied to R: R's blobs for the modules named, and :data:`TIE_DRIVER` among
+    them as the driver, from a clean tree."""
+    assert TIE_DRIVER in blobs, "the scratch R must hold the driver the manifest names"
+    return {"files": dict(blobs), "driver": TIE_DRIVER, "clean": True}
 
 
 def _test_b_block(seed: int) -> dict[str, Any]:
