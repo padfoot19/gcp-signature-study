@@ -4473,6 +4473,27 @@ class TestSelectedCAndThreshold:
         assert any("§7.6's lock check" in b for b in _blockings(verdict))
         assert not verdict.lock_in_permitted
 
+    @pytest.mark.parametrize(
+        ("rows", "permitted"), [(200, True), (100, False), (1, False), (201, False)]
+    )
+    def test_the_lock_check_reads_a_row_for_each_replicate(
+        self, verdict_dir: Path, config_path: Path, rows: int, permitted: bool
+    ) -> None:
+        """Review round 4, I3: the 80% is of "the threshold stage's generator-(ii) replicates at
+        ρ*" (amendment 2026-10-06), and the check divided by the rows the record holds. 100
+        in-region rows of 200 block (50%); the same 100 rows alone, or one, read 100% and were
+        permitted. Every row here is in the region, so only the count can block. Oracle: the
+        stage's ``n_replicates``, 200, as the Test-C floor holds its AUCs to its own. Mirror: 200
+        rows, permitted."""
+        result = _event_set_result()
+        assert result["threshold"]["n_replicates"] == 200
+        result["threshold"]["level_mmds_per_replicate"] = [list(_IN_REGION_ROW)] * rows
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        lock = [b for b in _blockings(verdict) if "§7.6's lock check" in b]
+        assert len(lock) == (0 if permitted else 1)
+        assert verdict.lock_in_permitted is permitted
+
     @pytest.mark.parametrize("sub", ["threshold", "final_curve", "testc_floor"])
     def test_the_threshold_final_curve_and_test_c_floor_run_at_the_selected_c(
         self, verdict_dir: Path, config_path: Path, sub: str

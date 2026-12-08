@@ -2348,9 +2348,20 @@ def _level_share_lock_failure(threshold: Mapping[str, Any]) -> str | None:
     :data:`~gcpsig.supervised.level_locus.LEVEL_SHARE_LOCK_MIN_RATE` of the threshold stage's
     generator-(ii) replicates at ρ*, read at c = 0.5, must lie in the level-share region. The count
     is read from the per-replicate level MMD² the stage records, by the rule's own function, so no
-    stored share or flag is trusted; a record without them cannot pass.
+    stored share or flag is trusted; a record without them cannot pass. And it records one row
+    for each of the stage's replicates (``n_replicates``), as the Test-C floor records an AUC for
+    each of its own: the rate is of the stage's replicates, so rows dropped from the record would
+    otherwise raise it, 100 in-region rows of 200 failing and the same 100 alone passing (review
+    round 4, I3).
     """
     rows = threshold.get("level_mmds_per_replicate", _MISSING)
+    n_replicates = threshold.get("n_replicates", _MISSING)
+    if not isinstance(rows, list | tuple) or len(rows) != n_replicates:
+        return (
+            f"{EVENT_SET_CONTROL_ID}: §7.6's lock check reads "
+            f"{len(rows) if isinstance(rows, list | tuple) else rows!r} rows of §9.2(e) for the "
+            f"threshold stage's {n_replicates!r} replicates"
+        )
     try:
         k, n = level_share_region_rate(rows if isinstance(rows, list | tuple) else [])
     except ValueError as exc:
