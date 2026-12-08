@@ -107,6 +107,15 @@ def scratch(tmp_path: Path) -> tuple[Path, str]:
     return repo, _commit(repo, "R")
 
 
+def stand_in_the_start(monkeypatch: pytest.MonkeyPatch, commit: str = "c" * 40) -> None:
+    """Stand in the step's start and end checks (``start_state``, ``unmoved``, and the ``--repo``
+    tie), as the verdict drivers' tests do: they read the checkout this suite runs from, which a
+    working tree under edit fails. :class:`TestTheCodeThatRuns` drives the real ones."""
+    monkeypatch.setattr(driver, "start_state", lambda _driver: commit)
+    monkeypatch.setattr(driver, "unmoved", lambda _commit, _driver: None)
+    monkeypatch.setattr(driver, "driver_repository_mismatch", lambda _repo: None)
+
+
 class TestRAndTheFreeze:
     def test_r_itself_is_clean(self, scratch: tuple[Path, str]) -> None:
         repo, r = scratch
@@ -201,6 +210,7 @@ class TestRAndTheFreeze:
         R. And with R committed, an uncommitted header naming another commit changes nothing.
         Mirrors ``tests/acquisition/test_phase1_run_driver.py``'s test of the same name."""
         repo, r = scratch
+        stand_in_the_start(monkeypatch)
         _write(repo, "docs/notes.md", "a later commit\n")
         later = _commit(repo, "later")
         _write(repo, PREREG_REL, _header(None))
@@ -235,6 +245,7 @@ class TestRAndTheFreeze:
         """Driven through ``main``: without the freeze check the step would go on to the gate,
         which refuses this R for its own reason (it is not a commit of the code), at status 1."""
         repo, r = scratch
+        stand_in_the_start(monkeypatch)
         _write(repo, "src/gcpsig/a.py", "x = 2\n")
         _commit(repo, "Study 1's code moved after R")
         stand_in_unbuilt_producers(monkeypatch)
@@ -285,6 +296,7 @@ def tied(verdict_dir: Path, monkeypatch: pytest.MonkeyPatch) -> str:
         verdict_dir, {"files": blobs, "driver": None, "clean": True}
     )
     monkeypatch.setattr(driver, "committed_registration", lambda _repo, commit="HEAD": head)
+    stand_in_the_start(monkeypatch, head)
     return head
 
 
@@ -408,6 +420,7 @@ class TestTheWholeStep:
     ) -> None:
         """The real one: until it records R, K cannot come."""
         stand_in_unbuilt_producers(monkeypatch)
+        stand_in_the_start(monkeypatch)
         out = tmp_path / "configs"
         out.mkdir()
         code = driver.main(
@@ -1101,3 +1114,176 @@ class TestTheBatteryKeysThroughTheStep:
         assert code == 1
         assert list(out.iterdir()) == []
         assert not driver.default_demotions_path(verdict_dir).exists()
+
+
+# ---------------------------------------------------------------------------
+# The code that runs: the start and end checks (review round 4, K2)
+# ---------------------------------------------------------------------------
+
+
+def _scratch_driver(repo: Path) -> Path:
+    """The scratch repository with this step's script committed in it, as a checkout holds it."""
+    _write(repo, "scripts/study1_lock_k.py", "# the K step\n")
+    _commit(repo, "the K step")
+    return repo / "scripts" / "study1_lock_k.py"
+
+
+class TestTheCodeThatRuns:
+    """The Lock-in clause: R "holds this document and all the analysis code", and K may differ
+    from it "in nothing but those two files". The step's freeze check compares R with HEAD as
+    committed, but the gate and the writer that decide K are the ``gcpsig`` the step imported. An
+    uncommitted or untracked edit to ``src/`` or ``configs/`` passed the freeze check and ran, and
+    a run whose ``gcpsig`` came from another checkout read one tree's commits and ran another's
+    gate (review round 4, K2). The step now has the lock-time drivers' start and end checks.
+
+    Oracles: git itself, on the scratch repository (:func:`scratch`) standing for the checkout the
+    step runs from, with the real ``start_state`` and the real ``--repo`` tie pointed at it (this
+    script and the ``gcpsig`` imported, both in it); whether the step reached R
+    (``resolve_registration``, stubbed to record it), which tells the start check's refusal from
+    any later one at the same status 2 (``docs/testing_instructions.md`` §2.6); and, for the end
+    check, the files K would write. Mirror: the clean checkout reaches R."""
+
+    @staticmethod
+    def _point_at(monkeypatch: pytest.MonkeyPatch, repo: Path) -> list[Path]:
+        """Run the real checks as if this script and the ``gcpsig`` it imported were ``repo``'s,
+        and record each ``--repo`` the step goes on to read R from."""
+        from gcpsig.controls.runners import _verdict
+
+        script, code = repo / "scripts" / "study1_lock_k.py", repo / "src" / "gcpsig"
+        monkeypatch.setattr(
+            driver, "start_state", lambda _driver: _verdict.start_state(script, code_root=code)
+        )
+        monkeypatch.setattr(
+            driver,
+            "driver_repository_mismatch",
+            lambda at: _verdict.driver_repository_mismatch(at, code_root=code),
+        )
+        reached: list[Path] = []
+
+        def resolve(at: Path, given: str | None = None) -> str:
+            reached.append(at)
+            raise driver.KRefused(2, "registration-unread", ["stopped here"])
+
+        monkeypatch.setattr(driver, "resolve_registration", resolve)
+        return reached
+
+    @pytest.mark.parametrize(
+        ("rel", "text"),
+        [
+            (None, None),  # the mirror: a clean checkout
+            ("src/gcpsig/a.py", "x = 2  # an uncommitted edit to Study 1's code\n"),
+            ("src/gcpsig/shadow.py", "untracked = True\n"),
+            ("configs/rotten.txt", "2\n"),
+            ("configs/new_list.txt", "1\n"),
+            ("scripts/study1_lock_k.py", "# the K step, edited\n"),
+        ],
+        ids=["clean", "tracked-src", "untracked-src", "tracked-config", "untracked-config", "self"],
+    )
+    def test_an_uncommitted_edit_is_refused_before_r_is_read(
+        self,
+        scratch: tuple[Path, str],
+        verdict_dir: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        rel: str | None,
+        text: str | None,
+    ) -> None:
+        """The lens's probe: ``freeze_failures`` reads committed trees only, so it is ``[]`` on
+        each of these, and the step went on (review round 4, K2)."""
+        repo, r = scratch
+        _scratch_driver(repo)
+        if rel is not None and text is not None:
+            _write(repo, rel, text)
+            assert driver.freeze_failures(repo, r) == []  # the hole the start check closes
+        reached = self._point_at(monkeypatch, repo)
+        out = tmp_path / "configs"
+        out.mkdir()
+        code = driver.main(
+            ["--verdicts", str(verdict_dir), "--repo", str(repo), "--out-dir", str(out)]
+        )
+        assert code == 2 and list(out.iterdir()) == []
+        assert reached == ([repo] if rel is None else [])
+        if rel is not None:
+            with pytest.raises(driver.KRefused) as refused:
+                driver._start(repo)
+            assert (refused.value.code, refused.value.cause) == (2, "unclean")
+
+    def test_a_repo_other_than_the_imported_code_s_is_refused(
+        self,
+        scratch: tuple[Path, str],
+        verdict_dir: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The real ``--repo`` tie, this suite's own ``gcpsig``, the start check stood in: a
+        ``--repo`` that is not that checkout is refused; the checkout itself reaches R."""
+        from gcpsig.controls.runners._verdict import code_repository
+
+        repo, _ = scratch
+        own = code_repository()
+        assert own is not None and own != repo.resolve()
+        monkeypatch.setattr(driver, "start_state", lambda _driver: "c" * 40)
+        reached: list[Path] = []
+
+        def resolve(at: Path, given: str | None = None) -> str:
+            reached.append(at)
+            raise driver.KRefused(2, "registration-unread", ["stopped here"])
+
+        monkeypatch.setattr(driver, "resolve_registration", resolve)
+        out = tmp_path / "configs"
+        out.mkdir()
+        for at in (repo, own):
+            code = driver.main(
+                ["--verdicts", str(verdict_dir), "--repo", str(at), "--out-dir", str(out)]
+            )
+            assert code == 2 and list(out.iterdir()) == []
+        assert reached == [own]
+        with pytest.raises(driver.KRefused) as refused:
+            driver._start(repo)
+        assert (refused.value.code, refused.value.cause) == (2, "repo-elsewhere")
+
+    def test_code_that_moved_while_the_gate_ran_writes_nothing(
+        self,
+        verdict_dir: Path,
+        tied: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The end check runs on the commit the start check named, after the gate and before any
+        file is written. Mirror: ``TestTheWholeStep.test_k_is_staged_and_printed``, where it
+        passes, the same directory."""
+        stand_in_unbuilt_producers(monkeypatch)
+        checked: list[str] = []
+
+        def moved(commit: str, _driver: Path) -> None:
+            checked.append(commit)
+            raise RuntimeError("HEAD moved")
+
+        monkeypatch.setattr(driver, "unmoved", moved)
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 2
+        assert checked == [tied]
+        assert list(out.iterdir()) == []
+        assert not driver.default_demotions_path(verdict_dir).exists()
+        with pytest.raises(driver.KRefused) as refused:
+            driver._end_check(tied)
+        assert (refused.value.code, refused.value.cause) == (2, "moved")
+
+    def test_a_moved_checkout_is_what_the_real_end_check_refuses(
+        self, scratch: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The real ``unmoved`` on the scratch checkout: nothing moved passes, an edit landing
+        after the start refuses."""
+        from gcpsig.controls.runners import _verdict
+
+        repo, _ = scratch
+        script, code = _scratch_driver(repo), repo / "src" / "gcpsig"
+        monkeypatch.setattr(
+            driver, "unmoved", lambda c, _d: _verdict.unmoved(c, script, code_root=code)
+        )
+        commit = _verdict.start_state(script, code_root=code)
+        driver._end_check(commit)
+        _write(repo, "configs/rotten.txt", "edited while the gate ran\n")
+        with pytest.raises(driver.KRefused) as refused:
+            driver._end_check(commit)
+        assert refused.value.cause == "moved"
