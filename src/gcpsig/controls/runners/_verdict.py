@@ -564,7 +564,9 @@ def import_manifest(code_root: Path = _CODE_ROOT) -> dict[str, Any]:
     """Return this process's import manifest: what the lock-in gate ties a verdict to R by.
 
     ``files`` maps the repository path of every imported ``gcpsig`` module, and of the driver
-    (``__main__``) where it lies in the repository, to the git blob hash of its bytes on disk.
+    (``__main__``) where it lies in the repository, to the git blob hash of its bytes on disk;
+    ``driver`` names that path, ``None`` for a driver outside the repository or untracked in it,
+    which the tie refuses (:func:`import_tie_failures`).
     ``clean`` is whether ``src/`` and the driver match their commit, untracked files included
     (:func:`source_state`), so the bytes hashed are a commit's. A Study 2 or documentation commit
     leaves every Study 1 verdict's blobs as they were; a change to code a verdict imported does
@@ -643,6 +645,12 @@ def import_tie_failures(
     writing process imported, and its driver, at R's blob (``blobs``, :func:`blobs_at` at R), from
     a clean tree (:func:`import_manifest`). At most one failure, the first that applies. The lock-in
     gate reads every verdict by it (``aggregator._audit_import_tie``), and K's writer §9.5's.
+
+    The driver is required, and its blob is read at R as each module's is: a manifest whose
+    ``driver`` is ``None`` (a script outside the repository, or untracked in it), or whose
+    ``files`` do not hold the driver it names, is refused. Until 2026-12-08 such a verdict was tied
+    to R on its library imports alone, while the drivers carry verdict logic of their own (review
+    round 4, K3).
     """
     manifest = envelope.get("import_manifest")
     if not isinstance(manifest, Mapping):
@@ -652,6 +660,12 @@ def import_tie_failures(
         return [f"import tie: verdict {control_id!r} records no import manifest"]
     if manifest.get("clean") is not True:
         return [f"import tie: verdict {control_id!r} was written from a tree that was not clean"]
+    driver = manifest.get("driver")
+    if not isinstance(driver, str) or driver not in files:
+        return [
+            f"import tie: verdict {control_id!r} names no driver of the repository's whose blob "
+            f"it records (driver {driver!r}), so its driver cannot be tied to R"
+        ]
     moved = sorted(path for path, blob in files.items() if blobs.get(path) != blob)
     if moved:
         return [

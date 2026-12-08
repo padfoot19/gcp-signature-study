@@ -290,7 +290,12 @@ class TestMissingAndFailingProducers:
                 lambda r: r.update(threshold=None),
                 {"effect_threshold", "deliverables.level_mmds_per_replicate"},
             ),
-            (lambda r: r["threshold"].update(median_mmd=-1e-4), {"effect_threshold"}),
+            # The battery was sized at the 2.5866e-4 the verdict no longer records, so §9.4's keys
+            # are refused with it (review round 4, I1).
+            (
+                lambda r: r["threshold"].update(median_mmd=-1e-4),
+                {"effect_threshold", *BATTERY_KEYS},
+            ),
             (lambda r: r.update(testc_floor=None), {"floors.test_c_auc"}),
             (lambda r: r.update(rho_star_final=None), {"rho_star"}),
             (lambda r: r.update(phase5_floor=None), {"floors.phase5_joint_rbf"}),
@@ -580,6 +585,35 @@ class TestTheBatteryProducer:
         self._rewrite(verdict_dir, lambda r: r["config_echo"].update({field: value}))
         assert self._battery_problems(verdict_dir) == {(k, "failing") for k in BATTERY_KEYS}
 
+    @pytest.mark.parametrize(
+        ("field", "value", "registered"),
+        [
+            ("threshold", 4e-4, "effect_threshold"),
+            ("keep_floor", 2e-6, "floors.period_keep"),
+        ],
+    )
+    def test_a_verdict_sized_at_another_reference_is_refused(
+        self, verdict_dir: Path, field: str, value: float, registered: str
+    ) -> None:
+        """Review round 4, I1: §9.4 sizes the battery to §9.2's threshold and keep floor, and its
+        verdict echoes the values its lock plan read. One planned at the 4e-4 and 2e-6 the
+        fixture's lock once carried, which neither verdict of the directory gives, refuses every
+        key. Oracle: the value K registers under ``registered``, read from the verdict it is
+        taken from (the event-set verdict's ``threshold.median_mmd``, the period floors'
+        ``floors.period_keep``). Mirror: the all-pass directory's battery, sized at them, refuses
+        none."""
+        event_set = json.loads((verdict_dir / "event_set.json").read_text())["result"]
+        floors = json.loads((verdict_dir / "period_floors.json").read_text())["result"]
+        reference = {
+            "effect_threshold": event_set["threshold"]["median_mmd"],
+            "floors.period_keep": floors["floors"]["period_keep"],
+        }
+        assert self._battery_problems(verdict_dir) == set()
+        echo = json.loads((verdict_dir / "battery.json").read_text())["result"]["config_echo"]
+        assert echo[field] == reference[registered] != value
+        self._rewrite(verdict_dir, lambda r: r["config_echo"].update({field: value}))
+        assert self._battery_problems(verdict_dir) == {(k, "failing") for k in BATTERY_KEYS}
+
     def test_a_rate_still_above_the_target_under_the_fallback_refuses_the_rate_alone(
         self, verdict_dir: Path
     ) -> None:
@@ -630,10 +664,8 @@ E_KEY = "era_check.epoch_count"
 @pytest.fixture
 def tied_r(verdict_dir: Path) -> str:
     """The all-pass directory tied to this repository's HEAD, which stands for R."""
-    head, blobs = _aggregator_suite._head_and_blobs(*_aggregator_suite._TIED)
-    _aggregator_suite._tie_every_verdict(
-        verdict_dir, {"files": blobs, "driver": None, "clean": True}
-    )
+    head, manifest = _aggregator_suite._tied_manifest()
+    _aggregator_suite._tie_every_verdict(verdict_dir, manifest)
     return head
 
 
@@ -806,8 +838,19 @@ class TestTheEpochCountProducer:
             lambda m: m["files"].update({"src/gcpsig/supervised/test_b.py": "0" * 40}),
             lambda m: m.update(clean=False),
             lambda m: m.update(files={}),
+            # Review round 4, K3: a driver outside the repository, or untracked in it.
+            lambda m: m.update(driver=None),
+            lambda m: m["files"].pop(m["driver"]),
+            lambda m: m["files"].update({m["driver"]: "0" * 40}),
         ],
-        ids=["a module at another blob", "a dirty tree", "no manifest"],
+        ids=[
+            "a module at another blob",
+            "a dirty tree",
+            "no manifest",
+            "no driver",
+            "a driver unhashed",
+            "a driver at another blob",
+        ],
     )
     def test_a_result_not_composed_by_r_s_code_is_refused(
         self, verdict_dir: Path, tied_r: str, change: Any

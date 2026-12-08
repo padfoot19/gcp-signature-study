@@ -465,8 +465,13 @@ def _battery(key: str) -> Callable[[Verdicts], Any]:
 
     The verdict is ``scripts/study1_battery_lockin.py``'s (:data:`battery_lockin.CONTROL_ID`). A dry
     run's is refused, as is one whose echoed rule constants are not this code's
-    (:func:`battery_lockin.rule_constants`, echoed since 2026-12-06 with the deposit), and one run
-    at another (c, N) than the event-set verdict's. A joint false-positive rate still above 0.10
+    (:func:`battery_lockin.rule_constants`, echoed since 2026-12-06 with the deposit), one run at
+    another (c, N) than the event-set verdict's, and one sized at another §9.2 threshold or keep
+    floor than the ``effect_threshold`` and ``floors.period_keep`` K registers beside it
+    (:func:`_battery_reference`): §9.4 sizes the battery to them, and until 2026-12-08 a battery
+    planned before either verdict was re-made was read (review round 4, I1; the gate holds the
+    same, ``aggregator._battery_reference_failures``). A reference that cannot be read is refused
+    under its own key. A joint false-positive rate still above 0.10
     under the fallback refuses the rate's key: lock-in is refused until an amendment resolves it
     (amendment 2026-11-29, ninth entry). The values are the verdict's, as before the deposit: the
     gate re-derives the verdict from its deposit, and the writer reads what it re-derives.
@@ -499,6 +504,14 @@ def _battery(key: str) -> Callable[[Verdicts], Any]:
                 f"it ran at (c, N) = ({echo.get('c_phi')}, {echo.get('n_cal')}), not the event-set "
                 f"verdict's ({c_phi}, {n_cal})",
             )
+        for name, registered in _battery_reference(verdicts).items():
+            if registered is not None and echo.get(name) != registered:
+                raise _failing(
+                    key,
+                    producer,
+                    f"it was sized at {name} {echo.get(name)!r}, not the {registered!r} K "
+                    "registers (§9.4)",
+                )
         if (
             leaf == "joint_false_positive_rate"
             and result.get("joint_false_positive_target_met") is not True
@@ -514,6 +527,25 @@ def _battery(key: str) -> Callable[[Verdicts], Any]:
         return result[leaf]
 
     return compose
+
+
+def _battery_reference(verdicts: Verdicts) -> dict[str, Any]:
+    """Return the §9.2 reference K registers, which §9.4 sizes the battery to.
+
+    By the battery echo's names: ``threshold``, ``effect_threshold``'s value, and ``keep_floor``,
+    ``floors.period_keep``'s; each ``None`` where its own key cannot be composed, which that key
+    is refused for.
+    """
+    values: dict[str, Any] = {}
+    for name, producer in (
+        ("threshold", PRODUCERS["effect_threshold"]),
+        ("keep_floor", PRODUCERS["floors.period_keep"]),
+    ):
+        try:
+            values[name] = producer(verdicts)
+        except _Unproduced:
+            values[name] = None
+    return values
 
 
 #: Each table key's producer, in the table's order, but those of :data:`REGISTRATION_PRODUCERS`.

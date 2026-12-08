@@ -9,6 +9,15 @@ before any main-set file is read. This driver is that step, on one machine; no c
 
 Steps
 -----
+0. **The code that runs.** The lock-time drivers' start check
+   (:func:`gcpsig.controls.runners._verdict.start_state`): this script and the ``gcpsig`` it
+   imported are one checkout, and its ``src/``, this script and ``configs/`` are clean, untracked
+   files included; and that checkout is ``--repo``, whose commits the freeze check reads. The step
+   reads R's code at HEAD from git, but the gate and the writer that decide K are the imported
+   code: until 2026-12-08 an uncommitted or untracked edit there, or a run whose ``gcpsig`` came
+   from another tree (the shared venv's editable install names the primary one), passed the freeze
+   check and ran (review round 4, K2). Before anything is written, the end check
+   (:func:`~gcpsig.controls.runners._verdict.unmoved`) refuses code that moved while the gate ran.
 1. **R.** Read from the pre-registration's header as committed at ``--repo``'s HEAD, not the
    working tree's (:func:`gcpsig.audit.post_lock_freeze.committed_registration`; review round 11,
    wave 2), refused while the document is a draft, and resolved to a full hash. HEAD must descend from it, and Study 1's code and configuration at HEAD
@@ -56,9 +65,10 @@ Usage::
 
     python scripts/study1_lock_k.py --verdicts DIR [--demotions FILE] [--drafts FILE]
 
-Exit status: 0, K staged and printed; 1, refused by a producer or by the gate; 2, a precondition (R,
-the freeze, a file of K, the demotions or the drafts already there, a registration that disagrees
-with the header) or demotions that cannot be drafted.
+Exit status: 0, K staged and printed; 1, refused by a producer or by the gate; 2, a precondition (the
+code that runs, R, the freeze, a file of K, the demotions or the drafts already there, a
+registration that disagrees with the header), code that moved while the gate ran, or demotions that
+cannot be drafted.
 
 References
 ----------
@@ -75,7 +85,7 @@ import hashlib
 import subprocess
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -88,6 +98,7 @@ from gcpsig.audit.post_lock_freeze import (
     REGISTERED_REL,
     committed_registration,
 )
+from gcpsig.controls.runners._verdict import driver_repository_mismatch, start_state, unmoved
 from gcpsig.controls.runners.aggregator import (
     SEVERITY_BLOCKING,
     SEVERITY_REFUSAL,
@@ -123,6 +134,9 @@ _AMENDMENTS_REL: Final[str] = "docs/amendments.md"
 #: Why the step refused, one cause a guard: a caller reads it, as a test does, where two guards
 #: would end at the same exit status (``docs/testing_instructions.md`` §2.6).
 Cause = Literal[
+    "unclean",  # the code that runs is not one clean checkout (start_state)
+    "repo-elsewhere",  # --repo is not the checkout the code that runs is in
+    "moved",  # the code that runs moved while the gate ran (unmoved)
     "registration-unread",  # git cannot read the pre-registration as committed at HEAD
     "unregistered",  # the header records no R
     "registration-disagrees",  # --registration is not the header's R
@@ -218,6 +232,52 @@ def resolve_registration(repo: Path, given: str | None = None) -> str:
     return resolved.stdout.strip()
 
 
+def _start(repo: Path) -> str:
+    """Return the commit of the code the step runs, refusing code that cannot vouch for K.
+
+    The lock-time drivers' start check (:func:`~gcpsig.controls.runners._verdict.start_state`):
+    this script and the ``gcpsig`` it imported are one checkout, and its ``src/``, this script and
+    ``configs/`` are clean, untracked files included, which ``git diff`` does not see. And that
+    checkout is ``repo``, whose commits :func:`freeze_failures` reads: the gate and the writer K is
+    decided by are the imported code, whatever ``repo`` holds (review round 4, K2).
+
+    Raises
+    ------
+    KRefused
+        With status 2: ``"unclean"`` where :func:`start_state` refuses, ``"repo-elsewhere"`` where
+        ``repo`` is not the imported code's checkout.
+    """
+    try:
+        commit = start_state(Path(__file__))
+    except RuntimeError as unclean:
+        raise KRefused(2, "unclean", [str(unclean)]) from None
+    elsewhere = driver_repository_mismatch(repo)
+    if elsewhere is not None:
+        raise KRefused(
+            2,
+            "repo-elsewhere",
+            [f"--repo {repo} is not the checkout of the code this step runs: {elsewhere}"],
+        )
+    return commit
+
+
+def _end_check(commit: str) -> None:
+    """Refuse a K whose code moved since :func:`_start` named ``commit``.
+
+    The lock-time drivers' end check (:func:`~gcpsig.controls.runners._verdict.unmoved`): an edit
+    landing while the gate ran would leave K decided by code the start check did not read.
+
+    Raises
+    ------
+    KRefused
+        With status 2 and cause ``"moved"``.
+    """
+    try:
+        unmoved(commit, Path(__file__))
+    except RuntimeError as moved:
+        raise KRefused(2, "moved", [str(moved)]) from None
+
+
 def freeze_failures(repo: Path, registration: str) -> list[str]:
     """Return why committing K at HEAD would break the freeze; ``[]`` when it would not.
 
@@ -264,6 +324,7 @@ def stage_k(
     drafts: Path | None = None,
     drafted_on: str | None = None,
     amendments: Path = AMENDMENTS_PATH,
+    end_check: Callable[[], None] | None = None,
 ) -> StagedK:
     """Compose K's two files, run the lock-in gate on them, and put them in ``out_dir``.
 
@@ -272,14 +333,15 @@ def stage_k(
     amendment entries for them to ``drafts`` (:data:`LOCK_IN_DEMOTION_DRAFTS_FILE` beside the
     demotions by default), dated ``drafted_on`` (today by default) and numbered from ``amendments``,
     which is read and never written; each is written once, and if any of the four appears while the
-    gate runs, none is left.
+    gate runs, none is left. ``end_check`` runs after the gate and before anything is written:
+    :func:`main` passes :func:`_end_check`, which refuses code that moved while the gate ran.
 
     Raises
     ------
     KRefused
         With status 2 if a file of K exists in ``out_dir``, the demotions or drafts file exists, the
         drafts would be the amendment log, or the demotions cannot be drafted; with status 1 if the
-        gate does not permit lock-in.
+        gate does not permit lock-in; and as ``end_check`` raises (:func:`_end_check`: status 2).
     RegisteredCompositionError
         If a producer is missing, failing, undecided or not built
         (:func:`gcpsig.controls.runners.registered_writer.compose_registered`).
@@ -343,6 +405,8 @@ def stage_k(
                 2, "drafts", [f"the gate's demotions cannot be drafted: {unreadable}"]
             ) from None
         data.append(text.encode("utf-8"))
+    if end_check is not None:
+        end_check()
     written: list[Path] = []
     try:
         for target, content in zip([*targets, demotions_path, drafts_path], data, strict=True):
@@ -439,6 +503,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     repo: Path = args.repo
     out_dir = args.out_dir or repo / Path(REGISTERED_REL).parent
     try:
+        commit = _start(repo)
         registration = resolve_registration(repo, args.registration)
         failures = freeze_failures(repo, registration)
         if failures:
@@ -450,6 +515,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             demotions=args.demotions,
             drafts=args.drafts,
             amendments=repo / _AMENDMENTS_REL,
+            end_check=lambda: _end_check(commit),
         )
     except RegisteredCompositionError as refused:
         print("refused: registered.yaml cannot be composed from the verdicts:")

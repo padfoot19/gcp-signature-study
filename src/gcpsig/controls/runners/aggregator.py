@@ -80,8 +80,9 @@ outcome WARNING entries the operator must reckon with.
      the set-level §6.8(v) curve and dual pole); or a §9 effect-size floor is missing, off its ρ or
      c, or under its count or median rule (amendment 2026-09-25, ninth entry);
    - once the registration commit R is recorded, a verdict whose import manifest is missing, was
-     written from a dirty tree, or names a blob other than R's for a module it imported or for its
-     driver (amendment 2026-11-13, third entry);
+     written from a dirty tree, names no driver of the repository's (review round 4, K3), or names
+     a blob other than R's for a module it imported or for its driver (amendment 2026-11-13, third
+     entry);
    - after K (``lock_record`` given), a verdict directory that is not the record's, and a
      ``registered.yaml`` value that is not what its producer's verdict gives, that no producer
      gives, or a file tied to another R than the gate's or the record's;
@@ -89,7 +90,9 @@ outcome WARNING entries the operator must reckon with.
      demotes it, or leaving out one the gate does not demote (:func:`_battery_survivors_failures`);
      or not being what ``battery_lockin.decide`` gives on the deposit beside it, decided under
      other rule constants, or naming another §6.9.9 validation than the directory's
-     (:func:`_battery_verdict_failures`, option A of 2026-12-06).
+     (:func:`_battery_verdict_failures`, option A of 2026-12-06), or its lock's central plan drawn
+     at another seed than the registered one (its echoed seeds are the config audit's; §11, review
+     round 4, K1).
 
 2. **Lock-in-blocking gates** — the Phase-3 calibrations: §6.8.1's and §6.8.2's Test-A arm
    (missing or failed), and the event-set verdict (missing; a failed §9.1 selection, a selected
@@ -179,6 +182,7 @@ from gcpsig.controls.runners._verdict import (
     read_verdict_directory,
 )
 from gcpsig.controls.runners.battery_lockin import CONTROL_ID as BATTERY_LOCKIN_CONTROL_ID
+from gcpsig.controls.runners.battery_lockin import REGISTERED_ECHO as BATTERY_LOCKIN_ECHO
 from gcpsig.controls.runners.directional_cells_trigger import (
     CONTROL_ID as DIRECTIONAL_CELLS_CONTROL_ID,
 )
@@ -771,6 +775,11 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     # §6.9.9's validation: B with no exploratory reason, the null table's draws, its own stream
     # and the provisional point fixed before R (docs/alternatives_diagnostics.md 2026-12-04).
     MASK_FAMILY_VALIDATION_CONTROL_ID: dict(MASK_FAMILY_VALIDATION_ECHO),
+    # §9.4's battery at lock: the seeds its two harnesses draw by, one a reading, from RNG_SEED on
+    # their own streams. It had no row, so a battery re-planned at other seeds was permitted before
+    # and after K, and K locked its four values (review round 4, K1). Its plan's central seed, which
+    # the echo does not carry, is held by its re-derivation (battery_lockin.verdict_failures).
+    BATTERY_LOCKIN_CONTROL_ID: dict(BATTERY_LOCKIN_ECHO),
     GENUINENESS_VALIDATION_CONTROL_ID: {
         "seed": int(RNG_SEED),
         # The two-stage count (amendment 2026-11-30, third entry); "n_replicates" 200 and
@@ -2339,9 +2348,20 @@ def _level_share_lock_failure(threshold: Mapping[str, Any]) -> str | None:
     :data:`~gcpsig.supervised.level_locus.LEVEL_SHARE_LOCK_MIN_RATE` of the threshold stage's
     generator-(ii) replicates at ρ*, read at c = 0.5, must lie in the level-share region. The count
     is read from the per-replicate level MMD² the stage records, by the rule's own function, so no
-    stored share or flag is trusted; a record without them cannot pass.
+    stored share or flag is trusted; a record without them cannot pass. And it records one row
+    for each of the stage's replicates (``n_replicates``), as the Test-C floor records an AUC for
+    each of its own: the rate is of the stage's replicates, so rows dropped from the record would
+    otherwise raise it, 100 in-region rows of 200 failing and the same 100 alone passing (review
+    round 4, I3).
     """
     rows = threshold.get("level_mmds_per_replicate", _MISSING)
+    n_replicates = threshold.get("n_replicates", _MISSING)
+    if not isinstance(rows, list | tuple) or len(rows) != n_replicates:
+        return (
+            f"{EVENT_SET_CONTROL_ID}: §7.6's lock check reads "
+            f"{len(rows) if isinstance(rows, list | tuple) else rows!r} rows of §9.2(e) for the "
+            f"threshold stage's {n_replicates!r} replicates"
+        )
     try:
         k, n = level_share_region_rate(rows if isinstance(rows, list | tuple) else [])
     except ValueError as exc:
@@ -2665,10 +2685,14 @@ def _battery_verdict_failures(
     compares it with the verdict field by field
     (:func:`~gcpsig.controls.runners.battery_lockin.verdict_failures`): an outcome, a count or a
     rate the deposit does not give, a deposit file that is not the bytes its name says, a rule
-    constant that is not this code's, or a §6.9.9 validation that is not the directory's (by the
-    sha256 of its file, which the battery's lock recorded) is refused. The decision itself is
-    ``decide``'s; nothing here re-implements it. Without a battery verdict there is nothing to
-    read: its absence demotes (:func:`_battery_outcome_demotions`), and K's writer refuses it.
+    constant that is not this code's, a §6.9.9 validation that is not the directory's (by the
+    sha256 of its file, which the battery's lock recorded), or a central plan drawn at another seed
+    than the registered one is refused. The echoed seeds are the config audit's
+    (:data:`PREREGISTERED_DEFAULTS`, review round 4, K1). And a battery sized at values other than
+    those K registers is refused (:func:`_battery_reference_failures`, review round 4, I1). The
+    decision itself is ``decide``'s; nothing here re-implements it. Without a battery verdict there
+    is nothing to read: its absence demotes (:func:`_battery_outcome_demotions`), and K's writer
+    refuses it.
     """
     battery = verdicts.get(BATTERY_LOCKIN_CONTROL_ID)
     if battery is None:
@@ -2678,11 +2702,54 @@ def _battery_verdict_failures(
         None,
     )
     sha256 = None if validation is None else hashlib.sha256(validation.read_bytes()).hexdigest()
+    failures = battery_lockin.verdict_failures(battery, verdict_dir, mask_family_sha256=sha256)
+    failures.extend(_battery_reference_failures(battery, verdicts))
+    return [f"{BATTERY_LOCKIN_CONTROL_ID}: {failure}" for failure in failures]
+
+
+def _battery_reference_failures(
+    battery: Mapping[str, Any], verdicts: Mapping[str, dict[str, Any]]
+) -> list[str]:
+    """Return why §9.4's battery was not sized at the values K registers; ``[]`` if it was.
+
+    §9.4 sizes the battery's injections to §9.2's reference, whose "numeric value is locked at
+    §9-time": the central cells to the §9.2 threshold at the selected c and N_cal, and the period
+    half to the keep floor. Its lock plan reads them from the event-set and period-floors verdicts
+    given to it as files, and its verdict echoes them
+    (:func:`~gcpsig.controls.runners.battery_lockin.verdict_echo`). Each echoed value is held to
+    the one K takes from this directory, exactly, as §6.8.6's validation is held to the threshold
+    and c (:func:`_genuineness_validation_failure`): ``effect_threshold``, ``c_phi`` and
+    ``geometry.n_cal`` from the event-set verdict, and ``floors.period_keep`` from the period
+    floors'. Until 2026-12-08 the gate read none of them and K's writer only (c, N): a battery
+    planned before either verdict was re-made locked four values sized at the old reference
+    (review round 4, I1). A reference its verdict does not record is that verdict's own failure,
+    and its comparison is skipped.
+    """
+    result = battery.get("result")
+    echo = result.get("config_echo") if isinstance(result, Mapping) else None
+    echo = echo if isinstance(echo, Mapping) else {}
+    registered: dict[str, Any] = {}
+    event_set = verdicts.get(EVENT_SET_CONTROL_ID)
+    event_result = event_set.get("result") if isinstance(event_set, Mapping) else None
+    if isinstance(event_result, Mapping):
+        selection = event_result.get("selection")
+        threshold = event_result.get("threshold")
+        event_echo = event_result.get("config_echo")
+        if isinstance(selection, Mapping):
+            registered["c_phi"] = selection.get("selected_c")
+        if isinstance(threshold, Mapping):
+            registered["threshold"] = threshold.get("median_mmd")
+        if isinstance(event_echo, Mapping):
+            registered["n_cal"] = event_echo.get("n_eggs")
+    floors_envelope = verdicts.get(PERIOD_FLOORS_CONTROL_ID)
+    floors_result = floors_envelope.get("result") if isinstance(floors_envelope, Mapping) else None
+    floors = floors_result.get("floors") if isinstance(floors_result, Mapping) else None
+    if isinstance(floors, Mapping):
+        registered["keep_floor"] = floors.get("period_keep")
     return [
-        f"{BATTERY_LOCKIN_CONTROL_ID}: {failure}"
-        for failure in battery_lockin.verdict_failures(
-            battery, verdict_dir, mask_family_sha256=sha256
-        )
+        f"it was sized at {name} {echo.get(name)!r}, not the {value!r} K registers (§9.4)"
+        for name, value in registered.items()
+        if value is not None and echo.get(name) != value
     ]
 
 
@@ -2694,8 +2761,8 @@ def _battery_outcome_demotions(
     :func:`~gcpsig.controls.runners.battery_lockin.decide` records each test's outcome:
     ``"survives"``, or ``"demoted: …"`` for a power shortfall at α or under the fallback, an
     underpowered composition, or §6.9.3's final κ below 0.6 (§10). A missing verdict leaves every
-    test's power unmeasured, as does one that does not re-derive from its deposit (``unread``, its
-    failures, which refuse lock-in), and an outcome that is not recorded leaves that test's; each
+    test's power unmeasured, as does one that does not re-derive from its deposit or was sized at
+    values other than K's (``unread``, its failures, which refuse lock-in), and an outcome that is not recorded leaves that test's; each
     demotes as a shortfall does (amendment 2026-09-25, sixth entry: missing is no better than
     failed). K cannot be written without the verdict (``registered_writer``), so the first case is
     the gate's alone.
@@ -2708,7 +2775,7 @@ def _battery_outcome_demotions(
     if unread:
         return dict.fromkeys(
             SECTIONS.values(),
-            f"{BATTERY_LOCKIN_CONTROL_ID} does not re-derive from its deposit: {unread[0]}",
+            f"{BATTERY_LOCKIN_CONTROL_ID} does not read: {unread[0]}",
         )
     result = battery.get("result")
     outcomes = result.get("outcomes") if isinstance(result, Mapping) else None

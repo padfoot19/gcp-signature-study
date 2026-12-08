@@ -72,6 +72,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
+import numpy as np
 from scipy.stats import beta
 
 from gcpsig.alternatives.attribution import (
@@ -83,6 +84,7 @@ from gcpsig.alternatives.attribution import (
 )
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.alternatives.event_category import CATEGORIES, KAPPA_MIN, UNCLASSIFIABLE
+from gcpsig.config import RNG_SEED
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised.outcome import BaseOutcome
 
@@ -145,6 +147,30 @@ REAL_KIND: Final[str] = "real"
 #: sha256 (:func:`deposit_path`). Not ``*.json``, so the verdict directory's reader passes it by.
 DEPOSIT_DIR: Final[str] = "battery_deposit"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
+
+#: Each reading's harness stream. Its seed is drawn from ``RNG_SEED`` on it (:func:`lock_seed`): the
+#: driver's ``plan`` step writes both into the lock (``lock.json``'s ``seeds``, and the central
+#: plan's ``seed``, which the central harness draws by), and the lock-in gate holds a verdict to
+#: them (:data:`REGISTERED_ECHO`, :func:`verdict_failures`). The driver
+#: (``scripts/study1_battery_lockin.py``) types its own copy, which a test pins to this one.
+LOCK_STREAMS: Final[dict[str, int]] = {"central": 9_401, "period": 9_402}
+
+
+def lock_seed(reading: str) -> int:
+    """Return a reading's harness seed: ``SeedSequence(RNG_SEED, spawn_key=(stream,))``'s first word.
+
+    §11: every calibration whose result the lock-in gate reads draws its randomness from
+    ``RNG_SEED``, and the gate audits the seed each verdict echoes.
+    """
+    seq = np.random.SeedSequence(RNG_SEED, spawn_key=(LOCK_STREAMS[reading],))
+    return int(seq.generate_state(1)[0])
+
+
+#: The seeds a lock-in verdict echoes, one a reading: the lock-in gate's config audit holds the
+#: verdict's ``config_echo`` to them (``aggregator.PREREGISTERED_DEFAULTS``; §11). A battery
+#: re-planned at other seeds passed every check until 2026-12-08 (review round 4, K1): the gate
+#: audited every other lock-in verdict's seed and not this one's.
+REGISTERED_ECHO: Final[dict[str, Any]] = {"seeds": {r: lock_seed(r) for r in READINGS}}
 
 
 def _level(level: float) -> str:
@@ -792,7 +818,9 @@ def verdict_failures(
     through :func:`compose_verdict` again, the one construction of the verdict, and the result
     compared with the verdict field by field; and the §6.9.9 validation the battery's lock read,
     echoed as ``mask_family_sha256``, must be the one the gate reads, ``mask_family_sha256`` here
-    (``None`` when the directory holds none). Nothing here decides: what :func:`decide` gives is
+    (``None`` when the directory holds none). The deposited lock's central plan must draw at the
+    registered central seed (:func:`lock_seed`), which no echo carries; the echoed seeds are the
+    config audit's (:data:`REGISTERED_ECHO`). Nothing here decides: what :func:`decide` gives is
     the verdict.
     """
     if envelope.get("control_id") != CONTROL_ID:
@@ -824,6 +852,15 @@ def verdict_failures(
             *failures,
             f"its deposit does not give a verdict ({type(unread).__name__}: {unread})",
         ]
+    # The central harness draws by its plan's seed, which the echo does not carry: the echo's seeds
+    # are the config audit's (REGISTERED_ECHO), and the plan's is held here (review round 4, K1).
+    plan = lock.get("plan")
+    drawn = plan.get("seed") if isinstance(plan, Mapping) else None
+    central = REGISTERED_ECHO["seeds"]["central"]
+    if type(drawn) is not int or drawn != central:
+        failures.append(
+            f"its lock's central plan draws at seed {drawn!r}, not the registered {central} (§11)"
+        )
     if set(result) != set(recomposed):
         failures.append(f"its fields are not a verdict's: {sorted(set(result) ^ set(recomposed))}")
     for key in sorted(set(recomposed) - {"rules"}):

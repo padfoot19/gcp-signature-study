@@ -3166,7 +3166,18 @@ def _head_and_blobs(*rels: str) -> tuple[str, dict[str, str]]:
     return head, {rel: git("rev-parse", f"{head}:{rel}") for rel in rels}
 
 
-_TIED = ("src/gcpsig/__init__.py", "src/gcpsig/supervised/test_b.py")
+#: The driver every tied manifest here names, a script of this repository's at R's blob: the tie
+#: refuses a manifest with no driver it can tie (review round 4, K3). Tests run under pytest's
+#: ``__main__``, which ``import_manifest`` names no driver for, so the manifests are built here.
+_DRIVER = "scripts/study1_e_calibration.py"
+_TIED = ("src/gcpsig/__init__.py", "src/gcpsig/supervised/test_b.py", _DRIVER)
+
+
+def _tied_manifest() -> tuple[str, dict[str, Any]]:
+    """This repository's HEAD, standing for R, and a manifest tied to it: :data:`_TIED`'s modules
+    and driver at HEAD's blobs, from a clean tree."""
+    head, blobs = _head_and_blobs(*_TIED)
+    return head, {"files": blobs, "driver": _DRIVER, "clean": True}
 
 
 def _tie_every_verdict(verdict_dir: Path, manifest: dict[str, Any]) -> None:
@@ -3188,8 +3199,8 @@ class TestTheImportTie:
     expected blobs are read from git, not from the gate."""
 
     def test_a_verdict_at_r_s_blobs_is_tied(self, verdict_dir: Path, config_path: Path) -> None:
-        head, blobs = _head_and_blobs(*_TIED)
-        _tie_every_verdict(verdict_dir, {"files": blobs, "driver": None, "clean": True})
+        head, manifest = _tied_manifest()
+        _tie_every_verdict(verdict_dir, manifest)
         verdict = aggregate_verdicts(verdict_dir, config_path, registration=head)
         assert verdict.import_tie_passed is True
         assert not any("import tie" in r for r in verdict.lock_in_failure_reasons)
@@ -3201,13 +3212,18 @@ class TestTheImportTie:
             ("dirty", "not clean"),
             ("moved", "ran code other than R's"),
             ("absent-at-r", "ran code other than R's"),
+            # Review round 4, K3: a driver outside the repository, or untracked in it, is
+            # recorded as None, and one named but not hashed cannot be read at R either.
+            ("driverless", "no driver"),
+            ("driver-unhashed", "no driver"),
+            ("driver-moved", "ran code other than R's"),
         ],
     )
     def test_a_verdict_off_r_is_refused(
         self, verdict_dir: Path, config_path: Path, change: str, message: str
     ) -> None:
-        head, blobs = _head_and_blobs(*_TIED)
-        _tie_every_verdict(verdict_dir, {"files": blobs, "driver": None, "clean": True})
+        head, manifest = _tied_manifest()
+        _tie_every_verdict(verdict_dir, manifest)
         target = verdict_dir / "pseudorandom.json"
         doc = json.loads(target.read_text())
         if change == "missing":
@@ -3216,8 +3232,15 @@ class TestTheImportTie:
             doc["import_manifest"]["clean"] = False
         elif change == "moved":
             doc["import_manifest"]["files"]["src/gcpsig/supervised/test_b.py"] = "0" * 40
-        else:
+        elif change == "absent-at-r":
             doc["import_manifest"]["files"]["src/gcpsig/not_in_r.py"] = "1" * 40
+        elif change == "driverless":
+            doc["import_manifest"]["driver"] = None
+            del doc["import_manifest"]["files"][_DRIVER]
+        elif change == "driver-unhashed":
+            del doc["import_manifest"]["files"][_DRIVER]
+        else:
+            doc["import_manifest"]["files"][_DRIVER] = "0" * 40
         target.write_text(json.dumps(doc))
         verdict = aggregate_verdicts(verdict_dir, config_path, registration=head)
         assert verdict.import_tie_passed is False
@@ -4450,6 +4473,27 @@ class TestSelectedCAndThreshold:
         assert any("§7.6's lock check" in b for b in _blockings(verdict))
         assert not verdict.lock_in_permitted
 
+    @pytest.mark.parametrize(
+        ("rows", "permitted"), [(200, True), (100, False), (1, False), (201, False)]
+    )
+    def test_the_lock_check_reads_a_row_for_each_replicate(
+        self, verdict_dir: Path, config_path: Path, rows: int, permitted: bool
+    ) -> None:
+        """Review round 4, I3: the 80% is of "the threshold stage's generator-(ii) replicates at
+        ρ*" (amendment 2026-10-06), and the check divided by the rows the record holds. 100
+        in-region rows of 200 block (50%); the same 100 rows alone, or one, read 100% and were
+        permitted. Every row here is in the region, so only the count can block. Oracle: the
+        stage's ``n_replicates``, 200, as the Test-C floor holds its AUCs to its own. Mirror: 200
+        rows, permitted."""
+        result = _event_set_result()
+        assert result["threshold"]["n_replicates"] == 200
+        result["threshold"]["level_mmds_per_replicate"] = [list(_IN_REGION_ROW)] * rows
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        lock = [b for b in _blockings(verdict) if "§7.6's lock check" in b]
+        assert len(lock) == (0 if permitted else 1)
+        assert verdict.lock_in_permitted is permitted
+
     @pytest.mark.parametrize("sub", ["threshold", "final_curve", "testc_floor"])
     def test_the_threshold_final_curve_and_test_c_floor_run_at_the_selected_c(
         self, verdict_dir: Path, config_path: Path, sub: str
@@ -4881,6 +4925,8 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "stream",
         "provisional",
     },
+    # §9.4's battery at lock (review round 4, K1): the seeds its two harnesses draw by.
+    BATTERY_LOCKIN_CONTROL_ID: {"seeds"},
 }
 
 
@@ -6922,7 +6968,10 @@ class TestTheRegisteredValues:
     def test_a_verdict_changed_after_k_refuses_through_both_files(
         self, verdict_dir: Path, k_files: tuple[Path, Path]
     ) -> None:
-        """A re-run's threshold: the record's digest differs, and the file no longer matches it."""
+        """A re-run's threshold: the record's digest differs, and the file no longer matches it.
+        The battery was sized at the threshold K registered, which the re-run no longer gives, so
+        its four keys can no longer be composed either, and the gate refuses its verdict (§9.4;
+        review round 4, I1)."""
         registered, record = k_files
         path = verdict_dir / "event_set.json"
         doc = json.loads(path.read_text())
@@ -6930,7 +6979,16 @@ class TestTheRegisteredValues:
         path.write_text(json.dumps(doc))
         verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
         assert any(r.startswith("REFUSAL: lock record:") for r in _refusals(verdict))
-        assert [m.key for m in verdict.registered_mismatches] == ["effect_threshold"]
+        battery = {
+            "battery.fallback_adopted",
+            "battery.joint_false_positive_rate",
+            "battery.surviving_tests",
+            "battery.minimums",
+        }
+        mismatched = [m.key for m in verdict.registered_mismatches]
+        assert len(mismatched) == 5 and set(mismatched) == {"effect_threshold", *battery}
+        # The gate's own reading: a battery that does not read demotes all four of its tests.
+        assert {"§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4"} <= set(verdict.demoted_tests)
 
     def test_with_the_real_producers_the_battery_keys_are_its_verdict_s(
         self, verdict_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

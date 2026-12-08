@@ -45,12 +45,20 @@ from gcpsig.controls.runners import battery_lockin as bl
 from gcpsig.controls.runners import mask_family_validation as mv
 from gcpsig.controls.runners._verdict import VERDICT_SCHEMA_VERSION
 from gcpsig.registered import PROVISIONAL_MINIMUMS
+from tests.controls.runners import floors_records
 
 _SCRIPT = Path(__file__).parents[3] / "scripts" / "study1_battery_lockin.py"
 P: dict[str, int] = dict(PROVISIONAL_MINIMUMS)
 TESTS = tuple(bl.SECTIONS)
 #: The all-pass directory's event-set c and N_cal, at which the battery ran.
 C_PHI, N_CAL = 0.5, 30
+#: The all-pass directory's §9.2 threshold (its event-set verdict's ``threshold.median_mmd``,
+#: ``test_aggregator._event_set_result``) and keep floor (its period-floors verdict's,
+#: :func:`floors_records.passing_envelope`), at which the battery was sized: the values K registers
+#: as ``effect_threshold`` and ``floors.period_keep``, which the gate and K's writer hold the
+#: battery's echo to (review round 4, I1). They were 4e-4 and 2e-6, which neither verdict gave.
+THRESHOLD = 2.5866e-4
+KEEP_FLOOR: float = floors_records.passing_envelope()["result"]["floors"]["period_keep"]
 VERDICT_FILE = "battery.json"
 VALIDATION_FILE = "mask_family_validation.json"
 
@@ -243,12 +251,20 @@ def lock(
     event_list: list[dict[str, Any]] | None = None,
     shares: Iterable[int] | None = None,
     kind: str = bl.REAL_KIND,
+    values: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """A lock plan as the driver's ``plan`` step writes it, its categories from :func:`coding`."""
+    """A lock plan as the driver's ``plan`` step writes it, its categories from :func:`coding`, at
+    the all-pass directory's (c, threshold, N, keep floor) or ``values`` in their place."""
     d = driver()
     event_list = events() if event_list is None else event_list
     base = central_plan(event_list)
-    values = {"c_phi": C_PHI, "threshold": 4e-4, "n_cal": N_CAL, "keep_floor": 2e-6}
+    values = {
+        "c_phi": C_PHI,
+        "threshold": THRESHOLD,
+        "n_cal": N_CAL,
+        "keep_floor": KEEP_FLOOR,
+        **(values or {}),
+    }
     return {
         "control_id": bl.CONTROL_ID,
         "kind": kind,
@@ -432,10 +448,12 @@ def spec_records(spec: str) -> tuple[Records, float, tuple[int, int, int] | None
     raise ValueError(spec)
 
 
-def spec_lock(spec: str, mask_family: Mapping[str, Any]) -> dict[str, Any]:
-    """A named verdict's lock plan, on ``mask_family``."""
+def spec_lock(
+    spec: str, mask_family: Mapping[str, Any], values: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """A named verdict's lock plan, on ``mask_family``, at ``values`` where given (:func:`lock`)."""
     _, kappa, shares = spec_records(spec)
-    return lock(mask_family=mask_family, kappa=kappa, shares=shares)
+    return lock(mask_family=mask_family, kappa=kappa, shares=shares, values=values)
 
 
 @functools.cache
