@@ -2677,9 +2677,11 @@ def _battery_verdict_failures(
     constant that is not this code's, a §6.9.9 validation that is not the directory's (by the
     sha256 of its file, which the battery's lock recorded), or a central plan drawn at another seed
     than the registered one is refused. The echoed seeds are the config audit's
-    (:data:`PREREGISTERED_DEFAULTS`, review round 4, K1). The decision itself is
-    ``decide``'s; nothing here re-implements it. Without a battery verdict there is nothing to
-    read: its absence demotes (:func:`_battery_outcome_demotions`), and K's writer refuses it.
+    (:data:`PREREGISTERED_DEFAULTS`, review round 4, K1). And a battery sized at values other than
+    those K registers is refused (:func:`_battery_reference_failures`, review round 4, I1). The
+    decision itself is ``decide``'s; nothing here re-implements it. Without a battery verdict there
+    is nothing to read: its absence demotes (:func:`_battery_outcome_demotions`), and K's writer
+    refuses it.
     """
     battery = verdicts.get(BATTERY_LOCKIN_CONTROL_ID)
     if battery is None:
@@ -2689,11 +2691,54 @@ def _battery_verdict_failures(
         None,
     )
     sha256 = None if validation is None else hashlib.sha256(validation.read_bytes()).hexdigest()
+    failures = battery_lockin.verdict_failures(battery, verdict_dir, mask_family_sha256=sha256)
+    failures.extend(_battery_reference_failures(battery, verdicts))
+    return [f"{BATTERY_LOCKIN_CONTROL_ID}: {failure}" for failure in failures]
+
+
+def _battery_reference_failures(
+    battery: Mapping[str, Any], verdicts: Mapping[str, dict[str, Any]]
+) -> list[str]:
+    """Return why §9.4's battery was not sized at the values K registers; ``[]`` if it was.
+
+    §9.4 sizes the battery's injections to §9.2's reference, whose "numeric value is locked at
+    §9-time": the central cells to the §9.2 threshold at the selected c and N_cal, and the period
+    half to the keep floor. Its lock plan reads them from the event-set and period-floors verdicts
+    given to it as files, and its verdict echoes them
+    (:func:`~gcpsig.controls.runners.battery_lockin.verdict_echo`). Each echoed value is held to
+    the one K takes from this directory, exactly, as §6.8.6's validation is held to the threshold
+    and c (:func:`_genuineness_validation_failure`): ``effect_threshold``, ``c_phi`` and
+    ``geometry.n_cal`` from the event-set verdict, and ``floors.period_keep`` from the period
+    floors'. Until 2026-12-08 the gate read none of them and K's writer only (c, N): a battery
+    planned before either verdict was re-made locked four values sized at the old reference
+    (review round 4, I1). A reference its verdict does not record is that verdict's own failure,
+    and its comparison is skipped.
+    """
+    result = battery.get("result")
+    echo = result.get("config_echo") if isinstance(result, Mapping) else None
+    echo = echo if isinstance(echo, Mapping) else {}
+    registered: dict[str, Any] = {}
+    event_set = verdicts.get(EVENT_SET_CONTROL_ID)
+    event_result = event_set.get("result") if isinstance(event_set, Mapping) else None
+    if isinstance(event_result, Mapping):
+        selection = event_result.get("selection")
+        threshold = event_result.get("threshold")
+        event_echo = event_result.get("config_echo")
+        if isinstance(selection, Mapping):
+            registered["c_phi"] = selection.get("selected_c")
+        if isinstance(threshold, Mapping):
+            registered["threshold"] = threshold.get("median_mmd")
+        if isinstance(event_echo, Mapping):
+            registered["n_cal"] = event_echo.get("n_eggs")
+    floors_envelope = verdicts.get(PERIOD_FLOORS_CONTROL_ID)
+    floors_result = floors_envelope.get("result") if isinstance(floors_envelope, Mapping) else None
+    floors = floors_result.get("floors") if isinstance(floors_result, Mapping) else None
+    if isinstance(floors, Mapping):
+        registered["keep_floor"] = floors.get("period_keep")
     return [
-        f"{BATTERY_LOCKIN_CONTROL_ID}: {failure}"
-        for failure in battery_lockin.verdict_failures(
-            battery, verdict_dir, mask_family_sha256=sha256
-        )
+        f"it was sized at {name} {echo.get(name)!r}, not the {value!r} K registers (§9.4)"
+        for name, value in registered.items()
+        if value is not None and echo.get(name) != value
     ]
 
 
@@ -2705,8 +2750,8 @@ def _battery_outcome_demotions(
     :func:`~gcpsig.controls.runners.battery_lockin.decide` records each test's outcome:
     ``"survives"``, or ``"demoted: …"`` for a power shortfall at α or under the fallback, an
     underpowered composition, or §6.9.3's final κ below 0.6 (§10). A missing verdict leaves every
-    test's power unmeasured, as does one that does not re-derive from its deposit (``unread``, its
-    failures, which refuse lock-in), and an outcome that is not recorded leaves that test's; each
+    test's power unmeasured, as does one that does not re-derive from its deposit or was sized at
+    values other than K's (``unread``, its failures, which refuse lock-in), and an outcome that is not recorded leaves that test's; each
     demotes as a shortfall does (amendment 2026-09-25, sixth entry: missing is no better than
     failed). K cannot be written without the verdict (``registered_writer``), so the first case is
     the gate's alone.
@@ -2719,7 +2764,7 @@ def _battery_outcome_demotions(
     if unread:
         return dict.fromkeys(
             SECTIONS.values(),
-            f"{BATTERY_LOCKIN_CONTROL_ID} does not re-derive from its deposit: {unread[0]}",
+            f"{BATTERY_LOCKIN_CONTROL_ID} does not read: {unread[0]}",
         )
     result = battery.get("result")
     outcomes = result.get("outcomes") if isinstance(result, Mapping) else None

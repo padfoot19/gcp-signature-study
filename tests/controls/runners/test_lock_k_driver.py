@@ -1113,6 +1113,42 @@ class TestTheBatteryKeysThroughTheStep:
         assert list(out.iterdir()) == []
         assert not driver.default_demotions_path(verdict_dir).exists()
 
+    @pytest.mark.parametrize(("field", "value"), [("threshold", 4e-4), ("keep_floor", 2e-6)])
+    def test_a_battery_sized_at_another_reference_refuses_and_writes_nothing(
+        self,
+        verdict_dir: Path,
+        tied: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        field: str,
+        value: float,
+    ) -> None:
+        """Review round 4, I1, the lens's probe through ``main``: the battery planned at the §9.2
+        threshold or keep floor the fixture's lock once carried, 4e-4 and 2e-6, neither of which
+        the directory's verdicts give, re-derives from its deposit and is tied to R. The step
+        exited 0 and registered 2.5866e-4 and 4.53e-6 beside the battery's four values; it now
+        exits 1 at the writer, naming each battery key, and writes neither file of K. Mirror:
+        ``test_the_four_keys_are_the_stated_verdict_s[passing]``, the battery sized at them."""
+        stand_in_unbuilt_producers(monkeypatch)
+        manifest = json.loads((verdict_dir / "battery.json").read_text())["import_manifest"]
+        read = battery_records.validation_read(verdict_dir)
+        lock = battery_records.spec_lock(
+            "passing", {**read, "path": battery_records.VALIDATION_FILE}, {field: value}
+        )
+        battery_records.install(
+            verdict_dir,
+            battery_records.compose(battery_records.spec_records("passing")[0], lock),
+            manifest=manifest,
+        )
+        code, out = _run(verdict_dir, tmp_path, tied)
+        printed = capsys.readouterr().out
+        assert code == 1
+        assert list(out.iterdir()) == []
+        assert not driver.default_demotions_path(verdict_dir).exists()
+        for key in ("fallback_adopted", "joint_false_positive_rate", "surviving_tests", "minimums"):
+            assert f"battery.{key}" in printed
+
 
 # ---------------------------------------------------------------------------
 # The code that runs: the start and end checks (review round 4, K2)

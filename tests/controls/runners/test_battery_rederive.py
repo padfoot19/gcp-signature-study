@@ -393,13 +393,16 @@ def _replan(
     seeds: dict[str, int] | None = None,
     plan_seed: int | None = None,
     manifest: dict[str, Any] | None = None,
+    values: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Re-plan the all-pass battery with its lock's ``seeds`` or its central plan's ``seed``
     replaced, and compose it through the driver: a lock written by other code than the ``plan``
-    step, which draws both from ``RNG_SEED``. The records are the same, so it re-derives."""
+    step, which draws both from ``RNG_SEED``. Or planned at other (c, threshold, N, keep floor)
+    ``values``, as the ``plan`` step plans it from verdicts re-made since. The records are the
+    same, so it re-derives."""
     read = br.validation_read(verdict_dir)
     records = br.spec_records("passing")[0]
-    lock = br.spec_lock("passing", {**read, "path": br.VALIDATION_FILE})
+    lock = br.spec_lock("passing", {**read, "path": br.VALIDATION_FILE}, values)
     lock["seeds"] = {**lock["seeds"], **(seeds or {})}
     if plan_seed is not None:
         lock["plan"]["seed"] = plan_seed
@@ -484,3 +487,64 @@ class TestTheSeedsAreTheRegisteredOnes:
         assert not verdict.lock_in_permitted
         assert len(_battery_refusals(verdict)) == 2
         assert verdict.config_audit_passed is False
+
+
+#: Each case's lock: one of the values §9.4 sizes the battery at, planned other than the all-pass
+#: directory's, as the ``plan`` step plans it from an event-set or period-floors verdict re-made
+#: since: the 4e-4 threshold and 2e-6 keep floor the fixture's lock carried until review round 4's
+#: I1, and a c and an N_cal, which K's writer held and the gate did not.
+OFF_REFERENCE: dict[str, dict[str, Any]] = {
+    "threshold": {"threshold": 4e-4},
+    "keep_floor": {"keep_floor": 2e-6},
+    "c_phi": {"c_phi": 1.0},
+    "n_cal": {"n_cal": 31},
+}
+
+
+def _registered_reference(directory: Path) -> dict[str, Any]:
+    """The values K takes from ``directory`` that §9.4 sizes the battery to, by the battery
+    echo's names, read from the verdicts they come from."""
+    event_set = json.loads((directory / "event_set.json").read_text())["result"]
+    floors = json.loads((directory / "period_floors.json").read_text())["result"]
+    return {
+        "c_phi": event_set["selection"]["selected_c"],
+        "threshold": event_set["threshold"]["median_mmd"],
+        "n_cal": event_set["config_echo"]["n_eggs"],
+        "keep_floor": floors["floors"]["period_keep"],
+    }
+
+
+class TestTheBatteryIsSizedAtKsReference:
+    """§9.4: each injection is "calibrated to the §9.2 reference (… the numeric value is locked at
+    §9-time)", the central cells sized to the §9.2 threshold at the selected c and N_cal, the
+    period half to the keep floor. The battery's lock plan reads those values from the event-set
+    and period-floors verdicts it is given as files, and nothing held them to the ones in the
+    directory K is composed from: on the all-pass directory, whose battery was planned at 4e-4 and
+    2e-6, the K step registered 2.5866e-4 and 4.53e-6 beside the battery's four values, and the
+    gate permitted it (review round 4, I1). §6.8.6's validation is held to the threshold and c
+    exactly; the battery now is too.
+
+    Oracle: the values K registers, read from the event-set and period-floors verdicts of the
+    directory (``effect_threshold``, ``c_phi``, ``geometry.n_cal``, ``floors.period_keep``). The
+    re-planned battery re-derives from its deposit, so the refusal is this check's alone. Mirror:
+    the all-pass directory's battery, sized at them, permitted
+    (``TestTampering.test_the_untouched_verdict_is_permitted``)."""
+
+    def test_the_all_pass_battery_was_sized_at_them(self, verdict_dir: Path) -> None:
+        echo = _doc(verdict_dir)["result"]["config_echo"]
+        reference = _registered_reference(verdict_dir)
+        assert {name: echo[name] for name in reference} == reference
+        assert all(OFF_REFERENCE[name][name] != reference[name] for name in reference)
+
+    @pytest.mark.parametrize("field", sorted(OFF_REFERENCE))
+    def test_a_battery_sized_at_another_reference_is_refused(
+        self, verdict_dir: Path, config_path: Path, field: str
+    ) -> None:
+        _replan(verdict_dir, values=OFF_REFERENCE[field])
+        echo = _doc(verdict_dir)["result"]["config_echo"]
+        assert echo[field] == OFF_REFERENCE[field][field]
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_battery_refusals(verdict)) == 1
+        assert set(verdict.demoted_tests) == {"§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4"}
+        assert verdict.config_audit_passed is True  # not the seeds' audit: this check's alone

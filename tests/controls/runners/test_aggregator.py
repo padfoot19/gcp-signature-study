@@ -6947,7 +6947,10 @@ class TestTheRegisteredValues:
     def test_a_verdict_changed_after_k_refuses_through_both_files(
         self, verdict_dir: Path, k_files: tuple[Path, Path]
     ) -> None:
-        """A re-run's threshold: the record's digest differs, and the file no longer matches it."""
+        """A re-run's threshold: the record's digest differs, and the file no longer matches it.
+        The battery was sized at the threshold K registered, which the re-run no longer gives, so
+        its four keys can no longer be composed either, and the gate refuses its verdict (§9.4;
+        review round 4, I1)."""
         registered, record = k_files
         path = verdict_dir / "event_set.json"
         doc = json.loads(path.read_text())
@@ -6955,7 +6958,16 @@ class TestTheRegisteredValues:
         path.write_text(json.dumps(doc))
         verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
         assert any(r.startswith("REFUSAL: lock record:") for r in _refusals(verdict))
-        assert [m.key for m in verdict.registered_mismatches] == ["effect_threshold"]
+        battery = {
+            "battery.fallback_adopted",
+            "battery.joint_false_positive_rate",
+            "battery.surviving_tests",
+            "battery.minimums",
+        }
+        mismatched = [m.key for m in verdict.registered_mismatches]
+        assert len(mismatched) == 5 and set(mismatched) == {"effect_threshold", *battery}
+        # The gate's own reading: a battery that does not read demotes all four of its tests.
+        assert {"§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4"} <= set(verdict.demoted_tests)
 
     def test_with_the_real_producers_the_battery_keys_are_its_verdict_s(
         self, verdict_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
