@@ -9,6 +9,7 @@ the rule's schedule (:func:`next_runs`), and the gate's reading of the verdict w
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import math
@@ -79,11 +80,16 @@ def _main(module: ModuleType, *argv: str) -> int:
     return int(module.main(list(argv)))
 
 
+def _plan_sha(out: Path) -> str:
+    """The digest a record line names, read off the plan file's bytes, not the driver's reader."""
+    return hashlib.sha256((out / "plan.json").read_bytes()).hexdigest()
+
+
 def test_the_rule_runs_to_a_verdict_the_gate_reads(driver: ModuleType, tmp_path: Path) -> None:
     out, cal = str(tmp_path / "run"), str(tmp_path / "calendar.csv")
     assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", out) == 0
     for _ in range(6):
-        due = pf.next_runs(driver.completed_runs(Path(out), COMMIT))
+        due = pf.next_runs(driver.completed_runs(Path(out), COMMIT, _plan_sha(Path(out))))
         if not due:
             break
         for spec in due:
@@ -108,9 +114,10 @@ def test_a_run_that_is_not_due_is_refused(driver: ModuleType, tmp_path: Path) ->
 
 
 def test_records_of_another_commit_are_refused(driver: ModuleType, tmp_path: Path) -> None:
+    """The line names this plan, so the commit is the one thing that differs."""
     out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
     assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
-    line = {"git_commit": "b" * 40, "record": {"replicate": 0}}
+    line = {"git_commit": "b" * 40, "plan_sha256": _plan_sha(out), "record": {"replicate": 0}}
     (out / "search_spread_+0.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
     assert _main(driver, "due", "--out", str(out)) == 1
 
@@ -202,3 +209,103 @@ def test_a_calendar_that_no_longer_gives_the_plans_events_is_refused(
     monkeypatch.setattr(driver, "load_calendar", lambda path: (later(), []))
     with pytest.raises(ValueError):
         driver._events(plan)
+
+
+# ---------------------------------------------------------------------------
+# A record line names its plan (round 6, I1)
+# ---------------------------------------------------------------------------
+#
+# A set is read at the plan's c and N (``run_set(..., c_phi=plan["c_phi"], ...)``), and neither its
+# record nor its seed (``RunSpec.seed``) names them. Before the fix a plan re-made in the same
+# ``--out`` resumed on the earlier plan's lines and composed them under the new c, and the gate's
+# audit, which reads only the echo, passed the verdict (``.review-wip/R6/review_behaviour.md`` I1).
+# Every case drives ``main``, the entry point the job calls; none calls ``completed_runs`` itself.
+
+
+def _re_plan_at(
+    driver: ModuleType, out: Path, cal: str, monkeypatch: pytest.MonkeyPatch, c_phi: float
+) -> None:
+    """The operator's act: delete the plan and plan again on an event-set verdict selecting c."""
+    from gcpsig.controls.runners.event_set_calibration import CONTROL_ID
+
+    envelope = {
+        "control_id": CONTROL_ID,
+        "result": {"selection": {"selected_c": c_phi}, "config_echo": {"n_eggs": 30}},
+    }
+    real = driver.read_verdict_envelope
+    (out / "plan.json").unlink()
+    monkeypatch.setattr(driver, "read_verdict_envelope", lambda path: envelope)
+    argv = ("plan", "--event-set-verdict", "v.json", "--calendar", cal, "--out", str(out))
+    assert _main(driver, *argv) == 0
+    monkeypatch.setattr(driver, "read_verdict_envelope", real)  # compose reads its verdict back
+    assert json.loads((out / "plan.json").read_text(encoding="utf-8"))["c_phi"] == c_phi
+
+
+def _due(driver: ModuleType, out: Path, capsys: pytest.CaptureFixture[str]) -> list[str]:
+    capsys.readouterr()
+    assert _main(driver, "due", "--out", str(out)) == 0
+    return [run["name"] for run in json.loads(capsys.readouterr().out)]
+
+
+def _lines(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_each_line_names_the_plan_file_by_its_sha256(driver: ModuleType, tmp_path: Path) -> None:
+    """Oracle: the plan file's bytes, hashed here."""
+    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
+    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    assert _main(driver, "run", "--name", "search_spread_+0", "--sets", "3", "--out", str(out)) == 0
+    lines = _lines(out / "search_spread_+0.jsonl")
+    assert len(lines) == 3
+    assert {line["plan_sha256"] for line in lines} == {_plan_sha(out)}
+
+
+def test_a_pilot_re_planned_at_another_c_does_not_resume_on_its_sets(
+    driver: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The route I1 names: a provisional timing pilot at c = 0.5, then the plan at the selected c.
+
+    Without the check, ``run`` reads the pilot's three sets as recorded and draws the other 197
+    at c = 1.0 beside them, and ``due`` reads the file as the run's.
+    """
+    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
+    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    assert _main(driver, "run", "--name", "search_spread_+0", "--sets", "3", "--out", str(out)) == 0
+    _re_plan_at(driver, out, cal, monkeypatch, c_phi=1.0)
+    assert _main(driver, "run", "--name", "search_spread_+0", "--out", str(out)) == 1
+    assert len(_lines(out / "search_spread_+0.jsonl")) == 3  # nothing drawn beside them
+    assert _main(driver, "due", "--out", str(out)) == 1
+
+
+def test_a_re_plan_at_another_c_does_not_compose_the_earlier_plans_sets(
+    driver: ModuleType,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The probe's scenario (``plan_tie.py``): a whole rule's sets at c = 0.5, composed under 1.0.
+
+    The mirror case: the same plan made again, byte for byte, is the same plan, and its sets
+    compose to a verdict the gate reads, so the check refuses another plan and not a re-plan.
+    """
+    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
+    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    for _ in range(40):
+        due = _due(driver, out, capsys)
+        if not due:
+            break
+        assert _main(driver, "run", "--name", due[0], "--out", str(out)) == 0
+    else:
+        raise AssertionError("the rule did not end")
+    first = _plan_sha(out)
+    _re_plan_at(driver, out, cal, monkeypatch, c_phi=1.0)
+    assert _main(driver, "compose", "--out", str(out)) == 1
+    assert not (out / driver.VERDICT_FILE).exists()
+    (out / "plan.json").unlink()
+    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    assert _plan_sha(out) == first
+    assert _main(driver, "compose", "--out", str(out)) == 0
+    envelope = read_verdict_envelope(out / driver.VERDICT_FILE)
+    assert envelope["result"]["config_echo"]["c_phi"] == 0.5
+    assert pf.period_floors_verdict_failures(envelope, c_phi=0.5, n_eggs=30) == []

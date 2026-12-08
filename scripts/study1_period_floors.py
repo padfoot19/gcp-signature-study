@@ -20,11 +20,18 @@ Steps
   c = 0.5 and N = 30, whose verdict the gate refuses unless the event-set verdict selects them.
 - ``due --out DIR``: the runs now due by the rule, from the records so far.
 - ``run --name NAME --out DIR`` (or ``--index K``, the K-th run due): one due run's sets not yet recorded at this commit, each appended
-  as it finishes to ``DIR/<NAME>.jsonl`` as ``{"git_commit", "record"}``. Resumable. ``--sets``
-  limits the sets for a timing pilot only.
+  as it finishes to ``DIR/<NAME>.jsonl`` as ``{"git_commit", "plan_sha256", "record"}``.
+  Resumable. ``--sets`` limits the sets for a timing pilot only.
 - ``compose --out DIR``: every run's records at this commit, composed by the rule; the verdict
   written once to ``DIR/period_floors.json`` and read back as the gate reads it.
 - ``status --out DIR``: each run's recorded sets.
+
+Every record line names the plan it was drawn under by the plan file's sha256, as the period
+arm's and the period reading's drivers do: a set is read at the plan's c and N, and neither its
+record nor its seed names them. ``due``, ``run`` (and so its resume) and ``compose`` refuse a line
+of another plan, so a plan re-made in the same ``DIR`` (a provisional pilot's directory planned
+again at the selected c) cannot resume on, or compose, the earlier plan's sets under the new c
+(round 6, I1). A plan re-made with the same bytes is the same plan.
 
 Every step that records refuses a tree that cannot vouch for a run, and checks that nothing moved
 before each record (:func:`gcpsig.controls.runners._verdict.start_state`, :func:`~gcpsig.controls.
@@ -89,7 +96,8 @@ def read_lines(path: Path) -> list[dict[str, Any]]:
     Raises
     ------
     ValueError
-        If a finished line is not a JSON object with ``git_commit`` and ``record``.
+        If a finished line is not a JSON object with ``git_commit``, ``plan_sha256`` and
+        ``record``.
     """
     if not path.exists():
         return []
@@ -101,17 +109,19 @@ def read_lines(path: Path) -> list[dict[str, Any]]:
             doc = json.loads(line)
         except json.JSONDecodeError:
             raise ValueError(f"{path}:{number} is not a JSON line") from None
-        if not isinstance(doc, dict) or set(doc) != {"git_commit", "record"}:
+        if not isinstance(doc, dict) or set(doc) != {"git_commit", "plan_sha256", "record"}:
             raise ValueError(f"{path}:{number} is not a record line")
         out.append(doc)
     return out
 
 
-def _plan(out: Path) -> dict[str, Any]:
-    plan = json.loads((out / PLAN_FILE).read_text(encoding="utf-8"))
+def _plan_doc(out: Path) -> tuple[dict[str, Any], str]:
+    """Return the plan file's document and its digest, which every record line names."""
+    raw = (out / PLAN_FILE).read_bytes()
+    plan = json.loads(raw)
     if not isinstance(plan, dict) or plan.get("control_id") != pf.CONTROL_ID:
         raise ValueError(f"{out / PLAN_FILE} is not a period-floors plan")
-    return plan
+    return plan, hashlib.sha256(raw).hexdigest()
 
 
 def _admitted(path: Path) -> tuple[tuple[pf.EventTiles, ...], dict[int, str]]:
@@ -132,13 +142,16 @@ def _events(plan: dict[str, Any]) -> tuple[pf.EventTiles, ...]:
     return events
 
 
-def completed_runs(out: Path, commit: str) -> dict[str, list[dict[str, Any]]]:
-    """Return every run whose sets are all recorded, each at ``commit``; a partial run is left out.
+def completed_runs(out: Path, commit: str, plan_sha: str) -> dict[str, list[dict[str, Any]]]:
+    """Return every run whose sets are all recorded, each at ``commit`` under the plan ``plan_sha``.
+
+    A partial run is left out, but its lines are checked as a complete run's are.
 
     Raises
     ------
     ValueError
-        If a file holds another commit's line, a replicate twice, or more sets than its stage.
+        If a file holds another commit's line, a line of another plan, a replicate twice, or more
+        sets than its stage.
     """
     runs = {}
     for path in sorted(out.glob("*.jsonl")):
@@ -146,6 +159,8 @@ def completed_runs(out: Path, commit: str) -> dict[str, list[dict[str, Any]]]:
         others = sorted({line["git_commit"] for line in lines} - {commit})
         if others:
             raise ValueError(f"{path.name}: records of {others}, not of this commit {commit}")
+        if any(line["plan_sha256"] != plan_sha for line in lines):
+            raise ValueError(f"{path.name}: records of another plan, not of {PLAN_FILE}")
         records = sorted((line["record"] for line in lines), key=lambda r: r["replicate"])
         replicates = [r["replicate"] for r in records]
         if len(set(replicates)) != len(replicates):
@@ -195,8 +210,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
 def cmd_due(args: argparse.Namespace) -> int:
     """Print the runs due now."""
     out = Path(args.out)
-    _plan(out)
-    due = pf.next_runs(completed_runs(out, _start()))
+    _doc, plan_sha = _plan_doc(out)
+    due = pf.next_runs(completed_runs(out, _start(), plan_sha))
     print(
         json.dumps(
             [{"name": s.name, "multiple": s.multiple, "sets": s.sets} for s in due], indent=1
@@ -229,8 +244,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     """Draw one due run's sets not yet recorded at this commit."""
     commit = _start()
     out = Path(args.out)
-    plan = _plan(out)
-    due_runs = pf.next_runs(completed_runs(out, commit))
+    plan, plan_sha = _plan_doc(out)
+    due_runs = pf.next_runs(completed_runs(out, commit, plan_sha))
     due = {s.name: s for s in due_runs}
     if args.index is not None:
         if not 0 <= args.index < len(due_runs):
@@ -254,7 +269,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     def append(record: dict[str, Any]) -> None:
         unmoved(commit, Path(__file__))
         with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"git_commit": commit, "record": record}) + "\n")
+            line = {"git_commit": commit, "plan_sha256": plan_sha, "record": record}
+            handle.write(json.dumps(line) + "\n")
             handle.flush()
 
     if args.workers <= 1:
@@ -277,9 +293,9 @@ def cmd_compose(args: argparse.Namespace) -> int:
     """Compose every run into the verdict, write it once, and read it back as the gate does."""
     commit = _start()
     out = Path(args.out)
-    plan = _plan(out)
+    plan, plan_sha = _plan_doc(out)
     verdict = pf.compose_period_floors(
-        completed_runs(out, commit),
+        completed_runs(out, commit, plan_sha),
         c_phi=float(plan["c_phi"]),
         n_eggs=int(plan["n_eggs"]),
         m_events=int(plan["m_events"]),
