@@ -978,7 +978,10 @@ class TestOutcome13sReading:
         assert o13["period_reading"]["zone"] is None
 
     @pytest.mark.parametrize(
-        ("full", "central", "rule"), [(0.02, 0.0006, "central"), (0.004, 0.004, "both")]
+        # The headline's min-p, 0.001 (``_enriched``), lies between the smaller rule's p and twice
+        # it, as the Phase-4 reading holds it to (review round 13).
+        ("full", "central", "rule"),
+        [(0.02, 0.0006, "central"), (0.0008, 0.0008, "both")],
     )
     def test_the_phase4_rule_that_carried_is_the_smaller_p(
         self,
@@ -4161,7 +4164,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["arms_nonlinear_reading"] == before
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 17
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 18
         assert written["phase5"]["nonlinear_reading"] == _nonlinear_stated(ps, text, halves)
 
     def test_an_arm_reads_its_own_p_s_not_the_primary_s(self, world: World) -> None:
@@ -4254,7 +4257,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["zone"] == before["phase5"]["zone"]
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 17
+        assert written["schema_version"] == 18
         assert written["phase5"]["nonlinear_reading"] == phase5["nonlinear_reading"]
         assert written["phase5"]["arms_nonlinear_reading"] == phase5["arms_nonlinear_reading"]
 
@@ -4478,7 +4481,7 @@ class TestSection67sPerSummaryTests:
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
         assert written["phase5"]["summary_tests"] == stated
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 17
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 18
 
     def test_they_decide_nothing(self, world: World) -> None:
         """Every per-summary p of every arm moved to an end of its range: the stated p's move (the
@@ -4587,6 +4590,19 @@ class TestTheCommitAndTheTie:
         assert refused.value.source == "inputs"
         assert script.main(world.argv()) == 1
         assert not world.out.exists()
+
+    def test_the_phase4_sensitivity_arms_are_reported(self, world: World) -> None:
+        """§6.6's three sensitivity arms are "reported, deciding nothing": the report's Phase-4
+        block carries each arm's min-p as the verdict states it (review round 13, K3). Oracle: the
+        verdict file, read here; the fixture's three arms are all present."""
+        aggregate = json.loads(world.phase4.read_text())["result"]["aggregate"]
+        report = mso.compose_outcome_report(world.inputs())
+        stated = report["phase4"]["sensitivity_arm_p_values"]
+        assert stated == {
+            arm: aggregate[arm]["p_value"]
+            for arm in ("all_events", "headline_minus_peace_day", "include_ignored")
+        }
+        assert all(type(p) is float for p in stated.values())
 
     def test_phase4_names_the_phase1_verdict_given(self, world: World) -> None:
         """Oracle: the Phase-1 verdict file given to the composer, hashed here, and the runs'
@@ -5375,7 +5391,7 @@ class TestThePhase4Arms:
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 17
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 18
         assert written["day_of_year"]["status"] == "not_run"
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
@@ -5606,6 +5622,11 @@ def _p4_reading(*, p: float, q: float) -> Phase4Reading:
         git_commit="a" * 40,
         full_p_value=p,
         central_p_value=p,
+        sensitivity_arm_p_values={
+            "all_events": p,
+            "headline_minus_peace_day": None,
+            "include_ignored": p,
+        },
     )
 
 
@@ -7096,7 +7117,7 @@ class TestTheResidualAndTheFraction:
         _with_residual(world, monkeypatch, _BLOCKS["substantial_negative"]())
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 17
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 18
         battery = written["battery_attribution"]
         assert battery["attribution"]["outcome"] is None
         assert battery["attribution"]["section_7_5"] == SECTION_7_5_RESIDUAL

@@ -428,9 +428,15 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: left out (``central_not_run`` in ``phase5.eggs_left_out``); an arm with neither reading run is
 #: listed not run in ``arms.not_run.phase5`` and has no row. The carrying reading is now tied whole:
 #: its carrier, statistic, floor and interval, not its p alone (:func:`carrying_reading_failures`).
+#: 18 since 2026-12-08 (review round 13, K3): the ``phase4`` block carries §6.6's three
+#: sensitivity arms' min-p, which §6.6 reports and which decide nothing
+#: (``phase4.sensitivity_arm_p_values`` by arm, ``None`` for the Peace-Day arm where it has no
+#: scored event; :attr:`~gcpsig.controls.phase4_run.Phase4Reading.sensitivity_arm_p_values`). The
+#: same round's K2 made ``phase4.n_skipped`` and ``phase4.n_partial`` the whole grid's, holdout
+#: included, with no key of their own moved.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 17
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 18
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 

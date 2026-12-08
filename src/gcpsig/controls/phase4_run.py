@@ -153,6 +153,7 @@ from gcpsig.acquisition.clean import clean_archive
 from gcpsig.anomaly import scan as scan_module
 from gcpsig.anomaly.enrichment import (
     AGGREGATE_P_THRESHOLD,
+    SHIFT_DAYS,
     STRUCTURE_Q_BAND,
     AggregateScoreField,
     EventWindow,
@@ -317,6 +318,17 @@ def main_set_grid() -> ControlGrid:
     """Return the main set's grid (§4.3): ``MAIN_SET``'s first day for all its days."""
     start = datetime(MAIN_SET[0].year, MAIN_SET[0].month, MAIN_SET[0].day, tzinfo=timezone.utc)
     return ControlGrid(start, (MAIN_SET[1] - MAIN_SET[0]).days + 1)
+
+
+def whole_weeks(grid: ControlGrid) -> int:
+    """Return the whole weeks of §6.6's shift circle on ``grid``.
+
+    The span's days are padded at the end to whole weeks, and §6.6's null is every one of the
+    ``W - 1`` shifts: the main set's 5,844 days and one padding day make 835 weeks and 834 shifts
+    (§6.6, amendment 2026-11-15). The reader's own count, from the span, so that it audits the
+    group :func:`~gcpsig.anomaly.enrichment.aggregate_enrichment` reports rather than repeats it.
+    """
+    return -(-grid.n_days // SHIFT_DAYS)
 
 
 def run_dir(out_dir: Path) -> Path:
@@ -1434,6 +1446,11 @@ class Phase4Reading:
     full_p_value, central_p_value
         The headline's two rules' own p, which §6.6 reports beside the min-p: Outcome 13's
         reading states which rule carried the enrichment (amendment 2026-11-28, third entry).
+    sensitivity_arm_p_values
+        §6.6's three sensitivity arms' min-p by arm (:data:`SENSITIVITY_ARMS`), each audited as the
+        headline's is; ``None`` for the Peace-Day arm where it has no scored event, which the
+        composer reports absent. §6.6 reports them and they decide nothing; they were dropped
+        here until review round 13 (K3).
     """
 
     enrichment: bool
@@ -1447,6 +1464,16 @@ class Phase4Reading:
     git_commit: str
     full_p_value: float
     central_p_value: float
+    sensitivity_arm_p_values: dict[str, float | None]
+
+
+#: §6.6's sensitivity arms, reported beside the headline and deciding nothing: every arm the verdict
+#: reports after the headline.
+SENSITIVITY_ARMS: Final[tuple[str, ...]] = ARMS[1:]
+#: The one sensitivity arm the composer reports absent, where it has no scored event: the headline
+#: less Peace Day (:func:`~gcpsig.controls.runners.phase4_anomaly_scan.compose_phase4_anomaly_scan`).
+#: The other two contain the headline, so they hold a scored event whenever it does.
+_MAY_BE_ABSENT: Final[str] = "headline_minus_peace_day"
 
 
 def _number(value: object) -> float | None:
@@ -1563,6 +1590,46 @@ def grid_count_failures(echo: Mapping[str, Any], enrichment: Mapping[str, Any]) 
     return []
 
 
+def aggregate_failures(name: str, entry: Mapping[str, Any], *, weeks: int) -> list[str]:
+    """Why one event set's §6.6 result does not read: each rule's p, the min-p and the group.
+
+    - each of the two rules, ``full`` and ``central``, reports its own p in (0, 1] (amendment
+      2026-11-28, third entry);
+    - the min-p is a probability, and lies between the smaller rule's p and twice it, at most 1.
+      Every shift at which that rule's p is the calendar's or below counts against the calendar,
+      so the min-p is never below it; §6.6: it is "never above twice the smaller rule's p". Each p
+      is a count over the same group, so both bounds hold exactly in floats;
+    - the group is the span's: ``weeks`` whole weeks and all ``weeks - 1`` shifts (§6.6: 835 and
+      834 on the main set; :func:`whole_weeks`).
+
+    The headline's reader and each sensitivity arm's read it (review round 13, K3).
+    """
+    failures: list[str] = []
+    rule_p: list[float] = []
+    for rule in ("full", "central"):
+        rule_entry = entry.get(rule)
+        p_rule = _number(rule_entry.get("p_value")) if isinstance(rule_entry, dict) else None
+        if p_rule is None or not 0.0 < p_rule <= 1.0:
+            failures.append(f"the {name}'s {rule} rule reports no p: {rule_entry!r:.80}")
+        else:
+            rule_p.append(p_rule)
+    p = _number(entry.get("p_value"))
+    if p is None or not 0.0 < p <= 1.0:
+        failures.append(f"the {name} p {entry.get('p_value')!r} is not a probability")
+    elif len(rule_p) == 2 and not min(rule_p) <= p <= min(1.0, 2.0 * min(rule_p)):
+        failures.append(
+            f"the {name}'s min-p {p!r} is not between the smaller rule's p {min(rule_p)!r} and "
+            "twice it, at most 1"
+        )
+    group = (entry.get("n_weeks"), entry.get("n_shifts"))
+    if group != (weeks, weeks - 1) or any(type(v) is not int for v in group):
+        failures.append(
+            f"the {name}'s null has {group[0]!r} weeks and {group[1]!r} shifts, not the span's "
+            f"{weeks} and {weeks - 1}"
+        )
+    return failures
+
+
 def phase4_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
     """Return every reason the post-lock assembly cannot read ``envelope`` as the real Phase-4 run.
 
@@ -1593,7 +1660,12 @@ def phase4_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
     - its **zone** is the headline p's against 0.01, and **Outcome 5's** reading is Q's against
       18.42 beside it, re-derived from the numbers rather than read from the producer's flags;
     - each of the headline's two rules, ``full`` and ``central``, reports its own p, which
-      Outcome 13's reading reads (amendment 2026-11-28, third entry).
+      Outcome 13's reading reads (amendment 2026-11-28, third entry); its min-p lies between the
+      smaller rule's p and twice it, and its null is the main set's 835 weeks and 834 shifts
+      (:func:`aggregate_failures`);
+    - each of §6.6's three **sensitivity arms** (:data:`SENSITIVITY_ARMS`) is audited as the
+      headline is, and ``significant`` is its min-p against 0.01; only the Peace-Day arm may be
+      absent (review round 13, K3: the reading dropped them).
     """
     failures: list[str] = []
     if envelope.get("control_id") != CONTROL_ID:
@@ -1628,21 +1700,17 @@ def phase4_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
 
     aggregate = result.get("aggregate")
     headline = aggregate.get("headline") if isinstance(aggregate, dict) else None
-    if not isinstance(headline, dict):
+    if not isinstance(aggregate, dict) or not isinstance(headline, dict):
         failures.append("the verdict has no headline arm")
         return failures
     failures.extend(grid_count_failures(echo, headline))
+    weeks = whole_weeks(main_set_grid())
+    failures.extend(aggregate_failures("headline", headline, weeks=weeks))
+    failures.extend(_sensitivity_arm_failures(aggregate, weeks=weeks))
 
-    for rule in ("full", "central"):
-        entry = headline.get(rule)
-        rule_p = _number(entry.get("p_value")) if isinstance(entry, dict) else None
-        if rule_p is None or not 0.0 < rule_p <= 1.0:
-            failures.append(f"the headline's {rule} rule reports no p: {entry!r:.80}")
     p = _number(headline.get("p_value"))
     q = _number(result.get("structure_q"))
-    if p is None or not 0.0 < p <= 1.0:
-        failures.append(f"the headline p {headline.get('p_value')!r} is not a probability")
-    else:
+    if p is not None and 0.0 < p <= 1.0:
         zone = "enriched" if p < AGGREGATE_P_THRESHOLD else "not_enriched"
         if result.get("verdict_zone") != zone or headline.get("significant") is not (
             zone == "enriched"
@@ -1668,6 +1736,30 @@ def phase4_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
             f"the seasonal amplitude {result.get('seasonal_amplitude')!r} or the empty-day count "
             f"{result.get('structure_empty_days')!r} is missing"
         )
+    return failures
+
+
+def _sensitivity_arm_failures(aggregate: Mapping[str, Any], *, weeks: int) -> list[str]:
+    """Each of §6.6's sensitivity arms audited as the headline is, ``significant`` its min-p's."""
+    failures: list[str] = []
+    for arm in SENSITIVITY_ARMS:
+        entry = aggregate.get(arm)
+        if entry is None and arm == _MAY_BE_ABSENT and arm in aggregate:
+            continue
+        if not isinstance(entry, dict):
+            failures.append(f"the verdict reports no {arm} arm: {entry!r:.80}")
+            continue
+        failures.extend(aggregate_failures(arm, entry, weeks=weeks))
+        p = _number(entry.get("p_value"))
+        if (
+            p is not None
+            and 0.0 < p <= 1.0
+            and entry.get("significant") is not (p < AGGREGATE_P_THRESHOLD)
+        ):
+            failures.append(
+                f"the {arm} arm's p = {p!r} against {AGGREGATE_P_THRESHOLD} reads "
+                f"significant={entry.get('significant')!r}"
+            )
     return failures
 
 
@@ -1702,6 +1794,14 @@ def read_phase4_verdict(envelope: Mapping[str, Any]) -> Phase4Reading:
         git_commit=str(envelope["git_commit"]),
         full_p_value=float(result["aggregate"]["headline"]["full"]["p_value"]),
         central_p_value=float(result["aggregate"]["headline"]["central"]["p_value"]),
+        sensitivity_arm_p_values={
+            arm: (
+                None
+                if result["aggregate"][arm] is None
+                else float(result["aggregate"][arm]["p_value"])
+            )
+            for arm in SENSITIVITY_ARMS
+        },
     )
 
 

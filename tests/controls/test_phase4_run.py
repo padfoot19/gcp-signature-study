@@ -444,9 +444,12 @@ class TestTheRealVerdictReads:
 
     def test_against_the_registered_pins_the_fixture_is_refused(self, built: Built) -> None:
         """Unpatched, the pins are the main set's and the registered calendar's: the fixture's
-        nine days and six events are neither."""
+        nine days and six events are neither. The null's group is read against the main set's
+        too (review round 13, K3), so the headline and each of the three sensitivity arms report
+        two weeks and one shift, not 835 and 834: four failures more."""
         failures = phase4_verdict_failures(built.driver_verdict)
-        assert len(failures) == 3, failures  # the span, the calendar, the rejected events
+        # The span, the calendar, the rejected events, and the four arms' groups.
+        assert len(failures) == 7, failures
         with pytest.raises(ValueError):
             read_phase4_verdict(built.driver_verdict)
 

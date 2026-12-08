@@ -64,15 +64,18 @@ from gcpsig.controls.phase4_run import (
     FIT_PICKLE,
     MAIN_SET_CLONE_REPLICATE,
     RUN_REPLICATE,
+    SENSITIVITY_ARMS,
     VERDICT_FILE,
     clone_verdict_failures,
     compose_clone_run,
     compose_run,
+    main_set_grid,
     phase4_verdict_failures,
     plan_from_record,
     read_clone_verdict,
     read_phase4_verdict,
     run_dir,
+    whole_weeks,
 )
 from gcpsig.controls.phase4_scan_run import (
     FIT_RECORD,
@@ -2049,6 +2052,15 @@ def _headline(doc: dict[str, Any]) -> dict[str, Any]:
     return headline
 
 
+def _arm(doc: dict[str, Any], arm: str) -> dict[str, Any]:
+    entry: dict[str, Any] = doc["result"]["aggregate"][arm]
+    return entry
+
+
+def _rules_p(entry: dict[str, Any], p: float) -> None:
+    entry["full"]["p_value"] = entry["central"]["p_value"] = p
+
+
 def _a_holdout_share_above_its_count(doc: dict[str, Any]) -> None:
     """The holdout holds one more window with no feature than the grid, and the holdout as many
     more windows, so the grid's positions are still accounted for and only the share is wrong."""
@@ -2084,6 +2096,29 @@ _ONE_CHANGE = {
         n_holdout_skipped=_echo(d)["n_holdout_skipped"] + 1
     ),
     "a_holdout_share_above_its_count": _a_holdout_share_above_its_count,
+    # Review round 13, K3 and the protocol lens's items 2-4: the min-p's bounds and the null's group,
+    # on the headline and on §6.6's sensitivity arms, which the reading audits as it does the
+    # headline. The fixture's span is nine days: two weeks, one shift.
+    "min_p_below_the_smaller_rule": lambda d: _headline(d).update(
+        p_value=min(_headline(d)[r]["p_value"] for r in ("full", "central")) / 2
+    ),
+    "min_p_above_twice_the_smaller_rule": lambda d: _rules_p(
+        _headline(d), _headline(d)["p_value"] / 4
+    ),
+    "headline_a_shift_short": lambda d: _headline(d).update(n_shifts=0),
+    "headline_weeks_a_float": lambda d: _headline(d).update(n_weeks=2.0),
+    "no_all_events_arm": lambda d: d["result"]["aggregate"].pop("all_events"),
+    "include_ignored_absent": lambda d: d["result"]["aggregate"].update(include_ignored=None),
+    "no_peace_day_arm_key": lambda d: d["result"]["aggregate"].pop("headline_minus_peace_day"),
+    "an_arms_p_unread": lambda d: _arm(d, "include_ignored").update(p_value=None),
+    "an_arms_rule_p_unread": lambda d: _arm(d, "all_events")["central"].update(p_value=None),
+    "an_arms_significant_flipped": lambda d: _arm(d, "include_ignored").update(
+        significant=not _arm(d, "include_ignored")["significant"]
+    ),
+    "an_arms_min_p_above_twice_the_smaller_rule": lambda d: _rules_p(
+        _arm(d, "all_events"), _arm(d, "all_events")["p_value"] / 4
+    ),
+    "an_arms_weeks_off": lambda d: _arm(d, "include_ignored").update(n_weeks=3),
     "a_scored_count_off_by_one": lambda d: _headline(d).update(
         n_windows_scored=_headline(d)["n_windows_scored"] - 1
     ),
@@ -2112,13 +2147,43 @@ _ONE_CHANGE = {
 
 class TestTheReading:
     def test_the_runs_verdict_reads(self, verdict: dict[str, Any]) -> None:
-        """Oracle for the two values: §6.6's p < 0.01 and §7.4's Q > 18.42 beside it."""
+        """Oracle for the two values: §6.6's p < 0.01 and §7.4's Q > 18.42 beside it. §6.6's three
+        sensitivity arms are carried, each its own p as the verdict reports it (review round 13,
+        K3). The Peace-Day arm drops #3 and #5, which touch 20-22 September, and keeps #1 and
+        #2, so all three are present."""
         assert phase4_verdict_failures(verdict) == []
         reading = read_phase4_verdict(verdict)
         p, q = _headline(verdict)["p_value"], verdict["result"]["structure_q"]
         assert reading.enrichment is (p < 0.01) is False
         assert reading.event_independent_anomalies is (q > 18.42)
         assert (reading.n_skipped, reading.n_partial) == WHOLE_GRID_UNSCORED
+        assert SENSITIVITY_ARMS == ("all_events", "headline_minus_peace_day", "include_ignored")
+        assert reading.sensitivity_arm_p_values == {
+            arm: _arm(verdict, arm)["p_value"] for arm in SENSITIVITY_ARMS
+        }
+        assert all(type(v) is float for v in reading.sensitivity_arm_p_values.values())
+
+    def test_a_peace_day_arm_with_no_scored_event_reads_absent(
+        self, verdict: dict[str, Any]
+    ) -> None:
+        """The composer reports the headline less Peace Day absent where it has no scored event, and
+        the reading carries it as ``None``; no other arm may be absent (``include_ignored_absent``
+        in the one-change cases)."""
+        doc = _mutated(
+            verdict, lambda d: d["result"]["aggregate"].update(headline_minus_peace_day=None)
+        )
+        assert phase4_verdict_failures(doc) == []
+        assert read_phase4_verdict(doc).sensitivity_arm_p_values["headline_minus_peace_day"] is None
+
+    def test_the_main_sets_null_is_835_weeks_and_834_shifts(self) -> None:
+        """Oracle: §6.6, "834 for 2000-01-01 → 2015-12-31, whose 5,844 days and one padding day
+        make 835 weeks". The registered main set, unpatched: the weeks the reading holds a real
+        verdict's null to."""
+        grid = main_set_grid()
+        assert (grid.start, grid.n_days) == (datetime(2000, 1, 1, tzinfo=UTC), 5844)
+        assert whole_weeks(grid) == 835
+        # The fixture's: nine days, two weeks.
+        assert -(-DAYS // 7) == 2
 
     @pytest.mark.parametrize("name", sorted(_ONE_CHANGE))
     def test_one_change_is_refused(self, verdict: dict[str, Any], name: str) -> None:
@@ -2147,7 +2212,10 @@ class TestTheReading:
         """The mirror of the flips: a p below 0.01 with the zone, the flag and Outcome 5 to match."""
 
         def enriched(d: dict[str, Any]) -> None:
+            # The two rules' p to match: the min-p lies between the smaller and twice it.
             _headline(d).update(p_value=0.001, significant=True)
+            _headline(d)["full"]["p_value"] = 0.0006
+            _headline(d)["central"]["p_value"] = 0.02
             d["result"].update(verdict_zone="enriched", event_independent_anomalies=False)
 
         reading = read_phase4_verdict(_mutated(verdict, enriched))
