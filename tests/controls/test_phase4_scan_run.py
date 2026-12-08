@@ -132,6 +132,27 @@ def _counting(scanned: list[int], chunked: dict[int, pd.DataFrame]) -> Any:
     return scan
 
 
+def _save_as_scanned(
+    scan_dir: Path, replicate: int, grid: ControlGrid, whole: pd.DataFrame, *, chunk_days: int
+) -> None:
+    """Save ``grid``'s chunks with their records as the scan does (:func:`scan_and_save_chunks`).
+
+    The scan is substituted: each chunk's scores are ``whole``'s windows starting in it, which is
+    what scanning that chunk of ``whole``'s archive gives. The records are the scan's own, so each
+    names the span it was scanned on, ``grid`` and the chunk.
+    """
+
+    def scan(chunk: ScanChunk) -> ScanResult:
+        starts = whole["window_start"]
+        part = whole[(starts >= chunk.start) & (starts < chunk.end)].reset_index(drop=True)
+        return ScanResult(scores=part, n_skipped_windows=0, n_partial_windows=0)
+
+    chunks = scan_chunks(grid, chunk_days=chunk_days)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(scan_run, "_scan_one", scan)
+        scan_and_save_chunks(Path("/abs/a"), None, grid, chunks, scan_dir, replicate, workers=1)  # type: ignore[arg-type]
+
+
 class TestChunkedScan:
     def test_chunks_concatenate_to_the_whole_scan_through_disk(
         self, scanned: tuple[Path, HoldoutFit, pd.DataFrame], tmp_path: Path
@@ -176,8 +197,8 @@ class TestChunkedScan:
     ) -> None:
         """Oracle: the planned chunks. On a two-chunk span a missing chunk empties an end day and an
         extra with scores repeats a window, so a later check refused every case in the test below
-        with the same type. Here the ends are scored and no window repeats (the ``controls/`` round,
-        chunk 2, lens 7, V1)."""
+        with the same type (the end-day check until review round 13, I1, removed it). Here the ends
+        are scored and no window repeats (the ``controls/`` round, chunk 2, lens 7, V1)."""
         first, second = chunked[0], chunked[1]
         cut = SCAN_GRID.start + timedelta(days=1)
         day0 = first[first["window_start"] < cut].reset_index(drop=True)
@@ -202,38 +223,98 @@ class TestChunkedScan:
         with pytest.raises(ValueError):
             replicate_field({0: first, 1: first}, SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
 
-    def test_chunks_that_stop_short_of_the_grid_are_refused(
-        self, chunked: dict[int, pd.DataFrame]
+    def test_chunks_scanned_on_a_shorter_span_are_refused(
+        self, scanned: tuple[Path, HoldoutFit, pd.DataFrame], tmp_path: Path
     ) -> None:
-        """A scan on a span a day shorter keeps the chunk indices and was accepted (review, S6).
+        """A scan on a span a day shorter keeps the chunk indices and was accepted (review, S6); so
+        was one starting a day later (the ``controls/`` round, chunk 2, lens 3, I5). Each chunk's
+        record names the span it was scanned on, which the field's loader, the one every composer
+        reads through, holds to the plan's (review round 13, I1).
 
-        Here the last chunk (the grid's last day) holds no scored window, and then the first day
-        holds none, which passed until the ``controls/`` round, chunk 2, lens 3, I5.
+        Oracle: the plans by hand. In chunks of two days, four days from 1 June or from 31 May and
+        the scanned archive's three days from 1 June are each chunks 0 and 1, so only the span
+        tells the scans apart: the archive has no file for 31 May or 4 June, and the chunks' scores
+        are the same either way. Mirror: the same scores scanned on the plan's own span are a field.
         """
-        first, second = chunked[0], chunked[1]
+        whole = scanned[2]
+        later_end = ControlGrid(SCAN_GRID.start, SCAN_GRID.n_days + 1)
+        earlier_start = ControlGrid(SCAN_GRID.start - timedelta(days=1), SCAN_GRID.n_days + 1)
+        for plan in (later_end, earlier_start):
+            assert len(scan_chunks(plan, chunk_days=SCAN_CHUNK_DAYS)) == 2
+        _save_as_scanned(tmp_path, 0, SCAN_GRID, whole, chunk_days=SCAN_CHUNK_DAYS)
+        for plan in (later_end, earlier_start):
+            with pytest.raises(ValueError):
+                load_replicate_field(tmp_path, 0, plan, chunk_days=SCAN_CHUNK_DAYS)
+        _save_as_scanned(tmp_path, 1, later_end, whole, chunk_days=SCAN_CHUNK_DAYS)
+        field_ = load_replicate_field(tmp_path, 1, later_end, chunk_days=SCAN_CHUNK_DAYS)
+        assert field_.n_windows_scored == len(whole)
+
+    def test_a_span_whose_end_days_hold_no_scored_window_is_a_field(
+        self, scanned: tuple[Path, HoldoutFit, pd.DataFrame], tmp_path: Path
+    ) -> None:
+        """Review round 13, I1: the main set ends inside the archive's permanent gap of 2015-12-14
+        to 31, so its last day holds no scored window, and the field's loader refused it as a
+        shorter scan. Here the plan is five days from 31 May, the scanned archive's three and a day
+        with no file either side.
+
+        Oracle: the whole scan's field over the plan's span, which holds the same scores."""
+        whole = scanned[2]
+        plan = ControlGrid(SCAN_GRID.start - timedelta(days=1), SCAN_GRID.n_days + 2)
+        _save_as_scanned(tmp_path, 0, plan, whole, chunk_days=SCAN_CHUNK_DAYS)
+        field_ = load_replicate_field(tmp_path, 0, plan, chunk_days=SCAN_CHUNK_DAYS)
+        by_day = field_.present.reshape(plan.n_days, -1).any(axis=1)
+        np.testing.assert_array_equal(by_day, [False, True, True, True, False])
+        expected = build_aggregate_score_field(whole, start_date=plan.start, end_date=plan.end)
+        np.testing.assert_array_equal(field_.normal_scores, expected.normal_scores)
+        np.testing.assert_array_equal(field_.present, expected.present)
+
+    def test_the_main_set_whose_last_scored_window_is_13_december_2015_is_a_field(
+        self, tmp_path: Path
+    ) -> None:
+        """Review round 13, I1, on the production plan: the main set's 64 chunks of 92 days, the
+        last 14 November 2015 to 1 January 2016, and the archive as served, whose last scored window
+        can start no later than 2015-12-13 23:45 (``docs/phase1_diagnostics.md`` 2026-11-07: no
+        file from 14 to 31 December). The lens's probe. Mirror: chunks scanned on the main set a
+        day short, still 64 chunks, are refused.
+
+        Oracle: §4.3's span and the chunk arithmetic by hand (5,844 days in chunks of 92 is 63 full
+        chunks and one of 48 days; so is 5,843)."""
+        grid = ControlGrid(datetime(2000, 1, 1, tzinfo=UTC), 5_844)
+        whole = pd.DataFrame(
+            {
+                "window_start": pd.to_datetime(
+                    ["2000-01-01 00:00", "2000-01-01 00:05", "2015-12-13 23:45"], utc=True
+                ),
+                "score": [1.0, 2.0, 3.0],
+            }
+        )
+        chunks = scan_chunks(grid)
+        assert len(chunks) == 64
+        assert (chunks[-1].start, chunks[-1].end) == (
+            datetime(2015, 11, 14, tzinfo=UTC),
+            datetime(2016, 1, 1, tzinfo=UTC),
+        )
+        _save_as_scanned(tmp_path, 0, grid, whole, chunk_days=scan_run.SCAN_CHUNK_DAYS)
+        field_ = load_replicate_field(tmp_path, 0, grid)
+        by_day = np.flatnonzero(field_.present.reshape(grid.n_days, -1).any(axis=1))
+        assert field_.n_windows_scored == 3
+        # 1 January 2000 and 13 December 2015, the last before the archive's gap of 14 to 31 December.
+        assert by_day.tolist() == [0, grid.n_days - 19]
+        short = ControlGrid(grid.start, grid.n_days - 1)
+        assert len(scan_chunks(short)) == 64
+        _save_as_scanned(tmp_path, 1, short, whole, chunk_days=scan_run.SCAN_CHUNK_DAYS)
         with pytest.raises(ValueError):
-            replicate_field({0: first, 1: second.iloc[:0]}, SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
-        late = first[first["window_start"] >= SCAN_GRID.start + timedelta(days=1)]
-        assert 0 < len(late) < len(first)
-        with pytest.raises(ValueError):
-            replicate_field({0: late, 1: second}, SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+            load_replicate_field(tmp_path, 1, grid)
 
     def test_a_replicate_s_field_is_read_back_from_its_chunk_files(
         self,
         scanned: tuple[Path, HoldoutFit, pd.DataFrame],
-        chunked: dict[int, pd.DataFrame],
         tmp_path: Path,
     ) -> None:
         """Oracle: the whole scan's field. A chunk's record beside its scores is not read as scores."""
         chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
-        for chunk in chunks:
-            path = chunk_path(tmp_path, 3, chunk)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            save_chunk(
-                ScanResult(scores=chunked[chunk.index], n_skipped_windows=0, n_partial_windows=0),
-                path,
-            )
-        (chunk_path(tmp_path, 3, chunks[0]).parent / "chunk_000.json").write_text("{}")
+        _save_as_scanned(tmp_path, 3, SCAN_GRID, scanned[2], chunk_days=SCAN_CHUNK_DAYS)
+        assert (chunk_path(tmp_path, 3, chunks[0]).parent / "chunk_000.json").exists()
         field_ = load_replicate_field(tmp_path, 3, SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
         whole = scanned[2]
         expected = build_aggregate_score_field(
@@ -916,14 +997,7 @@ class TestFidelityRead:
         scores[2] = scores[0]
         for r in FIDELITY_REPLICATE_IDS:
             frame = pd.DataFrame({"window_start": starts[keep], "score": scores[r][keep]})
-            for chunk in scan_chunks(grid, chunk_days=5):
-                in_chunk = (frame["window_start"] >= chunk.start) & (
-                    frame["window_start"] < chunk.end
-                )
-                path = chunk_path(tmp_path, r, chunk)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                part = frame[in_chunk].reset_index(drop=True)
-                save_chunk(ScanResult(scores=part, n_skipped_windows=0, n_partial_windows=0), path)
+            _save_as_scanned(tmp_path, r, grid, frame, chunk_days=5)
         events = [
             EventWindow(
                 i,
@@ -939,6 +1013,32 @@ class TestFidelityRead:
         assert fidelity == scan_fidelity(fields, events)
         assert fidelity.q[0] == fidelity.q[2] != fidelity.q[1]
         assert diurnality == tuple(diurnality_from_field(f) for f in fields)
+
+    def test_a_replicate_scanned_on_a_shorter_span_is_refused(self, tmp_path: Path) -> None:
+        """Review round 13, I1: (a-iv) and (c) read their replicates through the field's loader, which
+        holds each chunk's recorded span to the plan's. Oracle: the plans by hand, twelve days and
+        eleven in chunks of five are three chunks each. Mirror: the test above, every replicate
+        scanned on the plan's span."""
+        grid = ControlGrid(datetime(2001, 6, 1, tzinfo=UTC), 12)
+        short = ControlGrid(grid.start, grid.n_days - 1)
+        assert len(scan_chunks(grid, chunk_days=5)) == len(scan_chunks(short, chunk_days=5)) == 3
+        starts = short.window_starts()[: short.n_windows - 2]
+        frame = pd.DataFrame(
+            {"window_start": starts, "score": np.random.default_rng(1).standard_normal(starts.size)}
+        )
+        for r in FIDELITY_REPLICATE_IDS:
+            _save_as_scanned(tmp_path, r, short if r == 2 else grid, frame, chunk_days=5)
+        events = [
+            EventWindow(
+                i,
+                pd.Timestamp(grid.start + timedelta(days=3 * i, hours=5)),
+                pd.Timestamp(grid.start + timedelta(days=3 * i, hours=6)),
+            )
+            for i in range(1, 4)
+        ]
+        with pytest.raises(ValueError):
+            fidelity_and_diurnality(tmp_path, grid, events, chunk_days=5)
+        load_replicate_field(tmp_path, 1, grid, chunk_days=5)
 
 
 class TestRecall:
@@ -1487,14 +1587,7 @@ class TestTheCampaignCells:
         for r in FIDELITY_REPLICATE_IDS:
             values = np.random.default_rng(10 + r).standard_normal(starts.size)
             frame = pd.DataFrame({"window_start": starts, "score": values})
-            for chunk in scan_chunks(grid, chunk_days=5):
-                in_chunk = (frame["window_start"] >= chunk.start) & (
-                    frame["window_start"] < chunk.end
-                )
-                path = chunk_path(tmp_path, r, chunk)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                part = frame[in_chunk].reset_index(drop=True)
-                save_chunk(ScanResult(scores=part, n_skipped_windows=0, n_partial_windows=0), path)
+            _save_as_scanned(tmp_path, r, grid, frame, chunk_days=5)
         events = [
             EventWindow(
                 i,

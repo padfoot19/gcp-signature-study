@@ -1403,6 +1403,43 @@ class TestTheComposeStep:
             drv.main(setup.real_compose_args())
         assert not (setup.out / VERDICT_FILE).exists()
 
+    def test_chunks_scanned_on_a_shorter_span_are_refused_before_the_field_is_formed(
+        self, setup: Setup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review round 13, I1: the composition reads the span each chunk was scanned on from the
+        chunk's own record, not from whether the span's first and last days hold a scored window,
+        which the archive decides. Chunks truly scanned on a span a day shorter, by the scan step
+        of a run fitted a day short, keep the plan's indices (ten days and nine in chunks of two
+        are five chunks each), its commit and its archive, so only the span tells them apart; they
+        are refused before the field is formed. Mirror: the plan's own scan reaches the field."""
+
+        def reached(*args: Any, **kwargs: Any) -> Any:
+            raise _ReachedError
+
+        longer = ("--last", (LAST + timedelta(days=1)).isoformat())
+        assert drv.main(setup.fit_args(*longer, kind="--synthetic-stand-in")) == 0
+        short = tmp_path / "short"
+        assert drv.main(setup.fit_args(kind="--synthetic-stand-in", out=short)) == 0
+        for out in (setup.out, short):
+            assert (
+                len(plan_from_record(json.loads((run_dir(out) / FIT_RECORD).read_text())).chunks())
+                == 5
+            )
+        for index in range(3):
+            assert drv.main(setup.scan_args(index, out=short)) == 0
+        for path in run_dir(short).glob("chunk_*"):
+            shutil.copyfile(path, run_dir(setup.out) / path.name)
+        monkeypatch.setattr(scan_run, "replicate_field", reached)
+        with pytest.raises(SystemExit):
+            drv.main(setup.compose_args())
+        assert not (setup.out / VERDICT_FILE).exists()
+        for path in run_dir(setup.out).glob("chunk_*"):
+            path.unlink()
+        for index in range(3):
+            assert drv.main(setup.scan_args(index)) == 0
+        with pytest.raises(_ReachedError):
+            drv.main(setup.compose_args())
+
     def test_a_dry_runs_verdict_passes_the_lock_in_gates_phase4_audits(
         self, setup: Setup, tmp_path: Path
     ) -> None:

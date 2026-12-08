@@ -1099,7 +1099,9 @@ def compose_run(
     commit, so the verdict's commit names the code that computed every part; and every chunk's
     record must name the fit's archive. The events must be the ones the fit read, by both digests.
     The two unscored counts are the chunks' sums. The field is formed from the chunk files, which
-    must be the plan's, and the result is
+    must be the plan's, each scanned on the plan's span by its own record (review round 13, I1: not
+    read from whether the span's first and last days hold a scored window, which the archive
+    decides), and the result is
     :func:`~gcpsig.controls.runners.phase4_anomaly_scan.compose_phase4_anomaly_scan` of it with the
     fit's recorded values, which checks the inputs again: a real run is refused off the main set or
     on any calendar but the registered one.
@@ -1114,8 +1116,9 @@ def compose_run(
         archive no longer holds the clean record its fit read; a record names another commit or
         archive, a planned chunk has no record of
         its own, a chunk record's counts are not counts, the events are not the fit's, the chunk
-        files are not the plan's (:func:`~gcpsig.controls.phase4_scan_run.replicate_field`), or the
-        runner's composition refuses.
+        files are not the plan's or a chunk was scanned on another span than the plan's
+        (:func:`~gcpsig.controls.phase4_scan_run.load_replicate_field`), or the runner's
+        composition refuses.
     TypeError
         If the composition refuses its inputs' types.
     """

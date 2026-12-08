@@ -234,6 +234,22 @@ def scan_chunks(grid: ControlGrid, *, chunk_days: int = SCAN_CHUNK_DAYS) -> list
     ]
 
 
+def chunk_span(grid: ControlGrid, chunk: ScanChunk) -> dict[str, str]:
+    """Return the span a chunk is scanned on, as its record names it: the grid's and the chunk's.
+
+    :func:`scan_chunk` scores the windows starting in ``[chunk.start, chunk.end)`` and reads the
+    final chunk to the grid's end, so the two together fix what a chunk could score. Each chunk's
+    record carries this (:func:`scan_and_save_chunks`), and :func:`load_replicate_field` holds it to
+    the plan's (review round 13, I1).
+    """
+    return {
+        "grid_start": grid.start.isoformat(),
+        "grid_end": grid.end.isoformat(),
+        "start": chunk.start.isoformat(),
+        "end": chunk.end.isoformat(),
+    }
+
+
 def scan_chunk(
     archive_dir: Path,
     fit: HoldoutFit,
@@ -345,6 +361,8 @@ def _scan_and_save(job: tuple[ScanChunk, Path, Path, dict[str, str]]) -> tuple[i
     save_chunk(result, path)
     doc = {
         "chunk": chunk.index,
+        # What the scan read: the grid and the chunk :func:`_scan_one` was given.
+        "span": chunk_span(_CONTEXT["grid"], chunk),
         "n_skipped_windows": result.n_skipped_windows,
         "n_partial_windows": result.n_partial_windows,
         "provenance": provenance,
@@ -385,7 +403,9 @@ def scan_and_save_chunks(
     path means something only at this job (I2), and ``git_head``, the commit the calling task
     started at, or failing one the commit current at this call (:func:`scan_part_commit`). The scan
     driver passes its start commit: resolved here, a commit landing after the task started labelled
-    chunks the old code computed (the ``scripts/`` round, chunk 3, lens 8, L3). ``features`` is
+    chunks the old code computed (the ``scripts/`` round, chunk 3, lens 8, L3). The record names the
+    span the chunk was scanned on, ``grid`` and the chunk (:func:`chunk_span`), which
+    :func:`load_replicate_field` reads (review round 13, I1). ``features`` is
     :func:`scan_chunk`'s, set for every call, so a call without one never reads a feature an
     earlier call in the process left behind.
 
@@ -441,28 +461,23 @@ def replicate_field(
 ) -> AggregateScoreField:
     """Form the §6.6 field from every chunk's scores, keyed by chunk index.
 
+    The span each chunk was scanned on is not seen here: chunks scanned on a shorter span keep the
+    plan's indices, and :func:`load_replicate_field`, which every caller reaches this through,
+    holds each chunk's record to the plan's span. A day with no scored window is the archive's to
+    give, and is kept: §6.6 reads such a day as having none (review round 13, I1).
+
     Raises
     ------
     ValueError
         If a chunk is missing or unplanned — a field from part of the span would rank its windows
-        among the wrong set — or the first or last day holds no scored window (chunks scanned on a
-        shorter span have the same indices: one day shorter was accepted; review, chunk 6, S6, and
-        at the start the ``controls/`` round, chunk 2, lens 3, I5); or, through the field's own
-        checks, if a window repeats.
+        among the wrong set — or, through the field's own checks, if a window repeats.
     """
     planned = {c.index for c in scan_chunks(grid, chunk_days=chunk_days)}
     if set(frames) != planned:
         missing, extra = sorted(planned - set(frames)), sorted(set(frames) - planned)
         raise ValueError(f"chunks missing {missing[:5]} or unplanned {extra[:5]}")
     scores = pd.concat([frames[i] for i in sorted(frames)], ignore_index=True)
-    field = build_aggregate_score_field(scores, start_date=grid.start, end_date=grid.end)
-    by_day = field.present.reshape(field.n_days, -1)
-    if not (by_day[0].any() and by_day[-1].any()):
-        raise ValueError(
-            f"no scored window on the first or last day of {grid.start.date()} to "
-            f"{grid.end.date()}: the chunks were scanned on a shorter span"
-        )
-    return field
+    return build_aggregate_score_field(scores, start_date=grid.start, end_date=grid.end)
 
 
 def save_chunk(result: ScanResult, path: Path) -> None:
@@ -701,13 +716,40 @@ _CHUNK_FILE = re.compile(r"chunk_(\d{3})\.parquet")
 def load_replicate_field(
     scan_dir: Path, replicate: int, grid: ControlGrid, *, chunk_days: int = SCAN_CHUNK_DAYS
 ) -> AggregateScoreField:
-    """Form a replicate's field from every chunk file it has.
+    """Form a replicate's field from every chunk file it has, each scanned on the plan's span.
+
+    Before a score is read, each planned chunk's own record must name the span the plan gives it
+    (:func:`chunk_span`): ``grid`` and the chunk. Chunks scanned on a shorter span keep the plan's
+    indices: one day shorter at the end was accepted (review, chunk 6, S6), and at the start (the
+    ``controls/`` round, chunk 2, lens 3, I5). Until review round 13 (I1) that was read from the
+    field, a first or last day with no scored window taken for a shorter scan. That read the
+    archive's coverage and not the scan: the main set ends on 2015-12-31, inside the archive's
+    permanent gap of 2015-12-14 to 31 (``docs/phase1_diagnostics.md`` 2026-11-07), so every
+    composition of the real archive and its clone was refused. A chunk with no record of its own
+    (a scan made before chunk records, claimed by a block record alone) or whose record names no
+    span (scanned before round 13) is refused: what it was scanned on is not recorded.
 
     Raises
     ------
     ValueError
-        If a planned chunk is missing or an unplanned one is present (:func:`replicate_field`).
+        If a planned chunk has no record of its own, or its record names another span than the
+        plan's; or if a planned chunk is missing or an unplanned one is present
+        (:func:`replicate_field`).
     """
+    for chunk in scan_chunks(grid, chunk_days=chunk_days):
+        record = chunk_record_path(scan_dir, replicate, chunk)
+        if not record.exists():
+            raise ValueError(
+                f"replicate {replicate}: chunk {chunk.index} has no record of its own, so the span "
+                f"it was scanned on is not recorded: {record}"
+            )
+        planned = chunk_span(grid, chunk)
+        scanned = read_record(record).get("span")
+        if scanned != planned:
+            raise ValueError(
+                f"replicate {replicate}: chunk {chunk.index} was scanned on {scanned!r}, not on "
+                f"the plan's {planned}"
+            )
     frames = {
         int(m.group(1)): load_chunk(path)
         for path in sorted(replicate_dir(scan_dir, replicate).glob("chunk_*.parquet"))
