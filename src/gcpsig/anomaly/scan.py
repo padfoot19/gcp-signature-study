@@ -222,8 +222,14 @@ class HoldoutFit:
         Number of windows whose signatures actually entered the SVD
         fit. Equal to ``len(holdout_window_starts)`` in the common
         case; smaller if some holdout windows had no feature — zero active eggs, or
-        no complete 3-second sub-path (they are silently skipped, the rest of the
-        corpus is used).
+        no complete 3-second sub-path — or a sub-path that is not complete (they are
+        skipped, the rest of the corpus is used, and each is counted below).
+    n_holdout_skipped_windows, n_holdout_partial_windows
+        The holdout windows left out of the fit, by kind, as :func:`run_scan` counts
+        the windows it scores: with no feature, and with some complete sub-paths but
+        not all. ``n_holdout_signatures_fit`` plus the two is the holdout's size. The
+        scan never reads a holdout window, so §6.6's two unscored counts, which are
+        the whole grid's, take the holdout's share from here (review round 13, K2).
     """
 
     scorer: KNNAnomalyScorer
@@ -232,6 +238,8 @@ class HoldoutFit:
     cache_key: str
     cache_file: Path
     n_holdout_signatures_fit: int
+    n_holdout_skipped_windows: int
+    n_holdout_partial_windows: int
 
 
 @dataclass(frozen=True, eq=False)
@@ -291,7 +299,9 @@ def fit_holdout_scorer(
     4. Compute the §5.1 sub-path expected signature (L = 5,
        τ_s = 3 s) of each holdout window's network z-series. Windows with no feature (zero
        active eggs, or no complete sub-path) and windows with a sub-path that is not complete
-       are skipped (no contribution to the fit; amendment 2026-11-27, second entry).
+       are skipped (no contribution to the fit; amendment 2026-11-27, second entry), and
+       counted by kind (:attr:`HoldoutFit.n_holdout_skipped_windows`,
+       :attr:`HoldoutFit.n_holdout_partial_windows`).
     5. Stack into a corpus matrix, fit :func:`fit_variance_norm`,
        wrap in :class:`KNNAnomalyScorer`.
 
@@ -381,13 +391,19 @@ def fit_holdout_scorer(
         cache_hit = False
 
     corpus_rows: list[npt.NDArray[np.float64]] = []
+    n_skipped = 0
+    n_partial = 0
     for t in holdout_starts:
         sig = (
             _signature_for_window(archive_path, t, window_seconds)
             if features is None
             else features(t, window_seconds)
         )
-        if not isinstance(sig, Unscored):
+        if sig is Unscored.NO_FEATURE:
+            n_skipped += 1
+        elif sig is Unscored.PARTIAL:
+            n_partial += 1
+        else:
             corpus_rows.append(sig)
     if not corpus_rows:
         raise ValueError(
@@ -406,6 +422,8 @@ def fit_holdout_scorer(
         cache_key=key,
         cache_file=cache_path(cache_dir, key),
         n_holdout_signatures_fit=len(corpus_rows),
+        n_holdout_skipped_windows=n_skipped,
+        n_holdout_partial_windows=n_partial,
     )
 
 

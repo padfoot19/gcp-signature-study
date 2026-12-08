@@ -352,6 +352,8 @@ def run_phase4_anomaly_scan(
         holdout_size=len(fit.holdout_window_starts),
         n_skipped=scan.n_skipped_windows,
         n_partial=scan.n_partial_windows,
+        n_holdout_skipped=fit.n_holdout_skipped_windows,
+        n_holdout_partial=fit.n_holdout_partial_windows,
         holdout_fraction=holdout_fraction,
         k_neighbors=k_neighbors,
         seed=seed,
@@ -437,6 +439,8 @@ def compose_phase4_anomaly_scan(
     holdout_size: int,
     n_skipped: int,
     n_partial: int,
+    n_holdout_skipped: int,
+    n_holdout_partial: int,
     holdout_fraction: float = HOLDOUT_FRACTION,
     k_neighbors: int = K_NEIGHBORS,
     seed: int = RNG_SEED,
@@ -470,7 +474,15 @@ def compose_phase4_anomaly_scan(
         Windows the variance-norm holdout drew (fit-only, never scored).
     n_skipped, n_partial
         The scan's two unscored counts: windows with no feature, and windows with some complete
-        sub-paths but not all (amendment 2026-11-27, second entry).
+        sub-paths but not all (amendment 2026-11-27, second entry). The scan never reads a holdout
+        window, so these are the windows outside the holdout.
+    n_holdout_skipped, n_holdout_partial
+        The holdout's two, counted where the fit reads each holdout window's feature
+        (:attr:`~gcpsig.anomaly.scan.HoldoutFit.n_holdout_skipped_windows` and
+        ``n_holdout_partial_windows``). §6.6 reports the counts over the whole grid, so the echo's
+        ``n_skipped`` and ``n_partial`` are the sums, and its ``n_holdout_skipped`` and
+        ``n_holdout_partial`` the holdout's share (:func:`unscored_counts`; review round 13, K2:
+        the holdout's share was reported nowhere).
     holdout_fraction, k_neighbors, seed
         The values the fit used, echoed.
     pseudorandom_clone
@@ -555,8 +567,12 @@ def compose_phase4_anomaly_scan(
         seed=seed,
         holdout_size=holdout_size,
         n_scored=score_field.n_windows_scored,
-        n_skipped=n_skipped,
-        n_partial=n_partial,
+        counts=unscored_counts(
+            n_skipped=n_skipped,
+            n_partial=n_partial,
+            n_holdout_skipped=n_holdout_skipped,
+            n_holdout_partial=n_holdout_partial,
+        ),
         calendar_sha256=events_digest(events),
         rejected_sha256=events_digest(rejected_events),
     )
@@ -636,6 +652,27 @@ def write_phase4_anomaly_scan_verdict(
     )
 
 
+def unscored_counts(
+    *, n_skipped: int, n_partial: int, n_holdout_skipped: int, n_holdout_partial: int
+) -> dict[str, int]:
+    """Return §6.6's two unscored counts over the whole grid, and the holdout's share of each.
+
+    §6.6 item 1: a window with no complete sub-path "is not scored, it does not enter the holdout
+    corpus, and the count of such windows is reported"; one with an incomplete sub-path "is treated
+    the same way", and §6.6 "reports the two counts apart". The count is the grid's: the holdout's
+    windows are drawn from it and left out of the corpus by the same rule. ``n_skipped`` and
+    ``n_partial`` are the scan's, outside the holdout; ``n_holdout_skipped`` and
+    ``n_holdout_partial`` the fit's, inside it. Each composer's echo takes its counts from here, so
+    the sum is made once (review round 13, K2: the echo reported the scan's alone, about 10% short).
+    """
+    return {
+        "n_skipped": int(n_skipped) + int(n_holdout_skipped),
+        "n_partial": int(n_partial) + int(n_holdout_partial),
+        "n_holdout_skipped": int(n_holdout_skipped),
+        "n_holdout_partial": int(n_holdout_partial),
+    }
+
+
 def _build_config_echo(
     *,
     archive_dir: str,
@@ -648,8 +685,7 @@ def _build_config_echo(
     seed: int,
     holdout_size: int,
     n_scored: int,
-    n_skipped: int,
-    n_partial: int,
+    counts: Mapping[str, int],
     calendar_sha256: str,
     rejected_sha256: str,
 ) -> dict[str, Any]:
@@ -662,8 +698,9 @@ def _build_config_echo(
     checks the first against the register; the dry-run audit cannot, since a dry run reads
     synthetic events.
 
-    The consumed runner arguments, the pipeline's counts (holdout size, scored and skipped windows),
-    and the audit table of locked constants: the scan's (zero tolerance, subspace threshold, SVD
+    The consumed runner arguments, the pipeline's counts (holdout size, scored windows, and the two
+    unscored counts over the whole grid with the holdout's share of each, ``counts``, from
+    :func:`unscored_counts`), and the audit table of locked constants: the scan's (zero tolerance, subspace threshold, SVD
     rcond, kNN count, window, stride, holdout fraction) and the §6.6 aggregate's (p-threshold,
     harmonics, year length, lag correlations, both exclusion date lists), and Outcome 5's lags and
     band, each read from its one source.
@@ -680,8 +717,11 @@ def _build_config_echo(
         # Pipeline summary counts.
         "holdout_size": int(holdout_size),
         "n_scored": int(n_scored),
-        "n_skipped": int(n_skipped),
-        "n_partial": int(n_partial),
+        # §6.6's two unscored counts, the whole grid's, and the holdout's share of each (K2).
+        "n_skipped": int(counts["n_skipped"]),
+        "n_partial": int(counts["n_partial"]),
+        "n_holdout_skipped": int(counts["n_holdout_skipped"]),
+        "n_holdout_partial": int(counts["n_holdout_partial"]),
         # The calendar the run read (S1).
         "calendar_sha256": calendar_sha256,
         "rejected_sha256": rejected_sha256,

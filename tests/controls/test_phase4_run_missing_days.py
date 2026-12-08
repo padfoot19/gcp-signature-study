@@ -9,8 +9,14 @@ archive. The chunks' span is now read from each chunk's own record, and a chunk 
 span is still refused: through the composition in ``tests/controls/test_phase4_run_driver.py`` and
 through the field's loader, on the production plan too, in ``tests/controls/test_phase4_scan_run.py``.
 
+Review round 13, K2, on the same run. §6.6 item 1 reports the grid's windows with no feature and its
+partial ones, and the scan never reads a holdout window, so the counts left the holdout's out. They
+are now the whole grid's, the fit counting the holdout's, and the holdout's share is echoed beside
+them. The two missing days give windows with no feature, and a second lost in every hour of 22
+September gives partial ones, enough of each that the holdout's draw holds some.
+
 One synthetic archive, the nine days and three eggs of ``tests/controls/test_phase4_run.py``, with
-its first and last day removed, is run two ways as a dry run at the production defaults: by the
+its first and last day removed and a second each hour of 22 September, is run two ways as a dry run at the production defaults: by the
 one-process runner (``run_phase4_anomaly_scan``), and by the driver's steps
 (``scripts/study1_phase4_run.py``: fit, three scan blocks of two two-day chunks, two of them through
 the fork pool, compose).
@@ -22,6 +28,8 @@ Oracles:
   which is its claim, and leaves the runner's own correctness to its tests.
 - **The fixture's days**: which days hold a file, and so which days can hold a scored window and
   which event has none at its own times.
+- **The damage, by hand**, for the counts: a 900-s window has no feature when every second of it is
+  on a missing day, and is partial when it holds a missing or lost second and a reported one.
 - **The plan's arithmetic**, done by hand, for the span each chunk's record names.
 """
 
@@ -31,7 +39,7 @@ import importlib.util
 import json
 import sys
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -45,12 +53,19 @@ import pytest
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.anomaly.enrichment import AggregateScoreField, EventWindow
 from gcpsig.controls.phase4_run import (
+    END_POSITIONS,
+    FIT_PICKLE,
     RUN_REPLICATE,
     VERDICT_FILE,
     plan_from_record,
     run_dir,
 )
-from gcpsig.controls.phase4_scan_run import FIT_RECORD, chunk_record_path, load_replicate_field
+from gcpsig.controls.phase4_scan_run import (
+    FIT_RECORD,
+    chunk_record_path,
+    load_fit,
+    load_replicate_field,
+)
 from gcpsig.controls.runners.phase4_anomaly_scan import (
     run_phase4_anomaly_scan,
     write_phase4_anomaly_scan_verdict,
@@ -74,6 +89,31 @@ _FIXED = datetime(2026, 12, 8, tzinfo=UTC)
 _DRIVER = Path(__file__).parents[2] / "scripts" / "study1_phase4_run.py"
 #: The days the archive has no file for: the span's first and its last.
 MISSING = (FIRST, LAST)
+#: The day a second is lost each hour, at seven seconds past (K2's partial windows).
+LOSSY = date(2000, 9, 22)
+LOST = tuple(datetime.combine(LOSSY, time(h, 0, 7), UTC) for h in range(24))
+
+
+def _on(day: date) -> set[datetime]:
+    """The 286 windows that start and end on ``day``."""
+    midnight = datetime.combine(day, time(), UTC)
+    return {midnight + timedelta(seconds=300 * k) for k in range(286)}
+
+
+#: The oracle for the counts, by hand. A window starting at t reads [t, t + 900). Every window on a
+#: missing day has no feature (the last day's final two positions overrun the span and are not
+#: windows); the two reading into the second day, or into the missing last day, are partial, and so
+#: are the three that hold each lost second, starting at the hour and five and ten minutes before.
+NO_FEATURE = _on(FIRST) | _on(LAST)
+PARTIAL = {
+    datetime.combine(day, time(23, minute), UTC)
+    for day in (FIRST, LAST - timedelta(days=1))
+    for minute in (50, 55)
+} | {
+    datetime.combine(LOSSY, time(h), UTC) - timedelta(seconds=back)
+    for h in range(24)
+    for back in (0, 300, 600)
+}
 
 
 def _ts(text: str) -> pd.Timestamp:
@@ -110,14 +150,14 @@ drv = _load_driver()
 
 
 def _emit(archive: Path) -> Path:
-    """The nine days' archive, every second of the first and last day removed."""
+    """The nine days' archive, every second of the first and last day removed, and the lost ones."""
     PseudoArchiveEmitter(out_dir=archive, egg_ids=(1, 2, 3)).emit(
         FIRST, LAST, BinomialNullGenerator(), seed=11
     )
     path = archive / "2000.parquet"
     df = pq.read_table(path).to_pandas()
     day = df["timestamp"].dt.date
-    gone = day.isin(MISSING)
+    gone = day.isin(MISSING) | df["timestamp"].isin([pd.Timestamp(t) for t in LOST])
     pq.write_table(
         pa.Table.from_pandas(df.loc[~gone], schema=PARQUET_SCHEMA, preserve_index=False), path
     )
@@ -224,3 +264,55 @@ class TestTheMissingEndDays:
             "start": "2000-09-23T00:00:00+00:00",
             "end": "2000-09-24T00:00:00+00:00",
         }
+
+
+def _key(t: datetime) -> int:
+    """A window start as nanoseconds since the epoch: one spelling for datetimes and timestamps."""
+    return int(pd.Timestamp(t).as_unit("ns").value)
+
+
+class TestTheUnscoredCountsAreTheWholeGrids:
+    """§6.6 item 1: a window with no complete sub-path "is not scored, it does not enter the holdout
+    corpus, and the count of such windows is reported"; a partial one "is treated the same way",
+    and §6.6 "reports the two counts apart". Review round 13, K2."""
+
+    def test_the_damage_is_what_the_oracle_counts(self, ran: Ran) -> None:
+        """The hand count's sizes: two missing days of 286 windows, and 4 + 3 × 24 partial."""
+        assert (len(NO_FEATURE), len(PARTIAL)) == (572, 76)
+        rows = pq.read_table(ran.archive / "2000.parquet").to_pandas()["timestamp"]
+        assert not rows.isin([pd.Timestamp(t) for t in LOST]).any()
+        assert rows.dt.date.eq(LOSSY).sum() == 3 * (86_400 - 24)
+
+    def test_both_verdicts_count_the_whole_grid_and_echo_the_holdouts_share(self, ran: Ran) -> None:
+        """Oracle: the damage by hand, and the fit's draw. The draw holds windows of both kinds, so
+        a count that left the holdout out, or added the wrong kind, is seen; the one-process
+        runner's verdict and the chunked one are each read."""
+        holdout = {_key(t) for t in load_fit(run_dir(ran.out) / FIT_PICKLE).holdout_window_starts}
+        no_feature, partial = {_key(t) for t in NO_FEATURE}, {_key(t) for t in PARTIAL}
+        held = (len(no_feature & holdout), len(partial & holdout))
+        assert held[0] > 0 and held[1] > 0
+        for verdict in (ran.runner_verdict, ran.driver_verdict):
+            echo = verdict["result"]["config_echo"]
+            assert (echo["n_skipped"], echo["n_partial"]) == (572, 76)
+            assert (echo["n_holdout_skipped"], echo["n_holdout_partial"]) == held
+            assert (
+                echo["n_scored"]
+                + echo["holdout_size"]
+                + len(no_feature - holdout)
+                + len(partial - holdout)
+                + END_POSITIONS
+                == DAYS * 288
+            )
+
+    def test_the_fit_record_counts_the_holdouts(self, ran: Ran) -> None:
+        """The chunked run's holdout counts are the fit record's, where the fit read them."""
+        fit = json.loads((run_dir(ran.out) / FIT_RECORD).read_text())
+        echo = ran.driver_verdict["result"]["config_echo"]
+        assert (fit["n_holdout_skipped"], fit["n_holdout_partial"]) == (
+            echo["n_holdout_skipped"],
+            echo["n_holdout_partial"],
+        )
+        assert (
+            fit["n_holdout_signatures_fit"] + fit["n_holdout_skipped"] + fit["n_holdout_partial"]
+            == fit["n_holdout"]
+        )

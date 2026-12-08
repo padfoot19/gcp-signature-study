@@ -373,29 +373,40 @@ class TestTheChunkedRunIsTheOneProcessRun:
         assert result["synthetic_stand_in"] is False
 
     def test_the_two_unscored_counts_are_the_archives(self, built: Built) -> None:
-        """Oracle: the damage. Every damaged window not in the holdout is counted, in its class."""
+        """Oracle: the damage. Every damaged window on the grid is counted, in its class, holdout
+        included (§6.6 item 1; review round 13, K2), and the holdout's share beside it. The draw
+        holds two of the windows with no feature, so a count that left the holdout out is seen."""
         holdout = _holdout(built.out)
         echo = built.driver_verdict["result"]["config_echo"]
-        assert echo["n_skipped"] == len(NO_FEATURE - holdout) > 0
-        assert echo["n_partial"] == len(PARTIAL - holdout) > 0
+        assert echo["n_skipped"] == len(NO_FEATURE) == 6
+        assert echo["n_partial"] == len(PARTIAL) == 10
+        assert echo["n_holdout_skipped"] == len(NO_FEATURE & holdout) == 2
+        assert echo["n_holdout_partial"] == len(PARTIAL & holdout)
         grid = DAYS * 288
         assert (
             echo["n_scored"]
             + echo["holdout_size"]
-            + echo["n_skipped"]
-            + echo["n_partial"]
+            + len(NO_FEATURE - holdout)
+            + len(PARTIAL - holdout)
             + END_POSITIONS
             == grid
         )
 
     def test_the_counts_are_summed_over_chunks_that_each_hold_some(self, built: Built) -> None:
-        """Three chunks hold partial windows, so a composition reading one chunk's count is wrong."""
+        """Three chunks hold partial windows, so a composition reading one chunk's count is wrong.
+        The holdout's share is the fit's, beside the chunks' (review round 13, K2)."""
         partial = [
             json.loads(_chunk_record(built.out, i).read_text())["n_partial_windows"]
             for i in range(5)
         ]
         assert sum(1 for p in partial if p) == 3
-        assert sum(partial) == built.driver_verdict["result"]["config_echo"]["n_partial"]
+        echo = built.driver_verdict["result"]["config_echo"]
+        assert sum(partial) + echo["n_holdout_partial"] == echo["n_partial"]
+        fit = json.loads((run_dir(built.out) / FIT_RECORD).read_text())
+        assert (fit["n_holdout_skipped"], fit["n_holdout_partial"]) == (
+            echo["n_holdout_skipped"],
+            echo["n_holdout_partial"],
+        )
 
     def test_the_damaged_windows_are_absent_from_the_field(self, built: Built) -> None:
         """The chunks' scores hold no damaged window and every grid window not held out, damaged or
@@ -461,11 +472,16 @@ class TestTheClonesRunOnTheRealScan:
     partial windows"."""
 
     def test_the_clones_unscored_counts_are_the_archives_damage(self, built: Built) -> None:
-        """Oracle: the damage cut into the archive, which the clone keeps."""
+        """Oracle: the damage cut into the archive, which the clone keeps, over the whole grid
+        (review round 13, K2)."""
         echo = built.clone_verdict["result"]["scan"]["config_echo"]
         holdout = _holdout(built.clone_out)
-        assert echo["n_skipped"] == len(NO_FEATURE - holdout) > 0
-        assert echo["n_partial"] == len(PARTIAL - holdout) > 0
+        assert (echo["n_skipped"], echo["n_partial"]) == (len(NO_FEATURE), len(PARTIAL))
+        assert (echo["n_holdout_skipped"], echo["n_holdout_partial"]) == (
+            len(NO_FEATURE & holdout),
+            len(PARTIAL & holdout),
+        )
+        assert echo["n_holdout_skipped"] > 0
         assert echo["archive_dir"] == str(built.clone_archive.resolve())
 
     def test_it_scores_the_archives_windows_with_other_values(self, built: Built) -> None:
