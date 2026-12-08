@@ -2113,6 +2113,17 @@ class TestTheDayOfYearDiagnostic:
             released.archive / CLEAN_RECORD
         )
         assert envelope["result"]["inputs"]["registered"]["sha256"] == _sha(released.registered)
+
+    def test_the_record_names_the_code_it_imported(
+        self, monkeypatch: pytest.MonkeyPatch, released: Released
+    ) -> None:
+        """Its import manifest lists files, by their blobs. The manifest reads this checkout's git
+        state and is empty without one (``import_manifest``), as in the mutation harness's working
+        copies, which carry no ``.git``: there the case cannot be read, and is skipped."""
+        if not (_ROOT / ".git").exists():
+            pytest.skip("the import manifest reads this checkout's git state, which a copy lacks")
+        assert run(*released.argv()) == 0
+        doc = json.loads((released.out / DAY_OF_YEAR_FILE).read_text())
         assert doc["import_manifest"]["files"]
 
     def test_a_w_is_the_one_in_ks_file(

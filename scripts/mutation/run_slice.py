@@ -28,6 +28,14 @@ Status recorded per mutant:
 gap: a mutant can be semantically equivalent to the original, in which case no
 test could ever kill it. Survivors are adjudicated downstream.
 
+Driver scripts
+--------------
+A mutant under ``scripts/`` is applied, selected and scored exactly as one under
+``src/gcpsig/``: the coverage map keys both trees (``covmap.MEASURED``), and only the
+mirror differs, because a driver has no package to mirror
+(:func:`script_mirror_candidates`). Since 2026-12-08, when the test-vacuity lens that
+had hand-mutated the drivers was retired (``docs/review_process.md``).
+
 Isolation
 ---------
 Each worker runs in its own copy of the repository, so a mutation can never leak
@@ -50,7 +58,9 @@ Usage
 from __future__ import annotations
 
 import argparse
+import ast
 import fcntl
+import functools
 import json
 import os
 import re
@@ -60,13 +70,17 @@ import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Final
 
 try:  # imported as a package by the tests; run as a script from the repository root
-    from scripts.mutation.generate import source_lines
+    from scripts.mutation.generate import collect_file, source_lines
 except ImportError:
-    from generate import source_lines  # type: ignore[import-not-found,no-redef]
+    from generate import (  # type: ignore[import-not-found,no-redef]
+        collect_file,
+        source_lines,
+    )
 
 COPY_IGNORE = shutil.ignore_patterns(
     ".git",
@@ -169,7 +183,16 @@ def _write_atomically(path: Path, text: str) -> None:
 Mutant = dict[str, Any]
 
 
-def mirror_candidates(source_file: str) -> list[str]:
+#: The tree a driver script lives in, beside ``src/gcpsig``. A path under it is a *script*.
+SCRIPTS: Final = "scripts"
+
+
+def is_script(source_file: str) -> bool:
+    """Whether a mutant's file is under ``scripts/`` rather than the ``gcpsig`` package."""
+    return Path(source_file).parts[:1] == (SCRIPTS,)
+
+
+def mirror_candidates(source_file: str, repo: Path | None = None) -> list[str]:
     """Mirror a source path onto its plausible test files, widest match last.
 
     CLAUDE.md states tests mirror the ``src/gcpsig/`` layout, but the mapping is
@@ -181,10 +204,14 @@ def mirror_candidates(source_file: str) -> list[str]:
     The directory fallback is deliberately broad. Selecting too many tests costs
     time; selecting too few invents survivors.
 
-    Only a path under ``src/gcpsig/`` mirrors. The rule strips two leading parts, so a
-    ``scripts/`` path mapped to the whole ``tests/`` tree (three parts) or to nothing
-    (two or four), neither of them its test (invariants lens I8, 2026-09-23).
+    Only a path under ``src/gcpsig/`` mirrors by this rule. It strips two leading parts, so
+    a ``scripts/`` path mapped to the whole ``tests/`` tree (three parts) or to nothing
+    (two or four), neither of them its test (invariants lens I8, 2026-09-23). A driver
+    script has its own rule, :func:`script_mirror_candidates`, which needs ``repo`` to find
+    its tests; a ``src/gcpsig/`` path ignores ``repo``, so its candidates are what they were.
     """
+    if is_script(source_file):
+        return script_mirror_candidates(source_file, repo)
     parts = Path(source_file).parts
     if len(parts) < 3 or parts[:2] != ("src", "gcpsig"):
         return []
@@ -210,6 +237,85 @@ def mirror_candidates(source_file: str) -> list[str]:
         if c not in seen:
             seen.append(c)
     return seen
+
+
+def _driver_stem(name: str) -> str:
+    """``study1_phase1_run.py`` -> ``phase1_run``: the name a driver's test file is named for."""
+    stem = name.removesuffix(".py")
+    for prefix in ("study1_", "study2_"):
+        if stem.startswith(prefix):
+            return stem.removeprefix(prefix)
+    return stem
+
+
+@functools.lru_cache(maxsize=8)
+def _script_loaders(tests_root: str) -> dict[str, tuple[str, ...]]:
+    """Map each name a test file gives a driver by path to the test files that give it.
+
+    A driver's tests load it by path: ``_ROOT / "scripts" / "study1_phase1_run.py"`` for
+    ``importlib``, or to copy it into a scratch repository and run it as a program. Either way
+    the file holds a string literal equal to the driver's file name, or to ``scripts/`` and the
+    name. An exact literal, not a substring, so a docstring that mentions a driver or a job
+    script that runs it (``"SCRIPT=scripts/study1_phase1_run.py"``) does not count. Keys are
+    the literals as written; values are paths relative to the repository, sorted. Cached per
+    tests tree: a campaign mutates sources, never its tests.
+    """
+    root = Path(tests_root)
+    found: dict[str, set[str]] = {}
+    for test_file in sorted(root.rglob("test_*.py")):
+        if "__pycache__" in test_file.parts:
+            continue
+        try:
+            tree = ast.parse(test_file.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError, ValueError):
+            continue
+        rel = str(Path("tests") / test_file.relative_to(root))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if node.value.endswith(".py") and "\n" not in node.value:
+                    found.setdefault(node.value, set()).add(rel)
+    return {name: tuple(sorted(files)) for name, files in found.items()}
+
+
+def script_mirror_candidates(source_file: str, repo: Path | None) -> list[str]:
+    """Return the test files that mirror a driver script, each a file that exists in ``repo``.
+
+    A driver has no package to mirror: ``scripts/study1_phase1_run.py`` is tested by
+    ``tests/acquisition/test_phase1_run_driver.py``, ``scripts/study1_battery_run.py`` by
+    ``tests/alternatives/test_battery_run_driver.py``. The convention, read off the tree on
+    2026-12-08, is the driver's name without its ``study1_`` prefix, as
+    ``test_<name>_driver.py``, in whichever test package holds the code the driver runs. 41 of
+    the 105 top-level ``study1_*.py`` drivers have one; 45 more are loaded by path by some test,
+    and 19 by none. Where it exists it is the mirror, as a package module's ``test_<module>.py``
+    is: the narrowest candidate that exists.
+
+    A driver without one is mirrored by every test file that loads it by path
+    (:func:`_script_loaders`). ``study1_phase3_run.py`` has three in-process loaders under
+    ``tests/supervised/phase3/``, which the coverage map sees, and
+    ``tests/controls/runners/test_start_state_configs.py``, which runs it as a program from a
+    scratch copy, in a ``subprocess`` coverage does not follow. There is no narrowest of them,
+    so all are kept; each is a file, never a directory (invariants lens I3).
+
+    Only a top-level driver (``scripts/<name>.py``) has candidates; a module under
+    ``scripts/mutation/`` or ``scripts/hpc/`` is selected from the coverage map alone. Without
+    ``repo`` there is no tree to find them in, and the list is empty.
+    """
+    parts = Path(source_file).parts
+    if repo is None or len(parts) != 2 or parts[0] != SCRIPTS or not parts[1].endswith(".py"):
+        return []
+    tests_root = repo / "tests"
+    if not tests_root.is_dir():
+        return []
+    name = parts[1]
+    convention = sorted(
+        str(p.relative_to(repo))
+        for p in tests_root.rglob(f"test_{_driver_stem(name)}_driver.py")
+        if "__pycache__" not in p.parts
+    )
+    if convention:
+        return convention
+    loaders = _script_loaders(str(tests_root.resolve()))
+    return sorted({*loaders.get(name, ()), *loaders.get(f"{SCRIPTS}/{name}", ())})
 
 
 #: Most covering test files to run for one mutant. The coverage map is exact but
@@ -258,9 +364,13 @@ def selection_basis(mutant: Mutant, covmap: dict[str, list[str]]) -> str:
     return "mirror"
 
 
-def _cap(tests: list[str], mutant: Mutant) -> list[str]:
-    """Order covering tests by proximity to the mutated module, then cap."""
-    mirrors = set(mirror_candidates(mutant["file"]))
+def _cap(tests: list[str], mutant: Mutant, repo: Path | None = None) -> list[str]:
+    """Order covering tests by proximity to the mutated module, then cap.
+
+    ``repo`` finds a driver script's mirrors (:func:`script_mirror_candidates`); a
+    ``src/gcpsig/`` mutant's mirrors do not depend on it.
+    """
+    mirrors = set(mirror_candidates(mutant["file"], repo))
     parts = Path(mutant["file"]).parts
     pkg = str(Path("tests") / Path(*parts[2:]).parent) if len(parts) >= 3 else ""
 
@@ -312,23 +422,32 @@ def select_tests(
 
     Under :data:`FULL_SUITE` no selection happens at all — the entire suite runs,
     so a ``survived`` verdict carries no selection caveat whatsoever.
+
+    A driver script's mirror is **every** file :func:`script_mirror_candidates` returns: its
+    ``_driver`` test, or, without one, each test that loads it by path, among them the ones that
+    run it as a program, where coverage cannot see. Each is a file, never a directory, so I3's
+    cost does not return: only a would-be survivor pays for them, and each is a test of that
+    driver.
     """
     if FULL_SUITE:
         return ["tests"]
 
     mirror: list[str] = []
-    candidates = mirror_candidates(mutant["file"])
-    if repo is None:
-        mirror = candidates[:1]
+    if is_script(mutant["file"]):
+        mirror = script_mirror_candidates(mutant["file"], repo)
     else:
-        for cand in candidates:
-            if (repo / cand).exists():
-                mirror = [cand]
-                break
+        candidates = mirror_candidates(mutant["file"])
+        if repo is None:
+            mirror = candidates[:1]
+        else:
+            for cand in candidates:
+                if (repo / cand).exists():
+                    mirror = [cand]
+                    break
 
     mapped = _mapped(mutant, covmap)
     if mapped is not None:
-        selected = _cap(mapped, mutant)
+        selected = _cap(mapped, mutant, repo)
         return selected + [m for m in mirror if m.endswith(".py") and m not in selected]
     return mirror
 
@@ -530,6 +649,16 @@ def assert_import_provenance(repo: Path) -> None:
        0.09s having run nothing — 1,920 of them — because pytest exited 1
        before printing a byte. A guard that validates the input while ignoring
        the tool is worse than no guard, since it manufactures confidence.
+
+    A mutant under ``scripts/`` needs nothing more, and the reason is structural, not
+    assumed (checked 2026-12-08 over every test that names one of the four drivers rounds 1,
+    8 and 11 left to the vacuity lens). A driver is not imported through any installed path,
+    so no ``.pth`` can point its tests elsewhere: they load it from their own location,
+    ``Path(__file__).resolve().parents[k] / "scripts" / name``, or copy it from there into a
+    scratch repository, and the tests run from this copy, so that is this copy's file. What a
+    driver imports in turn is ``gcpsig``, which (1) covers, or a sibling script from its own
+    directory. Whether the run can tell a broken driver from a sound one is the self-check's
+    question, not this guard's (:func:`selfcheck` with ``scripts=True``).
     """
     proc = subprocess.run(
         [sys.executable, "-c", "import gcpsig; print(gcpsig.__file__)"],
@@ -580,7 +709,58 @@ def _slim(mutant: Mutant) -> Mutant:
     return {k: mutant[k] for k in keys}
 
 
-def selfcheck(repo: Path, covmap: dict[str, list[str]], timeout: int) -> int:
+#: The script self-check's break: ``(driver, enclosing function, the call it drops)``. The Phase-1
+#: driver's end check, ``unmoved``, refuses to write a record whose code moved during the step;
+#: ``tests/acquisition/test_phase1_run_driver.py``'s ``test_code_that_moved_writes_no_record``
+#: substitutes an ``unmoved`` that raises and asserts the step exits 1 with no record, so with the
+#: call dropped the step exits 0 and that test fails. A guard's call site, the defect class
+#: ``docs/testing_instructions.md`` §2.5 names, and the operator (``stmt:drop-call``) the harness
+#: generates for it.
+SCRIPT_SELFCHECK: Final = (
+    "scripts/study1_phase1_run.py",
+    "_end_check",
+    "unmoved(commit, Path(__file__))",
+)
+
+
+def _script_selfcheck(repo: Path, covmap: dict[str, list[str]], timeout: int) -> bool:
+    """Run :data:`SCRIPT_SELFCHECK`'s mutant as a campaign runs one; True if it reads right.
+
+    Every step is the campaign's own: :func:`generate.collect_file` makes the mutant from the
+    driver, :func:`select_tests` selects for it, :func:`apply_mutant` splices it in, and
+    :func:`run_tests` scores it. The unmutated selection must read ``survived`` and the mutant
+    ``killed``. A driver that no longer holds the call has shown nothing, so the check fails.
+    """
+    target, context, call = SCRIPT_SELFCHECK
+    found = []
+    if (repo / target).is_file():
+        found = [
+            m
+            for m in collect_file(repo / target, repo)
+            if m.operator == "stmt:drop-call" and m.context == context and m.original == call
+        ]
+    if len(found) != 1:
+        print(f"  {target}: NOT RUN, {len(found)} drop-call mutants of `{call}` in {context}")
+        return False
+    mutant = asdict(found[0])
+    tests = select_tests(mutant, covmap, repo)
+    print(f"  {target}: {mutant['mid']}, selection {tests}")
+
+    status, _ = run_tests(repo, tests, timeout)
+    print(f"  unmutated driver -> {status}  (want: survived)")
+    ok = status == "survived"
+
+    original = apply_mutant(repo, mutant)
+    try:
+        status, detail = run_tests(repo, tests, timeout)
+    finally:
+        _write_atomically(repo / target, original)
+    failed = next((ln for ln in detail.splitlines() if ln.startswith("FAILED ")), "")
+    print(f"  call dropped     -> {status}  (want: killed)  {failed}".rstrip())
+    return ok and status == "killed"
+
+
+def selfcheck(repo: Path, covmap: dict[str, list[str]], timeout: int, scripts: bool = False) -> int:
     """Verify the harness reports ``killed`` for a real break and ``survived`` for a no-op.
 
     Without this, a harness that silently fails to apply mutations reports a
@@ -591,6 +771,11 @@ def selfcheck(repo: Path, covmap: dict[str, list[str]], timeout: int) -> int:
     2026-09-23 it renamed the function instead, which fails the test module's import —
     ``error`` with one file selected — and the check accepted ``error``, so the path
     that scores a kill was never exercised (claims lens C6).
+
+    With ``scripts`` it also runs :func:`_script_selfcheck`: a driver mutant goes through the
+    harness the way a campaign's does, which the package check cannot show, since a driver is
+    selected by its own mirror rule and loaded by path. :func:`main` sets it when the mutants
+    list names a script, so a campaign that mutates drivers checks them before it runs.
     """
     print("=== harness self-check ===")
     target = "src/gcpsig/mmd/statistic.py"
@@ -620,6 +805,11 @@ def selfcheck(repo: Path, covmap: dict[str, list[str]], timeout: int) -> int:
         # A self-check that cannot apply its break has shown nothing, so it does not pass.
         print("  wrong value    -> NOT RUN: `def linear_mmd_squared(` not found")
         ok = False
+
+    if scripts:
+        ok &= _script_selfcheck(repo, covmap, timeout)
+    else:
+        print("  scripts: not checked, the mutants list names no script")
 
     print(f"=== self-check {'PASSED' if ok else 'FAILED'} ===")
     return 0 if ok else 1
@@ -723,7 +913,9 @@ def main() -> int:
     assert_import_provenance(repo)
 
     if args.selfcheck:
-        return selfcheck(repo, covmap, args.timeout)
+        return selfcheck(
+            repo, covmap, args.timeout, scripts=any(is_script(m["file"]) for m in mutants)
+        )
 
     control = _control(repo, sl, covmap, args.timeout)
     if control is not None:

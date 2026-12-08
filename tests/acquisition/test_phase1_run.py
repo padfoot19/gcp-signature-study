@@ -319,6 +319,10 @@ class TestTheLockState:
     def test_the_real_repository_reads_as_its_header_says(self) -> None:
         """The project's own pre-registration, read as the driver reads it: while it records no R,
         no step may touch the archive."""
+        if not (_ROOT / ".git").exists():
+            pytest.skip(
+                "the lock state reads this checkout's git state, which a harness copy lacks"
+            )
         driver = _ROOT / "scripts" / "study1_phase1_run.py"
         state = read_lock_state(_ROOT, driver=driver)
         header_r = registration_commit(

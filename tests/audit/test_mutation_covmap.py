@@ -241,3 +241,98 @@ def test_a_test_file_that_times_out_is_not_recorded_as_covering_nothing(tmp_path
     assert _covmap_cli(toy, out, "--merge").returncode == 0
     covmap = json.loads((out / "covmap.json").read_text(encoding="utf-8"))
     assert covmap.get("src/gcpsig/m.py:17") == ["tests/test_toy.py"]  # measured on the resume
+
+
+#: A driver script as the project writes one: imports the package, and is loaded by its test by
+#: path. Lines 1-16 and 19-21 run when the test loads it and calls ``main``; 22-25 never run.
+_DRIVER = """\
+import sys
+
+from gcpsig.m import TABLE
+
+LIMITS = (
+    1,
+    2,
+)
+
+
+def main(argv):
+    total = sum(
+        [int(a)
+         for a in argv]
+    )
+    return total + len(TABLE)
+
+
+def never(
+    x=3,
+):
+    return (
+        x
+        + 1
+    )
+"""
+
+#: The driver's test, loading it the way ``tests/acquisition/test_phase1_run_driver.py`` loads
+#: ``scripts/study1_phase1_run.py``: ``importlib`` on a path built from the test's own location.
+_DRIVER_TEST = """\
+import importlib.util
+from pathlib import Path
+
+_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "study1_toy.py"
+
+
+def test_main():
+    spec = importlib.util.spec_from_file_location("study1_toy", _SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.main(["1", "2"]) == 5
+"""
+
+
+def _driver_repo(tmp_path: Path) -> Path:
+    toy = _toy_repo(tmp_path, {"m.py": _MODULE}, _DRIVER_TEST)
+    (toy / "scripts").mkdir()
+    (toy / "scripts" / "study1_toy.py").write_text(_DRIVER, encoding="utf-8")
+    return toy
+
+
+class TestADriverScriptIsMeasuredAsAModuleIs:
+    """``scripts/`` beside ``src/gcpsig`` (2026-12-08): the drivers the retired test-vacuity lens
+    hand-mutated go to the campaign, which selects from this map.
+
+    The oracle is the toy driver's construction, as for the package module above: which of its
+    statements the test runs is known by writing it.
+    """
+
+    def test_every_line_of_an_executed_driver_statement_is_keyed(self, tmp_path: Path) -> None:
+        toy = _driver_repo(tmp_path)
+        out = tmp_path / "cov"
+        for extra in (("--shard", "0", "--of", "1"), ("--merge",)):
+            proc = _covmap_cli(toy, out, *extra)
+            assert proc.returncode == 0, proc.stderr
+        covmap = json.loads((out / "covmap.json").read_text(encoding="utf-8"))
+        keyed = {int(k.rsplit(":", 1)[1]) for k in covmap if k.startswith("scripts/study1_toy.py:")}
+        # The imports, the tuple (5-8), `main`'s header and its multi-line statement (11-16), and
+        # `never`'s header with its default line (19-21), which runs at import.
+        executed = {1, 3} | set(range(5, 9)) | set(range(11, 17)) | set(range(19, 22))
+        assert executed <= keyed, sorted(executed - keyed)
+        assert not set(range(22, 26)) & keyed, sorted(set(range(22, 26)) & keyed)
+        assert covmap["scripts/study1_toy.py:13"] == ["tests/test_toy.py"]
+        assert covmap["scripts/study1_toy.py"] == ["tests/test_toy.py"]
+        # The package module the driver imports is keyed in the same map, as before.
+        assert covmap["src/gcpsig/m.py:3"] == ["tests/test_toy.py"]
+
+    def test_a_driver_changed_since_it_was_measured_is_refused(self, tmp_path: Path) -> None:
+        """The merge's digest rule covers the second tree: a driver's lines are expanded against
+        its source, so a source that is not the one measured would key the wrong lines."""
+        toy = _driver_repo(tmp_path)
+        out = tmp_path / "cov"
+        assert _covmap_cli(toy, out, "--shard", "0", "--of", "1").returncode == 0
+        assert _covmap_cli(toy, out, "--merge").returncode == 0  # the control: the same tree
+        (out / "covmap.json").unlink()
+        driver = toy / "scripts" / "study1_toy.py"
+        driver.write_text("\n" + driver.read_text(encoding="utf-8"), encoding="utf-8")
+        proc = _covmap_cli(toy, out, "--merge")
+        assert proc.returncode == 2
+        assert not (out / "covmap.json").exists()
