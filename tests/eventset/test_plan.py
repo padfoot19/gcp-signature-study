@@ -213,6 +213,92 @@ class TestTheEventsPlanned:
             plan_event_windows(EventRegistry(events=()), durations=durations)
 
 
+class TestAWindowTwoEventsRegisterIsReadOnce:
+    """§4.2 as the owner decided on 2026-12-08 (item 25 (a)): "A window two events register
+    identically is read once ... The first event in registry order keeps the window, and the other
+    is reported by id and read nowhere. Windows that only partly overlap are each kept, and the
+    overlaps are disclosed: the pairs, and the seconds they share at each T." Oracle: that text,
+    with each T-window's seconds counted by hand from §5.3's placement."""
+
+    def test_the_second_of_two_identical_registrations_is_read_through_the_first(self) -> None:
+        start, end = _at(2004, 3, 1, 9), _at(2004, 3, 1, 14, 59, 59)
+        plan = plan_event_windows(
+            EventRegistry(events=(_event(31, start, end), _event(30, start, end)))
+        )
+        for t in TS:
+            assert [w.event_id for w in plan.of("main", t)] == [30]
+            assert plan.event_ids("main", t) == (30, 31)
+        assert [(r.event_id, r.read_by) for r in plan.read_once] == [(31, 30)]
+        ((x,),) = (plan.excluded,)
+        assert (x.event, x.duration_seconds, x.rule) == (31, None, "identical_window")
+        assert plan.overlaps == ()
+        assert plan.window_sharing("main") == {
+            "read_once": [{"event": 31, "read_by": 30}],
+            "partial_overlaps": [],
+        }
+
+    def test_every_later_copy_is_read_through_the_first(self) -> None:
+        start, end = _at(2004, 3, 1, 9), _at(2004, 3, 1, 14, 59, 59)
+        plan = plan_event_windows(
+            EventRegistry(events=tuple(_event(i, start, end) for i in (52, 50, 51)))
+        )
+        assert [w.event_id for w in plan.of("main", 900)] == [50]
+        assert [(r.event_id, r.read_by) for r in plan.read_once] == [(51, 50), (52, 50)]
+
+    def test_registrations_are_compared_as_sets_of_windows(self) -> None:
+        """Two windows listed in either order are one registration (§5.3 reads them sorted)."""
+        one = (_at(2004, 3, 1, 9), _at(2004, 3, 1, 10, 59, 59))
+        two = (_at(2004, 3, 2, 9), _at(2004, 3, 2, 10, 59, 59))
+        a = _event(60, one[0], one[1], windows=(one, two))
+        b = _event(61, one[0], one[1], windows=(two, one))
+        plan = plan_event_windows(EventRegistry(events=(a, b)))
+        assert [(r.event_id, r.read_by) for r in plan.read_once] == [(61, 60)]
+
+    def test_an_earlier_event_excluded_for_its_recipe_reads_no_window(self) -> None:
+        """The window is read once, not never: an earlier event §4.2 excludes keeps nothing."""
+        start, end = _at(2004, 3, 1, 9), _at(2004, 3, 1, 14, 59, 59)
+        plan = plan_event_windows(
+            EventRegistry(events=(_event(70, start, end, recipe="?"), _event(71, start, end)))
+        )
+        assert [w.event_id for w in plan.of("main", 900)] == [71]
+        assert plan.read_once == ()
+        assert [x.rule for x in plan.excluded] == ["unspecified_recipe"]
+
+    def test_windows_that_partly_overlap_are_each_kept_and_disclosed(self) -> None:
+        """A at 09:00-10:59:59 and B at 09:30-11:29:59: two hours each, centred at 10:00:00 and
+        10:30:00. At T = 3600 s A's window is 09:30-10:29:59 and B's 10:00-10:59:59, sharing
+        1,800 s; at T = 900 s they are 09:52:30 and 10:22:30, sharing none."""
+        a = _event(80, _at(2004, 3, 1, 9), _at(2004, 3, 1, 10, 59, 59))
+        b = _event(81, _at(2004, 3, 1, 9, 30), _at(2004, 3, 1, 11, 29, 59))
+        plan = plan_event_windows(EventRegistry(events=(a, b)))
+        assert all(len(plan.of("main", t)) == 2 for t in TS)
+        assert [(o.duration_seconds, o.events, o.shared_seconds) for o in plan.overlaps] == [
+            (3600, (80, 81), 1800)
+        ]
+        assert plan.read_once == ()
+        assert plan.window_sharing("main", (900,))["partial_overlaps"] == []
+        assert plan.window_sharing("main", (3600,))["partial_overlaps"] == [
+            {"T_seconds": 3600, "events": [80, 81], "shared_seconds": 1800}
+        ]
+        assert plan.window_sharing("tuning") == {"read_once": [], "partial_overlaps": []}
+
+    def test_windows_that_only_touch_share_no_second(self) -> None:
+        """Half-open T-windows: one ending where the next starts shares nothing."""
+        a = _event(90, _at(2004, 3, 1, 9), _at(2004, 3, 1, 9, 59, 59))
+        b = _event(91, _at(2004, 3, 1, 10), _at(2004, 3, 1, 10, 59, 59))
+        plan = plan_event_windows(EventRegistry(events=(a, b)), durations=(3600,))
+        assert plan.overlaps == ()
+
+    def test_registrations_that_differ_but_centre_alike_are_kept_and_disclosed(self) -> None:
+        """Rule 4 reads registrations, so two that differ are kept even where their T-windows
+        coincide; the pair is disclosed as sharing every second at that T."""
+        a = _event(95, _at(2004, 3, 1, 9), _at(2004, 3, 1, 10, 59, 59))
+        b = _event(96, _at(2004, 3, 1, 8), _at(2004, 3, 1, 11, 59, 59))
+        plan = plan_event_windows(EventRegistry(events=(a, b)), durations=(900,))
+        assert [w.event_id for w in plan.of("main", 900)] == [95, 96]
+        assert [(o.events, o.shared_seconds) for o in plan.overlaps] == [((95, 96), 900)]
+
+
 _SETS: tuple[SampleSet, ...] = ("tuning", "main")
 _SNAPSHOT = (
     Path(__file__).resolve().parents[2] / "data" / "registry" / "pred_formal_2026-09-26.html"
@@ -223,16 +309,43 @@ _SNAPSHOT = (
 def test_the_pinned_registry_gives_the_amendments_counts() -> None:
     """Amendments 2026-11-14 and 2026-11-15: at every T, 42 tuning and 468 main of the 510 parsed
     events (451 and 17 when 2015 was the replication set); #42/#43 tuning and #494/#495 main; #19
-    and #20 fail to parse. Of the 468, the Include column rejects three."""
+    and #20 fail to parse. Of the 468, the Include column rejects three. The owner's decision of
+    2026-12-08 (item 25 (a)): #43/#44 and #115/#116 register identical windows, so the windows read
+    are 41 and 467, #44 and #116 read through #43 and #115; the events placed stay 42 and 468.
+    These counts were found by round 5's lens and re-counted by its adjudicator (item 25)."""
     plan = plan_event_windows(load_event_registry(_SNAPSHOT))
     for t in TS:
-        assert [len(plan.of(s, t)) for s in _SETS] == [42, 468]
+        assert [len(plan.of(s, t)) for s in _SETS] == [41, 467]
+        assert [len(plan.event_ids(s, t)) for s in _SETS] == [42, 468]
         assert sum(not w.include_rejected for w in plan.of("main", t)) == 465
         in_2015 = [w for w in plan.of("main", t) if w.t_start.year == 2015]
         assert len(in_2015) == 17
     sets = {(w.event_id, w.sample_set) for w in plan.windows if w.event_id in (42, 43, 494, 495)}
     assert sets == {(42, "tuning"), (43, "tuning"), (494, "main"), (495, "main")}
-    assert sorted((x.event, x.rule) for x in plan.excluded) == [
+    assert sorted((str(x.event), x.rule) for x in plan.excluded) == [
+        ("116", "identical_window"),
         ("19", "parse_failure"),
         ("20", "parse_failure"),
+        ("44", "identical_window"),
     ]
+    assert [(r.event_id, r.read_by) for r in plan.read_once] == [(44, 43), (116, 115)]
+
+
+@pytest.mark.skipif(not _SNAPSHOT.exists(), reason="GCP's registry page is not in the repository")
+def test_the_pinned_registry_discloses_its_partial_overlaps() -> None:
+    """Round 5's count (item 25): #210/#211 share 120 s at T = 300 s and 720 s at T = 900 s; at
+    T = 3600 s eighteen main-set pairs overlap besides #115/#116 (nineteen counted with them), and
+    #42 shares 1,800 s with #43, whose window #44 no longer reads beside it."""
+    plan = plan_event_windows(load_event_registry(_SNAPSHOT))
+    main = plan.window_sharing("main")
+    by_t = {t: [o for o in main["partial_overlaps"] if o["T_seconds"] == t] for t in TS}
+    assert {t: len(v) for t, v in by_t.items()} == {60: 0, 300: 1, 900: 1, 3600: 18}
+    assert [(o["events"], o["shared_seconds"]) for o in by_t[300] + by_t[900]] == [
+        ([210, 211], 120),
+        ([210, 211], 720),
+    ]
+    assert main["read_once"] == [{"event": 116, "read_by": 115}]
+    assert plan.window_sharing("tuning") == {
+        "read_once": [{"event": 44, "read_by": 43}],
+        "partial_overlaps": [{"T_seconds": 3600, "events": [42, 43], "shared_seconds": 1800}],
+    }

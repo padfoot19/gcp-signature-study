@@ -638,6 +638,14 @@ def test_the_record_carries_the_gates_per_axis_report(ran: dict[str, Any]) -> No
     assert axes["temporal"]["status"] == "non_triggering_by_construction"
 
 
+def test_the_record_discloses_the_windows_its_events_share(ran: dict[str, Any]) -> None:
+    """§4.2 (the owner's decision of 2026-12-08, item 25 (a)): the record carries the prepared
+    run's read-once events and partial overlaps. Oracle: this registry's events, each on its own
+    day or hours apart, so none registers another's window and none overlaps another."""
+    assert ran["body"]["window_sharing"] == ran["prepared"].window_sharing
+    assert ran["body"]["window_sharing"] == {"read_once": [], "partial_overlaps": []}
+
+
 def test_the_record_names_its_span_and_the_period_rules_events(ran: dict[str, Any]) -> None:
     body = ran["body"]
     assert body["span"] == {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()}

@@ -14,6 +14,22 @@ steps 1 and 2). It reads the registry alone, no archive, and plans every event's
    sub-duration when T exceeds that registered window's length.
 3. **Its set** (§4.3, amendment 2026-11-14). The set its centred T-window reads. A window
    reading two sets, or a day in none, is excluded at that T and reported.
+4. **A window two events register identically is read once** (§4.2; the owner's decision of
+   2026-12-08 on round 5's finding I1, item 25 (a), drafted as amendment [A-9]). Of two events
+   whose registered windows are the same, the first in registry order keeps the window and the
+   other is reported (:attr:`EventWindowPlan.read_once`, and an exclusion of rule
+   ``identical_window``) and read nowhere: a duplicated row biases the unbiased MMD² upward under
+   the null. Windows that only partly overlap are each kept, and every pair of a set's T-windows
+   sharing seconds at a T is disclosed (:attr:`EventWindowPlan.overlaps`). On the pinned registry
+   #44 is read through #43 (tuning) and #116 through #115 (main), at every T.
+
+   It is done here, once, so no analysis reading the plan's windows can read the duplicate: Phase
+   3, Phase 5, the null controls, the battery, and the calibrations sized at their sets. Each
+   record states what was read once and what overlaps (:meth:`EventWindowPlan.window_sharing`).
+   What codes *events* rather than reading windows, §9.4's κ over the tuning events and §6.9.3's
+   coding sheets, reads every parsed event's id (:meth:`EventWindowPlan.event_ids`), and Phase 4
+   reads the calendar, not this plan: neither is moved by the rule, which the decision does not
+   reach.
 
 What the archive decides comes after this, in later pieces: §4.2's 30% bar, which is read on each
 window's own cells; §5.1's complete sub-path at each τ_s; and §4.5's matching.
@@ -23,14 +39,16 @@ References
 - ``docs/pre_registration.md`` §4.2, §4.3, §5.2, §5.3.
 - ``docs/amendments.md`` 2026-11-14; registry entries ``s1-event-set-membership``,
   ``s1-unspecified-event-exclusion``, ``s1-t-window-midpoint-placement``.
+- The owner's decision of 2026-12-08 on item 25 (a) (``.review-wip/owner_batch_R1_R8.md``; review
+  round 5, behaviour lens, finding I1), drafted as amendment [A-9]: the read-once rule (4).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Final, Literal, cast
+from typing import Any, Final, Literal, cast
 
 from gcpsig.acquisition.registry import EventRecord, EventRegistry
 from gcpsig.eventset.sets import OUTSIDE, sets_read
@@ -53,6 +71,7 @@ ExclusionRule = Literal[
     "unspecified_recipe",  # the Recipe cell is blank or a non-answer
     "reads_two_sets",  # the centred T-window reads days of two §4.3 sets
     "outside_every_set",  # the centred T-window reads a day of no §4.3 set
+    "identical_window",  # an earlier event registers the same windows, so it reads them, once
 ]
 
 
@@ -85,19 +104,94 @@ class PlanExclusion:
 
 
 @dataclass(frozen=True)
-class EventWindowPlan:
-    """Every event's planned T-windows, and every exclusion with its rule."""
+class ReadOnce:
+    """An event an earlier event registers identically: its window is read once, by the earlier.
 
+    The first event in registry order keeps the window; this one is reported and read nowhere
+    (§4.2, the owner's decision of 2026-12-08, item 25 (a)).
+    """
+
+    event_id: int
+    #: The first event in registry order whose registered windows are this event's.
+    read_by: int
+
+
+@dataclass(frozen=True)
+class PartialOverlap:
+    """Two planned T-windows of one set at one T that share seconds: each kept, and disclosed."""
+
+    sample_set: SampleSet
+    duration_seconds: int
+    #: The two events, in registry order.
+    events: tuple[int, int]
+    #: The seconds the two T-windows share, in ``(0, duration_seconds]``. A pair whose registered
+    #: windows differ but whose T-windows coincide at a T shares all of them; none does on the
+    #: pinned registry.
+    shared_seconds: int
+
+
+@dataclass(frozen=True)
+class EventWindowPlan:
+    """Every event's planned T-windows, every exclusion with its rule, and what shares a window."""
+
+    #: The windows the analyses read: a window two events register identically appears once.
     windows: tuple[PlannedWindow, ...]
     excluded: tuple[PlanExclusion, ...]
+    #: Each event read once through an earlier one, in registry order (rule 4).
+    read_once: tuple[ReadOnce, ...]
+    #: Each pair of :attr:`windows` of one set at one T that shares seconds, by T, then registry
+    #: order (rule 4: kept, and disclosed).
+    overlaps: tuple[PartialOverlap, ...]
 
     def of(self, sample_set: SampleSet, duration_seconds: int) -> tuple[PlannedWindow, ...]:
-        """Return the planned windows of one set at one T, in registry order."""
+        """Return the planned windows of one set at one T, in registry order, each read once."""
         return tuple(
             w
             for w in self.windows
             if w.sample_set == sample_set and w.duration_seconds == duration_seconds
         )
+
+    def event_ids(self, sample_set: SampleSet, duration_seconds: int) -> tuple[int, ...]:
+        """Return the id of every event §4.3 places in one set at one T, those read once included.
+
+        For what codes events rather than reading their windows: §9.4's κ is "computed on the
+        tuning-set events", every one a rater coded, and §6.9.3's coding sheets list every parsed
+        event. The read-once rule does not reach them (the owner's decision of 2026-12-08 leaves
+        §9.4's κ as it was). These are ids, not windows, so no analysis can read a window twice
+        through them. Registry order.
+        """
+        read = {w.event_id for w in self.of(sample_set, duration_seconds)}
+        through = {r.event_id for r in self.read_once if r.read_by in read}
+        return tuple(sorted(read | through))
+
+    def window_sharing(
+        self, sample_set: SampleSet, durations: Iterable[int] = LOCKED_DURATIONS
+    ) -> dict[str, Any]:
+        """Return what a record of one set's analysis states of shared windows, at ``durations``.
+
+        ``read_once``: each event of the set read once through an earlier one, with the event that
+        reads the window. ``partial_overlaps``: each pair of the set's T-windows sharing seconds at
+        a T, with the seconds they share (§4.2, the owner's decision of 2026-12-08: "Partly
+        overlapping windows are kept and disclosed").
+        """
+        ts = tuple(durations)
+        read = {w.event_id for t in ts for w in self.of(sample_set, t)}
+        return {
+            "read_once": [
+                {"event": r.event_id, "read_by": r.read_by}
+                for r in self.read_once
+                if r.read_by in read
+            ],
+            "partial_overlaps": [
+                {
+                    "T_seconds": o.duration_seconds,
+                    "events": list(o.events),
+                    "shared_seconds": o.shared_seconds,
+                }
+                for o in self.overlaps
+                if o.sample_set == sample_set and o.duration_seconds in ts
+            ],
+        }
 
 
 def _unspecified(event: EventRecord) -> PlanExclusion | None:
@@ -135,7 +229,8 @@ def plan_event_windows(
     Returns
     -------
     EventWindowPlan
-        Windows and exclusions in registry order, then T ascending.
+        Windows and exclusions in registry order, then T ascending; a window two events register
+        identically once, by the first in registry order (rule 4), and every partial overlap.
 
     Raises
     ------
@@ -155,10 +250,25 @@ def plan_event_windows(
         PlanExclusion(err.raw_num, None, "parse_failure", err.message)
         for err in registry.parse_errors
     ]
+    read_once: list[ReadOnce] = []
+    #: Each registration planned so far, to the first event in registry order that registers it.
+    first_with: dict[tuple[tuple[datetime, datetime], ...], int] = {}
     for event in sorted(registry.events, key=lambda e: e.id):
         reason = _unspecified(event)
         if reason is not None:
             excluded.append(reason)
+            continue
+        kept = first_with.setdefault(tuple(sorted(event.windows)), event.id)
+        if kept != event.id:
+            read_once.append(ReadOnce(event_id=event.id, read_by=kept))
+            excluded.append(
+                PlanExclusion(
+                    event.id,
+                    None,
+                    "identical_window",
+                    f"registers the windows #{kept} registers; the window is read once, by #{kept}",
+                )
+            )
             continue
         _, centred_length = centred_registered_window(event.windows)
         for t in ts:
@@ -187,4 +297,27 @@ def plan_event_windows(
                     include_rejected=event.include_status == "rejected",
                 )
             )
-    return EventWindowPlan(windows=tuple(windows), excluded=tuple(excluded))
+    return EventWindowPlan(
+        windows=tuple(windows),
+        excluded=tuple(excluded),
+        read_once=tuple(read_once),
+        overlaps=_overlaps(windows),
+    )
+
+
+def _overlaps(windows: Sequence[PlannedWindow]) -> tuple[PartialOverlap, ...]:
+    """Return each pair of one set's T-windows at one T that shares seconds (rule 4)."""
+    groups: dict[tuple[SampleSet, int], list[PlannedWindow]] = {}
+    for w in windows:
+        groups.setdefault((w.sample_set, w.duration_seconds), []).append(w)
+    found: list[PartialOverlap] = []
+    for (sample_set, t), group in groups.items():
+        by_start = sorted(group, key=lambda w: (w.t_start, w.event_id))
+        for i, first in enumerate(by_start):
+            for second in by_start[i + 1 :]:
+                shared = t - int((second.t_start - first.t_start).total_seconds())
+                if shared <= 0:
+                    break
+                a, b = sorted((first.event_id, second.event_id))
+                found.append(PartialOverlap(sample_set, t, (a, b), shared))
+    return tuple(sorted(found, key=lambda o: (o.duration_seconds, o.events)))

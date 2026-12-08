@@ -913,6 +913,9 @@ class TestTheRecord:
             }
             assert inputs["auxiliary_failures"] == {} and inputs["coding_note"] is None
             assert doc["registry"]["sha256"] == sha(world["registry_file"])
+            # §4.2 (the owner's decision of 2026-12-08, item 25 (a)): the world's 900 s events, an
+            # hour or a day apart, register no window twice and overlap none.
+            assert doc["window_sharing"] == {"read_once": [], "partial_overlaps": []}
 
     def test_kappa_is_reported_from_the_two_raters_sheets(
         self, e2e: dict[str, Any], world: dict[str, Any]

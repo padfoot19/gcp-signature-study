@@ -579,6 +579,7 @@ def phase3_body(
         "echo": {},
         "null_stratum": None,
         "exclusions": {},
+        "window_sharing": {"read_once": [], "partial_overlaps": []},
         "arms": {
             "count": len(rows),
             "rows": rows,

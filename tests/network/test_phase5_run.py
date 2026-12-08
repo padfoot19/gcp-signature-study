@@ -244,7 +244,10 @@ class TestRun:
         path = tmp_path / "phase5_record.json"
         run.write_phase5_record(run.phase5_record(result, prepared), path, config=config)
         doc = json.loads(path.read_text(encoding="utf-8"))
-        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 3
+        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 4
+        # §4.2 (the owner's decision of 2026-12-08, item 25 (a)): its 900 s events, an hour or a
+        # day apart, register no window twice and overlap none.
+        assert doc["window_sharing"] == {"read_once": [], "partial_overlaps": []}
         blocks = {"primary": doc["primary"], **doc["arms"]}
         assert set(blocks) == {"primary", "out_of_bound_excluded", "error_list"}
         for arm, block in blocks.items():

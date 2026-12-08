@@ -123,6 +123,11 @@ class PreparedPhase3:
     not_run_arms: dict[str, str]
     null_stratum: ContrastFeatures | None
     exclusions: dict[int, dict[str, object]]
+    #: The set's windows two events register identically, each read once, and its partial overlaps,
+    #: at every T (:meth:`gcpsig.eventset.plan.EventWindowPlan.window_sharing`; §4.2, the owner's
+    #: decision of 2026-12-08, item 25 (a)). Each read-once event is in :attr:`exclusions` too,
+    #: under rule ``identical_window``.
+    window_sharing: dict[str, Any]
     #: Each headline window's active-egg count: §4.5 criterion 3's, the eggs with a valid trial
     #: in the window (``Window.egg_ids``), which §8's strata and §6.8.6's count tertiles read.
     active_eggs: dict[int, int]
@@ -334,6 +339,7 @@ def prepare_phase3(
         not_run_arms=not_run,
         null_stratum=null_stratum,
         exclusions=exclusions,
+        window_sharing=plan.window_sharing(sample_set, LOCKED_DURATIONS),  # type: ignore[arg-type]
         active_eggs=active,
         period=period,
         period_test_c=period_test_c_contrast(period),
@@ -735,6 +741,9 @@ def run_phase3(
         if prepared.null_stratum
         else None,
         "exclusions": {str(t): report for t, report in prepared.exclusions.items()},
+        # §4.2 (the owner's decision of 2026-12-08, item 25 (a)): each event read once through an
+        # earlier one that registers the same windows, and each pair of windows partly overlapping.
+        "window_sharing": prepared.window_sharing,
         "arms": {
             "count": table.count,
             "rows": [asdict(r) for r in table.rows],

@@ -101,6 +101,22 @@ class TestAReplicate:
         assert r.n_events == 3 and r.n_baselines > 0 and r.n_blocks == 3
         assert r.clone["files"] == len(list(raw["dir"].iterdir()))
 
+    def test_a_window_two_events_register_is_read_once(
+        self, raw: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """§4.2 as the owner decided on 2026-12-08 (item 25 (a), drafted as [A-9]): "A window two
+        events register identically is read once ... in the null controls of §6.8.1 and §6.8.2".
+        Event 4 registers event 1's window, so each of the replicate's readings, Test A's central
+        contrast, its period rule's blocks and Phase 5's contrast, reads three events, as on the
+        fixture's own three (the mirror, :meth:`test_its_combinations_are_the_period_rules`). Until
+        then each read four, one window twice."""
+        from dataclasses import replace
+
+        events = raw["registry"].events
+        copy = EventRegistry(events=(*events, replace(events[0], id=4, description="e4")))
+        r = _replicate({**raw, "registry": copy}, tmp_path, 0)
+        assert (r.n_events, r.n_blocks, r.p5_n_events) == (3, 3, 3)
+
     def test_phase_5s_decision_p_is_the_period_rules_combination(
         self, raw: dict[str, Any], tmp_path: Path
     ) -> None:

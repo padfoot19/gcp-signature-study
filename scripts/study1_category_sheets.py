@@ -31,17 +31,23 @@ from pathlib import Path
 
 from gcpsig.acquisition.registry import load_event_registry
 from gcpsig.alternatives.event_category import coding_sheet_rows, write_coding_sheet
-from gcpsig.eventset.plan import plan_event_windows
+from gcpsig.eventset.plan import SampleSet, plan_event_windows
 
 #: The T at which an event's set is read; every T gives the same sets (§4.3, amendment 2026-11-14).
 SET_T = 900
 
 
 def sheets(registry_path: Path) -> tuple[list[dict[str, str]], dict[int, str]]:
-    """Return the sheet's rows and the key: each planned event to its set."""
+    """Return the sheet's rows and the key: each planned event to its set.
+
+    Every event the plan places, an event whose window an earlier one reads included
+    (:meth:`gcpsig.eventset.plan.EventWindowPlan.event_ids`): the sheets code events, not
+    windows, and the owner's decision of 2026-12-08 on item 25 (a) leaves §9.4's κ as it was.
+    """
     registry = load_event_registry(registry_path)
     plan = plan_event_windows(registry)
-    key = {w.event_id: w.sample_set for w in plan.windows if w.duration_seconds == SET_T}
+    sets: tuple[SampleSet, ...] = ("tuning", "main")
+    key = {e: s for s in sets for e in plan.event_ids(s, SET_T)}
     rows = coding_sheet_rows(e for e in registry.events if e.id in key)
     return rows, dict(sorted(key.items()))
 

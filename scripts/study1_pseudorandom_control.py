@@ -154,8 +154,23 @@ def _sha256(path: Path) -> str:
 
 
 def n_tuning_events(registry: EventRegistry) -> int:
-    """Return the tuning set's planned events at the headline T (§4.3, §5.1), the replicate's."""
+    """Return the tuning set's planned events at the headline T (§4.3, §5.1), the replicate's.
+
+    A window two events register identically is one of them, read once (§4.2; the owner's
+    decision of 2026-12-08, item 25 (a)): 41 on the pinned registry, #44 read through #43.
+    """
     return len(plan_event_windows(registry, durations=LOCKED_DURATIONS).of("tuning", HEADLINE_T))
+
+
+def tuning_window_sharing(registry: EventRegistry) -> dict[str, Any]:
+    """Return what the run states of the tuning set's shared windows at the headline T.
+
+    Each event read once through an earlier one registering the same windows, and each pair of
+    windows partly overlapping (:meth:`gcpsig.eventset.plan.EventWindowPlan.window_sharing`; §4.2,
+    the owner's decision of 2026-12-08, item 25 (a)). The plan and the verdict's echo carry it.
+    """
+    plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
+    return plan.window_sharing("tuning", (HEADLINE_T,))
 
 
 def _plan(out: Path) -> dict[str, Any]:
@@ -217,7 +232,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
             "a real run's raw files are Phase 1's fetch of the tuning set, read through Phase 1's "
             "cleaning of it; name that cleaning (--tuning-archive)"
         )
-    n_events = n_tuning_events(load_event_registry(registry_path))
+    registry = load_event_registry(registry_path)
+    n_events = n_tuning_events(registry)
     plan = {
         "control_id": PSEUDORANDOM_CONTROL_ID,
         "kind": kind,
@@ -233,6 +249,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "last": last.isoformat(),
         "replicates": REPLICATES,
         "n_events": n_events,
+        "window_sharing": tuning_window_sharing(registry),
         "n_permutations": n_permutations,
         "phase5_null_draws": null_draws,
         "exploratory_reason": reason,
@@ -398,6 +415,7 @@ def lock_in_echo(plan: dict[str, Any]) -> dict[str, Any]:
         B=int(plan["n_permutations"]),
         phase5_null_draws=int(plan["phase5_null_draws"]),
         n_events=int(plan["n_events"]),
+        window_sharing=plan["window_sharing"],
         registry_sha256=plan["registry_sha256"],
         span={"start": first.isoformat(), "end": last.isoformat()},
     )

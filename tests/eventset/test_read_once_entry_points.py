@@ -1,0 +1,241 @@
+"""A window two events register identically is read once: through each analysis's own entry point.
+
+§4.2 as the owner decided on 2026-12-08 (item 25 (a), drafted as amendment [A-9]): "A window two
+events register identically is read once, in Phase 3 (Test A, and Tests B to D, which read its
+event set), in the null controls of §6.8.1 and §6.8.2, in Phase 5 and in the §6.9 battery. The first
+event in registry order keeps the window, and the other is reported by id and read nowhere. Windows
+that only partly overlap are each kept, and the overlaps are disclosed." The planner
+(:func:`gcpsig.eventset.plan.plan_event_windows`) is the one place it is done; its own tests are
+``test_plan.py``'s. Here each analysis that reads the main set is driven through its own entry
+point on a registry where event 3 registers event 1's window and event 4 overlaps event 2 by half
+an hour, and what each reads and records is checked. The null controls' drivers and the replicate
+are driven in their own test files (``tests/controls/runners/test_pseudorandom_control_driver.py``,
+``test_shuffled_event_control_driver.py``, ``test_pseudorandom_substrate.py``), the era check's in
+``test_era_check_driver.py``, and the battery's record in ``tests/alternatives/
+test_battery_run_driver.py``.
+
+Oracles: the decision's text (event 3 read nowhere, reported as read by event 1; event 4 kept), and
+each window's seconds counted by hand from §5.3's placement: events 2 and 4 are an hour each,
+starting 03:00:00 and 03:30:00, so their T = 3600 s windows share 1,800 s and their T = 900 s
+windows (03:22:30 and 03:52:30) none. The positive control in every case is event 2, registered
+apart, which is read. Phase 3 and Phase 5 run their real admission and §4.5 match on an index built
+here; only the reads of trial values, which the decision does not reach, are stood in.
+
+§9.4's κ and the coding sheets code events, not windows, and the decision leaves them as they were
+(the brief's "NOT decided"): :class:`TestWhatCodesEventsReadsThemAll` holds them to every event the
+plan places. Phase 4's event set does not read the planner at all
+(``tests/controls/test_phase4_calendar_registration.py`` pins its calendar, #116 among the
+Include-ignoring arm's events).
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pytest
+
+from gcpsig.acquisition.registry import EventRecord, EventRegistry, load_event_registry
+from gcpsig.alternatives import battery_run as br
+from gcpsig.controls import era_freeze as ef
+from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells
+from gcpsig.eventset.plan import LOCKED_DURATIONS
+from gcpsig.network import phase5_run as p5
+from gcpsig.supervised.phase3 import driver as p3
+from gcpsig.supervised.phase3 import period as p3_period
+from gcpsig.supervised.phase3.run import Phase3Config
+
+SNAPSHOT = Path(__file__).resolve().parents[2] / "data" / "registry" / "pred_formal_2026-09-26.html"
+FIRST, LAST = date(2010, 1, 4), date(2010, 2, 14)
+EGGS = (1, 2, 3, 4)
+TUESDAY = datetime(2010, 1, 12, 3, tzinfo=UTC)
+THURSDAY = datetime(2010, 1, 28, 3, tzinfo=UTC)
+REASON = "unit test of §4.2's read-once rule at each analysis's entry point"
+#: What every record states of this registry at the headline T, and at T = 3600 s.
+AT_900 = {"read_once": [{"event": 3, "read_by": 1}], "partial_overlaps": []}
+AT_3600 = [{"T_seconds": 3600, "events": [2, 4], "shared_seconds": 1800}]
+
+
+def _event(i: int, start: datetime, hours: int = 1) -> EventRecord:
+    return EventRecord(
+        id=i,
+        asterisk=False,
+        description=f"e{i}",
+        windows=((start, start + timedelta(hours=hours) - timedelta(seconds=1)),),
+        resolution="1-sec",
+        recipe="Stouffer Z Meanshift",
+        statistic="Chisquare 600 df weight",
+        include_status="accepted",
+        include_note=None,
+        include_hedged=False,
+        is_excluded=False,
+    )
+
+
+REGISTRY = EventRegistry(
+    events=(
+        _event(1, TUESDAY),
+        _event(2, THURSDAY),
+        _event(3, TUESDAY),
+        _event(4, THURSDAY + timedelta(minutes=30)),
+    )
+)
+
+
+def _index() -> ArchiveIndex:
+    """Four eggs, every second of every day valid."""
+    packed = np.packbits(np.ones((len(EGGS), DAY_SECONDS), dtype=bool), axis=1)
+    days = {
+        FIRST + timedelta(days=k): DayCells(
+            day=FIRST + timedelta(days=k), egg_ids=EGGS, packed=packed
+        )
+        for k in range((LAST - FIRST).days + 1)
+    }
+    return ArchiveIndex(first_day=FIRST, last_day=LAST, days=days)
+
+
+INDEX = _index()
+
+
+class TestPhase3:
+    """``prepare_phase3``: every contrast's admission and §4.5 match run on :data:`INDEX`; the
+    features each matched contrast would read are stood in by the event ids they would read."""
+
+    @pytest.fixture(scope="class")
+    def prepared(self) -> p3.PreparedPhase3:
+        config = Phase3Config(
+            c_phi=0.5,
+            effect_threshold=1e-3,
+            auc_floor=0.54,
+            period_floor_keep=4.528e-6,
+            period_floor_flip=7.403e-6,
+            period_auc_floor=0.5241,
+            B=20,
+            exploratory_reason=REASON,
+        )
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(
+                p3, "contrast_features", lambda _d, matched, **_k: [w.event_id for w, _ in matched]
+            )
+            mp.setattr(p3, "headline_period_blocks", lambda *_a, **_k: "blocks")
+            mp.setattr(p3, "period_test_c_contrast", lambda *_a, **_k: None)
+            mp.setattr(p3, "period_arm_blocks", lambda *_a, **_k: "arm blocks")
+            return p3.prepare_phase3(
+                "/no/archive", REGISTRY, index=INDEX, first_day=FIRST, last_day=LAST, config=config
+            )
+
+    def test_each_contrast_reads_the_window_once(self, prepared: p3.PreparedPhase3) -> None:
+        # Each contrast is the stand-in's: the event ids its features would be read for.
+        read: Any = prepared
+        assert {t: read.contrasts[t] for t in LOCKED_DURATIONS} == {
+            t: [1, 2, 4] for t in LOCKED_DURATIONS
+        }
+        assert [w.event_id for w, _ in prepared.headline_matched] == [1, 2, 4]
+        assert read.tau_rung == [1, 2, 4]
+        assert read.arms["out_of_bound_excluded"] == [1, 2, 4]
+
+    def test_each_t_s_exclusions_report_the_event_read_through_another(
+        self, prepared: p3.PreparedPhase3
+    ) -> None:
+        for t in LOCKED_DURATIONS:
+            excluded = prepared.exclusions[t]["excluded"]
+            assert isinstance(excluded, list)
+            assert [(e["event"], e["rule"]) for e in excluded] == [(3, "identical_window")]
+
+    def test_the_run_states_the_windows_its_events_share(self, prepared: p3.PreparedPhase3) -> None:
+        assert prepared.window_sharing == {
+            "read_once": [{"event": 3, "read_by": 1}],
+            "partial_overlaps": AT_3600,
+        }
+
+
+def test_phase_3_s_period_rule_reads_each_window_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``headline_period_blocks``, Phase 3's and Phase 5's one definition of the period rule's
+    events: what it hands the blocks' builder."""
+    handed: list[list[int]] = []
+    monkeypatch.setattr(
+        p3_period, "prepare_period_blocks", lambda _d, _r, ids, **_k: handed.append(list(ids))
+    )
+    p3_period.headline_period_blocks(
+        "/no/archive", REGISTRY, index=INDEX, first_day=FIRST, last_day=LAST
+    )
+    assert handed == [[1, 2, 4]]
+
+
+class TestPhase5:
+    @pytest.fixture(scope="class")
+    def prepared(self) -> p5.PreparedPhase5:
+        config = p5.Phase5Config(
+            effect_floor=1e-3,
+            period_floor=1.437e-3,
+            B=99,
+            bootstrap_resamples=99,
+            null_draws=30,
+            exploratory_reason=REASON,
+        )
+        blocks: Any = SimpleNamespace(event_ids=(1, 2, 4))
+        return p5.prepare_phase5(
+            REGISTRY, blocks, index=INDEX, first_day=FIRST, last_day=LAST, config=config
+        )
+
+    def test_its_contrast_reads_the_window_once(self, prepared: p5.PreparedPhase5) -> None:
+        assert [w.event_id for w, _ in prepared.matched] == [1, 2, 4]
+        assert prepared.unmatched == ()
+
+    def test_its_record_states_the_windows_its_events_share(
+        self, prepared: p5.PreparedPhase5, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Through ``phase5_record``, the arms' formatting stood in: the run's readings are not
+        what this checks."""
+        monkeypatch.setattr(p5, "_arm_record", lambda _arm: {})
+        ran: Any = SimpleNamespace(primary=None, arms={}, refused_arms={}, refusals={})
+        record = p5.phase5_record(ran, prepared)
+        assert record["window_sharing"] == AT_900
+        assert record["events"] == [1, 2, 4]
+
+
+class TestTheBattery:
+    def test_its_record_states_the_main_set_s_shared_headline_windows(self) -> None:
+        """``main_window_sharing``, the battery driver's record field (the driver's own test holds
+        the field to the record)."""
+        assert br.main_window_sharing(REGISTRY) == AT_900
+
+
+class TestTheEraCheck:
+    def test_its_plan_reads_the_main_set_s_windows_once(self) -> None:
+        assert [w.event_id for w in ef.main_set_plan(REGISTRY)] == [1, 2, 4]
+        assert ef.main_set_window_sharing(REGISTRY) == AT_900
+
+
+#: A tuning-set registry with the same shape: event 3 registers event 1's window.
+TUNING = EventRegistry(
+    events=(
+        _event(1, datetime(1999, 2, 10, 9, tzinfo=UTC)),
+        _event(2, datetime(1999, 3, 17, 20, tzinfo=UTC)),
+        _event(3, datetime(1999, 2, 10, 9, tzinfo=UTC)),
+    )
+)
+
+
+class TestWhatCodesEventsReadsThemAll:
+    """§9.4's κ (``tuning_event_ids``) codes events, and the owner's decision leaves it as it was:
+    every event the plan places in the tuning set, the one whose window another reads among them.
+    The coding sheets' 510 on the pinned registry are ``tests/alternatives/test_event_category.py``'s.
+    """
+
+    def test_section_9_4_s_kappa_reads_every_tuning_event(self) -> None:
+        assert br.tuning_event_ids(TUNING) == [1, 2, 3]
+
+    def test_the_main_set_s_events_are_not_in_it(self) -> None:
+        assert br.tuning_event_ids(REGISTRY) == []
+
+    @pytest.mark.skipif(
+        not SNAPSHOT.exists(), reason="GCP's registry page is not in the repository"
+    )
+    def test_on_the_pinned_registry_kappa_reads_its_42_tuning_events(self) -> None:
+        """Amendment 2026-11-14's 42 tuning events, #44 among them though #43 reads its window."""
+        ids = br.tuning_event_ids(load_event_registry(SNAPSHOT))
+        assert len(ids) == 42 and {43, 44} <= set(ids)

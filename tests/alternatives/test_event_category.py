@@ -211,8 +211,11 @@ def test_the_pinned_registry_gives_a_sheet_of_its_510_planned_events() -> None:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     rows, key = module.sheets(_SNAPSHOT)
-    # Amendment 2026-11-14: 42 tuning and 468 main events; 15 have more than one window.
+    # Amendment 2026-11-14: 42 tuning and 468 main events; 15 have more than one window. The
+    # sheets code events, not windows: #44 and #116, whose windows #43 and #115 read since the
+    # owner's decision of 2026-12-08 (item 25 (a)), are coded, and §9.4's κ reads them as before.
     assert len(rows) == len(key) == 510
+    assert {44, 116} <= set(key)
     assert sorted(set(key.values())) == ["main", "tuning"]
     assert sum(v == "tuning" for v in key.values()) == 42
     assert sum(";" in r["windows_utc"] for r in rows) == 15
