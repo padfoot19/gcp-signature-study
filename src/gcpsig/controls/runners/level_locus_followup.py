@@ -73,6 +73,9 @@ References
 - ``docs/amendments.md`` 2026-09-19 (second entry), 2026-10-01 (second and third entries),
   2026-11-25, 2026-11-30 (third entry).
 - ``docs/phase6_diagnostics.md`` 2026-09-18 (both entries) and 2026-09-19: the recorded runs.
+- ``docs/phase6_diagnostics.md`` 2026-12-08: this measurement's run and its reading (seed
+  2026120501, commit ``0e29b54``, Atlas ``1053927[]`` and ``1053928[]``, six tasks re-run as
+  ``1054540``, summary ``1055547``), read against the design note; it moves nothing.
 - Clopper, C. J. and Pearson, E. S. (1934). The use of confidence or fiducial limits illustrated
   in the case of the binomial. *Biometrika* 26(4), 404–413.
 """
