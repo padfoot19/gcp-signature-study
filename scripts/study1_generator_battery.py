@@ -15,8 +15,9 @@ What it runs
 ------------
 :func:`gcpsig.controls.runners.event_set_calibration.run_generator_battery` at its registered
 defaults, once per generator, and :func:`write_generator_battery_verdict` for each. The defaults are
-M = 465 events (the main set since 2015 was folded in, 2026-11-15; this said 450), 10:1 baselines,
-N = 30, T = 900 s, τ_s = 3, depth 5 and B = 10,000, on each generator's grid at its replicate floor
+M = 467 events (the main set Test A reads, since 2026-12-08, item 20 (a); 465 from 2026-11-30, and
+450 before), 10:1 baselines, N = 30, T = 900 s, τ_s = 3, depth 5 and B = 10,000, on each
+generator's grid at its replicate floor
 (900 for (iii), 800 for (i) and (iv)). (iii) also runs its generator-(ii) Phase-5 positive control
 at ρ_w (amendment 2026-09-28, fourth entry).
 ``--c-phi`` is the §9.1-selected c; the lock-in gate refuses any other. Nothing here reads real

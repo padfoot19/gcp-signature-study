@@ -314,8 +314,9 @@ def _genuineness_validation_result(
         "rho": 2.0 * aggregator.RHO_W,
         "carrier_delta_sigma": 0.1,
         "count": dict(_TWO_STAGE),
-        # §9.2's geometry, M = 465 (§6.8.7 as amended 2026-11-30, third entry).
-        "m_events": 465,
+        # §9.2's geometry, M = 467 (§6.8.7 as the owner decided on 2026-12-08, item 20 (a); 465
+        # from amendment 2026-11-30, third entry).
+        "m_events": 467,
         "n_baseline_per_event": 10,
         "T_seconds": 900,
         "n_eggs": 30,
@@ -468,9 +469,10 @@ _EVENT_SET_ECHO: dict[str, Any] = {
     "B": 10_000,
     "seed": RNG_SEED,
     "sub_window_tau": 3,
-    # M = 465, the main-set calendar's accepted events, typed from §6.8.7 as amended 2026-11-30
-    # (third entry); the nominal 450 until then, which the gate now refuses (TestExactM).
-    "m_events": 465,
+    # M = 467, the main-set windows Test A reads, typed from §6.8.7 as the owner decided on
+    # 2026-12-08 (item 20 (a), drafted as [B-8]); the calendar's 465 from amendment 2026-11-30
+    # (third entry) and the nominal 450 before, both of which the gate now refuses (TestExactM).
+    "m_events": 467,
     "n_baseline_per_event": 10,
 }
 
@@ -4180,7 +4182,7 @@ class TestGeneratorIMonotone:
     ) -> None:
         """The (i) verdict is held to the geometry, generator, grid, c and floor it was built for.
 
-        Oracle: the battery's registered rows (§6.8.7's geometry at M = 465, the §9.1 c, the 800
+        Oracle: the battery's registered rows (§6.8.7's geometry at M = 467, the §9.1 c, the 800
         floor from the 0.05 step allowance) and (i)'s built grid and injection, each moved alone.
         A run on another grid or generator would read another curve's monotonicity as (i)'s.
         """
@@ -7305,7 +7307,8 @@ class TestThePeriodFloorsVerdict:
 
 
 # ---------------------------------------------------------------------------
-# §6.8.7's M = 465 (amendment 2026-11-30, third entry; s1-calibration-exact-m-rerun)
+# §6.8.7's M = 467 (the owner's decision of 2026-12-08, item 20 (a), drafted as [B-8];
+# s1-calibration-exact-m-rerun)
 # ---------------------------------------------------------------------------
 
 
@@ -7325,13 +7328,16 @@ def _with_m(node: Any, m: int) -> int:
 
 
 class TestExactM:
-    """The gate refuses a §6.8.7-scale verdict at the nominal 450 and admits one at 465.
+    """The gate refuses a §6.8.7-scale verdict at the nominal 450 or the calendar's 465 and admits
+    one at 467.
 
-    Oracle: §6.8.7 as amended 2026-11-30 (third entry), "The lock-in gate refuses a calibration
-    verdict at any M but 465", typed here; and Appendix A's row "Calibration egg count / event
-    count", 30 / 465. The recorded 450 verdicts are refused by design: the protocol requires the
-    re-run at 465 before lock. Each file is one the all-pass directory holds at 465, which
-    ``TestAllPass`` admits; here every M it records moves to 450, through ``aggregate_verdicts``.
+    Oracle: §6.8.7 as the owner decided on 2026-12-08 (item 20 (a), drafted as [B-8]), "The
+    lock-in gate refuses a calibration verdict at any M but 467", typed here; and Appendix A's row
+    "Calibration egg count / event count", 30 / 467. (465, Phase 4's calendar of accepted events,
+    from amendment 2026-11-30, third entry, to 2026-12-08.) The recorded 450 and 465 verdicts are
+    refused by design: the protocol requires the re-run at 467 before lock. Each file is one the
+    all-pass directory holds at 467, which ``TestAllPass`` admits; here every M it records moves,
+    through ``aggregate_verdicts``.
     """
 
     #: The all-pass directory's §6.8.7-scale verdicts, with their control ids.
@@ -7344,29 +7350,30 @@ class TestExactM:
         ("genuineness_validation.json", GENUINENESS_VALIDATION_CONTROL_ID),
     )
 
-    def test_the_registered_m_is_465(self) -> None:
-        assert aggregator.PREREGISTERED_DEFAULTS[EVENT_SET_CONTROL_ID]["m_events"] == 465
+    def test_the_registered_m_is_467(self) -> None:
+        assert aggregator.PREREGISTERED_DEFAULTS[EVENT_SET_CONTROL_ID]["m_events"] == 467
         assert (
-            aggregator.PREREGISTERED_DEFAULTS[EVENT_SET_CONTROL_ID]["final_curve.m_events"] == 465
+            aggregator.PREREGISTERED_DEFAULTS[EVENT_SET_CONTROL_ID]["final_curve.m_events"] == 467
         )
 
     @pytest.mark.parametrize(("name", "control_id"), FILES, ids=[f for f, _ in FILES])
-    def test_a_verdict_at_465_is_admitted(
+    def test_a_verdict_at_467_is_admitted(
         self, verdict_dir: Path, config_path: Path, name: str, control_id: str
     ) -> None:
         doc = json.loads((verdict_dir / name).read_text())
-        assert _with_m(doc["result"], 465) >= 1
+        assert _with_m(doc["result"], 467) >= 1
         (verdict_dir / name).write_text(json.dumps(doc))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted
         assert not any("m_events" in r for r in _refusals(verdict))
 
+    @pytest.mark.parametrize("m", [450, 465], ids=["the-nominal-450", "the-calendar-s-465"])
     @pytest.mark.parametrize(("name", "control_id"), FILES, ids=[f for f, _ in FILES])
-    def test_a_verdict_at_the_nominal_450_is_refused(
-        self, verdict_dir: Path, config_path: Path, name: str, control_id: str
+    def test_a_verdict_at_another_m_is_refused(
+        self, verdict_dir: Path, config_path: Path, name: str, control_id: str, m: int
     ) -> None:
         doc = json.loads((verdict_dir / name).read_text())
-        assert _with_m(doc["result"], 450) >= 1
+        assert _with_m(doc["result"], m) >= 1
         (verdict_dir / name).write_text(json.dumps(doc))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not verdict.lock_in_permitted
@@ -7374,18 +7381,25 @@ class TestExactM:
         named = [r for r in _refusals(verdict) if control_id in r and "m_events" in r]
         assert named, _refusals(verdict)
 
-    def test_the_cells_register_at_465(self) -> None:
-        """§10's directional cells read beside the 465 curve, at 465 (the owner's decision of
-        2026-12-03): the audited echo carries the calibration's M and its 4,650 baselines."""
+    def test_the_cells_register_at_467(self) -> None:
+        """§10's directional cells read beside the calibration's curve, at its M (the owner's
+        decision of 2026-12-03): the audited echo carries the calibration's M, 467 since
+        2026-12-08 (item 20 (a)), and its 4,670 baselines."""
         cells = aggregator.PREREGISTERED_DEFAULTS[DIRECTIONAL_CELLS_CONTROL_ID]
-        assert (cells["n_event"], cells["n_baseline"]) == (465, 4650)
+        assert (cells["n_event"], cells["n_baseline"]) == (467, 4670)
 
     @pytest.mark.parametrize(
         ("n_event", "n_baseline", "admitted"),
-        [(465, 4650, True), (450, 4500, False), (450, 4650, False), (465, 4500, False)],
-        ids=["465", "the-recorded-450", "450-events", "4500-baselines"],
+        [
+            (467, 4670, True),
+            (465, 4650, False),
+            (450, 4500, False),
+            (465, 4670, False),
+            (467, 4650, False),
+        ],
+        ids=["467", "the-recorded-465", "the-recorded-450", "465-events", "4650-baselines"],
     )
-    def test_a_cells_verdict_is_admitted_at_465_and_refused_at_450(
+    def test_a_cells_verdict_is_admitted_at_467_and_refused_at_another_m(
         self,
         verdict_dir: Path,
         config_path: Path,
@@ -7394,9 +7408,9 @@ class TestExactM:
         admitted: bool,
     ) -> None:
         """Each verdict is composed by the runner from records drawn at its geometry, so it reads
-        as itself: only the config audit tells 450 from 465. Oracle: §6.8.7 as amended 2026-11-30
-        (third entry), "the lock-in gate refuses a calibration verdict at any M but 465, or at any
-        N_baseline but 10", typed here."""
+        as itself: only the config audit tells 465 from 467. Oracle: §6.8.7 as the owner decided on
+        2026-12-08 (item 20 (a), drafted as [B-8]), "The lock-in gate refuses a calibration verdict
+        at any M but 467, or at any N_baseline but 10", typed here."""
         from tests.controls.runners import cells_records
 
         records = cells_records.records(n_event=n_event, n_baseline=n_baseline)
@@ -7406,7 +7420,7 @@ class TestExactM:
         assert verdict.lock_in_permitted is admitted, verdict.lock_in_failure_reasons
         refused = _naming_cells(_refusals(verdict))
         expected = {
-            k for k, off in (("n_event", n_event != 465), ("n_baseline", n_baseline != 4650)) if off
+            k for k, off in (("n_event", n_event != 467), ("n_baseline", n_baseline != 4670)) if off
         }
         named = {key for key in ("n_event", "n_baseline") if any(f".{key}:" in r for r in refused)}
         assert named == expected and len(refused) == len(expected)

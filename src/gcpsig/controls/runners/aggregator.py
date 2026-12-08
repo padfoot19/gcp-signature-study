@@ -560,9 +560,10 @@ _EVENT_SET_RUN: Final[dict[str, Any]] = {
     **_HEADLINE_RUN,
     "n_eggs": int(N_CAL),
     "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
-    # M = 465, the main-set calendar's accepted events (§6.8.7 as amended 2026-11-30, third entry;
-    # it was audited against the nominal 450 "until Phase 1 fixes it" until then, so a verdict
-    # recorded at 450 is refused here and the calibration runs again at 465 before lock). It reaches
+    # M = 467, the main-set windows Test A reads (the owner's decision of 2026-12-08, item 20 (a);
+    # drafted as amendment [B-8]): 465, Phase 4's calendar of accepted events, from 2026-11-30
+    # (third entry), and the nominal 450 "until Phase 1 fixes it" before that, so a verdict
+    # recorded at 450 or 465 is refused here and the calibration runs at 467 before lock. It reaches
     # every row built on this one: the event-set verdict, the set-level §6.8(v) control, generators
     # (iii) and (iv), and §6.8.6's central arm. N_baseline = 10 is registered (§4.5, Appendix A).
     # Neither was audited, and a calibration at M = 1 was accepted (review finding I4; amendment

@@ -93,9 +93,10 @@ class TestTheRegisteredRead:
         assert (plan.count.second, plan.count.second_pass_at) == (1900, 1805)
         assert plan.rho == 2.0 * rho_window_equivalent(30, 900.0)
         assert plan.carrier_delta_sigma == 0.1
-        # M = 465, the main-set calendar's accepted events (§6.8.7 as amended 2026-11-30, third
-        # entry; the nominal 450 until then).
-        assert (plan.m_events, plan.n_baseline_per_event) == (465, 10)
+        # M = 467, the main-set windows Test A reads (the owner's decision of 2026-12-08, item 20
+        # (a), drafted as [B-8]; 465, the calendar's accepted events, from 2026-11-30, third entry,
+        # and the nominal 450 before).
+        assert (plan.m_events, plan.n_baseline_per_event) == (467, 10)
         assert (plan.T_seconds, plan.n_eggs, plan.depth, plan.sub_window_tau) == (900, 30, 5, 3)
         # The main set's calendar years, 2000–2015 (15, to 2014, until amendment 2026-11-15).
         assert plan.n_years == 16

@@ -47,7 +47,7 @@ Arms
 
 Fast paths (exact, not approximate)
 -----------------------------------
-At the production geometry (465 + 4,650 windows, 1,364 signature
+At the production geometry (467 + 4,670 windows, 1,364 signature
 features) the generic :func:`gcpsig.mmd.permutation_test` — which
 re-slices the pooled feature matrix and rebuilds Gram matrices per
 permutation — is infeasible. This module implements the identical
@@ -187,15 +187,24 @@ OUTCOME8_VERDICT_CONTROL_ID: Final[str] = "§6.8(v) (event-set)"
 #: §6.8.7 calibration egg count N_cal (era-typical active-egg count).
 DEFAULT_N_CAL: Final[int] = 30
 
-#: §6.8.7's M: the main-set calendar's accepted events (the 2026-09-26 registry snapshot,
-#: §4.2/§4.3), which reads no RNG data and so is fixed before lock. It was the nominal 450 of the
-#: 512-event registry scrape "until Phase 1 fixes it" until amendment 2026-11-30 (third entry);
-#: Phase 1's data step now runs after K. The lock-in gate audits every §6.8.7-scale verdict's M
-#: against it (``aggregator._EVENT_SET_RUN``), so a verdict recorded at 450 is refused and the
-#: calibration runs again at 465 before lock, as §6.8.7 always required at the exact M
-#: (``s1-calibration-exact-m-rerun``). The pinned calendar's 465 accepted events are
-#: ``phase4_enrichment_control.PHASE4_CALENDAR_SHA256``'s.
-DEFAULT_M_EVENTS: Final[int] = 465
+#: §6.8.7's M: the main-set windows Test A reads at the headline T = 900 s, every event of the
+#: 2026-09-26 registry snapshot §4.3 places in the main set whatever its Include column says, a
+#: window two events register identically read once (§4.2): ``len(plan_event_windows(registry).
+#: of("main", 900))`` on the pinned snapshot, 467 (468 parsed, #116 read through #115). It reads
+#: no RNG data and so is fixed before lock; it is typed here, not read from the registry, because
+#: the gate audits against it without reading a file, and a test pins it to the planner on the
+#: snapshot (``tests/controls/runners/test_event_set_calibration_m.py``). The owner's decision of
+#: 2026-12-08 on item 20 (a) (round 5's K1; drafted as amendment [B-8]): it was 465, Phase 4's
+#: calendar of accepted events, since amendment 2026-11-30 (third entry), so the calibration that
+#: sets Test A's threshold was sized on another analysis's set; and the nominal 450 of the
+#: 512-event registry scrape before that. The lock-in gate audits every §6.8.7-scale verdict's M
+#: against it (``aggregator._EVENT_SET_RUN``), so a verdict recorded at 450 or 465 is refused and
+#: the calibration runs at 467 before lock, as §6.8.7 always required at the exact M
+#: (``s1-calibration-exact-m-rerun``). Phase 4's calendar of 465 accepted events
+#: (``phase4_enrichment_control.PHASE4_CALENDAR_SHA256``) is no longer this M; the period rule's
+#: geometry on it (§9.2's floors, §6.8.6's period arm, §6.8.7's period reading: 464 of its 465)
+#: is not moved by the decision.
+DEFAULT_M_EVENTS: Final[int] = 467
 
 #: §4.5 matched baselines per event.
 DEFAULT_N_BASELINE_PER_EVENT: Final[int] = 10

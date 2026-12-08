@@ -4,7 +4,8 @@ A record is planted, not drawn: its three p (the central rule's and the period r
 follow a fixed pattern, and every derived field is computed here by hand from §5.3's items 5 and 6
 (twice the smaller, at most 1; the sign-keeping half on a tie, the central rule on a tie), not by
 the module that reads them. The plan is the all-pass directory's: c = 0.5 and N = 30 (the
-event-set verdict's), M = 465, and the period floors' 464 events, calendar and #223 left
+event-set verdict's), M = 467 (the central rule's, the calibration's since the owner's decision
+of 2026-12-08, item 20 (a)), and the period floors' 464 events, calendar and #223 left
 (``floors_records``).
 """
 
@@ -99,7 +100,7 @@ def plan(*, rho_star: float = 4.11e-4, **changes: Any) -> reading.ReadingPlan:
         c_phi=0.5,
         n_eggs=30,
         rho_star=rho_star,
-        m_events=465,
+        m_events=467,
         period_events=464,
         calendar_sha256="0" * 64,
         left={"223": "fewer_than_five_weeks"},

@@ -144,8 +144,11 @@ class TestThePlan:
         assert reading.ALPHA == 0.05
         assert reading.CONTROL_ID == "§6.8.7 period reading (event-set)"
         echo = reading.REGISTERED_ECHO
+        # The central rule's M, the calibration's: 467 since the owner's decision of 2026-12-08
+        # (item 20 (a), drafted as [B-8]: "§6.8.7's period reading ... reads its central rule at
+        # the new M and its period rule on the calendar as before"); 465 until then.
         assert (echo["m_events"], echo["n_baseline_per_event"], echo["n_permutations"]) == (
-            465,
+            467,
             10,
             10_000,
         )
@@ -174,7 +177,8 @@ class TestThePlan:
             {"rho_star": float("nan")},
             {"n_eggs": 1},
             {"period_events": 1},
-            {"period_events": 466},
+            # More period events than M (467 since 2026-12-08, item 20 (a); 466 was this case at 465).
+            {"period_events": 468},
             {"n_replicates": 0},
         ],
     )
@@ -316,11 +320,17 @@ class TestTheRegisteredCalendar:
         layouts, left = reading.event_layouts(calendar, rejected=rejected)
         return layouts, left, calendar
 
-    def test_m_is_the_calendars_accepted_events(self, layouts: Any) -> None:
-        """Oracle: §6.8.7 as amended 2026-11-30 (third entry), "M = 465, the main-set calendar's
-        accepted events", counted on the calendar itself."""
+    def test_the_calendar_holds_465_of_m_s_467_events(self, layouts: Any) -> None:
+        """Oracle: the calendar counted itself, 465 accepted events, #223 left by the period rule;
+        and §6.8.7 as the owner decided on 2026-12-08 (item 20 (a), drafted as [B-8]), "M = 467,
+        the main-set windows Test A reads", two more than the calendar holds (#66 and #81, which
+        GCP's Include column rejects). Until the owner decides how the central rule reads those two
+        beside the period rule's geometry, a run's layouts (these) and its M differ, and the
+        driver refuses its plan. *(It read "M = 465, the main-set calendar's accepted events", and
+        this asserted the two equal, until then.)*"""
         rows, left, _calendar_windows = layouts
-        assert len(rows) == esc.DEFAULT_M_EVENTS == 465
+        assert len(rows) == 465
+        assert esc.DEFAULT_M_EVENTS == len(rows) + 2 == 467
         assert left == {"223": pf.FEWER_THAN_FIVE_WEEKS}
         admitted = [r for r in rows if r.tiles is not None]
         assert len(admitted) == 464
@@ -619,7 +629,7 @@ def _cross(**changes: Any) -> dict[str, Any]:
         "c_phi": 0.5,
         "n_eggs": 30,
         "rho_star": 4.11e-4,
-        "m_events": 465,
+        "m_events": 467,
         "period_events": 464,
         "calendar_sha256": "0" * 64,
         "left": {"223": "fewer_than_five_weeks"},
@@ -635,6 +645,7 @@ class TestTheAudit:
             {"n_eggs": 65},
             {"rho_star": 4.0e-4},
             {"m_events": 450},
+            {"m_events": 465},
             {"period_events": 465},
             {"calendar_sha256": "1" * 64},
             {"left": {}},

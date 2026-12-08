@@ -124,8 +124,9 @@ def test_the_cells_are_the_tree_measurement_s() -> None:
 
 
 def test_the_design_is_the_registered_geometry_at_depth_six() -> None:
-    # §6.8.7's M = 465 (amendment 2026-11-30, third entry; the nominal 450 until then).
-    assert (driver.DRAW.m_events, driver.DRAW.n_baseline_per_event) == (465, 10)
+    # §6.8.7's M = 467 (the owner's decision of 2026-12-08, item 20 (a); 465 from amendment
+    # 2026-11-30, third entry, and the nominal 450 before).
+    assert (driver.DRAW.m_events, driver.DRAW.n_baseline_per_event) == (467, 10)
     assert (driver.DRAW.n_eggs, driver.DRAW.T_seconds, driver.DRAW.tau) == (30, 900, 3)
     assert driver.FEATURES == replace(driver.DRAW, depth=6)
     assert driver.DRAW.B == 10_000 and driver.C_PHI == 0.5
@@ -517,7 +518,7 @@ def _design(n_replicates: int = 1) -> dict[str, Any]:
 
 def test_the_plan_records_the_design() -> None:
     """Oracle: the design as the driver's docstring states it, typed here by hand."""
-    profiles = tree.event_profiles(_calendar(465), driver.DRAW)
+    profiles = tree.event_profiles(_calendar(467), driver.DRAW)
     design = driver.design_record(profiles, n_replicates=400, calendar_sha256="abc")
     assert design["seed"] == 2026111602 and design["events_seed"] == tree.SEED
     assert (design["c_phi"], design["alpha"], design["strict"]) == (0.5, 0.05, 0.005)
@@ -536,8 +537,8 @@ def test_the_plan_records_the_design() -> None:
     assert design["headline"] == [900, 5, "linear"]
     assert design["feature_depth"] == 6
     assert design["window_first"] == {"60": 2_220, "300": 2_100, "900": 1_800, "3600": 450}
-    assert (design["geometry"]["m_events"], design["geometry"]["B"]) == (465, 10_000)
-    assert design["calendar_sha256"] == "abc" and len(design["profiles"]) == 465
+    assert (design["geometry"]["m_events"], design["geometry"]["B"]) == (467, 10_000)
+    assert design["calendar_sha256"] == "abc" and len(design["profiles"]) == 467
 
 
 def test_a_plan_reads_back_and_an_edited_one_is_refused() -> None:
@@ -1003,7 +1004,7 @@ def test_the_plan_step_writes_the_follow_up_and_the_other_steps_read_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """``plan --follow-up`` on a stand-in calendar; ``count`` and ``task`` then read its table."""
-    profiles = tree.event_profiles(_calendar(465), driver.DRAW)
+    profiles = tree.event_profiles(_calendar(467), driver.DRAW)
     monkeypatch.setattr(driver, "load_main_set_calendar", lambda _path: "calendar")
     monkeypatch.setattr(tree, "event_profiles", lambda _calendar, _draw: profiles)
     calendar = tmp_path / "calendar.json"

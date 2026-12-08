@@ -4,8 +4,8 @@ A record is what :func:`gcpsig.controls.runners.directional_cells_trigger.measur
 returns, written here from its definition rather than by the module: the total is the exact sum of
 the levels (``math.fsum``), each share a level over the total, the c = 1 levels each c = 0.5 level
 over ``0.5^(2n)``, and the seed's entropy ``[RNG_SEED, 7_601, the label's word, the replicate]``.
-Its geometry is §6.8.7's M = 465 event windows and 4,650 baselines (the owner's decision of
-2026-12-03), typed here.
+Its geometry is §6.8.7's M = 467 event windows and 4,670 baselines (the owner's decision of
+2026-12-03, at the M of the owner's decision of 2026-12-08, item 20 (a)), typed here.
 
 Every replicate rejects at its mechanism level under both controls (unadjusted p 0.001, so
 Bonferroni's 0.005, and an adjusted p of 0.002) unless ``bonferroni_only`` names it: those
@@ -47,8 +47,8 @@ def record(
     levels: Sequence[float] = LEVELS,
     bonferroni_only: bool = False,
     level: int = 1,
-    n_event: int = 465,
-    n_baseline: int = 4650,
+    n_event: int = 467,
+    n_baseline: int = 4670,
     seed: int = RNG_SEED,
     stream: int = STREAM,
 ) -> dict[str, Any]:

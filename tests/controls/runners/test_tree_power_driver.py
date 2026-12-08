@@ -1105,10 +1105,11 @@ def test_the_design_is_the_one_the_owner_approved() -> None:
     )
     assert driver.REPLICATES == 400
     assert asdict(driver.REGISTERED) == {
-        # §9.2's geometry is the registered M, 465 since amendment 2026-11-30 (third entry). The
-        # sizing of 2026-11-15 read the nominal 450, and the recorded runs drew at it at their own
-        # commits; a re-run draws every one of the calendar's 465 events.
-        "m_events": 465,
+        # §9.2's geometry is the registered M, 467 since the owner's decision of 2026-12-08 (item
+        # 20 (a)), 465 from amendment 2026-11-30 (third entry). The sizing of 2026-11-15 read the
+        # nominal 450, and the recorded runs drew at it at their own commits. The calendar holds
+        # 465 events, so a re-run at 467 is refused until the owner settles the period geometry.
+        "m_events": 467,
         "n_baseline_per_event": 10,
         "n_eggs": 30,
         "T_seconds": 900,

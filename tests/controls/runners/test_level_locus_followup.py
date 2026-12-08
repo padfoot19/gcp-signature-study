@@ -104,8 +104,10 @@ class TestThePlan:
         assert (push.generator, push.delta) == ("mixed_push", 0.012750415324899803)
 
     def test_the_geometry_is_the_production_one(self) -> None:
-        """Amendment 2026-11-30 (third entry): M = 465, ten baselines an event; N = 30, 900 s."""
-        assert (f.N_EVENT, f.N_BASELINE, f.N_EGGS, f.T_SECONDS) == (465, 4_650, 30, 900)
+        """§6.8.7's M = 467, the main-set windows Test A reads (the owner's decision of 2026-12-08,
+        item 20 (a); 465 from amendment 2026-11-30, third entry), ten baselines an event; N = 30,
+        900 s."""
+        assert (f.N_EVENT, f.N_BASELINE, f.N_EGGS, f.T_SECONDS) == (467, 4_670, 30, 900)
         assert (f.N_SIM, f.B_SHARES) == (200, 100)
         assert f.TEST_A_C_GRID == (0.25, 0.5, 1.0, 1.5, 2.0, 3.0)
         assert (f.HEADLINE_TEST_A_C, f.ALPHA, f.CENTRAL_CARRYING_ALPHA) == (0.5, 0.05, 0.025)

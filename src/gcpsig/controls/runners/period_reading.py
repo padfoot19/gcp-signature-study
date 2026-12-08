@@ -234,7 +234,13 @@ class ReadingPlan:
     c_phi, n_eggs, rho_star
         The event-set verdict's selected c, its N_cal (``config_echo.n_eggs``) and its final ρ*.
     m_events
-        The calendar's events, the central rule's M: 465 on the registered calendar.
+        The central rule's M, the calibration's (``event_set_calibration.DEFAULT_M_EVENTS``): 467,
+        the main set Test A reads, since the owner's decision of 2026-12-08 (item 20 (a), drafted
+        as [B-8]). It was the calendar's 465 events, which the layouts a run reads still are
+        (:func:`event_layouts`): how the central rule reads the two events the calendar does
+        not hold (#66 and #81, which GCP's Include column rejects), and the period rule's left
+        event (#223) beside them, waits on the owner's decision on the period geometry, so until
+        then a run's layouts and this M differ and the run is refused.
     period_events, left
         The events the period rule reads and those it leaves to the central rule, with why
         (:func:`~gcpsig.controls.runners.period_floors.admitted_calendar`): 464 and {#223} on the

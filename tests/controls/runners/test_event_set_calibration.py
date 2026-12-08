@@ -1769,9 +1769,10 @@ class TestPreRegisteredCalibrationGeometry:
         assertion that survives a legitimate amendment of the others.
         """
         assert DEFAULT_N_CAL == 30  # §6.8.7: "N_cal = 30 (era-typical)"
-        # §6.8.7: "M = 465, the main-set calendar's accepted events" (amendment 2026-11-30, third
-        # entry; the nominal 450 of the 512-event scrape until then).
-        assert DEFAULT_M_EVENTS == 465
+        # §6.8.7: M = 467, the main-set windows Test A reads (the owner's decision of 2026-12-08,
+        # item 20 (a), drafted as [B-8]; "M = 465, the main-set calendar's accepted events" from
+        # amendment 2026-11-30, third entry, and the nominal 450 of the 512-event scrape before).
+        assert DEFAULT_M_EVENTS == 467
         assert DEFAULT_N_BASELINE_PER_EVENT == 10  # §4.5 matched baselines per event
         assert DEFAULT_T_SECONDS == 900  # §6.1 headline window duration
         assert DEFAULT_DEPTH == 5  # §6.1 headline truncation depth L = 5

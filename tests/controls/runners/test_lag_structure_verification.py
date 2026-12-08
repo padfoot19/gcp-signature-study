@@ -30,14 +30,15 @@ from gcpsig.supervised.lag_structure import LagStructure
 
 class TestPlanPins:
     def test_geometry_seed_and_criteria(self) -> None:
-        """The event count is §6.8.7's M = 465 and ten baselines an event since the owner's
-        decision of 2026-12-03 (amendment 2026-11-30, third entry); the recorded run drew 450 and
-        4,500 at its own commit, and its job's guard still pins those."""
+        """The event count is §6.8.7's M = 467 and ten baselines an event since the owner's
+        decision of 2026-12-08 (item 20 (a); 465 from 2026-12-03, amendment 2026-11-30, third
+        entry); the recorded run drew 450 and 4,500 at its own commit, and its job's guard still
+        pins those."""
         assert (v.SEED, v.T_SECONDS, v.N_EVENT, v.N_BASELINE, v.N_SIM, v.B_SHARES) == (
             2026091805,
             900,
-            465,
-            4650,
+            467,
+            4670,
             200,
             100,
         )

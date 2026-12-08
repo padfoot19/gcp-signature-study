@@ -29,13 +29,14 @@ The verification's, unchanged but for the root of each replicate's seed:
   GCP scales and at 0.1, 0.3, 0.5 and 1.0σ per egg (:func:`trigger_cells`). The verification gates
   five of them and reports the first; §10 reads "each directional cell", and the verification's
   records carried Test B's p-values for all six.
-- **The geometry**: 30 eggs, 900-s windows, 465 event and 4,650 baseline windows, τ_s = 3, L = 5,
+- **The geometry**: 30 eggs, 900-s windows, 467 event and 4,670 baseline windows, τ_s = 3, L = 5,
   and c = 0.5, §7.6's c "whatever c §9.1 locks for Test A"; :data:`~gcpsig.controls.runners.
-  level_locus_verification.N_SIM` = 200 replicates a cell. The event count is §6.8.7's M = 465
-  (amendment 2026-11-30, third entry), read through the verification's ``N_EVENT`` from
-  ``event_set_calibration.DEFAULT_M_EVENTS``, so the cells read at §9 beside the 465 curve are
-  drawn at 465: the owner's decision of 2026-12-03. The dated verification's recorded run drew 450
-  and 4,500, and stays as recorded; the gate refuses a cells verdict at 450.
+  level_locus_verification.N_SIM` = 200 replicates a cell. The event count is §6.8.7's M = 467
+  (the owner's decision of 2026-12-08, item 20 (a); 465 from amendment 2026-11-30, third entry),
+  read through the verification's ``N_EVENT`` from ``event_set_calibration.DEFAULT_M_EVENTS``, so
+  the cells read at §9 beside the calibration's curve are drawn at its M: the owner's decision of
+  2026-12-03. The dated verification's recorded run drew 450 and 4,500, and stays as recorded; the
+  gate refuses a cells verdict at 450 or 465.
 - **Each replicate's seed tree**: three children, the event windows, the baselines and Test B's own
   draw (:func:`~gcpsig.controls.runners.level_locus_verification.replicate_features`), and a fourth
   that seeds the level permutation at B = 10,000 (:func:`~gcpsig.controls.runners.

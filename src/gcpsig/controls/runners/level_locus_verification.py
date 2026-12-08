@@ -32,10 +32,11 @@ baseline windows, the calibration's nominal M then. §6.8.7's M is 465 since ame
 (third entry), and §10's directional cells re-run "at the verification's construction" at lock-in
 (:mod:`gcpsig.controls.runners.directional_cells_trigger`), read at §9 beside the 465 curve. The
 owner chose to move that run to 465: ``N_EVENT`` and ``N_BASELINE`` are now read from
-``event_set_calibration`` (``DEFAULT_M_EVENTS``, 465, and ten baselines an event, 4,650), here and
-in the persistence and lag verifications. The recorded run stays as recorded, at 450 / 4,500 at
-its own commit; a re-run at HEAD draws at 465 / 4,650, so it is a new run of this plan, not this
-plan's record.
+``event_set_calibration`` (``DEFAULT_M_EVENTS``, and ten baselines an event), here and in the
+persistence and lag verifications. ``DEFAULT_M_EVENTS`` is 467, the main set Test A reads, since
+the owner's decision of 2026-12-08 (item 20 (a)), so a re-run at HEAD draws at 467 / 4,670. The
+recorded run stays as recorded, at 450 / 4,500 at its own commit; a re-run at HEAD is a new run of
+this plan, not this plan's record.
 
 The cells
 ---------
@@ -136,8 +137,9 @@ SEED: Final[int] = 2026091703
 #: Production geometry (§6.8.7 event-set calibration): era-typical roster, headline window.
 N_EGGS: Final[int] = 30
 T_SECONDS: Final[int] = 900
-#: The calibration's M and its baselines, read from it (the owner's decision of 2026-12-03): 465 and
-#: 4,650 since amendment 2026-11-30 (third entry). The recorded run drew 450 and 4,500 (``5c82b21``).
+#: The calibration's M and its baselines, read from it (the owner's decision of 2026-12-03): 467 and
+#: 4,670 since the owner's decision of 2026-12-08 (item 20 (a)), 465 and 4,650 from amendment
+#: 2026-11-30 (third entry). The recorded run drew 450 and 4,500 (``5c82b21``).
 N_EVENT: Final[int] = DEFAULT_M_EVENTS
 N_BASELINE: Final[int] = DEFAULT_M_EVENTS * DEFAULT_N_BASELINE_PER_EVENT
 #: Replicates per cell — the §7.6 re-measurement scale (2026-08-25, 2026-08-26).
