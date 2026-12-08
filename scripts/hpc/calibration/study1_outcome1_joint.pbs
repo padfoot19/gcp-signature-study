@@ -35,6 +35,17 @@
 # from a clone checked out at the commit that added this file, whose src/ and drivers are
 # PRECOMMIT_SHA's. Nothing is fetched at run time.
 #
+# THE PIN BY STEP (2026-12-09, the design note's Part 9.5). plan and run still refuse any src/,
+# driver or imported module other than PRECOMMIT_SHA's: every record is the pinned code's. compose
+# holds src/ and the six imported modules to PRECOMMIT_SHA too, and the driver alone to COMPOSE_SHA,
+# whose driver differs from PRECOMMIT_SHA's only in what compose does (V3 read as the design's rule
+# says: the p's, significant and n_shifts exactly, the statistics to relative 1e-12; and a check
+# that refuses records whose commit holds a src/ or driver other than PRECOMMIT_SHA's). So a clone
+# whose driver is COMPOSE_SHA's composes and runs no task, and one whose driver is PRECOMMIT_SHA's
+# runs tasks and does not compose. Compose from a clone of its own: the pass's clone stays at its
+# commit while any of its tasks can still run (a task whose HEAD moves is refused at its end check,
+# and a pack's next task by the guard below).
+#
 # SUBMIT (on Atlas; a clone made from a git bundle and checked out at this file's commit)
 #   R=$HOME/gcpsig-o1joint
 #   S=$R/scripts/study1_outcome1_joint.py
@@ -59,9 +70,12 @@
 #        -v STEP=compose,FIRST=3,RESULT=$OUT/pilot.json,$V "$J"
 #   3. the 400 pass (the tasks the pilot did not record), sized from the pilot: see the agent's
 #      report and the run's diagnostics entry for the packs, cores, memory and walltime.
-#   4. compose, once all 800 are recorded:
+#   4. compose, once all 800 are recorded, from a clone of its own (RC) at this file's commit or a
+#      later one; R, the pass's clone, is never moved (THE PIN BY STEP, above):
+#   RC=$HOME/gcpsig-o1joint-compose
+#   VC=REPO=$RC,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
 #   qsub -P gcp_gdelt_probe -q serial -l select=1:ncpus=1:mem=8gb -l walltime=04:00:00 \
-#        -N s1o1compose -v STEP=compose,$V "$J"
+#        -N s1o1compose -v STEP=compose,$VC "$RC/scripts/hpc/calibration/study1_outcome1_joint.pbs"
 #   Read: result.json (V1-V4, then R1-R7 and S1-S3 per cell, and each kind's cost) and each task's
 #   /usr/bin/time -v lines in the pack logs. Record them in docs/phase6_diagnostics.md, dated,
 #   with the seed.
@@ -78,6 +92,8 @@ set -euo pipefail
 : "${STEP:?STEP not set (plan, run or compose)}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
 PRECOMMIT_SHA="d93510a1"
+# The commit whose driver composes (above, THE PIN BY STEP); src/ and DRIVERS stay PRECOMMIT_SHA's.
+COMPOSE_SHA="99dd34a6"
 SCRIPT=scripts/study1_outcome1_joint.py
 # The drivers it imports, transitively: the probe's plants, the parity tree, and the tree's stage-2,
 # period-rule, parity-rule and engine modules. Guarded with SCRIPT, as src/ is.
@@ -109,15 +125,22 @@ PY="$CAL_VENV/bin/python"
   echo "  job     : ${PBS_JOBID:-none}"
   echo "  HEAD    : $(git rev-parse HEAD)"
 } | tee -a "$LOG"
+# The driver's pin by step: compose reads with COMPOSE_SHA's driver, plan and run with PRECOMMIT_SHA's.
+case "$STEP" in
+  compose) SCRIPT_SHA="$COMPOSE_SHA" ;;
+  *) SCRIPT_SHA="$PRECOMMIT_SHA" ;;
+esac
 if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
   echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
 fi
 # An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff` sees
-# only tracked paths.
-if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" "${DRIVERS[@]}" \
+# only tracked paths. A SCRIPT_SHA not in the clone fails its diff, and is refused with it.
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "${DRIVERS[@]}" \
+   || ! git diff --quiet "$SCRIPT_SHA" HEAD -- "$SCRIPT" \
    || ! git diff --quiet HEAD -- src "$SCRIPT" "${DRIVERS[@]}" \
    || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT" "${DRIVERS[@]}")" ]; then
-  echo "FATAL: src/ or a driver differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+  echo "FATAL: src/ or a module differs from $PRECOMMIT_SHA, or $SCRIPT from $SCRIPT_SHA" \
+    | tee -a "$LOG"; exit 3
 fi
 # sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
 if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then

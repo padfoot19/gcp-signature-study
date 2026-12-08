@@ -959,6 +959,7 @@ def test_a_task_writes_its_record_once_naming_its_commit_and_stores_scores_where
 
 _JOB = _ROOT / "scripts" / "hpc" / "calibration" / "study1_outcome1_joint.pbs"
 _PIN = re.compile(r'^PRECOMMIT_SHA="([0-9a-f]{7,40})"$', re.M)
+_COMPOSE = re.compile(r'^COMPOSE_SHA="([0-9a-f]{7,40})"$', re.M)
 #: Every ``scripts/`` module the driver imports, transitively: what the job must refuse to run
 #: against if any differs from the pin.
 _IMPORTED = (
@@ -1010,22 +1011,26 @@ def test_the_task_code_compose_checks_is_the_job_s_pin() -> None:
 
 @dataclass
 class _PinnedJob:
-    """The job at a stand-in pin: a repository holding ``src/`` and the driver's modules,
-    ``PRECOMMIT_SHA`` set to its commit, and an interpreter that records each call."""
+    """The job at stand-in pins: a repository holding ``src/`` and the driver's modules,
+    ``PRECOMMIT_SHA`` set to its first commit and ``COMPOSE_SHA`` to a second that changes the
+    driver alone, checked out at the first, and an interpreter that records each call."""
 
     job: Path
     calls: Path
     tmp: Path
+    pin: str = ""
+    compose: str = ""
 
-    def git(self, *args: str) -> None:
+    def git(self, *args: str) -> str:
         repo = str(self.tmp / "repo")
-        subprocess.run(
+        return subprocess.run(
             ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", *args],
             env={"PATH": SYSTEM_PATH, "HOME": str(self.tmp), "GIT_CONFIG_NOSYSTEM": "1"},
             check=True,
             capture_output=True,
+            text=True,
             timeout=60,
-        )
+        ).stdout.strip()
 
     def run(self, **env: str) -> tuple[int, list[list[str]]]:
         base = {
@@ -1060,19 +1065,22 @@ def pinned(tmp_path: Path) -> _PinnedJob:
     (repo / "scripts").mkdir()
     for name in _IMPORTED:
         (repo / "scripts" / name).write_text("# stand-in\n")
+    (compose,) = _COMPOSE.finditer(text)
     calls = tmp_path / "calls"
     job = _PinnedJob(job=tmp_path / "job.pbs", calls=calls, tmp=tmp_path)
     job.git("init", "-q")
     job.git("add", "-A")
     job.git("commit", "-q", "-m", "pin")
-    sha = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "HEAD"],
-        env={"PATH": SYSTEM_PATH, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"},
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
-    job.job.write_text(text.replace(pin.group(0), f'PRECOMMIT_SHA="{sha}"'))
+    job.pin = job.git("rev-parse", "HEAD")
+    (repo / "scripts" / _IMPORTED[0]).write_text("# stand-in, its V3 changed\n")
+    job.git("commit", "-qam", "compose")
+    job.compose = job.git("rev-parse", "HEAD")
+    job.git("checkout", "-q", job.pin)
+    job.job.write_text(
+        text.replace(pin.group(0), f'PRECOMMIT_SHA="{job.pin}"').replace(
+            compose.group(0), f'COMPOSE_SHA="{job.compose}"'
+        )
+    )
     venv = tmp_path / "venv" / "bin"
     venv.mkdir(parents=True)
     (venv / "python").write_text(
@@ -1083,6 +1091,79 @@ def pinned(tmp_path: Path) -> _PinnedJob:
     )
     (venv / "python").chmod(0o755)
     return job
+
+
+def _git_out(*args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(_ROOT), *args], capture_output=True, text=True, check=False, timeout=60
+    )
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def _git_rc(*args: str) -> int:
+    return subprocess.run(
+        ["git", "-C", str(_ROOT), *args], capture_output=True, check=False, timeout=60
+    ).returncode
+
+
+#: The driver's top-level definitions the compose pin changed or added beside the task pin's.
+_COMPOSE_ONLY = frozenset(
+    {
+        "__doc__",
+        "import re",
+        "from gcpsig.controls.runners._verdict import blobs_at, source_state",
+        "V3_EXACT",
+        "V3_STATISTICS",
+        "V3_RTOL",
+        "v3_misses",
+        "check_v3",
+        "TASK_CODE",
+        "TASK_DRIVERS",
+        "_FULL_SHA",
+        "check_task_code",
+        "compose",
+    }
+)
+
+
+def _top_level(tree: ast.Module) -> dict[str, str]:
+    """Each top-level statement by name (its source, for one that binds none), as its AST dump."""
+    out: dict[str, str] = {}
+    for i, node in enumerate(tree.body):
+        if i == 0 and isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            key = "__doc__"
+        elif isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            key = node.name
+        elif isinstance(node, ast.Assign):
+            key = ",".join(ast.unparse(t) for t in node.targets)
+        elif isinstance(node, ast.AnnAssign):
+            key = ast.unparse(node.target)
+        else:
+            key = ast.unparse(node)
+        assert key not in out, key
+        out[key] = ast.dump(node)
+    return out
+
+
+def _compose_reading(tree: ast.Module) -> str:
+    """``compose`` without its docstring, the task-code check's call and the composing commit."""
+    (fn,) = (n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "compose")
+    added = {
+        "check_task_code(commit)",
+        "compose_commit, compose_dirty = source_state(also=(Path(__file__),))",
+    }
+    fn.body = [s for s in fn.body[1:] if ast.unparse(s) not in added]
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Dict):
+            kept = [
+                (k, v)
+                for k, v in zip(node.keys, node.values, strict=True)
+                if not (
+                    isinstance(k, ast.Constant) and k.value in {"compose_commit", "compose_dirty"}
+                )
+            ]
+            node.keys, node.values = [k for k, _ in kept], [v for _, v in kept]
+    return ast.dump(fn)
 
 
 class TestTheJob:
@@ -1101,6 +1182,37 @@ class TestTheJob:
             pytest.skip(f"the pin {pin.group(1)} is not in this checkout's history")
         assert "SEED: Final[int] = 2026120741" in done.stdout
         assert all(f'"{step}"' in done.stdout for step in ("plan", "packs", "task", "compose"))
+
+    def test_the_compose_pin_differs_from_the_task_pin_only_in_what_compose_does(self) -> None:
+        """Oracle: the two pinned commits' files, read from git and parsed here.
+
+        ``src/`` and the six imported modules are the same blobs, so one clone can hold both pins.
+        In the driver, the top-level definitions that differ are exactly :data:`_COMPOSE_ONLY`:
+        V3's, the task-code check's, and ``compose``, whose body differs only by the check's call
+        and the composing commit it records. Nothing a task ran or the rest of the reading reads
+        moved; and a record the compose pin's driver wrote would be refused.
+        """
+        text = _JOB.read_text(encoding="utf-8")
+        ((pin,), (comp,)) = (
+            [m.group(1) for m in _PIN.finditer(text)],
+            [m.group(1) for m in _COMPOSE.finditer(text)],
+        )
+        if _git_out("rev-parse", "--is-shallow-repository") != "false" or not _git_out(
+            "rev-parse", "--verify", "-q", f"{pin}^{{commit}}"
+        ):
+            pytest.skip("this checkout has no history to read the pins in")
+        assert _git_rc("merge-base", "--is-ancestor", pin, comp) == 0
+        imported = [f"scripts/{n}" for n in _IMPORTED[1:]]
+        assert _git_rc("diff", "--quiet", pin, comp, "--", "src", *imported) == 0
+        old, new = (
+            ast.parse(_git_out("show", f"{c}:scripts/study1_outcome1_joint.py"))
+            for c in (pin, comp)
+        )
+        a, b = _top_level(old), _top_level(new)
+        assert {k for k in a.keys() | b.keys() if a.get(k) != b.get(k)} == _COMPOSE_ONLY
+        assert _compose_reading(old) == _compose_reading(new)
+        with pytest.raises(ValueError):
+            driver.check_task_code(_git_out("rev-parse", f"{comp}^{{commit}}"))
 
     def test_a_task_runs_under_the_memory_timer(self, pinned: _PinnedJob) -> None:
         code, calls = pinned.run(STEP="run", PBS_ARRAY_INDEX="799")
@@ -1138,11 +1250,52 @@ class TestTheJob:
     def test_the_compose_step_reads_the_records(
         self, pinned: _PinnedJob, env: dict[str, str], tail: list[str]
     ) -> None:
+        """At the compose pin, and at a later commit that moves no code (the compose clone)."""
         out = str(pinned.tmp / "out")
-        code, calls = pinned.run(STEP="compose", **{k: v.format(out=out) for k, v in env.items()})
-        assert code == 0 and len(calls) == 1
         head = ["compose", "--plan", f"{out}/plan.json", "--records", f"{out}/records"]
-        assert calls[0][1:] == head + [t.format(out=out) for t in tail]
+        pinned.git("checkout", "-q", pinned.compose)
+        for later in (False, True):
+            if later:
+                (pinned.tmp / "repo" / "notes.md").write_text("later\n")
+                pinned.git("add", "-A")
+                pinned.git("commit", "-qm", "later")
+                pinned.calls.unlink()
+            code, calls = pinned.run(
+                STEP="compose", **{k: v.format(out=out) for k, v in env.items()}
+            )
+            assert code == 0 and len(calls) == 1
+            assert calls[0][1:] == head + [t.format(out=out) for t in tail]
+
+    def test_the_compose_step_at_the_task_pin_composes_nothing(self, pinned: _PinnedJob) -> None:
+        """The pass's clone keeps the task pin's driver, whose V3 is not the one decided."""
+        assert pinned.run(STEP="compose") == (3, [])
+
+    @pytest.mark.parametrize(
+        "env", [{"STEP": "run", "PBS_ARRAY_INDEX": "0"}, {"STEP": "plan", "CALENDAR": "c.json"}]
+    )
+    def test_no_task_or_plan_runs_at_the_compose_pin(
+        self, pinned: _PinnedJob, env: dict[str, str]
+    ) -> None:
+        """Every record is the task pin's code: the compose clone writes none. The mirror, the same
+        step at the task pin, runs (the cases above)."""
+        pinned.git("checkout", "-q", pinned.compose)
+        assert pinned.run(**env) == (3, [])
+
+    @pytest.mark.parametrize(
+        "name", ["src/gcpsig/__init__.py", *(f"scripts/{n}" for n in _IMPORTED)]
+    )
+    def test_a_compose_clone_whose_code_moved_composes_nothing(
+        self, pinned: _PinnedJob, name: str
+    ) -> None:
+        """``src/`` and the imported modules stay the task pin's at compose, and the driver the
+        compose pin's: each in the working tree and once committed."""
+        pinned.git("checkout", "-q", pinned.compose)
+        assert pinned.run(STEP="compose")[0] == 0
+        pinned.calls.unlink()
+        (pinned.tmp / "repo" / name).write_text("# moved\n")
+        assert pinned.run(STEP="compose") == (3, [])
+        pinned.git("commit", "-qam", "moved")
+        assert pinned.run(STEP="compose") == (3, [])
 
     @pytest.mark.parametrize(
         "env",
