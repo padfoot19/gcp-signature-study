@@ -16,15 +16,25 @@ resample serves every stratum, which is what pairs the differences. The interval
 - ``baselines="matched"`` (the default): an event drawn twice brings its baselines twice.
   ``baselines="fixed"``: every replicate reads the stratum's whole baseline sample, which is how
   §6.9.5's convention resamples (:mod:`gcpsig.mmd.bootstrap`).
-- ``tie_corrected`` (off by default): each replicate less the trace term duplicated rows put back,
-  ``tr(Σ̂)/n`` of every resampled arm, which is the correction amendment 2026-09-07 gave §6.9.5's
-  interval. §6.9.1 calls the bias small and says it largely cancels in a difference.
+- ``tie_corrected`` (off by default): each replicate less one constant, the shift duplicated draws
+  put back in expectation over the resamples (Efron's bias correction, the correction §6.9.5's
+  interval takes; :func:`_tie_shift`). §6.9.1 calls the bias small and says it largely cancels in a
+  difference. On the event arm the constant is ``tr(Σ̂_X)/n``, the stratum's event rows'
+  covariance at divisor n − 1 over their number n. Where baselines are resampled with their events
+  (``matched``) it is taken at the event-cluster level: the per-event baseline sums' spread about
+  their share of the baseline mean, and their covariance with the event's own row, enter it
+  beside the event arm's trace. Until 2026-12-09 each replicate was taken less its own rows' trace
+  at divisor n on each resampled arm, which left (2n − 1)/n² of the event arm's shift, and on the
+  matched arm read baselines as independent rows, so with an event's baselines sharing a
+  component (intra-class correlation 0.3) about a fifth of the shift stayed, at every stratum size
+  (round 1's conformance F1; round 8's conformance F2). The owner's decision of 2026-12-08, item
+  6(a); its amendment is drafted as [A-6] (``docs/drafts/amendments_2026-12-08_A.md``).
 
 The default is the text as written. On a scratch model of the feature the four readings differ
 little: with no effect anywhere the verdict read ``consistent`` in at most 1.3% of sets under any
 of them, and with one effect in every stratum in 4.0% to 7.5% uncorrected and 2.5% to 3.5%
-corrected (``docs/alternatives_diagnostics.md`` 2026-11-20). The reading is recorded with every
-result.
+corrected (``docs/alternatives_diagnostics.md`` 2026-11-20, under the per-replicate correction of
+the time). The reading is recorded with every result.
 
 A replicate is computed from sums. With c_e the times event e is drawn, a stratum's resampled
 event sum is ``Σ c_e x_e`` and its squared-norm sum ``Σ c_e ‖x_e‖²``, and likewise for its
@@ -33,10 +43,13 @@ baselines through each event's baseline sum, so 5,000 replicates are a handful o
 References
 ----------
 - ``docs/pre_registration.md`` §6.9.1, §6.9.3 (the statistic and its decision rule), §6.9.5 and
-  ``docs/amendments.md`` 2026-09-07 (the tie correction), §9.4 (the provisional minimums).
+  ``docs/amendments.md`` 2026-09-07 (the tie correction), §9.4 (the provisional minimums); the
+  amendment draft [A-6] of 2026-12-08 (the correction a constant, the matched arm's at the
+  event-cluster level).
 - Gretton, Borgwardt, Rasch, Schölkopf & Smola (2012), *A kernel two-sample test*, JMLR 13: the
   unbiased MMD² estimator.
-- Efron & Tibshirani (1993), *An Introduction to the Bootstrap*: the percentile interval.
+- Efron & Tibshirani (1993), *An Introduction to the Bootstrap*: the percentile interval; ch. 10,
+  the bootstrap estimate of bias, E*[θ̂*] − θ̂, that the tie correction subtracts.
 - ``docs/alternatives_diagnostics.md`` 2026-11-20 (the readings of the bootstrap on a scratch
   model).
 """
@@ -212,14 +225,60 @@ def _sums(stratum: StratumContrast, position: Mapping[int, int], depth: int, c_p
     return out
 
 
+def _tie_shift(sums: _Sums, *, baselines: BaselineResampling) -> float:
+    """Return the tie correction: the shift resampling events with replacement adds to MMD².
+
+    Efron's bias correction (Efron & Tibshirani 1993, ch. 10): E*[θ̂*] − θ̂, the bootstrap mean of
+    the replicates' unbiased MMD² less the stratum's own, one constant for every replicate. With
+    the stratum's n event rows x_e, x̄ their mean, and (``matched``) the M baselines resampled
+    with their events, Y_e the sum of event e's k_e baseline rows and ȳ the baseline rows' mean:
+
+    - ``Σ ‖x_e − x̄‖² / (n(n − 1))``, the event arm's ``tr(Σ̂_X)/n`` at divisor n − 1;
+    - with ``matched``, ``+ Σ ‖Y_e − k_e ȳ‖² / (M(M − 1))``, the baseline arm's at the cluster level,
+      which a shared component of an event's baselines enlarges;
+    - with ``matched``, ``− 2 Σ ⟨x_e − x̄, Y_e − k_e ȳ⟩ / (nM)``, the cross term's: an event and its
+      own baselines are drawn together, so their covariance enters the cross sum's resamples.
+
+    Exact, to rounding, wherever a replicate's arm sizes cannot vary: the stratum holding every
+    event of the set, each with the same number of baselines (with ``fixed``, the event arm is
+    exact for any stratum: given how many of its events a resample draws, they are drawn
+    uniformly). Where they vary, the stratum a subset of the set or the k_e unequal, the
+    replicates are ratios of random sums and no constant is exact; the residual is of second
+    order: 1% and 5% of the shift at six events, every resample enumerated
+    (``tests/alternatives/test_stratified.py``), and within 0.008 of it at 30 to 300 events of a
+    465-event set whose baselines share a component (round 8's conformance harness, re-run
+    2026-12-09). ``nan`` where the stratum has fewer than two event rows or, with ``matched``,
+    two baseline rows: it has no MMD² (:func:`stratum_mmd2`) for a shift to be read against, so
+    its corrected replicates are left not finite. Under the battery's minimums (:data:`MIN_EVENTS`,
+    which K may raise and not lower) :func:`compose_stratified` reads no interval for a stratum
+    that small.
+    """
+    n = float(sums.present.sum())
+    if n < 2.0:
+        return float("nan")
+    x_bar = (sums.present @ sums.x) / n
+    centred_x = (sums.x - x_bar[None, :]) * sums.present[:, None]
+    shift = float(np.einsum("ij,ij->", centred_x, centred_x)) / (n * (n - 1.0))
+    if baselines == "fixed":
+        return shift
+    m = float(sums.count_y.sum())
+    if m < 2.0:
+        return float("nan")
+    y_bar = sums.y.sum(axis=0) / m
+    centred_y = sums.y - sums.count_y[:, None] * y_bar[None, :]
+    shift += float(np.einsum("ij,ij->", centred_y, centred_y)) / (m * (m - 1.0))
+    shift -= 2.0 * float(np.einsum("ij,ij->", centred_x, centred_y)) / (n * m)
+    return shift
+
+
 def _replicates(
     sums: _Sums, counts: F64, *, baselines: BaselineResampling, tie_corrected: bool
 ) -> F64:
     """Return a stratum's MMD² on each row of ``counts``: how often each event is drawn.
 
     The unbiased estimator on the resampled rows, duplicates read as distinct draws as §6.9.1
-    states. Not finite where a replicate leaves an arm with fewer than two rows: the estimator
-    divides by n (n − 1).
+    states, less :func:`_tie_shift` where ``tie_corrected``. Not finite where a replicate leaves an
+    arm with fewer than two rows: the estimator divides by n (n − 1).
     """
     n_x = counts @ sums.present
     s_x = counts @ sums.x
@@ -239,10 +298,8 @@ def _replicates(
             + (norm_y - q_y) / (n_y * (n_y - 1.0))
             - 2.0 * np.einsum("ij,ij->i", s_x, s_y) / (n_x * n_y)
         )
-        if tie_corrected:
-            out = out - (q_x / n_x - norm_x / n_x**2) / n_x
-            if baselines == "matched":
-                out = out - (q_y / n_y - norm_y / n_y**2) / n_y
+    if tie_corrected:
+        out = out - _tie_shift(sums, baselines=baselines)
     return np.asarray(out, dtype=np.float64)
 
 

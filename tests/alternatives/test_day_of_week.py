@@ -237,17 +237,19 @@ class TestBootstrapCI:
 
                 * ``MMD²(k) = 100·k(k−1) / (10·9)`` — only extreme-extreme pairs contribute and the
                   estimator excludes ``i = j``, so ``MMD²(0) = MMD²(1) = 0`` and ``MMD²(3) = 20/3``.
-                * ``bias(k) = tr(Σ̂)/n = k(10−k)/10`` — the resample's mean is ``[k, 0]``, giving
-                  ``k`` rows at ``(10−k)²`` and ``10−k`` rows at ``k²``: ``10k(10−k)`` summed,
-                  ``k(10−k)`` averaged, ``k(10−k)/10`` after the ``/n``.
+                * ``shift = tr(Σ̂)/n = 1``, one constant from the sample (Σ̂ at divisor n − 1; the
+                  owner's decision of 2026-12-08, item 6(a), amendment draft [A-6]): the sample's
+                  mean is ``[1, 0]``, its nine zeros lie 1 from it and the extreme 9, so the
+                  squared deviations sum to ``9 + 81 = 90``, ``10`` at divisor 9, ``1`` after ``/n``.
 
-                **The correction makes the statistic non-monotone in ``k``, which is the point of
-                this fixture after 2026-09-07.** ``bias`` is concave while ``MMD²`` is flat at
-                ``k ≤ 1``, so ``corrected(1) = −0.9`` sits *below* ``corrected(0) = 0``. Ascending
-                order is k=1, k=0, k=2, k=3, …, and with ``k ~ Binomial(10, 1/10)`` the cumulative
-                mass runs 0.387 / 0.736 / 0.930 / 0.987 — so the **2.5th percentile lands in the k=1
-                band and the 97.5th in the k=3 band**. Both bounds moved when the correction landed,
-                and a test that only re-recorded them would have hidden that.
+                Every resample is less the same 1, so the statistic is monotone in ``k`` with
+                ``k = 0`` and ``k = 1`` tied at ``−1``. With ``k ~ Binomial(10, 1/10)`` the
+                cumulative mass runs 0.349 / 0.736 / 0.930 / 0.987 — so the **2.5th percentile lands
+                in the k ≤ 1 band and the 97.5th in the k=3 band**. Until 2026-12-09 each resample
+                was less its own rows' trace, ``k(10−k)/10``, which made the statistic non-monotone
+                (``corrected(1) = −0.9`` below ``corrected(0) = 0``) and put the lower bound at
+                −0.9; the upper bound moved too, from 137/30 to 17/3, and a test that only
+                re-recorded them would have hidden that.
 
                 Both placements are needed: excluding the first row (``integers(1, n)``)
                 only shows up when the extreme is first, and reaching index −1
@@ -261,13 +263,12 @@ class TestBootstrapCI:
 
         def corrected(k: int) -> float:
             """Both closed forms above; no implementation output is consulted."""
-            return 100.0 * k * (k - 1) / (10.0 * 9.0) - k * (10 - k) / 10.0
+            return 100.0 * k * (k - 1) / (10.0 * 9.0) - 1.0
 
         expected_low = corrected(1)
         expected_high = corrected(3)
-        assert expected_low == pytest.approx(-0.9)
-        assert expected_high == pytest.approx(137.0 / 30.0)
-        assert expected_low < corrected(0), "the correction must be non-monotone at k = 1"
+        assert expected_low == pytest.approx(-1.0) == corrected(0)
+        assert expected_high == pytest.approx(17.0 / 3.0)
         for rows in (
             [extreme] + [ordinary] * 9,
             [ordinary] * 9 + [extreme],
@@ -498,19 +499,17 @@ class TestBootstrapCiLevel:
         assert lo is not None and hi is not None
 
         # The reference mirrors the *corrected* statistic (amendment 2026-09-07): each
-        # replicate is MMD² minus tr(Σ̂)/n of that replicate's own rows. Written out here
-        # rather than imported, so this stays an independent computation of the level —
-        # a reference that called the helper would be checking it against itself.
+        # replicate is MMD² minus one constant, the sample's tr(Σ̂)/n at divisor n − 1 (amendment
+        # draft [A-6]; until 2026-12-09 each replicate's own rows' trace at divisor n). Written
+        # out here rather than imported, so this stays an independent computation of the level
+        # — a reference that called the helper would be checking it against itself.
         reference_rng = np.random.default_rng(seed)
         n_ev = events.shape[0]
+        shift = float(np.trace(np.cov(events, rowvar=False, ddof=1))) / n_ev
         replicates = []
         for _ in range(n_boot):
             resampled = events[reference_rng.integers(0, n_ev, size=n_ev)]
-            centred = resampled - resampled.mean(axis=0)
-            replicates.append(
-                linear_mmd_squared(resampled, baseline)
-                - float((centred**2).sum(axis=1).mean()) / n_ev
-            )
+            replicates.append(linear_mmd_squared(resampled, baseline) - shift)
         stats = np.array(replicates)
         assert len(np.unique(stats)) > n_boot // 2, (
             "fixture drifted: the bootstrap distribution must be near-continuous, "
@@ -773,7 +772,9 @@ class TestBootstrapCalibration:
             )
         )
         assert naive > point, "the naive bootstrap must be biased UPWARD; mechanism changed"
-        trace = float(((events - events.mean(axis=0)) ** 2).sum(axis=1).mean()) / 12
+        # The sample's trace at divisor n − 1, the constant the correction subtracts (amendment
+        # draft [A-6]); a Monte Carlo mean over 500 resamples, so the tolerance is loose.
+        trace = float(np.trace(np.cov(events, rowvar=False, ddof=1))) / 12
         assert naive - point == pytest.approx(trace, rel=0.25), (
             "the shift must be tr(Σ̂)/n — the quantity the correction subtracts"
         )
