@@ -403,6 +403,26 @@ class TestWhyADayFailed:
         assert [r.url for r in route.request_history].count(_url(day)) == 2
 
 
+#: A change committed after R, and whether the tuning set still opens. Oracle: the Lock-in
+#: clause's condition as ``phase1_run``'s docstring states it, "the step's commit must contain R,
+#: and ``src/`` and the driver must be R's"; a document, and nothing, are the mirrors.
+CHANGED_AFTER_R: dict[str, tuple[str | None, bool]] = {
+    "nothing": (None, True),
+    "a_document": ("docs/notes.md", True),
+    "the_driver": ("scripts/study1_phase1_run.py", False),
+    "src": ("src/gcpsig/moved.py", False),
+}
+
+
+def test_the_drivers_root_is_the_repositorys_top_level() -> None:
+    """V2: ``_REPO``, the root the script reads its lock state from, is the project's top level,
+    found here from this file's own place in it, and holds the two things read relative to it.
+    One directory off either way (``parents[0]``, ``parents[2]``) is not."""
+    assert drv._REPO == _ROOT
+    assert (drv._REPO / "src" / "gcpsig").is_dir()
+    assert (drv._REPO / "docs" / "pre_registration.md").is_file()
+
+
 class TestTheOrderAsTheRepositoryRecordsIt:
     """The lock state read by the driver's own ``read_lock_state``, not substituted, from a scratch
     repository standing for the project, with the driver's file in it (review round 11). R is the
@@ -453,6 +473,47 @@ class TestTheOrderAsTheRepositoryRecordsIt:
             assert status == 3 and server.calls == []
         else:
             assert status == 0 and server.calls == _days(MAIN)
+
+    @pytest.mark.parametrize("change", list(CHANGED_AFTER_R), ids=list(CHANGED_AFTER_R))
+    def test_src_and_the_driver_must_be_rs(
+        self, repo: _Repo, tmp_path: Path, server: FakeServer, change: str
+    ) -> None:
+        """Round 11's test-vacuity lens, V2: no test edited the driver, or ``src/``, after R through
+        the script, so the script's ``driver=Path(__file__)`` could name any path with the suite
+        green. Oracle: :data:`CHANGED_AFTER_R`."""
+        path, opens = CHANGED_AFTER_R[change]
+        _record_r(repo, repo.commit("R"))
+        if path is not None:
+            (repo.root / path).write_text("# changed after R\n")
+            repo.commit(f"{change} changed after R")
+        status = run("fetch", "--raw", str(tmp_path / "raw"), "--span", "tuning")
+        if opens:
+            assert status == 0 and server.calls == _days(TUNING)
+        else:
+            assert status == 3 and server.calls == []
+
+    @pytest.mark.parametrize("src_moved", [False, True], ids=["nothing_moved", "src_moved"])
+    def test_a_root_below_the_top_level_is_refused(
+        self,
+        repo: _Repo,
+        tmp_path: Path,
+        server: FakeServer,
+        monkeypatch: pytest.MonkeyPatch,
+        src_moved: bool,
+    ) -> None:
+        """V2's second half: read from the ``scripts/`` directory, the script's root one level too
+        deep (``parents[0]``), the pathspec ``src`` named ``scripts/src``, which does not exist, so
+        ``src/`` moved after R read as R's and the tuning set opened. The lock state now refuses a
+        root that is not the repository's top level, a refusal of the step (exit 1), whether or not
+        anything moved. The mirror is :meth:`test_src_and_the_driver_must_be_rs` at the top
+        level, which fetches with nothing moved and refuses ``src/`` moved by the order (exit 3)."""
+        _record_r(repo, repo.commit("R"))
+        if src_moved:
+            (repo.root / "src" / "gcpsig" / "moved.py").write_text("# after R\n")
+            repo.commit("src/ changed after R")
+        monkeypatch.setattr(drv, "_REPO", repo.root / "scripts")
+        assert run("fetch", "--raw", str(tmp_path / "raw"), "--span", "tuning") == 1
+        assert server.calls == []
 
     def test_check_1_runs_in_the_draft_and_after_r_says_so(
         self, repo: _Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -742,7 +803,9 @@ class TestTheCleaning:
         _stub(monkeypatch, "clean_archive")
         target = raw / f"basketdata-{TUNING[0].isoformat()}.csv.gz"
         data = bytearray(target.read_bytes())
-        data[-9] ^= 0xFF  # inside the gzip trailer's CRC: the same size, other bytes
+        data[-9] ^= (
+            0xFF  # the deflate stream's last byte, before the 8-byte trailer: same size, other bytes
+        )
         target.write_bytes(bytes(data))
         argv = ["clean", "--raw", str(raw), "--out", str(tmp_path / "out"), "--span", "tuning"]
         assert run(*argv) == 1
@@ -2191,6 +2254,58 @@ class TestTheDayOfYearDiagnostic:
         monkeypatch.setattr(drv, "unmoved", moved)
         assert run(*released.argv()) == 1
         assert not (released.out / DAY_OF_YEAR_FILE).exists()
+
+
+def _moved(_commit: str, _driver: Path) -> None:
+    raise RuntimeError("the code moved")
+
+
+class TestEveryStepChecksItsCodeBeforeItRecords:
+    """The driver's end check (``unmoved``, :func:`gcpsig.controls.runners._verdict.unmoved`)
+    refuses a record whose code moved since the step started. It is wired into every step that
+    records, and until round 11's test-vacuity lens (V1) was tested on the day-of-year step alone
+    (:class:`TestTheDayOfYearDiagnostic`), so the fetch, the cleaning and the reproduction could
+    each drop it with the suite green. Each step here meets an end check that raises: it exits 1
+    (a refusal of the step, not of the order) and writes no record. The mirror is every passing
+    run of that step in this file, where the check is a no-op."""
+
+    def test_check_published_code_that_moved_writes_no_record(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        registry, published = _five_hundred_pages(tmp_path, monkeypatch)
+        _at(monkeypatch, DRAFT)
+        monkeypatch.setattr(drv, "unmoved", _moved)
+        out = tmp_path / "check1"
+        assert run(*_check_argv(registry, published, out)) == 1
+        assert not (out / phase1_run.CHECK_PUBLISHED_FILE).exists()
+
+    def test_fetch_code_that_moved_writes_no_line(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw = tmp_path / "raw"
+        _at(monkeypatch, AFTER_R)
+        monkeypatch.setattr(drv, "unmoved", _moved)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 1
+        manifest = raw / FETCH_MANIFEST
+        lines = manifest.read_text().splitlines() if manifest.exists() else []
+        assert [line for line in lines if '"day"' in line] == []
+
+    def test_clean_code_that_moved_writes_no_record(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw, out = tmp_path / "raw", tmp_path / "out"
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        monkeypatch.setattr(drv, "unmoved", _moved)
+        assert run("clean", "--raw", str(raw), "--out", str(out), "--span", "tuning") == 1
+        assert not (out / CLEAN_RECORD).exists()
+
+    def test_reproduce_code_that_moved_writes_no_verdict(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
+    ) -> None:
+        monkeypatch.setattr(drv, "unmoved", _moved)
+        assert run(*prepared.argv()) == 1
+        assert not (prepared.out / VERDICT_FILE).exists()
 
 
 class TestTheStatus:

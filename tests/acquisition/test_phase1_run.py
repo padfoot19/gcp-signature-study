@@ -842,6 +842,32 @@ class TestThePhase1Hold:
         with pytest.raises(Phase1HoldError):
             require_reproduced(path, git_head=HEAD)
 
+    @pytest.mark.parametrize(
+        ("difference", "releases"),
+        [(5 / 128, True), (1 / 16, False)],
+        ids=["inside_by_5_128", "outside_by_1_16"],
+    )
+    def test_check_2_is_read_with_its_own_band(
+        self, tmp_path: Path, difference: float, releases: bool
+    ) -> None:
+        """Round 11's test-vacuity lens, V3: the hold re-derives check 2's ``passed`` from its
+        composites, and the suite held them at a difference of 0 and of six bands only, so any band
+        in between read the same. Oracle: §11, check 2's composites "within 0.05", at differences
+        exactly representable (``docs/testing_instructions.md`` §6) either side of it: 5/128 inside
+        releases; 1/16 outside, its ``passed`` still claiming a pass, is refused by the hold."""
+        envelope = phase1_envelope(HEAD)
+        pipeline = _check(envelope, "pipeline")
+        pipeline.update(pipeline_composite=1.0 + difference, published_composite=1.0)
+        assert pipeline["pipeline_composite"] - pipeline["published_composite"] == difference
+        assert pipeline["passed"] is True and envelope["result"]["reproduction"]["reproduced"]
+        path = tmp_path / "phase1_reproduction.json"
+        path.write_text(json.dumps(envelope))
+        if releases:
+            assert require_reproduced(path, git_head=HEAD)["git_commit"] == HEAD
+        else:
+            with pytest.raises(Phase1HoldError):
+                require_reproduced(path, git_head=HEAD)
+
     def test_another_commits_verdict_is_refused(self, tmp_path: Path) -> None:
         with pytest.raises(Phase1HoldError):
             require_reproduced(_verdict(tmp_path), git_head="f" * 40)

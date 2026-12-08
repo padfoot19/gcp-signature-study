@@ -470,7 +470,11 @@ def read_lock_state(repo: Path, *, driver: Path) -> LockState:
     Parameters
     ----------
     repo
-        The repository's top level.
+        The repository's top level, and nothing below it: the paths compared with R's (``src``,
+        the driver) and K's (``configs``) are read relative to it, so from a directory below the
+        top level ``src`` would name a directory that does not exist and ``src/`` would read as
+        R's (review round 11, test-vacuity lens V2: a driver's root one level too deep opened the
+        tuning set with ``src/`` moved).
     driver
         The driver script, whose bytes must be R's as ``src/``'s must.
 
@@ -488,10 +492,13 @@ def read_lock_state(repo: Path, *, driver: Path) -> LockState:
     Raises
     ------
     RuntimeError
-        If git cannot name the step's commit, cannot read the pre-registration at it, or cannot
-        compare ``configs/`` with K's.
+        If ``repo`` is not a repository's top level, or git cannot name the step's commit, cannot
+        read the pre-registration at it, or cannot compare ``configs/`` with K's.
     """
     repo = Path(repo).resolve()
+    top = _git(["rev-parse", "--show-toplevel"], repo)
+    if top is None or top.returncode != 0 or Path(top.stdout.strip()).resolve() != repo:
+        raise RuntimeError(f"{repo} is not a git repository's top level")
     done = _git(["rev-parse", "HEAD"], repo)
     if done is None or done.returncode != 0 or not _COMMIT_HEX.fullmatch(done.stdout.strip()):
         raise RuntimeError(f"git cannot name the commit of {repo}")

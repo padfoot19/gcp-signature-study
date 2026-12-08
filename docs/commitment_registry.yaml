@@ -2265,6 +2265,13 @@ commitments:
     wired_into:
       - scripts/study1_phase1_run.py
     note: >
+      ROOT AT THE TOP LEVEL 2026-12-08 (review round 11, test-vacuity lens V2): read_lock_state
+      reads src/, the driver and configs/ relative to the root it is given, so a root below the
+      top level (the driver's _REPO one parent short, scripts/) read src as scripts/src and found
+      src/ R's whatever moved, opening the tuning set. It now refuses a root that is not git's
+      top level (RuntimeError, the step exits 1). Driven through the Phase-1 script on a scratch
+      repository, with src/, the driver, a document and nothing changed after R, and the
+      script's _REPO pinned to the project's top level.
       CONFIGS/ HELD TO K 2026-12-08 (review round 11, C1, the owner's approval of 2026-12-07): the
       guards held src/ and the driver to R and nothing held configs/, so edits committed after K to
       rotten_eggs.json and the correspondence passed. read_lock_state now reads the paths under
