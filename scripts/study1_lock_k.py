@@ -9,8 +9,9 @@ before any main-set file is read. This driver is that step, on one machine; no c
 
 Steps
 -----
-1. **R.** Read from the pre-registration's header, refused while the document is a draft, and
-   resolved to a full hash. HEAD must descend from it, and Study 1's code and configuration at HEAD
+1. **R.** Read from the pre-registration's header as committed at ``--repo``'s HEAD, not the
+   working tree's (:func:`gcpsig.audit.post_lock_freeze.committed_registration`; review round 11,
+   wave 2), refused while the document is a draft, and resolved to a full hash. HEAD must descend from it, and Study 1's code and configuration at HEAD
    must be R's, outside K's own two files (:mod:`gcpsig.audit.post_lock_freeze`: K may differ from R
    in nothing else). Neither file of K may exist yet, on disk or in git.
 2. **The values.** ``registered.yaml`` is composed from the verdict directory
@@ -84,9 +85,8 @@ from gcpsig.audit.amendments import AMENDMENTS_PATH
 from gcpsig.audit.post_lock_freeze import (
     CALIBRATION_RECORD_REL,
     K_FILES,
-    PREREG_REL,
     REGISTERED_REL,
-    registration_commit,
+    committed_registration,
 )
 from gcpsig.controls.runners.aggregator import (
     SEVERITY_BLOCKING,
@@ -123,6 +123,7 @@ _AMENDMENTS_REL: Final[str] = "docs/amendments.md"
 #: Why the step refused, one cause a guard: a caller reads it, as a test does, where two guards
 #: would end at the same exit status (``docs/testing_instructions.md`` §2.6).
 Cause = Literal[
+    "registration-unread",  # git cannot read the pre-registration as committed at HEAD
     "unregistered",  # the header records no R
     "registration-disagrees",  # --registration is not the header's R
     "registration-unresolved",  # the header's R is not a commit of the repository
@@ -179,16 +180,23 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def resolve_registration(repo: Path, prereg_text: str, given: str | None = None) -> str:
-    """Return R in full: the pre-registration header's, which ``given`` must agree with.
+def resolve_registration(repo: Path, given: str | None = None) -> str:
+    """Return R in full: the header's as committed at ``repo``'s HEAD, which ``given`` must match.
+
+    The committed file, not the working tree's (:func:`gcpsig.audit.post_lock_freeze.
+    committed_registration`): nothing holds the working tree's pre-registration clean, so an
+    uncommitted header would otherwise name the R that K is tied to.
 
     Raises
     ------
     KRefused
-        With status 2, if the header records no R, ``given`` disagrees with it, or it is not a
-        commit of ``repo``.
+        With status 2, if git cannot read the header, it records no R, ``given`` disagrees with
+        it, or it is not a commit of ``repo``.
     """
-    header = registration_commit(prereg_text)
+    try:
+        header = committed_registration(repo)
+    except RuntimeError as unread:
+        raise KRefused(2, "registration-unread", [str(unread)]) from None
     if header is None:
         raise KRefused(
             2,
@@ -412,7 +420,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--verdicts", type=Path, required=True, help="the lock-in verdict directory"
     )
     parser.add_argument("--repo", type=Path, default=_REPO)
-    parser.add_argument("--prereg", type=Path, default=None, help="default: REPO/" + PREREG_REL)
     parser.add_argument("--out-dir", type=Path, default=None, help="default: REPO/configs")
     parser.add_argument("--registration", default=None, help="R; must agree with the header's")
     parser.add_argument(
@@ -430,12 +437,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     repo: Path = args.repo
-    prereg = args.prereg or repo / PREREG_REL
     out_dir = args.out_dir or repo / Path(REGISTERED_REL).parent
     try:
-        registration = resolve_registration(
-            repo, prereg.read_text(encoding="utf-8"), args.registration
-        )
+        registration = resolve_registration(repo, args.registration)
         failures = freeze_failures(repo, registration)
         if failures:
             raise KRefused(2, "freeze", failures)

@@ -17,8 +17,11 @@ Steps
    commit F, whose only difference from K is §7.8-D2's era freeze
    (:func:`gcpsig.supervised.main_set_outcome.run_commit_failures`; the owner's decision of
    2026-12-06, seventh entry): the clone the runs ran from holds the freeze.
-3. **R and K.** R from the pre-registration's header, refused while it is a draft; K the commit that
-   first added ``configs/registered.yaml`` (:func:`gcpsig.audit.post_lock_freeze.calibration_commit`).
+3. **R and K.** R from the pre-registration's header as committed at ``--repo``'s HEAD, not the
+   working tree's (:func:`gcpsig.audit.post_lock_freeze.committed_registration`; review round 11,
+   wave 2: an uncommitted header edit changes nothing here), refused while it is a draft; K the
+   commit that first added ``configs/registered.yaml``
+   (:func:`gcpsig.audit.post_lock_freeze.calibration_commit`).
 4. **The lock.** K's ``registered.yaml`` and the lock-in gate's demotions, which the K step wrote
    beside the verdict directory, tied to R and to K's lock record
    (:func:`gcpsig.supervised.lock_in_demotions.read_lock_in_demotions`): the outcomes the gate
@@ -90,10 +93,9 @@ from typing import Final
 from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.audit.post_lock_freeze import (
     CALIBRATION_RECORD_REL,
-    PREREG_REL,
     REGISTERED_REL,
     calibration_commit,
-    registration_commit,
+    committed_registration,
 )
 from gcpsig.controls.runners._verdict import start_state, unmoved
 from gcpsig.registered import RegisteredValuesError, load_registered
@@ -140,15 +142,23 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def resolve_registration(repo: Path, prereg_text: str) -> str:
-    """Return R in full from the pre-registration's header.
+def resolve_registration(repo: Path) -> str:
+    """Return R in full from the pre-registration's header as committed at ``repo``'s HEAD.
+
+    The committed file, not the working tree's (:func:`gcpsig.audit.post_lock_freeze.
+    committed_registration`): the composer's start check holds ``src/``, the driver and
+    ``configs/`` clean, not the pre-registration.
 
     Raises
     ------
     Refused
-        With status 2, if the header records no R or it is not a commit of ``repo``.
+        With status 2, if git cannot read the header, it records no R, or its R is not a commit of
+        ``repo``.
     """
-    header = registration_commit(prereg_text)
+    try:
+        header = committed_registration(repo)
+    except RuntimeError as unread:
+        raise Refused(2, str(unread)) from None
     if header is None:
         raise Refused(2, "the pre-registration records no registration commit R: it is a draft")
     resolved = _git(repo, "rev-parse", "--verify", "--quiet", f"{header}^{{commit}}")
@@ -223,7 +233,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--repo", type=Path, default=_REPO)
-    parser.add_argument("--prereg", type=Path, default=None, help="default: REPO/" + PREREG_REL)
     parser.add_argument(
         "--registered", type=Path, default=None, help="default: REPO/" + REGISTERED_REL
     )
@@ -240,8 +249,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             composer = start_state(Path(__file__))
         except RuntimeError as dirty:
             raise Refused(2, str(dirty)) from None
-        prereg = args.prereg or repo / PREREG_REL
-        registration = resolve_registration(repo, prereg.read_text(encoding="utf-8"))
+        registration = resolve_registration(repo)
         calibration = calibration_commit(repo)
         off = run_commit_failures(
             composer, registration=registration, calibration=calibration, repo=repo

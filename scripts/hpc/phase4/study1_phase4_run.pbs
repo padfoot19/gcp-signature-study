@@ -11,7 +11,11 @@
 #   names: KIND=clone, the main set's pseudorandom clone (§6.8 item 5 (a-iv)), or KIND=real.
 #   STEP=clone (KIND=clone, one job): the main set's raw daily files (RAW) cloned into CLONE_RAW,
 #     §6.8.1's construction, and the clone cleaned into ARCHIVE and labelled. Single-threaded;
-#     unmeasured at the main set's 5,844 days.
+#     unmeasured at the main set's 5,844 days. KEEP CLONE_RAW where it is, on the host Phase 1's
+#     cleaning runs on, until that job's STEP=clean SPAN=archive is done under both arms: ARCHIVE's
+#     label records CLONE_RAW's absolute path, and the whole span's cleaning reads the days the
+#     clone drew from CLONE_RAW's own label there. Deleted, moved, or built on another host, that
+#     cleaning exits 3 until the clone is built again. CLONE_RAW is a full-size copy of the main set.
 #   STEP=fit (one job): the inputs checked (the main set, the pinned calendar; a real run refuses
 #     an archive labelled a clone, waits for the built clone's archive, CLONE_ARCHIVE, and is held
 #     until Phase 1 has reproduced, PHASE1_VERDICT, and reads only Phase 1's primary cleaning of
@@ -109,6 +113,17 @@ fi
 if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
    || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
   echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# configs/ is K's once K is in HEAD's history (review round 11, C1): K is the commit that first
+# added configs/registered.yaml (gcpsig.audit.post_lock_freeze.calibration_commit, the K of the
+# drivers' lock state), and every path under configs/ is K's, committed and in the working tree,
+# but §7.8-D2's freeze, which F adds after K (amendment 2026-12-05, second entry). Before K,
+# configs/ may still change and is not held. No `|| true` on K's read: a git that cannot read the
+# log stops the job (set -e), not the guard.
+K_SHA=$(git log --diff-filter=A --format=%H -- configs/registered.yaml | tail -n 1)
+if [ -n "$K_SHA" ] && { [ -n "$(git diff --name-only --no-renames "$K_SHA" HEAD -- configs | grep -vxF configs/era_freeze.json)" ] \
+   || ! git diff --quiet HEAD -- configs || [ -n "$(git status --porcelain --untracked-files=all -- configs)" ]; }; then
+  echo "FATAL: configs/ differs from the calibration commit K $K_SHA" | tee -a "$LOG"; exit 3
 fi
 # sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass (the
 # scripts/ round, chunk 3, lens 4, S4).

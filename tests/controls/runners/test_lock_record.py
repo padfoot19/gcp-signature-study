@@ -8,7 +8,9 @@ commit from the JSON the test wrote, not from the module.
 The registry snapshot's oracle is §4.1 ("fixed at lock-in by its sha256, recorded in the lock
 record"; amendment 2026-10-08, sixth entry) and the digest ``docs/phase4_diagnostics.md``
 2026-09-26 (second entry) records for that day's snapshot, typed here rather than read from the
-module.
+module. The results page's is §11, check 1 ("the snapshot of the table it reads is fixed by its
+sha256 in the lock record") and the digest ``docs/phase1_diagnostics.md`` 2026-11-13 records for
+the page fetched that day, typed here likewise.
 """
 
 from __future__ import annotations
@@ -45,6 +47,8 @@ R = "a" * 40
 #: 2026-09-26 (second entry) records it (``ee5479c1…`` in amendment 2026-10-08, sixth entry).
 SNAPSHOT = "ee5479c1b987e26d1a62d50e45c2c20dc5461f9fda32bf9a17cc15a240817820"
 OTHER_SNAPSHOT = "f" * 64
+#: The results page fetched 2026-11-13, as ``docs/phase1_diagnostics.md`` 2026-11-13 records it.
+RESULTS_SNAPSHOT = "e13d7abe3365296fc58679c2b7cf8635618e35f25e4632b91883fee2bd1cb064"
 COMMIT_ONE = "1" * 40
 COMMIT_TWO = "2" * 40
 
@@ -131,9 +135,10 @@ class TestTheFile:
             "schema_version",
             "registration_commit",
             "registry_snapshot_sha256",
+            "published_snapshot_sha256",
             "verdicts",
         ]
-        assert document["schema_version"] == LOCK_RECORD_SCHEMA_VERSION == 2
+        assert document["schema_version"] == LOCK_RECORD_SCHEMA_VERSION == 3
         assert [list(e) for e in document["verdicts"]] == [
             ["path", "control_id", "sha256", "size", "commit"]
         ] * 2
@@ -170,9 +175,10 @@ def _document(**changes: Any) -> dict[str, Any]:
         "commit": COMMIT_ONE,
     }
     document: dict[str, Any] = {
-        "schema_version": 2,
+        "schema_version": 3,
         "registration_commit": R,
         "registry_snapshot_sha256": SNAPSHOT,
+        "published_snapshot_sha256": RESULTS_SNAPSHOT,
         "verdicts": [entry, {**entry, "path": "b.json", "control_id": "§6.8.2"}],
     }
     document["verdicts"][0] = {**entry, **changes.pop("entry", {})}
@@ -190,12 +196,17 @@ class TestAMalformedRecordIsRefused:
         "changes",
         [
             {"schema_version": 1},
-            {"schema_version": 3},
+            {"schema_version": 2},
+            {"schema_version": 4},
             {"schema_version": True},
             {"registry_snapshot_sha256": None},
             {"registry_snapshot_sha256": "E" * 64},
             {"registry_snapshot_sha256": "e" * 63},
             {"registry_snapshot_sha256": 1},
+            {"published_snapshot_sha256": None},
+            {"published_snapshot_sha256": "E" * 64},
+            {"published_snapshot_sha256": "e" * 63},
+            {"published_snapshot_sha256": 1},
             {"registration_commit": "abc1234"},
             {"verdicts": []},
             {"entry": {"path": "sub/a.json"}},
@@ -312,6 +323,48 @@ class TestTheRegistrySnapshot:
         assert len(check_lock_record(record, d)) == 1
 
 
+class TestTheResultsPageSnapshot:
+    """§11, check 1: the results table's snapshot is fixed by its sha256 in the lock record (review
+    round 11, B3 = F-K1: the record held the registry's and not this one)."""
+
+    def test_the_pin_is_the_snapshot_check_1_read(self) -> None:
+        """The value the record writes is the page the diagnostics recorded, not a stand-in: the
+        committed correspondence's pin, read here from the file as JSON."""
+        committed = json.loads(phase1_run.CORRESPONDENCE_PATH.read_text(encoding="utf-8"))
+        assert committed["snapshot_sha256"] == RESULTS_SNAPSHOT
+        assert phase1_run.published_snapshot_pin() == RESULTS_SNAPSHOT
+
+    def test_k_s_record_carries_the_results_page(self, tmp_path: Path) -> None:
+        record = build_lock_record(_verdicts(tmp_path), registration=R)
+        path = tmp_path / "record.yaml"
+        write_lock_record(record, path)
+        document = yaml.safe_load(path.read_text())
+        assert document["published_snapshot_sha256"] == RESULTS_SNAPSHOT
+        assert document["registry_snapshot_sha256"] == SNAPSHOT
+        assert load_lock_record(path).published_snapshot_sha256 == RESULTS_SNAPSHOT
+
+    def test_a_record_fixing_another_page_differs(self, tmp_path: Path) -> None:
+        d = _verdicts(tmp_path)
+        record = replace(
+            build_lock_record(d, registration=R), published_snapshot_sha256=OTHER_SNAPSHOT
+        )
+        failures = check_lock_record(record, d)
+        assert len(failures) == 1 and "results-page snapshot" in failures[0]
+
+    def test_a_pin_moved_under_the_record_differs(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The comparison is against the correspondence's pin at check time, not the record
+        against itself."""
+        d = _verdicts(tmp_path)
+        record = build_lock_record(d, registration=R)
+        moved = tmp_path / "correspondence.json"
+        committed = json.loads(phase1_run.CORRESPONDENCE_PATH.read_text(encoding="utf-8"))
+        moved.write_text(json.dumps({**committed, "snapshot_sha256": OTHER_SNAPSHOT}))
+        monkeypatch.setattr(phase1_run, "CORRESPONDENCE_PATH", moved)
+        assert len(check_lock_record(record, d)) == 1
+
+
 def _edit_snapshot(path: Path, snapshot: str) -> None:
     text = path.read_text(encoding="utf-8")
     edited = text.replace(
@@ -344,6 +397,24 @@ class TestTheGateReadsTheSnapshot:
             r for r in _aggregator_suite._refusals(verdict) if r.startswith("REFUSAL: lock record:")
         ]
         assert len(refused) == 1 and "registry snapshot" in refused[0]
+        assert not verdict.lock_in_permitted
+
+    def test_a_record_fixing_another_results_page_refuses_lock_in(
+        self, verdict_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _aggregator_suite.stand_in_unbuilt_producers(monkeypatch)
+        registered, record = _aggregator_suite._k_files(verdict_dir, tmp_path)
+        text = record.read_text(encoding="utf-8")
+        line = f"published_snapshot_sha256: {RESULTS_SNAPSHOT}"
+        assert text.count(line) == 1
+        record.write_text(
+            text.replace(line, f"published_snapshot_sha256: {OTHER_SNAPSHOT}"), encoding="utf-8"
+        )
+        verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
+        refused = [
+            r for r in _aggregator_suite._refusals(verdict) if r.startswith("REFUSAL: lock record:")
+        ]
+        assert len(refused) == 1 and "results-page snapshot" in refused[0]
         assert not verdict.lock_in_permitted
 
     def test_a_record_without_a_snapshot_is_not_a_record(

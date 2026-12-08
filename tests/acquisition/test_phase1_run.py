@@ -53,6 +53,7 @@ from gcpsig.acquisition.phase1_run import (
     ContactOrderError,
     Phase1HoldError,
     completeness_report,
+    configs_failures,
     contact_failures,
     phase1_hold_failures,
     phase1_verdict_failures,
@@ -249,6 +250,37 @@ class TestTheLockState:
         assert state.calibration_commit == k and state.k_descends_from_r
         assert contact_failures(state, Contact.MAIN) == []
 
+    def test_configs_moved_since_k_is_read_and_closes_both(self, repo: _Repo) -> None:
+        """Review round 11, C1: the paths under ``configs/`` that differ from K's, the era freeze
+        aside (amendment 2026-12-05, second entry), are read from the commits; an edit before K
+        is K's own and is not."""
+        (repo.root / "configs").mkdir()
+        (repo.root / "configs" / "rotten_eggs.json").write_text("[]\n")
+        r = repo.commit("R")
+        _record_r(repo, r)
+        (repo.root / "configs" / "rotten_eggs.json").write_text('["before K"]\n')
+        repo.commit("before K")
+        assert repo.state().configs_moved_since_k == ()
+        (repo.root / "configs" / "registered.yaml").write_text("schema_version: 1\n")
+        repo.commit("K")
+        assert repo.state().configs_moved_since_k == ()
+        (repo.root / "configs" / "era_freeze.json").write_text("{}\n")
+        repo.commit("F")
+        state = repo.state()
+        assert state.configs_moved_since_k == ()
+        assert contact_failures(state, Contact.MAIN) == []
+        (repo.root / "configs" / "rotten_eggs.json").write_text('["after K"]\n')
+        (repo.root / "configs" / "added.json").write_text("{}\n")
+        repo.commit("after K")
+        state = repo.state()
+        assert state.configs_moved_since_k == ("configs/added.json", "configs/rotten_eggs.json")
+        assert state.as_record()["configs_moved_since_k"] == [
+            "configs/added.json",
+            "configs/rotten_eggs.json",
+        ]
+        assert contact_failures(state, Contact.TUNING)
+        assert contact_failures(state, Contact.MAIN)
+
     def test_code_moved_since_r_closes_both(self, repo: _Repo) -> None:
         r = repo.commit("R")
         _record_r(repo, r)
@@ -336,6 +368,15 @@ class TestTheContactRules:
         state = replace(AFTER_K, **change)
         assert contact_failures(state, Contact.TUNING) == []
         assert contact_failures(state, Contact.MAIN)
+
+    def test_configs_moved_since_k_closes_both(self) -> None:
+        """Review round 11, C1: once K is in the step's history every step that reads ``configs/``
+        holds it to K's, the tuning set's as the main set's."""
+        state = replace(AFTER_K, configs_moved_since_k=("configs/rotten_eggs.json",))
+        assert contact_failures(state, Contact.TUNING)
+        assert contact_failures(state, Contact.MAIN)
+        assert len(configs_failures(state)) == 1
+        assert configs_failures(AFTER_K) == []
 
     def test_a_refusal_is_its_own_type(self) -> None:
         """Typed, so the driver tells an order refusal (exit 3) from a bad input (exit 1)."""
@@ -608,6 +649,9 @@ def _envelope(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]
                     "compared": False,
                 },
             ],
+            # The writer's disclosure of check 1's departure beside rounding (round 11, C4),
+            # :func:`phase1_envelope`'s: check 1's figures are its.
+            "disclosures": phase1_envelope("d" * 40)["result"]["disclosures"],
         },
     }
 
@@ -797,6 +841,32 @@ class TestThePhase1Hold:
         path.write_text(json.dumps(envelope))
         with pytest.raises(Phase1HoldError):
             require_reproduced(path, git_head=HEAD)
+
+    @pytest.mark.parametrize(
+        ("difference", "releases"),
+        [(5 / 128, True), (1 / 16, False)],
+        ids=["inside_by_5_128", "outside_by_1_16"],
+    )
+    def test_check_2_is_read_with_its_own_band(
+        self, tmp_path: Path, difference: float, releases: bool
+    ) -> None:
+        """Round 11's test-vacuity lens, V3: the hold re-derives check 2's ``passed`` from its
+        composites, and the suite held them at a difference of 0 and of six bands only, so any band
+        in between read the same. Oracle: §11, check 2's composites "within 0.05", at differences
+        exactly representable (``docs/testing_instructions.md`` §6) either side of it: 5/128 inside
+        releases; 1/16 outside, its ``passed`` still claiming a pass, is refused by the hold."""
+        envelope = phase1_envelope(HEAD)
+        pipeline = _check(envelope, "pipeline")
+        pipeline.update(pipeline_composite=1.0 + difference, published_composite=1.0)
+        assert pipeline["pipeline_composite"] - pipeline["published_composite"] == difference
+        assert pipeline["passed"] is True and envelope["result"]["reproduction"]["reproduced"]
+        path = tmp_path / "phase1_reproduction.json"
+        path.write_text(json.dumps(envelope))
+        if releases:
+            assert require_reproduced(path, git_head=HEAD)["git_commit"] == HEAD
+        else:
+            with pytest.raises(Phase1HoldError):
+                require_reproduced(path, git_head=HEAD)
 
     def test_another_commits_verdict_is_refused(self, tmp_path: Path) -> None:
         with pytest.raises(Phase1HoldError):

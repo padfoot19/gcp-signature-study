@@ -7,13 +7,16 @@
 #   fourth entry); amendment 2026-11-29 (tenth entry) specified the replicate.
 # WHAT: scripts/study1_shuffled_event_control.py, one step per submission, chosen by STEP:
 #   STEP=plan (one job, light): c from the event-set verdict (EVENT_SET_VERDICT), the pinned registry
-#     snapshot (REGISTRY), the tuning archive's directory (PROCESSED), written once to
-#     OUTDIR/plan.json. It reads no archive file.
+#     snapshot (REGISTRY), and PROCESSED, Phase 1's cleaning of the tuning set (the Phase-1 job's
+#     STEP=clean SPAN=tuning ARCHIVE, made at this commit), written once to OUTDIR/plan.json. It
+#     reads no archive file.
 #   STEP=run (array, one task a subjob): the placements p with p mod TASKS = PBS_ARRAY_INDEX not yet
 #     recorded, each read through production on the tuning archive at B = 10,000 and the registered
 #     Phase-5 null draws, on RNG_SEED and stream 6_821, written once to OUTDIR/placements/<p>.json.
 #     Resumable: a resubmitted subjob reads only what is missing. Before it builds the archive's
-#     index the driver refuses (exit 3) unless the pre-registration records R and this clone is R.
+#     index the driver refuses (exit 3) unless the pre-registration records R and this clone is R,
+#     and (exit 1) unless PROCESSED's clean record is Phase 1's complete cleaning of the tuning
+#     span at this commit (read_clean_record): another directory of parquet is not read.
 #   STEP=compose (one job, light): the verdict OUTDIR/shuffled_event.json written once and read back
 #     as the gate re-derives it. It goes into the verdict directory K is composed from.
 # ORDER: after the registration commit R and the event-set calibration, before K. It reads the
@@ -37,7 +40,7 @@
 # SUBMIT (after R, from a clone pinned at R)
 #   J=$HOME/gcpsig-shuffled/scripts/hpc/lockin/study1_shuffled_event_control.pbs
 #   OUT=$HOME/s1_shuffled_event && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
-#   V=REPO=$HOME/gcpsig-shuffled,OUTDIR=$OUT,EVENT_SET_VERDICT=<verdict>,REGISTRY=<snapshot>,PROCESSED=<tuning archive>
+#   V=REPO=$HOME/gcpsig-shuffled,OUTDIR=$OUT,EVENT_SET_VERDICT=<verdict>,REGISTRY=<snapshot>,PROCESSED=<Phase 1's tuning cleaning at this commit>
 #   qsub -l select=1:ncpus=1:mem=8gb -l walltime=01:00:00 -v STEP=plan,$V "$J"
 #   qsub -l select=1:ncpus=2:mem=16gb -v STEP=run,TASK=0,TASKS=1,WORKERS=2,PILOT=2,$V "$J"   # pilot
 #   qsub -J 0-3 -v STEP=run,TASKS=4,$V "$J"

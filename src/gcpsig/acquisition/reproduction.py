@@ -126,6 +126,13 @@ PUBLISHED_TOTAL_Z: Final[float] = PHASE1_TARGET_Z
 #: (``docs/phase1_diagnostics.md`` 2026-11-10, part 0).
 PUBLISHED_RECORD_BAND: Final[float] = 0.002
 
+#: What rounding alone would put check 1's composite within: §11, check 1 (amendment 2026-11-13,
+#: fourth entry), "Rounding alone would put them within about 0.001". The figure of the band's own
+#: derivation above: a correct record fell outside 0.001 in 1% of the model's draws
+#: (``docs/phase1_diagnostics.md`` 2026-11-10, part 0). Reported beside the check
+#: (:func:`rounding_excess`); it decides nothing, and the band stays :data:`PUBLISHED_RECORD_BAND`.
+PUBLISHED_ROUNDING_ALONE: Final[float] = 0.001
+
 #: Check 2's band: the pipeline's composite against the published composite of the same events.
 #: The same constant as :data:`gcpsig.acquisition.validate.PHASE1_REPRODUCTION_TOLERANCE`, which
 #: has stood at 0.05 since the acquisition spec of 2026-05-04 and which §11 fixes for this
@@ -1106,57 +1113,141 @@ def reproduce_published_result(
     return Phase1Reproduction(published_record=record, pipeline=pipeline)
 
 
+@dataclass(frozen=True)
+class RoundingExcess:
+    """How far check 1's composite lies from GCP's total, beside what rounding alone gives.
+
+    §11, check 1 (amendment 2026-11-13, fourth entry): "The 500 values compose to 7.3119 as
+    ΣZ/√n, within the band by 0.0019. Rounding alone would put them within about 0.001, so a
+    value, or the set the total was computed on, differs from the table's; this is reported beside
+    the check." Review round 11 (K7 = C4, the owner's approval of 2026-12-07) found it in no record
+    the pipeline writes: the Phase-1 verdict carries it as a disclosure of its own
+    (``s1-phase1-check1-rounding-excess-disclosure``), and its reader reads it back. It decides
+    nothing.
+    """
+
+    #: The composition check 1 found returning the total, ``None`` if none did.
+    composition: Composition | None
+    #: Its composite of the published values; ``None`` with no composition.
+    composite: float | None
+    #: GCP's published total, :data:`PUBLISHED_TOTAL_Z`.
+    total: float
+    #: ``composite - total``, signed; ``None`` with no composition.
+    departure: float | None
+    #: :data:`PUBLISHED_ROUNDING_ALONE`.
+    rounding_alone: float
+    #: Whether ``|departure|`` exceeds rounding alone; ``None`` with no composition.
+    beyond_rounding: bool | None
+
+    def as_record(self) -> dict[str, object]:
+        """Return it as the verdict's disclosure holds it."""
+        return {
+            "composition": None if self.composition is None else self.composition.value,
+            "composite": self.composite,
+            "total": self.total,
+            "departure": self.departure,
+            "rounding_alone": self.rounding_alone,
+            "beyond_rounding": self.beyond_rounding,
+        }
+
+
+def rounding_excess(composition: Composition | None, composite: float | None) -> RoundingExcess:
+    """Return check 1's departure from GCP's total beside rounding alone (:class:`RoundingExcess`).
+
+    ``composite`` is ``composition``'s composite of the published values, as check 1 computed it.
+    The departure is ``composite - PUBLISHED_TOTAL_Z`` and is beyond rounding when its magnitude
+    exceeds :data:`PUBLISHED_ROUNDING_ALONE`. With no composition, or no finite composite, nothing
+    is computed.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §11, check 1; ``docs/amendments.md`` 2026-11-13 (fourth entry).
+    - ``docs/phase1_diagnostics.md`` 2026-11-13: the snapshot's 7.3119 as ΣZ/√n.
+    """
+    if composition is None or composite is None or not math.isfinite(composite):
+        return RoundingExcess(
+            composition=None,
+            composite=None,
+            total=PUBLISHED_TOTAL_Z,
+            departure=None,
+            rounding_alone=PUBLISHED_ROUNDING_ALONE,
+            beyond_rounding=None,
+        )
+    departure = composite - PUBLISHED_TOTAL_Z
+    return RoundingExcess(
+        composition=composition,
+        composite=composite,
+        total=PUBLISHED_TOTAL_Z,
+        departure=departure,
+        rounding_alone=PUBLISHED_ROUNDING_ALONE,
+        beyond_rounding=abs(departure) > PUBLISHED_ROUNDING_ALONE,
+    )
+
+
+def _number(value: float) -> float | None:
+    """Return a composite or a Z as a report holds it: ``None`` where it could not be computed."""
+    return value if math.isfinite(value) else None
+
+
+def published_record_report(record: PublishedRecordCheck) -> dict[str, object]:
+    """Return §11's check 1 as plain data: the ``published_record`` block of the report.
+
+    :func:`reproduction_report` carries it unchanged, and so does the record of check 1's own
+    step, run before registration (:func:`gcpsig.acquisition.phase1_run.check_published`). Every
+    value is a ``str``, ``int``, ``float``, ``bool``, ``None``, list or dict; a composite that
+    could not be computed is ``None``.
+    """
+    return {
+        "passed": record.passed,
+        "snapshot_sha256": record.snapshot_sha256,
+        "expected_count": record.expected_count,
+        # The count compared with expected_count, and the two kinds of value it is made of.
+        "count": record.count,
+        "count_registry_events": len(record.event_ids),
+        "count_without_registry_row": len(record.published_without_registry_row),
+        "count_matches": record.count_matches,
+        "total": record.total,
+        "band": record.band,
+        "composites": {c.value: _number(v) for c, v in record.composites.items()},
+        "returns_total": {c.value: v for c, v in record.returns_total.items()},
+        "composition": None if record.composition is None else record.composition.value,
+        "event_ids": list(record.event_ids),
+        "accepted_without_published_z": list(record.accepted_without_published_z),
+        "published_not_accepted": list(record.published_not_accepted),
+        "published_without_registry_row": list(record.published_without_registry_row),
+        "correspondence": {
+            "snapshot_sha256": record.correspondence.snapshot_sha256,
+            "renumbered": {
+                str(table): registry_number
+                for table, registry_number in sorted(record.correspondence.renumbered.items())
+            },
+            "published_without_registry_row": sorted(
+                record.correspondence.published_without_registry_row
+            ),
+            "accepted_without_published_value": sorted(
+                record.correspondence.accepted_without_published_value
+            ),
+        },
+        "approximate_numbers": list(record.approximate_numbers),
+        "unreadable_published_rows": [list(row) for row in record.unreadable_published_rows],
+        "registry_parse_errors": [list(row) for row in record.registry_parse_errors],
+    }
+
+
 def reproduction_report(reproduction: Phase1Reproduction) -> dict[str, object]:
     """Return the two checks as plain data, for the lock record and the write-up.
 
     §11 has the events left out, each with its reason, and every computed event's difference from
     its published value reported whatever the result; this is that report, and it is the same for
     a pass and a fail. Every value is a ``str``, ``int``, ``float``, ``bool``, ``None``, list or
-    dict, so ``json.dumps`` takes it. A composite that could not be computed is ``None``.
+    dict, so ``json.dumps`` takes it. A composite that could not be computed is ``None``. Check 1's
+    block is :func:`published_record_report`.
     """
-
-    def number(value: float) -> float | None:
-        return value if math.isfinite(value) else None
-
-    record = reproduction.published_record
+    number = _number
     pipeline = reproduction.pipeline
     report: dict[str, object] = {
         "reproduced": reproduction.reproduced,
-        "published_record": {
-            "passed": record.passed,
-            "snapshot_sha256": record.snapshot_sha256,
-            "expected_count": record.expected_count,
-            # The count compared with expected_count, and the two kinds of value it is made of.
-            "count": record.count,
-            "count_registry_events": len(record.event_ids),
-            "count_without_registry_row": len(record.published_without_registry_row),
-            "count_matches": record.count_matches,
-            "total": record.total,
-            "band": record.band,
-            "composites": {c.value: number(v) for c, v in record.composites.items()},
-            "returns_total": {c.value: v for c, v in record.returns_total.items()},
-            "composition": None if record.composition is None else record.composition.value,
-            "event_ids": list(record.event_ids),
-            "accepted_without_published_z": list(record.accepted_without_published_z),
-            "published_not_accepted": list(record.published_not_accepted),
-            "published_without_registry_row": list(record.published_without_registry_row),
-            "correspondence": {
-                "snapshot_sha256": record.correspondence.snapshot_sha256,
-                "renumbered": {
-                    str(table): registry_number
-                    for table, registry_number in sorted(record.correspondence.renumbered.items())
-                },
-                "published_without_registry_row": sorted(
-                    record.correspondence.published_without_registry_row
-                ),
-                "accepted_without_published_value": sorted(
-                    record.correspondence.accepted_without_published_value
-                ),
-            },
-            "approximate_numbers": list(record.approximate_numbers),
-            "unreadable_published_rows": [list(row) for row in record.unreadable_published_rows],
-            "registry_parse_errors": [list(row) for row in record.registry_parse_errors],
-        },
+        "published_record": published_record_report(reproduction.published_record),
         "pipeline": None,
     }
     if pipeline is not None:

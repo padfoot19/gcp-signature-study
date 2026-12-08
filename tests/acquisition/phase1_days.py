@@ -60,6 +60,7 @@ DRAFT = LockState(
     code_at_r=False,
     calibration_commit=None,
     k_descends_from_r=False,
+    configs_moved_since_k=(),
 )
 #: R recorded, this commit contains it, the code is R's; no K.
 AFTER_R = LockState(
@@ -70,6 +71,7 @@ AFTER_R = LockState(
     code_at_r=True,
     calibration_commit=None,
     k_descends_from_r=False,
+    configs_moved_since_k=(),
 )
 #: And K, descending from R.
 AFTER_K = LockState(
@@ -80,6 +82,7 @@ AFTER_K = LockState(
     code_at_r=True,
     calibration_commit=K,
     k_descends_from_r=True,
+    configs_moved_since_k=(),
 )
 
 
@@ -236,6 +239,20 @@ def phase1_envelope(
                 }
                 for event in (1, 2)
             ],
+            # §11's "reported beside the check", worked by hand from check 1's figures above: the
+            # ΣZ/√n composite is the total itself, so it departs by nothing, within rounding alone.
+            "disclosures": {
+                phase1_run.ROUNDING_EXCESS_DISCLOSURE: {
+                    "rounding_excess": {
+                        "composition": "stouffer",
+                        "composite": PUBLISHED_TOTAL_Z,
+                        "total": PUBLISHED_TOTAL_Z,
+                        "departure": 0.0,
+                        "rounding_alone": 0.001,
+                        "beyond_rounding": False,
+                    }
+                }
+            },
         },
     }
 

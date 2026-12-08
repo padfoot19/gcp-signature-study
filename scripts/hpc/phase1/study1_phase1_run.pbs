@@ -9,7 +9,11 @@
 #   STEP=clean SPAN=tuning: the tuning set's fetched files (RAW) cleaned into ARCHIVE, a new
 #     directory, after R.
 #   STEP=clean SPAN=archive: the whole §4.1 span cleaned into ARCHIVE after K, once the main set's
-#     pseudorandom clone is built at this commit (CLONE_ARCHIVE, the Phase-4 job's STEP=clone).
+#     pseudorandom clone is built at this commit (CLONE_ARCHIVE, the Phase-4 job's STEP=clone) from
+#     exactly the main-set days RAW's manifest records as fetched. Those days are read from the
+#     clone's own label in its raw directory (the Phase-4 job's CLONE_RAW), at the absolute path
+#     recorded when it was built: keep that directory there, on this host, until both arms are
+#     cleaned; without it the step exits 3 until the clone is built again.
 #     ARM=error_list cleans it again, into an ARCHIVE of its own, under §8's error-list arm (GCP's
 #     list with the exclusions errors.html's prose states, amendment 2026-11-05, third entry): the
 #     archive the Phase-3 and Phase-5 jobs take as --error-list. ARM defaults to primary, GCP's
@@ -118,6 +122,17 @@ fi
 if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
    || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
   echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# configs/ is K's once K is in HEAD's history (review round 11, C1): K is the commit that first
+# added configs/registered.yaml (gcpsig.audit.post_lock_freeze.calibration_commit, the K of the
+# drivers' lock state), and every path under configs/ is K's, committed and in the working tree,
+# but §7.8-D2's freeze, which F adds after K (amendment 2026-12-05, second entry). Before K,
+# configs/ may still change and is not held. No `|| true` on K's read: a git that cannot read the
+# log stops the job (set -e), not the guard.
+K_SHA=$(git log --diff-filter=A --format=%H -- configs/registered.yaml | tail -n 1)
+if [ -n "$K_SHA" ] && { [ -n "$(git diff --name-only --no-renames "$K_SHA" HEAD -- configs | grep -vxF configs/era_freeze.json)" ] \
+   || ! git diff --quiet HEAD -- configs || [ -n "$(git status --porcelain --untracked-files=all -- configs)" ]; }; then
+  echo "FATAL: configs/ differs from the calibration commit K $K_SHA" | tee -a "$LOG"; exit 3
 fi
 # sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass (the
 # scripts/ round, chunk 3, lens 4, S4).

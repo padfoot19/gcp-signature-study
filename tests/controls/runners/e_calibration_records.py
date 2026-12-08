@@ -111,6 +111,7 @@ def lock_state() -> dict[str, Any]:
         "code_at_r": True,
         "calibration_commit": None,
         "k_descends_from_r": False,
+        "configs_moved_since_k": [],
     }
 
 

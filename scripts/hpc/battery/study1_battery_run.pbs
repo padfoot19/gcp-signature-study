@@ -86,6 +86,17 @@ if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || ! git diff --qui
    || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER")" ]; then
   echo "FATAL: src/ or $DRIVER differs from $PRECOMMIT_SHA"; exit 3
 fi
+# configs/ is K's once K is in HEAD's history (review round 11, C1): K is the commit that first
+# added configs/registered.yaml (gcpsig.audit.post_lock_freeze.calibration_commit, the K of the
+# drivers' lock state), and every path under configs/ is K's, committed and in the working tree,
+# but §7.8-D2's freeze, which F adds after K (amendment 2026-12-05, second entry). Before K,
+# configs/ may still change and is not held. No `|| true` on K's read: a git that cannot read the
+# log stops the job (set -e), not the guard.
+K_SHA=$(git log --diff-filter=A --format=%H -- configs/registered.yaml | tail -n 1)
+if [ -n "$K_SHA" ] && { [ -n "$(git diff --name-only --no-renames "$K_SHA" HEAD -- configs | grep -vxF configs/era_freeze.json)" ] \
+   || ! git diff --quiet HEAD -- configs || [ -n "$(git status --porcelain --untracked-files=all -- configs)" ]; }; then
+  echo "FATAL: configs/ differs from the calibration commit K $K_SHA"; exit 3
+fi
 if [ "$REGISTERED" = "configs/registered.yaml" ]; then
   if ! git ls-files --error-unmatch configs/registered.yaml >/dev/null 2>&1 \
      || ! git diff --quiet HEAD -- configs/registered.yaml; then

@@ -17,11 +17,19 @@ already refuse any other snapshot against
 reports a record whose snapshot is not that pin, so the gate refuses lock-in on it. Schema version
 2 added the field (2026-12-05); no version-1 record was ever written, since K has not been made.
 
+It fixes GCP's results page (``results.html``) the same way: §11, check 1, "the snapshot of the
+table it reads is fixed by its sha256 in the lock record". The value written is the committed
+correspondence's pin, which §11's checks already refuse any other results page against
+(:func:`gcpsig.acquisition.phase1_run.published_snapshot_pin`), and :func:`check_lock_record`
+reports a record naming another. Schema version 3 added the field (review round 11, B3 = F-K1,
+2026-12-08); no version-2 record was ever written either.
+
 The file's form::
 
-    schema_version: 2
+    schema_version: 3
     registration_commit: <R, 40 hexadecimal characters>
     registry_snapshot_sha256: <64 hexadecimal characters>
+    published_snapshot_sha256: <64 hexadecimal characters>
     verdicts:
     - path: <file name in the verdict directory>
       control_id: <the verdict's control_id>
@@ -38,23 +46,25 @@ References
   ``s1-calibration-lock-record``.
 - ``docs/pre_registration.md`` §4.1 and ``docs/amendments.md`` 2026-10-08 (sixth entry), for the
   registry snapshot; the registry entry ``s1-registry-representation-independence``.
+- ``docs/pre_registration.md`` §11, check 1, and ``docs/amendments.md`` 2026-11-10 (seventh
+  entry), for the results page; the registry entry ``s1-phase1-reproduction-tolerance``.
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
 import yaml
 
-from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
+from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256, published_snapshot_pin
 from gcpsig.controls.runners._verdict import read_verdict_directory
 
 #: The record's schema version; a record declaring another is refused.
-LOCK_RECORD_SCHEMA_VERSION: Final[int] = 2
+LOCK_RECORD_SCHEMA_VERSION: Final[int] = 3
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -84,6 +94,9 @@ class CalibrationLockRecord:
     verdicts: tuple[VerdictFileEntry, ...]
     #: SHA-256 of the Hypothesis Registry snapshot the analysis reads (§4.1).
     registry_snapshot_sha256: str = REGISTRY_SNAPSHOT_SHA256
+    #: SHA-256 of the results-page snapshot §11's check 1 reads (§11): the committed
+    #: correspondence's pin, read when the record is made.
+    published_snapshot_sha256: str = field(default_factory=published_snapshot_pin)
 
 
 def _file_entry(path: Path, envelope: dict[str, Any]) -> VerdictFileEntry:
@@ -110,7 +123,8 @@ def build_lock_record(verdict_dir: Path, *, registration: str) -> CalibrationLoc
         If ``verdict_dir`` is not a directory.
     ValueError
         If ``registration`` is not a full 40-character commit hash, the directory holds no verdict
-        file, or it is not a verdict directory (:func:`read_verdict_directory`).
+        file, it is not a verdict directory (:func:`read_verdict_directory`), or the committed
+        correspondence pins no results page (:func:`published_snapshot_pin`).
     """
     if not _COMMIT.fullmatch(registration):
         raise ValueError(f"registration {registration!r} is not a full 40-character commit hash")
@@ -121,6 +135,7 @@ def build_lock_record(verdict_dir: Path, *, registration: str) -> CalibrationLoc
         registration_commit=registration,
         verdicts=tuple(_file_entry(path, envelope) for path, envelope in read),
         registry_snapshot_sha256=REGISTRY_SNAPSHOT_SHA256,
+        published_snapshot_sha256=published_snapshot_pin(),
     )
 
 
@@ -130,6 +145,7 @@ def lock_record_text(record: CalibrationLockRecord) -> str:
         "schema_version": LOCK_RECORD_SCHEMA_VERSION,
         "registration_commit": record.registration_commit,
         "registry_snapshot_sha256": record.registry_snapshot_sha256,
+        "published_snapshot_sha256": record.published_snapshot_sha256,
         "verdicts": [
             {
                 "path": entry.path,
@@ -176,8 +192,8 @@ def load_lock_record(path: Path) -> CalibrationLockRecord:
         If ``path`` does not exist.
     ValueError
         If the schema version is not :data:`LOCK_RECORD_SCHEMA_VERSION`, the registration commit
-        is not a full commit hash, the registry snapshot's SHA-256 is not 64 lowercase hexadecimal
-        characters, there are no verdicts, an entry lacks a field or has one of the
+        is not a full commit hash, the registry or results-page snapshot's SHA-256 is not 64
+        lowercase hexadecimal characters, there are no verdicts, an entry lacks a field or has one of the
         wrong type, a SHA-256 is not 64 lowercase hexadecimal characters, a size is negative, a
         path is not a bare file name, or two entries name one path or one control.
     """
@@ -197,6 +213,11 @@ def load_lock_record(path: Path) -> CalibrationLockRecord:
     if not isinstance(snapshot, str) or not _SHA256.fullmatch(snapshot):
         raise ValueError(
             f"{source}: registry_snapshot_sha256 {snapshot!r} is not a lowercase SHA-256"
+        )
+    published = raw.get("published_snapshot_sha256")
+    if not isinstance(published, str) or not _SHA256.fullmatch(published):
+        raise ValueError(
+            f"{source}: published_snapshot_sha256 {published!r} is not a lowercase SHA-256"
         )
     entries_raw = raw.get("verdicts")
     if not isinstance(entries_raw, list) or not entries_raw:
@@ -232,6 +253,7 @@ def load_lock_record(path: Path) -> CalibrationLockRecord:
         registration_commit=registration,
         verdicts=tuple(sorted(entries, key=lambda e: e.path)),
         registry_snapshot_sha256=snapshot,
+        published_snapshot_sha256=published,
     )
 
 
@@ -245,13 +267,16 @@ def check_lock_record(
     ``registration``, a record tied to another registration commit is one too. A record whose
     registry snapshot is not the pinned one (:data:`REGISTRY_SNAPSHOT_SHA256`) is always one: the
     analysis's readers refuse any other snapshot, so a record naming another fixes nothing they read.
+    So is one whose results-page snapshot is not the correspondence's pin, read at check time
+    (:func:`published_snapshot_pin`), which §11's checks read the page against.
 
     Raises
     ------
     FileNotFoundError
         If ``verdict_dir`` is not a directory.
     ValueError
-        If the directory is not a verdict directory (:func:`read_verdict_directory`).
+        If the directory is not a verdict directory (:func:`read_verdict_directory`), or the
+        committed correspondence pins no results page (:func:`published_snapshot_pin`).
     """
     failures: list[str] = []
     if registration is not None and record.registration_commit != registration:
@@ -263,6 +288,12 @@ def check_lock_record(
         failures.append(
             f"the record fixes registry snapshot {record.registry_snapshot_sha256[:12]}, not the "
             f"pinned {REGISTRY_SNAPSHOT_SHA256[:12]}"
+        )
+    published = published_snapshot_pin()
+    if record.published_snapshot_sha256 != published:
+        failures.append(
+            f"the record fixes results-page snapshot {record.published_snapshot_sha256[:12]}, not "
+            f"the correspondence's pin {published[:12]}"
         )
     found = {
         path.name: _file_entry(path, envelope)

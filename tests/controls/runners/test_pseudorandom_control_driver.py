@@ -84,6 +84,7 @@ def _state(*, registered: bool) -> LockState:
         code_at_r=registered,
         calibration_commit=None,
         k_descends_from_r=False,
+        configs_moved_since_k=(),
     )
 
 
@@ -322,7 +323,7 @@ class TestTheTuningFiles:
             cleaned.mkdir()
         elif cell == "a_file_changed":
             data = bytearray(first.read_bytes())
-            data[-9] ^= 0xFF  # inside the gzip trailer's CRC: the same size, other bytes
+            data[-9] ^= 0xFF  # the deflate stream's last byte, before the 8-byte trailer: same size
             first.write_bytes(bytes(data))
         elif cell == "a_day_added":
             stray = date(1999, 2, 12)

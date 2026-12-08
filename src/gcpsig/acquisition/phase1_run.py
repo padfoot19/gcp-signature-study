@@ -29,16 +29,30 @@ protocol does not yet allow:
   (:func:`gcpsig.audit.post_lock_freeze.calibration_commit`), and must descend from R, as a later
   commit than R. The OSF filing cannot be checked from the repository, so the main-set fetch
   takes the filing's reference as a stated attestation and records it; it does not verify it.
+- **Once K is in the step's history, ``configs/`` is K's** (review round 11, C1), for every step
+  and either set: every path under it is K's at the step's commit, but §7.8-D2's freeze
+  (:data:`gcpsig.audit.post_lock_freeze.ERA_FREEZE_REL`), which the freeze commit F adds after K
+  (amendment 2026-12-05, second entry). ``src/`` and the driver are held to R, ``configs/`` to K,
+  the commit that writes the calibrated values; before K it may still change, and is not held.
+  The step's start check holds the working tree's ``configs/`` clean; this holds its commits.
 - **The main set's first read after K is its pseudorandom clone.** The Lock-in clause: "The first
   read of the main set's files after K builds a pseudorandom clone of the main set and pushes it
   through the Phase-4 scan (§6.8 item 5 (a-iv))." The clone is built by the Phase-4 driver's
   ``clone`` step from the fetched raw files (:func:`gcpsig.controls.phase4_run.build_main_set_clone`),
   so the fetch comes before it and is not a read in the clause's sense: it stores and hashes the
   bytes and parses no value. Cleaning parses every value, so cleaning the whole span refuses until
-  the main-set clone's cleaned archive is labelled built at the same commit
-  (:func:`gcpsig.controls.phase4_run.read_clone_label`), the check the Phase-4 real fit makes. The
-  Phase-4 driver's docstring records the same of this step, the real archive's own cleaning
-  outside that driver (:mod:`gcpsig.controls.phase4_run`, since 2026-11-29).
+  the main-set clone's cleaned archive is labelled built at the same commit, or at an earlier one
+  differing from it by the era freeze alone (:func:`gcpsig.controls.phase4_run.read_clone_label`,
+  the check the Phase-4 real fit makes), and until that clone is of the main set as fetched:
+  drawn from exactly the main-set days the fetch manifest records as fetched
+  (:func:`_main_set_clone_seen`, review round 11, F-S-B). The days are read from the label the
+  clone wrote in its raw directory (the Phase-4 job's ``CLONE_RAW``), at the absolute path
+  recorded when it was built, so that directory, a full-size synthetic copy of the main set, is
+  kept where it was built, on the host the cleaning runs on, until the whole span is cleaned
+  under both arms: deleted, moved, or built on another host, the cleaning refuses (exit 3) until
+  the clone is built again. The Phase-4 driver's docstring records the same of this step, the
+  real archive's own cleaning outside that driver (:mod:`gcpsig.controls.phase4_run`, since
+  2026-11-29).
 - **§11's whole-archive reproduction runs after K, once the main-set clone is built**
   (amendment 2026-11-29, eighth entry; the owner's decision on this build's first question).
   Check 2 reads the event windows of GCP's published events, 465 of whose 499 analysed events lie
@@ -51,6 +65,13 @@ protocol does not yet allow:
 
 Steps
 -----
+0. :func:`check_published` — §11's check 1 alone, before registration: "It is run before this
+   document is registered". It reads the two pinned snapshots (:func:`read_pinned_snapshots`) and
+   no archive file, so no contact order holds it, and writes its record once
+   (:data:`CHECK_PUBLISHED_FILE`), read back by :func:`read_check_published`, which re-derives each
+   check's ``passed`` (review round 11, B3 = F-K1; until then check 1's only production caller was
+   :func:`reproduce`, after K). The results page's pin is in K's lock record beside the registry's
+   (:func:`published_snapshot_pin`).
 1. :func:`fetch_span` — every day of the tuning or the main set requested by the date walk
    (:func:`~gcpsig.acquisition.download.download_archive`, one day a call), resumable: a day the
    manifest records as fetched is not asked for again, and every outcome is appended to the
@@ -204,19 +225,25 @@ from gcpsig.acquisition.reproduction import (
     PUBLISHED_TOTAL_Z,
     Composition,
     Phase1Reproduction,
+    PublishedCorrespondence,
+    PublishedResults,
+    RoundingExcess,
     _within,
+    check_published_record,
     load_published_correspondence,
     load_published_results,
+    published_record_report,
     reproduce_published_result,
     reproduction_report,
+    rounding_excess,
 )
 from gcpsig.acquisition.rotten_list import PROSE_ARM_SPEC_PATH
 from gcpsig.acquisition.validate import route_recipe
 from gcpsig.audit.post_lock_freeze import (
-    PREREG_REL,
+    ERA_FREEZE_REL,
     calibration_commit,
     commit_chain_failures,
-    registration_commit,
+    committed_registration,
 )
 from gcpsig.config import MAIN_SET, TUNING_SET
 from gcpsig.controls.phase4_run import read_clone_label
@@ -398,6 +425,9 @@ class LockState:
     calibration_commit: str | None
     #: R is an ancestor of K, and K is not R.
     k_descends_from_r: bool
+    #: The paths under ``configs/`` that differ between K and the step's commit, §7.8-D2's freeze
+    #: aside (:data:`~gcpsig.audit.post_lock_freeze.ERA_FREEZE_REL`), sorted; empty before K.
+    configs_moved_since_k: tuple[str, ...]
 
     def as_record(self) -> dict[str, Any]:
         """Return the state as a record carries it."""
@@ -409,6 +439,7 @@ class LockState:
             "code_at_r": self.code_at_r,
             "calibration_commit": self.calibration_commit,
             "k_descends_from_r": self.k_descends_from_r,
+            "configs_moved_since_k": list(self.configs_moved_since_k),
         }
 
 
@@ -439,31 +470,40 @@ def read_lock_state(repo: Path, *, driver: Path) -> LockState:
     Parameters
     ----------
     repo
-        The repository's top level.
+        The repository's top level, and nothing below it: the paths compared with R's (``src``,
+        the driver) and K's (``configs``) are read relative to it, so from a directory below the
+        top level ``src`` would name a directory that does not exist and ``src/`` would read as
+        R's (review round 11, test-vacuity lens V2: a driver's root one level too deep opened the
+        tuning set with ``src/`` moved).
     driver
         The driver script, whose bytes must be R's as ``src/``'s must.
 
     R is read from the pre-registration's header as committed at the step's commit, not from the
     working tree: the start and end checks hold ``src/``, the driver and ``configs/`` clean, not
     the pre-registration, so an uncommitted header naming the step's own commit as R would
-    otherwise open the tuning set (review round 11, F-I3). K must descend from R strictly: a K that
+    otherwise open the tuning set (review round 11, F-I3). The two lock-in scripts read it the
+    same way, through the same helper
+    (:func:`gcpsig.audit.post_lock_freeze.committed_registration`). K must descend from R strictly: a K that
     is R itself, ``configs/registered.yaml`` added in the registration commit, is not a calibration
-    after registration (review round 11, O-I4).
+    after registration (review round 11, O-I4). Once K is in the step's history, the paths under
+    ``configs/`` that differ between K and the step's commit are read, the era freeze aside
+    (review round 11, C1; :func:`contact_failures` refuses on any).
 
     Raises
     ------
     RuntimeError
-        If git cannot name the step's commit, or cannot read the pre-registration at it.
+        If ``repo`` is not a repository's top level, or git cannot name the step's commit, cannot
+        read the pre-registration at it, or cannot compare ``configs/`` with K's.
     """
     repo = Path(repo).resolve()
+    top = _git(["rev-parse", "--show-toplevel"], repo)
+    if top is None or top.returncode != 0 or Path(top.stdout.strip()).resolve() != repo:
+        raise RuntimeError(f"{repo} is not a git repository's top level")
     done = _git(["rev-parse", "HEAD"], repo)
     if done is None or done.returncode != 0 or not _COMMIT_HEX.fullmatch(done.stdout.strip()):
         raise RuntimeError(f"git cannot name the commit of {repo}")
     head = done.stdout.strip()
-    shown = _git(["show", f"{head}:{PREREG_REL}"], repo)
-    if shown is None or shown.returncode != 0:
-        raise RuntimeError(f"git cannot read {PREREG_REL} at {head[:12]}")
-    header_r = registration_commit(shown.stdout)
+    header_r = committed_registration(repo, head)
     r: str | None = None
     unreadable = False
     head_contains_r = False
@@ -487,16 +527,47 @@ def read_lock_state(repo: Path, *, driver: Path) -> LockState:
         code_at_r=code_at_r,
         calibration_commit=k,
         k_descends_from_r=bool(k and r and k != r and _is_ancestor(r, k, repo)),
+        configs_moved_since_k=() if k is None else _configs_moved(k, head, repo),
     )
+
+
+def _configs_moved(k: str, head: str, repo: Path) -> tuple[str, ...]:
+    """Return the paths under ``configs/`` that differ between ``k`` and ``head``, the freeze aside.
+
+    Renames are two paths, as the era chain reads them.
+    """
+    listed = _git(["diff", "--name-only", "--no-renames", k, head, "--", "configs"], repo)
+    if listed is None or listed.returncode != 0:
+        raise RuntimeError(f"git cannot compare configs/ at K {k[:12]} with {head[:12]}")
+    return tuple(sorted(p for p in listed.stdout.splitlines() if p and p != ERA_FREEZE_REL))
+
+
+def configs_failures(state: LockState) -> list[str]:
+    """Return why ``configs/`` is not K's at the step's commit; empty before K, or where it is.
+
+    Review round 11, C1: the step guard held ``src/`` and the driver to R and nothing held
+    ``configs/``, so an edit committed after K to GCP's error list or to the results page's
+    correspondence was read by every later step. Each path under ``configs/`` must be K's but
+    §7.8-D2's freeze, which the freeze commit F adds after K (amendment 2026-12-05, second
+    entry; :data:`~gcpsig.audit.post_lock_freeze.ERA_FREEZE_REL`).
+    """
+    if not state.configs_moved_since_k:
+        return []
+    k = (state.calibration_commit or "")[:12]
+    return [
+        f"configs/ differs from the calibration commit K {k}'s by "
+        f"{list(state.configs_moved_since_k)}"
+    ]
 
 
 def contact_failures(state: LockState, contact: Contact) -> list[str]:
     """Return each reason the Lock-in clause does not yet allow ``contact``; empty if it does.
 
     The tuning set needs R recorded, readable and in the step's history, with ``src/`` and the
-    driver R's; the main set needs that and K, descending from R.
+    driver R's; the main set needs that and K, descending from R. Either needs ``configs/`` K's
+    once K is in the step's history (:func:`configs_failures`).
     """
-    failures: list[str] = []
+    failures = configs_failures(state)
     if state.registration_unreadable:
         failures.append("the header names a registration commit R that git cannot read")
     elif state.registration_commit is None:
@@ -922,6 +993,11 @@ def _main_set_clone_seen(
     be of another coverage than the archive's (review round 11, F-S-B). The days are compared, not
     the bytes: the clone's builder reads the raw directory by listing.
 
+    The clone's days are read from its own label in its raw directory, at the absolute path its
+    cleaned archive's label recorded when it was built (:func:`_cloned_days`). That directory must
+    therefore still be there, on this host, when the whole span is cleaned, under either arm:
+    deleted, moved, or built on another host, the cleaning refuses until the clone is built again.
+
     Raises
     ------
     ContactOrderError
@@ -1306,6 +1382,11 @@ class Phase1RunResult:
     inputs: dict[str, Any]
 
 
+#: The verdict's disclosure of check 1's departure from GCP's total beside rounding alone (§11,
+#: check 1, "this is reported beside the check"), keyed by its registry entry.
+ROUNDING_EXCESS_DISCLOSURE: Final[str] = "s1-phase1-check1-rounding-excess-disclosure"
+
+
 def _disclosures(events: Sequence[EventRecord], reproduction: Phase1Reproduction) -> dict[str, Any]:
     """Return the registry items that bear on a number this step reports, each with its status.
 
@@ -1314,7 +1395,17 @@ def _disclosures(events: Sequence[EventRecord], reproduction: Phase1Reproduction
     formulas_differ`, the events its tie is counted over), not from the window coverage: a
     window every second of which has a row can still hold a null trial, and on it the formulas
     differ (round 11's finding C3; until 2026-12-07 the list was the partly covered events).
+
+    The rounding item is §11's "reported beside the check" (:data:`ROUNDING_EXCESS_DISCLOSURE`):
+    check 1's departure from GCP's total beside rounding alone, as typed fields
+    (:class:`~gcpsig.acquisition.reproduction.RoundingExcess`), which the reader re-derives from
+    check 1's own figures (round 11's K7 = C4).
     """
+    record = reproduction.published_record
+    excess = rounding_excess(
+        record.composition,
+        None if record.composition is None else record.composites[record.composition],
+    )
     pipeline = reproduction.pipeline
     choice = pipeline.recipe_2 if pipeline is not None else None
     recipe_2 = [] if choice is None else [e.event_id for e in choice.events]
@@ -1347,6 +1438,17 @@ def _disclosures(events: Sequence[EventRecord], reproduction: Phase1Reproduction
             "what_it_touches": (
                 "these events are admitted, each with its comment, or 'Yes?' where it has none, "
                 "as its note"
+            ),
+        },
+        ROUNDING_EXCESS_DISCLOSURE: {
+            "status": (
+                "decided: amendment 2026-11-13 (fourth entry). §11, check 1: the departure beyond "
+                "rounding alone is reported beside the check, and the band is not moved"
+            ),
+            "rounding_excess": excess.as_record(),
+            "what_it_touches": (
+                "nothing check 1 decides: a departure beyond rounding alone means a published "
+                "value, or the set GCP's total was computed on, differs from the table's"
             ),
         },
         "s1-clean-archive-output-scope": {
@@ -1385,6 +1487,76 @@ def _same_fetch(primary: Mapping[str, Any], arm: Mapping[str, Any]) -> None:
             "the primary cleaning and §8's error-list arm's read different files on "
             f"{len(differ)} day(s), {differ[:5]}; clean both from the same fetch"
         )
+
+
+@dataclass(frozen=True)
+class PinnedSnapshots:
+    """GCP's two pages as §11's checks read them, each the snapshot its pin names.
+
+    Read by :func:`read_pinned_snapshots`, for check 1 before registration
+    (:func:`check_published`) and for both checks after K (:func:`reproduce`).
+    """
+
+    #: sha256 of the registry snapshot's bytes: :data:`REGISTRY_SNAPSHOT_SHA256`.
+    registry_sha256: str
+    #: The registry, read with the committed window overrides.
+    registry: EventRegistry
+    #: The results page, its ``sha256`` the correspondence's pin.
+    published: PublishedResults
+    #: The committed correspondence (:data:`CORRESPONDENCE_PATH`), which pins the results page.
+    correspondence: PublishedCorrespondence
+
+
+def published_snapshot_pin() -> str:
+    """Return the results page's pin: the committed correspondence's ``snapshot_sha256``.
+
+    §11, check 1: "the snapshot of the table it reads is fixed by its sha256 in the lock record".
+    The pin is the correspondence's, fixed with the snapshot; K's lock record writes this value
+    beside the registry's (:mod:`gcpsig.controls.runners.lock_record`, review round 11, B3).
+
+    Raises
+    ------
+    ValueError
+        If the correspondence pins no snapshot, or cannot be read
+        (:func:`~gcpsig.acquisition.reproduction.load_published_correspondence`).
+    """
+    pin = load_published_correspondence(CORRESPONDENCE_PATH).snapshot_sha256
+    if pin is None:
+        raise ValueError(f"{CORRESPONDENCE_PATH} pins no results-page snapshot")
+    return pin
+
+
+def read_pinned_snapshots(registry_path: Path, published_path: Path) -> PinnedSnapshots:
+    """Read the registry and results-page snapshots, refusing either unless it is the pinned one.
+
+    The registry's pin is :data:`REGISTRY_SNAPSHOT_SHA256` (§4.1); the results page's is the
+    committed correspondence's ``snapshot_sha256`` (§11, check 1). Neither page holds an RNG value.
+
+    Raises
+    ------
+    ValueError
+        If either snapshot's sha256 is not its pin, or the correspondence pins none.
+    FileNotFoundError
+        If a snapshot does not exist.
+    """
+    registry_sha = _sha256(Path(registry_path))
+    if registry_sha != REGISTRY_SNAPSHOT_SHA256:
+        raise ValueError(
+            f"{registry_path}: sha256 {registry_sha} is not the pinned registry snapshot "
+            f"{REGISTRY_SNAPSHOT_SHA256}"
+        )
+    correspondence = load_published_correspondence(CORRESPONDENCE_PATH)
+    if correspondence.snapshot_sha256 is None:
+        raise ValueError(f"{CORRESPONDENCE_PATH} pins no results-page snapshot")
+    published = load_published_results(
+        Path(published_path), expected_sha256=correspondence.snapshot_sha256
+    )
+    return PinnedSnapshots(
+        registry_sha256=registry_sha,
+        registry=load_event_registry(Path(registry_path)),
+        published=published,
+        correspondence=correspondence,
+    )
 
 
 def reproduce(
@@ -1439,24 +1611,15 @@ def reproduce(
     error_list = Path(error_list_archive)
     arm_record = read_clean_record(error_list, span="archive", git_head=git_head, arm="error_list")
     _same_fetch(clean_record, arm_record)
-    registry_sha = _sha256(Path(registry_path))
-    if registry_sha != REGISTRY_SNAPSHOT_SHA256:
-        raise ValueError(
-            f"{registry_path}: sha256 {registry_sha} is not the pinned registry snapshot "
-            f"{REGISTRY_SNAPSHOT_SHA256}"
-        )
-    correspondence = load_published_correspondence(CORRESPONDENCE_PATH)
-    if correspondence.snapshot_sha256 is None:
-        raise ValueError(f"{CORRESPONDENCE_PATH} pins no results-page snapshot")
-    published = load_published_results(
-        Path(published_path), expected_sha256=correspondence.snapshot_sha256
-    )
+    snapshots = read_pinned_snapshots(registry_path, published_path)
+    registry_sha, published = snapshots.registry_sha256, snapshots.published
+    correspondence = snapshots.correspondence
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     verdict = out / VERDICT_FILE
     if verdict.exists():
         raise FileExistsError(f"{verdict} is written already; a verdict is written once")
-    registry: EventRegistry = load_event_registry(Path(registry_path))
+    registry: EventRegistry = snapshots.registry
     reproduction = reproduce_published_result(archive, registry, published, correspondence)
     by_id = {event.id: event for event in registry.events if event.include_status != "rejected"}
     events = [by_id[i] for i in reproduction.published_record.event_ids]
@@ -1508,6 +1671,9 @@ class Phase1Reading:
     #: The first and last days of the cleaned archive the checks read.
     first_day: date
     last_day: date
+    #: Check 1's departure from GCP's total beside rounding alone, the verdict's disclosure
+    #: (:data:`ROUNDING_EXCESS_DISCLOSURE`).
+    rounding_excess: RoundingExcess
 
 
 def _coverage_failures(rows: object, compared: set[int]) -> list[str]:
@@ -1551,6 +1717,37 @@ def _composite(value: object) -> float:
     (:func:`gcpsig.acquisition.reproduction._within`).
     """
     return float(value) if isinstance(value, int | float) and type(value) is not bool else math.nan
+
+
+def _rounding_excess_of(record: Mapping[str, Any]) -> RoundingExcess:
+    """Return check 1's departure beside rounding alone, from the figures its block stores."""
+    named = record.get("composition")
+    composites = record.get("composites")
+    composition = next((c for c in Composition if c.value == named), None)
+    composite = (
+        _composite(composites.get(composition.value))
+        if composition is not None and isinstance(composites, dict)
+        else None
+    )
+    return rounding_excess(composition, composite)
+
+
+def _rounding_excess_failures(disclosures: object, record: Mapping[str, Any]) -> list[str]:
+    """Return how the verdict's rounding disclosure disagrees with check 1's figures; empty if not.
+
+    The disclosure's typed fields must be those :func:`_rounding_excess_of` re-derives from the
+    composition and composites check 1 stored (round 11's K7 = C4).
+    """
+    if not isinstance(disclosures, dict):
+        return ["it records no disclosures"]
+    block = disclosures.get(ROUNDING_EXCESS_DISCLOSURE)
+    if not isinstance(block, dict) or not isinstance(block.get("rounding_excess"), dict):
+        return [f"its disclosures carry no {ROUNDING_EXCESS_DISCLOSURE}"]
+    stored = block["rounding_excess"]
+    derived = _rounding_excess_of(record).as_record()
+    if stored != derived:
+        return [f"its rounding disclosure reads {stored!r}; check 1's figures give {derived!r}"]
+    return []
 
 
 def _published_record_failures(record: Mapping[str, Any]) -> list[str]:
@@ -1658,7 +1855,9 @@ def phase1_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
     Its control id is :data:`CONTROL_ID` and its commit a full hash; its inputs are the pinned
     snapshots and the cleaned archive's span, two ordered ISO dates; each check's ``passed`` is
     the one the figures stored beside it give (:func:`_published_record_failures`,
-    :func:`_pipeline_failures`), and ``reproduced`` the two passes combined; and every coverage
+    :func:`_pipeline_failures`), and ``reproduced`` the two passes combined; its disclosure of
+    check 1's departure beside rounding alone is the one check 1's figures give
+    (:func:`_rounding_excess_failures`); and every coverage
     row counts whole seconds, reads the coverage its counts give, and agrees with check 2 on
     whether the event was compared, with a row for every compared event. A malformed block is a
     failure listed here, never an exception, so the hold refuses it by its own type.
@@ -1689,6 +1888,7 @@ def phase1_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
     if pipeline is not None and not isinstance(pipeline, dict):
         return [*failures, "its check 2 is not an object"]
     failures.extend(_published_record_failures(record))
+    failures.extend(_rounding_excess_failures(result.get("disclosures"), record))
     if pipeline is not None:
         failures.extend(_pipeline_failures(pipeline))
     derived = (
@@ -1741,6 +1941,225 @@ def read_phase1_verdict(envelope: Mapping[str, Any]) -> Phase1Reading:
         published_sha256=str(result["inputs"]["published_sha256"]),
         first_day=span[0],
         last_day=span[1],
+        rounding_excess=_rounding_excess_of(report["published_record"]),
+    )
+
+
+# --------------------------------------------------------------- check 1, before registration
+
+#: The record of check 1's own step, run before registration: its own control id, so no other
+#: record reads as it.
+CHECK_PUBLISHED_CONTROL_ID: Final[str] = "phase1_check_published"
+#: That record, under its output directory.
+CHECK_PUBLISHED_FILE: Final[str] = f"{CHECK_PUBLISHED_CONTROL_ID}.json"
+
+
+@dataclass(frozen=True)
+class PublishedCheck:
+    """One check the pre-registration step runs on GCP's two pinned pages.
+
+    ``run`` returns the check's block, with its ``passed``, as the record carries it; ``failures``
+    lists each way a stored block's ``passed`` disagrees with the figures stored beside it, so the
+    record's reader re-derives it rather than trusting it.
+    """
+
+    #: The key the record gives the block.
+    name: str
+    run: Callable[[PinnedSnapshots], dict[str, Any]]
+    failures: Callable[[Mapping[str, Any]], list[str]]
+
+
+def _published_record_block(snapshots: PinnedSnapshots) -> dict[str, Any]:
+    """§11's check 1 on the two pinned pages, as the reproduction's verdict carries it too."""
+    return published_record_report(
+        check_published_record(snapshots.published, snapshots.registry, snapshots.correspondence)
+    )
+
+
+#: The checks :func:`check_published` runs, in order, each under its own key in the record. §11's
+#: check 1 is the only one. A check the protocol adds on the two pages (round 11's B4, each named
+#: renumbering verified against both snapshots, is in amendment drafting) is one more entry here:
+#: the record's ``passed`` is every check's, and its reader re-derives each.
+PUBLISHED_CHECKS: Final[tuple[PublishedCheck, ...]] = (
+    PublishedCheck("published_record", _published_record_block, _published_record_failures),
+)
+
+
+@dataclass(frozen=True)
+class CheckPublishedResult:
+    """What check 1's pre-registration record carries."""
+
+    #: Every check of :data:`PUBLISHED_CHECKS` passed.
+    passed: bool
+    #: Each check's block, by its name.
+    checks: dict[str, dict[str, Any]]
+    #: The pre-registration's header recorded no R at the step's commit, as committed: the run is
+    #: §11's "run before this document is registered". At R itself the header is still a draft.
+    before_registration: bool
+    #: The two snapshots and the correspondence, by sha256, and the lock state the step ran under.
+    inputs: dict[str, Any]
+
+
+def check_published(
+    registry_path: Path,
+    published_path: Path,
+    out_dir: Path,
+    *,
+    state: LockState,
+    git_head: str,
+    notes: str = "",
+    before_record: Callable[[], None] = _no_check,
+) -> CheckPublishedResult:
+    """Run §11's check 1 on the two pinned snapshots and write its record once.
+
+    §11, check 1: "This check reads GCP's published results and no RNG data. It is run before this
+    document is registered, and the snapshot of the table it reads is fixed by its sha256 in the
+    lock record. If it fails, the event list or the composition is not GCP's, and the difference
+    is resolved by amendment before registration." Its only production caller had been
+    :func:`reproduce`, which runs after K, so nothing ran it before registration; its one run was
+    by hand, on 2026-11-13 (review round 11, B3 = F-K1). This step reads the registry and the
+    results page, each refused unless it is the pinned snapshot (:func:`read_pinned_snapshots`),
+    and no archive file, so the Lock-in clause's order does not hold it: it runs in a draft. It
+    reads the correspondence from ``configs/``, which is held to K once K is in the step's history
+    (:func:`configs_failures`, review round 11, C1). The record says whether it ran before
+    registration, and is written whether the check passes or fails, for the failure is diagnosed
+    from it.
+
+    Raises
+    ------
+    ContactOrderError
+        If K is in the step's history and ``configs/`` is not K's.
+    ValueError
+        If a snapshot is not the pinned one, or the correspondence pins none.
+    FileNotFoundError
+        If a snapshot does not exist.
+    FileExistsError
+        If the record is written already.
+    """
+    moved = configs_failures(state)
+    if moved:
+        raise ContactOrderError("; ".join(moved))
+    snapshots = read_pinned_snapshots(registry_path, published_path)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / CHECK_PUBLISHED_FILE
+    if target.exists():
+        raise FileExistsError(f"{target} is written already; the record is written once")
+    checks = {check.name: check.run(snapshots) for check in PUBLISHED_CHECKS}
+    result = CheckPublishedResult(
+        passed=all(block["passed"] is True for block in checks.values()),
+        checks=checks,
+        before_registration=state.registration_commit is None and not state.registration_unreadable,
+        inputs={
+            "registry_sha256": snapshots.registry_sha256,
+            "published_sha256": snapshots.published.sha256,
+            "correspondence_sha256": _sha256(CORRESPONDENCE_PATH),
+            "lock_state": state.as_record(),
+        },
+    )
+    before_record()
+    write_verdict(
+        result, target, control_id=CHECK_PUBLISHED_CONTROL_ID, notes=notes, git_commit=git_head
+    )
+    return result
+
+
+def _before_registration(lock_state: object) -> bool | None:
+    """Whether a recorded lock state is a draft's: no R, and none unreadable; ``None`` if malformed."""
+    if not isinstance(lock_state, dict):
+        return None
+    r, unreadable = lock_state.get("registration_commit"), lock_state.get("registration_unreadable")
+    if not isinstance(unreadable, bool) or not (r is None or isinstance(r, str)):
+        return None
+    return r is None and not unreadable
+
+
+@dataclass(frozen=True)
+class CheckPublishedReading:
+    """Check 1's pre-registration record as its reader reads it."""
+
+    #: Every check passed, re-derived from each check's figures.
+    passed: bool
+    before_registration: bool
+    #: The commit the step ran at.
+    git_commit: str
+    registry_sha256: str
+    published_sha256: str
+    #: Check 1's figures: the values it composed, and the composition that returns the total.
+    count: int
+    composition: str | None
+
+
+def check_published_failures(envelope: Mapping[str, Any]) -> list[str]:
+    """Return every way ``envelope`` is not a record :func:`check_published` wrote; empty if it is.
+
+    Its control id is :data:`CHECK_PUBLISHED_CONTROL_ID` and its commit a full hash; its inputs are
+    the pinned snapshots; it holds a block for each check of :data:`PUBLISHED_CHECKS` and no other,
+    each ``passed`` the one its figures give, the record's ``passed`` every check's; and its
+    ``before_registration`` is what its lock state gives. A malformed block is a failure listed
+    here, never an exception.
+    """
+    failures: list[str] = []
+    if envelope.get("control_id") != CHECK_PUBLISHED_CONTROL_ID:
+        failures.append(
+            f"its control id is {envelope.get('control_id')!r}, not {CHECK_PUBLISHED_CONTROL_ID!r}"
+        )
+    if not _COMMIT_HEX.fullmatch(str(envelope.get("git_commit"))):
+        failures.append(f"its commit {envelope.get('git_commit')!r} is not a full hash")
+    result = envelope.get("result")
+    if not isinstance(result, dict):
+        return [*failures, "it has no result"]
+    inputs = result.get("inputs")
+    if not isinstance(inputs, dict):
+        return [*failures, "it records no inputs"]
+    if inputs.get("registry_sha256") != REGISTRY_SNAPSHOT_SHA256:
+        failures.append("its registry is not the pinned snapshot")
+    pin = load_published_correspondence(CORRESPONDENCE_PATH).snapshot_sha256
+    if pin is None or inputs.get("published_sha256") != pin:
+        failures.append("its results page is not the snapshot the correspondence is pinned to")
+    before = _before_registration(inputs.get("lock_state"))
+    if before is None or result.get("before_registration") is not before:
+        failures.append(
+            f"it reads before_registration={result.get('before_registration')!r} where its lock "
+            f"state gives {before}"
+        )
+    checks = result.get("checks")
+    names = [check.name for check in PUBLISHED_CHECKS]
+    if not isinstance(checks, dict) or sorted(checks) != sorted(names):
+        return [*failures, f"its checks are not {names}"]
+    for check in PUBLISHED_CHECKS:
+        block = checks[check.name]
+        if not isinstance(block, dict):
+            failures.append(f"its {check.name} block is not an object")
+            continue
+        failures.extend(check.failures(block))
+    derived = all(isinstance(b, dict) and b.get("passed") is True for b in checks.values())
+    if result.get("passed") is not derived:
+        failures.append(f"it reads passed={result.get('passed')!r} where its checks give {derived}")
+    return failures
+
+
+def read_check_published(envelope: Mapping[str, Any]) -> CheckPublishedReading:
+    """Read check 1's pre-registration record, refusing one :func:`check_published_failures` faults.
+
+    Raises
+    ------
+    ValueError
+        Listing every failure.
+    """
+    failures = check_published_failures(envelope)
+    if failures:
+        raise ValueError("not check 1's record: " + "; ".join(failures))
+    result = envelope["result"]
+    record = result["checks"]["published_record"]
+    return CheckPublishedReading(
+        passed=bool(result["passed"]),
+        before_registration=bool(result["before_registration"]),
+        git_commit=str(envelope["git_commit"]),
+        registry_sha256=str(result["inputs"]["registry_sha256"]),
+        published_sha256=str(result["inputs"]["published_sha256"]),
+        count=int(record["count"]),
+        composition=record.get("composition"),
     )
 
 
@@ -2137,6 +2556,7 @@ __all__ = [
     "KNOWN_UNDERSIZED_DAYS",
     "REGISTRY_SNAPSHOT_SHA256",
     "RELEASED_CLEANING_KEYS",
+    "ROUNDING_EXCESS_DISCLOSURE",
     "SECTION_11_TIMING_SETTLED",
     "SPANS",
     "VERDICT_FILE",
@@ -2150,6 +2570,7 @@ __all__ = [
     "Phase1RunResult",
     "clean_span",
     "completeness_report",
+    "configs_failures",
     "contact_failures",
     "day_of_year_construction",
     "day_of_year_diagnostic",

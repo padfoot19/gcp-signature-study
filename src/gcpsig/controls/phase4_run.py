@@ -115,7 +115,11 @@ order checked is this driver's: the clone built before the real fit,
 and its scan recorded before the real scan's result is read (the owner's decision on the clone-arm
 build's second question, 2026-11-28). The real archive's own cleaning is outside this driver; since
 2026-11-29 the Phase-1 driver's whole-span cleaning (:func:`gcpsig.acquisition.phase1_run.
-clean_span`) refuses until :func:`read_clone_label` admits the clone at the same commit. That the
+clean_span`) refuses until :func:`read_clone_label` admits the clone at the same commit, and, since
+review round 11 (F-S-B), until the clone is of the main set as fetched: the days it drew, read from
+its own label in its raw directory at the path recorded when it was built, are exactly the main-set
+days the fetch manifest records as fetched. That raw directory is therefore kept where it was
+built until the whole span is cleaned (:func:`build_main_set_clone`). That the
 clone's build was the very first read of the main set's files after K is checked only so far as
 these two drivers go: a read outside them is not seen.
 
@@ -464,7 +468,9 @@ def build_main_set_clone(
     set's days, :data:`MAIN_SET_CLONE_REPLICATE` of the clone stream, written to ``clone_dir`` and
     labelled there by the clone itself; it is then cleaned into ``archive_dir`` by the archive's own
     cleaning (:func:`~gcpsig.acquisition.clean.clean_archive`, §4.2's error list), the directory the
-    clone run's fit reads.
+    clone run's fit reads. ``clone_dir`` is kept where it is: the cleaned directory's label records
+    its absolute path, and Phase 1's whole-span cleaning reads the days the clone drew from the
+    label there (:func:`gcpsig.acquisition.phase1_run.clean_span`), refusing without it.
 
     The cleaned directory is labelled too, by :data:`~gcpsig.controls.pseudorandom_clone.
     CLONE_MARKER_NAME`, since the cleaning keeps nothing of its source: the label is written before

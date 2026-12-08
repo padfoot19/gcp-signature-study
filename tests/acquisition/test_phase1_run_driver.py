@@ -403,6 +403,26 @@ class TestWhyADayFailed:
         assert [r.url for r in route.request_history].count(_url(day)) == 2
 
 
+#: A change committed after R, and whether the tuning set still opens. Oracle: the Lock-in
+#: clause's condition as ``phase1_run``'s docstring states it, "the step's commit must contain R,
+#: and ``src/`` and the driver must be R's"; a document, and nothing, are the mirrors.
+CHANGED_AFTER_R: dict[str, tuple[str | None, bool]] = {
+    "nothing": (None, True),
+    "a_document": ("docs/notes.md", True),
+    "the_driver": ("scripts/study1_phase1_run.py", False),
+    "src": ("src/gcpsig/moved.py", False),
+}
+
+
+def test_the_drivers_root_is_the_repositorys_top_level() -> None:
+    """V2: ``_REPO``, the root the script reads its lock state from, is the project's top level,
+    found here from this file's own place in it, and holds the two things read relative to it.
+    One directory off either way (``parents[0]``, ``parents[2]``) is not."""
+    assert drv._REPO == _ROOT
+    assert (drv._REPO / "src" / "gcpsig").is_dir()
+    assert (drv._REPO / "docs" / "pre_registration.md").is_file()
+
+
 class TestTheOrderAsTheRepositoryRecordsIt:
     """The lock state read by the driver's own ``read_lock_state``, not substituted, from a scratch
     repository standing for the project, with the driver's file in it (review round 11). R is the
@@ -453,6 +473,173 @@ class TestTheOrderAsTheRepositoryRecordsIt:
             assert status == 3 and server.calls == []
         else:
             assert status == 0 and server.calls == _days(MAIN)
+
+    @pytest.mark.parametrize("change", list(CHANGED_AFTER_R), ids=list(CHANGED_AFTER_R))
+    def test_src_and_the_driver_must_be_rs(
+        self, repo: _Repo, tmp_path: Path, server: FakeServer, change: str
+    ) -> None:
+        """Round 11's test-vacuity lens, V2: no test edited the driver, or ``src/``, after R through
+        the script, so the script's ``driver=Path(__file__)`` could name any path with the suite
+        green. Oracle: :data:`CHANGED_AFTER_R`."""
+        path, opens = CHANGED_AFTER_R[change]
+        _record_r(repo, repo.commit("R"))
+        if path is not None:
+            (repo.root / path).write_text("# changed after R\n")
+            repo.commit(f"{change} changed after R")
+        status = run("fetch", "--raw", str(tmp_path / "raw"), "--span", "tuning")
+        if opens:
+            assert status == 0 and server.calls == _days(TUNING)
+        else:
+            assert status == 3 and server.calls == []
+
+    @pytest.mark.parametrize("src_moved", [False, True], ids=["nothing_moved", "src_moved"])
+    def test_a_root_below_the_top_level_is_refused(
+        self,
+        repo: _Repo,
+        tmp_path: Path,
+        server: FakeServer,
+        monkeypatch: pytest.MonkeyPatch,
+        src_moved: bool,
+    ) -> None:
+        """V2's second half: read from the ``scripts/`` directory, the script's root one level too
+        deep (``parents[0]``), the pathspec ``src`` named ``scripts/src``, which does not exist, so
+        ``src/`` moved after R read as R's and the tuning set opened. The lock state now refuses a
+        root that is not the repository's top level, a refusal of the step (exit 1), whether or not
+        anything moved. The mirror is :meth:`test_src_and_the_driver_must_be_rs` at the top
+        level, which fetches with nothing moved and refuses ``src/`` moved by the order (exit 3)."""
+        _record_r(repo, repo.commit("R"))
+        if src_moved:
+            (repo.root / "src" / "gcpsig" / "moved.py").write_text("# after R\n")
+            repo.commit("src/ changed after R")
+        monkeypatch.setattr(drv, "_REPO", repo.root / "scripts")
+        assert run("fetch", "--raw", str(tmp_path / "raw"), "--span", "tuning") == 1
+        assert server.calls == []
+
+    def test_check_1_runs_in_the_draft_and_after_r_says_so(
+        self, repo: _Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§11's check 1 "is run before this document is registered" (review round 11, B3): with
+        the real lock state, the step runs in the draft and at R itself, whose header is still a
+        draft as committed, and records ``before_registration``; once a commit records R it still
+        runs, and says it ran after."""
+        registry, published = _snapshots(tmp_path, monkeypatch)
+        r = repo.commit("R")
+        assert run(*_check_argv(registry, published, tmp_path / "at_r")) == 0
+        assert _check_record(tmp_path / "at_r")["result"]["before_registration"] is True
+        _record_r(repo, r)
+        assert run(*_check_argv(registry, published, tmp_path / "after")) == 0
+        result = _check_record(tmp_path / "after")["result"]
+        assert result["before_registration"] is False
+        assert result["inputs"]["lock_state"]["registration_commit"] == r
+
+
+#: Each change to ``configs/`` committed after K, and whether a step at that commit may still read
+#: the archive. Oracle: the owner's approval of round 11's C1 (2026-12-07), "the step guard also
+#: holds configs/ to K", and §7.8-D2's freeze, the one ``configs/`` path added after K, at F
+#: (amendment 2026-12-05, second entry). A change outside ``configs/`` and ``src/`` (a document)
+#: is the mirror: the guard reads ``configs/`` and nothing beside it.
+CONFIGS_AFTER_K: dict[str, tuple[dict[str, str | None], bool]] = {
+    "an_edit": ({"configs/rotten_eggs.json": '["edited"]\n'}, False),
+    "the_correspondence_edited": ({"configs/published_results_correspondence.json": "{}\n"}, False),
+    "a_new_file": ({"configs/added.json": "{}\n"}, False),
+    "a_deletion": ({"configs/rotten_eggs.json": None}, False),
+    "the_freeze": ({ERA_FREEZE_REL: "{}\n"}, True),
+    "the_freeze_and_an_edit": (
+        {ERA_FREEZE_REL: "{}\n", "configs/rotten_eggs.json": '["edited"]\n'},
+        False,
+    ),
+    "a_document": ({"docs/notes.md": "after K\n"}, True),
+}
+
+
+class TestConfigsHeldToK:
+    """Review round 11, C1: the step guard held ``src/`` and the driver to R and not ``configs/``,
+    so edits after K to GCP's error list and the results page's correspondence passed in a toy
+    repository while an ``src/`` edit was refused. Here with the driver's own ``read_lock_state``
+    on a scratch repository, as :class:`TestTheOrderAsTheRepositoryRecordsIt` reads it: a refusal
+    exits 3 and requests nothing, the mirror fetches the span."""
+
+    @pytest.fixture
+    def repo(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Repo:
+        repo = _Repo(tmp_path / "repo")
+        (repo.root / "configs").mkdir()
+        (repo.root / "configs" / "rotten_eggs.json").write_text("[]\n")
+        (repo.root / "configs" / "published_results_correspondence.json").write_text("[]\n")
+        monkeypatch.setattr(drv, "_REPO", repo.root)
+        monkeypatch.setattr(drv, "__file__", str(repo.driver))
+        return repo
+
+    @staticmethod
+    def _change(repo: _Repo, changes: dict[str, str | None], message: str) -> str:
+        for rel, text in changes.items():
+            path = repo.root / rel
+            if text is None:
+                path.unlink()
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+        return repo.commit(message)
+
+    @staticmethod
+    def _calibrate(repo: _Repo) -> str:
+        (repo.root / "configs" / "registered.yaml").write_text("schema_version: 1\n")
+        return repo.commit("K")
+
+    @pytest.mark.parametrize("cell", list(CONFIGS_AFTER_K), ids=list(CONFIGS_AFTER_K))
+    def test_a_change_after_k(
+        self, repo: _Repo, tmp_path: Path, server: FakeServer, cell: str
+    ) -> None:
+        changes, allowed = CONFIGS_AFTER_K[cell]
+        _record_r(repo, repo.commit("R"))
+        self._calibrate(repo)
+        self._change(repo, changes, "after K")
+        argv = ["fetch", "--raw", str(tmp_path / "raw"), "--span", "main", "--k-osf-update", OSF]
+        status = run(*argv)
+        if allowed:
+            assert status == 0 and server.calls == _days(MAIN)
+        else:
+            assert status == 3 and server.calls == []
+            assert not (tmp_path / "raw").exists()
+
+    def test_the_tuning_set_after_k_is_held_too(
+        self, repo: _Repo, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """Every step that reads ``configs/`` after K, the tuning set's among them."""
+        _record_r(repo, repo.commit("R"))
+        self._calibrate(repo)
+        self._change(repo, CONFIGS_AFTER_K["an_edit"][0], "after K")
+        assert run("fetch", "--raw", str(tmp_path / "raw"), "--span", "tuning") == 3
+        assert server.calls == []
+
+    def test_the_same_edit_before_k_is_not_held(
+        self, repo: _Repo, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """Before K ``configs/`` may still change: the edit after R and before K is K's own, and a
+        step before K and one after it both run."""
+        _record_r(repo, repo.commit("R"))
+        self._change(repo, CONFIGS_AFTER_K["an_edit"][0], "after R, before K")
+        assert run("fetch", "--raw", str(tmp_path / "raw"), "--span", "tuning") == 0
+        assert server.calls == _days(TUNING)
+        self._calibrate(repo)
+        argv = ["fetch", "--raw", str(tmp_path / "raw"), "--span", "main", "--k-osf-update", OSF]
+        assert run(*argv) == 0
+        assert server.calls == _days(TUNING) + _days(MAIN)
+
+    def test_check_1_reads_configs_and_is_held_after_k(
+        self, repo: _Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """check-published reads the correspondence from ``configs/`` and no archive file: before K
+        an edit there leaves it running, after K it exits 3 with no record written."""
+        registry, published = _snapshots(tmp_path, monkeypatch)
+        _record_r(repo, repo.commit("R"))
+        edit = CONFIGS_AFTER_K["the_correspondence_edited"][0]
+        self._change(repo, edit, "after R, before K")
+        assert run(*_check_argv(registry, published, tmp_path / "before_k")) == 0
+        self._calibrate(repo)
+        self._change(repo, {"configs/rotten_eggs.json": '["after K"]\n'}, "after K")
+        _stub(monkeypatch, "read_pinned_snapshots")
+        assert run(*_check_argv(registry, published, tmp_path / "after_k")) == 3
+        assert not (tmp_path / "after_k").exists()
 
 
 class TestTheCleaning:
@@ -616,7 +803,9 @@ class TestTheCleaning:
         _stub(monkeypatch, "clean_archive")
         target = raw / f"basketdata-{TUNING[0].isoformat()}.csv.gz"
         data = bytearray(target.read_bytes())
-        data[-9] ^= 0xFF  # inside the gzip trailer's CRC: the same size, other bytes
+        data[-9] ^= (
+            0xFF  # the deflate stream's last byte, before the 8-byte trailer: same size, other bytes
+        )
         target.write_bytes(bytes(data))
         argv = ["clean", "--raw", str(raw), "--out", str(tmp_path / "out"), "--span", "tuning"]
         assert run(*argv) == 1
@@ -1310,6 +1499,68 @@ class TestTheReproduction:
         reading = drv.read_phase1_verdict(envelope)
         assert (reading.n_compared, reading.n_left_out) == (4, 3)
 
+    @pytest.mark.parametrize(
+        ("value_908", "composite", "beyond"),
+        [(1.435, 19.341 / 7**0.5, False), (1.438, 19.344 / 7**0.5, True)],
+        ids=["within_rounding", "beyond_rounding"],
+    )
+    def test_the_departure_beside_rounding_is_disclosed_and_read_back(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        server: FakeServer,
+        settled: None,
+        value_908: float,
+        composite: float,
+        beyond: bool,
+    ) -> None:
+        """Round 11's K7 = C4. §11, check 1: the 2026-11-13 composite's departure, "within the band
+        by 0.0019. Rounding alone would put them within about 0.001 ... this is reported beside
+        the check". Oracle: the fixture's seven published values worked by hand, 17.906 and the
+        table-only row 908 over √7: 19.341/√7 = 7.31021, 0.00021 from 7.310, within rounding;
+        19.344/√7 = 7.31134, 0.00134 from it, inside the 0.002 band and beyond the 0.001 of
+        rounding alone. Written by the driver's reproduce step as typed fields of the verdict's
+        disclosure, read back by the verdict's reader."""
+        prepared = _prepare(monkeypatch, tmp_path, table_only={908: value_908})
+        assert run(*prepared.argv()) == 0
+        envelope = read_verdict_envelope(prepared.out / VERDICT_FILE)
+        disclosed = envelope["result"]["disclosures"][phase1_run.ROUNDING_EXCESS_DISCLOSURE]
+        excess = disclosed["rounding_excess"]
+        assert excess["composition"] == "stouffer"
+        assert excess["composite"] == pytest.approx(composite, abs=1e-12)
+        assert excess["departure"] == pytest.approx(composite - 7.31, abs=1e-12)
+        assert (excess["total"], excess["rounding_alone"]) == (7.31, 0.001)
+        assert excess["beyond_rounding"] is beyond
+        reading = drv.read_phase1_verdict(envelope).rounding_excess
+        assert reading.composition is reproduction.Composition.STOUFFER
+        assert reading.departure == pytest.approx(composite - 7.31, abs=1e-12)
+        assert reading.beyond_rounding is beyond
+
+    @pytest.mark.parametrize(
+        "edit", ["beyond_rounding", "departure", "composite", "the_block", "the_disclosures"]
+    )
+    def test_a_rounding_disclosure_its_figures_do_not_give_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None, edit: str
+    ) -> None:
+        """The reader re-derives the disclosure from check 1's own composition and composites; an
+        edited one, or none, is not a Phase-1 verdict. The unedited verdict reads (the mirror)."""
+        assert run(*prepared.argv()) == 0
+        envelope = read_verdict_envelope(prepared.out / VERDICT_FILE)
+        assert phase1_run.phase1_verdict_failures(envelope) == []
+        disclosures = envelope["result"]["disclosures"]
+        excess = disclosures[phase1_run.ROUNDING_EXCESS_DISCLOSURE]["rounding_excess"]
+        if edit == "beyond_rounding":
+            excess["beyond_rounding"] = not excess["beyond_rounding"]
+        elif edit in ("departure", "composite"):
+            excess[edit] += 0.001
+        elif edit == "the_block":
+            del disclosures[phase1_run.ROUNDING_EXCESS_DISCLOSURE]
+        else:
+            del envelope["result"]["disclosures"]
+        assert len(phase1_run.phase1_verdict_failures(envelope)) == 1
+        with pytest.raises(ValueError):
+            drv.read_phase1_verdict(envelope)
+
     def test_the_verdict_records_the_span_the_hold_reads(
         self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
     ) -> None:
@@ -1345,6 +1596,244 @@ class TestTheReproduction:
         monkeypatch.setattr(phase1_run, "window_coverage", lambda *_a, **_k: [])
         assert run(*prepared.argv()) == 1
         assert (prepared.out / VERDICT_FILE).is_file()
+
+
+# ------------------------------------------------------------- check 1, before registration
+
+#: 500 accepted events whose published values compose to 7.310 as ΣZ/√n: 499 at 0.327 and one at
+#: 0.284, so ΣZ = 163.457 and ΣZ/√500 = 7.31002, within check 1's 0.002 of 7.310 (§11). Numbers
+#: above the registry's, so no committed window override applies.
+FIVE_HUNDRED: dict[int, float] = {**{1000 + i: 0.327 for i in range(1, 500)}, 1500: 0.284}
+
+
+def _five_hundred_pages(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    """A registry of :data:`FIVE_HUNDRED`'s events, one accepted hour a day, and the results page
+    giving each its value, with the pins moved onto both (as :func:`_snapshots` moves them)."""
+    first = datetime(2001, 1, 1, tzinfo=UTC)
+    rows = []
+    for k, i in enumerate(FIVE_HUNDRED):
+        begin = first + timedelta(days=k)
+        end = begin + timedelta(seconds=3599)
+        rows.append(
+            [
+                str(i),
+                f"synthetic {i}",
+                begin.strftime("%Y-%m-%d %H:%M:%S"),
+                end.strftime("%Y-%m-%d %H:%M:%S"),
+                "1-sec",
+                "Stouffer Z Meanshift",
+                "Chisquare",
+                "Yes",
+            ]
+        )
+    registry = tmp / "pred_formal_500.html"
+    registry.write_text(_registry_html(rows))
+    published = tmp / "results_500.html"
+    published.write_text(_results_html(FIVE_HUNDRED))
+    corr = tmp / "correspondence_500.json"
+    corr.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "snapshot_sha256": hashlib.sha256(published.read_bytes()).hexdigest(),
+                "renumbered": [],
+                "published_without_registry_row": [],
+                "accepted_without_published_value": [],
+            }
+        )
+    )
+    monkeypatch.setattr(
+        phase1_run, "REGISTRY_SNAPSHOT_SHA256", hashlib.sha256(registry.read_bytes()).hexdigest()
+    )
+    monkeypatch.setattr(phase1_run, "CORRESPONDENCE_PATH", corr)
+    return registry, published
+
+
+def _check_argv(registry: Path, published: Path, out: Path) -> list[str]:
+    return [
+        "check-published",
+        "--registry",
+        str(registry),
+        "--published",
+        str(published),
+        "--out",
+        str(out),
+    ]
+
+
+def _check_record(out: Path) -> dict[str, Any]:
+    return read_verdict_envelope(out / phase1_run.CHECK_PUBLISHED_FILE)
+
+
+class TestCheckOneBeforeRegistration:
+    """§11, check 1: "This check reads GCP's published results and no RNG data. It is run before
+    this document is registered" (review round 11, B3 = F-K1: its only production caller ran after
+    K). Each through the driver's ``check-published`` step. Oracles: §11's rule for the pass (500
+    values composing to 7.310 within 0.002), worked by hand on the pages written here; the pages'
+    bytes, hashed here, for the pins; and, labelled self-consistency (§3), check 1 run directly on
+    the same pages for the record's block, which shows the step records the module's check
+    unchanged."""
+
+    def test_it_runs_in_a_draft_and_passes_on_gcps_count(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        registry, published = _five_hundred_pages(tmp_path, monkeypatch)
+        _at(monkeypatch, DRAFT)
+        out = tmp_path / "check1"
+        assert run(*_check_argv(registry, published, out)) == 0
+        envelope = _check_record(out)
+        result = envelope["result"]
+        block = result["checks"]["published_record"]
+        assert result["passed"] is True and block["passed"] is True
+        assert result["before_registration"] is True
+        assert (block["count"], block["count_matches"], block["composition"]) == (
+            500,
+            True,
+            "stouffer",
+        )
+        assert block["composites"]["stouffer"] == pytest.approx(163.457 / 500**0.5, abs=1e-12)
+        assert (
+            result["inputs"]["registry_sha256"] == hashlib.sha256(registry.read_bytes()).hexdigest()
+        )
+        assert (
+            result["inputs"]["published_sha256"]
+            == hashlib.sha256(published.read_bytes()).hexdigest()
+        )
+        assert envelope["git_commit"] == HEAD
+        reading = phase1_run.read_check_published(envelope)
+        assert (reading.passed, reading.before_registration, reading.count) == (True, True, 500)
+
+    def test_it_fails_on_another_count_and_records_the_check_unchanged(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The fixture's six values compose to 7.3101 and are not 500: check 1 fails, and the
+        record is written, for the failure is diagnosed from it."""
+        registry, published = _snapshots(tmp_path, monkeypatch)
+        _at(monkeypatch, DRAFT)
+        out = tmp_path / "check1"
+        assert run(*_check_argv(registry, published, out)) == 0
+        result = _check_record(out)["result"]
+        block = result["checks"]["published_record"]
+        assert result["passed"] is False and block["passed"] is False
+        assert (block["count"], block["count_matches"], block["composition"]) == (
+            6,
+            False,
+            "stouffer",
+        )
+        correspondence = load_published_correspondence(phase1_run.CORRESPONDENCE_PATH)
+        direct = reproduction.published_record_report(
+            reproduction.check_published_record(
+                load_published_results(published, expected_sha256=correspondence.snapshot_sha256),
+                load_event_registry(registry),
+                correspondence,
+            )
+        )
+        assert block == json.loads(json.dumps(direct))
+
+    @pytest.mark.parametrize(
+        ("state", "before"),
+        [(DRAFT, True), (AFTER_R, False), (AFTER_K, False)],
+        ids=["draft", "after_r", "after_k"],
+    )
+    def test_the_record_says_whether_it_ran_before_registration(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, state: LockState, before: bool
+    ) -> None:
+        """No contact order holds the step (it reads no archive file); its record says whether
+        the header named R when it ran, which is what §11's "before this document is registered"
+        asks of the run."""
+        registry, published = _snapshots(tmp_path, monkeypatch)
+        _at(monkeypatch, state)
+        out = tmp_path / "check1"
+        assert run(*_check_argv(registry, published, out)) == 0
+        result = _check_record(out)["result"]
+        assert result["before_registration"] is before
+        assert result["inputs"]["lock_state"] == state.as_record()
+
+    @pytest.mark.parametrize("page", ["registry", "published"])
+    def test_a_snapshot_off_its_pin_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, page: str
+    ) -> None:
+        """A page one newline longer still parses (checked here, so nothing but the pin can refuse
+        it, ``docs/testing_instructions.md`` §2.6); its sha256 is not the pin, and the step exits 1
+        before any check is computed or any record written. The mirror, the pinned pages, reaches
+        check 1."""
+        registry, published = _snapshots(tmp_path, monkeypatch)
+        path = registry if page == "registry" else published
+        kept = path.read_bytes()
+        path.write_bytes(kept + b"\n")
+        assert load_event_registry(registry).events
+        assert reproduction.parse_published_results_html(published.read_bytes()).z_by_event
+        _at(monkeypatch, DRAFT)
+        _stub(monkeypatch, "check_published_record")
+        out = tmp_path / "check1"
+        assert run(*_check_argv(registry, published, out)) == 1
+        assert not (out / phase1_run.CHECK_PUBLISHED_FILE).exists()
+        path.write_bytes(kept)
+        with pytest.raises(ReachedError):
+            run(*_check_argv(registry, published, out))
+
+    def test_the_record_is_written_once(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Refused before check 1 is computed again: the check is not reached."""
+        registry, published = _snapshots(tmp_path, monkeypatch)
+        _at(monkeypatch, DRAFT)
+        out = tmp_path / "check1"
+        assert run(*_check_argv(registry, published, out)) == 0
+        written = (out / phase1_run.CHECK_PUBLISHED_FILE).read_bytes()
+        _stub(monkeypatch, "check_published_record")
+        assert run(*_check_argv(registry, published, out)) == 1
+        assert (out / phase1_run.CHECK_PUBLISHED_FILE).read_bytes() == written
+
+    @pytest.mark.parametrize(
+        "edit",
+        [
+            "passed",
+            "check_passed",
+            "check_count",
+            "before_registration",
+            "lock_state_names_r",
+            "a_check_missing",
+            "another_check",
+            "another_registry",
+            "another_commit",
+        ],
+    )
+    def test_the_reader_re_derives_the_record(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, edit: str
+    ) -> None:
+        """Each pass is re-derived from the figures stored beside it, and ``before_registration``
+        from the lock state: an edited record is refused, and through the driver's read-back
+        (which reads what it wrote) the unedited one reads."""
+        registry, published = _five_hundred_pages(tmp_path, monkeypatch)
+        _at(monkeypatch, DRAFT)
+        out = tmp_path / "check1"
+        assert run(*_check_argv(registry, published, out)) == 0
+        envelope = _check_record(out)
+        assert phase1_run.check_published_failures(envelope) == []
+        result = envelope["result"]
+        block = result["checks"]["published_record"]
+        if edit == "passed":
+            result["passed"] = False
+        elif edit == "check_passed":
+            block["passed"] = False
+        elif edit == "check_count":
+            block["count"] = 499
+        elif edit == "before_registration":
+            result["before_registration"] = False
+        elif edit == "lock_state_names_r":
+            result["inputs"]["lock_state"]["registration_commit"] = "a" * 40
+        elif edit == "a_check_missing":
+            result["checks"] = {}
+        elif edit == "another_check":
+            result["checks"]["renumberings"] = {"passed": True}
+        elif edit == "another_registry":
+            result["inputs"]["registry_sha256"] = "0" * 64
+        else:
+            envelope["git_commit"] = "abc123"
+        assert phase1_run.check_published_failures(envelope)
+        with pytest.raises(ValueError):
+            phase1_run.read_check_published(envelope)
 
 
 # --------------------------------------------------------------- the era check's commit chain
@@ -1765,6 +2254,58 @@ class TestTheDayOfYearDiagnostic:
         monkeypatch.setattr(drv, "unmoved", moved)
         assert run(*released.argv()) == 1
         assert not (released.out / DAY_OF_YEAR_FILE).exists()
+
+
+def _moved(_commit: str, _driver: Path) -> None:
+    raise RuntimeError("the code moved")
+
+
+class TestEveryStepChecksItsCodeBeforeItRecords:
+    """The driver's end check (``unmoved``, :func:`gcpsig.controls.runners._verdict.unmoved`)
+    refuses a record whose code moved since the step started. It is wired into every step that
+    records, and until round 11's test-vacuity lens (V1) was tested on the day-of-year step alone
+    (:class:`TestTheDayOfYearDiagnostic`), so the fetch, the cleaning and the reproduction could
+    each drop it with the suite green. Each step here meets an end check that raises: it exits 1
+    (a refusal of the step, not of the order) and writes no record. The mirror is every passing
+    run of that step in this file, where the check is a no-op."""
+
+    def test_check_published_code_that_moved_writes_no_record(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        registry, published = _five_hundred_pages(tmp_path, monkeypatch)
+        _at(monkeypatch, DRAFT)
+        monkeypatch.setattr(drv, "unmoved", _moved)
+        out = tmp_path / "check1"
+        assert run(*_check_argv(registry, published, out)) == 1
+        assert not (out / phase1_run.CHECK_PUBLISHED_FILE).exists()
+
+    def test_fetch_code_that_moved_writes_no_line(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw = tmp_path / "raw"
+        _at(monkeypatch, AFTER_R)
+        monkeypatch.setattr(drv, "unmoved", _moved)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 1
+        manifest = raw / FETCH_MANIFEST
+        lines = manifest.read_text().splitlines() if manifest.exists() else []
+        assert [line for line in lines if '"day"' in line] == []
+
+    def test_clean_code_that_moved_writes_no_record(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw, out = tmp_path / "raw", tmp_path / "out"
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        monkeypatch.setattr(drv, "unmoved", _moved)
+        assert run("clean", "--raw", str(raw), "--out", str(out), "--span", "tuning") == 1
+        assert not (out / CLEAN_RECORD).exists()
+
+    def test_reproduce_code_that_moved_writes_no_verdict(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
+    ) -> None:
+        monkeypatch.setattr(drv, "unmoved", _moved)
+        assert run(*prepared.argv()) == 1
+        assert not (prepared.out / VERDICT_FILE).exists()
 
 
 class TestTheStatus:
