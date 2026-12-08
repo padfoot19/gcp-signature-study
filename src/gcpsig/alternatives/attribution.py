@@ -15,16 +15,28 @@ mechanisms, and five precedence-ordered rules map their joint pattern to one rea
    §7.5, with the caveat that the battery could not have attributed it.
 5. **Otherwise, §7.5**, with every verdict described and no single attribution.
 
-**How a test that did not run in full is read.**
+**How a test that did not run in full is read.** §10 has two bullets for a primary test that
+gives no verdict, and they are read apart (the owner's decision of 2026-12-08 on review round 2's
+K1, option (a): §10 as written).
 
 - *An underpowered coordinate.* A signature of rules 1 to 3 that it defines cannot be asserted:
   rules 1 and 3 do not match where any of the four is underpowered, and rule 2 does not where
   §6.9.2 or §6.9.3 is (§7.7, "Underpowered coordinates"). Rule 4 leaves it out and names it
   (amendment 2026-11-20, second entry).
-- *A demoted test* (§10) is excluded from the rules, and a signature that requires it is
-  modified. Where a signature asks the test to be not supported, the coordinate is dropped.
-  Where it asks the test to be consistent, the signature cannot be asserted: with §6.9.2 or
-  §6.9.3 demoted the other alone is not Outcome 9, which is §10's own example.
+- *A test demoted on power* (§10's battery-power bullet: it failed its §9.4 target, K's
+  demotion; :attr:`Coordinate.DEMOTED`) is excluded from the rules, and a signature that requires
+  it "is modified". Where a signature asks the test to be not supported, the coordinate is
+  dropped. Where it asks the test to be consistent, the signature cannot be asserted: with §6.9.2
+  or §6.9.3 demoted the other alone is not Outcome 9, which is §10's own example.
+- *A test with no reading* (§10's auxiliary-data bullet: a locked dataset it reads could not be
+  obtained or failed integrity, :mod:`gcpsig.alternatives.auxiliary`; :attr:`Coordinate.NO_READING`)
+  is demoted too, and "no outcome requiring it can be asserted". It has no reading at all, so its
+  null cannot be claimed: every signature that names it blocks, the not-supported coordinates of
+  rules 1 and 3 included, and the result falls to rule 5 (§7.5). A coordinate a signature marks
+  "—" does not constrain it, so rule 2 is not blocked by §6.9.1 or §6.9.4. Rule 4 leaves it out
+  and names it, as it does a test demoted on power: rule 4's text leaves out "a test that is
+  underpowered or demoted", and §7.7's scope paragraph reads §6.9.9 left out by a failed egg-host
+  file the same way.
 - *The gate.* Outcomes 1, 4, 6 and 12 are reached only past a surviving gate, so rule 3's
   precondition holds for them.
 
@@ -49,9 +61,11 @@ References
 ----------
 - ``docs/pre_registration.md`` §7.7 (the rules, the signature table, underpowered coordinates,
   estimability, the residual and the fraction), §6.9.9 (the two-tier rule for a base Outcome 8),
-  §7.4 (Outcomes 7, 9 and 10), §7.5, §10 (a demoted test).
+  §7.4 (Outcomes 7, 9 and 10), §7.5, §10 (a test demoted on power; a failed auxiliary dataset).
 - ``docs/amendments.md`` 2026-11-20, second entry (rule 4, and a base Outcome 8); 2026-12-06, fifth
   entry (the residual and the fraction).
+- The owner's decision of 2026-12-08 on review round 2's K1 (option (a)): a failed auxiliary
+  dataset blocks every signature that names the test it demotes; a power demotion is "modified".
 - :mod:`gcpsig.supervised.outcome` (the base outcome this overlay is applied to).
 """
 
@@ -71,8 +85,13 @@ class Coordinate(str, Enum):
     CONSISTENT = "consistent"
     NOT_SUPPORTED = "not_supported"
     UNDERPOWERED = "underpowered"
-    #: §10: the test failed its §9.4 target, or its auxiliary data could not be had. Not engaged.
+    #: §10's battery-power bullet: the test failed its §9.4 target (K's demotion). Not engaged; a
+    #: signature that asks it to be not supported is modified, the coordinate dropped.
     DEMOTED = "demoted"
+    #: §10's auxiliary-data bullet: a locked dataset the test reads could not be obtained or failed
+    #: integrity, so the test is demoted and has no reading at all. No signature naming it can be
+    #: asserted; rule 4 leaves it out and names it.
+    NO_READING = "no_reading"
 
 
 class MaskFamily(str, Enum):
@@ -143,8 +162,12 @@ class Attribution:
     section_7_5: str | None
     #: The engaged tests that returned underpowered, named as §7.7 asks.
     underpowered: tuple[str, ...]
-    #: The engaged tests that were demoted, and so were left out of the rules.
+    #: The engaged tests demoted on power (§10's battery-power bullet), and so left out of the
+    #: rules: §6.9.9 for a base Outcome 8 whichever way it was left out.
     demoted: tuple[str, ...]
+    #: The engaged tests a failed auxiliary dataset left with no reading (§10's auxiliary-data
+    #: bullet): demoted too, and blocking every signature that names them.
+    no_reading: tuple[str, ...]
     #: The tests reported descriptively: §6.9.1 to §6.9.4 for a base Outcome 8.
     descriptive: tuple[str, ...]
     #: The clause this reading rests on.
@@ -178,9 +201,9 @@ SECTION_7_5_MASK_MAGNITUDE_ONLY: Final[str] = (
     "unconfirmed."
 )
 SECTION_7_5_BATTERY_NOT_ENGAGED: Final[str] = (
-    "Every one of §6.9.1 to §6.9.4 is underpowered or demoted, so rule 4 leaves out every test. "
-    "Per §7.7 rule 4 the result is reported under §7.5, with the caveat that the battery could "
-    "not have attributed it."
+    "Every one of §6.9.1 to §6.9.4 is underpowered, demoted or without a reading, so rule 4 "
+    "leaves out every test. Per §7.7 rule 4 the result is reported under §7.5, with the caveat "
+    "that the battery could not have attributed it."
 )
 SECTION_7_5_MASK_NOT_ENGAGED: Final[str] = (
     "§6.9.9 is not engaged: unbuilt, or demoted. Per §7.7's scope paragraph a base Outcome 8 is "
@@ -257,14 +280,16 @@ def attribute(base: BaseOutcome, verdicts: BatteryVerdicts) -> Attribution:
     is_eight = base is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE
     underpowered: tuple[str, ...]
     demoted: tuple[str, ...]
+    no_reading: tuple[str, ...]
     descriptive: tuple[str, ...]
     if is_eight:
-        underpowered = ()
+        underpowered = no_reading = ()
         demoted = (MASK_SECTION,) if verdicts.mask_family is MaskFamily.DEMOTED else ()
         descriptive = tuple(SECTIONS.values())
     else:
         underpowered = _named(verdicts, Coordinate.UNDERPOWERED)
         demoted = _named(verdicts, Coordinate.DEMOTED)
+        no_reading = _named(verdicts, Coordinate.NO_READING)
         descriptive = ()
 
     def result(
@@ -284,18 +309,24 @@ def attribute(base: BaseOutcome, verdicts: BatteryVerdicts) -> Attribution:
             section_7_5=section_7_5,
             underpowered=underpowered,
             demoted=demoted,
+            no_reading=no_reading,
             descriptive=descriptive,
             basis=basis,
             caveat=caveat,
         )
 
     def quiet(value: Coordinate) -> bool:
-        """Whether a coordinate rules 1 and 3 ask to be not supported lets the signature stand."""
+        """Whether a coordinate rules 1 and 3 ask to be not supported lets the signature stand.
+
+        Not supported, or demoted on power, which §10 has drop out of the signature. Not one with
+        no reading: a failed auxiliary dataset leaves no null to claim, so no outcome requiring the
+        test can be asserted (§10). Not an underpowered one either (§7.7).
+        """
         return value in (Coordinate.NOT_SUPPORTED, Coordinate.DEMOTED)
 
     def left_out(value: Coordinate) -> bool:
-        """Whether rule 4 leaves a coordinate out: underpowered or demoted."""
-        return value in (Coordinate.UNDERPOWERED, Coordinate.DEMOTED)
+        """Whether rule 4 leaves a coordinate out: underpowered, demoted, or with no reading."""
+        return value in (Coordinate.UNDERPOWERED, Coordinate.DEMOTED, Coordinate.NO_READING)
 
     if is_eight:
         mask = verdicts.mask_family

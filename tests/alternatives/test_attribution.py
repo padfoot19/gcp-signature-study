@@ -4,7 +4,11 @@ Oracles, by part:
 
 - **The whole table**: §7.7's signature table typed here as data (what each signature asks of each
   test), read in the rules' order; and the number of patterns each rule takes, counted by hand.
-- **The named cases**: §7.7's and §10's own examples, sentence by sentence.
+- **The named cases**: §7.7's and §10's own examples, sentence by sentence. §10's two bullets for a
+  test without a verdict are read apart (the owner's decision of 2026-12-08 on review round 2's K1,
+  option (a)): one demoted on power "is modified", the not-supported coordinate dropped; one a
+  failed auxiliary dataset left with no reading blocks every signature naming it, since "no outcome
+  requiring it can be asserted".
 - **A base Outcome 8**: §6.9.9's two-tier rule, which alone attributes it (§7.7's scope paragraph,
   amendment 2026-11-20, second entry).
 """
@@ -29,14 +33,14 @@ VISIBLE = (
     BaseOutcome.DIRECTIONAL_SHIFT_SURVIVING_XOR,
 )
 EIGHT = BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE
-ALL = (C.CONSISTENT, C.NOT_SUPPORTED, C.UNDERPOWERED, C.DEMOTED)
-TIMING = (C.CONSISTENT, C.NOT_SUPPORTED, C.DEMOTED)
+ALL = (C.CONSISTENT, C.NOT_SUPPORTED, C.UNDERPOWERED, C.DEMOTED, C.NO_READING)
+TIMING = (C.CONSISTENT, C.NOT_SUPPORTED, C.DEMOTED, C.NO_READING)
 #: §7.7's table, in the rules' order: device, population, category, timing. "c" consistent,
 #: "n" not supported, "-" not constraining.
 TABLE = ((10, "nnnc"), (9, "-cc-"), (7, "cnnn"), (None, "nnnn"))
 
 
-LEFT_OUT = (C.UNDERPOWERED, C.DEMOTED)
+LEFT_OUT = (C.UNDERPOWERED, C.DEMOTED, C.NO_READING)
 
 
 def _asked(letter: str, value: C, rule: int) -> bool:
@@ -44,8 +48,10 @@ def _asked(letter: str, value: C, rule: int) -> bool:
         return True
     if letter == "c":
         return value is C.CONSISTENT
-    # A demoted test is dropped from a signature that asks it to be not supported (§10), and
-    # rule 4 leaves out an underpowered one too (amendment 2026-11-20, second entry).
+    # A test demoted on power is dropped from a signature that asks it to be not supported (§10's
+    # power bullet); one with no reading is not (§10's auxiliary-data bullet). Rule 4 leaves out
+    # an underpowered test and one with no reading too (amendment 2026-11-20, second entry; §7.7's
+    # rule 4, "a test that is underpowered or demoted is left out").
     return value is C.NOT_SUPPORTED or value is C.DEMOTED or (rule == 4 and value in LEFT_OUT)
 
 
@@ -90,12 +96,13 @@ def test_every_pattern_reads_as_the_signature_table_does_in_the_rules_order(
         }.get(rule)
         assert (got.mechanism is not None) == (rule in (1, 2, 3))
         rules[rule] += 1
-    # By hand, of the 4 × 4 × 4 × 3 = 192 patterns: rule 1 takes timing consistent with three
-    # quiet tests (not supported or demoted), 2³; rule 2 two consistent with the others free,
-    # 4 × 3; rule 3 device consistent with three quiet, 2³. Rule 4 takes the four each not
-    # supported, underpowered or demoted (timing cannot be underpowered), 3³ × 2 = 54, less the
-    # 2³ × 1 = 8 with none not supported, which rule 4 leaves empty and sends to §7.5.
-    assert rules == {1: 8, 2: 12, 3: 8, 4: 46, None: 8, 5: 110}
+    # By hand, of the 5 × 5 × 5 × 4 = 500 patterns: rule 1 takes timing consistent with three
+    # quiet tests (not supported or demoted on power; not one with no reading), 2³; rule 2 two
+    # consistent with the others free, 5 × 4; rule 3 device consistent with three quiet, 2³. Rule
+    # 4 takes the four each not supported, underpowered, demoted or with no reading (timing cannot
+    # be underpowered), 4³ × 3 = 192, less the 3³ × 2 = 54 with none not supported, which rule 4
+    # leaves empty and sends to §7.5. Rule 5 takes the rest, 500 − 8 − 20 − 8 − 138 − 54 = 272.
+    assert rules == {1: 8, 2: 20, 3: 8, 4: 138, None: 54, 5: 272}
 
 
 def test_a_survivor_keeps_its_base_outcome() -> None:
@@ -169,6 +176,7 @@ def test_a_demoted_test_is_dropped_where_it_was_asked_to_be_quiet_and_blocks_whe
     assert at.attribute(base, BatteryVerdicts(c, x, n, n)).outcome == 7
     survivor = at.attribute(base, BatteryVerdicts(n, x, n, x))
     assert (survivor.rule, survivor.outcome, survivor.demoted) == (4, 6, ("§6.9.2", "§6.9.4"))
+    assert survivor.no_reading == ()
     # The test a signature rests on cannot be demoted: no §6.9.4, no Outcome 10.
     assert at.attribute(base, BatteryVerdicts(n, n, n, x)).outcome == 6
     # With every test left out the battery tested nothing: §7.5, with its caveat.
@@ -178,6 +186,51 @@ def test_a_demoted_test_is_dropped_where_it_was_asked_to_be_quiet_and_blocks_whe
         assert (nothing.rule, nothing.outcome) == (None, None)
         assert nothing.section_7_5 == at.SECTION_7_5_BATTERY_NOT_ENGAGED
         assert len(nothing.demoted) + len(nothing.underpowered) == 4
+
+
+def test_a_test_with_no_reading_blocks_every_signature_that_names_it() -> None:
+    """§10's auxiliary-data bullet: "no outcome requiring it can be asserted". A failed dataset
+    leaves its test with no reading, so a signature that asks it to be not supported cannot be
+    asserted either: rules 1 and 3 fall to rule 5 (§7.5), with it named. Round 2's K1, whose
+    reproduction this is: the egg-host file's failure (§6.9.1 and §6.9.2, ``READERS``) under
+    §6.9.4 consistent read Outcome 10, and the raster's (§6.9.2) under §6.9.1 consistent Outcome 7.
+    Mirror: the same patterns with the tests demoted on power keep those outcomes (§10's power
+    bullet, "modified")."""
+    n, c, x, o = C.NOT_SUPPORTED, C.CONSISTENT, C.DEMOTED, C.NO_READING
+    for base in VISIBLE:
+        egg_hosts = at.attribute(base, BatteryVerdicts(o, o, n, c))
+        assert (egg_hosts.rule, egg_hosts.outcome, egg_hosts.mechanism) == (5, None, None)
+        assert egg_hosts.section_7_5 == at.SECTION_7_5_NO_SIGNATURE
+        assert (egg_hosts.no_reading, egg_hosts.demoted) == (("§6.9.1", "§6.9.2"), ())
+        raster = at.attribute(base, BatteryVerdicts(c, o, n, n))
+        assert (raster.rule, raster.outcome, raster.mechanism) == (5, None, None)
+        assert (raster.no_reading, raster.demoted) == (("§6.9.2",), ())
+        # The mirror: demoted on power, the not-supported coordinate is dropped.
+        on_power = at.attribute(base, BatteryVerdicts(x, x, n, c))
+        assert (on_power.rule, on_power.outcome) == (1, 10)
+        assert (on_power.demoted, on_power.no_reading) == (("§6.9.1", "§6.9.2"), ())
+        assert at.attribute(base, BatteryVerdicts(c, x, n, n)).outcome == 7
+    base = BaseOutcome.STRONG_CONFIRMATION
+    # Each of the three coordinates rule 1 asks to be quiet blocks it alone; so does each of rule
+    # 3's, §6.9.4 among them.
+    for quiet in range(3):
+        d, p, cat, t = (o if i == quiet else v for i, v in enumerate((n, n, n, c)))
+        assert at.attribute(base, BatteryVerdicts(d, p, cat, t)).rule == 5
+    for quiet in (1, 2, 3):
+        d, p, cat, t = (o if i == quiet else v for i, v in enumerate((c, n, n, n)))
+        assert at.attribute(base, BatteryVerdicts(d, p, cat, t)).rule == 5
+    # Rule 2's signature does not name §6.9.1 or §6.9.4 ("—"), so neither blocks it.
+    for d, t in ((o, n), (n, o), (o, o)):
+        kept = at.attribute(base, BatteryVerdicts(d, c, c, t))
+        assert (kept.rule, kept.outcome) == (2, 9)
+    # Rule 4 leaves it out and names it, as a test demoted on power (§7.7 rule 4), and with every
+    # test left out the battery attributed nothing (§7.5, its caveat).
+    survivor = at.attribute(base, BatteryVerdicts(o, o, n, n))
+    assert (survivor.rule, survivor.outcome, survivor.no_reading) == (4, 1, ("§6.9.1", "§6.9.2"))
+    nothing = at.attribute(base, BatteryVerdicts(o, o, x, x))
+    assert (nothing.rule, nothing.outcome) == (None, None)
+    assert nothing.section_7_5 == at.SECTION_7_5_BATTERY_NOT_ENGAGED
+    assert (nothing.no_reading, nothing.demoted) == (("§6.9.1", "§6.9.2"), ("§6.9.3", "§6.9.4"))
 
 
 @pytest.mark.parametrize(
