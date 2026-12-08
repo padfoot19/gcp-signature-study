@@ -597,17 +597,7 @@ def read_arm(
             read.blocks_left_out,
         )
     reading = _carrying(result, period, config)
-    if reading is None:
-        zone = NOT_RUN_ZONE
-    else:
-        # §7.1 reads the interval only at p ≥ 0.20; below it the flag is not consulted.
-        excludes = reading.interval_excludes_null if reading.p >= INTERVAL_P else False
-        zone = read_phase5(
-            reading.p,
-            reading.statistic,
-            effect_floor=reading.floor,
-            effect_ci_excludes_null=excludes,
-        )
+    zone = NOT_RUN_ZONE if reading is None else zone_of_carrying(reading)
     return Phase5Arm(
         central_result=result,
         period_result=period,
@@ -624,6 +614,40 @@ def read_arm(
         period_blocks_left_out=blocks_out,
         central_not_run=central_not_run,
         period_not_run=period_not_run,
+    )
+
+
+def zone_of_carrying(reading: Phase5Reading) -> Phase5Zone:
+    """Return §7.1's zone of Phase 5's carrying ``reading``, and what §7.4 reads from it.
+
+    Its interval is read only at ``p ≥ 0.20`` (:data:`INTERVAL_P`), where it separates the clean
+    null from the tension cell; below it the flag is not consulted. It is read one-sided, wholly
+    above 0, on the side the permutation p tests, as Tests A and B read theirs
+    (:attr:`gcpsig.network.period.Phase5Reading.interval_excludes_null`), whichever reading
+    carries: an interval wholly below 0 beside p ≥ 0.20 says, as the p does, that nothing is there,
+    and reads the clean null.
+
+    The one reading of Phase 5's zone: the archive run zones each arm's carrying reading with it,
+    and the generator routing zones each synthetic replicate's Phase 5 with it
+    (:func:`gcpsig.controls.runners.generator_routing.route_replicate`), so the measurement reads
+    the side the run does.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §7.1, §7.4 (preamble); Appendix A's Phase-5 event-bootstrap
+      interval row, "read one-sided (wholly above 0)" (amendment 2026-11-29, ninth entry).
+    - The owner's decision of 2026-12-08 on review round 2's I1 (option (b)): Phase 5 is read
+      one-sided like Tests A and B, and §7.1's Phase-5 line ("keeps the two-sided reading",
+      amendment 2026-11-14, second entry) is to be amended to match; the amendment's text is
+      drafted apart and is not yet in ``docs/amendments.md``.
+    """
+    # §7.1 reads the interval only at p ≥ 0.20; below it the flag is not consulted.
+    excludes = reading.interval_excludes_null if reading.p >= INTERVAL_P else False
+    return read_phase5(
+        reading.p,
+        reading.statistic,
+        effect_floor=reading.floor,
+        effect_ci_excludes_null=excludes,
     )
 
 

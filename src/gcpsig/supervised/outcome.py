@@ -545,8 +545,14 @@ def read_phase5(
         missing floor is a statement the caller makes. The value is §9's and is read from the
         lock record, never typed here.
     effect_ci_excludes_null
-        Whether the event-bootstrap 95% interval of the MMD² (the §6.9.5 convention) excludes 0.
-        Read only at ``p ≥ 0.20``, where it separates the clean null from the tension cell.
+        Whether the carrying reading's 95% interval of its statistic (the central joint test's
+        event bootstrap, the §6.9.5 convention, or the period reading's permutation shift) lies
+        wholly above 0: read one-sided, on the side the p tests, as Tests A and B read theirs
+        (Appendix A's Phase-5 interval row; the owner's decision of 2026-12-08 on review round 2's
+        I1). Read only at ``p ≥ 0.20``, where it separates the clean null from the tension cell.
+        The archive run and the generator routing derive it by
+        :func:`gcpsig.network.phase5_run.zone_of_carrying`; the outcome composer's audit derives it
+        again from the record's numbers, on the same side.
 
     Returns
     -------

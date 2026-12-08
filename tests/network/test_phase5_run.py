@@ -301,6 +301,38 @@ def test_at_p_of_point_two_or_more_the_zone_reads_the_carrying_interval(
     assert arm.zone != read_phase5(0.5, 2e-3, effect_floor=1e-3, effect_ci_excludes_null=False)
 
 
+def test_a_central_interval_wholly_below_0_at_p_of_point_two_or_more_reads_the_clean_null(
+    setup: dict[str, Any], archive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 2's I1, decided 2026-12-08 (option (b)): Phase 5's interval is read one-sided, on the
+    side its upper-tail p tests, whichever reading carries (Appendix A's Phase-5 interval row). The
+    central reading set at the call site: p 0.5, its bootstrap interval wholly below 0. Oracle:
+    §7.1's table, typed here: at p ≥ 0.20 an interval not wholly above its null value is the clean
+    null, which §7.4 reads as Phase 5 null. Mirror: the two-sided reading's tension cell, no verdict,
+    is not what the run records."""
+    from gcpsig.network.period import Phase5Reading
+    from gcpsig.supervised.combination import Zone
+    from gcpsig.supervised.outcome import Phase5Resolution
+
+    fixed = Phase5Reading(0.5, "central", -4e-4, 1e-3, (-7e-4, -1e-4))
+    monkeypatch.setattr(run, "phase5_two_rules", lambda *a, **kw: fixed)
+    arm = run.read_arm(setup["prepared"], setup["config"], run.window_source(archive))
+    assert (arm.zone.zone, arm.zone.resolution) == (Zone.CLEAN_NULL, Phase5Resolution.NULL)
+    assert arm.zone != read_phase5(0.5, -4e-4, effect_floor=1e-3, effect_ci_excludes_null=True)
+
+
+def test_the_carrying_interval_is_read_only_at_p_of_point_two_or_more() -> None:
+    """§7.1 consults the interval only at p ≥ 0.20, so below it a reading with none is zoned
+    (:func:`run.zone_of_carrying`), and at it one with none is refused, never read as holding 0.
+    Oracle: §7.1's table."""
+    from gcpsig.network.period import Phase5Reading
+
+    low = run.zone_of_carrying(Phase5Reading(0.1, "central", 1e-5, 1e-3, None))
+    assert low == read_phase5(0.1, 1e-5, effect_floor=1e-3, effect_ci_excludes_null=False)
+    with pytest.raises(ValueError):
+        run.zone_of_carrying(Phase5Reading(0.2, "central", 1e-5, 1e-3, None))
+
+
 def test_where_the_central_reading_carries_its_bootstrap_interval_is_read(
     setup: dict[str, Any], archive: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

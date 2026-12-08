@@ -12,7 +12,8 @@ against the producer's own records and a planted fault each.
 
 from __future__ import annotations
 
-from dataclasses import replace
+import json
+from dataclasses import asdict, replace
 from typing import Any
 
 import numpy as np
@@ -33,7 +34,9 @@ from gcpsig.controls.runners.event_set_calibration import (
 )
 from gcpsig.mmd.bootstrap import event_bootstrap_interval
 from gcpsig.paths.features import phi_weight
+from gcpsig.supervised import main_set_outcome as mso
 from gcpsig.supervised.combination import Zone
+from gcpsig.supervised.outcome import Phase5Resolution, read_phase5
 from gcpsig.supervised.test_c import run_test_c_on_features
 
 GEOMETRY: dict[str, Any] = {
@@ -249,8 +252,6 @@ class TestTheRouting:
 def test_phase_5_reads_its_interval_at_p_above_0_20() -> None:
     """§7.4's preamble: at p ≥ 0.20 Phase 5's interval separates its clean null (an interval
     holding 0) from the tension cell, which gives no verdict."""
-    from gcpsig.supervised.outcome import Phase5Resolution
-
     weak = {"p5_joint_p": 0.5, "p5_joint_mmd": 1e-5}
     holding = gr.route_replicate(_record(**weak, p5_interval=[-1e-3, 1e-3]), zones=ZONES, null=NULL)
     excluding = gr.route_replicate(
@@ -258,6 +259,66 @@ def test_phase_5_reads_its_interval_at_p_above_0_20() -> None:
     )
     assert holding.phase5 == Phase5Resolution.NULL.value
     assert excluding.phase5 == Phase5Resolution.NO_VERDICT.value
+
+
+#: Phase 5's interval against 0, and the resolution §7.1 gives at p ≥ 0.20 reading it one-sided,
+#: on the side its upper-tail p tests (the owner's decision of 2026-12-08 on review round 2's I1,
+#: option (b); Appendix A's Phase-5 interval row): typed by hand.
+_P5_SIDES: dict[str, tuple[list[float], Phase5Resolution]] = {
+    "wholly-below": ([-1e-3, -1e-4], Phase5Resolution.NULL),
+    "holds-0": ([-1e-3, 1e-3], Phase5Resolution.NULL),
+    "wholly-above": ([1e-4, 1e-3], Phase5Resolution.NO_VERDICT),
+}
+
+
+@pytest.mark.parametrize("p", [0.2, 0.5, 0.1], ids=["p-0.2", "p-0.5", "p-0.1"])
+@pytest.mark.parametrize("side", sorted(_P5_SIDES))
+def test_phase_5_is_zoned_on_the_side_the_run_and_the_composer_read(p: float, side: str) -> None:
+    """Round 2's I1: the routing read Phase 5's interval two-sided, the archive run and the
+    outcome composer's audit one-sided, so an interval wholly below 0 at p ≥ 0.20 was the tension
+    cell (no verdict) here and the clean null (Phase 5 null, Outcome 6's) there.
+
+    Oracles, neither the routing's code: the resolution typed by hand (:data:`_P5_SIDES`; below
+    p = 0.20 the interval is not read, so every side gives one resolution), and the composer's
+    audit (:func:`gcpsig.supervised.main_set_outcome._zone_of_arm`), which derives the zone from
+    the record's numbers by its own code and refuses a recorded zone that is not it: the routing's
+    zone is accepted there. Mirror: at p ≥ 0.20 the two-sided zone of the wholly-below interval is
+    refused, so the audit can tell the two sides apart."""
+    interval, one_sided = _P5_SIDES[side]
+    routed = gr.route_replicate(
+        _record(p5_joint_p=p, p5_joint_mmd=1e-5, p5_interval=interval), zones=ZONES, null=NULL
+    )
+    if p >= 0.2:
+        assert routed.phase5 == one_sided.value
+    else:
+        below = gr.route_replicate(
+            _record(p5_joint_p=p, p5_joint_mmd=1e-5, p5_interval=[-1e-3, -1e-4]),
+            zones=ZONES,
+            null=NULL,
+        )
+        assert routed.phase5 == below.phase5 == Phase5Resolution.NO_VERDICT.value
+    reading = {
+        "p": p,
+        "carrier": "central",
+        "statistic": 1e-5,
+        "floor": ZONES.phase5_floor,
+        "interval": interval,
+    }
+
+    def recorded(excludes: bool) -> dict[str, Any]:
+        zone = read_phase5(
+            p, 1e-5, effect_floor=ZONES.phase5_floor, effect_ci_excludes_null=excludes
+        )
+        written: dict[str, Any] = json.loads(json.dumps(asdict(zone)))
+        return written
+
+    two_sided = p >= 0.2 and (interval[0] > 0.0 or interval[1] < 0.0)
+    above = p >= 0.2 and interval[0] > 0.0
+    accepted = mso._zone_of_arm({"zone": recorded(above), "reading": reading})
+    assert accepted.resolution.value == routed.phase5
+    if two_sided != above:
+        with pytest.raises(ValueError):
+            mso._zone_of_arm({"zone": recorded(two_sided), "reading": reading})
 
 
 # ------------------------------------------------------------- the pre-R pilot (a dated measurement)

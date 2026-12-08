@@ -24,6 +24,13 @@ permutations); their one-sided interval, the event bootstrap at 10,000 resamples
 bootstrap interval; and, where Test A's p is below 0.05, §7.6's locus at c = 0.5. Each new draw
 comes from a child of the replicate's seed after the four the control uses.
 
+Phase 5 is zoned as the archive run zones its carrying reading, by its central reading alone
+(:func:`gcpsig.network.period.phase5_central_alone`, :func:`gcpsig.network.phase5_run.
+zone_of_carrying`): its interval read one-sided, wholly above 0, as Tests A and B read theirs. That
+is the owner's decision of 2026-12-08 on review round 2's I1 (option (b)), under which §7.1's
+Phase-5 line is to be amended to Appendix A's row (its text drafted apart); until then the routing
+read the interval two-sided, as that line has it, while the run read it one-sided.
+
 The readings that are not the real run's, each stated (amendment 2026-11-14, third entry)
 --------------------------------------------------------------------------------------------
 - **Test C's p** is the observed AUC against one shared null, the complete-null replicates' AUCs
@@ -99,7 +106,9 @@ from gcpsig.mmd.bootstrap import (
 )
 from gcpsig.mmd.kernels import median_heuristic_sigma
 from gcpsig.mmd.permutation import B_PREREG
+from gcpsig.network.period import phase5_central_alone
 from gcpsig.network.phase5 import _standardise_pooled
+from gcpsig.network.phase5_run import zone_of_carrying
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, phi_weight
 from gcpsig.supervised.combination import Zone, combined_verdict, zone_of
 from gcpsig.supervised.level_locus import LEVEL_LOCUS_C, LevelLocus, classify_level_locus
@@ -108,7 +117,6 @@ from gcpsig.supervised.outcome import (
     GenuinenessGate,
     OutcomeInputs,
     assemble_base_outcome,
-    read_phase5,
 )
 from gcpsig.supervised.phase3.run import BOOTSTRAP_RESAMPLES, TEST_A_REJECTING_ZONES
 from gcpsig.supervised.test_b import FamilyWiseControl, run_test_b_on_features
@@ -514,12 +522,17 @@ def route_replicate(
                 f"replicate {record['replicate']}: Test A rejects and no locus was run"
             )
         locus = LevelLocus(record["locus"])
+    # Phase 5 read by its central joint test alone (the replicate has no period reading), zoned as
+    # the archive run zones its carrying reading: the interval one-sided, read at p ≥ 0.20 only
+    # (the owner's decision of 2026-12-08 on round 2's I1; until then this read it two-sided).
     p5_lo, p5_hi = record["p5_interval"]
-    phase5 = read_phase5(
-        record["p5_joint_p"],
-        record["p5_joint_mmd"],
-        effect_floor=zones.phase5_floor,
-        effect_ci_excludes_null=bool(p5_lo > 0.0 or p5_hi < 0.0),
+    phase5 = zone_of_carrying(
+        phase5_central_alone(
+            record["p5_joint_p"],
+            record["p5_joint_mmd"],
+            zones.phase5_floor,
+            (p5_lo, p5_hi),
+        )
     ).resolution
     gate = (
         GenuinenessGate.SURVIVED
