@@ -638,7 +638,69 @@ def test_the_record_carries_the_gates_per_axis_report(ran: dict[str, Any]) -> No
     assert axes["temporal"]["status"] == "non_triggering_by_construction"
 
 
-def test_the_record_names_its_span_and_the_period_rules_events(ran: dict[str, Any]) -> None:
+def test_the_record_lists_each_event_short_of_ten_baselines_by_its_registry_id(
+    setting: dict[str, Any], ran: dict[str, Any], tmp_path: Path
+) -> None:
+    """§4.5's shortfall, listed: an event drawn fewer than ten baselines is named in the record by
+    its registry id, with the number drawn, reported and deciding nothing (round 1, commitments
+    K3; the owner's decision of 2026-12-08, item 2(a), amendment draft [A-2]). Until 2026-12-09 the
+    record carried the count alone.
+
+    First, the module run's record, written by ``write_phase3_record``: each T's exclusion report
+    is prepare's, list and all. Every event of this fixture draws ten at every T (measured
+    2026-12-09), so those lists are empty. Then a tenth event on the span's first Monday, prepared
+    on the same archive: at T = 3600 its candidates lie on the Mondays within §4.5's 45 days of
+    it, which events 1 and 8, before it in registry order, draw from too, and it is short (three
+    baselines, measured 2026-12-09); at the shorter T it draws ten. Oracle: §4.5's
+    matcher (``match_contrast``) on the plan's admitted 3600-s windows under the contrast's own
+    stream, each match's baselines counted.
+    """
+    from gcpsig.eventset.admission import admit_windows
+    from gcpsig.eventset.matching import N_BASELINE, match_contrast
+    from gcpsig.eventset.plan import LOCKED_DURATIONS, plan_event_windows
+    from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+    from gcpsig.supervised.phase3.run import matching_rng
+
+    written = rec.write_phase3_record(ran["body"], tmp_path / "phase3_record.json", config=CONFIG)
+    doc = json.loads((tmp_path / "phase3_record.json").read_text())
+    assert written["exclusions"] == ran["body"]["exclusions"]
+    want = json.loads(json.dumps({str(t): r for t, r in ran["prepared"].exclusions.items()}))
+    assert doc["exclusions"] == want
+    assert all(want[str(t)]["short_match_events"] == [] for t in LOCKED_DURATIONS)
+
+    start = datetime(FIRST.year, FIRST.month, FIRST.day, 12, tzinfo=UTC)
+    edge = replace(
+        setting["registry"].events[0],
+        id=10,
+        description="the span's first Monday",
+        windows=((start, start + timedelta(hours=2) - timedelta(seconds=1)),),
+    )
+    registry = EventRegistry(events=(*setting["registry"].events, edge))
+    prepared = prepare_phase3(setting["dir"], registry, **{**setting["common"]})
+    windows = admit_windows(
+        plan_event_windows(registry, durations=LOCKED_DURATIONS).of("main", 3600),
+        setting["index"],
+        tau=SUBPATH_TAU_HEADLINE,
+    ).formal
+    matches = match_contrast(
+        [(w.t_start, 3600) for w in windows],
+        tau=SUBPATH_TAU_HEADLINE,
+        index=setting["index"],
+        first_day=FIRST,
+        last_day=LAST,
+        registry=registry,
+        rng=matching_rng(CONFIG, 3600, SUBPATH_TAU_HEADLINE, 0),
+    )
+    short = [
+        {"event": w.event_id, "baselines": len(m.baselines)}
+        for w, m in zip(windows, matches, strict=True)
+        if 0 < len(m.baselines) < N_BASELINE
+    ]
+    assert [e["event"] for e in short] == [10]
+    report = prepared.exclusions[3600]
+    assert report["short_match_events"] == short
+    assert report["short_matches"] == len(short)
+    assert all(prepared.exclusions[t]["short_match_events"] == [] for t in (60, 300, 900))
     body = ran["body"]
     assert body["span"] == {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()}
     assert body["period_rule"]["event_ids"] == list(ran["prepared"].period.event_ids)

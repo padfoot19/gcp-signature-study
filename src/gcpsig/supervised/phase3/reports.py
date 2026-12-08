@@ -535,6 +535,13 @@ def exclusion_report(
     matched at, which leave the contrast (§4.5). The counts are §5.3's sub-duration count
     (windows longer than their registered window), §4.5's short matches, and those short because
     of criterion 5 alone or of criterion 6 alone (amendment 2026-11-28).
+
+    ``short_match_events`` lists each matched window drawn fewer than ten baselines by its event's
+    registry id, with the number drawn, in the plan's registry order: reported, deciding nothing.
+    Until 2026-12-09 the record carried only the count, so it could not say which events §4.5's
+    shortfall rule had touched (round 1, commitments K3; the owner's decision of 2026-12-08, item
+    2(a), amendment draft [A-2]). Phase 5's record lists its own match's (``baseline_shortfall``,
+    :func:`gcpsig.network.phase5_run.baseline_shortfall`).
     """
     excluded = [
         {
@@ -572,6 +579,9 @@ def exclusion_report(
         "null_stratum_events": null_stratum,
         "sub_duration_count": sum(1 for planned, _ in matched if planned.sub_duration),
         "short_matches": sum(1 for _, m in matched if m.short),
+        "short_match_events": [
+            {"event": int(w.event_id), "baselines": len(m.baselines)} for w, m in matched if m.short
+        ],
         "short_because_of_criterion_5": sum(1 for _, m in matched if m.short_because_of_coverage),
         "short_because_of_criterion_6": sum(1 for _, m in matched if m.short_because_of_share),
     }
