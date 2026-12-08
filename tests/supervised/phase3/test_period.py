@@ -14,6 +14,7 @@ Oracles, by part:
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -79,16 +80,25 @@ EVENTS = (
 )
 
 
-@pytest.fixture(scope="module")
-def setting(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
-    d = tmp_path_factory.mktemp("archive")
+#: Round 1's measured case (invariants I1): the sparse quarter hour's first 300 s reported by no
+#: egg and the rest as any other quarter hour, in place of :data:`SPARSE`'s half-reported 900 s.
+#: Event 2's first position still leaves the unperturbed reading (its week −1 shadow tile is a
+#: third null, over §4.2's 30%), but under three of the four deciding perturbations that tile has
+#: under 30% null, so a perturbation admitting afresh reads the position the reading dropped.
+SPARSE_HEAD_SECONDS = 300
+
+
+def _write_archive(d: Path, *, sparse_head_only: bool) -> None:
+    """The fixture's archive: :data:`SPARSE` half reported, or its first 300 s unreported."""
     rng = np.random.default_rng(5)
     writer = pq.ParquetWriter(d / "2007.parquet", PARQUET_SCHEMA)
     day = FIRST
     while day <= LAST:
         if day != MISSING:
             valid = rng.random((86_400, 3)) < 0.98
-            if day == SPARSE[0]:
+            if day == SPARSE[0] and sparse_head_only:
+                valid[SPARSE[1] : SPARSE[1] + SPARSE_HEAD_SECONDS] = False
+            elif day == SPARSE[0]:
                 valid[SPARSE[1] : SPARSE[2]] = rng.random((900, 3)) < 0.5
             if day == LEANING[0]:
                 valid[LEANING[1] : LEANING[2], 1:] = rng.random((900, 2)) < 0.6
@@ -108,12 +118,27 @@ def setting(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             )
         day += timedelta(days=1)
     writer.close()
+
+
+def _setting(d: Path, *, sparse_head_only: bool) -> dict[str, Any]:
+    _write_archive(d, sparse_head_only=sparse_head_only)
     registry = EventRegistry(events=EVENTS)
     index = build_archive_index(d, FIRST, LAST)
     blocks = pp.prepare_period_blocks(
         d, registry, [1, 2, 3, 4, 5, 6], index=index, first_day=FIRST, last_day=LAST, tau=TAU
     )
     return {"dir": d, "registry": registry, "index": index, "blocks": blocks}
+
+
+@pytest.fixture(scope="module")
+def setting(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    return _setting(tmp_path_factory.mktemp("archive"), sparse_head_only=False)
+
+
+@pytest.fixture(scope="module")
+def readmitting(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """Round 1's measured case (:data:`SPARSE_HEAD_SECONDS`), the archive its probe built."""
+    return _setting(tmp_path_factory.mktemp("archive_readmitting"), sparse_head_only=True)
 
 
 def test_the_blocks_hold_the_events_with_five_weeks_and_a_kept_position(
@@ -202,10 +227,13 @@ def test_test_d_reads_the_pair_under_each_of_the_twelve(setting: dict[str, Any])
     assert tuple(out) == PERTURBATION_LABELS
     assert all(0.0 < move.p_pair <= 1.0 for move in out.values())
     # By hand, three positions of three blocks stand unmoved. Half an hour later event 1's week −1
-    # shadow tile lands on event 7 and its block leaves; event 2's first shadow tile clears the
-    # sparse quarter hour, so its block keeps both positions.
-    assert (out["start+1800s"].n_blocks, out["start+1800s"].n_positions) == (2, 3)
-    assert (out["start+900s"].n_blocks, out["start+900s"].n_positions) == (3, 4)
+    # shadow tile lands on event 7 and its block leaves. A quarter or half an hour later event 2's
+    # first shadow tile clears the sparse quarter hour, but that position is one the unperturbed
+    # reading dropped, so it stays out and the block keeps its one position (amendment draft
+    # [A-5], the owner's decision of 2026-12-08, item 5(a)). Until then these read (2, 3) and
+    # (3, 4): the dropped position came back.
+    assert (out["start+1800s"].n_blocks, out["start+1800s"].n_positions) == (2, 2)
+    assert (out["start+900s"].n_blocks, out["start+900s"].n_positions) == (3, 3)
     # Halved about its centre, event 2's first shadow tile stays inside the sparse quarter hour.
     assert (out["duration*0.5"].n_blocks, out["duration*0.5"].n_positions) == (3, 3)
 
@@ -251,6 +279,84 @@ def test_test_ds_pair_is_the_rule_on_the_moved_tiles_built_directly(
         exploratory_reason=REASON,
     )
     assert out["duration*0.5"].p_pair == want.p_pair
+
+
+def test_a_position_the_unperturbed_reading_dropped_is_moved_under_no_perturbation(
+    readmitting: dict[str, Any],
+) -> None:
+    """Round 1's measured case (invariants I1), through Test D's entry point.
+
+    §6.4 under two rules, the owner's decision of 2026-12-08, item 5(a) (amendment draft [A-5]):
+    each perturbation moves only the positions the unperturbed reading keeps, as the central
+    rule's perturbations read only the events its unperturbed contrast holds.
+
+    Oracles: the shape is shown live first, by §4.2's bar and §5.1's sub-path read on the index
+    (``period_rule.tile_passes``): event 2's first position fails unperturbed, at its week −1
+    shadow, and every one of its six moved tiles passes under ``start+60s``, ``duration*0.75`` and
+    ``duration*1.25``. So a perturbation admitting afresh reads four positions there, as it did
+    until 2026-12-09 (p 0.498 against 0.896 confined at +60 s, 999 permutations). Then the pair's
+    p at +60 s against the rule run on the moved tiles' features built directly through
+    ``build_window`` at the positions kept by hand, as the unperturbed reading keeps them.
+    """
+    blocks, index, d = readmitting["blocks"], readmitting["index"], readmitting["dir"]
+    assert blocks.event_ids == (1, 2, 3)
+    assert [k.tolist() for k in blocks.kept] == [[True], [False, True], [True]]
+    first = blocks.tile_starts[1][0]
+    shadows = [first, *(first + timedelta(weeks=k) for k in blocks.weeks[1])]
+
+    def passes(start: datetime, duration: int) -> bool:
+        return pr.tile_passes(index.window(start, duration), tau=TAU)
+
+    assert not passes(first - timedelta(weeks=1), 900)
+    readmitting_labels = ("start+60s", "duration*0.75", "duration*1.25")
+    for label in readmitting_labels:
+        assert all(passes(*pp.moved_span(t, label)) for t in shadows), label
+    out = pp.period_test_d(
+        d,
+        blocks,
+        readmitting["registry"],
+        index=index,
+        first_day=FIRST,
+        last_day=LAST,
+        tau=TAU,
+        c_phi=0.5,
+        n_permutations=999,
+        exploratory_reason=REASON,
+    )
+    from gcpsig.supervised.test_d import ROBUSTNESS_LABELS
+
+    assert set(readmitting_labels) < set(ROBUSTNESS_LABELS)
+    for label in ROBUSTNESS_LABELS:
+        assert (out[label].n_blocks, out[label].n_positions) == (3, 3), label
+    kept_by_hand = [[0], [1], [0]]
+    feats = []
+    for b, starts in enumerate(blocks.tile_starts):
+        feats.append(
+            np.asarray(
+                [
+                    [
+                        window_feature(
+                            build_window(d, starts[i] + timedelta(weeks=week, seconds=60), 900),
+                            tau=TAU,
+                            depth=5,
+                        )
+                        for i in kept_by_hand[b]
+                    ]
+                    for week in (0, *blocks.weeks[b])
+                ]
+            )
+        )
+    want = pr.run_period_test(
+        pr.block_sums(feats, pr.feature_groups(5)).at_c(0.5, depth=5),
+        depth=5,
+        n_permutations=999,
+        exploratory_reason=REASON,
+    )
+    # Not equality: three blocks give the permutations few distinct statistics, so ties are many,
+    # and the oracle's squared norms differ from the module's by rounding alone (5.7e-14, the
+    # summation order), which moved one tie: 0.902 here against the module's 0.896 (measured
+    # 2026-12-09). The defect moves the p by 0.40 (to 0.498), twenty times this tolerance.
+    assert out["start+60s"].p_pair == pytest.approx(want.p_pair, abs=0.02)
 
 
 @pytest.mark.parametrize("label", PERTURBATION_LABELS)
