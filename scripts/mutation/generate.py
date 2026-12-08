@@ -24,14 +24,27 @@ downstream and never auto-reported as test gaps.
 Usage
 -----
     python scripts/mutation/generate.py src/gcpsig . out/mutants.jsonl
+    python scripts/mutation/generate.py scripts/study1_phase1_run.py \
+        scripts/study1_phase3_run.py . out/mutants.jsonl --since c36e23f9
+
+Each path is a directory, walked for ``*.py``, or one file, so a campaign can name driver
+scripts beside the package. ``--since BASE`` keeps a mutant when any line of its span is an
+added line of ``git diff -U0 -M BASE`` (the working tree against ``BASE``, the source this
+module reads): the scope rule the r1/r8/r11 campaigns applied by hand (2026-12-08,
+``scripts/hpc/mutation/campaigns/README.md``). Without it nothing is filtered, and the output
+for ``src/gcpsig`` is what it always was.
 """
 
 from __future__ import annotations
 
+import argparse
 import ast
 import json
+import re
+import subprocess
 import sys
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -440,14 +453,95 @@ def collect_file(path: Path, root: Path) -> list[Mutant]:
     return collector.out
 
 
-def main(src_root: str, repo_root: str, out_path: str) -> None:
-    """Generate all mutants under ``src_root`` and write them to ``out_path``."""
+#: A ``-U0`` hunk header: the new side's first line and, when not 1, its length.
+_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+
+
+def added_lines(repo_root: Path, base: str, files: Sequence[str]) -> dict[str, set[int]]:
+    """Return the lines ``git diff -U0 -M <base>`` marks added in each file, in the working tree.
+
+    A file new since ``base`` is added whole, and a renamed one keyed by its new path. The diff is
+    of the whole tree, not of ``files``: a pathspec would hide a rename's source, and a file
+    moved into scope would read as added whole. A file in ``files`` that git does not track has no
+    diff to read, so it is refused rather than scored as having no added line. ``files`` are
+    relative to ``repo_root``, as a mutant names them, and ``repo_root`` is the top of its tree.
+    """
+    if not files:
+        return {}
+    tracked = set(
+        subprocess.run(
+            ["git", "-C", str(repo_root), "ls-files", "--", *files],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.splitlines()
+    )
+    untracked = sorted(set(files) - tracked)
+    if untracked:
+        raise ValueError(f"not tracked by git, so their added lines are unknown: {untracked}")
+    diff = subprocess.run(
+        [
+            "git", "-C", str(repo_root), "diff", "-U0", "-M", "--no-color", "--no-ext-diff",
+            "--src-prefix=a/", "--dst-prefix=b/", base,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout  # fmt: skip
+    out: dict[str, set[int]] = {f: set() for f in files}
+    current: str | None = None
+    in_header = False
+    for line in diff.splitlines():
+        # A file's header runs from its `diff --git` line to its first hunk; only there is a
+        # `+++ ` line a path. Inside a hunk it is an added line whose text starts `++ `.
+        if line.startswith("diff --git "):
+            current, in_header = None, True
+        elif in_header and line.startswith("+++ "):
+            target = line[4:]
+            current = target[2:] if target.startswith("b/") and target[2:] in out else None
+        elif line.startswith("@@"):
+            in_header = False
+            hunk = _HUNK.match(line)
+            if hunk is not None and current is not None:
+                first, length = int(hunk.group(1)), int(hunk.group(2) or 1)
+                out[current].update(range(first, first + length))
+    return out
+
+
+def on_added_line(mutant: Mutant, added: dict[str, set[int]]) -> bool:
+    """Whether any line of the mutant's span is an added line of its file."""
+    lines = added.get(mutant.file, set())
+    return any(n in lines for n in range(mutant.line, mutant.end_line + 1))
+
+
+def main(
+    src_roots: str | Sequence[str], repo_root: str, out_path: str, since: str | None = None
+) -> None:
+    """Generate all mutants under ``src_roots`` and write them to ``out_path``.
+
+    Each of ``src_roots`` is a directory, walked for ``*.py``, or one ``.py`` file. A path that
+    is neither is refused: a mistyped driver would otherwise add no mutant, silently. With
+    ``since``, only mutants on lines added since that commit are kept (:func:`added_lines`).
+    """
     root = Path(repo_root)
+    roots = [src_roots] if isinstance(src_roots, str) else list(src_roots)
+    missing = [r for r in roots if not Path(r).is_dir() and not Path(r).is_file()]
+    if missing:
+        raise SystemExit(f"no such directory or file: {missing}")
     all_mutants: list[Mutant] = []
-    for py in sorted(Path(src_root).rglob("*.py")):
-        if any(part in SKIP_DIRS for part in py.parts):
-            continue
-        all_mutants.extend(collect_file(py, root))
+    for src_root in roots:
+        given = Path(src_root)
+        sources = [given] if given.is_file() else sorted(given.rglob("*.py"))
+        for py in sources:
+            if any(part in SKIP_DIRS for part in py.parts):
+                continue
+            all_mutants.extend(collect_file(py, root))
+
+    if since is not None:
+        generated = len(all_mutants)
+        added = added_lines(root, since, sorted({m.file for m in all_mutants}))
+        all_mutants = [m for m in all_mutants if on_added_line(m, added)]
+        print(f"kept on lines added since {since} : {len(all_mutants)} of {generated}")
 
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as fh:
@@ -467,5 +561,17 @@ def main(src_root: str, repo_root: str, out_path: str) -> None:
     print(f"wrote {out_path}")
 
 
+def _cli(argv: Sequence[str]) -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("src", nargs="+", help="directories or .py files to mutate")
+    ap.add_argument("repo_root", help="the repository the mutants' paths are relative to")
+    ap.add_argument("out_path", help="the mutants list to write (JSONL)")
+    ap.add_argument("--since", default=None, help="keep mutants on lines added since this commit")
+    # Intermixed: ``--since`` may sit among the paths, and the positionals still split as
+    # ``src [src ...] repo_root out_path``.
+    args = ap.parse_intermixed_args(argv)
+    main(args.src, args.repo_root, args.out_path, since=args.since)
+
+
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2], sys.argv[3])
+    _cli(sys.argv[1:])

@@ -14,12 +14,24 @@ Both provenance auditors caught real instances of this independently
 is enough evidence that the heuristic cannot back a published number.
 
 This module removes the guess. Each test file is run once under
-``coverage.py``, in its own process and every process it starts, and the lines it
-executes in ``src/gcpsig`` are recorded with a digest of each file measured. The
-merge keys every line of each executed statement, not just the one coverage
-names, and refuses a tree whose sources differ from the ones measured. The
-resulting map is exact to the statement: if no test file executes a line's
-statement, nothing can kill a mutant there, and if several do, all of them run.
+``coverage.py``, in its own process and every ``multiprocessing`` child, and the lines it
+executes in ``src/gcpsig`` and in ``scripts/`` (:data:`MEASURED`) are recorded with
+a digest of each file measured. The merge keys every line of each executed
+statement, not just the one coverage names, and refuses a tree whose sources differ
+from the ones measured. The resulting map is exact to the statement: if no test file
+executes a line's statement, nothing can kill a mutant there, and if several do, all
+of them run.
+
+``scripts/`` since 2026-12-08, when the owner's reduced review roster retired the
+test-vacuity lens and gave its drivers to the campaign (``docs/review_process.md``,
+"The roster since 2026-12-08"). Round 11's lens had hand-mutated 102 driver mutants;
+until then this map read ``src/gcpsig`` only, so a driver mutant selected no test and
+read ``no_tests``. A driver's tests load it by path (``importlib`` on
+``<root>/scripts/<name>.py``), in process, so coverage sees it there exactly as it sees
+a package module. What coverage does not see, for either tree, is a test that runs the
+code in a ``subprocess`` of its own, such as a driver run as a program from a scratch
+copy; ``run_slice.mirror_candidates`` supplies those tests for a driver. The keys for
+``src/gcpsig`` are unchanged by the second tree: measuring it adds keys and moves none.
 
 Statement, not line, because coverage reports a multi-line statement under its
 first line only. A mutant sits on its node's line, so the ``8`` in
@@ -71,6 +83,11 @@ def _env(repo: Path) -> dict[str, str]:
     )
 
 
+#: The trees a coverage run measures, relative to the repository root. A mutant's ``file`` is keyed
+#: in the map only if it lies in one of them.
+MEASURED: tuple[str, ...] = ("src/gcpsig", "scripts")
+
+
 #: The run configuration, written per test file. It replaces the project's own coverage
 #: settings on purpose, for two measured reasons (seams lens S3, 2026-09-23):
 #:
@@ -84,9 +101,13 @@ def _env(repo: Path) -> dict[str, str]:
 #:   which is ``thread``, and the first version of this file named only ``multiprocessing`` —
 #:   so every line a thread runs went unkeyed, and 48 real mutants lost five covering test
 #:   files (linear lens L2, 2026-09-24).
+#:
+#: ``source`` names both trees of :data:`MEASURED`. Coverage measures a file by where it is, so a
+#: driver loaded from a copy outside the repository (a test's scratch tree) is not measured, and
+#: the merge's digest check covers every file it did measure, in either tree.
 _RCFILE = """\
 [run]
-source = src/gcpsig
+source = {source}
 branch = True
 concurrency = multiprocessing,thread
 parallel = True
@@ -102,7 +123,7 @@ class MeasureError(RuntimeError):
 
 
 def measure(repo: Path, test_file: str, out_dir: Path, timeout: int) -> dict[str, list[int]]:
-    """Run one test file under coverage and return the src lines it executes, in any process.
+    """Run one test file under coverage and return the lines it executes in :data:`MEASURED`.
 
     Raises
     ------
@@ -119,7 +140,9 @@ def measure(repo: Path, test_file: str, out_dir: Path, timeout: int) -> dict[str
 
     for stale in (data_file, json_out, *out_dir.glob(f"{data_file.name}.*")):
         stale.unlink(missing_ok=True)
-    rcfile.write_text(_RCFILE.format(data_file=data_file), encoding="utf-8")
+    rcfile.write_text(
+        _RCFILE.format(source=", ".join(MEASURED), data_file=data_file), encoding="utf-8"
+    )
 
     def coverage(command: str, *args: str) -> subprocess.CompletedProcess[str]:
         # The rcfile goes before `args`: after `run -m pytest …` it is pytest's argument, and

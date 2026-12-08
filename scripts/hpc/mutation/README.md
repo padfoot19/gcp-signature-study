@@ -45,6 +45,16 @@ first laptop run. `assert_import_provenance` now aborts loudly, and the
 self-check confirms the harness can tell a real break from a no-op before you
 spend any node hours.
 
+**A campaign that mutates driver scripts** (`scripts/*.py`, since 2026-12-08) passes
+its own mutants list to `--selfcheck` instead of `/dev/null`. When the list names a
+script, the self-check also runs a driver mutant the way the campaign will: it drops
+the Phase-1 driver's end check (`run_slice.SCRIPT_SELFCHECK`), which must read
+`killed`, after its unmutated selection reads `survived`. Generate the list with
+`generate.py <driver.py> ... . out.jsonl --since <base>` for a round's added lines.
+Before submitting, run the campaign's selection union in a copy without `.git`, as
+the earlier campaigns did: two Phase-1 tests read the checkout's git state and failed
+there until 2026-12-08.
+
 Then set `#PBS -P <YOUR_PROJECT_CODE>` in `mutation_slice.pbs`.
 
 ## Running
