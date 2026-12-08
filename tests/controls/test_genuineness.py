@@ -483,11 +483,13 @@ class TestIntegritySubsets:
     def test_the_composite_is_the_mean_of_the_ranks(self) -> None:
         """Oracle: worked by hand. Window 0 ranks 4, 1, 1 (mean 2), window 1 ranks 1, 4, 4 (3),
         window 2 ranks 2, 2, 3 (7/3), window 3 ranks 3, 3, 2 (8/3): a mean of raw values would
-        put window 0 first, on its one large metric."""
+        put window 0 first, on its one large metric. The worst tertile is two windows, and a tenth
+        of it rounds down to none: the sliver is empty (the owner's decision of 2026-12-08, item
+        21 (a); ``max(1, round(0.2))`` kept window 1 until then)."""
         metrics = np.array([[100.0, 0.0, 0.0], [0.0, 3.0, 3.0], [1.0, 1.0, 2.0], [2.0, 2.0, 1.0]])
         tertiles, sliver = integrity_subsets(metrics)
         assert np.concatenate(tertiles).tolist() == [1, 3, 2, 0]
-        assert sliver.tolist() == [1]
+        assert sliver.tolist() == []
 
     def test_a_clean_archive_has_no_sliver(self) -> None:
         """Oracle: §6.8.6, amendment 2026-10-30 (ninth entry). Every window ties, so none is
@@ -522,6 +524,30 @@ class TestIntegritySubsets:
         tertiles, sliver = integrity_subsets(metrics)
         assert sliver.tolist() == tertiles[0][:15].tolist()
 
+    @pytest.mark.parametrize(
+        ("windows", "tertile"), [(450, 150), (465, 155), (467, 156), (468, 156)]
+    )
+    def test_the_sliver_is_the_floor_of_a_tenth_of_the_tertile(
+        self, windows: int, tertile: int
+    ) -> None:
+        """Oracle: §6.8.6 as the owner decided on 2026-12-08 (item 21 (a), drafted as [B-9]):
+        "The sliver is ⌊tertile/10⌋ windows: 15 at every size from 450 to 468 windows, so 'at
+        most 15' holds." The tertiles are ``np.array_split``'s, 150, 155 and 156 windows worst
+        first; Python's ``round`` gave 16 at 155.5 and 15.6, past "at most 15"."""
+        metrics = np.random.default_rng(windows).random((windows, 3))
+        tertiles, sliver = integrity_subsets(metrics)
+        assert tertiles[0].size == tertile
+        assert sliver.tolist() == tertiles[0][:15].tolist()
+
+    @pytest.mark.parametrize(("windows", "kept"), [(27, 0), (28, 1), (57, 1), (58, 2)])
+    def test_below_a_ten_window_tertile_the_sliver_is_empty(self, windows: int, kept: int) -> None:
+        """Oracle: the same rule, ⌊tertile/10⌋, on ``np.array_split``'s tertiles: 27 windows give
+        a worst tertile of 9, which keeps none; 28 and 57 one of 10 and 19, which keep one; 58 one
+        of 20, which keeps two. ``max(1, …)`` kept one below ten until 2026-12-08."""
+        metrics = np.tile(np.arange(float(windows))[:, None], (1, 3))
+        tertiles, sliver = integrity_subsets(metrics)
+        assert sliver.size == kept == tertiles[0].size // 10
+
     def test_a_tie_among_atypical_windows_keeps_their_order(self) -> None:
         """Oracle: §6.8.6, "windows tied on the composite keeping their order". Twenty windows
         tied above the rest are all atypical: the rule's order picks 15 of them."""
@@ -550,9 +576,11 @@ class TestTheSliverSize:
         assert [t.size for t in tertiles] == [1, 1, 1]
 
     def test_a_tenth_of_the_worst_tertile_not_of_another(self) -> None:
-        """Oracle: §6.8.6, "its worst tenth". 43 windows split 15, 14, 14, so a tenth of the worst
-        rounds to 2 and of the others to 1."""
-        _, sliver = integrity_subsets(np.random.default_rng(3).random((43, 3)))
+        """Oracle: §6.8.6, "its worst tenth", ⌊tertile/10⌋ (the owner's decision of 2026-12-08,
+        item 21 (a)). 58 windows split 20, 19, 19, so a tenth of the worst is 2 and of the others
+        1. *(43 windows, 15, 14, 14, until then: rounded to nearest, 2 against 1; rounded down
+        both are 1, so the case no longer told the tertiles apart.)*"""
+        _, sliver = integrity_subsets(np.random.default_rng(3).random((58, 3)))
         assert sliver.size == 2
 
     def test_a_window_tied_with_the_tertile_s_last_is_out_though_above_the_next(self) -> None:

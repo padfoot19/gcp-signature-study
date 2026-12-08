@@ -343,7 +343,8 @@ def cap_excluded(
     A year or an egg over ``share_cap`` is run and reported in every replicate and can never
     trigger (:func:`gcpsig.controls.genuineness.excluded_by_share_cap`). On the registered calendar
     it is 2011 alone: 47 of 464 events, 0.101. The sliver is not listed: its share depends on each
-    replicate's §6.9.4 draw, and is at most a tenth of a tertile, 16 of 464 events there.
+    replicate's §6.9.4 draw, and is at most a tenth of a tertile, ⌊155/10⌋ = 15 of 464 events
+    there (the owner's decision of 2026-12-08, item 21 (a); 16 under the rounding it replaced).
 
     Each entry is ``{"family", "name", "events", "of", "share"}``, years in calendar order and then
     eggs; ``events`` and ``of`` are the year's events and the events, or 1 and N for an egg.
