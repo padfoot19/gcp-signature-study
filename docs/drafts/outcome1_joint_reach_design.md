@@ -262,7 +262,9 @@ diagnosed.
 - **V2.** On the pilot's replicates, the derived eggs sum to the archive's network z at every
   second read, to 10⁻⁹.
 - **V3.** On three replicates, each cell's Phase-4 p is recomputed from the stored scores by
-  production's `aggregate_enrichment` and matches exactly.
+  production's `aggregate_enrichment` and matches exactly. *(2026-12-09: the code now reads this
+  as written. The p's, `significant` and `n_shifts` match exactly and the two statistics to a
+  relative 10⁻¹²; see Part 9.5.)*
 - **V4.** The null cell's Outcome-1 count is at most 3 of 1,100. Outcome 1 under the null needs a
   §7.2 positive verdict (≤ 2/1,200 on R35) and p < 0.01 together, so more than 3 means the
   replicate's phases are coupled by a fault.
@@ -613,6 +615,82 @@ each line: about 199 tasks and 1,470–1,690 core-h a pack, so **about 65–75 h
 four run at once, and about 6,200–7,200 core-h charged. The first wave is 24 Phase-3 tasks at
 3.75 GB, 90 GB, so a pack asks 136 GB (measured + 50%). Walltime 240 h, over three times the
 expected. If fewer than four packs can run at once, the wall time scales up accordingly.
+
+### 9.5 V3 read as written (2026-12-09)
+
+The owner decided item 11 of the R1–R8 batch on 2026-12-08, as recommended. V3 compares the p's,
+`significant` and `n_shifts` exactly, and the statistics at relative 10⁻¹². The change touches only
+the reproducibility check. No cut, floor, rule or reading moves, and no rate has been read: three
+replicates estimate nothing, and the 400 pass (Atlas 1055557[]) was still queued when this was
+written.
+
+**The mechanism.** `t_full` and `t_central` are §6.6's standardised sums of the de-seasonalised
+scores (`aggregate_enrichment`). Their summation order follows numpy's SIMD dispatch on the CPU that
+runs them, so a recomputation on another CPU lands a few ulp off. The p's count the whole-week shifts
+whose statistics reach the observed ones (Phipson & Smyth, then the min-p over the two rules). An
+offset of a few ulp moves a p only where a shift's statistic lies within that offset of the observed
+one. None did in the pilot; if one does, V3 fails, as the written rule asks. The code as built
+compared every field to the last bit, so V3 measured which CPU composed, not whether the stored
+scores reproduce. Part 4's text asks only that "the p matches exactly".
+
+**The pilot's offsets.** The records were written on Atlas's `cnode-33-43-36` (AWS hpc6a.48xlarge)
+and recomputed on the workstation. The local copies are md5-identical to Atlas's nine files.
+
+| Replicate | Cell | Stored `t_full` | Recomputed | Relative | ulp |
+|---|---|---|---|---|---|
+| 0 | null | −0.08768135638916716 | −0.0876813563891669 | 3.0×10⁻¹⁵ | 19 |
+| 0 | window_1 | 0.7303351572795244 | 0.7303351572795246 | 3.0×10⁻¹⁶ | 2 |
+| 0 | spread_1 | 3.1745007402273298 | 3.174500740227332 | 7.0×10⁻¹⁶ | 5 |
+| 0 | window_star | 0.5285317147559367 | 0.5285317147559366 | 2.1×10⁻¹⁶ | 1 |
+| 1 | null | −1.5584384384728933 | −1.5584384384728938 | 2.8×10⁻¹⁶ | 2 |
+| 1 | window_1 | −0.7199308207892658 | −0.7199308207892661 | 3.1×10⁻¹⁶ | 2 |
+| 1 | window_star | −0.9266118889678568 | −0.9266118889678571 | 2.4×10⁻¹⁶ | 2 |
+| 1 | spread_star | 0.9113940246144021 | 0.9113940246144022 | 1.2×10⁻¹⁶ | 1 |
+| 2 | null | −1.1323916296442935 | −1.1323916296442944 | 7.8×10⁻¹⁶ | 4 |
+| 2 | window_1 | −0.2969554347278037 | −0.296955434727804 | 9.3×10⁻¹⁶ | 5 |
+| 2 | window_star | −0.5029121598181323 | −0.5029121598181325 | 4.4×10⁻¹⁶ | 2 |
+
+- The other four cells recompute `t_full` exactly. Every cell's p, `p_full`, `p_central`,
+  `t_central`, `significant` and `n_shifts` recompute exactly.
+- "ulp" is the offset in units of the stored value's spacing. Part 9.3 and the batch item gave
+  "1–3 ulp"; that undercounts. The offsets are 1 to 19 ulp. The relative bound, 3.0×10⁻¹⁵, is
+  as stated.
+- The tolerance, 10⁻¹², sits about 330 times above the largest relative offset seen.
+
+**What changed.**
+
+- `99dd34a6`, in the driver: `v3_misses` compares `p`, `p_full`, `p_central`, `significant` and
+  `n_shifts` exactly. It compares `t_full` and `t_central` within 10⁻¹² of the larger of the two
+  values. A field in neither list, or on one side only, is a miss. V3 now reports the tolerance and
+  the largest statistic offset it saw.
+- `99dd34a6` also adds `check_task_code`, for compose. The records now come from a different
+  commit than the composing code, so compose refuses records whose commit is not a full sha, or
+  whose `src/` or one of the seven task drivers differs from `d93510a1`'s, blob by blob. The result
+  names the composing commit beside the records' commit.
+- `f93dd7fa`, in the job: the pin depends on the step.
+  - Plan and run still require `src/`, the driver and its six imported modules to be `d93510a1`'s.
+  - Compose requires `src/` and the six imported modules to be `d93510a1`'s, and the driver alone
+    to be `99dd34a6`'s.
+  - So a clone whose driver is the compose pin's runs no task. The pass's clone, which keeps the
+    task pin's driver, does not compose.
+  - A test reads both pinned commits from git. It checks that they hold the same `src/` and
+    imported modules, and that the driver's top-level definitions that differ are exactly V3's,
+    the task-code check's and `compose`'s. `compose`'s body differs only by the check's call and the
+    composing commit it records.
+
+**The pilot under the new rule.** Composed on the workstation from the local copies (`--first 3`,
+at `041de56b`'s tree with the driver change uncommitted): V1, V2, V3 and V4 held. V3 checked 15,
+with no failure and a largest statistic offset of 3.0×10⁻¹⁵. The records' commit, `49c97bac`,
+passed the task-code check. Nothing in the cells was read.
+
+The 400 pass's V3 reads these same three replicates (`SCORED_REPLICATES` = 3; their records are in
+the pass's record directory). Its outcome therefore depends on the compose node only through
+offsets of this kind.
+
+**The compose procedure** for the 400 pass is in the job file's header, step 4. Compose runs from a
+clone of its own at `f93dd7fa` or later, made beside the pass's clone. The pass's clone is never
+moved while a task can run: a task whose HEAD moves fails its end check, and the guard refuses the
+pack's next task.
 
 ## Appendix: the probe's records
 
