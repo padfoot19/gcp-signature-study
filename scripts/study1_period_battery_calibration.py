@@ -124,7 +124,8 @@ DEPTH: Final[int] = 5
 #: entry), the period reading's §9.2 threshold; and the half read.
 KEEP_FLOOR: Final[float] = 4.528e-6
 HALF: Final[pr.Half] = "keep"
-N_BOOT: Final[int] = 5_000
+#: B_bs (Appendix A), read where the central harness and the archive run read it.
+N_BOOT: Final[int] = cal.N_BOOT
 B_TIMING: Final[int] = 10_000
 SIZING_REPLICATES: Final[int] = 100
 SIZING_BASE: Final[int] = 1_000_000

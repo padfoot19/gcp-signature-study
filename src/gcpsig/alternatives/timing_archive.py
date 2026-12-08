@@ -588,6 +588,19 @@ def run_timing_archive_test(
 # ---------------------------------------------------------------------------
 
 
+def out_of_bound_diagnostic(
+    event_windows: Sequence[ArtefactWindow],
+    baseline_windows: Sequence[ArtefactWindow],
+) -> dict[str, Any]:
+    """Return §6.9.4's rare-event diagnostic alone, as :func:`run_timing_archive_test` reports it.
+
+    For a set whose test is not run because every permutation ties (no window misses a trial,
+    flags one or loses a roster egg; :func:`gcpsig.alternatives.battery_eval.artefact_free`):
+    §6.9.4 reports the ratio where a count is zero too, by Haldane–Anscombe.
+    """
+    return _out_of_bound_diagnostic(event_windows, baseline_windows)
+
+
 def _out_of_bound_diagnostic(
     event_windows: Sequence[ArtefactWindow],
     baseline_windows: Sequence[ArtefactWindow],

@@ -1236,6 +1236,27 @@ def _mask_result(verdict: MaskFamily) -> mf.MaskFamilyResult:
     )
 
 
+#: The composer world's auxiliary manifest at R (``configs/auxiliary_manifest.yaml`` in its scratch
+#: repository): every dataset frozen, so a record that checked each against it fails none.
+AUXILIARY_FROZEN: dict[str, str] = {
+    name: hashlib.sha256(f"the world's {name}".encode()).hexdigest() for name in aux.DATASETS
+}
+
+
+def auxiliary_manifest_text() -> str:
+    """Return :data:`AUXILIARY_FROZEN` as the manifest file holds it."""
+    return "".join(f"{name}: {digest}\n" for name, digest in AUXILIARY_FROZEN.items())
+
+
+def auxiliary_checks() -> dict[str, dict[str, Any]]:
+    """Return each dataset's check as the battery driver records it, against
+    :data:`AUXILIARY_FROZEN`: each file's bytes the frozen file's (:func:`aux.check`)."""
+    return {
+        name: asdict(aux.Checked(f"/data/aux/{name}", digest, digest, None))
+        for name, digest in AUXILIARY_FROZEN.items()
+    }
+
+
 def write_battery_record(
     path: Path,
     *,
@@ -1307,7 +1328,7 @@ def write_battery_record(
             exploratory=battery_exploratory() if exploratory is None else dict(exploratory),
             registered=br.registered_echo(registered),
             inputs={
-                "auxiliary": {},
+                "auxiliary": auxiliary_checks(),
                 "auxiliary_failures": failures,
                 "coding_note": None,
                 "kappa": None,

@@ -252,6 +252,7 @@ from gcpsig.controls.phase4_run import (
     read_clone_verdict,
     read_phase4_verdict,
 )
+from gcpsig.controls.runners._verdict import git_blob_sha
 from gcpsig.eventset.plan import LOCKED_DURATIONS
 from gcpsig.mmd.bootstrap import interval_above_zero
 from gcpsig.network.lagged import (
@@ -4178,13 +4179,101 @@ def battery_tie_failures(
     return failures
 
 
+def auxiliary_manifest_at_r(blobs_at_r: Mapping[str, str]) -> dict[str, str | None]:
+    """Return R's auxiliary manifest, read only where this checkout's file is R's blob.
+
+    The file is ``configs/auxiliary_manifest.yaml``, and R's blob is ``blobs_at_r``'s. The manifest is "committed at R … never after" (:mod:`gcpsig.alternatives.auxiliary`); a run
+    may be handed any manifest (``--auxiliary-manifest``), so the frozen hashes it checked against
+    are R's only where they are this file's at R.
+
+    Raises
+    ------
+    ValueError
+        If the file cannot be read, is not R's blob, or is not a manifest
+        (:func:`gcpsig.alternatives.auxiliary.read_manifest`).
+    """
+    rel = aux.MANIFEST_REL.as_posix()
+    path = aux.DEFAULT_MANIFEST_PATH
+    try:
+        data = path.read_bytes()
+    except OSError as unread:
+        raise ValueError(f"R's auxiliary manifest {rel} cannot be read: {unread!r}") from unread
+    if blobs_at_r.get(rel) != git_blob_sha(data):
+        raise ValueError(f"{path} is not {rel} at R")
+    return aux.read_manifest(path)
+
+
+def battery_manifest_failures(
+    doc: Mapping[str, Any],
+    manifest: Mapping[str, str | None],
+    *,
+    surviving_tests: Sequence[str],
+) -> list[str]:
+    """Return why the battery record's §10 integrity checks were not R's; empty when they were.
+
+    Round 8, S4. The run checks each locked dataset against the manifest it is handed and records
+    each check (``inputs.auxiliary``: the file, its SHA-256, the SHA-256 frozen, how it failed);
+    the demotions :func:`battery_record_failures` re-derives follow from those checks, so they are
+    §10's only where the checks were against R's manifest (``manifest``,
+    :func:`auxiliary_manifest_at_r`). Each held to the run's own rule
+    (``scripts/study1_battery_run.py``):
+
+    - the egg-host file and the raster are always checked, and the three coding files all or none
+      (:func:`gcpsig.alternatives.battery_run.coding_refusal`, at R's frozen coding);
+    - each check's frozen SHA-256 is R's, and a check that passed read R's bytes
+      (:func:`gcpsig.alternatives.auxiliary.check`);
+    - a check that failed is among the record's ``auxiliary_failures``, and a coding left out where
+      R froze none is too ("is not frozen at R, and none was given").
+    """
+    inputs = doc.get("inputs")
+    checked = inputs.get("auxiliary") if isinstance(inputs, dict) else None
+    failed = inputs.get("auxiliary_failures") if isinstance(inputs, dict) else None
+    if not isinstance(checked, dict) or not isinstance(failed, dict):
+        return ["the battery record's integrity checks cannot be read"]
+    failures = []
+    strangers = sorted(str(name) for name in set(checked) - set(aux.DATASETS))
+    if strangers:
+        failures.append(f"the battery record checks {strangers}, which are not §11's datasets")
+    unchecked = [name for name in ("egghosts", "raster") if name not in checked]
+    if unchecked:
+        failures.append(f"the battery record does not check {unchecked}")
+    coding = ("event_category", "event_category_first", "event_category_second")
+    refusal = br.coding_refusal(
+        [name in checked for name in coding],
+        frozen=manifest["event_category"] is not None,
+        surviving_tests=surviving_tests,
+    )
+    if refusal is not None:
+        failures.append(f"against R's manifest the battery run is refused: {refusal}")
+    if not any(name in checked for name in coding) and manifest["event_category"] is None:
+        if "event_category" not in failed:
+            failures.append("R froze no coding and none was read, and §6.9.3 is not demoted for it")
+    for name in sorted(set(checked) & set(aux.DATASETS)):
+        entry = checked[name]
+        if not isinstance(entry, dict):
+            failures.append(f"the battery record's check of {name} cannot be read")
+        elif entry.get("frozen") != manifest[name]:
+            failures.append(
+                f"the battery run checked {name} against {entry.get('frozen')!r}; R's manifest "
+                f"freezes {manifest[name]!r}"
+            )
+        elif entry.get("failure") is None and (
+            manifest[name] is None or entry.get("sha256") != manifest[name]
+        ):
+            failures.append(f"the battery record passes {name}, whose SHA-256 is not R's")
+        elif entry.get("failure") is not None and name not in failed:
+            failures.append(f"{name} failed its check, and the record's failures leave it out")
+    return failures
+
+
 def _battery_of(
     inputs: MainSetInputs, phase3: Phase3RecordReading, phase5: Phase5RecordReading
 ) -> BatteryRecordReading | None:
     """Read and tie the battery record given, or ``None`` where none is.
 
-    Its ties are to the Phase-3 and Phase-5 records given, and to Phase 3's era decision
-    (:func:`era_tie_failures`): its rebuilds of their §4.5 matches take the one they took.
+    Its ties are to the Phase-3 and Phase-5 records given, to Phase 3's era decision
+    (:func:`era_tie_failures`): its rebuilds of their §4.5 matches take the one they took, and to
+    R's auxiliary manifest (:func:`battery_manifest_failures`): its §10 checks were R's.
 
     Raises
     ------
@@ -4207,6 +4296,16 @@ def _battery_of(
         phase5_sha256=inputs.phase5.sha256,
         phase5_carrier=phase5.primary.carrier,
     )
+    try:
+        manifest = auxiliary_manifest_at_r(inputs.blobs_at_r)
+    except ValueError as unread:
+        tied.append(f"the battery record's integrity checks cannot be held to R's: {unread}")
+    else:
+        tied += battery_manifest_failures(
+            inputs.battery.document,
+            manifest,
+            surviving_tests=inputs.registered.battery.surviving_tests,
+        )
     if tied:
         raise OutcomeInputError("battery", tied)
     return reading

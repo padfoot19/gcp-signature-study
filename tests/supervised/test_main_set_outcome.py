@@ -39,6 +39,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+import gcpsig.alternatives.auxiliary as aux
 import gcpsig.alternatives.battery_run as br
 import gcpsig.supervised.main_set_outcome as mso
 from gcpsig.acquisition import phase1_run
@@ -194,20 +195,19 @@ class Repo:
 @pytest.fixture(scope="module")
 def repo(tmp_path_factory: pytest.TempPathFactory) -> Repo:
     path = tmp_path_factory.mktemp("repo")
-    for rel, text in (
+    files = (
         ("src/gcpsig/__init__.py", "a = 1\n"),
         ("src/gcpsig/supervised/outcome.py", "b = 1\n"),
-    ):
+        (aux.MANIFEST_REL.as_posix(), recs.auxiliary_manifest_text()),
+    )
+    for rel, text in files:
         (path / rel).parent.mkdir(parents=True, exist_ok=True)
         (path / rel).write_text(text)
     _git(path, "init", "-q")
     _git(path, "add", "-A")
     _git(path, "commit", "-q", "-m", "R")
     head = _git(path, "rev-parse", "HEAD")
-    blobs = {
-        rel: _git(path, "rev-parse", f"{head}:{rel}")
-        for rel in ("src/gcpsig/__init__.py", "src/gcpsig/supervised/outcome.py")
-    }
+    blobs = {rel: _git(path, "rev-parse", f"{head}:{rel}") for rel, _ in files}
     (path / "docs").mkdir()
     (path / "docs" / "pre_registration.md").write_text(_header(head))
     _git(path, "add", "-A")
@@ -613,6 +613,8 @@ def world(
 ) -> World:
     r = repo.registration
     manifest = recs.tie_manifest(repo.blobs)
+    # R's auxiliary manifest, which the composer reads from its own checkout, is the scratch R's.
+    monkeypatch.setattr(aux, "DEFAULT_MANIFEST_PATH", repo.path / aux.MANIFEST_REL)
     # K's registered values, tied to R, its Phase-5 floor the fixture run's (1e-3) and its period
     # floor the document's 1.437e-3, the run's too.
     document = _document()
@@ -7468,6 +7470,76 @@ _BATTERY_TIES: dict[str, tuple[str, Callable[[dict[str, Any]], Any]]] = {
         lambda d: d["provenance"]["import_manifest"].update(clean=False),
     ),
 }
+
+#: One change to the battery record's §10 integrity checks (``inputs.auxiliary``), each found by
+#: :func:`mso.battery_manifest_failures` alone, on the default world's record: every dataset
+#: checked against the world's R manifest (:data:`recs.AUXILIARY_FROZEN`) and passed. Each is one
+#: failure, but a run checked against another manifest, which is one for each of the five datasets.
+_FOREIGN = "f" * 64
+_BATTERY_CHECKS: dict[str, Callable[[dict[str, Any]], Any]] = {
+    "every_check_against_a_foreign_manifest": lambda d: [
+        check.update(frozen=_FOREIGN, sha256=_FOREIGN)
+        for check in d["inputs"]["auxiliary"].values()
+    ],
+    "a_pass_whose_bytes_are_not_rs": lambda d: d["inputs"]["auxiliary"]["egghosts"].update(
+        sha256="e" * 64
+    ),
+    "a_failure_the_failures_leave_out": lambda d: d["inputs"]["auxiliary"]["raster"].update(
+        sha256="e" * 64, failure="fails its hash: its SHA-256 is not the frozen one"
+    ),
+    "the_egg_host_file_unchecked": lambda d: d["inputs"]["auxiliary"].pop("egghosts"),
+    "one_coding_sheet_unchecked": lambda d: d["inputs"]["auxiliary"].pop("event_category_first"),
+    "a_stranger_checked": lambda d: d["inputs"]["auxiliary"].update(
+        stranger=d["inputs"]["auxiliary"]["raster"]
+    ),
+}
+
+
+class TestTheBatteryRecordIsCheckedAgainstR:
+    """Round 8, S4. Oracle: ``configs/auxiliary_manifest.yaml`` is "committed at R … never after"
+    (:mod:`gcpsig.alternatives.auxiliary`), and the record's §10 demotions are re-derived from its
+    own failures (:func:`mso.battery_record_failures`), which are §10's only where its checks were
+    against R's frozen hashes. Until 2026-12-08 the composer read no check's frozen hash, so a run
+    handed another manifest (``--auxiliary-manifest``) passed its audit with demotions it never
+    made."""
+
+    @pytest.mark.parametrize("name", sorted(_BATTERY_CHECKS))
+    def test_a_check_that_was_not_r_s_is_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        _battery(world, monkeypatch)
+        world.edit("battery", _BATTERY_CHECKS[name])
+        assert world.battery is not None
+        doc = json.loads(world.battery.read_text(encoding="utf-8"))
+        assert mso.battery_record_failures(doc, registered=world.registered) == []
+        surviving = world.registered.battery.surviving_tests
+        found = mso.battery_manifest_failures(doc, recs.AUXILIARY_FROZEN, surviving_tests=surviving)
+        foreign = name == "every_check_against_a_foreign_manifest"
+        assert len(found) == (len(aux.DATASETS) if foreign else 1)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "battery"
+
+    def test_the_world_s_record_checked_against_r_composes(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The control: the same record unchanged is read."""
+        _battery(world, monkeypatch)
+        assert mso.compose_outcome_report(world.inputs())["battery_attribution"] is not None
+
+    def test_a_manifest_that_is_not_r_s_blob_is_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The checkout's manifest, edited after R (here a comment added, every value the same),
+        is not R's, and the record cannot be held to it."""
+        _battery(world, monkeypatch)
+        edited = tmp_path / "auxiliary_manifest.yaml"
+        edited.write_text("# edited\n" + recs.auxiliary_manifest_text(), encoding="utf-8")
+        assert aux.read_manifest(edited) == recs.AUXILIARY_FROZEN
+        monkeypatch.setattr(aux, "DEFAULT_MANIFEST_PATH", edited)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "battery"
 
 
 class TestTheBatteryRecordsGuards:

@@ -113,3 +113,26 @@ def test_a_file_that_does_not_read_back_as_built_is_refused_and_not_left(
     monkeypatch.setattr(driver.eh, "read_locked", lambda path: real(path)[1:])
     assert driver.main(_argv(snapshot, mapping, out)) == 2
     assert not out.exists()
+
+
+def test_two_rows_opening_one_egg_at_one_instant_are_refused_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
+    """Round 8, I2, through the builder: rows 4 and 5 are egg 2006's, and a mapping that opens row
+    5 at row 4's start gives the egg two sites at once. Until 2026-12-08 the file's order chose
+    the later row and the lock was written; ``test_egghosts.py`` has the rule's cases."""
+    snapshot, mapping = _inputs(tmp_path)
+    mapping.write_text(
+        mapping.read_text(encoding="utf-8")
+        + """  - row: 5
+    site_id: 2006-ETH
+    basis: opened at row 4's start
+    periods:
+      - {family: Orion, from: '2001-05-25'}
+""",
+        encoding="utf-8",
+    )
+    out = tmp_path / "egghosts_locked.csv"
+    with pytest.raises(ValueError):
+        _driver().main(_argv(snapshot, mapping, out))
+    assert not out.exists()

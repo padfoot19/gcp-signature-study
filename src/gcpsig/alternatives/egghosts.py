@@ -307,11 +307,17 @@ def _mapped_periods(row: HostRow, written: Iterable[Mapping[str, Any]], basis: s
 def build_periods(rows: Sequence[HostRow], mapping: FamilyMapping) -> list[Period]:
     """Return every egg ID's periods, by egg ID and then time.
 
+    A later row for an egg ID ends the earlier row's open period where it begins (succession).
+
     Raises
     ------
     ValueError
         If the mapping names a row the table does not hold or holds under another site ID, a
-        period ends before it begins, or two periods of one egg ID overlap after succession.
+        period ends before it begins after succession, or two periods of one egg ID overlap after
+        it. Two rows that open one egg ID's periods at one instant are so refused: succession
+        leaves the earlier row's period ending where it begins. Until 2026-12-08 the check on a
+        period's ends ran before succession, so the row later in the file took the egg and the
+        other was left a period of no length, the file's order deciding which (round 8, I2).
     """
     by_index = {row.index: row for row in rows}
     for index, site_id in mapping.site_ids.items():
@@ -323,10 +329,6 @@ def build_periods(rows: Sequence[HostRow], mapping: FamilyMapping) -> list[Perio
             periods.extend(_mapped_periods(row, mapping.rows[row.index], mapping.bases[row.index]))
         else:
             periods.append(_default_period(row, mapping.keywords))
-    for p in periods:
-        if p.valid_from is not None and p.valid_to is not None and p.valid_to <= p.valid_from:
-            raise ValueError(f"row {p.row}: egg {p.egg_id}'s period ends before it begins")
-
     counts: dict[int, int] = {}
     for p in periods:
         counts[p.egg_id] = counts.get(p.egg_id, 0) + 1
@@ -349,6 +351,9 @@ def build_periods(rows: Sequence[HostRow], mapping: FamilyMapping) -> list[Perio
         if prior is not None and (prior.valid_to is None or prior.valid_to > start(p)):
             raise ValueError(f"egg {p.egg_id}: rows {prior.row} and {p.row} overlap")
         out.append(p)
+    for p in out:
+        if p.valid_from is not None and p.valid_to is not None and p.valid_to <= p.valid_from:
+            raise ValueError(f"row {p.row}: egg {p.egg_id}'s period ends before it begins")
     return out
 
 
@@ -385,17 +390,30 @@ def family_of(periods: Sequence[Period]) -> FamilyOf:
 EggSite = tuple[int, float, float]
 
 
+def _unit(egg: int, period: Period | None) -> EggSite | None:
+    """Return §6.9.2's unit for an egg in a period: the egg at the period's site, or ``None``."""
+    if period is None or period.latitude is None or period.longitude is None:
+        return None
+    return (egg, period.latitude, period.longitude)
+
+
 def site_of(periods: Sequence[Period]) -> Callable[[int, datetime], EggSite | None]:
     """Return §6.9.2's unit lookup: the egg at its site at a time, or ``None`` if uncertain."""
     find = _lookup(periods)
 
     def site(egg: int, when: datetime) -> EggSite | None:
-        found = find(egg, when)
-        if found is None or found.latitude is None or found.longitude is None:
-            return None
-        return (egg, found.latitude, found.longitude)
+        return _unit(egg, find(egg, when))
 
     return site
+
+
+def site_units(periods: Iterable[Period]) -> set[EggSite]:
+    """Return every unit :func:`site_of` can give on ``periods``: each sited period's egg there.
+
+    The units §6.9.2's regressor is read for, by the rule the windows are credited by, so the two
+    cannot part (round 8, R3: the archive run re-typed the unit's key from the periods' fields).
+    """
+    return {u for p in periods if (u := _unit(p.egg_id, p)) is not None}
 
 
 def write_locked(periods: Iterable[Period], path: Path) -> None:
@@ -466,3 +484,46 @@ def read_locked(path: Path) -> list[Period]:
             )
         )
     return periods
+
+
+def locked_source(path: Path) -> dict[str, str]:
+    """Return a plan's record of the egg-host locked file it reads: its path and sha256.
+
+    The form :func:`gcpsig.controls.runners.e_calibration.egghosts_failures` holds to the sha256
+    ``configs/auxiliary_manifest.yaml`` pins.
+    """
+    return {"egghosts_locked": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
+def read_plan_periods(
+    *, egghosts: Path | None, snapshot: Path | None, mapping_path: Path
+) -> tuple[list[Period], dict[str, Any]]:
+    """Return the egg-host periods a calibration plan reads, and its record of what it read.
+
+    The locked file (``egghosts``, :func:`read_locked`; recorded by :func:`locked_source`), or a
+    draft: the snapshot under the mapping at ``mapping_path`` (:func:`build_periods`), recorded by
+    the snapshot's and the mapping's sha256 and marked ``draft``. A real lock reads the locked file
+    (§9.4: "every egg with a period open at its start in the egg-host locked file"); a draft is a
+    design run's or a pilot's. Shared by §9.4's harness and §9.5's
+    (``scripts/study1_battery_calibration.py``, ``scripts/study1_e_calibration.py``; round 8, S3).
+
+    Raises
+    ------
+    ValueError
+        If neither or both are given, or the snapshot is not the one the mapping was written for.
+    """
+    if (egghosts is None) == (snapshot is None):
+        raise ValueError("give the egg-host locked file or a snapshot (a draft), one of them")
+    if egghosts is not None:
+        return read_locked(egghosts), locked_source(egghosts)
+    assert snapshot is not None
+    mapping = load_mapping(mapping_path)
+    if snapshot_sha256(snapshot) != mapping.snapshot_sha256:
+        raise ValueError("the snapshot is not the one the mapping was written for")
+    periods = build_periods(parse_markers(snapshot.read_text(encoding="utf-8")), mapping)
+    return periods, {
+        "egghosts_snapshot": str(snapshot),
+        "snapshot_sha256": mapping.snapshot_sha256,
+        "mapping_sha256": hashlib.sha256(mapping_path.read_bytes()).hexdigest(),
+        "draft": True,
+    }

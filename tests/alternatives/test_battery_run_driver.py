@@ -33,7 +33,7 @@ import math
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import asdict, replace
-from datetime import UTC, date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -43,10 +43,13 @@ import rasterio
 import yaml
 from rasterio.transform import from_origin
 
+import gcpsig.alternatives.auxiliary as aux
 import gcpsig.alternatives.battery_eval as be
 import gcpsig.alternatives.battery_run as br
 import gcpsig.alternatives.day_of_week as dow
+import gcpsig.alternatives.device_family as df
 import gcpsig.alternatives.egghosts as eh
+import gcpsig.alternatives.event_category as ec
 import gcpsig.alternatives.mask_family as mf
 import gcpsig.alternatives.population_density as pd_
 import gcpsig.alternatives.spectral_band as sb
@@ -56,6 +59,7 @@ from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.alternatives import period_battery as pb
+from gcpsig.alternatives import stratified
 from gcpsig.alternatives.attribution import Coordinate
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.alternatives.event_category import CATEGORIES, UNCLASSIFIABLE, cohens_kappa
@@ -65,13 +69,16 @@ from gcpsig.controls.synthetic import PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.network import phase5_run as p5
 from gcpsig.network.inputs import central_windows
-from gcpsig.paths.window import build_window
+from gcpsig.paths.features import stack_window_features
+from gcpsig.paths.signature import HEADLINE_DEPTH
+from gcpsig.paths.window import Window, build_window
 from gcpsig.registered import load_registered
 from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3.driver import PreparedPhase3
 from gcpsig.supervised.phase3.period import prepare_period_blocks
-from gcpsig.supervised.phase3.run import Phase3Config
+from gcpsig.supervised.phase3.run import HEADLINE_T, Phase3Config, run_test_a_grid
 from tests.network.test_phase5_run import EVENTS, FIRST, LAST, _event, _WithExtremes
 from tests.supervised import main_set_records as recs
 from tests.test_registered import _document, _written
@@ -168,13 +175,20 @@ def _manifest(path: Path, files: dict[str, Path], **frozen: str | None) -> Path:
     return path
 
 
-def _phase3_record(directory: Path, carrier: str, events: tuple[int, ...], registry: Path) -> Path:
+def _phase3_record(
+    directory: Path,
+    carrier: str,
+    events: tuple[int, ...],
+    registry: Path,
+    *,
+    statistic: float = 2.5e-6,
+) -> Path:
     body = recs.phase3_body(
         config=CONFIG,
         carrier=carrier,
         period_half="flip",
         period_events=events,
-        decision={"statistic": 2.5e-6},
+        decision={"statistic": statistic},
     )
     body.update(
         span={"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()},
@@ -191,11 +205,16 @@ def _phase3_record(directory: Path, carrier: str, events: tuple[int, ...], regis
     return path
 
 
-def _phase5_record(directory: Path, carrier: str, registry: Path) -> Path:
+def _phase5_record(
+    directory: Path, carrier: str, registry: Path, prepared5: p5.PreparedPhase5
+) -> Path:
     """A dry Phase-5 record carrying ``carrier``, written by Phase 5's writer; only what §6.9.9's
-    reader checks is filled in."""
+    reader checks is filled in, its events and period-rule events Phase 5's on the world's blocks
+    as its driver writes them."""
     body = {
         "primary": {"reading": {"carrier": carrier}},
+        "events": [w.event_id for w, _ in prepared5.matched],
+        "period_events": list(prepared5.period.event_ids),
         "synthetic_stand_in": True,
         "phase1_verdict": None,
         "span": {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()},
@@ -236,6 +255,9 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     registry_file = tmp / "registry.html"
     registry_file.write_bytes(b"a planted registry")
     events = tuple(blocks.event_ids)
+    prepared5 = p5.prepare_phase5(
+        registry, blocks, index=index, first_day=FIRST, last_day=LAST, config=CONFIG5
+    )
     periods = [
         eh.Period(egg, family, None, None, lat, lon, row=egg, basis="planted")
         for egg, (family, lat, lon) in HOSTS.items()
@@ -289,12 +311,15 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         "coding": {**first, 2: UNCLASSIFIABLE},
         "files": files,
         "manifest": _manifest(tmp / "manifest.yaml", files),
+        # The central record is the end-to-end run's, written once Phase 3's statistic is known
+        # (``e2e``); until then a central run finds none. The planted one states a statistic no
+        # contrast here gives (round 8, R4).
         "phase3": {
-            carrier: _phase3_record(tmp, carrier, events, registry_file)
-            for carrier in ("period", "central")
+            "period": _phase3_record(tmp, "period", events, registry_file),
+            "untied": _phase3_record(tmp, "central", events, registry_file),
         },
         "phase5": {
-            carrier: _phase5_record(tmp, carrier, registry_file)
+            carrier: _phase5_record(tmp, carrier, registry_file, prepared5)
             for carrier in ("central", "period")
         },
         "index": index,
@@ -359,17 +384,58 @@ def e2e(world: dict[str, Any]) -> dict[str, Any]:
         eggs.append(min_family_eggs)
         return period(*a, min_family_eggs=min_family_eggs)
 
+    # Each bootstrap's draw count, by the run that asked for it: a spy on the functions the
+    # evaluation and the exploratory entries call, passing every call through.
+    boots: dict[str, dict[str, list[int]]] = {}
+
+    def spy(name: str, real: Any) -> Any:
+        def counted(*a: Any, n_boot: int, **kw: Any) -> Any:
+            boots[current[0]].setdefault(name, []).append(n_boot)
+            return real(*a, n_boot=n_boot, **kw)
+
+        return counted
+
+    current = [""]
     docs = {}
     with pytest.MonkeyPatch.context() as mp:
         _setup(mp, module, world)
         mp.setattr(module, "prepare_phase3", prepare)
         mp.setattr(br, "central_battery_data", central_seen)
         mp.setattr(br, "period_accumulator", period_seen)
+        mp.setattr(be, "run_stratified_test", spy("stratified", stratified.run_stratified_test))
+        mp.setattr(
+            pb, "run_period_stratified_test", spy("stratified", pb.run_period_stratified_test)
+        )
+        mp.setattr(
+            dow, "run_day_of_week_analysis", spy("day_of_week", dow.run_day_of_week_analysis)
+        )
+        mp.setattr(sb, "run_spectral_band_analysis", spy("spectral", sb.run_spectral_band_analysis))
+        statistic = None
         for carrier in ("period", "central"):
+            current[0], boots[carrier] = carrier, {}
+            if carrier == "central":
+                statistic = _test_a_central(seen["prepared"])
+                # A central Phase-3 record states Test A's central statistic, which the battery's
+                # network stratum must reproduce (round 8, R4): Phase 3's own grid on the matches
+                # the period run prepared, at this suite's configuration.
+                world["phase3"]["central"] = _phase3_record(
+                    world["tmp"] / "tied",
+                    "central",
+                    tuple(world["blocks"].event_ids),
+                    world["registry_file"],
+                    statistic=statistic,
+                )
             out = world["tmp"] / f"e2e-{carrier}"
             assert module.main(_argv(world, out, carrier=carrier)) == 0
             docs[carrier] = json.loads((out / br.RECORD_FILE).read_text(encoding="utf-8"))
-    return {**seen, "docs": docs, "eggs": eggs}
+    return {**seen, "docs": docs, "eggs": eggs, "boots": boots, "test_a_central": statistic}
+
+
+def _test_a_central(prepared: PreparedPhase3) -> float:
+    """Test A's central statistic as Phase 3 computes it: its grid's cell at the headline T, the
+    headline depth and the linear kernel, on this suite's configuration (K's c)."""
+    cells = run_test_a_grid(prepared.contrasts, CONFIG)
+    return float(cells[(HEADLINE_T, HEADLINE_DEPTH, "linear")].mmd_squared)
 
 
 # ----------------------------------------------------------------------------- what it read
@@ -388,14 +454,15 @@ def _seeds() -> tuple[int, int]:
 
 
 def _log_population(world: dict[str, Any]) -> dict[float, dict[Any, float]]:
+    """Each unit's log₁₀ population at each radius, the units :func:`eh.site_units` gives (the
+    rule §6.9.2's windows are credited by), the population by hand from the raster."""
     out: dict[float, dict[Any, float]] = {}
     with rasterio.open(world["raster"]) as dataset:
         for radius in (50.0, 100.0, 200.0):
-            out[radius] = {}
-            for egg, (_, lat, lon) in HOSTS.items():
-                out[radius][(egg, lat, lon)] = math.log10(
-                    pd_.population_within(dataset, lat, lon, radius)
-                )
+            out[radius] = {
+                unit: math.log10(pd_.population_within(dataset, unit[1], unit[2], radius))
+                for unit in eh.site_units(world["periods"])
+            }
     return out
 
 
@@ -459,7 +526,8 @@ class TestWhatTheRunRead:
             timing_seed=timing,
             half="flip",
             depth=5,
-            n_boot=10_000,
+            # B_bs = 5,000: §6.9.1, §6.9.3 and Appendix A (round 8, K1; 10,000 until 2026-12-08).
+            n_boot=5_000,
             b_timing=10_000,
             minimums=mins,
         )
@@ -468,50 +536,223 @@ class TestWhatTheRunRead:
         assert doc["evaluation"] == _as_json(_unattributed(want))
 
     def test_the_central_rule_s_battery_is_the_shared_one_on_its_matches(
-        self, e2e: dict[str, Any], world: dict[str, Any]
+        self, e2e: dict[str, Any], central: dict[str, Any]
     ) -> None:
-        k = _k(world)
-        mins = k["battery"]["minimums"]
-        data = be.new_battery_data()
-        for planned, match in e2e["prepared"].headline_matched:
-            be.add_event(
-                data,
-                planned.event_id,
-                planned.t_start,
-                _window(world, planned.t_start, planned.duration_seconds),
-                [_window(world, s, match.duration_seconds) for s in match.baselines],
-                eh.family_of(world["periods"]),
-                tau=3,
-                depth=5,
-                min_family_eggs=mins["eggs_per_family_per_event"],
-            )
-        boot, timing = _seeds()
-        asked: list[int] = []
-
-        def timing_p(d: be.BatteryData) -> float:
-            asked.append(1)
-            result = ta.run_timing_archive_test(
-                d.artefact_events, d.artefact_baselines, B=10_000, seed=timing
-            )
-            return float(result.joint_linear_p)
-
-        want = be.evaluate_central(
-            data,
-            coding=world["coding"],
-            site_of=eh.site_of(world["periods"]),
-            log_population=_log_population(world),
-            c_phi=k["c_phi"],
-            boot_seed=boot,
-            timing_p=timing_p,
-            depth=5,
-            n_boot=10_000,
-            minimums=mins,
-        )
         doc = e2e["docs"]["central"]
         # Some window misses a trial, so §6.9.4's p is computed and the comparison binds on it.
-        assert asked == [1]
+        assert central["asked"] == [1]
         assert doc["reading"]["carrier"] == "central"
-        assert doc["evaluation"] == _as_json(_unattributed(want))
+        # The run's own report of §6.9.4 beside it (round 8, K2), checked on its own below.
+        assert set(doc["evaluation"]) - set(central["want"]) == {"timing_report"}
+        evaluation = {k: v for k, v in doc["evaluation"].items() if k != "timing_report"}
+        assert evaluation == _as_json(_unattributed(central["want"]))
+
+
+@pytest.fixture(scope="module")
+def central(e2e: dict[str, Any], world: dict[str, Any]) -> dict[str, Any]:
+    """The central rule's battery built apart from the run on its matches' windows: the shared
+    evaluation, the data it read and §6.9.4's whole result on that data."""
+    k = _k(world)
+    mins = k["battery"]["minimums"]
+    data = be.new_battery_data()
+    events: list[tuple[int, Window]] = []
+    baselines: list[tuple[int, Window]] = []
+    for planned, match in e2e["prepared"].headline_matched:
+        event = _window(world, planned.t_start, planned.duration_seconds)
+        own = [_window(world, s, match.duration_seconds) for s in match.baselines]
+        events.append((planned.event_id, event))
+        baselines.extend((planned.event_id, b) for b in own)
+        be.add_event(
+            data,
+            planned.event_id,
+            event,
+            own,
+            eh.family_of(world["periods"]),
+            tau=3,
+            depth=5,
+            min_family_eggs=mins["eggs_per_family_per_event"],
+        )
+    boot, timing = _seeds()
+    asked: list[int] = []
+    timed: list[ta.TimingArchiveResult] = []
+
+    def timing_p(d: be.BatteryData) -> float:
+        asked.append(1)
+        timed.append(
+            ta.run_timing_archive_test(
+                d.artefact_events, d.artefact_baselines, B=10_000, seed=timing
+            )
+        )
+        return float(timed[-1].joint_linear_p)
+
+    want = be.evaluate_central(
+        data,
+        coding=world["coding"],
+        site_of=eh.site_of(world["periods"]),
+        log_population=_log_population(world),
+        c_phi=k["c_phi"],
+        boot_seed=boot,
+        timing_p=timing_p,
+        depth=5,
+        n_boot=5_000,
+        minimums=mins,
+    )
+    return {
+        "want": want,
+        "asked": asked,
+        "timed": timed,
+        "events": events,
+        "baselines": baselines,
+        "minimums": mins,
+        "c_phi": k["c_phi"],
+    }
+
+
+def test_section_6_9_4_s_record_keeps_what_its_reporting_names(
+    e2e: dict[str, Any], central: dict[str, Any]
+) -> None:
+    """Round 8, K2: until 2026-12-08 the run kept §6.9.4's deciding p alone. Oracle: §6.9.4's
+    Reporting clause, item by item, read off production's test run apart on the same windows at
+    the run's stream and B = 10,000: the joint MMD's p and effect size under the linear kernel and
+    the RBF, each metric's p and event and baseline means, and the out-of-bound rate ratio with
+    its Poisson and window-bootstrap intervals."""
+    (result,) = central["timed"]
+    report = e2e["docs"]["central"]["evaluation"]["timing_report"]
+    assert (report["run"], report["reason"], report["B"]) == (True, None, 10_000)
+    assert report["joint"] == {
+        "linear_p": result.joint_linear_p,
+        "linear_statistic": result.joint_linear_statistic,
+        "rbf_p": result.joint_rbf_p,
+        "rbf_statistic": result.joint_rbf_statistic,
+    }
+    assert sorted(report["per_metric"]) == sorted(ta.METRIC_NAMES)
+    for i, name in enumerate(ta.METRIC_NAMES):
+        assert report["per_metric"][name] == {
+            "p": result.per_metric_p[i],
+            "statistic": result.per_metric_statistic[i],
+            "event_mean": result.event_metric_means[i],
+            "baseline_mean": result.baseline_metric_means[i],
+        }
+    diagnostic = report["out_of_bound_diagnostic"]
+    assert diagnostic == _as_json(result.out_of_bound_diagnostic)
+    assert None not in (diagnostic["rate_ratio"], *diagnostic["rate_ratio_ci95"])
+    assert None not in diagnostic["rate_ratio_ci95_window_bootstrap"]
+
+
+def test_section_6_9_2_s_record_keeps_its_interval_radii_and_units_left_out(
+    e2e: dict[str, Any], world: dict[str, Any], central: dict[str, Any]
+) -> None:
+    """Round 8, K3. Oracle: §6.9.2's Reporting ("Slope β with 95% CI ... robustness across radii")
+    and its Decision rule's HC3 interval, read off production's test run apart on Δ taken from the
+    windows themselves (:func:`gcpsig.alternatives.population_density.egg_site_effects`, not the
+    run's streamed squares): β's interval at α and at the fallback's α/4, the slope and interval
+    at 50, 100 and 200 km, and the units left out by reason. The world's four eggs are under K's
+    contributing-egg minimum, so the record's slope fields are the absent ones here, its fields
+    present and the units left out stated; their values where a slope is fitted are held through
+    evaluate_central (``test_battery_eval.py``)."""
+    effects, _ = pd_.egg_site_effects(
+        [w for _, w in central["events"]],
+        [w for _, w in central["baselines"]],
+        eh.site_of(world["periods"]),
+    )
+    mins = central["minimums"]
+
+    def run(alpha: float) -> pd_.PopulationDensityResult:
+        return pd_.run_population_density_test(
+            effects,
+            _log_population(world),
+            min_events=mins["events_per_egg"],
+            min_eggs=mins["contributing_eggs"],
+            alpha=alpha,
+        )
+
+    at_alpha, at_fallback = run(0.05), run(0.0125)
+    evaluation = e2e["docs"]["central"]["evaluation"]
+    assert evaluation["population_interval"] == {
+        level: None if fit.slope is None else pytest.approx(list(fit.slope.interval), rel=1e-12)
+        for level, fit in (("0.05", at_alpha), ("0.0125", at_fallback))
+    }
+    assert set(evaluation["population_robustness"]) == {"50", "100", "200"}
+    for radius, fit in at_alpha.robustness.items():
+        assert evaluation["population_robustness"][radius] == (
+            None
+            if fit is None
+            else {
+                "beta": pytest.approx(fit.beta, rel=1e-12),
+                "interval": pytest.approx(list(fit.interval), rel=1e-12),
+            }
+        )
+    assert evaluation["population_excluded"] == _as_json(
+        {why: [list(u) for u in units] for why, units in at_alpha.excluded_eggs.items()}
+    )
+
+
+def test_section_6_9_1_s_record_keeps_each_stratum_s_interval_and_its_exclusions(
+    e2e: dict[str, Any], world: dict[str, Any], central: dict[str, Any]
+) -> None:
+    """Round 8, K4. Oracle: §6.9.1's four-egg rule's counts ("the per-family excluded-event count
+    is reported ... both counts are reported"), from production's family contrasts built apart in
+    one call over every window, not event by event as the run gathers them; and each stratum's
+    bootstrap interval, the figure §6.9.1's and §6.9.3's Reporting name, from production's tests
+    run apart on those contrasts at B_bs and the run's stream. The world's strata are under K's
+    minimums, so their intervals are the absent ones here; where a stratum reads one, the values are
+    held through evaluate_central (``test_battery_eval.py``)."""
+    mins = central["minimums"]
+    contrasts, exclusions = df.family_contrasts(
+        central["events"],
+        central["baselines"],
+        eh.family_of(world["periods"]),
+        tau=3,
+        depth=5,
+        min_eggs=mins["eggs_per_family_per_event"],
+    )
+    evaluation = e2e["docs"]["central"]["evaluation"]
+    assert evaluation["device_family_exclusions"] == {
+        f: {
+            "events_under_minimum": len(left.events_under_minimum),
+            "events_without_subpath": len(left.events_without_subpath),
+            "baselines_left_out": left.baselines_left_out,
+        }
+        for f, left in exclusions.items()
+    }
+    # The pseudo-archive leaves something out, so the counts bind.
+    assert sum(sum(c.values()) for c in evaluation["device_family_exclusions"].values()) > 0
+    boot, _ = _seeds()
+    result = df.run_device_family_test(
+        contrasts,
+        [e for e, _ in central["events"]],
+        depth=5,
+        c_phi=central["c_phi"],
+        seed=boot,
+        n_boot=5_000,
+        min_events=mins["events_per_family"],
+    )
+    assert evaluation["device_family_mmd2_interval"] == _as_json(
+        {f: None if ci is None else list(ci) for f, ci in result.mmd2_interval.items()}
+    )
+    ids = [e for e, _ in central["events"]]
+    features = stack_window_features(
+        [w for _, w in central["events"]] + [w for _, w in central["baselines"]], tau=3, depth=5
+    )
+    categories, _ = ec.category_contrasts(
+        ids,
+        [e for e, _ in central["baselines"]],
+        features[: len(ids)],
+        features[len(ids) :],
+        world["coding"],
+    )
+    by_category = ec.run_event_category_test(
+        categories,
+        ids,
+        depth=5,
+        c_phi=central["c_phi"],
+        seed=boot,
+        n_boot=5_000,
+        min_events=mins["events_per_category"],
+    )
+    assert evaluation["event_category_mmd2_interval"] == _as_json(
+        {c: None if ci is None else list(ci) for c, ci in by_category.mmd2_interval.items()}
+    )
 
 
 @pytest.mark.parametrize("carrier", ["period", "central"])
@@ -595,6 +836,37 @@ def test_section_6_9_9_is_the_mask_family_test_on_phase5_s_carrying_reading(
     }
 
 
+def _appendix_a(parameter: str) -> int:
+    """Appendix A's value for ``parameter``, a count, read from the pre-registration's table."""
+    text = (Path(__file__).resolve().parents[2] / "docs" / "pre_registration.md").read_text(
+        encoding="utf-8"
+    )
+    appendix = text[text.index("## Appendix A") :]
+    rows = [
+        [c.strip() for c in line.strip().strip("|").split("|")]
+        for line in appendix.splitlines()
+        if line.startswith(f"| {parameter} |")
+    ]
+    assert len(rows) == 1, rows
+    return int(rows[0][2].replace(",", ""))
+
+
+def test_each_bootstrap_draws_its_section_s_count_on_either_rule(e2e: dict[str, Any]) -> None:
+    """Spied through the driver (round 8, K1). Oracle: Appendix A's "Paired bootstrap resamples",
+    B_bs = 5,000, for §6.9.1's and §6.9.3's paired bootstrap at both levels, on either rule
+    (§6.9.1, §6.9.3; the run drew 10,000 until 2026-12-08); 10,000 for §6.9.5's and §6.9.6's, the
+    run's own, since neither section nor Appendix A locks a count."""
+    b_bs = _appendix_a("Paired bootstrap resamples")
+    assert b_bs == 5_000 == br.B_BS
+    assert _appendix_a("Battery MMD permutations") == 10_000 == br.B_TIMING
+    for carrier in ("period", "central"):
+        boots = e2e["boots"][carrier]
+        # §6.9.1 and §6.9.3, each at α and α/4 (and the central rule's three reported readings).
+        assert len(boots["stratified"]) == (4 if carrier == "period" else 10)
+        assert set(boots["stratified"]) == {b_bs}
+        assert boots["day_of_week"] == [10_000, 10_000] and boots["spectral"] == [10_000]
+
+
 def test_each_rule_reads_families_at_k_s_eggs_a_family_an_event(
     e2e: dict[str, Any], world: dict[str, Any]
 ) -> None:
@@ -649,8 +921,12 @@ class TestTheRecord:
         # not the locked coding's against either (which would read another value).
         want = cohens_kappa(world["first_coding"], world["second_coding"])
         assert want != cohens_kappa(world["coding"], world["second_coding"])
+        # The world's events are all the main set's, so §9.4's κ, on the tuning set, reads none.
+        assert br.tuning_event_ids(world["registry"]) == []
         for doc in e2e["docs"].values():
-            assert doc["inputs"]["kappa"] == {"kappa": want, "undefined": None}
+            kappa = doc["inputs"]["kappa"]
+            assert kappa["all_coded"] == {"events": 14, "kappa": want, "undefined": None}
+            assert kappa["tuning_set"]["events"] == 0 and kappa["tuning_set"]["kappa"] is None
 
     def test_the_entries_read_k_s_surviving_tests_and_level(
         self, e2e: dict[str, Any], world: dict[str, Any]
@@ -690,6 +966,13 @@ class TestTheRecord:
             )
             doc["provenance"]["exploratory_reason"] = None
             assert mso.battery_record_failures(doc, registered=registered) == []
+            # Its §10 checks are held to R's manifest (round 8, S4): this run's, the world's, ties;
+            # the repository's freezes none of the world's planted files, and refuses it.
+            surviving = registered.battery.surviving_tests
+            ran_on = aux.read_manifest(world["manifest"])
+            assert mso.battery_manifest_failures(doc, ran_on, surviving_tests=surviving) == []
+            repository = aux.read_manifest(aux.DEFAULT_MANIFEST_PATH)
+            assert mso.battery_manifest_failures(doc, repository, surviving_tests=surviving)
             reading = mso.read_battery_record(doc, registered=registered)
             assert (reading.carrier, reading.carrying_half) == (carrier, "flip")
             assert reading.phase3_record_sha256 == recorded["phase3_record"]["sha256"]
@@ -733,7 +1016,7 @@ class TestTheRecord:
             }
             assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
             assert set(doc["not_run"]) == {"§6.9.7", "§6.9.8"}
-            assert (doc["schema_version"], doc["control_id"]) == (4, br.CONTROL_ID)
+            assert (doc["schema_version"], doc["control_id"]) == (5, br.CONTROL_ID)
 
 
 # --------------------------------------------------------------------- guards before reading
@@ -798,8 +1081,6 @@ class TestTheGuardsBeforeTheArchive:
     def test_the_repository_s_manifest_is_read_by_default(
         self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        import gcpsig.alternatives.auxiliary as aux
-
         read: list[Path] = []
         real = aux.read_manifest
 
@@ -928,8 +1209,6 @@ class TestTheGuardsBeforeTheArchive:
     def test_a_real_run_without_a_releasing_verdict_exits_3_before_the_phase3_record(
         self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from gcpsig.supervised import supplementaries_run as sr
-
         def unread(*a: Any, **kw: Any) -> Any:
             raise AssertionError("the Phase-3 record was read before the hold")
 
@@ -1089,6 +1368,130 @@ def prepared_once(
 
 
 class TestTheGuardsAfterTheArchive:
+    def test_section_6_9_2_s_regressor_is_read_for_the_units_its_windows_are_credited_to(
+        self,
+        prepared_once: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Round 8, R3. Oracle: §6.9.2 regresses each unit's Δ, its windows credited by
+        :func:`eh.site_of`, on that unit's population; a unit with no regressor is left out. The
+        unit is changed here at its one definition (each egg sited a degree north, the raster's
+        cell, so each site stays at a cell's centre and has population within every radius), as a
+        refinement of the unit would change it: the regressor the run hands §6.9.2 is keyed by the
+        units the windows are credited to, every one of them. Until 2026-12-08 the driver re-typed
+        the key from the periods' fields, so such a change left every unit without a regressor."""
+
+        def north(egg: int, period: eh.Period | None) -> eh.EggSite | None:
+            if period is None or period.latitude is None or period.longitude is None:
+                return None
+            return (egg, period.latitude + 1.0, period.longitude)
+
+        monkeypatch.setattr(eh, "_unit", north)
+        handed: dict[str, Any] = {}
+        real = br.run_primary
+
+        def spy(*a: Any, **kw: Any) -> Any:
+            handed.update(kw)
+            return real(*a, **kw)
+
+        monkeypatch.setattr(br, "run_primary", spy)
+        assert prepared_once.main(_argv(world, tmp_path / "out")) == 0
+        when = datetime(FIRST.year, FIRST.month, FIRST.day, tzinfo=UTC)
+        credited = {handed["site_of"](egg, when) for egg in HOSTS}
+        assert credited == {(egg, lat + 1.0, lon) for egg, (_, lat, lon) in HOSTS.items()}
+        for radius in (50.0, 100.0, 200.0):
+            assert set(handed["log_pop"][radius]) == credited
+
+    def test_a_central_record_whose_statistic_the_battery_does_not_rebuild_is_refused(
+        self,
+        prepared_once: Any,
+        e2e: dict[str, Any],
+        world: dict[str, Any],
+        tmp_path: Path,
+    ) -> None:
+        """Round 8, R4. Oracle: where the central rule carries, §6.9.1 and §6.9.3 stratify Test A's
+        central contrast and §7.7 attributes its rejection by them, so the battery's network
+        stratum is that contrast and its MMD² the Phase-3 record's statistic, which Phase 3's own
+        grid computes (:func:`_test_a_central`). The written run's record carries it; a record
+        stating another statistic (the planted 2.5e-6) is refused, and nothing is written. Until
+        2026-12-08 nothing compared the two, so a battery built on another contrast was written."""
+        statistic = e2e["test_a_central"]
+        assert e2e["docs"]["central"]["evaluation"]["network_mmd2"] == statistic
+        untied = json.loads(world["phase3"]["untied"].read_text(encoding="utf-8"))
+        assert untied["test_a_decision"]["statistic"] != statistic
+        out = tmp_path / "out"
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(
+                _argv(world, out, carrier="central", phase3_record=world["phase3"]["untied"])
+            )
+        assert refused.value.code not in (0, None, 3)
+        assert not (out / br.RECORD_FILE).exists()
+
+    def test_the_record_states_section_9_4_s_kappa_beside_the_whole_sheet_s(
+        self,
+        prepared_once: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Round 8, S2. Oracle: §9.4, κ "is computed on the tuning-set events" and κ < 0.6 demotes
+        §6.9.3 (the lock's κ, ``scripts/study1_battery_lockin.py``'s ``coding_of``), computed here
+        from its definition. The world's archive holds main-set events only, so the plan's
+        tuning set is stood in by events 1 to 7, through the reader the driver calls, which is
+        shown the run's registry. Event 2, where the sheets differ, is among them, so the two κ
+        differ. Until 2026-12-08 the record stated only the whole sheet's, as "κ"."""
+        seen: list[Any] = []
+        tuning = [1, 2, 3, 4, 5, 6, 7]
+
+        def plan_tuning(registry: Any) -> list[int]:
+            seen.append(registry)
+            return tuning
+
+        monkeypatch.setattr(br, "tuning_event_ids", plan_tuning)
+        assert prepared_once.main(_argv(world, tmp_path / "out")) == 0
+        doc = json.loads((tmp_path / "out" / br.RECORD_FILE).read_text(encoding="utf-8"))
+        first, second = world["first_coding"], world["second_coding"]
+        lock = cohens_kappa({e: first[e] for e in tuning}, {e: second[e] for e in tuning})
+        whole = cohens_kappa(first, second)
+        assert lock != whole
+        assert len(seen) == 1 and seen[0] is world["registry"]
+        assert doc["inputs"]["kappa"] == {
+            "tuning_set": {"events": 7, "kappa": lock, "undefined": None},
+            "all_coded": {"events": 14, "kappa": whole, "undefined": None},
+        }
+
+    @pytest.mark.parametrize("field", ["events", "period_events"])
+    def test_a_phase5_record_whose_events_no_rebuild_gives_is_refused_before_a_window(
+        self,
+        prepared_once: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        field: str,
+    ) -> None:
+        """Round 8, C4. Oracle: §6.9.9 reads the windows "of the Phase-5 reading that carried", so
+        a record whose matched events, or whose period-rule events, are not the ones Phase 5's
+        match rebuilds here was not written on this archive by this code. The record's own events
+        are reordered (matches and blocks are read in order); every other field is the world's,
+        which the end-to-end runs read. Refused once the matches are rebuilt and before any window
+        is read. Until 2026-12-08 the battery read neither field and ran on such a record."""
+        doc = json.loads(world["phase5"]["central"].read_text(encoding="utf-8"))
+        assert len(doc[field]) > 1
+        doc[field] = list(reversed(doc[field]))
+        other = tmp_path / "phase5_record.json"
+        other.write_text(json.dumps(doc), encoding="utf-8")
+
+        def reached(*a: Any, **kw: Any) -> Any:
+            raise _ReachedError
+
+        monkeypatch.setattr(br, "build_window", reached)
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(_argv(world, tmp_path / "out", phase5_record=other))
+        assert refused.value.code not in (0, None, 3)
+        assert not (tmp_path / "out" / br.RECORD_FILE).exists()
+
     def test_period_blocks_that_are_not_the_phase3_record_s_events_are_refused(
         self,
         prepared_once: Any,
@@ -1145,8 +1548,6 @@ class TestTheGuardsAfterTheArchive:
     ) -> None:
         """Mirror (``unmoved``): the same real run writes its record, naming the Phase-1 verdict
         and, by arm, the cleaning it read as the reading returned it (2026-12-06)."""
-        from gcpsig.supervised import supplementaries_run as sr
-
         asked: list[str] = []
 
         def moved(commit: str, driver: Path) -> None:
@@ -1172,11 +1573,12 @@ class TestTheGuardsAfterTheArchive:
                 sha256="e" * 64,
             ),
         )
+        phase5 = json.loads(world["phase5"]["central"].read_text(encoding="utf-8"))
         monkeypatch.setattr(
             br,
             "read_phase5_carrier",
-            lambda *a, **kw: br.Phase5Carrying(
-                carrier="central", path=str(world["phase5"]["central"]), sha256="f" * 64
+            lambda *a, **kw: sr._phase5_carrier(
+                phase5, path=str(world["phase5"]["central"]), sha256="f" * 64
             ),
         )
         monkeypatch.setattr(prepared_once, "unmoved", moved)

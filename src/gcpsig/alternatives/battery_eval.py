@@ -81,6 +81,18 @@ READINGS: Final[tuple[tuple[str, bool], ...]] = (
 )
 #: Every view :func:`add_event` gathers by default.
 ALL_VIEWS: Final[frozenset[str]] = frozenset({"network", "families", "squares", "artefacts"})
+#: §6.9.1's exclusions by kind (:class:`gcpsig.alternatives.device_family.FamilyExclusions`): events
+#: under the four-egg minimum, events whose family eggs leave no complete sub-path, and baseline
+#: windows left out for either reason. §6.9.1 has each count reported.
+EXCLUSION_KINDS: Final[tuple[str, ...]] = (
+    "events_under_minimum",
+    "events_without_subpath",
+    "baselines_left_out",
+)
+
+
+def _no_exclusions() -> dict[str, dict[str, int]]:
+    return {f: dict.fromkeys(EXCLUSION_KINDS, 0) for f in df.FAMILIES}
 
 
 @dataclass
@@ -99,6 +111,9 @@ class BatteryData:
     dropped: list[int]
     #: Baselines a missing-data null left no complete sub-path, left out as matching would.
     baselines_dropped: int = 0
+    #: §6.9.1's exclusions, counted by family and kind (:data:`EXCLUSION_KINDS`) over the events
+    #: gathered. Until 2026-12-08 :func:`add_event` dropped them (round 8, K4).
+    family_exclusions: dict[str, dict[str, int]] = field(default_factory=_no_exclusions)
 
 
 def new_battery_data() -> BatteryData:
@@ -128,7 +143,6 @@ def has_subpath(window: Window, *, tau: int, depth: int) -> bool:
 def add_event(
     data: BatteryData,
     event_id: int,
-    t_start: datetime,
     event: Window,
     baselines: Sequence[Window],
     family_of: Callable[[int, datetime], str],
@@ -138,7 +152,14 @@ def add_event(
     min_family_eggs: int = df.MIN_FAMILY_EGGS,
     views: frozenset[str] = ALL_VIEWS,
 ) -> None:
-    """Gather one event's window and its baselines into ``data``, the ``views`` named."""
+    """Gather one event's window and its baselines into ``data``, the ``views`` named.
+
+    Each window's §6.9.2 squares carry its own start
+    (:func:`gcpsig.alternatives.population_density.window_squares`), as §6.9.1's families are read
+    at it (:func:`gcpsig.alternatives.device_family.restrict_to_family`). Until 2026-12-08 this
+    took the event's start and tagged every baseline with it (round 8, K7), so on the archive a
+    baseline from another year was sited where its egg stood at the event.
+    """
     windows = [event, *baselines]
     data.event_ids.append(event_id)
     data.baseline_owners.extend([event_id] * len(baselines))
@@ -147,7 +168,7 @@ def add_event(
         data.network_events.append(features[0])
         data.network_baselines.extend(list(features[1:]))
     if "families" in views:
-        contrasts, _ = df.family_contrasts(
+        contrasts, exclusions = df.family_contrasts(
             [(event_id, event)],
             [(event_id, b) for b in baselines],
             family_of,
@@ -155,6 +176,11 @@ def add_event(
             depth=depth,
             min_eggs=min_family_eggs,
         )
+        for family, left in exclusions.items():
+            counts = data.family_exclusions[family]
+            counts["events_under_minimum"] += len(left.events_under_minimum)
+            counts["events_without_subpath"] += len(left.events_without_subpath)
+            counts["baselines_left_out"] += left.baselines_left_out
         for c in contrasts:
             held = data.families[c.name]
             held["ids"].extend(c.event_ids)
@@ -162,8 +188,8 @@ def add_event(
             held["own"].extend(c.baseline_event_ids)
             held["bl"].extend(list(c.baselines))
     if "squares" in views:
-        data.squares.append(("event", t_start, pd_.window_mean_squares(event)))
-        data.squares.extend(("baseline", t_start, pd_.window_mean_squares(b)) for b in baselines)
+        data.squares.append(("event", *pd_.window_squares(event)))
+        data.squares.extend(("baseline", *pd_.window_squares(b)) for b in baselines)
     if "artefacts" in views:
         data.artefact_events.append(ta.from_window(event))
         data.artefact_baselines.extend(ta.from_window(b) for b in baselines)
@@ -224,6 +250,10 @@ def artefact_free(data: BatteryData) -> bool:
     )
 
 
+def _interval(slope: pd_.Slope | None) -> list[float] | None:
+    return None if slope is None else list(slope.interval)
+
+
 def coordinate(verdict: str) -> Coordinate:
     """Return a stratified or population verdict's §7.7 coordinate."""
     return {
@@ -264,6 +294,13 @@ def evaluate_central(
     ``levels`` records each primary test's verdict at each of :data:`LEVELS` on the registered
     reading, the matched baselines. ``population_residual`` is §7.7's residual and fraction on
     §6.9.2's fit, and ``attributable_fraction`` what §7.7 makes of them under ``attribution``.
+
+    The rest is the sections' Reporting, on the registered reading at α unless said: each
+    stratum's bootstrap interval (``device_family_mmd2_interval``, ``event_category_mmd2_interval``)
+    and §6.9.1's exclusions by family (``device_family_exclusions``, :data:`EXCLUSION_KINDS`); β's
+    HC3 interval at each level (``population_interval``), the slope and interval at each radius
+    (``population_robustness``), and the units left out of the fit by reason
+    (``population_excluded``). Until 2026-12-08 each was computed and not kept (round 8, K3, K4).
     """
     mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     record: dict[str, Any] = {
@@ -297,6 +334,11 @@ def evaluate_central(
             readings[f"{baselines}{'_corrected' if corrected else ''}"] = result.verdict
             if (baselines, corrected) == READINGS[0]:
                 record[f"{name}_mmd2"] = dict(result.mmd2)
+                # Each stratum's bootstrap interval, the figure §6.9.1's and §6.9.3's Reporting
+                # name (round 8, K4: computed and not kept until 2026-12-08).
+                record[f"{name}_mmd2_interval"] = {
+                    s: None if ci is None else list(ci) for s, ci in result.mmd2_interval.items()
+                }
                 record[f"{name}_events"] = dict(result.contributing_events)
                 record[f"{name}_pairs"] = [
                     [
@@ -309,6 +351,7 @@ def evaluate_central(
                     for q in result.pairs
                 ]
         record[name] = readings
+    record["device_family_exclusions"] = {f: dict(c) for f, c in data.family_exclusions.items()}
     effects, unsited = pd_.site_effects_from_squares(data.squares, site_of)
     population = pd_.run_population_density_test(
         effects,
@@ -321,6 +364,17 @@ def evaluate_central(
     record["population_units"] = len(population.contributing_eggs)
     record["population_unsited"] = sum(unsited.values())
     record["population_residual"] = pd_.residual_entry(population)
+    # §6.9.2's Reporting: β's HC3 interval at each level its verdict is read at (the fallback's
+    # below), the slope at each radius, and the units left out of the fit (round 8, K3).
+    record["population_interval"] = {str(LEVELS[0]): _interval(population.slope)}
+    record["population_robustness"] = {
+        radius: None if fit is None else {"beta": fit.beta, "interval": list(fit.interval)}
+        for radius, fit in population.robustness.items()
+    }
+    record["population_excluded"] = {
+        why: [list(unit) if isinstance(unit, tuple) else unit for unit in units]
+        for why, units in population.excluded_eggs.items()
+    }
     if artefact_free(data):
         # Every window delivers every trial of its roster and flags none: each window's three
         # metrics are zero, every permutation ties, and p = 1.
@@ -359,13 +413,15 @@ def evaluate_central(
             ],
             alpha=fallback,
         ).verdict
-    at_fallback["population_density"] = pd_.run_population_density_test(
+    population_fallback = pd_.run_population_density_test(
         effects,
         log_population,
         min_events=mins["events_per_egg"],
         min_eggs=mins["contributing_eggs"],
         alpha=fallback,
-    ).verdict
+    )
+    at_fallback["population_density"] = population_fallback.verdict
+    record["population_interval"][str(fallback)] = _interval(population_fallback.slope)
     at_fallback["timing_archive"] = (
         "consistent" if float(record["timing_p"]) < fallback else "not_supported"
     )

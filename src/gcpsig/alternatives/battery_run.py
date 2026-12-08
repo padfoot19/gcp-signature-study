@@ -12,7 +12,8 @@ writes the record the main-set outcome composer applies §7.7's overlay from.
   baselines, from :func:`gcpsig.supervised.phase3.driver.prepare_phase3`'s headline matches, each
   built as the primary contrast builds it (:func:`gcpsig.paths.window.build_window` on the cleaned
   archive, §4.2's unsynchronised eggs read as absent), read once.
-  :func:`central_battery_data` hands them to the evaluation.
+  :func:`central_battery_data` hands them to the evaluation, and :func:`network_tie_failure`
+  holds their contrast to the one Test A decided on, by its statistic in the Phase-3 record.
 - :func:`period_accumulator`: the period rule's kept tiles and their five shadow schedules, from
   the same prepare's blocks, each tile so built and read by
   :func:`gcpsig.alternatives.period_battery.read_tile`.
@@ -46,7 +47,8 @@ period puts no egg in a §6.9.1 family and no egg at a site; no raster gives no 
 reads every event ``unclassifiable``, §6.9.3's default, and §6.9.5 reports no composition. The
 locked coding is read where it and the two raters' sheets pass, and fails §6.9.3's own checks
 (:func:`coding_failure`) where it is not their reconciliation or leaves out an event the run reads.
-κ is reported from the sheets (:func:`kappa_entry`).
+κ is reported from the sheets on the tuning-set events, §9.4's, and on every event they code, each
+labelled (:func:`kappa_entry`).
 
 References
 ----------
@@ -78,12 +80,20 @@ import gcpsig.alternatives.population_density as pd_
 import gcpsig.alternatives.spectral_band as sb
 import gcpsig.alternatives.timing_archive as ta
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
+from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.alternatives import period_battery as pb
+from gcpsig.alternatives import stratified
 from gcpsig.alternatives.attribution import Coordinate, MaskFamily
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.alternatives.egghosts import EggSite
-from gcpsig.alternatives.event_category import UNCLASSIFIABLE, cohens_kappa, reconcile
+from gcpsig.alternatives.event_category import (
+    UNCLASSIFIABLE,
+    cohens_kappa,
+    reconcile,
+    tuning_kappa,
+)
 from gcpsig.config import RNG_SEED
+from gcpsig.eventset.plan import LOCKED_DURATIONS, plan_event_windows
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.inputs import central_windows
 from gcpsig.network.phase5_run import Phase5Config, PreparedPhase5
@@ -92,8 +102,10 @@ from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.paths.window import Window, build_window
 from gcpsig.registered import RegisteredValues
 from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.phase3.driver import PreparedPhase3
 from gcpsig.supervised.phase3.period import PERIOD_DEPTH, PeriodBlocks
+from gcpsig.supervised.phase3.run import HEADLINE_T
 
 #: The primary tests of §6.9.1–§6.9.4 by the name a battery record reads them under, in section order.
 SECTIONS: Final[dict[str, str]] = {
@@ -102,9 +114,18 @@ SECTIONS: Final[dict[str, str]] = {
     "event_category": "§6.9.3",
     "timing_archive": "§6.9.4",
 }
-#: The bootstrap draws of §6.9.1's and §6.9.3's paired bootstrap, and §6.9.4's permutations.
-N_BOOT: Final[int] = 10_000
+#: B_bs, §6.9.1's and §6.9.3's paired bootstrap resamples, on either carrying reading: 5,000
+#: (§6.9.1, §6.9.3, Appendix A's "Paired bootstrap resamples"), read from the module that owns the
+#: statistic, whose value §9.4's harnesses draw too. Until 2026-12-08 the run drew 10,000, one
+#: constant with §6.9.5's and §6.9.6's resamples (round 8, K1): neither registered nor calibrated.
+B_BS: Final[int] = stratified.N_BOOT
+#: §6.9.4's permutations, B = 10,000 (Appendix A's "Battery MMD permutations").
 B_TIMING: Final[int] = 10_000
+#: §6.9.5's bootstrap resamples. Neither its section nor Appendix A locks a count ("with
+#: bootstrap CIs"), so they are the run's own, as built (2026-12-05); its result echoes them.
+B_DAY_OF_WEEK: Final[int] = 10_000
+#: §6.9.6's bootstrap resamples, likewise locked by neither, likewise echoed in its result.
+B_SPECTRAL: Final[int] = 10_000
 #: The record's name in the run's output directory, and its layout's version: 2 since 2026-12-06,
 #: when §6.9.2's entry and the evaluation gained §7.7's residual and fraction (``residual``,
 #: ``population_residual``; amendment 2026-12-06, fifth entry); 3 since the same day, when
@@ -113,9 +134,15 @@ B_TIMING: Final[int] = 10_000
 #: evaluation states §6.9.2's slope (``population_slope``, :func:`gcpsig.alternatives.battery_eval.
 #: evaluate_period`) as the central one does, so §6.9.2's entry carries its ``statistic`` on either
 #: carrying reading and the composer holds the residual block's β̂ to it on both (until then a
-#: period-carried entry's statistic was ``None`` and the check was skipped).
+#: period-carried entry's statistic was ``None`` and the check was skipped); 5 since 2026-12-08,
+#: when a central evaluation keeps what §6.9.1-§6.9.4's Reporting names and was computed and
+#: dropped (round 8, K2-K4): §6.9.4's whole result (``timing_report``), each stratum's bootstrap
+#: interval, §6.9.1's exclusions, and §6.9.2's interval at each level, slope at each radius and
+#: units left out; §6.9.1's and §6.9.3's bootstraps draw B_bs = 5,000 (:data:`B_BS`), not
+#: 10,000 (K1); and ``inputs.kappa`` states §9.4's κ, on the tuning-set events, beside the whole
+#: sheet's, each labelled (S2, :func:`kappa_entry`).
 RECORD_FILE: Final[str] = "battery_record.json"
-SCHEMA_VERSION: Final[int] = 4
+SCHEMA_VERSION: Final[int] = 5
 #: What the evaluation records that answers the calibration's question, a strong confirmation at α,
 #: and not the archive's: §7.7's rules, and the fraction read under them. The base outcome, and so
 #: the attribution and whether the fraction is estimable, is the composer's.
@@ -206,7 +233,6 @@ def central_battery_data(
         be.add_event(
             data,
             event.event_id,
-            event.t_start,
             event.window,
             list(event.baselines),
             family_of,
@@ -215,6 +241,50 @@ def central_battery_data(
             min_family_eggs=min_family_eggs,
         )
     return data
+
+
+#: How far the central battery's network MMD² may sit from the Phase-3 record's statistic, in units
+#: of the estimator's terms (:func:`gcpsig.alternatives.stratified.stratum_term_scale`). The two are
+#: one computation on one contrast, bit-identical in one process; on the same rows another OpenBLAS
+#: kernel or thread count moved the value by at most 2.2 ε of that scale (65,536 ULPs of the value
+#: where it cancels to 6.9e-5), so exact equality would refuse a run made at another thread count.
+#: The tolerance is about 2,000 times that, above the a-priori rounding bound of the estimator's
+#: 1,364-term inner products; a contrast built another way, one egg more excluded, moved the
+#: statistic by 5.5% of its value (``docs/alternatives_diagnostics.md`` 2026-12-08).
+NETWORK_TIE_RTOL: Final[float] = 1e-12
+
+
+def network_tie_failure(
+    data: be.BatteryData, network_mmd2: float | None, statistic: float, *, c_phi: float
+) -> str | None:
+    """Return why the central battery's network stratum is not Test A's contrast, or ``None``.
+
+    Where the central rule carries, §6.9.1 and §6.9.3 stratify the contrast Test A decided on and
+    §7.7 attributes its rejection by them, so the battery's network stratum (``data``'s headline
+    windows, its MMD² ``network_mmd2``, :func:`gcpsig.alternatives.battery_eval.evaluate_central`)
+    must be that contrast: its MMD² the Phase-3 record's ``statistic``, to within
+    :data:`NETWORK_TIE_RTOL` of the scale of the estimator's terms. The battery builds its windows
+    itself (:func:`headline_events`), so a change to how Phase 3 builds Test A's, made at Phase 3's
+    call site, would otherwise reach the battery's record unseen. Until 2026-12-08 nothing compared
+    the two (round 8, R4).
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §6.9.1, §6.9.3, §7.7.
+    - ``docs/alternatives_diagnostics.md`` 2026-12-08 (the tie measured, and its tolerance).
+    """
+    if network_mmd2 is None:
+        return f"the battery's network stratum has no MMD², and Test A's statistic is {statistic!r}"
+    scale = stratified.stratum_term_scale(
+        be.network_stratum(data, depth=HEADLINE_DEPTH), depth=HEADLINE_DEPTH, c_phi=c_phi
+    )
+    if abs(network_mmd2 - statistic) <= NETWORK_TIE_RTOL * scale:
+        return None
+    return (
+        f"the battery's network MMD² {network_mmd2!r} is not the Phase-3 record's central "
+        f"statistic {statistic!r} (the terms' scale {scale!r}, the tie's tolerance "
+        f"{NETWORK_TIE_RTOL} of it): the battery did not stratify the contrast Test A decided on"
+    )
 
 
 def period_accumulator(
@@ -265,16 +335,81 @@ def log_population(
     return out
 
 
-def production_timing_p(seed: int) -> Callable[[be.BatteryData], float]:
-    """Return §6.9.4's deciding p as production computes it on a set's archive windows."""
+#: Why §6.9.4's report holds no test on a set none of whose windows misses a trial, flags one or
+#: loses a roster egg (:func:`gcpsig.alternatives.battery_eval.artefact_free`).
+ARTEFACT_FREE: Final[str] = (
+    "no window misses a trial, flags one or loses a roster egg: each window's three metrics are "
+    "zero, every permutation ties and p = 1, so the test is not run"
+)
 
-    def p(data: be.BatteryData) -> float:
-        result = ta.run_timing_archive_test(
-            data.artefact_events, data.artefact_baselines, B=B_TIMING, seed=seed
+
+@dataclass
+class ProductionTiming:
+    """§6.9.4 as production computes it on a set's archive windows, its whole result kept.
+
+    Called as the evaluation's ``timing_p`` (:func:`gcpsig.alternatives.battery_eval.
+    evaluate_central`), it returns the deciding p, the joint linear one, and keeps the result
+    :func:`timing_report` writes. Until 2026-12-08 the run kept that p alone (round 8, K2).
+    """
+
+    seed: int
+    result: ta.TimingArchiveResult | None = None
+
+    def __call__(self, data: be.BatteryData) -> float:
+        """Run §6.9.4 on ``data``'s archive windows at B = 10,000 and return its deciding p."""
+        self.result = ta.run_timing_archive_test(
+            data.artefact_events, data.artefact_baselines, B=B_TIMING, seed=self.seed
         )
-        return float(result.joint_linear_p)
+        return float(self.result.joint_linear_p)
 
-    return p
+
+def production_timing_p(seed: int) -> ProductionTiming:
+    """Return §6.9.4's deciding p as production computes it on a set's archive windows."""
+    return ProductionTiming(seed)
+
+
+def timing_report(timing: ProductionTiming, data: be.BatteryData) -> dict[str, Any]:
+    """Return what §6.9.4's Reporting names, from the test the evaluation ran.
+
+    The joint MMD's p and statistic, its effect size, under the linear kernel and the RBF; each
+    metric's p, statistic and event and baseline means; and the out-of-bound rate ratio with its
+    Poisson and window-bootstrap intervals (§6.9.4, Reporting, as amended 2026-09-07). Where the
+    evaluation ran no test (:data:`ARTEFACT_FREE`), the joint and per-metric results are ``None``
+    beside the reason, and the ratio is still reported, both counts zero.
+    """
+    result = timing.result
+    if result is None:
+        return {
+            "run": False,
+            "reason": ARTEFACT_FREE,
+            "B": None,
+            "joint": None,
+            "per_metric": None,
+            "out_of_bound_diagnostic": ta.out_of_bound_diagnostic(
+                data.artefact_events, data.artefact_baselines
+            ),
+        }
+    return {
+        "run": True,
+        "reason": None,
+        "B": result.B,
+        "joint": {
+            "linear_p": result.joint_linear_p,
+            "linear_statistic": result.joint_linear_statistic,
+            "rbf_p": result.joint_rbf_p,
+            "rbf_statistic": result.joint_rbf_statistic,
+        },
+        "per_metric": {
+            name: {
+                "p": result.per_metric_p[i],
+                "statistic": result.per_metric_statistic[i],
+                "event_mean": result.event_metric_means[i],
+                "baseline_mean": result.baseline_metric_means[i],
+            }
+            for i, name in enumerate(ta.METRIC_NAMES)
+        },
+        "out_of_bound_diagnostic": dict(result.out_of_bound_diagnostic),
+    }
 
 
 def run_primary(
@@ -300,18 +435,21 @@ def run_primary(
     if carrier == "central":
         if central is None:
             raise ValueError("the central reading carried, and its data was not given")
-        return be.evaluate_central(
+        timing = production_timing_p(seeds["timing"])
+        record = be.evaluate_central(
             central,
             coding=coding,
             site_of=site_of,
             log_population=log_pop,
             c_phi=c_phi,
             boot_seed=seeds["boot"],
-            timing_p=production_timing_p(seeds["timing"]),
+            timing_p=timing,
             depth=HEADLINE_DEPTH,
-            n_boot=N_BOOT,
+            n_boot=B_BS,
             minimums=minimums,
         )
+        record["timing_report"] = timing_report(timing, central)
+        return record
     if carrier == "period":
         if period is None:
             raise ValueError("the period rule carried, and its accumulated blocks were not given")
@@ -324,7 +462,7 @@ def run_primary(
             timing_seed=seeds["timing"],
             half=half,
             depth=PERIOD_DEPTH,
-            n_boot=N_BOOT,
+            n_boot=B_BS,
             b_timing=B_TIMING,
             minimums=minimums,
         )
@@ -531,29 +669,38 @@ def coding_failure(
     return None
 
 
-def kappa_entry(first: Mapping[int, str], second: Mapping[int, str]) -> dict[str, Any]:
-    """Return §6.9.3's inter-rater agreement as reported: Cohen's κ, or why it is undefined."""
-    try:
-        return {"kappa": cohens_kappa(first, second), "undefined": None}
-    except ValueError as undefined:
-        return {"kappa": None, "undefined": str(undefined)}
+def tuning_event_ids(registry: EventRegistry) -> list[int]:
+    """Return the tuning set's planned events at the headline T, on which §9.4 reads κ."""
+    plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
+    return [w.event_id for w in plan.of("tuning", HEADLINE_T)]
 
 
-class Phase5RecordRefused(ValueError):  # noqa: N818 -- a refusal, as the other drivers name theirs
-    """The Phase-5 record cannot be read as this run's, with every reason found."""
+def kappa_entry(
+    first: Mapping[int, str], second: Mapping[int, str], tuning: Sequence[int]
+) -> dict[str, Any]:
+    """Return §6.9.3's inter-rater agreement as reported: Cohen's κ, each labelled by its events.
 
-    def __init__(self, failures: Sequence[str]) -> None:
-        super().__init__("; ".join(failures))
-        self.failures = tuple(failures)
+    ``tuning_set`` is §9.4's κ, on the tuning-set events (``tuning``,
+    :func:`tuning_event_ids`), read as the lock reads it
+    (:func:`gcpsig.alternatives.event_category.tuning_kappa`): the κ whose value under 0.6 demotes
+    §6.9.3 (§10). ``all_coded`` is on every event the two sheets code, the tuning set's and the
+    main set's, and decides nothing. Each carries the number of events it reads and its κ, or why
+    it is undefined.
 
+    Round 8, S2: until 2026-12-08 the record stated only the second, as "κ", so a record could
+    read κ < 0.6 beside a §6.9.3 verdict §10 let stand on the lock's κ.
+    """
 
-@dataclass(frozen=True)
-class Phase5Carrying:
-    """What §6.9.9 reads from the Phase-5 record: the rule that carried Phase 5, and the file."""
+    def entry(events: int, kappa: Callable[[], float]) -> dict[str, Any]:
+        try:
+            return {"events": events, "kappa": float(kappa()), "undefined": None}
+        except ValueError as undefined:
+            return {"events": events, "kappa": None, "undefined": str(undefined)}
 
-    carrier: str
-    path: str
-    sha256: str
+    return {
+        "tuning_set": entry(len(tuning), lambda: tuning_kappa(first, second, tuning)),
+        "all_coded": entry(len(first), lambda: cohens_kappa(first, second)),
+    }
 
 
 def phase5_record_failures(
@@ -567,55 +714,24 @@ def phase5_record_failures(
 ) -> list[str]:
     """Return every reason ``doc`` is not the Phase-5 record of the run this one rebuilds.
 
-    The checks of :func:`gcpsig.supervised.supplementaries_run.phase3_record_failures`, read where
-    Phase 5's record holds them: its **kind**; the **Phase-1 verdict** its hold released it on, by
-    sha256 and commit (a dry run's none); its **span** and **registry** by sha256; its
-    **configuration** (``provenance.config``, where Phase 5's writer puts it, its exploratory
-    reason among its fields) K's registered values as this run reads them, compared exactly; a real
-    run's **import manifest** clean; and its primary reading's **carrier** a rule.
+    The supplementaries' checks, read the same way
+    (:func:`gcpsig.supervised.supplementaries_run.phase5_record_failures`): its **kind**, the
+    **Phase-1 verdict** its hold released it on, its **span**, its **registry**, its
+    **configuration** and a real run's **import manifest**, and its events and period-rule events
+    lists of event ids; and its primary reading's **carrier** a rule, which §6.9.9 reads. The
+    events are held to Phase 5's matches and blocks once the driver rebuilds them
+    (:func:`gcpsig.supervised.supplementaries_run.refuse_other_period_events`,
+    :func:`~gcpsig.supervised.supplementaries_run.refuse_other_events`). Until 2026-12-08 this
+    was a copy of those checks without the events (round 8, C4, R2).
     """
-    from gcpsig.supervised.main_set_outcome import _json_equal
-
-    failures: list[str] = []
-    kind = doc.get("synthetic_stand_in")
-    if kind is not synthetic_stand_in:
-        failures.append(
-            f"the Phase-5 record's synthetic_stand_in reads {kind!r}, this run's {synthetic_stand_in}"
-        )
-    seen = doc.get("phase1_verdict")
-    if phase1_verdict is None:
-        if seen is not None:
-            failures.append(
-                f"the Phase-5 record names a Phase-1 verdict, this dry run none: {seen!r}"
-            )
-    elif not isinstance(seen, dict) or any(
-        seen.get(key) != phase1_verdict.get(key) for key in ("sha256", "git_commit")
-    ):
-        failures.append(
-            "the Phase-5 record was released on another Phase-1 verdict or at another commit: "
-            f"{seen!r}, this run's {dict(phase1_verdict)!r}"
-        )
-    if doc.get("span") != dict(span):
-        failures.append(f"the Phase-5 record read the span {doc.get('span')!r}, this run {span}")
-    registry = doc.get("registry")
-    recorded_sha = registry.get("sha256") if isinstance(registry, dict) else None
-    if recorded_sha != registry_sha256:
-        failures.append(
-            f"the Phase-5 record read the registry {recorded_sha!r}, this run {registry_sha256}"
-        )
-    provenance = doc.get("provenance")
-    if not isinstance(provenance, dict):
-        failures.append("the Phase-5 record carries no provenance")
-    else:
-        if not _json_equal(provenance.get("config"), asdict(config)):
-            failures.append(
-                "the Phase-5 record's configuration is not this run's registered values"
-            )
-        manifest = provenance.get("import_manifest")
-        if not synthetic_stand_in and not (
-            isinstance(manifest, dict) and manifest.get("clean") is True
-        ):
-            failures.append("the Phase-5 record was written from a tree that was not clean")
+    failures = sr.phase5_record_failures(
+        doc,
+        synthetic_stand_in=synthetic_stand_in,
+        phase1_verdict=phase1_verdict,
+        span=span,
+        registry_sha256=registry_sha256,
+        config=config,
+    )
     try:
         carrier = doc["primary"]["reading"]["carrier"]
     except (KeyError, TypeError) as unreadable:
@@ -634,21 +750,24 @@ def read_phase5_carrier(
     span: Mapping[str, str],
     registry_sha256: str,
     config: Phase5Config,
-) -> Phase5Carrying:
-    """Read the Phase-5 record's carrying rule, refusing a record that is not this run's.
+) -> sr.Phase5Carrier:
+    """Read the Phase-5 record's carrier and events, refusing a record that is not this run's.
+
+    The supplementaries' reading of the record
+    (:class:`gcpsig.supervised.supplementaries_run.Phase5Carrier`), its carrier a rule.
 
     Raises
     ------
-    Phase5RecordRefused
+    gcpsig.supervised.supplementaries_run.Phase5RecordRefused
         If the file cannot be read as JSON, or :func:`phase5_record_failures` finds anything.
     """
     try:
         data = Path(path).read_bytes()
         doc = json.loads(data)
     except (OSError, ValueError) as unreadable:
-        raise Phase5RecordRefused([f"the Phase-5 record cannot be read: {unreadable}"]) from None
+        raise sr.Phase5RecordRefused([f"the Phase-5 record cannot be read: {unreadable}"]) from None
     if not isinstance(doc, dict):
-        raise Phase5RecordRefused([f"the Phase-5 record {path} is not a JSON object"])
+        raise sr.Phase5RecordRefused([f"the Phase-5 record {path} is not a JSON object"])
     failures = phase5_record_failures(
         doc,
         synthetic_stand_in=synthetic_stand_in,
@@ -658,16 +777,14 @@ def read_phase5_carrier(
         config=config,
     )
     if failures:
-        raise Phase5RecordRefused(failures)
-    return Phase5Carrying(
-        carrier=str(doc["primary"]["reading"]["carrier"]),
-        path=str(Path(path).resolve()),
-        sha256=hashlib.sha256(data).hexdigest(),
+        raise sr.Phase5RecordRefused(failures)
+    return sr._phase5_carrier(
+        doc, path=str(Path(path).resolve()), sha256=hashlib.sha256(data).hexdigest()
     )
 
 
 def mask_family_excesses(
-    carrier: str,
+    carrier: str | None,
     prepared: PreparedPhase5,
     window_of: mf.WindowSource,
     family_of: FamilyOf,
@@ -791,9 +908,9 @@ def exploratory_entries(
     schemes, at the headline depth and the locked c, each stratum's composition beside it;
     §6.9.6 runs :func:`gcpsig.alternatives.spectral_band.run_spectral_band_analysis` on the event
     windows against their matched baselines, pooled, at the provisional bands it reports. Both
-    bootstraps draw 10,000 resamples. A section its function refuses (no events, or a window with no
-    power outside DC) carries the reason and no result: §6.9.6 has such a window excluded
-    deliberately and reported, never dropped. Where no coding is read (``coding_unread``, why) the
+    bootstraps draw 10,000 resamples (:data:`B_DAY_OF_WEEK`, :data:`B_SPECTRAL`). A section its
+    function refuses (no events, or a window with no power outside DC) carries the reason and no
+    result: §6.9.6 has such a window excluded deliberately and reported, never dropped. Where no coding is read (``coding_unread``, why) the
     composition is ``None`` beside the reason, not every event ``unclassifiable``.
     """
     windows = [e.window for e in events]
@@ -807,7 +924,7 @@ def exploratory_entries(
                 depth=HEADLINE_DEPTH,
                 c_phi=c_phi,
                 scheme=scheme,
-                n_boot=N_BOOT,
+                n_boot=B_DAY_OF_WEEK,
                 seed=seeds["day_of_week"],
             )
             for scheme in DAY_OF_WEEK_SCHEMES
@@ -826,7 +943,7 @@ def exploratory_entries(
         spectral = sb.run_spectral_band_analysis(
             windows,
             [w for group in groups for w in group],
-            n_boot=N_BOOT,
+            n_boot=B_SPECTRAL,
             seed=seeds["spectral"],
         )
     except ValueError as refused:
@@ -846,7 +963,7 @@ def battery_body(
     carrier: str,
     carrying_half: str,
     phase3_record: Mapping[str, str],
-    phase5_record: Mapping[str, str],
+    phase5_record: Mapping[str, str | None],
     mask_family: Mapping[str, Any],
     exploratory: Mapping[str, Any],
     registered: Mapping[str, Any],

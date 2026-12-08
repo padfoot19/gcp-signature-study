@@ -21,7 +21,15 @@ that is not the same kind of run, released on the same Phase-1 verdict at the sa
 same span, registry and registered values, with the same period-rule events
 (:func:`gcpsig.supervised.supplementaries_run.read_carrying_reading`). It reads the Phase-5 record
 (``--phase5-record``) for the rule that carried Phase 5, under the same checks against Phase 5's
-registered values (:func:`gcpsig.alternatives.battery_run.read_phase5_carrier`).
+registered values, as the supplementaries read it
+(:func:`gcpsig.alternatives.battery_run.read_phase5_carrier`), and holds its events and
+period-rule events to Phase 5's matches and blocks rebuilt here before any window is read
+(:func:`gcpsig.supervised.supplementaries_run.refuse_other_period_events`,
+:func:`~gcpsig.supervised.supplementaries_run.refuse_other_events`; until 2026-12-08 the run read
+neither, round 8, C4). Where the central rule carried, the battery's network stratum is the
+contrast Test A decided on, and a run whose network MMD² is not the Phase-3 record's statistic is
+refused before its record is written (:func:`gcpsig.alternatives.battery_run.network_tie_failure`;
+round 8, R4).
 
 Its other inputs are §11's locked auxiliary datasets, each checked against the SHA-256 frozen for
 it at R (``--auxiliary-manifest``, by default ``configs/auxiliary_manifest.yaml``;
@@ -294,7 +302,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             registry_sha256=registry_seen["sha256"],
             config=phase5_config,
         )
-    except br.Phase5RecordRefused as refused:
+    except sr.Phase5RecordRefused as refused:
         sys.exit(f"refused: {refused}")
     registry = load_event_registry(args.registry)
     index = build_archive_index(args.processed, first, last)
@@ -307,6 +315,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         config=config,
         era_epochs=era_epochs,
     )
+    # Phase 5's matches on those blocks, held to the Phase-5 record's events before any window is
+    # read, as the supplementaries hold them (gcpsig.supervised.supplementaries_run).
+    try:
+        sr.refuse_other_period_events(phase5, prepared.period.event_ids)
+        prepared5 = prepare_phase5(
+            registry,
+            prepared.period,
+            index=index,
+            first_day=first,
+            last_day=last,
+            config=phase5_config,
+            era_epochs=era_epochs,
+        )
+        sr.refuse_other_events(phase5, prepared5)
+    except sr.Phase5RecordRefused as refused:
+        sys.exit(f"refused: {refused}")
     # No egg-host period, where the file failed, puts no egg in a §6.9.1 family and none at a site.
     family_of, site_of = eh.family_of(periods), eh.site_of(periods)
     min_eggs = battery.minimums.eggs_per_family_per_event
@@ -337,24 +361,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         coding = br.unread_coding(read_ids)
         coding_note = "; ".join(coding_failed) or "none given: K demoted §6.9.3"
     demoted = aux.demotions(failures)
-    sites = {(p.egg_id, p.latitude, p.longitude) for p in periods if p.latitude is not None}
+    # §6.9.2's regressor, read for the units the windows are credited to (eh.site_units, site_of's
+    # rule; round 8, R3).
     log_pop = br.log_population([], lambda lat, lon, radius: 0.0)
     if "raster" not in failures:
         with rasterio.open(args.raster) as dataset:
             log_pop = br.log_population(
-                [(e, lat, lon) for e, lat, lon in sites if lon is not None],
+                eh.site_units(periods),
                 lambda lat, lon, radius: pd_.population_within(dataset, lat, lon, radius),
             )
     seeds = br.run_seeds(config.root_seed)
-    prepared5 = prepare_phase5(
-        registry,
-        prepared.period,
-        index=index,
-        first_day=first,
-        last_day=last,
-        config=phase5_config,
-        era_epochs=era_epochs,
-    )
     mask_unread = br.mask_auxiliary(failures)
     mask_family = br.mask_family_entry(
         mf.PairExcesses((), 0)
@@ -386,6 +402,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         seeds=seeds,
         half=carrying.carrying_half,
     )
+    # The central rule's battery stratifies the contrast Test A decided on, so its network
+    # stratum's MMD² is the Phase-3 record's statistic, or the record is not written (round 8, R4).
+    if central is not None:
+        untied = br.network_tie_failure(
+            central, evaluation["network_mmd2"], carrying.statistic, c_phi=registered.c_phi
+        )
+        if untied is not None:
+            sys.exit(f"refused: {untied}")
     if commit is not None:
         try:
             unmoved(commit, Path(__file__))
@@ -414,7 +438,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "auxiliary": {name: asdict(c) for name, c in checked.items()},
                 "auxiliary_failures": failures,
                 "coding_note": coding_note,
-                "kappa": br.kappa_entry(sheets[1], sheets[2]) if sheets is not None else None,
+                "kappa": (
+                    None
+                    if sheets is None
+                    else br.kappa_entry(sheets[1], sheets[2], br.tuning_event_ids(registry))
+                ),
             },
             auxiliary=demoted,
         ),

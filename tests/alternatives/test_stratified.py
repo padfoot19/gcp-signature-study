@@ -130,6 +130,35 @@ def test_a_stratum_s_statistic_is_production_s_on_its_weighted_features() -> Non
     assert st.stratum_mmd2(lone, depth=DEPTH, c_phi=C) is None
 
 
+def test_a_stratum_s_term_scale_bounds_each_term_of_its_statistic() -> None:
+    """Round 8, R4. Oracle: each arm's mean squared norm of its φ-weighted rows, summed row by row,
+    and the estimator's three terms summed pair by pair; the scale is the larger mean, and no term
+    exceeds it (``|⟨x, y⟩| ≤ (‖x‖² + ‖y‖²) / 2``). Each arm is made the larger once."""
+    rng = np.random.default_rng(11)
+    for spread, larger in (((1.0, 3.0), 1), ((3.0, 1.0), 0)):
+        owners = tuple(e for e in range(5) for _ in range(3))
+        stratum = st.StratumContrast(
+            name="s",
+            event_ids=tuple(range(5)),
+            baseline_event_ids=owners,
+            events=spread[0] * rng.standard_normal((5, DIM)) + 0.4,
+            baselines=spread[1] * rng.standard_normal((15, DIM)),
+        )
+        x = phi_weight(stratum.events, c=C, depth=DEPTH)
+        y = phi_weight(stratum.baselines, c=C, depth=DEPTH)
+        means = [sum(float(r @ r) for r in rows) / len(rows) for rows in (x, y)]
+        assert means.index(max(means)) == larger
+        scale = st.stratum_term_scale(stratum, depth=DEPTH, c_phi=C)
+        assert scale == pytest.approx(max(means), rel=1e-12)
+        n, m = len(x), len(y)
+        terms = (
+            sum(float(x[i] @ x[j]) for i in range(n) for j in range(n) if i != j) / (n * (n - 1)),
+            sum(float(y[i] @ y[j]) for i in range(m) for j in range(m) if i != j) / (m * (m - 1)),
+            sum(float(x[i] @ y[j]) for i in range(n) for j in range(m)) / (n * m),
+        )
+        assert all(abs(t) <= scale for t in terms)
+
+
 def test_rows_that_do_not_fit_the_event_set_are_refused() -> None:
     rng = np.random.default_rng(4)
     good = _stratum(rng, "good", [1, 2, 3])

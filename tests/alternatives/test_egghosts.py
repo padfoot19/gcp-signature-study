@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import csv
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -297,6 +298,28 @@ def test_overlapping_periods_of_one_egg_are_refused() -> None:
         eh.build_periods(rows, _mapping(twice))
 
 
+def test_two_rows_opening_one_egg_at_one_instant_are_refused_in_either_file_order() -> None:
+    """Round 8, I2. Oracle: §6.9.1's file holds "one row per egg ID per device-and-site period",
+    so two rows that open one egg's periods at the same instant give it two sites at once, and
+    nothing in the table says which holds. Until 2026-12-08 succession cut the row earlier in the
+    file to a period of no length and the later one took the egg, the file's order deciding. Rows
+    4 and 5 are egg 2006's (London, then Rochdale); each order of the two in the file is tried."""
+    rows = eh.parse_markers(MARKERS)
+    swapped = [replace(r, index={4: 5, 5: 4}.get(r.index, r.index)) for r in rows]
+    assert [r.location for r in swapped if r.index == 4] == ["Rochdale, England, UK"]
+    for table, later in ((rows, 5), (swapped, 4)):
+        same: Written = {later: ("2006-ETH", [{"family": "Orion", "from": "2001-05-25"}], "x")}
+        with pytest.raises(ValueError):
+            eh.build_periods(table, _mapping(same))
+    # A day apart, succession closes the earlier period where the later begins.
+    after: Written = {5: ("2006-ETH", [{"family": "Orion", "from": "2001-05-26"}], "x")}
+    periods = [p for p in eh.build_periods(rows, _mapping(after)) if p.egg_id == 2006]
+    assert [(p.row, p.valid_from, p.valid_to) for p in periods] == [
+        (4, _utc(2001, 5, 25), _utc(2001, 5, 26)),
+        (5, _utc(2001, 5, 26), None),
+    ]
+
+
 def test_a_mapping_that_names_the_wrong_row_or_ends_a_period_early_is_refused() -> None:
     rows = eh.parse_markers(MARKERS)
     with pytest.raises(ValueError):
@@ -333,6 +356,22 @@ def test_the_site_lookup_gives_the_egg_at_its_site_and_nothing_where_uncertain()
     assert site(28, _utc(2006, 1, 1)) is None
     # One egg ID at two sites is two units.
     assert site(2006, _utc(2005, 1, 1)) != site(2006, _utc(2007, 1, 1))
+
+
+def test_the_site_units_are_every_unit_the_site_lookup_gives() -> None:
+    """Round 8, R3. Oracle: the lookup itself, asked at each period's own opening instant (or at
+    1998-08-01 for one open from the start): the set of units it gives is the set
+    :func:`eh.site_units` returns, the moved egg 142 at both its sites and no unsited period's."""
+    periods = eh.build_periods(eh.parse_markers(MARKERS), _mapping(MAPPED))
+    site = eh.site_of(periods)
+    asked = {
+        site(p.egg_id, p.valid_from if p.valid_from is not None else _utc(1998, 8, 1))
+        for p in periods
+    }
+    units = eh.site_units(periods)
+    assert units == asked - {None}
+    assert {(142, 55.733, 12.666), (142, 55.44, 12.529)} <= units
+    assert all(u[0] != 28 for u in units)
 
 
 def test_the_locked_file_holds_one_row_per_period_in_its_columns(tmp_path: Path) -> None:

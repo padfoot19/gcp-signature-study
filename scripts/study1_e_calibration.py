@@ -486,30 +486,22 @@ def _write(out: Path, directory: str, record: Mapping[str, Any], commit: str) ->
 
 
 def _locked_source(path: Path) -> dict[str, str]:
-    """Return the plan's record of the locked egg-host file it reads: its path and sha256."""
-    return {"egghosts_locked": str(path), "sha256": _sha256(path)}
+    """Return the plan's record of the locked egg-host file it reads (:func:`eh.locked_source`)."""
+    return eh.locked_source(path)
 
 
 def _periods(args: argparse.Namespace) -> tuple[list[eh.Period], dict[str, Any]]:
-    """Return the egg-host periods: the locked file, or the snapshot under the draft mapping."""
-    if args.egghosts:
-        path = Path(args.egghosts)
-        return eh.read_locked(path), _locked_source(path)
-    if not args.snapshot:
+    """Return the egg-host periods: the locked file, or the snapshot under the draft mapping.
+
+    Read through :func:`eh.read_plan_periods`, as §9.4's harness reads them.
+    """
+    if not (args.egghosts or args.snapshot):
         raise ValueError("give --egghosts (the locked file) or --snapshot (a draft)")
-    root = Path(__file__).resolve().parents[1]
-    mapping_path = root / "configs" / "device_family_mapping.yaml"
-    mapping = eh.load_mapping(mapping_path)
-    snapshot = Path(args.snapshot)
-    if eh.snapshot_sha256(snapshot) != mapping.snapshot_sha256:
-        raise ValueError("the snapshot is not the one the mapping was written for")
-    periods = eh.build_periods(eh.parse_markers(snapshot.read_text(encoding="utf-8")), mapping)
-    return periods, {
-        "egghosts_snapshot": str(snapshot),
-        "snapshot_sha256": mapping.snapshot_sha256,
-        "mapping_sha256": _sha256(mapping_path),
-        "draft": True,
-    }
+    return eh.read_plan_periods(
+        egghosts=Path(args.egghosts) if args.egghosts else None,
+        snapshot=None if args.egghosts else Path(args.snapshot),
+        mapping_path=Path(__file__).resolve().parents[1] / "configs" / "device_family_mapping.yaml",
+    )
 
 
 def thinned_rosters(

@@ -161,8 +161,12 @@ def job(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Monk
         monkeypatch.setattr(
             br,
             "read_phase5_carrier",
-            lambda *_a, **_k: br.Phase5Carrying(
-                carrier="central", path="/p5/phase5_record.json", sha256="f" * 64
+            lambda *_a, **_k: sr.Phase5Carrier(
+                carrier="central",
+                event_ids=(),
+                period_event_ids=(),
+                path="/p5/phase5_record.json",
+                sha256="f" * 64,
             ),
         )
         monkeypatch.setattr(

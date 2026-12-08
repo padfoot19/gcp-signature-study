@@ -15,6 +15,7 @@ Oracles, by part:
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import math
 import sys
@@ -832,13 +833,22 @@ class TestTheLevelsAtTheCallSite:
 
         def stratified(*a: Any, **kw: Any) -> Any:
             verdict = f"a{kw.get('alpha', 0.05)}e{kw['min_events']}"
-            return SimpleNamespace(verdict=verdict, mmd2={}, contributing_events={}, pairs=())
+            return SimpleNamespace(
+                verdict=verdict, mmd2={}, mmd2_interval={}, contributing_events={}, pairs=()
+            )
 
         def population(*a: Any, **kw: Any) -> Any:
             verdict = f"a{kw.get('alpha', 0.05)}e{kw['min_events']}g{kw['min_eggs']}"
-            # No slope, so no residual (§7.7's, amendment 2026-12-06, fifth entry).
+            # No slope, so no residual (§7.7's, amendment 2026-12-06, fifth entry), and nothing
+            # at another radius or left out (round 8, K3: the record keeps both).
             return SimpleNamespace(
-                verdict=verdict, slope=None, contributing_eggs=(), residual=None, radius_km=100.0
+                verdict=verdict,
+                slope=None,
+                contributing_eggs=(),
+                residual=None,
+                radius_km=100.0,
+                robustness={},
+                excluded_eggs={},
             )
 
         monkeypatch.setattr(bc, "N_BOOT", 50)
@@ -1077,30 +1087,16 @@ class TestACellPerCategory:
         assert record["replicate"] == 0 and "skipped" not in record
 
 
-def test_the_plan_step_thins_and_splits_on_its_own_seed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """build_plan, its readers stood in: the rosters are thinned and the categories split on the
-    plan's seed, which the plan records, the design runs' own by default (§9.4's lock run names
-    RNG_SEED's)."""
-    import argparse
+def _plan_step_readers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """build_plan's registry, window plan and raster stood in: one event, 1 June 2005."""
     import types
     from datetime import UTC, datetime
 
-    from gcpsig.alternatives import egghosts as eh
-
-    t = datetime(2005, 6, 1, tzinfo=UTC)
-    period = types.SimpleNamespace(egg_id=7, covers=lambda when: True)
-    windows = [types.SimpleNamespace(event_id=1, t_start=t)]
-    monkeypatch.setattr(eh, "load_mapping", lambda path: types.SimpleNamespace(snapshot_sha256="s"))
-    monkeypatch.setattr(eh, "snapshot_sha256", lambda path: "s")
-    monkeypatch.setattr(eh, "parse_markers", lambda text: [])
-    monkeypatch.setattr(eh, "build_periods", lambda markers, mapping: [period])
-    monkeypatch.setattr(eh, "family_of", lambda periods: lambda g, when: "Orion")
-    monkeypatch.setattr(eh, "site_of", lambda periods: lambda g, when: None)
     import gcpsig.acquisition.registry as registry
     import gcpsig.eventset.plan as eplan
 
+    t = datetime(2005, 6, 1, tzinfo=UTC)
+    windows = [types.SimpleNamespace(event_id=1, t_start=t)]
     monkeypatch.setattr(registry, "load_event_registry", lambda path: None)
     monkeypatch.setattr(
         eplan,
@@ -1116,6 +1112,35 @@ def test_the_plan_step_thins_and_splits_on_its_own_seed(
             return None
 
     monkeypatch.setitem(sys.modules, "rasterio", types.SimpleNamespace(open=lambda p: _Raster()))
+
+
+_PLAN_ARGS: dict[str, Any] = {
+    "network_size": "",
+    "null_replicates": 250,
+    "power_replicates": 400,
+    "block": 10,
+}
+
+
+def test_the_plan_step_thins_and_splits_on_its_own_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """build_plan, its readers stood in: the rosters are thinned and the categories split on the
+    plan's seed, which the plan records, the design runs' own by default (§9.4's lock run names
+    RNG_SEED's)."""
+    import argparse
+    import types
+
+    from gcpsig.alternatives import egghosts as eh
+
+    period = types.SimpleNamespace(egg_id=7, covers=lambda when: True)
+    monkeypatch.setattr(eh, "load_mapping", lambda path: types.SimpleNamespace(snapshot_sha256="s"))
+    monkeypatch.setattr(eh, "snapshot_sha256", lambda path: "s")
+    monkeypatch.setattr(eh, "parse_markers", lambda text: [])
+    monkeypatch.setattr(eh, "build_periods", lambda markers, mapping: [period])
+    monkeypatch.setattr(eh, "family_of", lambda periods: lambda g, when: "Orion")
+    monkeypatch.setattr(eh, "site_of", lambda periods: lambda g, when: None)
+    _plan_step_readers(monkeypatch)
     seen: dict[str, list[int]] = {"thin": [], "split": []}
     real_thin, real_split = bc.thin_rosters, bc.assign_categories
 
@@ -1135,13 +1160,47 @@ def test_the_plan_step_thins_and_splits_on_its_own_seed(
         "registry": tmp_path / "r",
         "snapshot": snapshot,
         "raster": tmp_path / "g",
-        "network_size": "",
-        "null_replicates": 250,
-        "power_replicates": 400,
-        "block": 10,
+        **_PLAN_ARGS,
     }
     plan = bc.build_plan(argparse.Namespace(**common, seed=12345))
     assert plan["seed"] == 12345
     assert seen == {"thin": [12345 + 7], "split": [12345 + 11] * 3}
     default = bc.build_plan(argparse.Namespace(**common))
     assert default["seed"] == bc.SEED
+    # A snapshot under the mapping is a draft, and the plan says so (round 8, S3).
+    assert plan["egghosts"]["draft"] is True
+    assert plan["egghosts"]["egghosts_snapshot"] == str(snapshot)
+
+
+def test_the_plan_step_reads_the_locked_file_and_names_it_by_its_sha256(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 8, S3. Oracle: §9.4, Geometry: "every egg with a period open at its start in the
+    egg-host locked file"; the file is named by the sha256 of its bytes, recomputed here, which is
+    what a real lock holds to the auxiliary manifest's. Planted: egg 7, an Orion, open throughout,
+    and egg 9, a Mindsong whose period closed in 2004, before the one event (1 June 2005)."""
+    import argparse
+    from datetime import UTC, datetime
+
+    from gcpsig.alternatives import egghosts as eh
+
+    _plan_step_readers(monkeypatch)
+    locked = tmp_path / "egghosts_locked.csv"
+    closed = datetime(2004, 1, 1, tzinfo=UTC)
+    eh.write_locked(
+        [
+            eh.Period(7, "Orion", None, None, None, None, row=1, basis="planted"),
+            eh.Period(9, "Mindsong", None, closed, None, None, row=2, basis="planted"),
+        ],
+        locked,
+    )
+    plan = bc.build_plan(
+        argparse.Namespace(
+            registry=tmp_path / "r", egghosts=locked, raster=tmp_path / "g", **_PLAN_ARGS
+        )
+    )
+    sha = hashlib.sha256(locked.read_bytes()).hexdigest()
+    assert plan["egghosts"] == {"egghosts_locked": str(locked), "sha256": sha}
+    for geometry in plan["geometries"]:
+        (event,) = geometry["events"]
+        assert (event["eggs"], event["families"]) == ([7], ["Orion"])

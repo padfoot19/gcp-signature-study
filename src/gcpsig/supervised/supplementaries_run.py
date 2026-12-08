@@ -524,6 +524,50 @@ def _phase5_carrier(doc: Mapping[str, Any], *, path: str, sha256: str) -> Phase5
     )
 
 
+def refuse_other_period_events(phase5: Phase5Carrier, period_event_ids: Sequence[int]) -> None:
+    """Refuse a Phase-5 record whose period-rule events are not the ones rebuilt here.
+
+    Checked before Phase 5's matches are drawn on those blocks
+    (:func:`gcpsig.network.phase5_run.prepare_phase5`). A1 (:func:`lagged_correlation`) and the
+    battery's §6.9.9 (``scripts/study1_battery_run.py``) read the record through it.
+
+    Raises
+    ------
+    Phase5RecordRefused
+        If they differ: the record was not written on this archive, or by this code.
+    """
+    if tuple(period_event_ids) != phase5.period_event_ids:
+        raise Phase5RecordRefused(
+            [
+                "the period rule's events rebuilt here are not the Phase-5 record's: "
+                f"{list(period_event_ids)[:5]}... against "
+                f"{list(phase5.period_event_ids)[:5]}..."
+            ]
+        )
+
+
+def refuse_other_events(phase5: Phase5Carrier, matches: PreparedPhase5) -> None:
+    """Refuse a Phase-5 record whose events are not the matches rebuilt here, in their order.
+
+    Checked once :func:`gcpsig.network.phase5_run.prepare_phase5` has drawn them, before any
+    window is read; with :func:`refuse_other_period_events` before it, the two event ties A1 and
+    the battery's §6.9.9 share.
+
+    Raises
+    ------
+    Phase5RecordRefused
+        If they differ: the record was not written on this archive, or by this code.
+    """
+    rebuilt = tuple(planned.event_id for planned, _ in matches.matched)
+    if rebuilt != phase5.event_ids:
+        raise Phase5RecordRefused(
+            [
+                "Phase 5's events rebuilt here are not the Phase-5 record's: "
+                f"{list(rebuilt)[:5]}... against {list(phase5.event_ids)[:5]}..."
+            ]
+        )
+
+
 def read_phase5_carrier(
     path: Path,
     *,
@@ -929,14 +973,8 @@ def lagged_correlation(
     """
     if A1_WINDOWS != "both":
         raise ValueError(f"A1_WINDOWS is {A1_WINDOWS!r}; only 'both' is built")
-    if phase5 is not None and prepared.period.event_ids != phase5.period_event_ids:
-        raise Phase5RecordRefused(
-            [
-                "the period rule's events rebuilt here are not the Phase-5 record's: "
-                f"{list(prepared.period.event_ids)[:5]}... against "
-                f"{list(phase5.period_event_ids)[:5]}..."
-            ]
-        )
+    if phase5 is not None:
+        refuse_other_period_events(phase5, prepared.period.event_ids)
     matches = prepare_phase5(
         registry,
         prepared.period,
@@ -946,14 +984,8 @@ def lagged_correlation(
         config=config,
         era_epochs=era_epochs,
     )
-    rebuilt = tuple(planned.event_id for planned, _ in matches.matched)
-    if phase5 is not None and rebuilt != phase5.event_ids:
-        raise Phase5RecordRefused(
-            [
-                "Phase 5's events rebuilt here are not the Phase-5 record's: "
-                f"{list(rebuilt)[:5]}... against {list(phase5.event_ids)[:5]}..."
-            ]
-        )
+    if phase5 is not None:
+        refuse_other_events(phase5, matches)
     result, event_ids, n_baselines, not_run = _lagged_central(processed_dir, matches, config)
     period = lagged_period(
         processed_dir, matches.period, phase5=phase5, config=config, workers=workers

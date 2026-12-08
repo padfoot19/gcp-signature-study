@@ -15,8 +15,9 @@ Oracles, by part:
 
 from __future__ import annotations
 
+import json
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, ClassVar
 
@@ -24,15 +25,23 @@ import numpy as np
 import pytest
 
 import gcpsig.alternatives.auxiliary as aux
+import gcpsig.alternatives.battery_eval as be
 import gcpsig.alternatives.battery_run as br
 import gcpsig.alternatives.mask_family as mf
 import gcpsig.alternatives.timing_archive as ta
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
+from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.alternatives.device_family import FAMILIES
+from gcpsig.alternatives.event_category import CATEGORIES
+from gcpsig.mmd.statistic import linear_mmd_squared
 from gcpsig.network.phase5_run import Phase5Config
+from gcpsig.paths.features import phi_weight
+from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.paths.window import Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised import supplementaries_run as sr
+from tests.network.test_phase5_run import _event as _registry_event
 
 EGGS = tuple(range(1, 13))
 FAMILY = {e: FAMILIES[(e - 1) // 4] for e in EGGS}
@@ -144,6 +153,42 @@ def test_section_6_9_4_s_p_is_production_s_joint_linear_p(
     got = br.production_timing_p(5)(data)  # type: ignore[arg-type]
     want = ta.run_timing_archive_test(events, baselines, B=10_000, seed=5).joint_linear_p
     assert got == want
+
+
+def test_an_artefact_free_set_s_section_6_9_4_report_says_why_and_keeps_the_ratio() -> None:
+    """Round 8, K2, the branch the end-to-end run cannot reach: no window misses a trial, so the
+    evaluation runs no test (p = 1) and the report says why. Oracle, by hand: §6.9.4's ratio with
+    both counts zero is Haldane–Anscombe's (½/n_e)/(½/n_b) = n_b/n_e, here 2, with twice the
+    baseline seconds."""
+    data = be.new_battery_data()
+    for k in range(6):
+        t = T0 + timedelta(days=k)
+        baselines = [_synthetic(t + timedelta(hours=h), 60) for h in (1, 2)]
+        be.add_event(data, k, _synthetic(t, 60), baselines, lambda e, w: FAMILY[e], tau=3, depth=5)
+    units = {e: (e, 0.0, float(e)) for e in EGGS}
+    record = br.run_primary(
+        "central",
+        central=data,
+        period=None,
+        coding={k: CATEGORIES[k % 3] for k in range(6)},
+        site_of=lambda egg, when: units[egg],
+        log_pop={r: {u: 1.0 + 0.1 * u[0] for u in units.values()} for r in (50.0, 100.0, 200.0)},
+        c_phi=0.5,
+        minimums=PROVISIONAL_MINIMUMS,
+        seeds={"boot": 1, "timing": 2},
+        half="keep",
+    )
+    report = record["timing_report"]
+    assert record["timing_p"] == 1.0
+    assert (report["run"], report["reason"]) == (False, br.ARTEFACT_FREE)
+    assert (report["B"], report["joint"], report["per_metric"]) == (None, None, None)
+    diagnostic = report["out_of_bound_diagnostic"]
+    assert diagnostic["event_exposure"] * 2 == diagnostic["baseline_exposure"] == 12 * 60 * 12
+    assert (diagnostic["event_out_of_bound_count"], diagnostic["baseline_out_of_bound_count"]) == (
+        0,
+        0,
+    )
+    assert diagnostic["rate_ratio"] == pytest.approx(2.0, rel=1e-12)
 
 
 def test_run_primary_refuses_an_unknown_carrier_or_missing_data() -> None:
@@ -384,16 +429,39 @@ class TestTheCoding:
         second = {**self.SECOND, 4: "diffuse_onset"}
         assert br.coding_failure(self.LOCKED, self.FIRST, second, [1]) is not None
 
-    def test_kappa_is_cohens_on_the_two_sheets(self) -> None:
-        # By hand: p_o = 2/3; first's counts B1 D1 S1, second's B1 S2: p_e = (1 + 2) / 9 = 1/3,
-        # κ = (2/3 − 1/3) / (1 − 1/3) = 1/2.
-        got = br.kappa_entry(self.FIRST, self.SECOND)
-        assert got["undefined"] is None and math.isclose(got["kappa"], 0.5, rel_tol=1e-12)
+    def test_kappa_is_cohens_on_the_tuning_set_and_on_every_coded_event_each_labelled(
+        self,
+    ) -> None:
+        """Round 8, S2. Oracle: §9.4, κ "is computed on the tuning-set events", by hand. On all
+        three: p_o = 2/3; first's counts B1 D1 S1, second's B1 S2: p_e = (1 + 2) / 9 = 1/3,
+        κ = (2/3 − 1/3) / (1 − 1/3) = 1/2. On the tuning set, events 1 and 2: p_o = 1/2; first's
+        B1 D1, second's B1 S1: p_e = 1/4, κ = (1/2 − 1/4) / (3/4) = 1/3."""
+        got = br.kappa_entry(self.FIRST, self.SECOND, [1, 2])
+        assert set(got) == {"tuning_set", "all_coded"}
+        tuning, every = got["tuning_set"], got["all_coded"]
+        assert (tuning["events"], tuning["undefined"]) == (2, None)
+        assert math.isclose(tuning["kappa"], 1 / 3, rel_tol=1e-12)
+        assert (every["events"], every["undefined"]) == (3, None)
+        assert math.isclose(every["kappa"], 0.5, rel_tol=1e-12)
 
     def test_kappa_undefined_is_reported_with_its_reason(self) -> None:
         one = dict.fromkeys((1, 2), "diffuse_onset")
-        got = br.kappa_entry(one, one)
-        assert got["kappa"] is None and got["undefined"]
+        got = br.kappa_entry(one, one, [1])
+        assert all(got[k]["kappa"] is None and got[k]["undefined"] for k in got)
+        # A tuning-set event no rater coded leaves §9.4's κ undefined; the whole sheet's is read.
+        uncoded = br.kappa_entry(self.FIRST, self.SECOND, [1, 4])
+        assert uncoded["tuning_set"]["kappa"] is None and uncoded["tuning_set"]["undefined"]
+        assert uncoded["all_coded"]["undefined"] is None
+
+    def test_the_tuning_set_events_are_the_plan_s_at_the_headline_duration(self) -> None:
+        """Oracle: the tuning set is 1998-08-01 to 1999-12-31 (``gcpsig.config.TUNING_SET``)."""
+        registry = EventRegistry(
+            events=(
+                _registry_event(0, date(1999, 6, 1), 3),
+                _registry_event(1, date(2010, 1, 25), 3),
+            )
+        )
+        assert br.tuning_event_ids(registry) == [1]
 
     def test_with_no_coding_read_every_event_reads_unclassifiable(self) -> None:
         assert br.unread_coding([3, 1, 3]) == {1: "unclassifiable", 3: "unclassifiable"}
@@ -517,6 +585,8 @@ def _phase5_doc(**change: Any) -> dict[str, Any]:
         "span": dict(SPAN),
         "registry": {"path": "/r.html", "sha256": "a" * 64},
         "primary": {"reading": {"carrier": "central"}},
+        "events": [3, 1, 2],
+        "period_events": [1, 2],
         "provenance": {"config": asdict(CONFIG5), "import_manifest": {"clean": True}},
     }
     doc.update(change)
@@ -547,13 +617,56 @@ class TestThePhase5RecordIsThisRuns:
             {"phase1_verdict": {**HOLD, "git_commit": "b" * 40}},
             {"span": {**SPAN, "last_day": "2014-12-31"}},
             {"registry": {"path": "/r.html", "sha256": "b" * 64}},
-            {"primary": {"reading": {"carrier": "combined"}}},
-            {"primary": {}},
+            {"events": ["3", 1, 2]},
+            {"period_events": [1, True]},
         ],
-        ids=["kind", "verdict", "commit", "span", "registry", "carrier", "no-reading"],
+        ids=["kind", "verdict", "commit", "span", "registry", "event-as-text", "event-as-bool"],
     )
     def test_each_field_changed_alone_is_refused(self, change: dict[str, Any]) -> None:
         assert len(_failures(_phase5_doc(**change))) == 1
+
+    @pytest.mark.parametrize(
+        "reading",
+        [{"reading": {"carrier": "combined"}}, {"reading": {"carrier": None}}, {}],
+        ids=["neither-rule", "none", "no-reading"],
+    )
+    def test_a_carrier_that_is_not_a_rule_is_refused(self, reading: dict[str, Any]) -> None:
+        """§6.9.9 reads the windows of the rule that carried Phase 5, so a record naming none is
+        refused here, where the supplementaries' reader passes it (it reads ``None`` as no
+        carrier). A carrier neither rule, or none to read, the supplementaries' checks refuse too."""
+        failures = _failures(_phase5_doc(primary=reading))
+        assert failures and all("carr" in f for f in failures)
+        assert sr.phase5_record_failures(
+            _phase5_doc(primary=reading),
+            synthetic_stand_in=False,
+            phase1_verdict=HOLD,
+            span=SPAN,
+            registry_sha256="a" * 64,
+            config=CONFIG5,
+        ) == ([] if reading == {"reading": {"carrier": None}} else failures[:1])
+
+    def test_the_record_s_events_and_carrier_are_read_as_the_supplementaries_read_them(
+        self, tmp_path: Any
+    ) -> None:
+        path = tmp_path / "phase5_record.json"
+        path.write_text(json.dumps(_phase5_doc()), encoding="utf-8")
+        got = br.read_phase5_carrier(
+            path,
+            synthetic_stand_in=False,
+            phase1_verdict=HOLD,
+            span=SPAN,
+            registry_sha256="a" * 64,
+            config=CONFIG5,
+        )
+        assert (got.carrier, got.event_ids, got.period_event_ids) == ("central", (3, 1, 2), (1, 2))
+        assert got == sr.read_phase5_carrier(
+            path,
+            synthetic_stand_in=False,
+            phase1_verdict=HOLD,
+            span=SPAN,
+            registry_sha256="a" * 64,
+            config=CONFIG5,
+        )
 
     @pytest.mark.parametrize(
         ("where", "spelled"),
@@ -658,3 +771,50 @@ def test_a_run_with_no_headline_events_records_each_refusal() -> None:
     assert set(entries) == {"§6.9.5", "§6.9.6"}
     for entry in entries.values():
         assert entry["refused"] and set(entry) == {"reading", "refused"}
+
+
+# ----------------------------------------------------------------------------- the network tie
+
+
+def _network(rng: np.random.Generator, *, shift: float = 0.0) -> be.BatteryData:
+    """Eight events and three baselines each, as their headline features (depth 5) stand."""
+    dim = sum(4**n for n in range(1, HEADLINE_DEPTH + 1))
+    data = be.new_battery_data()
+    for event in range(8):
+        data.event_ids.append(event)
+        data.baseline_owners.extend([event] * 3)
+        data.network_events.append(rng.standard_normal(dim) + shift)
+        data.network_baselines.extend(list(rng.standard_normal((3, dim))))
+    return data
+
+
+def test_the_central_battery_is_held_to_test_a_s_statistic_within_its_tolerance() -> None:
+    """Round 8, R4. Oracle: Test A's statistic, the unbiased linear MMD² of the φ-weighted rows
+    (``linear_mmd_squared``), and the estimator terms' scale, the larger arm's mean squared norm
+    summed row by row. The tie passes the statistic itself and anything within
+    :data:`br.NETWORK_TIE_RTOL` of that scale, and refuses a statistic twice as far, a contrast
+    with one event's row moved, and a stratum with no MMD²."""
+    data = _network(np.random.default_rng(4), shift=0.05)
+    events = phi_weight(np.asarray(data.network_events), c=0.5, depth=HEADLINE_DEPTH)
+    baselines = phi_weight(np.asarray(data.network_baselines), c=0.5, depth=HEADLINE_DEPTH)
+    statistic = float(linear_mmd_squared(events, baselines))
+    scale = max(sum(float(r @ r) for r in rows) / len(rows) for rows in (events, baselines))
+    step = br.NETWORK_TIE_RTOL * scale
+
+    def tie(network: float | None, stated: float) -> str | None:
+        return br.network_tie_failure(data, network, stated, c_phi=0.5)
+
+    assert tie(statistic, statistic) is None
+    assert tie(statistic, statistic + 0.5 * step) is None
+    assert tie(statistic, statistic - 0.5 * step) is None
+    assert isinstance(tie(statistic, statistic + 2 * step), str)
+    assert isinstance(tie(statistic, statistic - 2 * step), str)
+    assert isinstance(tie(None, statistic), str)
+    other = _network(np.random.default_rng(4), shift=0.05)
+    other.network_events[0] = other.network_events[0] + 0.1
+    moved = float(
+        linear_mmd_squared(
+            phi_weight(np.asarray(other.network_events), c=0.5, depth=HEADLINE_DEPTH), baselines
+        )
+    )
+    assert isinstance(tie(moved, statistic), str)
