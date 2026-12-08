@@ -650,7 +650,8 @@ def test_the_clean_records_are_read_and_v2_holds_at_its_tolerance(
 # exactly, the statistics to relative 1e-12. Offsets are powers of two, exactly representable
 # (testing_instructions §6): 2**-48 ≈ 3.6e-15 is the pilot's largest relative offset (3.0e-15),
 # 2**-38 ≈ 3.6e-12 lies beyond the tolerance. Replicate 1's window_1 (stored p 0.4, statistics 1.0)
-# is recomputed with one field planted.
+# is recomputed with one field planted; the last case plants a field V3 does not name in the stored
+# record too, equal on both sides, since the rule names every field it reads.
 _PLANTS = [
     ("t_full", 1.0 + 2**-48, True),
     ("t_central", 1.0 - 2**-49, True),
@@ -662,6 +663,7 @@ _PLANTS = [
     ("significant", True, False),
     ("n_shifts", 833, False),
     ("t_period", 1.0, False),
+    ("t_period-on-both-sides", 1.0, False),
 ]
 
 
@@ -685,6 +687,9 @@ def test_v3_reads_the_p_s_exactly_and_the_statistics_to_one_in_a_trillion(
     the recomputation only, so V1, which reads the stored 834, still holds.
     """
 
+    both_sides = field.endswith("-on-both-sides")
+    field = field.removesuffix("-on-both-sides")
+
     def fake_p(grid: Any, scores: F64, keep: Any, headline: Any) -> dict[str, Any]:
         out = _p4(float(scores[0]))
         return out | {field: value} if scores[1] == 1.0 else out
@@ -698,6 +703,11 @@ def test_v3_reads_the_p_s_exactly_and_the_statistics_to_one_in_a_trillion(
         name: np.array([p, 1.0 if name == "window_1" else 0.0]) for name, p in ps.items()
     }
     np.savez_compressed(records / f"{driver.task_name('p4', 1)}_scores.npz", **marked)
+    if both_sides:
+        stored = records / f"{driver.task_name('p4', 1)}.json"
+        record = json.loads(stored.read_text())
+        record["row"]["cells"]["window_1"]["exact"][field] = value
+        stored.write_text(json.dumps(record))
     doc = driver.compose(records, plan)
     v3 = doc["V"]["V3"]
     assert v3["checked"] == 15 and v3["statistic_rtol"] == 1e-12
