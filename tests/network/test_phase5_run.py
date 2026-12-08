@@ -244,7 +244,7 @@ class TestRun:
         path = tmp_path / "phase5_record.json"
         run.write_phase5_record(run.phase5_record(result, prepared), path, config=config)
         doc = json.loads(path.read_text(encoding="utf-8"))
-        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 4
+        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 5
         blocks = {"primary": doc["primary"], **doc["arms"]}
         assert set(blocks) == {"primary", "out_of_bound_excluded", "error_list"}
         for arm, block in blocks.items():

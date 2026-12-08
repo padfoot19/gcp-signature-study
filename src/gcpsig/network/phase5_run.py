@@ -22,11 +22,12 @@ M_b triple against its own null (amendment 2026-11-27):
    archive cleaned with GCP's error list. Every reading leaves out of a window's matrices an egg
    whose series has zero variance and reports the number left out
    (:func:`gcpsig.network.phase5.phase5_eggs`); a window or tile an arm leaves with fewer than two
-   eggs refuses that arm's run, which is listed refused (:class:`Phase5ArmRefusedError`;
-   amendment 2026-12-06, sixth entry). In the primary reading such a window or tile is left out of
-   the contrast instead and the number left out reported: an event window takes its event out, a
-   baseline window that baseline, an event left with no baseline leaves under §4.5's rule, and a
-   tile takes its block position out (amendment 2026-12-06, eighth entry).
+   eggs refuses that arm's run, which is listed refused with the eggs the arm's removal took off
+   the window and those left out (:class:`Phase5ArmRefusedError`; amendment 2026-12-06, sixth
+   entry). In the primary reading such a window or tile is left out of the contrast instead and
+   the number left out reported: an event window takes its event out, a baseline window that
+   baseline, an event left with no baseline leaves under §4.5's rule, and a tile takes its block
+   position out (amendment 2026-12-06, eighth entry).
 4. A reading left with fewer than two event windows or two baseline windows, or a period reading
    left with no block, is recorded not run with its reason and decides nothing; with one not run,
    Phase 5 is read by the other alone, its p not doubled; with neither, nothing carries and the
@@ -124,8 +125,11 @@ STREAMS: Final[dict[str, int]] = {"matching": MATCH_STREAM, "run": RUN_STREAM}
 #: each event drawn fewer than ten baselines, flagged with its count, its two causes as
 #: :class:`gcpsig.eventset.matching.MatchedWindow` reads them and the pool sizes they read, and the
 #: counts short, short because of criterion 5 and short because of criterion 6, as Phase 3's record
-#: carries them (:func:`gcpsig.supervised.phase3.reports.exclusion_report`).
-RECORD_SCHEMA_VERSION: Final[int] = 4
+#: carries them (:func:`gcpsig.supervised.phase3.reports.exclusion_report`). 5 since the same day
+#: (round 14's I1), when each refused arm's record gained ``removed``, the eggs the arm's removal
+#: took off the window or tile it refused at (:meth:`Phase5ArmRefusedError.record`), so a refusal
+#: at a window the error list left with one active egg names its cause and the composer reads it.
+RECORD_SCHEMA_VERSION: Final[int] = 5
 
 
 @dataclass(frozen=True)
@@ -315,6 +319,14 @@ class Phase5ArmRefusedError(ValueError):
     :func:`gcpsig.network.phase5.phase5_eggs` leaves a window or tile with fewer than two eggs,
     as Phase 3's :class:`gcpsig.supervised.phase3.features.ArmLeftNoSubpathError` is.
 
+    A removal leaves a window short in two ways, and the refusal names each. It can take an egg
+    off the window's active eggs (``removed``): the error-list arm's cleaning nulls an egg
+    throughout the window, and :func:`gcpsig.paths.window.build_window` does not read that egg as
+    active. Or it can leave an egg with zero variance, which is not one of the window's Phase-5
+    eggs (``left_out``), as the out-of-bound arm leaves an egg whose every trial it removes. A
+    refusal naming neither met a window already short of two eggs before any removal. Review round
+    14 (I1) found the first way recorded as neither, so the composer refused the record.
+
     Attributes
     ----------
     arm
@@ -329,7 +341,10 @@ class Phase5ArmRefusedError(ValueError):
     eggs
         The Phase-5 eggs it was left with, by id.
     left_out
-        The eggs left out, by id.
+        The eggs left out, their series of zero variance, by id.
+    removed
+        The eggs the arm's removal took off the window, by id: active in the primary analysis's
+        window at the same start, and not in the arm's.
     """
 
     def __init__(
@@ -340,6 +355,7 @@ class Phase5ArmRefusedError(ValueError):
         what: str,
         eggs: tuple[int, ...],
         left_out: tuple[int, ...],
+        removed: tuple[int, ...],
     ) -> None:
         self.arm = arm
         self.unit = unit
@@ -347,19 +363,23 @@ class Phase5ArmRefusedError(ValueError):
         self.what = what
         self.eggs = eggs
         self.left_out = left_out
+        self.removed = removed
         super().__init__(
-            f"the {arm} arm leaves {what} at {start} with {len(eggs)} Phase-5 egg(s) once the "
-            f"egg(s) {list(left_out)} whose series has zero variance are left out: §8 refuses the "
-            "arm's Phase-5 run (amendment 2026-12-06, sixth entry)"
+            f"the {arm} arm leaves {what} at {start} with {len(eggs)} Phase-5 egg(s) once its "
+            f"removal takes the egg(s) {list(removed)} off the window and the egg(s) "
+            f"{list(left_out)} whose series has zero variance are left out: §8 refuses the arm's "
+            "Phase-5 run (amendment 2026-12-06, sixth entry)"
         )
 
     def __reduce__(
         self,
     ) -> tuple[
-        type[Phase5ArmRefusedError], tuple[str, str, str, str, tuple[int, ...], tuple[int, ...]]
+        type[Phase5ArmRefusedError],
+        tuple[str, str, str, str, tuple[int, ...], tuple[int, ...], tuple[int, ...]],
     ]:
         """Pickle by the fields, so a refusal raised in a worker reaches the run as itself."""
-        return (type(self), (self.arm, self.unit, self.start, self.what, self.eggs, self.left_out))
+        fields = (self.arm, self.unit, self.start, self.what, self.eggs, self.left_out)
+        return (type(self), (*fields, self.removed))
 
     def record(self) -> dict[str, object]:
         """Return the refusal as the run's record keeps it: its fields and its own words."""
@@ -370,12 +390,13 @@ class Phase5ArmRefusedError(ValueError):
             "what": self.what,
             "eggs": list(self.eggs),
             "left_out": list(self.left_out),
+            "removed": list(self.removed),
         }
 
 
 #: The fields of a refused arm's record (:meth:`Phase5ArmRefusedError.record`).
 REFUSAL_FIELDS: Final[frozenset[str]] = frozenset(
-    {"reason", "unit", "start", "what", "eggs", "left_out"}
+    {"reason", "unit", "start", "what", "eggs", "left_out", "removed"}
 )
 
 
@@ -503,6 +524,7 @@ def read_arm(
     window_of: WindowSource,
     *,
     arm: str = "primary",
+    primary_window_of: WindowSource | None = None,
 ) -> Phase5Arm:
     """Read Phase 5 under both rules on one window source, and zone it (§7.4).
 
@@ -521,11 +543,23 @@ def read_arm(
     nothing carries and the zone is :data:`NOT_RUN_ZONE`. A reading given too few windows before
     any is left out is recorded not run too, on its own reason.
 
+    ``primary_window_of`` is the primary analysis's window source, which an arm's read needs: a
+    refusal names the eggs the arm's removal took off the window, those active in the primary
+    analysis's window and not in the arm's (:class:`Phase5ArmRefusedError`). The primary's own read
+    leaves it ``None``.
+
     Raises
     ------
     Phase5ArmRefusedError
         On an arm, at the first window or tile left with fewer than two Phase-5 eggs.
+    ValueError
+        If an arm is read without ``primary_window_of``, before any window is read.
     """
+    if arm != "primary" and primary_window_of is None:
+        raise ValueError(
+            f"the {arm} arm is read beside the primary analysis's windows (primary_window_of), so "
+            "that a refusal can name the eggs its removal took"
+        )
     central: CentralWindows = central_windows(None, prepared.matched, window_of=window_of)
     # §6.7: the primary reading leaves a window or tile with fewer than two Phase-5 eggs out of
     # its contrast; §8 refuses an arm's run on one (amendment 2026-12-06, sixth and eighth entries).
@@ -547,7 +581,8 @@ def read_arm(
             short_windows=short,
         )
     except Phase5WindowLeftShortError as left:
-        raise _refusal(arm, "window", left, _whose(central, left)) from left
+        assert primary_window_of is not None  # the primary leaves short windows out
+        raise _refusal(arm, "window", left, _whose(central, left), primary_window_of) from left
     except Phase5ReadingNotRunError as none:
         # §6.7: no contrast, so recorded not run with its reason (amendment 2026-12-07, second
         # entry); what the rules left out is reported as where it ran.
@@ -582,7 +617,8 @@ def read_arm(
             short_tiles=short,
         )
     except Phase5WindowLeftShortError as left:
-        raise _refusal(arm, "tile", left, "the tile") from left
+        assert primary_window_of is not None  # the primary leaves short tiles out
+        raise _refusal(arm, "tile", left, "the tile", primary_window_of) from left
     except PeriodReadingLeftNoBlockError as none:
         period_not_run = str(none)
         tiles_out, positions_out, blocks_out = (
@@ -673,10 +709,23 @@ def _whose(central: CentralWindows, short: Phase5WindowLeftShortError) -> str:
 
 
 def _refusal(
-    arm: str, unit: str, short: Phase5WindowLeftShortError, what: str
+    arm: str,
+    unit: str,
+    short: Phase5WindowLeftShortError,
+    what: str,
+    primary_window_of: WindowSource,
 ) -> Phase5ArmRefusedError:
+    """Return §8's refusal at the window or tile ``short`` met, with the eggs the removal took.
+
+    The arm's window's active eggs are its Phase-5 eggs and those left out for zero variance
+    (:func:`gcpsig.network.phase5.left_short`); the eggs the removal took are the primary
+    analysis's window's active eggs at the same start that are neither.
+    """
+    kept = {*short.eggs, *short.left_out}
+    primary = primary_window_of(short.start, short.duration_seconds)
+    removed = tuple(e for e in primary.egg_ids if e not in kept)
     return Phase5ArmRefusedError(
-        arm, unit, short.start.isoformat(), what, short.eggs, short.left_out
+        arm, unit, short.start.isoformat(), what, short.eggs, short.left_out, removed
     )
 
 
@@ -701,7 +750,8 @@ def run_phase5_on_archive(
     require_prereg_permutations(
         config.B, context="Phase 5 on the archive", exploratory_reason=config.exploratory_reason
     )
-    primary = read_arm(prepared, config, window_source(processed_dir))
+    primary_window_of = window_source(processed_dir)
+    primary = read_arm(prepared, config, primary_window_of)
     sources: Mapping[str, Path | str | None] = {
         "out_of_bound_excluded": processed_dir,
         "error_list": error_list_dir,
@@ -715,7 +765,13 @@ def run_phase5_on_archive(
             refused[arm] = "not run: no archive with GCP's error list applied was given"
             continue
         try:
-            arms[arm] = read_arm(prepared, config, window_source(source, arm), arm=arm)
+            arms[arm] = read_arm(
+                prepared,
+                config,
+                window_source(source, arm),
+                arm=arm,
+                primary_window_of=primary_window_of,
+            )
         except Phase5ArmRefusedError as refusal:
             refusals[arm] = refusal.record()
     return Phase5Run(primary=primary, arms=arms, refused_arms=refused, refusals=refusals)
