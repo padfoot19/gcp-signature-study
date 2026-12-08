@@ -5949,3 +5949,200 @@ The sizing's price on the sum engine is not measured here: the pilot sizes on pr
 **What it settles.** Optimization ledger row 26's extension to §9.5's sizing was "pending measurement". It is now **≤ULP with no p changed**, measured at the sizing's own geometry, every c, and plants from 0.5 to 4. This is the measurement the second entry above leaned on when it read the probe's rates through the sum engine.
 
 **Caveats.** There are 100 replicates, against the real sizing's 400 a read. The plants stop at a = 4, so the probe's diagnostic reads at a = 40 and 400 are outside what this covers. Those reads decide nothing.
+
+## 2026-12-08 — the §7.6 / §7.8-C2 follow-up read: where Test A rejects, generator (ii) at ρ* reads directional in 2 of 172 (0.0116, above the 1 in 200 §7.6 quotes; 95% interval 0.0014–0.0414), and the ρ*-sized sign-mixed push and the random-sign push in none; the replicates the persistence conjunct removes read DECAYING in 0 of 649; the period rule's lag reading meets all four of 1009207[]'s criteria; 2,042 core-hours
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic injections only. The one input from outside the harness is the pinned main-set calendar's tile counts, which come from the event registry, not from any RNG value. This is the dated measurement fixed before any replicate in `docs/preregistration_design_notes.md` 2026-12-05 (second entry): its four measurements, cells, seed, reading rule, and what it may change. It gates nothing. The summary is written under the measurement's own id, `§7.6 / §7.8-C2 follow-up measurement (dated, 2026-12-05)`, never a control's, so the lock-in gate refuses it among the verdicts.
+
+**Why.** Four registry entries owed it, each a reported number that gates nothing:
+1. **Conditional specificity** (`s1-level-locus-conditional-specificity`; amendment 2026-10-01, second entry, K4). How often §7.6 reads a direction-free injection as directional, among the replicates where Test A rejects. The persistence verification (1008810[]) counted every live replicate and recorded no Test A: generator (ii) at ρ* read directional on 4 of 198, and the sign-mixed push at the matching size on 2 of 157.
+2. **The random-sign push** (`s1-level-locus-random-sign-push`; amendment 2026-10-01, third entry, C2). The directional rate when each event window's sign is an independent fair coin, at the netvar-matched size. The directional verification's sign-mixed cell was an exactly balanced split, the most favourable case.
+3. **The removed population** (`s1-lag-reading-removed-population`; amendment 2026-10-01, third entry, C1). The §7.8-C2 lag reading among the replicates the persistence conjunct actually removes: the 2026-08-24 correlation region holds, with its cuts frozen at level-2 share ≥ 0.25 and level-5 share ≤ 0.15, and the persistence share is ≥ 0.5. The 2026-09-19 entry could only bound it: at most 694 removed, 0 or 1 of them DECAYING.
+4. **The lag reading under the period rule** (`s1-lag-structure-reading`; the owner's decision of 2026-12-04). 1009207[] verified the reading on the central Test B only. Here its sixteen cells are read through the period rule's construction: one row a schedule, with a covariance that treats an event's five shadows as independent rows.
+
+**What ran.**
+- **Code:** commit `0e29b54`, from Atlas's clone `~/gcpsig-followup`, detached at it. The summary's import manifest is clean. It lists 72 files, the driver `scripts/study1_level_locus_followup.py` among them, and each blob equals `0e29b54`'s (checked for this entry with `git rev-parse 0e29b54:<path>`). Thirty of the 72 have changed in later commits; this record is of `0e29b54`.
+- **Seed:** 2026120501 (`level_locus_followup.SEED`), the measurement's own, fixed in code before any replicate (amendment 2026-10-08). It is distinct from the three verifications' seeds and from `RNG_SEED`. A replicate's root is `[2026120501, arm (1 central, 2 period), blake2b-32(label), replicate]`.
+- **Jobs,** on Atlas, submitted 2026-12-05:
+  - plan `1053912`: 5,000 tasks. The period arm has 464 events (#223 is left, amendment 2026-11-25, item 2) and 23,235 tiles, from the calendar `6fac79fc…`;
+  - central array `1053927[]`: four packs, tasks 0–1,799;
+  - period array `1053928[]`: eight packs, tasks 1,800–4,999, six of them re-run as `1054540` (below);
+  - summary `1055547`: exit 0, 2026-12-08 20:22 SGT (the summary's timestamp is 12:22:35 UTC).
+- **Construction,** as the design note fixed it:
+  - *Central, nine cells.* Each replicate has 465 event windows and 4,650 baselines, N = 30, T = 900 s, and the §5.1 feature at τ_s = 3 and L = 5. Test B runs through its own entry point at c = 0.5, B = 100. Test A is the event-set engine's linear level permutation at B = 10,000, read at every c of §9.1's grid from one pass.
+  - *Period, sixteen cells.* Each event's tiles are drawn from the cell's generator, and each tile of its five shadow schedules from the binomial null. Test B reads one row a schedule, 464 event rows against 2,320 shadow rows, at c = 0.5 and τ_s = 3. There is no Test A.
+  - *Operating points:* generator (ii) at ρ* = 4.11 × 10⁻⁴; the sign-mixed push at the size matched to it, δ = 0.012750 SD; the netvar-matched pushes at δ = 0.02291 SD.
+- **Output:** on Atlas, `/hpctmp/e1353371/s1_level_locus_followup/` (plan, records, logs and `followup_summary.json`). A copy of the summary is kept outside the repository at `~/.claude/jobs/followup-record/followup_summary.json`, sha256 `4ea0d07ca81d6c7285ebf97a281b5e5d6a9f56053d37a47effaf1c86f9f0ec68`. It is copied into no repository path.
+
+**Completeness.** The summary step composes only when all 5,000 tasks have a record, each cell's replicates are exactly 0–199, and every record passes `record_failures` (`level_locus_followup._check_complete`). It exited 0, so all 25 cells have their 200 replicates and every record reads.
+
+**The six re-run tasks.** The driver's end check (`_verdict.unmoved`) refused six period tasks when its git call timed out; the clone's commit had not moved. They are tasks 2600, 2632, 2648, 2656 and 2664 (pack 0: replicates 0, 32, 48, 56 and 64 of the double blend) and 3700 (pack 4: replicate 100 of factor AR 0.2 at ρ_w). In `cmd_run` the end check comes after the replicate is drawn and before its record is written, and the record's locus and lag reading are printed only after the write. So a refused attempt leaves no record and shows no reading. Job `1054540` ran the six again from the same clone at `0e29b54`. A replicate's draws are fixed by its root, so the re-run drew the same replicates, and there was nothing to choose between. The summary does not mark which records came from `1054540`; the task list is the re-run's pack file, `packs_rerun.txt`.
+- Two earlier summary jobs were withdrawn. `1053929` was withdrawn because the refusals left its dependency on the whole period array unmeetable. `1054541` was withdrawn from the `serial` queue and resubmitted to `parallel` as `1055547`.
+- `write_verdict` refuses to overwrite a summary, and `1055547` wrote it, so no earlier summary stood at that path.
+
+### 1. Conditional specificity
+
+Directional reads among the replicates whose Test-A p is below α, at every c of §9.1's grid. α = 0.05 is §6.1's level. α = 0.025 is the level at which the combined decision rejects when the central rule carries it. The headline is c = 0.5 at α = 0.05 (bold c). The last row is the unconditional rate over live replicates (a positive Test-B total), as 1008810[] counted it. Every interval is the summary's two-sided 95% Clopper–Pearson.
+
+**Generator (ii) at ρ\*** (`coherence_rho_star`; 200 replicates, 200 live):
+
+| c | α = 0.05: directional of rejections | rate | 95% CP | α = 0.025: directional of rejections | rate | 95% CP |
+|---|---|---|---|---|---|---|
+| 0.25 | 2 of 76 | 0.0263 | 0.0032–0.0918 | 2 of 34 | 0.0588 | 0.0072–0.1968 |
+| **0.5** | 2 of 172 | 0.0116 | 0.0014–0.0414 | 2 of 154 | 0.0130 | 0.0016–0.0461 |
+| 1 | 2 of 144 | 0.0139 | 0.0017–0.0493 | 2 of 110 | 0.0182 | 0.0022–0.0641 |
+| 1.5 | 2 of 107 | 0.0187 | 0.0023–0.0659 | 2 of 70 | 0.0286 | 0.0035–0.0994 |
+| 2 | 2 of 85 | 0.0235 | 0.0029–0.0824 | 2 of 45 | 0.0444 | 0.0054–0.1515 |
+| 3 | 2 of 60 | 0.0333 | 0.0041–0.1153 | 2 of 33 | 0.0606 | 0.0074–0.2023 |
+| live, unconditional | 2 of 200 | 0.0100 | 0.0012–0.0357 | | | |
+
+**The sign-mixed push at the ρ\*-matched size** (`mixed_push_rho_star_equivalent`; 200 replicates, 164 live):
+
+| c | α = 0.05: directional of rejections | rate | 95% CP | α = 0.025: directional of rejections | rate | 95% CP |
+|---|---|---|---|---|---|---|
+| 0.25 | 0 of 2 | 0 | 0–0.8419 | 0 of 0 | — | — |
+| **0.5** | 0 of 92 | 0 | 0–0.0393 | 0 of 77 | 0 | 0–0.0468 |
+| 1 | 0 of 95 | 0 | 0–0.0381 | 0 of 65 | 0 | 0–0.0552 |
+| 1.5 | 0 of 58 | 0 | 0–0.0616 | 0 of 33 | 0 | 0–0.1058 |
+| 2 | 0 of 39 | 0 | 0–0.0903 | 0 of 24 | 0 | 0–0.1425 |
+| 3 | 0 of 27 | 0 | 0–0.1277 | 0 of 15 | 0 | 0–0.2180 |
+| live, unconditional | 0 of 164 | 0 | 0–0.0222 | | | |
+
+At c = 0.25 and α = 0.025 no replicate rejects, so that cell has no rate.
+
+**Read against the design note.**
+- **Generator (ii) at ρ\*: above the figure §7.6 quotes, as a point estimate.** The headline is 2 of 172 (0.0116; 0.0014–0.0414).
+  - §7.6 quotes the pre-adoption verification's "at most 1 replicate in 200 (0.5%)" for every direction-free injection it ran. That verification gated specificity at ≤ 1%, with generator (ii) at ρ_w and 5·ρ_w, not at ρ*.
+  - The headline rate is above both 0.005 and 0.01. Its interval contains both, so this run cannot place the true rate above or below either.
+  - It is below 1008810[]'s unconditional 4 of 198 (0.020; 0.0055–0.0509), which §7.6 discloses, and each rate lies inside the other's interval.
+- **Conditioning on Test A did not lower the rate.** The cell has exactly two directional reads in its 200 replicates, and both are among the rejections at every c and both α: every conditional k is 2, and so is the live count. Every conditional rate is therefore the same two over a smaller denominator, from 2 of 172 at the headline to 2 of 33 (0.0606; 0.0074–0.2023) at c = 3 and α = 0.025. The headline follows the c that K locks, so the column read at lock is that c's.
+- **The sign-mixed push at the ρ\*-matched size: none.** It reads 0 of 92 at the headline (0–0.0393) and 0 of 164 live (0–0.0222), against 1008810[]'s 2 of 157 (0.0127). Both are below 0.005 and 0.01 as point estimates. Neither interval excludes 1008810[]'s rate.
+- **Not read:** the rejection counts, the denominators, are Test A's rejection rates at these operating points. The design note fixed no reading of them, and none is made here.
+
+### 2. The random-sign push
+
+`random_sign_push_netvar_matched`: 200 replicates, all live. Each event window's sign is an independent fair coin, at δ = 0.02291 SD.
+
+| c | α = 0.05: directional of rejections | rate | 95% CP | α = 0.025: directional of rejections | rate | 95% CP |
+|---|---|---|---|---|---|---|
+| 0.25 | 0 of 193 | 0 | 0–0.0189 | 0 of 188 | 0 | 0–0.0194 |
+| **0.5** | 0 of 200 | 0 | 0–0.0183 | 0 of 200 | 0 | 0–0.0183 |
+| 1 | 0 of 200 | 0 | 0–0.0183 | 0 of 200 | 0 | 0–0.0183 |
+| 1.5 | 0 of 200 | 0 | 0–0.0183 | 0 of 200 | 0 | 0–0.0183 |
+| 2 | 0 of 200 | 0 | 0–0.0183 | 0 of 200 | 0 | 0–0.0183 |
+| 3 | 0 of 200 | 0 | 0–0.0183 | 0 of 200 | 0 | 0–0.0183 |
+| live, unconditional | 0 of 200 | 0 | 0–0.0183 | | | |
+
+- **Odd share,** over the 200 live replicates: minimum −0.364, 5th percentile −0.210, median −0.075, 95th percentile 0.277, maximum 0.605. It straddles zero, as amendment 2026-10-01 (third entry) says it does under independent signs, where §7.6's identity puts the odd part's expectation at exactly zero. The balanced split of 1008732[] ran −0.305 to −0.072, all 200 negative.
+- **Rising windows,** of 465: minimum 202, 5th percentile 212, median 232, 95th percentile 249, maximum 256. A balanced split would give 232 every time. Binomial(465, ½) has 5th and 95th percentiles 215 and 250 (computed for this entry). The signs spread as independent coins, as built.
+
+**Read against the design note.**
+- **None, at every c and α:** 0 of 200 at the headline (0–0.0183). Test A rejects all 200 at every c from 0.5, so there conditioning changes nothing.
+- **Consistent with the estimate it was owed against.** The review lens estimated a rate near 0.4%, analytically (amendment 2026-10-01, third entry, C2). At 0.004, 0 of 200 happens with probability 0.449.
+- **Below §7.6's 1 in 200 and the 1% criterion as a point estimate.** The interval's upper end, 0.0183, excludes neither.
+- **At least one live replicate had an odd share ≥ 0.5** (the maximum, 0.605), yet none read directional. Under `classify_level_locus` at `0e29b54`, a replicate with a positive total and an odd share ≥ 0.5 reads *neither* only when the level-share region also holds: §7.6's tie-break. So each such replicate was read neither by the tie-break. The summary carries no locus counts for this cell, so it cannot say how many there were.
+
+### 3. The removed population (central arm)
+
+The seven push-like cells, the FLAT cells of 1009207[]. "Removed" is §7.6's conjunct as the registry states it: the frozen 2026-08-24 region holds and the persistence share is ≥ 0.5. The last column counts the replicates where the live level-share predicate and the frozen region disagree.
+
+| cell | persistence share ≥ 0.5 | removed | FLAT | DECAYING | UNRESOLVED | predicates disagree |
+|---|---|---|---|---|---|---|
+| `mixed_push_netvar_matched` | 200 | 200 | 140 | 0 | 60 | 0 |
+| `push_netvar_matched` | 200 | 0 | 0 | 0 | 0 | 0 |
+| `push_0.1` | 200 | 0 | 0 | 0 | 0 | 0 |
+| `coherence_rho_w_plus_mixed_push_equal` | 100 | 100 | 78 | 0 | 22 | 0 |
+| `coherence_rho_w_plus_mixed_push_double` | 200 | 200 | 199 | 0 | 1 | 0 |
+| `coherence_rho_w_plus_mixed_push_half` | 8 | 8 | 3 | 0 | 5 | 0 |
+| `mixed_push_rho_star_equivalent` | 183 | 141 | 8 | 0 | 133 | 0 |
+| **pooled** (rate; 95% CP) | | **649** | **428** (0.6595; 0.6216–0.6959) | **0** (0; 0–0.0057) | **221** (0.3405; 0.3041–0.3784) | |
+
+**Read against the design note.**
+- **DECAYING in 0 of 649 removed replicates** (0–0.0057). §7.8-C2 states that among the profiles the conjunct removes, FLAT indicates a window-long push. For these push-like cells DECAYING is therefore the misreading, and it did not occur. This is the rate the 2026-09-19 entry owed, whose bound was "at most 694, with 0 or 1 read DECAYING". It is a fresh draw at M = 465 and this run's seed, not a recount of 1009207[]'s replicates.
+- **The consistent pushes are never removed.** Every replicate of both has persistence share ≥ 0.5, and none lies in the frozen region. The 2026-10-01 correction inferred this from the directional verification; this run records it.
+- **The two counts the correction distinguished differ in one cell.** In the sign-mixed push at the ρ*-matched size, 183 replicates have persistence share ≥ 0.5 and 141 are removed. The other 42 lie outside the frozen region.
+- **FLAT** among the removed: 428 of 649 (0.6595; 0.6216–0.6959). By cell it runs from 199 of 200 in the double blend down to 8 of 141 in the ρ*-sized push. The rest read UNRESOLVED.
+- **The live predicate never disagrees with the frozen region,** 0 in every cell, as it must while the cuts are 0.25 and 0.15.
+
+### 4. The lag reading under the period rule
+
+The sixteen cells of 1009207[], 200 replicates each. "Gate" is how 1009207[] gated the cell. "Persistent" is persistence share ≥ 0.5, and "removed" adds the frozen region. F / D / U are FLAT / DECAYING / UNRESOLVED. The contrast z is d / SE(d), with d = γ̂₂ − γ̂₁/2.
+
+| cell | expected | gate | F / D / U | persistent: n; F / D / U | removed: n; F / D / U | §7.6 locus: correlation / directional / neither | contrast z, 5th / 50th / 95th percentile |
+|---|---|---|---|---|---|---|---|
+| `mixed_push_netvar_matched` | flat | misread + resolution | 200 / 0 / 0 | 200; 200 / 0 / 0 | 200; 200 / 0 / 0 | 0 / 0 / 200 | 5.70 / 7.49 / 8.87 |
+| `push_netvar_matched` | flat | misread + resolution | 200 / 0 / 0 | 200; 200 / 0 / 0 | 0; 0 / 0 / 0 | 0 / 200 / 0 | 5.75 / 7.59 / 9.59 |
+| `push_0.1` | flat | misread + resolution | 200 / 0 / 0 | 200; 200 / 0 / 0 | 0; 0 / 0 / 0 | 0 / 200 / 0 | 114.39 / 126.99 / 138.51 |
+| `coherence_rho_w_plus_mixed_push_equal` | flat | misread + resolution | 200 / 0 / 0 | 104; 104 / 0 / 0 | 104; 104 / 0 / 0 | 96 / 0 / 104 | 5.82 / 7.46 / 9.08 |
+| `coherence_rho_w_plus_mixed_push_double` | flat | misread + resolution | 200 / 0 / 0 | 200; 200 / 0 / 0 | 200; 200 / 0 / 0 | 0 / 0 / 200 | 12.68 / 14.67 / 17.16 |
+| `coherence_rho_w_plus_mixed_push_half` | flat | misread | 190 / 0 / 10 | 0; 0 / 0 / 0 | 0; 0 / 0 / 0 | 200 / 0 / 0 | 2.12 / 3.72 / 5.42 |
+| `mixed_push_rho_star_equivalent` | flat | misread | 132 / 0 / 68 | 200; 132 / 0 / 68 | 200; 132 / 0 / 68 | 0 / 0 / 200 | 0.56 / 2.43 / 4.01 |
+| `temporal_ar_0.02` | decaying | misread + resolution | 0 / 200 / 0 | 200; 0 / 200 / 0 | 200; 0 / 200 / 0 | 0 / 0 / 200 | −11.17 / −9.33 / −7.42 |
+| `coherence_5rho_w_factor_ar_0.2` | decaying | misread | 0 / 198 / 2 | 0; 0 / 0 / 0 | 0; 0 / 0 / 0 | 200 / 0 / 0 | −6.18 / −4.45 / −2.78 |
+| `coherence_rho_w_factor_ar_0.2` | decaying | misread | 0 / 30 / 170 | 0; 0 / 0 / 0 | 0; 0 / 0 / 0 | 200 / 0 / 0 | −2.39 / −1.05 / 0.60 |
+| `coherence_rho_star` | fresh | fresh | 0 / 0 / 200 | 0; 0 / 0 / 0 | 0; 0 / 0 / 0 | 200 / 0 / 0 | −1.44 / 0.10 / 1.72 |
+| `coherence_rho_w` | fresh | fresh | 0 / 0 / 200 | 0; 0 / 0 / 0 | 0; 0 / 0 / 0 | 200 / 0 / 0 | −1.62 / 0.09 / 1.45 |
+| `coherence_5rho_w` | fresh | fresh | 0 / 2 / 198 | 0; 0 / 0 / 0 | 0; 0 / 0 / 0 | 200 / 0 / 0 | −1.70 / −0.07 / 1.49 |
+| `variance_inflation_1.03` | fresh | fresh | 0 / 1 / 199 | 0; 0 / 0 / 0 | 0; 0 / 0 / 0 | 200 / 0 / 0 | −1.72 / −0.01 / 1.51 |
+| `coherence_rho_w_factor_ar_0.5` | none | reported | 3 / 1 / 196 | 13; 2 / 0 / 11 | 13; 2 / 0 / 11 | 187 / 0 / 13 | −1.40 / −0.03 / 1.39 |
+| `coherence_rho_w_factor_ar_0.9` | none | reported | 200 / 0 / 0 | 200; 200 / 0 / 0 | 200; 200 / 0 / 0 | 0 / 0 / 200 | 4.02 / 5.55 / 7.42 |
+
+In every cell the live level-share predicate and the frozen region disagree in 0 replicates.
+
+**1009207[]'s four criteria, read on these sixteen cells:** `would_pass: true`, no failure. They decide nothing here.
+1. *No misreading (≤ 1%):* 0 in every gated cell. No flat cell read DECAYING and no decaying cell read FLAT. Centrally, 1009207[] had 1 in 200 and 2 in 200, the second on the bound.
+2. *Resolution (≥ 50%):* 200 of 200 in all six resolution-gated cells. Centrally, 71–100%.
+3. *Fresh stays unlabelled (≤ 5% a cell):* 3 of 800 labelled, all DECAYING: 2 in 200 at 5·ρ_w and 1 in 200 at variance inflation 1.03. Centrally, 0 of 800.
+   - The 2026-09-19 entry predicted 0.0028 labelled a fresh cell, on the central construction and with correct standard errors (`lag_structure_verification`, criterion 3): 2.24 expected in 800. At that rate, 3 or more has probability 0.39.
+   - None of the three has persistence share ≥ 0.5, so none is among the profiles whose FLAT or DECAYING §7.8-C2 interprets.
+4. *Completeness:* 200 replicates in every cell.
+
+**Read against the design note.**
+- **The reading behaves as verified, and resolves far more.** Every resolution-gated cell reads its expected label in all 200 replicates. The weakest flat cells resolve too: the ρ*-sized push reads FLAT in 132 of 200, against 17 centrally. The period arm reads about fifty times the central arm's windows: 23,235 event tiles and 116,175 shadow tiles, against 465 events and 4,650 baselines.
+- **Disclosure: fresh profiles are labelled under the period rule.** §7.8-C2's verification sentence says fresh-each-second profiles were "never labelled". That is true of the central run it describes. Under the period rule this run labelled 3 of 800, inside the criterion and near the rate the central prediction gives.
+- **The shadows' covariance, where this run can see it.** Five cells have a contrast whose population value is zero: the four fresh cells, and factor AR 0.5, on the threshold. In them the contrast z's 5th to 95th percentiles lie within −1.72 and 1.72, against ±1.645 for a standard normal. A two-fold under-statement of SE(d) would put them near ±3.3; one of a few per cent would not show at 200 replicates. Every shadow tile here is an independent draw, so this speaks to the period rule's row structure, not to any dependence among an event's shadows on the archive.
+- **The removed population under the period rule,** summed here over the seven push-like cells (the summary pools only the central arm): 704 removed, FLAT 636, DECAYING 0, UNRESOLVED 68. Within-egg AR 0.02 is removed in all 200 and reads DECAYING in all 200.
+- **The §7.6 locus, unconditional.** There is no Test A in the period arm (fork 4).
+  - The two consistent pushes read directional in 200 of 200 each.
+  - The fourteen direction-free cells read directional in 0 of 2,800 (0–0.0013, computed for this entry with the harness's `clopper_pearson`).
+  - The four fresh cells, both factor-AR 0.2 cells and the half blend read correlation in every replicate. The equal blend reads correlation in 96 and neither in the 104 it removes, and factor AR 0.5 reads correlation in 187.
+  - The persistent cells read neither in every replicate: the two sign-mixed pushes, the double blend, within-egg AR and factor AR 0.9.
+- **The reported cells behave as §7.8-C2's "What it cannot do" says.** Factor AR 0.9 reads FLAT in 200 of 200 ("flat by definition"; 90 of 200 centrally). Factor AR 0.5, on the threshold, reads UNRESOLVED in 196 ("mostly UNRESOLVED").
+
+### Cost
+
+| arm | tasks | core-hours | wall a task: median (min–max) | peak RSS a task (`ru_maxrss`, GiB) | hosts | the design note's figures |
+|---|---|---|---|---|---|---|
+| central | 1,800 | 142.8 | 293 s (166–395 s) | 1.73–1.77 | cnode-33-43-20, -28, -52 | about 400 Atlas core-hours; 264 s and 1.79 GB a replicate on the workstation |
+| period | 3,200 | 1,899.4 | 2,140 s, 0.59 h (0.53–0.68 h) | 0.715–0.753 | cnode-33-43-20, -33, -36, -37, -38, -46 | 8,900–14,500 Atlas core-hours; 0.93–1.51 h and 0.51 GB a replicate on the workstation |
+| **total** | 5,000 | **2,042.1** | | | | about 9,500–15,100 charged |
+
+- **What the core-hours count.** They are each task's in-process wall seconds summed, one core a task (the driver's `arm_cost`). They leave out the packs' idle cores, the interpreter's start-up, the plan and summary steps, and the six refused first attempts. Atlas's charge for the run is not in the summary and is not given here.
+- **Against the forecast.** The work came to 0.36 of the central arm's Atlas forecast and 0.13–0.21 of the period arm's. The forecast scaled the workstation by three. These tasks ran at 1.1 times the workstation's central figure (median) and at 0.39–0.64 of its period range. The period arm sits nearer the note's Vanda-based figure, about 2,500.
+- **Memory.** The period arm's peak, 0.753 GiB, is about 1.5 times the note's 0.51 GB. The run is finished and nothing is sized from it, so it is recorded, not diagnosed.
+
+### Caveats
+
+- **ρ\* is provisional.** Generator (ii)'s cell, and the push sized to match it, run at ρ* = 4.11 × 10⁻⁴, the value every pre-lock harness uses. It was measured at M = 450, and §9's calibration fixes the 465-event ρ* only at lock. The owner chose on 2026-12-05 to run now, and a re-run at K's ρ* stays open.
+- **The seed is provisional in the same sense.** 2026120501 is the measurement's own, and every rate here is one draw at it. A re-run at K's ρ*, if taken, draws its own replicates.
+- **The headline c is provisional.** c = 0.5 is §9.1's provisional selection. Every c is recorded, so the column read at lock is the one K locks, with no re-run.
+- **Synthetic injections.** Every rate is a rate on the generators named, at the production geometry. None is a statement about the archive, and none bounds a rate at another operating point.
+- **Two hundred replicates a cell.** A count of 2 in 172 has an interval from 0.0014 to 0.0414, and 0 in 200 reaches 0.0183. The run places no rate against 0.005 or 0.01 except as a point estimate.
+- **The six re-run tasks,** described above. They are the same draws, and the first attempts left no record.
+- **Exposed, not fixed:** the end check refuses a computed replicate when git does not answer in time, and there is no retry. Here it cost six period replicates' work and a second job.
+
+### What the summary cannot answer
+
+- **Intervals for the per-cell counts of measurements 3 and 4.** The design note's rule reports every count with its interval. The summary carries intervals for measurements 1 and 2 and for measurement 3's pooled counts only. The one interval above marked "computed for this entry", for 0 of 2,800, uses the harness's own `clopper_pearson`; no other is given.
+- **How many random-sign replicates the tie-break read neither,** and which ones (§2 above).
+- **How many of a conditional cell's rejections had a non-positive Test-B total.** Such a replicate reads neither by rule and still counts in the conditional denominator. The sign-mixed push at the ρ*-matched size has 36 such replicates in all.
+- **The period rule's conditional rate.** There is no Test A in the period arm (fork 4), so its locus counts are unconditional.
+- **Atlas's charged core-hours,** and which records came from `1054540`.
+
+### What it moves
+
+Nothing, by itself. Every rate is reported and none gates. Two go to the owner as disclosures:
+- §7.6's conditional rate at ρ*, 2 of 172, sits above the 1 in 200 that §7.6 quotes, as a point estimate.
+- The period rule labels 3 of 800 fresh profiles, where §7.8-C2 says "never labelled" of the central run.
+
+Neither is a re-cut. Any change to a cut or a region would be a separate, dated amendment, made after the mechanism is diagnosed, and none is proposed here. Three documents still call these rates owed, and this entry edits none of them: the registry's four entries ("run owed"), §7.6's two "owed as a reported measurement" sentences, and amendment 2026-10-01 (third entry), whose measurement field reads the 2026-09-19 entry as `unmeasured`.
