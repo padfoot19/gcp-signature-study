@@ -12,7 +12,8 @@ writes the record the main-set outcome composer applies §7.7's overlay from.
   baselines, from :func:`gcpsig.supervised.phase3.driver.prepare_phase3`'s headline matches, each
   built as the primary contrast builds it (:func:`gcpsig.paths.window.build_window` on the cleaned
   archive, §4.2's unsynchronised eggs read as absent), read once.
-  :func:`central_battery_data` hands them to the evaluation.
+  :func:`central_battery_data` hands them to the evaluation, and :func:`network_tie_failure`
+  holds their contrast to the one Test A decided on, by its statistic in the Phase-3 record.
 - :func:`period_accumulator`: the period rule's kept tiles and their five shadow schedules, from
   the same prepare's blocks, each tile so built and read by
   :func:`gcpsig.alternatives.period_battery.read_tile`.
@@ -240,6 +241,50 @@ def central_battery_data(
             min_family_eggs=min_family_eggs,
         )
     return data
+
+
+#: How far the central battery's network MMD² may sit from the Phase-3 record's statistic, in units
+#: of the estimator's terms (:func:`gcpsig.alternatives.stratified.stratum_term_scale`). The two are
+#: one computation on one contrast, bit-identical in one process; on the same rows another OpenBLAS
+#: kernel or thread count moved the value by at most 2.2 ε of that scale (65,536 ULPs of the value
+#: where it cancels to 6.9e-5), so exact equality would refuse a run made at another thread count.
+#: The tolerance is about 2,000 times that, above the a-priori rounding bound of the estimator's
+#: 1,364-term inner products; a contrast built another way, one egg more excluded, moved the
+#: statistic by 5.5% of its value (``docs/alternatives_diagnostics.md`` 2026-12-08).
+NETWORK_TIE_RTOL: Final[float] = 1e-12
+
+
+def network_tie_failure(
+    data: be.BatteryData, network_mmd2: float | None, statistic: float, *, c_phi: float
+) -> str | None:
+    """Return why the central battery's network stratum is not Test A's contrast, or ``None``.
+
+    Where the central rule carries, §6.9.1 and §6.9.3 stratify the contrast Test A decided on and
+    §7.7 attributes its rejection by them, so the battery's network stratum (``data``'s headline
+    windows, its MMD² ``network_mmd2``, :func:`gcpsig.alternatives.battery_eval.evaluate_central`)
+    must be that contrast: its MMD² the Phase-3 record's ``statistic``, to within
+    :data:`NETWORK_TIE_RTOL` of the scale of the estimator's terms. The battery builds its windows
+    itself (:func:`headline_events`), so a change to how Phase 3 builds Test A's, made at Phase 3's
+    call site, would otherwise reach the battery's record unseen. Until 2026-12-08 nothing compared
+    the two (round 8, R4).
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §6.9.1, §6.9.3, §7.7.
+    - ``docs/alternatives_diagnostics.md`` 2026-12-08 (the tie measured, and its tolerance).
+    """
+    if network_mmd2 is None:
+        return f"the battery's network stratum has no MMD², and Test A's statistic is {statistic!r}"
+    scale = stratified.stratum_term_scale(
+        be.network_stratum(data, depth=HEADLINE_DEPTH), depth=HEADLINE_DEPTH, c_phi=c_phi
+    )
+    if abs(network_mmd2 - statistic) <= NETWORK_TIE_RTOL * scale:
+        return None
+    return (
+        f"the battery's network MMD² {network_mmd2!r} is not the Phase-3 record's central "
+        f"statistic {statistic!r} (the terms' scale {scale!r}, the tie's tolerance "
+        f"{NETWORK_TIE_RTOL} of it): the battery did not stratify the contrast Test A decided on"
+    )
 
 
 def period_accumulator(

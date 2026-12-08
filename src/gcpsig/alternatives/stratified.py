@@ -258,6 +258,14 @@ def bootstrap_counts(n_events: int, n_boot: int, seed: int) -> F64:
     return np.asarray(counts, dtype=np.float64)
 
 
+def _weighted(stratum: StratumContrast, *, depth: int, c_phi: float) -> tuple[F64, F64]:
+    """Return a stratum's φ-weighted event and baseline rows, as its statistic reads them."""
+    return (
+        phi_weight(stratum.events, c=c_phi, depth=depth),
+        phi_weight(stratum.baselines, c=c_phi, depth=depth),
+    )
+
+
 def stratum_mmd2(stratum: StratumContrast, *, depth: int, c_phi: float) -> float | None:
     """Return a stratum's Test A statistic: the unbiased linear MMD² of its φ-weighted features.
 
@@ -266,11 +274,21 @@ def stratum_mmd2(stratum: StratumContrast, *, depth: int, c_phi: float) -> float
     """
     if min(stratum.events.shape[0], stratum.baselines.shape[0]) < 2:
         return None
-    return float(
-        linear_mmd_squared(
-            phi_weight(stratum.events, c=c_phi, depth=depth),
-            phi_weight(stratum.baselines, c=c_phi, depth=depth),
-        )
+    return float(linear_mmd_squared(*_weighted(stratum, depth=depth, c_phi=c_phi)))
+
+
+def stratum_term_scale(stratum: StratumContrast, *, depth: int, c_phi: float) -> float:
+    """Return a bound on each of :func:`stratum_mmd2`'s three terms: the larger arm's mean ‖x‖².
+
+    Each term is a mean of inner products of φ-weighted rows, and ``|⟨x, y⟩| ≤ (‖x‖² + ‖y‖²) / 2``,
+    so none exceeds the larger of the two arms' mean squared norms. MMD² is their difference, and
+    its rounding error scales with them, not with it: the unit a tie between two computations of
+    one stratum's MMD² is read in (:func:`gcpsig.alternatives.battery_run.network_tie_failure`).
+    """
+    events, baselines = _weighted(stratum, depth=depth, c_phi=c_phi)
+    return max(
+        float(np.mean(np.einsum("ij,ij->i", events, events))),
+        float(np.mean(np.einsum("ij,ij->i", baselines, baselines))),
     )
 
 

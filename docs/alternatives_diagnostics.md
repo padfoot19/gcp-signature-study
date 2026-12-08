@@ -1366,3 +1366,41 @@ Reconciled by §6.9.3's rule, a disagreement to `unclassifiable`, the 42 would r
 The per-event codes stay in the two sealed files and are not tabulated here until round 2 is submitted, so that rater A recodes without B's round-1 answer for any event.
 
 **What it moves.** §9.4 and §10 decide it: κ < 0.6, so the rubric is sharpened and both raters recode the tuning events once before lock. If κ is still below 0.6 after that, §6.9.3 is demoted to exploratory, and Outcome 9 routes per §7.7 / §10. §10 records the contingency in `docs/amendments.md`, together with the sharpening, which the owner decides. B's round 2 runs under the same recorded prompt with the sharpened rubric (`docs/auxiliary/event_category_model_rater.md`) and is sealed before A submits round 2.
+
+## 2026-12-08 — The central battery's network stratum against Test A's statistic: bit-identical on one machine; across OpenBLAS kernels and thread counts at most 2.2 ε of the estimator's terms, which sets the tie's tolerance at 1e-12 of them
+
+**Status of analysis at time of measurement:** none on the archive. Every window is synthetic.
+
+**Why it was measured.** Round 8's reuse lens (R4) found that the battery rebuilds Test A's central contrast with its own window builder (`battery_run.headline_events`), and nothing tied the rebuild to the contrast Test A read. The fix holds the central battery's `network_mmd2` to the Phase-3 record's `test_a_decision.statistic` before the record is written (`battery_run.network_tie_failure`, called from `scripts/study1_battery_run.py`). The brief asked for the tie to be measured on the production engine before its tolerance was set.
+
+**What was run.** A scratch pytest harness, not committed, at the branch `s1-r8-fixes` working tree on 2026-12-08, on Vanda.
+- **The world** (job 1716898): the battery driver's own end-to-end world (`tests/alternatives/test_battery_run_driver.py`, 14 main-set events, c = 0.5). Phase 3's statistic is computed by `phase3.run.run_test_a_grid`'s path (`run_test_a_on_features` on `contrast_features(...).at_depth(5)`), and the battery's is the `network_mmd2` of the record the driver wrote.
+- **The main set's size** (same job): 465 events, 10 baselines each, 60 eggs. Each window is seeded by its start's timestamp: trial sums are Binomial(200, 0.5), and 2% of seconds are invalid. T = 900, τ_s = 3, depth 5, feature dimension 1,364. Phase 3's side is as above. The battery's side is `battery_eval.add_event` plus `stratified.stratum_mmd2` on the network stratum. It was run at c ∈ {0.5, 1.0, 2.0}.
+- **The kernels** (job 1719549): the same φ-weighted rows of the 465-event set, through `linear_mmd_squared`, in subprocesses. They ran under each OpenBLAS core type (the node's default, Haswell, SkylakeX, Sandybridge, Nehalem, Prescott) at 1, 4 and 8 threads, at every c of the locked grid. The spread is read in the tie's unit, `stratified.stratum_term_scale`: the larger arm's mean squared norm, which bounds each of the estimator's three terms. Job 1719527 ran the same at c = 0.5 and 2.0, at 1 and 8 threads, in units of the Gram matrices' mean absolute entry.
+
+**Result.**
+- **One process: bit-identical.** The world's statistic and record were both −0.0017002902513407747. At the main set's size they were −0.006901487231658621 at c = 1.0, 6.850426405691223e-05 at c = 0.5, and −6.946359139561537 at c = 2.0. Each difference was 0.0.
+- **Across kernels and thread counts:**
+
+| c | terms' scale S | distinct values | spread | spread / (ε S) | ULPs of the value |
+|---|---|---|---|---|---|
+| 0.25 | 0.187 | 2 | 5.6e-17 | 1.34 | 32,768 |
+| 0.5 | 1.83 | 3 | 8.9e-16 | 2.19 | 65,536 |
+| 1.0 | 105.5 | 1 | 0 | 0 | 0 |
+| 1.5 | 3,082 | 2 | 9.1e-13 | 1.33 | 16,384 |
+| 2.0 | 42,194 | 1 | 0 | 0 | 0 |
+| 3.0 | 1,984,866 | 1 | 0 | 0 | 0 |
+
+  The node's default kernel alone gave one value at 1 thread and another at 4 and 8.
+
+**What it establishes.**
+- **Exact equality is the wrong tie.** The two computations are one computation, but a Phase-3 run and a battery run at different thread counts, or on different CPUs, differ by up to 2.2 ε of the terms' scale. At c = 0.5 that is 65,536 ULPs of a value that cancels to 6.9e-5. A ULP count on the value would have to grow with the cancellation.
+- **The tolerance is 1e-12 of the terms' scale** (`battery_run.NETWORK_TIE_RTOL`).
+  - It is about 2,000 times the widest spread measured.
+  - It sits above the a-priori bound for the arithmetic. One 1,364-term inner product rounds within about 1.5e-13 of the product of its rows' norms, and the estimator's term weights sum to 4.
+  - A contrast built another way moves the statistic far more. The reuse lens's measurement found one more excluded egg moved it by 5.5% of its value: 0.0025453 against 0.0024050, on eight events with three baselines each.
+
+**What it does not establish.**
+- **Real archive windows.** The features here are synthetic, so the spread on real windows is unmeasured. The bound is in the terms' scale, which real features carry with them.
+- **Features computed on another machine.** Phase 3 and the battery read their windows on their own machines. Rows that differ in their last bits would add a spread of the same order, unmeasured here.
+- **A divergence too small to see.** A divergence that moves the statistic by less than 1e-12 of the scale would pass the tie. Nothing here argues that one exists.

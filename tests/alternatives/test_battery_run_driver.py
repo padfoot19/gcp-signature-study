@@ -33,7 +33,7 @@ import math
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import asdict, replace
-from datetime import UTC, date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -70,6 +70,7 @@ from gcpsig.eventset.index import build_archive_index
 from gcpsig.network import phase5_run as p5
 from gcpsig.network.inputs import central_windows
 from gcpsig.paths.features import stack_window_features
+from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.paths.window import Window, build_window
 from gcpsig.registered import load_registered
 from gcpsig.supervised import period_rule as pr
@@ -77,7 +78,7 @@ from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3.driver import PreparedPhase3
 from gcpsig.supervised.phase3.period import prepare_period_blocks
-from gcpsig.supervised.phase3.run import Phase3Config
+from gcpsig.supervised.phase3.run import HEADLINE_T, Phase3Config, run_test_a_grid
 from tests.network.test_phase5_run import EVENTS, FIRST, LAST, _event, _WithExtremes
 from tests.supervised import main_set_records as recs
 from tests.test_registered import _document, _written
@@ -174,13 +175,20 @@ def _manifest(path: Path, files: dict[str, Path], **frozen: str | None) -> Path:
     return path
 
 
-def _phase3_record(directory: Path, carrier: str, events: tuple[int, ...], registry: Path) -> Path:
+def _phase3_record(
+    directory: Path,
+    carrier: str,
+    events: tuple[int, ...],
+    registry: Path,
+    *,
+    statistic: float = 2.5e-6,
+) -> Path:
     body = recs.phase3_body(
         config=CONFIG,
         carrier=carrier,
         period_half="flip",
         period_events=events,
-        decision={"statistic": 2.5e-6},
+        decision={"statistic": statistic},
     )
     body.update(
         span={"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()},
@@ -303,9 +311,12 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         "coding": {**first, 2: UNCLASSIFIABLE},
         "files": files,
         "manifest": _manifest(tmp / "manifest.yaml", files),
+        # The central record is the end-to-end run's, written once Phase 3's statistic is known
+        # (``e2e``); until then a central run finds none. The planted one states a statistic no
+        # contrast here gives (round 8, R4).
         "phase3": {
-            carrier: _phase3_record(tmp, carrier, events, registry_file)
-            for carrier in ("period", "central")
+            "period": _phase3_record(tmp, "period", events, registry_file),
+            "untied": _phase3_record(tmp, "central", events, registry_file),
         },
         "phase5": {
             carrier: _phase5_record(tmp, carrier, registry_file, prepared5)
@@ -399,12 +410,32 @@ def e2e(world: dict[str, Any]) -> dict[str, Any]:
             dow, "run_day_of_week_analysis", spy("day_of_week", dow.run_day_of_week_analysis)
         )
         mp.setattr(sb, "run_spectral_band_analysis", spy("spectral", sb.run_spectral_band_analysis))
+        statistic = None
         for carrier in ("period", "central"):
             current[0], boots[carrier] = carrier, {}
+            if carrier == "central":
+                statistic = _test_a_central(seen["prepared"])
+                # A central Phase-3 record states Test A's central statistic, which the battery's
+                # network stratum must reproduce (round 8, R4): Phase 3's own grid on the matches
+                # the period run prepared, at this suite's configuration.
+                world["phase3"]["central"] = _phase3_record(
+                    world["tmp"] / "tied",
+                    "central",
+                    tuple(world["blocks"].event_ids),
+                    world["registry_file"],
+                    statistic=statistic,
+                )
             out = world["tmp"] / f"e2e-{carrier}"
             assert module.main(_argv(world, out, carrier=carrier)) == 0
             docs[carrier] = json.loads((out / br.RECORD_FILE).read_text(encoding="utf-8"))
-    return {**seen, "docs": docs, "eggs": eggs, "boots": boots}
+    return {**seen, "docs": docs, "eggs": eggs, "boots": boots, "test_a_central": statistic}
+
+
+def _test_a_central(prepared: PreparedPhase3) -> float:
+    """Test A's central statistic as Phase 3 computes it: its grid's cell at the headline T, the
+    headline depth and the linear kernel, on this suite's configuration (K's c)."""
+    cells = run_test_a_grid(prepared.contrasts, CONFIG)
+    return float(cells[(HEADLINE_T, HEADLINE_DEPTH, "linear")].mmd_squared)
 
 
 # ----------------------------------------------------------------------------- what it read
@@ -423,14 +454,15 @@ def _seeds() -> tuple[int, int]:
 
 
 def _log_population(world: dict[str, Any]) -> dict[float, dict[Any, float]]:
+    """Each unit's log₁₀ population at each radius, the units :func:`eh.site_units` gives (the
+    rule §6.9.2's windows are credited by), the population by hand from the raster."""
     out: dict[float, dict[Any, float]] = {}
     with rasterio.open(world["raster"]) as dataset:
         for radius in (50.0, 100.0, 200.0):
-            out[radius] = {}
-            for egg, (_, lat, lon) in HOSTS.items():
-                out[radius][(egg, lat, lon)] = math.log10(
-                    pd_.population_within(dataset, lat, lon, radius)
-                )
+            out[radius] = {
+                unit: math.log10(pd_.population_within(dataset, unit[1], unit[2], radius))
+                for unit in eh.site_units(world["periods"])
+            }
     return out
 
 
@@ -1336,6 +1368,67 @@ def prepared_once(
 
 
 class TestTheGuardsAfterTheArchive:
+    def test_section_6_9_2_s_regressor_is_read_for_the_units_its_windows_are_credited_to(
+        self,
+        prepared_once: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Round 8, R3. Oracle: §6.9.2 regresses each unit's Δ, its windows credited by
+        :func:`eh.site_of`, on that unit's population; a unit with no regressor is left out. The
+        unit is changed here at its one definition (each egg sited a degree north, the raster's
+        cell, so each site stays at a cell's centre and has population within every radius), as a
+        refinement of the unit would change it: the regressor the run hands §6.9.2 is keyed by the
+        units the windows are credited to, every one of them. Until 2026-12-08 the driver re-typed
+        the key from the periods' fields, so such a change left every unit without a regressor."""
+
+        def north(egg: int, period: eh.Period | None) -> eh.EggSite | None:
+            if period is None or period.latitude is None or period.longitude is None:
+                return None
+            return (egg, period.latitude + 1.0, period.longitude)
+
+        monkeypatch.setattr(eh, "_unit", north)
+        handed: dict[str, Any] = {}
+        real = br.run_primary
+
+        def spy(*a: Any, **kw: Any) -> Any:
+            handed.update(kw)
+            return real(*a, **kw)
+
+        monkeypatch.setattr(br, "run_primary", spy)
+        assert prepared_once.main(_argv(world, tmp_path / "out")) == 0
+        when = datetime(FIRST.year, FIRST.month, FIRST.day, tzinfo=UTC)
+        credited = {handed["site_of"](egg, when) for egg in HOSTS}
+        assert credited == {(egg, lat + 1.0, lon) for egg, (_, lat, lon) in HOSTS.items()}
+        for radius in (50.0, 100.0, 200.0):
+            assert set(handed["log_pop"][radius]) == credited
+
+    def test_a_central_record_whose_statistic_the_battery_does_not_rebuild_is_refused(
+        self,
+        prepared_once: Any,
+        e2e: dict[str, Any],
+        world: dict[str, Any],
+        tmp_path: Path,
+    ) -> None:
+        """Round 8, R4. Oracle: where the central rule carries, §6.9.1 and §6.9.3 stratify Test A's
+        central contrast and §7.7 attributes its rejection by them, so the battery's network
+        stratum is that contrast and its MMD² the Phase-3 record's statistic, which Phase 3's own
+        grid computes (:func:`_test_a_central`). The written run's record carries it; a record
+        stating another statistic (the planted 2.5e-6) is refused, and nothing is written. Until
+        2026-12-08 nothing compared the two, so a battery built on another contrast was written."""
+        statistic = e2e["test_a_central"]
+        assert e2e["docs"]["central"]["evaluation"]["network_mmd2"] == statistic
+        untied = json.loads(world["phase3"]["untied"].read_text(encoding="utf-8"))
+        assert untied["test_a_decision"]["statistic"] != statistic
+        out = tmp_path / "out"
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(
+                _argv(world, out, carrier="central", phase3_record=world["phase3"]["untied"])
+            )
+        assert refused.value.code not in (0, None, 3)
+        assert not (out / br.RECORD_FILE).exists()
+
     def test_the_record_states_section_9_4_s_kappa_beside_the_whole_sheet_s(
         self,
         prepared_once: Any,

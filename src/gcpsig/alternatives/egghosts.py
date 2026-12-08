@@ -390,17 +390,30 @@ def family_of(periods: Sequence[Period]) -> FamilyOf:
 EggSite = tuple[int, float, float]
 
 
+def _unit(egg: int, period: Period | None) -> EggSite | None:
+    """Return §6.9.2's unit for an egg in a period: the egg at the period's site, or ``None``."""
+    if period is None or period.latitude is None or period.longitude is None:
+        return None
+    return (egg, period.latitude, period.longitude)
+
+
 def site_of(periods: Sequence[Period]) -> Callable[[int, datetime], EggSite | None]:
     """Return §6.9.2's unit lookup: the egg at its site at a time, or ``None`` if uncertain."""
     find = _lookup(periods)
 
     def site(egg: int, when: datetime) -> EggSite | None:
-        found = find(egg, when)
-        if found is None or found.latitude is None or found.longitude is None:
-            return None
-        return (egg, found.latitude, found.longitude)
+        return _unit(egg, find(egg, when))
 
     return site
+
+
+def site_units(periods: Iterable[Period]) -> set[EggSite]:
+    """Return every unit :func:`site_of` can give on ``periods``: each sited period's egg there.
+
+    The units §6.9.2's regressor is read for, by the rule the windows are credited by, so the two
+    cannot part (round 8, R3: the archive run re-typed the unit's key from the periods' fields).
+    """
+    return {u for p in periods if (u := _unit(p.egg_id, p)) is not None}
 
 
 def write_locked(periods: Iterable[Period], path: Path) -> None:

@@ -33,7 +33,10 @@ from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.alternatives.event_category import CATEGORIES
+from gcpsig.mmd.statistic import linear_mmd_squared
 from gcpsig.network.phase5_run import Phase5Config
+from gcpsig.paths.features import phi_weight
+from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.paths.window import Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised import period_rule as pr
@@ -768,3 +771,50 @@ def test_a_run_with_no_headline_events_records_each_refusal() -> None:
     assert set(entries) == {"§6.9.5", "§6.9.6"}
     for entry in entries.values():
         assert entry["refused"] and set(entry) == {"reading", "refused"}
+
+
+# ----------------------------------------------------------------------------- the network tie
+
+
+def _network(rng: np.random.Generator, *, shift: float = 0.0) -> be.BatteryData:
+    """Eight events and three baselines each, as their headline features (depth 5) stand."""
+    dim = sum(4**n for n in range(1, HEADLINE_DEPTH + 1))
+    data = be.new_battery_data()
+    for event in range(8):
+        data.event_ids.append(event)
+        data.baseline_owners.extend([event] * 3)
+        data.network_events.append(rng.standard_normal(dim) + shift)
+        data.network_baselines.extend(list(rng.standard_normal((3, dim))))
+    return data
+
+
+def test_the_central_battery_is_held_to_test_a_s_statistic_within_its_tolerance() -> None:
+    """Round 8, R4. Oracle: Test A's statistic, the unbiased linear MMD² of the φ-weighted rows
+    (``linear_mmd_squared``), and the estimator terms' scale, the larger arm's mean squared norm
+    summed row by row. The tie passes the statistic itself and anything within
+    :data:`br.NETWORK_TIE_RTOL` of that scale, and refuses a statistic twice as far, a contrast
+    with one event's row moved, and a stratum with no MMD²."""
+    data = _network(np.random.default_rng(4), shift=0.05)
+    events = phi_weight(np.asarray(data.network_events), c=0.5, depth=HEADLINE_DEPTH)
+    baselines = phi_weight(np.asarray(data.network_baselines), c=0.5, depth=HEADLINE_DEPTH)
+    statistic = float(linear_mmd_squared(events, baselines))
+    scale = max(sum(float(r @ r) for r in rows) / len(rows) for rows in (events, baselines))
+    step = br.NETWORK_TIE_RTOL * scale
+
+    def tie(network: float | None, stated: float) -> str | None:
+        return br.network_tie_failure(data, network, stated, c_phi=0.5)
+
+    assert tie(statistic, statistic) is None
+    assert tie(statistic, statistic + 0.5 * step) is None
+    assert tie(statistic, statistic - 0.5 * step) is None
+    assert isinstance(tie(statistic, statistic + 2 * step), str)
+    assert isinstance(tie(statistic, statistic - 2 * step), str)
+    assert isinstance(tie(None, statistic), str)
+    other = _network(np.random.default_rng(4), shift=0.05)
+    other.network_events[0] = other.network_events[0] + 0.1
+    moved = float(
+        linear_mmd_squared(
+            phi_weight(np.asarray(other.network_events), c=0.5, depth=HEADLINE_DEPTH), baselines
+        )
+    )
+    assert isinstance(tie(moved, statistic), str)

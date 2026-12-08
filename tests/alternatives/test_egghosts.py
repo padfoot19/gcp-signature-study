@@ -358,6 +358,22 @@ def test_the_site_lookup_gives_the_egg_at_its_site_and_nothing_where_uncertain()
     assert site(2006, _utc(2005, 1, 1)) != site(2006, _utc(2007, 1, 1))
 
 
+def test_the_site_units_are_every_unit_the_site_lookup_gives() -> None:
+    """Round 8, R3. Oracle: the lookup itself, asked at each period's own opening instant (or at
+    1998-08-01 for one open from the start): the set of units it gives is the set
+    :func:`eh.site_units` returns, the moved egg 142 at both its sites and no unsited period's."""
+    periods = eh.build_periods(eh.parse_markers(MARKERS), _mapping(MAPPED))
+    site = eh.site_of(periods)
+    asked = {
+        site(p.egg_id, p.valid_from if p.valid_from is not None else _utc(1998, 8, 1))
+        for p in periods
+    }
+    units = eh.site_units(periods)
+    assert units == asked - {None}
+    assert {(142, 55.733, 12.666), (142, 55.44, 12.529)} <= units
+    assert all(u[0] != 28 for u in units)
+
+
 def test_the_locked_file_holds_one_row_per_period_in_its_columns(tmp_path: Path) -> None:
     periods = eh.build_periods(eh.parse_markers(MARKERS), _mapping(MAPPED))
     path = tmp_path / "egghosts_locked.csv"
