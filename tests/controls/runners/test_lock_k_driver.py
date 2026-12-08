@@ -183,7 +183,7 @@ class TestRAndTheFreeze:
         repo, _ = scratch
         with pytest.raises(driver.KRefused) as refused:
             driver.resolve_registration(repo)
-        assert refused.value.code == 2
+        assert (refused.value.code, refused.value.cause) == (2, "registration-unread")
 
     @pytest.mark.parametrize("committed", [False, True], ids=["in_the_working_tree", "committed"])
     def test_r_is_the_headers_as_committed(

@@ -123,6 +123,7 @@ _AMENDMENTS_REL: Final[str] = "docs/amendments.md"
 #: Why the step refused, one cause a guard: a caller reads it, as a test does, where two guards
 #: would end at the same exit status (``docs/testing_instructions.md`` §2.6).
 Cause = Literal[
+    "registration-unread",  # git cannot read the pre-registration as committed at HEAD
     "unregistered",  # the header records no R
     "registration-disagrees",  # --registration is not the header's R
     "registration-unresolved",  # the header's R is not a commit of the repository
