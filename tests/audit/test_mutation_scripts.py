@@ -201,7 +201,11 @@ class TestADriverMutantIsScoredAsAPackageMutantIs:
 #: written as one literal, so that this file is not taken for one of the driver's own tests
 #: (``run_slice._script_loaders``).
 _PHASE1_DRIVER = str(Path("scripts", "study1_phase1_run").with_suffix(".py"))
-_CATCHES_IT = "def test_code_that_moved_writes_no_record("
+#: What the driver's mirror test file holds in the copy where nothing catches the break: one test
+#: that passes whatever the driver does. Disabling the catching tests by name broke on 2026-12-08,
+#: when round 11's follow-up added a second test that also catches the dropped call
+#: (``test_check_published_code_that_moved_writes_no_record``); replacing the file cannot.
+_CATCHES_NOTHING = "def test_nothing_reads_the_driver() -> None:\n    assert True\n"
 
 
 def _listing_of(file: str) -> dict[str, Any]:
@@ -214,13 +218,13 @@ def _listing_of(file: str) -> dict[str, Any]:
 
 
 def _copy_without_the_catching_test(tmp_path: Path) -> Path:
-    """This repository, as a worker copies it, with the one test that catches the break disabled."""
+    """This repository, as a worker copies it, with no test that can catch the break: the driver's
+    mirror test file, the one the self-check selects, holds :data:`_CATCHES_NOTHING` alone."""
     copy = tmp_path / "source"
     shutil.copytree(REPO, copy, ignore=COPY_IGNORE)
     test_file = copy / "tests" / "acquisition" / "test_phase1_run_driver.py"
-    text = test_file.read_text(encoding="utf-8")
-    assert text.count(_CATCHES_IT) == 1
-    test_file.write_text(text.replace(_CATCHES_IT, "def _not_run_code_that_moved("), "utf-8")
+    assert test_file.is_file()
+    test_file.write_text(_CATCHES_NOTHING, encoding="utf-8")
     return copy
 
 
