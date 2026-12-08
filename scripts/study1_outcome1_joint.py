@@ -51,8 +51,12 @@ cell's own archive. Test C's p is read against the null cell's AUCs, a null row'
   every cell and step held, each cell's Phase 4 over :data:`N_SHIFTS` shifts and
   :data:`HEADLINE_EVENTS` headline events. V2: the derived eggs sum to the archive's network z to
   :data:`DERIVATION_TOL` at every second read. V3: on the first :data:`SCORED_REPLICATES`
-  replicates, each cell's Phase-4 result recomputes exactly from the stored scores by production's
-  ``aggregate_enrichment``. V4: the null cell's Outcome-1 count is at most ⌊3n / 1,100⌋ of n.
+  replicates, each cell's Phase-4 result recomputes from the stored scores by production's
+  ``aggregate_enrichment``: its p's, ``significant`` and ``n_shifts`` exactly, its two statistics
+  to a relative :data:`V3_RTOL` (changed 2026-12-09, the design note's Part 9.5: a statistic is a
+  float sum whose order follows the CPU's SIMD dispatch, and the pilot's recomputed ``t_full``
+  sat 1 to 19 ulp off, relative at most 3.0e-15, in 11 of 15 cells). V4: the null cell's
+  Outcome-1 count is at most ⌊3n / 1,100⌋ of n.
 - *R, per cell.* R1, the Outcome-1 share with its 95% Wilson interval (the headline). R2, the share
   meeting every Phase-3/5 conjunct (R35's "Outcome 1 or 4"). R3, Phase 4's share at 0.01 and the
   rule carrying it. R4, R2 · R3 and Δ = R1 − R2 · R3, with a paired bootstrap interval
@@ -67,6 +71,12 @@ cell's own archive. Test C's p is read against the null cell's AUCs, a null row'
 
 It is a dated measurement: it moves no cut, floor, rule or Phase-4 parameter.
 
+**The task code.** Every task record was computed by :data:`TASK_CODE`'s ``src/`` and drivers
+(the Atlas job's ``PRECOMMIT_SHA``). Since 2026-12-09 this file composes from a later commit,
+whose driver differs from that one only in what compose does: V3, the check that refuses records
+whose commit holds any other ``src/`` or driver (:func:`check_task_code`), and the composing
+commit the result names beside the records'.
+
 Seed 2026120741, fixed here before any replicate (amendment 2026-10-08), spread by
 ``SeedSequence([SEED, tag, …])``; the bootstrap's is ``[SEED, 6, cell]``.
 
@@ -80,7 +90,8 @@ Usage::
 
 References
 ----------
-- ``docs/drafts/outcome1_joint_reach_design.md`` (the design, cells, cost and reading rule).
+- ``docs/drafts/outcome1_joint_reach_design.md`` (the design, cells, cost and reading rule; Part
+  9.5, V3's change of 2026-12-09 and the pilot's offsets that prompted it).
 - ``docs/pre_registration.md`` §5.3, §6.1-§6.7, §6.8.6, §7.2, §7.4, §7.6, §7.7, §9.2.
 - ``scripts/study1_parity_tree.py`` (R35: Phase 3/5, the gate, the locus, the classification) and
   ``scripts/study1_outcome1_joint_probe.py`` (the plant's segments and Matheron's derivation).
@@ -94,6 +105,7 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import sys
 import time
 from collections.abc import Mapping, Sequence
@@ -135,6 +147,7 @@ from gcpsig.controls.phase4_knn_archives import (
     window_z,
 )
 from gcpsig.controls.phase4_scan_run import write_exclusive
+from gcpsig.controls.runners._verdict import blobs_at, source_state
 from gcpsig.controls.runners.event_set_calibration import wilson_ci
 from gcpsig.controls.runners.phase4_enrichment_control import load_calendar
 from gcpsig.eventset.matching import Occupancy
@@ -187,6 +200,14 @@ N_SHIFTS: Final[int] = 834
 HEADLINE_EVENTS: Final[int] = 429
 DERIVATION_TOL: Final[float] = 1e-9
 SCORED_REPLICATES: Final[int] = 3
+#: V3's fields read exactly: the three p's, the decision and the shift count (the design note's
+#: Part 4: "matches exactly").
+V3_EXACT: Final[tuple[str, ...]] = ("p", "p_full", "p_central", "significant", "n_shifts")
+#: V3's fields read to :data:`V3_RTOL`: the two statistics, float sums whose order follows the
+#: CPU's SIMD dispatch (the design note's Part 9.5, 2026-12-09). A field in neither is a miss.
+V3_STATISTICS: Final[tuple[str, ...]] = ("t_full", "t_central")
+#: The pilot's statistics recomputed within 3.0e-15 of the stored ones (relative), on another CPU.
+V3_RTOL: Final[float] = 1e-12
 BOOTSTRAP: Final[int] = 10_000
 SE_FLAG: Final[float] = 3.0
 #: §7.7's order of reading Outcome 1's conjuncts.
@@ -199,6 +220,22 @@ _TAG_BASELINE: Final[int] = 4
 _TAG_TREE: Final[int] = 5
 _TAG_BOOT: Final[int] = 6
 KINDS: Final[tuple[str, str]] = ("p3", "p4")
+# The task code.
+#: The commit whose ``src/`` and drivers computed every task record: the Atlas job's
+#: ``PRECOMMIT_SHA`` (``scripts/hpc/calibration/study1_outcome1_joint.pbs``).
+TASK_CODE: Final[str] = "d93510a1"
+#: The drivers a task ran, this file and every ``scripts/`` module it imports, transitively: the
+#: job's ``SCRIPT`` and ``DRIVERS``, compared with ``src/`` at :data:`TASK_CODE`.
+TASK_DRIVERS: Final[tuple[str, ...]] = (
+    "scripts/study1_outcome1_joint.py",
+    "scripts/study1_outcome1_joint_probe.py",
+    "scripts/study1_parity_tree.py",
+    "scripts/study1_period_tree.py",
+    "scripts/study1_period_rule.py",
+    "scripts/study1_parity_rule.py",
+    "scripts/study1_tree_power.py",
+)
+_FULL_SHA: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{40}")
 
 
 def v4_limit(n: int) -> int:
@@ -823,6 +860,40 @@ def read_records(
     return rows["p3"], rows["p4"], str(commits.pop())
 
 
+def check_task_code(commit: str) -> None:
+    """Refuse records whose ``commit`` held a ``src/`` or driver other than :data:`TASK_CODE`'s.
+
+    Compose may run from a later commit than the records' (V3's change of 2026-12-09); the tasks
+    may not. Every file under ``src/`` and each of :data:`TASK_DRIVERS` is compared blob by blob
+    at the two commits, in the imported code's repository (``blobs_at``). The records name the
+    full commit their task's start check read (``start_state``), so anything else is refused.
+
+    Raises
+    ------
+    ValueError
+        If ``commit`` is not a full commit, either commit cannot be read, a driver is missing at
+        :data:`TASK_CODE`, or a file under ``src/`` or a driver differs between the two.
+    """
+    if not _FULL_SHA.fullmatch(commit):
+        raise ValueError(f"the records name {commit!r}, not a full commit")
+    pinned, ran = blobs_at(TASK_CODE), blobs_at(commit)
+    if pinned is None or ran is None:
+        raise ValueError(f"{TASK_CODE} or {commit} is not a commit of the code's repository")
+    missing = [p for p in TASK_DRIVERS if p not in pinned]
+    if missing or not any(p.startswith("src/") for p in pinned):
+        raise ValueError(f"{TASK_CODE} does not hold the task code: {missing or 'no src/'}")
+    moved = sorted(
+        p
+        for p in pinned.keys() | ran.keys()
+        if (p.startswith("src/") or p in TASK_DRIVERS) and pinned.get(p) != ran.get(p)
+    )
+    if moved:
+        raise ValueError(
+            f"the records' commit {commit} ran code other than {TASK_CODE}'s: {moved[:5]}"
+            + (f" and {len(moved) - 5} more" if len(moved) > 5 else "")
+        )
+
+
 _P3_STEPS: Final[frozenset[str]] = frozenset(
     {"central_baselines", "shadows", "events", "tests", "test_c"}
 )
@@ -869,12 +940,38 @@ def check_v2(p3: Sequence[Row]) -> dict[str, Any]:
     }
 
 
+def v3_misses(again: Row, stored: Row) -> tuple[list[str], float]:
+    """Return the fields a recomputed Phase-4 result misses the stored one in, and its largest offset.
+
+    :data:`V3_EXACT` must be equal and :data:`V3_STATISTICS` within :data:`V3_RTOL` of each other,
+    relative to the larger; a field in neither, or on one side only, is a miss. The offset returned
+    is the statistics' largest relative one, ``inf`` where a statistic is not a number.
+    """
+    named = set(V3_EXACT) | set(V3_STATISTICS)
+    both = again.keys() & stored.keys()
+    misses = sorted(((again.keys() | stored.keys()) - both) | (both - named))
+    misses += [k for k in V3_EXACT if k in both and again[k] != stored[k]]
+    largest = 0.0
+    for k in V3_STATISTICS:
+        if k not in both:
+            continue
+        a, b = again[k], stored[k]
+        if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (a, b)):
+            offset = math.inf
+        else:
+            offset = 0.0 if a == b else abs(a - b) / max(abs(a), abs(b))
+        if not offset <= V3_RTOL:
+            misses.append(k)
+        largest = max(largest, offset if offset == offset else math.inf)
+    return misses, largest
+
+
 def check_v3(raw: Mapping[str, Any], p4: Sequence[Row], records: Path) -> dict[str, Any]:
-    """Return V3: each stored cell's Phase-4 result recomputed from its scores, compared exactly."""
+    """Return V3: each stored cell's Phase-4 result recomputed from its scores, by :func:`v3_misses`."""
     calendar = plan_calendar(raw)
     headline = aggregate_event_arms(calendar).headline
     g = grid(raw)
-    checked, failures = 0, []
+    checked, failures, largest = 0, [], 0.0
     for row in p4[:SCORED_REPLICATES]:
         r = int(row["replicate"])
         keep = keep_mask(r, g.n_windows)
@@ -882,10 +979,18 @@ def check_v3(raw: Mapping[str, Any], p4: Sequence[Row], records: Path) -> dict[s
             for name in CELL_NAMES:
                 again = probe._p(g, np.asarray(stored[name]), keep, headline)
                 checked += 1
-                if again != row["cells"][name]["exact"]:
-                    failures.append(f"r{r} {name}")
+                misses, offset = v3_misses(again, row["cells"][name]["exact"])
+                largest = max(largest, offset)
+                if misses:
+                    failures.append(f"r{r} {name}: {', '.join(misses)}")
     want = min(SCORED_REPLICATES, len(p4)) * len(CELL_NAMES)
-    return {"checked": checked, "failures": failures, "held": checked == want and not failures}
+    return {
+        "checked": checked,
+        "failures": failures,
+        "statistic_rtol": V3_RTOL,
+        "largest_statistic_offset": largest,
+        "held": checked == want and not failures,
+    }
 
 
 def _rate(count: int, n: int) -> dict[str, Any]:
@@ -1081,13 +1186,18 @@ def cost(p3: Sequence[Row], p4: Sequence[Row]) -> dict[str, Any]:
 def compose(records: Path, raw: Mapping[str, Any], first: int | None = None) -> dict[str, Any]:
     """Read the records by the rule fixed above: V1-V4 first, then R1-R7 and S1-S3 if they hold.
 
+    The result names the records' commit and, as ``compose_commit``, the code that read them.
+
     Raises
     ------
     ValueError
-        If the records are incomplete or not this plan's (:func:`read_records`).
+        If the records are incomplete or not this plan's (:func:`read_records`), or were not
+        computed by :data:`TASK_CODE`'s code (:func:`check_task_code`).
     """
     check_plan(raw)
     p3, p4, commit = read_records(records, raw, first)
+    check_task_code(commit)
+    compose_commit, compose_dirty = source_state(also=(Path(__file__),))
     n = len(p3)
     v1 = check_v1(p3, p4)
     v = {
@@ -1098,6 +1208,8 @@ def compose(records: Path, raw: Mapping[str, Any], first: int | None = None) -> 
     doc: dict[str, Any] = {
         "measurement": "study1_outcome1_joint",
         "commit": commit,
+        "compose_commit": compose_commit,
+        "compose_dirty": compose_dirty,
         "plan_sha256": digest(raw),
         "seed": SEED,
         "replicates": n,

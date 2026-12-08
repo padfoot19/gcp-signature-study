@@ -27,6 +27,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -39,6 +40,7 @@ import pytest
 from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.controls.phase4_control_run import MAIN_SET_START
 from gcpsig.controls.phase4_knn_archives import feature_span, monomial_block_sums
+from gcpsig.controls.runners._verdict import blobs_at
 from gcpsig.eventset.matching import Occupancy
 from gcpsig.paths.window import centred_window_start
 from gcpsig.supervised import period_rule as pr
@@ -104,7 +106,8 @@ def raw(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
 
 
 def _s(t: Any) -> int:
-    return round((t - T0).total_seconds())
+    seconds: float = (t - T0).total_seconds()
+    return round(seconds)
 
 
 # --------------------------------------------------------------------------------------
@@ -430,14 +433,21 @@ def _plan(replicates: int) -> dict[str, Any]:
     }
 
 
-def _write(records: Path, plan: dict[str, Any], kind: str, rep: int, row: dict[str, Any]) -> None:
+def _write(
+    records: Path,
+    plan: dict[str, Any],
+    kind: str,
+    rep: int,
+    row: dict[str, Any],
+    commit: str = "abc123",
+) -> None:
     records.mkdir(parents=True, exist_ok=True)
     doc = {
         "kind": kind,
         "plan_sha256": driver.digest(plan),
         "seed": driver.SEED,
         "row": {"replicate": rep, **row},
-        "provenance": {"git_head": "abc123", "wall_s": 10.0, "peak_rss_self_gb": 1.0, "host": "h"},
+        "provenance": {"git_head": commit, "wall_s": 10.0, "peak_rss_self_gb": 1.0, "host": "h"},
     }
     (records / f"{driver.task_name(kind, rep)}.json").write_text(json.dumps(doc))
 
@@ -461,6 +471,12 @@ def _p4_row(ps: dict[str, float], short: dict[str, float] | None = None) -> dict
 
 
 @pytest.fixture
+def task_code_held(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hand-built records name no real commit; the task-code check is driven on its own below."""
+    monkeypatch.setattr(driver, "check_task_code", lambda commit: None)
+
+
+@pytest.fixture
 def cheap_v3(monkeypatch: pytest.MonkeyPatch) -> None:
     """V3 read on stored scores whose first value is the p: production's field is not ours."""
 
@@ -472,10 +488,8 @@ def cheap_v3(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _scores(records: Path, rep: int, ps: dict[str, float]) -> None:
-    np.savez_compressed(
-        records / f"{driver.task_name('p4', rep)}_scores.npz",
-        **{name: np.array([p, 0.0]) for name, p in ps.items()},
-    )
+    arrays: dict[str, Any] = {name: np.array([p, 0.0]) for name, p in ps.items()}
+    np.savez_compressed(records / f"{driver.task_name('p4', rep)}_scores.npz", **arrays)
 
 
 def _design(r: int) -> tuple[dict[str, dict[str, Any]], dict[str, float]]:
@@ -499,7 +513,7 @@ def _design(r: int) -> tuple[dict[str, dict[str, Any]], dict[str, float]]:
 
 
 def test_the_real_task_table_composes_whatever_order_its_packs_wrote_it(
-    tmp_path: Path, cheap_v3: None
+    tmp_path: Path, cheap_v3: None, task_code_held: None
 ) -> None:
     """400 replicates, 800 tasks, written in the order four packs deal them, read by replicate.
 
@@ -527,7 +541,13 @@ def test_the_real_task_table_composes_whatever_order_its_packs_wrote_it(
                     _scores(records, r, ps)
     doc = driver.compose(records, plan)
     assert doc["status"] == "read", doc["V"]
-    assert doc["V"]["V3"] == {"checked": 15, "failures": [], "held": True}
+    assert doc["V"]["V3"] == {
+        "checked": 15,
+        "failures": [],
+        "statistic_rtol": 1e-12,
+        "largest_statistic_offset": 0.0,
+        "held": True,
+    }
     assert doc["V"]["V4"] == {"count": 1, "n": 400, "limit": 1, "held": True}
     cells = doc["cells"]
     # window_1: ready on even replicates, enriched on multiples of 4.
@@ -559,8 +579,10 @@ def test_the_real_task_table_composes_whatever_order_its_packs_wrote_it(
     assert doc["cost"]["p3"]["n"] == 400
 
 
-def _small(tmp_path: Path, n: int = 4, **overrides: Any) -> tuple[Path, dict[str, Any]]:
-    """Write n replicates of hand-built records, with one field set per override."""
+def _small(
+    tmp_path: Path, n: int = 4, commit: str = "abc123", **overrides: Any
+) -> tuple[Path, dict[str, Any]]:
+    """Write n replicates of hand-built records naming ``commit``, with one field set per override."""
     plan = _plan(n)
     records = tmp_path / "records"
     for r in range(n):
@@ -573,8 +595,8 @@ def _small(tmp_path: Path, n: int = 4, **overrides: Any) -> tuple[Path, dict[str
             p4["headline_events"] = overrides["headline"]
         if "drop" in overrides and r == 3:
             del p3["cells"]["window_star"]
-        _write(records, plan, "p3", r, p3)
-        _write(records, plan, "p4", r, p4)
+        _write(records, plan, "p3", r, p3, commit)
+        _write(records, plan, "p4", r, p4, commit)
         if r < driver.SCORED_REPLICATES:
             stored = dict(ps)
             if overrides.get("stored") and r == 1:
@@ -594,7 +616,7 @@ def _small(tmp_path: Path, n: int = 4, **overrides: Any) -> tuple[Path, dict[str
     ],
 )
 def test_each_validity_check_fails_the_run_on_a_fault_of_its_own(
-    tmp_path: Path, cheap_v3: None, override: dict[str, Any], failed: str
+    tmp_path: Path, cheap_v3: None, task_code_held: None, override: dict[str, Any], failed: str
 ) -> None:
     records, plan = _small(tmp_path, **override)
     doc = driver.compose(records, plan)
@@ -603,15 +625,93 @@ def test_each_validity_check_fails_the_run_on_a_fault_of_its_own(
 
 
 def test_the_clean_records_are_read_and_v2_holds_at_its_tolerance(
-    tmp_path: Path, cheap_v3: None
+    tmp_path: Path, cheap_v3: None, task_code_held: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The result names the records' commit and, beside it, the code that composed them."""
+    asked: list[Any] = []
+
+    def state(also: tuple[Path, ...]) -> tuple[str, bool]:
+        asked.append(also)
+        return "c" * 40, False
+
+    monkeypatch.setattr(driver, "source_state", state)
     records, plan = _small(tmp_path, miss=1e-9)
     doc = driver.compose(records, plan)
     assert doc["status"] == "read" and doc["V"]["V2"]["max_miss"] == 1e-9
+    assert (doc["commit"], doc["compose_commit"], doc["compose_dirty"]) == (
+        "abc123",
+        "c" * 40,
+        False,
+    )
+    assert asked == [(_PATH,)]
+
+
+# V3 under the design's rule (Part 4; Part 9.5, 2026-12-09): the p's, `significant` and `n_shifts`
+# exactly, the statistics to relative 1e-12. Offsets are powers of two, exactly representable
+# (testing_instructions §6): 2**-48 ≈ 3.6e-15 is the pilot's largest relative offset (3.0e-15),
+# 2**-38 ≈ 3.6e-12 lies beyond the tolerance. Replicate 1's window_1 (stored p 0.4, statistics 1.0)
+# is recomputed with one field planted.
+_PLANTS = [
+    ("t_full", 1.0 + 2**-48, True),
+    ("t_central", 1.0 - 2**-49, True),
+    ("t_full", 1.0 + 2**-38, False),
+    ("t_central", 1.0 - 2**-38, False),
+    ("p", float(np.nextafter(0.4, 1.0)), False),
+    ("p_full", float(np.nextafter(0.4, 0.0)), False),
+    ("p_central", float(np.nextafter(0.5, 1.0)), False),
+    ("significant", True, False),
+    ("n_shifts", 833, False),
+    ("t_period", 1.0, False),
+]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "held"),
+    _PLANTS,
+    ids=[f"{f}-{'held' if h else 'failed'}" for f, _, h in _PLANTS],
+)
+def test_v3_reads_the_p_s_exactly_and_the_statistics_to_one_in_a_trillion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    task_code_held: None,
+    field: str,
+    value: Any,
+    held: bool,
+) -> None:
+    """Driven through ``compose``. Oracle: the written rule, on hand-planted offsets.
+
+    The mirror cases hold: a V3 that refused every difference fails the statistics' ulp plants,
+    and one comparing everything loosely fails the p's one-ulp plants. ``n_shifts`` is planted in
+    the recomputation only, so V1, which reads the stored 834, still holds.
+    """
+
+    def fake_p(grid: Any, scores: F64, keep: Any, headline: Any) -> dict[str, Any]:
+        out = _p4(float(scores[0]))
+        return out | {field: value} if scores[1] == 1.0 else out
+
+    monkeypatch.setattr(driver.probe, "_p", fake_p)
+    monkeypatch.setattr(driver, "keep_mask", lambda rep, n: np.ones(n, dtype=bool))
+    records, plan = _small(tmp_path)
+    _, ps = _design(1)
+    assert ps["window_1"] == 0.4
+    marked: dict[str, Any] = {
+        name: np.array([p, 1.0 if name == "window_1" else 0.0]) for name, p in ps.items()
+    }
+    np.savez_compressed(records / f"{driver.task_name('p4', 1)}_scores.npz", **marked)
+    doc = driver.compose(records, plan)
+    v3 = doc["V"]["V3"]
+    assert v3["checked"] == 15 and v3["statistic_rtol"] == 1e-12
+    assert all(doc["V"][k]["held"] for k in ("V1", "V2", "V4"))
+    if held:
+        assert doc["status"] == "read" and v3["held"] and v3["failures"] == []
+        assert v3["largest_statistic_offset"] == pytest.approx(abs(value - 1.0), rel=1e-6)
+    else:
+        assert doc["status"] == "failed" and doc["failed"] == ["V3"] and "cells" not in doc
+        assert len(v3["failures"]) == 1
 
 
 def test_v4_reads_the_null_cell_s_outcome_1_count_against_three_in_1100(
-    tmp_path: Path, cheap_v3: None
+    tmp_path: Path, cheap_v3: None, task_code_held: None
 ) -> None:
     assert [driver.v4_limit(n) for n in (3, 366, 367, 400, 1_100)] == [0, 0, 1, 1, 3]
     plan = _plan(8)
@@ -629,7 +729,7 @@ def test_v4_reads_the_null_cell_s_outcome_1_count_against_three_in_1100(
 
 
 def test_the_base_outcome_reads_phase_4_on_the_cell_s_own_archive(
-    tmp_path: Path, cheap_v3: None
+    tmp_path: Path, cheap_v3: None, task_code_held: None
 ) -> None:
     """Outcome 1 where Phase 4 enriches, Outcome 4 where it does not, on one Phase-3 row."""
     plan = _plan(3)
@@ -650,7 +750,8 @@ def test_the_first_failing_conjunct_is_read_in_section_7_7_s_order() -> None:
 
     def first(cell: dict[str, Any], enriched: bool) -> str | None:
         read = ptree.classify(cell, pools, driver.PERIOD_FLOORS, reading=ptree.CANDIDATE)
-        return driver.first_failing(cell, read, enriched)
+        failing: str | None = driver.first_failing(cell, read, enriched)
+        return failing
 
     assert first(_cell(True), True) is None
     assert first(_cell(True), False) == "phase4"
@@ -694,7 +795,110 @@ def test_the_bootstrap_is_paired_and_its_seed_fixed() -> None:
     assert lo < 0.0 < hi
 
 
-def test_records_off_the_plan_or_the_table_are_refused(tmp_path: Path, cheap_v3: None) -> None:
+class _Repo:
+    """A throwaway repository of ``src/`` and the task drivers: its first commit is the task pin."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.env = {"PATH": SYSTEM_PATH, "HOME": str(root.parent), "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def git(self, *args: str) -> str:
+        done = subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            env=self.env,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return done.stdout.strip()
+
+    def commit(self, files: dict[str, str], *, at: str) -> str:
+        """Return a commit made on ``at`` with ``files`` written."""
+        self.git("checkout", "-q", at)
+        for rel, text in files.items():
+            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / rel).write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x")
+        return self.git("rev-parse", "HEAD")
+
+
+@pytest.fixture
+def task_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[_Repo, str]:
+    """The repository, read by the driver's ``blobs_at``, its pin standing in for ``TASK_CODE``."""
+    repo = _Repo(tmp_path / "repo")
+    repo.root.mkdir()
+    repo.git("init", "-q")
+    files = {"src/gcpsig/__init__.py": "", "src/gcpsig/a.py": "A = 1\n", "docs/note.md": "x\n"}
+    files |= {rel: f"# {rel}\n" for rel in driver.TASK_DRIVERS}
+    for rel, text in files.items():
+        (repo.root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo.root / rel).write_text(text)
+    repo.git("add", "-A")
+    repo.git("commit", "-q", "-m", "pin")
+    pin = repo.git("rev-parse", "HEAD")
+    monkeypatch.setattr(driver, "TASK_CODE", pin[:8])
+    monkeypatch.setattr(driver, "blobs_at", partial(blobs_at, code_root=repo.root / "src"))
+    return repo, pin
+
+
+_CHANGES: dict[str, dict[str, str]] = {
+    "src-module-moved": {"src/gcpsig/a.py": "A = 2\n"},
+    "src-module-added": {"src/gcpsig/shadow.py": ""},
+    "imported-driver-moved": {"scripts/study1_parity_rule.py": "# moved\n"},
+    "this-driver-moved": {"scripts/study1_outcome1_joint.py": "# V3 changed\n"},
+}
+
+
+@pytest.mark.parametrize("change", sorted(_CHANGES))
+def test_records_computed_by_other_task_code_are_refused(
+    tmp_path: Path, cheap_v3: None, task_repo: tuple[_Repo, str], change: str
+) -> None:
+    """Driven through ``compose``. Oracle: the commits git made here, from the pin, each with one
+    file of the task code changed; the pin's own records, and records at a commit changing only a
+    file outside the task code, are read (the mirror cases)."""
+    repo, pin = task_repo
+    elsewhere = repo.commit({"docs/note.md": "y\n", "scripts/other.py": ""}, at=pin)
+    for ok in (pin, elsewhere):
+        records, plan = _small(tmp_path / ok, commit=ok)
+        assert driver.compose(records, plan)["status"] == "read"
+    other = repo.commit(_CHANGES[change], at=pin)
+    records, plan = _small(tmp_path / other, commit=other)
+    with pytest.raises(ValueError):
+        driver.compose(records, plan)
+
+
+def test_records_naming_no_full_commit_are_refused(
+    tmp_path: Path, cheap_v3: None, task_repo: tuple[_Repo, str]
+) -> None:
+    """A symbolic or short name would be resolved in the composing clone, not the task's."""
+    _, pin = task_repo
+    for name in ("HEAD", pin[:12], "0" * 40):
+        records, plan = _small(tmp_path / name, commit=name)
+        with pytest.raises(ValueError):
+            driver.compose(records, plan)
+
+
+def test_the_pass_s_commit_holds_the_task_code_and_the_pin_s_parent_does_not() -> None:
+    """Oracle: git's blobs in this checkout. The pilot and the 400 pass ran from a clone at
+    ``49c97bac`` (the design note's Part 9.3), which added only the job and its tests to the pin;
+    the pin's parent, ``c72e0f6c``, had no driver and the parity tree before its source seam."""
+    has = subprocess.run(
+        ["git", "-C", str(_ROOT), "cat-file", "-e", f"{driver.TASK_CODE}^{{commit}}"],
+        capture_output=True,
+        check=False,
+    )
+    if has.returncode != 0:
+        pytest.skip(f"{driver.TASK_CODE} is not in this checkout's history")
+    driver.check_task_code("49c97bacbb2819caeed0c4bba76cad9df9a5458a")
+    with pytest.raises(ValueError):
+        driver.check_task_code("c72e0f6c9d3826a1df09743c735870e5add5a777")
+
+
+def test_records_off_the_plan_or_the_table_are_refused(
+    tmp_path: Path, cheap_v3: None, task_code_held: None
+) -> None:
     records, plan = _small(tmp_path)
     (records / "p3_r0009.json").write_text("{}")
     with pytest.raises(ValueError):
@@ -711,7 +915,7 @@ def test_records_off_the_plan_or_the_table_are_refused(tmp_path: Path, cheap_v3:
 
 
 def test_a_pilot_reads_its_first_replicates_and_the_packs_deal_only_theirs(
-    tmp_path: Path, cheap_v3: None
+    tmp_path: Path, cheap_v3: None, task_code_held: None
 ) -> None:
     records, plan = _small(tmp_path, n=4)
     for kind in ("p3", "p4"):
@@ -788,6 +992,20 @@ def test_the_listed_modules_are_the_driver_s_whole_import_graph() -> None:
                 if (_ROOT / "scripts" / f"{m.split('.')[0]}.py").exists()
             ]
     assert seen == set(_IMPORTED)
+
+
+def test_the_task_code_compose_checks_is_the_job_s_pin() -> None:
+    """Oracle: the job file's text. ``TASK_CODE`` is its ``PRECOMMIT_SHA`` and ``TASK_DRIVERS``
+    its ``SCRIPT`` and ``DRIVERS``, which are the import graph the test above parses."""
+    text = _JOB.read_text(encoding="utf-8")
+    (pin,) = _PIN.finditer(text)
+    assert driver.TASK_CODE == pin.group(1)
+    assert driver.TASK_DRIVERS == tuple(f"scripts/{name}" for name in _IMPORTED)
+    script = re.search(r"^SCRIPT=(scripts/\w+\.py)$", text, re.M)
+    block = re.search(r"^DRIVERS=\((.*?)^\)", text, re.M | re.S)
+    assert script is not None and block is not None
+    listed = {script.group(1), *re.findall(r"scripts/\w+\.py", block.group(1))}
+    assert listed == set(driver.TASK_DRIVERS)
 
 
 @dataclass
