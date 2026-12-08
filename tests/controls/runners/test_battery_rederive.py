@@ -27,8 +27,10 @@ import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
+from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners import battery_lockin as bl
 from gcpsig.controls.runners.aggregator import (
     LockInVerdict,
@@ -378,3 +380,107 @@ class TestTheGateRunsDecide:
 
         monkeypatch.setattr(bl, "decide", otherwise)
         assert not aggregate_verdicts(verdict_dir, config_path).lock_in_permitted
+
+
+# ---------------------------------------------------------------------------
+# The seeds, audited (review round 4, K1)
+# ---------------------------------------------------------------------------
+
+
+def _replan(
+    verdict_dir: Path,
+    *,
+    seeds: dict[str, int] | None = None,
+    plan_seed: int | None = None,
+    manifest: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Re-plan the all-pass battery with its lock's ``seeds`` or its central plan's ``seed``
+    replaced, and compose it through the driver: a lock written by other code than the ``plan``
+    step, which draws both from ``RNG_SEED``. The records are the same, so it re-derives."""
+    read = br.validation_read(verdict_dir)
+    records = br.spec_records("passing")[0]
+    lock = br.spec_lock("passing", {**read, "path": br.VALIDATION_FILE})
+    lock["seeds"] = {**lock["seeds"], **(seeds or {})}
+    if plan_seed is not None:
+        lock["plan"]["seed"] = plan_seed
+    return br.install(verdict_dir, br.compose(records, lock), manifest=manifest)
+
+
+#: The registered seeds, from the driver's stated construction (``TestTheSeedsAreTheRegisteredOnes``).
+REGISTERED_SEEDS: dict[str, int] = {
+    reading: int(np.random.SeedSequence(RNG_SEED, spawn_key=(stream,)).generate_state(1)[0])
+    for reading, stream in (("central", 9_401), ("period", 9_402))
+}
+
+#: Each case's lock: an echoed seed changed (the config audit's), or the central plan's (the
+#: re-derivation's, since the echo does not carry it).
+OFF_SEED: dict[str, dict[str, Any]] = {
+    "central": {"seeds": {"central": 1}},
+    "period": {"seeds": {"period": 2}},
+    "both": {"seeds": {"central": 1, "period": 2}, "plan_seed": 1},
+    "plan": {"plan_seed": 1},
+}
+
+
+class TestTheSeedsAreTheRegisteredOnes:
+    """§11: every calibration whose result the lock-in gate reads "draws its randomness from"
+    ``RNG_SEED``, "and the lock-in gate audits the seed each verdict echoes". The battery had no
+    row in the gate's audit table, its re-derivation compared no seed, and a battery re-planned at
+    seeds 1 and 2 was permitted before and after K, its four values locked (review round 4, K1).
+
+    Oracle: the seeds the driver's docstring states, ``SeedSequence(RNG_SEED, spawn_key=(9_401,))``'s
+    first word for the central harness and the same at 9_402 for the period harness, computed here
+    from ``RNG_SEED``. The two guards are told apart by the gate's typed fields: an echoed seed is
+    the config audit's (``config_audit_passed``), the central plan's the re-derivation's, which
+    reads the battery as unread and demotes its four tests. Mirror: the all-pass directory, planned
+    at the registered seeds (``TestTampering.test_the_untouched_verdict_is_permitted``)."""
+
+    def test_the_registered_seeds_are_the_driver_s(self) -> None:
+        """The gate's seeds and the ``plan`` step's are typed in two places (the driver is the
+        battery producer's file); both are the stated construction."""
+        assert bl.REGISTERED_ECHO == {"seeds": REGISTERED_SEEDS}
+        assert {r: bl.lock_seed(r) for r in bl.READINGS} == REGISTERED_SEEDS
+        driver = br.driver()
+        assert {r: driver.lock_seed(r) for r in driver.STREAMS} == REGISTERED_SEEDS
+        assert driver.STREAMS == bl.LOCK_STREAMS
+
+    def test_the_all_pass_battery_was_planned_at_them(self, verdict_dir: Path) -> None:
+        doc = _doc(verdict_dir)
+        assert doc["result"]["config_echo"]["seeds"] == REGISTERED_SEEDS
+        _, lock = bl.read_deposit(verdict_dir, doc["result"]["deposit"])
+        assert lock["plan"]["seed"] == REGISTERED_SEEDS["central"]
+
+    @pytest.mark.parametrize("case", sorted(OFF_SEED))
+    def test_a_battery_planned_at_other_seeds_is_refused(
+        self, verdict_dir: Path, config_path: Path, case: str
+    ) -> None:
+        change = OFF_SEED[case]
+        _replan(verdict_dir, **change)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        refusals = _battery_refusals(verdict)
+        echoed, planned = "seeds" in change, "plan_seed" in change
+        assert len(refusals) == echoed + planned
+        assert verdict.config_audit_passed is not echoed
+        assert len(verdict.config_audit_failures) == echoed
+        assert all(BATTERY_ID in f for f in verdict.config_audit_failures)
+        four = {"§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4"}
+        assert set(verdict.demoted_tests) == (four if planned else set())
+
+    def test_a_battery_planned_at_other_seeds_is_refused_after_k(
+        self,
+        verdict_dir: Path,
+        config_path: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """K's writer reads the battery's four values and not its seeds, so K's two files can be
+        written from the re-planned battery; the gate after K reads them, and refuses."""
+        _replan(verdict_dir, **OFF_SEED["both"])
+        _aggregator_suite.stand_in_unbuilt_producers(monkeypatch)
+        registered, record = _aggregator_suite._k_files(verdict_dir, tmp_path)
+        verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
+        assert verdict.registered_audit_passed is True
+        assert not verdict.lock_in_permitted
+        assert len(_battery_refusals(verdict)) == 2
+        assert verdict.config_audit_passed is False

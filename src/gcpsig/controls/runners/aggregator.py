@@ -89,7 +89,9 @@ outcome WARNING entries the operator must reckon with.
      demotes it, or leaving out one the gate does not demote (:func:`_battery_survivors_failures`);
      or not being what ``battery_lockin.decide`` gives on the deposit beside it, decided under
      other rule constants, or naming another §6.9.9 validation than the directory's
-     (:func:`_battery_verdict_failures`, option A of 2026-12-06).
+     (:func:`_battery_verdict_failures`, option A of 2026-12-06), or its lock's central plan drawn
+     at another seed than the registered one (its echoed seeds are the config audit's; §11, review
+     round 4, K1).
 
 2. **Lock-in-blocking gates** — the Phase-3 calibrations: §6.8.1's and §6.8.2's Test-A arm
    (missing or failed), and the event-set verdict (missing; a failed §9.1 selection, a selected
@@ -179,6 +181,7 @@ from gcpsig.controls.runners._verdict import (
     read_verdict_directory,
 )
 from gcpsig.controls.runners.battery_lockin import CONTROL_ID as BATTERY_LOCKIN_CONTROL_ID
+from gcpsig.controls.runners.battery_lockin import REGISTERED_ECHO as BATTERY_LOCKIN_ECHO
 from gcpsig.controls.runners.directional_cells_trigger import (
     CONTROL_ID as DIRECTIONAL_CELLS_CONTROL_ID,
 )
@@ -771,6 +774,11 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     # §6.9.9's validation: B with no exploratory reason, the null table's draws, its own stream
     # and the provisional point fixed before R (docs/alternatives_diagnostics.md 2026-12-04).
     MASK_FAMILY_VALIDATION_CONTROL_ID: dict(MASK_FAMILY_VALIDATION_ECHO),
+    # §9.4's battery at lock: the seeds its two harnesses draw by, one a reading, from RNG_SEED on
+    # their own streams. It had no row, so a battery re-planned at other seeds was permitted before
+    # and after K, and K locked its four values (review round 4, K1). Its plan's central seed, which
+    # the echo does not carry, is held by its re-derivation (battery_lockin.verdict_failures).
+    BATTERY_LOCKIN_CONTROL_ID: dict(BATTERY_LOCKIN_ECHO),
     GENUINENESS_VALIDATION_CONTROL_ID: {
         "seed": int(RNG_SEED),
         # The two-stage count (amendment 2026-11-30, third entry); "n_replicates" 200 and
@@ -2665,8 +2673,10 @@ def _battery_verdict_failures(
     compares it with the verdict field by field
     (:func:`~gcpsig.controls.runners.battery_lockin.verdict_failures`): an outcome, a count or a
     rate the deposit does not give, a deposit file that is not the bytes its name says, a rule
-    constant that is not this code's, or a §6.9.9 validation that is not the directory's (by the
-    sha256 of its file, which the battery's lock recorded) is refused. The decision itself is
+    constant that is not this code's, a §6.9.9 validation that is not the directory's (by the
+    sha256 of its file, which the battery's lock recorded), or a central plan drawn at another seed
+    than the registered one is refused. The echoed seeds are the config audit's
+    (:data:`PREREGISTERED_DEFAULTS`, review round 4, K1). The decision itself is
     ``decide``'s; nothing here re-implements it. Without a battery verdict there is nothing to
     read: its absence demotes (:func:`_battery_outcome_demotions`), and K's writer refuses it.
     """

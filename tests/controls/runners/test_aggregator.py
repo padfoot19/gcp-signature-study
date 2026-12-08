@@ -4881,6 +4881,8 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "stream",
         "provisional",
     },
+    # §9.4's battery at lock (review round 4, K1): the seeds its two harnesses draw by.
+    BATTERY_LOCKIN_CONTROL_ID: {"seeds"},
 }
 
 
