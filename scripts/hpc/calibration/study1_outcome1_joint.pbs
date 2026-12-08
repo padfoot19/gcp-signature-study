@@ -71,8 +71,15 @@
 #   3. the 400 pass (the tasks the pilot did not record), sized from the pilot: see the agent's
 #      report and the run's diagnostics entry for the packs, cores, memory and walltime.
 #   4. compose, once all 800 are recorded, from a clone of its own (RC) at this file's commit or a
-#      later one; R, the pass's clone, is never moved (THE PIN BY STEP, above):
+#      later one; R, the pass's clone, is never moved (THE PIN BY STEP, above). RC is cloned from R
+#      and given the later commits by a bundle based on R's commit, made on the workstation with
+#      `git bundle create o1v3.bundle 49c97bac..<branch>` and copied to $OUT (the login node's git
+#      is 1.8.3: no `git -C`):
 #   RC=$HOME/gcpsig-o1joint-compose
+#   git clone -q --no-hardlinks --no-checkout "$R" "$RC" && cd "$RC"
+#   git bundle verify "$OUT/o1v3.bundle" && git fetch -q "$OUT/o1v3.bundle" <branch>:<branch>
+#   git checkout -q <branch> && cd "$OUT/logs"
+#   ls "$OUT"/records/p3_r*.json | wc -l; ls "$OUT"/records/p4_r*.json | wc -l   # 400 and 400
 #   VC=REPO=$RC,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
 #   qsub -P gcp_gdelt_probe -q serial -l select=1:ncpus=1:mem=8gb -l walltime=04:00:00 \
 #        -N s1o1compose -v STEP=compose,$VC "$RC/scripts/hpc/calibration/study1_outcome1_joint.pbs"
