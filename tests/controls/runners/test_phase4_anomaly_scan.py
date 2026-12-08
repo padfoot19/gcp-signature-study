@@ -221,17 +221,27 @@ def substitute_scan(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]
     """Replace the fitted scan with a given score frame; the §6.6 test itself runs for real.
 
     Yields a dict: set ``"scores"`` before calling the runner; ``"holdout_seen"`` records the
-    holdout the runner handed the scan.
+    holdout the runner handed the scan. ``"fit_counts"`` and ``"scan_counts"``, each (no feature,
+    partial), are the unscored windows the fit and the scan report, (0, 0) unless set.
     """
-    state: dict[str, Any] = {}
+    state: dict[str, Any] = {"fit_counts": (0, 0), "scan_counts": (0, 0)}
     holdout = (datetime(2000, 3, 5, tzinfo=timezone.utc),)
 
     def fake_fit(*args: Any, **kwargs: Any) -> SimpleNamespace:
-        return SimpleNamespace(scorer=object(), holdout_window_starts=holdout)
+        skipped, partial = state["fit_counts"]
+        return SimpleNamespace(
+            scorer=object(),
+            holdout_window_starts=holdout,
+            n_holdout_skipped_windows=skipped,
+            n_holdout_partial_windows=partial,
+        )
 
     def fake_scan(*args: Any, holdout_window_starts: Any, **kwargs: Any) -> ScanResult:
         state["holdout_seen"] = holdout_window_starts
-        return ScanResult(scores=state["scores"], n_skipped_windows=0, n_partial_windows=0)
+        skipped, partial = state["scan_counts"]
+        return ScanResult(
+            scores=state["scores"], n_skipped_windows=skipped, n_partial_windows=partial
+        )
 
     monkeypatch.setattr(scan_module, "fit_holdout_scorer", fake_fit)
     monkeypatch.setattr(scan_module, "run_scan", fake_scan)
@@ -292,9 +302,11 @@ class TestEndToEndSynthetic:
     ) -> None:
         """§6.6 (amendment 2026-09-25, seventh entry): the holdout is fit-only and never scored.
 
-        Every grid position is scored, held out, skipped for zero eggs, or one of the two final
-        positions whose window would overrun the span — and the aggregate saw exactly the scored
-        ones. A runner that scored the holdout, or dropped the scan's windows, breaks the count.
+        Every grid position is scored, held out, unscored outside the holdout, or one of the two
+        final positions whose window would overrun the span — and the aggregate saw exactly the
+        scored ones. A runner that scored the holdout, or dropped the scan's windows, breaks the
+        count. The two unscored counts are the whole grid's, so the holdout's share is taken out
+        (review round 13, K2).
         """
         echo = shared_run.config_echo
         headline = shared_run.aggregate["headline"]
@@ -302,8 +314,14 @@ class TestEndToEndSynthetic:
         assert echo["holdout_size"] > 0
         assert headline.n_grid_windows == _N_DAYS * _WINDOWS_PER_DAY
         assert headline.n_windows_scored == echo["n_scored"]
+        unscored_outside = (
+            echo["n_skipped"]
+            + echo["n_partial"]
+            - echo["n_holdout_skipped"]
+            - echo["n_holdout_partial"]
+        )
         assert (
-            echo["n_scored"] + echo["holdout_size"] + echo["n_skipped"] + echo["n_partial"] + 2
+            echo["n_scored"] + echo["holdout_size"] + unscored_outside + 2
             == headline.n_grid_windows
         )
 
@@ -409,6 +427,25 @@ class TestHeadlineDecides:
         substitute_scan["scores"] = _long_scores(())
         _run_long(tmp_path, _ORDINARY)
         assert substitute_scan["holdout_seen"] == substitute_scan["holdout"]
+
+    def test_the_unscored_counts_are_the_whole_grids(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """§6.6 item 1 reports the windows with no feature and the partial ones over the grid,
+        holdout included, each kind apart. The scan never reads a holdout window, so the fit's
+        count of the holdout's is added to the scan's (review round 13, K2). Oracle: the
+        substitutes' counts, each kind different, so a sum that crossed kinds is seen."""
+        substitute_scan["scores"] = _long_scores(())
+        substitute_scan["fit_counts"] = (3, 2)
+        substitute_scan["scan_counts"] = (5, 7)
+        echo = _run_long(tmp_path, _ORDINARY).config_echo
+        counts = ("n_skipped", "n_partial", "n_holdout_skipped", "n_holdout_partial")
+        assert {k: echo[k] for k in counts} == {
+            "n_skipped": 8,
+            "n_partial": 9,
+            "n_holdout_skipped": 3,
+            "n_holdout_partial": 2,
+        }
 
 
 def _with_drift(frame: pd.DataFrame, sd: float, seed: int = 11) -> pd.DataFrame:

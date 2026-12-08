@@ -161,7 +161,6 @@ from gcpsig.anomaly.score import K_NEIGHBORS
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.phase4_run import (
     CACHE_DIR,
-    END_POSITIONS,
     FIT_PICKLE,
     RUN_REPLICATE,
     VERDICT_FILE,
@@ -180,6 +179,7 @@ from gcpsig.controls.phase4_run import (
     _run_field,
     _sha256,
     _span_failures,
+    grid_count_failures,
     main_set_grid,
     plan_from_record,
     plan_record,
@@ -205,7 +205,11 @@ from gcpsig.controls.runners._verdict import (
     run_provenance,
     write_verdict,
 )
-from gcpsig.controls.runners.phase4_anomaly_scan import _build_config_echo, check_phase4_inputs
+from gcpsig.controls.runners.phase4_anomaly_scan import (
+    _build_config_echo,
+    check_phase4_inputs,
+    unscored_counts,
+)
 from gcpsig.controls.runners.phase4_enrichment_control import events_digest
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, complete_subpaths, window_feature
 from gcpsig.paths.window import build_window
@@ -723,11 +727,20 @@ def fit_arm(
             f"the arm's fit did not read the primary's holdout draw {key}: cache hit "
             f"{fit.cache_hit}, key {fit.cache_key}"
         )
-    if fit.n_holdout_signatures_fit != primary_doc.get("n_holdout_signatures_fit"):
+    fitted = (
+        fit.n_holdout_signatures_fit,
+        fit.n_holdout_skipped_windows,
+        fit.n_holdout_partial_windows,
+    )
+    primary_fitted = tuple(
+        primary_doc.get(k)
+        for k in ("n_holdout_signatures_fit", "n_holdout_skipped", "n_holdout_partial")
+    )
+    if fitted != primary_fitted:
         raise ValueError(
-            f"the arm fitted {fit.n_holdout_signatures_fit} holdout windows, the primary "
-            f"{primary_doc.get('n_holdout_signatures_fit')!r}: which are fitted is read on the "
-            "primary's cells, so the archive the primary read is not the one read now"
+            f"the arm fitted {fitted[0]} holdout windows and left out {fitted[1]} with no feature "
+            f"and {fitted[2]} partial, the primary {primary_fitted!r}: which are fitted is read on "
+            "the primary's cells, so the archive the primary read is not the one read now"
         )
     save_fit(fit, rep / ARM_FIT_PICKLE)
     before_record()
@@ -752,6 +765,8 @@ def fit_arm(
         "k_neighbors": int(fit.scorer.k),
         "n_holdout": len(fit.holdout_window_starts),
         "n_holdout_signatures_fit": int(fit.n_holdout_signatures_fit),
+        "n_holdout_skipped": int(fit.n_holdout_skipped_windows),
+        "n_holdout_partial": int(fit.n_holdout_partial_windows),
         "cache_key": fit.cache_key,
         "provenance": run_provenance(
             started=started, wall_s=time.perf_counter() - t0, workers=1, git_head=git_head
@@ -924,6 +939,8 @@ def compose_arm_field(
     holdout_size: int,
     n_skipped: int,
     n_partial: int,
+    n_holdout_skipped: int,
+    n_holdout_partial: int,
     holdout_fraction: float,
     k_neighbors: int,
     seed: int,
@@ -976,16 +993,29 @@ def compose_arm_field(
         seed=seed,
         holdout_size=holdout_size,
         n_scored=score_field.n_windows_scored,
-        n_skipped=n_skipped,
-        n_partial=n_partial,
+        counts=unscored_counts(
+            n_skipped=n_skipped,
+            n_partial=n_partial,
+            n_holdout_skipped=n_holdout_skipped,
+            n_holdout_partial=n_holdout_partial,
+        ),
         calendar_sha256=events_digest(events),
         rejected_sha256=events_digest(rejected_events),
     )
     return headline, structure_q, empty_days(score_field), echo
 
 
-#: The primary verdict's counts an arm's must equal: §6.6's scored window is read on its cells.
-_SHARED_COUNTS: Final[tuple[str, ...]] = ("holdout_size", "n_scored", "n_skipped", "n_partial")
+#: The primary verdict's counts an arm's must equal: §6.6's scored window is read on its cells. The two
+#: unscored counts are the whole grid's, and the holdout's share of each is shared too (review round
+#: 13, K2).
+_SHARED_COUNTS: Final[tuple[str, ...]] = (
+    "holdout_size",
+    "n_scored",
+    "n_skipped",
+    "n_partial",
+    "n_holdout_skipped",
+    "n_holdout_partial",
+)
 
 
 def _primary_verdict_failures(
@@ -1077,7 +1107,8 @@ def compose_arm(
     Then the arm's records and chunks are read as the primary's are
     (:func:`~gcpsig.controls.phase4_run._run_field`: every record at ``git_head``, every chunk's on
     the arm's archive, the events the fit's), its counts must be the primary verdict's (holdout,
-    scored, and the two unscored), and :func:`compose_arm_field` runs §6.6's test and Q.
+    scored, the two unscored over the whole grid and the holdout's share of each), and
+    :func:`compose_arm_field` runs §6.6's test and Q.
 
     Raises
     ------
@@ -1111,8 +1142,12 @@ def compose_arm(
     counts = {
         "holdout_size": fit_doc.get("n_holdout"),
         "n_scored": run.field.n_windows_scored,
-        "n_skipped": run.n_skipped,
-        "n_partial": run.n_partial,
+        **unscored_counts(
+            n_skipped=run.n_skipped,
+            n_partial=run.n_partial,
+            n_holdout_skipped=run.n_holdout_skipped,
+            n_holdout_partial=run.n_holdout_partial,
+        ),
     }
     if counts != {k: echo.get(k) for k in _SHARED_COUNTS}:
         raise ValueError(
@@ -1130,6 +1165,8 @@ def compose_arm(
         holdout_size=int(fit_doc["n_holdout"]),
         n_skipped=run.n_skipped,
         n_partial=run.n_partial,
+        n_holdout_skipped=run.n_holdout_skipped,
+        n_holdout_partial=run.n_holdout_partial,
         holdout_fraction=float(fit_doc["holdout_fraction"]),
         k_neighbors=int(fit_doc["k_neighbors"]),
         seed=int(fit_doc["seed"]),
@@ -1378,7 +1415,8 @@ class Phase4ArmReading:
     structure_q, structure_q_band, structure_empty_days
         Outcome 5's Q on the arm, the band it is reported against, and the days it leaves out.
     holdout_size, n_scored, n_skipped, n_partial
-        The arm's counts, which are the primary's.
+        The arm's counts, which are the primary's; the two unscored counts are the whole grid's,
+        holdout included (review round 13, K2).
     primary_verdict_sha256, primary_git_commit
         The primary verdict the arm was composed beside.
     git_commit
@@ -1429,9 +1467,10 @@ def arm_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
       ``pseudorandom_clone`` both ``False``;
     - its registered constants, its span and its calendar are the primary verdict's must be
       (the primary's reader's checks);
-    - its counts account for the grid as the primary's must (scored, held out, both unscored and the
-      end positions sum to the headline's grid positions, and the headline scored the windows the
-      scan did);
+    - its counts account for the grid as the primary's must
+      (:func:`~gcpsig.controls.phase4_run.grid_count_failures`: scored, held out, both unscored
+      outside the holdout and the end positions sum to the headline's grid positions, and the
+      headline scored the windows the scan did);
     - §6.6's min-p and each rule's p, ``T`` and ``M`` are read, and ``significant`` is the min-p's
       against 0.01; Q is a number, reported against 18.42, with its empty-day count;
     - it names the primary verdict it was composed beside, by sha256, at its own commit, and states
@@ -1469,19 +1508,7 @@ def arm_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
     if not isinstance(enrichment, dict):
         failures.append("the verdict has no §6.6 result")
         return failures
-    counts = {k: echo.get(k) for k in _SHARED_COUNTS}
-    values = [v for v in counts.values() if _count(v)]
-    if len(values) != len(counts):
-        failures.append(f"the counts {counts!r} are not all counts")
-    elif (
-        sum(values) + END_POSITIONS != enrichment.get("n_grid_windows")
-        or enrichment.get("n_windows_scored") != counts["n_scored"]
-    ):
-        failures.append(
-            f"the counts {counts!r} and {END_POSITIONS} end positions do not account for the "
-            f"{enrichment.get('n_grid_windows')!r} grid positions, of which §6.6 scored "
-            f"{enrichment.get('n_windows_scored')!r}"
-        )
+    failures.extend(grid_count_failures(echo, enrichment))
     failures.extend(_rule_failures(enrichment))
     p = _number(enrichment.get("p_value"))
     if p is None or not 0.0 < p <= 1.0:

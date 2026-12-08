@@ -64,15 +64,18 @@ from gcpsig.controls.phase4_run import (
     FIT_PICKLE,
     MAIN_SET_CLONE_REPLICATE,
     RUN_REPLICATE,
+    SENSITIVITY_ARMS,
     VERDICT_FILE,
     clone_verdict_failures,
     compose_clone_run,
     compose_run,
+    main_set_grid,
     phase4_verdict_failures,
     plan_from_record,
     read_clone_verdict,
     read_phase4_verdict,
     run_dir,
+    whole_weeks,
 )
 from gcpsig.controls.phase4_scan_run import (
     FIT_RECORD,
@@ -299,17 +302,30 @@ class Setup:
 def _fake_fit(
     archive_dir: Path, start_date: datetime, end_date: datetime, **kwargs: Any
 ) -> HoldoutFit:
-    """Every tenth window held out; a scorer that is only its ``k``."""
+    """Every tenth window held out, of which :data:`HOLDOUT_UNSCORED` unscored; a scorer that is
+    only its ``k``."""
     starts = build_window_starts(start_date, end_date)
     holdout = tuple(starts[::10])
+    skipped, partial = HOLDOUT_UNSCORED
     return HoldoutFit(
         scorer=SimpleNamespace(k=kwargs["k_neighbors"]),  # type: ignore[arg-type]
         holdout_window_starts=holdout,
         cache_hit=False,
         cache_key="0" * 16,
         cache_file=Path(kwargs["holdout_cache_dir"]) / "holdout.json",
-        n_holdout_signatures_fit=len(holdout),
+        n_holdout_signatures_fit=len(holdout) - skipped - partial,
+        n_holdout_skipped_windows=skipped,
+        n_holdout_partial_windows=partial,
     )
+
+
+#: The substituted fit's holdout windows with no feature and partial: (2, 1), each kind its own, so
+#: the run's two unscored counts over the whole grid are the five chunks' one each and these, (7, 6)
+#: (review round 13, K2).
+HOLDOUT_UNSCORED = (2, 1)
+#: The run's two unscored counts over the whole grid (no feature, partial): one each in five chunks,
+#: and the holdout's.
+WHOLE_GRID_UNSCORED = (5 + HOLDOUT_UNSCORED[0], 5 + HOLDOUT_UNSCORED[1])
 
 
 def _fake_scan(chunk: ScanChunk) -> ScanResult:
@@ -1263,7 +1279,9 @@ class TestTheComposeStep:
         echo = verdict["result"]["config_echo"]
         assert verdict["git_commit"] == HEAD and verdict["result"]["synthetic_stand_in"] is False
         assert echo["pseudorandom_clone"] is False
-        assert (echo["n_skipped"], echo["n_partial"]) == (5, 5)  # one each in five chunks
+        # One each in five chunks and the holdout's, which the fit counted (review round 13, K2).
+        assert (echo["n_skipped"], echo["n_partial"]) == WHOLE_GRID_UNSCORED == (7, 6)
+        assert (echo["n_holdout_skipped"], echo["n_holdout_partial"]) == HOLDOUT_UNSCORED
         assert echo["calendar_sha256"] == events_digest(EVENTS)
         assert echo["archive_dir"] == str(setup.archive.resolve())
         written = (setup.out / VERDICT_FILE).read_bytes()
@@ -1402,6 +1420,43 @@ class TestTheComposeStep:
         with pytest.raises(SystemExit):
             drv.main(setup.real_compose_args())
         assert not (setup.out / VERDICT_FILE).exists()
+
+    def test_chunks_scanned_on_a_shorter_span_are_refused_before_the_field_is_formed(
+        self, setup: Setup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review round 13, I1: the composition reads the span each chunk was scanned on from the
+        chunk's own record, not from whether the span's first and last days hold a scored window,
+        which the archive decides. Chunks truly scanned on a span a day shorter, by the scan step
+        of a run fitted a day short, keep the plan's indices (ten days and nine in chunks of two
+        are five chunks each), its commit and its archive, so only the span tells them apart; they
+        are refused before the field is formed. Mirror: the plan's own scan reaches the field."""
+
+        def reached(*args: Any, **kwargs: Any) -> Any:
+            raise _ReachedError
+
+        longer = ("--last", (LAST + timedelta(days=1)).isoformat())
+        assert drv.main(setup.fit_args(*longer, kind="--synthetic-stand-in")) == 0
+        short = tmp_path / "short"
+        assert drv.main(setup.fit_args(kind="--synthetic-stand-in", out=short)) == 0
+        for out in (setup.out, short):
+            assert (
+                len(plan_from_record(json.loads((run_dir(out) / FIT_RECORD).read_text())).chunks())
+                == 5
+            )
+        for index in range(3):
+            assert drv.main(setup.scan_args(index, out=short)) == 0
+        for path in run_dir(short).glob("chunk_*"):
+            shutil.copyfile(path, run_dir(setup.out) / path.name)
+        monkeypatch.setattr(scan_run, "replicate_field", reached)
+        with pytest.raises(SystemExit):
+            drv.main(setup.compose_args())
+        assert not (setup.out / VERDICT_FILE).exists()
+        for path in run_dir(setup.out).glob("chunk_*"):
+            path.unlink()
+        for index in range(3):
+            assert drv.main(setup.scan_args(index)) == 0
+        with pytest.raises(_ReachedError):
+            drv.main(setup.compose_args())
 
     def test_a_dry_runs_verdict_passes_the_lock_in_gates_phase4_audits(
         self, setup: Setup, tmp_path: Path
@@ -1803,7 +1858,10 @@ class TestTheCompositionRefuses:
     def test_the_run_composes(self, scanned: Scanned) -> None:
         result = _compose(scanned)
         assert result.synthetic_stand_in is False
-        assert (result.config_echo["n_skipped"], result.config_echo["n_partial"]) == (5, 5)
+        assert (
+            result.config_echo["n_skipped"],
+            result.config_echo["n_partial"],
+        ) == WHOLE_GRID_UNSCORED
 
     @pytest.mark.parametrize(
         "change",
@@ -1842,6 +1900,23 @@ class TestTheCompositionRefuses:
         _edit(
             run_dir(scanned.out) / FIT_RECORD, lambda d: d["provenance"].update(git_head="d" * 40)
         )
+        with pytest.raises(ValueError):
+            _compose(scanned)
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda d: d.pop("n_holdout_skipped"),
+            lambda d: d.update(n_holdout_partial=-1),
+            lambda d: d.update(n_holdout_partial=True),
+        ],
+        ids=["no_skipped_count", "a_negative_partial_count", "a_bool_partial_count"],
+    )
+    def test_a_fit_record_without_the_holdouts_counts(self, scanned: Scanned, change: Any) -> None:
+        """The holdout's unscored windows are counted where the fit reads them and nowhere else,
+        so a record without them cannot give §6.6's counts over the whole grid (review round 13,
+        K2). A record written before that fix names neither. Mirror: ``test_the_run_composes``."""
+        _edit(run_dir(scanned.out) / FIT_RECORD, change)
         with pytest.raises(ValueError):
             _compose(scanned)
 
@@ -1943,6 +2018,8 @@ def _runner_kwargs(*, synthetic_stand_in: bool) -> dict[str, Any]:
         "holdout_size": 0,
         "n_skipped": 0,
         "n_partial": 0,
+        "n_holdout_skipped": 0,
+        "n_holdout_partial": 0,
     }
 
 
@@ -1975,6 +2052,23 @@ def _headline(doc: dict[str, Any]) -> dict[str, Any]:
     return headline
 
 
+def _arm(doc: dict[str, Any], arm: str) -> dict[str, Any]:
+    entry: dict[str, Any] = doc["result"]["aggregate"][arm]
+    return entry
+
+
+def _rules_p(entry: dict[str, Any], p: float) -> None:
+    entry["full"]["p_value"] = entry["central"]["p_value"] = p
+
+
+def _a_holdout_share_above_its_count(doc: dict[str, Any]) -> None:
+    """The holdout holds one more window with no feature than the grid, and the holdout as many
+    more windows, so the grid's positions are still accounted for and only the share is wrong."""
+    echo = _echo(doc)
+    more = echo["n_skipped"] + 1 - echo["n_holdout_skipped"]
+    echo.update(n_holdout_skipped=echo["n_skipped"] + 1, holdout_size=echo["holdout_size"] + more)
+
+
 #: One change each, every one a single audit's: the reading refuses each, and reads the unchanged
 #: verdict (``test_the_runs_verdict_reads``).
 _ONE_CHANGE = {
@@ -1996,6 +2090,35 @@ _ONE_CHANGE = {
     "other_rejected_events": lambda d: _echo(d).update(rejected_sha256="0" * 64),
     "no_partial_count": lambda d: _echo(d).pop("n_partial"),
     "a_partial_count_off_by_one": lambda d: _echo(d).update(n_partial=_echo(d)["n_partial"] + 1),
+    # Review round 13, K2: the holdout's share of each unscored count, the counts the whole grid's.
+    "no_holdout_partial_count": lambda d: _echo(d).pop("n_holdout_partial"),
+    "a_holdout_count_off_by_one": lambda d: _echo(d).update(
+        n_holdout_skipped=_echo(d)["n_holdout_skipped"] + 1
+    ),
+    "a_holdout_share_above_its_count": _a_holdout_share_above_its_count,
+    # Review round 13, K3 and the protocol lens's items 2-4: the min-p's bounds and the null's group,
+    # on the headline and on §6.6's sensitivity arms, which the reading audits as it does the
+    # headline. The fixture's span is nine days: two weeks, one shift.
+    "min_p_below_the_smaller_rule": lambda d: _headline(d).update(
+        p_value=min(_headline(d)[r]["p_value"] for r in ("full", "central")) / 2
+    ),
+    "min_p_above_twice_the_smaller_rule": lambda d: _rules_p(
+        _headline(d), _headline(d)["p_value"] / 4
+    ),
+    "headline_a_shift_short": lambda d: _headline(d).update(n_shifts=0),
+    "headline_weeks_a_float": lambda d: _headline(d).update(n_weeks=2.0),
+    "no_all_events_arm": lambda d: d["result"]["aggregate"].pop("all_events"),
+    "include_ignored_absent": lambda d: d["result"]["aggregate"].update(include_ignored=None),
+    "no_peace_day_arm_key": lambda d: d["result"]["aggregate"].pop("headline_minus_peace_day"),
+    "an_arms_p_unread": lambda d: _arm(d, "include_ignored").update(p_value=None),
+    "an_arms_rule_p_unread": lambda d: _arm(d, "all_events")["central"].update(p_value=None),
+    "an_arms_significant_flipped": lambda d: _arm(d, "include_ignored").update(
+        significant=not _arm(d, "include_ignored")["significant"]
+    ),
+    "an_arms_min_p_above_twice_the_smaller_rule": lambda d: _rules_p(
+        _arm(d, "all_events"), _arm(d, "all_events")["p_value"] / 4
+    ),
+    "an_arms_weeks_off": lambda d: _arm(d, "include_ignored").update(n_weeks=3),
     "a_scored_count_off_by_one": lambda d: _headline(d).update(
         n_windows_scored=_headline(d)["n_windows_scored"] - 1
     ),
@@ -2024,13 +2147,43 @@ _ONE_CHANGE = {
 
 class TestTheReading:
     def test_the_runs_verdict_reads(self, verdict: dict[str, Any]) -> None:
-        """Oracle for the two values: §6.6's p < 0.01 and §7.4's Q > 18.42 beside it."""
+        """Oracle for the two values: §6.6's p < 0.01 and §7.4's Q > 18.42 beside it. §6.6's three
+        sensitivity arms are carried, each its own p as the verdict reports it (review round 13,
+        K3). The Peace-Day arm drops #3 and #5, which touch 20-22 September, and keeps #1 and
+        #2, so all three are present."""
         assert phase4_verdict_failures(verdict) == []
         reading = read_phase4_verdict(verdict)
         p, q = _headline(verdict)["p_value"], verdict["result"]["structure_q"]
         assert reading.enrichment is (p < 0.01) is False
         assert reading.event_independent_anomalies is (q > 18.42)
-        assert (reading.n_skipped, reading.n_partial) == (5, 5)
+        assert (reading.n_skipped, reading.n_partial) == WHOLE_GRID_UNSCORED
+        assert SENSITIVITY_ARMS == ("all_events", "headline_minus_peace_day", "include_ignored")
+        assert reading.sensitivity_arm_p_values == {
+            arm: _arm(verdict, arm)["p_value"] for arm in SENSITIVITY_ARMS
+        }
+        assert all(type(v) is float for v in reading.sensitivity_arm_p_values.values())
+
+    def test_a_peace_day_arm_with_no_scored_event_reads_absent(
+        self, verdict: dict[str, Any]
+    ) -> None:
+        """The composer reports the headline less Peace Day absent where it has no scored event, and
+        the reading carries it as ``None``; no other arm may be absent (``include_ignored_absent``
+        in the one-change cases)."""
+        doc = _mutated(
+            verdict, lambda d: d["result"]["aggregate"].update(headline_minus_peace_day=None)
+        )
+        assert phase4_verdict_failures(doc) == []
+        assert read_phase4_verdict(doc).sensitivity_arm_p_values["headline_minus_peace_day"] is None
+
+    def test_the_main_sets_null_is_835_weeks_and_834_shifts(self) -> None:
+        """Oracle: §6.6, "834 for 2000-01-01 → 2015-12-31, whose 5,844 days and one padding day
+        make 835 weeks". The registered main set, unpatched: the weeks the reading holds a real
+        verdict's null to."""
+        grid = main_set_grid()
+        assert (grid.start, grid.n_days) == (datetime(2000, 1, 1, tzinfo=UTC), 5844)
+        assert whole_weeks(grid) == 835
+        # The fixture's: nine days, two weeks.
+        assert -(-DAYS // 7) == 2
 
     @pytest.mark.parametrize("name", sorted(_ONE_CHANGE))
     def test_one_change_is_refused(self, verdict: dict[str, Any], name: str) -> None:
@@ -2059,7 +2212,10 @@ class TestTheReading:
         """The mirror of the flips: a p below 0.01 with the zone, the flag and Outcome 5 to match."""
 
         def enriched(d: dict[str, Any]) -> None:
+            # The two rules' p to match: the min-p lies between the smaller and twice it.
             _headline(d).update(p_value=0.001, significant=True)
+            _headline(d)["full"]["p_value"] = 0.0006
+            _headline(d)["central"]["p_value"] = 0.02
             d["result"].update(verdict_zone="enriched", event_independent_anomalies=False)
 
         reading = read_phase4_verdict(_mutated(verdict, enriched))
@@ -2111,7 +2267,7 @@ class TestTheClonesReading:
             result["diurnality"]["acf_at_period"],
             result["diurnality"]["tod_amplitude"],
         )
-        assert (reading.n_skipped, reading.n_partial) == (5, 5)
+        assert (reading.n_skipped, reading.n_partial) == WHOLE_GRID_UNSCORED
         assert (reading.clone_mean, reading.clone_chi2) == (label["mean"], label["chi2"])
         assert reading.git_commit == HEAD
         # The §6.6 p of the headline and each arm, as (a-iv) reports each replicate's (the owner's

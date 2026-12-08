@@ -91,6 +91,7 @@ from tests.acquisition.phase1_days import write_phase1_verdict
 from tests.controls.test_phase4_run_driver import (
     EVENTS,
     HEAD,
+    HOLDOUT_UNSCORED,
     REJECTED,
     PinnedJob,
     Setup,
@@ -147,9 +148,10 @@ FIT_CALLS: list[tuple[Path, dict[str, Any]]] = []
 def caching_fake_fit(
     archive_dir: Path, start_date: datetime, end_date: datetime, **kwargs: Any
 ) -> HoldoutFit:
-    """The primary driver tests' substituted fit (every tenth window, a scorer that is only its
-    ``k``), its draw kept in the real content-addressed cache as the production fit keeps it: a miss
-    draws and writes it, a hit reads it. A scan reads only the holdout windows from the fit."""
+    """The primary driver tests' substituted fit (every tenth window, :data:`HOLDOUT_UNSCORED` of
+    them unscored, a scorer that is only its ``k``), its draw kept in the real content-addressed
+    cache as the production fit keeps it: a miss draws and writes it, a hit reads it. A scan reads
+    only the holdout windows from the fit."""
     FIT_CALLS.append((Path(archive_dir), dict(kwargs)))
     cache_dir = Path(kwargs["holdout_cache_dir"])
     key = cache_key(
@@ -167,13 +169,16 @@ def caching_fake_fit(
         hit = False
     else:
         holdout, hit = entry.holdout_window_starts, True
+    skipped, partial = HOLDOUT_UNSCORED
     return HoldoutFit(
         scorer=SimpleNamespace(k=kwargs["k_neighbors"]),  # type: ignore[arg-type]
         holdout_window_starts=holdout,
         cache_hit=hit,
         cache_key=key,
         cache_file=cache_path(cache_dir, key),
-        n_holdout_signatures_fit=len(holdout),
+        n_holdout_signatures_fit=len(holdout) - skipped - partial,
+        n_holdout_skipped_windows=skipped,
+        n_holdout_partial_windows=partial,
     )
 
 
@@ -519,6 +524,8 @@ class TestTheFit:
             "cache_key",
             "n_holdout",
             "n_holdout_signatures_fit",
+            "n_holdout_skipped",
+            "n_holdout_partial",
             "plan",
             "calendar_sha256",
             "rejected_sha256",
@@ -571,17 +578,22 @@ class TestTheFit:
                 cache_key="0" * 64 if mark == "another_key" else fit.cache_key,
                 cache_file=fit.cache_file,
                 n_holdout_signatures_fit=fit.n_holdout_signatures_fit,
+                n_holdout_skipped_windows=fit.n_holdout_skipped_windows,
+                n_holdout_partial_windows=fit.n_holdout_partial_windows,
             )
 
         monkeypatch.setattr(scan_module, "fit_holdout_scorer", drew_its_own)
         _refused(a.fit_args(OOB))
         assert not a.arm_fit(OOB).exists()
 
+    @pytest.mark.parametrize("count", ["fitted", "split"])
     def test_a_fit_on_another_count_of_holdout_windows_is_refused(
-        self, arms_setup: Arms, monkeypatch: pytest.MonkeyPatch
+        self, arms_setup: Arms, monkeypatch: pytest.MonkeyPatch, count: str
     ) -> None:
         """Which holdout windows are fitted is read on the primary's cells, so the arm's count is
-        the primary's; another count means the archive read is not the primary's."""
+        the primary's; another count means the archive read is not the primary's. So is how the
+        holdout's unscored windows split between no feature and partial (review round 13, K2): one
+        window moved between the kinds leaves the fitted count alone."""
         a = arms_setup
 
         def fewer(archive: Path, start: datetime, end: datetime, **kw: Any) -> HoldoutFit:
@@ -592,7 +604,9 @@ class TestTheFit:
                 cache_hit=fit.cache_hit,
                 cache_key=fit.cache_key,
                 cache_file=fit.cache_file,
-                n_holdout_signatures_fit=fit.n_holdout_signatures_fit - 1,
+                n_holdout_signatures_fit=fit.n_holdout_signatures_fit - (count == "fitted"),
+                n_holdout_skipped_windows=fit.n_holdout_skipped_windows + (count == "split"),
+                n_holdout_partial_windows=fit.n_holdout_partial_windows - (count == "split"),
             )
 
         monkeypatch.setattr(scan_module, "fit_holdout_scorer", fewer)
@@ -1107,8 +1121,12 @@ class TestTheCompose:
             synthetic_stand_in=False,
             archive_dir=str(a.archive(arm).resolve()),
             holdout_size=echo["holdout_size"],
-            n_skipped=echo["n_skipped"],
-            n_partial=echo["n_partial"],
+            # The echo's counts are the whole grid's; the composer takes the scan's and the
+            # holdout's apart (review round 13, K2).
+            n_skipped=echo["n_skipped"] - echo["n_holdout_skipped"],
+            n_partial=echo["n_partial"] - echo["n_holdout_partial"],
+            n_holdout_skipped=echo["n_holdout_skipped"],
+            n_holdout_partial=echo["n_holdout_partial"],
         )
         headline = whole.aggregate["headline"]
         assert headline is not None
@@ -1152,6 +1170,8 @@ class TestTheCompose:
             "holdout_size": 10,
             "n_skipped": 5,
             "n_partial": 5,
+            "n_holdout_skipped": 2,
+            "n_holdout_partial": 1,
             "holdout_fraction": 0.1,
             "k_neighbors": 50,
             "seed": 20260504,
@@ -1316,6 +1336,12 @@ AUDIT_EDITS: list[Any] = [
             n_skipped=d["result"]["config_echo"]["n_skipped"] + 1
         ),
         id="counts_off_the_grid",
+    ),
+    pytest.param(
+        lambda d: d["result"]["config_echo"].update(
+            n_holdout_partial=d["result"]["config_echo"]["n_holdout_partial"] + 1
+        ),
+        id="holdout_counts_off_the_grid",
     ),
     pytest.param(lambda d: d["result"]["enrichment"].update(p_value=0.0), id="min_p"),
     pytest.param(

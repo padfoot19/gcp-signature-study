@@ -139,6 +139,10 @@ def _pre_seam_fit_holdout_scorer(
         cache_key=key,
         cache_file=cache_path(cache_dir, key),
         n_holdout_signatures_fit=len(corpus_rows),
+        # Not the pre-seam function's: the holdout's two unscored counts were added to the fit in
+        # review round 13 (K2), and the pre-seam fit counted neither. The comparison reads neither.
+        n_holdout_skipped_windows=-1,
+        n_holdout_partial_windows=-1,
     )
 
 
@@ -274,6 +278,33 @@ class TestTheArchiveExercisesEveryBranch:
             "scored",
             "scored",
         ]
+
+
+class TestTheFitCountsTheHoldoutsUnscoredWindows:
+    """§6.6 item 1 reports the grid's windows with no feature and its partial ones apart, holdout
+    included, and the scan never reads a holdout window, so the fit counts the holdout's (review
+    round 13, K2)."""
+
+    def test_each_kind_the_holdout_drew_is_counted(self, archive: Path, tmp_path: Path) -> None:
+        """Oracle: the archive's construction. Window ``j`` (900 s, stride 900) is the ``j % 96``-th
+        of its day, so it has no feature at 1 and 2 and is partial at 3 and 5, on both days. The
+        draw holds some of each (two and one), so a count that dropped either kind is seen."""
+        fit = fit_holdout_scorer(
+            archive,
+            DAY,
+            END,
+            holdout_cache_dir=tmp_path,
+            k_neighbors=K,
+            window_seconds=W,
+            stride_seconds=W,
+            holdout_fraction=FRACTION,
+        )
+        slots = [((t - DAY) // timedelta(seconds=W)) % 96 for t in fit.holdout_window_starts]
+        no_feature = sum(1 for j in slots if j in (1, 2))
+        partial = sum(1 for j in slots if j in (3, 5))
+        assert (no_feature, partial) == (2, 1)
+        assert (fit.n_holdout_skipped_windows, fit.n_holdout_partial_windows) == (2, 1)
+        assert fit.n_holdout_signatures_fit + 2 + 1 == len(fit.holdout_window_starts)
 
 
 class TestTheSeamIsByteIdentical:
