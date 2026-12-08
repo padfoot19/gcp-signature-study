@@ -115,7 +115,8 @@ class TestCResult:
     full_signature_auc_ci
         The per-fold t-interval on ``full_signature_auc``,
         ``mean ± t(0.975, K − 1) · sd / √K`` (Student t with
-        ``K = n_outer_folds`` degrees of freedom). **Not §6.3's interval
+        ``K − 1`` degrees of freedom, ``K = n_outer_folds``; until
+        round 1 this said ``K``). **Not §6.3's interval
         since amendment 2026-11-19:** that is the permutation shift
         (:func:`permutation_shift_interval`), which needs the label
         permutations, so the Phase-3 record builds it from them. Kept as a

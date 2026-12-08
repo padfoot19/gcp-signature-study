@@ -8,7 +8,10 @@ and ``write_phase3_record``'s stated refusals.
 from __future__ import annotations
 
 import json
+import re
+from collections import Counter
 from dataclasses import replace
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +53,12 @@ def _contrast(seed: int = 0) -> ContrastFeatures:
     )
 
 
+@cache
+def _provenance() -> str:
+    """This process's block provenance under :data:`CONFIG`, as JSON (each block reads a copy)."""
+    return json.dumps(rec.block_provenance(CONFIG))
+
+
 def _blocks(contrast: ContrastFeatures, aucs: np.ndarray, size: int = 10) -> list[dict[str, Any]]:
     fp = rec.contrast_fingerprint(contrast)
     return [
@@ -59,6 +68,7 @@ def _blocks(contrast: ContrastFeatures, aucs: np.ndarray, size: int = 10) -> lis
             "start": b.start,
             "stop": b.stop,
             "aucs": aucs[b.start : b.stop].tolist(),
+            "provenance": json.loads(_provenance()),
         }
         for b in rec.permutation_blocks(aucs.size, size)
     ]
@@ -117,6 +127,103 @@ class TestComposing:
                 observed_auc=0.5,
                 config=replace(CONFIG, B=40),
             )
+
+
+#: A Phase-3 configuration as K registers it: §6.1's B and no exploratory reason.
+REGISTERED = replace(CONFIG, B=10_000, exploratory_reason=None)
+
+
+class TestABlockIsDrawnUnderThisRunAndThisCode:
+    """Round 1, seams S3. A block's fingerprint covers what Test C reads, not what drew its
+    permutations; each block now carries its seeds and its process's import manifest, and the
+    composer refuses one that is not this run's and this process's. Oracle: the composing
+    process's own manifest (:func:`gcpsig.supervised.phase3.record.block_provenance`), against
+    which each case changes one thing; each has a mirror that composes."""
+
+    def _compose(self, change: Any = None) -> None:
+        """Compose three blocks, the second's provenance changed by ``change``."""
+        contrast = _contrast()
+        blocks = _blocks(contrast, np.linspace(0.4, 0.7, 30))
+        if change is not None:
+            change(blocks[1]["provenance"])
+        rec.compose_label_permutation(blocks, contrast=contrast, observed_auc=0.5, config=CONFIG)
+
+    def test_blocks_with_this_processs_provenance_compose(self) -> None:
+        self._compose()
+
+    def test_a_block_drawn_under_other_seeds_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            self._compose(lambda p: p["seeds"].update(test_c_seed=CONFIG.test_c_seed + 1))
+        with pytest.raises(ValueError):
+            self._compose(lambda p: p["seeds"].update(root_seed=CONFIG.root_seed + 1))
+
+    def test_a_block_drawn_by_other_code_is_refused(self) -> None:
+        """One module at another blob: the block was drawn at another commit."""
+
+        def moved(p: dict[str, Any]) -> None:
+            files = p["import_manifest"]["files"]
+            files["src/gcpsig/supervised/test_c.py"] = "0" * 40
+
+        assert (
+            "src/gcpsig/supervised/test_c.py"
+            in json.loads(_provenance())["import_manifest"]["files"]
+        )
+        with pytest.raises(ValueError):
+            self._compose(moved)
+
+    def test_a_block_with_no_provenance_or_no_manifest_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            self._compose(lambda p: p.clear())
+        with pytest.raises(ValueError):
+            self._compose(lambda p: p["import_manifest"].update(files={}))
+
+    @pytest.mark.parametrize("clean", [True, False])
+    def test_a_registered_run_refuses_a_block_from_a_tree_that_was_not_clean(
+        self, clean: bool
+    ) -> None:
+        """As the record itself is refused from such a tree (:func:`write_phase3_record`). An
+        exploratory run, like this module's others, accepts it."""
+
+        def mark(p: dict[str, Any]) -> None:
+            p["seeds"] = {"test_c_seed": REGISTERED.test_c_seed, "root_seed": REGISTERED.root_seed}
+            p["import_manifest"]["clean"] = clean
+
+        contrast = _contrast()
+        blocks = _blocks(contrast, np.linspace(0.4, 0.7, 10_000), size=1_000)
+        for block in blocks:
+            mark(block["provenance"])
+        compose = rec.compose_label_permutation
+        if clean:
+            compose(blocks, contrast=contrast, observed_auc=0.5, config=REGISTERED)
+        else:
+            with pytest.raises(ValueError):
+                compose(blocks, contrast=contrast, observed_auc=0.5, config=REGISTERED)
+            # Exploratory: the same blocks compose.
+            exploratory = replace(REGISTERED, exploratory_reason="unit test")
+            compose(blocks, contrast=contrast, observed_auc=0.5, config=exploratory)
+
+
+def test_the_record_names_every_stream_the_run_draws_from(tmp_path: Path) -> None:
+    """Round 1, seams S2. Oracle: the stream tags ``src/gcpsig/supervised`` defines
+    (``<NAME>_STREAM: Final[int] = ...``, read from the source, not typed here), each as often as
+    it is defined: 7301 twice, the signed shift's ``(7301,)`` and the gate's ``(7301, k)``. Until
+    round 1 the record listed four and left out the strata's 7401 and the gate's family; nor did
+    it name the ``seed=None`` rule ``run.py`` said it names."""
+    root = Path(rec.__file__).resolve().parents[1]
+    pattern = re.compile(r"^[A-Z_]+_STREAM: Final\[int\] = ([0-9_]+)$", re.MULTILINE)
+    defined = Counter(
+        int(m.group(1).replace("_", ""))
+        for path in sorted(root.rglob("*.py"))
+        for m in pattern.finditer(path.read_text(encoding="utf-8"))
+    )
+    assert defined[7_301] == 2 and len(defined) == 5
+    doc = rec.write_phase3_record({}, tmp_path / "r.json", config=CONFIG)
+    on_disk = json.loads((tmp_path / "r.json").read_text())
+    streams = on_disk["provenance"]["streams"]
+    assert Counter(int(s["tag"]) for s in streams.values()) == defined
+    assert all(str(s["spawn_key"]).startswith(f"({s['tag']},") for s in streams.values())
+    assert on_disk["provenance"]["seed_rule"] == rec.SEED_RULE == doc["provenance"]["seed_rule"]
+    assert "seed=None" in rec.SEED_RULE and "SeedSequence([RNG_SEED, n_e, n_b])" in rec.SEED_RULE
 
 
 def test_the_fingerprint_follows_what_test_c_reads() -> None:

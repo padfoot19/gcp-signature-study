@@ -84,6 +84,7 @@ from gcpsig.supervised.phase3.run import (
     LOCUS_C,
     TEST_A_REJECTING_ZONES,
     Phase3Config,
+    carrying_family_wise_p,
     effect_interval,
     headline_test_b,
     headline_test_c,
@@ -607,15 +608,10 @@ def run_phase3(
                 exploratory_reason=config.exploratory_reason,
             )
         )
-    family_p = test_b.family_wise_p_value(config.test_b_family_wise)
     # §8's arms re-run both window rules as the headline reads them, so they are set beside the
-    # headline's decision p's: Test A's combination, the carrying rule's Test B, and Test C's
-    # combination (amendment 2026-11-26, second entry).
-    headline_b = (
-        family_p
-        if reading.carrier == "central"
-        else period.family_wise_p(config.test_b_family_wise)
-    )
+    # headline's decision p's: Test A's combination, the carrying rule's Test B (the zone's own
+    # derivation, round 1 reuse R2), and Test C's combination (amendment 2026-11-26, second entry).
+    headline_b = carrying_family_wise_p(reading.carrier, test_b, period, config)
     headline_p = {"A": reading.p, "B": headline_b, "C": reading_c.p}
     rows = []
     for arm, contrast in prepared.arms.items():
@@ -725,7 +721,12 @@ def run_phase3(
                 "lag_excess_covariance": "read at tau_s = 3 only",
             },
         },
-        "test_d": {"is_robust": test_d.is_robust, "curve": robustness_curve(test_d)},
+        "test_d": {
+            "is_robust": test_d.is_robust,
+            "curve": robustness_curve(
+                test_d, [planned.event_id for planned, _ in prepared.headline_matched]
+            ),
+        },
         "test_b_locus_rule": reading.carrier,
         "gate": _gate_block(gate, reading.carrier),
         "signed_shift": shift,

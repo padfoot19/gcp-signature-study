@@ -115,11 +115,20 @@ class ArmLeftNoSubpathError(ArmRunRefusedError):
 
 @dataclass(frozen=True, eq=False)
 class ContrastFeatures:
-    """One contrast's features at depth 6, with the rows' owners and the echo's."""
+    """One contrast's features, with the rows' owners and the echo's.
+
+    A central contrast (:func:`contrast_features`) holds depth 6's features, so
+    :meth:`at_depth` reads any of §6.1's depths from it. The period reading's Test C contrast
+    (:func:`gcpsig.supervised.phase3.period.period_test_c_contrast`, on the headline and on §8's
+    arms) holds depth 5's schedule means and no echo: it is read at depth 5 only, and
+    :meth:`at_depth` does not check the width, so a deeper read of it returns depth 5's columns.
+    """
 
     duration_seconds: int
     tau: int
-    #: ``"primary"``, ``"out_of_bound_excluded"`` or ``"error_list"``.
+    #: The central contrasts' ``"primary"``, ``"out_of_bound_excluded"`` or ``"error_list"``; the
+    #: period reading's ``"period"`` or ``"period_<arm>"``
+    #: (:func:`gcpsig.supervised.phase3.run.period_arm_name`).
     arm: str
     #: One row per event window, in the contrast's order.
     event_ids: tuple[int, ...]
@@ -153,21 +162,41 @@ class ContrastFeatures:
 WindowSource = Callable[[datetime, int], Window]
 
 
-def _window(
+#: What Phase 3 reads: the primary analysis and §8's two arms that re-run its tests.
+ANALYSES: Final[tuple[str, ...]] = ("primary", "out_of_bound_excluded", "error_list")
+
+
+def arm_window(
     processed_dir: Path | None,
     start: datetime,
     duration: int,
-    out_of_bound_excluded: bool,
+    arm: str,
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
     window_of: WindowSource | None = None,
 ) -> Window:
+    """Return the trials ``arm`` reads over ``duration`` seconds from ``start``: the one decision.
+
+    The primary analysis and the error-list arm read their own archive as it is, out-of-bound
+    trials kept (the error-list arm's archive is its own cleaning, passed as ``processed_dir`` or
+    ``window_of``); the out-of-bound arm reads the primary's with them removed (§8). Both window
+    rules read their trials here: the central rule's windows (:func:`contrast_features`) and the
+    period rule's tiles (:mod:`gcpsig.supervised.phase3.period`), so one arm's two readings read
+    the same trials. Until round 1 (reuse R3) each rule made this choice itself.
+
+    Raises
+    ------
+    ValueError
+        If ``arm`` is not one of :data:`ANALYSES`, or there is neither an archive nor a source.
+    """
+    if arm not in ANALYSES:
+        raise ValueError(f"unknown arm {arm!r}")
     if window_of is not None:
         window = window_of(start, duration)
     elif processed_dir is not None:
         window = build_window(processed_dir, start, duration, excluded_eggs=excluded_eggs)
     else:
         raise ValueError("a window needs a processed archive or a window source")
-    return window.without_out_of_bound() if out_of_bound_excluded else window
+    return window.without_out_of_bound() if arm == "out_of_bound_excluded" else window
 
 
 def contrast_features(
@@ -279,16 +308,17 @@ def _contrast(
     """Run the one loop behind :func:`contrast_features` and :func:`contrast_feature_matrices`.
 
     Each window's feature at ``depth``; its echo, at depth 6, only ``with_echo``. The result's
-    arrays are ``depth``'s, so only :func:`contrast_features`' (``depth`` 6) may be returned to a
-    caller as a :class:`ContrastFeatures`, whose :meth:`~ContrastFeatures.at_depth` reads depth 6.
+    arrays are ``depth``'s, so of this loop's builds only :func:`contrast_features`' (``depth`` 6)
+    is returned to a caller as a :class:`ContrastFeatures`, from which
+    :meth:`~ContrastFeatures.at_depth` reads every locked depth. (The period reading's Test C
+    contrast is a :class:`ContrastFeatures` at depth 5, built elsewhere and read at depth 5.)
     """
-    if arm not in {"primary", "out_of_bound_excluded", "error_list"}:
+    if arm not in ANALYSES:
         raise ValueError(f"unknown arm {arm!r}")
     directory = None if processed_dir is None else Path(processed_dir)
     durations = {w.duration_seconds for w, _ in matched} | {m.duration_seconds for _, m in matched}
     if len(durations) > 1 or any(m.tau != tau for _, m in matched):
         raise ValueError(f"a contrast is one T and one tau; got T {sorted(durations)}")
-    oob = arm == "out_of_bound_excluded"
     dim = truncated_signature_dim(N_CHANNELS, depth)
     echo_dim = truncated_signature_dim(N_CHANNELS, COMPUTED_DEPTH)
 
@@ -314,8 +344,8 @@ def _contrast(
     event_ids: list[int] = []
     owners: list[int] = []
     for planned, match in matched:
-        window = _window(
-            directory, planned.t_start, planned.duration_seconds, oob, excluded_eggs, window_of
+        window = arm_window(
+            directory, planned.t_start, planned.duration_seconds, arm, excluded_eggs, window_of
         )
         rows["e"].append(feature(window, f"event {planned.event_id}'s window", planned.t_start))
         whole = echo(window)
@@ -324,8 +354,8 @@ def _contrast(
             rows["ee"].append(whole)
         event_ids.append(planned.event_id)
         for start in match.baselines:
-            baseline = _window(
-                directory, start, match.duration_seconds, oob, excluded_eggs, window_of
+            baseline = arm_window(
+                directory, start, match.duration_seconds, arm, excluded_eggs, window_of
             )
             rows["b"].append(feature(baseline, f"a baseline of event {planned.event_id}", start))
             whole = echo(baseline)

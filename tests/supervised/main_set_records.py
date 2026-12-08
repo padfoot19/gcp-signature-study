@@ -343,7 +343,8 @@ def window_robustness_blocks(
             n_event_windows=14,
             excluded_events={},
             baseline_counts={},
-        )
+        ),
+        range(1, 15),
     )
     period = {
         label: asdict(

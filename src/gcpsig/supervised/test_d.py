@@ -84,7 +84,13 @@ from gcpsig.paths.features import (
     complete_subpaths,
     stack_window_features,
 )
-from gcpsig.paths.window import Window, build_window, exceeds_null_bar
+from gcpsig.paths.window import (
+    Window,
+    build_window,
+    exceeds_null_bar,
+    offset_span,
+    scaled_span,
+)
 from gcpsig.supervised.combination import P_CLEAN, P_INDETERMINATE, P_MARGINAL
 from gcpsig.supervised.test_a import (
     KernelName,
@@ -271,27 +277,45 @@ class TestDResult:
     __test__ = False
 
 
+#: Where a duration perturbation keeps the window: its centre, where §5.3 put it (amendment
+#: 2026-10-07, third entry). Kept at the start, a ×1.5 also moved the centre by T/4, a start shift
+#: §6.4 tests on its own. Stated once: Test D's windows and the period rule's tiles both read it.
+DURATION_ANCHOR: Final[Literal["start", "centre"]] = "centre"
+
+
 def _perturb_one(
     window: Window, kind: Literal["start_offset", "duration_scale"], magnitude: float
 ) -> Window:
-    """One perturbed window, re-sliced from the archive.
-
-    A duration change keeps the window's centre, where §5.3 put it (amendment 2026-10-07, third
-    entry): kept at the start, a ×1.5 also moved the centre by T/4, a start shift §6.4 tests on its
-    own.
-    """
+    """One perturbed window, re-sliced from the archive: the span :func:`perturbed_span` gives."""
     if kind == "start_offset":
         return window.with_start_offset(int(magnitude))
-    return window.with_duration_scale(float(magnitude), anchor="centre")
+    return window.with_duration_scale(float(magnitude), anchor=DURATION_ANCHOR)
+
+
+def perturbed_span(
+    t_start: datetime,
+    duration_seconds: int,
+    kind: Literal["start_offset", "duration_scale"],
+    magnitude: float,
+) -> tuple[datetime, int]:
+    """Return the span one of §6.4's perturbations reads of the window at that span, unread.
+
+    The one statement of §6.4's geometry (:data:`DURATION_ANCHOR`, and ``Window``'s arithmetic,
+    :func:`gcpsig.paths.window.offset_span` and :func:`gcpsig.paths.window.scaled_span`). Test D's
+    windows (:func:`_perturbed_span`) and the period rule's tiles
+    (:func:`gcpsig.supervised.phase3.period.moved_span`) read it. Until round 1 (reuse R1) the
+    tiles' copy re-typed both the arithmetic and the anchor.
+    """
+    if kind == "start_offset":
+        return offset_span(t_start, duration_seconds, int(magnitude))
+    return scaled_span(t_start, duration_seconds, float(magnitude), anchor=DURATION_ANCHOR)
 
 
 def _perturbed_span(
     window: Window, kind: Literal["start_offset", "duration_scale"], magnitude: float
 ) -> tuple[datetime, int]:
     """Return the ``(t_start, duration_seconds)`` :func:`_perturb_one` reads, unread."""
-    if kind == "start_offset":
-        return window.start_offset_span(int(magnitude))
-    return window.duration_scale_span(float(magnitude), anchor="centre")
+    return perturbed_span(window.t_start, window.duration_seconds, kind, magnitude)
 
 
 def _admit_perturbed(

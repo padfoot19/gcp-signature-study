@@ -5,26 +5,43 @@ contrasts' feature matrices (:mod:`gcpsig.supervised.phase3.features`) and the r
 (:class:`Phase3Config`), and calls the tests' own entry points. Nothing here re-implements a test.
 
 - **Test A** (§6.1). The 24 cells: T ∈ {60, 300, 900, 3600}, L ∈ {4, 5, 6}, linear and RBF, at
-  τ_s\* = 3 and the selected c. The headline is T = 900, L = 5, linear.
-- **Test B** (§6.2). At the headline and the selected c. Its zone p is the single-step maxT p.
-- **Test C** (§6.3). At L = 5. Its zone p is the label-permutation p, from permuted AUCs computed
-  in blocks elsewhere (:func:`gcpsig.supervised.test_c.label_permutation_aucs`).
-- **Zones** (§7.1).
-  - p < 0.005: each test's effect against its floor. Tests A and B read the headline total MMD²
-    against §9.2's threshold, and Test C its AUC against §6.3's floor.
-  - p ≥ 0.20: its interval read on the side its p tests. Tests A and B read the event bootstrap
-    (§6.9.5's convention, 10,000 resamples), and Test C the permutation-shift interval on its own
+  τ_s\* = 3 and the selected c. The headline is T = 900, L = 5, linear. Under §5.3's two window
+  rules (amendment 2026-11-25) its decision p is twice the smaller of the headline cell's p and the
+  period rule's pair p, at most 1, and the reading with the smaller p carries, the central one on a
+  tie (:func:`read_test_a`).
+- **Test B** (§6.2). At the headline and the selected c. Its zone p is the carrying rule's
+  family-wise p under the registered control: the central Test B's or the period rule's, the
+  single-step maxT p, or Bonferroni's under §10's fallback (:func:`zone_test_b_two_rules`).
+- **Test C** (§6.3). At L = 5. Its zone p is twice the smaller of its two readings'
+  label-permutation p, at most 1: the central contrast's and the period rule's, each from permuted
+  AUCs computed in blocks elsewhere (:func:`gcpsig.supervised.test_c.label_permutation_aucs`,
+  :func:`read_test_c_two_rules`).
+- **Zones** (§7.1, under two window rules: amendment 2026-11-25, and its third entry for the
+  interval). Each reads the carrying reading's effect and interval.
+  - p < 0.005: the effect against its floor. Tests A and B read Test A's carrying statistic: the
+    headline total MMD² against §9.2's threshold, or the period rule's carrying half against that
+    half's floor. Test C reads the carrying reading's AUC against its floor, §6.3's or the period
+    reading's.
+  - p ≥ 0.20: the interval, read on the side the p tests. Tests A and B read Test A's carrying
+    interval: the event bootstrap (§6.9.5's convention, 10,000 resamples) or the period rule's
+    permutation shift. Test C reads the carrying reading's permutation-shift interval on its own
     label permutations, which the caller passes (amendment 2026-11-19).
 - **The verdict** (§7.2): :func:`gcpsig.supervised.combination.combined_verdict` with Test D's
-  robustness.
-- **§7.6's locus** when Test A rejects (clean rejection or marginal). It is read on a Test B run at
-  L = 5, c = 0.5 and τ_s = 3, whatever c §9.1 selects, through ``outcome.locus_for``.
+  robustness, read on the carrying rule's own p under §6.4's four smallest perturbations
+  (:func:`window_robust_two_rules`).
+- **§7.6's locus** when Test A rejects (clean rejection or marginal). It is read on the carrying
+  rule's Test B at L = 5, c = 0.5 and τ_s = 3, whatever c §9.1 selects (:func:`locus_input`: the
+  central rule's, or the period rule's on one row a schedule), through ``outcome.locus_for``.
 
 **Seeds** (§11). Every permutation test is called with ``seed=None``, so it draws from
 ``SeedSequence([RNG_SEED, n_e, n_b])``, the harness rule (:func:`gcpsig.mmd.permutation.
-_resolve_rng`). The record names that rule and the counts it read. The event bootstrap and Test C's
-cross-validation draw from their own streams beside ``RNG_SEED``, fixed here
-(:data:`BOOTSTRAP_STREAM`, and Test C's ``seed``).
+_resolve_rng`), n_e and n_b the test's own event and baseline rows. The record names that rule
+(``provenance.seed_rule``, :data:`gcpsig.supervised.phase3.record.SEED_RULE`); the counts are each
+contrast's, which the run re-derives, and §6.1's cells do not record theirs (until round 1, seams
+S2, this said the record named the rule and the counts, and it named neither). The event bootstrap
+and Test C's cross-validation draw from their own streams beside ``RNG_SEED``, fixed here
+(:data:`BOOTSTRAP_STREAM`, and Test C's ``seed``); every stream is in the record's
+``provenance.streams`` (:data:`gcpsig.supervised.phase3.record.STREAMS`).
 
 References
 ----------
@@ -407,18 +424,30 @@ def zone_test_a_two_rules(reading: TestAReading) -> Zone:
     )
 
 
+def carrying_family_wise_p(
+    carrier: Rule, central: TestBResult, period: PeriodResult, config: Phase3Config
+) -> float:
+    """Return Test B's decision p under §5.3's two window rules: the carrying rule's family-wise p.
+
+    ``carrier`` is the rule that carries Test A; the family-wise control is the registered one for
+    either rule (``config.test_b_family_wise``). The one derivation: the zone
+    (:func:`zone_test_b_two_rules`), the headline p §8's arms are set beside, and each arm's own
+    Test B p (:func:`gcpsig.supervised.phase3.reports.arm_rows_two_rules`) all read it. Until
+    round 1 (reuse R2) each derived it.
+    """
+    if carrier == "central":
+        return central.family_wise_p_value(config.test_b_family_wise)
+    return period.family_wise_p(config.test_b_family_wise)
+
+
 def zone_test_b_two_rules(
     reading: TestAReading, central: TestBResult, period: PeriodResult, config: Phase3Config
 ) -> Zone:
     """§7.1's zone for Test B: the carrying rule's family-wise p, Test A's effect conjunct (§6.2).
 
-    The family-wise control is the registered one for either rule (``config.test_b_family_wise``).
+    The p is :func:`carrying_family_wise_p`'s.
     """
-    p = (
-        central.family_wise_p_value(config.test_b_family_wise)
-        if reading.carrier == "central"
-        else period.family_wise_p(config.test_b_family_wise)
-    )
+    p = carrying_family_wise_p(reading.carrier, central, period, config)
     return zone_of(
         p,
         effect_exceeds_threshold=bool(reading.statistic > reading.floor),
@@ -553,8 +582,10 @@ def phase3_verdict(
     """Combine the zones (§7.2) and read §7.6's locus when Test A rejects.
 
     The locus is read through :func:`gcpsig.supervised.outcome.locus_for`, the one place the
-    outcome layer reads §7.6. ``locus_result`` is Test B at L = 5, c = 0.5 and τ_s = 3
-    (:func:`headline_test_b` with ``c_phi=LOCUS_C``), needed only when Test A rejects.
+    outcome layer reads §7.6. ``locus_result`` is the carrying rule's Test B at L = 5, c = 0.5 and
+    τ_s = 3 (:func:`locus_input`: the central rule's :func:`headline_test_b` with
+    ``c_phi=LOCUS_C``, or, when the period rule carries, its Test B on one row a schedule,
+    :func:`gcpsig.supervised.phase3.period.period_locus_result`), needed only when Test A rejects.
 
     Raises
     ------

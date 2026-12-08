@@ -50,16 +50,16 @@ from gcpsig.eventset.matching import Occupancy, registered_occupancy
 from gcpsig.eventset.plan import LOCKED_DURATIONS, plan_event_windows
 from gcpsig.eventset.sets import sets_read
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, NoCompleteSubpathError, window_feature
-from gcpsig.paths.window import build_window
 from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised.phase3.features import (
     ArmLeftNoSubpathError,
     ContrastFeatures,
     WindowSource,
+    arm_window,
 )
 from gcpsig.supervised.phase3.run import HEADLINE_T, PERIOD_ARM
 from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
-from gcpsig.supervised.test_d import PERTURBATION_LABELS, perturbation_spec
+from gcpsig.supervised.test_d import PERTURBATION_LABELS, perturbation_spec, perturbed_span
 
 #: The depth the rule reads (§5.3: the headline's).
 PERIOD_DEPTH: Final[int] = 5
@@ -122,14 +122,8 @@ def _tile_feature(
     ArmLeftNoSubpathError
         On an arm, if its removal leaves the tile with no complete sub-path (§8).
     """
-    if window_of is not None:
-        window = window_of(start, duration)
-    elif processed_dir is not None:
-        window = build_window(processed_dir, start, duration, excluded_eggs=excluded_eggs)
-    else:
-        raise ValueError("a tile needs a processed archive or a window source")
-    if arm == "out_of_bound_excluded":
-        window = window.without_out_of_bound()
+    # The arm's trials are the central rule's decision (round 1, reuse R3: this was a copy).
+    window = arm_window(processed_dir, start, duration, arm, excluded_eggs, window_of)
     try:
         return window_feature(window, tau=tau, depth=PERIOD_DEPTH)
     except NoCompleteSubpathError as exc:
@@ -438,16 +432,14 @@ def period_test_c_contrast(blocks: PeriodBlocks, *, arm: str = PERIOD_ARM) -> Co
 
 
 def moved_span(start: datetime, label: str) -> Span:
-    """Return a tile's span under one of §6.4's perturbations, by ``Window``'s arithmetic.
+    """Return a tile's span under one of §6.4's perturbations: Test D's own geometry.
 
-    A start shift moves it; a duration change of scale f makes it round(900 f) seconds long,
-    starting ⌊900/2⌋ − ⌊new/2⌋ seconds after it did (``Window.duration_scale_span``, centre).
+    A start shift moves it; a duration change of scale f makes it round(900 f) seconds long about
+    its centre. Read from :func:`gcpsig.supervised.test_d.perturbed_span`, so the tiles move as
+    Test D moves a window; until round 1 (reuse R1) this re-typed the arithmetic and the anchor.
     """
     kind, magnitude = perturbation_spec(label)
-    if kind == "start_offset":
-        return start + timedelta(seconds=int(magnitude)), pr.TILE_SECONDS
-    new = round(pr.TILE_SECONDS * magnitude)
-    return start + timedelta(seconds=pr.TILE_SECONDS // 2 - new // 2), new
+    return perturbed_span(start, pr.TILE_SECONDS, kind, magnitude)
 
 
 def _moved_admitted(

@@ -172,6 +172,7 @@ class TestAValidVerdictReleases:
 
         monkeypatch.setattr(drv, "prepare_phase3", prepare)
         monkeypatch.setattr(drv, "_test_c_contrasts", lambda _p: {"primary": SimpleNamespace()})
+        monkeypatch.setattr(drv, "_unlike_prepare", lambda *_a: None)
         monkeypatch.setattr(drv, "_blocks", lambda _out, _name: [{}])
         monkeypatch.setattr(
             drv, "headline_test_c", lambda *_a: SimpleNamespace(full_signature_auc=0.5)

@@ -2621,7 +2621,16 @@ _PHASE3_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
         ),
     ],
     # §8's table: what the composer reads for it from the record, once (arms_record_failures).
-    "a_record_row_of_test_d": lambda d: d["arms"]["rows"][0].update(test="D"),
+    # The Test D row is added beside the arm's own three, so the arm still holds A, B and C
+    # (until round 1 it replaced the arm's A row, which is now a second failure).
+    "a_record_row_of_test_d": lambda d: [
+        d["arms"]["rows"].append({**d["arms"]["rows"][0], "test": "D"}),
+        d["arms"].update(count=len(d["arms"]["rows"])),
+    ],
+    # An arm that ran without its Test C row, or with Test A alone: the record is written once, so
+    # the row could never arrive (round 1, K1).
+    "an_arm_without_its_test_c": lambda d: _drop_arm_tests(d, "out_of_bound_excluded", "C"),
+    "an_arm_with_test_a_alone": lambda d: _drop_arm_tests(d, "out_of_bound_excluded", "BC"),
     "a_record_row_for_a_grid_arm": lambda d: [
         d["arms"]["rows"].append({**d["arms"]["rows"][0], "arm": "depth robustness"}),
         d["arms"].update(count=len(d["arms"]["rows"])),
@@ -2685,6 +2694,14 @@ def _empty_the_top(d: dict[str, Any], reason: str) -> None:
     middle["event_ids"].append(107)
     _stratum_field(d, 1, "n_events", 3)
     top.update(event_ids=[], n_events=0, n_baselines=0, not_run=reason)
+
+
+def _drop_arm_tests(d: dict[str, Any], arm: str, tests: str) -> None:
+    """Take ``arm``'s rows of ``tests`` out of §8's table, its count with them."""
+    d["arms"]["rows"] = [
+        r for r in d["arms"]["rows"] if not (r["arm"] == arm and r["test"] in tests)
+    ]
+    d["arms"]["count"] = len(d["arms"]["rows"])
 
 
 def _drop_stratum_row(d: dict[str, Any], label: str) -> None:
@@ -3175,6 +3192,8 @@ class TestTheArmsGuardsThroughTheDriver:
             ("a_carrying_p_not_a_probability", 1),
             ("a_curve_short_a_perturbation", 1),
             ("a_period_test_d_short_a_perturbation", 1),
+            ("an_arm_without_its_test_c", 1),
+            ("an_arm_with_test_a_alone", 1),
             # The mirror: a change every guard accepts.
             ("unchanged", 0),
         ],
@@ -3185,7 +3204,8 @@ class TestTheArmsGuardsThroughTheDriver:
         """What §8's table reads from the Phase-3 record, audited through
         ``scripts/study1_outcome.py``: a record whose table already holds a row the composer adds,
         whose central p is two numbers, whose window robustness is not §6.4's criterion on the
-        carrying rule's four, or whose Test D is short a perturbation, exits 1 and writes nothing.
+        carrying rule's four, whose Test D is short a perturbation, or one of whose arms that ran
+        lacks its Test C row or holds Test A alone (round 1, K1), exits 1 and writes nothing.
         Each change is one only that guard sees (``test_one_change_is_refused``). The mirror moves
         a non-headline cell's p, a non-deciding perturbation's under each rule, and the record's
         own out-of-bound row's; it is read, and the table states the moved p's."""

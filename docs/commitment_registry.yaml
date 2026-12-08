@@ -992,11 +992,19 @@ commitments:
       - tests/paths/test_window.py
       - tests/supervised/phase3/test_run_test_d.py
       - tests/supervised/phase3/test_driver.py
+      - tests/supervised/phase3/test_reports.py
       - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-08 (round 1, invariants I3): the record's central curve (reports.robustness_curve)
+      keyed each excluded event by its position in the headline's matched list, which read as an
+      event id and was another event's, and dropped the matched-baseline counts TestDResult holds.
+      It now keys both by registry id, from the headline contrast's own events, and refuses ids that
+      are not one distinct id a window; tested on the driver's record (test_driver.py) and on the
+      curve with ids that are not their positions (test_reports.py). The outcome composer still
+      reads only the curve's MMD² and p (ARMS_NOT_RECORDED).
       REPORTED 2026-12-05 (the main-set outcome composer): until this date the outcome report
       carried Test D's verdict (window_robust) and nothing of its curve. §8's "Window robustness:
       Test D, full curve" is one of its arms, and every arm result is in §8's one table
@@ -3248,13 +3256,26 @@ commitments:
       - gcpsig.supervised.test_c.label_permutation_p
       - gcpsig.supervised.phase3.record.run_permutation_block
       - gcpsig.supervised.phase3.record.compose_label_permutation_p
+      - gcpsig.supervised.phase3.record.block_provenance_failures
     exercised_by:
       - tests/supervised/test_test_c.py
       - tests/supervised/phase3/test_run.py
       - tests/supervised/phase3/test_driver.py
+      - tests/supervised/phase3/test_record.py
+      - tests/supervised/phase3/test_record_step.py
     wired_into:
       - src/gcpsig/supervised/phase3/record.py
     note: >
+      2026-12-08 (round 1, seams S3): the label permutations are drawn in other processes than the
+      record's, and their block documents carried no provenance, so the record's import manifest
+      (the one thing the composer ties to R) did not cover them, and a block under another seed or
+      another commit's code, left in OUT/test_c or written outside the job script, composed. Each
+      block now carries its seeds and its process's import manifest (record.block_provenance), and
+      compose_label_permutation refuses a block whose seeds are not the run's or whose code is not
+      the composing process's own, or, in a registered run, one drawn from a tree that was not
+      clean. Tested in test_record.py and through scripts/study1_phase3_run.py (test_record_step.py).
+      The record's provenance also lists every stream the run draws from and names the seed=None
+      rule (seams S2).
       2026-12-06 (the owner's decision, unused-code census, option (i)): zone_test_c is removed
       (nothing in src/ or scripts/ called it). Test C is zoned in production by
       phase3.run.read_test_c_two_rules, through the driver, on the label-permutation p and the
@@ -4445,11 +4466,21 @@ commitments:
       - tests/supervised/phase3/test_period.py
       - tests/supervised/phase3/test_reports.py
       - tests/supervised/phase3/test_driver.py
+      - tests/supervised/phase3/test_record_step.py
       - tests/network/test_phase5_run.py
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
       - scripts/study1_phase5_run.py
     note: >
+      2026-12-08 (round 1, K1): an arm's Test C row could be left out of the record, which is
+      written once: scripts/study1_phase3_run.py's record step skipped a contrast with no blocks
+      ("its row waits on them"), so an arm whose two Test C contrasts had none was written with A
+      and B alone, and main_set_outcome.arms_record_failures accepted it. The step now refuses,
+      writing nothing, unless every contrast it prepares (the headline's two readings, and both
+      readings of each arm that ran) has its blocks and the set is the one prepare saved
+      (fingerprints.json, so an --error-list given to one step and not the other is refused); and
+      the reader refuses an arm that ran without each of A, B and C once. Tested through the script
+      (test_record_step.py) and through scripts/study1_outcome.py.
       FILED 2026-11-26 with the amendment and BUILT the same day. prepare_phase3 builds each arm's
       period blocks from the primary's (events, weeks, kept positions, so admission reads the
       primary's cells) with the arm's trials, and its period Test C contrast
@@ -8165,7 +8196,9 @@ commitments:
       DOES NOT CARRY, stated with the table (ARMS_NOT_RECORDED) and owed by the Phase-3 driver's
       owner: an event and baseline count for §6.1's cells (driver._test_a writes neither, though
       TestAResult holds n_event_paths and n_baseline_paths) and for the central Test D curve
-      (reports.robustness_curve writes none); and any statistic for the period rule's Test D
+      (reports.robustness_curve writes each perturbed window's matched-baseline count by registry
+      id since 2026-12-08, round 1 I3, and no total, which the composer does not yet sum); and any
+      statistic for the period rule's Test D
       (period_rule.test_d holds PeriodMove's p_pair, n_blocks and n_positions), where §8 asks for
       each result's statistic. Tested through compose_outcome_report and
       scripts/study1_outcome.py against §6.1's and §6.4's lists typed from the text

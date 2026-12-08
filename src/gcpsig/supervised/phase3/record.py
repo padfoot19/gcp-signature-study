@@ -10,7 +10,11 @@ permutation shift (amendment 2026-11-19).
 
 The record is written once, under the verdict envelope's provenance: the import manifest that
 ties it to the registration commit R (amendment 2026-11-13, third entry), the seed streams it drew
-from, and a clean tree.
+from, and a clean tree. Test C's permutations are drawn in other processes, so each block carries
+its own: the seeds it drew under and its process's import manifest. A block whose seeds are not
+the run's, or whose code is not the composing process's own, is refused (round 1, seams S3: until
+then the blocks carried neither, and the record's manifest, the one the composer ties to R, did
+not cover the processes that drew Test C's p and interval).
 """
 
 from __future__ import annotations
@@ -26,7 +30,8 @@ import numpy as np
 
 from gcpsig.mmd.permutation import B_PREREG, require_prereg_permutations
 from gcpsig.supervised.phase3.features import ContrastFeatures
-from gcpsig.supervised.phase3.reports import SIGNED_SHIFT_STREAM
+from gcpsig.supervised.phase3.gate import GATE_STREAM
+from gcpsig.supervised.phase3.reports import SIGNED_SHIFT_STREAM, STRATA_STREAM
 from gcpsig.supervised.phase3.run import (
     BOOTSTRAP_STREAM,
     HEADLINE_DEPTH,
@@ -43,13 +48,41 @@ from gcpsig.supervised.test_c import (
 
 #: Permutations per block: 100 blocks at B = 10,000, each about 8–13 core-hours.
 TEST_C_BLOCK_SIZE: Final[int] = 100
-#: The streams a Phase-3 run draws from beside the root seed, recorded with it.
-STREAMS: Final[dict[str, int]] = {
-    "test_c_label_permutation": LABEL_PERMUTATION_STREAM,
-    "event_bootstrap": BOOTSTRAP_STREAM,
-    "matching": MATCH_STREAM,
-    "signed_shift": SIGNED_SHIFT_STREAM,
+#: The streams a Phase-3 run draws from beside the root seed, recorded with it: each stream's tag
+#: and the ``spawn_key`` it draws under, ``SeedSequence(root_seed, spawn_key=...)``. Two share the
+#: tag 7301 and differ in their key's length, so they are distinct entropies. Until round 1 (seams
+#: S2) this listed four, leaving out the §8 strata's 7401 and the §6.8.6 gate's ``(7301, k)``.
+STREAMS: Final[dict[str, dict[str, object]]] = {
+    "test_c_label_permutation": {
+        "tag": LABEL_PERMUTATION_STREAM,
+        "spawn_key": "(6301, k): permutation k (gcpsig.supervised.test_c)",
+    },
+    "event_bootstrap": {"tag": BOOTSTRAP_STREAM, "spawn_key": "(7101,)"},
+    "matching": {
+        "tag": MATCH_STREAM,
+        "spawn_key": "(7201, T, tau_s, k): k = 0 the headline contrast, 1 + i Test D's i-th "
+        "perturbation",
+    },
+    "signed_shift": {"tag": SIGNED_SHIFT_STREAM, "spawn_key": "(7301,)"},
+    "gate_matching": {
+        "tag": GATE_STREAM,
+        "spawn_key": "(7301, k): the central gate's k-th leave-out (gcpsig.supervised.phase3.gate)",
+    },
+    "active_egg_strata": {
+        "tag": STRATA_STREAM,
+        "spawn_key": "(7401, k): §8's active-egg stratum k (gcpsig.supervised.phase3.reports)",
+    },
 }
+#: The rule the run's other permutation tests draw by, each called with ``seed=None``: Tests A, B
+#: and D, the τ_s = 15 rung, the echo and the null stratum by the permutation harness's rule, and
+#: the period rule's tests by its own. Named in the record because ``run.py`` says the record names
+#: it (round 1, seams S2).
+SEED_RULE: Final[str] = (
+    "a permutation test called with seed=None draws from SeedSequence([RNG_SEED, n_e, n_b]), its "
+    "own event and baseline row counts (gcpsig.mmd.permutation._resolve_rng): Tests A, B and D, "
+    "the tau_s = 15 rung, the echo and the null stratum; the period rule's draws from "
+    "SeedSequence([RNG_SEED, n_blocks, 6]) (gcpsig.supervised.period_rule)"
+)
 
 
 def contrast_fingerprint(contrast: ContrastFeatures) -> str:
@@ -78,7 +111,8 @@ def run_permutation_block(
     """Return one block's label-permutation AUCs, with the contrast they were drawn on.
 
     The second window rule's contrast permutes within each event's block
-    (:func:`gcpsig.supervised.phase3.run.groups_for_test_c`).
+    (:func:`gcpsig.supervised.phase3.run.groups_for_test_c`). The block carries what it was drawn
+    under (:func:`block_provenance`), which :func:`compose_label_permutation` holds to its own.
     """
     events, baselines = contrast.at_depth(HEADLINE_DEPTH)
     aucs = label_permutation_aucs(
@@ -96,7 +130,70 @@ def run_permutation_block(
         "start": block.start,
         "stop": block.stop,
         "aucs": [float(a) for a in aucs],
+        "provenance": block_provenance(config),
     }
+
+
+def _seeds(config: Phase3Config) -> dict[str, int]:
+    return {"test_c_seed": int(config.test_c_seed), "root_seed": int(config.root_seed)}
+
+
+def block_provenance(config: Phase3Config) -> dict[str, Any]:
+    """Return what a Test C block is drawn under: the run's seeds, and this process's code.
+
+    The code is the process's import manifest (:func:`gcpsig.controls.runners._verdict.
+    import_manifest`): the git blob of every ``gcpsig`` module it imported and of its driver, and
+    whether the tree was clean. The contrast's fingerprint covers what Test C reads, not what drew
+    its permutations (round 1, seams S3).
+    """
+    from gcpsig.controls.runners._verdict import import_manifest
+
+    return {"seeds": _seeds(config), "import_manifest": import_manifest()}
+
+
+def block_provenance_failures(
+    blocks: Sequence[Mapping[str, Any]], config: Phase3Config
+) -> list[str]:
+    """Return why ``blocks`` were not drawn under this run's seeds and this process's code.
+
+    Each block's seeds must be ``config``'s; its import manifest must list files, each at the blob
+    this process's repository holds for that path (the composing process's own code: a real run's
+    record is written from a clean tree, :func:`write_phase3_record`); and, unless the run is
+    exploratory, it must have been written from a clean tree. Empty when every block passes.
+    """
+    from gcpsig.controls.runners._verdict import code_repository, git_blob_sha
+
+    top = code_repository()
+    own: dict[str, str | None] = {}
+
+    def blob(path: str) -> str | None:
+        if path not in own:
+            file = None if top is None else top / path
+            own[path] = git_blob_sha(file.read_bytes()) if file and file.is_file() else None
+        return own[path]
+
+    failures: list[str] = []
+    for block in blocks:
+        where = f"the block from permutation {block.get('start')}"
+        provenance = block.get("provenance")
+        if not isinstance(provenance, Mapping):
+            failures.append(f"{where} records no provenance")
+            continue
+        if provenance.get("seeds") != _seeds(config):
+            failures.append(
+                f"{where} was drawn under seeds {provenance.get('seeds')}, not the run's"
+            )
+        manifest = provenance.get("import_manifest")
+        files = manifest.get("files") if isinstance(manifest, Mapping) else None
+        if not isinstance(manifest, Mapping) or not isinstance(files, Mapping) or not files:
+            failures.append(f"{where} records no import manifest")
+            continue
+        if manifest.get("clean") is not True and config.exploratory_reason is None:
+            failures.append(f"{where} was drawn from a tree that was not clean")
+        moved = sorted(str(path) for path, sha in files.items() if blob(str(path)) != sha)
+        if moved:
+            failures.append(f"{where} was drawn by code other than this process's: {moved[:5]}")
+    return failures
 
 
 @dataclass(frozen=True)
@@ -127,11 +224,17 @@ def compose_label_permutation(
     Raises
     ------
     ValueError
-        If a block read another contrast, an index is missing or repeated, or a block's AUC count
-        is not its range's.
+        If a block read another contrast, was drawn under other seeds or other code than this
+        process's (:func:`block_provenance_failures`), an index is missing or repeated, or a
+        block's AUC count is not its range's.
     gcpsig.mmd.permutation.ProtocolViolationError
         If the blocks hold fewer than §6.1's B without the configuration's stated reason.
     """
+    unlike = block_provenance_failures(blocks, config)
+    if unlike:
+        raise ValueError(
+            "; ".join(unlike[:3]) + (f" and {len(unlike) - 3} more" if len(unlike) > 3 else "")
+        )
     fingerprint = contrast_fingerprint(contrast)
     seen: dict[int, float] = {}
     for block in blocks:
@@ -219,8 +322,8 @@ def write_phase3_record(
 ) -> dict[str, Any]:
     """Write the Phase-3 record once, under its provenance; return what was written.
 
-    The provenance is the import manifest (:func:`gcpsig.controls.runners._verdict.import_manifest`)
-    and the streams. A run that is not exploratory refuses a tree the manifest does not call
+    The provenance is the import manifest (:func:`gcpsig.controls.runners._verdict.import_manifest`),
+    the streams (:data:`STREAMS`) and the seed rule (:data:`SEED_RULE`). A run that is not exploratory refuses a tree the manifest does not call
     clean, since such a record could not be tied to R.
 
     Raises
@@ -240,7 +343,8 @@ def write_phase3_record(
         "provenance": {
             "import_manifest": manifest,
             "root_seed": config.root_seed,
-            "streams": dict(STREAMS),
+            "streams": {name: dict(stream) for name, stream in STREAMS.items()},
+            "seed_rule": SEED_RULE,
             "exploratory_reason": config.exploratory_reason,
         },
     }

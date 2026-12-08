@@ -1,4 +1,9 @@
-"""The event bootstrap of an MMD²: a bias-corrected percentile interval, resampling event rows.
+"""The event bootstrap of an MMD²: a percentile interval of tie-corrected replicates, resampling events.
+
+Not Efron's bias-corrected (BC) percentile interval: there is no z₀ adjustment of the percentiles.
+Each replicate's MMD² is corrected for the ties resampling puts back, and the interval is the plain
+2.5th and 97.5th percentiles of the corrected replicates (:func:`event_bootstrap_interval`). Until
+round 1 this line called it "bias-corrected percentile", which names the BC method.
 
 §6.9.5's convention (amendment 2026-09-07), which §7.1 names for the MMD² tests' p ≥ 0.20 input
 (Tests A and B since amendment 2026-11-14, second entry, read one-sided at 10,000 resamples). It
@@ -23,7 +28,7 @@ from gcpsig.mmd.statistic import _off_diagonal_sum
 
 #: Smallest stratum that gets a bootstrap CI (§6.9.5, amendment 2026-09-07).
 #:
-#: Below this the bias-corrected interval still misses its nominal rate — measured 10.0% at
+#: Below this the tie-corrected interval still misses its nominal rate — measured 10.0% at
 #: n = 4 against a nominal 2.5%, one-directionally toward asserting an effect — so the stratum
 #: reports its point estimate and an *underpowered* note instead. The seven-way scheme §6.9.5
 #: permits is exactly where strata this small arise.
@@ -37,7 +42,9 @@ def event_bootstrap_interval(
     n_boot: int,
     seed: int,
 ) -> tuple[float | None, float | None]:
-    """Bias-corrected percentile 95% CI for MMD², resampling event rows.
+    """Percentile 95% CI for MMD² over tie-corrected replicates, resampling event rows.
+
+    A plain percentile interval, not Efron's BC: the percentiles are not adjusted.
 
     Cheap: the φ-scaled signatures are precomputed, so each replicate recomputes only the
     linear MMD² on resampled event rows against the fixed baseline.

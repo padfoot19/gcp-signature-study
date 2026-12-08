@@ -9,7 +9,12 @@
 # docs/preregistration_design_notes.md 2026-11-14). Runs after K, from a clone pinned at the
 # registration commit R. Three submissions, in order, from $OUT with this file copied there:
 #   qsub -l walltime=168:00:00 -v STEP=prepare,KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,ERA_VERDICT=<ERAOUT>/era_check.json <this file>
-#   qsub -J 0-99 -v STEP=test-c-block,CONTRAST=primary <this file>      (and each arm that ran)
+#   qsub -J 0-99 -v STEP=test-c-block,CONTRAST=<name> <this file>   once for every contrast prepare
+#     saved, as $OUT/contrasts/fingerprints.json lists them: primary and period (the headline's two
+#     readings), and for each of §8's arms that ran (neither not run nor refused) the arm and its
+#     period reading: out_of_bound_excluded and period_out_of_bound_excluded; error_list and
+#     period_error_list where ERROR_LIST was given. record refuses, writing nothing, while any of
+#     them has no blocks (round 1, K1: the record is written once).
 #   qsub -l walltime=168:00:00 -v STEP=record,KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,ERA_VERDICT=<ERAOUT>/era_check.json <this file>
 # THE PHASE-1 HOLD (proposal_v2.tex, Phase 1: "On failure: a Phase 1 hold"): prepare and record read
 # the archive, and a real run (KIND=real) is refused before it reads a file unless PHASE1_VERDICT
@@ -30,8 +35,14 @@
 # 36 h and record (prepare again, then Test D's twelve contrasts) about 4.5 days single-threaded,
 # priced before the 2015 fold (about 7% more now). The owner chose on 2026-11-28 to run them as
 # built with -l walltime=168:00:00, as above; record still prepares again rather than reading
-# prepare's state, since only Test C's contrasts are saved. The 24 h here fits a Test C block. Memory is unmeasured at archive scale: 32 GB is a placeholder
-# to replace from prepare's peak.
+# prepare's state, since only Test C's contrasts are saved. That pricing left out record's
+# §6.8.6 genuineness gate (phase3/gate.py), which re-matches one T = 900 contrast for each of
+# about 90 leave-outs and rebuilds its features: about 90 x 6.3 h = 570 h of matching at the
+# 2026-11-14 price, which no 168 h walltime holds. Since 2026-12-06 (the matcher reads only a
+# window's own bytes) a T = 900 contrast of 465 events matches in about 11 minutes, so the gate's
+# matching is about 17 h and the rest of record's matching about 3.3 h; the gate's feature
+# rebuilds are unpriced (round 1, claims C2). The 24 h here fits a Test C block. Memory is
+# unmeasured at archive scale: 32 GB is a placeholder to replace from prepare's peak.
 #
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
 # lesson). Until then the job refuses to run. The values are K's configs/registered.yaml in the

@@ -30,6 +30,7 @@ from gcpsig.supervised.phase3 import reports as rp_strata
 from gcpsig.supervised.phase3.driver import NOT_RUN_ERROR_LIST, prepare_phase3, run_phase3
 from gcpsig.supervised.phase3.features import ArmLeftNoSubpathError
 from gcpsig.supervised.phase3.run import Phase3Config, headline_test_c, phase3_verdict
+from gcpsig.supervised.test_d import PERTURBATION_LABELS
 
 if TYPE_CHECKING:
     from gcpsig.supervised.main_set_outcome import Phase3RecordReading as MainSetPhase3Reading
@@ -389,6 +390,27 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
     assert arm_rows_["A"]["carrier"] == ("central" if arm_central.p_value <= pair else "period")
     assert arm_rows_["A"]["headline_p"] == body["test_a_decision"]["p"]
     assert arm_rows_["C"]["headline_p"] == body["test_c"]["decision"]["p"]
+    # Test B's decision p under the two rules (§6.2, §5.3): the carrying rule's family-wise p
+    # under the registered control, read off the record's own Test B and period blocks. Nothing
+    # pinned the table's B headline p until round 1 (reuse R2), so a change to the zone's rule left
+    # it, and each arm's B p, on the superseded one.
+    assert CONFIG.test_b_family_wise == "max_statistic"
+    headline_b = (
+        body["test_b"]["max_statistic_p_value"]
+        if body["test_a_decision"]["carrier"] == "central"
+        else body["period_rule"]["test_b_p"]
+    )
+    assert arm_rows_["B"]["headline_p"] == headline_b
+    from gcpsig.supervised.phase3.run import headline_test_b as central_test_b
+
+    arm_b = (
+        central_test_b(
+            prepared.arms["out_of_bound_excluded"], CONFIG, c_phi=CONFIG.c_phi
+        ).max_statistic_p_value
+        if arm_rows_["A"]["carrier"] == "central"
+        else arm_period.test_b_p
+    )
+    assert arm_rows_["B"]["p_value"] == arm_b
     arm_c = arm_reads["out_of_bound_excluded"].p
     arm_period_c = arm_reads[period_arm_name("out_of_bound_excluded")].p
     assert arm_rows_["C"]["p_value"] == min(1.0, 2.0 * min(arm_c, arm_period_c))
@@ -621,6 +643,29 @@ def test_the_record_names_its_span_and_the_period_rules_events(ran: dict[str, An
     assert body["span"] == {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()}
     assert body["period_rule"]["event_ids"] == list(ran["prepared"].period.event_ids)
     assert len(body["period_rule"]["event_ids"]) == body["period_rule"]["events"]
+
+
+def test_the_test_d_curve_names_each_headline_event_by_its_registry_id(
+    ran: dict[str, Any],
+) -> None:
+    """§6.4 reports "the excluded events, each with the rule that excluded it, and each perturbed
+    window's matched-baseline count ... per perturbation". Oracle: the headline contrast's own
+    events, by registry id (``headline_matched``, 1 onward here, so no id is its own position).
+    At each perturbation every one is either counted (asked for baselines) or excluded before it
+    was asked, and an event counted 0 is the one excluded as unmatched. Until round 1
+    (invariants I3) the curve keyed exclusions by position and wrote no count."""
+    ids = [planned.event_id for planned, _ in ran["prepared"].headline_matched]
+    assert len(ids) > 2 and len(set(ids)) == len(ids)
+    named = {str(e) for e in ids}
+    curve = ran["body"]["test_d"]["curve"]
+    assert [row["perturbation"] for row in curve] == ["registered", *PERTURBATION_LABELS]
+    for row in curve[1:]:
+        counted, excluded = row["baseline_counts"], row["excluded"]
+        assert set(counted) | set(excluded) == named, row["perturbation"]
+        for event, n in counted.items():
+            assert (n == 0) == (excluded.get(event) == "no_baseline_match"), row["perturbation"]
+            assert event not in excluded or n == 0, row["perturbation"]
+    assert any(n > 0 for row in curve[1:] for n in row["baseline_counts"].values())
 
 
 #: K's configuration, as a real run's record states it: the unit test's at §6.1's B and with no
