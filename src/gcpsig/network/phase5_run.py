@@ -119,8 +119,13 @@ STREAMS: Final[dict[str, int]] = {"matching": MATCH_STREAM, "run": RUN_STREAM}
 #: ``not_run``, ``n_events``, ``n_baselines`` and ``windows_left_out`` alone, and a period reading not
 #: run its ``not_run`` and ``n_blocks`` (0) alone; with one reading not run the ``reading`` is the
 #: other's, its p not doubled, and with neither its five fields are ``None`` and its zone is §7.4's
-#: reading of a Phase 5 not run.
-RECORD_SCHEMA_VERSION: Final[int] = 3
+#: reading of a Phase 5 not run. 4 since 2026-12-08 (round 14's K3), when the record gained §4.5's
+#: shortfall report on Phase 5's own match (``baseline_shortfall``, :func:`baseline_shortfall`):
+#: each event drawn fewer than ten baselines, flagged with its count, its two causes as
+#: :class:`gcpsig.eventset.matching.MatchedWindow` reads them and the pool sizes they read, and the
+#: counts short, short because of criterion 5 and short because of criterion 6, as Phase 3's record
+#: carries them (:func:`gcpsig.supervised.phase3.reports.exclusion_report`).
+RECORD_SCHEMA_VERSION: Final[int] = 4
 
 
 @dataclass(frozen=True)
@@ -850,11 +855,59 @@ def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
     }
 
 
+def baseline_shortfall(prepared: PreparedPhase5) -> dict[str, Any]:
+    """Return §4.5's shortfall report on Phase 5's own match, as the record carries it.
+
+    §4.5: "If fewer than 10 matches exist, the maximum available are used and the event is
+    flagged in a sensitivity analysis stratum", and the number of events short of ten because of
+    criterion 5 specifically is reported, with the number short because of criterion 6 beside it
+    (amendment 2026-11-28). §6.7 makes Phase 5's own draw, preferring the exact active-egg set and
+    falling back to §4.5's ±2 count "with its shortfall flag" (:func:`prepare_phase5`). The counts
+    are Phase 3's (:func:`gcpsig.supervised.phase3.reports.exclusion_report`), over the matched
+    events, those with at least one baseline: an event with none is listed ``unmatched``.
+
+    ``events`` flags each event drawn fewer than ten baselines, in the order of the record's
+    ``events``: its id, its count, its two causes as :class:`gcpsig.eventset.matching.MatchedWindow`
+    reads them, and the pool sizes they are read from. Those are §4.5's ±2 pool's sizes, with and
+    without each criterion. Where the baselines were drawn from the exact-set candidates
+    (``exact_active_set`` true), they were drawn from ``exact_pool_size`` candidates and not from
+    that pool, so the pool's sizes are kept beside it: the record carries what each cause was read
+    from.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §4.5, §6.7.
+    - ``docs/amendments.md`` 2026-11-28 (criterion 6 and its count).
+    """
+    short = [(w, m) for w, m in prepared.matched if m.short]
+    return {
+        "events": [
+            {
+                "event": int(w.event_id),
+                "baselines": len(m.baselines),
+                "because_of_criterion_5": m.short_because_of_coverage,
+                "because_of_criterion_6": m.short_because_of_share,
+                "exact_active_set": m.exact_active_set,
+                "exact_pool_size": m.exact_pool_size,
+                "pool_size": m.pool_size,
+                "pool_size_without_criterion_5": m.pool_size_without_coverage,
+                "pool_size_without_criterion_6": m.pool_size_without_share,
+            }
+            for w, m in short
+        ],
+        "short_matches": len(short),
+        "short_because_of_criterion_5": sum(1 for _, m in short if m.short_because_of_coverage),
+        "short_because_of_criterion_6": sum(1 for _, m in short if m.short_because_of_share),
+    }
+
+
 def phase5_record(run: Phase5Run, prepared: PreparedPhase5) -> dict[str, Any]:
     """Return the record's body: its layout version, the primary reading, §8's arms, who was read.
 
-    An arm is run (``arms``), not run for want of an archive (``not_run``), or refused at a
-    window or tile (``refused``, amendment 2026-12-06, sixth entry), once. Each arm's central block
+    ``baseline_shortfall`` is §4.5's shortfall report on Phase 5's own match
+    (:func:`baseline_shortfall`). An arm is run (``arms``), not run for want of an archive
+    (``not_run``), or refused at a window or tile (``refused``, amendment 2026-12-06, sixth
+    entry), once. Each arm's central block
     carries the joint test (``p``, ``statistic``, ``linear_p``) and §6.7's three per-summary tests
     (``summary_tests``, by :data:`gcpsig.network.phase5.SUMMARY_NAMES`), whose headline p's are
     :attr:`gcpsig.network.phase5.Phase5Result.primary_p_values` (:data:`RECORD_SCHEMA_VERSION`).
@@ -870,6 +923,7 @@ def phase5_record(run: Phase5Run, prepared: PreparedPhase5) -> dict[str, Any]:
         "refused": {name: dict(why) for name, why in run.refusals.items()},
         "events": [w.event_id for w, _ in prepared.matched],
         "unmatched": list(prepared.unmatched),
+        "baseline_shortfall": baseline_shortfall(prepared),
         "period_events": list(prepared.period.event_ids),
     }
 
