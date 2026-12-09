@@ -729,3 +729,459 @@ class TestTheErrorListArm:
         assert type(again) is run.Phase5ArmRefusedError
         assert again.record() == refusal.record()
         assert (again.eggs, again.left_out, again.removed) == ((4,), (3,), (1, 2))
+
+
+# ------------------------------------------ §8's arms at a window already short: item 27 (a)
+
+
+@pytest.fixture(scope="module")
+def already_short(
+    plain: dict[str, Any], tmp_path_factory: pytest.TempPathFactory
+) -> dict[str, Any]:
+    """The plain archive cleaned over the first event's window as GCP's list cleans (eggs 1 to 3
+    nulled), planned, admitted and matched on its own index (:func:`run.prepare_phase5`), read as
+    the primary analysis's archive and given as the error-list arm's too, through
+    :func:`run.run_phase5_on_archive`, and its record written and read back. The primary reading's
+    window there keeps egg 4 alone, so it is short before either arm removes anything: the
+    out-of-bound arm finds no trial out of bound, and the error-list arm reads the same archive."""
+    first = plain["first"]
+    listed = _listed(
+        plain["archive"], tmp_path_factory.mktemp("already") / "listed", first.t_start, HEADLINE_T
+    )
+    setup = _setup(listed)
+    r = run.run_phase5_on_archive(setup["prepared"], setup["config"], listed, error_list_dir=listed)
+    doc = _read_back(r, setup, tmp_path_factory.mktemp("already_record") / "phase5_record.json")
+    return {**setup, "listed": listed, "run": r, "doc": doc}
+
+
+class TestAnArmAtAWindowAlreadyShort:
+    """§8 refuses an arm's Phase-5 run at a window or tile "the removal leaves" with fewer than two
+    eggs. The owner's decision of 2026-12-08 (item 27 (a), drafted as amendment [A-11]; review
+    round 14's K4) reads it so: only one the arm's own removal made short refuses the arm, and one
+    already short in the primary reading is left out of the arm's contrast, as the primary leaves
+    it out. Before it, the out-of-bound arm, which removed nothing, was refused at such a window.
+    The arms decide nothing, and the primary reading is the one it was.
+    """
+
+    def test_each_arm_leaves_it_out_as_the_primary_does_and_reads_as_the_primary_reads(
+        self, plain: dict[str, Any], already_short: dict[str, Any]
+    ) -> None:
+        """Through :func:`run.run_phase5_on_archive`: neither arm is refused, and each leaves out
+        what the primary left out: event 1's window, its baselines and its block. Oracles for the
+        windows: ``build_window`` on each archive, and the match, which prefers event 1's active
+        set, egg 4 alone, so draws baselines with egg 4 alone, each short too; event 1's tile is
+        its window. Oracle for the reading: an arm differs from the headline only by what it
+        removes, and here neither removes anything, so each reads the primary's p, statistic,
+        carrying reading, zone and period reading exactly."""
+        from gcpsig.paths.window import build_window
+
+        first, listed, r = plain["first"], already_short["listed"], already_short["run"]
+        assert build_window(plain["archive"], first.t_start, HEADLINE_T).egg_ids == (1, 2, 3, 4)
+        assert build_window(listed, first.t_start, HEADLINE_T).egg_ids == (4,)
+        match = next(
+            m for w, m in already_short["prepared"].matched if w.event_id == first.event_id
+        )
+        assert match.exact_active_set and len(match.baselines) >= 2
+        assert all(build_window(listed, b, HEADLINE_T).egg_ids == (4,) for b in match.baselines)
+        assert r.refusals == {} and set(r.arms) == {OOB, "error_list"}
+        primary = r.primary
+        assert primary.events_left_out == (first.event_id,)
+        assert primary.baseline_windows_left_out == len(match.baselines)
+        assert primary.period_blocks_left_out == (first.event_id,)
+        for arm in r.arms.values():
+            assert arm.events_left_out == primary.events_left_out
+            assert arm.baseline_windows_left_out == primary.baseline_windows_left_out
+            assert arm.events_without_baseline == primary.events_without_baseline == ()
+            assert arm.period_blocks_left_out == primary.period_blocks_left_out
+            assert arm.period_tiles_left_out == primary.period_tiles_left_out == 1
+            got, want = arm.central.joint_headline, primary.central.joint_headline
+            assert (got.observed, got.p_value) == (want.observed, want.p_value)
+            assert arm.carrying == primary.carrying and arm.zone == primary.zone
+            assert arm.period == primary.period
+
+    def test_the_record_lists_no_refusal_and_the_composer_reads_it(
+        self, plain: dict[str, Any], already_short: dict[str, Any]
+    ) -> None:
+        """The record, as the driver writes it and the composer reads it back: no arm refused,
+        each arm's windows left out the primary's, and the composer's audits of the arms and of
+        their windows left out pass. Mirror: an arm leaving out a baseline window the primary
+        read is one failure more through the composer's whole audit."""
+        import copy
+
+        from gcpsig.supervised import main_set_outcome as mso
+
+        doc, first = already_short["doc"], plain["first"]
+        assert doc["refused"] == {} and set(doc["arms"]) == {OOB, "error_list"}
+        left = doc["primary"]["central"]["windows_left_out"]
+        tiles = doc["primary"]["period_tiles_left_out"]
+        assert left["event"] == [first.event_id] and left["baseline"] >= 2
+        assert tiles == {"tiles": 1, "positions": 1, "blocks": [first.event_id]}
+        for name in (OOB, "error_list"):
+            assert doc["arms"][name]["central"]["windows_left_out"] == left
+            assert doc["arms"][name]["period_tiles_left_out"] == tiles
+        assert mso.phase5_arms_failures(doc) == []
+        assert mso.windows_left_out_failures(doc) == []
+        more = copy.deepcopy(doc)
+        more["arms"][OOB]["central"]["windows_left_out"]["baseline"] += 1
+        config = already_short["config"]
+        whole = mso.phase5_record_failures(doc, config=config)
+        assert len(mso.phase5_record_failures(more, config=config)) == len(whole) + 1
+
+    def test_the_same_window_made_short_by_the_arm_s_removal_refuses_it(
+        self, plain: dict[str, Any], already_short: dict[str, Any]
+    ) -> None:
+        """The mirror of the two above, on the same arm windows: read beside the plain archive's,
+        where the window has four eggs, the error-list arm's removal made it short, and the arm
+        is refused there, naming the eggs its removal took."""
+        first, listed = plain["first"], already_short["listed"]
+        with pytest.raises(run.Phase5ArmRefusedError) as refused:
+            run.read_arm(
+                plain["prepared"],
+                plain["config"],
+                run.window_source(listed, "error_list"),
+                arm="error_list",
+                primary_window_of=run.window_source(plain["archive"]),
+            )
+        record = refused.value.record()
+        assert (record["unit"], record["start"]) == ("window", first.t_start.isoformat())
+        assert (record["eggs"], record["left_out"], record["removed"]) == ([4], [], [1, 2, 3])
+
+    def test_a_tile_already_short_is_left_out_by_the_arm_as_the_primary_leaves_it(
+        self, plain: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """A tile that is no central window, cleaned as GCP's list cleans (eggs 1 to 3 nulled):
+        the primary leaves it out, its position and block with it, and the out-of-bound arm,
+        which removes nothing there, leaves out the same and reads the primary's period reading
+        exactly. Mirror: the same arm windows read beside the plain archive's, where the tile has
+        four eggs, refuse the arm at the tile."""
+        prepared, config, archive = plain["prepared"], plain["config"], plain["archive"]
+        central = central_windows(None, prepared.matched, window_of=run.window_source(archive))
+        taken = {w.t_start for w in (*central.events, *central.baselines)}
+        tile = next(t for t in _tile_starts(prepared) if t not in taken)
+        listed = _listed(archive, tmp_path / "listed", tile, TILE_SECONDS)
+        primary = run.read_arm(prepared, config, run.window_source(listed))
+        assert (primary.period_tiles_left_out, primary.period_positions_left_out) == (1, 1)
+        assert len(primary.period_blocks_left_out) == 1
+        arm = run.read_arm(
+            prepared,
+            config,
+            run.window_source(listed, OOB),
+            arm=OOB,
+            primary_window_of=run.window_source(listed),
+        )
+        assert (arm.period_tiles_left_out, arm.period_positions_left_out) == (1, 1)
+        assert arm.period_blocks_left_out == primary.period_blocks_left_out
+        assert arm.period == primary.period and arm.zone == primary.zone
+        with pytest.raises(run.Phase5ArmRefusedError) as refused:
+            run.read_arm(
+                prepared,
+                config,
+                run.window_source(listed, OOB),
+                arm=OOB,
+                primary_window_of=run.window_source(archive),
+            )
+        assert (refused.value.unit, refused.value.start) == ("tile", tile.isoformat())
+
+
+def _left_out_of(block: dict[str, Any], events: int) -> None:
+    """``block``'s central reading less ``events`` event windows read, taken out by their own
+    window or for want of a baseline: its per-window counts one shorter for each, as the driver
+    writes a reading that read fewer windows."""
+    central = block["central"]
+    for _ in range(events):
+        central["n_events"] -= 1
+        central["eggs_left_out"]["event"].pop()
+        central["second_moment"]["event_pairs_left_out"].pop()
+
+
+def _events_out(
+    block: dict[str, Any], *, own: list[int], without: list[int], baseline: int
+) -> None:
+    """``block``'s windows left out: events by their own window (``own``), events for want of a
+    baseline (``without``) and the baseline windows; its reading reads the fewer events."""
+    left = block["central"]["windows_left_out"]
+    added = len(own) - len(left["event"]) + len(without) - len(left["events_without_baseline"])
+    left.update(event=own, events_without_baseline=without, baseline=baseline)
+    _left_out_of(block, added)
+
+
+def _tiles(block: dict[str, Any], tiles: int, positions: int, blocks: list[int]) -> None:
+    """``block``'s period tiles left out, its blocks read fewer by each block added to them."""
+    before = len(block["period_tiles_left_out"]["blocks"])
+    block["period_tiles_left_out"] = {"tiles": tiles, "positions": positions, "blocks": blocks}
+    block["period"]["n_blocks"] -= len(blocks) - before
+
+
+def _ids(d: dict[str, Any]) -> tuple[int, int, int, int, int]:
+    """What :func:`already_short`'s primary and arms left out, and two more to leave out: the
+    event left out by its window, its baseline windows left out, the block left out, another
+    event, and another block."""
+    left = d["primary"]["central"]["windows_left_out"]
+    first, n_baselines = int(left["event"][0]), int(left["baseline"])
+    block = int(d["primary"]["period_tiles_left_out"]["blocks"][0])
+    other = next(int(e) for e in reversed(d["events"]) if e != first)
+    other_block = next(int(e) for e in reversed(d["period_events"]) if e != block)
+    return first, n_baselines, block, other, other_block
+
+
+def _arm_window_more(d: dict[str, Any]) -> None:
+    e0, nb, _, e, _ = _ids(d)
+    _events_out(d["arms"][OOB], own=[e0, e], without=[], baseline=nb)
+
+
+def _arm_window_where_the_primary_lacked_baselines(d: dict[str, Any]) -> None:
+    # Within the events the primary took out by one cause or the other, so only the arm's events
+    # taken out by their own window are not among the primary's.
+    e0, nb, _, e, _ = _ids(d)
+    _events_out(d["primary"], own=[e0], without=[e], baseline=nb + 2)
+    _events_out(d["arms"][OOB], own=[e0, e], without=[], baseline=nb + 2)
+
+
+def _arm_without_baseline_more(d: dict[str, Any]) -> None:
+    e0, nb, _, e, _ = _ids(d)
+    _events_out(d["primary"], own=[e0], without=[], baseline=nb + 2)
+    _events_out(d["arms"][OOB], own=[e0], without=[e], baseline=nb + 2)
+
+
+def _arm_baseline_more(d: dict[str, Any]) -> None:
+    e0, nb, _, _, _ = _ids(d)
+    _events_out(d["arms"][OOB], own=[e0], without=[], baseline=nb + 1)
+
+
+def _arm_tile_more(d: dict[str, Any]) -> None:
+    _, _, b0, _, _ = _ids(d)
+    _tiles(d["primary"], 2, 1, [b0])
+    _tiles(d["arms"][OOB], 3, 1, [b0])
+
+
+def _arm_position_more(d: dict[str, Any]) -> None:
+    _, _, b0, _, _ = _ids(d)
+    _tiles(d["primary"], 2, 1, [b0])
+    _tiles(d["arms"][OOB], 2, 2, [b0])
+
+
+def _arm_block_more(d: dict[str, Any]) -> None:
+    _, _, b0, _, b = _ids(d)
+    _tiles(d["primary"], 2, 2, [b0])
+    _tiles(d["arms"][OOB], 2, 2, [b0, b])
+
+
+#: Each a record whose out-of-bound arm left out one kind of window or tile the primary did not,
+#: every other kind within the primary's: each, one condition of the composer's audit
+#: (:func:`gcpsig.supervised.main_set_outcome.windows_left_out_failures`), on the record
+#: :func:`already_short` wrote, where the primary and both arms left out event 1's window, its
+#: baselines and its block (:func:`_ids`).
+_AN_ARM_LEAVING_OUT_MORE: dict[str, Callable[[dict[str, Any]], None]] = {
+    "by_its_window_an_event_the_primary_read": _arm_window_more,
+    "by_its_window_an_event_the_primary_left_for_want_of_a_baseline": (
+        _arm_window_where_the_primary_lacked_baselines
+    ),
+    "for_want_of_a_baseline_an_event_the_primary_read": _arm_without_baseline_more,
+    "a_baseline_window_the_primary_read": _arm_baseline_more,
+    "a_tile_the_primary_read": _arm_tile_more,
+    "a_position_the_primary_kept": _arm_position_more,
+    "a_block_the_primary_read": _arm_block_more,
+}
+
+
+def _as_written(_d: dict[str, Any]) -> None:
+    """The record as the driver wrote it: each arm left out the primary's windows and tile."""
+
+
+def _both_events(d: dict[str, Any]) -> None:
+    e0, nb, _, e, _ = _ids(d)
+    for block in (d["primary"], d["arms"][OOB]):
+        _events_out(block, own=[e0], without=[e], baseline=nb + 2)
+
+
+def _arm_fewer(d: dict[str, Any]) -> None:
+    e0, nb, _, e, _ = _ids(d)
+    _events_out(d["primary"], own=[e0], without=[e], baseline=nb + 2)
+    _events_out(d["arms"][OOB], own=[e0], without=[], baseline=nb + 1)
+
+
+def _both_tiles(d: dict[str, Any]) -> None:
+    _, _, b0, _, b = _ids(d)
+    for block in (d["primary"], d["arms"][OOB]):
+        _tiles(block, 2, 2, [b0, b])
+
+
+#: The mirrors: the arm leaving out what the primary left out, or less, of each kind above.
+_AN_ARM_LEAVING_OUT_THE_PRIMARY_S: dict[str, Callable[[dict[str, Any]], None]] = {
+    "as_the_driver_wrote_it": _as_written,
+    "events_by_their_window_and_for_want_of_a_baseline": _both_events,
+    "fewer_events_and_baselines_than_the_primary": _arm_fewer,
+    "the_primary_s_tiles_positions_and_block": _both_tiles,
+}
+
+
+class TestTheComposerReadsAnArmByThePrimary:
+    """The composer's audit of what §8's arms left out, through its whole audit of the record
+    (:func:`gcpsig.supervised.main_set_outcome.phase5_record_failures`), on the record
+    :func:`already_short` wrote: an arm leaves out only what the primary left out (the owner's
+    decision of 2026-12-08, item 27 (a)). Each case is the record with one kind more left out by
+    an arm than by the primary, which is one failure more; each mirror, the arm leaving out the
+    primary's, is none."""
+
+    @pytest.mark.parametrize("name", sorted(_AN_ARM_LEAVING_OUT_MORE))
+    def test_an_arm_leaving_out_more_than_the_primary_is_refused(
+        self, plain: dict[str, Any], already_short: dict[str, Any], name: str
+    ) -> None:
+        import copy
+
+        from gcpsig.supervised import main_set_outcome as mso
+
+        doc, config = already_short["doc"], already_short["config"]
+        whole = mso.phase5_record_failures(doc, config=config)
+        changed = copy.deepcopy(doc)
+        _AN_ARM_LEAVING_OUT_MORE[name](changed)
+        assert len(mso.windows_left_out_failures(changed)) == 1
+        assert len(mso.phase5_record_failures(changed, config=config)) == len(whole) + 1
+
+    @pytest.mark.parametrize("name", sorted(_AN_ARM_LEAVING_OUT_THE_PRIMARY_S))
+    def test_an_arm_leaving_out_the_primary_s_is_read(
+        self, plain: dict[str, Any], already_short: dict[str, Any], name: str
+    ) -> None:
+        import copy
+
+        from gcpsig.supervised import main_set_outcome as mso
+
+        doc, config = already_short["doc"], already_short["config"]
+        whole = mso.phase5_record_failures(doc, config=config)
+        changed = copy.deepcopy(doc)
+        _AN_ARM_LEAVING_OUT_THE_PRIMARY_S[name](changed)
+        assert mso.windows_left_out_failures(changed) == []
+        assert len(mso.phase5_record_failures(changed, config=config)) == len(whole)
+
+
+# ------------------------------------- the number left out, over what is kept: item 28 (a)
+
+
+def _altered_at(source: run.WindowSource, changes: dict[datetime, Change]) -> run.WindowSource:
+    """The source, with every window starting at one of ``changes``' starts changed by its own."""
+
+    def window(t: datetime, seconds: int) -> Window:
+        built = source(t, seconds)
+        return changes[t](built) if t in changes else built
+
+    return window
+
+
+class TestTheNumberLeftOutCountsWhatIsKept:
+    """§6.7: an egg whose series in a window has zero variance is left out of its matrices, "and
+    the number left out is reported". The owner's decision of 2026-12-08 (item 28 (a), drafted as
+    amendment [A-12]; review round 14's I2): it is counted over the windows and tiles the reading
+    keeps in its contrast, as the central reading counted. The period reading had counted every
+    tile it read, those it left out and those at a position one took out included, so on
+    identical inputs the record read 0 eggs left out on the central reading and 6 on the period
+    reading. Neither count enters a p or a zone.
+
+    The world: the plain archive, where every egg varies, each block one position of six tiles,
+    and the event's tile the event's own window."""
+
+    def _changes(self, plain: dict[str, Any], *, flat_beside_short: bool) -> dict[str, Any]:
+        """Event 1's window, its block's event tile, flat in all four eggs; in a second block one
+        shadow tile left with one egg and, where ``flat_beside_short``, another of its shadows at
+        the same position with one egg flat; and in a third block one shadow tile with one egg
+        flat, which is kept."""
+        prepared, archive, first = plain["prepared"], plain["archive"], plain["first"]
+        central = central_windows(None, prepared.matched, window_of=run.window_source(archive))
+        taken = {w.t_start for w in (*central.events, *central.baselines)}
+        blocks = prepared.period
+        schedules = [
+            block_tile_starts(starts, weeks, keep)
+            for starts, weeks, keep in zip(
+                blocks.tile_starts, blocks.weeks, blocks.kept, strict=True
+            )
+        ]
+        b1 = next(b for b, s in enumerate(schedules) if s[0][0] == first.t_start)
+        free = [
+            b
+            for b, s in enumerate(schedules)
+            if b != b1 and sum(t[0] not in taken for t in s[1:]) >= 2
+        ]
+        b2, b3 = free[0], free[1]
+        shadows2 = [t[0] for t in schedules[b2][1:] if t[0] not in taken]
+        shadow3 = next(t[0] for t in schedules[b3][1:] if t[0] not in taken)
+        changes: dict[datetime, Change] = {
+            first.t_start: _one_second_at(100.0, 0, 1, 2, 3),
+            shadows2[0]: _unmeasure(1, 2, 3),
+            shadow3: _one_second_at(100.0, 3),
+        }
+        if flat_beside_short:
+            changes[shadows2[1]] = _one_second_at(100.0, 3)
+        return {
+            "changes": changes,
+            "blocks": (blocks.event_ids[b1], blocks.event_ids[b2]),
+        }
+
+    def test_the_two_readings_count_over_what_they_keep(self, plain: dict[str, Any]) -> None:
+        """Through :func:`run.read_arm`, :func:`run.phase5_record` and the composer's report of the
+        eggs left out. Oracle, by construction: event 1's window and its block's event tile, one
+        window, flat in every egg, are left out by both readings, so neither counts its eggs; the
+        second block's short tile takes its one position out, its flat-egg shadow with it, so
+        neither is counted; the third block's flat egg is the one egg left out of a tile kept.
+        Mirror: that kept tile's egg is counted, one egg on one tile."""
+        import json
+
+        from gcpsig.supervised import main_set_outcome as mso
+
+        prepared, config, first = plain["prepared"], plain["config"], plain["first"]
+        case = self._changes(plain, flat_beside_short=True)
+        source = _altered_at(run.window_source(plain["archive"]), case["changes"])
+        arm = run.read_arm(prepared, config, source)
+        assert arm.events_left_out == (first.event_id,)
+        assert arm.period_blocks_left_out == case["blocks"]
+        assert (arm.period_tiles_left_out, arm.period_positions_left_out) == (2, 2)
+        assert set(arm.central.event_eggs_left_out) == {0}
+        assert (arm.period_tiles_with_eggs_left_out, arm.period_eggs_left_out) == (1, 1)
+        doc = json.loads(json.dumps(run.phase5_record(run.Phase5Run(primary=arm), prepared)))
+        assert doc["primary"]["period_eggs_left_out"] == {"tiles": 1, "eggs": 1}
+        report = mso.eggs_left_out_report(mso._eggs_left_out(doc["primary"]))
+        assert (report["event_total"], report["period_total"]) == (0, 1)
+        assert report["period_tiles_with_any"] == 1
+
+    def test_a_tile_not_kept_moves_neither_the_count_nor_the_reading(
+        self, plain: dict[str, Any]
+    ) -> None:
+        """The same windows with and without one egg flat on a shadow tile at the position the
+        second block's short tile took out: that tile enters no contrast, so the two runs read the
+        same central and period readings, carrying reading and zone, and count the same eggs left
+        out. Oracle: the tile is not in the contrast (its position is taken out), so nothing read
+        can differ."""
+        prepared, config = plain["prepared"], plain["config"]
+        archive = run.window_source(plain["archive"])
+        flat, plain_beside = (
+            run.read_arm(
+                prepared,
+                config,
+                _altered_at(archive, self._changes(plain, flat_beside_short=f)["changes"]),
+            )
+            for f in (True, False)
+        )
+        assert flat.period == plain_beside.period
+        assert flat.carrying == plain_beside.carrying and flat.zone == plain_beside.zone
+        got, want = flat.central.joint_headline, plain_beside.central.joint_headline
+        assert (got.observed, got.p_value) == (want.observed, want.p_value)
+        assert flat.period_eggs_left_out == plain_beside.period_eggs_left_out == 1
+        assert flat.period_tiles_with_eggs_left_out == plain_beside.period_tiles_with_eggs_left_out
+
+
+class TestTheRuleItself:
+    """What a reading does with a short window is a rule, fixed or read window by window
+    (:func:`gcpsig.network.phase5.short_rule`, shared by the central and period readings)."""
+
+    def test_a_rule_of_neither_kind_is_refused_before_any_tile_is_read(
+        self, plain: dict[str, Any]
+    ) -> None:
+        """Through :func:`gcpsig.network.inputs.period_tiles`, on a source that raises if read: a
+        rule neither fixed nor read window by window is refused first. Mirrors: each fixed rule,
+        and one read window by window, reaches the source."""
+        from gcpsig.network.inputs import period_tiles
+
+        blocks = plain["prepared"].period
+        with pytest.raises(ValueError):
+            period_tiles(None, blocks, window_of=_unread, short_tiles="skip")  # type: ignore[arg-type]
+        for rule in ("leave_out", "refuse", lambda _w: "refuse"):
+            with pytest.raises(_ReadError):
+                period_tiles(None, blocks, window_of=_unread, short_tiles=rule)
