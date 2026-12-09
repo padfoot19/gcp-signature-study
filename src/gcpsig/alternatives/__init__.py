@@ -21,8 +21,7 @@ Built 2026-11-20, each on any windows it is given and not yet called by a driver
 * :mod:`gcpsig.alternatives.stratified` — the statistic §6.9.1 and §6.9.3 share: Test A by
   stratum and the paired bootstrap over events.
 * :mod:`gcpsig.alternatives.device_family` — §6.9.1 (primary). Its real verdict waits on the
-  locked egg-host file, built from the device mapping the owner reviewed (2026-12-09; row 24
-  open).
+  locked egg-host file, built from the device mapping the owner reviewed (2026-12-09).
 * :mod:`gcpsig.alternatives.event_category` — §6.9.3 (primary). Its real verdict waits on the
   two raters' coding.
 * :mod:`gcpsig.alternatives.population_density` — §6.9.2 (primary), by egg at a site. Its real

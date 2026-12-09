@@ -5,9 +5,9 @@
 # and 2026-12-09, row by row, on the review page (all 29 entries below; no flag on a default row).
 # 23 entries were approved as written. Six were flagged: rows 42, 72 and 101 changed at the
 # owner's word (the earlier number's period now ends where its successor's begins); rows 4 and 138
-# were questions, answered in their `basis`, with no change to their periods; row 24 is OPEN, the
-# owner's to decide. Every entry under `rows` is a judgement read from the table's text, quoted in
-# its `basis`. It is fixed before lock-in, and the locked file `data/auxiliary/egghosts_locked.csv`
+# were questions, answered in their `basis`, with no change to their periods; row 24 was a
+# question too, and the owner kept it as drafted (2026-12-09). Every entry under `rows` is a
+# judgement read from the table's text, quoted in its `basis`. It is fixed before lock-in, and the locked file `data/auxiliary/egghosts_locked.csv`
 # is built from it by `gcpsig.alternatives.egghosts` (`scripts/study1_egghosts_lock.py`).
 #
 # How it is read (`gcpsig.alternatives.egghosts.build_periods`):
@@ -68,7 +68,7 @@ rows:
 
   - row: 24
     site_id: 1027-ETH
-    basis: "device 'ORION-ORION'; location 'Cincinnati, Ohio, USA, was State College, PA'; comments 'was 40.791, -77.858'; end 'replaced with 1070': an undated move, so the site is uncertain; egg 1070 is read as its successor at the site, with no start recorded"
+    basis: "device 'ORION-ORION'; location 'Cincinnati, Ohio, USA, was State College, PA'; comments 'was 40.791, -77.858'; end 'replaced with 1070': an undated move, so the site is uncertain; egg 1070 is read as its successor at the site, with no start recorded. The owner asked (2026-12-08) whether 1027 should sit at the comment's State College coordinates; that holds only if 1070's replacement came with the move, which the table does not say (row 14 records one egg's undated move the same way), and the owner kept the site uncertain (2026-12-09): 1027 leaves §6.9.2 rather than risk a Cincinnati span read at State College"
     periods:
       - {family: Orion, from: 1999-09-28, site: uncertain}
       - {egg: 1070, family: Orion}

@@ -95,9 +95,10 @@ row 101). Before them those three periods were open, and the table above read on
 in 2002 to 2011 and three more in 2014; the counts above are after. Two flags were questions,
 answered in the entries' `basis` with no change to a period: whether 112 and 1003 are one egg or
 two (row 4; the 1998-08-21 fixture holds 1003 and not 112), and egg 1096's move from Singapore to
-Thanedhar in 2012 (row 138, which succession already gives). Row 24 (egg 1027) is open for the
-owner: whether the egg was at State College throughout, or moved to Cincinnati before 1070
-replaced it.
+Thanedhar in 2012 (row 138, which succession already gives). The third question, row 24, asked
+whether egg 1027 sat at State College, its comment's coordinates, throughout. That holds only if
+1070's replacement came with the move to Cincinnati, which the table does not say, and the owner
+kept the draft's reading (2026-12-09): 1027's site is uncertain and it leaves §6.9.2.
 
 **Coordinates that disagree with the row's own location text,** corrected to the named place
 from GeoNames, the owner's decision of 2026-11-20, each mapping entry citing its record. The
