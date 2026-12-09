@@ -1404,3 +1404,56 @@ The per-event codes stay in the two sealed files and are not tabulated here unti
 - **Real archive windows.** The features here are synthetic, so the spread on real windows is unmeasured. The bound is in the terms' scale, which real features carry with them.
 - **Features computed on another machine.** Phase 3 and the battery read their windows on their own machines. Rows that differ in their last bits would add a spread of the same order, unmeasured here.
 - **A divergence too small to see.** A divergence that moves the statistic by less than 1e-12 of the scale would pass the tie. Nothing here argues that one exists.
+
+## 2026-12-09 — The period battery's network stratum against Test A's period statistic: within 0.9 ε of the terms on one machine and 3.6 ε across OpenBLAS kernels and thread counts, so the central tie's tolerance, 1e-12 of the terms, holds it with a margin of about 1,270
+
+**Status of analysis at time of measurement:** none on the archive. Every window is synthetic.
+
+**Why it was measured.** Round 9's behaviour lens found that the driver ties the battery's network stratum to the Phase-3 record's statistic only where the central rule carries (`battery_run.network_tie_failure`, 2026-12-08 above). Where the period rule carries, §6.9.1 and §6.9.3 stratify its carrying half (§6.9, amendment 2026-11-26, second entry), and the battery reads that half's tiles itself (`battery_run.period_accumulator`). Nothing compared the battery's statistic with Test A's. The fix holds the period battery's `network_keep`, its carrying-half statistic, to the Phase-3 record's `test_a_decision.statistic` before the record is written (`battery_run.period_network_tie_failure`, called from `scripts/study1_battery_run.py`). Its unit is `period_battery.period_term_scale`: the larger arm's tile-weighted mean squared norm on the half's coordinates, which bounds each term of the half's statistic up to the unbiased correction's factor of at most 2. The two computations do not sum alike. Phase 3 adds a schedule's tiles one by one and takes each group's squared norm by a dot product (`phase3.period._schedule_sums`). The accumulator stacks the tiles, sums them with NumPy and takes the squares by `einsum` (`PeriodAccumulator._sums`). So, unlike the central tie, bit-identity on one machine was not expected. The tolerance had to be measured before it was reused.
+
+**What was run.** A scratch pytest harness, not committed, at the branch `s1-r9-fixes` working tree on 2026-12-09, on Vanda (job 1730183, node CN-014, Intel Xeon Platinum 8452Y). A first submission of the same harness (job 1730161) passed, but its printed output was lost to the gate's worker capture. It was re-run to report through its failure message.
+- **The world:** 466 blocks, each holding 1 to 99 kept tiles (uniform), with six schedules a block. Each tile's feature is one of a pool of 400 real `paths.features.window_feature` rows: τ_s = 3, depth 5, dimension 1,364, on synthetic 900-second windows of 60 eggs, Binomial(200, 0.5) trial sums, 2% of seconds invalid. The rows were assigned by a seeded draw. The same rows reach both sides, so the measurement is of the arithmetic, not of the window reading.
+- **Phase 3's side:** `phase3.period._block`, its `_tile_feature` stood in by the pool, then `BlockSums.at_c` and `period_rule.run_period_test`'s observed statistic on each half.
+- **The battery's side:** `PeriodAccumulator.add_block`, then `network(c)` and `period_stratum_statistic` on each half.
+- **The kernels:** each in a subprocess, under each OpenBLAS core type (the node's default, Haswell, SkylakeX, Sandybridge, Nehalem, Prescott) at 1, 4 and 8 threads. Both halves, at every c of the locked grid.
+- **Contrasts built another way**, on the node's default kernel:
+  - one position dropped from one block of the 466;
+  - one egg more excluded from every tile (the pool recomputed on 59 eggs);
+  - the other half's statistic.
+  Each move is in the same unit.
+
+**Result.** For each c and half: the 36 values are the two sides' at 18 kernel and thread settings. The one-process column is the default kernel at 1 thread.
+
+| c | half | terms' scale S | value | distinct of 36 | spread / (ε S) | one process / (ε S) |
+|---|---|---|---|---|---|---|
+| 0.25 | keep | 0.1865 | 6.366e-09 | 8 | 0.733 | 0.0211 |
+| 0.25 | flip | 0.001353 | 1.663e-08 | 7 | 0.0017 | 7.71e-05 |
+| 0.5 | keep | 1.827 | 4.809e-08 | 8 | 1.49 | 0.154 |
+| 0.5 | flip | 0.01761 | 2.25e-08 | 8 | 0.00325 | 0.00141 |
+| 1.0 | keep | 102.4 | −1.666e-05 | 7 | 1.87 | 0.469 |
+| 1.0 | flip | 4.376 | 0.0001558 | 7 | 0.00759 | 0.00689 |
+| 1.5 | keep | 2,889 | −0.000568 | 6 | 2.26 | 0 |
+| 1.5 | flip | 219.8 | 0.009801 | 8 | 0.00476 | 0.000213 |
+| 2.0 | keep | 38,670 | −0.007137 | 8 | 2.56 | 0.874 |
+| 2.0 | flip | 3,777 | 0.1774 | 6 | 0.00854 | 0.00841 |
+| 3.0 | keep | 1,777,000 | −0.2847 | 7 | 3.55 | 0.00691 |
+| 3.0 | flip | 213,900 | 10.33 | 4 | 0.00483 | 3.74e-05 |
+
+- **One process:** within 0.874 ε S, not bit-identical, as the summation orders predicted. The largest per-setting difference between the two sides was 2.07 ε S (Sandybridge).
+- **Across kernels and thread counts:** at most 3.55 ε S, at c = 3.0 on the sign-keeping half.
+- **Contrasts built another way:**
+  - Dropping one position moved the statistic by at least 3.3e-10 S (c = 0.25, keep) and at most 2.1e-6 S.
+  - Excluding one egg more moved it by at least 1.5e-8 S.
+  - The other half's statistic differed by at least 1.4e-8 S.
+- **The driver's world** (14 events, c = 0.5, the sign-flipping half; `tests/alternatives/test_battery_run_driver.py`): a period record stating Phase 3's statistic on the world's blocks is written, and one stating the planted 2.5e-6 is refused with nothing written.
+
+**What it establishes.**
+- **The central tie's tolerance serves the period tie.** 1e-12 S is 4,504 ε S: about 1,270 times the widest spread measured.
+- **It still separates a different contrast.** The smallest move from a contrast built another way, one position of one block in 466, is 330 times the tolerance. The others are over 10,000 times it.
+- **The scale is the right unit, as it was for the central tie.** The value cancels to as little as 3e-8 of S (c = 0.25, keep). A tolerance read on the value would have to grow with that cancellation.
+
+**What it does not establish.**
+- **The window reading.** The pool hands both sides the same rows. That the battery reads the tiles Phase 3 read, with the same eggs, arm and sub-path rule, is held only on the driver's pseudo-archive world: the written record passes the tie there.
+- **Real archive windows.** The features are synthetic, as in the central entry above. The bound is in the terms' scale, which real features carry with them.
+- **Features computed on another machine.** As in the central entry above, this is unmeasured.
+- **A divergence too small to see.** A divergence that moves the statistic by less than 1e-12 S would pass the tie. Nothing here argues that one exists. The smallest real one built here moved it 330 times further.

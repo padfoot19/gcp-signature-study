@@ -14,7 +14,14 @@ here, so the battery §9.4 certifies is the battery that runs.
   each at both of :data:`LEVELS`, and §7.7's rules on the verdicts at α for a base Outcome 1.
 - :func:`evaluate_period` does the same on the period rule's accumulated blocks
   (:class:`gcpsig.alternatives.period_battery.PeriodAccumulator`), its stratified tests on the
-  sign-keeping half.
+  half it is handed.
+
+Both keep what §6.9.1–§6.9.4's Reporting clauses name, in one form
+(:func:`stratified_reporting`, :func:`population_reporting`; §6.9.4's report is the archive
+run's on the central reading, :func:`gcpsig.alternatives.battery_run.timing_report`, and
+:func:`period_timing_reporting` on the period reading). Until 2026-12-08 the central record
+dropped part of it (round 8, K2–K4), and until 2026-12-09 the period record dropped all but the
+verdicts (round 9, K2).
 
 Each record carries §7.7's residual at the least-exposed unit and attributable fraction on §6.9.2's
 fit (``population_residual``, :func:`gcpsig.alternatives.population_density.residual_entry`;
@@ -36,6 +43,8 @@ References
 - ``docs/pre_registration.md`` §6.9.1–§6.9.4, §7.7, §9.4.
 - ``docs/amendments.md`` 2026-11-20 (second to fourth entries), 2026-11-26 (second entry),
   2026-11-30 (second entry), 2026-12-04, 2026-12-06 (fifth entry).
+- The owner's decisions of 2026-12-09, items 17 (a) and 18 (a): the period reading's depth and
+  its §6.9.4 RBF companion.
 """
 
 from __future__ import annotations
@@ -61,7 +70,12 @@ from gcpsig.alternatives.attribution import (
     attributable_fraction,
     attribute,
 )
-from gcpsig.alternatives.stratified import StratumContrast, run_stratified_test, stratum_mmd2
+from gcpsig.alternatives.stratified import (
+    StratifiedResult,
+    StratumContrast,
+    run_stratified_test,
+    stratum_mmd2,
+)
 from gcpsig.paths.features import NoCompleteSubpathError, stack_window_features, window_feature
 from gcpsig.paths.window import Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
@@ -88,6 +102,27 @@ EXCLUSION_KINDS: Final[tuple[str, ...]] = (
     "events_under_minimum",
     "events_without_subpath",
     "baselines_left_out",
+)
+#: §6.9.1's exclusions on the period rule's windows, by kind
+#: (:class:`gcpsig.alternatives.period_battery.PeriodFamilyExclusions`). An exclusion §6.9.1 states
+#: for a window applies to a tile, and a tile it excludes takes its position out of the family's
+#: block (§6.9, amendment 2026-11-26, second entry): the positions where some schedule's tile has
+#: fewer than the minimum of the family's eggs, those where some schedule's tile has them and no
+#: complete sub-path, and the events left with no position, §6.9.1's excluded events. A position
+#: is counted once, under its first failing schedule's reason.
+PERIOD_EXCLUSION_KINDS: Final[tuple[str, ...]] = (
+    "positions_under_minimum",
+    "positions_without_subpath",
+    "events_left",
+)
+#: Why a period-carried record holds §6.9.1's and §6.9.3's MMD² at one depth, where their Reporting
+#: clauses facet them by depth L ∈ {4, 5, 6}: §5.3 reads the period rule at the headline's depth
+#: only, and the owner decided on 2026-12-09 that the battery's facets are built on the central
+#: rule only (item 17 (a)).
+PERIOD_DEPTH_FACETS: Final[str] = (
+    "not computed: where the period rule carries, §6.9.1 and §6.9.3 are read at L = 5 alone, the "
+    "period rule's one depth (§5.3: 'The period rule is read at the headline's depth, kernel, τ_s "
+    "and c only'; the owner's decision of 2026-12-09, item 17 (a))"
 )
 
 
@@ -254,6 +289,90 @@ def _interval(slope: pd_.Slope | None) -> list[float] | None:
     return None if slope is None else list(slope.interval)
 
 
+def stratified_reporting(name: str, result: StratifiedResult) -> dict[str, Any]:
+    """Return what §6.9.1's or §6.9.3's Reporting names, from its registered reading at α.
+
+    ``name`` is the test's record name (``device_family`` or ``event_category``). Each stratum's
+    MMD² with its bootstrap interval, the figure §6.9.1's Reporting names and §6.9.3's "Per-category
+    MMD² with bootstrap CIs"; each stratum's contributing events; and each pair's difference Δ with
+    its 95% interval and its status, as ``[first, second, Δ, interval, status]``, so a rejection's
+    pair and direction are read off the record (§6.9.1 and §6.9.3 have the direction reported).
+    One form on either carrying reading (:func:`evaluate_central`, :func:`evaluate_period`).
+    """
+    return {
+        f"{name}_mmd2": dict(result.mmd2),
+        f"{name}_mmd2_interval": {
+            s: None if ci is None else list(ci) for s, ci in result.mmd2_interval.items()
+        },
+        f"{name}_events": dict(result.contributing_events),
+        f"{name}_pairs": [
+            [q.first, q.second, q.delta, None if q.interval is None else list(q.interval), q.status]
+            for q in result.pairs
+        ],
+    }
+
+
+def population_reporting(
+    at_alpha: pd_.PopulationDensityResult, at_fallback: pd_.PopulationDensityResult
+) -> dict[str, Any]:
+    """Return what §6.9.2's Reporting names beside its slope, from its fits at α and α/4.
+
+    β's HC3 interval at each level its verdict is read at (``population_interval``, by
+    :data:`LEVELS`), the slope and interval at each robustness radius (``population_robustness``),
+    and the units left out of the fit by reason (``population_excluded``). One form on either
+    carrying reading.
+    """
+    return {
+        "population_interval": {
+            str(LEVELS[0]): _interval(at_alpha.slope),
+            str(LEVELS[1]): _interval(at_fallback.slope),
+        },
+        "population_robustness": {
+            radius: None if fit is None else {"beta": fit.beta, "interval": list(fit.interval)}
+            for radius, fit in at_alpha.robustness.items()
+        },
+        "population_excluded": {
+            why: [list(unit) if isinstance(unit, tuple) else unit for unit in units]
+            for why, units in at_alpha.excluded_eggs.items()
+        },
+    }
+
+
+def period_timing_reporting(timing: pb.PeriodTimingResult) -> dict[str, Any]:
+    """Return what §6.9.4's Reporting names of its test on the period rule's windows.
+
+    The central route's report (:func:`gcpsig.alternatives.battery_run.timing_report`) in its form:
+    the joint statistic and its p, the effect size, under the linear kernel; each metric's p and
+    statistic, with the event schedules' and the shadow schedules' tile-weighted means
+    (``baseline_mean``); and B. The RBF fields are ``None``: on the block null the joint statistic
+    is linear only (the owner's decision of 2026-12-09, item 18 (a)), which the archive run states
+    beside them with the out-of-bound rate ratio
+    (:func:`gcpsig.alternatives.battery_run.period_timing_report`). The test always runs on this
+    reading: a coordinate with no spread passes the standardisation unscaled, so a set of
+    artefact-free tiles reads a statistic of zero and p = 1.
+    """
+    return {
+        "run": True,
+        "reason": None,
+        "B": timing.n_permutations,
+        "joint": {
+            "linear_p": timing.joint_p,
+            "linear_statistic": timing.joint_statistic,
+            "rbf_p": None,
+            "rbf_statistic": None,
+        },
+        "per_metric": {
+            name: {
+                "p": timing.per_metric_p[i],
+                "statistic": timing.per_metric_statistic[i],
+                "event_mean": timing.event_metric_means[i],
+                "baseline_mean": timing.shadow_metric_means[i],
+            }
+            for i, name in enumerate(ta.METRIC_NAMES)
+        },
+    }
+
+
 def coordinate(verdict: str) -> Coordinate:
     """Return a stratified or population verdict's §7.7 coordinate."""
     return {
@@ -333,23 +452,10 @@ def evaluate_central(
             )
             readings[f"{baselines}{'_corrected' if corrected else ''}"] = result.verdict
             if (baselines, corrected) == READINGS[0]:
-                record[f"{name}_mmd2"] = dict(result.mmd2)
-                # Each stratum's bootstrap interval, the figure §6.9.1's and §6.9.3's Reporting
-                # name (round 8, K4: computed and not kept until 2026-12-08).
-                record[f"{name}_mmd2_interval"] = {
-                    s: None if ci is None else list(ci) for s, ci in result.mmd2_interval.items()
-                }
-                record[f"{name}_events"] = dict(result.contributing_events)
-                record[f"{name}_pairs"] = [
-                    [
-                        q.first,
-                        q.second,
-                        q.delta,
-                        None if q.interval is None else list(q.interval),
-                        q.status,
-                    ]
-                    for q in result.pairs
-                ]
+                # Each stratum's MMD², interval and events, and each pair's Δ: what §6.9.1's and
+                # §6.9.3's Reporting name (round 8, K4: the intervals were dropped until
+                # 2026-12-08).
+                record.update(stratified_reporting(name, result))
         record[name] = readings
     record["device_family_exclusions"] = {f: dict(c) for f, c in data.family_exclusions.items()}
     effects, unsited = pd_.site_effects_from_squares(data.squares, site_of)
@@ -359,22 +465,21 @@ def evaluate_central(
         min_events=mins["events_per_egg"],
         min_eggs=mins["contributing_eggs"],
     )
+    population_fallback = pd_.run_population_density_test(
+        effects,
+        log_population,
+        min_events=mins["events_per_egg"],
+        min_eggs=mins["contributing_eggs"],
+        alpha=LEVELS[1],
+    )
     record["population_density"] = population.verdict
     record["population_slope"] = None if population.slope is None else population.slope.beta
     record["population_units"] = len(population.contributing_eggs)
     record["population_unsited"] = sum(unsited.values())
     record["population_residual"] = pd_.residual_entry(population)
-    # §6.9.2's Reporting: β's HC3 interval at each level its verdict is read at (the fallback's
-    # below), the slope at each radius, and the units left out of the fit (round 8, K3).
-    record["population_interval"] = {str(LEVELS[0]): _interval(population.slope)}
-    record["population_robustness"] = {
-        radius: None if fit is None else {"beta": fit.beta, "interval": list(fit.interval)}
-        for radius, fit in population.robustness.items()
-    }
-    record["population_excluded"] = {
-        why: [list(unit) if isinstance(unit, tuple) else unit for unit in units]
-        for why, units in population.excluded_eggs.items()
-    }
+    # §6.9.2's Reporting: β's HC3 interval at each level its verdict is read at, the slope at
+    # each radius, and the units left out of the fit (round 8, K3).
+    record.update(population_reporting(population, population_fallback))
     if artefact_free(data):
         # Every window delivers every trial of its roster and flags none: each window's three
         # metrics are zero, every permutation ties, and p = 1.
@@ -413,15 +518,7 @@ def evaluate_central(
             ],
             alpha=fallback,
         ).verdict
-    population_fallback = pd_.run_population_density_test(
-        effects,
-        log_population,
-        min_events=mins["events_per_egg"],
-        min_eggs=mins["contributing_eggs"],
-        alpha=fallback,
-    )
     at_fallback["population_density"] = population_fallback.verdict
-    record["population_interval"][str(fallback)] = _interval(population_fallback.slope)
     at_fallback["timing_archive"] = (
         "consistent" if float(record["timing_p"]) < fallback else "not_supported"
     )
@@ -460,7 +557,8 @@ def evaluate_period(
 ) -> dict[str, Any]:
     """Run the period battery and §7.7's rules on one set's accumulated blocks; its record.
 
-    The stratified tests read ``half``, the sign-keeping half the sign-free injections carry.
+    The stratified tests read ``half``: the carrying half on the archive, the sign-keeping half
+    the calibration's sign-free injections carry.
     ``levels`` records each primary test's verdict at each of :data:`LEVELS` (amendment 2026-11-30,
     second entry). ``population_slope``, ``population_residual`` and ``attributable_fraction`` are
     :func:`evaluate_central`'s: the slope is §6.9.2's β̂ at α, ``None`` where the fit has no
@@ -468,6 +566,18 @@ def evaluate_period(
     statistic on either reading (:func:`gcpsig.alternatives.battery_run.primary_entries`). Until
     2026-12-07 this form stated no slope, and the composer's check that the residual's β̂ is the
     entry's slope had nothing to compare on a period-carried record.
+
+    The rest is §6.9.1–§6.9.4's Reporting, as :func:`evaluate_central` keeps it, on the period
+    rule's windows (§6.9, amendment 2026-11-26, second entry): each stratum's MMD², interval and
+    events and each pair's Δ with its interval (:func:`stratified_reporting`), for §6.9.1 and
+    §6.9.3 alike; §6.9.1's exclusions by family (``device_family_exclusions``,
+    :data:`PERIOD_EXCLUSION_KINDS`); β's interval at each level, the slope at each radius and the
+    units left out (:func:`population_reporting`); and §6.9.4's joint and per-metric results
+    (``timing_report``, :func:`period_timing_reporting`), which the archive run completes with the
+    out-of-bound rate ratio (:func:`gcpsig.alternatives.battery_run.period_timing_report`). Where a
+    clause does not apply to this reading, the record says why: the depth facets
+    (``depth_facets``, :data:`PERIOD_DEPTH_FACETS`). Until 2026-12-09 each was computed and not
+    kept, or not computed, and §6.9.1's and §6.9.3's entries stated no statistic (round 9, K2).
     """
     mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     network = acc.network(c_phi)
@@ -475,7 +585,7 @@ def evaluate_period(
     keep = pb.period_stratum_statistic(
         pb.PeriodStratum("network", tuple(range(n)), network), half, depth=depth
     )
-    families, _ = acc.family_strata(c_phi)
+    families, exclusions = acc.family_strata(c_phi)
     categories = pb.category_period_strata(acc.event_ids, network, coding, ec.CATEGORIES)
     effects, unsited = acc.site_effects()
 
@@ -505,6 +615,7 @@ def evaluate_period(
     device = stratified(families, "§6.9.1", "events_per_family", alpha)
     category = stratified(categories, "§6.9.3", "events_per_category", alpha)
     population = population_at(alpha)
+    population_fallback = population_at(fallback)
     timing = pb.run_period_timing_test(
         acc.timing_vectors(), n_permutations=b_timing, seed=timing_seed
     )
@@ -526,7 +637,7 @@ def evaluate_period(
         },
         str(fallback): {
             "device_family": stratified(families, "§6.9.1", "events_per_family", fallback).verdict,
-            "population_density": population_at(fallback).verdict,
+            "population_density": population_fallback.verdict,
             "event_category": stratified(
                 categories, "§6.9.3", "events_per_category", fallback
             ).verdict,
@@ -540,15 +651,27 @@ def evaluate_period(
         "events_left": len(acc.left),
         "network_keep": keep,
         "device_family": device.verdict,
-        "device_family_events": dict(device.contributing_events),
+        **stratified_reporting("device_family", device),
+        "device_family_exclusions": {
+            family: {
+                "positions_under_minimum": left.positions_under_minimum,
+                "positions_without_subpath": left.positions_without_subpath,
+                "events_left": len(left.events_left),
+            }
+            for family, left in exclusions.items()
+        },
         "event_category": category.verdict,
+        **stratified_reporting("event_category", category),
+        "depth_facets": PERIOD_DEPTH_FACETS,
         "population_density": population.verdict,
         "population_slope": None if population.slope is None else population.slope.beta,
         "population_units": len(population.contributing_eggs),
         "population_unsited": sum(unsited.values()),
         "population_residual": residual,
+        **population_reporting(population, population_fallback),
         "timing_archive": timing_verdict,
         "timing_p": timing.joint_p,
+        "timing_report": period_timing_reporting(timing),
         "attribution": {
             "rule": attribution.rule,
             "outcome": attribution.outcome,
@@ -561,6 +684,8 @@ def evaluate_period(
 __all__ = [
     "ALL_VIEWS",
     "LEVELS",
+    "PERIOD_DEPTH_FACETS",
+    "PERIOD_EXCLUSION_KINDS",
     "READINGS",
     "BatteryData",
     "Target",
@@ -575,4 +700,7 @@ __all__ = [
     "matrix",
     "network_stratum",
     "new_battery_data",
+    "period_timing_reporting",
+    "population_reporting",
+    "stratified_reporting",
 ]

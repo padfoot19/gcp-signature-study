@@ -148,9 +148,15 @@ B_SPECTRAL: Final[int] = 10_000
 #: states the copy read through the first and whether each rater coded the two alike
 #: (``inputs.kappa.tuning_set.read_once``, item 3 (a)), and a period-carried evaluation reports
 #: §6.9.4's out-of-bound rate ratio on the rule's kept tiles (``timing_report``,
-#: :func:`period_timing_report`, item 18 (a)).
+#: :func:`period_timing_report`, item 18 (a)); 7 since the same day (round 9, K2): a period-carried
+#: evaluation keeps what §6.9.1-§6.9.4's Reporting names, as a central one does (each stratum's
+#: MMD², interval and events and each pair's Δ, §6.9.1's exclusions by family on tiles, §6.9.2's
+#: interval at each level, slopes at each radius and units left out, §6.9.4's joint and per-metric
+#: results in ``timing_report``) and says why it has no depth facets (``depth_facets``); and
+#: §6.9.4's entry states the joint statistic as its ``statistic`` on either reading, where it had
+#: stated the p (:func:`timing_statistic`).
 RECORD_FILE: Final[str] = "battery_record.json"
-SCHEMA_VERSION: Final[int] = 6
+SCHEMA_VERSION: Final[int] = 7
 #: What the evaluation records that answers the calibration's question, a strong confirmation at α,
 #: and not the archive's: §7.7's rules, and the fraction read under them. The base outcome, and so
 #: the attribution and whether the fraction is estimable, is the composer's.
@@ -258,7 +264,12 @@ def central_battery_data(
 #: where it cancels to 6.9e-5), so exact equality would refuse a run made at another thread count.
 #: The tolerance is about 2,000 times that, above the a-priori rounding bound of the estimator's
 #: 1,364-term inner products; a contrast built another way, one egg more excluded, moved the
-#: statistic by 5.5% of its value (``docs/alternatives_diagnostics.md`` 2026-12-08).
+#: statistic by 5.5% of its value (``docs/alternatives_diagnostics.md`` 2026-12-08). It holds the
+#: period battery's carrying-half statistic too, in units of that half's terms
+#: (:func:`gcpsig.alternatives.period_battery.period_term_scale`): the two sum in other orders, so
+#: they differ by up to 0.9 ε of the scale in one process and 3.6 ε across kernels and thread
+#: counts, about 1/1,270 of the tolerance, and the smallest move a contrast built another way made,
+#: one position dropped from one block of 466, was 330 times the tolerance (2026-12-09).
 NETWORK_TIE_RTOL: Final[float] = 1e-12
 
 
@@ -292,6 +303,49 @@ def network_tie_failure(
         f"the battery's network MMD² {network_mmd2!r} is not the Phase-3 record's central "
         f"statistic {statistic!r} (the terms' scale {scale!r}, the tie's tolerance "
         f"{NETWORK_TIE_RTOL} of it): the battery did not stratify the contrast Test A decided on"
+    )
+
+
+def period_network_tie_failure(
+    period: pb.PeriodAccumulator,
+    network_keep: float | None,
+    statistic: float,
+    *,
+    c_phi: float,
+    half: pr.Half,
+) -> str | None:
+    """Return why the period battery's network stratum is not Test A's period reading, or ``None``.
+
+    Where the period rule carries, §6.9.1 and §6.9.3 stratify its carrying half and §7.7
+    attributes its rejection by them (§6.9, amendment 2026-11-26, second entry), so the battery's
+    network stratum (``period``'s blocks, its carrying-half statistic ``network_keep``,
+    :func:`gcpsig.alternatives.battery_eval.evaluate_period`) must be the period rule's: its
+    statistic the Phase-3 record's ``statistic``, on the carrying ``half`` at ``c_phi``, to within
+    :data:`NETWORK_TIE_RTOL` of the scale of the half's terms
+    (:func:`gcpsig.alternatives.period_battery.period_term_scale`). The battery reads its tiles
+    itself (:func:`period_accumulator`), so a change to how Phase 3 builds the rule's blocks would
+    otherwise reach the battery's record unseen. Until 2026-12-09 the central reading alone was
+    tied (round 9, the behaviour lens's lead).
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §5.3, §6.9, §6.9.1, §6.9.3, §7.7.
+    - ``docs/alternatives_diagnostics.md`` 2026-12-09 (the period tie measured against its
+      tolerance).
+    """
+    if network_keep is None:
+        return (
+            f"the battery's period network stratum has no statistic, and Test A's period statistic "
+            f"is {statistic!r}"
+        )
+    scale = pb.period_term_scale(period.network(c_phi), half)
+    if abs(network_keep - statistic) <= NETWORK_TIE_RTOL * scale:
+        return None
+    return (
+        f"the battery's period network statistic {network_keep!r} on the {half} half is not the "
+        f"Phase-3 record's period statistic {statistic!r} (the terms' scale {scale!r}, the tie's "
+        f"tolerance {NETWORK_TIE_RTOL} of it): the battery did not stratify the contrast Test A "
+        "decided on"
     )
 
 
@@ -434,13 +488,16 @@ PERIOD_OUT_OF_BOUND_UNITS: Final[str] = (
 
 
 def period_timing_report(period: pb.PeriodAccumulator) -> dict[str, Any]:
-    """Return what the period route reports of §6.9.4 beside its verdict (item 18 (a)).
+    """Return what the period route reports of §6.9.4 beyond its test's results (item 18 (a)).
 
     The out-of-bound rate ratio with its Poisson and window-bootstrap intervals, on the period
     rule's kept tiles, event schedules against shadow schedules, each schedule a unit
     (:meth:`gcpsig.alternatives.period_battery.PeriodAccumulator.out_of_bound_diagnostic`); and,
-    stated, why it holds no RBF result (:data:`PERIOD_RBF_NOT_OWED`). Descriptive: no verdict
-    reads it, as no verdict reads the central route's (:func:`timing_report`).
+    stated, why it holds no RBF result (:data:`PERIOD_RBF_NOT_OWED`). :func:`run_primary` adds them
+    to the evaluation's report of the joint and per-metric results
+    (:func:`gcpsig.alternatives.battery_eval.period_timing_reporting`), so the record's
+    ``timing_report`` has the central route's form (:func:`timing_report`) on either reading.
+    Descriptive: no verdict reads it, as no verdict reads the central route's.
     """
     return {
         "rbf": PERIOD_RBF_NOT_OWED,
@@ -503,7 +560,9 @@ def run_primary(
             b_timing=B_TIMING,
             minimums=minimums,
         )
-        record["timing_report"] = period_timing_report(period)
+        # The evaluation's report of the joint and per-metric results, completed with the
+        # out-of-bound ratio on the kept tiles and why no RBF result is owed (item 18 (a)).
+        record["timing_report"] = {**record["timing_report"], **period_timing_report(period)}
         return record
     raise ValueError(f"the carrier {carrier!r} is neither rule")
 
@@ -583,6 +642,20 @@ def registered_echo(registered: RegisteredValues) -> dict[str, Any]:
     }
 
 
+def timing_statistic(record: Mapping[str, Any]) -> float | None:
+    """Return §6.9.4's statistic as the record states it: the joint MMD under the linear kernel.
+
+    Read from the record's ``timing_report`` (:func:`timing_report`, or on the period reading
+    :func:`gcpsig.alternatives.battery_eval.period_timing_reporting` completed by
+    :func:`period_timing_report`); ``None`` where no test ran (:data:`ARTEFACT_FREE`) or the record
+    holds no report. Its p is the entry's ``p``. Until 2026-12-09 the entry's statistic was that p
+    (round 9, K2).
+    """
+    report = record.get("timing_report")
+    joint = None if report is None else report.get("joint")
+    return None if joint is None else joint.get("linear_statistic")
+
+
 def primary_entries(
     record: Mapping[str, Any],
     *,
@@ -597,8 +670,10 @@ def primary_entries(
     does one a failed auxiliary dataset demoted (§10: ``auxiliary``, each such test's reason by
     section, :func:`gcpsig.alternatives.auxiliary.demotions`), and one both did carries both
     reasons. Every other carries its verdict at α, and at α/4 where the fallback is adopted, as
-    attribution's ``Coordinate`` values; one ``underpowered`` at α carries the minimums it fell
-    short of, apart. §6.9.2's carries §7.7's residual and fraction on its fit (``residual``, the
+    attribution's ``Coordinate`` values, and its statistic: each stratum's MMD² for §6.9.1 and
+    §6.9.3, β̂ for §6.9.2, the joint statistic for §6.9.4 (:func:`timing_statistic`, its p beside
+    it), on either carrying reading; one ``underpowered`` at α carries the minimums it fell short
+    of, apart. §6.9.2's carries §7.7's residual and fraction on its fit (``residual``, the
     evaluation's ``population_residual``), which the composer reads for an Outcome-9 attribution
     (:func:`gcpsig.alternatives.attribution.attributable_fraction`).
     """
@@ -607,7 +682,7 @@ def primary_entries(
         "device_family": record.get("device_family_mmd2"),
         "population_density": record.get("population_slope"),
         "event_category": record.get("event_category_mmd2"),
-        "timing_archive": record.get("timing_p"),
+        "timing_archive": timing_statistic(record),
     }
     out: dict[str, dict[str, Any]] = {}
     for test, section in SECTIONS.items():

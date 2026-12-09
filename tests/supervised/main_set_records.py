@@ -1069,7 +1069,9 @@ def period_battery_evaluation(
     residual shown). §6.9.1's and §6.9.3's verdicts are set, ``verdicts`` over
     :data:`QUIET_BATTERY` at both levels, and §6.9.4 reads ``consistent`` at p = 0.01 where
     ``verdicts`` says so and ``not_supported`` at p = 0.5 otherwise: their bootstraps and
-    permutations are not what this reads. §6.9.2's verdict is its fit's.
+    permutations are not what this reads, and what their Reporting keeps of them is stood in
+    empty (no stratum's MMD², no pair) or at zero (§6.9.4's per-metric results). §6.9.2's verdict
+    is its fit's.
     """
     at = {**QUIET_BATTERY, **(verdicts or {})}
     units = dict(
@@ -1111,13 +1113,26 @@ def period_battery_evaluation(
             pb,
             "run_period_stratified_test",
             lambda strata, n, *, control_id, **kw: SimpleNamespace(
-                verdict=control[control_id], contributing_events={}
+                verdict=control[control_id],
+                contributing_events={},
+                mmd2={},
+                mmd2_interval={},
+                pairs=(),
             ),
         )
         mp.setattr(
             pb,
             "run_period_timing_test",
-            lambda *a, **kw: SimpleNamespace(rejected=timing, joint_p=0.01 if timing else 0.5),
+            lambda *a, n_permutations, **kw: SimpleNamespace(
+                rejected=timing,
+                joint_p=0.01 if timing else 0.5,
+                joint_statistic=0.25 if timing else 0.0,
+                per_metric_p=(0.5, 0.5, 0.5),
+                per_metric_statistic=(0.0, 0.0, 0.0),
+                event_metric_means=(0.0, 0.0, 0.0),
+                shadow_metric_means=(0.0, 0.0, 0.0),
+                n_permutations=n_permutations,
+            ),
         )
         record = be.evaluate_period(
             acc,
