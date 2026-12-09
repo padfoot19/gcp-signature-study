@@ -1775,7 +1775,9 @@ class TestTheGuardsAfterTheArchive:
                 carrier="period",
                 carrying_half="flip",
                 period_event_ids=tuple(doc["period_rule"]["event_ids"]),
-                statistic=2.5e-6,
+                # The record's own statistic, Test A's on the world's blocks, which the battery's
+                # period network stratum is tied to (round 9).
+                statistic=float(doc["test_a_decision"]["statistic"]),
                 path=str(world["phase3"]["period"]),
                 sha256="e" * 64,
             ),

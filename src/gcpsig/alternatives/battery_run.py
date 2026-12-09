@@ -268,8 +268,8 @@ def central_battery_data(
 #: period battery's carrying-half statistic too, in units of that half's terms
 #: (:func:`gcpsig.alternatives.period_battery.period_term_scale`): the two sum in other orders, so
 #: they differ by up to 0.9 ε of the scale in one process and 3.6 ε across kernels and thread
-#: counts, about 1/1,270 of the tolerance, and the smallest move a contrast built another way made,
-#: one position dropped from one block of 466, was 330 times the tolerance (2026-12-09).
+#: counts, about 1,270 times below the tolerance; the smallest move a contrast built another way
+#: made, one position dropped from one block of 466, was 330 times the tolerance (2026-12-09).
 NETWORK_TIE_RTOL: Final[float] = 1e-12
 
 
