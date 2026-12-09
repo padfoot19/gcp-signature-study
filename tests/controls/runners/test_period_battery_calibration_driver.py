@@ -398,17 +398,34 @@ class TestTheLevelsAtTheCallSite:
 
         def stratified(*a: Any, **kw: Any) -> Any:
             verdict = f"a{kw['alpha']}e{kw['min_events']}"
-            return SimpleNamespace(verdict=verdict, contributing_events={})
+            return SimpleNamespace(
+                verdict=verdict, contributing_events={}, mmd2={}, mmd2_interval={}, pairs=()
+            )
 
         def population(*a: Any, **kw: Any) -> Any:
             verdict = f"a{kw['alpha']}e{kw['min_events']}g{kw['min_eggs']}"
             # No slope, so no residual (§7.7's, amendment 2026-12-06, fifth entry).
             return SimpleNamespace(
-                verdict=verdict, contributing_eggs=(), slope=None, residual=None, radius_km=100.0
+                verdict=verdict,
+                contributing_eggs=(),
+                slope=None,
+                residual=None,
+                radius_km=100.0,
+                robustness={},
+                excluded_eggs={},
             )
 
-        def timing(*a: Any, **kw: Any) -> Any:
-            return SimpleNamespace(joint_p=0.03, rejected=True)
+        def timing(*a: Any, n_permutations: int, **kw: Any) -> Any:
+            return SimpleNamespace(
+                joint_p=0.03,
+                rejected=True,
+                joint_statistic=0.25,
+                per_metric_p=(0.5, 0.5, 0.5),
+                per_metric_statistic=(0.0, 0.0, 0.0),
+                event_metric_means=(0.0, 0.0, 0.0),
+                shadow_metric_means=(0.0, 0.0, 0.0),
+                n_permutations=n_permutations,
+            )
 
         geometry = _geometry()
         acc = _null_acc(geometry, 0)

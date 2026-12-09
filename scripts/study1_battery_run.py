@@ -26,10 +26,11 @@ registered values, as the supplementaries read it
 period-rule events to Phase 5's matches and blocks rebuilt here before any window is read
 (:func:`gcpsig.supervised.supplementaries_run.refuse_other_period_events`,
 :func:`~gcpsig.supervised.supplementaries_run.refuse_other_events`; until 2026-12-08 the run read
-neither, round 8, C4). Where the central rule carried, the battery's network stratum is the
-contrast Test A decided on, and a run whose network MMD² is not the Phase-3 record's statistic is
-refused before its record is written (:func:`gcpsig.alternatives.battery_run.network_tie_failure`;
-round 8, R4).
+neither, round 8, C4). The battery's network stratum is the contrast Test A decided on, and a run
+whose network statistic is not the Phase-3 record's is refused before its record is written: where
+the central rule carried, its MMD² (:func:`gcpsig.alternatives.battery_run.network_tie_failure`;
+round 8, R4), and where the period rule carried, its carrying half's statistic
+(:func:`gcpsig.alternatives.battery_run.period_network_tie_failure`; round 9).
 
 Its other inputs are §11's locked auxiliary datasets, each checked against the SHA-256 frozen for
 it at R (``--auxiliary-manifest``, by default ``configs/auxiliary_manifest.yaml``;
@@ -402,14 +403,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         seeds=seeds,
         half=carrying.carrying_half,
     )
-    # The central rule's battery stratifies the contrast Test A decided on, so its network
-    # stratum's MMD² is the Phase-3 record's statistic, or the record is not written (round 8, R4).
+    # The battery stratifies the contrast Test A decided on, so its network stratum's statistic is
+    # the Phase-3 record's on the carrying rule, or the record is not written: the central rule's
+    # MMD² (round 8, R4), and the period rule's carrying half (round 9, the behaviour lens's lead).
+    untied = None
     if central is not None:
         untied = br.network_tie_failure(
             central, evaluation["network_mmd2"], carrying.statistic, c_phi=registered.c_phi
         )
-        if untied is not None:
-            sys.exit(f"refused: {untied}")
+    if period is not None:
+        untied = br.period_network_tie_failure(
+            period,
+            evaluation["network_keep"],
+            carrying.statistic,
+            c_phi=registered.c_phi,
+            half=carrying.carrying_half,
+        )
+    if untied is not None:
+        sys.exit(f"refused: {untied}")
     if commit is not None:
         try:
             unmoved(commit, Path(__file__))

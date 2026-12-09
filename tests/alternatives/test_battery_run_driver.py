@@ -77,7 +77,7 @@ from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3.driver import PreparedPhase3
-from gcpsig.supervised.phase3.period import prepare_period_blocks
+from gcpsig.supervised.phase3.period import period_reading, prepare_period_blocks
 from gcpsig.supervised.phase3.run import HEADLINE_T, Phase3Config, run_test_a_grid
 from tests.network.test_phase5_run import EVENTS, FIRST, LAST, _event, _WithExtremes
 from tests.supervised import main_set_records as recs
@@ -312,11 +312,15 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         "files": files,
         "manifest": _manifest(tmp / "manifest.yaml", files),
         # The central record is the end-to-end run's, written once Phase 3's statistic is known
-        # (``e2e``); until then a central run finds none. The planted one states a statistic no
-        # contrast here gives (round 8, R4).
+        # (``e2e``); until then a central run finds none. The period record states Test A's
+        # period statistic on its carrying half, Phase 3's on the world's blocks (round 9). The
+        # planted ones state a statistic no contrast here gives (round 8, R4; round 9).
         "phase3": {
-            "period": _phase3_record(tmp, "period", events, registry_file),
+            "period": _phase3_record(
+                tmp, "period", events, registry_file, statistic=_test_a_period(blocks)
+            ),
             "untied": _phase3_record(tmp, "central", events, registry_file),
+            "untied_period": _phase3_record(tmp / "untied", "period", events, registry_file),
         },
         "phase5": {
             carrier: _phase5_record(tmp, carrier, registry_file, prepared5)
@@ -431,6 +435,14 @@ def e2e(world: dict[str, Any]) -> dict[str, Any]:
     return {**seen, "docs": docs, "eggs": eggs, "boots": boots, "test_a_central": statistic}
 
 
+def _test_a_period(blocks: Any) -> float:
+    """Test A's period statistic as Phase 3 computes it: the rule at K's c on the blocks Phase 3
+    prepared, its sign-flipping half, which the planted records name as carrying."""
+    return period_reading(
+        blocks, c_phi=CONFIG.c_phi, n_permutations=CONFIG.B, exploratory_reason=REASON
+    ).statistic_flip
+
+
 def _test_a_central(prepared: PreparedPhase3) -> float:
     """Test A's central statistic as Phase 3 computes it: its grid's cell at the headline T, the
     headline depth and the linear kernel, on this suite's configuration (K's c)."""
@@ -484,38 +496,47 @@ def _unattributed(evaluation: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in evaluation.items() if k not in dropped}
 
 
+@pytest.fixture(scope="module")
+def period_apart(e2e: dict[str, Any], world: dict[str, Any]) -> pb.PeriodAccumulator:
+    """The period rule's battery accumulated apart from the run: each kept tile of the blocks
+    Phase 3 prepared and its five shadows, read from the archive with the shared reader."""
+    mins = _k(world)["battery"]["minimums"]
+    family_of = eh.family_of(world["periods"])
+    acc = pb.PeriodAccumulator(site_of=eh.site_of(world["periods"]))
+    blocks = e2e["prepared"].period
+    for event_id, starts, weeks, kept in zip(
+        blocks.event_ids, blocks.tile_starts, blocks.weeks, blocks.kept, strict=True
+    ):
+        positions = []
+        for i, start in enumerate(starts):
+            if not kept[i]:
+                continue
+            at = [start, *(pr.moved(starts, w)[i] for w in weeks)]
+            positions.append(
+                [
+                    pb.read_tile(
+                        _window(world, t, pr.TILE_SECONDS),
+                        family_of,
+                        tau=3,
+                        depth=5,
+                        families=FAMILIES,
+                        min_eggs=mins["eggs_per_family_per_event"],
+                    )
+                    for t in at
+                ]
+            )
+        acc.add_block(event_id, positions)
+    return acc
+
+
 class TestWhatTheRunRead:
     def test_the_period_rule_s_battery_is_the_shared_one_on_its_blocks(
-        self, e2e: dict[str, Any], world: dict[str, Any]
+        self, e2e: dict[str, Any], world: dict[str, Any], period_apart: pb.PeriodAccumulator
     ) -> None:
         k = _k(world)
         mins = k["battery"]["minimums"]
-        family_of = eh.family_of(world["periods"])
-        acc = pb.PeriodAccumulator(site_of=eh.site_of(world["periods"]))
-        blocks = e2e["prepared"].period
-        assert tuple(blocks.event_ids) == tuple(world["blocks"].event_ids)
-        for event_id, starts, weeks, kept in zip(
-            blocks.event_ids, blocks.tile_starts, blocks.weeks, blocks.kept, strict=True
-        ):
-            positions = []
-            for i, start in enumerate(starts):
-                if not kept[i]:
-                    continue
-                at = [start, *(pr.moved(starts, w)[i] for w in weeks)]
-                positions.append(
-                    [
-                        pb.read_tile(
-                            _window(world, t, pr.TILE_SECONDS),
-                            family_of,
-                            tau=3,
-                            depth=5,
-                            families=FAMILIES,
-                            min_eggs=mins["eggs_per_family_per_event"],
-                        )
-                        for t in at
-                    ]
-                )
-            acc.add_block(event_id, positions)
+        acc = period_apart
+        assert tuple(e2e["prepared"].period.event_ids) == tuple(world["blocks"].event_ids)
         boot, timing = _seeds()
         want = be.evaluate_period(
             acc,
@@ -533,9 +554,13 @@ class TestWhatTheRunRead:
         )
         doc = e2e["docs"]["period"]
         assert doc["reading"] == {"carrier": "period", "carrying_half": "flip"}
-        # §6.9.4's out-of-bound ratio on the kept tiles beside it (item 18 (a)), checked below.
-        assert set(doc["evaluation"]) - set(want) == {"timing_report"}
-        evaluation = {k: v for k, v in doc["evaluation"].items() if k != "timing_report"}
+        # §6.9.4's report completed with the out-of-bound ratio on the kept tiles and why no RBF
+        # result is owed (item 18 (a)), checked below; nothing of the evaluation's changed.
+        added = {"rbf", "out_of_bound_units", "out_of_bound_diagnostic"}
+        assert set(doc["evaluation"]["timing_report"]) - set(want["timing_report"]) == added
+        evaluation = json.loads(json.dumps(doc["evaluation"]))
+        for key in added:
+            del evaluation["timing_report"][key]
         assert evaluation == _as_json(_unattributed(want))
 
     def test_the_period_rule_s_section_6_9_4_report_is_the_ratio_on_its_kept_tiles(
@@ -685,6 +710,61 @@ def test_section_6_9_4_s_record_keeps_what_its_reporting_names(
     assert diagnostic == _as_json(result.out_of_bound_diagnostic)
     assert None not in (diagnostic["rate_ratio"], *diagnostic["rate_ratio_ci95"])
     assert None not in diagnostic["rate_ratio_ci95_window_bootstrap"]
+
+
+def test_a_period_carried_record_keeps_what_the_reporting_clauses_name(
+    e2e: dict[str, Any], world: dict[str, Any], period_apart: pb.PeriodAccumulator
+) -> None:
+    """Round 9, K2, through the driver: where the period rule carries, §6.9.1–§6.9.4's Reporting
+    is kept on its windows. Oracles: §6.9.1's exclusions by hand (K raises the four-egg minimum to
+    five and no family holds more than two of the world's eggs, :data:`HOSTS`, so every kept
+    position of every family is under it, none is left for want of a sub-path, and every event
+    leaves each family); §6.9.4's joint and per-metric results from production's period test run
+    apart on the kept tiles' 3-vectors, read from the archive (:func:`period_apart`) at the run's
+    stream and B = 10,000; and the depth facets' absence stated. The strata are under K's
+    minimums, so their MMD² and intervals are the absent ones here; where they are read, the
+    values are held through run_primary (``test_battery_run.py``,
+    ``TestAPeriodCarriedRecordKeepsTheReporting``)."""
+    evaluation = e2e["docs"]["period"]["evaluation"]
+    blocks = e2e["prepared"].period
+    positions = sum(int(np.count_nonzero(kept)) for kept in blocks.kept)
+    assert positions > 0
+    assert evaluation["device_family_exclusions"] == {
+        family: {
+            "positions_under_minimum": positions,
+            "positions_without_subpath": 0,
+            "events_left": len(blocks.event_ids),
+        }
+        for family in FAMILIES
+    }
+    for name in ("device_family", "event_category"):
+        assert set(evaluation[f"{name}_mmd2"]) == set(evaluation[f"{name}_mmd2_interval"])
+        assert isinstance(evaluation[f"{name}_pairs"], list)
+        assert set(evaluation[f"{name}_events"]) == set(evaluation[f"{name}_mmd2"])
+    assert evaluation["depth_facets"] == be.PERIOD_DEPTH_FACETS
+    assert set(evaluation["population_interval"]) == {"0.05", "0.0125"}
+    assert set(evaluation["population_robustness"]) == {"50", "100", "200"}
+    assert "population_excluded" in evaluation
+    _, timing_seed = _seeds()
+    want = pb.run_period_timing_test(
+        period_apart.timing_vectors(), n_permutations=10_000, seed=timing_seed
+    )
+    report = evaluation["timing_report"]
+    assert (report["run"], report["reason"], report["B"]) == (True, None, 10_000)
+    assert report["joint"] == {
+        "linear_p": want.joint_p,
+        "linear_statistic": want.joint_statistic,
+        "rbf_p": None,
+        "rbf_statistic": None,
+    }
+    assert report["rbf"] == br.PERIOD_RBF_NOT_OWED
+    for i, name in enumerate(ta.METRIC_NAMES):
+        assert report["per_metric"][name] == {
+            "p": want.per_metric_p[i],
+            "statistic": want.per_metric_statistic[i],
+            "event_mean": want.event_metric_means[i],
+            "baseline_mean": want.shadow_metric_means[i],
+        }
 
 
 def test_section_6_9_2_s_record_keeps_its_interval_radii_and_units_left_out(
@@ -998,6 +1078,12 @@ class TestTheRecord:
                     primary[test]["verdicts"]["0.05"] == doc["evaluation"]["levels"]["0.05"][test]
                 )
             assert primary["timing_archive"]["p"] == doc["evaluation"]["timing_p"]
+            # §6.9.4's statistic is the joint statistic, not its p (round 9, K2).
+            joint = doc["evaluation"]["timing_report"]["joint"]
+            assert primary["timing_archive"]["statistic"] == joint["linear_statistic"]
+            assert joint["linear_statistic"] != joint["linear_p"]
+            for test in ("device_family", "event_category"):
+                assert primary[test]["statistic"] == doc["evaluation"][f"{test}_mmd2"]
 
     def test_the_composer_reads_the_record_the_driver_writes(
         self, e2e: dict[str, Any], world: dict[str, Any], tmp_path: Path
@@ -1485,6 +1571,54 @@ class TestTheGuardsAfterTheArchive:
         assert refused.value.code not in (0, None, 3)
         assert not (out / br.RECORD_FILE).exists()
 
+    def test_a_period_record_whose_statistic_the_battery_does_not_rebuild_is_refused(
+        self,
+        prepared_once: Any,
+        e2e: dict[str, Any],
+        world: dict[str, Any],
+        period_apart: pb.PeriodAccumulator,
+        tmp_path: Path,
+    ) -> None:
+        """Round 9, the behaviour lens's lead. Oracle: where the period rule carries, §6.9.1 and
+        §6.9.3 stratify its carrying half (§6.9, amendment 2026-11-26, second entry), so the
+        battery's network stratum is that half and its statistic the Phase-3 record's, which
+        Phase 3's own rule computes on its blocks (:func:`_test_a_period`, the flip half the
+        planted records carry). The written run's record carries it within the tie's tolerance;
+        a record stating another statistic (the planted 2.5e-6) is refused, and nothing is
+        written. Until 2026-12-09 only the central reading was tied.
+
+        The tie is read in the carrying half's unit (:func:`pb.period_term_scale` on the tiles
+        built apart, :func:`period_apart`): a record off by the geometric mean of the two halves'
+        tolerances is within the sign-keeping half's and outside the carrying sign-flipping
+        half's, so it is refused, and a tie read on the wrong half would pass it."""
+        statistic = _test_a_period(world["blocks"])
+        recorded = e2e["docs"]["period"]["evaluation"]["network_keep"]
+        assert recorded == pytest.approx(statistic, rel=1e-9, abs=0.0)
+        untied = json.loads(world["phase3"]["untied_period"].read_text(encoding="utf-8"))
+        assert untied["test_a_decision"]["statistic"] != pytest.approx(statistic, rel=1e-3)
+        out = tmp_path / "out"
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(
+                _argv(world, out, carrier="period", phase3_record=world["phase3"]["untied_period"])
+            )
+        assert refused.value.code not in (0, None, 3)
+        assert not (out / br.RECORD_FILE).exists()
+        network = period_apart.network(_k(world)["c_phi"])
+        keep, flip = (pb.period_term_scale(network, half) for half in ("keep", "flip"))
+        assert keep > 16 * flip
+        near = _phase3_record(
+            tmp_path / "near",
+            "period",
+            tuple(world["blocks"].event_ids),
+            world["registry_file"],
+            statistic=statistic + br.NETWORK_TIE_RTOL * math.sqrt(keep * flip),
+        )
+        out = tmp_path / "out-near"
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(_argv(world, out, carrier="period", phase3_record=near))
+        assert refused.value.code not in (0, None, 3)
+        assert not (out / br.RECORD_FILE).exists()
+
     def test_the_record_states_section_9_4_s_kappa_beside_the_whole_sheet_s(
         self,
         prepared_once: Any,
@@ -1645,7 +1779,9 @@ class TestTheGuardsAfterTheArchive:
                 carrier="period",
                 carrying_half="flip",
                 period_event_ids=tuple(doc["period_rule"]["event_ids"]),
-                statistic=2.5e-6,
+                # The record's own statistic, Test A's on the world's blocks, which the battery's
+                # period network stratum is tied to (round 9).
+                statistic=float(doc["test_a_decision"]["statistic"]),
                 path=str(world["phase3"]["period"]),
                 sha256="e" * 64,
             ),

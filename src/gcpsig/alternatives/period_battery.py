@@ -209,6 +209,46 @@ def period_stratum_statistic(stratum: PeriodStratum, half: pr.Half, *, depth: in
     return float(resampled_half(stratum.blocks, half, np.ones((1, n)), depth=depth)[0])
 
 
+def period_term_scale(blocks: pr.BlockSums, half: pr.Half) -> float:
+    """Return a bound on the terms of one half's statistic: the larger arm's mean squared norm.
+
+    The half's statistic (:func:`gcpsig.supervised.period_rule.group_statistics`) sums over the
+    half's groups the squared norms of the event schedules' and the shadows' weighted means, their
+    inner product, and the tiles' own squared norms, each tile of block b weighing
+    w_b = n_b^(−½). By Cauchy–Schwarz each is at most its arm's tile-weighted mean squared norm on
+    the half's groups, Σ_b w_b Q_b / Σ_b w_b n_b over the event schedules and the same over the
+    shadows with k times the weight (Q_b the block's squared norms summed over its tiles), and the
+    unbiased correction 1/(1 − own) is at most 2 with two blocks or more. The statistic is their
+    difference, and its rounding error scales with them, not with it: the unit a tie between two
+    computations of one half's statistic is read in
+    (:func:`gcpsig.alternatives.battery_run.period_network_tie_failure`), as
+    :func:`gcpsig.alternatives.stratified.stratum_term_scale` is the central statistic's.
+
+    Raises
+    ------
+    ValueError
+        If ``half`` is neither ``"keep"`` nor ``"flip"``, or no block holds a tile.
+
+    References
+    ----------
+    - ``docs/alternatives_diagnostics.md`` 2026-12-09, second entry: Phase 3's and the battery's
+      computations of one half's statistic, in this unit, at the main set's size.
+    """
+    if half not in ("keep", "flip"):
+        raise ValueError(f"a half is 'keep' or 'flip'; got {half!r}")
+    tiles = blocks.n_tiles.astype(np.float64)
+    weights = tiles**pr.TILE_WEIGHT_POWER
+    total = float(weights @ tiles)
+    if not total > 0.0:
+        raise ValueError("no block holds a tile")
+    groups = slice(0, None, 2) if half == "keep" else slice(1, None, 2)
+    squares = blocks.squares[:, :, groups].sum(axis=2)
+    shadows = int(blocks.sums.shape[1]) - 1
+    event = float(weights @ squares[:, 0]) / total
+    shadow = float(weights @ squares[:, 1:].sum(axis=1)) / (shadows * total)
+    return max(event, shadow)
+
+
 def run_period_stratified_test(
     strata: Sequence[PeriodStratum],
     n_blocks: int,

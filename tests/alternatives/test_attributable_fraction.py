@@ -573,14 +573,25 @@ class TestTheRecord:
 
         def stratified(strata: Any, n: int, *, control_id: str, **kw: Any) -> Any:
             verdict = "consistent" if control_id == "§6.9.3" else "not_supported"
-            return SimpleNamespace(verdict=verdict, contributing_events={})
+            return SimpleNamespace(
+                verdict=verdict, contributing_events={}, mmd2={}, mmd2_interval={}, pairs=()
+            )
 
         monkeypatch.setattr(pb, "run_period_stratified_test", stratified)
         # §6.9.4's permutations need B = 10,000; its verdict is not what this reads.
         monkeypatch.setattr(
             pb,
             "run_period_timing_test",
-            lambda *a, **kw: SimpleNamespace(rejected=False, joint_p=0.5),
+            lambda *a, n_permutations, **kw: SimpleNamespace(
+                rejected=False,
+                joint_p=0.5,
+                joint_statistic=0.0,
+                per_metric_p=(0.5, 0.5, 0.5),
+                per_metric_statistic=(0.0, 0.0, 0.0),
+                event_metric_means=(0.0, 0.0, 0.0),
+                shadow_metric_means=(0.0, 0.0, 0.0),
+                n_permutations=n_permutations,
+            ),
         )
         record = be.evaluate_period(
             acc,
