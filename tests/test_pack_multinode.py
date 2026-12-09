@@ -11,10 +11,10 @@ is not promised the job's environment, so the shim gives it none, and the variab
 are only those the launcher's env file carries. The shim records which chunk index it was given,
 so the test can tell the shards apart.
 
-The shim also points the shard at a stand-in for the node's module init (``PACK_MODULES_INIT``),
+The shim also points the shard at a stand-in for the node's login profile (``PACK_PROFILE``),
 which reads a variable it never sets and defines ``module``, as Vanda's does: on 2026-12-09 that
-init ended every shard under ``set -u`` before it wrote an exit code, which a machine with no
-module init could not show.
+profile ended every shard under ``set -u`` before it wrote an exit code, which a machine with no
+module system could not show.
 """
 
 from __future__ import annotations
@@ -33,12 +33,16 @@ _SHIM = """#!/bin/bash
 node=$2; shift 3
 echo "$node" >> "{log}/shim_calls.txt"
 if [ -n "${FAIL_LAUNCH_ON:-}" ] && [ "$node" = "$FAIL_LAUNCH_ON" ]; then exit 1; fi
-exec env -i PATH=/usr/bin:/bin HOME="$HOME" FAKE_NODE="$node" PACK_MODULES_INIT="{log}/modules_init.sh" "$@"
+exec env -i PATH=/usr/bin:/bin HOME="$HOME" FAKE_NODE="$node" PACK_PROFILE="{log}/profile.sh" \
+  FAIL_MODULE="${FAIL_MODULE:-none}" "$@"
 """
 
 _MODULES_INIT = """# Vanda's /etc/sysconfig/modules/init.sh, line 1, reads ENABLE_LMOD, which nothing sets.
 if [ "$ENABLE_LMOD" = 1 ]; then :; fi
-module() { echo "$FAKE_NODE $*" >> "{log}/module_calls.txt"; }
+module() {
+  echo "$FAKE_NODE $*" >> "{log}/module_calls.txt"
+  [ "$2" != "${FAIL_MODULE:-none}" ]
+}
 """
 
 _TASK = """#!/bin/bash
@@ -55,6 +59,7 @@ def _run(
     *,
     fail_index: str | None = None,
     fail_launch_on: str | None = None,
+    fail_module: str | None = None,
     chunk_ncpus: str = "2",
 ) -> subprocess.CompletedProcess[str]:
     bindir = tmp_path / "bin"
@@ -62,7 +67,7 @@ def _run(
     shim = bindir / "pbsdsh"
     shim.write_text(_SHIM.replace("{log}", str(tmp_path)), encoding="utf-8")
     shim.chmod(0o755)
-    (tmp_path / "modules_init.sh").write_text(
+    (tmp_path / "profile.sh").write_text(
         _MODULES_INIT.replace("{log}", str(tmp_path)), encoding="utf-8"
     )
     task = tmp_path / "task.sh"
@@ -89,6 +94,8 @@ def _run(
     }
     if fail_launch_on is not None:
         env["FAIL_LAUNCH_ON"] = fail_launch_on
+    if fail_module is not None:
+        env["FAIL_MODULE"] = fail_module
     return subprocess.run(
         ["bash", str(HPC / "pack_multinode.pbs")],
         capture_output=True,
@@ -140,6 +147,14 @@ def test_each_chunk_loads_the_modules_under_an_init_that_reads_unset_variables(
         "1 load other/1",
     ]
     assert len(_ran(tmp_path)) == 5
+
+
+def test_a_module_that_does_not_load_stops_the_shard_before_any_task(tmp_path: Path) -> None:
+    proc = _run(tmp_path, "0 1 2 3", nodes=2, fail_module="other/1")
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert _ran(tmp_path) == []
+    for chunk in ("chunk_0", "chunk_1"):
+        assert (tmp_path / "logs" / chunk / "rc").read_text().strip() == "4"
 
 
 def test_a_failed_task_fails_the_job_and_the_rest_still_run(tmp_path: Path) -> None:
