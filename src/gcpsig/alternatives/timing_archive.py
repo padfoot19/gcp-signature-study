@@ -601,25 +601,50 @@ def out_of_bound_diagnostic(
     return _out_of_bound_diagnostic(event_windows, baseline_windows)
 
 
+def out_of_bound_counts(window: ArtefactWindow) -> tuple[int, int]:
+    """Return one window's out-of-bound count and its exposure, the non-null trials (§6.9.4).
+
+    A flag on a null trial is not counted: there is no trial to flag.
+    """
+    return int((window.out_of_bound & window.valid_mask).sum()), int(window.valid_mask.sum())
+
+
 def _out_of_bound_diagnostic(
     event_windows: Sequence[ArtefactWindow],
     baseline_windows: Sequence[ArtefactWindow],
 ) -> dict[str, Any]:
-    """Event-vs-baseline out-of-bound count rate ratio with a Poisson log-CI.
+    """Event-vs-baseline out-of-bound count rate ratio with a Poisson log-CI, each window a unit.
+
+    :func:`out_of_bound_rate_ratio` on each window's :func:`out_of_bound_counts`.
+    """
+    return out_of_bound_rate_ratio(
+        [out_of_bound_counts(w) for w in event_windows],
+        [out_of_bound_counts(w) for w in baseline_windows],
+    )
+
+
+def out_of_bound_rate_ratio(
+    event_units: Sequence[tuple[int, int]],
+    baseline_units: Sequence[tuple[int, int]],
+) -> dict[str, Any]:
+    """Return §6.9.4's out-of-bound rate ratio, from each unit's count and exposure.
+
+    Each unit is ``(out-of-bound count, non-null trials)``: a window on the central route
+    (:func:`out_of_bound_diagnostic`), and on the period route an event's kept tiles on one of
+    its block's schedules (:meth:`gcpsig.alternatives.period_battery.PeriodAccumulator.
+    out_of_bound_diagnostic`). The ratio and the Poisson interval read the arms' totals; the
+    bootstrap interval resamples the units, so a fault that persists across a unit's seconds stays
+    whole in every replicate.
 
     Out-of-bound flags are sparse; the count ratio (over non-null exposure) is
     more interpretable than the per-window rate. CI by the log method
-    ``exp(log RR ± 1.96 √(1/k_e + 1/k_b))``; ``None`` bounds when either count is
-    zero (the ratio is then degenerate and reported as a point estimate only).
+    ``exp(log RR ± 1.96 √(1/k_e + 1/k_b))``, on the Haldane–Anscombe counts; ``None`` throughout
+    where an arm has no exposure.
     """
-
-    def _count_and_exposure(windows: Sequence[ArtefactWindow]) -> tuple[int, int]:
-        count = sum(int((w.out_of_bound & w.valid_mask).sum()) for w in windows)
-        exposure = sum(int(w.valid_mask.sum()) for w in windows)
-        return count, exposure
-
-    k_e, n_e = _count_and_exposure(event_windows)
-    k_b, n_b = _count_and_exposure(baseline_windows)
+    k_e = sum(k for k, _ in event_units)
+    n_e = sum(n for _, n in event_units)
+    k_b = sum(k for k, _ in baseline_units)
+    n_b = sum(n for _, n in baseline_units)
     rate_e = k_e / n_e if n_e else 0.0
     rate_b = k_b / n_b if n_b else 0.0
 
@@ -646,7 +671,7 @@ def _out_of_bound_diagnostic(
     else:
         ci_low = ci_high = None
 
-    boot_low, boot_high = _window_bootstrap_rate_ratio_ci(event_windows, baseline_windows)
+    boot_low, boot_high = _unit_bootstrap_rate_ratio_ci(event_units, baseline_units)
 
     return {
         "event_out_of_bound_count": k_e,
@@ -697,18 +722,42 @@ def _window_bootstrap_rate_ratio_ci(
 
     Both intervals are reported. The Poisson one because §6.9.4 names it; this one because it
     is valid under clustering — and **the gap between them is the dispersion diagnostic**.
+    Each window a unit (:func:`_unit_bootstrap_rate_ratio_ci`).
     """
-    if not event_windows or not baseline_windows:
+    return _unit_bootstrap_rate_ratio_ci(
+        [out_of_bound_counts(w) for w in event_windows],
+        [out_of_bound_counts(w) for w in baseline_windows],
+        n_boot=n_boot,
+        seed=seed,
+    )
+
+
+def _unit_bootstrap_rate_ratio_ci(
+    event_units: Sequence[tuple[int, int]],
+    baseline_units: Sequence[tuple[int, int]],
+    *,
+    n_boot: int = 2000,
+    seed: int | None = None,
+) -> tuple[float | None, float | None]:
+    """Percentile CI for the out-of-bound rate ratio, resampling units, each ``(count, exposure)``.
+
+    The interval :func:`_window_bootstrap_rate_ratio_ci` describes, on units given by their
+    counts: a window on the central route, an event's kept tiles on one schedule on the period
+    route (:func:`out_of_bound_rate_ratio`). ``(None, None)`` where an arm has no unit.
+    """
+    if not event_units or not baseline_units:
         return None, None
     rng = np.random.default_rng(RNG_SEED if seed is None else seed)
 
-    def counts(ws: Sequence[ArtefactWindow]) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
-        k = np.array([int((w.out_of_bound & w.valid_mask).sum()) for w in ws], dtype=np.int64)
-        n = np.array([int(w.valid_mask.sum()) for w in ws], dtype=np.int64)
+    def counts(
+        units: Sequence[tuple[int, int]],
+    ) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
+        k = np.array([k for k, _ in units], dtype=np.int64)
+        n = np.array([n for _, n in units], dtype=np.int64)
         return k, n
 
-    k_ev, n_ev = counts(event_windows)
-    k_bl, n_bl = counts(baseline_windows)
+    k_ev, n_ev = counts(event_units)
+    k_bl, n_bl = counts(baseline_units)
     ratios = np.empty(n_boot, dtype=np.float64)
     for b in range(n_boot):
         i = rng.integers(0, len(k_ev), size=len(k_ev))

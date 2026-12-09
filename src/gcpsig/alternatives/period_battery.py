@@ -30,8 +30,13 @@ is :func:`gcpsig.supervised.period_rule.group_statistics`' observed row. A block
 blocks, as an event drawn twice is two events in the central reading's default bootstrap
 (``baselines="matched"``, no tie correction).
 
-**Not built here, stated:** §6.9.4's RBF companion on the block null; the out-of-bound rate ratio
-diagnostic on tiles; and §9.4's calibration of each reading, owed before a main-set file is read.
+**§6.9.4's Reporting on the period rule's windows** (the owner's decision of 2026-12-09, item
+18 (a)): the out-of-bound rate ratio is reported on the kept tiles, event schedules against shadow
+schedules (:meth:`PeriodAccumulator.out_of_bound_diagnostic`), and decides nothing. The RBF
+companion is not owed on the block null, as §6.7 exempts its own period reading from its RBF.
+
+**Not built here, stated:** §9.4's calibration of each reading, owed before a main-set file is
+read.
 
 References
 ----------
@@ -49,7 +54,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from itertools import groupby
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 import numpy.typing as npt
@@ -73,7 +78,12 @@ from gcpsig.alternatives.stratified import (
     bootstrap_counts,
     compose_stratified,
 )
-from gcpsig.alternatives.timing_archive import data_handling_feature, from_window
+from gcpsig.alternatives.timing_archive import (
+    data_handling_feature,
+    from_window,
+    out_of_bound_counts,
+    out_of_bound_rate_ratio,
+)
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.network.period import standardised_blocks
@@ -345,7 +355,9 @@ class TileReading:
     sub-path; ``network_read`` is ``False`` where it was not read. ``family`` holds each family's
     raw feature on its eggs, and ``failed`` each family that has none, ``"minimum"`` or
     ``"subpath"``. ``squares`` is §6.9.2's ⟨z²⟩ by egg and ``metrics`` §6.9.4's 3-vector, ``None``
-    where not read. ``eq=False`` because it carries arrays.
+    where not read; ``out_of_bound`` is the tile's out-of-bound count and its non-null trials,
+    which §6.9.4's rate ratio reads (:func:`gcpsig.alternatives.timing_archive.
+    out_of_bound_counts`), ``None`` where not read. ``eq=False`` because it carries arrays.
     """
 
     start: datetime
@@ -355,6 +367,7 @@ class TileReading:
     failed: Mapping[str, str]
     squares: Mapping[int, float]
     metrics: F64 | None
+    out_of_bound: tuple[int, int] | None = None
 
 
 def read_tile(
@@ -393,6 +406,7 @@ def read_tile(
             failed[family] = "subpath"
     # §6.9.2's squares at the tile's own start, by the builder the central route shares.
     start, squares = window_squares(window) if battery else (window.t_start, {})
+    artefact = from_window(window) if battery else None
     return TileReading(
         start=start,
         network=net,
@@ -400,7 +414,8 @@ def read_tile(
         family=features,
         failed=failed,
         squares=squares,
-        metrics=data_handling_feature(from_window(window)) if battery else None,
+        metrics=None if artefact is None else data_handling_feature(artefact),
+        out_of_bound=None if artefact is None else out_of_bound_counts(artefact),
     )
 
 
@@ -440,6 +455,7 @@ class PeriodAccumulator:
         self._site_events: dict[str, dict[EggSite, set[int]]] = {"event": {}, "shadow": {}}
         self._unsited: dict[int, int] = {}
         self._vectors: list[F64] = []
+        self._out_of_bound: list[npt.NDArray[np.int64]] = []
 
     def _sums(self, rows: Sequence[F64]) -> tuple[F64, F64]:
         f = np.stack(rows, axis=1)
@@ -501,6 +517,11 @@ class PeriodAccumulator:
         if all(r.metrics is not None for p in kept for r in p):
             self._vectors.append(
                 np.stack([np.stack([r.metrics for r in p]) for p in kept], axis=1)  # type: ignore[misc]
+            )
+        if all(r.out_of_bound is not None for p in kept for r in p):
+            # Each schedule's out-of-bound count and non-null trials over the kept positions.
+            self._out_of_bound.append(
+                np.asarray([[r.out_of_bound for r in p] for p in kept], dtype=np.int64).sum(axis=0)
             )
 
     def network(self, c_phi: float) -> pr.BlockSums:
@@ -570,6 +591,30 @@ class PeriodAccumulator:
         if len(self._vectors) != len(self.event_ids):
             raise ValueError("the metrics were not read for every kept block")
         return list(self._vectors)
+
+    def out_of_bound_diagnostic(self) -> dict[str, Any]:
+        """Return §6.9.4's out-of-bound rate ratio on the kept tiles, events against shadows.
+
+        The owner's decision of 2026-12-09, item 18 (a). The central route's ratio (:func:`gcpsig.alternatives.timing_archive.
+        out_of_bound_rate_ratio`), each unit a block's schedule: the event's kept tiles together,
+        and each of its five shadow schedules' kept tiles. The ratio and its Poisson interval read
+        the arms' totals, every kept tile's count and non-null trials, unweighted, as the central
+        route sums its windows'. The window bootstrap resamples schedules, not tiles: an event's
+        tiles are the period rule's window for it, the unit its block null moves as one, and a
+        fault persists across seconds, so across adjacent tiles; a tile alone would split it
+        between replicates, the clustering the interval exists to carry (§6.9.4, Reporting, as
+        amended 2026-09-07). Descriptive: it decides nothing.
+
+        Raises
+        ------
+        ValueError
+            If a kept block's out-of-bound counts were not read.
+        """
+        if len(self._out_of_bound) != len(self.event_ids):
+            raise ValueError("the out-of-bound counts were not read for every kept block")
+        events = [(int(b[0, 0]), int(b[0, 1])) for b in self._out_of_bound]
+        shadows = [(int(k), int(n)) for b in self._out_of_bound for k, n in b[1:]]
+        return out_of_bound_rate_ratio(events, shadows)
 
 
 def _blocks_read(

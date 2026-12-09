@@ -42,7 +42,9 @@ def sheets(registry_path: Path) -> tuple[list[dict[str, str]], dict[int, str]]:
 
     Every event the plan places, an event whose window an earlier one reads included
     (:meth:`gcpsig.eventset.plan.EventWindowPlan.event_ids`): the sheets code events, not
-    windows, and the owner's decision of 2026-12-08 on item 25 (a) leaves §9.4's κ as it was.
+    windows. §9.4's κ reads a window two events register identically once, by the first in
+    registry order (the owner's decision of 2026-12-09, item 3 (a)), so the copy's codes are on
+    the sheet and read in no κ (:func:`gcpsig.alternatives.battery_run.tuning_event_ids`).
     """
     registry = load_event_registry(registry_path)
     plan = plan_event_windows(registry)

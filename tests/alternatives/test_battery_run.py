@@ -28,6 +28,7 @@ import gcpsig.alternatives.auxiliary as aux
 import gcpsig.alternatives.battery_eval as be
 import gcpsig.alternatives.battery_run as br
 import gcpsig.alternatives.mask_family as mf
+import gcpsig.alternatives.period_battery as pb_
 import gcpsig.alternatives.timing_archive as ta
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.acquisition.registry import EventRegistry
@@ -41,6 +42,7 @@ from gcpsig.paths.window import Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised import supplementaries_run as sr
+from gcpsig.supervised.phase3.period import PERIOD_DEPTH
 from tests.network.test_phase5_run import _event as _registry_event
 
 EGGS = tuple(range(1, 13))
@@ -189,6 +191,203 @@ def test_an_artefact_free_set_s_section_6_9_4_report_says_why_and_keeps_the_rati
         0,
     )
     assert diagnostic["rate_ratio"] == pytest.approx(2.0, rel=1e-12)
+
+
+#: The period route's test geometry: three events, each two kept tiles of three, and five shadows.
+_PERIOD_WEEKS = (-2, -1, 1, 2, 3)
+_PERIOD_EVENTS = (7, 8, 9)
+
+
+def _period_starts(b: int) -> tuple[datetime, ...]:
+    t = T0 + timedelta(days=b)
+    return tuple(t + timedelta(seconds=pr.TILE_SECONDS * i) for i in range(3))
+
+
+def _flagged_reads(monkeypatch: pytest.MonkeyPatch, flags: dict[datetime, int]) -> None:
+    """Each tile built synthetic, egg 1 flagged out of bound on its first ``flags[start]``
+    seconds (none where the start is not listed)."""
+
+    def build(directory: Any, start: datetime, seconds: int, *, excluded_eggs: Any) -> Window:
+        window = _synthetic(start, seconds)
+        flagged = np.zeros_like(window.valid_mask)
+        flagged[: flags.get(start, 0), 0] = True
+        return Window(
+            t_start=window.t_start,
+            duration_seconds=window.duration_seconds,
+            egg_ids=window.egg_ids,
+            trial_sums=window.trial_sums,
+            valid_mask=window.valid_mask,
+            out_of_bound=flagged,
+            roster_egg_ids=window.roster_egg_ids,
+        )
+
+    monkeypatch.setattr(br, "build_window", build)
+
+
+def _period_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> tuple[Any, dict[str, Any]]:
+    """The accumulator :func:`br.period_accumulator` reads, and :func:`br.run_primary`'s inputs.
+
+    Every event's first kept tile holds 10 flags and its second none; every shadow schedule's
+    second kept tile holds 2 and its first none. So each event schedule holds 10 flags over its
+    two kept tiles and each shadow schedule 2, the same in every block, while the tiles alone
+    differ: 10 and 0, 0 and 2. Position 1 of each block is not kept, and flagged 50 times on every
+    schedule, so a reading that took it would be seen."""
+    flags: dict[datetime, int] = {}
+    for b in range(len(_PERIOD_EVENTS)):
+        starts = _period_starts(b)
+        flags[starts[0]] = 10
+        flags[starts[1]] = 50
+        for k in _PERIOD_WEEKS:
+            moved = pr.moved(starts, k)
+            flags[moved[1]] = 50
+            flags[moved[2]] = 2
+    _flagged_reads(monkeypatch, flags)
+    blocks = SimpleNamespace(
+        event_ids=_PERIOD_EVENTS,
+        tile_starts=tuple(_period_starts(b) for b in range(len(_PERIOD_EVENTS))),
+        weeks=(_PERIOD_WEEKS,) * len(_PERIOD_EVENTS),
+        kept=(np.array([True, False, True]),) * len(_PERIOD_EVENTS),
+    )
+    acc = br.period_accumulator(
+        tmp_path,
+        blocks,  # type: ignore[arg-type]
+        lambda egg, when: FAMILY[egg],
+        lambda egg, when: None,
+        min_family_eggs=4,
+    )
+    inputs: dict[str, Any] = {
+        "coding": {e: CATEGORIES[k] for k, e in enumerate(_PERIOD_EVENTS)},
+        "site_of": lambda egg, when: None,
+        "log_pop": {r: {} for r in (50.0, 100.0, 200.0)},
+        "c_phi": 0.5,
+        "minimums": PROVISIONAL_MINIMUMS,
+        "seeds": {"boot": 1, "timing": 2},
+        "half": "keep",
+    }
+    return acc, inputs
+
+
+class TestThePeriodRouteSection694Report:
+    """The owner's decision of 2026-12-09, item 18 (a): on the period route §6.9.4's RBF companion
+    is not owed, as §6.7 exempts its own period reading, and its out-of-bound rate ratio is
+    reported on the rule's kept tiles, as on the central route. It is descriptive and decides
+    nothing. Driven through :func:`br.period_accumulator`, which reads each kept tile and its
+    shadows, and :func:`br.run_primary`, the record's producer.
+
+    Oracle: §6.9.4's Reporting, by hand on the flags planted (:func:`_period_world`): the event
+    arm holds 3 × 10 = 30 flags over 3 × 2 × 900 × 12 = 64,800 trials and the shadow arm
+    15 × 2 = 30 over 324,000, so the Haldane–Anscombe ratio is (30.5/64,800) / (30.5/324,000) = 5,
+    with its Poisson interval exp(±1.96 √(2/30.5)) about it."""
+
+    def test_the_ratio_is_read_on_the_kept_tiles_event_schedules_against_shadow_schedules(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    ) -> None:
+        acc, inputs = _period_world(monkeypatch, tmp_path)
+        record = br.run_primary("period", central=None, period=acc, **inputs)
+        report = record["timing_report"]
+        assert report["rbf"] == br.PERIOD_RBF_NOT_OWED
+        diagnostic = report["out_of_bound_diagnostic"]
+        assert (diagnostic["event_out_of_bound_count"], diagnostic["event_exposure"]) == (
+            30,
+            64_800,
+        )
+        assert (diagnostic["baseline_out_of_bound_count"], diagnostic["baseline_exposure"]) == (
+            30,
+            324_000,
+        )
+        assert diagnostic["rate_ratio"] == pytest.approx(5.0, rel=1e-12)
+        half_width = 1.96 * math.sqrt(2 / 30.5)
+        assert diagnostic["rate_ratio_ci95"] == pytest.approx(
+            [5.0 * math.exp(-half_width), 5.0 * math.exp(half_width)], rel=1e-12
+        )
+
+    def test_the_window_bootstrap_resamples_schedules_not_tiles(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    ) -> None:
+        """Every event schedule holds 10 flags over the same trials and every shadow schedule 2,
+        so no resample of schedules moves either arm's total: the bootstrap interval is the ratio
+        itself. Mirror: the same flags resampled tile by tile (10 and 0 on the event tiles, 0 and
+        2 on the shadows') move it, so the unit is what the degenerate interval pins."""
+        acc, inputs = _period_world(monkeypatch, tmp_path)
+        diagnostic = br.run_primary("period", central=None, period=acc, **inputs)["timing_report"][
+            "out_of_bound_diagnostic"
+        ]
+        ratio = diagnostic["rate_ratio"]
+        assert diagnostic["rate_ratio_ci95_window_bootstrap"] == [ratio, ratio]
+        tiles = ta.out_of_bound_rate_ratio(
+            [(10, 10_800), (0, 10_800)] * 3, [(0, 10_800), (2, 10_800)] * 15
+        )
+        assert tiles["rate_ratio"] == ratio
+        low, high = tiles["rate_ratio_ci95_window_bootstrap"]
+        assert low < ratio < high
+
+    def test_no_verdict_moves(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+        """The report is added beside the evaluation and nothing reads it: the record less its
+        ``timing_report`` is :func:`gcpsig.alternatives.battery_eval.evaluate_period`'s on the
+        same blocks, and the record's entries, what the composer reads, are the same with the
+        report taken out or its ratio a thousandfold."""
+        acc, inputs = _period_world(monkeypatch, tmp_path)
+        record = br.run_primary("period", central=None, period=acc, **inputs)
+        want = be.evaluate_period(
+            acc,
+            coding=inputs["coding"],
+            log_population=inputs["log_pop"],
+            c_phi=inputs["c_phi"],
+            boot_seed=1,
+            timing_seed=2,
+            half="keep",
+            depth=PERIOD_DEPTH,
+            n_boot=br.B_BS,
+            b_timing=br.B_TIMING,
+            minimums=inputs["minimums"],
+        )
+        assert set(record) - set(want) == {"timing_report"}
+        assert json.dumps({k: v for k, v in record.items() if k != "timing_report"}) == json.dumps(
+            want
+        )
+        entries = {
+            "surviving_tests": ("§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4"),
+            "fallback_adopted": True,
+            "minimums": inputs["minimums"],
+            "auxiliary": {},
+        }
+        read = br.primary_entries(record, **entries)
+        assert br.primary_entries(want, **entries) == read
+        inflated = json.loads(json.dumps(record))
+        inflated["timing_report"]["out_of_bound_diagnostic"]["rate_ratio"] *= 1_000
+        assert br.primary_entries(inflated, **entries) == read
+
+    def test_a_block_whose_counts_were_not_read_is_refused(self) -> None:
+        """The ratio reads every kept block's counts or refuses, as the 3-vectors do: a tile read
+        without the battery (``battery=False``) carries none. Read as §6.9.4's own tiles are
+        (:func:`gcpsig.alternatives.period_battery.period_timing_vectors`: no network feature)."""
+        acc = pb_.PeriodAccumulator(families=())
+        tiles = [
+            pb_.read_tile(
+                _synthetic(T0 + timedelta(weeks=j), 900),
+                lambda e, w: "",
+                tau=1,
+                families=(),
+                network=False,
+            )
+            for j in range(6)
+        ]
+        bare = [
+            pb_.read_tile(
+                _synthetic(T0 + timedelta(weeks=j), 900),
+                lambda e, w: "",
+                tau=1,
+                families=(),
+                network=False,
+                battery=False,
+            )
+            for j in range(6)
+        ]
+        acc.add_block(1, [tiles])
+        assert acc.out_of_bound_diagnostic()["event_exposure"] == 900 * 12
+        acc.add_block(2, [bare])
+        with pytest.raises(ValueError):
+            acc.out_of_bound_diagnostic()
 
 
 def test_run_primary_refuses_an_unknown_carrier_or_missing_data() -> None:
@@ -452,6 +651,29 @@ class TestTheCoding:
         uncoded = br.kappa_entry(self.FIRST, self.SECOND, [1, 4])
         assert uncoded["tuning_set"]["kappa"] is None and uncoded["tuning_set"]["undefined"]
         assert uncoded["all_coded"]["undefined"] is None
+
+    def test_kappa_states_each_copy_read_once_and_reads_none_of_its_codes(self) -> None:
+        """The owner's decision of 2026-12-09, item 3 (a): §9.4's κ reads a window two tuning
+        events register identically once, by the first event's codes. Here event 3 is a copy whose
+        window event 1 reads, so κ reads events 1 and 2 (1/3, as above), and the copy is stated
+        with whether each rater coded it as event 1: by hand, the first rater S against B, the
+        second S against B, neither alike. Recoding the copy moves no κ and flips its statement.
+        A rater who left either uncoded is stated as ``None``."""
+        copy = [{"event": 3, "read_by": 1}]
+        got = br.kappa_entry(self.FIRST, self.SECOND, [1, 2], copy)["tuning_set"]
+        assert (got["events"], got["undefined"]) == (2, None)
+        assert math.isclose(got["kappa"], 1 / 3, rel_tol=1e-12)
+        assert got["read_once"] == [
+            {"event": 3, "read_by": 1, "coded_alike": {"first": False, "second": False}}
+        ]
+        alike = {**self.SECOND, 3: self.SECOND[1]}
+        recoded = br.kappa_entry(self.FIRST, alike, [1, 2], copy)["tuning_set"]
+        assert recoded["kappa"] == got["kappa"]
+        assert recoded["read_once"][0]["coded_alike"] == {"first": False, "second": True}
+        unread = {k: v for k, v in self.SECOND.items() if k != 3}
+        partial = br.kappa_entry(self.FIRST, unread, [1, 2], copy)["tuning_set"]
+        assert partial["read_once"][0]["coded_alike"] == {"first": False, "second": None}
+        assert br.kappa_entry(self.FIRST, self.SECOND, [1, 2])["tuning_set"]["read_once"] == []
 
     def test_the_tuning_set_events_are_the_plan_s_at_the_headline_duration(self) -> None:
         """Oracle: the tuning set is 1998-08-01 to 1999-12-31 (``gcpsig.config.TUNING_SET``)."""
