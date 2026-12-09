@@ -21,13 +21,15 @@ Built 2026-11-20, each on any windows it is given and not yet called by a driver
 * :mod:`gcpsig.alternatives.stratified` — the statistic §6.9.1 and §6.9.3 share: Test A by
   stratum and the paired bootstrap over events.
 * :mod:`gcpsig.alternatives.device_family` — §6.9.1 (primary). Its real verdict waits on the
-  owner's review of the device mapping.
+  locked egg-host file, built from the device mapping the owner reviewed (2026-12-09; row 24
+  open).
 * :mod:`gcpsig.alternatives.event_category` — §6.9.3 (primary). Its real verdict waits on the
   two raters' coding.
 * :mod:`gcpsig.alternatives.population_density` — §6.9.2 (primary), by egg at a site. Its real
-  verdict waits on the same review; the raster is frozen.
+  verdict waits on the same locked file; the raster is frozen.
 * :mod:`gcpsig.alternatives.egghosts` — GCP's egg-host snapshot of 2026-11-20 parsed, and the
-  periods §6.9.1 and §6.9.2 read through ``configs/device_family_mapping.yaml`` (a draft).
+  periods §6.9.1 and §6.9.2 read through ``configs/device_family_mapping.yaml`` (reviewed by the
+  owner, 2026-12-09).
 * :mod:`gcpsig.alternatives.attribution` — §7.7's rules, which read the verdicts.
 
 Built 2026-12-03, specified by amendment 2026-12-03 and not yet called by a driver:
