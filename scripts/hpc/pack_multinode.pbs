@@ -1,0 +1,83 @@
+#!/bin/bash
+# ===========================================================================
+# pack_multinode.pbs: one PBS job of several chunks. Each chunk runs pack_parallel.sh over its own
+# shard of the task indices, on its own node, launched there with `pbsdsh -n`.
+#
+# WHY: a one-chunk pack (pack_parallel.pbs) needs one node with all of its cores free at once. On
+# a busy pool that can wait indefinitely: on 2026-12-09 Vanda's cpu_free pool had at most 9 idle
+# cores on any node, and a 2 x 64-core array waited with no start estimate. Small chunks fit where
+# a large one cannot, and one job counts once against a per-user running-job limit (Vanda's
+# cpu_parallel allows 2), where an array's subjobs count one each.
+#
+# USAGE:
+#   qsub -l select=8:ncpus=16:mem=72gb -l place=free -l walltime=168:00:00 -N <name> \
+#     -v "PACKER=$PK/pack_parallel.sh,SHARD=$PK/pack_shard.sh,TASK_SCRIPT=<task .pbs>,\
+#         PACK_FILE=<file>,LOGDIR=<dir>,CHUNK_NCPUS=16,LOAD_MODULES=<module ...>,\
+#         PASS_VARS=<VAR VAR ...>,<VAR>=<value>,..." $PK/pack_multinode.pbs
+#
+#   Every index in PACK_FILE (whitespace-separated, over any number of lines) is dealt
+#   round-robin, in file order, to the chunks in $PBS_NODEFILE order, so long and short tasks mix
+#   in every shard. Chunk s runs on its node at most CHUNK_NCPUS tasks at once, logging to
+#   LOGDIR/chunk_<s>/ (pack_parallel.sh's task_<i>.out and exits.txt). On PBS Pro a pbsdsh
+#   task's own output goes to the job's log, not to LOGDIR/chunk_<s>.log, which keeps only
+#   pbsdsh's (Vanda test job 1727937, 2026-12-09: three chunks on three nodes, every index once).
+#   PASS_VARS names the variables the task script needs; their values are written to
+#   LOGDIR/env.sh, because a pbsdsh task is not promised the job's environment. LOAD_MODULES are
+#   loaded on every chunk's node before its tasks start.
+#
+#   Requires one $PBS_NODEFILE line per chunk (mpiprocs=1, the default). Exits 1 if any chunk
+#   failed or left no exit code, 2 on a usage error. As with pack_parallel.sh, the caller must
+#   ensure no other job runs the same indices.
+# ===========================================================================
+#PBS -j oe
+set -uo pipefail
+for v in PACKER SHARD TASK_SCRIPT PACK_FILE LOGDIR CHUNK_NCPUS PBS_NODEFILE; do
+  [ -n "${!v:-}" ] || { echo "multinode: $v not set" >&2; exit 2; }
+done
+for f in "$PACKER" "$SHARD" "$TASK_SCRIPT" "$PACK_FILE" "$PBS_NODEFILE"; do
+  [ -r "$f" ] || { echo "multinode: not readable: $f" >&2; exit 2; }
+done
+[[ "$CHUNK_NCPUS" =~ ^[1-9][0-9]*$ ]] || { echo "multinode: CHUNK_NCPUS not a positive integer" >&2; exit 2; }
+mapfile -t nodes < "$PBS_NODEFILE"
+n=${#nodes[@]}
+[ "$n" -gt 0 ] || { echo "multinode: empty PBS_NODEFILE" >&2; exit 2; }
+read -r -a idx <<< "$(tr -s '[:space:]' ' ' < "$PACK_FILE")"
+total=${#idx[@]}
+[ "$total" -gt 0 ] || { echo "multinode: no indices in $PACK_FILE" >&2; exit 2; }
+if printf '%s\n' "${idx[@]}" | grep -qvE '^[0-9]+$'; then
+  echo "multinode: a non-integer index in $PACK_FILE" >&2; exit 2
+fi
+dups=$(printf '%s\n' "${idx[@]}" | sort -n | uniq -d | wc -l)
+[ "$dups" -eq 0 ] || { echo "multinode: $dups index(es) appear twice in $PACK_FILE" >&2; exit 2; }
+mkdir -p "$LOGDIR"
+env_file="$LOGDIR/env.sh"
+: > "$env_file"
+for v in LOAD_MODULES ${PASS_VARS:-}; do
+  [ -n "${!v+x}" ] && printf 'export %s=%q\n' "$v" "${!v}" >> "$env_file"
+done
+echo "multinode: $total task(s) over $n chunk(s) of $CHUNK_NCPUS cores, on $(hostname), started $(date -Is)"
+pids=()
+chunks=()
+for ((s = 0; s < n; s++)); do
+  shard=()
+  for ((i = s; i < total; i += n)); do shard+=("${idx[i]}"); done
+  [ ${#shard[@]} -gt 0 ] || continue
+  rm -f "$LOGDIR/chunk_$s/rc"
+  echo "multinode: chunk $s on ${nodes[s]}: ${#shard[@]} task(s)"
+  pbsdsh -n "$s" -- /bin/bash "$SHARD" "$env_file" "$CHUNK_NCPUS" "$PACKER" "$TASK_SCRIPT" \
+    "$LOGDIR/chunk_$s" "${shard[@]}" > "$LOGDIR/chunk_$s.log" 2>&1 &
+  pids+=("$!")
+  chunks+=("$s")
+done
+wait "${pids[@]}"
+# pbsdsh is not relied on to carry the remote exit code: each chunk writes its own to chunk_<s>/rc.
+failed=0
+for s in "${chunks[@]}"; do
+  rc=$(cat "$LOGDIR/chunk_$s/rc" 2> /dev/null || echo none)
+  if [ "$rc" != 0 ]; then
+    failed=$((failed + 1))
+    echo "multinode: chunk $s on ${nodes[s]} exit $rc"
+  fi
+done
+echo "multinode: finished $(date -Is); failed chunks: $failed"
+[ "$failed" -eq 0 ] || exit 1
