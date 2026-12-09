@@ -79,6 +79,14 @@ def _central_plan() -> dict[str, Any]:
         "geometries": [upper, thinned],
         "cells": [c.name for c in cal.cells()],
         "sizing": "headline",
+        # The windows' model the lock-in requires (model_failure): a stated background, and a
+        # pool for each event.
+        **cal.model_entries(
+            cal.Model(
+                cal.Background(0.01, 0.02),
+                {"tuning": {}, "main": {e.event_id: 1800 for e in g.events}},
+            )
+        ),
     }
 
 
@@ -462,7 +470,14 @@ class TestGathering:
         for geometry in ("main_thinned", "main_upper"):
             for first in (10, 0):
                 rows = [
-                    {"replicate": r, "minimums": P, "g": geometry, "c_phi": 1.0, "commit": COMMIT}
+                    {
+                        "replicate": r,
+                        "minimums": P,
+                        "g": geometry,
+                        "c_phi": 1.0,
+                        "commit": COMMIT,
+                        **_drawn_under(lock),
+                    }
                     for r in range(first, first + 10)
                 ]
                 (records / f"{geometry}__population__{first:05d}.json").write_text(
@@ -494,6 +509,7 @@ class TestGathering:
                 "task": {"part": "missing", "replicate": r, "cell": "missing_null_cell~r0.01"},
                 "design_sha256": period.design_digest(design),
                 "sized_sha256": period.design_digest(sized),
+                "background": design["background"],
                 "cells": {"missing_null_cell~r0.01": {"minimums": P, "v": r}},
                 "provenance": {"git_head": "b" * 40},
             }
@@ -504,6 +520,90 @@ class TestGathering:
         assert [(r["replicate"], r["v"]) for r in rows] == [(0, 0), (1, 1)]
         # The records' one commit is kept on every row (round 10, I2; it was read and dropped).
         assert {r["commit"] for r in rows} == {"b" * 40}
+
+
+class TestTheWindowsModelIsHeld:
+    """The owner's decision of 2026-12-09, option 1: §9.4's lock run draws every window under a
+    stated background and matches each event's baselines by §4.5. Oracle: the decision's terms,
+    through ``main``'s ``plan`` step and :func:`gather`, the lock's two readers."""
+
+    @pytest.mark.parametrize("stated", ["neither", "background_only"])
+    def test_a_central_plan_without_the_model_cannot_gate_the_lock(
+        self, tmp_path: Path, stated: str
+    ) -> None:
+        plan = _central_plan()
+        del plan["candidate_pools"]
+        if stated == "neither":
+            del plan["background"]
+        inputs = _plan_inputs(tmp_path, plan)
+        assert TestTheValidationIsAudited.plan(inputs, tmp_path / "out") == 1
+        assert not (tmp_path / "out").exists()
+
+    def test_a_lock_s_period_design_carries_its_background(
+        self, tmp_path: Path, geometry: Any
+    ) -> None:
+        lock = _lock(tmp_path)
+        design = d.period_step_design(lock, P, geometry)
+        assert design["background"] == lock["plan"]["background"] == {"cell": 0.01, "outage": 0.02}
+        assert period.background_of(design) == cal.Background(0.01, 0.02)
+
+    @pytest.mark.parametrize("moved", ["background", "pools", "neither_stated"])
+    def test_a_central_row_drawn_under_another_model_is_refused(
+        self, tmp_path: Path, moved: str
+    ) -> None:
+        lock = _lock(tmp_path)
+        records = tmp_path / "runs" / "central" / bl.minimums_key(P) / "records"
+        records.mkdir(parents=True)
+        under = _drawn_under(lock)
+        if moved == "background":
+            under["background"] = {"cell": 0.0, "outage": 0.0}
+        elif moved == "pools":
+            under["candidate_pools_sha256"] = "0" * 64
+        else:
+            under = {}
+        rows = [
+            {"replicate": r, "minimums": P, "c_phi": 1.0, "commit": COMMIT, **_drawn_under(lock)}
+            for r in range(3)
+        ]
+        rows[1] = {k: v for k, v in rows[1].items() if k not in _drawn_under(lock)} | under
+        (records / "main_thinned__population__00000.json").write_text(
+            json.dumps(rows), encoding="utf-8"
+        )
+        with pytest.raises(ValueError):
+            d.gather(tmp_path, lock)
+
+    def test_a_period_record_drawn_under_another_background_is_refused(
+        self, tmp_path: Path, geometry: Any
+    ) -> None:
+        lock = _lock(tmp_path)
+        key_dir = tmp_path / "runs" / "period" / bl.minimums_key(P)
+        (key_dir / "records").mkdir(parents=True)
+        design = d.period_step_design(lock, P, geometry)
+        (key_dir / "design.json").write_text(json.dumps(design), encoding="utf-8")
+        sized = {
+            "cells": {
+                c.name: {"magnitude": 0.1, "status": "sized"}
+                for c in period.cells_of(design["cells"])["power"]
+            }
+        }
+        (tmp_path / "runs" / "period" / "sized.json").write_text(
+            json.dumps(sized), encoding="utf-8"
+        )
+        doc = {
+            "task": {"part": "missing", "replicate": 0, "cell": "missing_null_cell~r0.01"},
+            "design_sha256": period.design_digest(design),
+            "sized_sha256": period.design_digest(sized),
+            "background": {"cell": 0.0, "outage": 0.0},
+            "cells": {"missing_null_cell~r0.01": {"minimums": P}},
+            "provenance": {"git_head": "b" * 40},
+        }
+        name = "missing_r0000_missing_null_cell-r0.01.json"
+        (key_dir / "records" / name).write_text(json.dumps(doc), encoding="utf-8")
+        with pytest.raises(ValueError):
+            d.gather(tmp_path, lock)
+        doc["background"] = design["background"]
+        (key_dir / "records" / name).write_text(json.dumps(doc), encoding="utf-8")
+        assert d.gather(tmp_path, lock)["period"][bl.minimums_key(P)]["missing_null_cell~r0.01"]
 
 
 class TestSizingOwed:
@@ -557,6 +657,13 @@ def _own_test(cell: str) -> str | None:
     }.get(kind)
 
 
+def _drawn_under(lock: dict[str, Any]) -> dict[str, Any]:
+    """The keys a central row states its windows' model by: the lock plan's, as the harness writes
+    them (``record_entries``)."""
+    entries: dict[str, Any] = cal.record_entries(cal.plan_model(lock["plan"]))
+    return entries
+
+
 def _write_every_record(
     tmp_path: Path,
     lock: dict[str, Any],
@@ -585,6 +692,7 @@ def _write_every_record(
                     **_row(r, own if r < 360 else None),
                     "c_phi": lock["c_phi"] if c_phi is None else c_phi,
                     "commit": central_commit,
+                    **_drawn_under(lock),
                 }
                 for r in range(first, first + 50)
             ]
@@ -625,6 +733,7 @@ def _write_every_record(
             "task": {"part": t.part, "replicate": t.replicate, "cell": t.cell},
             "design_sha256": period.design_digest(design),
             "sized_sha256": period.design_digest(sized),
+            "background": design["background"],
             "cells": cells,
             "provenance": {"git_head": period_commit},
         }
@@ -997,6 +1106,10 @@ class TestARealLockIsHeldToItsInputs:
             "plan_event_windows",
             lambda reg: types.SimpleNamespace(of=lambda s, duration: windows[s]),
         )
+        # The pools' reading of the registry (candidate_pools): nothing registered beside them.
+        monkeypatch.setattr(
+            cal.matching, "registered_occupancy", lambda reg: cal.matching.Occupancy()
+        )
         registry = tmp_path / "registry.html"
         registry.write_text("the pinned registry snapshot", encoding="utf-8")
         monkeypatch.setattr(
@@ -1058,6 +1171,8 @@ class TestARealLockIsHeldToItsInputs:
                 power_replicates=400,
                 block=10,
                 seed=d.lock_seed("central"),
+                background_cell=0.01,
+                background_outage=0.02,
             )
         )
         built: dict[str, Any] = json.loads(json.dumps(plan))

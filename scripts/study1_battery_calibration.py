@@ -5,15 +5,17 @@ on synthetic data at the tuning set's geometry, as §9.4 is written, and at the 
 bring the power of each test and the cost before any amendment. This driver is that harness. It
 reads no archive file: every trial is drawn.
 
-**What a replicate is.** One geometry's events, each with its roster of eggs, a category, and ten
-baseline windows on the same roster, all 900 s. Every egg-window is drawn from the binomial null
-unless the cell injects it, when it is drawn from the Gaussian construction of the generator, as
-the production calibration does (``gcpsig.controls.synthetic``). The whole primary battery runs
-on it through the production functions: §6.9.1 (``device_family.family_contrasts``, the stratified
-test), §6.9.2 (``population_density``, units an egg at a site, HC3), §6.9.3
-(``event_category.category_contrasts``), §6.9.4 (``timing_archive``, B = 10,000), and §7.7's
-rules on their verdicts for a base Outcome 1. The stratified tests run in all four bootstrap
-readings on the same draws, the text's being the verdict (the owner, 2026-11-20).
+**What a replicate is.** One geometry's events, each with its roster of eggs, a category, and up
+to ten baseline windows on the same roster, all 900 s, every window carrying the plan's
+background and admitted, and the baselines matched, as the archive run would (model choices 4 to 7).
+Every egg-window is drawn from the binomial null unless the cell injects it, when it is drawn from
+the Gaussian construction of the generator, as the production calibration does
+(``gcpsig.controls.synthetic``). The whole primary battery runs on it through the production
+functions: §6.9.1 (``device_family.family_contrasts``, the stratified test), §6.9.2
+(``population_density``, units an egg at a site, HC3), §6.9.3
+(``event_category.category_contrasts``), §6.9.4 (``timing_archive``, B = 10,000), and §7.7's rules
+on their verdicts for a base Outcome 1. The stratified tests run in all four bootstrap readings on
+the same draws, the text's being the verdict (the owner, 2026-11-20).
 
 **The cells** (the owner's readings of §9.4's injections, 2026-11-20):
 
@@ -54,9 +56,76 @@ not sized: the test is underpowered there by construction, and that is recorded.
    2026-11-20: both geometries as cells).
 3. Categories are assigned at random in the proportions :data:`CATEGORY_SPLIT`, fixed per
    geometry: the raters' coding does not exist yet.
-4. Null windows carry no missingness; real ones do. So outside §6.9.4's two arms every window's
-   three data-handling metrics are zero, §6.9.4 reads not supported by construction and is not
-   run (:func:`artefact_free`), and the joint false-positive rate holds no §6.9.4 false positive.
+4. **Every window carries a background of missingness** (the owner's decision of 2026-12-09,
+   option 1): events and baselines, in every cell, each trial cell knocked out with probability
+   ``b_cell`` and each egg silent for the window with probability ``b_outage``, kept on its
+   roster, by §6.9.4's two arms' own mechanisms (:func:`draw_missing`, :func:`apply_missing`).
+   Each window's background is its own, independent of every other's, drawn on its own stream
+   (child 2 of the window's seed), so the arm's draws (child 1) and the trials' (child 0) do not
+   move with it; an arm applies on top of it, a cell or egg either takes out being out. Outages
+   are independent across windows too, though a real outage spans days: §4.5's pool reads
+   criterion 4 "in any year of the event's own §4.3 set", so a main-set event's baselines lie on
+   other days of its weekday, ±45 days of its day of the year, over 2000 to 2015, almost all in
+   other years, where an egg's outage on the event's day says nothing of its state. The rates
+   are the plan's (``background``, :func:`plan_model`), stated in every record, and have no
+   default: what the archive's own gaps and outages are is not read before lock. The owner's
+   gating background is ``(b_cell, b_outage) = (0.01, 0.01)`` for the whole lock-in run, both
+   readings (decided 2026-12-09), written by the plan step's ``--background-cell`` and
+   ``--background-outage``, which have no default; no value is set in code, and the lock-in
+   driver refuses a plan that states none (``study1_battery_lockin.model_failure``).
+   With a background, §6.9.4 runs in every cell, the null's included, on what production's
+   ``timing_archive.from_window`` reads of each window, and its false positives enter the joint
+   rate. *Until 2026-12-09 null windows carried no missingness and real ones did*: outside the
+   arms every window's three data-handling metrics were zero, §6.9.4 read not supported by
+   construction and was not run (:func:`artefact_free`), the joint rate held no §6.9.4 false
+   positive, and the arms' power was measured against baselines with no missing data. A plan
+   stating no background and no pool is read as that model, :data:`DESIGN_MODEL`, so every run
+   recorded under it reproduces: at background ``(0, 0)`` and no arm, every candidate is
+   matched and an event's ten baselines are the design runs' ten, draw for draw.
+5. **Each event's baselines are matched by §4.5's data criteria** (the same decision), by
+   production's own predicates (:func:`candidate_refusal`, :mod:`gcpsig.eventset.matching`):
+   criterion 3 (active eggs within ±2), a complete τ-second sub-path, criterion 5 (coverage within
+   a tenth, inclusive, exactly) and criterion 6 (complete-sub-path shares within a twentieth).
+   Time of day, weekday and season hold by construction (choice 1). Candidates are drawn one at a
+   time on the event's roster, each with its own background, and the first
+   :data:`BASELINES_PER_EVENT` the criteria accept are kept, in candidate order: the candidates are
+   independent, so that is a uniform draw from those accepted, as §4.5's is from its pool. The
+   missing-data nulls are matched the same way, their arm on candidates and events alike.
+6. **The pool is each event's own, read from production's matcher** (:func:`candidate_pools`):
+   the plan step reads, for every planned window, §4.5's candidates by criteria 1, 2 and 4 on the
+   event's own §4.3 set (:func:`gcpsig.eventset.matching.candidate_starts`), free of every
+   registered window (:func:`~gcpsig.eventset.matching.registered_occupancy`), and keeps the most
+   of them that do not overlap (:func:`~gcpsig.eventset.matching.capacity`). The candidates sit a
+   minute apart, so about 24,000 starts hold about 1,800 disjoint windows on a main-set event;
+   overlapping candidates share their seconds and their missingness, so the disjoint windows, not
+   the starts, are the independent draws the harness models. An event's baselines are the first
+   ten its candidates give that the data criteria accept, read until ten are kept or its pool is
+   read through, so no event is refused for a pool its archive window holds. The data criteria
+   (3, 5, 6, a complete sub-path and the bar) are not counted into the pool: they read a window's
+   cells, which the harness draws and reads itself (choice 5), and the archive's are not read
+   before lock. On the pinned registry snapshot the main set's 467 events hold 1,708 to 1,845
+   (median 1,787) and the tuning set's 41 hold 72 to 231 (``docs/alternatives_diagnostics.md``
+   2026-12-09). The capacity is read before the contrast's own baselines join the occupancy, so
+   it can exceed what production's draw has left by the few baselines earlier events in the same
+   band took.
+7. **Admission and a short match, as production has them.** Every window is admitted as the
+   archive run admits it before any test reads it (amendment draft [D-4], decided 2026-12-09):
+   an event window over §4.2's 30% null bar, or with no complete sub-path, takes its event out
+   (``eventset.admission``; ``admit_windows`` sends the first to §4.2's separate stratum, which
+   the battery does not read, ``battery_run.headline_events`` reading Test A's matches only), and
+   a candidate over the bar is refused like one the criteria refuse. An event short of ten
+   baselines keeps those it has and one with none leaves the contrast, as the archive run has it:
+   "Fewer than ten are all used and flagged, and none leaves the window unmatched" (§4.5,
+   ``eventset.matching``), and ``supervised.phase3.driver._with_baselines`` keeps "the windows with
+   at least one baseline; the rest leave the contrast (§4.5, step 5)", whose matches the battery
+   reads (``battery_run.headline_events``). Each record counts, per replicate, the events left
+   out by each rule, those unmatched and those short, the events drawn and those that kept a full
+   ten (``events_full``), and the candidates read and refused by reason (``windows``). The
+   ``matching`` step (:func:`matching_shares`) records the same counts at each of a list of
+   magnitudes on the power task's own replicates, with no view computed: the share of events that
+   keep a full ten is what the outage arm's search top is re-derived from at the gating
+   background (the owner's decision of 2026-12-09 on b3), by a rule the lock-in run applies and
+   this harness does not set.
 
 Seeds: :data:`SEED`, spread by ``SeedSequence([SEED, geometry, cell, replicate, event, window])``
 so a replicate does not depend on the task that holds it, nor on the magnitude.
@@ -74,7 +143,8 @@ any replicate). On :data:`FOLLOWUP_GEOMETRY`, the geometry §9.4's gates read si
 - *The missing-data nulls* (decision 3): §6.9.4's two arms, each at :data:`NULL_MISSING_RATES`,
   applied alike to events and baselines with nothing injected, :data:`NULL_MISSING_REPLICATES`
   replicates a rate. A baseline the arm leaves no complete sub-path is left out, as matching
-  would; an event, as admission would.
+  would; an event, as admission would. (Under a matched model, model choice 5, each event's
+  baselines are matched by §4.5's criteria, the arm on its candidates as on it.)
 
 The lines, fixed before replicates:
 
@@ -101,7 +171,8 @@ reported beside it.
 
 Usage::
 
-    plan     --registry R (--egghosts LOCKED | --snapshot S) --raster G --network-size Y --out plan.json
+    plan     --registry R (--egghosts LOCKED | --snapshot S) --raster G --network-size Y
+             --background-cell B --background-outage O --out plan.json
     size     --plan plan.json --geometry g --cell c --out sized/      (one sizing search)
     task     --plan plan.json --sized sized/ --task k --out records/   (one block of replicates)
     compose  --plan plan.json --sized sized/ --records records/ --out battery.json
@@ -112,6 +183,8 @@ Usage::
     resize   --plan plan.json --out plan_resize.json    (the cells re-sized on the headline)
     compose  --plan plan_followup.json --sized sized/ --records records/ --base-records base/
              --out followup.json
+    matching --plan plan.json --geometry g --cell c --magnitudes m1 m2 … --replicates n
+             --out matching.json             (each magnitude's events kept with ten baselines)
 
 References
 ----------
@@ -122,6 +195,13 @@ References
   ``docs/simulation_assumptions_register.md`` R28.
 - ``docs/amendments.md`` 2026-11-21, second and third entries (the gating geometry; a slope with
   no interval).
+- The owner's decision of 2026-12-09, option 1: background missingness in every window and §4.5's
+  matching in the harness, for power and nulls alike, measured in the lock-in run (model choices
+  4 to 7); and amendment draft [D-4] of the same day (question 19 (a)): every window admitted as
+  the archive run admits it, §4.2's null bar included (``docs/drafts/amendments_2026-12-09_D.md``,
+  branch ``s1-amend-drafts-final``).
+- ``docs/alternatives_diagnostics.md`` 2026-12-09: the pool's derivation, the byte-identity of the
+  design runs' model, and the price.
 """
 
 from __future__ import annotations
@@ -135,12 +215,13 @@ import multiprocessing
 import resource
 import statistics
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Executor, ProcessPoolExecutor
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, field, fields
+from datetime import UTC, date, datetime
+from fractions import Fraction
 from pathlib import Path
-from typing import Any, Final, TypeVar
+from typing import Any, Final, Literal, TypeVar
 
 import numpy as np
 import numpy.typing as npt
@@ -161,6 +242,9 @@ from gcpsig.controls.runners.event_set_calibration import (
     fast_linear_level_permutation_test,
     wilson_ci,
 )
+from gcpsig.eventset import admission as adm
+from gcpsig.eventset import matching
+from gcpsig.eventset.index import WindowCells
 from gcpsig.mmd import linear_mmd_squared
 from gcpsig.mmd.permutation import _resolve_rng
 from gcpsig.paths.features import (
@@ -188,6 +272,12 @@ THRESHOLD: Final[float] = 2.59e-4
 #: §9.2 (b), provisional pre-lock.
 RHO_STAR: Final[float] = 4.11e-4
 BASELINES_PER_EVENT: Final[int] = 10
+#: Each geometry's sample set, whose §4.3 span its events' candidates lie in (model choice 6).
+GEOMETRY_SETS: Final[Mapping[str, str]] = {
+    "tuning": "tuning",
+    "main_upper": "main",
+    "main_thinned": "main",
+}
 #: §9.4's gate geometry thins each year's rosters "at random, year by year, to at most 65 eggs, the
 #: late-era network size of §6.8.7": the size every main-set year is thinned to, which the battery
 #: lock-in holds a real lock's plan to (``scripts/study1_battery_lockin.py``, review round 10, K3).
@@ -332,6 +422,10 @@ ARM: Final[Mapping[str, str]] = {
 }
 
 
+#: What every baseline's trials are drawn under: the binomial null, whatever the cell.
+NULL_CELL: Final[Cell] = Cell("null")
+
+
 def cells() -> tuple[Cell, ...]:
     """Return every cell: the null, one per family, the population, one category, two arms.
 
@@ -412,6 +506,385 @@ def thin_rosters(
 
 
 # ---------------------------------------------------------------------------
+# The windows' missingness, their admission and the baselines' match
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Background:
+    """The missingness every window of a replicate carries, in every cell (model choice 4).
+
+    Each trial cell is knocked out with probability ``cell``, and each egg is silent for the whole
+    window with probability ``outage`` and kept on its roster: §6.9.4's two arms' own mechanisms
+    (:func:`draw_missing`), drawn on each window's own stream. ``(0, 0)`` draws nothing.
+
+    Raises
+    ------
+    ValueError
+        If a rate is not a float in [0, 1).
+    """
+
+    cell: float = 0.0
+    outage: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Refuse a rate that is not a probability below one."""
+        for name in ("cell", "outage"):
+            value = getattr(self, name)
+            if type(value) is not float or not 0.0 <= value < 1.0:
+                raise ValueError(
+                    f"the background's {name} rate is a float in [0, 1); got {value!r}"
+                )
+
+    @property
+    def drawn(self) -> bool:
+        """Whether any window carries missingness: ``(0, 0)`` leaves every window complete."""
+        return self.cell > 0.0 or self.outage > 0.0
+
+    def to_json(self) -> dict[str, float]:
+        """Return the background as a plan and a record state it."""
+        return {"cell": self.cell, "outage": self.outage}
+
+    @staticmethod
+    def from_json(raw: Any) -> Background:
+        """Read a background back: exactly ``cell`` and ``outage``, each a number.
+
+        Raises
+        ------
+        ValueError
+            If ``raw`` is not that, or a rate is out of range.
+        """
+        if not isinstance(raw, Mapping) or set(raw) != {"cell", "outage"}:
+            raise ValueError(f"a background states its cell and outage rates; got {raw!r}")
+        rates = []
+        for name in ("cell", "outage"):
+            value = raw[name]
+            if isinstance(value, bool) or not isinstance(value, int | float):
+                raise ValueError(f"the background's {name} rate is a number; got {value!r}")
+            rates.append(float(value))
+        return Background(*rates)
+
+
+#: The design runs' background: none, every window complete.
+NO_BACKGROUND: Final[Background] = Background()
+
+
+@dataclass(frozen=True)
+class Model:
+    """What a plan's windows are drawn under: their background, and the baselines' candidate pools.
+
+    ``pools`` is ``None`` for the design runs' model (2026-11-20 to 2026-12-08): an event's ten
+    baselines are its first ten draws, matched on nothing. Given, it holds each sample set's events'
+    pools (:func:`candidate_pools`), and each event's baselines are the first
+    :data:`BASELINES_PER_EVENT` of its pool's candidates that §4.5's data criteria accept against
+    it (:func:`candidate_refusal`; the owner's decision of 2026-12-09, option 1).
+    """
+
+    background: Background = NO_BACKGROUND
+    pools: Mapping[str, Mapping[int, int]] | None = None
+
+    def pool(self, geometry: str, event_id: int) -> int:
+        """Return an event's pool: the candidates its baselines are read from (model choice 6).
+
+        Raises
+        ------
+        ValueError
+            If the model matches nothing, or holds no pool for the event.
+        """
+        if self.pools is None:
+            raise ValueError("the design runs' model matches no baseline, so it has no pool")
+        try:
+            return self.pools[GEOMETRY_SETS[geometry]][event_id]
+        except KeyError:
+            raise ValueError(f"no candidate pool for event {event_id} of {geometry}") from None
+
+
+#: The design runs' model: no background, ten unmatched baselines. A plan that states neither key
+#: reads it, so every recorded run reproduces; §9.4's lock-in refuses such a plan
+#: (``scripts/study1_battery_lockin.py``).
+DESIGN_MODEL: Final[Model] = Model()
+
+
+def plan_model(plan: Mapping[str, Any]) -> Model:
+    """Return the model a plan's windows are drawn under: ``background`` and ``candidate_pools``.
+
+    A plan stating neither is a design run's, and reads :data:`DESIGN_MODEL`. A plan states both
+    or neither: the background without the match would compare event windows with baselines §4.5
+    never pairs, and the match without the background would match against complete candidates.
+    The pools are each sample set's events' (:func:`candidate_pools`), as JSON writes them: event
+    ids as strings.
+
+    Raises
+    ------
+    ValueError
+        If a plan states one key and not the other, the background does not read
+        (:meth:`Background.from_json`), or the pools are not each of :data:`GEOMETRY_SETS`' sample
+        sets' events' non-negative integer pools.
+    """
+    stated = ("background" in plan, "candidate_pools" in plan)
+    if not any(stated):
+        return DESIGN_MODEL
+    if not all(stated):
+        raise ValueError(
+            "a plan states its background and its candidate pools together; this one states "
+            + ("only the background" if stated[0] else "only the candidate pools")
+        )
+    raw = plan["candidate_pools"]
+    sets = set(GEOMETRY_SETS.values())
+    if not isinstance(raw, Mapping) or set(raw) != sets:
+        raise ValueError(f"the candidate pools are the sample sets {sorted(sets)}'; got {raw!r}")
+    pools: dict[str, dict[int, int]] = {}
+    for name in sorted(sets):
+        if not isinstance(raw[name], Mapping):
+            raise ValueError(f"the {name} set's pools map event ids to pools; got {raw[name]!r}")
+        pools[name] = {}
+        for key, n in raw[name].items():
+            if type(n) is not int or n < 0:
+                raise ValueError(f"event {key}'s pool is a non-negative integer; got {n!r}")
+            pools[name][int(key)] = n
+    return Model(Background.from_json(plan["background"]), pools)
+
+
+def model_entries(model: Model) -> dict[str, Any]:
+    """Return the keys a plan states its model by; none for the design's."""
+    if model.pools is None:
+        return {}
+    return {
+        "background": model.background.to_json(),
+        "candidate_pools": {
+            name: {str(e): n for e, n in sorted(events.items())}
+            for name, events in sorted(model.pools.items())
+        },
+    }
+
+
+def record_entries(model: Model) -> dict[str, Any]:
+    """Return the keys each record states its model by: the background, the pools by sha256.
+
+    A record names the pools by digest, not whole: they are about 500 numbers, and a lock run
+    writes some 60,000 records. None for the design's model, whose rows carry no such key.
+    """
+    entries = model_entries(model)
+    if not entries:
+        return {}
+    pools = json.dumps(entries["candidate_pools"], sort_keys=True).encode()
+    return {
+        "background": entries["background"],
+        "candidate_pools_sha256": hashlib.sha256(pools).hexdigest(),
+    }
+
+
+Mask = tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]]
+
+
+def draw_missing(
+    shape: tuple[int, ...], *, cell: float, outage: float, seq: np.random.SeedSequence
+) -> Mask:
+    """Draw §6.9.4's two mechanisms on a window's whole roster: its silent eggs, its knocked cells.
+
+    ``shape`` is the window's ``(seconds, roster eggs)``. Each egg is silent with probability
+    ``outage`` and each cell knocked out with probability ``cell``; the uniform draws are taken
+    whatever the rates, the eggs' first, so a draw does not depend on the rates.
+    """
+    rng = np.random.default_rng(seq)
+    # A tuple size selects numpy's ndarray overload; the scalar form is typed float.
+    silent = rng.random((shape[1],)) < outage
+    knock = rng.random(shape) < cell
+    return silent, knock
+
+
+def apply_missing(
+    window: Window, silent: npt.NDArray[np.bool_], knock: npt.NDArray[np.bool_]
+) -> Window:
+    """Return a complete window with ``silent``'s eggs and ``knock``'s cells taken out of it.
+
+    A silent egg leaves the window's eggs and stays on its roster, and a knocked cell is null: so
+    Test A sees the missingness, and §6.9.4 reads it through production's
+    ``timing_archive.from_window``.
+    """
+    keep = ~silent
+    valid = ~knock[:, keep]
+    sums = np.where(valid, window.trial_sums[:, keep], np.nan).astype(np.float32)
+    return Window(
+        t_start=window.t_start,
+        duration_seconds=window.duration_seconds,
+        egg_ids=tuple(e for e, k in zip(window.egg_ids, keep, strict=True) if k),
+        trial_sums=sums,
+        valid_mask=valid,
+        out_of_bound=np.zeros_like(valid),
+        roster_egg_ids=window.roster_egg_ids,
+    )
+
+
+def arm_missing(
+    shape: tuple[int, ...], cell: Cell, rate: float, seq: np.random.SeedSequence
+) -> Mask:
+    """Draw ``cell``'s §6.9.4 arm at ``rate`` on a window's whole roster (:func:`draw_missing`)."""
+    arm = ARM[cell.kind]
+    return draw_missing(
+        shape,
+        cell=rate if arm == "cell" else 0.0,
+        outage=rate if arm == "outage" else 0.0,
+        seq=seq,
+    )
+
+
+def window_missing(
+    shape: tuple[int, ...],
+    cell: Cell,
+    magnitude: float,
+    *,
+    arm_seq: np.random.SeedSequence | None,
+    background: Background,
+    background_seq: np.random.SeedSequence,
+) -> Mask | None:
+    """Return a window's missingness: its cell's arm where ``arm_seq`` is given, and the background.
+
+    The arm is drawn as :func:`mask_window` draws it, at ``magnitude``; the background on
+    ``background_seq``, its own stream, on the same whole-roster shape, so neither moves the
+    other's draws or the trials' (common random numbers). A cell or egg either takes out is out.
+    ``None`` where the window carries neither, so it is left complete as it is drawn.
+    """
+    parts: list[Mask] = []
+    if arm_seq is not None:
+        parts.append(arm_missing(shape, cell, magnitude, arm_seq))
+    if background.drawn:
+        parts.append(
+            draw_missing(shape, cell=background.cell, outage=background.outage, seq=background_seq)
+        )
+    if not parts:
+        return None
+    silent, knock = parts[0]
+    for more_silent, more_knock in parts[1:]:
+        silent, knock = silent | more_silent, knock | more_knock
+    return silent, knock
+
+
+def window_cells(window: Window) -> WindowCells:
+    """Return a window's cells as the archive index reads a window's (``ArchiveIndex.window``).
+
+    Its active eggs are those with a valid trial in it, ascending; its valid cells are counted;
+    and a second is reported where an egg reports (:meth:`gcpsig.paths.window.Window.
+    reported_seconds`). §4.2's bar, §5.1's sub-path and §4.5's criteria read these.
+    """
+    valid = window.valid_mask
+    reporting: npt.NDArray[np.bool_] = np.asarray(valid.any(axis=0), dtype=bool)
+    active = tuple(
+        sorted(e for e, any_valid in zip(window.egg_ids, reporting, strict=True) if any_valid)
+    )
+    return WindowCells(
+        duration_seconds=window.duration_seconds,
+        active_egg_ids=active,
+        valid_cells=int(np.count_nonzero(valid)),
+        reported=window.reported_seconds(),
+    )
+
+
+def admission_refusal(window: Window) -> adm.AdmissionRule | None:
+    """Return why the archive run's admission leaves a window out, or ``None`` where it keeps it.
+
+    §4.2's null bar, then §5.1's complete sub-path at τ, read on the window's cells by production's
+    own predicates (:func:`gcpsig.eventset.admission.exceeds_null_bar`,
+    :func:`~gcpsig.eventset.admission.has_complete_subpath`), as ``admit_windows`` reads an event's
+    window (amendment draft [D-4], decided 2026-12-09).
+    """
+    cells = window_cells(window)
+    if adm.exceeds_null_bar(cells):
+        return "null_fraction"
+    if not adm.has_complete_subpath(cells, TAU):
+        return "no_complete_subpath"
+    return None
+
+
+@dataclass(frozen=True)
+class MatchTarget:
+    """What §4.5's data criteria read off the window being matched: its eggs, coverage, shares."""
+
+    eggs: int
+    coverage: Fraction
+    shares: tuple[Fraction, ...]
+
+
+def match_target(cells: WindowCells) -> MatchTarget:
+    """Return an event window's data criteria, as ``matching.match_window`` reads its target's."""
+    return MatchTarget(
+        len(cells.active_egg_ids),
+        matching.coverage_fraction(cells),
+        matching.complete_shares(cells),
+    )
+
+
+#: Why a candidate is refused, in the order :func:`candidate_refusal` reads the reasons.
+REFUSALS: Final[tuple[str, ...]] = (
+    "null_fraction",
+    "criterion_3",
+    "no_complete_subpath",
+    "criterion_5",
+    "criterion_6",
+)
+
+
+def candidate_refusal(target: MatchTarget, cells: WindowCells) -> str | None:
+    """Return the first reason a candidate is not one of the event's baselines, or ``None``.
+
+    §4.2's null bar first, as [D-4] admits a baseline (amendment draft, decided 2026-12-09); then
+    §4.5's data criteria in :func:`gcpsig.eventset.matching.match_window`'s order, each by its
+    predicate there: criterion 3 (active eggs within ±2), a complete τ-second sub-path, criterion 5
+    (coverage within a tenth, exactly) and criterion 6 (the complete-sub-path shares within a
+    twentieth). The
+    criteria of time of day, weekday and season hold by construction, every candidate carrying its
+    event's start (model choice 1).
+    """
+    if adm.exceeds_null_bar(cells):
+        return "null_fraction"
+    if not matching.active_eggs_match(target.eggs, len(cells.active_egg_ids)):
+        return "criterion_3"
+    if not matching._has_complete_subpath(cells, TAU):
+        return "no_complete_subpath"
+    if not matching._coverage_matches(matching.coverage_fraction(cells), target.coverage):
+        return "criterion_5"
+    if not matching._shares_match(matching.complete_shares(cells), target.shares):
+        return "criterion_6"
+    return None
+
+
+def _no_windows() -> dict[str, Any]:
+    return {
+        "events": 0,
+        "events_full": 0,
+        "events_null_fraction": 0,
+        "events_no_complete_subpath": 0,
+        "events_unmatched": 0,
+        "events_short": 0,
+        "candidates_read": 0,
+        "candidates_refused": dict.fromkeys(REFUSALS, 0),
+    }
+
+
+@dataclass
+class ReplicateData(be.BatteryData):
+    """What a replicate's battery reads, and, under a matched model, how its windows were drawn.
+
+    The battery's data is the shared battery's (:class:`gcpsig.alternatives.battery_eval.
+    BatteryData`).
+    ``windows`` counts the events drawn and those that kept a full set of ten matched baselines
+    (``events_full``: the share an arm's search top is read from, the owner's decision of
+    2026-12-09 on b3), the events the admission left out by its rule (§4.2's bar, §5.1's
+    sub-path), those no candidate matched (left out, §4.5 step 5) and those short of ten (kept with
+    the baselines they have, §4.5), and the candidates read and refused by reason
+    (:data:`REFUSALS`).
+    """
+
+    windows: dict[str, Any] = field(default_factory=_no_windows)
+
+
+def new_replicate_data() -> ReplicateData:
+    """Return an empty replicate: the shared battery's empty set, and no window counted."""
+    base = be.new_battery_data()
+    return ReplicateData(**{f.name: getattr(base, f.name) for f in fields(base)})
+
+
+# ---------------------------------------------------------------------------
 # One replicate
 # ---------------------------------------------------------------------------
 
@@ -485,30 +958,10 @@ def mask_window(window: Window, cell: Cell, rate: float, seq: np.random.SeedSequ
     """Apply §6.9.4's arm to an event window: knocked-out cells, or silent eggs kept on roster.
 
     The arms are ``timing_archive.inject_event_correlated_missingness``'s, applied to the
-    ``Window`` so Test A reads them too. The uniform draws are taken whatever the rate.
+    ``Window`` so Test A reads them too. The uniform draws are taken whatever the rate
+    (:func:`draw_missing`, :func:`apply_missing`, the mechanisms the background reuses).
     """
-    rng = np.random.default_rng(seq)
-    n = window.trial_sums.shape[1]
-    # A tuple size selects numpy's ndarray overload; the scalar form is typed float.
-    arm = ARM[cell.kind]
-    silent = rng.random((n,)) < (rate if arm == "outage" else 0.0)
-    knock = rng.random(window.trial_sums.shape) < (rate if arm == "cell" else 0.0)
-    keep = ~silent
-    valid = ~knock[:, keep]
-    sums = np.where(valid, window.trial_sums[:, keep], np.nan).astype(np.float32)
-    return Window(
-        t_start=window.t_start,
-        duration_seconds=window.duration_seconds,
-        egg_ids=tuple(e for e, k in zip(window.egg_ids, keep, strict=True) if k),
-        trial_sums=sums,
-        valid_mask=valid,
-        out_of_bound=np.zeros_like(valid),
-        roster_egg_ids=window.roster_egg_ids,
-    )
-
-
-#: What a replicate's battery reads: the shared battery's (gcpsig.alternatives.battery_eval).
-ReplicateData = be.BatteryData
+    return apply_missing(window, *arm_missing(window.trial_sums.shape, cell, rate, seq))
 
 
 def simulate(
@@ -521,46 +974,89 @@ def simulate(
     views: frozenset[str] = frozenset({"network", "families", "squares", "artefacts"}),
     t_seconds: int = T_SECONDS,
     min_family_eggs: int = df.MIN_FAMILY_EGGS,
+    model: Model = DESIGN_MODEL,
 ) -> ReplicateData:
-    """Draw one replicate and keep what ``views`` names, one event at a time.
+    """Draw one replicate under ``model`` and keep what ``views`` names, one event at a time.
 
     ``min_family_eggs`` is §6.9.1's eggs a family an event, raised by §9.4's ladder (amendment
-    2026-11-30, second entry).
+    2026-11-30, second entry). Window ``w`` of event ``k`` draws on ``SeedSequence([seed,
+    geometry, cell, replicate, k, w])``: its trials on its child 0, its arm on child 1 and its
+    background on child 2, so neither the arm's draws nor the trials move with the background.
+    The event is window 0, and its baselines' candidates windows 1, 2, …: under the design runs'
+    model the first ten, matched on nothing; under a matched model, as many as it takes, up to
+    the pool (:func:`_matched_baselines`).
+
+    Every window is admitted as the archive run admits it before any test reads it (amendment
+    draft [D-4], decided 2026-12-09): an event window over §4.2's null bar or with no complete
+    sub-path takes its event out (:func:`admission_refusal`), and a baseline so refused is no
+    baseline. An event left no baseline has nothing to be contrasted with and leaves too (§4.5,
+    step 5); one short of ten keeps the baselines it has (§4.5).
     """
     family_of = geometry.family_of()
     x_map = geometry.log_population.get(100.0, {})
-    data = be.new_battery_data()
+    data = new_replicate_data()
     slot = cell_slot(cell)
     for k, spec in enumerate(geometry.events):
         x100 = [x_map.get(u, 0.0) if u is not None else 0.0 for u in spec.units]
-        windows = []
-        for w in range(1 + BASELINES_PER_EVENT):
-            seq = _seed(geometry_slot, slot, replicate, k, w)
-            draw, mask = _child(seq, 0), _child(seq, 1)
-            if w == 0:
-                sums = event_trials(spec, cell, magnitude, x100, draw, t_seconds)
-                window = make_window(spec, sums, t_seconds)
-                if cell.kind in ARM:
-                    window = mask_window(window, cell, magnitude, mask)
+
+        def seq_of(w: int, k: int = k) -> np.random.SeedSequence:
+            return _seed(geometry_slot, slot, replicate, k, w)
+
+        shape = (t_seconds, len(spec.eggs))
+        first = seq_of(0)
+        event = _draw(
+            spec,
+            cell,
+            magnitude,
+            x100,
+            first,
+            _missing(first, shape, cell, magnitude, cell.kind in ARM, model),
+            t_seconds,
+        )
+        if model.pools is None:
+            # The design runs' draw: ten baselines, the event's admission read after them, so
+            # their counts are as those runs recorded them.
+            drawn = []
+            for w in range(1, 1 + BASELINES_PER_EVENT):
+                seq = seq_of(w)
+                missing = _missing(
+                    seq, shape, cell, magnitude, cell.kind in NULL_MISSING_KINDS, model
+                )
+                drawn.append(_draw(spec, NULL_CELL, 0.0, x100, seq, missing, t_seconds))
+            baselines = [b for b in drawn if admission_refusal(b) is None]
+            data.baselines_dropped += len(drawn) - len(baselines)
+            if admission_refusal(event) is not None or not baselines:
+                data.dropped.append(spec.event_id)
+                continue
+        else:
+            data.windows["events"] += 1
+            refused = admission_refusal(event)
+            if refused is not None:
+                # The archive run admits an event's window before it matches it (admit_windows):
+                # one over §4.2's bar goes to the null-trial stratum, one with no sub-path out.
+                data.dropped.append(spec.event_id)
+                data.windows[f"events_{refused}"] += 1
+                continue
+            baselines = _matched_baselines(
+                spec,
+                cell,
+                magnitude,
+                x100,
+                seq_of,
+                event,
+                model,
+                t_seconds,
+                data.windows,
+                pool=model.pool(geometry.name, spec.event_id),
+            )
+            if not baselines:
+                data.dropped.append(spec.event_id)
+                data.windows["events_unmatched"] += 1
+                continue
+            if len(baselines) < BASELINES_PER_EVENT:
+                data.windows["events_short"] += 1
             else:
-                sums = event_trials(spec, Cell("null"), 0.0, x100, draw, t_seconds)
-                window = make_window(spec, sums, t_seconds)
-                if cell.kind in NULL_MISSING_KINDS:
-                    # The same arm at the same rate as the event's: nothing event-correlated.
-                    window = mask_window(window, cell, magnitude, mask)
-            windows.append(window)
-        event, baselines = windows[0], windows[1:]
-        if cell.kind in NULL_MISSING_KINDS:
-            kept = [b for b in baselines if has_subpath(b)]
-            data.baselines_dropped += len(baselines) - len(kept)
-            baselines = kept
-            windows = [event, *baselines]
-        if cell.kind in ARM and (not has_subpath(event) or not baselines):
-            # Admission leaves out an event whose window has no complete sub-path, before any
-            # test reads it (gcpsig.eventset.admission); an arm can make one so. An event left
-            # no baseline has nothing to be contrasted with.
-            data.dropped.append(spec.event_id)
-            continue
+                data.windows["events_full"] += 1
         be.add_event(
             data,
             spec.event_id,
@@ -575,6 +1071,87 @@ def simulate(
     return data
 
 
+def _draw(
+    spec: EventSpec,
+    trials: Cell,
+    magnitude: float,
+    x100: Sequence[float],
+    seq: np.random.SeedSequence,
+    missing: Mask | None,
+    t_seconds: int,
+) -> Window:
+    """Draw one window: its trials, then its missingness taken out of it.
+
+    The trials are drawn under ``trials`` at ``magnitude`` on ``seq``'s child 0, and ``missing``
+    taken out (:func:`apply_missing`); the window is left complete where ``missing`` is ``None``.
+    """
+    sums = event_trials(spec, trials, magnitude, x100, _child(seq, 0), t_seconds)
+    window = make_window(spec, sums, t_seconds)
+    return window if missing is None else apply_missing(window, *missing)
+
+
+def _missing(
+    seq: np.random.SeedSequence,
+    shape: tuple[int, ...],
+    cell: Cell,
+    magnitude: float,
+    arm: bool,
+    model: Model,
+) -> Mask | None:
+    """Return a window's missingness on its own streams: the arm on child 1, the background on 2."""
+    return window_missing(
+        shape,
+        cell,
+        magnitude,
+        arm_seq=_child(seq, 1) if arm else None,
+        background=model.background,
+        background_seq=_child(seq, 2),
+    )
+
+
+def _matched_baselines(
+    spec: EventSpec,
+    cell: Cell,
+    magnitude: float,
+    x100: Sequence[float],
+    seq_of: Callable[[int], np.random.SeedSequence],
+    event: Window,
+    model: Model,
+    t_seconds: int,
+    windows: dict[str, Any],
+    *,
+    pool: int,
+) -> list[Window]:
+    """Return an event's baselines under a matched model: the first ten candidates it accepts.
+
+    Candidate ``i`` is window ``i`` (1, 2, … up to the event's ``pool``), drawn on the event's
+    roster with the background, and a missing-data null's arm, on its own streams. Its missingness
+    is drawn first and read against the event (:func:`candidate_refusal`); its trials are drawn only
+    once it is accepted, from its own stream, so a candidate's trials are the window's whatever was
+    refused before it. The candidates are independent, so taking them in order is a uniform draw
+    from those accepted, as §4.5's draw is from its pool. Under background ``(0, 0)`` and no arm
+    every candidate is accepted, and the ten are the design runs' ten.
+    """
+    target = match_target(window_cells(event))
+    shape = (t_seconds, len(spec.eggs))
+    blank = make_window(spec, np.zeros(shape, dtype=np.float32), t_seconds)
+    arm = cell.kind in NULL_MISSING_KINDS
+    out: list[Window] = []
+    for w in range(1, 1 + pool):
+        seq = seq_of(w)
+        missing = _missing(seq, shape, cell, magnitude, arm, model)
+        cells = window_cells(blank if missing is None else apply_missing(blank, *missing))
+        windows["candidates_read"] += 1
+        refused = candidate_refusal(target, cells)
+        if refused is not None:
+            windows["candidates_refused"][refused] += 1
+            continue
+        out.append(_draw(spec, NULL_CELL, 0.0, x100, seq, missing, t_seconds))
+        if len(out) == BASELINES_PER_EVENT:
+            break
+    return out
+
+
 def has_subpath(window: Window) -> bool:
     """Whether a window has a complete sub-path, so §5.1 gives it a feature."""
     return be.has_subpath(window, tau=TAU, depth=DEPTH)
@@ -584,17 +1161,17 @@ def _matrix(rows: Sequence[F64]) -> F64:
     return be.matrix(rows, DEPTH)
 
 
-def family_strata(data: ReplicateData) -> list[StratumContrast]:
+def family_strata(data: be.BatteryData) -> list[StratumContrast]:
     """Return each family's contrast from a replicate's gathered rows."""
     return be.family_strata(data, depth=DEPTH)
 
 
-def network_stratum(data: ReplicateData) -> StratumContrast:
+def network_stratum(data: be.BatteryData) -> StratumContrast:
     """Return the headline contrast as one stratum."""
     return be.network_stratum(data, depth=DEPTH)
 
 
-def category_strata(data: ReplicateData, geometry: Geometry) -> list[StratumContrast]:
+def category_strata(data: be.BatteryData, geometry: Geometry) -> list[StratumContrast]:
     """Return each category's contrast from the replicate's network rows."""
     return be.category_strata(data, {e.event_id: e.category for e in geometry.events}, depth=DEPTH)
 
@@ -617,7 +1194,7 @@ def sizing_rule(plan: Mapping[str, Any]) -> str:
 
 
 def target_statistic(
-    data: ReplicateData, geometry: Geometry, cell: Cell, rule: str = "stratum"
+    data: be.BatteryData, geometry: Geometry, cell: Cell, rule: str = "stratum"
 ) -> float | None:
     """Return the statistic a cell is sized on, at the run's c, by ``rule`` (:func:`sizing_rule`).
 
@@ -637,7 +1214,7 @@ def target_statistic(
     return stratum_mmd2(stratum, depth=DEPTH, c_phi=RUN["c_phi"])
 
 
-def artefact_free(data: ReplicateData) -> bool:
+def artefact_free(data: be.BatteryData) -> bool:
     """Whether no window of a replicate misses a trial, flags one or loses a roster egg."""
     return be.artefact_free(data)
 
@@ -710,7 +1287,7 @@ def target_test_a(stratum: StratumContrast, seed: int, B: int) -> dict[str, floa
 
 
 def evaluate(
-    data: ReplicateData,
+    data: be.BatteryData,
     geometry: Geometry,
     seed_parts: Sequence[int],
     *,
@@ -729,6 +1306,12 @@ def evaluate(
     """
 
     def timing(d: be.BatteryData) -> float:
+        if min(len(d.artefact_events), len(d.artefact_baselines)) < 2:
+            # The unbiased MMD² needs two windows a side, and production's run refuses fewer
+            # (timing_archive.run_timing_archive_test). A replicate the admission and the match
+            # leave one event can reject nothing: read as not supported, p = 1, as a set with
+            # no artefact is. Until 2026-12-09 such a replicate raised.
+            return 1.0
         return timing_joint_linear_p(
             d.artefact_events,
             d.artefact_baselines,
@@ -831,30 +1414,45 @@ def size(
 
 
 def sizing_value(
-    geometry: Geometry, slot: int, cell: Cell, magnitude: float, r: int, rule: str = "stratum"
+    geometry: Geometry,
+    slot: int,
+    cell: Cell,
+    magnitude: float,
+    r: int,
+    rule: str = "stratum",
+    model: Model = DESIGN_MODEL,
 ) -> float | None:
-    """Return sizing replicate ``r``'s target statistic.
+    """Return sizing replicate ``r``'s target statistic, its windows drawn under ``model``.
 
     Sizing replicates are drawn at replicate numbers from :data:`SIZING_BASE`, which no power task
     reaches, so the two never share a draw. (They were numbered -1, -2, … until a test found that
     ``SeedSequence`` refuses a negative entropy.)
     """
     views = frozenset({"families"} if cell.kind == "family" and rule == "stratum" else {"network"})
-    data = simulate(geometry, slot, cell, magnitude, SIZING_BASE + r, views=views)
+    data = simulate(geometry, slot, cell, magnitude, SIZING_BASE + r, views=views, model=model)
     return target_statistic(data, geometry, cell, rule)
 
 
 _WORKER: dict[str, Any] = {}
 
 
-def _init_worker(geometry: Geometry, slot: int, rule: str = "stratum") -> None:
+def _init_worker(
+    geometry: Geometry, slot: int, rule: str = "stratum", model: Model = DESIGN_MODEL
+) -> None:
     _WORKER["geometry"], _WORKER["slot"], _WORKER["rule"] = geometry, slot, rule
+    _WORKER["model"] = model
 
 
 def _worker_value(job: tuple[str, float, int]) -> float | None:
     name, magnitude, r = job
     return sizing_value(
-        _WORKER["geometry"], _WORKER["slot"], Cell.parse(name), magnitude, r, _WORKER["rule"]
+        _WORKER["geometry"],
+        _WORKER["slot"],
+        Cell.parse(name),
+        magnitude,
+        r,
+        _WORKER["rule"],
+        _WORKER["model"],
     )
 
 
@@ -866,14 +1464,16 @@ def sizing_median(
     n: int,
     executor: Executor | None = None,
     rule: str = "stratum",
+    model: Model = DESIGN_MODEL,
 ) -> float | None:
     """Return the median target statistic over the first ``n`` sizing replicates.
 
-    With ``executor``, a pool whose workers :func:`_init_worker` gave this geometry and rule, the
-    replicates are drawn in parallel; each is its seed's, so the median is the same either way.
+    With ``executor``, a pool whose workers :func:`_init_worker` gave this geometry, rule and
+    model, the replicates are drawn in parallel; each is its seed's, so the median is the same
+    either way.
     """
     if executor is None:
-        values = [sizing_value(geometry, slot, cell, magnitude, r, rule) for r in range(n)]
+        values = [sizing_value(geometry, slot, cell, magnitude, r, rule, model) for r in range(n)]
     else:
         values = list(executor.map(_worker_value, [(cell.name, magnitude, r) for r in range(n)]))
     if any(v is None for v in values):
@@ -882,23 +1482,33 @@ def sizing_median(
 
 
 def size_cell(
-    geometry: Geometry, slot: int, cell: Cell, n: int, workers: int, rule: str = "stratum"
+    geometry: Geometry,
+    slot: int,
+    cell: Cell,
+    n: int,
+    workers: int,
+    rule: str = "stratum",
+    model: Model = DESIGN_MODEL,
 ) -> dict[str, Any]:
-    """Run one cell's sizing search by ``rule``, its replicates over ``workers`` processes.
+    """Run one cell's sizing search by ``rule`` under ``model``, over ``workers`` processes.
 
     The pool is made once and its workers never recycled (``max_tasks_per_child`` hangs on
     Python 3.11 after workers × N tasks).
     """
     if workers <= 1:
-        return size(lambda m: sizing_median(geometry, slot, cell, m, n, rule=rule), cell.kind)
+        return size(
+            lambda m: sizing_median(geometry, slot, cell, m, n, rule=rule, model=model), cell.kind
+        )
     context = multiprocessing.get_context("fork")
     with ProcessPoolExecutor(
         max_workers=workers,
         mp_context=context,
         initializer=_init_worker,
-        initargs=(geometry, slot, rule),
+        initargs=(geometry, slot, rule, model),
     ) as pool:
-        return size(lambda m: sizing_median(geometry, slot, cell, m, n, pool, rule), cell.kind)
+        return size(
+            lambda m: sizing_median(geometry, slot, cell, m, n, pool, rule, model), cell.kind
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -968,6 +1578,36 @@ def registry_starts(registry: Path) -> dict[str, dict[int, datetime]]:
     }
 
 
+def candidate_pools(registry: Path) -> dict[str, dict[int, int]]:
+    """Return each planned event's candidate pool, read from production's matcher (model choice 6).
+
+    For each sample set's planned windows at the headline T: §4.5's candidates by criteria 1, 2
+    and 4 on the set's span (:func:`gcpsig.eventset.matching.candidate_starts`), those free of
+    every registered window (:func:`~gcpsig.eventset.matching.registered_occupancy`), and the most
+    of them that do not overlap (:func:`~gcpsig.eventset.matching.capacity`). It reads the
+    registry's event metadata only, no archive file. About 16 s on the pinned snapshot.
+    """
+    from gcpsig.acquisition.registry import load_event_registry
+    from gcpsig.config import MAIN_SET, TUNING_SET
+    from gcpsig.eventset.plan import plan_event_windows
+
+    events = load_event_registry(registry)
+    occupancy = matching.registered_occupancy(events)
+    plan = plan_event_windows(events)
+    out: dict[str, dict[int, int]] = {}
+    sets: tuple[tuple[Literal["tuning", "main"], tuple[date, date]], ...] = (
+        ("tuning", TUNING_SET),
+        ("main", MAIN_SET),
+    )
+    for name, (first, last) in sets:
+        out[name] = {}
+        for w in plan.of(name, T_SECONDS):
+            starts = matching.candidate_starts(w.t_start, T_SECONDS, first, last)
+            free = [t for t in starts if not occupancy.overlaps(t, t + T_SECONDS)]
+            out[name][w.event_id] = matching.capacity(free, T_SECONDS)
+    return out
+
+
 def file_read(path: Path) -> dict[str, str]:
     """Return a file a plan reads, as the plan records it: its path and the sha256 of its bytes."""
     return {
@@ -992,8 +1632,20 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
     (:func:`file_read`): the battery lock-in holds a real lock's gate geometry to the pinned
     registry's main-set events and the raster to the one the auxiliary manifest freezes (review
     round 10, K3 and K5; until 2026-12-09 the plan named neither).
+
+    The plan states the model its windows are drawn under (:func:`plan_model`): every window's
+    background, ``args.background_cell`` and ``args.background_outage``, which have no default,
+    and each event's candidate pool, read from production's matcher on the same registry
+    (:func:`candidate_pools`; model choices 4 and 6, the owner's decision of 2026-12-09, option 1).
+    A plan this step writes is never the design runs' model.
     """
     seed = int(getattr(args, "seed", SEED))
+    try:
+        background = Background.from_json(
+            {"cell": args.background_cell, "outage": args.background_outage}
+        )
+    except ValueError as refused:
+        raise SystemExit(str(refused)) from refused
     import rasterio
 
     from gcpsig.alternatives import egghosts as eh
@@ -1010,6 +1662,7 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
         raise SystemExit(str(refused)) from refused
     family_of, site_of = eh.family_of(periods), eh.site_of(periods)
     planned = registry_starts(args.registry)
+    model = Model(background, candidate_pools(args.registry))
     sizes = (
         {int(k): int(v) for k, v in json.loads(args.network_size).items()}
         if args.network_size
@@ -1017,11 +1670,7 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
     )
     geometries = []
     units: set[EggSite] = set()
-    for g_name, sample_set in (
-        ("tuning", "tuning"),
-        ("main_upper", "main"),
-        ("main_thinned", "main"),
-    ):
+    for g_name, sample_set in GEOMETRY_SETS.items():
         starts = planned[sample_set]
         rosters = {
             e: tuple(sorted({p.egg_id for p in periods if p.covers(t)})) for e, t in starts.items()
@@ -1065,6 +1714,7 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
         "geometries": [geometry_to_json(Geometry(n, ev, log_population)) for n, ev in geometries],
         "cells": [c.name for c in cells()],
         "sizing": "headline",
+        **model_entries(model),
     }
     return out
 
@@ -1150,10 +1800,13 @@ def run_block(
     min_family_eggs = (
         df.MIN_FAMILY_EGGS if minimums is None else int(minimums["eggs_per_family_per_event"])
     )
+    model = plan_model(plan)
     out = []
     for r in range(task["first"], task["last"]):
         start = time.process_time()
-        data = simulate(geometry, slot, cell, magnitude, r, min_family_eggs=min_family_eggs)
+        data = simulate(
+            geometry, slot, cell, magnitude, r, min_family_eggs=min_family_eggs, model=model
+        )
         record = evaluate(
             data, geometry, (slot, cell_slot(cell), r), target=target, minimums=minimums
         )
@@ -1162,8 +1815,18 @@ def run_block(
             "cpu_seconds": time.process_time() - start,
             "c_phi": RUN["c_phi"],
         }
+        if model.pools is not None:
+            # The model the row was drawn under, and how its windows were admitted and matched;
+            # a design run's row carries neither, as those runs wrote it.
+            record |= {**record_entries(model), "windows": data.windows}
         out.append(record)
     return out
+
+
+def _median(values: Iterable[float | None]) -> float | None:
+    """Return the median of the values that are not ``None``; ``None`` if every one is."""
+    held = [v for v in values if v is not None]
+    return float(statistics.median(held)) if held else None
 
 
 def _reads(test: str, reading: str) -> Callable[[dict[str, Any]], bool]:
@@ -1221,11 +1884,21 @@ def compose(
                 "population_density": share(lambda r: r["population_density"] == "underpowered"),
             },
             "mechanism_asserted": share(lambda r: r["attribution"]["mechanism"] is not None),
-            "median_network_mmd2": float(statistics.median(r["network_mmd2"] for r in rows)),
+            # A replicate the admission left fewer than two events has no statistic.
+            "median_network_mmd2": _median(r["network_mmd2"] for r in rows),
             "cpu_seconds_mean": float(statistics.fmean(r["cpu_seconds"] for r in rows)),
+            **_full_share(rows),
         }
         out[key] = entry
     return out
+
+
+def _full_share(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Return the mean share of events that kept ten matched baselines; none for design rows."""
+    if any("windows" not in r for r in rows):
+        return {}
+    shares = [r["windows"]["events_full"] / r["windows"]["events"] for r in rows]
+    return {"events_full_share_mean": float(statistics.fmean(shares))}
 
 
 # ---------------------------------------------------------------------------
@@ -1535,6 +2208,18 @@ def main() -> None:
         default=SEED,
         help="the plan's seed: the design runs' own by default; §9.4's lock run names RNG_SEED's",
     )
+    p.add_argument(
+        "--background-cell",
+        type=float,
+        required=True,
+        help="every window's per-cell missing rate (model choice 4); no default",
+    )
+    p.add_argument(
+        "--background-outage",
+        type=float,
+        required=True,
+        help="every window's silent-egg rate (model choice 4): no default, the plan states it",
+    )
     p.add_argument("--out", type=Path, required=True)
     n = sub.add_parser("count")
     n.add_argument("--plan", type=Path, required=True)
@@ -1565,6 +2250,13 @@ def main() -> None:
     rz = sub.add_parser("resize")
     rz.add_argument("--plan", type=Path, required=True)
     rz.add_argument("--out", type=Path, required=True)
+    mt = sub.add_parser("matching")
+    mt.add_argument("--plan", type=Path, required=True)
+    mt.add_argument("--geometry", required=True)
+    mt.add_argument("--cell", required=True)
+    mt.add_argument("--magnitudes", type=float, nargs="+", required=True)
+    mt.add_argument("--replicates", type=int, required=True)
+    mt.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "plan":
         args.out.write_text(json.dumps(build_plan(args)) + "\n", encoding="utf-8")
@@ -1589,15 +2281,26 @@ def main() -> None:
     if args.command == "count":
         print(len(tasks(plan)))
         return
+    if args.command == "matching":
+        start = _cpu_seconds()
+        shares, head = _drawn(
+            lambda: matching_shares(
+                plan, args.geometry, Cell.parse(args.cell), args.magnitudes, args.replicates
+            )
+        )
+        shares |= {"commit": head, "cpu_seconds": _cpu_seconds() - start}
+        args.out.write_text(json.dumps(shares, indent=1) + "\n", encoding="utf-8")
+        return
     if args.command == "size":
         names = [g["name"] for g in plan["geometries"]]
         slot = names.index(args.geometry)
         geometry = geometry_from_json(plan["geometries"][slot])
         cell = Cell.parse(args.cell)
+        model = plan_model(plan)
         start = _cpu_seconds()
         result, head = _drawn(
             lambda: size_cell(
-                geometry, slot, cell, args.replicates, args.workers, sizing_rule(plan)
+                geometry, slot, cell, args.replicates, args.workers, sizing_rule(plan), model
             )
         )
         result |= {
@@ -1608,6 +2311,7 @@ def main() -> None:
             "replicates": args.replicates,
             "cpu_seconds": _cpu_seconds() - start,
             "finished": datetime.now(UTC).isoformat(),
+            **record_entries(model),
         }
         args.out.mkdir(parents=True, exist_ok=True)
         (args.out / f"{args.geometry}__{args.cell.replace(':', '-')}.json").write_text(
@@ -1638,6 +2342,56 @@ def main() -> None:
         if args.base_records is not None:
             composed["followup"]["crn"] = crn_check(records, read_records(args.base_records))
     args.out.write_text(json.dumps(composed, indent=1) + "\n", encoding="utf-8")
+
+
+def matching_shares(
+    plan: Mapping[str, Any],
+    geometry_name: str,
+    cell: Cell,
+    magnitudes: Sequence[float],
+    replicates: int,
+) -> dict[str, Any]:
+    """Return, at each magnitude and replicate, how a cell's events were admitted and matched.
+
+    Each replicate is the power task's own (replicate numbers 0 to ``replicates`` − 1, the same
+    draws at every magnitude), drawn under the plan's model with no view, so no feature is
+    computed: what it records is each replicate's ``windows`` (:class:`ReplicateData`), and at
+    each magnitude the mean share of events that kept ten matched baselines. It is what an arm's
+    search top is read from (the owner's decision of 2026-12-09 on b3: the largest rate at which
+    the harness's own matching keeps nearly all events, at the gating background); the rule that
+    reads it is the lock-in run's, and no top is set here.
+
+    Raises
+    ------
+    ValueError
+        If the plan's model matches no baseline (:data:`DESIGN_MODEL`), so there is no match to
+        read.
+    """
+    model = plan_model(plan)
+    if model.pools is None:
+        raise ValueError("a design run's plan matches no baseline: it has no matching share")
+    names = [g["name"] for g in plan["geometries"]]
+    slot = names.index(geometry_name)
+    geometry = geometry_from_json(plan["geometries"][slot])
+    by_magnitude: dict[str, Any] = {}
+    for m in magnitudes:
+        windows = [
+            simulate(geometry, slot, cell, m, r, views=frozenset(), model=model).windows
+            for r in range(replicates)
+        ]
+        by_magnitude[repr(float(m))] = {
+            "events_full_share_mean": float(
+                statistics.fmean(w["events_full"] / w["events"] for w in windows)
+            ),
+            "windows": windows,
+        }
+    return {
+        "geometry": geometry_name,
+        "cell": cell.name,
+        "replicates": replicates,
+        **record_entries(model),
+        "by_magnitude": by_magnitude,
+    }
 
 
 def read_records(directory: Path) -> dict[str, list[dict[str, Any]]]:

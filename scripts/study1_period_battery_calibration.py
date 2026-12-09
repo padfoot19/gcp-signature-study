@@ -58,8 +58,22 @@ floor, the sizing's own check; the sizing medians at every grid point.
 
 **Model choices, stated.** The central calibration's (its docstring's 1 to 4), and: a tile carries
 its event's start; the sign-keeping half is the half read; the provisional floor at c = 0.5 and
-N = 30 stands for the period reading's threshold; a position whose event tile an arm leaves with no
-complete sub-path leaves its block, as §5.3's rule would.
+N = 30 stands for the period reading's threshold.
+
+*The background* (the central calibration's model choice 4; the owner's decision of 2026-12-09,
+option 1). Every tile, the event's and each shadow's, in every cell and in the sizing, carries
+the design's background (``background``, :func:`background_of`), drawn on the tile's own third
+stream with the arm's mechanisms (``study1_battery_calibration.window_missing``); a shared shadow's
+background is shared with it. A design stating none is a design run's, and its tiles carry none,
+so those runs reproduce. The period reading matches no baseline, so §4.5 does not enter it.
+
+*The admission* (amendment draft [D-4], decided 2026-12-09). A position is kept where every
+schedule's tile there passes §5.3's data rules, §4.2's null bar and §5.1's complete sub-path, by
+production's own reading of a block (:func:`kept_block`, ``period_rule.kept_positions``), and a
+block left no position leaves the set. Until then a position whose tile had no complete sub-path
+left its block and §4.2's bar was not read, so the per-cell arm above about 0.30 was read on tiles
+the archive run takes out. A record drawn under a background counts each cell's positions taken
+out (``positions_left_out``).
 
 The seed is this measurement's own (amendment 2026-10-08), fixed here before any replicate.
 
@@ -77,6 +91,9 @@ References
 - ``docs/pre_registration.md`` §6.9, §6.9.1–§6.9.4, §7.7, §9.4.
 - ``docs/amendments.md`` 2026-11-26, second and third entries; 2026-11-22, first and second.
 - ``scripts/study1_battery_calibration.py``, the central reading's calibration.
+- The owner's decision of 2026-12-09, option 1 (the background), and amendment draft [D-4] of the
+  same day (the admission; ``docs/drafts/amendments_2026-12-09_D.md``, branch
+  ``s1-amend-drafts-final``).
 """
 
 from __future__ import annotations
@@ -113,6 +130,7 @@ from gcpsig.controls.phase4_control_run import (
     unmoved,
 )
 from gcpsig.controls.phase4_scan_run import write_exclusive
+from gcpsig.eventset.index import WindowCells
 from gcpsig.paths.window import Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised import period_rule as pr
@@ -282,19 +300,50 @@ def tile_window(
     seq: np.random.SeedSequence,
     *,
     mask: np.random.SeedSequence | None = None,
+    background: cal.Background = cal.NO_BACKGROUND,
 ) -> Window:
-    """Draw one tile: the central calibration's trials under the cell, masked by its arm.
+    """Draw one tile: the central calibration's trials under the cell, its arm and its background.
 
-    ``magnitude`` is the injection's, or a missing-data null's rate. The mask's draws are
-    ``mask``'s, by default the tile's own second stream.
+    ``magnitude`` is the injection's, or a missing-data null's rate. The arm's draws are
+    ``mask``'s, by default the tile's own second stream; the background's (model choice 4 of the
+    central calibration, the owner's decision of 2026-12-09) are the tile's own third stream,
+    drawn on the whole roster as the arm's are, so neither moves the other or the trials.
     """
     sums = cal.event_trials(spec, cell, magnitude, x100, cal._child(seq, 0))
     window = cal.make_window(spec, sums)
+    arm_seq = None
     if cell.kind in cal.ARM:
-        window = cal.mask_window(
-            window, cell, magnitude, cal._child(seq, 1) if mask is None else mask
-        )
-    return window
+        arm_seq = cal._child(seq, 1) if mask is None else mask
+    missing = cal.window_missing(
+        window.trial_sums.shape,
+        cell,
+        magnitude,
+        arm_seq=arm_seq,
+        background=background,
+        background_seq=cal._child(seq, 2),
+    )
+    return window if missing is None else cal.apply_missing(window, *missing)
+
+
+#: A drawn tile as the battery reads it, beside its cells as the archive index reads them.
+Tile = tuple[pb.TileReading, WindowCells]
+
+
+def kept_block(positions: Sequence[Sequence[Tile]]) -> tuple[list[list[pb.TileReading]], int]:
+    """Return a block's positions the archive run keeps, and how many it takes out.
+
+    A position is kept where every schedule's tile there passes §5.3's data rules, §4.2's null
+    bar and §5.1's complete sub-path, by production's own reading of a block
+    (:func:`gcpsig.supervised.period_rule.kept_positions`, which ``prepare_period_blocks``
+    applies on the archive index): one tile that fails takes its position out of every schedule
+    (amendment draft [D-4], decided 2026-12-09). Until then the accumulator alone kept a position
+    on the sub-path, and §4.2's bar was not read.
+    """
+    keep = pr.kept_positions(
+        [[p[j][1] for p in positions] for j in range(pr.SCHEDULES_PER_BLOCK)], tau=TAU
+    )
+    kept = [[r for r, _ in p] for p, k in zip(positions, keep, strict=True) if k]
+    return kept, len(positions) - len(kept)
 
 
 def _x100(geometry: PeriodGeometry, spec: cal.EventSpec) -> list[float]:
@@ -363,29 +412,49 @@ def evaluate(
     )
 
 
+def _tile(read: Callable[[Window], pb.TileReading], window: Window) -> Tile:
+    return read(window), cal.window_cells(window)
+
+
 def run_shared(
     geometry: PeriodGeometry,
     magnitudes: Mapping[str, float],
     replicate: int,
     *,
     minimums: Mapping[str, int] | None = None,
+    background: cal.Background | None = None,
 ) -> dict[str, Any]:
     """Run one replicate of the power cells and the plain null, on one draw of shadows.
 
     ``minimums`` are a ladder step's (amendment 2026-11-30, second entry), the provisional ones
-    unless given.
+    unless given. ``background`` is the design's (:func:`background_of`): every tile, the event's
+    and the shadows', carries it, and a design run's ``None`` carries none. Each block keeps the
+    positions the archive run would (:func:`kept_block`); under a background, each cell's record
+    counts the positions taken out (``positions_left_out``).
     """
+    world = cal.NO_BACKGROUND if background is None else background
     mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     read = _reader(geometry, battery=True, min_eggs=mins["eggs_per_family_per_event"])
     site_of = geometry.geometry.site_of()
     cells = (*CELLS["power"], cal.Cell("null"))
     accs = {c.name: pb.PeriodAccumulator(site_of=site_of) for c in cells}
+    left_out = dict.fromkeys((c.name for c in cells), 0)
     null = cal.Cell("null")
     for k, (spec, n) in enumerate(zip(geometry.events, geometry.tiles, strict=True)):
         x100 = _x100(geometry, spec)
         shadows = [
             [
-                read(tile_window(spec, null, 0.0, x100, _seed(SHADOW_SLOT, replicate, k, i, j)))
+                _tile(
+                    read,
+                    tile_window(
+                        spec,
+                        null,
+                        0.0,
+                        x100,
+                        _seed(SHADOW_SLOT, replicate, k, i, j),
+                        background=world,
+                    ),
+                )
                 for j in range(1, 6)
             ]
             for i in range(n)
@@ -393,13 +462,32 @@ def run_shared(
         for cell in cells:
             m = magnitude_of(cell, magnitudes)
             events = [
-                read(tile_window(spec, cell, m, x100, _seed(slot(cell), replicate, k, i, 0)))
+                _tile(
+                    read,
+                    tile_window(
+                        spec, cell, m, x100, _seed(slot(cell), replicate, k, i, 0), background=world
+                    ),
+                )
                 for i in range(n)
             ]
-            accs[cell.name].add_block(spec.event_id, [[events[i], *shadows[i]] for i in range(n)])
+            kept, out = kept_block([[events[i], *shadows[i]] for i in range(n)])
+            left_out[cell.name] += out
+            accs[cell.name].add_block(spec.event_id, kept)
     return {
-        c.name: evaluate(accs[c.name], geometry, (slot(c), replicate), minimums=mins) for c in cells
+        c.name: _with_left_out(
+            evaluate(accs[c.name], geometry, (slot(c), replicate), minimums=mins),
+            left_out[c.name],
+            background,
+        )
+        for c in cells
     }
+
+
+def _with_left_out(
+    record: dict[str, Any], left_out: int, background: cal.Background | None
+) -> dict[str, Any]:
+    """Add the positions the admission took out to a record drawn under a background."""
+    return record if background is None else {**record, "positions_left_out": left_out}
 
 
 def run_missing(
@@ -408,22 +496,32 @@ def run_missing(
     replicate: int,
     *,
     minimums: Mapping[str, int] | None = None,
+    background: cal.Background | None = None,
 ) -> dict[str, Any]:
     """Run one replicate of a missing-data null: its arm at its rate on every tile alike.
 
-    The shadows' trials are the shared shadows' draws, and their masks the cell's own.
+    The shadows' trials and backgrounds are the shared shadows' draws, and their arm's masks the
+    cell's own. Each block keeps the positions the archive run would (:func:`kept_block`).
     """
+    world = cal.NO_BACKGROUND if background is None else background
     mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     read = _reader(geometry, battery=True, min_eggs=mins["eggs_per_family_per_event"])
     acc = pb.PeriodAccumulator(site_of=geometry.geometry.site_of())
     rate = magnitude_of(cell, {})
+    left_out = 0
     for k, (spec, n) in enumerate(zip(geometry.events, geometry.tiles, strict=True)):
         x100 = _x100(geometry, spec)
         positions = []
         for i in range(n):
-            event = read(tile_window(spec, cell, rate, x100, _seed(slot(cell), replicate, k, i, 0)))
+            event = _tile(
+                read,
+                tile_window(
+                    spec, cell, rate, x100, _seed(slot(cell), replicate, k, i, 0), background=world
+                ),
+            )
             shadows = [
-                read(
+                _tile(
+                    read,
                     tile_window(
                         spec,
                         cell,
@@ -431,13 +529,17 @@ def run_missing(
                         x100,
                         _seed(SHADOW_SLOT, replicate, k, i, j),
                         mask=_seed(slot(cell), replicate, k, i, j, 1),
-                    )
+                        background=world,
+                    ),
                 )
                 for j in range(1, 6)
             ]
             positions.append([event, *shadows])
-        acc.add_block(spec.event_id, positions)
-    return {cell.name: evaluate(acc, geometry, (slot(cell), replicate), minimums=mins)}
+        kept, out = kept_block(positions)
+        left_out += out
+        acc.add_block(spec.event_id, kept)
+    record = evaluate(acc, geometry, (slot(cell), replicate), minimums=mins)
+    return {cell.name: _with_left_out(record, left_out, background)}
 
 
 def grid(kind: str) -> list[float]:
@@ -446,12 +548,16 @@ def grid(kind: str) -> list[float]:
     return [float(v) for v in np.geomspace(lo, hi, GRID_POINTS)]
 
 
-def run_sizing(geometry: PeriodGeometry, replicate: int) -> dict[str, list[float | None]]:
+def run_sizing(
+    geometry: PeriodGeometry, replicate: int, *, background: cal.Background | None = None
+) -> dict[str, list[float | None]]:
     """Return each power cell's all-egg sign-keeping statistic at every point of its grid.
 
     One draw of every tile serves every point (the event draws do not depend on the magnitude)
-    and every cell (the shadows are shared).
+    and every cell (the shadows are shared). Every tile carries the design's background, and each
+    block keeps the positions the archive run would (:func:`kept_block`), as the power cells'.
     """
+    world = cal.NO_BACKGROUND if background is None else background
     read = _reader(geometry, battery=False)
     r = SIZING_BASE + replicate
     null = cal.Cell("null")
@@ -464,7 +570,12 @@ def run_sizing(geometry: PeriodGeometry, replicate: int) -> dict[str, list[float
         x100 = _x100(geometry, spec)
         shadows = [
             [
-                read(tile_window(spec, null, 0.0, x100, _seed(SHADOW_SLOT, r, k, i, j)))
+                _tile(
+                    read,
+                    tile_window(
+                        spec, null, 0.0, x100, _seed(SHADOW_SLOT, r, k, i, j), background=world
+                    ),
+                )
                 for j in range(1, 6)
             ]
             for i in range(n)
@@ -472,12 +583,16 @@ def run_sizing(geometry: PeriodGeometry, replicate: int) -> dict[str, list[float
         for cell in CELLS["power"]:
             for g, m in enumerate(grid(cell.kind)):
                 events = [
-                    read(tile_window(spec, cell, m, x100, _seed(slot(cell), r, k, i, 0)))
+                    _tile(
+                        read,
+                        tile_window(
+                            spec, cell, m, x100, _seed(slot(cell), r, k, i, 0), background=world
+                        ),
+                    )
                     for i in range(n)
                 ]
-                accs[(cell.name, g)].add_block(
-                    spec.event_id, [[events[i], *shadows[i]] for i in range(n)]
-                )
+                kept, _ = kept_block([[events[i], *shadows[i]] for i in range(n)])
+                accs[(cell.name, g)].add_block(spec.event_id, kept)
     out: dict[str, list[float | None]] = {}
     for cell in CELLS["power"]:
         values: list[float | None] = []
@@ -587,13 +702,17 @@ def design_record(
     keep_floor: float = KEEP_FLOOR,
     minimums: Mapping[str, int] | None = None,
     cells: Sequence[str] | None = None,
+    background: cal.Background | None = None,
 ) -> dict[str, Any]:
     """Return what every record is computed under, as JSON reads it.
 
     ``seed``, ``c_phi`` and ``keep_floor`` are the design run's constants unless §9.4's lock-in
     design names the locked values (``scripts/study1_battery_lockin.py``). ``minimums`` are a
     ladder step's (amendment 2026-11-30, second entry), which every replicate then runs at; a
-    design without them runs at the provisional ones and carries no such key.
+    design without them runs at the provisional ones and carries no such key. ``background`` is
+    the central plan's (its model choice 4, the owner's decision of 2026-12-09), which every tile
+    then carries; a design without one is a design run's, whose tiles carry none, and carries no
+    such key (:func:`background_of`).
     """
     record = {
         "seed": seed,
@@ -618,8 +737,22 @@ def design_record(
     }
     if minimums is not None:
         record["minimums"] = dict(minimums)
+    if background is not None:
+        record["background"] = background.to_json()
     normalised: dict[str, Any] = json.loads(json.dumps(record))
     return normalised
+
+
+def background_of(design: Mapping[str, Any]) -> cal.Background | None:
+    """Return the background a design's tiles carry, or ``None`` for a design run's.
+
+    Raises
+    ------
+    ValueError
+        If the design's background does not read (``Background.from_json``).
+    """
+    raw = design.get("background")
+    return None if raw is None else cal.Background.from_json(raw)
 
 
 def design_digest(design: Mapping[str, Any]) -> str:
@@ -651,6 +784,7 @@ def read_design(design: Mapping[str, Any]) -> PeriodGeometry:
             keep_floor=float(design["keep_floor"]),
             minimums=design.get("minimums"),
             cells=design["cells"],
+            background=background_of(design),
         )
         cells_of(design["cells"])
     except (KeyError, TypeError, ValueError) as malformed:
@@ -694,8 +828,11 @@ def run_task(
         raise ValueError(f"{task.name} is not a task of this plan")
     started = datetime.now(timezone.utc)
     clock = time.perf_counter()
+    background = background_of(design)
     if task.part == "size":
-        body: dict[str, Any] = {"values": run_sizing(geometry, task.replicate)}
+        body: dict[str, Any] = {
+            "values": run_sizing(geometry, task.replicate, background=background)
+        }
         sized_sha = None
     else:
         if sized is None:
@@ -704,14 +841,26 @@ def run_task(
         sized_sha = design_digest(sized)
         minimums = design.get("minimums")
         if task.part == "shared":
-            body = {"cells": run_shared(geometry, magnitudes, task.replicate, minimums=minimums)}
+            body = {
+                "cells": run_shared(
+                    geometry, magnitudes, task.replicate, minimums=minimums, background=background
+                )
+            }
         else:
             cell = cal.Cell.parse(str(task.cell))
-            body = {"cells": run_missing(geometry, cell, task.replicate, minimums=minimums)}
+            body = {
+                "cells": run_missing(
+                    geometry, cell, task.replicate, minimums=minimums, background=background
+                )
+            }
+    # The background the record was drawn under, which its design names too; a design run's
+    # record carries no such key, as those runs wrote it.
+    drawn_under = {} if background is None else {"background": background.to_json()}
     return {
         "task": asdict(task),
         "design_sha256": design_digest(design),
         "sized_sha256": sized_sha,
+        **drawn_under,
         **body,
         "provenance": run_provenance(
             started=started, wall_s=time.perf_counter() - clock, workers=1, git_head=git_head
@@ -892,10 +1041,17 @@ def main() -> int:
                 "null_replicates": args.pilot,
             }
         )
+        try:
+            model = cal.plan_model(json.loads(central_bytes))
+        except ValueError as refused:
+            sys.exit(f"refused: {refused}")
         design = design_record(
             geometry,
             central_sha256=hashlib.sha256(central_bytes).hexdigest(),
             calendar_sha256=hashlib.sha256(args.calendar.read_bytes()).hexdigest(),
+            # The central plan's background, which every tile carries; a design run's plan
+            # states none, and its design none.
+            background=None if model.pools is None else model.background,
             **counts,
         )
         write_exclusive(args.out, json.dumps(design).encode("utf-8"))

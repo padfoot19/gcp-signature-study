@@ -251,6 +251,16 @@ def _coverage_matches(a: Fraction, b: Fraction) -> bool:
     return abs(a - b) <= COVERAGE_TOLERANCE
 
 
+def active_eggs_match(window_eggs: int, candidate_eggs: int) -> bool:
+    """Criterion 3: the candidate's active eggs within ±2 of the window's, inclusive (§4.5).
+
+    The one reading of the tolerance :func:`match_window` applies, and §9.4's battery calibration
+    applies to its drawn candidates (``scripts/study1_battery_calibration.py``; the owner's
+    decision of 2026-12-09 on option 1).
+    """
+    return abs(candidate_eggs - window_eggs) <= ACTIVE_EGG_TOLERANCE
+
+
 def capacity(starts: Iterable[int], duration_seconds: int) -> int:
     """Return the most pairwise non-overlapping ``duration_seconds`` windows among ``starts``.
 
@@ -448,7 +458,7 @@ def match_window(
         if occupancy.overlaps(start, start + duration_seconds):
             continue
         cells = index.window(_at(start), duration_seconds)
-        if abs(len(cells.active_egg_ids) - n_target) > ACTIVE_EGG_TOLERANCE:
+        if not active_eggs_match(n_target, len(cells.active_egg_ids)):
             continue
         if not _has_complete_subpath(cells, tau):
             continue

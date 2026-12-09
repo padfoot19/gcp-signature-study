@@ -505,15 +505,23 @@ def evaluate_period(
     device = stratified(families, "§6.9.1", "events_per_family", alpha)
     category = stratified(categories, "§6.9.3", "events_per_category", alpha)
     population = population_at(alpha)
-    timing = pb.run_period_timing_test(
-        acc.timing_vectors(), n_permutations=b_timing, seed=timing_seed
-    )
-    timing_verdict = "consistent" if timing.rejected else "not_supported"
+    vectors = acc.timing_vectors()
+    if len(vectors) < 2:
+        # Fewer than two blocks hold nothing to permute, and the test refuses them
+        # (period_battery.run_period_timing_test): §6.9.4 cannot reject, and reads not supported
+        # at p = 1, as evaluate_central's §6.9.4 does on a set with no artefact. Reached when an
+        # admission takes nearly every position out, as §9.4's calibration can (amendment draft
+        # [D-4], 2026-12-09); until then such a set raised. Where the test ran, nothing changes.
+        timing_rejected, timing_p = False, 1.0
+    else:
+        timing = pb.run_period_timing_test(vectors, n_permutations=b_timing, seed=timing_seed)
+        timing_rejected, timing_p = timing.rejected, timing.joint_p
+    timing_verdict = "consistent" if timing_rejected else "not_supported"
     verdicts = BatteryVerdicts(
         coordinate(device.verdict),
         coordinate(population.verdict),
         coordinate(category.verdict),
-        Coordinate.CONSISTENT if timing.rejected else Coordinate.NOT_SUPPORTED,
+        Coordinate.CONSISTENT if timing_rejected else Coordinate.NOT_SUPPORTED,
     )
     attribution = attribute(BaseOutcome.STRONG_CONFIRMATION, verdicts)
     residual = pd_.residual_entry(population)
@@ -530,7 +538,7 @@ def evaluate_period(
             "event_category": stratified(
                 categories, "§6.9.3", "events_per_category", fallback
             ).verdict,
-            "timing_archive": "consistent" if timing.joint_p < fallback else "not_supported",
+            "timing_archive": "consistent" if timing_p < fallback else "not_supported",
         },
     }
     return {
@@ -548,7 +556,7 @@ def evaluate_period(
         "population_unsited": sum(unsited.values()),
         "population_residual": residual,
         "timing_archive": timing_verdict,
-        "timing_p": timing.joint_p,
+        "timing_p": timing_p,
         "attribution": {
             "rule": attribution.rule,
             "outcome": attribution.outcome,
