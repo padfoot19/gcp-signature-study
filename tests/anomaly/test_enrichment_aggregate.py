@@ -61,6 +61,7 @@ from gcpsig.anomaly.enrichment import (
     central_grid_position,
     has_scored_event,
     median_second_window,
+    read_identical_windows_once,
 )
 from gcpsig.anomaly.rank import run_rank
 from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
@@ -798,6 +799,98 @@ class TestEventArms:
         arms = aggregate_event_arms(ev)
         assert sorted({e.event_id for e in arms.headline}) == [1, 3]
         assert sorted({e.event_id for e in arms.headline_minus_peace_day}) == [3]
+
+
+class TestReadOnce:
+    """§4.2's read-once rule on Phase 4's events (the owner's decision of 2026-12-09, item 2 (a)).
+
+    Oracle: the rule as the event plan already applies it to Phases 3 and 5
+    (:func:`gcpsig.eventset.plan.plan_event_windows`, its ``read_once``), on the same synthetic
+    registry, and §4.2's text for what is kept: the first event in registry order.
+    """
+
+    @staticmethod
+    def _registry() -> Any:
+        from gcpsig.acquisition.registry import EventRecord, EventRegistry
+
+        def at(day: int, hour: int, minute: int = 0, second: int = 0) -> datetime:
+            return datetime(2004, 3, day, hour, minute, second, tzinfo=UTC)
+
+        def record(eid: int, windows: tuple[tuple[datetime, datetime], ...], rejected: bool) -> Any:
+            return EventRecord(
+                id=eid,
+                asterisk=False,
+                description=f"e{eid}",
+                windows=windows,
+                resolution="1-sec",
+                recipe="Stouffer Z Meanshift",
+                statistic="Chisquare 600 df weight",
+                include_status="rejected" if rejected else "accepted",
+                include_note=None,
+                include_hedged=False,
+                is_excluded=rejected,
+            )
+
+        two = ((at(2, 10), at(2, 10, 59, 59)), (at(2, 14), at(2, 14, 29, 59)))
+        return EventRegistry(
+            events=(
+                record(40, two, False),
+                # The same two windows, held in the other order: still the same registration.
+                record(41, (two[1], two[0]), True),
+                record(42, two, True),
+                # One of the two windows only: a partial overlap, kept.
+                record(43, two[:1], True),
+                # The same start, one second longer: not identical, kept.
+                record(44, ((at(2, 10), at(2, 11)), two[1]), True),
+                record(45, ((at(3, 9), at(3, 9, 59, 59)),), False),
+                record(46, ((at(3, 9), at(3, 9, 59, 59)),), False),
+            )
+        )
+
+    def test_the_second_of_identical_registrations_is_read_through_the_first(self) -> None:
+        from gcpsig.anomaly.enrichment import ReadOnceEvent, from_event_registry
+
+        windows = from_event_registry(self._registry(), include_excluded=True)
+        kept, read_once = read_identical_windows_once(windows)
+        assert read_once == (
+            ReadOnceEvent(event_id=41, read_by=40),
+            ReadOnceEvent(event_id=42, read_by=40),
+            ReadOnceEvent(event_id=46, read_by=45),
+        )
+        assert sorted({w.event_id for w in kept}) == [40, 43, 44, 45]
+        # Each kept event keeps every window it registers, in the order given.
+        assert kept == tuple(w for w in windows if w.event_id in {40, 43, 44, 45})
+
+    def test_it_reads_once_what_the_event_plan_reads_once(self) -> None:
+        """The plan Phases 3 and 5 read applies the rule to the same registry (oracle)."""
+        from gcpsig.anomaly.enrichment import from_event_registry
+        from gcpsig.eventset.plan import plan_event_windows
+
+        registry = self._registry()
+        _, read_once = read_identical_windows_once(
+            from_event_registry(registry, include_excluded=True)
+        )
+        plan = plan_event_windows(registry)
+        assert [(r.event_id, r.read_by) for r in read_once] == [
+            (r.event_id, r.read_by) for r in plan.read_once
+        ]
+
+    def test_registry_order_decides_not_the_order_given(self) -> None:
+        """The rejected events follow the accepted in arm (iii)'s list; the lower id still keeps."""
+        from gcpsig.anomaly.enrichment import ReadOnceEvent
+
+        a = _event(7, datetime(2005, 5, 5, 5, tzinfo=UTC), 2)
+        b = EventWindow(3, a.start, a.end)
+        kept, read_once = read_identical_windows_once([a, b])
+        assert read_once == (ReadOnceEvent(event_id=7, read_by=3),)
+        assert kept == (b,)
+
+    def test_a_set_with_no_identical_registration_is_returned_whole(self) -> None:
+        ev = [
+            _event(1, datetime(2005, 5, 5, 5, tzinfo=UTC), 2),
+            _event(2, datetime(2005, 5, 5, 6, tzinfo=UTC), 2),
+        ]
+        assert read_identical_windows_once(ev) == (tuple(ev), ())
 
 
 class TestGuards:

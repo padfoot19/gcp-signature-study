@@ -19,7 +19,9 @@ Pipeline (executed by :func:`run_phase4_anomaly_scan`)
    :func:`~gcpsig.anomaly.enrichment.aggregate_enrichment` on each arm — the headline set, built
    from the events the registry's Include column does not reject, and its three sensitivity arms:
    all of those events, the headline without Peace Day, and the headline rule with the Include
-   column ignored.
+   column ignored, where a window two events register identically is read once, by the first in
+   registry order (§4.2's read-once rule; the owner's decision of 2026-12-09, item 2 (a)), and the
+   events read through another are reported (``include_ignored_read_once``).
 5. **Pack the result.** The verdict zone is the headline arm's: ``"enriched"`` when its p is below
    :data:`~gcpsig.anomaly.enrichment.AGGREGATE_P_THRESHOLD`, ``"not_enriched"`` otherwise. The three
    sensitivity arms are reported and decide nothing.
@@ -95,6 +97,7 @@ from gcpsig.anomaly.enrichment import (
     AggregateEventArms,
     AggregateScoreField,
     EventWindow,
+    ReadOnceEvent,
     aggregate_enrichment,
     aggregate_event_arms,
     aggregate_span_days,
@@ -102,6 +105,7 @@ from gcpsig.anomaly.enrichment import (
     cross_day_structure,
     empty_days,
     has_scored_event,
+    read_identical_windows_once,
     seasonal_amplitude,
 )
 from gcpsig.anomaly.scan import HOLDOUT_FRACTION, STRIDE_SECONDS, WINDOW_SECONDS
@@ -217,6 +221,12 @@ class Phase4AnomalyScanResult:
     seasonal_amplitude
         Half the range of the harmonic the de-seasonalisation removed; reported, and not counted
         by Outcome 5.
+    include_ignored_read_once
+        The events sensitivity arm (iii) reads once, through an earlier event registering the same
+        windows (:func:`~gcpsig.anomaly.enrichment.read_identical_windows_once`; §4.2's read-once
+        rule, the owner's decision of 2026-12-09, item 2 (a)). On the registered calendar, #116
+        through #115. The other arms read the Include column, which rejects the second of each
+        such pair on the pinned registry, and are not reached by the decision.
     """
 
     verdict_zone: str
@@ -229,6 +239,7 @@ class Phase4AnomalyScanResult:
     event_independent_anomalies: bool | None = None
     seasonal_amplitude: float | None = None
     structure_empty_days: int | None = None
+    include_ignored_read_once: tuple[ReadOnceEvent, ...] = ()
 
 
 def run_phase4_anomaly_scan(
@@ -532,6 +543,7 @@ def compose_phase4_anomaly_scan(
     # the headline has one; an arm that decides nothing must not be able to block the verdict, so it
     # is reported absent. It raised when its events existed but none was scored (review, chunk 6, I4).
     headline = aggregate_enrichment(score_field, arms.headline)
+    include_ignored, read_once = read_identical_windows_once([*events, *rejected_events])
     aggregate: dict[str, AggregateEnrichment | None] = {
         "headline": headline,
         "all_events": aggregate_enrichment(score_field, arms.all_events),
@@ -540,10 +552,11 @@ def compose_phase4_anomaly_scan(
             if has_scored_event(score_field, arms.headline_minus_peace_day)
             else None
         ),
-        # (iii): the headline rule on the unfiltered registry. It contains the headline, so it is
-        # never empty when the headline is not.
+        # (iii): the headline rule on the unfiltered registry, a window two events register
+        # identically read once, by the first in registry order (item 2 (a)). It contains the
+        # headline, so it is never empty when the headline is not.
         "include_ignored": aggregate_enrichment(
-            score_field, aggregate_event_arms([*events, *rejected_events]).headline
+            score_field, aggregate_event_arms(include_ignored).headline
         ),
     }
     zone = "enriched" if headline.significant else "not_enriched"
@@ -587,6 +600,7 @@ def compose_phase4_anomaly_scan(
         event_independent_anomalies=event_independent,
         seasonal_amplitude=seasonal_amplitude(score_field),
         structure_empty_days=empty_days(score_field),
+        include_ignored_read_once=read_once,
     )
 
 

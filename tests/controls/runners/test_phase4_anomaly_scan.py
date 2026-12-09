@@ -414,6 +414,54 @@ class TestHeadlineDecides:
         assert ignored.significant and not headline.significant
         assert result.verdict_zone == "not_enriched"
 
+    def test_arm_iii_reads_a_window_two_events_register_identically_once(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """§4.2's read-once rule in arm (iii) (the owner's decision of 2026-12-09, item 2 (a)).
+
+        A rejected event registers exactly an accepted event's window, as #116 does #115's. The
+        arm reads that window once, by the first in registry order, so it is the arm with the
+        duplicate absent: oracle, the same run with the duplicate left out of the rejected list.
+        The effect is planted in the shared window, so a second reading of it moves the statistic.
+        """
+        from gcpsig.anomaly.enrichment import ReadOnceEvent
+
+        first = _ORDINARY[3]
+        duplicate = EventWindow(first.event_id + 500, first.start, first.end)
+        other = _slot_event(401, "2001-03-11", 20)
+        substitute_scan["scores"] = _long_scores((first,))
+        with_duplicate = _run_long(tmp_path / "a", _ORDINARY, rejected=(other, duplicate))
+        without = _run_long(tmp_path / "b", _ORDINARY, rejected=(other,))
+        ignored, oracle = (
+            with_duplicate.aggregate["include_ignored"],
+            without.aggregate["include_ignored"],
+        )
+        assert ignored is not None and oracle is not None
+        assert duplicate.event_id not in ignored.full.event_ids
+        assert ignored.full.event_ids == oracle.full.event_ids
+        for rule in ("full", "central"):
+            assert getattr(ignored, rule).statistic == getattr(oracle, rule).statistic
+        assert ignored.p_value == oracle.p_value
+        assert with_duplicate.include_ignored_read_once == (
+            ReadOnceEvent(event_id=duplicate.event_id, read_by=first.event_id),
+        )
+        assert without.include_ignored_read_once == ()
+        # The headline reads the Include column and never held the duplicate.
+        headline = with_duplicate.aggregate["headline"]
+        assert headline is not None and headline.full.event_ids == ignored.full.event_ids[:-1]
+
+    def test_the_verdict_names_what_arm_iii_read_once(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        first = _ORDINARY[0]
+        duplicate = EventWindow(first.event_id + 500, first.start, first.end)
+        substitute_scan["scores"] = _long_scores(())
+        result = _run_long(tmp_path, _ORDINARY, rejected=(duplicate,))
+        doc = _read_verdict(result, tmp_path / "v.json")
+        assert doc["result"]["include_ignored_read_once"] == [
+            {"event_id": duplicate.event_id, "read_by": first.event_id}
+        ]
+
     def test_an_event_both_accepted_and_rejected_raises(
         self, substitute_scan: dict[str, Any], tmp_path: Path
     ) -> None:

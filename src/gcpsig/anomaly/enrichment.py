@@ -80,6 +80,7 @@ __all__ = [
     "AggregateRule",
     "AggregateScoreField",
     "EventWindow",
+    "ReadOnceEvent",
     "aggregate_enrichment",
     "aggregate_event_arms",
     "aggregate_field_from_ranks",
@@ -94,6 +95,7 @@ __all__ = [
     "from_event_registry",
     "has_scored_event",
     "median_second_window",
+    "read_identical_windows_once",
     "seasonal_amplitude",
 ]
 
@@ -1086,6 +1088,65 @@ def aggregate_event_arms(events: Sequence[EventWindow]) -> AggregateEventArms:
         all_events=tuple(events),
         headline_minus_peace_day=tuple(e for e in events if e.event_id not in drop_ny | drop_peace),
     )
+
+
+@dataclass(frozen=True)
+class ReadOnceEvent:
+    """An event an earlier event registers identically: its windows are read once, by the earlier.
+
+    The first event in registry order keeps the windows; this one is reported and read nowhere in
+    the arm (§4.2's read-once rule, the owner's decision of 2026-12-08, item 25 (a); for Phase 4's
+    Include-ignoring arm, the owner's decision of 2026-12-09, item 2 (a)).
+    """
+
+    event_id: int
+    #: The first event in registry order whose registered windows are this event's.
+    read_by: int
+
+
+def read_identical_windows_once(
+    events: Sequence[EventWindow],
+) -> tuple[tuple[EventWindow, ...], tuple[ReadOnceEvent, ...]]:
+    """Read a window two events register identically once, by the first in registry order.
+
+    §4.2's read-once rule (the owner's decision of 2026-12-08, item 25 (a), drafted as amendment
+    [A-9]), as :func:`gcpsig.eventset.plan.plan_event_windows` applies it to the plan Phases 3 and
+    5, the null controls and the battery read: of two events whose registered windows are the same,
+    the first in registry order (ascending id) keeps them and the other is reported and read
+    nowhere. Phase 4 reads its calendar, not that plan, and the owner's decision of 2026-12-09
+    (item 2 (a)) puts its arm with the Include column ignored, §6.6's sensitivity arm (iii), under
+    the rule too: on the registered calendar #116 registers the whole UTC day of 2002-09-11 that
+    #115 registers, and the arm, which restores the rejected events, would read that day twice.
+    Each event's registration is the set of its intervals, compared exactly; windows that only
+    partly overlap are each kept.
+
+    Parameters
+    ----------
+    events
+        One entry per registered window, as for :func:`aggregate_enrichment`.
+
+    Returns
+    -------
+    tuple
+        The entries of the events kept, in the order given, and each event read through an earlier
+        one, in registry order.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §4.2 and §6.6, sensitivity arm (iii); amendment drafts [A-9]
+      (``s1-amend-drafts-a``) and the owner's decisions of 2026-12-08 (item 25 (a)) and 2026-12-09
+      (item 2 (a)).
+    """
+    grouped = _group_event_windows(events)
+    first_with: dict[tuple[tuple[pd.Timestamp, pd.Timestamp], ...], int] = {}
+    read_once: list[ReadOnceEvent] = []
+    for eid in sorted(grouped):
+        registration = tuple(sorted((w.start, w.end) for w in grouped[eid]))
+        kept = first_with.setdefault(registration, eid)
+        if kept != eid:
+            read_once.append(ReadOnceEvent(event_id=eid, read_by=kept))
+    dropped = {r.event_id for r in read_once}
+    return tuple(e for e in events if e.event_id not in dropped), tuple(read_once)
 
 
 # ------------------------------------------------------------------ structure across days (Outcome 5)
