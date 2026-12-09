@@ -160,3 +160,86 @@ def test_a_leave_out_leaving_one_event_reads_as_none_of_the_effect_left() -> Non
     assert by_name["year-2001"].es_without == pytest.approx(
         pg.half_statistic(pg.without_blocks(block, np.asarray([2])), "keep", depth=DEPTH)
     )
+
+
+class TestTheLeverageDecile:
+    """§6.8.6, the period paragraph (amendment 2026-11-25): "ES_full and ES_without_s are the
+    carrying half's statistic … The leverage decile is the tenth of events whose removal changes
+    the statistic most", an event's leverage read as the central rule's is, the exact change on
+    removing it (ES_full − ES_without), the highest first.
+
+    Oracle: each event's ES_without by hand, the rule's own ``statistic_keep``
+    (:func:`~gcpsig.supervised.period_rule.run_period_test`) on blocks built again from every
+    other event's features, and the decile sorted from those. The case (round 12, I4): every
+    event's own schedule shifted a little on the sign-keeping coordinates, and six events with a
+    large, noisy excursion on the sign-flipping ones, which the whole feature reads and the keep
+    half does not. Choosing on the whole feature's mean tile, as the gate did until 2026-12-09,
+    gives another decile, so the case can tell them apart (checked below, not assumed).
+    """
+
+    FLIP = np.concatenate(GROUPS[1::2])
+    KEEP = np.concatenate(GROUPS[0::2])
+
+    @pytest.fixture(scope="class")
+    def features(self) -> list[npt.NDArray[np.float64]]:
+        rng = np.random.default_rng(11)
+        out = []
+        for b in range(N):
+            tiles = int(rng.integers(1, 5))
+            f = rng.standard_normal((6, tiles, DIM))
+            f[0][:, self.KEEP] += 0.3
+            if b < 6:
+                f[0][:, self.FLIP] += rng.normal(0.0, 4.0, size=(tiles, self.FLIP.size))
+            out.append(f)
+        return out
+
+    @staticmethod
+    def _keep_statistic(features: list[npt.NDArray[np.float64]]) -> float:
+        block = pr.block_sums(features, GROUPS)
+        result = pr.run_period_test(
+            block, depth=DEPTH, n_permutations=9, seed=0, exploratory_reason="unit test"
+        )
+        return float(result.statistic_keep)
+
+    @pytest.fixture(scope="class")
+    def by_hand(self, features: list[npt.NDArray[np.float64]]) -> tuple[list[int], float]:
+        """The decile by hand, and the keep half's statistic without it."""
+        full = self._keep_statistic(features)
+        leverage = [full - self._keep_statistic(features[:b] + features[b + 1 :]) for b in range(N)]
+        decile = sorted(range(N), key=lambda b: (-leverage[b], b))[: N // 10]
+        rest = [f for b, f in enumerate(features) if b not in decile]
+        return decile, self._keep_statistic(rest)
+
+    def test_the_decile_is_the_events_whose_removal_lowers_the_halfs_statistic_most(
+        self, features: list[npt.NDArray[np.float64]], by_hand: tuple[list[int], float]
+    ) -> None:
+        block = pr.block_sums(features, GROUPS)
+        decile, _ = by_hand
+        assert pg.period_leverage_decile(block, "keep", depth=DEPTH).tolist() == decile
+
+    def test_the_gate_reports_the_halfs_decile(
+        self, features: list[npt.NDArray[np.float64]], by_hand: tuple[list[int], float]
+    ) -> None:
+        """Through ``period_gate``: the leverage-decile row's ES_without is the keep half's
+        statistic without the decile by hand, not without the whole feature's decile."""
+        from gcpsig.controls.genuineness import leverage_decile
+
+        block = pr.block_sums(features, GROUPS)
+        decile, es_without = by_hand
+        means = block.schedule_means()
+        whole = leverage_decile(means[:, 0, :], means[:, 1:, :].reshape(-1, DIM)).tolist()
+        assert sorted(whole) != sorted(decile), "the case tells the two deciles apart"
+        es_whole = pg.half_statistic(
+            pg.without_blocks(block, np.asarray(whole)), "keep", depth=DEPTH
+        )
+        assert es_whole != pytest.approx(es_without, rel=1e-6)
+        (row,) = [s for s in _gate(block, floor=1e-9).subsets if s.name == "leverage-decile"]
+        assert row.family is SubsetFamily.LEVERAGE_DECILE
+        assert row.event_window_share == len(decile) / N
+        assert row.es_without == pytest.approx(es_without, rel=1e-9)
+
+    def test_fewer_than_three_events_are_refused(self) -> None:
+        rng = np.random.default_rng(4)
+        block = pr.block_sums([rng.standard_normal((6, 1, DIM)) for _ in range(2)], GROUPS)
+        with pytest.raises(ValueError):
+            pg.period_leverage_decile(block, "keep", depth=DEPTH)
