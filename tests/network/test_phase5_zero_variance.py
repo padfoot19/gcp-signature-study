@@ -1053,8 +1053,24 @@ class TestTheComposerReadsAnArmByThePrimary:
         assert mso.windows_left_out_failures(changed) == []
         assert len(mso.phase5_record_failures(changed, config=config)) == len(whole)
 
+    @pytest.mark.parametrize("unreadable", ["primary", OOB])
+    def test_a_block_that_cannot_be_read_is_its_one_failure(
+        self, already_short: dict[str, Any], unreadable: str
+    ) -> None:
+        """The record as :func:`already_short` wrote it, one block's windows left out made
+        unreadable: that is the one failure the composer's audit of them returns, and it raises
+        nothing. With the primary's unreadable no arm is compared with it; with an arm's, the
+        other arm is compared and passes."""
+        import copy
 
-# ------------------------------------- the number left out, over what is kept: item 28 (a)
+        from gcpsig.supervised import main_set_outcome as mso
+
+        broken = copy.deepcopy(already_short["doc"])
+        block = broken["primary"] if unreadable == "primary" else broken["arms"][unreadable]
+        del block["central"]["windows_left_out"]["baseline"]
+        assert len(mso.windows_left_out_failures(broken)) == 1
+
+    # ------------------------------------- the number left out, over what is kept: item 28 (a)
 
 
 def _altered_at(source: run.WindowSource, changes: dict[datetime, Change]) -> run.WindowSource:

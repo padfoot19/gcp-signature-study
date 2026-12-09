@@ -423,6 +423,58 @@ class TestATileLeftShort:
                 **kw,
             )
 
+    @staticmethod
+    def _altered(short: datetime, flat: tuple[datetime, ...]) -> Any:
+        """``_synthetic_window``, the tile at ``short`` left one egg reporting and each tile at
+        ``flat`` with its first egg's every measured second at the expectation, an egg
+        :func:`gcpsig.network.phase5.zero_variance_eggs` leaves out."""
+
+        def window_of(start: datetime, seconds: int) -> Window:
+            window = _synthetic_window(start, seconds)
+            sums = np.array(window.trial_sums, copy=True)
+            if start == short:
+                sums[:, 1:] = np.nan
+            elif start in flat:
+                sums[:, 0] = np.where(window.valid_mask[:, 0], 100.0, np.nan)
+            else:
+                return window
+            return Window(start, seconds, window.egg_ids, sums, ~np.isnan(sums))
+
+        return window_of
+
+    @pytest.mark.parametrize(
+        ("beside", "counted"), [(True, (1, 1)), (False, (2, 2))], ids=["beside", "kept"]
+    )
+    def test_the_eggs_left_out_are_counted_over_the_tiles_kept(
+        self, beside: bool, counted: tuple[int, int]
+    ) -> None:
+        """The owner's decision of 2026-12-08, item 28 (a): §6.7's number left out is counted over
+        the tiles the reading keeps. A block of several positions: at one position a shadow tile
+        left one egg reporting, which takes that position out of every schedule; a tile at a
+        kept position with one egg flat; and a third tile with one egg flat, at the position taken
+        out (``beside``) or at the kept one. Oracle: a tile at a position taken out is not in the
+        contrast, so it is not counted: one tile and one egg beside, two and two kept. The
+        position taken out is the one the short tile names either way (1 tile, 1 position)."""
+        blocks = _seeded_blocks(13)
+        b = next(i for i, keep in enumerate(blocks.kept) if int(keep.sum()) >= 2)
+        tiles = block_tile_starts(blocks.tile_starts[b], blocks.weeks[b], blocks.kept[b])
+        out, kept = 1, 0
+        short, flat_kept = tiles[3][out], tiles[2][kept]
+        flat_third = tiles[1][out] if beside else tiles[1][kept]
+        every = [
+            t
+            for i in range(len(blocks.event_ids))
+            for row in block_tile_starts(blocks.tile_starts[i], blocks.weeks[i], blocks.kept[i])
+            for t in row
+        ]
+        assert all(every.count(t) == 1 for t in (short, flat_kept, flat_third))
+        kw: dict[str, Any] = {"null_draws": DRAWS, "exploratory_reason": REASON}
+        got = period_tiles(
+            None, blocks, window_of=self._altered(short, (flat_kept, flat_third)), **kw
+        )
+        assert (got.tiles_left_out, got.positions_left_out, got.blocks_left_out) == (1, 1, ())
+        assert (got.tiles_with_eggs_left_out, got.eggs_left_out) == counted
+
     def test_a_block_whose_one_position_is_short_leaves_the_reading(self) -> None:
         """A block of one position, its event tile left one egg: the block leaves and is named.
         Oracle: the unaltered reading without that block. Mirror: the other blocks read as
