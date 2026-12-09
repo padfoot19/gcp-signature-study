@@ -151,6 +151,10 @@ _CALIBRATION_SCRIPTS = frozenset(
         # §9.4's lock-in battery: through both calibration harnesses it runs; it reads no archive
         # file (amendment 2026-11-30, second entry; 2026-12-04).
         "study1_battery_lockin.py",
+        # The n ≥ 8 floor's re-measurement under the constant tie correction (2026-12-09): §9's
+        # null windows at ρ = 0 through event_set_calibration, and its wilson_ci; it reads no
+        # anchor value and no archive file.
+        "study1_bootstrap_floor.py",
         "study1_burst_power.py",
         # §10's Test B trigger: §7.6's directional cells at lock-in, the verification's pushes,
         # whose GCP-scale sizes are multiples of Z0; it reads no archive file.
