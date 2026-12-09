@@ -458,9 +458,13 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: test a failed auxiliary dataset demoted reads ``no_reading`` in ``battery_attribution.engaged``
 #: and ``descriptive``, where it read ``demoted``, and is named in the attribution's new
 #: ``no_reading``, not its ``demoted``; no signature naming it is asserted.
+#: 22 since 2026-12-10 (review round 3, K1): Outcome 13's reading states, in every reading, the
+#: reported anomaly §7.4 makes the result (``outcome_13_reading.reported_anomaly``: the
+#: disagreement, and roster composition and seasonal period named as the unmatched covariates),
+#: which it had stated, inside reading (a)'s text, under that reading alone.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 21
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 22
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -5352,6 +5356,18 @@ OUTCOME_13_SPREAD_EFFECT: Final[str] = (
     "while Phase 3's central window holds a fraction of it"
 )
 OUTCOME_13_CANNOT_TELL: Final[str] = "the design cannot tell (a) from (b)"
+#: Outcome 13's reported anomaly, stated in every reading (§7.4 Outcome 13, *No further diagnostic*,
+#: amendment 2026-10-10): "The result is a reported anomaly: the disagreement stated explicitly,
+#: roster composition and seasonal period named as the unmatched covariates". The sentence follows
+#: the three readings and carries no condition (review round 3, K1).
+OUTCOME_13_DISAGREEMENT: Final[str] = (
+    "Phase 4 and Phase 3 disagree: Phase 4's anomaly scores meet §6.6's enrichment criterion, "
+    "while Phase 3's network-path test (Test A) does not reject, in the null or indeterminate zone "
+    "(§7.1)"
+)
+#: The covariates §4.5's matching holds and Phase 4's unmatched ranking does not, named in every
+#: reading (§7.4 Outcome 13); the §6.6 null already keeps day of week and time of day.
+OUTCOME_13_UNMATCHED_COVARIATES: Final[tuple[str, str]] = ("roster composition", "seasonal period")
 
 
 def outcome_13_reading(period: PeriodReadingAlone, phase4: Phase4Reading) -> dict[str, Any]:
@@ -5360,7 +5376,12 @@ def outcome_13_reading(period: PeriodReadingAlone, phase4: Phase4Reading) -> dic
     Amendment 2026-11-28 (third entry): Phase 3's period reading, read alone at §7.1's zones
     against its own floor, decides: marginal reads (b), clean null reads (a), and indeterminate,
     the tension cell or no period reading reads that the design cannot tell. The report states in
-    every case which Phase-4 rule carried the enrichment.
+    every case which Phase-4 rule carried the enrichment. And in every case it states the result
+    as §7.4 does, a reported anomaly (``reported_anomaly``): the disagreement stated explicitly
+    (:data:`OUTCOME_13_DISAGREEMENT`), and roster composition and seasonal period named as the
+    unmatched covariates (:data:`OUTCOME_13_UNMATCHED_COVARIATES`), whichever reading the period
+    reading gives. §7.4's §7.8-D4 caveat, in the same sentence, is a write-up obligation
+    (``s1-go-scope-reporting``), not stated here.
 
     Raises
     ------
@@ -5381,6 +5402,10 @@ def outcome_13_reading(period: PeriodReadingAlone, phase4: Phase4Reading) -> dic
     return {
         "reported": True,
         "reading": cause,
+        "reported_anomaly": {
+            "disagreement": OUTCOME_13_DISAGREEMENT,
+            "unmatched_covariates": list(OUTCOME_13_UNMATCHED_COVARIATES),
+        },
         "period_reading": {
             "zone": None if period.zone is None else period.zone.value,
             "events": period.events,

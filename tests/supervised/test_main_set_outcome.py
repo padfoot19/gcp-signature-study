@@ -980,6 +980,43 @@ class TestOutcome13sReading:
         assert o13["period_reading"]["zone"] is None
 
     @pytest.mark.parametrize(
+        ("period", "zone"),
+        [
+            ({"period_p": 0.03, "period_interval": (1e-6, 3e-6)}, Zone.MARGINAL),
+            ({"period_p": 0.6, "period_interval": (-2e-6, 1e-6)}, Zone.CLEAN_NULL),
+            ({"period_p": 0.1, "period_interval": (-2e-6, 1e-6)}, Zone.INDETERMINATE),
+            ({"period_p": 0.6, "period_interval": (1e-7, 1e-6)}, Zone.POWER_ESTIMATION_TENSION),
+            ({"period_events": ()}, None),
+        ],
+        ids=["marginal", "clean_null", "indeterminate", "tension", "no_period_reading"],
+    )
+    def test_the_reported_anomaly_is_stated_in_every_reading(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        period: dict[str, Any],
+        zone: Zone | None,
+    ) -> None:
+        """§7.4 Outcome 13, after the three readings and with no condition: "The result is a
+        **reported anomaly**: the disagreement stated explicitly, roster composition and seasonal
+        period named as the unmatched covariates". The oracle is that sentence: the two covariates
+        are its words, and the disagreement is Phase 4 enriched beside a Test A that does not
+        reject. Review round 3, K1: these were stated inside reading (a)'s text alone, so the
+        three other cells named no covariate and no reading stated the disagreement."""
+        if zone is None:
+            world.edit("phase5", _no_period_events)
+        world.rewrite_phase3(monkeypatch, **period)
+        _enriched(world)
+        o13 = mso.compose_outcome_report(world.inputs())["outcome_13_reading"]
+        assert o13["period_reading"]["zone"] == (None if zone is None else zone.value)
+        anomaly = o13["reported_anomaly"]
+        assert anomaly["unmatched_covariates"] == ["roster composition", "seasonal period"]
+        assert anomaly["disagreement"] == mso.OUTCOME_13_DISAGREEMENT
+        # The disagreement names both sides: Phase 4's enrichment and Test A not rejecting.
+        assert "§6.6's enrichment criterion" in anomaly["disagreement"]
+        assert "Test A) does not reject" in anomaly["disagreement"]
+
+    @pytest.mark.parametrize(
         # The headline's min-p, 0.001 (``_enriched``), lies between the smaller rule's p and twice
         # it, as the Phase-4 reading holds it to (review round 13).
         ("full", "central", "rule"),
@@ -4222,7 +4259,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["arms_nonlinear_reading"] == before
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 21
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 22
         assert written["phase5"]["nonlinear_reading"] == _nonlinear_stated(ps, text, halves)
 
     def test_an_arm_reads_its_own_p_s_not_the_primary_s(self, world: World) -> None:
@@ -4315,7 +4352,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["zone"] == before["phase5"]["zone"]
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 21
+        assert written["schema_version"] == 22
         assert written["phase5"]["nonlinear_reading"] == phase5["nonlinear_reading"]
         assert written["phase5"]["arms_nonlinear_reading"] == phase5["arms_nonlinear_reading"]
 
@@ -4539,7 +4576,7 @@ class TestSection67sPerSummaryTests:
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
         assert written["phase5"]["summary_tests"] == stated
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 21
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 22
 
     def test_they_decide_nothing(self, world: World) -> None:
         """Every per-summary p of every arm moved to an end of its range: the stated p's move (the
@@ -5476,7 +5513,7 @@ class TestThePhase4Arms:
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 21
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 22
         assert written["day_of_year"]["status"] == "not_run"
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
@@ -7282,7 +7319,7 @@ class TestTheResidualAndTheFraction:
         _with_residual(world, monkeypatch, _BLOCKS["substantial_negative"]())
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 21
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 22
         battery = written["battery_attribution"]
         assert battery["attribution"]["outcome"] is None
         assert battery["attribution"]["section_7_5"] == SECTION_7_5_RESIDUAL
