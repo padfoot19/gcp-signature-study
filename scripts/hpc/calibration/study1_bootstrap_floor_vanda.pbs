@@ -1,0 +1,97 @@
+#!/bin/bash
+# ===========================================================================
+# The event bootstrap interval's n ≥ 8 floor, re-measured under the constant tie correction (NUS
+# Vanda, PBS Pro): a dated measurement, synthetic data only
+#
+# WHY: MIN_N_FOR_CI = 8 (gcpsig.mmd.bootstrap) was set by amendment 2026-09-07, Decision 1, on null
+#   coverage read under the per-replicate correction. The owner's decision of 2026-12-08, item 6(a),
+#   made the correction one constant from the sample, and the amendment draft [A-6], item 3, owes the
+#   floor a re-measurement under it. The run measures; it moves no cut and writes no registered value.
+# WHAT: scripts/study1_bootstrap_floor.py, its construction fixed in its module docstring before any
+#   replicate: n in {4, 5, 6, 7, 8, 10, 12, 20} against m = 10n baselines, 3,900 null replicates a
+#   cell, B = 10,000 resamples, from-above and from-below rates of the 95% percentile interval under
+#   three corrections read on the same resamples (production's constant, the retired per-replicate
+#   form, none). Two feature models: Gaussian rows at d = 1,364, and §9's binomial null windows
+#   through §5.1's feature (N = 30, T = 900 s, τ_s = 3, L = 5) at every c of the registered grid.
+#   One job: `run` on the node's cores, then `summarise`, both into OUTDIR (rows_<model>.jsonl,
+#   run_<stamp>.json, summary.json).
+# SEED: 2026120901 (the driver's SEED), fixed in code before any replicate.
+# INPUTS: none. No archive file is read.
+# COST: priced 2026-12-09 on the workstation (i7-9750H, `price --replicates 2`): 0.27-0.31 s a
+#   Gaussian unit, 2.3-5.0 s a production unit, 29.9 core-h of work for the 62,400 units. On 16
+#   cores about 1.9 h at the workstation's speed.
+# WALLTIME: 7 h, about 3.7 times the 1.9 h, room for a node about 2 times slower than the
+#   workstation and for a resubmission's restart. Not a flat 24 h: a Vanda job killed at its walltime
+#   can leave its last debit held (2026-11-30). A resubmitted job skips the units recorded.
+# MEMORY: a production unit holds at most 220 windows' features and the 200 x 200 baseline Gram, well
+#   under 0.5 GB a worker; 32 GB asked for 16 (batch_cpu grants about 6.9 GB a core whatever is asked).
+# CORES: 16, single-threaded workers (the brief of 2026-12-09: at most 16).
+# QUEUE: `auto`, which routes a charged job to batch_cpu, charged to CFP05-SF-180. Submitted fresh,
+#   never qmoved (three moved jobs failed to launch, Exit -3, 2026-12-08).
+#
+# PRECOMMIT_SHA is the commit holding the driver; the job refuses any other src/ or driver.
+# ENVIRONMENT: CAL_VENV, an environment built from the lock (default ~/gcpsig-gates/.venv); gcpsig
+#   is imported from this clone either way (PYTHONPATH, then checked).
+#
+# SUBMIT (on Vanda, from a clone at this file's commit):
+#   R=$HOME/gcpsig-bootstrap-floor && cd $R && git checkout --detach <this file's commit>
+#   OUT=/scratch/e1353371/s1_bootstrap_floor && mkdir -p "$OUT/logs" && cd "$OUT/logs"
+#   qsub -v REPO=$R,OUTDIR=$OUT $R/scripts/hpc/calibration/study1_bootstrap_floor_vanda.pbs
+#   Read: $OUT/summary.json and the log's tables; record them in docs/phase3_diagnostics.md, dated.
+# ===========================================================================
+#PBS -P CFP05-SF-180
+#PBS -q auto
+#PBS -l select=1:ncpus=16:mem=32gb
+#PBS -l walltime=07:00:00
+#PBS -j oe
+#PBS -N s1bootFloor
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-gates/.venv}"
+PRECOMMIT_SHA="e5c6c6a8"
+DRIVER=scripts/study1_bootstrap_floor.py
+WORKERS="${WORKERS:-16}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/bootstrap_floor.log"
+
+cd "$REPO"
+# Vanda's compute nodes may have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.45.1-GCCcore-13.3.0 2>/dev/null || module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+
+{
+  echo "=== the event bootstrap's n >= 8 floor under the constant correction (a dated measurement) ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none} queue ${PBS_QUEUE:-?}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  workers : $WORKERS"
+} | tee -a "$LOG"
+
+# The code that runs must be the pin's: src/ and the driver unchanged since it, nothing
+# uncommitted, and no untracked file under them shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || ! git diff --quiet HEAD -- src "$DRIVER" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER")" ]; then
+  echo "FATAL: src/ or $DRIVER differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+
+/usr/bin/time -v "$PY" "$DRIVER" run --out "$OUTDIR" --workers "$WORKERS" 2>&1 | tee -a "$LOG"
+"$PY" "$DRIVER" summarise --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"
