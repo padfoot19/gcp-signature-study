@@ -1805,10 +1805,11 @@ class TestTheGridReading:
     ) -> None:
         rates = mso.compose_outcome_report(world.inputs())["test_a_grid"]["rates"]
         assert rates["sets"] == 400
-        assert rates["measured_at"] == {"c_phi": 0.5, "n_cal": 30}
+        assert rates["measured_at"] == {"c_phi": 0.5, "n_cal": 30, "m_events": 450}
         assert rates["locked"] == {
             "c_phi": world.registered.c_phi,
             "n_cal": world.registered.geometry.n_cal,
+            "m_events": world.registered.geometry.m_events,
         }
         assert rates["at_the_locked_values"] is True
         assert rates["rows"] == [dataclasses.asdict(row) for row in mso.GRID_RATES]
@@ -1831,8 +1832,33 @@ class TestTheGridReading:
         world.rewrite_phase3(monkeypatch)
         rates = mso.compose_outcome_report(world.inputs())["test_a_grid"]["rates"]
         assert rates["at_the_locked_values"] is False
-        assert rates["locked"] == {"c_phi": registered.c_phi, "n_cal": registered.geometry.n_cal}
-        assert rates["measured_at"] == {"c_phi": 0.5, "n_cal": 30}
+        assert rates["locked"] == {
+            "c_phi": registered.c_phi,
+            "n_cal": registered.geometry.n_cal,
+            "m_events": registered.geometry.m_events,
+        }
+        assert rates["measured_at"] == {"c_phi": 0.5, "n_cal": 30, "m_events": 450}
+
+    @pytest.mark.parametrize("m_events", [450, 467, 451])
+    def test_rates_beside_another_m_alone_stand_and_state_both(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, m_events: int
+    ) -> None:
+        """The owner's decision of 2026-12-10 on round 3's K2 (amendment draft [E-1]): §6.1's rates
+        stand at M = 450, the event count they were drawn at, and the report states that M beside
+        K's; a change of M alone does not measure them again, so the flag, which compares the two
+        values §6.1's re-measurement reads, still reads true. Oracle: the decision, at K's c = 0.5
+        and N_cal = 30 with M = 450, at §6.8.7's 467 and one off 450. Until 2026-12-10 the report
+        stated no M and its flag ``at_the_locked_values`` read true beside any (the protocol lens's
+        probe ``k_grid.py``)."""
+        registered = world.registered
+        assert (registered.c_phi, registered.geometry.n_cal) == (0.5, 30)
+        geometry = dataclasses.replace(registered.geometry, m_events=m_events)
+        world.registered = dataclasses.replace(registered, geometry=geometry)
+        world.rewrite_phase3(monkeypatch)
+        rates = mso.compose_outcome_report(world.inputs())["test_a_grid"]["rates"]
+        assert rates["at_the_locked_values"] is True
+        assert rates["measured_at"]["m_events"] == 450
+        assert rates["locked"]["m_events"] == m_events
 
     def test_the_rates_are_section_6_1_s_table(self) -> None:
         """The document's own rows (§2.8): each row's five counts, read from the table under "How
@@ -1855,6 +1881,16 @@ class TestTheGridReading:
             assert note.removesuffix(".") in section, note
         assert "The rates are at §9's provisional c = 0.5 and N = 30 eggs." in section
         assert (mso.GRID_RATES_C, mso.GRID_RATES_N_CAL, mso.GRID_RATES_SETS) == (0.5, 30, 400)
+        # The M they were drawn at (amendment draft [E-1]), as the run's design fixed it before any
+        # replicate (``docs/phase3_diagnostics.md`` 2026-11-17). §6.1's sentence stating it is not
+        # asserted here until that amendment is applied.
+        design = " ".join(
+            (_ROOT / "scripts" / "study1_robustness_grid.py").read_text(encoding="utf-8").split()
+        )
+        assert "Six cells of 400 replicate sets, at §9.2's geometry: 450 events against 4,500" in (
+            design
+        )
+        assert mso.GRID_RATES_M_EVENTS == 450
 
     def test_the_rbf_disclosure_is_the_amendment_s_sentence(self) -> None:
         """Amendment 2026-11-28, "What it costs": "That is disclosed beside the RBF cells of
