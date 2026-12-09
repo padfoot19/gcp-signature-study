@@ -133,8 +133,9 @@ def _index() -> ArchiveIndex:
 
 
 INDEX = _index()
-#: The period rule's blocks: prepare_phase5 carries them to the run and reads nothing of them.
-BLOCKS: Any = SimpleNamespace(event_ids=(1, 2, 3))
+#: The period rule's blocks: prepare_phase5 carries them to the run and reads only the tiles they
+#: read once, for the record's disclosure (none here).
+BLOCKS: Any = SimpleNamespace(event_ids=(1, 2, 3), sharing_record=list)
 #: The function itself, as imported: the driver's tests stand a recorder in its place.
 PREPARE = run.prepare_phase5
 

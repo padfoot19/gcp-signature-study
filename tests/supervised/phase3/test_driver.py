@@ -13,7 +13,7 @@ from dataclasses import asdict as dataclasses_asdict
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 
 import numpy as np
 import pandas as pd
@@ -30,6 +30,7 @@ from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3 import reports as rp_strata
 from gcpsig.supervised.phase3.driver import NOT_RUN_ERROR_LIST, prepare_phase3, run_phase3
 from gcpsig.supervised.phase3.features import ArmLeftNoSubpathError
+from gcpsig.supervised.phase3.period import LeftReason
 from gcpsig.supervised.phase3.run import Phase3Config, headline_test_c, phase3_verdict
 from gcpsig.supervised.test_d import PERTURBATION_LABELS
 
@@ -470,13 +471,17 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
         if carrier == "central"
         else all(period_d[label]["p_pair"] < 0.05 for label in four)
     )
-    # Every event has six free weeks either side but Monday 5 March, whose +2 is Monday 19's event.
-    # The ninth is in the rule though its central window left the central contrast: the rule reads
-    # the plan's events, each by its own positions.
+    # Every event has six free weeks either side but Mondays 5 and 19 March, each the other's +2 or
+    # -2 at the same hours. They share three shadow weeks, so the later in registry order, event 8,
+    # reads no position and leaves the rule (item 21 (b);
+    # test_the_record_discloses_the_windows_its_events_share). The ninth is in the rule though its
+    # central window left the central contrast: the rule reads the plan's events, each by its own
+    # positions.
     rule = body["period_rule"]
     assert 9 not in headline.event_ids
-    assert rule["events"] == 9 and rule["left"] == {}
-    assert rule["tiles"] == 9 * 8
+    assert rule["events"] == 8 and rule["left"] == {"8": "tiles_read_once"}
+    assert 9 in rule["event_ids"] and 8 not in rule["event_ids"]
+    assert rule["tiles"] == 8 * 8
     # §6.8.6's gate ran on the carrying reading, with every pre-named subset re-run.
     from gcpsig.controls.genuineness import GateVerdict
 
@@ -647,13 +652,22 @@ def test_the_record_carries_the_gates_per_axis_report(ran: dict[str, Any]) -> No
 
 def test_the_record_discloses_the_windows_its_events_share(ran: dict[str, Any]) -> None:
     """§4.2 (the owner's decision of 2026-12-08, item 25 (a)): the record carries the prepared
-    run's read-once events and partial overlaps. Oracle: this registry's events, each on its own
-    day or hours apart, so none registers another's window and none overlaps another."""
+    run's read-once events and partial overlaps; and the period rule's tiles read once (item
+    21 (b), 2026-12-09). Oracles: this registry's events, each on its own day or hours apart, so
+    none registers another's window and none overlaps another. And the shadow weeks of Mondays 5
+    and 19 March, worked by hand from §5.3's nearest five free weeks, the earlier first. 5 March
+    takes -1, +1, -2, -3 and +3 (26 Feb, 12 Mar, 19 Feb, 12 Feb, 26 Mar; +2 is event 8's day).
+    19 March takes -1, +1, +2, -3 and +3 (12 Mar, 26 Mar, 2 Apr, 26 Feb, 9 Apr; -2 is event 1's).
+    Both are at 12:00, so they share three weeks at each of the eight positions: 24 shadow tiles,
+    no event tile, and every position of event 8's, which event 1, first in registry order, keeps.
+    No other two events share a weekday at one hour."""
     assert ran["body"]["window_sharing"] == ran["prepared"].window_sharing
     assert ran["body"]["window_sharing"] == {
         "read_once": [],
         "partial_overlaps": [],
-        "period_tiles": [],
+        "period_tiles": [
+            {"event": 8, "kept_by": 1, "event_tiles": 0, "shadow_tiles": 24, "positions": 8}
+        ],
     }
 
 
@@ -1021,10 +1035,17 @@ def test_the_composer_fixtures_record_has_the_drivers_shape(ran: dict[str, Any])
     )
     for key in read:
         assert shapes_agree(shape(fake[key]), shape(real[key])), key
-    period = {k: v for k, v in real["period_rule"].items() if k != "test_d"}
+    # ``left`` is keyed by event, so its keys are data, not shape: each is an event's id beside a
+    # reason the rule gives. The run leaves one (event 8, its tiles read once), the fixture none.
+    period = {k: v for k, v in real["period_rule"].items() if k not in ("test_d", "left")}
     assert shapes_agree(
-        shape({k: v for k, v in fake["period_rule"].items() if k != "test_d"}), shape(period)
+        shape({k: v for k, v in fake["period_rule"].items() if k not in ("test_d", "left")}),
+        shape(period),
     )
+    reasons = set(get_args(LeftReason))
+    assert real["period_rule"]["left"]
+    for left in (fake["period_rule"]["left"], real["period_rule"]["left"]):
+        assert all(k.isdigit() and v in reasons for k, v in left.items())
 
 
 def test_blocks_from_another_contrast_or_with_a_gap_are_refused(setting: dict[str, Any]) -> None:
