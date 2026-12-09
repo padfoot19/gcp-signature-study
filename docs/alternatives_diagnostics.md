@@ -1457,6 +1457,8 @@ The owner fixed the gating background at (b_cell, b_outage) = (0.01, 0.01) for t
 - **`run_shared` with both arms at 0.20:** 8 of 8 bit-identical.
 - **`run_missing`, all six nulls:** bit-identical in both replicates.
 
+*A replicate §6.9.4 cannot read (corrected the same day).* The per-cell arm at 0.95 leaves no block, and the central arm can leave fewer than two windows a side. §6.9.4 cannot be computed on such a set: production's tests refuse it (`period_battery.run_period_timing_test` below two blocks, `timing_archive.run_timing_archive_test` below two windows a side). In the run measured above, the period harness read such a set as not supported at p = 1, through a change to `battery_eval.evaluate_period`. The coordinator ruled that reading wrong, because §7.7's attribution counts "not supported" as quiet, so a rule could fire on a test that never ran. The change to production was reverted, and production still raises. Each harness now records such a replicate as unread (`timing_unread`). Every verdict the replicate's §6.9.4 feeds reads `unread`, and the attribution names nothing. A power replicate so marked counts as no detection. A null replicate so marked counts as no false positive, both in the harnesses' compositions and in the lock-in's `asserted`. Each composition counts the marked replicates. Only the arms at 0.95 drew such a set here: the per-cell arm in both readings, and the central outage arm under matching. Their counts of events and blocks do not change. The count of differing keys above (15 for the central per-cell arm) was read before this correction. The marked record carries one key more, and its §6.9.4 fields read unread.
+
 *[V] reproduced.* The probe through `kept_block` keeps exactly what [D-4] recorded.
 
 | arm, rate | the old accumulator's rule keeps | the built admission keeps |
@@ -1514,6 +1516,16 @@ The owner fixed the gating background at (b_cell, b_outage) = (0.01, 0.01) for t
 | criterion 3's `<=` read `<` (`matching.active_eggs_match`) | `test_criterion_3_refuses_three_eggs_apart_and_takes_two` |
 | criterion 5's `<=` read `<` at the harness's call site | `test_criterion_5_takes_a_coverage_exactly_a_tenth_apart_and_refuses_one_cell_more` |
 | [D-4]'s bar skipped for the event window | `test_an_event_window_over_the_bar_leaves_before_it_is_matched` |
+
+The unread reading's call-site mutants were run the same day, after the correction above, by the same rule: an unmutated control passed before and after (4, 3 and 3 deciding tests in the three files).
+
+| mutant | killed by |
+|---|---|
+| the period harness gives the battery every set (its unread branch removed) | `test_the_per_cell_arm_over_the_bar_leaves_every_block` and `test_a_cell_of_unread_replicates_reads_no_power_and_says_how_many` (production raises) |
+| the central record not marked unread | `test_an_event_set_the_bar_empties_is_recorded_unread_through_run_block` and `test_one_event_left_is_unread_where_production_would_refuse_it` |
+| the central harness reads §6.9.4 on any set (`unread = False`) | the same two |
+| the threshold moved from two windows to three | `test_the_threshold_is_where_production_s_test_refuses` and `test_the_threshold_is_where_the_battery_s_period_test_refuses` |
+| the lock-in's `asserted` reads an unread row's verdicts | `test_it_names_no_mechanism_where_the_same_row_unmarked_would` and `test_a_null_counts_it_and_reads_it_as_no_false_positive` |
 
 **What it establishes.**
 - **The recorded runs reproduce.** Every run recorded under the old harnesses reproduces bit for bit under the design model, except where [D-4]'s bar bites: the per-cell arm above 0.30. Under matching at (0, 0) the same holds wherever no candidate is refused.

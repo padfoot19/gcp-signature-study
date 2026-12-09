@@ -1029,10 +1029,50 @@ class TestTheBackgroundAndTheAdmission:
         record = out["missing_cell"]
         assert record["blocks"] == 0 and record["events_left"] == 6
         assert "positions_left_out" not in record
-        # With no block §6.9.4 has nothing to permute: not supported at p = 1, the shared
-        # battery's reading (battery_eval.evaluate_period), where until 2026-12-09 it raised.
-        assert record["timing_archive"] == "not_supported" and record["timing_p"] == 1.0
         assert out["null"]["blocks"] == 6
+        # With fewer than two blocks the battery's §6.9.4 refuses the set, so the replicate is
+        # recorded unread, not read as a verdict (the coordinator's ruling of 2026-12-09): every
+        # test unread at every level, nothing named, and evaluate_period's keys, so every reader
+        # reads it; until 2026-12-09 such a set raised.
+        assert record["timing_unread"] is True
+        assert set(record) == set(out["null"]) | {"timing_unread"}
+        assert {v for at in record["levels"].values() for v in at.values()} == {cal.UNREAD}
+        assert record["timing_p"] is None and record["network_keep"] is None
+        assert record["attribution"] == {"rule": None, "outcome": None, "mechanism": None}
+        assert "timing_unread" not in out["null"]
+
+    def test_the_threshold_is_where_the_battery_s_period_test_refuses(self) -> None:
+        # Oracle: production's own refusal (period_battery.run_period_timing_test), which the
+        # battery still raises on (battery_eval.evaluate_period is not changed).
+        from gcpsig.supervised import period_rule as pr
+
+        rng = np.random.default_rng(3)
+        blocks = [rng.normal(size=(pr.SCHEDULES_PER_BLOCK, 4, 3)) for _ in range(3)]
+        n = cal.TIMING_MIN_WINDOWS
+        why = "unit test: the refusal of fewer than two blocks"
+        with pytest.raises(ValueError):
+            pb.run_period_timing_test(
+                blocks[: n - 1], n_permutations=50, seed=1, exploratory_reason=why
+            )
+        pb.run_period_timing_test(blocks[:n], n_permutations=50, seed=1, exploratory_reason=why)
+
+    def test_a_cell_of_unread_replicates_reads_no_power_and_says_how_many(self) -> None:
+        geometry = _geometry()
+        magnitudes = {c.name: 0.05 for c in driver.POWER_CELLS} | {"missing_cell": 0.4}
+        rows = driver.run_shared(geometry, magnitudes, 0)
+        design = {"power_replicates": 2, "null_replicates": 2}
+        sized = {"cells": {c.name: {"status": "sized"} for c in driver.POWER_CELLS}}
+        # Each replicate's power rows as run_shared wrote them, and its null cells read as the
+        # shared null row, so the null side has rows that do not carry the mark.
+        power = {k: v for k, v in rows.items() if k != "null"}
+        nulls = {c.name: rows["null"] for c in driver.CELLS["null"]}
+        records = [{"task": {"replicate": r}, "cells": power | nulls} for r in range(2)]
+        out = driver.compose(records, design, sized)
+        cell = out["cells"]["missing_cell"]
+        assert cell["timing_unread"] == {"count": 2, "n": 2, "rate": 1.0}
+        assert cell["median_network_keep"] is None
+        assert out["power"]["missing_cell"]["rate"] == 0.0
+        assert "timing_unread" not in out["cells"]["null"]
 
     def test_a_background_reaches_the_event_and_shadow_tiles_and_counts_what_it_takes_out(
         self,

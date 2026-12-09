@@ -246,6 +246,102 @@ class TestTheDesignRunsReproduce:
 
 
 # ---------------------------------------------------------------------------
+# A replicate §6.9.4 cannot read (the coordinator's ruling of 2026-12-09)
+# ---------------------------------------------------------------------------
+
+
+class TestAReplicateSection694CannotRead:
+    """A replicate the admission leaves fewer than two windows a side is recorded with §6.9.4
+    unread and names no mechanism. Oracles: production's refusal of such a set (for the
+    threshold), and the coordinator's ruling that a test that could not be computed is no verdict
+    (for the record), against the same cell drawn under the bar, which reads."""
+
+    def test_the_threshold_is_where_production_s_test_refuses(self) -> None:
+        import gcpsig.alternatives.timing_archive as ta
+
+        g = _geometry(2)
+        data = bc.simulate(
+            g,
+            0,
+            bc.Cell("missing_null_cell", rate=0.2),
+            0.2,
+            0,
+            views=frozenset({"artefacts"}),
+            t_seconds=SECONDS,
+        )
+        n = bc.TIMING_MIN_WINDOWS
+        why = "unit test: the refusal of a set too small for the unbiased MMD²"
+        with pytest.raises(ValueError):
+            ta.run_timing_archive_test(
+                data.artefact_events[: n - 1],
+                data.artefact_baselines[:n],
+                B=50,
+                exploratory_reason=why,
+            )
+        ta.run_timing_archive_test(
+            data.artefact_events[:n], data.artefact_baselines[:n], B=50, exploratory_reason=why
+        )
+
+    def _rows(self, monkeypatch: pytest.MonkeyPatch, magnitude: float) -> list[dict[str, Any]]:
+        monkeypatch.setattr(bc, "N_BOOT", 50)
+        g = _geometry(4)
+        plan = {"geometries": [bc.geometry_to_json(g)], "cells": []}
+        sized = {f"{NAME}|missing_cell": {"magnitude": magnitude, "status": "sized"}}
+        task = {"geometry": NAME, "cell": "missing_cell", "first": 0, "last": 1}
+        rows: list[dict[str, Any]] = bc.run_block(plan, sized, task)
+        return rows
+
+    def test_an_event_set_the_bar_empties_is_recorded_unread_through_run_block(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        under = self._rows(monkeypatch, 0.2)[0]
+        over = self._rows(monkeypatch, 0.95)[0]
+        assert "timing_unread" not in under and under["timing_archive"] in (
+            "consistent",
+            "not_supported",
+        )
+        assert over["events_dropped"] == 4
+        assert set(over) == set(under) | {"timing_unread"}
+        assert over["timing_unread"] is True
+        assert over["timing_archive"] == bc.UNREAD and over["timing_p"] is None
+        assert {at["timing_archive"] for at in over["levels"].values()} == {bc.UNREAD}
+        assert over["attribution"] == {"rule": None, "outcome": None, "mechanism": None}
+        assert over["attributable_fraction"] is None
+
+    def test_one_event_left_is_unread_where_production_would_refuse_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(bc, "N_BOOT", 50)
+        g = _geometry(1)
+        data = bc.simulate(g, 0, bc.Cell("missing_null_cell", rate=0.2), 0.2, 0, t_seconds=SECONDS)
+        assert len(data.artefact_events) == 1
+        record = bc.evaluate(data, g, (0, 6, 0))
+        assert record["timing_unread"] is True and record["timing_archive"] == bc.UNREAD
+        assert record["attribution"]["mechanism"] is None
+
+    def test_the_composition_counts_them_and_reads_them_as_no_detection(self) -> None:
+        def row(unread: bool) -> dict[str, Any]:
+            matched = {"matched": "not_supported"}
+            return {
+                "device_family": matched,
+                "event_category": matched,
+                "population_density": "not_supported",
+                "timing_archive": bc.UNREAD if unread else "consistent",
+                "attribution": {"mechanism": None if unread else "archive/handling"},
+                "network_mmd2": None,
+                "cpu_seconds": 1.0,
+                **({"timing_unread": True} if unread else {}),
+            }
+
+        out = bc.compose({}, {}, {"g|missing_cell": [row(True), row(False), row(True), row(True)]})
+        entry = out["g|missing_cell"]
+        assert entry["timing_unread"] == 0.75
+        assert entry["consistent"]["timing_archive"] == 0.25
+        assert entry["mechanism_asserted"] == 0.25
+        assert "timing_unread" not in bc.compose({}, {}, {"g|null": [row(False)]})["g|null"]
+
+
+# ---------------------------------------------------------------------------
 # The background reaches every window (model choice 4)
 # ---------------------------------------------------------------------------
 

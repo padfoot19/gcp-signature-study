@@ -396,7 +396,13 @@ def evaluate(
     §9.4 calibrates the battery the archive runs. ``minimums`` are §9.4's, the provisional ones
     unless a ladder step raises them (registered.yaml's names; ``eggs_per_family_per_event``
     reaches the tiles' reading, :func:`_reader`).
+
+    A replicate the admission leaves fewer than :data:`cal.TIMING_MIN_WINDOWS` blocks is not given
+    to the battery, whose §6.9.4 refuses it (``period_battery.run_period_timing_test``): it is
+    recorded unread (:func:`unread_record`).
     """
+    if len(acc.timing_vectors()) < cal.TIMING_MIN_WINDOWS:
+        return unread_record(acc, minimums)
     return be.evaluate_period(
         acc,
         coding={e.event_id: e.category for e in geometry.events},
@@ -410,6 +416,51 @@ def evaluate(
         b_timing=B_TIMING,
         minimums=minimums,
     )
+
+
+#: The primary tests a period record states a verdict for, as ``evaluate_period`` names them.
+TESTS: Final[tuple[str, ...]] = (
+    "device_family",
+    "event_category",
+    "population_density",
+    "timing_archive",
+)
+
+
+def unread_record(
+    acc: pb.PeriodAccumulator, minimums: Mapping[str, int] | None = None
+) -> dict[str, Any]:
+    """Return the record of a replicate §6.9.4 could not read: fewer than two blocks were kept.
+
+    The archive run's battery refuses such a set (``period_battery.run_period_timing_test`` raises
+    on fewer than two blocks), so the battery is not run, and the record states what was not read
+    rather than a verdict: every test :data:`cal.UNREAD` at every level, no statistic, and an
+    attribution naming nothing, with ``timing_unread`` marking the row. It has
+    ``evaluate_period``'s keys, so every reader reads it: a power replicate so marked did not
+    detect, and a null replicate so marked names no mechanism (the coordinator's ruling of
+    2026-12-09, as :func:`study1_battery_calibration.mark_unread` has it for the central reading).
+    With fewer than two events no stratified test reaches its minimum of events in any case.
+    """
+    return {
+        "minimums": dict(PROVISIONAL_MINIMUMS if minimums is None else minimums),
+        "levels": {str(level): dict.fromkeys(TESTS, cal.UNREAD) for level in be.LEVELS},
+        "blocks": len(acc.event_ids),
+        "events_left": len(acc.left),
+        "network_keep": None,
+        "device_family": cal.UNREAD,
+        "device_family_events": {},
+        "event_category": cal.UNREAD,
+        "population_density": cal.UNREAD,
+        "population_slope": None,
+        "population_units": None,
+        "population_unsited": None,
+        "population_residual": None,
+        "timing_archive": cal.UNREAD,
+        "timing_p": None,
+        "attribution": {"rule": None, "outcome": None, "mechanism": None},
+        "attributable_fraction": None,
+        "timing_unread": True,
+    }
 
 
 def _tile(read: Callable[[Window], pb.TileReading], window: Window) -> Tile:
@@ -939,6 +990,7 @@ def compose(
     for cell in every:
         held = rows[cell.name]
         n = len(held)
+        keeps = [r["network_keep"] for r in held if r["network_keep"] is not None]
         cells[cell.name] = {
             "replicates": n,
             "consistent": {t: _rate(sum(r[t] == "consistent" for r in held), n) for t in tests},
@@ -948,12 +1000,14 @@ def compose(
             "mechanism_asserted": _rate(
                 sum(r["attribution"]["mechanism"] is not None for r in held), n
             ),
-            "median_network_keep": float(
-                statistics.median(r["network_keep"] for r in held if r["network_keep"] is not None)
-            )
-            if held
-            else None,
+            # An unread replicate has no statistic; a cell of only those has no median.
+            "median_network_keep": float(statistics.median(keeps)) if keeps else None,
         }
+        unread = sum(bool(r.get("timing_unread")) for r in held)
+        if unread:
+            # Replicates §6.9.4 could not read (unread_record), each no rejection and no false
+            # positive; a cell with none carries no key, as before 2026-12-09.
+            cells[cell.name]["timing_unread"] = _rate(unread, n)
     power = {}
     for cell in CELLS["power"]:
         test = OWN_TEST[cell.kind]

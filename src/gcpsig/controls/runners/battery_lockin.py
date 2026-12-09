@@ -328,10 +328,15 @@ def _consistent(row: Mapping[str, Any], test: str, level: float) -> bool:
 
 
 def cell_power(rows: Sequence[Mapping[str, Any]], test: str, level: float) -> dict[str, Any]:
-    """Return a power cell's count of ``consistent`` replicates, its count and its rate."""
+    """Return a power cell's count of ``consistent`` replicates, its count and its rate.
+
+    A replicate whose §6.9.4 the harness could not compute (``timing_unread``) reads ``unread``,
+    so it counts as no detection, and ``timing_unread`` counts how many there were.
+    """
     k = sum(_consistent(r, test, level) for r in rows)
     n = len(rows)
-    return {"consistent": k, "n": n, "rate": k / n if n else None}
+    unread = sum(bool(r.get("timing_unread")) for r in rows)
+    return {"consistent": k, "n": n, "rate": k / n if n else None, "timing_unread": unread}
 
 
 def _coordinate(verdict: str) -> Coordinate:
@@ -347,8 +352,13 @@ def asserted(row: Mapping[str, Any], level: float, demoted: frozenset[str]) -> b
 
     A demoted test is left out (§10; attribution's ``Coordinate.DEMOTED``). §6.9.4 reads
     ``consistent`` or ``not_supported``. The base is Outcome 1, the strong confirmation every
-    primary test is engaged for.
+    primary test is engaged for. A replicate on which the harness could not compute §6.9.4
+    (``timing_unread``: fewer than two windows a side, or two blocks) names no mechanism, so it is
+    no false positive: a test that did not run is not "not supported", which §7.7's attribution
+    reads as quiet (the coordinator's ruling of 2026-12-09).
     """
+    if row.get("timing_unread"):
+        return False
     at = row["levels"][_level(level)]
 
     def coordinate(test: str) -> Coordinate:
@@ -398,6 +408,8 @@ def null_rate(
         "upper_bound": upper_bound(k, n_read),
         "stage": stage,
         "first_stage": head,
+        # Replicates whose §6.9.4 the harness could not compute: each counted, none asserted.
+        "timing_unread": sum(bool(r.get("timing_unread")) for r in rows[:n_read]),
     }
 
 

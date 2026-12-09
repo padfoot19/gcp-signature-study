@@ -1302,16 +1302,17 @@ def evaluate(
     shortfall is the stratum's or the contrast's. ``minimums`` are §9.4's, the provisional ones
     unless a ladder step raises them (registered.yaml's names; ``eggs_per_family_per_event``
     reaches the draw, :func:`simulate`). §6.9.4 decides on :func:`timing_joint_linear_p`, which
-    equals production's ``joint_linear_p``.
+    equals production's ``joint_linear_p``. A replicate on which §6.9.4 cannot be computed
+    (:func:`timing_unread`) is recorded with it unread (:func:`mark_unread`), not read as not
+    supported; until 2026-12-09 such a replicate raised.
     """
+    unread = timing_unread(data)
 
     def timing(d: be.BatteryData) -> float:
-        if min(len(d.artefact_events), len(d.artefact_baselines)) < 2:
-            # The unbiased MMD² needs two windows a side, and production's run refuses fewer
-            # (timing_archive.run_timing_archive_test). A replicate the admission and the match
-            # leave one event can reject nothing: read as not supported, p = 1, as a set with
-            # no artefact is. Until 2026-12-09 such a replicate raised.
-            return 1.0
+        if unread:
+            # Never published: production reads this p into §6.9.4's verdicts, its p and the
+            # attribution, and mark_unread replaces each of them below.
+            return math.nan
         return timing_joint_linear_p(
             d.artefact_events,
             d.artefact_baselines,
@@ -1321,7 +1322,7 @@ def evaluate(
     def own(stratum: StratumContrast) -> dict[str, float | None]:
         return target_test_a(stratum, int(_seed(*seed_parts, 3).generate_state(1)[0]), TARGET_B)
 
-    return be.evaluate_central(
+    record = be.evaluate_central(
         data,
         coding={e.event_id: e.category for e in geometry.events},
         site_of=geometry.site_of(),
@@ -1334,6 +1335,47 @@ def evaluate(
         minimums=minimums,
         target=None if target is None else be.Target(target[0], target[1], own),
     )
+    return mark_unread(record) if unread else record
+
+
+#: The fewest windows a side §6.9.4's test reads: the unbiased MMD² needs two, and production's
+#: test refuses fewer (``timing_archive.run_timing_archive_test``; the period reading's
+#: ``period_battery.run_period_timing_test`` refuses fewer than two blocks alike).
+TIMING_MIN_WINDOWS: Final[int] = 2
+
+#: A test's verdict in a replicate where §6.9.4 could not be computed (:func:`mark_unread`).
+UNREAD: Final[str] = "unread"
+
+
+def timing_unread(data: be.BatteryData) -> bool:
+    """Whether §6.9.4 cannot be computed on a replicate: fewer than two windows on a side.
+
+    The admission and the matching can leave an event set that small, as the per-cell arm over
+    §4.2's bar does (amendment draft [D-4], decided 2026-12-09). The archive run's test refuses such
+    a set, and with no window at all production's artefact-free reading would call it not
+    supported, a verdict on nothing.
+    """
+    return min(len(data.artefact_events), len(data.artefact_baselines)) < TIMING_MIN_WINDOWS
+
+
+def mark_unread(record: dict[str, Any]) -> dict[str, Any]:
+    """Return a replicate's record with §6.9.4 unread, and no mechanism read from it.
+
+    §6.9.4's verdict at every level reads :data:`UNREAD`, its p ``None``, and the attribution and
+    attributable fraction, which §7.7's rules read off §6.9.4 among the rest, name nothing. The
+    other tests keep the verdicts production gave them. ``timing_unread`` marks the row: a power
+    replicate so marked did not detect, and a null replicate so marked names no mechanism, so it
+    is no false positive (the coordinator's ruling of 2026-12-09: a test that could not be
+    computed is not "not supported", which §7.7's attribution reads as quiet).
+    """
+    record["timing_archive"] = UNREAD
+    record["timing_p"] = None
+    for at in record["levels"].values():
+        at["timing_archive"] = UNREAD
+    record["attribution"] = {"rule": None, "outcome": None, "mechanism": None}
+    record["attributable_fraction"] = None
+    record["timing_unread"] = True
+    return record
 
 
 # ---------------------------------------------------------------------------
@@ -1888,9 +1930,20 @@ def compose(
             "median_network_mmd2": _median(r["network_mmd2"] for r in rows),
             "cpu_seconds_mean": float(statistics.fmean(r["cpu_seconds"] for r in rows)),
             **_full_share(rows),
+            **_unread_share(rows),
         }
         out[key] = entry
     return out
+
+
+def _unread_share(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Return the share of replicates §6.9.4 could not read (:func:`mark_unread`), where any is.
+
+    Each is counted as no rejection in its cell's power and as no false positive in its null; the
+    share says how many were. A composition with none carries no key, as before 2026-12-09.
+    """
+    unread = sum(bool(r.get("timing_unread")) for r in rows)
+    return {"timing_unread": unread / len(rows)} if unread else {}
 
 
 def _full_share(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
