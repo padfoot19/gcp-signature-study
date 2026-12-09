@@ -861,6 +861,32 @@ class TestTheImportManifest:
         unhashed = {**driven, "files": blobs}
         assert len(import_tie_failures("x", {"import_manifest": unhashed}, blobs)) == 1
 
+    def test_the_scripts_it_is_given_are_listed_at_their_blobs(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review round 10, I2: §9.4's harness scripts, which draw the battery's replicates in
+        processes of their own, are listed at their blobs (oracle: ``git hash-object``), and one
+        the tie could not hold, outside the repository, leaves the manifest not clean. The tree's
+        own state is stood in as clean, so only the scripts decide; the mirror is the tracked
+        script alone, clean."""
+        import subprocess
+
+        from gcpsig.controls.runners import _verdict
+        from gcpsig.controls.runners._verdict import import_manifest
+
+        monkeypatch.setattr(_verdict, "source_state", lambda root, also=(): ("c" * 40, False))
+        root = Path(__file__).resolve().parents[3]
+        rel = "scripts/study1_battery_calibration.py"
+        manifest = import_manifest(scripts=[root / rel])
+        expected = subprocess.run(
+            ["git", "hash-object", rel], cwd=root, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        assert manifest["files"][rel] == expected and manifest["clean"] is True
+        outside = tmp_path / "study1_battery_calibration.py"
+        outside.write_bytes((root / rel).read_bytes())
+        untied = import_manifest(scripts=[root / rel, outside])
+        assert untied["clean"] is False and untied["files"] == manifest["files"]
+
     def test_the_writer_records_it(self, tmp_path: Path) -> None:
         path = tmp_path / "v.json"
         write_verdict(_toy_result(), path, control_id="§9.3", git_commit="abc123")

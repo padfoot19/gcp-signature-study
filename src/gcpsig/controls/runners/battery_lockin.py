@@ -24,12 +24,15 @@ driver that turns owed runs into their plans is ``scripts/study1_battery_lockin.
   composition, it would read underpowered whatever the data (:func:`underpowered_by_composition`),
   and §6.9.4, which has no minimums, is demoted where it falls short. A minimum is only raised.
 - *§6.9.9* survives on its self-contained validation's verdict, and needs no fallback level.
-- *§6.9.3's coding* (§10): a final κ below :data:`KAPPA_FLOOR` demotes §6.9.3.
+- *§6.9.3's coding* (§10): a final κ below :data:`KAPPA_FLOOR` demotes §6.9.3, compared exactly:
+  κ is a fraction of counts and the floor 3/5 (:data:`KAPPA_FLOOR_EXACT`; review round 10, I4).
 - *The joint false-positive rate.* On each of the seven nulls, the share of replicates in which
   §7.7's rules name a mechanism, the tests the power gate demoted left out, at the minimums the
   surviving tests lock (amendment 2026-12-04); 250 first, and at least 2,000 for a null whose exact
   one-sided 99% upper bound at 250 is not below 0.10 (amendment 2026-11-26, third entry). A
-  reading's rate is the largest of its seven; the battery's, the larger reading's.
+  reading's rate is the largest of its seven; the battery's, the larger reading's. On each of the
+  six missing-data nulls §6.9.4's own rejection rate is reported beside it
+  (:func:`timing_rejections`; amendment 2026-11-22, second entry).
 - *The fallback.* Adopted if that rate exceeds :data:`JOINT_FP_TARGET`. Then each surviving test of
   §6.9.1–§6.9.4 is read at :data:`FALLBACK_LEVEL`, a test below the target climbing on from the
   minimums it holds, and the rate re-estimated at that level on the tests that remain; that rate
@@ -45,9 +48,11 @@ re-read of the nulls reads the same replicates as the step before it (:func:`che
 step's summary, not what decides it: the rows, the gate geometry's composition and the coding
 behind its categories, a null's first stage, §6.9.9's ``passed``. So the driver deposits
 :func:`decide`'s inputs beside the verdict, in :data:`DEPOSIT_DIR`, each file named by its sha256:
-the records it read (with every harness file it read them from, by path and sha256) and the lock
-plan's own bytes (``lock.json``: the gate geometry, whose categories are the coding, κ and
-§6.9.9's ``passed``). The verdict names both by sha256 (``deposit``) and echoes the rule's constants
+the records it read and each mechanism's sizing (with every harness file it read them from, by
+path and sha256) and the lock plan's own bytes (``lock.json``: the gate geometry, whose categories
+are the coding, κ and §6.9.9's ``passed``). The verdict names both by sha256 (``deposit``), states
+each mechanism's sizing (:func:`sizing_read`) and the one commit its replicates were drawn at
+(:func:`records_commit`), and echoes the rule's constants
 (:func:`rule_constants`). :func:`compose_verdict` is the one construction of the verdict from
 them, by way of :func:`decide_lock`: the driver writes it, and the lock-in gate re-runs it on the
 deposit through :func:`verdict_failures` and compares the result with the verdict field by
@@ -58,6 +63,8 @@ References
 - ``docs/pre_registration.md`` §9.4, §10, §7.7.
 - ``docs/amendments.md`` 2026-11-22 (second entry), 2026-11-26 (third entry), 2026-11-29 (ninth
   entry), 2026-11-30 (second entry), 2026-12-04.
+- Review round 10 (2026-12-09): §6.9.4's own rate on the six (K2), each mechanism's sizing (K4),
+  the replicates' commit (I2), κ compared exactly (I4).
 - The deposit: agent 15's audit of 2026-12-06 (what the verdict did not record), and the owner's
   choice of its option A the same day.
 """
@@ -69,6 +76,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Final
 
@@ -83,7 +91,12 @@ from gcpsig.alternatives.attribution import (
     attribute,
 )
 from gcpsig.alternatives.device_family import FAMILIES
-from gcpsig.alternatives.event_category import CATEGORIES, KAPPA_MIN, UNCLASSIFIABLE
+from gcpsig.alternatives.event_category import (
+    CATEGORIES,
+    KAPPA_MIN,
+    KAPPA_MIN_EXACT,
+    UNCLASSIFIABLE,
+)
 from gcpsig.config import RNG_SEED
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised.outcome import BaseOutcome
@@ -103,6 +116,10 @@ STAGE_CONFIDENCE: Final[float] = 0.99
 #: below it demotes §6.9.3 (§10). This was a re-typed 0.6 until 2026-12-06, beside the unread
 #: :data:`gcpsig.alternatives.event_category.KAPPA_MIN`, so the two could drift apart.
 KAPPA_FLOOR: Final[float] = KAPPA_MIN
+#: The floor as the exact fraction §10's "κ < 0.6" is compared on, κ itself exact: the float 0.6 is
+#: below 3/5, so a κ of exactly 3/5 computed in floats could read 0.5999999999999999 and demote
+#: §6.9.3 (review round 10, I4).
+KAPPA_FLOOR_EXACT: Final[Fraction] = KAPPA_MIN_EXACT
 
 #: The primary tests of §6.9.1–§6.9.4, in section order, by the name a record reads them under.
 SECTIONS: Final[dict[str, str]] = {
@@ -154,6 +171,16 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 #: them (:data:`REGISTERED_ECHO`, :func:`verdict_failures`). The driver
 #: (``scripts/study1_battery_lockin.py``) types its own copy, which a test pins to this one.
 LOCK_STREAMS: Final[dict[str, int]] = {"central": 9_401, "period": 9_402}
+#: The harness scripts that draw the battery's replicates, by repository path: the central
+#: window's, the period rule's, and the period rule's driver it imports. Each replicate names the
+#: commit it was drawn at, the verdict holds them to one (:func:`records_commit`), and the driver's
+#: import manifest records these files' blobs, so the lock-in gate's import tie holds them to R
+#: (review round 10, I2; until then the tie named only the lock-in driver and ``gcpsig``).
+HARNESS_SCRIPTS: Final[tuple[str, ...]] = (
+    "scripts/study1_battery_calibration.py",
+    "scripts/study1_period_battery_calibration.py",
+    "scripts/study1_period_rule.py",
+)
 
 
 def lock_seed(reading: str) -> int:
@@ -374,6 +401,20 @@ def null_rate(
     }
 
 
+def timing_rejections(rows: Sequence[Mapping[str, Any]], level: float) -> dict[str, Any]:
+    """Return §6.9.4's own rejections on a missing-data null's rows read at ``level``: its count, n, rate.
+
+    §9.4 (amendment 2026-11-22, second entry): "§6.9.4's own rejection rate on the six is
+    reported". A null's false-positive rate counts the replicates in which §7.7's rules name a
+    mechanism, and §6.9.4 can reject with no rule naming one; this counts every replicate in which
+    §6.9.4 itself reads ``consistent``, whether or not it is demoted. Until 2026-12-09 nothing at
+    lock computed it (review round 10, K2).
+    """
+    k = sum(_consistent(r, "timing_archive", level) for r in rows)
+    n = len(rows)
+    return {"count": k, "n": n, "rate": k / n if n else None}
+
+
 Records = Mapping[str, Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]]]
 """``records[reading][minimums_key][cell]``: the rows read so far, by the minimums they ran at."""
 
@@ -482,10 +523,15 @@ def _joint(
         nulls: dict[str, Any] = {}
         for cell in NULL_CELLS:
             rows = records.get(reading, {}).get(minimums_key(minimums), {}).get(cell, ())
-            read = null_rate(checked_rows(rows, minimums, f"{reading} {cell}"), level, demoted)
+            checked = checked_rows(rows, minimums, f"{reading} {cell}")
+            read = null_rate(checked, level, demoted)
             if not read["complete"]:
                 ledger.owed.append(Owed(reading, "null", (cell,), dict(minimums), read["needs"]))
                 complete = False
+            elif cell != "null":
+                # The six missing-data nulls: §6.9.4's own rate, on the replicates the null's
+                # rate is read at (§9.4).
+                read["timing_archive"] = timing_rejections(checked[: read["n"]], level)
             nulls[cell] = read
         by_reading[reading] = nulls
     if not complete:
@@ -507,8 +553,14 @@ class BatteryLockinResult:
 
     ``power`` holds every step each test was read at; ``joint_at_alpha`` and
     ``joint_under_fallback`` each null's rate, count, bound, stage and first stage on both
-    readings. ``rules`` echoes the rule's constants (:func:`rule_constants`), and ``deposit`` names
-    :func:`decide`'s inputs by sha256 (:func:`compose_verdict`).
+    readings, and on each missing-data null §6.9.4's own rejections (:func:`timing_rejections`).
+    ``kappa`` is §6.9.3's final κ as a float, ``kappa_exact`` the fraction §10's floor is compared
+    on. ``sizing`` states each mechanism's sizing on each reading, its status and magnitude, and
+    ``unreachable`` what §9.4 has the record state of a mechanism its search range cannot bring to
+    the headline effect (:func:`sizing_read`). ``records_commit`` is the one commit every replicate
+    and sizing was drawn at (:func:`records_commit`). ``rules`` echoes the rule's constants
+    (:func:`rule_constants`), and ``deposit`` names :func:`decide`'s inputs by sha256
+    (:func:`compose_verdict`).
     """
 
     fallback_adopted: bool
@@ -518,9 +570,13 @@ class BatteryLockinResult:
     minimums: dict[str, int]
     outcomes: dict[str, str]
     kappa: float | None
+    kappa_exact: str | None
     power: dict[str, list[dict[str, Any]]]
     joint_at_alpha: dict[str, Any]
     joint_under_fallback: dict[str, Any] | None
+    sizing: dict[str, dict[str, dict[str, Any]]]
+    unreachable: list[str]
+    records_commit: str
     config_echo: dict[str, Any]
     rules: dict[str, Any]
     deposit: dict[str, str]
@@ -541,15 +597,26 @@ def decide(
     families: Sequence[str],
     categories: Sequence[str],
     mask_family_passed: bool,
-    kappa: float | None,
+    kappa: Fraction | None,
     start: Mapping[str, int] | None = None,
 ) -> Decision:
     """Return the runs §9.4's procedure still owes, or its verdict once nothing is owed.
 
     ``records`` hold every row read so far (:data:`Records`). ``mask_family_passed`` is §6.9.9's
-    validation verdict; ``kappa`` §6.9.3's final κ, ``None`` for a dry run without coding.
-    ``start`` is the minimums the ladder starts from, the provisional ones by default.
+    validation verdict; ``kappa`` §6.9.3's final κ, exact, ``None`` for a dry run without coding:
+    §10 demotes §6.9.3 when it is below :data:`KAPPA_FLOOR_EXACT`, compared exactly (review round
+    10, I4). ``start`` is the minimums the ladder starts from, the provisional ones by default.
+
+    Raises
+    ------
+    TypeError
+        If ``kappa`` is not a :class:`~fractions.Fraction` (or ``None``): a float κ at the floor
+        can lie on either side of 3/5, so it is not compared.
     """
+    if kappa is not None and not isinstance(kappa, Fraction):
+        raise TypeError(
+            f"κ is compared with §10's floor exactly: give it as a Fraction, not {kappa!r}"
+        )
     ledger = _Ledger()
     base = dict(PROVISIONAL_MINIMUMS if start is None else start)
     outcome: dict[str, str] = {}
@@ -565,8 +632,8 @@ def decide(
         outcome[test], held[test] = result
     if pending:
         return Decision(tuple(ledger.owed), None)
-    if kappa is not None and kappa < KAPPA_FLOOR and outcome["event_category"] == "survives":
-        outcome["event_category"] = f"demoted: final κ {kappa:.3f} below {KAPPA_FLOOR} (§10)"
+    if kappa is not None and kappa < KAPPA_FLOOR_EXACT and outcome["event_category"] == "survives":
+        outcome["event_category"] = f"demoted: final κ {float(kappa):.3f} below {KAPPA_FLOOR} (§10)"
     locked = _merge(base, held)
     demoted = frozenset(t for t, o in outcome.items() if o != "survives")
     first = _joint(ledger, records, locked, ALPHA, demoted)
@@ -609,7 +676,8 @@ def decide(
             **{SECTIONS[t]: outcome[t] for t in SECTIONS},
             MASK_SECTION: "survives" if mask_family_passed else "demoted: its validation failed",
         },
-        "kappa": kappa,
+        "kappa": None if kappa is None else float(kappa),
+        "kappa_exact": None if kappa is None else str(kappa),
         "power": steps,
         "joint_at_alpha": first,
         "joint_under_fallback": final if fallback else None,
@@ -656,6 +724,7 @@ def rule_constants() -> dict[str, Any]:
             "stage_confidence": STAGE_CONFIDENCE,
             "stage_one_pass": stage_one_pass(),
             "kappa_floor": KAPPA_FLOOR,
+            "kappa_floor_exact": str(KAPPA_FLOOR_EXACT),
             "sections": SECTIONS,
             "mask_section": MASK_SECTION,
             "minimum_keys": MINIMUM_KEYS,
@@ -694,10 +763,13 @@ def decide_lock(records: Records, lock: Mapping[str, Any]) -> Decision:
     read are the code's. The driver's ``owed`` and ``compose`` steps and the lock-in gate all reach
     :func:`decide` through here.
 
+    κ is the lock's ``kappa_exact``, the fraction the ``plan`` step wrote, held to its ``kappa``.
+
     Raises
     ------
     ValueError
-        If the lock's ``passed`` is not a bool, or :func:`decide` refuses the records.
+        If the lock's ``passed`` is not a bool, its κ is not a fraction its ``kappa`` reads as, or
+        :func:`decide` refuses the records.
     """
     passed = lock["mask_family"]["passed"]
     if type(passed) is not bool:
@@ -708,8 +780,29 @@ def decide_lock(records: Records, lock: Mapping[str, Any]) -> Decision:
         families=FAMILIES,
         categories=CATEGORIES,
         mask_family_passed=passed,
-        kappa=lock["kappa"],
+        kappa=lock_kappa(lock),
     )
+
+
+def lock_kappa(lock: Mapping[str, Any]) -> Fraction | None:
+    """Return a lock plan's κ exactly: its ``kappa_exact``, ``"p/q"``, or ``None`` with no coding.
+
+    Raises
+    ------
+    ValueError
+        If ``kappa_exact`` is neither ``None`` nor a fraction's text, or its float is not the
+        lock's ``kappa``.
+    """
+    exact = lock["kappa_exact"]
+    if exact is None:
+        kappa = None
+    elif isinstance(exact, str):
+        kappa = Fraction(exact)
+    else:
+        raise ValueError(f"the lock's exact κ is {exact!r}, not a fraction's text")
+    if (None if kappa is None else float(kappa)) != lock["kappa"]:
+        raise ValueError(f"the lock's κ {lock['kappa']!r} is not its exact κ {exact!r}")
+    return kappa
 
 
 def verdict_echo(lock: Mapping[str, Any]) -> dict[str, Any]:
@@ -730,25 +823,110 @@ def verdict_echo(lock: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+Sizing = Mapping[str, Mapping[str, Mapping[str, Any]]]
+"""``sizing[reading][cell]``: a mechanism's sizing on a reading as its harness wrote it, its
+``status`` and ``magnitude``, and the ``commit`` it was drawn at."""
+
+#: The status a harness gives a mechanism its search range cannot bring to the headline effect.
+UNREACHABLE: Final[str] = "unreachable"
+
+
+def mechanism_cells() -> tuple[str, ...]:
+    """Return the power cells of §6.9.1–§6.9.4 in section order: the mechanisms §9.4 sizes."""
+    return tuple(c for t in SECTIONS for c in power_cells(t, FAMILIES, CATEGORIES))
+
+
+def sizing_read(sizing: Sizing) -> tuple[dict[str, dict[str, dict[str, Any]]], list[str]]:
+    """Return each mechanism's sizing as the verdict states it, and §9.4's unreachable statements.
+
+    Each mechanism's sizing is read on each reading; each unreachable one gets the statement §9.4
+    has the record make.
+
+    §9.4: "A mechanism that cannot bring it there within its search range (Appendix A) is recorded
+    as unreachable: its power is measured at the range's upper bound, and the record states that
+    the mechanism could not produce the headline effect on its own." Each mechanism's status and
+    magnitude are stated on both readings, and each unreachable one is named in a statement of its
+    own. Until 2026-12-09 the verdict carried no sizing, and the deposit named neither reading's
+    sizing files (review round 10, K4).
+
+    Raises
+    ------
+    ValueError
+        If a mechanism has no sizing on a reading, or its status is not text.
+    """
+    table: dict[str, dict[str, dict[str, Any]]] = {}
+    unreachable: list[str] = []
+    for reading in READINGS:
+        given = sizing.get(reading, {})
+        for cell in mechanism_cells():
+            entry = given.get(cell)
+            if not isinstance(entry, Mapping) or not isinstance(entry.get("status"), str):
+                raise ValueError(f"the {reading} reading's {cell} has no sizing")
+            status, magnitude = entry["status"], entry.get("magnitude")
+            table.setdefault(reading, {})[cell] = {"status": status, "magnitude": magnitude}
+            if status == UNREACHABLE:
+                unreachable.append(
+                    f"{reading} {cell}: unreachable within its search range, its power measured "
+                    f"at {magnitude}; the mechanism could not produce the headline effect on its "
+                    "own (§9.4)"
+                )
+    return table, unreachable
+
+
+def records_commit(records: Records, sizing: Sizing) -> str:
+    """Return the one commit every replicate and every sizing names: the code that drew them.
+
+    Each central row carries the commit its harness's start check named
+    (``scripts/study1_battery_calibration.py``), each period row its task record's, and each
+    sizing its file's. The Lock-in clause ties a lock-in verdict to R by its imports; the battery's
+    replicates are drawn by other processes, so the verdict states their commit and the lock-in
+    gate holds it to the one it was composed at (:func:`verdict_failures`), whose import manifest
+    names the harness scripts (review round 10, I2).
+
+    Raises
+    ------
+    ValueError
+        If a row or a sizing names no commit, or they name more than one.
+    """
+    commits: set[Any] = set()
+    for keys in records.values():
+        for cells in keys.values():
+            for rows in cells.values():
+                commits.update(row.get("commit") for row in rows)
+    for mechanisms in sizing.values():
+        commits.update(entry.get("commit") for entry in mechanisms.values())
+    if len(commits) != 1 or not all(isinstance(c, str) and c for c in commits):
+        raise ValueError(
+            f"the replicates and sizings name commits {sorted(map(repr, commits))}, not one"
+        )
+    return str(commits.pop())
+
+
 def compose_verdict(
-    records: Records, lock: Mapping[str, Any], deposit: Mapping[str, str]
+    records: Records, lock: Mapping[str, Any], deposit: Mapping[str, str], sizing: Sizing
 ) -> BatteryLockinResult:
     """Return the verdict :func:`decide` gives on a lock plan's records, naming its deposit.
 
     The one construction of the verdict: the driver's ``compose`` step writes it from the deposit
     it has just written, and the lock-in gate re-runs it on the deposit it reads
-    (:func:`verdict_failures`).
+    (:func:`verdict_failures`). Beside :func:`decide`'s verdict it states each mechanism's sizing
+    (:func:`sizing_read`) and the commit the replicates were drawn at (:func:`records_commit`).
 
     Raises
     ------
     ValueError
-        If any run is still owed, or as :func:`decide_lock` raises.
+        If any run is still owed, a mechanism has no sizing, the records and sizings do not name
+        one commit, or as :func:`decide_lock` raises.
     """
     decision = decide_lock(records, lock)
     if decision.owed or decision.verdict is None:
         raise ValueError(f"{len(decision.owed)} runs are still owed")
+    table, unreachable = sizing_read(sizing)
     return BatteryLockinResult(
         **decision.verdict,
+        sizing=table,
+        unreachable=unreachable,
+        records_commit=records_commit(records, sizing),
         config_echo=verdict_echo(lock),
         rules=rule_constants(),
         deposit={
@@ -758,13 +936,15 @@ def compose_verdict(
     )
 
 
-def deposit_bytes(records: Records, sources: Sequence[Mapping[str, str]]) -> bytes:
-    """Return the records' deposit file: the rows :func:`decide` reads, and the files they came from.
+def deposit_bytes(records: Records, sources: Sequence[Mapping[str, str]], sizing: Sizing) -> bytes:
+    """Return the records' deposit file: the rows, the sizing and the files they came from.
 
-    ``sources`` names each harness file the rows were read from, by its path in the run directory
-    and its sha256. Keys are sorted, so the same records always give the same bytes.
+    The rows are those :func:`decide` reads, and the sizing each mechanism's (:func:`sizing_read`).
+
+    ``sources`` names each harness file the rows and sizings were read from, by its path in the
+    run directory and its sha256. Keys are sorted, so the same records always give the same bytes.
     """
-    document = {"records": records, "sources": [dict(s) for s in sources]}
+    document = {"records": records, "sizing": sizing, "sources": [dict(s) for s in sources]}
     return (json.dumps(document, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
 
 
@@ -781,14 +961,19 @@ def deposit_path(directory: Path, sha256: str) -> Path:
     return Path(directory) / DEPOSIT_DIR / f"{sha256}.json"
 
 
-def read_deposit(directory: Path, deposit: Mapping[str, str]) -> tuple[Records, dict[str, Any]]:
-    """Return the records and the lock plan a verdict's deposit names, each held to its sha256.
+def read_deposit(
+    directory: Path, deposit: Mapping[str, str]
+) -> tuple[Records, dict[str, Any], Sizing]:
+    """Return the records, the lock plan and the sizing a verdict's deposit names.
+
+    Each file is held to the sha256 it is named by.
 
     Raises
     ------
     ValueError
         If a name is not a sha256, a file's bytes are not the ones its name says, or a file is not
-        the document it should be: the records' ``{"records": ...}``, a §9.4 lock plan.
+        the document it should be: the records' ``{"records": ..., "sizing": ...}``, a §9.4 lock
+        plan.
     FileNotFoundError
         If a file is absent.
     """
@@ -802,9 +987,11 @@ def read_deposit(directory: Path, deposit: Mapping[str, str]) -> tuple[Records, 
     records, lock = documents["records_sha256"], documents["lock_sha256"]
     if not isinstance(records, dict) or not isinstance(records.get("records"), dict):
         raise ValueError("the records' deposit holds no records")
+    if not isinstance(records.get("sizing"), dict):
+        raise ValueError("the records' deposit holds no sizing")
     if not isinstance(lock, dict) or lock.get("control_id") != CONTROL_ID:
         raise ValueError("the lock's deposit is not a §9.4 lock plan")
-    return records["records"], lock
+    return records["records"], lock, records["sizing"]
 
 
 def verdict_failures(
@@ -820,8 +1007,10 @@ def verdict_failures(
     echoed as ``mask_family_sha256``, must be the one the gate reads, ``mask_family_sha256`` here
     (``None`` when the directory holds none). The deposited lock's central plan must draw at the
     registered central seed (:func:`lock_seed`), which no echo carries; the echoed seeds are the
-    config audit's (:data:`REGISTERED_ECHO`). Nothing here decides: what :func:`decide` gives is
-    the verdict.
+    config audit's (:data:`REGISTERED_ECHO`). The replicates must have been drawn at the commit the
+    verdict was composed at, its ``git_commit``, whose import manifest names the harness scripts,
+    so the import tie holds the code that drew them to R (review round 10, I2). Nothing here
+    decides: what :func:`decide` gives is the verdict.
     """
     if envelope.get("control_id") != CONTROL_ID:
         return [f"its control id is {envelope.get('control_id')!r}, not {CONTROL_ID!r}"]
@@ -845,8 +1034,8 @@ def verdict_failures(
     if not isinstance(deposit, Mapping) or set(deposit) != {"records_sha256", "lock_sha256"}:
         return [*failures, f"it names no deposit: {deposit!r}"]
     try:
-        records, lock = read_deposit(directory, deposit)
-        recomposed = _plain(asdict(compose_verdict(records, lock, deposit)))
+        records, lock, sizing = read_deposit(directory, deposit)
+        recomposed = _plain(asdict(compose_verdict(records, lock, deposit, sizing)))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as unread:
         return [
             *failures,
@@ -860,6 +1049,15 @@ def verdict_failures(
     if type(drawn) is not int or drawn != central:
         failures.append(
             f"its lock's central plan draws at seed {drawn!r}, not the registered {central} (§11)"
+        )
+    # The replicates were drawn by the harnesses in processes of their own; the verdict is tied to
+    # R by the composing process's imports, which name the harness scripts, so the replicates must
+    # have been drawn at the commit it was composed at (review round 10, I2).
+    drawn_at, composed_at = recomposed["records_commit"], envelope.get("git_commit")
+    if drawn_at != composed_at:
+        failures.append(
+            f"its replicates were drawn at commit {drawn_at!r}, not at the {composed_at!r} it was "
+            "composed at, which its import manifest ties to R"
         )
     if set(result) != set(recomposed):
         failures.append(f"its fields are not a verdict's: {sorted(set(result) ^ set(recomposed))}")

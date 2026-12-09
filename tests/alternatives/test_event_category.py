@@ -3,7 +3,8 @@
 Oracles, by part:
 
 - **κ**: Cohen's own worked form on a two-by-two table computed by hand, and scikit-learn's
-  ``cohen_kappa_score`` on a random coding.
+  ``cohen_kappa_score`` on a random coding; exactly, on the 42-event tables whose κ is 3/5 by the
+  count identity worked by hand (review round 10, I4).
 - **The locked coding**: §6.9.3's rule, agreement or ``unclassifiable``, on hand-built codings.
 - **The split**: each category's rows picked out by hand from a contrast whose rows name their
   event.
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import importlib.util
 from datetime import datetime, timezone
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -44,8 +46,8 @@ def test_kappa_is_cohen_s_on_a_table_worked_by_hand() -> None:
     # p_e = 0.6 * 0.5 + 0.4 * 0.5 = 0.5, and κ = (0.7 − 0.5) / 0.5 = 0.4.
     first = dict(enumerate([B] * 4 + [D] * 3 + [B] * 2 + [D]))
     second = dict(enumerate([B] * 4 + [D] * 3 + [D] * 2 + [B]))
-    assert ec.cohens_kappa(first, second) == pytest.approx(0.4)
-    assert ec.cohens_kappa(first, first) == 1.0
+    assert ec.cohens_kappa(first, second) == Fraction(2, 5)
+    assert ec.cohens_kappa(first, first) == 1
 
 
 def test_kappa_is_scikit_learn_s_on_a_random_coding() -> None:
@@ -55,6 +57,95 @@ def test_kappa_is_scikit_learn_s_on_a_random_coding() -> None:
     second = {i: first[i] if rng.random() < 0.7 else labels[rng.integers(0, 4)] for i in first}
     expected = cohen_kappa_score([first[i] for i in first], [second[i] for i in first])
     assert ec.cohens_kappa(first, second) == pytest.approx(float(expected), rel=1e-12)
+
+
+#: Review round 10, I4: two codings of 42 events, as rater-by-rater tables over (B, D, S, U), rows
+#: the first rater's, by their agreements a. At n = 42, κ = (n·a − b)/(n² − b) with b = Σ n₁n₂ is
+#: 3/5 exactly when 5(42a − b) = 3(1764 − b), that is b = 105a − 2646 (worked by hand). The lens's
+#: 16 cells are a = 26 … 41; these 11 are the ones an exhaustive search over the four labels'
+#: margins found two codings reaching (2026-12-09); for the other five it found none. Each table
+#: is checked here against the identity, not taken from the search.
+KAPPA_THREE_FIFTHS: dict[int, list[list[int]]] = {
+    29: [[16, 0, 0, 0], [0, 9, 0, 0], [0, 0, 3, 0], [0, 0, 13, 1]],
+    30: [[20, 0, 0, 0], [0, 8, 0, 0], [0, 0, 2, 0], [0, 2, 10, 0]],
+    31: [[23, 0, 0, 0], [0, 8, 0, 0], [0, 0, 0, 0], [0, 2, 9, 0]],
+    32: [[26, 0, 0, 0], [0, 4, 0, 0], [0, 0, 1, 0], [0, 0, 10, 1]],
+    33: [[28, 0, 0, 0], [0, 5, 0, 0], [0, 0, 0, 0], [0, 2, 7, 0]],
+    34: [[30, 0, 0, 0], [0, 4, 0, 0], [0, 0, 0, 0], [0, 2, 6, 0]],
+    35: [[31, 0, 0, 0], [0, 4, 0, 0], [1, 0, 0, 0], [0, 5, 1, 0]],
+    36: [[33, 0, 0, 0], [0, 3, 0, 0], [0, 0, 0, 0], [1, 1, 4, 0]],
+    37: [[35, 0, 0, 0], [0, 2, 0, 0], [0, 0, 0, 0], [0, 5, 0, 0]],
+    38: [[36, 0, 0, 0], [0, 2, 0, 1], [0, 0, 0, 0], [1, 1, 1, 0]],
+    39: [[38, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 2, 0]],
+}
+
+
+def codings_of(table: list[list[int]]) -> tuple[dict[int, str], dict[int, str]]:
+    """The two raters' codings a rater-by-rater table over (B, D, S, U) counts, events from 1."""
+    pairs = [
+        (row, col)
+        for i, row in enumerate((B, D, S, U))
+        for j, col in enumerate((B, D, S, U))
+        for _ in range(table[i][j])
+    ]
+    first = {k: row for k, (row, _) in enumerate(pairs, start=1)}
+    second = {k: col for k, (_, col) in enumerate(pairs, start=1)}
+    return first, second
+
+
+def _float_kappa(first: dict[int, str], second: dict[int, str]) -> float:
+    """The float formula ``cohens_kappa`` computed until 2026-12-09, transcribed: the before."""
+    n = len(first)
+    observed = sum(first[e] == second[e] for e in first) / n
+    a = {c: sum(v == c for v in first.values()) for c in (B, D, S, U)}
+    b = {c: sum(v == c for v in second.values()) for c in (B, D, S, U)}
+    expected = sum(a[c] * b[c] for c in a) / n**2
+    return (observed - expected) / (1.0 - expected)
+
+
+@pytest.mark.parametrize("agreements", sorted(KAPPA_THREE_FIFTHS))
+def test_kappa_on_each_42_event_table_at_three_fifths_is_three_fifths_exactly(
+    agreements: int,
+) -> None:
+    first, second = codings_of(KAPPA_THREE_FIFTHS[agreements])
+    assert len(first) == 42 and sum(first[e] == second[e] for e in first) == agreements
+    kappa = ec.cohens_kappa(first, second)
+    assert isinstance(kappa, Fraction) and kappa == Fraction(3, 5) == ec.KAPPA_MIN_EXACT
+    assert ec.tuning_kappa(first, second, sorted(first)) == Fraction(3, 5)
+    # scikit-learn's float agrees to rounding; it is the exact value that decides (§10).
+    expected = cohen_kappa_score([first[e] for e in first], [second[e] for e in first])
+    assert float(kappa) == pytest.approx(float(expected), rel=1e-12)
+
+
+def test_the_float_formula_read_a_reachable_three_fifths_below_the_floor() -> None:
+    """Review round 10, I4, the before: the float formula put κ = 3/5 below 0.6 on the 36-agreement
+    table, which two codings reach, and on the lens's (40, 1554) and (41, 1659), for which the
+    search found no coding over four labels; every other table it read at 0.6 or above."""
+    first, second = codings_of(KAPPA_THREE_FIFTHS[36])
+    assert _float_kappa(first, second) < ec.KAPPA_MIN
+    assert all(
+        _float_kappa(*codings_of(t)) >= ec.KAPPA_MIN
+        for a, t in KAPPA_THREE_FIFTHS.items()
+        if a != 36
+    )
+    for a in (40, 41):
+        n, b = 42, 105 * a - 2646
+        assert ec.kappa_from_counts(n, a, b) == Fraction(3, 5)
+        assert (a / n - b / n**2) / (1.0 - b / n**2) < ec.KAPPA_MIN
+
+
+def test_kappa_from_counts_is_the_ratio_of_counts_and_refuses_one_category() -> None:
+    # By hand: 10 events, 7 alike, Σ n₁n₂ = 6·5 + 4·5 = 50: (70 − 50)/(100 − 50) = 2/5.
+    assert ec.kappa_from_counts(10, 7, 50) == Fraction(2, 5)
+    with pytest.raises(ValueError):
+        ec.kappa_from_counts(10, 10, 100)
+
+
+def test_the_exact_floor_is_the_decimal_appendix_a_writes() -> None:
+    """Appendix A's inter-rater κ floor, 0.6, read as the decimal it is written as: 3/5. The float
+    0.6 is below it, so the float is not the floor the comparison reads."""
+    assert ec.KAPPA_MIN_EXACT == Fraction(3, 5)
+    assert Fraction(ec.KAPPA_MIN) < ec.KAPPA_MIN_EXACT
 
 
 def test_codings_that_cannot_be_compared_are_refused() -> None:

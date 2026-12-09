@@ -18,10 +18,16 @@ Steps
   through its auditing reader and on this battery's plan (:func:`mask_family_read`), and
   the battery geometry: the central harness's own plan (its ``plan`` step at :func:`lock_seed`'s
   central seed; a real run's read from the egg-host locked file the auxiliary manifest pins,
-  :func:`gcpsig.controls.runners.e_calibration.egghosts_failures`), its events' categories from the two raters' reconciled coding with Cohen's κ on
-  the tuning-set events (a real run), or the plan's random thirds (a dry run). Written once to
-  ``DIR/lock.json``.
-- ``owed``: :func:`decide` over every record gathered so far. Sizing is owed first, on each
+  :func:`gcpsig.controls.runners.e_calibration.egghosts_failures`), its events' categories from
+  the two raters' reconciled coding with Cohen's κ on the tuning-set events, exactly (a real run),
+  or the plan's random thirds (a dry run). A real run also holds the plan to §9.4's gate geometry
+  (:func:`geometry_failures`: every main-set event of the pinned registry, each year thinned to 65
+  eggs at the plan's draw), the population raster it read and the raters' two sheets to §11's
+  frozen sha256s (:func:`raster_read`, :func:`coding_sheets_read`), and the coding to every event
+  the plan reads (:func:`lock_plan`), and records the registry, raster and sheets (review round
+  10, K3, K5, K1, I3). Written once to ``DIR/lock.json``.
+- ``owed``: :func:`decide` over every record gathered so far, in a ``DIR/runs/`` this lock claims
+  (:func:`runs_held`: a re-planned battery runs in a fresh directory). Sizing is owed first, on each
   reading, once: a cell is sized on the headline statistic, which reads no minimum, so every ladder
   step reuses it. Each owed run becomes a central plan or a period design under
   ``DIR/runs/<reading>/<minimums>/`` and its tasks lines of ``DIR/owed.txt``, one harness command
@@ -31,8 +37,11 @@ Steps
   :data:`CONTROL_ID`, refused unless §6.9.9's validation file is still the bytes ``plan`` read
   (:func:`mask_family_unmoved`), so the sha256 the verdict echoes is the file's. Beside it, in
   ``DIR/battery_deposit/``, the deposit: :func:`decide`'s inputs, each file named by its sha256
-  (:func:`deposit_and_compose`), the records it read (with every harness file they came from, by
-  path and sha256, :func:`record_sources`) and ``lock.json``'s own bytes. The verdict is composed
+  (:func:`deposit_and_compose`), the records it read and each mechanism's sizing (with every
+  harness file they came from, by path and sha256, :func:`record_sources`) and ``lock.json``'s own
+  bytes. Every replicate and sizing must name the commit compose runs at, and the verdict's import
+  manifest records the harness scripts' blobs (:func:`harness_scripts`), so the lock-in gate ties
+  the code that drew them to R (review round 10, I2). The verdict is composed
   from the deposit as written, by :func:`gcpsig.controls.runners.battery_lockin.compose_verdict`,
   which the lock-in gate re-runs on it; it names the deposit by sha256. Both go into the verdict
   directory K is composed from, ``battery_deposit/`` beside ``battery.json``.
@@ -45,6 +54,8 @@ References
 ----------
 - ``docs/pre_registration.md`` §9.4, §10, §6.9.3.
 - ``docs/amendments.md`` 2026-11-26 (third entry), 2026-11-30 (second entry), 2026-12-04.
+- Review round 10 (2026-12-09): the real lock's inputs held (K1, K3, K5), the coding complete (I3),
+  the runs directory claimed (I1), every replicate's commit (I2).
 """
 
 from __future__ import annotations
@@ -54,6 +65,8 @@ import hashlib
 import json
 import sys
 from collections.abc import Mapping, Sequence
+from datetime import datetime
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +78,7 @@ import study1_battery_calibration as cal
 import study1_period_battery_calibration as period
 import study1_period_rule as period_rule
 
+import gcpsig.alternatives.auxiliary as aux
 import gcpsig.controls.runners.battery_lockin as bl
 from gcpsig.alternatives import event_category as ec
 from gcpsig.alternatives.device_family import FAMILIES
@@ -72,7 +86,12 @@ from gcpsig.config import RNG_SEED
 from gcpsig.controls.phase4_scan_run import write_exclusive
 from gcpsig.controls.runners import e_calibration as ecal
 from gcpsig.controls.runners import mask_family_validation as mv
-from gcpsig.controls.runners._verdict import read_verdict_envelope, start_state, write_verdict
+from gcpsig.controls.runners._verdict import (
+    import_manifest,
+    read_verdict_envelope,
+    start_state,
+    write_verdict,
+)
 from gcpsig.controls.runners.phase4_enrichment_control import load_main_set_calendar
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 
@@ -80,6 +99,11 @@ CONTROL_ID = bl.CONTROL_ID
 LOCK_FILE = "lock.json"
 VERDICT_FILE = "battery.json"
 OWED_FILE = "owed.txt"
+#: ``DIR/runs/``'s claim: the sha256 of the ``lock.json`` whose runs it holds (:func:`runs_held`).
+RUNS_LOCK = "lock.sha256"
+#: §11's manifest keys for the population raster and the two raters' returned sheets.
+RASTER = "raster"
+SHEETS = ("event_category_first", "event_category_second")
 #: The gate geometry §9.4 reads (amendment 2026-11-21, second entry); the unthinned one is reported.
 GATE_GEOMETRY = bl.GATE_GEOMETRY
 #: The event-set verdict's and the period floors' control ids, typed here as the other lock-in
@@ -154,10 +178,171 @@ def tuning_event_ids(registry: Path) -> list[int]:
     return br.tuning_event_ids(load_event_registry(registry))
 
 
+def main_set_starts(registry: Path) -> tuple[str, dict[int, str]]:
+    """Return the pinned registry snapshot's sha256 and every planned main-set event's start.
+
+    The events are the central harness's own reading of the registry
+    (``study1_battery_calibration.registry_starts``, which its plan step builds the geometries on),
+    each start as the plan writes it.
+
+    Raises
+    ------
+    ValueError
+        If the file is not the pinned snapshot.
+    """
+    from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
+
+    sha256 = _sha256(registry)
+    if sha256 != REGISTRY_SNAPSHOT_SHA256:
+        raise ValueError(f"{registry} is not the pinned registry snapshot")
+    starts = cal.registry_starts(registry)["main"]
+    return sha256, {event: t.isoformat() for event, t in starts.items()}
+
+
+def geometry_failures(
+    plan: Mapping[str, Any], registry_sha256: str, starts: Mapping[int, str]
+) -> list[str]:
+    """Return why a real lock's central plan is not §9.4's gate geometry; ``[]`` if it is.
+
+    §9.4, Geometry: "Every parsed main-set event … at its §5.3 headline window … The rosters are
+    thinned at random, year by year, to at most 65 eggs, the late-era network size of §6.8.7, and
+    this thinned geometry is the one every gate below reads. The unthinned rosters … are run on
+    the same replicates and reported beside it." Held, in order:
+
+    - the plan names the registry it read (``build_plan``), and it is the pinned snapshot the lock
+      is given, ``registry_sha256``;
+    - both main geometries hold the registry's main-set events, ``starts``, each at its start;
+    - the plan thins every main-set year, and to :data:`study1_battery_calibration.NETWORK_SIZE`
+      eggs: no size, an empty map or a year left out keeps every egg of that year, and any other
+      size is not §9.4's;
+    - the thinned geometry is the unthinned one thinned at the plan's own draw
+      (``study1_battery_calibration.thin_rosters`` at the plan's seed + 7, as ``build_plan``
+      draws it), each event keeping its eggs' families and sites.
+
+    Until 2026-12-09 a real lock held the plan to its seed and its egg-host file only, and took a
+    plan thinned to any size, or not at all (review round 10, K3). §9.5's check of the 65
+    (``central_plan_failures``) is not read: the owner's D2 decision retires §9.5's run.
+    """
+    failures: list[str] = []
+    named = plan.get("registry")
+    if not isinstance(named, Mapping) or named.get("sha256") != registry_sha256:
+        failures.append(
+            f"it names the registry {named!r}, not the pinned snapshot it is locked on "
+            f"({registry_sha256})"
+        )
+    geometries = {g.get("name"): g for g in plan.get("geometries", [])}
+    upper, thinned = geometries.get("main_upper"), geometries.get(GATE_GEOMETRY)
+    if upper is None or thinned is None:
+        return [*failures, f"it holds no main_upper and {GATE_GEOMETRY} geometries"]
+    for g in (upper, thinned):
+        held = {int(e["event_id"]): e["t_start"] for e in g["events"]}
+        if held != dict(starts):
+            failures.append(
+                f"its {g['name']} geometry's {len(held)} events and starts are not the registry's "
+                f"{len(starts)} main-set events at theirs"
+            )
+    years = sorted({datetime.fromisoformat(t).year for t in starts.values()})
+    raw = plan.get("network_size")
+    sizes: dict[int, Any] = (
+        {int(year): size for year, size in raw.items()} if isinstance(raw, Mapping) else {}
+    )
+    left_out = [year for year in years if year not in sizes]
+    other = {
+        year: size
+        for year, size in sizes.items()
+        if type(size) is not int or size != cal.NETWORK_SIZE
+    }
+    if left_out or other:
+        failures.append(
+            f"it thins its rosters by network size {raw!r}: every main-set year is thinned to "
+            f"{cal.NETWORK_SIZE} eggs (§9.4), and years {left_out[:5]} are left out and {other} "
+            "are not"
+        )
+    if failures:
+        return failures
+    rosters = {int(e["event_id"]): tuple(e["eggs"]) for e in upper["events"]}
+    year_of = {
+        int(e["event_id"]): datetime.fromisoformat(e["t_start"]).year for e in upper["events"]
+    }
+    kept = cal.thin_rosters(rosters, year_of, sizes, int(plan["seed"]) + 7)
+    wanted = {}
+    for e in upper["events"]:
+        keep = [g in set(kept[int(e["event_id"])]) for g in e["eggs"]]
+        wanted[int(e["event_id"])] = {
+            **e,
+            **{
+                field: [v for v, k in zip(e[field], keep, strict=True) if k]
+                for field in ("eggs", "families", "units")
+            },
+        }
+    drawn = [int(e["event_id"]) for e in thinned["events"] if e != wanted.get(int(e["event_id"]))]
+    if drawn:
+        failures.append(
+            f"its {GATE_GEOMETRY} rosters are not the unthinned ones thinned at its seed, in "
+            f"{len(drawn)} events: {drawn[:5]}"
+        )
+    return failures
+
+
+def raster_read(plan: Mapping[str, Any], manifest: Mapping[str, str | None]) -> dict[str, str]:
+    """Return the population raster a real lock's central plan read: its path and sha256, frozen.
+
+    §6.9.2's log-population regressor is read from the raster when the plan is built
+    (``build_plan``), which records the file and the sha256 of its bytes. §11 freezes the raster
+    in the auxiliary manifest, and the archive run reads it only through
+    :func:`gcpsig.alternatives.auxiliary.check`; the lock checks the file the plan read by that
+    same check, and the plan's record must be the bytes checked. Until 2026-12-09 the plan named no
+    raster and a real lock took a log-population table from any (review round 10, K5).
+
+    Raises
+    ------
+    ValueError
+        If the plan names no raster, the file fails §11's check, or the plan read other bytes.
+    """
+    named = plan.get("raster")
+    if not isinstance(named, Mapping) or not isinstance(named.get("path"), str):
+        raise ValueError("a real lock's central plan names no population raster it read")
+    checked = aux.check(Path(named["path"]), manifest[RASTER])
+    if checked.failure is not None:
+        raise ValueError(f"the population raster {named['path']} {checked.failure} (§11)")
+    if named.get("sha256") != checked.sha256:
+        raise ValueError(
+            f"the central plan read the population raster as {named.get('sha256')!r}, not the "
+            f"frozen {checked.sha256}"
+        )
+    return {"path": checked.path, "sha256": str(checked.sha256)}
+
+
+def coding_sheets_read(
+    first: Path, second: Path, manifest: Mapping[str, str | None]
+) -> dict[str, dict[str, str]]:
+    """Return the two raters' returned sheets as the lock records them: each path and sha256, frozen.
+
+    §11 freezes both sheets in the auxiliary manifest (``event_category_first``,
+    ``event_category_second``), and the archive run reads them only through
+    :func:`gcpsig.alternatives.auxiliary.check`; the lock reads them through the same check
+    before it reads κ or the categories from them. Until 2026-12-09 it read any two sheets and
+    named neither (review round 10, K1).
+
+    Raises
+    ------
+    ValueError
+        If either sheet fails §11's check: unreadable, no sha256 frozen for it, or not the bytes
+        frozen.
+    """
+    out: dict[str, dict[str, str]] = {}
+    for name, path in zip(SHEETS, (first, second), strict=True):
+        checked = aux.check(Path(path), manifest[name])
+        if checked.failure is not None:
+            raise ValueError(f"{aux.DATASETS[name]} {path} {checked.failure} (§11)")
+        out[name] = {"path": checked.path, "sha256": str(checked.sha256)}
+    return out
+
+
 def coding_of(
     first: Mapping[int, str], second: Mapping[int, str], tuning: Sequence[int]
-) -> tuple[dict[int, str], float]:
-    """Return the reconciled coding and Cohen's κ on the tuning-set events (§9.4, §6.9.3).
+) -> tuple[dict[int, str], Fraction]:
+    """Return the reconciled coding and Cohen's κ on the tuning-set events, exactly (§9.4, §6.9.3).
 
     Raises
     ------
@@ -166,7 +351,7 @@ def coding_of(
         uncoded.
     """
     locked = ec.reconcile(first, second)
-    return locked, float(ec.tuning_kappa(first, second, tuning))
+    return locked, ec.tuning_kappa(first, second, tuning)
 
 
 def mask_family_read(path: Path, central_plan: Path) -> dict[str, Any]:
@@ -243,13 +428,29 @@ def lock_plan(
 
     The cells are the plain null, a power cell per family, the population, a cell per category
     (amendment 2026-12-04), §6.9.4's two arms and the six missing-data nulls. With a coding, each
-    event's category is its locked one.
+    event's category is its locked one, and the coding must code every event the plan reads, as
+    the archive run's must (``battery_run.coding_failure``): an event the raters never coded is not
+    ``unclassifiable``, which §6.9.3 gives to an event not cleanly assignable or coded differently.
+    Until 2026-12-09 an uncoded event was calibrated as ``unclassifiable``, so sheets holding the
+    tuning stage alone demoted §6.9.3 "on the geometry's composition" (review round 10, I3).
+
+    Raises
+    ------
+    ValueError
+        If the coding leaves out an event of the plan's geometries.
     """
     plan: dict[str, Any] = json.loads(json.dumps(base))
     if coding is not None:
+        read = {int(e["event_id"]) for g in plan["geometries"] for e in g["events"]}
+        uncoded = sorted(read - set(coding))
+        if uncoded:
+            raise ValueError(
+                f"the raters' sheets leave out {len(uncoded)} events the lock's geometry reads: "
+                f"{uncoded[:5]}; the lock waits for a coding of every event"
+            )
         for g in plan["geometries"]:
             for e in g["events"]:
-                e["category"] = coding.get(int(e["event_id"]), ec.UNCLASSIFIABLE)
+                e["category"] = coding[int(e["event_id"])]
     power = [c for t in bl.SECTIONS for c in bl.power_cells(t, FAMILIES, ec.CATEGORIES)]
     plan.update(
         c_phi=values["c_phi"],
@@ -271,10 +472,6 @@ def _lock_read(out: Path) -> tuple[bytes, dict[str, Any]]:
     return data, lock
 
 
-def _lock(out: Path) -> dict[str, Any]:
-    return _lock_read(out)[1]
-
-
 def composition(plan: Mapping[str, Any]) -> bl.Composition:
     """Return the gate geometry's composition, for the ladder's demotion rule."""
     return bl.gate_composition(plan)
@@ -285,7 +482,17 @@ def gather(
 ) -> dict[str, dict[str, dict[str, list[dict[str, Any]]]]]:
     """Return every record read so far, as :func:`decide` reads them, replicates in order.
 
-    Central rows are the gate geometry's; a period row is given its task's replicate.
+    Central rows are the gate geometry's, each drawn at the lock's c and naming the commit its
+    harness drew it at; a period row is given its task's replicate and its records' one commit
+    (``read_records``), which was read and dropped until 2026-12-09 (review round 10, I2). The
+    verdict holds them all to one commit (:func:`gcpsig.controls.runners.battery_lockin.
+    records_commit`).
+
+    Raises
+    ------
+    ValueError
+        If a central row was drawn at another c than the lock's (review round 10, I1), or as the
+        period harness's ``read_records`` refuses its records.
     """
     records: dict[str, dict[str, dict[str, list[dict[str, Any]]]]] = {}
     for key_dir in sorted((out / "runs" / "central").glob("*/records")):
@@ -294,18 +501,24 @@ def gather(
             geometry, cell = name.split("|", 1)
             if geometry == GATE_GEOMETRY:
                 rows = sorted((r for r in rows if "skipped" not in r), key=lambda r: r["replicate"])
+                drawn_at = sorted({repr(r.get("c_phi")) for r in rows} - {repr(lock["c_phi"])})
+                if drawn_at:
+                    raise ValueError(
+                        f"{key_dir}: {cell}'s rows were drawn at c {drawn_at}, not the lock's "
+                        f"{lock['c_phi']}"
+                    )
                 records.setdefault("central", {}).setdefault(key, {})[cell] = rows
     sized_path = out / "runs" / "period" / "sized.json"
     for key_dir in sorted((out / "runs" / "period").glob("*/records")):
         key = key_dir.parent.name
         design = json.loads((key_dir.parent / "design.json").read_text(encoding="utf-8"))
         sized = json.loads(sized_path.read_text(encoding="utf-8"))
-        docs, _commit = period.read_records(key_dir, design, "main", sized, complete=False)
+        docs, commit = period.read_records(key_dir, design, "main", sized, complete=False)
         cells: dict[str, list[dict[str, Any]]] = {}
         for doc in docs:
             r = int(doc["task"]["replicate"])
             for name, row in doc["cells"].items():
-                cells.setdefault(name, []).append({**row, "replicate": r})
+                cells.setdefault(name, []).append({**row, "replicate": r, "commit": commit})
         records.setdefault("period", {})[key] = {
             n: sorted(rows, key=lambda r: r["replicate"]) for n, rows in cells.items()
         }
@@ -331,10 +544,27 @@ def cmd_plan(args: argparse.Namespace) -> int:
     mask_family = mask_family_read(Path(args.mask_family_verdict), Path(args.central_plan))
     if int(base["seed"]) != lock_seed("central"):
         raise ValueError("the central plan was not built at the lock's central seed")
-    coding, kappa = None, None
+    coding: dict[int, str] | None = None
+    kappa: Fraction | None = None
+    inputs: dict[str, Any] = {}
     if kind == REAL:
         if not (args.first_rater and args.second_rater):
             raise ValueError("a real run reads the two raters' returned sheets")
+        # §9.4's gate geometry, the raster §6.9.2's regressor was read from and the raters' sheets,
+        # each held to the protocol and to §11's frozen sha256 before anything is read from them
+        # (review round 10, K3, K5, K1); the lock records each.
+        manifest = aux.read_manifest(ecal.AUXILIARY_MANIFEST)
+        registry_sha256, starts = main_set_starts(Path(args.registry))
+        refused = geometry_failures(base, registry_sha256, starts)
+        if refused:
+            raise ValueError("a real lock's central plan is not §9.4's: " + "; ".join(refused))
+        inputs = {
+            "registry": {"path": str(Path(args.registry).resolve()), "sha256": registry_sha256},
+            "raster": raster_read(base, manifest),
+            "coding_sheets": coding_sheets_read(
+                Path(args.first_rater), Path(args.second_rater), manifest
+            ),
+        }
         tuning = tuning_event_ids(Path(args.registry))
         coding, kappa = coding_of(
             ec.read_coding_sheet(Path(args.first_rater)),
@@ -350,7 +580,10 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "central_plan_sha256": _sha256(Path(args.central_plan)),
         "calendar": str(Path(args.calendar).resolve()),
         "calendar_sha256": _sha256(Path(args.calendar)),
-        "kappa": kappa,
+        # κ as a float, and exactly, as decide compares it with §10's floor (round 10, I4).
+        "kappa": None if kappa is None else float(kappa),
+        "kappa_exact": None if kappa is None else str(kappa),
+        **inputs,
         "mask_family": mask_family,
         "plan": plan,
     }
@@ -364,18 +597,86 @@ def _decide(out: Path, lock: Mapping[str, Any]) -> bl.Decision:
     return bl.decide_lock(gather(out, lock), lock)
 
 
-def record_sources(out: Path) -> list[dict[str, str]]:
-    """Return every harness file :func:`gather` reads, by its path under ``out`` and its sha256.
+def sizing_of(out: Path, lock: Mapping[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
+    """Return each mechanism's sizing on each reading as its harness wrote it, for the deposit.
 
-    The central records of every minimums, the period records, each minimums' period design, and
-    the period sizing.
+    Its status, magnitude and commit (:func:`gcpsig.controls.runners.battery_lockin.sizing_read`).
+
+    Central: the gate geometry's sizing file of each power cell (``runs/central/sized/``), which
+    names its own commit. Period: the period sizing's cells (``runs/period/sized.json``), each with
+    the sizing's commit. A file not yet written gives nothing, and the verdict is then refused.
+    """
+    sizing: dict[str, dict[str, dict[str, Any]]] = {"central": {}, "period": {}}
+    sized_dir = out / "runs" / "central" / "sized"
+    for cell in bl.mechanism_cells():
+        path = sized_dir / f"{GATE_GEOMETRY}__{cell.replace(':', '-')}.json"
+        if path.exists():
+            row = json.loads(path.read_text(encoding="utf-8"))
+            sizing["central"][cell] = {k: row.get(k) for k in ("status", "magnitude", "commit")}
+    period_sized = out / "runs" / "period" / "sized.json"
+    if period_sized.exists():
+        doc = json.loads(period_sized.read_text(encoding="utf-8"))
+        for cell, entry in doc.get("cells", {}).items():
+            sizing["period"][cell] = {
+                "status": entry.get("status"),
+                "magnitude": entry.get("magnitude"),
+                "commit": doc.get("commit"),
+            }
+    return sizing
+
+
+def runs_held(out: Path, lock_bytes: bytes, *, claim: bool) -> None:
+    """Refuse a ``DIR/runs/`` drawn under another lock than ``lock.json``; with ``claim``, make one.
+
+    Every harness file under ``DIR/runs/`` was drawn at the values of the lock that issued it: the
+    base plan the central sizing reads, the sizing files, each step's plan and design, and the
+    records. ``plan`` writes ``lock.json`` once, so a battery re-planned in the same directory
+    (``lock.json`` removed and ``plan`` run again, the cure for several of the gate's refusals)
+    reused all of them at the old values while its verdict echoed the new (review round 10, I1).
+    The directory is claimed by the lock that first issues runs into it, by ``lock.json``'s
+    sha256 in ``DIR/runs/lock.sha256``, the sha256 the deposit names the lock by; every later
+    step refuses it under another lock, so a re-planned battery starts in a fresh directory.
+
+    Raises
+    ------
+    ValueError
+        If ``DIR/runs/`` exists and is not claimed by this lock.
+    """
+    runs = out / "runs"
+    digest = hashlib.sha256(lock_bytes).hexdigest()
+    stamp = runs / RUNS_LOCK
+    if not runs.exists():
+        if claim:
+            runs.mkdir(parents=True)
+            write_exclusive(stamp, (digest + "\n").encode("utf-8"))
+        return
+    found = stamp.read_text(encoding="utf-8").strip() if stamp.exists() else None
+    if found != digest:
+        raise ValueError(
+            f"{runs} holds runs drawn under another lock ({found!r}), not lock.json's {digest}: "
+            "a re-planned battery runs in a fresh directory"
+        )
+
+
+def record_sources(out: Path) -> list[dict[str, str]]:
+    """Return every harness file the deposit is read from, by its path under ``out`` and its sha256.
+
+    The central records of every minimums, the plans that drew them, the base plan the central
+    sizing read and the sizing files (named since 2026-12-09, review round 10, I1 and K4); the
+    period records, each minimums' period design, the base design and the period sizing; and the
+    runs directory's claim (:func:`runs_held`).
     """
     runs = out / "runs"
     paths = [
         *runs.glob("central/*/records/*.json"),
+        *runs.glob("central/*/plan_*.json"),
+        *runs.glob("central/sized/*.json"),
+        *runs.glob("base/plan.json"),
+        *runs.glob("base/design.json"),
         *runs.glob("period/*/records/*.json"),
         *runs.glob("period/*/design.json"),
         *runs.glob("period/sized.json"),
+        *runs.glob(RUNS_LOCK),
     ]
     return [
         {"path": path.relative_to(out).as_posix(), "sha256": _sha256(path)}
@@ -410,11 +711,12 @@ def deposit_and_compose(
     records: bl.Records,
     lock_bytes: bytes,
     sources: Sequence[Mapping[str, str]],
+    sizing: bl.Sizing,
 ) -> bl.BatteryLockinResult:
     """Deposit :func:`decide`'s inputs in ``out``, and return the verdict they give.
 
-    The records (with ``sources``, the harness files they came from) and the lock plan's bytes go
-    into ``out/battery_deposit/``, each under its sha256
+    The records and each mechanism's sizing (with ``sources``, the harness files they came from)
+    and the lock plan's bytes go into ``out/battery_deposit/``, each under its sha256
     (:func:`gcpsig.controls.runners.battery_lockin.deposit_path`); the verdict is composed from
     them as they read back from there, by the construction the lock-in gate re-runs
     (:func:`gcpsig.controls.runners.battery_lockin.compose_verdict`), and names them.
@@ -422,14 +724,15 @@ def deposit_and_compose(
     Raises
     ------
     ValueError
-        If anything is still owed, or a deposit file under its name holds other bytes.
+        If anything is still owed, a mechanism has no sizing, the records name no one commit, or a
+        deposit file under its name holds other bytes.
     """
     deposit = {
-        "records_sha256": _deposit_file(out, bl.deposit_bytes(records, sources)),
+        "records_sha256": _deposit_file(out, bl.deposit_bytes(records, sources, sizing)),
         "lock_sha256": _deposit_file(out, lock_bytes),
     }
-    deposited, lock = bl.read_deposit(out, deposit)
-    return bl.compose_verdict(deposited, lock, deposit)
+    deposited, lock, held = bl.read_deposit(out, deposit)
+    return bl.compose_verdict(deposited, lock, deposit, held)
 
 
 def _key_dir(out: Path, reading: str, minimums: Mapping[str, int]) -> Path:
@@ -483,7 +786,8 @@ def _period_geometry(lock: Mapping[str, Any]) -> Any:
 def cmd_owed(args: argparse.Namespace) -> int:
     """Write what is owed now as harness plans and one command a line; print the count."""
     out = Path(args.out)
-    lock = _lock(out)
+    lock_bytes, lock = _lock_read(out)
+    runs_held(out, lock_bytes, claim=True)
     commands: list[str] = []
     script = Path(__file__).parent
     commands += sizing_owed(out, lock, script)
@@ -598,16 +902,41 @@ def cmd_compose(args: argparse.Namespace) -> int:
     out = Path(args.out)
     lock_bytes, lock = _lock_read(out)
     mask_family_unmoved(lock)
+    runs_held(out, lock_bytes, claim=False)
     records = gather(out, lock)
     owed = bl.decide_lock(records, lock).owed
     if owed:
         raise ValueError(f"{len(owed)} runs are still owed; run `owed`")
-    verdict = deposit_and_compose(out, records, lock_bytes, record_sources(out))
+    sizing = sizing_of(out, lock)
+    # The replicates were drawn by the harnesses in their own processes; the verdict names the
+    # commit it is composed at and its import manifest names the harnesses, so they must be one.
+    drawn_at = bl.records_commit(records, sizing)
+    if drawn_at != commit:
+        raise ValueError(
+            f"the replicates and sizings were drawn at {drawn_at}, and compose runs at {commit}: "
+            "compose at the commit that drew them"
+        )
+    verdict = deposit_and_compose(out, records, lock_bytes, record_sources(out), sizing)
     write_verdict(
-        verdict, out / VERDICT_FILE, control_id=CONTROL_ID, notes=args.notes, git_commit=commit
+        verdict,
+        out / VERDICT_FILE,
+        control_id=CONTROL_ID,
+        notes=args.notes,
+        git_commit=commit,
+        manifest=import_manifest(scripts=harness_scripts()),
     )
     print(f"wrote {out / VERDICT_FILE}: surviving {verdict.surviving_tests}")
     return 0
+
+
+def harness_scripts() -> list[Path]:
+    """Return the harness scripts that draw the replicates, in this driver's repository.
+
+    :data:`gcpsig.controls.runners.battery_lockin.HARNESS_SCRIPTS`, which the verdict's import
+    manifest records by blob so the lock-in gate's import tie holds them to R (review round 10, I2).
+    """
+    root = Path(__file__).resolve().parents[1]
+    return [root / path for path in bl.HARNESS_SCRIPTS]
 
 
 def _parser() -> argparse.ArgumentParser:

@@ -35,6 +35,7 @@ import sys
 import tempfile
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict
+from fractions import Fraction
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -61,6 +62,9 @@ THRESHOLD = 2.5866e-4
 KEEP_FLOOR: float = floors_records.passing_envelope()["result"]["floors"]["period_keep"]
 VERDICT_FILE = "battery.json"
 VALIDATION_FILE = "mask_family_validation.json"
+#: The commit every row and sizing here names, and the verdict's ``git_commit``: the verdict is
+#: composed at the commit that drew its replicates (review round 10, I2).
+COMMIT = "deadbeef"
 
 Records = dict[str, dict[str, dict[str, list[dict[str, Any]]]]]
 
@@ -89,10 +93,12 @@ def row(
     at_alpha: Iterable[str] = (),
     at_fallback: Iterable[str] = (),
 ) -> dict[str, Any]:
-    """Replicate ``r``'s row: ``at_alpha`` tests read consistent at α, ``at_fallback`` at 0.0125."""
+    """Replicate ``r``'s row: ``at_alpha`` tests read consistent at α, ``at_fallback`` at 0.0125;
+    drawn at :data:`COMMIT`."""
     alpha, fallback = set(at_alpha), set(at_fallback)
     return {
         "replicate": r,
+        "commit": COMMIT,
         "minimums": dict(minimums),
         "levels": {
             str(bl.LEVEL): {t: "consistent" if t in alpha else "not_supported" for t in TESTS},
@@ -219,16 +225,35 @@ def coding(
     event_list: Iterable[Mapping[str, Any]], shares: Iterable[int] | None = None
 ) -> dict[int, str]:
     """The reconciled coding: the events in turn across the categories, or ``shares`` events to
-    each category in order and the rest unclassifiable."""
+    each category in order and the rest coded unclassifiable, every event coded (the lock refuses
+    a coding that leaves one out, review round 10, I3)."""
     ids = [int(e["event_id"]) for e in event_list]
     if shares is None:
         return {e: ec.CATEGORIES[i % len(ec.CATEGORIES)] for i, e in enumerate(ids)}
-    out: dict[int, str] = {}
+    out: dict[int, str] = dict.fromkeys(ids, ec.UNCLASSIFIABLE)
     it = iter(ids)
     for category, n in zip(ec.CATEGORIES, shares, strict=True):
         for _ in range(n):
             out[next(it)] = category
     return out
+
+
+def sizing(
+    statuses: Mapping[tuple[str, str], str] | None = None, *, commit: str = COMMIT
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """Each mechanism's sizing on both readings as the harnesses write it: sized at magnitude 1.0,
+    drawn at ``commit``; ``statuses`` gives a (reading, cell) another status."""
+    return {
+        reading: {
+            cell: {
+                "status": (statuses or {}).get((reading, cell), "sized"),
+                "magnitude": 1.0,
+                "commit": commit,
+            }
+            for cell in bl.mechanism_cells()
+        }
+        for reading in bl.READINGS
+    }
 
 
 def central_plan(event_list: list[dict[str, Any]]) -> dict[str, Any]:
@@ -247,7 +272,7 @@ def central_plan(event_list: list[dict[str, Any]]) -> dict[str, Any]:
 def lock(
     *,
     mask_family: Mapping[str, Any],
-    kappa: float | None = 0.8,
+    kappa: Fraction | None = Fraction(4, 5),
     event_list: list[dict[str, Any]] | None = None,
     shares: Iterable[int] | None = None,
     kind: str = bl.REAL_KIND,
@@ -273,7 +298,8 @@ def lock(
         "central_plan_sha256": hashlib.sha256(json.dumps(base).encode("utf-8")).hexdigest(),
         "calendar": "calendar.json",
         "calendar_sha256": "a" * 64,
-        "kappa": kappa,
+        "kappa": None if kappa is None else float(kappa),
+        "kappa_exact": None if kappa is None else str(kappa),
         "mask_family": dict(mask_family),
         "plan": d.lock_plan(base, values, coding(event_list, shares)),
     }
@@ -285,10 +311,13 @@ def lock(
 
 
 def compose(
-    records: bl.Records, lock_plan: Mapping[str, Any]
+    records: bl.Records,
+    lock_plan: Mapping[str, Any],
+    sized: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, bytes]]:
     """The verdict's envelope and its deposit's files, by name, as the driver's compose step writes
-    them from ``records`` and ``lock_plan``: the lock's bytes as ``plan`` writes them.
+    them from ``records``, ``lock_plan`` and ``sized`` (every mechanism sized, :func:`sizing`, by
+    default): the lock's bytes as ``plan`` writes them.
 
     Raises
     ------
@@ -298,7 +327,8 @@ def compose(
     lock_bytes = (json.dumps(lock_plan) + "\n").encode("utf-8")
     with tempfile.TemporaryDirectory(prefix="battery-") as scratch:
         out = Path(scratch)
-        result = driver().deposit_and_compose(out, records, lock_bytes, [])
+        held = sizing() if sized is None else sized
+        result = driver().deposit_and_compose(out, records, lock_bytes, [], held)
         files = {p.name: p.read_bytes() for p in sorted((out / bl.DEPOSIT_DIR).iterdir())}
     return envelope(json.loads(json.dumps(asdict(result)))), files
 
@@ -309,7 +339,7 @@ def envelope(result: dict[str, Any]) -> dict[str, Any]:
         "schema_version": VERDICT_SCHEMA_VERSION,
         "control_id": bl.CONTROL_ID,
         "timestamp": "2026-12-05T00:00:00+00:00",
-        "git_commit": "deadbeef",
+        "git_commit": COMMIT,
         "notes": "test fixture",
         "result": result,
     }
@@ -361,9 +391,11 @@ R1: dict[str, int] = bl.raise_step(P, "device_family")
 R3: dict[str, int] = bl.raise_step(P, "event_category")
 #: The category shares of ``composition``'s coding: one category of 30 or more events.
 THIN_SHARES = (40, 20, 20)
+#: The final κ of every named verdict but ``§6.9.3``'s, exactly (κ is a fraction of counts).
+KAPPA = Fraction(4, 5)
 
 
-def spec_records(spec: str) -> tuple[Records, float, tuple[int, int, int] | None]:
+def spec_records(spec: str) -> tuple[Records, Fraction, tuple[int, int, int] | None]:
     """A named verdict's records, κ, and its coding's category shares (``None``: in turn).
 
     Every power cell reads 360 of 400 (90%) unless named, and every null names no mechanism in
@@ -396,18 +428,18 @@ def spec_records(spec: str) -> tuple[Records, float, tuple[int, int, int] | None
     if spec in ("passing", "§6.9.3"):
         return (
             with_nulls(power_records(), nulls=zero078),
-            0.55 if spec == "§6.9.3" else 0.8,
+            Fraction(11, 20) if spec == "§6.9.3" else KAPPA,
             None,
         )
     if spec == "§6.9.2":
         return (
             with_nulls(power_records(cells={("central", "population"): 300}), nulls=zero078),
-            0.8,
+            KAPPA,
             None,
         )
     if spec == "§6.9.4":
         cells = {("period", "missing_outage"): 100}
-        return with_nulls(power_records(cells=cells), nulls=zero078), 0.8, None
+        return with_nulls(power_records(cells=cells), nulls=zero078), KAPPA, None
     if spec == "raised":
         return (
             merged(
@@ -415,12 +447,12 @@ def spec_records(spec: str) -> tuple[Records, float, tuple[int, int, int] | None
                 power_records(R1, k=340, tests=["device_family"]),
                 with_nulls({}, R1, asserted=3),
             ),
-            0.8,
+            KAPPA,
             None,
         )
     if spec == "composition":
         tests = [t for t in TESTS if t != "event_category"]
-        return with_nulls(power_records(tests=tests), nulls=zero078), 0.8, THIN_SHARES
+        return with_nulls(power_records(tests=tests), nulls=zero078), KAPPA, THIN_SHARES
     if spec == "two_stage":
         nulls = {
             ("central", "null"): null_cell(14, P),
@@ -428,7 +460,7 @@ def spec_records(spec: str) -> tuple[Records, float, tuple[int, int, int] | None
                 [*range(15), *range(250, 385)], P, n=bl.NULL_STAGES[1]
             ),
         }
-        return with_nulls(power_records(), nulls=nulls), 0.8, None
+        return with_nulls(power_records(), nulls=nulls), KAPPA, None
     if spec == "fallback":
         categories = bl.power_cells("event_category", FAMILIES, ec.CATEGORIES)
         return (
@@ -442,7 +474,7 @@ def spec_records(spec: str) -> tuple[Records, float, tuple[int, int, int] | None
                 ),
                 with_nulls({}, R3),
             ),
-            0.8,
+            KAPPA,
             None,
         )
     raise ValueError(spec)
@@ -490,9 +522,11 @@ def retie(verdict_dir: Path) -> dict[str, Any]:
     battery's import manifest kept.
     """
     doc = json.loads((verdict_dir / VERDICT_FILE).read_text())
-    records, lock_plan = bl.read_deposit(verdict_dir, doc["result"]["deposit"])
+    records, lock_plan, sized = bl.read_deposit(verdict_dir, doc["result"]["deposit"])
     lock_plan["mask_family"] = {
         **validation_read(verdict_dir),
         "path": lock_plan["mask_family"]["path"],
     }
-    return install(verdict_dir, compose(records, lock_plan), manifest=doc.get("import_manifest"))
+    return install(
+        verdict_dir, compose(records, lock_plan, sized), manifest=doc.get("import_manifest")
+    )

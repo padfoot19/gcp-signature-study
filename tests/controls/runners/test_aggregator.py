@@ -23,7 +23,7 @@ import pytest
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import bracket_grid
 from gcpsig.controls.calibration_utils import replicates_for_cut
-from gcpsig.controls.runners import aggregator, period_reading, registered_writer
+from gcpsig.controls.runners import aggregator, battery_lockin, period_reading, registered_writer
 from gcpsig.controls.runners import genuineness_validation_period as gv_period
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
@@ -3182,10 +3182,19 @@ def _tied_manifest() -> tuple[str, dict[str, Any]]:
     return head, {"files": blobs, "driver": _DRIVER, "clean": True}
 
 
+def _battery_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
+    """``manifest`` as §9.4's battery verdict records it: with its harness scripts' blobs at HEAD,
+    which the driver's compose step records beside its own imports (review round 10, I2)."""
+    _, harnesses = _head_and_blobs(*battery_lockin.HARNESS_SCRIPTS)
+    return {**manifest, "files": {**manifest["files"], **harnesses}}
+
+
 def _tie_every_verdict(verdict_dir: Path, manifest: dict[str, Any]) -> None:
     for path in verdict_dir.glob("*.json"):
         doc = json.loads(path.read_text())
-        doc["import_manifest"] = manifest
+        doc["import_manifest"] = (
+            _battery_manifest(manifest) if path.name == "battery.json" else manifest
+        )
         path.write_text(json.dumps(doc))
     # The battery's lock read §6.9.9's validation by its bytes, which the manifest changed: it is
     # re-composed on them, as a plan run after the validation was tied would have read it.
@@ -3251,6 +3260,31 @@ class TestTheImportTie:
         assert (
             len(refusals) == 1 and message in refusals[0] and PSEUDORANDOM_CONTROL_ID in refusals[0]
         )
+
+    @pytest.mark.parametrize("harness", battery_lockin.HARNESS_SCRIPTS)
+    @pytest.mark.parametrize("change", ["left out", "moved"])
+    def test_a_battery_verdict_whose_harness_is_not_r_s_is_refused(
+        self, verdict_dir: Path, config_path: Path, harness: str, change: str
+    ) -> None:
+        """Review round 10, I2. The battery's replicates are drawn by its harness scripts, in
+        processes of their own; the verdict's manifest must record each at R's blob, as it records
+        the driver. Until 2026-12-09 it recorded the lock-in driver alone, so harness code other
+        than R's drew a verdict the tie passed. Mirror: ``test_a_verdict_at_r_s_blobs_is_tied``,
+        whose battery records all three."""
+        head, manifest = _tied_manifest()
+        _tie_every_verdict(verdict_dir, manifest)
+        target = verdict_dir / "battery.json"
+        doc = json.loads(target.read_text())
+        assert harness in doc["import_manifest"]["files"]
+        if change == "left out":
+            del doc["import_manifest"]["files"][harness]
+        else:
+            doc["import_manifest"]["files"][harness] = "0" * 40
+        target.write_text(json.dumps(doc))
+        verdict = aggregate_verdicts(verdict_dir, config_path, registration=head)
+        assert verdict.import_tie_passed is False and not verdict.lock_in_permitted
+        refusals = [r for r in _refusals(verdict) if "import tie" in r]
+        assert len(refusals) == 1 and BATTERY_LOCKIN_CONTROL_ID in refusals[0]
 
     def test_an_unreadable_registration_commit_is_refused(
         self, verdict_dir: Path, config_path: Path

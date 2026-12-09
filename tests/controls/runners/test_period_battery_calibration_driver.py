@@ -746,6 +746,7 @@ class TestTheLockInDrivesTask:
         geometry = _geometry()
         monkeypatch.setattr(lt.d, "_period_geometry", lambda lock: geometry)
         monkeypatch.setattr(driver, "start_state", lambda path: _HEAD)
+        monkeypatch.setattr(driver, "unmoved", lambda commit, path: None)
         floor = float(lt.VALUES["keep_floor"])
         m_star = _m_star()
 
@@ -888,7 +889,27 @@ class TestTheLockInDrivesTask:
         with pytest.raises(SystemExit):
             self._run(line, monkeypatch)
         assert written() == []
-        # Positive control: the same line under one commit writes its record.
         monkeypatch.setattr(driver, "start_state", lambda path: _HEAD)
+        # Round 10, I2: a draw during which a driver's code moved names no commit: the end check
+        # refuses it and nothing is written.
+        ended: list[tuple[str, str]] = []
+
+        def moved(commit: str, path: Path) -> None:
+            ended.append((commit, path.name))
+            if path.name == "study1_period_rule.py":
+                raise RuntimeError("the code moved during the draw")
+
+        monkeypatch.setattr(driver, "unmoved", moved)
+        with pytest.raises(SystemExit):
+            self._run(line, monkeypatch)
+        # Each driver the start check read is checked at the end, at the commit it named.
+        assert written() == [] and {commit for commit, _ in ended} == {_HEAD}
+        assert {name for _, name in ended} == {
+            "study1_period_battery_calibration.py",
+            "study1_battery_calibration.py",
+            "study1_period_rule.py",
+        }
+        # Positive control: the same line under one commit, unmoved, writes its record.
+        monkeypatch.setattr(driver, "unmoved", lambda commit, path: None)
         assert self._run(line, monkeypatch) == 0
         assert written() == ["size_r0000.json"]

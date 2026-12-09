@@ -2322,7 +2322,8 @@ def _audit_import_tie(
     writing process imported, and its driver, must be R's blob, from a clean tree. Returns
     ``(None, [])`` before R is recorded. The rule for one verdict is
     :func:`~gcpsig.controls.runners._verdict.import_tie_failures`, which K's writer reads §9.5's
-    verdict by too (2026-12-07; it was written out here until then).
+    verdict by too (2026-12-07; it was written out here until then). §9.4's battery verdict must
+    also record its harness scripts (:func:`_battery_harness_tie_failures`).
     """
     if registration is None:
         return None, []
@@ -2334,7 +2335,33 @@ def _audit_import_tie(
         for control_id, envelope in verdicts.items()
         for failure in import_tie_failures(control_id, envelope, blobs)
     ]
+    battery = verdicts.get(BATTERY_LOCKIN_CONTROL_ID)
+    if battery is not None:
+        failures.extend(_battery_harness_tie_failures(battery))
     return (not failures), failures
+
+
+def _battery_harness_tie_failures(battery: Mapping[str, Any]) -> list[str]:
+    """Return why §9.4's battery verdict does not tie its harness scripts to R; ``[]`` if it does.
+
+    The battery's replicates are drawn by its harnesses, in processes of their own, at the one
+    commit the verdict states (``battery_lockin.records_commit``); the composing process's import
+    manifest records each harness script's blob, and :func:`import_tie_failures` holds every file it
+    records to R. A manifest that leaves a harness out ties the verdict on the lock-in driver alone,
+    as every battery verdict did until 2026-12-09 (review round 10, I2). A verdict with no manifest
+    is refused by the tie itself.
+    """
+    manifest = battery.get("import_manifest")
+    files = manifest.get("files") if isinstance(manifest, Mapping) else None
+    if not isinstance(files, Mapping) or not files:
+        return []
+    missing = [path for path in battery_lockin.HARNESS_SCRIPTS if path not in files]
+    if not missing:
+        return []
+    return [
+        f"import tie: verdict {BATTERY_LOCKIN_CONTROL_ID!r} does not record the harness scripts "
+        f"that drew its replicates, {missing}, so they cannot be tied to R"
+    ]
 
 
 # ---------------------------------------------------------------------------

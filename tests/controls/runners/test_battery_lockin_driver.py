@@ -24,6 +24,8 @@ import hashlib
 import importlib.util
 import json
 import sys
+from datetime import UTC, datetime, timedelta
+from fractions import Fraction
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -39,6 +41,8 @@ from gcpsig.registered import PROVISIONAL_MINIMUMS
 
 _SCRIPT = Path(__file__).parents[3] / "scripts" / "study1_battery_lockin.py"
 P = dict(PROVISIONAL_MINIMUMS)
+#: The commit the tests' ``start_state`` names, and every record and sizing here is drawn at.
+COMMIT = "a" * 40
 
 
 def _load() -> ModuleType:
@@ -79,7 +83,7 @@ def _central_plan() -> dict[str, Any]:
 VALUES = {"c_phi": 1.0, "threshold": 4e-4, "n_cal": 30, "keep_floor": 2e-6}
 
 
-def _lock(tmp_path: Path, *, kappa: float | None = None) -> dict[str, Any]:
+def _lock(tmp_path: Path, *, kappa: Fraction | None = None) -> dict[str, Any]:
     lock = {
         "control_id": d.CONTROL_ID,
         "kind": d.STAND_IN,
@@ -88,7 +92,8 @@ def _lock(tmp_path: Path, *, kappa: float | None = None) -> dict[str, Any]:
         "central_plan_sha256": "c" * 64,
         "calendar": str(tmp_path / "calendar.json"),
         "calendar_sha256": "a" * 64,
-        "kappa": kappa,
+        "kappa": None if kappa is None else float(kappa),
+        "kappa_exact": None if kappa is None else str(kappa),
         "mask_family": {"path": "m", "sha256": "m" * 64, "passed": True},
         "plan": d.lock_plan(_central_plan(), VALUES, None),
     }
@@ -167,6 +172,33 @@ def _envelope(control_id: str, result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _plan_inputs(
+    tmp_path: Path, plan: dict[str, Any] | None = None, *, c: float = 1.0
+) -> dict[str, Path]:
+    """The ``plan`` step's inputs, as it reads them: the event-set and period-floors verdicts at
+    ``c`` (N_cal 30), the central plan (:func:`_central_plan` unless given), a calendar, and a
+    passing §6.9.9 validation run on that plan."""
+    from tests.controls.runners import mask_family_records as records
+
+    paths = {
+        name: tmp_path / "in" / f"{name}.json"
+        for name in ("event_set", "floors", "central", "calendar")
+    }
+    paths["event_set"].parent.mkdir(exist_ok=True)
+    paths["event_set"].write_text(
+        json.dumps(_envelope(d.EVENT_SET_CONTROL_ID, _event_set(c=c)["result"])), "utf-8"
+    )
+    paths["floors"].write_text(
+        json.dumps(_envelope(pf.CONTROL_ID, _floors(c=c)["result"])), "utf-8"
+    )
+    paths["central"].write_text(json.dumps(_central_plan() if plan is None else plan), "utf-8")
+    paths["calendar"].write_text("a calendar", "utf-8")
+    paths["validation"] = TestTheValidationIsAudited.validation(
+        tmp_path, paths["central"], records.envelope()
+    )
+    return paths
+
+
 class TestTheValidationIsAudited:
     """``plan`` reads §6.9.9's validation as the gate reads it, on this battery's plan (2026-12-06).
 
@@ -179,23 +211,7 @@ class TestTheValidationIsAudited:
 
     @pytest.fixture
     def inputs(self, tmp_path: Path) -> dict[str, Path]:
-        from tests.controls.runners import mask_family_records as records
-
-        paths = {
-            name: tmp_path / "in" / f"{name}.json"
-            for name in ("event_set", "floors", "central", "calendar")
-        }
-        paths["event_set"].parent.mkdir()
-        paths["event_set"].write_text(
-            json.dumps(_envelope(d.EVENT_SET_CONTROL_ID, _event_set()["result"])), "utf-8"
-        )
-        paths["floors"].write_text(
-            json.dumps(_envelope(pf.CONTROL_ID, _floors()["result"])), "utf-8"
-        )
-        paths["central"].write_text(json.dumps(_central_plan()), "utf-8")
-        paths["calendar"].write_text("a calendar", "utf-8")
-        paths["validation"] = self.validation(tmp_path, paths["central"], records.envelope())
-        return paths
+        return _plan_inputs(tmp_path)
 
     @staticmethod
     def validation(tmp_path: Path, plan: Path, envelope: dict[str, Any]) -> Path:
@@ -306,6 +322,9 @@ class TestTheCoding:
         assert locked[1] == a and locked[11] == b
         sub = [1, 2, 3, 4]
         assert kappa == ec.cohens_kappa({e: first[e] for e in sub}, {e: second[e] for e in sub})
+        # By hand: 3 of 4 alike; rater 1 codes (a, b, c) as (2, 1, 1), rater 2 as (3, 1, 0), so
+        # Σ n₁n₂ = 7 and κ = (4·3 − 7)/(16 − 7) = 5/9, exactly (round 10, I4).
+        assert kappa == Fraction(5, 9)
 
     def test_an_uncoded_tuning_event_is_refused(self) -> None:
         a = ec.CATEGORIES[0]
@@ -333,11 +352,24 @@ class TestTheLockPlan:
     def test_a_coding_s_categories_replace_the_random_split(self) -> None:
         base = _central_plan()
         ids = [e["event_id"] for e in base["geometries"][1]["events"]]
-        coding = {ids[0]: ec.CATEGORIES[2]}
+        coding = {e: [*ec.CATEGORIES, ec.UNCLASSIFIABLE][k % 4] for k, e in enumerate(ids)}
         plan = d.lock_plan(base, VALUES, coding)
-        events = plan["geometries"][1]["events"]
-        assert events[0]["category"] == ec.CATEGORIES[2]
-        assert all(e["category"] == ec.UNCLASSIFIABLE for e in events[1:])
+        for g in plan["geometries"]:
+            assert [e["category"] for e in g["events"]] == [coding[e] for e in ids]
+
+    @pytest.mark.parametrize("left_out", [1, 5, 6])
+    def test_a_coding_that_leaves_out_an_event_the_plan_reads_is_refused(
+        self, left_out: int
+    ) -> None:
+        """Review round 10, I3. Oracle: the archive run's own rule (``battery_run.coding_failure``):
+        a coding must code every event the run reads, and §6.9.3's ``unclassifiable`` is an event
+        coded so, not one never coded. 6 is every event: sheets holding the tuning stage alone. The
+        mirror is the complete coding above."""
+        base = _central_plan()
+        ids = [e["event_id"] for e in base["geometries"][1]["events"]]
+        coding = dict.fromkeys(ids[left_out:], ec.CATEGORIES[0])
+        with pytest.raises(ValueError):
+            d.lock_plan(base, VALUES, coding)
 
     def test_every_cell_the_lock_runs_has_a_seed_slot_in_both_harnesses(self) -> None:
         plan = d.lock_plan(_central_plan(), VALUES, None)
@@ -409,7 +441,8 @@ class TestGathering:
         for geometry in ("main_thinned", "main_upper"):
             for first in (10, 0):
                 rows = [
-                    {"replicate": r, "minimums": P, "g": geometry} for r in range(first, first + 10)
+                    {"replicate": r, "minimums": P, "g": geometry, "c_phi": 1.0, "commit": COMMIT}
+                    for r in range(first, first + 10)
                 ]
                 (records / f"{geometry}__population__{first:05d}.json").write_text(
                     json.dumps(rows), encoding="utf-8"
@@ -418,6 +451,7 @@ class TestGathering:
         rows = got["central"][bl.minimums_key(P)]["population"]
         assert [r["replicate"] for r in rows] == list(range(20))
         assert {r["g"] for r in rows} == {"main_thinned"}
+        assert {r["commit"] for r in rows} == {COMMIT}
 
     def test_period_rows_take_their_task_s_replicate(self, tmp_path: Path, geometry: Any) -> None:
         lock = _lock(tmp_path)
@@ -440,13 +474,15 @@ class TestGathering:
                 "design_sha256": period.design_digest(design),
                 "sized_sha256": period.design_digest(sized),
                 "cells": {"missing_null_cell~r0.01": {"minimums": P, "v": r}},
-                "provenance": {"git_head": "abc"},
+                "provenance": {"git_head": "b" * 40},
             }
             name = f"missing_r{r:04d}_missing_null_cell-r0.01.json"
             (key_dir / "records" / name).write_text(json.dumps(doc), encoding="utf-8")
         got = d.gather(tmp_path, lock)
         rows = got["period"][bl.minimums_key(P)]["missing_null_cell~r0.01"]
         assert [(r["replicate"], r["v"]) for r in rows] == [(0, 0), (1, 1)]
+        # The records' one commit is kept on every row (round 10, I2; it was read and dropped).
+        assert {r["commit"] for r in rows} == {"b" * 40}
 
 
 class TestSizingOwed:
@@ -500,9 +536,22 @@ def _own_test(cell: str) -> str | None:
     }.get(kind)
 
 
-def _write_every_record(tmp_path: Path, lock: dict[str, Any], geometry: Any) -> None:
+def _write_every_record(
+    tmp_path: Path,
+    lock: dict[str, Any],
+    geometry: Any,
+    *,
+    central_commit: str = COMMIT,
+    period_commit: str = COMMIT,
+    c_phi: float | None = None,
+    statuses: dict[tuple[str, str], str] | None = None,
+) -> None:
     """Every cell's records on both readings at the provisional minimums: each power cell's own
-    test consistent in 360 of its 400 replicates, no null asserting a mechanism."""
+    test consistent in 360 of its 400 replicates, no null asserting a mechanism; every mechanism
+    sized on both readings; all drawn at the lock's c and at :data:`COMMIT`, in a runs directory
+    claimed for the lock as ``lock.json`` holds it (``period_commit`` and ``central_commit`` set
+    either reading's commit, and ``statuses`` a (reading, cell)'s sizing status)."""
+    d.runs_held(tmp_path, (tmp_path / d.LOCK_FILE).read_bytes(), claim=True)
     key = bl.minimums_key(P)
     central = tmp_path / "runs" / "central" / key / "records"
     central.mkdir(parents=True)
@@ -510,15 +559,36 @@ def _write_every_record(tmp_path: Path, lock: dict[str, Any], geometry: Any) -> 
         n = 250 if cell in bl.NULL_CELLS else 400
         own = _own_test(cell)
         for first in range(0, n, 50):
-            rows = [_row(r, own if r < 360 else None) for r in range(first, first + 50)]
+            rows = [
+                {
+                    **_row(r, own if r < 360 else None),
+                    "c_phi": lock["c_phi"] if c_phi is None else c_phi,
+                    "commit": central_commit,
+                }
+                for r in range(first, first + 50)
+            ]
             name = f"main_thinned__{cell.replace(':', '-')}__{first:05d}.json"
             (central / name).write_text(json.dumps(rows), encoding="utf-8")
+    sized_dir = tmp_path / "runs" / "central" / "sized"
+    sized_dir.mkdir(parents=True)
+    for cell in bl.mechanism_cells():
+        status = (statuses or {}).get(("central", cell), "sized")
+        doc = {"status": status, "magnitude": 0.2, "commit": central_commit, "cell": cell}
+        (sized_dir / f"main_thinned__{cell.replace(':', '-')}.json").write_text(
+            json.dumps(doc), encoding="utf-8"
+        )
     key_dir = tmp_path / "runs" / "period" / key
     (key_dir / "records").mkdir(parents=True)
     design = d.period_step_design(lock, P, geometry)
     (key_dir / "design.json").write_text(json.dumps(design), encoding="utf-8")
     power = period.cells_of(design["cells"])["power"]
-    sized = {"cells": {c.name: {"magnitude": 0.1, "status": "sized"} for c in power}}
+    sized = {
+        "commit": period_commit,
+        "cells": {
+            c.name: {"magnitude": 0.1, "status": (statuses or {}).get(("period", c.name), "sized")}
+            for c in power
+        },
+    }
     (tmp_path / "runs" / "period" / "sized.json").write_text(json.dumps(sized), encoding="utf-8")
     for t in period.tasks(design, "main"):
         if t.part == "shared" and t.replicate < 400:
@@ -535,9 +605,46 @@ def _write_every_record(tmp_path: Path, lock: dict[str, Any], geometry: Any) -> 
             "design_sha256": period.design_digest(design),
             "sized_sha256": period.design_digest(sized),
             "cells": cells,
-            "provenance": {"git_head": "abc"},
+            "provenance": {"git_head": period_commit},
         }
         (key_dir / "records" / f"{t.name}.json").write_text(json.dumps(doc), encoding="utf-8")
+
+
+def _gate_lock(tmp_path: Path, values: dict[str, float] | None = None) -> dict[str, Any]:
+    """A stand-in lock at ``values`` (:data:`VALUES` by default) whose gate geometry holds the
+    provisional minimums, on a validation file it read by its bytes; written to ``lock.json``."""
+    lock = _lock(tmp_path)
+    if values is not None:
+        lock |= values
+    # The validation file the lock read, by its bytes, as ``plan`` records it; compose holds it.
+    validation = tmp_path / "mask_family_validation.json"
+    validation.write_text("a validation", encoding="utf-8")
+    lock["mask_family"] = {
+        "path": str(validation),
+        "sha256": hashlib.sha256(validation.read_bytes()).hexdigest(),
+        "passed": True,
+    }
+    # A gate geometry whose composition holds the provisional minimums: 120 events of 24 sited
+    # eggs, 8 a family, the categories in turn (40 each), every egg in every event.
+    eggs = list(range(1, 25))
+    events = [
+        {
+            "event_id": 1000 + k,
+            "t_start": "2005-01-01T00:00:00+00:00",
+            "eggs": eggs,
+            "families": ["Mindsong"] * 8 + ["Orion"] * 8 + ["PEAR_portable"] * 8,
+            "units": [[e, 1.0 * e, 2.0] for e in eggs],
+            "category": ec.CATEGORIES[k % 3],
+        }
+        for k in range(120)
+    ]
+    gate = next(g for g in lock["plan"]["geometries"] if g["name"] == d.GATE_GEOMETRY)
+    gate["events"] = events
+    (tmp_path / d.LOCK_FILE).write_text(json.dumps(lock), encoding="utf-8")
+    assert not any(
+        bl.underpowered_by_composition(d.composition(lock["plan"]), t, P) for t in bl.SECTIONS
+    )
+    return lock
 
 
 class TestTheWholeLoop:
@@ -546,37 +653,9 @@ class TestTheWholeLoop:
     ) -> None:
         from gcpsig.controls.runners._verdict import read_verdict_envelope
 
-        lock = _lock(tmp_path)
-        # The validation file the lock read, by its bytes, as ``plan`` records it; compose holds it.
-        validation = tmp_path / "mask_family_validation.json"
-        validation.write_text("a validation", encoding="utf-8")
-        lock["mask_family"] = {
-            "path": str(validation),
-            "sha256": hashlib.sha256(validation.read_bytes()).hexdigest(),
-            "passed": True,
-        }
-        # A gate geometry whose composition holds the provisional minimums: 120 events of 24 sited
-        # eggs, 8 a family, the categories in turn (40 each), every egg in every event.
-        eggs = list(range(1, 25))
-        events = [
-            {
-                "event_id": 1000 + k,
-                "t_start": "2005-01-01T00:00:00+00:00",
-                "eggs": eggs,
-                "families": ["Mindsong"] * 8 + ["Orion"] * 8 + ["PEAR_portable"] * 8,
-                "units": [[e, 1.0 * e, 2.0] for e in eggs],
-                "category": ec.CATEGORIES[k % 3],
-            }
-            for k in range(120)
-        ]
-        gate = next(g for g in lock["plan"]["geometries"] if g["name"] == d.GATE_GEOMETRY)
-        gate["events"] = events
-        (tmp_path / d.LOCK_FILE).write_text(json.dumps(lock), encoding="utf-8")
-        assert not any(
-            bl.underpowered_by_composition(d.composition(lock["plan"]), t, P) for t in bl.SECTIONS
-        )
+        lock = _gate_lock(tmp_path)
         monkeypatch.setattr(d, "sizing_owed", lambda out, lock, script: [])
-        monkeypatch.setattr(d, "start_state", lambda driver: "a" * 40)
+        monkeypatch.setattr(d, "start_state", lambda driver: COMMIT)
         with pytest.raises(ValueError):
             d.cmd_compose(type("A", (), {"out": str(tmp_path), "notes": ""})())
         _write_every_record(tmp_path, lock, geometry)
@@ -611,6 +690,25 @@ class TestTheWholeLoop:
             hashlib.sha256((tmp_path / s["path"]).read_bytes()).hexdigest() == s["sha256"]
             for s in held["sources"]
         )
+        # Round 10: the sources name the central sizing files and the runs directory's claim
+        # (K4, I1); the deposit holds each mechanism's sizing as its harness wrote it, the verdict
+        # states it on both readings (K4), and names the one commit every replicate was drawn at,
+        # the commit compose ran at, whose import manifest records the harness scripts (I2).
+        named = {s["path"] for s in held["sources"]}
+        assert {
+            f"runs/central/sized/{d.GATE_GEOMETRY}__{c.replace(':', '-')}.json"
+            for c in bl.mechanism_cells()
+        } <= named
+        assert {"runs/lock.sha256", "runs/period/sized.json"} <= named
+        assert held["sizing"] == d.sizing_of(tmp_path, lock)
+        assert set(result["sizing"]) == set(bl.READINGS) and result["unreachable"] == []
+        assert all(
+            set(result["sizing"][r]) == set(bl.mechanism_cells())
+            and {e["status"] for e in result["sizing"][r].values()} == {"sized"}
+            for r in bl.READINGS
+        )
+        assert result["records_commit"] == envelope["git_commit"] == COMMIT
+        assert set(bl.HARNESS_SCRIPTS) <= set(envelope["import_manifest"]["files"])
         assert result["rules"] == bl.rule_constants()
         sha = lock["mask_family"]["sha256"]
         assert bl.verdict_failures(envelope, tmp_path, mask_family_sha256=sha) == []
@@ -625,6 +723,93 @@ class TestTheWholeLoop:
         assert records_file.read_bytes().endswith(b" ")
 
 
+@pytest.mark.parametrize("step", ["owed", "compose"])
+def test_central_rows_drawn_at_another_c_than_the_lock_s_are_refused(
+    tmp_path: Path, geometry: Any, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    """Review round 10, I1: a central row records the c it ran at (``run_block``), and a battery
+    whose rows ran at another c than its lock's was drawn under another lock, whatever directory
+    holds it. The runs directory is this lock's here, so the refusal is the rows' own. Mirror:
+    :class:`TestTheWholeLoop`, every row at the lock's c."""
+    monkeypatch.setattr(d, "sizing_owed", lambda out, lock, script: [])
+    monkeypatch.setattr(d, "start_state", lambda driver: COMMIT)
+    lock = _gate_lock(tmp_path)
+    _write_every_record(tmp_path, lock, geometry, c_phi=0.5)
+    assert d.main([step, "--out", str(tmp_path)]) == 1
+    assert not (tmp_path / d.VERDICT_FILE).exists()
+
+
+@pytest.mark.parametrize("drawn_at", ["central", "period", "both"])
+def test_compose_at_another_commit_than_the_draws_is_refused(
+    tmp_path: Path, geometry: Any, monkeypatch: pytest.MonkeyPatch, drawn_at: str
+) -> None:
+    """Review round 10, I2: the verdict names the commit compose runs at, and its import manifest
+    the harness scripts' blobs there, which the tie holds to R; replicates drawn at another commit
+    were drawn by other code. Mirror: :class:`TestTheWholeLoop`, every draw at compose's commit."""
+    monkeypatch.setattr(d, "sizing_owed", lambda out, lock, script: [])
+    monkeypatch.setattr(d, "start_state", lambda driver: COMMIT)
+    lock = _gate_lock(tmp_path)
+    other = "b" * 40
+    _write_every_record(
+        tmp_path,
+        lock,
+        geometry,
+        central_commit=other if drawn_at in ("central", "both") else COMMIT,
+        period_commit=other if drawn_at in ("period", "both") else COMMIT,
+    )
+    assert d.main(["owed", "--out", str(tmp_path)]) == 0
+    assert d.main(["compose", "--out", str(tmp_path)]) == 1
+    assert not (tmp_path / d.VERDICT_FILE).exists()
+
+
+class TestARePlannedBatteryRunsInAFreshDirectory:
+    """Review round 10, I1. ``plan`` writes ``lock.json`` once, and a refusal at the gate is cured
+    by planning again; in the same directory every harness file under ``runs/`` (the base plan the
+    central sizing read, the sizing files, each step's plan and design, the records) was drawn at
+    the first lock's values, and was reused while the verdict echoed the second's. Oracle: a lock's
+    values are the ones its replicates were drawn at (§9.4's lock run). Lock B differs from A in
+    its threshold alone, so its c is the c the central rows ran at and the rows' own check passes:
+    the refusal is the directory's claim. Mirror: the same lock carries on, here and in
+    :class:`TestTheWholeLoop`."""
+
+    @pytest.fixture
+    def drawn(self, tmp_path: Path, geometry: Any, monkeypatch: pytest.MonkeyPatch) -> Path:
+        """Every record drawn and nothing owed under lock A; then ``plan`` re-run as lock B."""
+        monkeypatch.setattr(d, "sizing_owed", lambda out, lock, script: [])
+        monkeypatch.setattr(d, "start_state", lambda driver: COMMIT)
+        lock = _gate_lock(tmp_path)
+        _write_every_record(tmp_path, lock, geometry)
+        assert d.main(["owed", "--out", str(tmp_path)]) == 0
+        assert (tmp_path / "runs" / d.RUNS_LOCK).read_text("utf-8").strip() == hashlib.sha256(
+            (tmp_path / d.LOCK_FILE).read_bytes()
+        ).hexdigest()
+        return tmp_path
+
+    @staticmethod
+    def replan(out: Path, threshold: float) -> None:
+        lock = json.loads((out / d.LOCK_FILE).read_text("utf-8"))
+        (out / d.LOCK_FILE).unlink()
+        (out / d.LOCK_FILE).write_text(json.dumps(lock | {"threshold": threshold}), "utf-8")
+
+    @pytest.mark.parametrize("step", ["owed", "compose"])
+    def test_a_lock_planned_again_over_another_s_runs_is_refused(
+        self, drawn: Path, step: str
+    ) -> None:
+        self.replan(drawn, 2.5866e-4)
+        assert d.main([step, "--out", str(drawn)]) == 1
+        assert not (drawn / d.VERDICT_FILE).exists()
+
+    def test_runs_no_lock_has_claimed_are_refused(self, drawn: Path) -> None:
+        """A directory drawn before the claim existed (2026-12-09) holds runs of no named lock."""
+        (drawn / "runs" / d.RUNS_LOCK).unlink()
+        assert d.main(["owed", "--out", str(drawn)]) == 1
+
+    @pytest.mark.parametrize("step", ["owed", "compose"])
+    def test_the_lock_that_claimed_them_carries_on(self, drawn: Path, step: str) -> None:
+        self.replan(drawn, VALUES["threshold"])
+        assert d.main([step, "--out", str(drawn)]) == 0
+
+
 def test_the_job_runs_this_driver_and_its_harnesses_behind_the_lock_in_guards() -> None:
     """Static: the job pins R, guards src/, this driver and both harnesses it runs, imports gcpsig
     from its clone, and runs the owed commands with that clone's venv."""
@@ -635,6 +820,9 @@ def test_the_job_runs_this_driver_and_its_harnesses_behind_the_lock_in_guards() 
     assert "SCRIPT=scripts/study1_battery_lockin.py" in job
     for harness in ("study1_battery_calibration.py", "study1_period_battery_calibration.py"):
         assert harness in job.split("HARNESSES=")[1].split("\n")[0]
+    # The scripts the job guards at R are the ones the verdict's import manifest records (round
+    # 10, I2): the two harnesses and the period rule the period harness imports.
+    assert job.split("HARNESSES=")[1].split("\n")[0].strip('"').split() == list(bl.HARNESS_SCRIPTS)
     assert 'git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" $HARNESSES' in job
     assert "gcpsig.__file__" in job and 'PYTHONPATH="$REPO/src"' in job
     assert 'sed "s|^python |$PY |"' in job and "owed.txt" in job
@@ -737,3 +925,291 @@ class TestARealLockReadsTheLockedEggHostFile:
         monkeypatch.setattr(d, "read_verdict_envelope", reached)
         with pytest.raises(_ReachedError):
             d.main(self._argv(plans["pinned"], tmp_path / "lock"))
+
+
+# ------------------------------------------------------- a real lock's inputs (review round 10)
+
+#: The planted registry reading: 42 tuning-set events in 2004 and six main-set events over two
+#: years, each at its headline-window start, as ``registry_starts`` gives them.
+_TUNING = {e: datetime(2004, 1, 1, tzinfo=UTC) + timedelta(days=5 * e) for e in range(1, 43)}
+_MAIN = {
+    101 + k: datetime(2005 + k // 3, 3 * (k % 3) + 2, 1, tzinfo=UTC) for k in range(6)
+}  # fmt: skip
+#: §9.4's thinning, as the plan's ``--network-size`` gives it: every main-set year to 65 eggs.
+_SIZES = {"2005": 65, "2006": 65}
+
+
+class TestARealLockIsHeldToItsInputs:
+    """Review round 10, K3, K5, K1, I3 and I4, each through ``main``'s ``plan --real``.
+
+    Oracles: §9.4, Geometry: "Every parsed main-set event … The rosters are thinned at random, year
+    by year, to at most 65 eggs, … and this thinned geometry is the one every gate below reads";
+    §11, which freezes the population raster and both raters' sheets by sha256 in
+    ``configs/auxiliary_manifest.yaml`` and has the archive run read them only through
+    ``auxiliary.check``; §6.9.3's ``unclassifiable``, given to an event coded so or coded
+    differently, not to one never coded; §10's "κ < 0.6".
+
+    The central plan is the harness's own ``build_plan`` on a planted registry reading (42 tuning
+    events, six main-set events over 2005 and 2006), a locked egg-host file of 70 eggs open
+    throughout, pinned by the manifest, and a raster file; the raters' sheets code every event,
+    the tuning stage as the 36-agreement table whose κ is 3/5 exactly. The control locks and
+    records each input; each refusal exits 1 with no lock written.
+    """
+
+    @pytest.fixture
+    def real(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+        import types
+
+        import gcpsig.acquisition.phase1_run as phase1
+        import gcpsig.acquisition.registry as registry_module
+        import gcpsig.eventset.plan as eplan
+        from gcpsig.alternatives import egghosts as eh
+        from tests.alternatives.test_event_category import KAPPA_THREE_FIFTHS, codings_of
+
+        windows = {
+            s: [types.SimpleNamespace(event_id=e, t_start=t) for e, t in starts.items()]
+            for s, starts in (("tuning", _TUNING), ("main", _MAIN))
+        }
+        monkeypatch.setattr(registry_module, "load_event_registry", lambda path: None)
+        monkeypatch.setattr(
+            eplan,
+            "plan_event_windows",
+            lambda reg: types.SimpleNamespace(of=lambda s, duration: windows[s]),
+        )
+        registry = tmp_path / "registry.html"
+        registry.write_text("the pinned registry snapshot", encoding="utf-8")
+        monkeypatch.setattr(
+            phase1, "REGISTRY_SNAPSHOT_SHA256", hashlib.sha256(registry.read_bytes()).hexdigest()
+        )
+        monkeypatch.setattr(d, "tuning_event_ids", lambda path: sorted(_TUNING))
+
+        class _Raster:
+            def __enter__(self) -> _Raster:
+                return self
+
+            def __exit__(self, *a: Any) -> None:
+                return None
+
+        monkeypatch.setitem(
+            sys.modules, "rasterio", types.SimpleNamespace(open=lambda p: _Raster())
+        )
+        raster = tmp_path / "raster.tif"
+        raster.write_bytes(b"the frozen raster")
+        locked = tmp_path / "egghosts_locked.csv"
+        eh.write_locked(
+            [
+                eh.Period(g, d.FAMILIES[g % 3], None, None, None, None, row=g, basis="planted")
+                for g in range(1, 71)
+            ],
+            locked,
+        )
+        first, second = codings_of(KAPPA_THREE_FIFTHS[36])
+        main_coding = {e: ec.CATEGORIES[k % 3] for k, e in enumerate(_MAIN)}
+        sheets = {"first": tmp_path / "first.csv", "second": tmp_path / "second.csv"}
+        for name, coding in (("first", first), ("second", second)):
+            self.sheet(sheets[name], coding | main_coding)
+        return {
+            "tmp": tmp_path,
+            "registry": registry,
+            "raster": raster,
+            "egghosts": locked,
+            "sheets": sheets,
+            "monkeypatch": monkeypatch,
+        }
+
+    @staticmethod
+    def sheet(path: Path, coding: dict[int, str]) -> None:
+        rows = "".join(f"{e},{c}\n" for e, c in sorted(coding.items()))
+        path.write_text("event_id,category\n" + rows, encoding="utf-8")
+
+    @staticmethod
+    def build(real: dict[str, Any], sizes: dict[str, int] | None = _SIZES) -> dict[str, Any]:
+        """The central plan, as the harness's ``plan`` step builds it at the lock's seed."""
+        import argparse
+
+        plan: dict[str, Any] = cal.build_plan(
+            argparse.Namespace(
+                registry=real["registry"],
+                egghosts=real["egghosts"],
+                raster=real["raster"],
+                network_size="" if sizes is None else json.dumps(sizes),
+                null_replicates=250,
+                power_replicates=400,
+                block=10,
+                seed=d.lock_seed("central"),
+            )
+        )
+        built: dict[str, Any] = json.loads(json.dumps(plan))
+        return built
+
+    @staticmethod
+    def manifest(real: dict[str, Any], **frozen: str | None) -> None:
+        """The auxiliary manifest freezing the files as they stand, or ``frozen`` in their place."""
+        from gcpsig.controls.runners import e_calibration as ecal
+
+        def sha(path: Path) -> str:
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+
+        held: dict[str, str | None] = {
+            "egghosts": sha(real["egghosts"]),
+            "raster": sha(real["raster"]),
+            "event_category": None,
+            "event_category_first": sha(real["sheets"]["first"]),
+            "event_category_second": sha(real["sheets"]["second"]),
+        } | frozen
+        path = real["tmp"] / "auxiliary_manifest.yaml"
+        path.write_text(
+            "".join(f"{k}: {'null' if v is None else v}\n" for k, v in held.items()), "utf-8"
+        )
+        real["monkeypatch"].setattr(ecal, "AUXILIARY_MANIFEST", path)
+
+    @staticmethod
+    def plan(real: dict[str, Any], central: dict[str, Any]) -> int:
+        """``main``'s ``plan --real`` on ``central`` and the fixture's other inputs."""
+        inputs = _plan_inputs(real["tmp"], central)
+        status: int = d.main(
+            [
+                "plan", "--real",
+                "--event-set-verdict", str(inputs["event_set"]),
+                "--period-floors-verdict", str(inputs["floors"]),
+                "--mask-family-verdict", str(inputs["validation"]),
+                "--central-plan", str(inputs["central"]),
+                "--calendar", str(inputs["calendar"]),
+                "--first-rater", str(real["sheets"]["first"]),
+                "--second-rater", str(real["sheets"]["second"]),
+                "--registry", str(real["registry"]),
+                "--out", str(real["tmp"] / "lock"),
+            ]
+        )  # fmt: skip
+        return status
+
+    def refused(self, real: dict[str, Any], central: dict[str, Any]) -> bool:
+        return self.plan(real, central) == 1 and not (real["tmp"] / "lock" / d.LOCK_FILE).exists()
+
+    def test_the_control_locks_and_records_each_input(self, real: dict[str, Any]) -> None:
+        self.manifest(real)
+        central = self.build(real)
+        geometries = {g["name"]: g for g in central["geometries"]}
+        # The control thins: 70 eggs a year, 65 kept, in each main-set event.
+        assert {len(e["eggs"]) for e in geometries["main_upper"]["events"]} == {70}
+        assert {len(e["eggs"]) for e in geometries[d.GATE_GEOMETRY]["events"]} == {65}
+        assert self.plan(real, central) == 0
+        lock = json.loads((real["tmp"] / "lock" / d.LOCK_FILE).read_text("utf-8"))
+
+        def named(path: Path) -> dict[str, str]:
+            return {
+                "path": str(path.resolve()),
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            }
+
+        assert lock["registry"] == named(real["registry"])
+        assert lock["raster"] == named(real["raster"])
+        assert lock["coding_sheets"] == {
+            "event_category_first": named(real["sheets"]["first"]),
+            "event_category_second": named(real["sheets"]["second"]),
+        }
+        # I4: the tuning κ is 3/5 exactly, which the float formula read as 0.5999999999999999;
+        # the lock holds it as the fraction decide compares, and §10 keeps §6.9.3 at it.
+        assert (lock["kappa"], lock["kappa_exact"]) == (0.6, "3/5")
+        assert bl.lock_kappa(lock) == Fraction(3, 5)
+        # Each main-set event's category is the one both raters gave it (I3).
+        main_coding = {e: ec.CATEGORIES[k % 3] for k, e in enumerate(_MAIN)}
+        for g in lock["plan"]["geometries"]:
+            if g["name"] != "tuning":
+                assert {e["event_id"]: e["category"] for e in g["events"]} == main_coding
+
+    @pytest.mark.parametrize(
+        "case",
+        [
+            "unthinned",
+            "a year left out",
+            "thinned to 500",
+            "thinned to 65 as text",
+            "an event left out",
+            "an event moved",
+            "thinned rosters redrawn",
+            "no registry named",
+            "another registry",
+        ],
+    )
+    def test_a_plan_that_is_not_section_9_4_s_gate_geometry_is_refused(
+        self, real: dict[str, Any], case: str
+    ) -> None:
+        """K3: each plan here held every egg in a real lock's gate geometry, or dropped one of
+        the registry's main-set events, and was locked until 2026-12-09."""
+        self.manifest(real)
+        central = self.build(real, {"unthinned": None, "a year left out": {"2005": 65},
+                                    "thinned to 500": {"2005": 500, "2006": 500}}.get(case, _SIZES))  # fmt: skip
+        g = {x["name"]: x for x in central["geometries"]}
+        if case == "thinned to 65 as text":
+            central["network_size"] = {"2005": "65", "2006": 65}
+        elif case == "an event left out":
+            for name in ("main_upper", d.GATE_GEOMETRY):
+                g[name]["events"] = g[name]["events"][1:]
+        elif case == "an event moved":
+            for name in ("main_upper", d.GATE_GEOMETRY):
+                g[name]["events"][0]["t_start"] = "2005-02-02T00:00:00+00:00"
+        elif case == "thinned rosters redrawn":
+            # The unthinned rosters filed as the thinned geometry, sizes as §9.4's.
+            g[d.GATE_GEOMETRY]["events"] = json.loads(json.dumps(g["main_upper"]["events"]))
+        elif case == "no registry named":
+            del central["registry"]
+        elif case == "another registry":
+            central["registry"]["sha256"] = "0" * 64
+        assert self.refused(real, central)
+
+    @pytest.mark.parametrize(
+        "case", ["moved since the plan", "not frozen", "the plan read other bytes", "none named"]
+    )
+    def test_a_raster_that_is_not_the_frozen_one_the_plan_read_is_refused(
+        self, real: dict[str, Any], case: str
+    ) -> None:
+        """K5: the plan's population raster, which §6.9.2's regressor was read from."""
+        central = self.build(real)
+        if case == "moved since the plan":
+            self.manifest(real)
+            real["raster"].write_bytes(b"another raster")
+        elif case == "not frozen":
+            self.manifest(real, raster=None)
+        elif case == "the plan read other bytes":
+            self.manifest(real)
+            central["raster"]["sha256"] = "0" * 64
+        else:
+            self.manifest(real)
+            del central["raster"]
+        assert self.refused(real, central)
+
+    @pytest.mark.parametrize(
+        "case", ["first edited after freezing", "second not frozen", "first frozen as another's"]
+    )
+    def test_sheets_that_are_not_the_frozen_ones_are_refused(
+        self, real: dict[str, Any], case: str
+    ) -> None:
+        """K1: the raters' sheets, from which κ and every category are read."""
+        central = self.build(real)
+        if case == "first edited after freezing":
+            self.manifest(real)
+            text = real["sheets"]["first"].read_text("utf-8")
+            real["sheets"]["first"].write_text(text.replace(",", ", ", 1), "utf-8")
+        elif case == "second not frozen":
+            self.manifest(real, event_category_second=None)
+        else:
+            sha = hashlib.sha256(real["sheets"]["second"].read_bytes()).hexdigest()
+            self.manifest(real, event_category_first=sha)
+        assert self.refused(real, central)
+
+    @pytest.mark.parametrize("left_out", ["the main stage", "one main-set event"])
+    def test_frozen_sheets_that_leave_out_an_event_the_lock_reads_are_refused(
+        self, real: dict[str, Any], left_out: str
+    ) -> None:
+        """I3: sheets holding the tuning stage alone, frozen as they stand (so §11's check passes
+        and the refusal is the coding's), were locked with every main-set event calibrated as
+        ``unclassifiable`` until 2026-12-09."""
+        from gcpsig.alternatives import event_category as ec_
+
+        drop = set(_MAIN) if left_out == "the main stage" else {min(_MAIN)}
+        for path in real["sheets"].values():
+            coding = ec_.read_coding_sheet(path)
+            self.sheet(path, {e: c for e, c in coding.items() if e not in drop})
+        self.manifest(real)
+        assert self.refused(real, self.build(real))

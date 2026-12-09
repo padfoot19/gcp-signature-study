@@ -106,7 +106,12 @@ import study1_period_rule as period_driver
 import gcpsig.alternatives.battery_eval as be
 from gcpsig.alternatives import period_battery as pb
 from gcpsig.alternatives.device_family import FAMILIES, MIN_FAMILY_EGGS
-from gcpsig.controls.phase4_control_run import load_main_set_calendar, run_provenance, start_state
+from gcpsig.controls.phase4_control_run import (
+    load_main_set_calendar,
+    run_provenance,
+    start_state,
+    unmoved,
+)
 from gcpsig.controls.phase4_scan_run import write_exclusive
 from gcpsig.paths.window import Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
@@ -954,6 +959,10 @@ def main() -> int:
             raise RuntimeError(f"the drivers name commits {sorted(commits)}")
         head = commits.pop()
         doc = run_task(target, design, sized, git_head=head)
+        # The end check: the record names the commit only if nothing moved while it was drawn
+        # (review round 10, I2, which gave the central harness both checks).
+        for driver in drivers:
+            unmoved(head, driver)
     except (RuntimeError, ValueError) as refused:
         sys.exit(f"refused: {refused}")
     args.out.mkdir(parents=True, exist_ok=True)
