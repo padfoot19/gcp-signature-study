@@ -5088,10 +5088,12 @@ class TestAnUndefinedPhase5Floor:
     """I2 (amendment 2026-09-28, fourth entry): undefined is not missing.
 
     Oracle: §10's map and the amendment. A final curve whose Phase 5 never reaches 0.80 fails the
-    Phase-5 arm, which demotes Outcomes 1, 4 and 6; it has no ρ*_P5, so no floor exists to record,
-    and Outcome 8, which reads Phase 5 on the floor, is not reached either (amendment 2026-11-10,
-    sixth entry: the floor's consumers are 1, 4 and 8, not "1, 4 and 6"). The gate refused lock-in there while a Phase 5 reaching 0.80 at one
-    more grid point only demoted: it was not monotone in Phase-5 power.
+    Phase-5 arm, which demotes Outcomes 1, 4 and 6; it has no ρ*_P5, so no floor exists to record.
+    A Phase 5 the central reading carries then has no clean-rejection zone, so Outcome 8 is not
+    reached through it, while one the period reading carries is read against the period floor
+    (amendment 2026-12-08, seventeenth entry; from amendment 2026-11-10, sixth entry, until then,
+    Outcome 8 was not reached either way). The gate refused lock-in there while a Phase 5 reaching
+    0.80 at one more grid point only demoted: it was not monotone in Phase-5 power.
     """
 
     @pytest.mark.parametrize("top", [0.85, 0.79, 0.3])
@@ -5107,13 +5109,17 @@ class TestAnUndefinedPhase5Floor:
         assert {1, 4, 6} <= set(verdict.unreachable_outcomes)
 
     @pytest.mark.parametrize(("top", "undefined"), [(0.79, True), (0.3, True), (0.85, False)])
-    def test_an_undefined_floor_leaves_outcome_8_unreached(
+    def test_an_undefined_floor_leaves_outcome_8_to_the_carrying_reading(
         self, verdict_dir: Path, config_path: Path, top: float, undefined: bool
     ) -> None:
-        """Oracle: §6.8, "Replicate counts" (amendment 2026-11-10, sixth entry): "With no floor
-        Phase 5 has no clean-rejection zone, so Outcome 8, which reads Phase 5 on that floor, is
-        not reached either; that is reported, and blocks nothing." Lock-in reminder 19: the gate
-        listed Outcome 8 as reachable whatever the floor. The 0.85 curve crosses and has a floor."""
+        """Oracle: §6.8, "Replicate counts", as amended 2026-12-08 (seventeenth entry): "With no
+        §6.7 floor, a Phase 5 the central reading carries has no clean-rejection zone, so Outcome 8
+        is not reached through it, while a Phase 5 the period reading carries is read against that
+        reading's own floor, which lock-in always has (§9.2)". Which reading carries is known only
+        on the archive, so the gate does not take Outcome 8 at lock; the floor's row is still
+        reported, and takes 1 and 4, which the failed Phase-5 arm takes too. From 2026-11-10 (sixth
+        entry; lock-in reminder 19) until that entry the row took 8 as well. The 0.85 curve
+        crosses and has a floor."""
         result = _event_set_result(phase5_powers=(0.1, 0.2, top))
         if undefined:
             result["phase5_floor"] = None
@@ -5121,8 +5127,10 @@ class TestAnUndefinedPhase5Floor:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
         floor_key = EVENT_SET_CONTROL_ID + ".phase5_floor"
-        assert (floor_key in verdict.demoted_by.get(8, ())) is undefined
-        assert (8 in verdict.unreachable_outcomes) is undefined
+        assert floor_key not in verdict.demoted_by.get(8, ())
+        assert 8 not in verdict.unreachable_outcomes
+        for outcome in (1, 4):
+            assert (floor_key in verdict.demoted_by.get(outcome, ())) is undefined
 
     def test_a_floor_missing_where_phase5_crosses_is_still_refused(
         self, verdict_dir: Path, config_path: Path

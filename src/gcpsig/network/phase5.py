@@ -676,9 +676,11 @@ def window_without(window: Window, left_out: Sequence[int]) -> Window:
 def phase5_eggs(window: Window) -> tuple[Window, tuple[int, ...]]:
     """Return the window on its Phase-5 eggs, and the eggs it leaves out, by id (§6.7).
 
-    §6.7, as amended 2026-12-06 (sixth entry): "An egg whose series in a window has zero variance
-    has no correlation. [...] It is not one of that window's Phase-5 eggs: it is left out of M_b
-    and of D² for that window, in every reading, and the number left out is reported." The eggs
+    §6.7, as amended 2026-12-06 (sixth entry) and 2026-12-08 (nineteenth entry): "An egg whose
+    series in a window has zero variance has no correlation. [...] It is not one of that window's
+    Phase-5 eggs: it is left out of M_b and of D² for that window, in every reading, and the
+    number left out is reported, counted over the windows and tiles the reading keeps in its
+    contrast." The eggs
     left out are :func:`zero_variance_eggs`'; the window kept holds the other eggs' columns, its
     roster unchanged, and no archive directory, since it cannot be re-sliced from the archive. A
     window with nothing left out is returned itself, so its reading is unchanged to the bit.

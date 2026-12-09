@@ -1,5 +1,11 @@
 r"""§9.5's calibration of E, the number of §7.8-D2's roster epochs, on a synthetic main set.
 
+**RETIRED** (amendment 2026-12-08, seventh entry): §9.5 is retired and E is ten by rule
+(:data:`gcpsig.eventset.epochs.ERA_EPOCH_COUNT`), after the reach probe
+(``docs/phase6_diagnostics.md`` 2026-12-07, second entry) found the plant out of reach. What
+follows describes the superseded selection. ``s1-era-epoch-count-calibration``'s build keeps only
+what the reach probe's record needs and retires the selection, the sizing and the real plan.
+
 §9.5 sets E before any main-set file is read: at each E ∈ {1, …, 10} it runs §7.8-D2's era check,
 as the check runs, on a clean synthetic archive and on one with a planted era imbalance, reads
 P(adopt) on each, and selects the E that maximises P(adopt | planted) − P(adopt | clean), a tie

@@ -980,8 +980,10 @@ def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
 def baseline_shortfall(prepared: PreparedPhase5) -> dict[str, Any]:
     """Return §4.5's shortfall report on Phase 5's own match, as the record carries it.
 
-    §4.5: "If fewer than 10 matches exist, the maximum available are used and the event is
-    flagged in a sensitivity analysis stratum", and the number of events short of ten because of
+    §4.5: "If fewer than 10 matches exist, the maximum available are used, and the event is listed
+    by its registry id in the record, reported and deciding nothing" (amendment 2026-12-08, ninth
+    entry; it read "the event is flagged in a sensitivity analysis stratum"), and the number of
+    events short of ten because of
     criterion 5 specifically is reported, with the number short because of criterion 6 beside it
     (amendment 2026-11-28). §6.7 makes Phase 5's own draw, preferring the exact active-egg set and
     falling back to §4.5's ±2 count "with its shortfall flag" (:func:`prepare_phase5`). The counts

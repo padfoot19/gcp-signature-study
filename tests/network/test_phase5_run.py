@@ -417,8 +417,10 @@ _STAND_IN = run.Phase5Run(
 class TestTheBaselineShortfall:
     """§4.5's shortfall report on Phase 5's own match (round 14's K3).
 
-    §4.5: "If fewer than 10 matches exist, the maximum available are used and the event is flagged
-    in a sensitivity analysis stratum", and "The number of events whose matched-baseline count
+    §4.5: "If fewer than 10 matches exist, the maximum available are used, and the event is listed
+    by its registry id in the record, reported and deciding nothing" (amendment 2026-12-08, ninth
+    entry; it read "flagged in a sensitivity analysis stratum"), and "The number of events whose
+    matched-baseline count
     falls below 10 because of criterion 5 specifically is reported [...] The number short of 10
     because of criterion 6 specifically is reported beside it (amendment 2026-11-28)". §6.7 makes
     Phase 5's own draw, falling back to §4.5's ±2 count "with its shortfall flag".

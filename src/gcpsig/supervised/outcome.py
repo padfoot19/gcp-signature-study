@@ -539,9 +539,12 @@ def read_phase5(
         Its statistic, the RBF MMD² on the coordinate-standardised M_b triples. The unbiased
         estimator can be negative.
     effect_floor
-        §6.7's effect-size floor, the one floor every outcome reads. ``None`` says it does not
-        exist (§6.8, "Replicate counts"): Phase 5 then has no clean-rejection zone, and
-        ``p < 0.005`` is the marginal zone whatever the statistic. Required, with no default: a
+        The floor of the reading that carries Phase 5 (§7.4, as amended 2026-12-08, seventeenth
+        entry): §6.7's effect-size floor where the central reading carries, and the period
+        reading's own floor (§9.2) where that reading carries. ``None`` says §6.7's does not exist
+        (§6.8, "Replicate counts"): a Phase 5 the central reading carries then has no
+        clean-rejection zone, and ``p < 0.005`` is the marginal zone whatever the statistic. The
+        period floor always exists at lock (§9.2). Required, with no default: a
         missing floor is a statement the caller makes. The value is §9's and is read from the
         lock record, never typed here.
     effect_ci_excludes_null

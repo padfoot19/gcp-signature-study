@@ -4,6 +4,13 @@ Implements amendment 2026-11-30 (first entry). Each period reading of §5.3 has 
 median of its statistic at its own 80%-power point, on synthetic sets on the main set's calendar
 read through the rule's tiles and shadows, at the locked c and N_cal:
 
+**OWED** (amendment 2026-12-08, twenty-ninth entry). §9.2 now reads "on synthetic sets on the
+main-set events the archive's period rule reads, the windows Test A reads at T = 900 s (§6.8.7's
+M), read through the rule's tiles and shadows as §5.3 builds them"; it read "on the main set's
+calendar", Phase 4's 465 accepted events. This module still builds its sets from the calendar
+(:func:`admitted_calendar`), and moves to the event plan's main-set events at T = 900 s with that
+entry's fixer.
+
 - **The search.** Each injection runs at :data:`GRID_POINTS` multiples log-spaced from half to twice
   its provisional point (:data:`PROVISIONAL_POINTS`), :data:`SEARCH_SETS` sets a multiple. The gate
   does not read the search.
