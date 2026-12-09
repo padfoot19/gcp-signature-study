@@ -493,6 +493,19 @@ class TestTheStepPlans:
         assert sorted(t.replicate for t in missing) == list(range(2_000))
         assert {t.cell for t in missing} == {"missing_null_cell~r0.05"}
 
+    def test_a_plain_null_owed_alone_runs_no_sign_flipping_task(
+        self, tmp_path: Path, geometry: Any
+    ) -> None:
+        """Amendment draft [D-1]: the plain null is drawn in the sign-keeping half's shared tasks
+        alone. So its second stage, owed on the sign-flipping half with no power cell owed, runs
+        those tasks to 2,000 and no sign-flipping task, which would draw power cells nothing
+        owes."""
+        lock = _lock(tmp_path)
+        owed = [bl.Owed("period_flip", "null", ("null",), P, 2_000)]
+        chosen = self._chosen(tmp_path, lock, owed)
+        assert {(t.part, t.half) for t in chosen} == {("shared", "keep")}
+        assert sorted(t.replicate for t in chosen) == list(range(2_000))
+
 
 class TestGathering:
     def test_central_rows_are_the_gate_geometry_s_in_replicate_order(self, tmp_path: Path) -> None:
