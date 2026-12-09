@@ -258,7 +258,9 @@ class TestANullsAssertion:
         for cell, magnitude in (
             (cal.Cell("null"), 0.0),
             (cal.Cell("family", "Orion"), 0.6),
-            (cal.Cell("missing_cell"), 0.5),
+            # Under §4.2's null bar: since amendment draft [D-4] (decided 2026-12-09) an event window
+            # more than 30% null leaves the contrast, so at 0.5 every event left and none was named.
+            (cal.Cell("missing_cell"), 0.2),
         ):
             for r in range(3):
                 data = cal.simulate(g, 0, cell, magnitude, r, t_seconds=60)
