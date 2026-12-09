@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, ClassVar
@@ -224,14 +225,17 @@ def _flagged_reads(monkeypatch: pytest.MonkeyPatch, flags: dict[datetime, int]) 
     monkeypatch.setattr(br, "build_window", build)
 
 
-def _period_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> tuple[Any, dict[str, Any]]:
+def _period_world(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, shadow_flags: Mapping[int, int] | None = None
+) -> tuple[Any, dict[str, Any]]:
     """The accumulator :func:`br.period_accumulator` reads, and :func:`br.run_primary`'s inputs.
 
     Every event's first kept tile holds 10 flags and its second none; every shadow schedule's
     second kept tile holds 2 and its first none. So each event schedule holds 10 flags over its
     two kept tiles and each shadow schedule 2, the same in every block, while the tiles alone
     differ: 10 and 0, 0 and 2. Position 1 of each block is not kept, and flagged 50 times on every
-    schedule, so a reading that took it would be seen."""
+    schedule, so a reading that took it would be seen. ``shadow_flags`` replaces the 2 on each
+    shadow schedule's second kept tile by its week's own count (none where a week is not listed)."""
     flags: dict[datetime, int] = {}
     for b in range(len(_PERIOD_EVENTS)):
         starts = _period_starts(b)
@@ -240,7 +244,7 @@ def _period_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> tuple[Any, 
         for k in _PERIOD_WEEKS:
             moved = pr.moved(starts, k)
             flags[moved[1]] = 50
-            flags[moved[2]] = 2
+            flags[moved[2]] = 2 if shadow_flags is None else shadow_flags.get(k, 0)
     _flagged_reads(monkeypatch, flags)
     blocks = SimpleNamespace(
         event_ids=_PERIOD_EVENTS,
@@ -320,6 +324,31 @@ class TestThePeriodRouteSection694Report:
         assert tiles["rate_ratio"] == ratio
         low, high = tiles["rate_ratio_ci95_window_bootstrap"]
         assert low < ratio < high
+
+    def test_each_shadow_schedule_is_its_own_unit_not_its_block_s_five_together(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    ) -> None:
+        """Only the first shadow week, -2, is flagged, 10 times in each block: the arms' totals
+        are the first test's (ratio 5), and every block's five shadows together hold the same 10,
+        so a bootstrap over blocks' shadows pooled would read the ratio itself. Over schedules,
+        one shadow in five holds the flags, and the interval spreads. Oracle: the central route's
+        function on the units counted by hand, each schedule 2 × 900 × 12 = 21,600 trials, the
+        shadows in block order and each block's in its weeks' order; and the pooled reading,
+        degenerate, which it must not be."""
+        acc, inputs = _period_world(monkeypatch, tmp_path, shadow_flags={-2: 10})
+        diagnostic = br.run_primary("period", central=None, period=acc, **inputs)["timing_report"][
+            "out_of_bound_diagnostic"
+        ]
+        per_schedule = ta.out_of_bound_rate_ratio(
+            [(10, 21_600)] * 3,
+            [(10, 21_600), (0, 21_600), (0, 21_600), (0, 21_600), (0, 21_600)] * 3,
+        )
+        assert diagnostic == per_schedule
+        low, high = diagnostic["rate_ratio_ci95_window_bootstrap"]
+        assert diagnostic["rate_ratio"] == pytest.approx(5.0, rel=1e-12)
+        assert low < diagnostic["rate_ratio"] < high
+        pooled = ta.out_of_bound_rate_ratio([(10, 21_600)] * 3, [(10, 108_000)] * 3)
+        assert pooled["rate_ratio_ci95_window_bootstrap"] == [pooled["rate_ratio"]] * 2
 
     def test_no_verdict_moves(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
         """The report is added beside the evaluation and nothing reads it: the record less its
