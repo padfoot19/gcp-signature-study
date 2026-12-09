@@ -1572,6 +1572,7 @@ class TestTheGuardsAfterTheArchive:
         prepared_once: Any,
         e2e: dict[str, Any],
         world: dict[str, Any],
+        period_apart: pb.PeriodAccumulator,
         tmp_path: Path,
     ) -> None:
         """Round 9, the behaviour lens's lead. Oracle: where the period rule carries, §6.9.1 and
@@ -1580,7 +1581,12 @@ class TestTheGuardsAfterTheArchive:
         Phase 3's own rule computes on its blocks (:func:`_test_a_period`, the flip half the
         planted records carry). The written run's record carries it within the tie's tolerance;
         a record stating another statistic (the planted 2.5e-6) is refused, and nothing is
-        written. Until 2026-12-09 only the central reading was tied."""
+        written. Until 2026-12-09 only the central reading was tied.
+
+        The tie is read in the carrying half's unit (:func:`pb.period_term_scale` on the tiles
+        built apart, :func:`period_apart`): a record off by the geometric mean of the two halves'
+        tolerances is within the sign-keeping half's and outside the carrying sign-flipping
+        half's, so it is refused, and a tie read on the wrong half would pass it."""
         statistic = _test_a_period(world["blocks"])
         recorded = e2e["docs"]["period"]["evaluation"]["network_keep"]
         assert recorded == pytest.approx(statistic, rel=1e-9, abs=0.0)
@@ -1591,6 +1597,21 @@ class TestTheGuardsAfterTheArchive:
             prepared_once.main(
                 _argv(world, out, carrier="period", phase3_record=world["phase3"]["untied_period"])
             )
+        assert refused.value.code not in (0, None, 3)
+        assert not (out / br.RECORD_FILE).exists()
+        network = period_apart.network(_k(world)["c_phi"])
+        keep, flip = (pb.period_term_scale(network, half) for half in ("keep", "flip"))
+        assert keep > 16 * flip
+        near = _phase3_record(
+            tmp_path / "near",
+            "period",
+            tuple(world["blocks"].event_ids),
+            world["registry_file"],
+            statistic=statistic + br.NETWORK_TIE_RTOL * math.sqrt(keep * flip),
+        )
+        out = tmp_path / "out-near"
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(_argv(world, out, carrier="period", phase3_record=near))
         assert refused.value.code not in (0, None, 3)
         assert not (out / br.RECORD_FILE).exists()
 
