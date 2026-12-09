@@ -1,5 +1,5 @@
 #!/bin/bash
-# The test gate's job on a Vanda free-queue node (owner's decision of 2026-12-05). Submitted by
+# The test gate's job on a Vanda node (owner's decisions of 2026-12-05 and 2026-12-09). Submitted by
 # scripts/hpc/gate/vanda_gate.sh, which copies the commit under test to Vanda by git bundle and
 # passes:
 #   RUN   the run's directory: tree/ (the commit's checkout, data/ linked in) and args.N files,
@@ -12,7 +12,8 @@
 # the longest test about 11 min (the Phase-3 driver's module fixture); 16 workers peaked at 12.3 GiB
 # of resident memory in all, one worker at 6.4 GiB. The free queue's IN-* nodes have no git on PATH,
 # which failed about 600 tests in 1699428: hence the module below.
-#PBS -q auto_free
+# The queue is vanda_gate.sh's to choose (`qsub -q`): the charged queue by default since 2026-12-09,
+# the free queue with --free.
 #PBS -l walltime=01:00:00
 #PBS -j oe
 #PBS -N s1gate

@@ -103,6 +103,7 @@ exit "$rc"
 _QSUB = """#!/bin/bash
 # qsub ... SCRIPT: runs nothing. Each args.N of the run becomes its pytest.N.log.
 run=$(dirname "${!#}")
+printf '%s\n' "$@" > "$run/qsub.args"
 for a in "$run"/args.*; do
   i=${a##*.}
   cp "$a" "$run/pytest.$i.log"
@@ -286,6 +287,31 @@ def test_one_launch_runs_its_arguments_and_leaves_no_staging_directory(world: _W
     assert sorted(p.name for p in run.glob("args.*")) == ["args.1", "args.2"]
     assert _results(world.tmp / "results") == {run.name: ["-k", "only"]}
     assert world.staging() == []
+
+
+def _qsub_args(run: Path) -> list[str]:
+    return (run / "qsub.args").read_text(encoding="utf-8").splitlines()
+
+
+def test_a_launch_goes_to_the_charged_queue_under_the_personal_project(world: _World) -> None:
+    """The owner's decision of 2026-12-09: gates run on batch_cpu (``-q auto``), charged to personal."""
+    sha = world.commit({"a.txt": "charged\n"}, "the commit under test")
+    done = world.run("--wait", sha)
+    assert done.returncode == 0, done.stderr
+    (run,) = world.runs()
+    args = _qsub_args(run)
+    assert args[:4] == ["-q", "auto", "-P", "personal-e1353371"]
+    assert "auto_free" not in args
+
+
+def test_free_sends_a_launch_to_the_free_queue_with_no_project(world: _World) -> None:
+    sha = world.commit({"a.txt": "free\n"}, "the commit under test")
+    done = world.run("--wait", "--free", sha)
+    assert done.returncode == 0, done.stderr
+    (run,) = world.runs()
+    args = _qsub_args(run)
+    assert args[:2] == ["-q", "auto_free"]
+    assert "-P" not in args
 
 
 def test_a_launch_leaves_another_launchs_ref_alone_and_removes_its_own(world: _World) -> None:

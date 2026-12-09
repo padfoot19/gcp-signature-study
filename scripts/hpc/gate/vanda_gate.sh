@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run the test suite at one commit on a Vanda free-queue node: the gate before a push.
 #
-#   scripts/hpc/gate/vanda_gate.sh [--wait] [--ncpus N] [--mem M] [--keep-tree] COMMIT [-- PYTEST ARGS ...]...
-#   scripts/hpc/gate/vanda_gate.sh [--wait] [--ncpus N] [--mem M] [--keep-tree] --worktree [-- PYTEST ARGS ...]...
+#   scripts/hpc/gate/vanda_gate.sh [--wait] [--free] [--ncpus N] [--mem M] [--keep-tree] COMMIT [-- PYTEST ARGS ...]...
+#   scripts/hpc/gate/vanda_gate.sh [--wait] [--free] [--ncpus N] [--mem M] [--keep-tree] --worktree [-- PYTEST ARGS ...]...
 #
 # --worktree tests the working tree of the directory it is run from, as it is: tracked changes and
 # new files, ignored files and .claude/ left out, snapshotted as a commit on no branch (a temporary
@@ -17,6 +17,11 @@
 #
 # The owner's decisions of 2026-12-05: code may reach Vanda by git bundle, and a test cycle of 12 to
 # 15 minutes there is acceptable. The free queue (auto_free) charges nothing.
+#
+# The queue (the owner's decision of 2026-12-09): the job goes to the charged queue, `-q auto`,
+# which routes it to batch_cpu, under the project VANDA_GATE_PROJECT (default personal-e1353371).
+# On 2026-12-09 the free pool held 28-core gates queued over two hours ("Insufficient amount of
+# resource: node_pool"). --free sends it to auto_free instead.
 #
 # How: the commits since origin/main go in a bundle (Vanda's clone ~/gcpsig-gates came from GitHub,
 # so it has origin/main), are fetched into that clone, and the commit is checked out in a fresh
@@ -44,6 +49,8 @@ RESULTS=${GATE_RESULTS:-$HOME/.cache/gcpsig-gate}
 NCPUS=28
 MEM=48gb
 WAIT=0
+QUEUE=charged
+PROJECT=${VANDA_GATE_PROJECT:-personal-e1353371}
 WORKTREE=0
 KEEP_TREE=0
 COMMIT=
@@ -52,6 +59,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 while [ $# -gt 0 ]; do
   case $1 in
     --wait) WAIT=1; shift ;;
+    --free) QUEUE=free; shift ;;
     --ncpus) NCPUS=$2; shift 2 ;;
     --mem) MEM=$2; shift 2 ;;
     --worktree) WORKTREE=1; shift ;;
@@ -140,9 +148,9 @@ scp -q -o BatchMode=yes "$tmp"/gate.bundle "$tmp"/vanda_gate.pbs "$tmp"/args.* "
 # On Vanda: fetch, check out, refuse a different lock, submit.
 submitted=$(
   ssh -o BatchMode=yes "$HOST" bash -s -- \
-    "$CLONE" "$short" "$sha" "$ref" "$NCPUS" "$MEM" "$KEEP_TREE" "$stage" << 'REMOTE'
+    "$CLONE" "$short" "$sha" "$ref" "$NCPUS" "$MEM" "$KEEP_TREE" "$stage" "$QUEUE" "$PROJECT" << 'REMOTE'
 set -euo pipefail
-clone=$HOME/$1 short=$2 sha=$3 ref=$4 ncpus=$5 mem=$6 keep=$7 stage=$8
+clone=$HOME/$1 short=$2 sha=$3 ref=$4 ncpus=$5 mem=$6 keep=$7 stage=$8 queue=$9 project=${10}
 case $stage in
   "$HOME"/gate/incoming/"$short"-*) trap 'rm -rf "$stage"' EXIT ;;
   *) echo "vanda_gate: $stage is not a staging directory" >&2; exit 1 ;;
@@ -211,7 +219,12 @@ if ! cmp -s "$run/tree/uv.lock" "$clone/uv.lock"; then
 fi
 mv "$stage"/args.* "$run/"
 mv "$stage/vanda_gate.pbs" "$run/"
-job=$(qsub -l "select=1:ncpus=$ncpus:mem=$mem" -v "RUN=$run,REPO=$clone,KEEP_TREE=$keep" -o "$run/job.log" \
+case $queue in
+  free) where=(-q auto_free) ;;
+  charged) where=(-q auto -P "$project") ;;
+  *) echo "vanda_gate: unknown queue $queue" >&2; exit 2 ;;
+esac
+job=$(qsub "${where[@]}" -l "select=1:ncpus=$ncpus:mem=$mem" -v "RUN=$run,REPO=$clone,KEEP_TREE=$keep" -o "$run/job.log" \
   "$run/vanda_gate.pbs")
 echo "$job $run"
 REMOTE
