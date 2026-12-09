@@ -102,6 +102,34 @@ _NULL_CHUNK: Final[int] = 50
 #: refusal (sixth entry).
 ShortWindows = Literal["leave_out", "refuse"]
 SHORT_WINDOWS: Final[tuple[str, ...]] = ("leave_out", "refuse")
+#: A rule decided window by window: given a window or tile left with fewer than two Phase-5 eggs,
+#: what the reading does with that one (:data:`ShortWindows`). §8's arms read one: an arm refuses
+#: only a window or tile its own removal made short, and leaves out one already short in the
+#: primary reading, as the primary reading leaves it out (the owner's decision of 2026-12-08, item
+#: 27 (a), drafted as amendment [A-11]; :func:`gcpsig.network.phase5_run.read_arm`).
+ShortWindowRule = Callable[[Window], ShortWindows]
+
+
+def short_rule(
+    short_windows: ShortWindows | ShortWindowRule, *, name: str = "short_windows"
+) -> ShortWindowRule:
+    """Return ``short_windows`` as a rule read window by window.
+
+    A fixed rule, one of :data:`SHORT_WINDOWS`, is every window's, and is checked here, before any
+    window is read; a rule read window by window (:data:`ShortWindowRule`) is returned as it is.
+
+    Raises
+    ------
+    ValueError
+        If ``short_windows`` is neither of :data:`SHORT_WINDOWS` nor a rule; ``name`` says whose.
+    """
+    if callable(short_windows):
+        return short_windows
+    if short_windows not in SHORT_WINDOWS:
+        raise ValueError(f"{name} is {short_windows!r}; expected one of {SHORT_WINDOWS} or a rule")
+    fixed: ShortWindows = short_windows
+    return lambda _window: fixed
+
 
 #: Names of the three §6.7 scalar summaries, in feature-vector order.
 SUMMARY_NAMES: Final[tuple[str, str, str]] = (
@@ -422,9 +450,10 @@ class Phase5WindowLeftShortError(ValueError):
 
     §6.7 (amendment 2026-12-06, sixth entry): an egg whose series in a window has zero variance is
     not one of the window's Phase-5 eggs, and "a window or tile left with fewer than two eggs has
-    no M_b". In one of §8's arms the run that meets one is refused
-    (:class:`gcpsig.network.phase5_run.Phase5ArmRefusedError`), and a reading asked to refuse one
-    (``short_windows="refuse"``, :data:`ShortWindows`) raises this. In the primary reading such a
+    no M_b". In one of §8's arms the run that meets one its removal made short is refused
+    (:class:`gcpsig.network.phase5_run.Phase5ArmRefusedError`; the owner's decision of 2026-12-08,
+    item 27 (a)), and a reading asked to refuse one (``short_windows="refuse"``, or a
+    :data:`ShortWindowRule` refusing it) raises this. In the primary reading such a
     window or tile is left out of the contrast and counted instead (amendment 2026-12-06, eighth
     entry), so the primary run does not raise it.
 
@@ -1064,7 +1093,7 @@ def kept_windows(
     event_windows: Sequence[Window],
     baseline_windows: Sequence[Window],
     baseline_events: Sequence[int] | None,
-    short_windows: ShortWindows,
+    short_windows: ShortWindows | ShortWindowRule,
     *,
     short_of: Callable[[Window], ValueError | None] | None = None,
 ) -> KeptWindows:
@@ -1080,17 +1109,18 @@ def kept_windows(
     leaves each out: an event window takes its event out, its baselines with it; a baseline window
     takes that baseline out; and an event whose window is read but every one of whose baselines is
     left out leaves under §4.5's rule for an event with no baseline. Without ``baseline_events``
-    the windows are not tied to events, and each short window leaves its own side alone.
+    the windows are not tied to events, and each short window leaves its own side alone. A rule
+    read window by window (:data:`ShortWindowRule`, §8's arms') decides each short window so: it is
+    asked only of a window left short, in that order, and refuses at the first it refuses.
 
     Raises
     ------
     Phase5WindowLeftShortError
-        Under ``"refuse"``, at the first short window.
+        Under ``"refuse"``, at the first short window; under a rule, at the first it refuses.
     ValueError
-        If ``short_windows`` is neither rule.
+        If ``short_windows`` is neither rule nor a rule read window by window.
     """
-    if short_windows not in SHORT_WINDOWS:
-        raise ValueError(f"short_windows is {short_windows!r}; expected one of {SHORT_WINDOWS}")
+    rule = short_rule(short_windows)
     short_of = left_short if short_of is None else short_of
     short_events: list[int] = []
     short_baselines: list[int] = []
@@ -1099,7 +1129,7 @@ def kept_windows(
             short = short_of(window)
             if short is None:
                 continue
-            if short_windows == "refuse":
+            if rule(window) == "refuse":
                 raise short
             side.append(k)
     out_events, out_baselines = set(short_events), set(short_baselines)
@@ -1142,7 +1172,7 @@ def _read_inputs(
     null_draws: int | None,
     baseline_events: Sequence[int] | None,
     null_table: NullTable | None,
-    short_windows: ShortWindows,
+    short_windows: ShortWindows | ShortWindowRule,
 ) -> _Inputs:
     """Apply :func:`run_phase5`'s guards and read its windows' summaries and triples.
 
@@ -1295,7 +1325,7 @@ def run_phase5(
     null_table: NullTable | None = None,
     bootstrap_resamples: int | None = None,
     bootstrap_seed: int | None = None,
-    short_windows: ShortWindows = "leave_out",
+    short_windows: ShortWindows | ShortWindowRule = "leave_out",
 ) -> Phase5Result:
     """Run the §6.7 cross-egg network-correlation analysis.
 
@@ -1399,8 +1429,10 @@ def run_phase5(
         baseline window that baseline, and an event every one of whose baselines is left out
         leaving under §4.5's rule for an event with no baseline; each is reported
         (:attr:`Phase5Result.event_windows_left_out`, ``baseline_windows_left_out``,
-        ``events_without_baseline``). ``"refuse"`` raises :class:`Phase5WindowLeftShortError`, as
-        §8's arms read it.
+        ``events_without_baseline``). ``"refuse"`` raises :class:`Phase5WindowLeftShortError`. A
+        rule read window by window (:data:`ShortWindowRule`) decides each short window, as §8's
+        arms read them: refused where the arm's removal made it short, left out as the primary
+        leaves it where it was already short (the owner's decision of 2026-12-08, item 27 (a)).
 
     Returns
     -------
@@ -1419,9 +1451,9 @@ def run_phase5(
         are kept once the windows with fewer than two Phase-5 eggs are left out. The reading has no
         contrast; the archive driver records it not run (amendment 2026-12-07, second entry).
     Phase5WindowLeftShortError
-        A :class:`ValueError`, under ``short_windows="refuse"`` only: if a window has fewer than
-        two Phase-5 eggs once the eggs whose series has zero variance are left out
-        (:func:`phase5_eggs`, amendment 2026-12-06, sixth entry), so it has no M_b.
+        A :class:`ValueError`, under ``short_windows="refuse"``, or a rule that refuses it, only:
+        if a window has fewer than two Phase-5 eggs once the eggs whose series has zero variance
+        are left out (:func:`phase5_eggs`, amendment 2026-12-06, sixth entry), so it has no M_b.
     ProtocolViolationError
         If ``B`` is below the pre-registered floor and no ``exploratory_reason``
         was given. §6.7 specifies "the same MMD framework (B = 10,000
@@ -1591,7 +1623,7 @@ def phase5_joint_headline(
     null_draws: int | None = NULL_DRAWS,
     baseline_events: Sequence[int] | None = None,
     null_table: NullTable | None = None,
-    short_windows: ShortWindows = "leave_out",
+    short_windows: ShortWindows | ShortWindowRule = "leave_out",
 ) -> PermutationResult:
     """Return Phase 5's joint headline alone, as :func:`run_phase5` reports it.
 

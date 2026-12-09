@@ -16,7 +16,8 @@ both from the archive, for :func:`gcpsig.network.phase5.run_phase5` and
   weeks' order. Its tiles are :func:`block_tile_starts`', read one at a time through
   :func:`block_reads`, which §7.8-A1's period half reads its tiles through too. :func:`period_tiles` returns them with what §6.7's
   rule for a tile left with fewer than two Phase-5 eggs left out (amendment 2026-12-06, eighth
-  entry).
+  entry), and the eggs left out of the tiles it kept (the owner's decision of 2026-12-08, item
+  28 (a)).
 
 The windows are held whole for the central reading, as :func:`run_phase5` reads them; the tiles
 are read one at a time and only their triples kept.
@@ -45,10 +46,12 @@ from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.network.period import tile_triple
 from gcpsig.network.phase5 import (
     NULL_DRAWS,
-    SHORT_WINDOWS,
     NullTable,
     Phase5WindowLeftShortError,
+    ShortWindowRule,
     ShortWindows,
+    short_rule,
+    zero_variance_eggs,
 )
 from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised import period_rule as pr
@@ -196,6 +199,15 @@ def block_triples(
     return np.stack([np.stack(row) for row in block_reads(window_of, tiles, triple)])
 
 
+def _positions_taken_out(read: Sequence[Sequence[object | None]]) -> list[bool]:
+    """Return, for each position of a block, whether some schedule's tile there was not read.
+
+    §5.3's rule keeps a position only where every schedule's tile admits, so a tile left out takes
+    its position out of every schedule (:func:`kept_positions`, :func:`period_tiles`).
+    """
+    return [any(row[i] is None for row in read) for i in range(len(read[0]))]
+
+
 def kept_positions(
     read: Sequence[Sequence[npt.NDArray[np.float64] | None]],
 ) -> tuple[npt.NDArray[np.float64] | None, int, int]:
@@ -221,7 +233,7 @@ def kept_positions(
     lengths = {len(row) for row in read}
     if len(lengths) != 1 or not read[0]:
         raise ValueError(f"a block's schedules hold {sorted(lengths)} tiles, not one count ≥ 1")
-    short = [any(row[i] is None for row in read) for i in range(len(read[0]))]
+    short = _positions_taken_out(read)
     tiles = sum(t is None for row in read for t in row)
     if all(short):
         return None, tiles, len(short)
@@ -259,6 +271,14 @@ class PeriodTiles:
     positions_left_out: int = 0
     #: The events whose block kept no position, so left the reading.
     blocks_left_out: tuple[int, ...] = ()
+    #: The tiles the reading kept in its contrast that left out an egg whose series has zero
+    #: variance, and the eggs they left out in all: §6.7's number left out (amendment 2026-12-06,
+    #: sixth entry), counted over the tiles the reading keeps, as the central reading counts over
+    #: the windows it keeps (the owner's decision of 2026-12-08, item 28 (a), drafted as amendment
+    #: [A-12]). A tile left out, and every tile at a position or in a block it took out, is not
+    #: counted: it is reported left out (``tiles_left_out``, ``positions_left_out``).
+    tiles_with_eggs_left_out: int = 0
+    eggs_left_out: int = 0
 
 
 #: Why the period reading is recorded not run where the period rule **gave** it no block: no event
@@ -337,7 +357,7 @@ def period_tiles(
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
     null_table: NullTable | None = None,
     window_of: WindowSource | None = None,
-    short_tiles: ShortWindows = "leave_out",
+    short_tiles: ShortWindows | ShortWindowRule = "leave_out",
 ) -> PeriodTiles:
     """Return each block's tile triples, read from the archive, and the tiles §6.7 left out.
 
@@ -349,48 +369,60 @@ def period_tiles(
 
     ``short_tiles`` is what a tile left with fewer than two Phase-5 eggs does
     (:data:`gcpsig.network.phase5.ShortWindows`): the primary reading leaves it out, its position
-    with it (:class:`PeriodTiles`); ``"refuse"`` raises at the first one, as §8's arms read it.
-    With no tile left out, every block is read whole, as :func:`period_triples` read it before.
+    with it (:class:`PeriodTiles`); ``"refuse"`` raises at the first one. A rule read tile by tile
+    (:data:`gcpsig.network.phase5.ShortWindowRule`), §8's arms', is asked of each tile left short
+    and refuses at the first it refuses: the tile the arm's removal made short (the owner's
+    decision of 2026-12-08, item 27 (a)). With no tile left out, every block is read whole, as
+    :func:`period_triples` read it before.
+
+    The eggs left out, their series of zero variance (:func:`gcpsig.network.phase5.
+    zero_variance_eggs`), are counted over the tiles kept in the contrast, as the central reading
+    counts over the windows it keeps (:attr:`PeriodTiles.eggs_left_out`; the owner's decision of
+    2026-12-08, item 28 (a)).
 
     Raises
     ------
     ProtocolViolationError
         If ``null_draws`` is ``None`` or below §6.7's without a reason.
     Phase5WindowLeftShortError
-        Under ``"refuse"``, at the first tile with fewer than two Phase-5 eggs.
+        Under ``"refuse"``, at the first tile with fewer than two Phase-5 eggs; under a rule, at
+        the first such tile it refuses.
     ValueError
-        If ``short_tiles`` is neither rule, or a block holds no kept tile (:func:`kept_positions`).
+        If ``short_tiles`` is neither rule nor a rule read tile by tile, or a block holds no kept
+        tile (:func:`kept_positions`).
     PeriodReadingLeftNoBlockError
         A :class:`ValueError`: if no block keeps a position, whether the blocks given were none or
         every one was left out (amendment 2026-12-07, second entry).
     """
-    if short_tiles not in SHORT_WINDOWS:
-        raise ValueError(f"short_tiles is {short_tiles!r}; expected one of {SHORT_WINDOWS}")
+    rule = short_rule(short_tiles, name="short_tiles")
     window = _source(processed_dir, excluded_eggs, window_of)
 
-    def triple(tile: Window) -> npt.NDArray[np.float64] | None:
+    def triple(tile: Window) -> tuple[npt.NDArray[np.float64] | None, int]:
+        """Return the tile's triple and the eggs it leaves out; ``None`` and 0 where left out."""
         try:
-            return tile_triple(
+            read = tile_triple(
                 tile,
                 null_draws=null_draws,
                 exploratory_reason=exploratory_reason,
                 null_table=null_table,
             )
         except Phase5WindowLeftShortError:
-            if short_tiles == "refuse":
+            if rule(tile) == "refuse":
                 raise
-            return None
+            return None, 0  # left out, its position with it, so not counted
+        return read, len(zero_variance_eggs(tile))
 
     triples: list[npt.NDArray[np.float64]] = []
     event_ids: list[int] = []
     left: list[int] = []
     tiles_out = positions_out = 0
+    counts: list[int] = []
     for event_id, starts, weeks, keep in zip(
         blocks.event_ids, blocks.tile_starts, blocks.weeks, blocks.kept, strict=True
     ):
-        block, tiles, positions = kept_positions(
-            block_reads(window, block_tile_starts(starts, weeks, keep), triple)
-        )
+        reads = block_reads(window, block_tile_starts(starts, weeks, keep), triple)
+        read = [[t for t, _ in row] for row in reads]
+        block, tiles, positions = kept_positions(read)
         tiles_out += tiles
         positions_out += positions
         if block is None:
@@ -398,6 +430,12 @@ def period_tiles(
             continue
         triples.append(block)
         event_ids.append(int(event_id))
+        # §6.7's number left out, over the tiles kept: a position taken out takes every
+        # schedule's tile there out of the count (the owner's decision of 2026-12-08, 28 (a)).
+        taken_out = _positions_taken_out(read)
+        counts.extend(
+            n for row in reads for (_, n), out in zip(row, taken_out, strict=True) if not out
+        )
     if not triples:
         # §6.7: a period reading left with no block is recorded not run (amendment 2026-12-07,
         # second entry); the archive driver records it so.
@@ -408,6 +446,8 @@ def period_tiles(
         tiles_left_out=tiles_out,
         positions_left_out=positions_out,
         blocks_left_out=tuple(left),
+        tiles_with_eggs_left_out=sum(1 for n in counts if n),
+        eggs_left_out=sum(counts),
     )
 
 
@@ -420,7 +460,7 @@ def period_triples(
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
     null_table: NullTable | None = None,
     window_of: WindowSource | None = None,
-    short_tiles: ShortWindows = "leave_out",
+    short_tiles: ShortWindows | ShortWindowRule = "leave_out",
 ) -> list[npt.NDArray[np.float64]]:
     """Return each block's ``(6, kept tiles, 3)`` tile triples, read from the archive.
 

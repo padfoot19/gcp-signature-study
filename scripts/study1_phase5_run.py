@@ -17,6 +17,8 @@ sixth entry), is recorded refused (``refused``), apart from one not run for want
 (``not_run``). The primary analysis leaves such a window or tile out of its contrast and records the
 number left out (``windows_left_out`` and ``period_tiles_left_out`` in each arm's block; amendment
 2026-12-06, eighth entry), and records D² not run where fewer than two windows on a side have one.
+An arm leaves out one already short in the primary analysis, as the primary does, and refuses only
+at one its removal made short (the owner's decision of 2026-12-08, item 27 (a)).
 
 Reading a day of the archive before lock-in is RNG contact (``CLAUDE.md``): this is run on the
 main set only after K.

@@ -21,13 +21,17 @@ M_b triple against its own null (amendment 2026-11-27):
    the headline's own matches and blocks: out-of-bound trials removed from every window, or the
    archive cleaned with GCP's error list. Every reading leaves out of a window's matrices an egg
    whose series has zero variance and reports the number left out
-   (:func:`gcpsig.network.phase5.phase5_eggs`); a window or tile an arm leaves with fewer than two
-   eggs refuses that arm's run, which is listed refused with the eggs the arm's removal took off
-   the window and those left out (:class:`Phase5ArmRefusedError`; amendment 2026-12-06, sixth
-   entry). In the primary reading such a window or tile is left out of the contrast instead and
-   the number left out reported: an event window takes its event out, a baseline window that
-   baseline, an event left with no baseline leaves under §4.5's rule, and a tile takes its block
-   position out (amendment 2026-12-06, eighth entry).
+   (:func:`gcpsig.network.phase5.phase5_eggs`), counted over the windows and tiles the reading
+   keeps in its contrast (the owner's decision of 2026-12-08, item 28 (a)). A window or tile an
+   arm's removal leaves with fewer than two eggs refuses that arm's run, which is listed refused
+   with the eggs the arm's removal took off the window and those left out
+   (:class:`Phase5ArmRefusedError`; amendment 2026-12-06, sixth entry). In the primary reading such
+   a window or tile is left out of the contrast instead and the number left out reported: an event
+   window takes its event out, a baseline window that baseline, an event left with no baseline
+   leaves under §4.5's rule, and a tile takes its block position out (amendment 2026-12-06, eighth
+   entry). An arm refuses only at a window or tile its own removal made short; one already short
+   in the primary reading it leaves out, as the primary leaves it out (the owner's decision of
+   2026-12-08, item 27 (a)).
 4. A reading left with fewer than two event windows or two baseline windows, or a period reading
    left with no block, is recorded not run with its reason and decides nothing; with one not run,
    Phase 5 is read by the other alone, its p not doubled; with neither, nothing carries and the
@@ -42,6 +46,9 @@ References
 - ``docs/pre_registration.md`` §4.5, §5.3, §6.7, §7.1, §7.4, §7.8-D2, §8, §10.
 - ``docs/amendments.md`` 2026-11-25; 2026-11-26 (second entry); 2026-11-27; 2026-11-29 (sixth
   entry); 2026-12-06 (fourth, sixth and eighth entries); 2026-12-07 (second entry).
+- The owner's decisions of 2026-12-08 on items 27 (a) and 28 (a)
+  (``.review-wip/owner_batch_R1_R8.md``; review round 14's K4 and I2), drafted as amendments
+  [A-11] and [A-12].
 """
 
 from __future__ import annotations
@@ -84,10 +91,11 @@ from gcpsig.network.phase5 import (
     Phase5ReadingNotRunError,
     Phase5Result,
     Phase5WindowLeftShortError,
+    ShortWindowRule,
     ShortWindows,
     SummaryTest,
+    left_short,
     run_phase5,
-    zero_variance_eggs,
 )
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.window import Window, build_window
@@ -228,14 +236,18 @@ class Phase5Arm:
     #: The events whose baselines fell back from the exact active-egg set (§6.7).
     fell_back: tuple[int, ...]
     #: The period reading's tiles that left out an egg whose series has zero variance, and the
-    #: eggs they left out in all (§6.7, amendment 2026-12-06, sixth entry). The central reading's
-    #: are per window, on :attr:`central`.
+    #: eggs they left out in all (§6.7, amendment 2026-12-06, sixth entry), counted over the tiles
+    #: the reading keeps in its contrast (:attr:`gcpsig.network.inputs.PeriodTiles.eggs_left_out`;
+    #: the owner's decision of 2026-12-08, item 28 (a)); 0 where the reading is not run. The
+    #: central reading's are per window kept, on :attr:`central`.
     period_tiles_with_eggs_left_out: int = 0
     period_eggs_left_out: int = 0
     #: The primary reading's windows left with fewer than two Phase-5 eggs, left out of the
     #: contrast (§6.7, amendment 2026-12-06, eighth entry): the events whose own window was, by
     #: registry id; the baseline windows, counted; and the events §4.5's rule took out once every
-    #: baseline of theirs was, by id. An arm refuses instead, so an arm's are empty.
+    #: baseline of theirs was, by id. An arm leaves out only a window already short in the primary
+    #: reading, as the primary does, and refuses at one its removal made short (the owner's
+    #: decision of 2026-12-08, item 27 (a)), so an arm's are among the primary's.
     events_left_out: tuple[int, ...] = ()
     baseline_windows_left_out: int = 0
     events_without_baseline: tuple[int, ...] = ()
@@ -324,16 +336,21 @@ class Phase5ArmRefusedError(ValueError):
     §8 (amendment 2026-12-06, sixth entry): "A window or tile the removal leaves with fewer than
     two eggs refuses the arm's Phase-5 run, as a window with no complete sub-path refuses Phase
     3's. The run is listed refused, not 'not run'." Raised by :func:`read_arm` on an arm where
-    :func:`gcpsig.network.phase5.phase5_eggs` leaves a window or tile with fewer than two eggs,
-    as Phase 3's :class:`gcpsig.supervised.phase3.features.ArmLeftNoSubpathError` is.
+    :func:`gcpsig.network.phase5.phase5_eggs` leaves a window or tile with fewer than two eggs
+    that had two or more in the primary reading, so the arm's removal made it short, as Phase 3's
+    :class:`gcpsig.supervised.phase3.features.ArmLeftNoSubpathError` is. One already short in the
+    primary reading does not refuse the arm: the arm leaves it out, as the primary does (the
+    owner's decision of 2026-12-08, item 27 (a), drafted as amendment [A-11]; review round 14's
+    K4 found the out-of-bound arm, which removed nothing, refused at such a window).
 
     A removal leaves a window short in two ways, and the refusal names each. It can take an egg
     off the window's active eggs (``removed``): the error-list arm's cleaning nulls an egg
     throughout the window, and :func:`gcpsig.paths.window.build_window` does not read that egg as
     active. Or it can leave an egg with zero variance, which is not one of the window's Phase-5
-    eggs (``left_out``), as the out-of-bound arm leaves an egg whose every trial it removes. A
-    refusal naming neither met a window already short of two eggs before any removal. Review round
-    14 (I1) found the first way recorded as neither, so the composer refused the record.
+    eggs (``left_out``), as the out-of-bound arm leaves an egg whose every trial it removes. Of the
+    primary reading's two Phase-5 eggs or more, the arm keeps fewer than two, so each other one was
+    taken off or left out: a refusal names one egg at least. Review round 14 (I1) found the first
+    way recorded as neither, so the composer refused the record.
 
     Attributes
     ----------
@@ -538,11 +555,14 @@ def read_arm(
     """Read Phase 5 under both rules on one window source, and zone it (§7.4).
 
     Every window and tile is read on its Phase-5 eggs (:func:`gcpsig.network.phase5.phase5_eggs`),
-    and the eggs left out are counted. On one of §8's arms, a window or tile left with fewer than
-    two eggs refuses the arm's run (§8, amendment 2026-12-06, sixth entry). On the primary
-    analysis it is left out of the contrast and counted (§6.7, amendment 2026-12-06, eighth
-    entry): the central reading's by :func:`gcpsig.network.phase5.run_phase5`, the period
-    reading's by :func:`gcpsig.network.inputs.period_tiles`.
+    and the eggs left out are counted over the windows and tiles each reading keeps in its
+    contrast (the owner's decision of 2026-12-08, item 28 (a)). On the primary analysis a window or
+    tile left with fewer than two eggs is left out of the contrast and counted (§6.7, amendment
+    2026-12-06, eighth entry): the central reading's by :func:`gcpsig.network.phase5.run_phase5`,
+    the period reading's by :func:`gcpsig.network.inputs.period_tiles`. On one of §8's arms, one
+    the arm's removal left so refuses the arm's run (§8, amendment 2026-12-06, sixth entry), and
+    one already so in the primary reading is left out, as the primary leaves it out
+    (:func:`_arm_rule`; the owner's decision of 2026-12-08, item 27 (a)).
 
     A reading left with fewer than two event windows or two baseline windows, or a period reading
     left with no block, is recorded not run with its reason (§6.7, amendment 2026-12-07, second
@@ -553,14 +573,15 @@ def read_arm(
     any is left out is recorded not run too, on its own reason.
 
     ``primary_window_of`` is the primary analysis's window source, which an arm's read needs: a
-    refusal names the eggs the arm's removal took off the window, those active in the primary
+    window or tile the arm leaves short is judged on the primary analysis's at the same start, and
+    a refusal names the eggs the arm's removal took off the window, those active in the primary
     analysis's window and not in the arm's (:class:`Phase5ArmRefusedError`). The primary's own read
     leaves it ``None``.
 
     Raises
     ------
     Phase5ArmRefusedError
-        On an arm, at the first window or tile left with fewer than two Phase-5 eggs.
+        On an arm, at the first window or tile its removal left with fewer than two Phase-5 eggs.
     ValueError
         If an arm is read without ``primary_window_of``, before any window is read.
     """
@@ -571,8 +592,13 @@ def read_arm(
         )
     central: CentralWindows = central_windows(None, prepared.matched, window_of=window_of)
     # §6.7: the primary reading leaves a window or tile with fewer than two Phase-5 eggs out of
-    # its contrast; §8 refuses an arm's run on one (amendment 2026-12-06, sixth and eighth entries).
-    short: ShortWindows = "leave_out" if arm == "primary" else "refuse"
+    # its contrast; §8 refuses an arm's run on one the arm's removal made short, and the arm leaves
+    # one already short out, as the primary does (amendment 2026-12-06, sixth and eighth entries;
+    # the owner's decision of 2026-12-08, item 27 (a)).
+    short: ShortWindows | ShortWindowRule = "leave_out"
+    if arm != "primary":
+        assert primary_window_of is not None  # an arm read without it is refused above
+        short = _arm_rule(primary_window_of)
     result: Phase5Result | None = None
     central_not_run: CentralNotRun | None = None
     try:
@@ -607,22 +633,18 @@ def read_arm(
             result.baseline_windows_left_out,
             result.events_without_baseline,
         )
-    tiles: list[int] = []
-
-    def counted(start: datetime, seconds: int) -> Window:
-        tile = window_of(start, seconds)
-        tiles.append(len(zero_variance_eggs(tile)))
-        return tile
-
     period: PeriodPhase5Result | None = None
     period_not_run: str | None = None
+    # §6.7's number left out, over the tiles the reading keeps (the owner's decision of 2026-12-08,
+    # item 28 (a)): none where the reading kept none.
+    tiles_with_eggs_out = eggs_out = 0
     try:
         read = period_tiles(
             None,
             prepared.period,
             null_draws=config.null_draws,
             exploratory_reason=config.exploratory_reason,
-            window_of=counted,
+            window_of=window_of,
             short_tiles=short,
         )
     except Phase5WindowLeftShortError as left:
@@ -646,6 +668,7 @@ def read_arm(
             read.positions_left_out,
             read.blocks_left_out,
         )
+        tiles_with_eggs_out, eggs_out = read.tiles_with_eggs_left_out, read.eggs_left_out
     reading = _carrying(result, period, config)
     if reading is None:
         zone = NOT_RUN_ZONE
@@ -664,8 +687,8 @@ def read_arm(
         carrying=reading,
         zone=zone,
         fell_back=central.fell_back,
-        period_tiles_with_eggs_left_out=sum(1 for n in tiles if n),
-        period_eggs_left_out=sum(tiles),
+        period_tiles_with_eggs_left_out=tiles_with_eggs_out,
+        period_eggs_left_out=eggs_out,
         events_left_out=tuple(central.event_ids[k] for k in own),
         baseline_windows_left_out=len(baselines_out),
         events_without_baseline=tuple(central.event_ids[k] for k in without),
@@ -675,6 +698,25 @@ def read_arm(
         central_not_run=central_not_run,
         period_not_run=period_not_run,
     )
+
+
+def _arm_rule(primary_window_of: WindowSource) -> ShortWindowRule:
+    """Return §8's rule for a window or tile an arm leaves with fewer than two Phase-5 eggs.
+
+    The owner's decision of 2026-12-08 (item 27 (a), drafted as amendment [A-11]): only a window or
+    tile the arm's removal made short refuses the arm's Phase-5 run; one with fewer than two
+    Phase-5 eggs in the primary reading is left out of the arm's contrast, as the primary reading
+    leaves it out (§6.7). The primary reading's window at the same start and length is read
+    through ``primary_window_of`` and judged by :func:`gcpsig.network.phase5.left_short`, the test
+    the primary reading leaves a window out by. The rule is asked only of a window the arm leaves
+    short, so the primary's windows are read again only there.
+    """
+
+    def rule(window: Window) -> ShortWindows:
+        primary = primary_window_of(window.t_start, window.duration_seconds)
+        return "leave_out" if left_short(primary) is not None else "refuse"
+
+    return rule
 
 
 def _carrying(

@@ -3422,6 +3422,10 @@ _PHASE5_ACCEPTED: dict[str, Callable[[dict[str, Any]], Any]] = {
     # tile, left with fewer than two eggs and left out, and D² not run, each as the driver writes
     # it.
     "a_window_left_out": lambda d: _window_left_out(d),
+    # The owner's decision of 2026-12-08, item 27 (a): an arm leaves out a window already short
+    # in the primary reading, as the primary leaves it out, and is read; one leaving out a window
+    # the primary read is refused (``an_arm_leaving_an_event_window_out``).
+    "an_arm_leaving_out_the_primary_s_window": lambda d: _the_primary_s_window_left_out(d),
     "an_event_left_with_no_baseline": lambda d: _window_left_out(d, without_baseline=True),
     "a_tile_left_out": lambda d: _tile_left_out(d),
     "d2_not_run": lambda d: _d2_not_run(d),
@@ -3474,10 +3478,13 @@ def _at_means_bound(test: dict[str, Any], *, beyond: float = 0.0) -> None:
 _D2_NOT_RUN = "fewer than two windows on a side of D²'s contrast have a D² (planted)"
 
 
-def _window_left_out(d: dict[str, Any], *, without_baseline: bool = False, **change: Any) -> None:
+def _window_left_out(
+    d: dict[str, Any], *, without_baseline: bool = False, arm: str | None = None, **change: Any
+) -> None:
     """The primary reading's last event left out, by its own window or for want of a baseline;
-    ``change`` then alters the record's ``windows_left_out``."""
-    central = d["primary"]["central"]
+    ``change`` then alters the record's ``windows_left_out``. ``arm`` names one of §8's arms to
+    leave it out of in place of the primary."""
+    central = d["primary"]["central"] if arm is None else d["arms"][arm]["central"]
     left = central["windows_left_out"]
     if without_baseline:
         left.update(events_without_baseline=[d["events"][-1]], baseline=2)
@@ -3487,6 +3494,13 @@ def _window_left_out(d: dict[str, Any], *, without_baseline: bool = False, **cha
     central["n_events"] -= 1
     central["eggs_left_out"]["event"].pop()
     central["second_moment"]["event_pairs_left_out"].pop()
+
+
+def _the_primary_s_window_left_out(d: dict[str, Any]) -> None:
+    """The primary's last event left out by its own window, and by each of §8's arms alike."""
+    _window_left_out(d)
+    for arm in d["arms"]:
+        _window_left_out(d, arm=arm)
 
 
 def _tile_left_out(d: dict[str, Any], *, uncounted: bool = False) -> None:
@@ -3659,6 +3673,7 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "an_arm_leaving_a_baseline_out": lambda d: d["arms"][_OOB]["central"][
         "windows_left_out"
     ].update(baseline=1),
+    "an_arm_leaving_an_event_window_out": lambda d: _window_left_out(d, arm=_OOB),
     "windows_left_out_of_another_form": lambda d: d["primary"]["central"][
         "windows_left_out"
     ].update(tiles=0),

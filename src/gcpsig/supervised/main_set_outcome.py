@@ -122,9 +122,11 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   (:func:`carrying_reading_failures`, 2026-12-07). A reading left without a contrast is recorded
   not run with its reason (:func:`readings_not_run_failures`; amendment 2026-12-07, second
   entry). Each arm's windows and tiles left with fewer than two
-  Phase-5 eggs, which the primary reading leaves out of its contrast and an arm refuses on, are
-  read and reported (:class:`WindowsLeftOut`, :func:`windows_left_out_failures`; amendment
-  2026-12-06, eighth entry). Its **era decision** is Phase 3's: the two records read
+  Phase-5 eggs, which the primary reading leaves out of its contrast and an arm refuses on where
+  its removal made one short, leaving out one already short in the primary reading as the primary
+  does, are read and reported (:class:`WindowsLeftOut`, :func:`windows_left_out_failures`;
+  amendment 2026-12-06, eighth entry; the owner's decision of 2026-12-08, item 27 (a)). Its
+  **era decision** is Phase 3's: the two records read
   one era-check verdict on one freeze and took one decision
   (:func:`gcpsig.controls.era_freeze.era_record_failures`; §10, amendment 2026-12-06, fourth entry).
 - **§7.8's supplementaries' record**, optional (:func:`supplementaries_record_failures`), written
@@ -1936,7 +1938,12 @@ class WindowsLeftOut:
     left out of Phase 5's event-versus-baseline contrast, as §4.5 leaves out an event with no
     baseline, and the number left out is reported. An event window left out takes its event out of
     Phase 5; a baseline window left out takes that baseline out. In an arm it refuses the arm's
-    Phase-5 run (§8)." The events are by registry id, as the record's ``unmatched`` names §4.5's.
+    Phase-5 run (§8)." The owner's decision of 2026-12-08 (item 27 (a), drafted as amendment
+    [A-11]) reads that last sentence as §8 words it, "the removal leaves": in an arm, one the arm's
+    removal left so refuses the arm's Phase-5 run, and one already so in the primary reading is
+    left out as there. So an arm run leaves out only windows and tiles the primary left out
+    (:func:`windows_left_out_failures`). The events are by registry id, as the record's
+    ``unmatched`` names §4.5's.
     """
 
     #: The events whose own window was left out.
@@ -2676,12 +2683,36 @@ def _windows_left_out(arm: Mapping[str, Any], doc: Mapping[str, Any]) -> Windows
     )
 
 
+def _among_the_primary_s(arm: WindowsLeftOut, primary: WindowsLeftOut) -> bool:
+    """Whether an arm left out only windows and tiles the primary reading left out (§8).
+
+    An arm leaves a window or tile out only where it is short in the primary reading too, and
+    refuses at one its removal made short (the owner's decision of 2026-12-08, item 27 (a)). So
+    the arm's event windows left out are among the primary's, and its baseline windows, tiles and
+    positions no more than the primary's; an event the arm took out, by its window or for want of
+    a baseline, the primary took out by one or the other; and a block the arm left out, the
+    primary left out.
+    """
+    taken_out = set(primary.events) | set(primary.events_without_baseline)
+    return (
+        set(arm.events) <= set(primary.events)
+        and set(arm.events) | set(arm.events_without_baseline) <= taken_out
+        and arm.baseline_windows <= primary.baseline_windows
+        and arm.period_tiles <= primary.period_tiles
+        and arm.period_positions <= primary.period_positions
+        and set(arm.period_blocks) <= set(primary.period_blocks)
+    )
+
+
 def windows_left_out_failures(doc: Mapping[str, Any]) -> list[str]:
     """Return why the record's windows and tiles left out, arm by arm, cannot be read; empty passes.
 
-    Each arm's are in their form (:func:`_windows_left_out`), and an arm run leaves none out: §8
-    refuses an arm's run on such a window or tile instead (amendment 2026-12-06, sixth and eighth
-    entries), so one it read cannot have left one out.
+    Each arm's are in their form (:func:`_windows_left_out`), and an arm run leaves out only what
+    the primary reading left out (:func:`_among_the_primary_s`): §8 refuses an arm's run on a
+    window or tile its removal made short (amendment 2026-12-06, sixth and eighth entries), and the
+    arm leaves out one already short in the primary reading, as the primary does (the owner's
+    decision of 2026-12-08, item 27 (a)). Where the primary's cannot be read, that is its one
+    failure, and no arm's is compared with it.
     """
     failures: list[str] = []
     try:
@@ -2689,18 +2720,20 @@ def windows_left_out_failures(doc: Mapping[str, Any]) -> list[str]:
             _count(event)
     except (KeyError, TypeError, ValueError):
         return failures  # the record's events are other guards' to refuse
+    read: dict[str, WindowsLeftOut] = {}
     for name, arm in _arm_blocks(doc).items():
         try:
-            read = _windows_left_out(arm, doc)
+            read[name] = _windows_left_out(arm, doc)
         except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
             failures.append(
                 f"the Phase-5 {name} arm's windows left out cannot be read: {unreadable!r}"
             )
-            continue
-        if name != "primary" and read != WindowsLeftOut((), 0, (), 0, 0, ()):
+    primary = read.get("primary")
+    for name, left in read.items():
+        if name != "primary" and primary is not None and not _among_the_primary_s(left, primary):
             failures.append(
-                f"the Phase-5 {name} arm left windows or tiles out, where §8 refuses the arm: "
-                f"{read!r}"
+                f"the Phase-5 {name} arm left out windows or tiles the primary reading did not, "
+                f"where §8 refuses the arm: {left!r} against the primary's {primary!r}"
             )
     return failures
 
@@ -2725,7 +2758,8 @@ def _phase5_refusal(block: object) -> dict[str, Any]:
     than two eggs (amendment 2026-12-06, sixth entry), by taking eggs off it (``removed``), by
     leaving eggs with zero variance (``left_out``), or both
     (:class:`gcpsig.network.phase5_run.Phase5ArmRefusedError`). One naming neither met a window
-    already short before any removal, and is refused here.
+    already short before any removal, which the arm leaves out as the primary does and does not
+    refuse at (the owner's decision of 2026-12-08, item 27 (a)), and is refused here.
     """
     if not isinstance(block, dict) or set(block) != PHASE5_REFUSAL_FIELDS:
         raise ValueError(f"an arm's refusal is not {sorted(PHASE5_REFUSAL_FIELDS)}: {block!r:.80}")
