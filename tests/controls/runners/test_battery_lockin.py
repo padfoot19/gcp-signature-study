@@ -258,7 +258,9 @@ class TestANullsAssertion:
         for cell, magnitude in (
             (cal.Cell("null"), 0.0),
             (cal.Cell("family", "Orion"), 0.6),
-            (cal.Cell("missing_cell"), 0.5),
+            # Under §4.2's null bar: since amendment draft [D-4] (decided 2026-12-09) an event window
+            # more than 30% null leaves the contrast, so at 0.5 every event left and none was named.
+            (cal.Cell("missing_cell"), 0.2),
         ):
             for r in range(3):
                 data = cal.simulate(g, 0, cell, magnitude, r, t_seconds=60)
@@ -273,6 +275,38 @@ class TestANullsAssertion:
         assert bl.asserted(row, bl.LEVEL, frozenset())
         assert not bl.asserted(row, bl.LEVEL, frozenset({"timing_archive"}))
         assert not bl.asserted(_row(0, P), bl.LEVEL, frozenset())
+
+
+class TestAnUnreadReplicate:
+    """A replicate whose §6.9.4 the harness could not compute (``timing_unread``). Oracle: the
+    coordinator's ruling of 2026-12-09, no detection and no false positive, read against the same
+    row unmarked, which §7.7's rules do read."""
+
+    def _unread(self, consistent: Iterable[str]) -> dict[str, Any]:
+        row = _row(0, P, consistent)
+        for at in row["levels"].values():
+            at["timing_archive"] = "unread"
+        return row | {"timing_unread": True}
+
+    def test_it_names_no_mechanism_where_the_same_row_unmarked_would(self) -> None:
+        unread = self._unread(["device_family"])
+        unmarked = {k: v for k, v in unread.items() if k != "timing_unread"}
+        assert bl.asserted(unmarked, bl.LEVEL, frozenset())
+        assert not bl.asserted(unread, bl.LEVEL, frozenset())
+
+    def test_a_null_counts_it_and_reads_it_as_no_false_positive(self) -> None:
+        rows = [self._unread(["device_family"]) | {"replicate": r} for r in range(250)]
+        rate = bl.null_rate(rows, bl.LEVEL, frozenset())
+        assert rate["count"] == 0 and rate["n"] == 250 and rate["timing_unread"] == 250
+
+    def test_a_power_cell_reads_it_as_no_detection_and_counts_it(self) -> None:
+        rows = [self._unread([]), _row(1, P, ["timing_archive"])]
+        assert bl.cell_power(rows, "timing_archive", bl.LEVEL) == {
+            "consistent": 1,
+            "n": 2,
+            "rate": 0.5,
+            "timing_unread": 1,
+        }
 
 
 class TestTheComposition:

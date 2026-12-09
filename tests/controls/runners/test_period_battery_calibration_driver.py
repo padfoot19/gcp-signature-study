@@ -750,7 +750,9 @@ class TestTheLockInDrivesTask:
         floor = float(lt.VALUES["keep_floor"])
         m_star = _m_star()
 
-        def sizing(geometry: Any, replicate: int) -> dict[str, list[float | None]]:
+        def sizing(
+            geometry: Any, replicate: int, *, background: Any = None
+        ) -> dict[str, list[float | None]]:
             spread = 1.0 + (replicate - 49.5) * 2.0**-10  # the median over 0-99 is exactly 1
             return {
                 c.name: [floor * (g / m_star[c.name]) ** 2 * spread for g in driver.grid(c.kind)]
@@ -763,12 +765,18 @@ class TestTheLockInDrivesTask:
             replicate: int,
             *,
             minimums: dict[str, int] | None = None,
+            background: Any = None,
         ) -> dict[str, Any]:
             cells = (*driver.CELLS["power"], cal.Cell("null"))
             return {c.name: {"echo": replicate, "m": magnitudes.get(c.name)} for c in cells}
 
         def missing(
-            geometry: Any, cell: Any, replicate: int, *, minimums: dict[str, int] | None = None
+            geometry: Any,
+            cell: Any,
+            replicate: int,
+            *,
+            minimums: dict[str, int] | None = None,
+            background: Any = None,
         ) -> dict[str, Any]:
             return {cell.name: {"echo": replicate, "rate": cell.rate}}
 
@@ -913,3 +921,197 @@ class TestTheLockInDrivesTask:
         monkeypatch.setattr(driver, "unmoved", lambda commit, path: None)
         assert self._run(line, monkeypatch) == 0
         assert written() == ["size_r0000.json"]
+
+
+# ---------------------------------------------------------------------------
+# The background and the admission (the owner's decision of 2026-12-09, option 1; [D-4])
+# ---------------------------------------------------------------------------
+
+
+def _old_tile_window(spec: Any, cell: Any, magnitude: float, x100: Any, seq: Any) -> Any:
+    """The harness's tile at ``0fe13c8d``, verbatim but for its module prefix, its arm's mask
+    inlined as ``mask_window`` drew it there."""
+    sums = cal.event_trials(spec, cell, magnitude, x100, cal._child(seq, 0))
+    window = cal.make_window(spec, sums)
+    if cell.kind in cal.ARM:
+        rng = np.random.default_rng(cal._child(seq, 1))
+        n = window.trial_sums.shape[1]
+        arm = cal.ARM[cell.kind]
+        silent = rng.random((n,)) < (magnitude if arm == "outage" else 0.0)
+        knock = rng.random(window.trial_sums.shape) < (magnitude if arm == "cell" else 0.0)
+        keep = ~silent
+        valid = ~knock[:, keep]
+        window = cal.Window(
+            t_start=window.t_start,
+            duration_seconds=window.duration_seconds,
+            egg_ids=tuple(e for e, k in zip(window.egg_ids, keep, strict=True) if k),
+            trial_sums=np.where(valid, window.trial_sums[:, keep], np.nan).astype(np.float32),
+            valid_mask=valid,
+            out_of_bound=np.zeros_like(valid),
+            roster_egg_ids=window.roster_egg_ids,
+        )
+    return window
+
+
+def _sixty_five() -> Any:
+    """[D-4]'s [V] probe's event: 65 eggs, the thinned geometry's cap, the families in turn."""
+    eggs = tuple(range(1001, 1066))
+    families = tuple(("PEAR_portable", "Mindsong", "Orion")[i % 3] for i in range(65))
+    spec = cal.EventSpec(
+        1, datetime(2005, 6, 1, 12, tzinfo=UTC), eggs, families, (None,) * 65, "diffuse_onset"
+    )
+    return spec, driver.PeriodGeometry(cal.Geometry("main_thinned", (spec,), {}), (1,))
+
+
+class TestTheBackgroundAndTheAdmission:
+    @pytest.mark.parametrize(
+        ("name", "magnitude"),
+        [
+            ("null", 0.0),
+            ("family:Orion", 0.3),
+            ("missing_cell", 0.2),
+            ("missing_outage", 0.5),
+            ("missing_null_cell~r0.05", 0.05),
+            ("missing_null_outage~r0.2", 0.2),
+        ],
+    )
+    def test_a_tile_with_no_background_is_the_old_tile(self, name: str, magnitude: float) -> None:
+        """Oracle: the harness's tile at ``0fe13c8d`` (:func:`_old_tile_window`)."""
+        geometry = _geometry()
+        spec = geometry.events[0]
+        cell = cal.Cell.parse(name)
+        seq = driver._seed(driver.slot(cell), 0, 0, 2, 0)
+        new = driver.tile_window(spec, cell, magnitude, driver._x100(geometry, spec), seq)
+        old = _old_tile_window(spec, cell, magnitude, driver._x100(geometry, spec), seq)
+        assert new.egg_ids == old.egg_ids
+        np.testing.assert_array_equal(new.valid_mask, old.valid_mask)
+        np.testing.assert_array_equal(new.trial_sums, old.trial_sums)
+
+    def test_the_built_admission_keeps_what_production_s_tile_rule_keeps(self) -> None:
+        """Oracle: [D-4]'s [V] measurement (2026-12-09) of production's ``period_rule.tile_passes``
+        on one 65-egg event of the thinned geometry, 20 tiles a row at ``SeedSequence([7, rep])``:
+        the per-cell arm at 0.20, 0.30, 0.35 and 0.95 keeps 1.00, 0.55, 0.00 and 0.00 of them, the
+        outage arm at 0.95 keeps 0.95. Each tile here goes through the harness's own reading and
+        :func:`kept_block`, every schedule holding it."""
+        from gcpsig.supervised import period_rule as pr
+
+        spec, geometry = _sixty_five()
+        read = driver._reader(geometry, battery=True)
+
+        def keeps(kind: str, m: float) -> float:
+            tiles = [
+                driver._tile(
+                    read,
+                    driver.tile_window(
+                        spec, cal.Cell(kind), m, [0.0] * 65, np.random.SeedSequence([7, rep])
+                    ),
+                )
+                for rep in range(20)
+            ]
+            kept, out = driver.kept_block([[t] * pr.SCHEDULES_PER_BLOCK for t in tiles])
+            assert len(kept) + out == 20
+            return len(kept) / 20
+
+        assert [keeps("missing_cell", m) for m in (0.20, 0.30, 0.35, 0.95)] == [
+            1.0,
+            0.55,
+            0.0,
+            0.0,
+        ]
+        assert keeps("missing_outage", 0.95) == 0.95
+
+    def test_the_per_cell_arm_over_the_bar_leaves_every_block(self) -> None:
+        # [D-4]: an event tile over §4.2's 30% bar takes its position out of every schedule;
+        # until 2026-12-09 the accumulator kept it, read on the network feature alone.
+        geometry = _geometry()
+        magnitudes = {c.name: 0.05 for c in driver.POWER_CELLS} | {"missing_cell": 0.4}
+        out = driver.run_shared(geometry, magnitudes, 0)
+        record = out["missing_cell"]
+        assert record["blocks"] == 0 and record["events_left"] == 6
+        assert "positions_left_out" not in record
+        assert out["null"]["blocks"] == 6
+        # With fewer than two blocks the battery's §6.9.4 refuses the set, so the replicate is
+        # recorded unread, not read as a verdict (the coordinator's ruling of 2026-12-09): every
+        # test unread at every level, nothing named, and evaluate_period's keys, so every reader
+        # reads it; until 2026-12-09 such a set raised.
+        assert record["timing_unread"] is True
+        assert set(record) == set(out["null"]) | {"timing_unread"}
+        assert {v for at in record["levels"].values() for v in at.values()} == {cal.UNREAD}
+        assert record["timing_p"] is None and record["network_keep"] is None
+        assert record["attribution"] == {"rule": None, "outcome": None, "mechanism": None}
+        assert "timing_unread" not in out["null"]
+
+    def test_the_threshold_is_where_the_battery_s_period_test_refuses(self) -> None:
+        # Oracle: production's own refusal (period_battery.run_period_timing_test), which the
+        # battery still raises on (battery_eval.evaluate_period is not changed).
+        from gcpsig.supervised import period_rule as pr
+
+        rng = np.random.default_rng(3)
+        blocks = [rng.normal(size=(pr.SCHEDULES_PER_BLOCK, 4, 3)) for _ in range(3)]
+        n = cal.TIMING_MIN_WINDOWS
+        why = "unit test: the refusal of fewer than two blocks"
+        with pytest.raises(ValueError):
+            pb.run_period_timing_test(
+                blocks[: n - 1], n_permutations=50, seed=1, exploratory_reason=why
+            )
+        pb.run_period_timing_test(blocks[:n], n_permutations=50, seed=1, exploratory_reason=why)
+
+    def test_a_cell_of_unread_replicates_reads_no_power_and_says_how_many(self) -> None:
+        geometry = _geometry()
+        magnitudes = {c.name: 0.05 for c in driver.POWER_CELLS} | {"missing_cell": 0.4}
+        rows = driver.run_shared(geometry, magnitudes, 0)
+        design = {"power_replicates": 2, "null_replicates": 2}
+        sized = {"cells": {c.name: {"status": "sized"} for c in driver.POWER_CELLS}}
+        # Each replicate's power rows as run_shared wrote them, and its null cells read as the
+        # shared null row, so the null side has rows that do not carry the mark.
+        power = {k: v for k, v in rows.items() if k != "null"}
+        nulls = {c.name: rows["null"] for c in driver.CELLS["null"]}
+        records = [{"task": {"replicate": r}, "cells": power | nulls} for r in range(2)]
+        out = driver.compose(records, design, sized)
+        cell = out["cells"]["missing_cell"]
+        assert cell["timing_unread"] == {"count": 2, "n": 2, "rate": 1.0}
+        assert cell["median_network_keep"] is None
+        assert out["power"]["missing_cell"]["rate"] == 0.0
+        assert "timing_unread" not in out["cells"]["null"]
+
+    def test_a_background_reaches_the_event_and_shadow_tiles_and_counts_what_it_takes_out(
+        self,
+    ) -> None:
+        geometry = _geometry()
+        magnitudes = {c.name: 0.05 for c in driver.POWER_CELLS}
+        bare = driver.run_shared(geometry, magnitudes, 0)
+        none = driver.run_shared(geometry, magnitudes, 0, background=cal.Background(0.0, 0.0))
+        # A stated background of nothing draws the design run's tiles, and counts nothing out.
+        assert {
+            c: {k: v for k, v in r.items() if k != "positions_left_out"} for c, r in none.items()
+        } == bare
+        assert {r["positions_left_out"] for r in none.values()} == {0}
+        # A background over the bar on every tile takes every position out, the shadows' too:
+        # the null cell's event tiles carry none of an arm, so only the background can.
+        heavy = driver.run_shared(geometry, magnitudes, 0, background=cal.Background(0.4, 0.0))
+        assert heavy["null"]["blocks"] == 0
+        assert heavy["null"]["positions_left_out"] == sum(geometry.tiles)
+        # A light one reaches §6.9.4, which reads the null's missing trials.
+        light = driver.run_shared(geometry, magnitudes, 0, background=cal.Background(0.02, 0.0))
+        assert light["null"]["blocks"] == 6 and light["null"]["positions_left_out"] == 0
+        assert light["null"]["timing_p"] != bare["null"]["timing_p"]
+
+    def test_a_design_s_background_reaches_its_tasks_records(self) -> None:
+        design: dict[str, Any] = driver.design_record(
+            _geometry(),
+            central_sha256="x" * 64,
+            calendar_sha256=None,
+            background=cal.Background(0.01, 0.02),
+        )
+        assert driver.background_of(design) == cal.Background(0.01, 0.02)
+        assert "background" not in driver.design_record(
+            _geometry(), central_sha256="x" * 64, calendar_sha256=None
+        )
+        driver.read_design(design)
+        sized = {
+            "cells": {c.name: {"magnitude": 0.05, "status": "sized"} for c in driver.POWER_CELLS}
+        }
+        missing = next(t for t in driver.tasks(design, "main") if t.part == "missing")
+        doc = driver.run_task(missing, design, sized)
+        assert doc["background"] == {"cell": 0.01, "outage": 0.02}
+        assert all("positions_left_out" in r for r in doc["cells"].values())

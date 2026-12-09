@@ -1404,3 +1404,136 @@ The per-event codes stay in the two sealed files and are not tabulated here unti
 - **Real archive windows.** The features here are synthetic, so the spread on real windows is unmeasured. The bound is in the terms' scale, which real features carry with them.
 - **Features computed on another machine.** Phase 3 and the battery read their windows on their own machines. Rows that differ in their last bits would add a spread of the same order, unmeasured here.
 - **A divergence too small to see.** A divergence that moves the statistic by less than 1e-12 of the scale would pass the tie. Nothing here argues that one exists.
+
+## 2026-12-09 — §9.4's battery harnesses under the owner's option 1 and [D-4]: the recorded runs reproduce bit for bit wherever neither change bites, each main-set event's pool holds 1,708 to 1,845 disjoint windows, the gating background adds about 7% to a central replicate, and under matching the outage arm keeps a full ten baselines for 86% of events at 0.05 and 1% at 0.20
+
+**Status of analysis at time of measurement:** none on the archive. Every trial is drawn. The pools read the pinned registry snapshot (`data/registry/pred_formal_2026-09-26.html`, sha256 `ee5479c1b987e26d…`): event dates and times, no trial value.
+
+**Why it was measured.** The owner decided two things on 2026-12-09 for §9.4's calibration harnesses (`scripts/study1_battery_calibration.py`, `scripts/study1_period_battery_calibration.py`):
+- **Option 1.** Every window carries a background of missingness, events and baselines alike, and the central harness matches each event's baselines by §4.5.
+- **Amendment draft [D-4].** Every window and tile is admitted as the archive run admits it, through production's predicates (`docs/drafts/amendments_2026-12-09_D.md`, branch `s1-amend-drafts-final`).
+
+The owner fixed the gating background at (b_cell, b_outage) = (0.01, 0.01) for the whole lock-in run, both readings, as a plan parameter with no default in code. The build brief asked for five things: byte-identity at (0, 0) through the steps the lock-in run calls; the pool derived from production's matcher; [D-4]'s [V] measurement reproduced through the built admission; the change priced against the lock-in run's price; and b3's share exposed (the share of events that keep a full ten matched baselines, per replicate and per magnitude, with no top hard-coded).
+
+**What was run.** Scratch scripts, not committed, on the working tree of branch `s1-d23-background` (cut from `0fe13c8d`), on the i7-9750H workstation, one BLAS thread, processor time.
+- **The old harnesses** are `0fe13c8d`'s two files, loaded beside the new ones (sha256 `059441fe…` and `d8efb891…`).
+- **The plan** is the recorded `results/study1_battery_calibration_2026-11-20/plan.json`. Its main geometries hold 468 events. The registry plan now reads #116 through #115, so 467 events hold a pool. In every matched run the event without a pool is left out, on both sides.
+- **The pools.** `candidate_pools` reads every planned 900-second window of the main and tuning sets. It takes §4.5's candidate starts by criteria 1, 2 and 4 on the event's own §4.3 set (`matching.candidate_starts`), keeps those free of every registered window (`matching.registered_occupancy`), and counts the most that do not overlap (`matching.capacity`).
+- **Central identity.** The `main_thinned` geometry, its first 12 events, 2 replicates, every cell through `run_block`, old against new.
+  - First under the design model: a plan stating no background and no pool.
+  - Then matched at background (0, 0).
+  - Sized magnitudes are the 2026-11-21 run's. Both arms ran at 0.95, the range top where that run read them, and again at a small magnitude: 0.05 for the per-cell arm, 0.01 for the outage arm.
+- **Period identity.** The same geometry's first 6 events, 3 tiles each, 2 replicates. `run_shared` ran with both arms at 0.95, then both at 0.20; `run_missing` ran for each of the six missing-data nulls.
+- **The smokes at (0.01, 0.01).**
+  - Central: 12 events, 2 replicates, every cell through `run_block`, each event with its real pool.
+  - Period: `run_shared` and every `run_missing`, as above.
+- **[V].** [D-4]'s probe ran through the period harness's built admission (`kept_block`, which calls `period_rule.kept_positions`). It reads one 65-egg event, 20 tiles a row, at seeds `SeedSequence([7, rep])`, as round 9's `p2_nullbar.py` drew them.
+- **The price.**
+  - Central: one whole `main_thinned` replicate (467 events, 65-egg rosters) through `run_block`, the null cell at (0, 0) and at (0.01, 0.01) in one process.
+  - The draw alone (`simulate` with no view): old, design, matched (0, 0) and matched (0.01, 0.01), interleaved in one process, for the null, `family:Orion` and two missing-data nulls.
+  - Period: `run_shared` and one `run_missing`, old against new at (0, 0) and at (0.01, 0.01), interleaved, with the order rotated each replicate.
+- **The mutants.** Five, each made at its call site in a scratch copy of the tree and run against `tests/alternatives/test_battery_calibration_background.py`, with the unmutated file run before and after.
+
+**Result.**
+
+*The pools,* derived in 21 s.
+
+| set | events | disjoint windows free of occupancy: min / p5 / median / p95 / max | median without occupancy | median candidate starts |
+|---|---|---|---|---|
+| main | 467 | 1,708 / 1,737 / 1,787 / 1,830 / 1,845 | 1,872 | 24,028 |
+| tuning | 41 | 72 / 72 / 180 / 225 / 231 | 189 | 2,420 |
+
+*Central identity: design model.* Every row is bit-identical, every key, in the null, `family:Orion`, `population`, `category:diffuse_onset`, the outage arm at 0.95 (events dropped 4 and 2 on both sides), both arms at their small magnitudes, and the five missing-data nulls read. The one exception is the per-cell arm at 0.95. There the new harness drops all 12 events of each replicate (15 keys differ), because each event window is over §4.2's bar. This is [D-4]'s intent.
+
+*Central identity: matched at (0, 0).* Rows gain three keys: `background`, `candidate_pools_sha256` and `windows`.
+- **Bit-identical on every old key** in the null, `family:Orion`, `population`, `category:diffuse_onset`, `missing_null_cell~r0.01`, `missing_null_cell~r0.2`, `missing_null_outage~r0.01`, and both arms at their small magnitudes. Every candidate was accepted: 120 read for 12 events, none refused. So the ten baselines are the design run's ten, draw for draw.
+- **Different, as matching makes them.**
+  - The per-cell arm at 0.95: all 12 events are over the bar, as above.
+  - The outage arm at 0.95: all 12 events are out, 4 and 2 over the bar (every egg silent) and the rest unmatched. 14,272 candidates were read in replicate 0, every one refused on criterion 3.
+  - `missing_null_outage` at 0.05 and 0.20: 8 keys differ, and every event still keeps a full ten. Criterion 3 refused 25 and 29 candidates of 145 and 149 read at 0.05, and 141 and 118 of 261 and 238 at 0.20. The null's arm masks events and candidates independently, so a candidate whose silent count is more than two from its event's is refused, and a different ten is read.
+
+*Period identity.* The design (no background) was compared with the old harness, with `positions_left_out` set aside, since only a background design writes it.
+- **`run_shared` with both arms at 0.95:** 7 of 8 cells bit-identical. The per-cell arm differs: 0 blocks against 6, since every tile is over the bar.
+- **`run_shared` with both arms at 0.20:** 8 of 8 bit-identical.
+- **`run_missing`, all six nulls:** bit-identical in both replicates.
+
+*A replicate §6.9.4 cannot read (corrected the same day).* The per-cell arm at 0.95 leaves no block, and the central arm can leave fewer than two windows a side. §6.9.4 cannot be computed on such a set: production's tests refuse it (`period_battery.run_period_timing_test` below two blocks, `timing_archive.run_timing_archive_test` below two windows a side). In the run measured above, the period harness read such a set as not supported at p = 1, through a change to `battery_eval.evaluate_period`. The coordinator ruled that reading wrong, because §7.7's attribution counts "not supported" as quiet, so a rule could fire on a test that never ran. The change to production was reverted, and production still raises. Each harness now records such a replicate as unread (`timing_unread`). Every verdict the replicate's §6.9.4 feeds reads `unread`, and the attribution names nothing. A power replicate so marked counts as no detection. A null replicate so marked counts as no false positive, both in the harnesses' compositions and in the lock-in's `asserted`. Each composition counts the marked replicates. Only the arms at 0.95 drew such a set here: the per-cell arm in both readings, and the central outage arm under matching. Their counts of events and blocks do not change. The count of differing keys above (15 for the central per-cell arm) was read before this correction. The marked record carries one key more, and its §6.9.4 fields read unread.
+
+*[V] reproduced.* The probe through `kept_block` keeps exactly what [D-4] recorded.
+
+| arm, rate | the old accumulator's rule keeps | the built admission keeps |
+|---|---|---|
+| per-cell, 0.20 | 1.00 | 1.00 |
+| per-cell, 0.30 | 1.00 | 0.55 (9 of 20 out) |
+| per-cell, 0.35 | 1.00 | 0.00 |
+| per-cell, 0.95 | 1.00 | 0.00 |
+| outage, 0.20 / 0.30 / 0.35 | 1.00 | 1.00 |
+| outage, 0.95 | 0.95 | 0.95 (1 of 20 out) |
+
+*The smokes at (0.01, 0.01).*
+- **Central.** Every cell ran and every event kept a full ten in both replicates.
+  - Criterion 3 refused a few candidates: 21 and 2 in the null, 12 and 0 in `missing_null_outage~r0.01`, 148 and 125 in `missing_null_outage~r0.2`.
+  - §6.9.4 ran in the null and the missing-data nulls, and read not supported in every one of them but one replicate of `missing_null_cell~r0.2` (p = 0.047).
+  - The arms at 0.05 per-cell and 0.02 outage read consistent in both replicates.
+- **Period.** Every cell ran and kept 6 blocks, with no position left out. The null's §6.9.4 read not supported at p = 0.55 and 0.25.
+- **The whole null replicate.** The null at (0.01, 0.01) through `run_block` read §6.9.4 not supported at p = 0.833. Criterion 3 refused 308 candidates, the rest of 4,978 read were accepted, and all 467 events kept a full ten.
+
+*The price.*
+- **Central draw** (seconds, 467 events, replicates 0 and 1):
+
+| cell | old | design | matched (0, 0) | matched (0.01, 0.01) | candidates read at (0.01, 0.01) |
+|---|---|---|---|---|---|
+| null | 37.2, 35.4 | 39.1, 36.1 | 44.8, 35.8 | 51.4, 45.3 | 4,978, 4,887 |
+| `family:Orion` | 46.4, 35.8 | 45.3, 34.5 | 46.5, 36.8 | 59.4, 42.7 | 6,848, 5,228 |
+
+  The background adds about 7 to 13 s to a draw. Matching reads each candidate's cells and predicates, and the design reads 4,670 windows. In `family:Orion`'s replicate 0, 466 of the 467 events kept a full ten. The same script's rows for two missing-data nulls were drawn at rate 0, not the cells' rates, and are not used.
+- **Whole central null replicate:** 607.7 s matched at (0, 0) and 642.1 s at (0.01, 0.01). The difference is the background's refused candidates and §6.9.4 now running in the null; until now its artefact-free short cut skipped it there. Against the old harness's replicate (about 600 to 608 s: the same session's 607.7 s, less the 0 to 7.6 s matching cost at (0, 0) in the draw table), the change is about **+6 to +7%** a central replicate.
+- **Period:** no overhead resolvable. Over three replicates (6 events, 3 tiles each), `run_shared` took 120.2 s old, 114.7 s new at (0, 0) and 106.9 s new at (0.01, 0.01), and `run_missing` (`missing_null_cell~r0.05`) took 40.0, 39.0 and 38.9 s. A tile's admission reads its cells as the central harness reads a window's, at most about 1.6 ms (the central draw's overhead at (0, 0), which two replicates do not resolve from zero), against about 16 ms a tile feature (`scripts/hpc/lockin/study1_period_reading.pbs`). §6.9.4 already ran in every period cell, so the background adds no test.
+- **Against the lock-in run's price** (`scripts/hpc/lockin/study1_battery_lockin.pbs`: central 1,000 to 2,000 core-hours; period power about 1,300, nulls' first stage about 2,400, with every period null at 2,000 about 15,000 to 20,000 in all): the central reading's share is **about +70 to +140 core-hours**, and the period reading's is within the noise of a few percent of its runs. The run stays at about 15,000 to 20,000 core-hours, about 1% more. The outage arm's sizing under the current range is the exception, below.
+
+*The outage arm under matching* (b3).
+- **At 0.20** (whole `main_thinned` replicate, the arm's events at the gating background): 4 of 467 events kept a full ten, 446 were dropped, and 830,257 candidates were read, 830,144 of them refused on criterion 3. That cost 898 s for the draw and §6.9.4 alone, about 1.0 ms a candidate. At 0.20 an event's window has about 13 of 65 eggs silent. Its candidates carry the background alone, about 0.65 silent, and criterion 3 accepts only those within 2 active eggs.
+- **The share across magnitudes** (`matching_shares`, replicate 0, 467 events, at (0.01, 0.01), draw only):
+
+  | outage arm | events keeping a full ten | short | unmatched | candidates read | refused on criterion 3 | draw, s |
+  |---|---|---|---|---|---|---|
+  | 0.00025 | 467 (1.000) | 0 | 0 | 4,910 | 240 | 39.5 |
+  | 0.005 | 467 (1.000) | 0 | 0 | 5,306 | 636 | 41.2 |
+  | 0.01 | 466 (0.998) | 1 | 0 | 9,528 | 4,864 | 45.4 |
+  | 0.02 | 460 (0.985) | 6 | 1 | 24,662 | 20,022 | 55.6 |
+  | 0.03 | 448 (0.959) | 16 | 3 | 55,136 | 50,585 | 66.7 |
+  | 0.05 | 400 (0.857) | 45 | 22 | 171,296 | 167,099 | 156.9 |
+  | 0.20 | 4 (0.009) | 17 | 446 | 830,257 | 830,144 | 898 (with §6.9.4) |
+
+  No candidate was refused on any other rule. The share falls as the arm's silent count moves away from the background's: about 0.65 of 65 eggs silent at (0.01, 0.01), against 3.25 more at 0.05. These are one replicate each; the lock-in run reads them on its own replicates.
+
+*The mutants.* Each was killed by a failed assertion (pytest exit 1). The unmutated file passed 44 of 44 before and after.
+
+| mutant | killed by |
+|---|---|
+| the background dropped from the baselines' candidates only | `TestTheBackgroundReachesEveryWindow` (null cell: 0 baselines with missing cells, against 6) |
+| the missing-data nulls drawn by the design path, unmatched | `test_a_missing_data_null_s_baselines_are_matched_against_its_events` |
+| criterion 3's `<=` read `<` (`matching.active_eggs_match`) | `test_criterion_3_refuses_three_eggs_apart_and_takes_two` |
+| criterion 5's `<=` read `<` at the harness's call site | `test_criterion_5_takes_a_coverage_exactly_a_tenth_apart_and_refuses_one_cell_more` |
+| [D-4]'s bar skipped for the event window | `test_an_event_window_over_the_bar_leaves_before_it_is_matched` |
+
+The unread reading's call-site mutants were run the same day, after the correction above, by the same rule: an unmutated control passed before and after (4, 3 and 3 deciding tests in the three files).
+
+| mutant | killed by |
+|---|---|
+| the period harness gives the battery every set (its unread branch removed) | `test_the_per_cell_arm_over_the_bar_leaves_every_block` and `test_a_cell_of_unread_replicates_reads_no_power_and_says_how_many` (production raises) |
+| the central record not marked unread | `test_an_event_set_the_bar_empties_is_recorded_unread_through_run_block` and `test_one_event_left_is_unread_where_production_would_refuse_it` |
+| the central harness reads §6.9.4 on any set (`unread = False`) | the same two |
+| the threshold moved from two windows to three | `test_the_threshold_is_where_production_s_test_refuses` and `test_the_threshold_is_where_the_battery_s_period_test_refuses` |
+| the lock-in's `asserted` reads an unread row's verdicts | `test_it_names_no_mechanism_where_the_same_row_unmarked_would` and `test_a_null_counts_it_and_reads_it_as_no_false_positive` |
+
+**What it establishes.**
+- **The recorded runs reproduce.** Every run recorded under the old harnesses reproduces bit for bit under the design model, except where [D-4]'s bar bites: the per-cell arm above 0.30. Under matching at (0, 0) the same holds wherever no candidate is refused.
+- **The pool refuses no event the archive would match.** No main-set event's pool falls below 1,708 disjoint windows. At the gating background the null and `family:Orion` read 4,978 and 6,848 candidates for 4,670 baselines.
+- **The gating background costs about 7% of a central replicate.** Most of that is §6.9.4 now running where the artefact-free short cut skipped it, which is what the background is for.
+- **Under matching, the outage arm's readable range is far below its search range.** The share keeping a full ten is 1.000 up to an arm of 0.005, 0.959 at 0.03, 0.857 at 0.05 and 0.009 at 0.20. Its sizing search under the current `MAGNITUDE_RANGE` (guess 0.05, top 0.95) starts where 14% of events are already short or unmatched, and doubles into magnitudes where nearly every event walks its whole pool, about 900 s a replicate. Six readings at 100 replicates (0.05 doubled to 0.95), then power at the top at 400, would cost up to about 250 core-hours, and the arm would read no power at the top: every event out, §6.9.4 cannot reject. [D-5]'s central range, (0, 0.00025], stays far below where criterion 3 bites. The b3 share is recorded so that the outage arm's top can be re-derived at the gating background.
+
+**What it does not establish.**
+- **The battery's power and false-positive rates under the gating background.** Only the lock-in run measures those. Every rate recorded before this entry was measured with no background and unmatched baselines.
+- **Whether the archive's own gaps resemble (0.01, 0.01).** The archive is not read before lock, and the owner fixed the value.
+- **Criterion 6 and the sub-path rule refusing a candidate in these runs.** Both were exercised by tests, not by these runs: no candidate in them was refused on either.

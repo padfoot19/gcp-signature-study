@@ -631,18 +631,18 @@ def test_an_event_a_missing_data_null_leaves_no_baseline_is_left_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Silence every baseline wholly and leave each event whole: the event keeps its sub-paths,
-    # so only the want of a baseline can leave it out.
-    real = bc.mask_window
+    # so only the want of a baseline can leave it out. Each window's missingness is drawn by
+    # _missing, the event's first and then its ten baselines' (the design runs' model).
     calls = iter(range(10**6))
 
-    def baselines_only(window: Any, cell: Any, rate: float, seq: Any) -> Any:
-        return (
-            window
-            if next(calls) % (1 + bc.BASELINES_PER_EVENT) == 0
-            else real(window, cell, 1.0, seq)
-        )
+    def baselines_only(
+        seq: Any, shape: Any, cell: Any, magnitude: float, arm: bool, model: Any
+    ) -> Any:
+        if next(calls) % (1 + bc.BASELINES_PER_EVENT) == 0:
+            return None
+        return np.ones(shape[1], dtype=bool), np.zeros(shape, dtype=bool)
 
-    monkeypatch.setattr(bc, "mask_window", baselines_only)
+    monkeypatch.setattr(bc, "_missing", baselines_only)
     g = _geometry(2)
     data = bc.simulate(
         g,
@@ -1210,6 +1210,8 @@ def _plan_step_readers(monkeypatch: pytest.MonkeyPatch) -> None:
         "plan_event_windows",
         lambda reg: types.SimpleNamespace(of=lambda s, duration: windows),
     )
+    # The pools' reading of the registry (candidate_pools): nothing registered beside the event.
+    monkeypatch.setattr(bc.matching, "registered_occupancy", lambda reg: bc.matching.Occupancy())
 
     class _Raster:
         def __enter__(self) -> _Raster:
@@ -1226,6 +1228,8 @@ _PLAN_ARGS: dict[str, Any] = {
     "null_replicates": 250,
     "power_replicates": 400,
     "block": 10,
+    "background_cell": 0.01,
+    "background_outage": 0.02,
 }
 
 

@@ -25,7 +25,10 @@ Steps
   eggs at the plan's draw), the population raster it read and the raters' two sheets to §11's
   frozen sha256s (:func:`raster_read`, :func:`coding_sheets_read`), and the coding to every event
   the plan reads (:func:`lock_plan`), and records the registry, raster and sheets (review round
-  10, K3, K5, K1, I3). Written once to ``DIR/lock.json``.
+  10, K3, K5, K1, I3). Either kind refuses a central plan that states no background and candidate
+  pool (:func:`model_failure`; the owner's decision of 2026-12-09, option 1): a design run's model
+  cannot gate the lock-in. The period design's tiles carry the same background. Written once to
+  ``DIR/lock.json``.
 - ``owed``: :func:`decide` over every record gathered so far, in a ``DIR/runs/`` this lock claims
   (:func:`runs_held`: a re-planned battery runs in a fresh directory). Sizing is owed first, on each
   reading, once: a cell is sized on the headline statistic, which reads no minimum, so every ladder
@@ -423,6 +426,29 @@ def mask_family_unmoved(lock: Mapping[str, Any]) -> None:
         )
 
 
+def model_failure(plan: Mapping[str, Any]) -> str | None:
+    """Return why a central plan cannot gate the lock-in for its windows' model, or ``None``.
+
+    §9.4's lock run draws every window under a stated background and matches each event's
+    baselines by §4.5 (the owner's decision of 2026-12-09, option 1): the plan must state both
+    (``study1_battery_calibration.plan_model``). A plan stating neither is a design run's, drawn
+    with no background and ten unmatched baselines; the harness still reads it so those runs
+    reproduce, and the lock refuses it, real or stand-in, so it cannot gate the lock-in.
+    """
+    try:
+        model = cal.plan_model(plan)
+    except ValueError as malformed:
+        return f"states its windows' model wrongly: {malformed}"
+    if model.pools is None:
+        return (
+            "states no background and no candidate pool: it is a design run's model, whose "
+            "windows carry no missingness and whose baselines are matched on nothing (the "
+            "owner's decision of 2026-12-09); rebuild it with the plan step's --background-cell "
+            "and --background-outage"
+        )
+    return None
+
+
 def lock_plan(
     base: Mapping[str, Any], values: Mapping[str, float], coding: Mapping[int, str] | None
 ) -> dict[str, Any]:
@@ -490,13 +516,18 @@ def gather(
     verdict holds them all to one commit (:func:`gcpsig.controls.runners.battery_lockin.
     records_commit`).
 
+    A central row states the background and candidate pool it was drawn under, and a period
+    record its background; each must be the lock plan's (the owner's decision of 2026-12-09).
+
     Raises
     ------
     ValueError
-        If a central row was drawn at another c than the lock's (review round 10, I1), or as the
+        If a central row was drawn at another c than the lock's (review round 10, I1), or under
+        another background or pool, or a period record under another background, or as the
         period harness's ``read_records`` refuses its records.
     """
     records: dict[str, dict[str, dict[str, list[dict[str, Any]]]]] = {}
+    model = cal.record_entries(cal.plan_model(lock["plan"]))
     for key_dir in sorted((out / "runs" / "central").glob("*/records")):
         key = key_dir.parent.name
         for name, rows in cal.read_records(key_dir).items():
@@ -509,6 +540,12 @@ def gather(
                         f"{key_dir}: {cell}'s rows were drawn at c {drawn_at}, not the lock's "
                         f"{lock['c_phi']}"
                     )
+                other = [r["replicate"] for r in rows if {k: r.get(k) for k in model} != model]
+                if other:
+                    raise ValueError(
+                        f"{key_dir}: {cell}'s rows {other[:5]} were not drawn under the lock's "
+                        f"background and candidate pools {model}"
+                    )
                 records.setdefault("central", {}).setdefault(key, {})[cell] = rows
     sized_path = out / "runs" / "period" / "sized.json"
     for key_dir in sorted((out / "runs" / "period").glob("*/records")):
@@ -516,6 +553,12 @@ def gather(
         design = json.loads((key_dir.parent / "design.json").read_text(encoding="utf-8"))
         sized = json.loads(sized_path.read_text(encoding="utf-8"))
         docs, commit = period.read_records(key_dir, design, "main", sized, complete=False)
+        under = [d["task"] for d in docs if d.get("background") != model.get("background")]
+        if under:
+            raise ValueError(
+                f"{key_dir}: tasks {under[:5]} were not drawn under the lock's background "
+                f"{model.get('background')}"
+            )
         cells: dict[str, list[dict[str, Any]]] = {}
         for doc in docs:
             r = int(doc["task"]["replicate"])
@@ -532,6 +575,9 @@ def cmd_plan(args: argparse.Namespace) -> int:
     out = Path(args.out)
     kind = REAL if args.real else STAND_IN
     base = json.loads(Path(args.central_plan).read_text(encoding="utf-8"))
+    background_failure = model_failure(base)
+    if background_failure is not None:
+        raise ValueError(f"the central plan {background_failure}")
     if kind == REAL:
         # §9.4's geometry is "from the egg-host locked file", the one the archive run reads under
         # the auxiliary manifest's sha256: a plan built from a draft snapshot, or from a locked file
@@ -762,9 +808,11 @@ def period_step_design(
     """Return the period design at one minimums: the locked values, every lock cell, 2,000 nulls.
 
     The design is the same at every stage, so its records' digest never changes; a stage owes a
-    prefix of its task table.
+    prefix of its task table. Its tiles carry the lock plan's background
+    (:func:`model_failure`: a lock's plan always states one).
     """
     names = list(lock["plan"]["cells"])
+    model = cal.plan_model(lock["plan"])
     return period.design_record(
         geometry,
         central_sha256=lock["central_plan_sha256"],
@@ -776,6 +824,7 @@ def period_step_design(
         keep_floor=float(lock["keep_floor"]),
         minimums=None if dict(minimums) == dict(PROVISIONAL_MINIMUMS) else dict(minimums),
         cells=names,
+        background=None if model.pools is None else model.background,
     )
 
 
