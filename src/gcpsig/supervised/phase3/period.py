@@ -486,6 +486,16 @@ def period_test_d(
     is read where every moved tile of it is admitted (third entry); a block left with none leaves
     that perturbation only.
 
+    **Only the positions the unperturbed reading keeps are moved** (``blocks.kept``), as the central
+    rule's perturbations read only the events its unperturbed contrast holds
+    (:func:`gcpsig.supervised.test_d._admit_perturbed`): a position §5.3 took out of the unperturbed
+    reading is read under no perturbation, whatever its moved tiles. Until 2026-12-09 each
+    perturbation admitted its positions afresh, so a dropped position came back where its moved
+    tiles passed: on a synthetic archive three of the four deciding perturbations read four
+    positions where the reading they perturb kept three, and at +60 s the pair's p was 0.498
+    against 0.896 confined (round 1, invariants I1). The owner's decision of 2026-12-08, item 5(a);
+    its amendment is drafted as [A-5] (``docs/drafts/amendments_2026-12-08_A.md``).
+
     Raises
     ------
     ValueError
@@ -499,12 +509,14 @@ def period_test_d(
         sums: list[npt.NDArray[np.float64]] = []
         squares: list[npt.NDArray[np.float64]] = []
         tiles: list[int] = []
-        for starts, weeks in zip(blocks.tile_starts, blocks.weeks, strict=True):
+        for starts, weeks, kept in zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True):
             schedules = [starts, *(pr.moved(starts, k) for k in weeks)]
             spans = [[moved_span(t, label) for t in s] for s in schedules]
+            # A position the unperturbed reading dropped is not moved (amendment draft [A-5]).
             keep = np.asarray(
                 [
-                    all(
+                    bool(kept[i])
+                    and all(
                         _moved_admitted(
                             spans[j][i],
                             shadow=j > 0,

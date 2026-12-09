@@ -142,7 +142,8 @@ class TestTheOutOfBoundArm:
         egg varies, leaves nothing out."""
         prepared, config, archive = one_egg["prepared"], one_egg["config"], one_egg["archive"]
         source = run.window_source(archive, OOB)
-        arm = run.read_arm(prepared, config, source, arm=OOB)
+        primary_source = run.window_source(archive)
+        arm = run.read_arm(prepared, config, source, arm=OOB, primary_window_of=primary_source)
         windows = central_windows(None, prepared.matched, window_of=source)
         events = tuple(_unmeasured(w) for w in windows.events)
         baselines = tuple(_unmeasured(w) for w in windows.baselines)
@@ -184,6 +185,8 @@ class TestTheOutOfBoundArm:
         assert refusal["start"] == first.t_start.isoformat()
         assert refusal["what"] == f"event {first.event_id}'s window"
         assert refusal["eggs"] == [4] and refusal["left_out"] == [1, 2, 3]
+        # The arm's removal empties eggs 1 to 3 and leaves them on the window: none is taken off.
+        assert refusal["removed"] == []
         record = run.phase5_record(r, prepared)
         assert record["refused"] == {OOB: refusal}
         assert record["not_run"] == {} and set(record["arms"]) == {"error_list"}
@@ -199,13 +202,25 @@ class TestTheOutOfBoundArm:
         central = central_windows(None, prepared.matched, window_of=run.window_source(archive))
         taken = {w.t_start for w in (*central.events, *central.baselines)}
         tile = next(t for t in _tile_starts(prepared) if t not in taken)
-        source = run.window_source(archive, OOB)
+        source, primary = run.window_source(archive, OOB), run.window_source(archive)
         with pytest.raises(run.Phase5ArmRefusedError) as refused:
-            run.read_arm(prepared, config, _altered(source, tile, _unmeasure(1, 2, 3)), arm=OOB)
+            run.read_arm(
+                prepared,
+                config,
+                _altered(source, tile, _unmeasure(1, 2, 3)),
+                arm=OOB,
+                primary_window_of=primary,
+            )
         assert refused.value.record()["unit"] == "tile"
         assert refused.value.record()["start"] == tile.isoformat()
         assert refused.value.record()["what"] == "the tile"
-        arm = run.read_arm(prepared, config, _altered(source, tile, _unmeasure(2, 3)), arm=OOB)
+        arm = run.read_arm(
+            prepared,
+            config,
+            _altered(source, tile, _unmeasure(2, 3)),
+            arm=OOB,
+            primary_window_of=primary,
+        )
         assert arm.period_eggs_left_out >= 2
 
 
@@ -568,3 +583,149 @@ class TestD2:
         mirror = run.read_arm(prepared, config, _altered(source, first.t_start, _halves(50)))
         assert mirror.central.second_moment.event_windows_left_out == 0
         assert mirror.central.second_moment.event_pairs_left_out[k] == 0
+
+
+# ------------------------------------------------------------------------ §8's error-list arm
+
+
+def _listed(archive: Path, out: Path, start: datetime, seconds: int) -> Path:
+    """The archive cleaned as GCP's error list cleans what it lists: eggs 1 to 3 nulled and flagged
+    rotten over ``seconds`` from ``start``, as ``test_phase5_run``'s ``error_list_archive`` cleans a
+    day (the cleaner's own form: trial null, ``rotten`` true)."""
+    import shutil
+    from datetime import timedelta
+
+    import pandas as pd
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    out.mkdir()
+    shutil.copy(archive / "2010.metadata.json", out / "2010.metadata.json")
+    source = archive / "2010.parquet"
+    frame = pd.read_parquet(source)
+    stamp = frame["timestamp"]
+    hit = (stamp >= start) & (stamp < start + timedelta(seconds=seconds))
+    hit &= frame["egg_id"].isin([1, 2, 3])
+    assert hit.any()
+    frame.loc[hit, "trial_sum"] = np.nan
+    frame.loc[hit, "rotten"] = True
+    table = pa.Table.from_pandas(frame, schema=pq.read_schema(source), preserve_index=False)
+    pq.write_table(table, out / "2010.parquet")
+    return out
+
+
+def _read_back(r: run.Phase5Run, setup: dict[str, Any], path: Path) -> dict[str, Any]:
+    """The run's record as the driver writes it and the composer reads it back."""
+    import json
+
+    body = run.phase5_record(r, setup["prepared"])
+    run.write_phase5_record(body, path, config=setup["config"])
+    doc: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return doc
+
+
+class _ReadError(Exception):
+    """A window was read."""
+
+
+def _unread(_start: datetime, _seconds: int) -> Window:
+    raise _ReadError
+
+
+class TestTheErrorListArm:
+    """§8's error-list arm reads the archive GCP's list cleaned. An egg the list nulls throughout a
+    window or tile is not active there (:func:`gcpsig.paths.window.build_window`), so the arm's
+    removal takes it off the window instead of leaving it with zero variance. A window or tile it
+    leaves with one egg refuses the arm (§8, amendment 2026-12-06, sixth entry), and the refusal
+    names the eggs the removal took, so the main-set composer reads it (round 14's I1: the
+    refusal named none, and the composer refused the record, and with it every §7.4 outcome).
+    """
+
+    def test_a_window_the_list_leaves_one_egg_refuses_the_arm_and_the_composer_reads_it(
+        self, plain: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """Through :func:`run.run_phase5_on_archive`, :func:`run.phase5_record` and its writer,
+        to the composer's audit of the arms (``phase5_arms_failures``) and of the whole record
+        (``phase5_record_failures``). Oracle for the eggs: the cleaning nulls eggs 1 to 3 over the
+        first event's window, read by ``build_window`` on each archive. Mirror: the same refusal
+        naming no egg removed is the one window already short before any removal, which the
+        composer still refuses, one failure more through its whole audit."""
+        import copy
+
+        from gcpsig.paths.window import build_window
+        from gcpsig.supervised import main_set_outcome as mso
+
+        prepared, config, archive, first = (
+            plain["prepared"],
+            plain["config"],
+            plain["archive"],
+            plain["first"],
+        )
+        listed = _listed(archive, tmp_path / "listed", first.t_start, HEADLINE_T)
+        assert build_window(archive, first.t_start, HEADLINE_T).egg_ids == (1, 2, 3, 4)
+        assert build_window(listed, first.t_start, HEADLINE_T).egg_ids == (4,)
+        r = run.run_phase5_on_archive(prepared, config, archive, error_list_dir=listed)
+        assert set(r.arms) == {OOB} and set(r.refusals) == {"error_list"}
+        refusal = r.refusals["error_list"]
+        assert refusal["unit"] == "window" and refusal["start"] == first.t_start.isoformat()
+        assert refusal["what"] == f"event {first.event_id}'s window"
+        assert (refusal["eggs"], refusal["left_out"], refusal["removed"]) == ([4], [], [1, 2, 3])
+        doc = _read_back(r, plain, tmp_path / "phase5_record.json")
+        assert doc["refused"] == {"error_list": refusal}
+        assert mso.phase5_arms_failures(doc) == []
+        neither = copy.deepcopy(doc)
+        neither["refused"]["error_list"]["removed"] = []
+        assert len(mso.phase5_arms_failures(neither)) == 1
+        whole = mso.phase5_record_failures(doc, config=config)
+        assert len(mso.phase5_record_failures(neither, config=config)) == len(whole) + 1
+
+    def test_a_tile_the_list_leaves_one_egg_refuses_the_arm_and_the_composer_reads_it(
+        self, plain: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """The same at a tile that is no central window: the central reading runs, and the
+        period reading meets the tile. Oracle: the cleaning nulls eggs 1 to 3 over that tile."""
+        from gcpsig.paths.window import build_window
+        from gcpsig.supervised import main_set_outcome as mso
+
+        prepared, config, archive = plain["prepared"], plain["config"], plain["archive"]
+        central = central_windows(None, prepared.matched, window_of=run.window_source(archive))
+        taken = {w.t_start for w in (*central.events, *central.baselines)}
+        tile = next(t for t in _tile_starts(prepared) if t not in taken)
+        listed = _listed(archive, tmp_path / "listed", tile, TILE_SECONDS)
+        assert build_window(archive, tile, TILE_SECONDS).egg_ids == (1, 2, 3, 4)
+        assert build_window(listed, tile, TILE_SECONDS).egg_ids == (4,)
+        r = run.run_phase5_on_archive(prepared, config, archive, error_list_dir=listed)
+        assert set(r.arms) == {OOB} and set(r.refusals) == {"error_list"}
+        refusal = r.refusals["error_list"]
+        assert refusal["unit"] == "tile" and refusal["start"] == tile.isoformat()
+        assert refusal["what"] == "the tile"
+        assert (refusal["eggs"], refusal["left_out"], refusal["removed"]) == ([4], [], [1, 2, 3])
+        doc = _read_back(r, plain, tmp_path / "phase5_record.json")
+        assert mso.phase5_arms_failures(doc) == []
+
+    def test_an_arm_read_without_the_primary_s_windows_is_refused_before_any_read(
+        self, plain: dict[str, Any]
+    ) -> None:
+        """An arm's refusal names the eggs its removal took, read against the primary analysis's
+        windows, so an arm read without them is refused before any window is read. Mirrors: the
+        primary, and the arm given them, each read a window."""
+        prepared, config = plain["prepared"], plain["config"]
+        with pytest.raises(ValueError):
+            run.read_arm(prepared, config, _unread, arm="error_list")
+        with pytest.raises(_ReadError):
+            run.read_arm(prepared, config, _unread)
+        with pytest.raises(_ReadError):
+            run.read_arm(prepared, config, _unread, arm="error_list", primary_window_of=_unread)
+
+    def test_a_refusal_pickles_as_itself(self) -> None:
+        """A refusal raised in a worker reaches the run as itself, the eggs its removal took with
+        it. Oracle: the fields it was built with."""
+        import pickle
+
+        refusal = run.Phase5ArmRefusedError(
+            "error_list", "tile", "2010-01-25T01:00:00+00:00", "the tile", (4,), (3,), (1, 2)
+        )
+        again = pickle.loads(pickle.dumps(refusal))
+        assert type(again) is run.Phase5ArmRefusedError
+        assert again.record() == refusal.record()
+        assert (again.eggs, again.left_out, again.removed) == ((4,), (3,), (1, 2))

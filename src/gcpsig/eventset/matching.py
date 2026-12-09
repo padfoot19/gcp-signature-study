@@ -237,7 +237,11 @@ class MatchedWindow:
 
     @property
     def short(self) -> bool:
-        """Fewer than ten baselines: the event is flagged into §4.5's sensitivity stratum."""
+        """Fewer than ten baselines: the record lists the event by its registry id.
+
+        Reported and deciding nothing (the owner's decision of 2026-12-08, item 2(a), amendment
+        draft [A-2]).
+        """
         return len(self.baselines) < N_BASELINE
 
     @property

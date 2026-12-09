@@ -244,7 +244,7 @@ class TestRun:
         path = tmp_path / "phase5_record.json"
         run.write_phase5_record(run.phase5_record(result, prepared), path, config=config)
         doc = json.loads(path.read_text(encoding="utf-8"))
-        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 4
+        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 6
         # §4.2 (the owner's decision of 2026-12-08, item 25 (a)): its 900 s events, an hour or a
         # day apart, register no window twice and overlap none.
         assert doc["window_sharing"] == {"read_once": [], "partial_overlaps": []}
@@ -383,6 +383,141 @@ class TestTheRecord:
         assert not path.exists()
         run.write_phase5_record({}, path, config=setup["config"])
         assert path.exists()
+
+
+def _written_record(
+    run_: run.Phase5Run, prepared: run.PreparedPhase5, path: Path, config: run.Phase5Config
+) -> dict[str, Any]:
+    """The record as the driver writes it and a reader reads it back."""
+    import json
+
+    run.write_phase5_record(run.phase5_record(run_, prepared), path, config=config)
+    doc: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return doc
+
+
+#: A primary reading recorded not run: the shortfall report reads the matches alone.
+_STAND_IN = run.Phase5Run(
+    primary=run.Phase5Arm(
+        central_result=None,
+        period_result=None,
+        carrying=None,
+        zone=run.NOT_RUN_ZONE,
+        fell_back=(),
+        central_not_run=run.CentralNotRun("a stand-in", 0, 0),
+        period_not_run="a stand-in",
+    )
+)
+
+
+class TestTheBaselineShortfall:
+    """§4.5's shortfall report on Phase 5's own match (round 14's K3).
+
+    §4.5: "If fewer than 10 matches exist, the maximum available are used and the event is flagged
+    in a sensitivity analysis stratum", and "The number of events whose matched-baseline count
+    falls below 10 because of criterion 5 specifically is reported [...] The number short of 10
+    because of criterion 6 specifically is reported beside it (amendment 2026-11-28)". §6.7 makes
+    Phase 5's own draw, falling back to §4.5's ±2 count "with its shortfall flag".
+    """
+
+    def test_each_event_short_of_ten_is_flagged_with_its_causes_and_counted(
+        self, setup: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """Oracle: §4.5's rule applied by hand to the pool sizes typed here, as
+        ``MatchedWindow`` documents its causes (short of ten, where the pool without the criterion
+        held ten or more). Each cause sits at its boundary: event 4's pool without criterion 6
+        and event 6's without criterion 5 hold exactly ten (a cause), event 5's nine without either
+        (neither) and nine baselines (short), event 2's ten baselines (not short). The two counts
+        differ, so neither can be written under the other's name."""
+        from dataclasses import replace
+
+        from gcpsig.eventset.matching import MatchedWindow
+        from gcpsig.eventset.plan import PlannedWindow
+
+        t0 = datetime(2010, 1, 25, 1, tzinfo=UTC)
+
+        def pair(
+            event: int, drawn: int, pool: int, without_5: int, without_6: int, exact: bool
+        ) -> tuple[PlannedWindow, MatchedWindow]:
+            start = t0 + timedelta(days=event)
+            planned = PlannedWindow(event, 900, start, "main", False, False)
+            baselines = tuple(start + timedelta(hours=h) for h in range(1, drawn + 1))
+            exact_pool = drawn if exact else 0
+            match = MatchedWindow(
+                start, 900, 3, baselines, pool, without_5, without_6, exact, exact_pool
+            )
+            return planned, match
+
+        matched = (
+            pair(1, 3, 3, 40, 3, True),  # short because of criterion 5 alone
+            pair(2, 10, 50, 50, 50, True),  # ten: not short
+            pair(3, 4, 4, 4, 12, True),  # short because of criterion 6 alone
+            pair(4, 2, 2, 11, 10, False),  # short because of both, on the ±2 fallback
+            pair(5, 9, 9, 9, 9, True),  # short because of neither
+            pair(6, 1, 1, 10, 1, True),  # short because of criterion 5 alone
+        )  # fmt: skip
+        prepared = replace(setup["prepared"], matched=matched)
+        doc = _written_record(_STAND_IN, prepared, tmp_path / "phase5_record.json", setup["config"])
+
+        def entry(
+            event: int, drawn: int, c5: bool, c6: bool, exact: bool, pool: int, w5: int, w6: int
+        ) -> dict[str, Any]:
+            return {
+                "event": event,
+                "baselines": drawn,
+                "because_of_criterion_5": c5,
+                "because_of_criterion_6": c6,
+                "exact_active_set": exact,
+                "exact_pool_size": drawn if exact else 0,
+                "pool_size": pool,
+                "pool_size_without_criterion_5": w5,
+                "pool_size_without_criterion_6": w6,
+            }
+
+        assert doc["baseline_shortfall"] == {
+            "events": [
+                entry(1, 3, True, False, True, 3, 40, 3),
+                entry(3, 4, False, True, True, 4, 4, 12),
+                entry(4, 2, True, True, False, 2, 11, 10),
+                entry(5, 9, False, False, True, 9, 9, 9),
+                entry(6, 1, True, False, True, 1, 10, 1),
+            ],
+            "short_matches": 5,
+            "short_because_of_criterion_5": 3,
+            "short_because_of_criterion_6": 2,
+        }
+
+    def test_phase_5_s_own_draw_short_of_ten_reaches_the_record(
+        self, setup: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """Through :func:`run.prepare_phase5` on the archive: over one week each event's
+        exact-set draw is short of ten, and every one is flagged with its count. Oracle: the
+        baselines each match drew, counted. Mirror: the six weeks give each its ten, and the record
+        flags none."""
+        week = run.prepare_phase5(
+            setup["registry"],
+            setup["prepared"].period,
+            index=setup["index"],
+            first_day=date(2010, 1, 25),
+            last_day=date(2010, 1, 31),
+            config=setup["config"],
+        )
+        drawn = {w.event_id: len(m.baselines) for w, m in week.matched}
+        assert len(drawn) == 14 and all(0 < n < 10 for n in drawn.values())
+        doc = _written_record(_STAND_IN, week, tmp_path / "week.json", setup["config"])
+        shortfall = doc["baseline_shortfall"]
+        assert {e["event"]: e["baselines"] for e in shortfall["events"]} == drawn
+        assert [e["event"] for e in shortfall["events"]] == doc["events"]
+        assert shortfall["short_matches"] == 14
+        full = setup["prepared"]
+        assert all(len(m.baselines) == 10 for _, m in full.matched)
+        doc = _written_record(_STAND_IN, full, tmp_path / "full.json", setup["config"])
+        assert doc["baseline_shortfall"] == {
+            "events": [],
+            "short_matches": 0,
+            "short_because_of_criterion_5": 0,
+            "short_because_of_criterion_6": 0,
+        }
 
 
 def test_the_job_reads_the_blocks_phase_3_reads_and_writes_its_record(

@@ -3403,6 +3403,14 @@ _PHASE5_ACCEPTED: dict[str, Callable[[dict[str, Any]], Any]] = {
     # The mirrors of the amendment of 2026-12-06 (sixth entry): an arm refused at a window, eggs
     # left out of a window and of a tile, and a window with no D², each as the driver writes it.
     "an_arm_refused_at_a_window": lambda d: _refused_5(d),
+    # Round 14's I1: the error-list arm refused at a window its cleaning left with one active egg,
+    # the eggs the removal took named and none left out; and one leaving both kinds.
+    "an_arm_refused_at_a_window_its_removal_took_eggs_off": lambda d: _refused_5(
+        d, left_out=[], removed=[1, 2, 3]
+    ),
+    "an_arm_refused_at_a_window_its_removal_took_off_and_left_out": lambda d: _refused_5(
+        d, left_out=[3], removed=[1, 2]
+    ),
     "eggs_left_out": lambda d: (
         d["primary"]["central"]["eggs_left_out"]["event"].__setitem__(0, 2),
         d["primary"]["period_eggs_left_out"].update(tiles=1, eggs=3),
@@ -3517,6 +3525,7 @@ _REFUSAL_5: dict[str, Any] = {
     "what": "event 12's window",
     "eggs": [4],
     "left_out": [1, 2, 3],
+    "removed": [],
 }
 
 
@@ -3524,6 +3533,13 @@ def _refused_5(d: dict[str, Any], **change: Any) -> None:
     """The out-of-bound arm refused at a window in place of its run, the refusal changed."""
     d["arms"].pop(_OOB)
     d["refused"][_OOB] = {**_REFUSAL_5, **change}
+
+
+def _refused_5_without_removed(d: dict[str, Any]) -> None:
+    """The refusal in its form before it named the eggs the removal took (the record's
+    version 4)."""
+    _refused_5(d)
+    d["refused"][_OOB].pop("removed")
 
 
 #: One change each to the Phase-5 record, every one a single audit's.
@@ -3623,7 +3639,10 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "no_refused_block": lambda d: d.pop("refused"),
     "an_arm_run_and_refused": lambda d: d["refused"].update({_OOB: dict(_REFUSAL_5)}),
     "a_refusal_left_with_two_eggs": lambda d: _refused_5(d, eggs=[3, 4], left_out=[1, 2]),
+    # Naming neither eggs removed nor left out: a window short before any removal.
     "a_refusal_leaving_nothing_out": lambda d: _refused_5(d, left_out=[]),
+    "a_refusal_naming_its_removed_eggs_by_no_ids": lambda d: _refused_5(d, removed=["1"]),
+    "a_refusal_without_its_removed_eggs": lambda d: _refused_5_without_removed(d),
     "a_refusal_of_another_unit": lambda d: _refused_5(d, unit="day"),
     # The amendment of 2026-12-06 (eighth entry): windows and tiles left out, and D² not run, each
     # malformed in one place.
@@ -4468,7 +4487,7 @@ class TestSection67sPerSummaryTests:
         self, world: World
     ) -> None:
         doc = json.loads(world.phase5.read_text())
-        assert doc["schema_version"] == p5.RECORD_SCHEMA_VERSION == 4
+        assert doc["schema_version"] == p5.RECORD_SCHEMA_VERSION == 6
         stated = mso.compose_outcome_report(world.inputs())["phase5"]["summary_tests"]
         blocks = {"primary": doc["primary"], **doc["arms"]}
         assert set(stated) == set(blocks) == {"primary", _OOB, "error_list"}
