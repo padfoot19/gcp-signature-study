@@ -8575,6 +8575,8 @@ commitments:
       - gcpsig.supervised.phase3.reports.signed_shift_seed
       - gcpsig.supervised.phase3.reports.SIGNED_SHIFT_STREAM
       - gcpsig.supervised.phase3.reports.shift_direction
+      - gcpsig.supervised.phase3.reports.period_signed_shift
+      - gcpsig.supervised.phase3.reports.carrying_signed_shift
       - gcpsig.supervised.main_set_outcome.signed_shift_reading
       - gcpsig.supervised.main_set_outcome.signed_shift_failures
       - gcpsig.supervised.main_set_outcome.SIGNED_SHIFT_READINGS
