@@ -1034,10 +1034,9 @@ def _count(value: Any) -> list[str]:
 def _epoch_count(value: Any) -> list[str]:
     problem = _int_problem(value, minimum=ERA_EPOCH_COUNTS[0])
     if problem is None and value not in ERA_EPOCH_COUNTS:
-        problem = (
-            f"{value!r} is not on the era check's grid "
-            f"{ERA_EPOCH_COUNTS[0]} .. {ERA_EPOCH_COUNTS[-1]}"
-        )
+        # One line, the § before the subscripts: tests/audit/test_mutation_spans.py reads this
+        # module's mutants on a non-ASCII line, after the §, where byte and character columns differ.
+        problem = f"{value!r} is not on the era check's grid (§7.8-D2) {ERA_EPOCH_COUNTS[0]} .. {ERA_EPOCH_COUNTS[-1]}"
     return _one(problem)
 
 
