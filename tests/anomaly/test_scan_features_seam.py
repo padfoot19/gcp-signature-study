@@ -9,9 +9,13 @@ output the new functions return with ``features=None`` must equal theirs bit for
 has scored, featureless and partial windows (the three branches the loop reads), so a seam that
 moved any of them is seen.
 
-A second oracle closes the other branch: the new functions given :func:`_signature_for_window` on
-the archive *as* their ``features`` return the same, so the seam reads a callable exactly where it
-read the archive.
+A second oracle closes the other branch: the new functions given :func:`_scored_window` on the
+archive *as* their ``features`` return the same, so the seam reads a callable exactly where it read
+the archive.
+
+Since 2026-12-09 each scored window also carries whether it is over §4.2's null-trial bar
+(amendment draft [B-6]), in a third column of the scan's scores. The pre-seam scan had two; they
+are compared as before, and the third is ``tests/anomaly/test_scan_null_bar.py``'s.
 """
 
 from __future__ import annotations
@@ -35,7 +39,9 @@ from gcpsig.anomaly.scan import (
     WINDOW_SECONDS,
     HoldoutFit,
     ScanResult,
+    ScoredWindow,
     Unscored,
+    _scored_window,
     _signature_for_window,
     build_window_starts,
     fit_holdout_scorer,
@@ -254,11 +260,15 @@ def _assert_fits_identical(new: HoldoutFit, old: HoldoutFit) -> None:
 
 
 def _assert_scans_identical(new: ScanResult, old: ScanResult) -> None:
+    """The two scans agree on every column ``old`` has: the pre-seam scan's two, or all three."""
     assert (new.n_skipped_windows, new.n_partial_windows) == (
         old.n_skipped_windows,
         old.n_partial_windows,
     )
-    pd.testing.assert_frame_equal(new.scores, old.scores, check_exact=True)
+    assert list(new.scores.columns)[: len(old.scores.columns)] == list(old.scores.columns)
+    pd.testing.assert_frame_equal(
+        new.scores[list(old.scores.columns)], old.scores, check_exact=True
+    )
     assert new.scores["score"].to_numpy().tobytes() == old.scores["score"].to_numpy().tobytes()
 
 
@@ -365,8 +375,8 @@ class TestTheSeamIsByteIdentical:
     ) -> None:
         """The seam's other branch reads the callable where the first read the archive."""
 
-        def features(t: datetime, seconds: int) -> npt.NDArray[np.float64] | Unscored:
-            return _signature_for_window(archive, t, seconds)
+        def features(t: datetime, seconds: int) -> ScoredWindow | Unscored:
+            return _scored_window(archive, t, seconds)
 
         kwargs: dict[str, Any] = {
             "window_seconds": W,
@@ -410,10 +420,12 @@ class TestTheSeamIsByteIdentical:
         read and the equalities above are not the archive read twice."""
         calls: list[datetime] = []
 
-        def shifted(t: datetime, seconds: int) -> npt.NDArray[np.float64] | Unscored:
+        def shifted(t: datetime, seconds: int) -> ScoredWindow | Unscored:
             calls.append(t)
-            sig = _signature_for_window(archive, t, seconds)
-            return sig if isinstance(sig, Unscored) else sig + 1.0
+            sig = _scored_window(archive, t, seconds)
+            if isinstance(sig, Unscored):
+                return sig
+            return ScoredWindow(feature=sig.feature + 1.0, over_null_bar=sig.over_null_bar)
 
         kwargs: dict[str, Any] = {
             "window_seconds": W,

@@ -132,8 +132,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Final
 
-import numpy as np
-import numpy.typing as npt
 import pandas as pd
 
 from gcpsig.acquisition.phase1_run import read_released_cleaning, require_reproduced
@@ -155,6 +153,7 @@ from gcpsig.anomaly.scan import (
     HOLDOUT_FRACTION,
     STRIDE_SECONDS,
     WINDOW_SECONDS,
+    ScoredWindow,
     Unscored,
 )
 from gcpsig.anomaly.score import K_NEIGHBORS
@@ -208,11 +207,12 @@ from gcpsig.controls.runners._verdict import (
 from gcpsig.controls.runners.phase4_anomaly_scan import (
     _build_config_echo,
     check_phase4_inputs,
+    require_null_bar,
     unscored_counts,
 )
 from gcpsig.controls.runners.phase4_enrichment_control import events_digest
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, complete_subpaths, window_feature
-from gcpsig.paths.window import build_window
+from gcpsig.paths.window import build_window, exceeds_null_bar
 from gcpsig.supervised.phase3.features import ArmRunRefusedError
 
 #: §8's two arms that re-run Phase 4 (amendment 2026-11-12, decision 3), by the names Phase 3's
@@ -341,13 +341,15 @@ def _require_arm(arm: object) -> str:
 
 @dataclass(frozen=True)
 class ArmWindowFeatures:
-    """An arm's window features: §6.6's scored window read on the primary's cells, the feature on the arm's.
+    """An arm's window features: §6.6's scored window and §4.2's bar read on the primary's cells, the feature on the arm's.
 
     Called with a window's start and length (:data:`gcpsig.anomaly.scan.WindowFeatures`):
 
     1. the primary analysis's window is built from ``primary_archive`` and read for §6.6's scored
        window as the primary run reads it: no complete sub-path, :attr:`Unscored.NO_FEATURE`; some
-       and not all, :attr:`Unscored.PARTIAL`;
+       and not all, :attr:`Unscored.PARTIAL`; and for §4.2's null-trial bar, which §8 reads on the
+       primary analysis's cells (amendment draft [B-6]: in Phase 4, on each scored window), so the
+       arm leaves out of an event's sum exactly the windows the primary does;
     2. otherwise the arm's window: the out-of-bound arm's is the primary's with its out-of-bound
        trials removed, the error-list arm's is built from ``arm_archive``, Phase 1's error-list
        cleaning;
@@ -355,8 +357,8 @@ class ArmWindowFeatures:
        (:class:`ArmWindowLeftShortError`, an
        :class:`~gcpsig.supervised.phase3.features.ArmRunRefusedError`); see the module's note on
        the open reading;
-    4. otherwise the §5.1 feature of the arm's window, as the primary's is computed (L = 5,
-       τ_s* = 3 s).
+    4. otherwise a :class:`~gcpsig.anomaly.scan.ScoredWindow`: the §5.1 feature of the arm's
+       window, as the primary's is computed (L = 5, τ_s* = 3 s), and the primary window's bar.
 
     Raises
     ------
@@ -380,10 +382,8 @@ class ArmWindowFeatures:
                 f"{self.primary_archive}"
             )
 
-    def __call__(
-        self, t_start: datetime, window_seconds: int
-    ) -> npt.NDArray[np.float64] | Unscored:
-        """Return the window's arm feature, or why §6.6 leaves it unscored.
+    def __call__(self, t_start: datetime, window_seconds: int) -> ScoredWindow | Unscored:
+        """Return the window's arm feature and the primary's bar, or why §6.6 leaves it unscored.
 
         Raises
         ------
@@ -407,7 +407,10 @@ class ArmWindowFeatures:
             raise ArmWindowLeftShortError(
                 self.arm, t_start.isoformat(), int(left.sum()), int(left.size)
             )
-        return window_feature(window, tau=SUBPATH_TAU_HEADLINE, depth=_SCAN_SIGNATURE_DEPTH)
+        return ScoredWindow(
+            feature=window_feature(window, tau=SUBPATH_TAU_HEADLINE, depth=_SCAN_SIGNATURE_DEPTH),
+            over_null_bar=exceeds_null_bar(primary),
+        )
 
 
 def _features_of(fit_doc: Mapping[str, Any]) -> ArmWindowFeatures:
@@ -963,7 +966,9 @@ def compose_arm_field(
     ------
     TypeError, ValueError
         As :func:`~gcpsig.controls.runners.phase4_anomaly_scan.check_phase4_inputs` for a real run;
-        if the field is not the span's, or the headline has no event with a scored window.
+        if the field is not the span's, carries no reading of §4.2's null-trial bar
+        (:func:`~gcpsig.controls.runners.phase4_anomaly_scan.require_null_bar`), or the headline has
+        no event with a scored window not over the bar.
     """
     arms = check_phase4_inputs(
         start_date=start_date,
@@ -980,6 +985,7 @@ def compose_arm_field(
             f"the score field covers {score_field.n_days} days from {score_field.start}, not the "
             f"span's {days} from {start_date.isoformat()}"
         )
+    require_null_bar(score_field)
     headline = aggregate_enrichment(score_field, arms.headline)
     structure_q = cross_day_structure(score_field)
     echo = _build_config_echo(

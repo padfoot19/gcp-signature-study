@@ -21,7 +21,10 @@ Pipeline (executed by :func:`run_phase4_anomaly_scan`)
    all of those events, the headline without Peace Day, and the headline rule with the Include
    column ignored, where a window two events register identically is read once, by the first in
    registry order (§4.2's read-once rule; the owner's decision of 2026-12-09, item 2 (a)), and the
-   events read through another are reported (``include_ignored_read_once``).
+   events read through another are reported (``include_ignored_read_once``). In every arm a scored
+   window over §4.2's null-trial bar on its own cells is not read for an event, at its own times
+   or at any shift (amendment draft [B-6]; the owner's decision of 2026-12-09, item 6 (a)); the
+   field must carry the scan's reading of it (:func:`require_null_bar`).
 5. **Pack the result.** The verdict zone is the headline arm's: ``"enriched"`` when its p is below
    :data:`~gcpsig.anomaly.enrichment.AGGREGATE_P_THRESHOLD`, ``"not_enriched"`` otherwise. The three
    sensitivity arms are reported and decide nothing.
@@ -108,7 +111,7 @@ from gcpsig.anomaly.enrichment import (
     read_identical_windows_once,
     seasonal_amplitude,
 )
-from gcpsig.anomaly.scan import HOLDOUT_FRACTION, STRIDE_SECONDS, WINDOW_SECONDS
+from gcpsig.anomaly.scan import HOLDOUT_FRACTION, NULL_BAR_COLUMN, STRIDE_SECONDS, WINDOW_SECONDS
 from gcpsig.anomaly.score import K_NEIGHBORS
 from gcpsig.anomaly.variance_norm import SUBSPACE_THRESHOLD, SVD_RCOND_FACTOR, ZERO_TOLERANCE
 from gcpsig.config import MAIN_SET as MAIN_SET
@@ -371,6 +374,29 @@ def run_phase4_anomaly_scan(
     )
 
 
+def require_null_bar(score_field: AggregateScoreField) -> None:
+    """Refuse a score field whose scan carried no reading of §4.2's null-trial bar.
+
+    §4.2's bar governs Phases 3-5. In Phase 4 it is read on each scored window a rule sums for an
+    event, at the event's own times and at every whole-week shift, on that window's own cells
+    (amendment draft [B-6], decided by the owner on 2026-12-09, item 6 (a)). The scan records it
+    beside each score (:data:`~gcpsig.anomaly.scan.NULL_BAR_COLUMN`); a field built from scores
+    without it (:attr:`~gcpsig.anomaly.enrichment.AggregateScoreField.over_null_bar` ``None``)
+    would read every scored window, so no Phase-4 verdict, dry, clone, real or §8 arm, is composed
+    from one.
+
+    Raises
+    ------
+    ValueError
+        If ``score_field.over_null_bar`` is ``None``.
+    """
+    if score_field.over_null_bar is None:
+        raise ValueError(
+            "the score field carries no reading of §4.2's null-trial bar: its scores have no "
+            f"{NULL_BAR_COLUMN!r} column, so every scored window would be read for an event"
+        )
+
+
 def check_phase4_inputs(
     *,
     start_date: datetime,
@@ -510,8 +536,9 @@ def compose_phase4_anomaly_scan(
     ValueError
         As :func:`check_phase4_inputs`; if ``pseudorandom_clone`` and ``synthetic_stand_in`` are
         both set (a clone run reads the main set and the registered calendar, a dry run neither);
-        or if the field is not the span's, or the headline has no event with a scored window at its
-        own times.
+        or if the field is not the span's, carries no reading of §4.2's null-trial bar
+        (:func:`require_null_bar`), or the headline has no event with a scored window at its own
+        times that is not over the bar.
     """
     if type(pseudorandom_clone) is not bool:
         raise TypeError(
@@ -538,6 +565,7 @@ def compose_phase4_anomaly_scan(
             f"the score field covers {score_field.n_days} days from {score_field.start}, not the "
             f"span's {days} from {start_date.isoformat()}"
         )
+    require_null_bar(score_field)
     # The headline is computed first, so a headline with no scored event raises before anything
     # else. The all-events arm contains it, so only the Peace-Day arm can lack a scored event while
     # the headline has one; an arm that decides nothing must not be able to block the verdict, so it

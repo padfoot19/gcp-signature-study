@@ -26,6 +26,7 @@ Cover:
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import json
 import os
@@ -43,8 +44,14 @@ import pytest
 import gcpsig.anomaly as anomaly
 import gcpsig.anomaly.scan as scan_module
 from gcpsig.anomaly import EventWindow
-from gcpsig.anomaly.enrichment import box_pierce, cross_day_structure, daily_means
+from gcpsig.anomaly.enrichment import (
+    box_pierce,
+    build_aggregate_score_field,
+    cross_day_structure,
+    daily_means,
+)
 from gcpsig.anomaly.scan import ScanResult
+from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners import (
     KNOWN_CONTROL_IDS,
     SEVERITY_REFUSAL,
@@ -58,6 +65,7 @@ from gcpsig.controls.runners import phase4_anomaly_scan as runner
 from gcpsig.controls.runners.phase4_anomaly_scan import (
     ARMS,
     VERDICT_ZONE_SEVERITY,
+    compose_phase4_anomaly_scan,
 )
 from gcpsig.controls.runners.phase4_anomaly_scan import (
     CONTROL_ID as PHASE4_ANOMALY_SCAN_CONTROL_ID,
@@ -199,8 +207,16 @@ _NEW_YEAR = tuple(
 )
 
 
-def _long_scores(planted: Sequence[EventWindow], delta: float = 5.0) -> pd.DataFrame:
+def _long_scores(
+    planted: Sequence[EventWindow],
+    delta: float = 5.0,
+    *,
+    over_null_bar: Sequence[pd.Timestamp] = (),
+) -> pd.DataFrame:
     """Every window of the 400-day grid scored, iid normal, ``delta`` added where ``planted`` sits.
+
+    The windows starting at ``over_null_bar`` are over §4.2's null-trial bar, as the scan's
+    ``over_null_bar`` column records it (amendment draft [B-6]); no other is.
 
     The seed is chosen so the arms carrying no effect sit mid-range — p = 0.64 for the headline and
     0.41 for the Peace-Day arm when the effect is in the New-Year events — rather than beside the
@@ -213,7 +229,9 @@ def _long_scores(planted: Sequence[EventWindow], delta: float = 5.0) -> pd.DataF
     for ew in planted:
         overlap = (starts < ew.end) & (starts + pd.Timedelta(seconds=900) > ew.start)
         scores[overlap] += delta
-    return pd.DataFrame({"window_start": starts, "score": scores})
+    over = starts.isin(list(over_null_bar))
+    assert int(over.sum()) == len(over_null_bar)
+    return pd.DataFrame({"window_start": starts, "score": scores, "over_null_bar": over})
 
 
 @pytest.fixture
@@ -496,6 +514,233 @@ class TestHeadlineDecides:
         }
 
 
+def _overlapping(event: EventWindow) -> list[pd.Timestamp]:
+    """The grid windows (900 s, every 300 s) overlapping ``event``, tested literally."""
+    starts = pd.date_range(_LONG_START, periods=_LONG_DAYS * _WINDOWS_PER_DAY, freq="300s")
+    hit = (starts < event.end) & (starts + pd.Timedelta(seconds=900) > event.start)
+    return list(starts[hit])
+
+
+class TestTheNullTrialBar:
+    """§4.2's null-trial bar in Phase 4 (amendment draft [B-6], the owner's decision of 2026-12-09,
+    item 6 (a)), through the runner: the scan's ``over_null_bar`` column reaches every arm's event
+    sums and the verdict, and a field without it is refused. That the sums read it as §6.6 and
+    [B-6] say, at the events' own times and at every shift, is
+    ``tests/anomaly/test_enrichment_aggregate.py``'s ``TestTheNullTrialBar``, against a brute-force
+    transcription."""
+
+    _CALENDAR = _ORDINARY + _PEACE_DAY + _NEW_YEAR
+
+    def test_an_event_every_window_of_which_is_over_the_bar_is_dropped_by_every_arm(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """An effect planted in one ordinary event whose every window is over the bar: no arm
+        reads it, and each names it under both rules. Oracle: the same scores with the event left
+        out of the calendar, which give the same statistic at the events' own times (the null
+        differs: the shifts still carry the event onto windows under the bar)."""
+        dropped = _ORDINARY[2]
+        substitute_scan["scores"] = _long_scores((dropped,), over_null_bar=_overlapping(dropped))
+        result = _run_long(tmp_path / "a", self._CALENDAR)
+        oracle = _run_long(tmp_path / "b", tuple(e for e in self._CALENDAR if e is not dropped))
+        for arm in ("headline", "all_events", "headline_minus_peace_day", "include_ignored"):
+            got, want = result.aggregate[arm], oracle.aggregate[arm]
+            assert got is not None and want is not None
+            for rule in ("full", "central"):
+                g, w = getattr(got, rule), getattr(want, rule)
+                assert dropped.event_id not in g.event_ids
+                assert g.null_bar_event_ids == (dropped.event_id,)
+                assert g.event_ids == w.event_ids and g.statistic == w.statistic
+                assert w.null_bar_event_ids == ()
+        headline = result.aggregate["headline"]
+        assert headline is not None and not headline.significant
+        assert headline.full.null_bar_windows == tuple(
+            (dropped.event_id, t.isoformat()) for t in _overlapping(dropped)
+        )
+        assert len(headline.full.null_bar_windows) == 8  # 30 minutes: 8 windows overlap it
+
+    def test_a_window_over_the_bar_is_left_out_and_its_event_kept(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """One of an event's eight ``full`` windows over the bar, not its central one: the event
+        stays under both rules, its ``z`` read on seven windows, and the window is named.
+        Mirror: the same scores with no window over the bar read all eight, so the event's z
+        moves."""
+        event = _ORDINARY[5]
+        windows = _overlapping(event)
+        substitute_scan["scores"] = _long_scores((event,), over_null_bar=windows[:1])
+        result = _run_long(tmp_path / "a", self._CALENDAR)
+        substitute_scan["scores"] = _long_scores((event,))
+        mirror = _run_long(tmp_path / "b", self._CALENDAR)
+        got, whole = result.aggregate["headline"], mirror.aggregate["headline"]
+        assert got is not None and whole is not None
+        assert event.event_id in got.full.event_ids and event.event_id in got.central.event_ids
+        assert got.full.null_bar_event_ids == got.central.null_bar_event_ids == ()
+        assert got.full.null_bar_windows == ((event.event_id, windows[0].isoformat()),)
+        assert got.central.null_bar_windows == ()
+        i = got.full.event_ids.index(event.event_id)
+        assert got.full.event_z[i] != whole.full.event_z[i]
+        assert got.central.statistic == whole.central.statistic
+
+    def test_the_verdict_names_what_the_bar_left_out(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        dropped = _ORDINARY[2]
+        substitute_scan["scores"] = _long_scores((), over_null_bar=_overlapping(dropped))
+        doc = _read_verdict(_run_long(tmp_path, _ORDINARY), tmp_path / "v.json")
+        full = doc["result"]["aggregate"]["headline"]["full"]
+        assert full["null_bar_event_ids"] == [dropped.event_id]
+        assert full["null_bar_windows"] == [
+            [dropped.event_id, t.isoformat()] for t in _overlapping(dropped)
+        ]
+
+    def test_scores_without_the_bars_reading_are_refused(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """A scan whose scores carry no ``over_null_bar`` column composes no verdict, dry or not.
+        Mirror: the same scores with the column, all false, compose."""
+        substitute_scan["scores"] = _long_scores(()).drop(columns="over_null_bar")
+        with pytest.raises(ValueError):
+            _run_long(tmp_path / "a", _ORDINARY)
+        substitute_scan["scores"] = _long_scores(())
+        assert _run_long(tmp_path / "b", _ORDINARY).aggregate["headline"] is not None
+
+    def test_the_composer_refuses_a_field_without_the_bars_reading(self, tmp_path: Path) -> None:
+        """Through :func:`compose_phase4_anomaly_scan`, which the chunked real run composes with:
+        the field with its reading removed is refused, real or dry; the field itself composes."""
+        start, end = _LONG_START, _LONG_START + timedelta(days=_LONG_DAYS)
+        field_ = build_aggregate_score_field(_long_scores(()), start_date=start, end_date=end)
+        kwargs: dict[str, Any] = {
+            "start_date": start,
+            "end_date": end,
+            "events": _ORDINARY,
+            "rejected_events": (),
+            "synthetic_stand_in": True,
+            "archive_dir": str(tmp_path),
+            "holdout_size": 1,
+            "n_skipped": 0,
+            "n_partial": 0,
+            "n_holdout_skipped": 0,
+            "n_holdout_partial": 0,
+        }
+        assert compose_phase4_anomaly_scan(field_, **kwargs).aggregate["headline"] is not None
+        with pytest.raises(ValueError):
+            compose_phase4_anomaly_scan(dataclasses.replace(field_, over_null_bar=None), **kwargs)
+
+
+class TestRoundThirteenK1:
+    """Review round 13's K1, through the real scan and the runner (amendment draft [B-6], the
+    owner's decision of 2026-12-09, item 6 (a)).
+
+    The synthetic archive's four eggs, with two kinds of damage. Oracle: each window's null
+    fraction counted by hand over its (second × delivering egg) cells, §4.2's definition.
+
+    - **K1's own probe** (event 1, 15 minutes from 01:00 on 2 March): eggs 3 and 4 silent from its
+      100th second to ten minutes after it. The window at 01:00 is 2 × 800 of 3,600 cells null,
+      0.44: over the bar, and still scored (eggs 1 and 2 report every second). It is the event's
+      ``central`` window, so ``central`` drops the event. ``full`` sums four other windows: 00:50
+      (2 × 200 null, 0.11) and 00:55 (2 × 500, 0.28) are under the bar, and in 01:05 and 01:10 eggs
+      3 and 4 deliver nothing, so their cells are not counted and the windows are 0 null. ``full``
+      keeps the event and leaves out 01:00. K1 predicted ``n_events 0`` under both rules; under the
+      reading [B-6] takes, read on each window, ``full`` keeps it.
+    - **Sparse delivery** (event 2, 06:00 to 07:00 on 3 March): from 05:50 to 07:10 eggs 3 and 4
+      report only on each fifth minute's first second, so every window overlapping the event holds
+      three of their 900 seconds: 2 × 897 of 3,600 cells null, 0.50, every one over the bar. Both
+      rules drop the event.
+    - Event 3 (12:00 to 12:30 on 4 March) is undamaged and keeps the headline defined.
+    """
+
+    @pytest.fixture(scope="class")
+    def root(self, tmp_path_factory: pytest.TempPathFactory) -> Path:
+        return tmp_path_factory.mktemp("k1")
+
+    @pytest.fixture(scope="class")
+    def run(self, root: Path) -> Phase4AnomalyScanResult:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        from gcpsig.acquisition.clean import PARQUET_SCHEMA
+
+        archive = root / "archive"
+        _emit_synthetic_archive(archive)
+        path = archive / "2000.parquet"
+        df = pq.read_table(path).to_pandas()
+        t = (df["timestamp"] - pd.Timestamp("2000-03-02", tz="UTC")).dt.total_seconds()
+        quiet = df["egg_id"].isin([3, 4])
+        k1 = quiet & (t >= 3600 + 100) & (t < 3600 + 900 + 600)
+        u = t - 86_400
+        sparse = quiet & (u >= 5 * 3600 + 3000) & (u < 7 * 3600 + 600) & (u % 300 != 0)
+        pq.write_table(
+            pa.Table.from_pandas(
+                df.loc[~(k1 | sparse)], schema=PARQUET_SCHEMA, preserve_index=False
+            ),
+            path,
+        )
+        events = (
+            EventWindow(1, _ts("2000-03-02 01:00"), _ts("2000-03-02 01:15")),
+            EventWindow(2, _ts("2000-03-03 06:00"), _ts("2000-03-03 07:00")),
+            EventWindow(3, _ts("2000-03-04 12:00"), _ts("2000-03-04 12:30")),
+        )
+        start, end = _default_date_range()
+        return run_phase4_anomaly_scan(
+            archive_dir=archive,
+            start_date=start,
+            end_date=end,
+            events=events,
+            rejected_events=(),
+            holdout_cache_dir=root / "cache",
+            synthetic_stand_in=True,
+            k_neighbors=15,
+        )
+
+    @pytest.fixture(scope="class")
+    def held_out(self, root: Path, run: Phase4AnomalyScanResult) -> frozenset[datetime]:
+        """The windows the run's holdout drew, from its cache: fit-only, never scored, so absent
+        from the field and from every event's sum, over the bar or not."""
+        from gcpsig.anomaly._holdout_cache import cache_key, read_cache
+
+        start, end = _default_date_range()
+        key = cache_key(
+            start_date=start,
+            end_date=end,
+            seed=RNG_SEED,
+            window_seconds=anomaly.WINDOW_SECONDS,
+            stride_seconds=anomaly.STRIDE_SECONDS,
+            holdout_fraction=anomaly.HOLDOUT_FRACTION,
+        )
+        cached = read_cache(root / "cache", key)
+        assert cached is not None
+        return frozenset(cached.holdout_window_starts)
+
+    def test_the_bar_drops_what_each_rule_reads_over_it(
+        self, run: Phase4AnomalyScanResult, held_out: frozenset[datetime]
+    ) -> None:
+        headline = run.aggregate["headline"]
+        assert headline is not None
+        k1_window = _ts("2000-03-02 01:00").isoformat()
+        overlapping = pd.date_range(_ts("2000-03-03 05:50"), _ts("2000-03-03 06:55"), freq="300s")
+        sparse = [(2, w.isoformat()) for w in overlapping if w.to_pydatetime() not in held_out]
+        # The holdout draws a tenth of the grid; here it takes some of event 2's fourteen windows
+        # and leaves the rest, and none of the windows named singly below.
+        assert 0 < len(sparse) < len(overlapping)
+        assert (
+            not {_ts("2000-03-02 01:00").to_pydatetime(), _ts("2000-03-03 06:20").to_pydatetime()}
+            & held_out
+        )
+        assert headline.central.event_ids == (3,)
+        assert headline.central.null_bar_event_ids == (1, 2)
+        # Event 2's central window: its midpoint 06:30 lies midway between the centres of 06:20
+        # and 06:25 (06:27:30 and 06:32:30), and the tie goes to the even position, 06:20.
+        assert headline.central.null_bar_windows == (
+            (1, k1_window),
+            (2, _ts("2000-03-03 06:20").isoformat()),
+        )
+        assert headline.full.event_ids == (1, 3)
+        assert headline.full.null_bar_event_ids == (2,)
+        assert headline.full.null_bar_windows == ((1, k1_window), *sparse)
+        # The damage leaves every window scored: eggs 1 and 2 report every second.
+        assert run.config_echo["n_skipped"] == run.config_echo["n_partial"] == 0
+
+
 def _with_drift(frame: pd.DataFrame, sd: float, seed: int = 11) -> pd.DataFrame:
     """Add a persistent day-level AR(1) (coefficient 0.9) of stationary SD ``sd`` to the scores."""
     rng = np.random.default_rng(seed)
@@ -630,7 +875,11 @@ class TestOutcomeFiveCriterion:
             scores[(starts < ew.end) & (starts + pd.Timedelta(seconds=900) > ew.start)] += 6.0
         first_days = starts < pd.Timestamp(_LONG_START) + pd.Timedelta(days=8)
         substitute_scan["scores"] = pd.DataFrame(
-            {"window_start": starts[first_days], "score": scores[first_days]}
+            {
+                "window_start": starts[first_days],
+                "score": scores[first_days],
+                "over_null_bar": np.zeros(int(first_days.sum()), dtype=bool),
+            }
         )
         result = run_phase4_anomaly_scan(
             archive_dir=tmp_path,

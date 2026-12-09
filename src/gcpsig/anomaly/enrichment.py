@@ -7,7 +7,10 @@ turns the scan's scores into de-seasonalised normal scores without reading any e
 :func:`aggregate_event_arms` forms the headline event set and its two sensitivity arms, and
 :func:`aggregate_enrichment` computes each rule's ``T`` (``full``: every scored window overlapping a
 registered window; ``central``: the central window of the registered window holding the event's
-median registered second, §5.3), each rule's p and their single-step min-p. Verified against a
+median registered second, §5.3), each rule's p and their single-step min-p. A scored window over
+§4.2's null-trial bar on its own cells, which the scan records beside its score, is not read for
+an event, at the event's own times or at any shift, as an unscored window is not (amendment draft
+[B-6], decided by the owner on 2026-12-09, item 6 (a)). Verified against a
 brute-force transcription of §6.6 (``tests/anomaly/test_enrichment_aggregate.py``) and, on the
 measured replicates, against the construction the measurements ran (``docs/phase4_diagnostics.md``
 2026-10-09). It is composed into
@@ -42,7 +45,9 @@ References
 ----------
 - ``docs/pre_registration.md`` §6.6 (as amended 2026-09-25, fifth entry, and 2026-10-10); §5.3 (as
   amended 2026-10-08, seventh entry); Appendix A rows "Phase-4 statistic", "Phase-4 null" and
-  "Enrichment p-threshold".
+  "Enrichment p-threshold"; §4.2's null-trial bar on each scored window a rule sums (amendment
+  draft [B-6], ``docs/drafts/amendments_2026-12-08_B.md`` on branch ``s1-amend-drafts-b``; the
+  owner's decision of 2026-12-09, item 6 (a)).
 - ``docs/phase4_diagnostics.md`` 2026-09-20 (the aggregate route's power), 2026-10-07 (second
   entry: weekday structure inflates the whole-day-shift null), 2026-10-08 (both entries: the
   combined design and the weekday remedies measured) and 2026-10-09 (min-p against max-T).
@@ -62,7 +67,7 @@ from scipy.special import ndtri
 
 from gcpsig.acquisition.registry import EventRegistry, check_include_status_consistency
 from gcpsig.anomaly.rank import run_rank
-from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
+from gcpsig.anomaly.scan import NULL_BAR_COLUMN, STRIDE_SECONDS, WINDOW_SECONDS
 
 __all__ = [
     "AGGREGATE_P_THRESHOLD",
@@ -377,6 +382,14 @@ class AggregateScoreField:
         Whether each grid position was scored.
     n_windows_scored
         ``present.sum()``.
+    over_null_bar
+        Whether each grid position is a scored window over §4.2's null-trial bar on its own cells,
+        read from the scan's :data:`~gcpsig.anomaly.scan.NULL_BAR_COLUMN` (amendment draft [B-6]);
+        ``False`` where absent. ``None`` where the scores carried no such reading: fields built
+        from scores with no per-egg cells (the §6.8.5 control's score-level and kNN archives,
+        :func:`aggregate_field_from_ranks`), which read every scored window. A Phase-4 verdict is
+        composed only from a field that carries it
+        (:func:`gcpsig.controls.runners.phase4_anomaly_scan.require_null_bar`).
     """
 
     start: pd.Timestamp
@@ -388,11 +401,23 @@ class AggregateScoreField:
     _prefix_values: npt.NDArray[np.float64] = field(repr=False)
     _prefix_present: npt.NDArray[np.int64] = field(repr=False)
     _prefix_pairs: tuple[npt.NDArray[np.int64], ...] = field(repr=False)
+    over_null_bar: npt.NDArray[np.bool_] | None = None
 
     @property
     def n_grid_windows(self) -> int:
         """Return the number of grid positions, scored or not."""
         return self.n_days * WINDOWS_PER_DAY
+
+    @property
+    def readable(self) -> npt.NDArray[np.bool_]:
+        """Return the grid positions an event's sum reads: scored, and not over §4.2's bar.
+
+        Every scored position where the field carries no reading of the bar.
+        """
+        if self.over_null_bar is None:
+            return self.present
+        out: npt.NDArray[np.bool_] = self.present & ~self.over_null_bar
+        return out
 
 
 @dataclass(frozen=True, eq=False)
@@ -407,14 +432,23 @@ class AggregateRule:
         ``(1 + #{shifts with T >= statistic}) / (1 + #shifts)`` over the shifts in the combined
         null (Phipson & Smyth). Reported; the decision reads :attr:`AggregateEnrichment.p_value`.
     n_events
-        ``M``: events with at least one scored window under this rule at their own times.
+        ``M``: events with at least one scored window under this rule at their own times, not over
+        §4.2's null-trial bar.
     n_events_empty
-        Events with none, dropped from ``T``.
+        Events with none, dropped from ``T``: those §4.2's bar left with none among them.
     event_ids, event_z, event_sd
         The ``M`` events in ``event_id`` order, their ``z_e``, and the null standard deviation each
         sum was divided by.
     null_statistics
         ``T`` at every shift in the combined null, in shift order.
+    null_bar_event_ids
+        Events with a scored window under this rule at their own times, every one over §4.2's
+        null-trial bar: dropped by the bar, in ``event_id`` order (amendment draft [B-6]).
+    null_bar_windows
+        Each scored window over the bar this rule would sum for an event at its own times, as
+        ``(event_id, window start in ISO 8601)``, by event and then time: windows left out, the
+        event kept if another is read (amendment draft [B-6]). Empty where the field carries no
+        reading of the bar.
     """
 
     statistic: float
@@ -425,6 +459,8 @@ class AggregateRule:
     event_z: npt.NDArray[np.float64]
     event_sd: npt.NDArray[np.float64]
     null_statistics: npt.NDArray[np.float64]
+    null_bar_event_ids: tuple[int, ...] = ()
+    null_bar_windows: tuple[tuple[int, str], ...] = ()
 
 
 @dataclass(frozen=True, eq=False)
@@ -562,7 +598,9 @@ def build_aggregate_score_field(
     scores
         The scan's output, :attr:`gcpsig.anomaly.scan.ScanResult.scores` — columns ``window_start``
         (UTC-aware) and ``score``; a ranked frame from :func:`gcpsig.anomaly.run_rank` also serves.
-        Every ``window_start`` must lie on the grid.
+        Every ``window_start`` must lie on the grid. Its boolean
+        :data:`~gcpsig.anomaly.scan.NULL_BAR_COLUMN`, where present, becomes the field's
+        :attr:`AggregateScoreField.over_null_bar` (amendment draft [B-6]); it changes no score.
     start_date, end_date
         The scan's span: UTC-aware, ``start_date`` a UTC midnight, and at least two whole days.
 
@@ -574,8 +612,9 @@ def build_aggregate_score_field(
     ------
     ValueError
         If the span is naive, not on a UTC midnight, not whole days or shorter than two days; if a
-        ``window_start`` is off the stride grid, outside the span, or repeated; and — through
-        :func:`gcpsig.anomaly.run_rank` — if a column is missing or a score is ``NaN``.
+        ``window_start`` is off the stride grid, outside the span, or repeated; if the null-bar
+        column is not boolean; and — through :func:`gcpsig.anomaly.run_rank` — if a column is
+        missing or a score is ``NaN``.
 
     Notes
     -----
@@ -603,17 +642,8 @@ def build_aggregate_score_field(
     ranked = run_rank(scores)
     if len(ranked) and ranked["window_start"].dt.tz is None:
         raise ValueError("window_start must be tz-aware")
-    # asi8 is in the index's own unit, and pandas infers microseconds from datetime objects —
-    # the scan's output is datetime64[us, UTC] — so fix nanoseconds before any arithmetic.
-    offset = (
-        pd.DatetimeIndex(ranked["window_start"])
-        .tz_convert(None)
-        .as_unit("ns")
-        .to_numpy()
-        .astype(np.int64)
-        - start.value
-    )
     stride_ns = STRIDE_SECONDS * _NS_PER_SECOND
+    offset = _offsets_ns(ranked["window_start"], start)
     if np.any(offset % stride_ns):
         raise ValueError(f"every window_start must lie on the {STRIDE_SECONDS}-s grid from start")
     idx = offset // stride_ns
@@ -622,7 +652,33 @@ def build_aggregate_score_field(
     if np.unique(idx).size != idx.size:
         raise ValueError("window_start values must be unique")
 
-    return _field_from_ranked(start, int(n_days), idx, ranked["rank"].to_numpy(dtype=np.float64))
+    over_null_bar: npt.NDArray[np.bool_] | None = None
+    if NULL_BAR_COLUMN in scores.columns:
+        flags = scores[NULL_BAR_COLUMN]
+        if flags.dtype != np.bool_:
+            raise ValueError(f"the {NULL_BAR_COLUMN} column must be boolean; got {flags.dtype}")
+        # The same rows as ``ranked``'s, in the scan's order: placed by their own window starts.
+        over_null_bar = np.zeros(n_grid, dtype=bool)
+        over_null_bar[_offsets_ns(scores["window_start"], start) // stride_ns] = flags.to_numpy()
+
+    return _field_from_ranked(
+        start,
+        int(n_days),
+        idx,
+        ranked["rank"].to_numpy(dtype=np.float64),
+        over_null_bar=over_null_bar,
+    )
+
+
+def _offsets_ns(window_start: pd.Series, start: pd.Timestamp) -> npt.NDArray[np.int64]:
+    """Return each window start's offset from ``start`` in nanoseconds."""
+    # asi8 is in the index's own unit, and pandas infers microseconds from datetime objects —
+    # the scan's output is datetime64[us, UTC] — so fix nanoseconds before any arithmetic.
+    out: npt.NDArray[np.int64] = (
+        pd.DatetimeIndex(window_start).tz_convert(None).as_unit("ns").to_numpy().astype(np.int64)
+        - start.value
+    )
+    return out
 
 
 def _field_from_ranked(
@@ -630,6 +686,8 @@ def _field_from_ranked(
     n_days: int,
     idx: npt.NDArray[np.int64],
     rank: npt.NDArray[np.float64],
+    *,
+    over_null_bar: npt.NDArray[np.bool_] | None = None,
 ) -> AggregateScoreField:
     """Build the field from the scored windows' grid positions and ranks, both in rank order.
 
@@ -663,6 +721,7 @@ def _field_from_ranked(
         _prefix_values=np.concatenate([[0.0], np.cumsum(values)]),
         _prefix_present=np.concatenate([[0], np.cumsum(present, dtype=np.int64)]),
         _prefix_pairs=pairs,
+        over_null_bar=over_null_bar,
     )
 
 
@@ -798,6 +857,11 @@ def central_grid_position(window: EventWindow, start: pd.Timestamp, n_grid_windo
     return int(min(n_grid_windows - 1, max(0, round((mid - WINDOW_SECONDS / 2) / STRIDE_SECONDS))))
 
 
+def _grid_start(field: AggregateScoreField, position: int) -> pd.Timestamp:
+    """Return the start of the grid window at ``position``."""
+    return field.start + pd.Timedelta(seconds=position * STRIDE_SECONDS)
+
+
 def _central_indices(
     windows: list[EventWindow], field: AggregateScoreField
 ) -> npt.NDArray[np.int64]:
@@ -813,11 +877,13 @@ def has_scored_event(field: AggregateScoreField, events: Sequence[EventWindow]) 
 
     Exactly the condition :func:`aggregate_enrichment` needs to define both statistics at the
     observed position, so a caller can tell an arm it may skip from one it may not without catching
-    the aggregate's ``ValueError`` (review, controls/runners chunk 6, I4).
+    the aggregate's ``ValueError`` (review, controls/runners chunk 6, I4). A window over §4.2's
+    null-trial bar is not one (:attr:`AggregateScoreField.readable`).
     """
+    readable = field.readable
     grouped = _group_event_windows(events).values()
-    full = any(bool(field.present[_event_grid_indices(ws, field)].any()) for ws in grouped)
-    central = any(bool(field.present[_central_indices(ws, field)].any()) for ws in grouped)
+    full = any(bool(readable[_event_grid_indices(ws, field)].any()) for ws in grouped)
+    central = any(bool(readable[_central_indices(ws, field)].any()) for ws in grouped)
     return full and central
 
 
@@ -938,7 +1004,11 @@ def aggregate_enrichment(
 
     An event with no scored window under a rule at a given position — at its own times, or where a
     shift puts it — is dropped there for that rule; a shift at which either rule has no event with a
-    scored window leaves the null for both.
+    scored window leaves the null for both. A scored window over §4.2's null-trial bar on its own
+    cells (:attr:`AggregateScoreField.over_null_bar`) is not read for the event, as an unscored
+    window is not, at every position alike, so the null stays exact; the events and windows it
+    leaves out at the events' own times are reported by rule (:attr:`AggregateRule.null_bar_event_ids`,
+    :attr:`AggregateRule.null_bar_windows`; amendment draft [B-6]).
 
     Parameters
     ----------
@@ -986,10 +1056,12 @@ def aggregate_enrichment(
     n_weeks = -(-field.n_days // SHIFT_DAYS)
     n_circle = n_weeks * SHIFT_DAYS * WINDOWS_PER_DAY
     offsets = np.arange(n_weeks, dtype=np.int64) * SHIFT_DAYS * WINDOWS_PER_DAY
+    # §4.2's bar: a scored window over it is read as an unscored one is, at every offset.
+    readable = field.readable
     values = np.zeros(n_circle)
     present = np.zeros(n_circle, dtype=bool)
-    values[: field.n_grid_windows] = field.values
-    present[: field.n_grid_windows] = field.present
+    values[: field.n_grid_windows] = np.where(readable, field.values, 0.0)
+    present[: field.n_grid_windows] = readable
     prefix_values = np.concatenate([[0.0], np.cumsum(values)])
     prefix_present = np.concatenate([[0], np.cumsum(present, dtype=np.int64)])
     prefix_pairs = tuple(
@@ -1011,14 +1083,22 @@ def aggregate_enrichment(
     p_cen = _group_p_values(t_cen[group])
     p = _minp_p_value(t_full[group], t_cen[group])
 
+    over_bar = (
+        np.zeros(field.n_grid_windows, dtype=bool)
+        if field.over_null_bar is None
+        else field.present & field.over_null_bar
+    )
+
     def rule(
         t: npt.NDArray[np.float64],
         z: npt.NDArray[np.float64],
         sd: npt.NDArray[np.float64],
         has: npt.NDArray[np.bool_],
         p_rule: float,
+        sets: list[npt.NDArray[np.int64]],
     ) -> AggregateRule:
         keep = has[0]
+        left_out = [idx[over_bar[idx]] for idx in sets]
         return AggregateRule(
             statistic=float(t[0]),
             p_value=p_rule,
@@ -1028,13 +1108,21 @@ def aggregate_enrichment(
             event_z=z[0, keep],
             event_sd=sd[0, keep],
             null_statistics=t[1:][group[1:]],
+            null_bar_event_ids=tuple(
+                eid for eid, k, out in zip(ids, keep, left_out, strict=True) if out.size and not k
+            ),
+            null_bar_windows=tuple(
+                (eid, _grid_start(field, int(w)).isoformat())
+                for eid, out in zip(ids, left_out, strict=True)
+                for w in out
+            ),
         )
 
     return AggregateEnrichment(
         p_value=p,
         significant=p < AGGREGATE_P_THRESHOLD,
-        full=rule(t_full, z_full, sd_full, has_full, float(p_full[0])),
-        central=rule(t_cen, z_cen, sd_cen, has_cen, float(p_cen[0])),
+        full=rule(t_full, z_full, sd_full, has_full, float(p_full[0]), full_sets),
+        central=rule(t_cen, z_cen, sd_cen, has_cen, float(p_cen[0]), central_sets),
         n_weeks=int(n_weeks),
         n_shifts=int(n_weeks - 1),
         n_shifts_without_statistic=int((~group[1:]).sum()),
