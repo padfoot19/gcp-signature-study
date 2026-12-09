@@ -14,8 +14,11 @@ it with the prices and the questions left to the owner. The harness is
 **Decided (the owner, 2026-12-06; design notes 2026-12-06, fourth entry, item 7).**
 
 - (a) *Rosters and coverage.* §9.4's geometry supplies the rosters and the event times: the 468
-  parsed main-set events at their §5.3 headline windows (T = 900 s), and each egg with an
-  egg-host period open, thinned at random year by year to at most 65 eggs. The thinning is §9.4's
+  parsed main-set events at their §5.3 headline windows (T = 900 s), 467 windows since a window
+  two events register identically is read once (§4.2; the owner's decision of 2026-12-08, item
+  25 (a): #116 is read through #115, through :func:`gcpsig.controls.era_freeze.main_set_plan`),
+  and each egg with an egg-host period open, thinned at random year by year to at most 65 eggs.
+  The thinning is §9.4's
   own draw, :func:`study1_battery_calibration.thin_rosters` at §9.4's lock-in seed
   (``study1_battery_lockin.lock_seed("central") + 7``, the central plan's thinning seed), drawn
   once; a year keeps the eggs on its events' thinned rosters. Each kept egg reports every second
@@ -54,7 +57,7 @@ keeps production's engine for its sizing. Open, for the real run and not the pil
 fixed by rule), Q7 (R) and Q10 (the egg-host locked file).
 
 **The size of the plant.** ``a`` is the magnitude at which the headline's pooled Test A on the
-synthetic main set has Type-I 0.10: all 468 events at their registered windows, each against its
+synthetic main set has Type-I 0.10: all 467 windows at their registered places, each against its
 §4.5 baselines matched on the coverage index (registry order, occupancy, the Phase-3 matcher),
 pooled, linear kernel, L = 5, T = 900 s, τ_s = 3, the selected c, B = 10,000, Type-I the share of
 p < 0.05. A real run scores it on the era check's sum engine (Q12, below, "Its engines"), the

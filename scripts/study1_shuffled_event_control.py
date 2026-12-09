@@ -141,8 +141,24 @@ def _sha256(path: Path) -> str:
 
 
 def tuning_plan(registry: EventRegistry) -> list[PlannedWindow]:
-    """Return the tuning set's planned events at the headline T, in registry order (§4.3, §5.1)."""
+    """Return the tuning set's planned events at the headline T, in registry order (§4.3, §5.1).
+
+    A window two events register identically is one of them, read once (§4.2; the owner's
+    decision of 2026-12-08, item 25 (a)), so it is placed once: 41 on the pinned registry, #44 read
+    through #43. Until then #44 was placed beside #43, redrawn off it as a collision.
+    """
     return list(plan_event_windows(registry, durations=LOCKED_DURATIONS).of("tuning", HEADLINE_T))
+
+
+def tuning_window_sharing(registry: EventRegistry) -> dict[str, Any]:
+    """Return what the run states of the tuning set's shared windows at the headline T.
+
+    Each event read once through an earlier one registering the same windows, and each pair of
+    windows partly overlapping (:meth:`gcpsig.eventset.plan.EventWindowPlan.window_sharing`; §4.2,
+    the owner's decision of 2026-12-08, item 25 (a)). The plan and the verdict's echo carry it.
+    """
+    plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
+    return plan.window_sharing("tuning", (HEADLINE_T,))
 
 
 def _plan(out: Path) -> dict[str, Any]:
@@ -205,7 +221,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
     registry_path = Path(args.registry).resolve()
     if kind == REAL and _sha256(registry_path) != REGISTRY_SNAPSHOT_SHA256:
         raise ValueError(f"{registry_path} is not the pinned registry snapshot")
-    planned = tuning_plan(load_event_registry(registry_path))
+    registry = load_event_registry(registry_path)
+    planned = tuning_plan(registry)
     plan = {
         "control_id": SHUFFLED_EVENT_CONTROL_ID,
         "kind": kind,
@@ -218,6 +235,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "last": last.isoformat(),
         "placements": PLACEMENTS,
         "n_events": len(planned),
+        "window_sharing": tuning_window_sharing(registry),
         "n_permutations": n_permutations,
         "phase5_null_draws": null_draws,
         "exploratory_reason": reason,
@@ -367,6 +385,7 @@ def lock_in_echo(plan: dict[str, Any]) -> dict[str, Any]:
         B=int(plan["n_permutations"]),
         phase5_null_draws=int(plan["phase5_null_draws"]),
         n_events=int(plan["n_events"]),
+        window_sharing=plan["window_sharing"],
         registry_sha256=plan["registry_sha256"],
     )
     if plan["exploratory_reason"]:

@@ -249,8 +249,24 @@ def cut_main_set(rosters: HeaderRosters, n_epochs: int) -> EpochCut:
 
 
 def main_set_plan(registry: EventRegistry) -> list[PlannedWindow]:
-    """Return the main set's planned events at the headline T, in registry order (§4.3, §5.3)."""
+    """Return the main set's planned events at the headline T, in registry order (§4.3, §5.3).
+
+    A window two events register identically is one of them, read once, as Test A reads it (§4.2;
+    the owner's decision of 2026-12-08, item 25 (a)): 467 on the pinned registry, #116 read through
+    #115.
+    """
     return list(plan_event_windows(registry, durations=LOCKED_DURATIONS).of("main", HEADLINE_T))
+
+
+def main_set_window_sharing(registry: EventRegistry) -> dict[str, Any]:
+    """Return what a record states of the main set's shared headline windows.
+
+    Each event read once through an earlier one registering the same windows, and each pair of
+    headline windows partly overlapping (:meth:`gcpsig.eventset.plan.EventWindowPlan.
+    window_sharing`; §4.2, the owner's decision of 2026-12-08, item 25 (a)).
+    """
+    plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
+    return plan.window_sharing("main", (HEADLINE_T,))
 
 
 def events_by_epoch(

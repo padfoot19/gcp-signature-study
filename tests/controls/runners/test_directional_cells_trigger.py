@@ -62,7 +62,8 @@ class TestTheCells:
 
     def test_the_echo_is_the_verifications_construction_at_the_one_seed(self) -> None:
         echo = d.REGISTERED_ECHO
-        assert (echo["n_sim"], echo["n_event"], echo["n_baseline"]) == (200, 465, 4650)
+        # §6.8.7's M = 467 since the owner's decision of 2026-12-08 (item 20 (a)); 465 before.
+        assert (echo["n_sim"], echo["n_event"], echo["n_baseline"]) == (200, 467, 4670)
         assert (echo["n_eggs"], echo["T_seconds"], echo["depth"], echo["sub_window_tau"]) == (
             30,
             900,

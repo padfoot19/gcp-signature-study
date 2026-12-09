@@ -229,6 +229,7 @@ class TestTheRealRun:
         assert null_control_verdict_failures(envelope, control_id=SHUFFLED_EVENT_CONTROL_ID) == []
         echo = envelope["result"]["config_echo"]
         assert echo["synthetic_stand_in"] is False and echo["n_replicates"] == 200
+        assert echo["window_sharing"] == {"read_once": [], "partial_overlaps": []}
         assert echo["event_dates"] == {
             "start": TUNING_SET[0].isoformat(),
             "end": TUNING_SET[1].isoformat(),
@@ -363,6 +364,53 @@ class TestADryRun:
             _plan(driver, tmp_path, "--synthetic-stand-in", "--provisional", "--last", "2000-01-02")
             == 1
         )
+
+
+def _with_a_copy() -> EventRegistry:
+    """The fixture's registry and a fourth event registering the first's window."""
+    from dataclasses import replace
+
+    events = _registry().events
+    return EventRegistry(events=(*events, replace(events[0], id=4, description="e4")))
+
+
+class TestAWindowTwoEventsRegisterIsPlacedOnce:
+    """§4.2 as the owner decided on 2026-12-08 (item 25 (a), drafted as [A-9]): "A window two
+    events register identically is read once ... in the null controls of §6.8.1 and §6.8.2 ... The
+    first event in registry order keeps the window, and the other is reported by id and read
+    nowhere." Through the driver's plan, run and compose. Oracle: that text; event 4 registers
+    event 1's window. Until then the placement drew it beside event 1 and redrew it off it as a
+    collision. The mirror is the fixture's registry, which states nothing read once."""
+
+    def test_the_plan_places_the_window_once_and_states_it(
+        self, driver: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seen: Seen
+    ) -> None:
+        monkeypatch.setattr(driver, "load_event_registry", lambda path: _with_a_copy())
+        assert _plan(driver, tmp_path, "--synthetic-stand-in", "--provisional") == 0
+        out = tmp_path / "run"
+        plan = json.loads((out / driver.PLAN_FILE).read_text(encoding="utf-8"))
+        assert plan["n_events"] == 3
+        assert plan["window_sharing"] == {
+            "read_once": [{"event": 4, "read_by": 1}],
+            "partial_overlaps": [],
+        }
+        assert _main(driver, "run", "--out", str(out), "--pilot", "1") == 0
+        assert [w.event_id for w in seen.reads[0]["planned"]] == [1, 2, 3]
+        assert lock_in_echo_of(driver, out)["window_sharing"] == plan["window_sharing"]
+
+    def test_with_no_copy_nothing_is_stated_read_once(
+        self, driver: ModuleType, tmp_path: Path, seen: Seen
+    ) -> None:
+        assert _plan(driver, tmp_path, "--synthetic-stand-in", "--provisional") == 0
+        plan = json.loads((tmp_path / "run" / driver.PLAN_FILE).read_text(encoding="utf-8"))
+        assert plan["n_events"] == 3
+        assert plan["window_sharing"] == {"read_once": [], "partial_overlaps": []}
+
+
+def lock_in_echo_of(driver: ModuleType, out: Path) -> dict[str, Any]:
+    """The verdict's echo of the plan under ``out``, as ``compose`` writes it."""
+    echo: dict[str, Any] = driver.lock_in_echo(driver._plan(out))
+    return echo
 
 
 class TestTheRecords:

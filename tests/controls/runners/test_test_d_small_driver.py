@@ -548,9 +548,11 @@ def test_the_steps_refuse_the_first_run_s_plan(
 def test_the_plan_step_writes_this_run_s_table_and_a_pilot_of_one_block_a_cell(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Through the step itself, on a tree run of made-up rows on the plan's own 465 events: the
-    full table is 1,040 tasks of 5,200 replicates, and a pilot of one is ten tasks."""
-    events = tree.event_profiles(_calendar(465), tree.REGISTERED)
+    """Through the step itself, on a tree run of made-up rows on the plan's own 467 events
+    (§6.8.7's M since the owner's decision of 2026-12-08, item 20 (a), which the tree's
+    geometry inherits; the real calendar's 465 are refused until the period geometry is
+    decided): the full table is 1,040 tasks of 5,200 replicates, and a pilot of one is ten tasks."""
+    events = tree.event_profiles(_calendar(467), tree.REGISTERED)
 
     def fake(cell: int, replicate: int, **_: Any) -> dict[str, Any]:
         row = _hand(a_p=0.30 if cell == 0 else 0.001, replicate=replicate)
@@ -567,7 +569,7 @@ def test_the_plan_step_writes_this_run_s_table_and_a_pilot_of_one_block_a_cell(
         (records / f"{task.name}.json").write_text(json.dumps(record), encoding="utf-8")
     tree_plan = tmp_path / "tree_plan.json"
     tree_plan.write_text(json.dumps(tree_design), encoding="utf-8")
-    monkeypatch.setattr(rule, "load_main_set_calendar", lambda _path: _calendar(465))
+    monkeypatch.setattr(rule, "load_main_set_calendar", lambda _path: _calendar(467))
     calendar = tmp_path / "calendar.json"
     calendar.write_text("{}", encoding="utf-8")
     args = (

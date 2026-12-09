@@ -110,8 +110,9 @@ SEED: Final[int] = 2026091704
 #: read it, so a re-plan cannot draw them at two geometries (review, chunk 5, reuse R2).
 N_EGGS: Final[int] = _DIRECTIONAL_N_EGGS
 T_SECONDS: Final[int] = _DIRECTIONAL_T_SECONDS
-#: The calibration's M = 465 and its 4,650 baselines, through the directional plan (the owner's
-#: decision of 2026-12-03). The recorded run drew 450 and 4,500 at its own commit.
+#: The calibration's M and its baselines, through the directional plan (the owner's decision of
+#: 2026-12-03): 467 and 4,670 since 2026-12-08 (item 20 (a)), 465 and 4,650 before. The recorded
+#: run drew 450 and 4,500 at its own commit.
 N_EVENT: Final[int] = _DIRECTIONAL_N_EVENT
 N_BASELINE: Final[int] = _DIRECTIONAL_N_BASELINE
 N_SIM: Final[int] = 200

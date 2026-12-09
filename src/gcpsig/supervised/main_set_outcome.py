@@ -73,7 +73,9 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   (``era_check``; §10, amendment 2026-12-06, fourth entry): Phase 3's, Phase 5's, the
   supplementaries' and the battery's records each name one, in the form
   :func:`gcpsig.controls.era_freeze.admit_era_verdict` records it (:func:`era_named_failures`; the
-  owner's decision of 2026-12-06, seventh entry), and all four name Phase 3's;
+  owner's decision of 2026-12-06, seventh entry), and all four name Phase 3's. The report states it
+  (``era_check``), and, where the era match was adopted, that the §6.8.1 and §6.8.2 null controls
+  calibrated the unrestricted match (:func:`era_check_report`; review round 5, K3);
 - **Phase 3's record** (:func:`phase3_record_failures`): a real run, its span the main set, its
   registry the pinned snapshot, its configuration the registered one, its verdict §7.2's of its
   own zones, its §7.6 locus the rule's on the quantities it carries
@@ -437,9 +439,13 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: included, with no key of their own moved. Within 18 as well (review round 14, I1, merged the
 #: same series before any report was written): each refusal copied into ``arms.refused.phase5``
 #: carries ``removed``, the eggs the arm's own removal took from the primary's window.
+#: 19 since 2026-12-08 (review round 5, K3): ``era_check`` states the era decision Phase 3's record
+#: names (adopted, and its failing epochs) and, where §7.8-D2's era match was adopted, that the
+#: §6.8.1 and §6.8.2 null controls calibrated the unrestricted match (:func:`era_check_report`;
+#: §10, the §7.8-D2 bullet, amendment 2026-12-06, fourth entry).
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 18
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 19
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -5573,6 +5579,40 @@ OUTCOME_11_RATE_SOURCE: Final[str] = (
 )
 
 
+#: §10's §7.8-D2 bullet (amendment 2026-12-06, fourth entry): where the era check adopts the
+#: era-augmented match, "The §6.8.1 and §6.8.2 controls are not re-run under it: they run on the
+#: tuning span, which the main set's epochs do not cover, and they finish before K, while the check
+#: runs after it. The report states that they calibrated the unrestricted match." Neither control
+#: takes an epoch: their replicates match by §4.5 alone
+#: (:func:`gcpsig.controls.runners.pseudorandom_substrate.pseudorandom_replicate`,
+#: :func:`gcpsig.controls.runners.shuffled_event.draw_placement`), which a test pins.
+NULL_CONTROLS_UNRESTRICTED_MATCH: Final[str] = (
+    "§7.8-D2's era-augmented match was adopted, and the §6.8.1 and §6.8.2 null controls were not "
+    "re-run under it: they run on the tuning span, which the main set's epochs do not cover, and "
+    "finish before K, while the era check runs after it. They calibrated the unrestricted §4.5 "
+    "match (§10)."
+)
+
+
+def era_check_report(era_check: Mapping[str, Any]) -> dict[str, Any]:
+    """Return what the report states of the era decision the runs were released on.
+
+    ``era_check`` is Phase 3's record's (``era_check``), which every record that makes a §4.5 match
+    shares (:func:`gcpsig.controls.era_freeze.era_record_failures`, :func:`era_tie_failures`) and
+    whose form :func:`era_named_failures` holds. ``adopted`` and ``failing_epochs`` are its; where
+    the match was adopted, ``null_controls`` states that the §6.8.1 and §6.8.2 controls calibrated
+    the unrestricted match (:data:`NULL_CONTROLS_UNRESTRICTED_MATCH`; §10, amendment 2026-12-06,
+    fourth entry), and it is ``None`` where it was not, every §4.5 match then being the controls'.
+    Until 2026-12-08 the report stated neither (review round 5, K3).
+    """
+    adopted = bool(era_check["adopted"])
+    return {
+        "adopted": adopted,
+        "failing_epochs": list(era_check["failing_epochs"]),
+        "null_controls": NULL_CONTROLS_UNRESTRICTED_MATCH if adopted else None,
+    }
+
+
 def outcome_11_reading(reported: ReportedOutcome) -> dict[str, Any]:
     """Return the rate at which a true null reads Outcome 11, beside an Outcome-11 call.
 
@@ -6872,6 +6912,9 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         "phase_demotions": phase_demotions_report(lock_in),
         "outcome_13_reading": outcome_13,
         "phase1": _plain(asdict(phase1)),
+        # §10's §7.8-D2 bullet: the era decision, and, where the era match was adopted, that the
+        # null controls calibrated the unrestricted match (review round 5, K3).
+        "era_check": era_check_report(inputs.phase3.document["era_check"]),
         "phase3": {
             "verdict": phase3.verdict.value,
             "zones": {

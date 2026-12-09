@@ -345,6 +345,29 @@ class TestTheRunScoresByTheEraCheckSEngine:
 
 
 class TestThePlan:
+    @pytest.mark.parametrize("copied", [True, False], ids=["a-copy", "none"])
+    def test_a_window_two_events_register_is_counted_once_and_stated(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, copied: bool
+    ) -> None:
+        """§4.2 as the owner decided on 2026-12-08 (item 25 (a)): the era check reads the main set
+        Test A reads, so a window two events register identically is one of its events, and its
+        plan states the other read through it. Oracle: that text; event 9 registers event 1's
+        window. The mirror, no copy: eight events, nothing stated."""
+        from dataclasses import replace
+
+        events = er.small_registry().events
+        extra = (replace(events[0], id=9, description="e9"),) if copied else ()
+        monkeypatch.setattr(
+            drv, "load_event_registry", lambda _path: EventRegistry(events=(*events, *extra))
+        )
+        assert code(world.plan()) == 0
+        plan = world.doc(drv.PLAN_FILE)
+        assert plan["n_events"] == 8
+        assert plan["window_sharing"] == {
+            "read_once": [{"event": 9, "read_by": 1}] if copied else [],
+            "partial_overlaps": [],
+        }
+
     @pytest.mark.parametrize(
         "extra",
         [

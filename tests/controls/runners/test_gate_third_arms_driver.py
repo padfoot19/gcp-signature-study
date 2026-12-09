@@ -91,8 +91,9 @@ def test_part_v_is_the_registered_plan_under_a_seed_of_its_own() -> None:
             "second": 1900,
             "second_pass_at": 1805,
         },
-        # §9.2's geometry: M = 465 since amendment 2026-11-30 (third entry), the nominal 450 before.
-        "m_events": 465,
+        # §9.2's geometry: M = 467 since the owner's decision of 2026-12-08 (item 20 (a)), 465 from
+        # amendment 2026-11-30 (third entry), the nominal 450 before.
+        "m_events": 467,
         "n_baseline_per_event": 10,
         "T_seconds": 900,
         "n_eggs": 30,

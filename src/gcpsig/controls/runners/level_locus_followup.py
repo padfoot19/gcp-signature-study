@@ -32,7 +32,8 @@ them in one follow-up run (``docs/commitment_registry.yaml``):
 The arms
 --------
 *Central* (:func:`measure_central`). The verifications' construction, unchanged but for the seed:
-30 eggs, 900-s windows, 465 event and 4,650 baseline windows (§6.8.7's M since amendment
+30 eggs, 900-s windows, 467 event and 4,670 baseline windows (§6.8.7's M, the main-set windows
+Test A reads, since the owner's decision of 2026-12-08, item 20 (a), and 465 from amendment
 2026-11-30, third entry, through ``level_locus_verification.N_EVENT``), the §5.1 feature at τ_s = 3
 and L = 5, Test B through its own entry point at c = 0.5 (B = 100: nothing read here depends on
 its permutations), and the §7.6 locus and §7.8-C2 lag reading through the adopted functions. Test
@@ -133,7 +134,8 @@ ARM_CODE: Final[Mapping[str, int]] = {"central": 1, "period": 2}
 #: fork for the owner (``docs/preregistration_design_notes.md`` 2026-12-05, second entry): 200
 #: bounds a 2% rate to roughly [0.6%, 5%].
 N_SIM: Final[int] = lag.N_SIM
-#: The central arm's geometry: the verifications', §6.8.7's M = 465 and ten baselines an event.
+#: The central arm's geometry: the verifications', §6.8.7's M and ten baselines an event: 467
+#: since the owner's decision of 2026-12-08 (item 20 (a)); the dated run drew 465.
 N_EVENT: Final[int] = directional.N_EVENT
 N_BASELINE: Final[int] = directional.N_BASELINE
 N_EGGS: Final[int] = directional.N_EGGS

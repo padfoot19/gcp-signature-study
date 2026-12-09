@@ -113,10 +113,15 @@ ROBUSTNESS_SHARES: Final[tuple[float, ...]] = (0.05, 0.15)
 ATTENUATION_CUT: Final[float] = 1.0 / 3.0
 
 #: Tertiles on the network-composition and instrumental axes; the §6.9.4 metrics a window's
-#: integrity reads; and the sliver's share of the flagged tertile (§6.8.6).
+#: integrity reads; and the sliver's divisor: the sliver is ⌊tertile/10⌋ windows of the flagged
+#: tertile (§6.8.6; the owner's decision of 2026-12-08 on item 21 (a), round 5's K2, drafted as
+#: amendment [B-9]). It was ``max(1, round(tertile × 0.1))``, Python's round half to even: 16 at the
+#: 155- and 156-window tertiles of 464 to 468 windows, past §6.8.6's "at most 15 of 450"; the floor
+#: is 15 at every size from 450 to 468, and 0 below a 10-window tertile, an empty sliver, which
+#: cannot trigger.
 N_TERTILES: Final[int] = 3
 N_INTEGRITY_METRICS: Final[int] = 3
-SLIVER_SHARE_OF_TERTILE: Final[float] = 0.10
+SLIVER_DIVISOR: Final[int] = 10
 
 
 class Axis(str, Enum):
@@ -275,12 +280,13 @@ def integrity_subsets(
 
     ``metrics`` is ``(windows, 3)``, each column one §6.9.4 metric with larger worse. A window's
     composite is the mean of its three ranks, ties taking their average rank, so no metric is
-    weighted and no weight is tuned. The sliver is the worst tenth of the worst tertile: at most
-    15 of 450 windows, the worst 3.3 % of the evidence. Windows tied on the composite keep their
-    order. A window tied with the worst tertile's least-atypical one is not atypical, so it is not
-    in the sliver, which can then be smaller or empty: on a clean archive every metric ties and the
-    sliver was the first 15 windows (amendment 2026-10-30, ninth entry). None of this reads the
-    statistic.
+    weighted and no weight is tuned. The sliver is the worst tenth of the worst tertile,
+    ⌊tertile/10⌋ windows: 15 at every size from 450 to 468 windows, at most the worst 3.3 % of the
+    evidence (the owner's decision of 2026-12-08, item 21 (a)). Windows tied on the composite keep
+    their order. A window tied with the worst tertile's least-atypical one is not atypical, so it
+    is not in the sliver, which can then be smaller or empty: on a clean archive every metric ties
+    and the sliver was the first 15 windows (amendment 2026-10-30, ninth entry). None of this reads
+    the statistic.
 
     Raises
     ------
@@ -296,7 +302,7 @@ def integrity_subsets(
     composite = np.asarray(rankdata(metrics, axis=0), dtype=np.float64).mean(axis=1)
     worst_first = np.argsort(-composite, kind="stable").astype(np.int64)
     tertiles = tuple(np.array_split(worst_first, N_TERTILES))
-    n_sliver = max(1, round(tertiles[0].size * SLIVER_SHARE_OF_TERTILE))
+    n_sliver = tertiles[0].size // SLIVER_DIVISOR
     atypical = tertiles[0][composite[tertiles[0]] > composite[tertiles[0][-1]]]
     return tertiles, atypical[:n_sliver]
 

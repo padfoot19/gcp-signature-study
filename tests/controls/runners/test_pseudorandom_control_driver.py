@@ -165,6 +165,41 @@ def _contact_seen(out: Path) -> bool:
     return bool(doc["contact"]) and doc["contact"]["registration_commit"] == R
 
 
+class TestAWindowTwoEventsRegisterIsReadOnce:
+    """§4.2 as the owner decided on 2026-12-08 (item 25 (a), drafted as [A-9]): "A window two
+    events register identically is read once ... in the null controls of §6.8.1 and §6.8.2 ... The
+    first event in registry order keeps the window, and the other is reported by id and read
+    nowhere." Through the driver's plan: the events it counts and what it states, which the
+    verdict's echo carries (:meth:`TestTheRealRun.test_its_verdict_in_the_gates_directory_permits_
+    lock_in` reads the echo); the replicate's own read is ``test_pseudorandom_substrate.py``'s.
+    Oracle: that text; event 4 registers event 1's window. The mirror: the fixture's registry."""
+
+    def test_the_plan_counts_the_window_once_and_states_it(
+        self, driver: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from dataclasses import replace
+
+        events = _registry().events
+        copy = EventRegistry(events=(*events, replace(events[0], id=4, description="e4")))
+        monkeypatch.setattr(driver, "load_event_registry", lambda path: copy)
+        assert _plan(driver, tmp_path, "--synthetic-stand-in", "--provisional") == 0
+        plan = json.loads((tmp_path / "run" / driver.PLAN_FILE).read_text(encoding="utf-8"))
+        assert plan["n_events"] == 3
+        assert plan["window_sharing"] == {
+            "read_once": [{"event": 4, "read_by": 1}],
+            "partial_overlaps": [],
+        }
+        assert driver.lock_in_echo(plan)["window_sharing"] == plan["window_sharing"]
+
+    def test_with_no_copy_nothing_is_stated_read_once(
+        self, driver: ModuleType, tmp_path: Path
+    ) -> None:
+        assert _plan(driver, tmp_path, "--synthetic-stand-in", "--provisional") == 0
+        plan = json.loads((tmp_path / "run" / driver.PLAN_FILE).read_text(encoding="utf-8"))
+        assert plan["n_events"] == 3
+        assert plan["window_sharing"] == {"read_once": [], "partial_overlaps": []}
+
+
 class TestTheRealRun:
     def test_its_verdict_in_the_gates_directory_permits_lock_in(
         self,
@@ -182,6 +217,7 @@ class TestTheRealRun:
         assert null_control_verdict_failures(envelope, control_id=PSEUDORANDOM_CONTROL_ID) == []
         echo = envelope["result"]["config_echo"]
         assert echo["synthetic_stand_in"] is False and echo["n_replicates"] == 200
+        assert echo["window_sharing"] == {"read_once": [], "partial_overlaps": []}
         assert echo["span"] == {
             "start": TUNING_SET[0].isoformat(),
             "end": TUNING_SET[1].isoformat(),

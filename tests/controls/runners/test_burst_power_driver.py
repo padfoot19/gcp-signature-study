@@ -62,9 +62,10 @@ class TestTheDesign:
         assert driver.registered_grid() == tuple(bracket_grid(n_eggs=30, T_w_seconds=900.0))
         assert len(driver.registered_grid()) == 11
         geometry = driver.REGISTERED
-        # The registered M, 465 since amendment 2026-11-30 (third entry). The design note's 450 was
-        # the nominal M then, and the recorded run drew at it, at its own commit.
-        assert (geometry.m_events, geometry.n_baseline_per_event) == (465, 10)
+        # The registered M, 467 since the owner's decision of 2026-12-08 (item 20 (a)), 465 from
+        # amendment 2026-11-30 (third entry). The design note's 450 was the nominal M then, and the
+        # recorded run drew at it, at its own commit.
+        assert (geometry.m_events, geometry.n_baseline_per_event) == (467, 10)
         assert (geometry.n_eggs, geometry.T_seconds, geometry.depth) == (30, 900, 5)
         assert (geometry.sub_window_tau, geometry.B) == (3, 10_000)
 

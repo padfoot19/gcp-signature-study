@@ -305,7 +305,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
     registry_path = Path(args.registry).resolve()
     if kind == REAL and _sha256(registry_path) != REGISTRY_SNAPSHOT_SHA256:
         raise ValueError(f"{registry_path} is not the pinned registry snapshot")
-    planned = _in_span(ef.main_set_plan(load_event_registry(registry_path)), first, last)
+    registry = load_event_registry(registry_path)
+    planned = _in_span(ef.main_set_plan(registry), first, last)
     plan = {
         "control_id": ERA_CHECK_ID,
         "kind": kind,
@@ -321,6 +322,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "replicates": replicates,
         "n_permutations": n_permutations,
         "n_events": len(planned),
+        "window_sharing": ef.main_set_window_sharing(registry),
         "exploratory_reason": reason,
     }
     out.mkdir(parents=True, exist_ok=True)

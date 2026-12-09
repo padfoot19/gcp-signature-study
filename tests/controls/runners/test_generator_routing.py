@@ -37,8 +37,9 @@ from gcpsig.supervised.combination import Zone
 from gcpsig.supervised.test_c import run_test_c_on_features
 
 GEOMETRY: dict[str, Any] = {
-    # §6.8.7's M = 465 (amendment 2026-11-30, third entry; the nominal 450 until then).
-    "m_events": 465,
+    # §6.8.7's M = 467 (the owner's decision of 2026-12-08, item 20 (a); 465 from amendment
+    # 2026-11-30, third entry, and the nominal 450 before).
+    "m_events": 467,
     "n_baseline_per_event": 10,
     "T_seconds": 900,
     "n_eggs": 30,

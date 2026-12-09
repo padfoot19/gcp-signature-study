@@ -670,9 +670,28 @@ def coding_failure(
 
 
 def tuning_event_ids(registry: EventRegistry) -> list[int]:
-    """Return the tuning set's planned events at the headline T, on which §9.4 reads κ."""
+    """Return the tuning set's planned events at the headline T, on which §9.4 reads κ.
+
+    Every event §4.3 places in the tuning set, an event whose window an earlier one reads included
+    (:meth:`gcpsig.eventset.plan.EventWindowPlan.event_ids`): κ codes events, not windows, and the
+    owner's decision of 2026-12-08 on item 25 (a), which reads such a window once, leaves §9.4's κ
+    as it was. On the pinned registry 42, #44 among them.
+    """
     plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
-    return [w.event_id for w in plan.of("tuning", HEADLINE_T)]
+    return list(plan.event_ids("tuning", HEADLINE_T))
+
+
+def main_window_sharing(registry: EventRegistry) -> dict[str, Any]:
+    """Return what the battery's record states of the main set's shared headline windows.
+
+    The battery reads Phase 3's headline windows (:func:`headline_events`), each read once: of two
+    events registering the same windows only the first in registry order is among them (§4.2, the
+    owner's decision of 2026-12-08, item 25 (a)). This is each event read once so, and each pair of
+    headline windows partly overlapping (:meth:`gcpsig.eventset.plan.EventWindowPlan.
+    window_sharing`).
+    """
+    plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
+    return plan.window_sharing("main", (HEADLINE_T,))
 
 
 def kappa_entry(

@@ -93,9 +93,10 @@ class TestTheRegisteredRead:
         assert (plan.count.second, plan.count.second_pass_at) == (1900, 1805)
         assert plan.rho == 2.0 * rho_window_equivalent(30, 900.0)
         assert plan.carrier_delta_sigma == 0.1
-        # M = 465, the main-set calendar's accepted events (§6.8.7 as amended 2026-11-30, third
-        # entry; the nominal 450 until then).
-        assert (plan.m_events, plan.n_baseline_per_event) == (465, 10)
+        # M = 467, the main-set windows Test A reads (the owner's decision of 2026-12-08, item 20
+        # (a), drafted as [B-8]; 465, the calendar's accepted events, from 2026-11-30, third entry,
+        # and the nominal 450 before).
+        assert (plan.m_events, plan.n_baseline_per_event) == (467, 10)
         assert (plan.T_seconds, plan.n_eggs, plan.depth, plan.sub_window_tau) == (900, 30, 5, 3)
         # The main set's calendar years, 2000–2015 (15, to 2014, until amendment 2026-11-15).
         assert plan.n_years == 16
@@ -192,6 +193,17 @@ class TestAReplicate:
         carrier = eggs.pop(egg_name(CARRIER_EGG))
         assert carrier < 0.2 * report.es_full
         assert min(eggs.values()) > 0.5 * report.es_full
+
+    @pytest.mark.parametrize("m_events", [450, 465, 467, 468])
+    def test_the_sliver_it_removes_is_fifteen_windows(self, m_events: int) -> None:
+        """Oracle: §6.8.6 as the owner decided on 2026-12-08 (item 21 (a)), ⌊tertile/10⌋ = 15 at
+        every size from 450 to 468, read through the replicate's own gate read: the sliver's share
+        is the windows it removes over the replicate's. Production's M is 467 (``m_events``'s
+        default); the other sizes are the nominal 450, the calendar's 465 and the 468 parsed."""
+        plan = replace(TINY, m_events=m_events, n_eggs=3, T_seconds=30)
+        report = validation_replicate(plan, "uniform", 0)
+        (sliver,) = [s for s in report.subsets if s.family is SubsetFamily.INTEGRITY_SLIVER]
+        assert sliver.event_window_share * m_events == pytest.approx(15, abs=1e-9)
 
     def test_a_replicate_is_fixed_by_its_seed_and_stream(self) -> None:
         """Oracle: the §11 key. Replicates and arms draw apart; a re-run draws the same."""
@@ -635,13 +647,13 @@ class TestTheStatistic:
         got = module._effect(x, y.sum(axis=0), float((y * y).sum()), y.shape[0])
         assert got == pytest.approx(self._mmd(x, y), rel=1e-12, abs=1e-15)
 
-    def _replicate(self, arm: str) -> tuple[Any, Any, Any]:
+    def _replicate(self, arm: str, plan: ValidationPlan = TINY) -> tuple[Any, Any, Any]:
         stream = VALIDATION_STREAMS[arm]
-        events, baselines, _ = np.random.SeedSequence([TINY.seed, stream, 0]).spawn(3)
-        z = module._event_z(TINY, TINY.rho if arm == "uniform" else 0.0, events)
+        events, baselines, _ = np.random.SeedSequence([plan.seed, stream, 0]).spawn(3)
+        z = module._event_z(plan, plan.rho if arm == "uniform" else 0.0, events)
         if arm == "carrier":
-            z[:, :, CARRIER_EGG] += TINY.carrier_delta_sigma
-        return z, module._baselines(TINY, baselines), validation_replicate(TINY, arm, 0)
+            z[:, :, CARRIER_EGG] += plan.carrier_delta_sigma
+        return z, module._baselines(plan, baselines), validation_replicate(plan, arm, 0)
 
     @pytest.mark.parametrize("arm", ["uniform", "carrier"])
     def test_the_gate_reads_the_whole_set_and_each_leave_out(self, arm: str) -> None:
@@ -670,25 +682,30 @@ class TestTheStatistic:
         leave-out recomputed. The test above stops at the two families that are easy to rebuild, and
         a year or the sliver that removed nothing read a share of 0, could not trigger, and raised
         the uniform arm's count in the registered verdict (the ``controls/`` round, chunk 3, lens 8
-        pass B, L3)."""
-        z, y, report = self._replicate(arm)
-        x = module._features(TINY, z, np.arange(TINY.n_eggs, dtype=np.int64))
-        _, _, draws = np.random.SeedSequence([TINY.seed, VALIDATION_STREAMS[arm], 0]).spawn(3)
+        pass B, L3).
+
+        Read at 30 events, not :data:`TINY`'s 24: the sliver is ⌊tertile/10⌋ since the owner's
+        decision of 2026-12-08 (item 21 (a)), so an 8-window tertile has none, and 30 is the
+        smallest set whose worst tertile, 10 windows, gives the sliver one."""
+        plan = replace(TINY, m_events=30)
+        z, y, report = self._replicate(arm, plan)
+        x = module._features(plan, z, np.arange(plan.n_eggs, dtype=np.int64))
+        _, _, draws = np.random.SeedSequence([plan.seed, VALIDATION_STREAMS[arm], 0]).spawn(3)
         rng = np.random.default_rng(draws)
         by_name = {s.name: s for s in report.subsets}
 
         def check(name: str, ids: npt.NDArray[np.int64]) -> None:
             assert ids.size > 0, name
-            keep = np.ones(TINY.m_events, dtype=bool)
+            keep = np.ones(plan.m_events, dtype=bool)
             keep[ids] = False
-            assert by_name[name].event_window_share == pytest.approx(ids.size / TINY.m_events)
+            assert by_name[name].event_window_share == pytest.approx(ids.size / plan.m_events)
             assert by_name[name].es_without == pytest.approx(self._mmd(x[keep], y), rel=1e-9)
 
-        groups = np.array_split(rng.permutation(TINY.m_events), TINY.n_years)
+        groups = np.array_split(rng.permutation(plan.m_events), plan.n_years)
         for i, ids in enumerate(groups):
             check(f"year-{i}", ids)
         check("leverage-decile", leverage_decile(x, y))
-        tertiles, sliver = integrity_subsets(rng.random((TINY.m_events, N_INTEGRITY_METRICS)))
+        tertiles, sliver = integrity_subsets(rng.random((plan.m_events, N_INTEGRITY_METRICS)))
         for i, ids in enumerate(tertiles, 1):
             check(f"integrity-tertile-{i}", ids)
         check("integrity-sliver", sliver)

@@ -22,7 +22,11 @@ Steps
 - ``plan --event-set-verdict FILE --calendar FILE --out DIR``: the run's c (the event-set verdict's
   §9.1 selection), N (its ``config_echo.n_eggs``), ρ* (its ``rho_star_final``) and M (its
   ``config_echo.m_events``, which must be the calendar's accepted events), and the pinned main-set
-  calendar, written once to ``DIR/plan.json``. The period rule reads the calendar's events it
+  calendar, written once to ``DIR/plan.json``. Since the owner's decision of 2026-12-08 (item 20
+  (a)) the verdict's M is 467, the main set Test A reads, and the calendar holds 465 of those
+  events, so a plan on the verdict is refused until the owner decides how the central rule reads
+  the other two (the period geometry, not decided; ``reading.ReadingPlan.m_events``). The period
+  rule reads the calendar's events it
   admits (:func:`gcpsig.controls.runners.period_floors.admitted_calendar`, as the period floors'
   driver reads them); the plan records the events it leaves to the central rule, on the registered
   calendar #223. ``--provisional`` in place of the verdict plans a dry run at c = 0.5, N = 30 and

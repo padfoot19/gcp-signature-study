@@ -638,6 +638,14 @@ def test_the_record_carries_the_gates_per_axis_report(ran: dict[str, Any]) -> No
     assert axes["temporal"]["status"] == "non_triggering_by_construction"
 
 
+def test_the_record_discloses_the_windows_its_events_share(ran: dict[str, Any]) -> None:
+    """§4.2 (the owner's decision of 2026-12-08, item 25 (a)): the record carries the prepared
+    run's read-once events and partial overlaps. Oracle: this registry's events, each on its own
+    day or hours apart, so none registers another's window and none overlaps another."""
+    assert ran["body"]["window_sharing"] == ran["prepared"].window_sharing
+    assert ran["body"]["window_sharing"] == {"read_once": [], "partial_overlaps": []}
+
+
 def test_the_record_lists_each_event_short_of_ten_baselines_by_its_registry_id(
     setting: dict[str, Any], ran: dict[str, Any], tmp_path: Path
 ) -> None:
@@ -701,6 +709,9 @@ def test_the_record_lists_each_event_short_of_ten_baselines_by_its_registry_id(
     assert report["short_match_events"] == short
     assert report["short_matches"] == len(short)
     assert all(prepared.exclusions[t]["short_match_events"] == [] for t in (60, 300, 900))
+
+
+def test_the_record_names_its_span_and_the_period_rules_events(ran: dict[str, Any]) -> None:
     body = ran["body"]
     assert body["span"] == {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()}
     assert body["period_rule"]["event_ids"] == list(ran["prepared"].period.event_ids)
