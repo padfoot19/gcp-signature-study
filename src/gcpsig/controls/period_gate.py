@@ -3,9 +3,10 @@ r"""§6.8.6's gate on a rejection §5.3's second window rule carries (amendment 
 The gate reads the carrying reading: the carrying half's statistic, against that half's own floor
 (§9.2). The rule weighs every event the same, so a subset is a set of events and its share is its
 share of the events. Removing an egg takes it out of every tile of every schedule, the event's and
-its shadows'. The leverage decile is the tenth of events whose removal changes the statistic most,
-and an event's §6.9.4 metrics are read over its tiles. The axes, the cut of a third and the 10%
-admissibility are :mod:`gcpsig.controls.genuineness`'s, which decides.
+its shadows'. The leverage decile is the tenth of events whose removal changes the statistic most
+(:func:`period_leverage_decile`), and an event's §6.9.4 metrics are read over its tiles. The axes,
+the cut of a third and the 10% admissibility are :mod:`gcpsig.controls.genuineness`'s, which
+decides.
 
 What this module computes is the period-specific part: the carrying half's statistic without each
 subset of events, from the blocks' sums (:mod:`gcpsig.supervised.period_rule`), and the roster the
@@ -14,8 +15,12 @@ count, its three §6.9.4 metrics over its tiles, and the blocks' sums recomputed
 with each egg's share. *(In the measurement an egg was removed from the event tiles only, which its
 null eggs make equivalent: ``docs/phase3_diagnostics.md`` 2026-11-25.)*
 
-**Not wired.** The gate is not yet composed on the archive for either rule
-(``s1-genuineness-gate``, ``s1-period-rule-readings``).
+**The leverage decile** is chosen on the statistic the gate reads, the carrying half's, by leaving
+each event's block out. Until 2026-12-09 it was the central rule's :func:`~gcpsig.controls.
+genuineness.leverage_decile` on each schedule's mean tile feature, every coordinate, both halves,
+events weighted alike, which is not the statistic §6.8.6 names, so the reported R_s was another
+subset's (round 12, I4: on a synthetic case it removed events [3, 7, 28, 38] at R_s 0.5, where the
+carrying half's decile is [6, 7, 9, 28] at 0.219). The decile cannot trigger, so no verdict moved.
 
 References
 ----------
@@ -38,8 +43,8 @@ from gcpsig.controls.genuineness import (
     SubsetFamily,
     SubsetResult,
     genuineness_gate,
+    highest_decile,
     integrity_subsets,
-    leverage_decile,
 )
 from gcpsig.supervised import period_rule as pr
 
@@ -68,6 +73,39 @@ def without_blocks(block: pr.BlockSums, drop: npt.NDArray[np.int64]) -> pr.Block
     return pr.BlockSums(
         sums=block.sums[keep], squares=block.squares[keep], n_tiles=block.n_tiles[keep]
     )
+
+
+def period_leverage_decile(
+    block: pr.BlockSums, half: pr.Half, *, depth: int
+) -> npt.NDArray[np.int64]:
+    """Return the tenth of events whose removal lowers the carrying half's statistic most.
+
+    §6.8.6 (amendment 2026-11-25): "The leverage decile is the tenth of events whose removal
+    changes the statistic most", the statistic being the carrying half's. An event's leverage is
+    read as the central rule's is (§6.8.6's temporal axis: "the exact change … on removing it"),
+    ES_full − ES_without, the highest first, so the decile is the events whose removal lowers the
+    statistic most. Each ES_without is the half's statistic recomputed on the other blocks
+    (:func:`without_blocks`), not an update of the full one. The decile is reported and cannot
+    trigger.
+
+    Raises
+    ------
+    ValueError
+        If there are fewer than three blocks, so a leave-out would leave fewer than two, or a
+        leverage is not finite.
+    """
+    n = block.sums.shape[0]
+    if n < 3:
+        raise ValueError(f"leverage needs 3 events; got {n}")
+    full = half_statistic(block, half, depth=depth)
+    leverage = np.asarray(
+        [
+            full - half_statistic(without_blocks(block, np.asarray([b])), half, depth=depth)
+            for b in range(n)
+        ],
+        dtype=np.float64,
+    )
+    return highest_decile(leverage)
 
 
 def count_tertiles(active_eggs: Sequence[float]) -> tuple[npt.NDArray[np.int64], ...]:
@@ -133,10 +171,10 @@ def period_gate(
         leave_out(
             SubsetFamily.CALENDAR_YEAR, name, np.flatnonzero(year_of == year).astype(np.int64)
         )
-    means = block.schedule_means()
-    shadows = means[:, 1:, :].reshape(-1, means.shape[2])
     leave_out(
-        SubsetFamily.LEVERAGE_DECILE, "leverage-decile", leverage_decile(means[:, 0, :], shadows)
+        SubsetFamily.LEVERAGE_DECILE,
+        "leverage-decile",
+        period_leverage_decile(block, half, depth=depth),
     )
     for i, ids in enumerate(count_tertiles(active_eggs), 1):
         leave_out(SubsetFamily.COUNT_TERTILE, f"count-tertile-{i}", ids)

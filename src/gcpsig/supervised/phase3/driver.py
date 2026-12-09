@@ -260,6 +260,7 @@ def prepare_phase3(
         windows = plan.of(sample_set, T)  # type: ignore[arg-type]
         admitted = admit_windows(windows, index, tau=SUBPATH_TAU_HEADLINE)
         unmatched: list[tuple[PlannedWindow, int]] = []
+        stratum_unmatched: list[tuple[PlannedWindow, int]] = []
         matched = _with_baselines(
             _matched(admitted.formal, T, SUBPATH_TAU_HEADLINE, 0, **common),
             SUBPATH_TAU_HEADLINE,
@@ -278,6 +279,8 @@ def prepare_phase3(
                 ),
                 tau=TAU_RUNG,
             )
+            # §4.2's stratum is contrasted at the headline T only (amendment draft [A-3]); a window
+            # no candidate matches leaves it and is reported, as the headline's are (§4.5).
             if admitted.null_stratum:
                 stratum = _with_baselines(
                     _matched(
@@ -288,11 +291,13 @@ def prepare_phase3(
                         **common,
                     ),
                     SUBPATH_TAU_HEADLINE,
-                    [],
+                    stratum_unmatched,
                 )
                 null_stratum = contrast_features(processed_dir, stratum, tau=SUBPATH_TAU_HEADLINE)
         plan_exclusions = [e for e in plan.excluded if e.duration_seconds in (None, T)]
-        exclusions[T] = exclusion_report(plan_exclusions, admissions, matched, unmatched)
+        exclusions[T] = exclusion_report(
+            plan_exclusions, admissions, matched, unmatched, stratum_unmatched
+        )
     assert tau_rung is not None
     period = headline_period_blocks(
         processed_dir,

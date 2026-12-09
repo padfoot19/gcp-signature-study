@@ -527,12 +527,20 @@ def exclusion_report(
     admissions: Sequence[Admission],
     matched: Sequence[tuple[PlannedWindow, MatchedWindow]],
     unmatched: Sequence[tuple[PlannedWindow, int]] = (),
+    stratum_unmatched: Sequence[tuple[PlannedWindow, int]] = (),
 ) -> dict[str, object]:
     """Return the exclusions with the rule that excluded each, and §5.3's and §4.5's counts.
 
     ``admissions`` are one T's admissions, one per τ_s; ``matched`` that T's matched windows at
     the headline τ_s; ``unmatched`` the windows no candidate matched, with the τ_s they were
-    matched at, which leave the contrast (§4.5). The counts are §5.3's sub-duration count
+    matched at, which leave the contrast (§4.5). ``stratum_unmatched`` are §4.2's null-stratum
+    windows no candidate matched, which leave the stratum's own contrast; each is listed under
+    the same rule, ``no_matched_baseline``, by registry id, beside the ``null_fraction`` exclusion
+    that put it in the stratum. Until 2026-12-09 they left the stratum with no reason recorded, so
+    a stratum every event of which went unmatched read as ``{"events": []}`` (round 12, I2; §4.5,
+    amendment draft [A-3]). A reader tells the two apart by ``null_stratum_events``: §4.2's bar
+    reads every τ_s alike, so an event in the stratum at a T is a formal window at no τ_s there.
+    The counts are §5.3's sub-duration count
     (windows longer than their registered window), §4.5's short matches, and those short because
     of criterion 5 alone or of criterion 6 alone (amendment 2026-11-28).
 
@@ -572,6 +580,19 @@ def exclusion_report(
             "detail": "§4.5: no candidate met the matching criteria, so the event leaves the contrast",
         }
         for w, tau in unmatched
+    )
+    excluded.extend(
+        {
+            "event": w.event_id,
+            "duration_seconds": w.duration_seconds,
+            "tau": tau,
+            "rule": "no_matched_baseline",
+            "detail": (
+                "§4.2, §4.5: no candidate met the matching criteria, so the event leaves the null "
+                "stratum's contrast"
+            ),
+        }
+        for w, tau in stratum_unmatched
     )
     null_stratum = sorted({w.event_id for a in admissions for w in a.null_stratum})
     return {

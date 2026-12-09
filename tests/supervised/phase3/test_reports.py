@@ -435,10 +435,20 @@ def test_the_exclusion_report_counts_what_it_names() -> None:
         [admission],  # type: ignore[list-item]
         pairs,
         [(planned(4, False), 3)],
+        [(planned(8, False), 3)],
     )
-    assert [e["event"] for e in report["excluded"]] == [5, 9, 4]
+    assert [e["event"] for e in report["excluded"]] == [5, 9, 4, 8]
     assert report["excluded"][2]["rule"] == "no_matched_baseline"
     assert report["null_stratum_events"] == [8]
+    # The stratum's window no candidate matched (round 12, I2): listed by registry id under §4.5's
+    # rule, at its T and τ_s, beside the stratum's ids.
+    stratum = report["excluded"][3]
+    assert (stratum["event"], stratum["duration_seconds"], stratum["tau"], stratum["rule"]) == (
+        8,
+        900,
+        3,
+        "no_matched_baseline",
+    )
     assert (report["sub_duration_count"], report["short_matches"]) == (1, 3)
     # Each short event by its registry id, with what it drew (amendment draft [A-2]); event 1
     # drew ten, and event 4, which drew none, is excluded above, not short.

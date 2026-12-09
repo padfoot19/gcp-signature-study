@@ -10,12 +10,13 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction
 from itertools import pairwise
+from typing import ClassVar
 
 import numpy as np
 import pytest
 
 from gcpsig.acquisition.registry import EventRecord, EventRegistry, IncludeStatus
-from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells
+from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells, WindowCells
 from gcpsig.eventset.matching import (
     N_BASELINE,
     SHARE_SCALES,
@@ -156,6 +157,12 @@ def _share(reported: np.ndarray, tau: int) -> Fraction:
     return Fraction(int(flags.sum()), len(flags))
 
 
+def _coverage(cells: WindowCells) -> Fraction:
+    """§4.5's coverage by hand, exactly: valid cells over (second, active egg) cells."""
+    n = len(cells.active_egg_ids)
+    return Fraction(cells.valid_cells, cells.duration_seconds * n) if n else Fraction(0)
+
+
 def _pool_by_hand(
     index: ArchiveIndex, window_start: datetime, t: int, tau: int, occupied: Occupancy
 ) -> tuple[set[int], set[int], set[int], set[int]]:
@@ -171,7 +178,7 @@ def _pool_by_hand(
         if not complete_subpaths(c.reported, tau=tau).any():
             continue
         before.add(s)
-        coverage_ok = abs(c.coverage - target.coverage) <= 0.10
+        coverage_ok = abs(_coverage(c) - _coverage(target)) <= Fraction(1, 10)
         share_ok = all(
             abs(_share(c.reported, k) - _share(target.reported, k)) <= Fraction(1, 20)
             for k in (3, 15)
@@ -651,3 +658,102 @@ class TestPhase5ExactActiveSet:
         for m in matched:
             for b in m.baselines:
                 assert rotating.window(b, 300).active_egg_ids == SETS[0]
+
+
+class TestTheFifthCriterion:
+    """§4.5's criterion 5: coverage within ±0.10, inclusive, whatever the two coverages are.
+
+    Oracle: an archive built so that every 300-s window of a day has one known number of valid
+    cells, all its eggs active and every second reported (eggs 1 to 3 always report), so criteria
+    3 and 6 pass everywhere and criterion 5 alone decides. To put k null cells in every 300
+    consecutive seconds, a day's last egg is out on the first k seconds of every 300 (k < 300), or,
+    for more, reports only on seconds ≡ 0 (mod 300) while the egg before it is out on the first
+    k − 299. The window is a Saturday at 0.8 (1,200 of 1,500 cells); of the eleven other Saturdays
+    in its season, one sits at 0.7, one at 0.7 on four eggs (840 of 1,200 cells), one at 0.9, one
+    at 1,049/1,500 (just outside), and the rest at 1.0.
+
+    In floating point 0.8 − 0.7 is 0.10000000000000009 and 0.9 − 0.8 is 0.09999999999999998, so a
+    float comparison drops the two Saturdays at 0.7 and keeps the one at 0.9 (round 12, I5).
+    """
+
+    START = datetime(2010, 2, 6, 6, 0, 13, tzinfo=UTC)  # a Saturday, as TestMatchWindow's
+    T = 300
+    #: Each degraded Saturday: its active eggs and, per 300-s window, the valid cells.
+    DAYS: ClassVar[dict[date, tuple[tuple[int, ...], int]]] = {
+        date(2010, 2, 6): ((1, 2, 3, 4, 5), 1200),  # the window's day: 0.8
+        date(2010, 2, 13): ((1, 2, 3, 4, 5), 1050),  # 0.7: exactly 0.10 below
+        date(2010, 3, 6): ((1, 2, 3, 4), 840),  # 0.7 on four eggs: 0.10 below, across counts
+        date(2010, 2, 20): ((1, 2, 3, 4, 5), 1350),  # 0.9: exactly 0.10 above
+        date(2010, 2, 27): ((1, 2, 3, 4, 5), 1049),  # 1,049/1,500: just outside
+    }
+
+    @pytest.fixture(scope="class")
+    def index(self) -> ArchiveIndex:
+        days: dict[date, DayCells] = {}
+        second = np.arange(DAY_SECONDS) % self.T
+        day = FIRST
+        while day <= LAST:
+            eggs, valid_cells = self.DAYS.get(day, ((1, 2, 3, 4, 5), 1500))
+            valid = np.ones((len(eggs), DAY_SECONDS), dtype=bool)
+            out = len(eggs) * self.T - valid_cells  # null cells in any 300 consecutive seconds
+            if out < self.T:
+                valid[-1] = second >= out
+            else:
+                valid[-1] = second == 0
+                valid[-2] = second >= out - (self.T - 1)
+            days[day] = DayCells(day=day, egg_ids=eggs, packed=np.packbits(valid, axis=1))
+            day += timedelta(days=1)
+        return ArchiveIndex(first_day=FIRST, last_day=LAST, days=days)
+
+    def _on(self, day: date) -> set[int]:
+        return {
+            s
+            for s in candidate_starts(self.START, self.T, FIRST, LAST)
+            if datetime.fromtimestamp(s, UTC).date() == day
+        }
+
+    def test_the_case_is_live(self, index: ArchiveIndex) -> None:
+        """Every candidate of a day has that day's cells; the float reading splits the boundary."""
+        assert len(candidate_starts(self.START, self.T, FIRST, LAST)) == 12 * 121
+        for day, (eggs, valid_cells) in self.DAYS.items():
+            starts = self._on(day)
+            assert len(starts) == 121
+            for s in starts:
+                cells = index.window(datetime.fromtimestamp(s, UTC), self.T)
+                assert (cells.active_egg_ids, cells.valid_cells) == (eggs, valid_cells)
+                assert bool(cells.reported.all())
+        target = index.window(self.START, self.T)
+        assert _coverage(target) == Fraction(4, 5)
+        assert not abs(0.8 - 0.7) <= 0.10 and abs(0.9 - 0.8) <= 0.10
+
+    def test_a_difference_of_exactly_the_tolerance_passes(self, index: ArchiveIndex) -> None:
+        """Through ``match_window``: the pool is the window's own day, both Saturdays at 0.7 (on
+        five eggs and on four) and the one at 0.9; the one at 1,049/1,500 and those at 1.0 are not
+        in it. The hand-built pools agree."""
+        m = match_window(
+            self.START,
+            self.T,
+            tau=3,
+            index=index,
+            first_day=FIRST,
+            last_day=LAST,
+            occupancy=Occupancy(),
+            rng=np.random.default_rng(9),
+        )
+        within = (
+            self._on(date(2010, 2, 6))
+            | self._on(date(2010, 2, 13))
+            | self._on(date(2010, 3, 6))
+            | self._on(date(2010, 2, 20))
+        )
+        pool, without_coverage, without_share, _ = _pool_by_hand(
+            index, self.START, self.T, 3, Occupancy()
+        )
+        assert pool == within and len(within) == 4 * 121
+        assert (m.pool_size, m.pool_size_without_coverage, m.pool_size_without_share) == (
+            4 * 121,
+            12 * 121,
+            4 * 121,
+        )
+        assert (len(without_coverage), len(without_share)) == (12 * 121, 4 * 121)
+        assert {int(b.timestamp()) for b in m.baselines} <= within

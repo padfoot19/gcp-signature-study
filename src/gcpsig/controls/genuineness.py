@@ -335,8 +335,26 @@ def leverage_decile(
     full = (event_sum @ event_sum - total_squares) / (m * (m - 1))
     full_across = 2.0 * (event_sum @ baseline_sum) / (m * n)
     leverage = (full - full_across) - (within - across)
-    n_decile = max(1, round(m / 10))
-    return np.argsort(-leverage, kind="stable")[:n_decile].astype(np.int64)
+    return highest_decile(leverage)
+
+
+def highest_decile(leverage: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
+    """Return the tenth of windows (at least one) with the highest leverage, ties in window order.
+
+    The decile's size and order are §6.8.6's for both window rules: :func:`leverage_decile` reads
+    the central rule's statistic, :func:`gcpsig.controls.period_gate.period_leverage_decile` the
+    carrying half's.
+
+    Raises
+    ------
+    ValueError
+        If a leverage is not finite.
+    """
+    values = np.asarray(leverage, dtype=np.float64)
+    if not np.isfinite(values).all():
+        raise ValueError("leverage must be finite")
+    n_decile = max(1, round(values.size / 10))
+    return np.argsort(-values, kind="stable")[:n_decile].astype(np.int64)
 
 
 def _roster_failures(
