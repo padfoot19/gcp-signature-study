@@ -341,8 +341,14 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
     )
     assert period_contrast.event_ids == prepared.period.event_ids
     # An event no candidate matches leaves the contrast and is reported (§4.5, the design's step 5).
+    # The null stratum's unmatched windows are reported under the same rule (round 12, I2); its
+    # events are listed beside them, and none is a formal window at this T, so the headline's are
+    # the rest.
+    stratum_events = body["exclusions"]["900"]["null_stratum_events"]
     unmatched = [
-        e for e in body["exclusions"]["900"]["excluded"] if e["rule"] == "no_matched_baseline"
+        e
+        for e in body["exclusions"]["900"]["excluded"]
+        if e["rule"] == "no_matched_baseline" and e["event"] not in stratum_events
     ]
     assert all(e["event"] not in headline.event_ids for e in unmatched)
     assert len(headline.event_ids) + len(unmatched) == 8

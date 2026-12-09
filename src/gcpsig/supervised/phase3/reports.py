@@ -538,7 +538,9 @@ def exclusion_report(
     the same rule, ``no_matched_baseline``, by registry id, beside the ``null_fraction`` exclusion
     that put it in the stratum. Until 2026-12-09 they left the stratum with no reason recorded, so
     a stratum every event of which went unmatched read as ``{"events": []}`` (round 12, I2; §4.5,
-    amendment draft [A-3]). The counts are §5.3's sub-duration count
+    amendment draft [A-3]). A reader tells the two apart by ``null_stratum_events``: §4.2's bar
+    reads every τ_s alike, so an event in the stratum at a T is a formal window at no τ_s there.
+    The counts are §5.3's sub-duration count
     (windows longer than their registered window), §4.5's short matches, and those short because
     of criterion 5 alone or of criterion 6 alone (amendment 2026-11-28).
 
