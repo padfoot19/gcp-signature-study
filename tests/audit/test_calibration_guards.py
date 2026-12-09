@@ -234,6 +234,9 @@ def test_gcpsig_is_imported_from_the_clone(name: str) -> None:
 #: the private test file with their jobs (2026-12-06).
 _RUNS_AGAIN = frozenset(
     {
+        # The n ≥ 8 floor's re-measurement under the constant tie correction (2026-12-09), a dated
+        # measurement, written to these rules from the start.
+        "study1_bootstrap_floor_vanda.pbs",
         "study1_burst_power.pbs",
         "study1_genuineness_validation.pbs",
         # The pre-R pilots of §6.8.6's period arm and §6.8.7's period reading (the owner's decision

@@ -2800,3 +2800,142 @@ The first two grow with T, which is why the ratio falls as T grows.
 - **One node type was measured** (Xeon Gold 6438N). Atlas's nodes and the workstation at production scale were not.
 - **84 windows were compared, not a run.** The identity holds by construction, since each byte unpacks to its own eight bits, and the tests pin it on ranges and packings no window produces.
 - **One numpy behaviour bounds the construction.** `np.unpackbits` of an empty cut with `count > 0` returns unzeroed memory (numpy 2.4.6), so a read past the end of a short row keeps the whole-day path. No built index has such a row. The tests found this.
+
+## 2026-12-09 — the event bootstrap's n ≥ 8 floor under the constant tie correction: on §9's null windows the 95% interval excludes 0 from above in 6.3–6.9% of nulls at n = 4 and 1.6–2.2% at n = 8, and by 2026-09-07's criterion the floor reads 6 to 8 across the c grid, 8 at c = 0.5 and c = 1; the old form, re-read on the same resamples, reads 10
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic data only; no archive file read. **This entry measures; it moves no cut.** `MIN_N_FOR_CI` stays 8. Whether it moves is the owner's decision, as an amendment of its own (amendment draft [A-6], item 3).
+
+**Why.** `MIN_N_FOR_CI = 8` (`gcpsig.mmd.bootstrap`) was set by amendment 2026-09-07, Decision 1, on null coverage from above at n = 4 / 8 / 20: 27.7 / 16.0 / 7.0% uncorrected and 10.0 / 2.0 / 2.0% corrected, against a nominal 2.5%. Those corrected rates were read under the per-replicate correction: each replicate less its own rows' trace at divisor n. The owner's decision of 2026-12-08, item 6(a), made the correction one constant from the sample, its `tr(Σ̂)/n` at divisor n − 1 (Efron's bias correction; built at `37fd4d07` on `s1-integrate-split`). [A-6]'s item 3 owes the floor a re-measurement under it. The 2026-09-07 harness, its replicate count and its seed were never recorded.
+
+**Where this sits.** The 2026-09-07 numbers are in `docs/amendments.md` 2026-09-07, Decision 1, in `docs/roster_power_test_2026-09-07.md` P1, and in §6.9.5's history note. None of these is a diagnostics file. The floor's constant lives in `gcpsig.mmd`, the shared MMD harness whose measurements this file has held since 2026-05-07, and Phase 3's interval (§7.1) is its headline reader. So the entry is here.
+
+**The harness.** `scripts/study1_bootstrap_floor.py` at `e5c6c6a8`; its tests are `tests/mmd/test_bootstrap_floor_driver.py`. The job is `scripts/hpc/calibration/study1_bootstrap_floor_vanda.pbs` at `18a3183f`, pinned to `e5c6c6a8`; its tests are `tests/mmd/test_bootstrap_floor_job.py`. The design was fixed in the module docstring before any replicate:
+- **Seed:** 2026120901 (`SEED`). Each replicate's event stream, baseline stream and bootstrap seed are spawned from `SeedSequence(SEED, spawn_key=(model, n, replicate))`.
+- **Grid:** n ∈ {4, 5, 6, 7, 8, 10, 12, 20}, against m = 10n baselines.
+- **Counts:** 3,900 null replicates a cell, the replicate-count rule's floor for a rate read against p₀ = 0.025 (§6.8, "Replicate counts"). B = 10,000 resamples (`BOOTSTRAP_RESAMPLES`).
+- **What is read:** the share of replicates whose 95% percentile interval lies wholly above 0 (**from above**) and wholly below 0 (**from below**). Wilson 95% intervals are given on each rate.
+- **Three forms, on one set of resamples:**
+  - **constant**: production's `event_bootstrap_statistics`, called.
+  - **per-replicate**: the form until 2026-12-09, a labelled local reimplementation. Its test holds it to the bit against `f2ffaa8b`'s `event_bootstrap_statistics`, read from git.
+  - **uncorrected**: the same loop's value before its correction.
+  - A replicate whose production replicates were not the local uncorrected ones less a single constant would have been refused. None was.
+- Each interval is read as `event_bootstrap_interval` reads production's, the 2.5th and 97.5th percentiles. That includes n < 8, where that function withholds it. The test checks the two agree at n = 8 and 12.
+- **Two feature models:**
+  - **Gaussian:** independent standard normal rows at d = 1,364.
+  - **Production-shaped:** §5.1's feature on §9's binomial null windows (`event_set_calibration._simulate_group` at ρ = 0: N = 30 eggs, T = 900 s, τ_s = 3, L = 5, every second reported). It is φ-weighted at each c of the registered grid {0.25, 0.5, 1.0, 1.5, 2.0, 3.0}, since §9 has not selected c. The windows are drawn once a replicate and read at every c, on the same resamples.
+
+**The run.** Vanda job 1727748:
+- **Where:** node CN-149, batch_cpu (submitted fresh to `auto`), 16 cores, charged to CFP05-SF-180.
+- **When:** 12:01:48 to 13:26:17 SGT. The run step took 5,045 s.
+- **Cost:** 22.32 core-hours of CPU by PBS's `cput`. That splits as 22.19 summed over the units: Gaussian 1.64, production-shaped 20.56.
+- **Memory:** peak 0.20 GB a process, 0.72 GB for the job.
+- **Exit:** 0; all 62,400 units at commit `18a3183f`, 10,000 resamples each.
+- **Price:** set before submission at 29.9 core-hours, from two replicates of every cell on the workstation (`price --replicates 2`: 0.27–0.31 s a Gaussian unit, 2.3–5.0 s a production-shaped one).
+- **Launches:** PBS recorded `run_count = 12`, so 11 launch attempts failed before the job ran. Whether any of them left a debit on CFP05-SF-180 needs the owner's `amgr login` to read.
+- **Outputs:** `summary.json` sha256 `0c22b3d2…`, `rows_gaussian.jsonl` `337bb9c2…`, `rows_production.jsonl` `c14e9913…`, kept under `results/study1_bootstrap_floor_2026-12-09/` (not committed) and on Vanda at `/scratch/e1353371/s1_bootstrap_floor`.
+
+**From below: no interval excluded 0 from below.** That holds in any cell, model or form: 0 of 3,900 everywhere (Wilson upper bound 0.10%). Every miss is from above, the direction that asserts an effect, as on 2026-09-07. The tables below give the from-above rates, in %, with Wilson 95% intervals.
+
+**Table 1: production-shaped features at c = 0.5** (the provisional c of the §9.5 and routing prices):
+
+| n | m | uncorrected | per-replicate | constant |
+|---|---|---|---|---|
+| 4 | 40 | 22.92 [21.63, 24.27] | 10.46 [9.54, 11.46] | 6.77 [6.02, 7.60] |
+| 5 | 50 | 17.36 [16.20, 18.58] | 6.49 [5.76, 7.30] | 4.54 [3.93, 5.24] |
+| 6 | 60 | 13.54 [12.50, 14.65] | 4.18 [3.60, 4.85] | 2.79 [2.32, 3.36] |
+| 7 | 70 | 12.26 [11.26, 13.32] | 3.59 [3.05, 4.22] | 2.59 [2.14, 3.14] |
+| 8 | 80 | 10.62 [9.69, 11.62] | 2.67 [2.21, 3.22] | 1.67 [1.31, 2.12] |
+| 10 | 100 | 8.38 [7.56, 9.30] | 2.03 [1.63, 2.52] | 1.44 [1.11, 1.86] |
+| 12 | 120 | 8.03 [7.21, 8.92] | 1.56 [1.22, 2.00] | 1.51 [1.17, 1.95] |
+| 20 | 200 | 4.85 [4.22, 5.57] | 0.51 [0.33, 0.79] | 0.49 [0.31, 0.76] |
+
+**Table 2: production-shaped features, the constant form at every c:**
+
+| n | c = 0.25 | c = 0.5 | c = 1.0 | c = 1.5 | c = 2.0 | c = 3.0 |
+|---|---|---|---|---|---|---|
+| 4 | 6.90 [6.14, 7.74] | 6.77 [6.02, 7.60] | 6.38 [5.66, 7.20] | 6.59 [5.85, 7.41] | 6.46 [5.73, 7.28] | 6.33 [5.61, 7.14] |
+| 5 | 4.72 [4.10, 5.43] | 4.54 [3.93, 5.24] | 4.59 [3.98, 5.29] | 4.51 [3.90, 5.21] | 4.56 [3.95, 5.27] | 4.59 [3.98, 5.29] |
+| 6 | 3.26 [2.74, 3.86] | 2.79 [2.32, 3.36] | 2.51 [2.07, 3.05] | 2.64 [2.18, 3.19] | 2.49 [2.04, 3.02] | 2.56 [2.11, 3.11] |
+| 7 | 2.26 [1.84, 2.77] | 2.59 [2.14, 3.14] | 2.62 [2.16, 3.16] | 2.49 [2.04, 3.02] | 2.28 [1.86, 2.80] | 2.23 [1.81, 2.74] |
+| 8 | 1.64 [1.29, 2.09] | 1.67 [1.31, 2.12] | 2.23 [1.81, 2.74] | 2.10 [1.70, 2.60] | 2.03 [1.63, 2.52] | 1.97 [1.58, 2.46] |
+| 10 | 1.38 [1.06, 1.80] | 1.44 [1.11, 1.86] | 1.56 [1.22, 2.00] | 1.41 [1.09, 1.83] | 1.33 [1.02, 1.74] | 1.31 [1.00, 1.72] |
+| 12 | 1.38 [1.06, 1.80] | 1.51 [1.17, 1.95] | 1.33 [1.02, 1.74] | 1.31 [1.00, 1.72] | 1.26 [0.95, 1.66] | 1.18 [0.89, 1.57] |
+| 20 | 0.54 [0.35, 0.82] | 0.49 [0.31, 0.76] | 0.56 [0.37, 0.85] | 0.56 [0.37, 0.85] | 0.59 [0.39, 0.88] | 0.51 [0.33, 0.79] |
+
+**Table 3: production-shaped features, the per-replicate form at every c:**
+
+| n | c = 0.25 | c = 0.5 | c = 1.0 | c = 1.5 | c = 2.0 | c = 3.0 |
+|---|---|---|---|---|---|---|
+| 4 | 9.97 [9.07, 10.95] | 10.46 [9.54, 11.46] | 9.85 [8.95, 10.82] | 9.95 [9.05, 10.93] | 9.92 [9.02, 10.90] | 9.54 [8.66, 10.50] |
+| 5 | 6.21 [5.49, 7.01] | 6.49 [5.76, 7.30] | 6.79 [6.05, 7.63] | 7.10 [6.34, 7.95] | 7.15 [6.39, 8.01] | 7.08 [6.31, 7.92] |
+| 6 | 4.51 [3.90, 5.21] | 4.18 [3.60, 4.85] | 3.62 [3.07, 4.25] | 3.74 [3.19, 4.39] | 4.08 [3.50, 4.74] | 4.00 [3.43, 4.66] |
+| 7 | 3.28 [2.77, 3.89] | 3.59 [3.05, 4.22] | 3.92 [3.36, 4.58] | 3.64 [3.10, 4.28] | 3.56 [3.03, 4.19] | 3.49 [2.96, 4.11] |
+| 8 | 2.13 [1.72, 2.63] | 2.67 [2.21, 3.22] | 3.13 [2.63, 3.72] | 2.92 [2.44, 3.50] | 2.92 [2.44, 3.50] | 2.92 [2.44, 3.50] |
+| 10 | 1.67 [1.31, 2.12] | 2.03 [1.63, 2.52] | 2.10 [1.70, 2.60] | 2.00 [1.61, 2.49] | 1.82 [1.45, 2.29] | 1.79 [1.42, 2.26] |
+| 12 | 1.59 [1.24, 2.03] | 1.56 [1.22, 2.00] | 1.62 [1.26, 2.06] | 1.46 [1.13, 1.89] | 1.49 [1.15, 1.92] | 1.49 [1.15, 1.92] |
+| 20 | 0.59 [0.39, 0.88] | 0.51 [0.33, 0.79] | 0.77 [0.54, 1.10] | 0.74 [0.52, 1.07] | 0.67 [0.46, 0.98] | 0.67 [0.46, 0.98] |
+
+The uncorrected form reads 16.2–24.2% at n = 4, 5.2–12.0% at n = 8 and 1.95–5.74% at n = 20 across the grid; c = 0.25 is the lowest at every n. Each c's full row is in `summary.json`.
+
+**Table 4: Gaussian features at d = 1,364:**
+
+| n | m | uncorrected | per-replicate | constant |
+|---|---|---|---|---|
+| 4 | 40 | 49.69 [48.12, 51.26] | 0.00 [0.00, 0.10] | 0.00 [0.00, 0.10] |
+| 5 | 50 | 49.74 [48.18, 51.31] | 0.00 [0.00, 0.10] | 0.00 [0.00, 0.10] |
+| 6 | 60 | 100.00 [99.90, 100.00] | 0.00 [0.00, 0.10] | 0.00 [0.00, 0.10] |
+| 7 to 20 | 10n | 100.00 [99.90, 100.00] in each | 0.00 [0.00, 0.10] in each | 0.00 [0.00, 0.10] in each |
+
+**The Gaussian model is degenerate for this question, and says nothing about where the floor lies.** With 1,364 independent coordinates the tie shift tr(Σ̂)/n is about d/n: a median of 341 at n = 4 and 68 at n = 20. The statistic's own null standard deviation is √(2d[1/(n(n − 1)) + 1/(m(m − 1)) + 2/(nm)]), 16.2 at n = 4. The uncorrected interval's lower end there is θ̂ itself (below), and its standard deviation across these replicates is 16.1. So each resample's value is set by how many ties it drew, not by the data:
+- **Uncorrected, n ≤ 5.** A resample with no tie is a permutation of the sample, whose unbiased statistic is θ̂ itself. Such resamples have probability n!/nⁿ, 9.4% at n = 4 and 3.8% at n = 5, above 2.5%. So the interval's lower end is θ̂, positive in half the nulls: 49.7%.
+- **Uncorrected, n ≥ 6.** No-tie resamples fall below 2.5% (1.5% at n = 6), so the lower end is a one-tie resample, inflated far above 0: 100%.
+- **Corrected.** Either correction spreads the replicates over about ±tr(Σ̂)/n around θ̂. The constant interval's median runs from −341 to 386 at n = 4. No interval excludes 0 in either direction.
+
+So the Gaussian rows confirm the corrections remove the upward bias where ties dominate, and the floor is read off the production-shaped rows. In those rows the constant interval is about 4.4–4.6 times the tie shift wide at c = 0.5 and c = 1, so the tie term is comparable to the statistic there, not overwhelming.
+
+**Against 2026-09-07.** That geometry was not recorded, so the comparison is of shapes, not numbers.
+
+| n | 2026-09-07, uncorrected | here, uncorrected (production, by c) | 2026-09-07, per-replicate | here, per-replicate | here, constant |
+|---|---|---|---|---|---|
+| 4 | 27.7 | 16.2–24.2 | 10.0 | 9.5–10.5 | 6.3–6.9 |
+| 8 | 16.0 | 5.2–12.0 | 2.0 | 2.1–3.1 | 1.6–2.2 |
+| 20 | 7.0 | 1.95–5.7 | 2.0 | 0.5–0.8 | 0.5–0.6 |
+
+- **The per-replicate form reproduces 2026-09-07's 10.0% at n = 4** on every c, 9.5–10.5%.
+- **At n = 8 it reads 2.1–3.1%,** against 2026-09-07's 2.0%. It is above the nominal at five of the six c, all but c = 0.25, and at c = 1.0 its Wilson interval [2.63, 3.72] excludes 2.5%.
+- **At n = 20 it reads 0.5–0.8%,** against 2.0%.
+- 2026-09-07's count is unrecorded, but 300 replicates fits every rate it reported (27.7% = 83/300, 12.7% = 38/300). At 300, its corrected 2.0% is 6 misses, with a Wilson interval of 0.92–4.29%. That cannot separate 2% from 3%.
+
+**The floor under 2026-09-07's criterion.** The criterion is the smallest n from which every larger n's from-above rate is at most 2.5% (`floor_under_2026_09_07`). On 2026-09-07's own three points it gives 8.
+
+| c | constant | per-replicate | uncorrected |
+|---|---|---|---|
+| 0.25 | 7 | 8 | 20 |
+| 0.5 | **8** | 10 | none |
+| 1.0 | **8** | 10 | none |
+| 1.5 | 7 | 10 | none |
+| 2.0 | 6 | 10 | none |
+| 3.0 | 7 | 10 | none |
+| Gaussian | 4 (degenerate) | 4 (degenerate) | none |
+
+"First n at or below 2.5%", read without the larger n, gives the same n in every row.
+
+- **Under the constant correction the floor this criterion reads is 6 to 8 across the registered c grid,** and 8 at the c's where it is largest (0.5 and 1.0). That is the floor in force.
+- **Under the retired per-replicate form the same criterion reads 10** at five of the six c, and 8 at c = 0.25. At c = 1.0 that form's n = 8 rate excludes 2.5% (Wilson [2.63, 3.72]), so on these windows 2026-09-07's floor was short for the form it was set on.
+
+**How finely the run resolves the cut.** At 3,900 replicates a rate's standard error at 2.5% is 0.25 points, the rule's tenth of the cut.
+- **n ≤ 5:** above the nominal at every c. Wilson lower bounds are 5.61–6.14 at n = 4 and 3.90–4.10 at n = 5.
+- **n = 6:** above at c = 0.25 (lower bound 2.74). At the other five c the interval includes 2.5%.
+- **n = 7:** every c's interval includes 2.5%.
+- **n = 8:** below at c ≤ 0.5 and c = 3.0 (upper bounds 2.09, 2.12 and 2.46). It includes 2.5% at c = 1.0, 1.5 and 2.0 (upper bounds 2.74, 2.60 and 2.52).
+- **n ≥ 10:** below at every c (upper bounds at most 2.00).
+
+So the criterion's point reading at n = 6 to 8 sits within the run's resolution of the cut. Where it reads 6 or 7 rather than 8, that is not a separation from 8.
+
+**What this does not establish.**
+- **The floor's decision.** This entry reads rates against the 2026-09-07 criterion and recommends nothing. Whether the criterion should read point estimates or an interval, or a worst case over c or the selected c, is the owner's to decide, with the amendment.
+- **The RBF twin** (Phase 5's interval, `rbf_event_bootstrap_interval`), which takes the same floor, was not measured. Its coverage has never been measured under either form.
+- **§6.9's stratified bootstrap** (`alternatives/stratified.py`) has its own constant on its matched arm, at the cluster level. Not measured here.
+- **The archive's own windows.** Roster churn, outages, partial reporting and diurnal structure are absent from §9's binomial null windows. The floor binds in practice only on §6.9.5's small strata.
+- **m = 10n throughout.** A stratum whose events carry fewer baselines was not read.
+- **The 2026-09-07 geometry.** It cannot be recovered, so its numbers are compared by shape only.
