@@ -11,7 +11,9 @@ start (amendment 2026-11-14):
 4. calendar season within ±45 days. The distance is calendar days from the candidate's start
    date to the nearest date carrying the window's day-of-year number, in the candidate's year or
    the year either side;
-5. coverage within ±0.10;
+5. coverage within ±0.10, compared exactly from each window's integer cell counts, so a difference
+   of exactly 0.10 passes whatever the two coverages are (round 12, I5: compared in floating point,
+   0.8 against 0.7 failed and 1.0 against 0.9 passed);
 6. the share of complete sub-paths within ±0.05, at τ_s = 3 s and at τ_s = 15 s, whichever scale
    the contrast runs (amendment 2026-11-28). A share is the count of a window's complete disjoint
    τ_s-second sub-paths over their number, compared exactly (as fractions), so a difference of one
@@ -79,7 +81,11 @@ from gcpsig.paths.features import complete_subpaths
 TIME_OF_DAY_TOLERANCE_SECONDS: Final[int] = 3600
 ACTIVE_EGG_TOLERANCE: Final[int] = 2
 SEASON_TOLERANCE_DAYS: Final[int] = 45
-COVERAGE_TOLERANCE: Final[float] = 0.10
+#: Criterion 5's tolerance, exact. A coverage is a ratio of integer cell counts
+#: (:func:`coverage_fraction`), so the inclusive bound reads the same for every pair exactly 0.10
+#: apart. Until 2026-12-09 it was the float ``0.10`` against float coverages, where 0.8 − 0.7 is
+#: 0.10000000000000009: 38,388 of 170,106 exact-boundary pairs at T = 900 s failed (round 12, I5).
+COVERAGE_TOLERANCE: Final[Fraction] = Fraction(1, 10)
 #: Criterion 6 (amendment 2026-11-28): the share of complete sub-paths, within ±0.05, read at
 #: each of these scales whatever τ_s the contrast runs. Exact, so one sub-path in twenty passes.
 SHARE_TOLERANCE: Final[Fraction] = Fraction(1, 20)
@@ -212,6 +218,22 @@ def _shares_match(a: tuple[Fraction, ...], b: tuple[Fraction, ...]) -> bool:
     return all(abs(x - y) <= SHARE_TOLERANCE for x, y in zip(a, b, strict=True))
 
 
+def coverage_fraction(cells: WindowCells) -> Fraction:
+    """Return a window's coverage exactly: valid cells over (second, active egg) cells.
+
+    The value :attr:`~gcpsig.eventset.index.WindowCells.coverage` rounds to a float, read as a
+    fraction of the integer counts it is computed from; ``0`` with no active egg, as there.
+    Criterion 5 compares these (§4.5).
+    """
+    if not cells.active_egg_ids:
+        return Fraction(0)
+    return Fraction(cells.valid_cells, cells.duration_seconds * len(cells.active_egg_ids))
+
+
+def _coverage_matches(a: Fraction, b: Fraction) -> bool:
+    return abs(a - b) <= COVERAGE_TOLERANCE
+
+
 @dataclass(frozen=True)
 class MatchedWindow:
     """One analysed window's baselines, with what the report reads beside them."""
@@ -307,6 +329,7 @@ def match_window(
     target = index.window(window_start, duration_seconds)
     n_target = len(target.active_egg_ids)
     target_shares = complete_shares(target)
+    target_coverage = coverage_fraction(target)
     without_coverage: list[int] = []
     without_share: list[int] = []
     pool: list[int] = []
@@ -321,7 +344,7 @@ def match_window(
             continue
         if not _has_complete_subpath(cells, tau):
             continue
-        coverage_ok = abs(cells.coverage - target.coverage) <= COVERAGE_TOLERANCE
+        coverage_ok = _coverage_matches(coverage_fraction(cells), target_coverage)
         share_ok = _shares_match(complete_shares(cells), target_shares)
         if share_ok:
             without_coverage.append(start)
