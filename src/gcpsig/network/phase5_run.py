@@ -140,8 +140,13 @@ STREAMS: Final[dict[str, int]] = {"matching": MATCH_STREAM, "run": RUN_STREAM}
 #: 6 since the same day (the owner's decision on item 25 (a), §4.2; review round 5's I1), when the
 #: record gained ``window_sharing``: each event read once through an earlier one registering the
 #: same windows, and each pair of the set's headline windows that partly overlap, with the seconds
-#: they share (:meth:`gcpsig.eventset.plan.EventWindowPlan.window_sharing`).
-RECORD_SCHEMA_VERSION: Final[int] = 6
+#: they share (:meth:`gcpsig.eventset.plan.EventWindowPlan.window_sharing`). 7 since 2026-12-09
+#: (the owner's decision on item 21 (b); review round 12's K1 and I1), when ``window_sharing``
+#: gained ``period_tiles``: each pair of events whose period-rule tiles share a second, the tiles
+#: shared (on the event's schedule and on its shadows'), the positions taken out for them, and the
+#: event that keeps them, the first in registry order, which alone reads them
+#: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`).
+RECORD_SCHEMA_VERSION: Final[int] = 7
 
 
 @dataclass(frozen=True)
@@ -195,7 +200,9 @@ class PreparedPhase5:
     unmatched: tuple[int, ...]
     #: The set's headline windows two events register identically, each read once, and those that
     #: partly overlap (:meth:`gcpsig.eventset.plan.EventWindowPlan.window_sharing`; §4.2, the
-    #: owner's decision of 2026-12-08, item 25 (a)).
+    #: owner's decision of 2026-12-08, item 25 (a)); and ``period_tiles``, the period rule's pairs
+    #: of events sharing tiles, read once by the event that keeps them
+    #: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`; 2026-12-09, item 21 (b)).
     window_sharing: dict[str, Any]
 
 
@@ -491,7 +498,10 @@ def prepare_phase5(
         matched=tuple((w, m) for w, m in pairs if m.baselines),
         period=period,
         unmatched=tuple(w.event_id for w, m in pairs if not m.baselines),
-        window_sharing=plan.window_sharing(sample_set, (HEADLINE_T,)),  # type: ignore[arg-type]
+        window_sharing={
+            **plan.window_sharing(sample_set, (HEADLINE_T,)),  # type: ignore[arg-type]
+            "period_tiles": period.sharing_record(),
+        },
     )
 
 
@@ -1021,7 +1031,8 @@ def phase5_record(run: Phase5Run, prepared: PreparedPhase5) -> dict[str, Any]:
     Each arm's central and period blocks state ``not_run``: ``None`` where the reading ran, its
     reason where it is recorded not run, the block then holding only what was kept and left out
     (amendment 2026-12-07, second entry). ``window_sharing`` states the windows read once and those
-    that partly overlap (§4.2, the owner's decision of 2026-12-08, item 25 (a)).
+    that partly overlap (§4.2, the owner's decision of 2026-12-08, item 25 (a)), and the period
+    rule's tiles two events share, read once (``period_tiles``; 2026-12-09, item 21 (b)).
     """
     return {
         "schema_version": RECORD_SCHEMA_VERSION,

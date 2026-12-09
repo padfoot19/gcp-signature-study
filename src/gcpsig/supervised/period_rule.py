@@ -12,6 +12,10 @@ second and third entries), and the reading §6.1 makes of it beside the central 
    the event, the earlier first at equal distance; an event with fewer leaves the rule
    (:func:`shadow_weeks`). A tile of the event or of any shadow that fails §4.2's null bar or has
    no complete sub-path takes its position out of the whole block (:func:`kept_positions`).
+   **A second is read once** (:func:`read_once`): a position one of whose tiles shares a second
+   with a tile an earlier block reads, or an earlier position of its own block, is taken out of
+   the whole block too, so the first event in registry order reads the shared seconds and the
+   statistic reads no second twice (the owner's decision of 2026-12-09, item 21 (b)).
 3. **The statistic.** The unbiased linear MMD² of the φ-weighted §5.1 feature between the event
    tiles and the shadow tiles, each tile weighted by 1/√(its event's tiles)
    (:func:`group_statistics`), split exactly into a sign-keeping and a sign-flipping half by
@@ -43,7 +47,11 @@ References
 - ``docs/amendments.md`` 2026-11-25 and its second and third entries.
 - ``docs/phase3_diagnostics.md`` 2026-11-20 (stage 1: tiles, shadows, block null, weighting),
   2026-11-23 (second entry: the halves), 2026-11-25 (the tree under this reading) and its second
-  entry (the shadow weeks on the calendar).
+  entry (the shadow weeks on the calendar); 2026-12-09, second entry (:func:`read_once`'s null
+  rates before and after, and its cost in positions).
+- The owner's decision of 2026-12-09 on item 21 (b) (``.review-wip/drafting/owner_questions.md``;
+  review round 12, protocol lens K1 and behaviour lens I1), extending amendment draft [A-9]'s
+  read-once rule (§4.2) to the rule's tiles: :func:`read_once`.
 - Westfall, P. H. and Young, S. S. (1993). *Resampling-Based Multiple Testing*. Wiley (Test B's
   single-step max-statistic, read here over the rule's levels).
 """
@@ -220,6 +228,139 @@ def kept_positions(
     return np.asarray(
         [all(tile_passes(s[i], tau=tau) for s in block_cells) for i in range(n)], dtype=bool
     )
+
+
+@dataclass(frozen=True)
+class SharedTiles:
+    """One block's tiles that share a second with tiles another reads: read once, by the other.
+
+    The disclosure the owner's decision of 2026-12-09 (item 21 (b)) asks of the period rule: each
+    pair of events sharing tiles, the tiles shared, and which event keeps them. ``kept_by`` is the
+    event whose block reads the shared seconds, the first in registry order; it is ``event``
+    itself where two of one block's schedules take the same seconds at two of its positions, the
+    earlier position keeping them.
+    """
+
+    #: The event whose block reads the shared seconds.
+    kept_by: int
+    #: The event whose block does not: its positions holding them are taken out.
+    event: int
+    #: ``event``'s tiles at those positions that share a second with a tile ``kept_by``'s block
+    #: reads: on its own schedule (registrations that overlap) and on its shadows' (a shadow week
+    #: two events take, or one event's two shadows).
+    event_tiles: int
+    shadow_tiles: int
+    #: ``event``'s positions taken out for them, every schedule's tile there with them.
+    positions: int
+
+    def record(self) -> dict[str, int]:
+        """Return the pair as a record states it."""
+        return {
+            "event": self.event,
+            "kept_by": self.kept_by,
+            "event_tiles": self.event_tiles,
+            "shadow_tiles": self.shadow_tiles,
+            "positions": self.positions,
+        }
+
+
+def _bucket(start: int) -> int:
+    return start // TILE_SECONDS
+
+
+def read_once(
+    event_ids: Sequence[int],
+    schedules: Sequence[Sequence[Sequence[datetime]]],
+    admitted: Sequence[npt.NDArray[np.bool_]],
+) -> tuple[tuple[npt.NDArray[np.bool_], ...], tuple[SharedTiles, ...]]:
+    """Return each block's positions read once, and each pair of events sharing tiles.
+
+    The owner's decision of 2026-12-09 on item 21 (b): [A-9]'s read-once rule (§4.2: a window two
+    events register identically is read once, by the first in registry order) extended to the
+    rule's tiles, so that no second is read twice in one statistic. Blocks are read in registry
+    order, ascending event id, and a block's positions in order. A position ``admitted`` keeps is
+    read unless one of its six tiles shares a second with a tile already read, by an earlier
+    block or at an earlier position of its own block; it is then taken out of the whole block,
+    every schedule's tile there with it, as a tile failing §4.2's bar takes its position out
+    (:func:`kept_positions`), so the block's six schedules still hold the same positions. A
+    position not read reads no second, so it keeps none from a later block.
+
+    Sharing reaches the rule three ways, all of which this reads once (review round 12, behaviour
+    lens I1, on the pinned registry): registrations of one occasion that overlap (the New-Year
+    pairs an hour apart), the set's end cutting two registrations to the same tiles (tuning #42 and
+    #43), and a shadow week two events take, or one event takes twice at two of its windows. An
+    event's tile and another's shadow tile can share a second only where the event's tile reaches
+    past its registered window (a window shorter than a tile, :func:`schedule_tile_starts`), since
+    a shadow tile lies off every registered second; that is read once too.
+
+    Parameters
+    ----------
+    event_ids
+        Each block's event, distinct.
+    schedules
+        Each block's six schedules' tile starts, the event's first, at every position
+        (:func:`schedule_tile_starts`, :func:`moved`).
+    admitted
+        Each block's positions §5.3's data rules keep (:func:`kept_positions`).
+
+    Returns
+    -------
+    tuple
+        Each block's positions read, in the blocks' given order, each a subset of ``admitted``;
+        and each pair sharing tiles (:class:`SharedTiles`), by ``event`` then ``kept_by``.
+
+    Raises
+    ------
+    ValueError
+        If the three disagree in length, an event is given twice, a block does not hold six
+        schedules of ``admitted``'s length, or a tile start is naive.
+    """
+    if not len(event_ids) == len(schedules) == len(admitted):
+        raise ValueError(
+            f"{len(event_ids)} events, {len(schedules)} blocks and {len(admitted)} masks disagree"
+        )
+    if len(set(event_ids)) != len(event_ids):
+        raise ValueError("an event is given twice: each block is one event's")
+    starts: list[list[list[int]]] = []
+    for given, mask in zip(schedules, admitted, strict=True):
+        if len(given) != SCHEDULES_PER_BLOCK or any(len(s) != len(mask) for s in given):
+            raise ValueError(
+                f"a block holds {SCHEDULES_PER_BLOCK} schedules of its mask's {len(mask)} positions"
+            )
+        starts.append([[_seconds(t) for t in s] for s in given])
+    read: dict[int, list[tuple[int, int]]] = {}
+    out: list[npt.NDArray[np.bool_]] = [np.zeros(len(m), dtype=bool) for m in admitted]
+    counts: dict[tuple[int, int], list[int]] = {}
+    for b in sorted(range(len(event_ids)), key=lambda i: event_ids[i]):
+        event = int(event_ids[b])
+        block = starts[b]
+        for i in (int(i) for i in np.flatnonzero(np.asarray(admitted[b], dtype=bool))):
+            owners: dict[int, list[int]] = {}
+            for j, schedule in enumerate(block):
+                t = schedule[i]
+                holders = {
+                    owner
+                    for k in (_bucket(t) - 1, _bucket(t), _bucket(t) + 1)
+                    for u, owner in read.get(k, ())
+                    if abs(u - t) < TILE_SECONDS
+                }
+                for owner in holders:
+                    owners.setdefault(owner, [0, 0])[0 if j == 0 else 1] += 1
+            if owners:
+                for owner, (on_event, on_shadow) in owners.items():
+                    tally = counts.setdefault((event, owner), [0, 0, 0])
+                    tally[0] += on_event
+                    tally[1] += on_shadow
+                    tally[2] += 1
+                continue
+            out[b][i] = True
+            for schedule in block:
+                read.setdefault(_bucket(schedule[i]), []).append((schedule[i], event))
+    shared = tuple(
+        SharedTiles(kept_by=owner, event=event, event_tiles=e, shadow_tiles=s, positions=p)
+        for (event, owner), (e, s, p) in sorted(counts.items())
+    )
+    return tuple(out), shared
 
 
 def feature_groups(depth: int) -> tuple[npt.NDArray[np.intp], ...]:

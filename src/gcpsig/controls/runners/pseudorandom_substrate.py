@@ -113,6 +113,11 @@ class SubstrateReplicate:
     p5_n_events: int
     p5_n_baselines: int
     p5_fell_back: int
+    #: The period rule's pairs of events whose tiles share a second, each read once by the event
+    #: that keeps them, the first in registry order (:meth:`gcpsig.supervised.phase3.period.
+    #: PeriodBlocks.sharing_record`; the owner's decision of 2026-12-09, item 21 (b)). Empty in a
+    #: record written before it, which read every shared tile in both blocks.
+    period_tiles: Sequence[Mapping[str, int]] = ()
 
 
 def _seed(*parts: int) -> int:
@@ -264,6 +269,7 @@ def pseudorandom_replicate(
         p5_n_events=len(central5.events),
         p5_n_baselines=len(central5.baselines),
         p5_fell_back=len(central5.fell_back),
+        period_tiles=tuple(blocks.sharing_record()),
     )
 
 

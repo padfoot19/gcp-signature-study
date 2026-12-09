@@ -387,3 +387,38 @@ class TestTheLockInReaderIsTheStudy:
             "fell_back": got.fell_back,
             "redraws": got.redraws,
         }
+
+    def test_the_reader_states_the_tiles_its_blocks_read_once(
+        self, index: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The owner's decision of 2026-12-09, item 21 (b): the replicate names each pair of events
+        whose period-rule tiles its blocks read once, as the blocks state them. The blocks are the
+        real builder's, handed on with a pair stated, so what is checked is that the replicate
+        carries its blocks' own pairs (the pairs themselves are ``read_once``'s, tested in
+        ``tests/supervised/test_period_rule.py``)."""
+        from dataclasses import replace
+
+        from gcpsig.controls.runners import shuffled_event as se
+        from gcpsig.supervised.period_rule import SharedTiles
+
+        pair = SharedTiles(kept_by=1, event=2, event_tiles=1, shadow_tiles=5, positions=1)
+        from gcpsig.supervised.phase3.period import prepare_period_blocks as real
+
+        monkeypatch.setattr(
+            se, "prepare_period_blocks", lambda *a, **kw: replace(real(*a, **kw), shared=(pair,))
+        )
+        registry, planned = _small()
+        archive = driver.SyntheticArchive(index, (9,))
+        got = se.read_placement(
+            registry,
+            planned,
+            index=archive.index,
+            processed_dir=None,
+            seed_of=lambda code: driver._seq(11, 0, 3, code),
+            c_phi=driver.C_PHI,
+            n_permutations=driver.B,
+            exploratory_reason=driver.REASON,
+            null_table=_table(),
+            window_of=archive.window,
+        )
+        assert got.period_tiles == (pair.record(),)

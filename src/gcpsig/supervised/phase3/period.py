@@ -5,9 +5,10 @@ places, which this module holds; the statistic itself is :mod:`gcpsig.supervised
 
 - :func:`prepare_period_blocks` builds each event's block: its tiles, its five shadow weeks, the
   positions every schedule's tile admits (§4.2's bar and §5.1's complete sub-path, read on the
-  archive index), and each schedule's sums over its kept tiles' unweighted §5.1 features at
+  archive index) and no earlier block reads a second of (:func:`gcpsig.supervised.period_rule.
+  read_once`), and each schedule's sums over its kept tiles' unweighted §5.1 features at
   τ_s\* = 3 and L = 5. An event with fewer than five admissible weeks, or with no position left,
-  leaves the rule, and the reason is kept.
+  leaves the rule, and the reason is kept; the pairs of events sharing tiles are kept too.
 - :func:`period_reading` runs the rule at the selected c, and :func:`period_locus_result` reads
   §7.6's locus on one row a schedule at c = 0.5, through Test B's own entry point.
 - :func:`period_arm_blocks` reads the blocks on one of §8's out-of-bound and error-list arms:
@@ -29,7 +30,10 @@ References
 ----------
 - ``docs/pre_registration.md`` §5.3, §6.4, §7.6.
 - ``docs/amendments.md`` 2026-11-25 and its second and third entries; 2026-11-26, second entry.
-- ``docs/phase3_diagnostics.md`` 2026-11-25 and its second and third entries.
+- ``docs/phase3_diagnostics.md`` 2026-11-25 and its second and third entries; 2026-12-09, second
+  entry (the read-once rule's null rates before and after, and its cost in positions).
+- The owner's decision of 2026-12-09 on item 21 (b): a second is read once in the rule, by the
+  first event in registry order (review round 12, protocol lens K1 and behaviour lens I1).
 """
 
 from __future__ import annotations
@@ -64,7 +68,7 @@ from gcpsig.supervised.test_d import PERTURBATION_LABELS, perturbation_spec, per
 #: The depth the rule reads (§5.3: the headline's).
 PERIOD_DEPTH: Final[int] = 5
 
-LeftReason = Literal["fewer_than_five_weeks", "no_kept_position"]
+LeftReason = Literal["fewer_than_five_weeks", "no_kept_position", "tiles_read_once"]
 Span = tuple[datetime, int]
 
 
@@ -82,8 +86,24 @@ class PeriodBlocks:
     kept: tuple[npt.NDArray[np.bool_], ...]
     #: Each schedule's sums over its kept tiles' unweighted features (:meth:`BlockSums.at_c`).
     sums: pr.BlockSums
-    #: The events that left the rule, with the reason.
+    #: The events that left the rule, with the reason: fewer than five admissible weeks; no
+    #: position every schedule's tile admits; or every such position holding a second an earlier
+    #: block reads (``"tiles_read_once"``, :func:`gcpsig.supervised.period_rule.read_once`).
     left: dict[int, LeftReason] = field(default_factory=dict)
+    #: Each pair of events sharing tiles, the tiles shared, and which event keeps them
+    #: (:class:`gcpsig.supervised.period_rule.SharedTiles`; the owner's decision of 2026-12-09,
+    #: item 21 (b)), by the event whose positions left, then the one that keeps them.
+    shared: tuple[pr.SharedTiles, ...] = ()
+
+    def sharing_record(self) -> list[dict[str, int]]:
+        """Return :attr:`shared` as a record states it, beside the central windows' sharing.
+
+        [A-9]'s disclosure of the central windows (``window_sharing``, :meth:`gcpsig.eventset.
+        plan.EventWindowPlan.window_sharing`) extended to the period rule's tiles: each pair of
+        events sharing tiles, the tiles shared and the positions taken out for them, and the
+        event that keeps them (the owner's decision of 2026-12-09, item 21 (b)).
+        """
+        return [s.record() for s in self.shared]
 
 
 def _cells(
@@ -204,6 +224,14 @@ def prepare_period_blocks(
     ``processed_dir``, a calibration's synthetic archive
     (:data:`gcpsig.supervised.phase3.features.WindowSource`); production leaves it out.
 
+    **A second is read once** (the owner's decision of 2026-12-09, item 21 (b)): a position whose
+    tiles every schedule admits is taken out where one of them shares a second with a tile an
+    earlier event's block reads, registry order, or an earlier position of its own block
+    (:func:`gcpsig.supervised.period_rule.read_once`). The pairs are kept
+    (:attr:`PeriodBlocks.shared`), and an event left with no position by it leaves the rule as
+    ``"tiles_read_once"``. Every reading of the rule reads the positions kept here: its p, Test C,
+    Test D, Phase 5, §8's arms, the battery and §7.8-A1 read :attr:`PeriodBlocks.kept`.
+
     Raises
     ------
     KeyError
@@ -222,6 +250,10 @@ def prepare_period_blocks(
     squares: list[npt.NDArray[np.float64]] = []
     tiles: list[int] = []
     left: dict[int, LeftReason] = {}
+    admitted: list[tuple[int, tuple[int, ...], list[tuple[datetime, ...]], npt.NDArray[np.bool_]]]
+    admitted = []
+    # §4.2's bar and §5.1's sub-path, each block on its own cells; then the read-once rule over
+    # the blocks together, which reads each one's admitted positions.
     for event_id in event_ids:
         starts = pr.schedule_tile_starts(by_id[event_id].windows)
         weeks = pr.shadow_weeks(
@@ -244,13 +276,23 @@ def prepare_period_blocks(
         if not keep.any():
             left[event_id] = "no_kept_position"
             continue
+        admitted.append((event_id, weeks, schedules, keep))
+    # A second is read once, by the first event in registry order (the owner's decision of
+    # 2026-12-09, item 21 (b)): a position sharing one with a tile already read leaves the block.
+    read, shared = pr.read_once(
+        [a[0] for a in admitted], [a[2] for a in admitted], [a[3] for a in admitted]
+    )
+    for (event_id, weeks, schedules, _), keep in zip(admitted, read, strict=True):
+        if not keep.any():
+            left[event_id] = "tiles_read_once"
+            continue
         spans = [[(t, pr.TILE_SECONDS) for t in s] for s in schedules]
         block_sum, block_squares = _block(
             directory, spans, keep, tau, excluded_eggs, window_of=window_of
         )
         ids.append(event_id)
         weeks_of.append(weeks)
-        starts_of.append(starts)
+        starts_of.append(schedules[0])
         kept_of.append(keep)
         sums.append(block_sum)
         squares.append(block_squares)
@@ -268,6 +310,7 @@ def prepare_period_blocks(
             n_tiles=np.asarray(tiles, dtype=np.int64),
         ),
         left=left,
+        shared=shared,
     )
 
 

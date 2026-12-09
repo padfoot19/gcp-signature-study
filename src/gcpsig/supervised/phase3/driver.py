@@ -70,12 +70,11 @@ from gcpsig.supervised.phase3.reports import (
     ArmsTable,
     active_egg_strata,
     arm_rows_two_rules,
+    carrying_signed_shift,
     echo_report,
     exclusion_report,
     null_stratum_report,
     robustness_curve,
-    signed_shift,
-    signed_shift_seed,
 )
 from gcpsig.supervised.phase3.run import (
     HEADLINE_DEPTH,
@@ -126,7 +125,9 @@ class PreparedPhase3:
     #: The set's windows two events register identically, each read once, and its partial overlaps,
     #: at every T (:meth:`gcpsig.eventset.plan.EventWindowPlan.window_sharing`; §4.2, the owner's
     #: decision of 2026-12-08, item 25 (a)). Each read-once event is in :attr:`exclusions` too,
-    #: under rule ``identical_window``.
+    #: under rule ``identical_window``. ``period_tiles``: the period rule's pairs of events sharing
+    #: tiles, each read once by the event that keeps them (:meth:`gcpsig.supervised.phase3.period.
+    #: PeriodBlocks.sharing_record`; the owner's decision of 2026-12-09, item 21 (b)).
     window_sharing: dict[str, Any]
     #: Each headline window's active-egg count: §4.5 criterion 3's, the eggs with a valid trial
     #: in the window (``Window.egg_ids``), which §8's strata and §6.8.6's count tertiles read.
@@ -344,7 +345,10 @@ def prepare_phase3(
         not_run_arms=not_run,
         null_stratum=null_stratum,
         exclusions=exclusions,
-        window_sharing=plan.window_sharing(sample_set, LOCKED_DURATIONS),  # type: ignore[arg-type]
+        window_sharing={
+            **plan.window_sharing(sample_set, LOCKED_DURATIONS),  # type: ignore[arg-type]
+            "period_tiles": period.sharing_record(),
+        },
         active_eggs=active,
         period=period,
         period_test_c=period_test_c_contrast(period),
@@ -609,14 +613,14 @@ def run_phase3(
     )
     shift = None
     if zone_a in TEST_A_REJECTING_ZONES:
+        # §7.4's S on the carrying reading's windows (amendment draft [A-1]).
         shift = asdict(
-            signed_shift(
-                headline.echo_events,
-                headline.echo_baselines,
-                T_seconds=HEADLINE_T,
-                B=config.B,
-                seed=signed_shift_seed(config),
-                exploratory_reason=config.exploratory_reason,
+            carrying_signed_shift(
+                reading.carrier,
+                headline,
+                prepared.period.sums,
+                config,
+                tau=SUBPATH_TAU_HEADLINE,
             )
         )
     # §8's arms re-run both window rules as the headline reads them, so they are set beside the
@@ -747,7 +751,8 @@ def run_phase3(
         else None,
         "exclusions": {str(t): report for t, report in prepared.exclusions.items()},
         # §4.2 (the owner's decision of 2026-12-08, item 25 (a)): each event read once through an
-        # earlier one that registers the same windows, and each pair of windows partly overlapping.
+        # earlier one that registers the same windows, and each pair of windows partly overlapping;
+        # and the period rule's tiles two events share, read once (2026-12-09, item 21 (b)).
         "window_sharing": prepared.window_sharing,
         "arms": {
             "count": table.count,

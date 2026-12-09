@@ -47,8 +47,11 @@ def _write_day(directory: Path, day: date, rng: np.random.Generator) -> None:
     (directory / f"basketdata-{day.isoformat()}.csv").write_text("\n".join(lines) + "\n")
 
 
-def _event(i: int, day: date) -> EventRecord:
-    start = datetime(day.year, day.month, day.day, 1, tzinfo=UTC)
+def _event(i: int, day: date, hour: int | None = None) -> EventRecord:
+    """Event ``i`` on ``day`` for half an hour, at hour ``i − 1`` unless given: the fixture's events
+    are a week apart, and at one clock time their shadow tiles would be one another's, which the
+    period rule reads once (the owner's decision of 2026-12-09, item 21 (b))."""
+    start = datetime(day.year, day.month, day.day, i - 1 if hour is None else hour, tzinfo=UTC)
     return EventRecord(
         id=i,
         asterisk=False,
@@ -116,6 +119,24 @@ class TestAReplicate:
         copy = EventRegistry(events=(*events, replace(events[0], id=4, description="e4")))
         r = _replicate({**raw, "registry": copy}, tmp_path, 0)
         assert (r.n_events, r.n_blocks, r.p5_n_events) == (3, 3, 3)
+        assert r.period_tiles == ()
+
+    def test_a_tile_two_events_share_is_read_once_and_disclosed(
+        self, raw: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """The owner's decision of 2026-12-09, item 21 (b), in §6.8.1's replicate. Event 4 is event
+        1's half hour a week later, so by hand its weeks are (1, −2, 2, −3, 3) (week −1 is event
+        1's registered time) and event 1's (−1, −2, 2, −3, 3) (week 1 is event 4's): at each of its
+        two positions its +1, −2, +2 and −3 shadows are event 1's +2, −1, +3 and −2. Event 1, first
+        in registry order, keeps them; event 4 reads none and leaves the rule, and the replicate
+        names the pair. Its central window is its own, so Test A reads four events."""
+        events = raw["registry"].events
+        later = _event(4, EVENT_DAYS[1], hour=0)
+        r = _replicate({**raw, "registry": EventRegistry(events=(*events, later))}, tmp_path, 0)
+        assert (r.n_events, r.n_blocks) == (4, 3)
+        assert r.period_tiles == (
+            {"event": 4, "kept_by": 1, "event_tiles": 0, "shadow_tiles": 8, "positions": 2},
+        )
 
     def test_phase_5s_decision_p_is_the_period_rules_combination(
         self, raw: dict[str, Any], tmp_path: Path

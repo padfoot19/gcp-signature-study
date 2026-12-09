@@ -915,7 +915,11 @@ class TestTheRecord:
             assert doc["registry"]["sha256"] == sha(world["registry_file"])
             # §4.2 (the owner's decision of 2026-12-08, item 25 (a)): the world's 900 s events, an
             # hour or a day apart, register no window twice and overlap none.
-            assert doc["window_sharing"] == {"read_once": [], "partial_overlaps": []}
+            assert doc["window_sharing"] == {
+                "read_once": [],
+                "partial_overlaps": [],
+                "period_tiles": [],
+            }
 
     def test_kappa_is_reported_from_the_two_raters_sheets(
         self, e2e: dict[str, Any], world: dict[str, Any]
@@ -1020,7 +1024,7 @@ class TestTheRecord:
             }
             assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
             assert set(doc["not_run"]) == {"§6.9.7", "§6.9.8"}
-            assert (doc["schema_version"], doc["control_id"]) == (5, br.CONTROL_ID)
+            assert (doc["schema_version"], doc["control_id"]) == (6, br.CONTROL_ID)
 
 
 # --------------------------------------------------------------------- guards before reading

@@ -25,6 +25,7 @@ from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.acquisition.registry import EventRecord, EventRegistry
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.supervised.combination import Zone
+from gcpsig.supervised.period_rule import Rule
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3 import reports as rp_strata
 from gcpsig.supervised.phase3.driver import NOT_RUN_ERROR_LIST, prepare_phase3, run_phase3
@@ -649,7 +650,11 @@ def test_the_record_discloses_the_windows_its_events_share(ran: dict[str, Any]) 
     run's read-once events and partial overlaps. Oracle: this registry's events, each on its own
     day or hours apart, so none registers another's window and none overlaps another."""
     assert ran["body"]["window_sharing"] == ran["prepared"].window_sharing
-    assert ran["body"]["window_sharing"] == {"read_once": [], "partial_overlaps": []}
+    assert ran["body"]["window_sharing"] == {
+        "read_once": [],
+        "partial_overlaps": [],
+        "period_tiles": [],
+    }
 
 
 def test_the_record_lists_each_event_short_of_ten_baselines_by_its_registry_id(
@@ -1077,38 +1082,97 @@ def ran_marginal(setting: dict[str, Any], ran: dict[str, Any]) -> dict[str, Any]
     return body
 
 
+@pytest.fixture(scope="module")
+def ran_other_carrier(setting: dict[str, Any], ran: dict[str, Any]) -> dict[str, Any]:
+    """``ran_marginal`` with the carrying rule forced to the one the run's own reading did not
+    pick, so between them S is read through the driver under both rules ([A-1])."""
+    import gcpsig.supervised.phase3.driver as driver_module
+    from gcpsig.supervised.phase3.run import read_two_rules as real
+
+    other: Rule = "period" if ran["body"]["test_a_decision"]["carrier"] == "central" else "central"
+
+    def marginal(*args: Any, **kwargs: Any) -> Any:
+        two = real(*args, **kwargs)
+        return replace(two, test_a=Zone.MARGINAL, reading=replace(two.reading, carrier=other))
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(driver_module, "read_two_rules", marginal)
+        body: dict[str, Any] = run_phase3(
+            setting["prepared"],
+            CONFIG,
+            processed_dir=setting["dir"],
+            index=setting["index"],
+            registry=setting["registry"],
+            first_day=FIRST,
+            last_day=LAST,
+            test_c_reads={"primary": ran["read"], "period": ran["period_read"], **ran["arm_reads"]},
+        )
+    return body
+
+
 class TestTheSignedShiftThroughTheDriver:
     """§7.4 (Outcome 1's direction disclosure, and Outcome 8's note (iii); amendment 2026-07-19):
-    whenever Test A rejects, the signed aggregate shift S is reported. It is read on the headline
-    echo's windows at T = 900 s, with both one-sided p's from one stream of B permutations.
+    whenever Test A rejects, the signed aggregate shift S is reported. It is read on the windows of
+    the rule carrying Test A (amendment draft [A-1], the owner's decision of 2026-12-08, item 1
+    (a)): the headline echo's windows at T = 900 s, with both one-sided p's from one stream of B
+    permutations; or the period rule's schedules, one row each, with its block permutations.
 
-    Oracle: that statement, through ``signed_shift``. The protocol fixes the inputs: the echo rows
-    of the headline contrast, T, the config's B and S's own stream (``signed_shift_seed``). The
-    statistic itself is pinned independently, against mean z², by ``test_reports.py``. The counts
-    are the echo's own rows."""
+    Oracle: that statement, through ``signed_shift`` and ``period_signed_shift``. The protocol
+    fixes the inputs: the echo rows of the headline contrast and T, or the period rule's blocks and
+    τ_s* = 3; the config's B and S's own stream (``signed_shift_seed``). The statistic itself is
+    pinned independently, against mean z², by ``test_reports.py``. The counts are the echo's own
+    rows, or the blocks and their shadows."""
 
-    def test_a_rejecting_zone_reports_s_on_the_headline_echo(
-        self, ran: dict[str, Any], ran_marginal: dict[str, Any]
+    @staticmethod
+    def _want(
+        rule: str, setting: dict[str, Any], ran: dict[str, Any]
+    ) -> tuple[Any, tuple[int, int]]:
+        from gcpsig.supervised.phase3.reports import (
+            period_signed_shift,
+            signed_shift,
+            signed_shift_seed,
+        )
+
+        kw: dict[str, Any] = {
+            "B": CONFIG.B,
+            "seed": signed_shift_seed(CONFIG),
+            "exploratory_reason": CONFIG.exploratory_reason,
+        }
+        if rule == "central":
+            headline = ran["headline"]
+            counts = (headline.echo_events.shape[0], headline.echo_baselines.shape[0])
+            return signed_shift(
+                headline.echo_events, headline.echo_baselines, T_seconds=900, **kw
+            ), counts
+        blocks = setting["prepared"].period
+        counts = (len(blocks.event_ids), 5 * len(blocks.event_ids))
+        return period_signed_shift(blocks.sums, tau=3, **kw), counts
+
+    @pytest.mark.parametrize("which", ["own", "other"])
+    def test_a_rejecting_zone_reports_s_on_the_carrying_rules_windows(
+        self, which: str, setting: dict[str, Any], ran: dict[str, Any], request: Any
     ) -> None:
-        from gcpsig.supervised.phase3.reports import signed_shift, signed_shift_seed
-
-        assert ran_marginal["zones"]["A"] == Zone.MARGINAL.value
-        headline = ran["headline"]
-        want = signed_shift(
-            headline.echo_events,
-            headline.echo_baselines,
-            T_seconds=900,
-            B=CONFIG.B,
-            seed=signed_shift_seed(CONFIG),
-            exploratory_reason=CONFIG.exploratory_reason,
-        )
-        got = ran_marginal["signed_shift"]
+        body = request.getfixturevalue("ran_marginal" if which == "own" else "ran_other_carrier")
+        assert body["zones"]["A"] == Zone.MARGINAL.value
+        rule = body["test_a_decision"]["carrier"]
+        if which == "other":
+            assert rule != ran["body"]["test_a_decision"]["carrier"]
+        want, counts = self._want(rule, setting, ran)
+        got = body["signed_shift"]
         assert got == dataclasses_asdict(want)
-        assert (got["n_events"], got["n_baselines"], got["B"]) == (
-            headline.echo_events.shape[0],
-            headline.echo_baselines.shape[0],
+        assert (got["n_events"], got["n_baselines"], got["B"], got["rule"]) == (
+            *counts,
             CONFIG.B,
+            rule,
         )
+
+    def test_the_two_rules_read_s_on_different_windows(
+        self, ran_marginal: dict[str, Any], ran_other_carrier: dict[str, Any]
+    ) -> None:
+        """The premise of the test above: S under one rule is not S under the other."""
+        own, other = ran_marginal["signed_shift"], ran_other_carrier["signed_shift"]
+        assert own["statistic"] != other["statistic"]
+        assert (own["n_events"], own["n_baselines"]) != (other["n_events"], other["n_baselines"])
 
     def test_a_zone_that_does_not_reject_reports_none(self, ran: dict[str, Any]) -> None:
         from gcpsig.supervised.phase3.run import TEST_A_REJECTING_ZONES

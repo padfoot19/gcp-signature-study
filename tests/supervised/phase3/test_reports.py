@@ -1,7 +1,8 @@
 """Phase 3's reports: §8's arms table, the exclusions and counts, the echo, S and Test D's curve.
 
-Oracles: S's definition, ``mean_t z_net(t)²``, on whole-window signatures of known series; a
-direct permutation count on the same draws; ``run_test_a_on_features`` on the same rows (an arm or
+Oracles: S's definition, ``mean_t z_net(t)²``, on whole-window signatures of known series, and
+on the period rule's tiles the mean z_net² over the seconds of a tile's complete sub-paths,
+computed from the series itself; a direct permutation count on the same draws; ``run_test_a_on_features`` on the same rows (an arm or
 stratum adds nothing to the test); and §8's reading of each arm-headline pairing.
 """
 
@@ -17,9 +18,10 @@ import pytest
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.mmd.permutation import ProtocolViolationError
+from gcpsig.paths.features import subpath_expected_signature
 from gcpsig.paths.signature import truncated_signature
 from gcpsig.paths.transforms import lift_to_path
-from gcpsig.supervised.period_rule import PeriodResult
+from gcpsig.supervised.period_rule import BlockSums, PeriodResult
 from gcpsig.supervised.phase3 import reports as rp
 from gcpsig.supervised.phase3.features import ContrastFeatures
 from gcpsig.supervised.phase3.run import Phase3Config
@@ -127,6 +129,144 @@ class TestTheSignedShift:
     def test_its_seed_is_its_own_stream(self) -> None:
         assert rp.signed_shift_seed(CONFIG) == rp.signed_shift_seed(CONFIG)
         assert rp.SIGNED_SHIFT_STREAM not in (6_301, 7_101, 7_201)
+
+
+#: The period rule's sub-path scale (§5.3: τ_s* = 3) and a short tile, so a block's features are
+#: quick to build: S's reading does not depend on the tile's length.
+TAU, TILE = 3, 60
+
+
+def _tile_feature(z: np.ndarray, reported: np.ndarray) -> np.ndarray:
+    """A tile's §5.1 feature, as :func:`gcpsig.paths.features.window_feature` builds it."""
+    return subpath_expected_signature(z, tau=TAU, depth=5, reported=reported)
+
+
+def _direct_netvar(z: np.ndarray, reported: np.ndarray) -> float:
+    """By hand: the mean z_net² over the seconds of the tile's complete disjoint sub-paths."""
+    m = z.size // TAU
+    complete = reported[: m * TAU].reshape(m, TAU).all(axis=1)
+    return float(np.mean(z[: m * TAU].reshape(m, TAU)[complete] ** 2))
+
+
+def _period_blocks(
+    tiles: list[int], *, excess: float, seed: int, hole: bool = True
+) -> tuple[BlockSums, np.ndarray]:
+    """Blocks of six schedules of z series, the event's scaled by ``1 + excess``; with ``hole``,
+    each schedule's first tile has seconds 7–11 unreported (two sub-paths incomplete) and
+    placeholder zeros there, as the whole-window path holds them. Returns the sums and, built
+    directly, each schedule's mean tile netvar ``(blocks, 6)``."""
+    rng = np.random.default_rng(seed)
+    sums, rows = [], []
+    for n in tiles:
+        block_sums, block_rows = [], []
+        for j in range(6):
+            feats, netvars = [], []
+            for k in range(n):
+                z = rng.standard_normal(TILE) * ((1.0 + excess) if j == 0 else 1.0)
+                reported = np.ones(TILE, dtype=bool)
+                if hole and k == 0:
+                    reported[7:12] = False
+                    z[7:12] = 0.0
+                feats.append(_tile_feature(z, reported))
+                netvars.append(_direct_netvar(z, reported))
+            block_sums.append(np.sum(feats, axis=0))
+            block_rows.append(np.mean(netvars))
+        sums.append(block_sums)
+        rows.append(block_rows)
+    return (
+        BlockSums(
+            sums=np.asarray(sums),
+            squares=np.zeros((len(tiles), 6, 10)),
+            n_tiles=np.asarray(tiles, dtype=np.int64),
+        ),
+        np.asarray(rows),
+    )
+
+
+class TestTheSignedShiftOnThePeriodRule:
+    """[A-1] (the owner's decision of 2026-12-08, item 1 (a)): S read on the period rule's tiles,
+    one row a schedule, each its mean tile netvar, with the rule's block permutations."""
+
+    def test_a_tiles_netvar_is_the_mean_z_squared_over_its_complete_sub_paths(self) -> None:
+        rng = np.random.default_rng(4)
+        z = rng.standard_normal(TILE) * 1.7
+        reported = np.ones(TILE, dtype=bool)
+        # Fully reported: the central echo's netvar, read off the tile's whole-window signature.
+        whole = truncated_signature(lift_to_path(z, T=float(TILE)), 5)[None, :]
+        got = rp.window_netvar(_tile_feature(z, reported)[None, :], T_seconds=TAU)
+        np.testing.assert_allclose(got, rp.window_netvar(whole, T_seconds=TILE), rtol=1e-12)
+        np.testing.assert_allclose(got, [np.mean(z**2)], rtol=1e-12)
+        # Seconds 7–11 unreported, zeros in the path: the sub-paths over seconds 6–11 are left
+        # out, and the netvar is the other 54 seconds' mean z², not the whole path's 60 with
+        # five zeros in it.
+        reported[7:12], z[7:12] = False, 0.0
+        got = rp.window_netvar(_tile_feature(z, reported)[None, :], T_seconds=TAU)
+        kept = np.r_[z[:6], z[12:]]
+        np.testing.assert_allclose(got, [np.mean(kept**2)], rtol=1e-12)
+        assert not np.isclose(got[0], np.mean(z**2))
+
+    def test_the_statistic_and_both_p_values_are_the_block_permutations_counts(self) -> None:
+        sums, rows = _period_blocks([2, 1, 3, 2], excess=0.4, seed=11)
+        out = rp.period_signed_shift(sums, tau=TAU, B=300, seed=9, exploratory_reason="unit test")
+        assert out.statistic == pytest.approx(rows[:, 0].mean() - rows[:, 1:].mean(), rel=1e-12)
+        # The same stream, counted by hand: in each permutation every block names its event.
+        rng = np.random.default_rng(9)
+        choices = rng.integers(0, 6, size=(300, 4))
+        perm = []
+        for row in choices:
+            event = [rows[b, j] for b, j in enumerate(row)]
+            shadows = [rows[b, k] for b, j in enumerate(row) for k in range(6) if k != j]
+            perm.append(np.mean(event) - np.mean(shadows))
+        perm_a = np.asarray(perm)
+        assert out.p_excess == pytest.approx((1 + np.sum(perm_a >= out.statistic - 1e-12)) / 301)
+        assert out.p_deficit == pytest.approx((1 + np.sum(perm_a <= out.statistic + 1e-12)) / 301)
+        assert (out.n_events, out.n_baselines, out.B, out.rule) == (4, 20, 300, "period")
+
+    def test_the_direction_reads_the_rules_tails(self) -> None:
+        kw: dict[str, Any] = {"tau": TAU, "B": 400, "seed": 3, "exploratory_reason": "unit test"}
+        high, _ = _period_blocks([3] * 12, excess=1.0, seed=1)
+        low, _ = _period_blocks([3] * 12, excess=-0.5, seed=2)
+        assert rp.period_signed_shift(high, **kw).direction == "excess"
+        assert rp.period_signed_shift(low, **kw).direction == "deficit"
+
+    def test_one_block_another_schedule_count_or_b_below_the_floor_is_refused(self) -> None:
+        sums, _ = _period_blocks([1, 1], excess=0.0, seed=0, hole=False)
+        one = BlockSums(sums=sums.sums[:1], squares=sums.squares[:1], n_tiles=sums.n_tiles[:1])
+        five = BlockSums(sums=sums.sums[:, :5], squares=sums.squares[:, :5], n_tiles=sums.n_tiles)
+        for bad in (one, five):
+            with pytest.raises(ValueError):
+                rp.period_signed_shift(bad, tau=TAU, B=100, seed=0, exploratory_reason="unit")
+        with pytest.raises(ProtocolViolationError):
+            rp.period_signed_shift(sums, tau=TAU, B=100, seed=0)
+
+
+class TestTheCarryingReadsSOnItsOwnWindows:
+    """S reads the rule carrying Test A: the central's echo, or the period rule's tiles."""
+
+    def test_each_carrier_reads_its_own_rule_from_ss_own_stream(self) -> None:
+        contrast = _contrast()
+        sums, _ = _period_blocks([2, 1, 2], excess=0.3, seed=5)
+        seed = rp.signed_shift_seed(CONFIG)
+        central = rp.carrying_signed_shift("central", contrast, sums, CONFIG, tau=TAU)
+        assert central == rp.signed_shift(
+            contrast.echo_events,
+            contrast.echo_baselines,
+            T_seconds=900,
+            B=CONFIG.B,
+            seed=seed,
+            exploratory_reason=CONFIG.exploratory_reason,
+        )
+        assert central.rule == "central"
+        period = rp.carrying_signed_shift("period", contrast, sums, CONFIG, tau=TAU)
+        assert period == rp.period_signed_shift(
+            sums, tau=TAU, B=CONFIG.B, seed=seed, exploratory_reason=CONFIG.exploratory_reason
+        )
+        assert period.rule == "period" and period != central
+
+    def test_a_carrier_that_is_neither_rule_is_refused(self) -> None:
+        sums, _ = _period_blocks([1, 1], excess=0.0, seed=0, hole=False)
+        with pytest.raises(ValueError):
+            rp.carrying_signed_shift("both", _contrast(), sums, CONFIG, tau=TAU)  # type: ignore[arg-type]
 
 
 def _period(p_pair: float, *, half: str = "flip", test_b_p: float = 0.04) -> PeriodResult:

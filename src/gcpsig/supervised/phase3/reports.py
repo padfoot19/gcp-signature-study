@@ -17,6 +17,12 @@ pair of the lead and lag value channels, ``S^(S_lead, S_lag) − S^(S_lag, S_lea
 parenthetical named until amendment 2026-11-28 (fourth entry), is ``(Σ_t z_net(t))² / 2``, the
 squared total increment, not the variance.
 
+S is read on the windows of the reading that carries Test A (amendment draft [A-1], the owner's
+decision of 2026-12-08 on item 1 (a), confirmed 2026-12-09; :func:`carrying_signed_shift`): the
+echo's, where the central rule carries; where the period rule carries, its tiles, one row a
+schedule, each schedule's mean tile netvar, with both p's from the rule's own block permutations
+(:func:`period_signed_shift`). Until then S read the central windows whichever rule carried.
+
 §8's active-egg strata
 ----------------------
 §8 reports the primary analysis "stratified by the event window's number of active eggs into
@@ -55,7 +61,15 @@ from gcpsig.eventset.plan import PlanExclusion, PlannedWindow
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.features import N_CHANNELS
 from gcpsig.paths.signature import truncated_signature_dim
-from gcpsig.supervised.period_rule import N_SHADOWS, PeriodResult, combined_p
+from gcpsig.supervised.period_rule import (
+    N_SHADOWS,
+    SCHEDULES_PER_BLOCK,
+    BlockSums,
+    PeriodResult,
+    Rule,
+    combined_p,
+    draw_choices,
+)
 from gcpsig.supervised.phase3.features import ContrastFeatures
 from gcpsig.supervised.phase3.run import (
     HEADLINE_DEPTH,
@@ -114,7 +128,13 @@ def window_netvar(rows: npt.NDArray[np.float64], *, T_seconds: int) -> npt.NDArr
 
 @dataclass(frozen=True)
 class SignedShift:
-    """§7.4's signed aggregate shift S, its two one-sided p-values and the direction read."""
+    """§7.4's signed aggregate shift S, its two one-sided p-values and the direction read.
+
+    ``rule`` is the window rule whose windows S read, the one carrying Test A (amendment draft
+    [A-1], the owner's decision of 2026-12-08, item 1 (a)): ``"central"``, the echo's windows and
+    baselines; ``"period"``, the rule's schedules, one row each, ``n_events`` the blocks and
+    ``n_baselines`` their shadows (:func:`period_signed_shift`).
+    """
 
     statistic: float
     p_excess: float
@@ -123,6 +143,7 @@ class SignedShift:
     n_events: int
     n_baselines: int
     B: int
+    rule: Rule
 
 
 def signed_shift(
@@ -166,7 +187,111 @@ def signed_shift(
     p_excess = float((1 + np.sum(permuted >= observed)) / (B + 1))
     p_deficit = float((1 + np.sum(permuted <= observed)) / (B + 1))
     direction = shift_direction(observed, p_excess, p_deficit, alpha=alpha)
-    return SignedShift(observed, p_excess, p_deficit, direction, n, m, B)
+    return SignedShift(observed, p_excess, p_deficit, direction, n, m, B, "central")
+
+
+def period_signed_shift(
+    sums: BlockSums,
+    *,
+    tau: int,
+    B: int,
+    seed: int,
+    alpha: float = ARMS_ALPHA,
+    exploratory_reason: str | None = None,
+) -> SignedShift:
+    """Return S on the period rule's tiles, with both one-sided p's from its block permutations.
+
+    Amendment draft [A-1] (the owner's decision of 2026-12-08, item 1 (a), confirmed 2026-12-09):
+    where the period rule carries Test A, S is read "as §7.6 reads that rule: one row a schedule,
+    each schedule's mean tile netvar, the event schedules against their shadow schedules, with S's
+    two one-sided p-values from the period rule's own block permutations". S is the mean of the
+    event schedules' rows less the mean of the shadow schedules' rows; each permutation picks, in
+    every block at once, which of its six schedules is the event
+    (:func:`gcpsig.supervised.period_rule.draw_choices`), from S's own stream ``seed``.
+
+    **A tile's netvar is read off its §5.1 feature**, the mean signature of its complete τ-second
+    sub-paths, which ``sums`` holds summed over each schedule's kept tiles (unweighted,
+    :attr:`gcpsig.supervised.phase3.period.PeriodBlocks.sums`). A sub-path's antisymmetric
+    level-2 lead-lag pair is the sum of its seconds' z_net² (the module docstring's identity), so
+    the feature's pair over τ is the mean z_net² over the seconds of the tile's complete sub-paths,
+    and a schedule's mean of it over its tiles is :func:`window_netvar` of its mean feature at
+    ``T_seconds = tau``. On a tile with every second reported that is the tile's mean_t z_net(t)²,
+    the central echo's netvar; on one with an unreported second, which the period rule's own tile
+    admission keeps (§5.3, §4.2's bar; the owner's decision of 2026-12-09 on [A-1]'s undrafted
+    detail), it reads the seconds the rule's feature reads, and not the whole-window path's
+    placeholder zeros, which are no draw of the network (:meth:`gcpsig.paths.window.Window.
+    reported_seconds`).
+
+    Raises
+    ------
+    ValueError
+        If fewer than two blocks are given, or the sums are not whole signatures to level 2.
+    gcpsig.mmd.permutation.ProtocolViolationError
+        If B is below §6.1's floor without a stated reason.
+    """
+    require_prereg_permutations(
+        B, context="§7.4's signed shift S on the period rule", exploratory_reason=exploratory_reason
+    )
+    means = sums.schedule_means()
+    n_blocks, n_schedules, width = means.shape
+    if n_blocks < 2 or n_schedules != SCHEDULES_PER_BLOCK:
+        raise ValueError(
+            f"S on the period rule needs two blocks of six schedules; got {means.shape}"
+        )
+    rows = window_netvar(means.reshape(-1, width), T_seconds=tau).reshape(n_blocks, n_schedules)
+    total = float(rows.sum())
+    n_shadows = N_SHADOWS * n_blocks
+
+    def shift(event_sums: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+        return np.asarray(
+            event_sums / n_blocks - (total - event_sums) / n_shadows, dtype=np.float64
+        )
+
+    observed = float(shift(np.asarray([rows[:, 0].sum()]))[0])
+    choices = draw_choices(n_blocks, B, np.random.default_rng(seed))
+    permuted = shift(rows[np.arange(n_blocks)[None, :], choices].sum(axis=1))
+    p_excess = float((1 + np.sum(permuted >= observed)) / (B + 1))
+    p_deficit = float((1 + np.sum(permuted <= observed)) / (B + 1))
+    direction = shift_direction(observed, p_excess, p_deficit, alpha=alpha)
+    return SignedShift(observed, p_excess, p_deficit, direction, n_blocks, n_shadows, B, "period")
+
+
+def carrying_signed_shift(
+    carrier: Rule,
+    central: ContrastFeatures,
+    period: BlockSums,
+    config: Phase3Config,
+    *,
+    tau: int,
+) -> SignedShift:
+    """Return S on the windows of the reading that carries Test A (amendment draft [A-1]).
+
+    ``"central"``: the headline contrast's echo windows at T = 900 s (:func:`signed_shift`);
+    ``"period"``: the period rule's schedules, its tiles' features at ``tau``
+    (:func:`period_signed_shift`). Both draw from S's own stream (:func:`signed_shift_seed`).
+    Until the owner's decision of 2026-12-08 (item 1 (a); review round 1, commitments lens K2), S
+    read the central rule's windows whichever rule carried.
+
+    Raises
+    ------
+    ValueError
+        If ``carrier`` is neither rule.
+    """
+    seed = signed_shift_seed(config)
+    if carrier == "central":
+        return signed_shift(
+            central.echo_events,
+            central.echo_baselines,
+            T_seconds=HEADLINE_T,
+            B=config.B,
+            seed=seed,
+            exploratory_reason=config.exploratory_reason,
+        )
+    if carrier == "period":
+        return period_signed_shift(
+            period, tau=tau, B=config.B, seed=seed, exploratory_reason=config.exploratory_reason
+        )
+    raise ValueError(f"Test A is carried by the central or the period rule; got {carrier!r}")
 
 
 def shift_direction(

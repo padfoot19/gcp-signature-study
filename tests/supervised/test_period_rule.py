@@ -18,6 +18,7 @@ Oracles, by part:
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from itertools import pairwise
 
 import numpy as np
 import numpy.typing as npt
@@ -553,3 +554,200 @@ def test_the_tuning_sets_controls_admit_its_own_tiles_and_no_main_set_tile() -> 
     weeks = pr.shadow_weeks(starts, occupancy=free, held_days=ALL, sample_set="tuning")
     assert weeks == (-1, 1, -2, 2, -3)
     assert pr.shadow_weeks(starts, occupancy=free, held_days=ALL) is None
+
+
+# ---------------------------------------------------------------------------------------------
+# A second is read once (the owner's decision of 2026-12-09, item 21 (b))
+# ---------------------------------------------------------------------------------------------
+#
+# Oracle: the decision's text ("a tile two or more events share is read by the first event in
+# registry order only"; no second's data read twice in one statistic) and interval arithmetic
+# worked by hand: two 900-s tiles [t, t + 900) and [u, u + 900) share a second exactly when
+# |t − u| < 900. A position taken out leaves the whole block, as §5.3 takes a position out for a
+# tile failing a data rule (:func:`gcpsig.supervised.period_rule.kept_positions`).
+
+#: Shadow weeks every hand-built block takes, unless it says otherwise.
+SHADOWS = (-1, 1, -2, 2, -3)
+
+
+def _block(starts: list[datetime], weeks: tuple[int, ...] = SHADOWS) -> list[tuple[datetime, ...]]:
+    return [tuple(starts), *(pr.moved(starts, k) for k in weeks)]
+
+
+def _every(n: int) -> npt.NDArray[np.bool_]:
+    return np.ones(n, dtype=bool)
+
+
+def _quarters(first: str, n: int) -> list[datetime]:
+    return [_t(first) + timedelta(seconds=900 * i) for i in range(n)]
+
+
+def test_two_events_on_the_same_tiles_are_read_by_the_first_in_registry_order() -> None:
+    """Two registrations of one occasion: every tile of event 8 is a tile of event 5, in all six
+    schedules, so 5 keeps them all and 8 reads none, though 8 is given first."""
+    tiles = _quarters("2006-03-01T10:00:00", 3)
+    read, shared = pr.read_once([8, 5], [_block(tiles), _block(tiles)], [_every(3), _every(3)])
+    assert [r.tolist() for r in read] == [[False] * 3, [True] * 3]
+    assert shared == (
+        pr.SharedTiles(kept_by=5, event=8, event_tiles=3, shadow_tiles=15, positions=3),
+    )
+
+
+def test_an_hour_apart_the_later_registration_keeps_the_tiles_the_first_does_not_hold() -> None:
+    """The New-Year pairs' shape: event 2's schedule is event 1's moved on by an hour, so of its
+    six positions the first two share every second with event 1's last two."""
+    first = _quarters("2006-12-31T09:30:00", 6)
+    later = _quarters("2006-12-31T10:30:00", 6)
+    read, shared = pr.read_once([1, 2], [_block(first), _block(later)], [_every(6), _every(6)])
+    assert read[0].tolist() == [True] * 6
+    assert read[1].tolist() == [False, False, True, True, True, True]
+    assert shared == (
+        pr.SharedTiles(kept_by=1, event=2, event_tiles=2, shadow_tiles=10, positions=2),
+    )
+
+
+@pytest.mark.parametrize(
+    ("offset", "shares"), [(899, True), (900, False), (-899, True), (-900, False)]
+)
+def test_one_shared_second_is_shared_and_a_tile_end_to_end_is_not(
+    offset: int, shares: bool
+) -> None:
+    """Tiles 899 s apart share one second; 900 s apart, none. On the event schedule and on a
+    shadow's: the second block's week −3 shadow sits ``offset`` seconds from the first's +2."""
+    a = _quarters("2006-05-10T08:00:00", 1)
+    b_start = a[0] + timedelta(weeks=5, seconds=offset)
+    b = [b_start]
+    # The second's own week −3 is the first's week +2, moved by the offset.
+    read, shared = pr.read_once([1, 2], [_block(a), _block(b)], [_every(1), _every(1)])
+    assert read[1].tolist() == [not shares]
+    assert shared == (
+        (pr.SharedTiles(kept_by=1, event=2, event_tiles=0, shadow_tiles=1, positions=1),)
+        if shares
+        else ()
+    )
+    read, shared = pr.read_once(
+        [1, 2],
+        [_block(a), _block([a[0] + timedelta(seconds=offset)])],
+        [_every(1), _every(1)],
+    )
+    assert read[1].tolist() == [not shares]
+    assert [(s.event_tiles, s.shadow_tiles) for s in shared] == ([(1, 5)] if shares else [])
+
+
+def test_a_shadow_week_two_events_take_is_read_by_the_first() -> None:
+    """Events 79 and 84's shape, registered whole weeks apart at one clock time: event 2 is five
+    weeks after event 1, so its week −3 shadow is event 1's week +2 shadow. Their own tiles share
+    nothing; the position goes all the same, every schedule's tile with it."""
+    a = _quarters("2006-05-10T08:00:00", 2)
+    b = [t + timedelta(weeks=5) for t in a]
+    read, shared = pr.read_once([1, 2], [_block(a), _block(b)], [_every(2), _every(2)])
+    assert read[1].tolist() == [False, False]
+    assert shared == (
+        pr.SharedTiles(kept_by=1, event=2, event_tiles=0, shadow_tiles=2, positions=2),
+    )
+
+
+def test_two_shadows_of_one_block_on_the_same_seconds_are_read_at_its_earlier_position() -> None:
+    """An event registered on two days a fortnight apart: its week −1 shadow of the later day and
+    its week +1 shadow of the earlier day are the same quarter hour (10 May), so the block's
+    second position, holding the later, goes, and the event keeps the seconds at its first. Its
+    weeks (−1, 1, 4, 5, −4) differ by two weeks in that one pair alone, and none is ±2, which
+    would land on its own registered day."""
+    a = [_t("2006-05-03T08:00:00"), _t("2006-05-17T08:00:00")]
+    read, shared = pr.read_once([7], [_block(a, (-1, 1, 4, 5, -4))], [_every(2)])
+    assert read[0].tolist() == [True, False]
+    assert shared == (
+        pr.SharedTiles(kept_by=7, event=7, event_tiles=0, shadow_tiles=1, positions=1),
+    )
+
+
+def test_a_position_the_data_rules_took_out_reads_nothing_and_keeps_nothing() -> None:
+    """Event 1's position fails a data rule, so it reads no second there, and event 2 reads the
+    same tiles: read once. And an admitted position taken out by sharing keeps none either."""
+    tiles = _quarters("2006-03-01T10:00:00", 2)
+    read, shared = pr.read_once(
+        [1, 2, 3],
+        [_block(tiles), _block(tiles), _block(tiles)],
+        [np.asarray([False, True]), _every(2), _every(2)],
+    )
+    assert [r.tolist() for r in read] == [[False, True], [True, False], [False, False]]
+    assert shared == (
+        pr.SharedTiles(kept_by=1, event=2, event_tiles=1, shadow_tiles=5, positions=1),
+        pr.SharedTiles(kept_by=1, event=3, event_tiles=1, shadow_tiles=5, positions=1),
+        pr.SharedTiles(kept_by=2, event=3, event_tiles=1, shadow_tiles=5, positions=1),
+    )
+
+
+def test_tiles_apart_are_all_read() -> None:
+    """The mirror case: blocks sharing no second lose nothing and name no pair."""
+    a = _quarters("2006-03-01T10:00:00", 4)
+    b = _quarters("2006-03-02T10:00:00", 4)
+    read, shared = pr.read_once([1, 2], [_block(a), _block(b)], [_every(4), _every(4)])
+    assert [r.tolist() for r in read] == [[True] * 4, [True] * 4]
+    assert shared == ()
+
+
+def test_on_a_random_calendar_no_second_is_read_twice_and_no_position_leaves_for_nothing() -> None:
+    """A property over 40 blocks placed at random on a quarter-hour grid offset by random seconds,
+    each with random weeks and admitted positions, so every kind of sharing occurs. By brute
+    force over every pair of read tiles: none share a second. And each admitted position taken
+    out has a tile sharing a second with a tile read by an earlier event in registry order, or at
+    an earlier position of its own block; each read position is admitted."""
+    rng = np.random.default_rng(20261209)
+    ids = [int(i) for i in rng.permutation(np.arange(100, 140))]
+    schedules, admitted = [], []
+    for _ in ids:
+        n = int(rng.integers(1, 9))
+        first = _t("2006-06-01T00:00:00") + timedelta(
+            days=int(rng.integers(0, 40)),
+            seconds=900 * int(rng.integers(0, 8)) + int(rng.integers(0, 3)) * 450,
+        )
+        weeks = tuple(int(k) for k in rng.choice([-3, -2, -1, 1, 2, 3], size=5, replace=False))
+        schedules.append(_block(_quarters(first.strftime("%Y-%m-%dT%H:%M:%S"), n), weeks))
+        admitted.append(rng.random(n) < 0.8)
+    read, shared = pr.read_once(ids, schedules, admitted)
+    tiles = [
+        (_s(s[i]), ids[b], i)
+        for b in range(len(ids))
+        for s in schedules[b]
+        for i in np.flatnonzero(read[b])
+    ]
+    assert len(tiles) > 200 and shared, "the calendar must share tiles for the property to bite"
+    tiles.sort()
+    assert all(b[0] - a[0] >= 900 for a, b in pairwise(tiles))
+    for b, event in enumerate(ids):
+        assert not (read[b] & ~admitted[b]).any()
+        for i in np.flatnonzero(admitted[b] & ~read[b]):
+            mine = [_s(s[i]) for s in schedules[b]]
+            assert any(
+                abs(t - u) < 900 and (owner < event or (owner == event and j < i))
+                for t in mine
+                for u, owner, j in tiles
+            ), (event, i)
+    # Each position taken out is counted under every event it shares with, at least one.
+    for b, event in enumerate(ids):
+        taken = int((admitted[b] & ~read[b]).sum())
+        mine = [s.positions for s in shared if s.event == event]
+        assert max(mine, default=0) <= taken <= sum(mine), event
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        lambda b, m: ([1], [b, b], [m, m]),  # lengths disagree
+        lambda b, m: ([1, 1], [b, b], [m, m]),  # an event given twice
+        lambda b, m: ([1], [b[:5]], [m]),  # five schedules
+        lambda b, m: ([1], [b], [np.ones(3, dtype=bool)]),  # a mask of another length
+    ],
+)
+def test_read_once_refuses_blocks_it_cannot_read(bad: object) -> None:
+    block = _block(_quarters("2006-03-01T10:00:00", 2))
+    args = bad(block, _every(2))  # type: ignore[operator]
+    with pytest.raises(ValueError):
+        pr.read_once(*args)
+
+
+def test_read_once_refuses_a_naive_time() -> None:
+    naive = [[datetime(2006, 3, 1, 10)]] * 6
+    with pytest.raises(ValueError):
+        pr.read_once([1], [naive], [_every(1)])

@@ -14,6 +14,7 @@ Oracles, by part:
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -160,6 +161,80 @@ def test_each_events_weeks_are_its_five_nearest_admissible(setting: dict[str, An
     """By hand: every week within six either side is held and free, but event 2's +4 is the
     missing day, beyond its fifth week anyway; none of 1, 2, 3 meets another event's time."""
     assert setting["blocks"].weeks == ((-1, 1, -2, 2, -3),) * 3
+
+
+#: The owner's decision of 2026-12-09, item 21 (b): two events added to :data:`EVENTS` whose
+#: tiles share seconds with blocks read before them. Event 9 is event 1's quarter hour five weeks
+#: on and a quarter hour more, so its first position's week −3 shadow (19 March 12:00) is event
+#: 1's week +2 shadow, and its second's (12:15) ends where that one ends, sharing no second.
+#: Event 10 registers event 2's second quarter hour, so its one tile is that tile, in every
+#: schedule. Neither moves another event's weeks: event 9 sits at event 1's week +5 and event 10
+#: inside event 2's registered time.
+SHARING = (
+    _event(9, [(_t(2007, 4, 9, 12), 1_800)]),
+    _event(10, [(_t(2007, 3, 7, 9, 15), 900)]),
+)
+
+
+@pytest.fixture(scope="module")
+def sharing(setting: dict[str, Any]) -> pp.PeriodBlocks:
+    """The rule through its entry point on :data:`EVENTS` and :data:`SHARING`, given out of
+    registry order so the rule's order is its own."""
+    return pp.prepare_period_blocks(
+        setting["dir"],
+        EventRegistry(events=EVENTS + SHARING),
+        [10, 9, 3, 2, 1, 6, 5, 4],
+        index=setting["index"],
+        first_day=FIRST,
+        last_day=LAST,
+        tau=TAU,
+    )
+
+
+def test_a_tile_two_events_share_is_read_by_the_first_in_registry_order(
+    setting: dict[str, Any], sharing: pp.PeriodBlocks
+) -> None:
+    """Event 10 leaves, its one position event 2's; event 9 keeps its second position alone; the
+    events before them read as they read without them; and the record names each pair."""
+    assert sharing.event_ids == (9, 3, 2, 1)
+    assert sharing.left == {
+        10: "tiles_read_once",
+        6: "no_kept_position",
+        5: "no_kept_position",
+        4: "fewer_than_five_weeks",
+    }
+    assert sharing.weeks == ((-1, 1, -2, 2, -3),) * 4
+    by_id = dict(zip(sharing.event_ids, sharing.kept, strict=True))
+    assert by_id[9].tolist() == [False, True]
+    alone = dict(zip(setting["blocks"].event_ids, setting["blocks"].kept, strict=True))
+    for event in (1, 2, 3):
+        assert by_id[event].tolist() == alone[event].tolist()
+    assert sharing.sharing_record() == [
+        {"event": 9, "kept_by": 1, "event_tiles": 0, "shadow_tiles": 1, "positions": 1},
+        {"event": 10, "kept_by": 2, "event_tiles": 1, "shadow_tiles": 5, "positions": 1},
+    ]
+
+
+def test_the_blocks_read_no_second_twice_and_sum_only_the_tiles_they_keep(
+    sharing: pp.PeriodBlocks, setting: dict[str, Any]
+) -> None:
+    """Every tile the blocks read, schedule by schedule, against every other: none share a second
+    (|t − u| < 900 s). And event 9's sums are its kept tile's features, built directly."""
+    read = sorted(
+        int((s + timedelta(weeks=w)).timestamp())
+        for b, starts in enumerate(sharing.tile_starts)
+        for w in (0, *sharing.weeks[b])
+        for s, k in zip(starts, sharing.kept[b], strict=True)
+        if k
+    )
+    assert len(read) == 6 * int(sum(k.sum() for k in sharing.kept)) == 6 * 4
+    assert all(b - a >= 900 for a, b in pairwise(read))
+    b = sharing.event_ids.index(9)
+    assert sharing.sums.n_tiles[b] == 1
+    for j, week in enumerate((0, *sharing.weeks[b])):
+        start = _t(2007, 4, 9, 12, 15) + timedelta(weeks=week)
+        want = window_feature(build_window(setting["dir"], start, 900), tau=TAU, depth=5)
+        np.testing.assert_allclose(sharing.sums.sums[b, j], want, rtol=1e-12)
 
 
 def test_a_blocks_sums_are_its_tiles_features_built_directly(setting: dict[str, Any]) -> None:

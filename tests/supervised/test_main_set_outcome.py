@@ -1325,6 +1325,12 @@ _SIGNED_SHIFT_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "an_extra_field": lambda d: d["signed_shift"].update(alpha=0.05),
     "a_field_missing": lambda d: d["signed_shift"].pop("n_baselines"),
     "not_a_block": lambda d: d.update(signed_shift=[d["signed_shift"]["statistic"]]),
+    # Amendment draft [A-1]: S is read on the carrying rule's windows. The record's carrier is the
+    # central rule, so S read on the period rule's tiles is a rule that does not carry Test A,
+    # which the parse reads and only the carrier's check sees.
+    "s_on_the_rule_not_carrying_test_a": lambda d: d["signed_shift"].update(rule="period"),
+    "a_rule_off_the_two": lambda d: d["signed_shift"].update(rule="both"),
+    "no_rule_as_before_a_1": lambda d: d["signed_shift"].pop("rule"),
 }
 
 
@@ -1483,6 +1489,22 @@ class TestTheSignedShift:
             world.edit("phase3", _SIGNED_SHIFT_ONE_CHANGE[name])
         assert script.main(world.argv()) == status
         assert (world.out / mso.OUTCOME_REPORT_FILE).exists() is (status == 0)
+
+    def test_a_period_carrier_states_s_on_the_period_rule(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """[A-1]: where the period rule carries Test A, S is read on its tiles and states the rule;
+        the record reads with no failure, and S's block on the central rule beside that carrier is
+        the one failure (the mirror of ``s_on_the_rule_not_carrying_test_a``)."""
+        block = recs.signed_shift_block("excess", B=_REGISTERED_B, rule="period")
+        _rejecting(world, monkeypatch, carrier="period", signed_shift=block)
+        config = Phase3Config.from_registered(world.registered)
+        doc = copy.deepcopy(_phase3_doc(world))
+        assert mso.phase3_record_failures(doc, config=config) == []
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["signed_shift_reading"]["rule"] == "period"
+        doc["signed_shift"]["rule"] = "central"
+        assert len(mso.phase3_record_failures(doc, config=config)) == 1
 
     def test_its_readings_are_section_7_4_s_words(self) -> None:
         """Oracle: the pre-registration's §7.4, emphasis removed; each direction's sentence is the
@@ -4200,7 +4222,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["arms_nonlinear_reading"] == before
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 19
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 20
         assert written["phase5"]["nonlinear_reading"] == _nonlinear_stated(ps, text, halves)
 
     def test_an_arm_reads_its_own_p_s_not_the_primary_s(self, world: World) -> None:
@@ -4293,7 +4315,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["zone"] == before["phase5"]["zone"]
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 19
+        assert written["schema_version"] == 20
         assert written["phase5"]["nonlinear_reading"] == phase5["nonlinear_reading"]
         assert written["phase5"]["arms_nonlinear_reading"] == phase5["arms_nonlinear_reading"]
 
@@ -4517,7 +4539,7 @@ class TestSection67sPerSummaryTests:
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
         assert written["phase5"]["summary_tests"] == stated
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 19
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 20
 
     def test_they_decide_nothing(self, world: World) -> None:
         """Every per-summary p of every arm moved to an end of its range: the stated p's move (the
@@ -5454,7 +5476,7 @@ class TestThePhase4Arms:
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 19
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 20
         assert written["day_of_year"]["status"] == "not_run"
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
@@ -7180,7 +7202,7 @@ class TestTheResidualAndTheFraction:
         _with_residual(world, monkeypatch, _BLOCKS["substantial_negative"]())
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 19
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 20
         battery = written["battery_attribution"]
         assert battery["attribution"]["outcome"] is None
         assert battery["attribution"]["section_7_5"] == SECTION_7_5_RESIDUAL
