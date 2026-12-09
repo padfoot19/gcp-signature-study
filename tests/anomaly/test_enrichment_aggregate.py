@@ -20,6 +20,10 @@ Oracles, named per ``docs/testing_instructions.md`` §1:
 - **Linear algebra** for the de-seasonalisation: least squares removes a signal lying in the span of
   its design exactly.
 - **The protocol's own date lists** for the event arms (29 Dec - 4 Jan; 20-22 Sep).
+- **§4.2's null-trial bar in Phase 4, read literally** (amendment draft [B-6], the owner's decision
+  of 2026-12-09, item 6 (a)): ``_reference`` given the grid positions over the bar reads each such
+  window for no event, at the events' own times and at every shift, as an unscored window, and
+  lists what it left out at the events' own times.
 - **Phipson & Smyth's (1 + #>=)/(1 + B)**, with ties built deliberately (§2.3), and the min-p's
   ties counted against the calendar on a hand-computed case; the Bonferroni bound as a property.
 
@@ -61,6 +65,7 @@ from gcpsig.anomaly.enrichment import (
     central_grid_position,
     has_scored_event,
     median_second_window,
+    read_identical_windows_once,
 )
 from gcpsig.anomaly.rank import run_rank
 from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
@@ -122,9 +127,20 @@ def _central_window_literal(windows: list[EventWindow], n_grid: int) -> int:
     return best
 
 
-def _reference(scores: pd.DataFrame, events: list[EventWindow], n_days: int) -> dict[str, Any]:
+def _reference(
+    scores: pd.DataFrame,
+    events: list[EventWindow],
+    n_days: int,
+    over_bar: frozenset[int] = frozenset(),
+) -> dict[str, Any]:
     """Transcribe §6.6 literally. Each rule: ``t0``, ``null`` (the shifts in the combined null),
-    ``p``, ``ids`` and ``z`` at the events' own times; and the combined ``p`` and the null's shifts."""
+    ``p``, ``ids`` and ``z`` at the events' own times; and the combined ``p`` and the null's shifts.
+
+    ``over_bar`` holds the grid positions of scored windows over §4.2's null-trial bar: "A window
+    over the bar is not read for the event under that rule, as an unscored window is not, and an
+    event left with none is dropped there for that rule" (amendment draft [B-6]). Each rule also
+    gives ``bar_ids``, the events it dropped at their own times with a scored window left, and
+    ``bar_windows``, ``(event, position)`` for each own-time scored window over the bar."""
     n_grid = n_days * WINDOWS_PER_DAY
     n_weeks = -(-n_days // 7)
     n_circle = n_weeks * 7 * WINDOWS_PER_DAY
@@ -180,7 +196,8 @@ def _reference(scores: pd.DataFrame, events: list[EventWindow], n_days: int) -> 
         zs, ids = [], []
         for eid, ws in ev_windows.items():
             pos = [(w + k * 7 * WINDOWS_PER_DAY) % n_circle for w in ws]
-            present = [p < n_grid and p in g for p in pos]  # the padding days are unscored
+            # the padding days are unscored; a window over §4.2's bar is read as one unscored
+            present = [p < n_grid and p in g and p not in over_bar for p in pos]
             if not any(present):
                 continue
             total = sum(g[p] for p, ok in zip(pos, present, strict=True) if ok)
@@ -215,12 +232,21 @@ def _reference(scores: pd.DataFrame, events: list[EventWindow], n_days: int) -> 
         "p": sum(m[k] <= m[0] for k in group) / len(group),
     }
     for name in rules:
+        own = rules[name]
         out[name] = {
             "t0": t_k[name][0],
             "null": [t_k[name][k] for k in group[1:]],
             "p": p_at(name, 0),
             "ids": by_rule[name][0][1],
             "z": by_rule[name][0][2],
+            "bar_ids": [
+                eid
+                for eid, ws in own.items()
+                if any(w in g for w in ws) and all(w not in g or w in over_bar for w in ws)
+            ],
+            "bar_windows": [
+                (eid, w) for eid, ws in own.items() for w in ws if w in g and w in over_bar
+            ],
         }
     return out
 
@@ -312,6 +338,177 @@ class TestAgainstTheBruteForceTranscription:
             np.testing.assert_allclose(rule.null_statistics, ref[name]["null"], rtol=1e-11)
             assert rule.p_value == ref[name]["p"]
         assert (res.n_weeks, res.p_value) == (58, ref["p"])
+
+
+def _literal_windows(e: EventWindow, n_grid: int) -> list[int]:
+    """Grid positions whose window overlaps ``e``, tested literally in nanoseconds."""
+    s, t = e.start.value - pd.Timestamp(START).value, e.end.value - pd.Timestamp(START).value
+    return [w for w in range(n_grid) if w * STRIDE_NS < t and w * STRIDE_NS + WINDOW_NS > s]
+
+
+def _with_bar(scores: pd.DataFrame, over: set[int]) -> pd.DataFrame:
+    """The scores with the scan's ``over_null_bar`` column, true at the grid positions ``over``."""
+    pos = (scores["window_start"] - pd.Timestamp(START)) // pd.Timedelta(seconds=STRIDE_SECONDS)
+    return scores.assign(over_null_bar=pos.isin(over).to_numpy())
+
+
+class TestTheNullTrialBar:
+    """§4.2's null-trial bar in Phase 4 (amendment draft [B-6], the owner's decision of 2026-12-09,
+    item 6 (a)): a scored window over the bar on its own cells is not read for an event under a
+    rule, at the event's own times or where a shift puts it, and an event left with none is dropped
+    there for that rule. Oracle: ``_reference`` with the windows over the bar."""
+
+    N_DAYS = 400
+
+    def _setting(self) -> tuple[pd.DataFrame, list[EventWindow], set[int]]:
+        """The gapped grid's scores and events, and the positions over the bar.
+
+        - Event 1 (three hours): every window over the bar, so it is dropped under both rules.
+        - Event 5 (a day): one window that is not its central one, so it stays under both, less
+          that window under ``full``.
+        - Event 8 (three registered windows): its central window, so ``central`` drops it and
+          ``full`` keeps it.
+        - Four percent of every other position, so the shifts meet windows over the bar too.
+        """
+        n_grid = self.N_DAYS * WINDOWS_PER_DAY
+        rng = np.random.default_rng(20261209)
+        outage = (200 * WINDOWS_PER_DAY + 30, 200 * WINDOWS_PER_DAY + 90)
+        events = [
+            _event(1, START + timedelta(days=17, hours=5), 3),
+            _event(3, START + timedelta(days=200, hours=3, minutes=25), 3),  # inside the outage
+            _event(5, START + timedelta(days=123), 24),
+            _event(6, START + timedelta(days=301, hours=12, minutes=7), 0.02),
+            _event(8, START + timedelta(days=88, hours=2), 1 / 6),
+            _event(8, START + timedelta(days=88, hours=4), 2),
+            _event(8, START + timedelta(days=88, hours=9), 1 / 12),
+        ]
+        e5 = _literal_windows(events[2], n_grid)
+        c5 = _central_window_literal([events[2]], n_grid)
+        c8 = _central_window_literal(events[4:], n_grid)
+        planted = set(_literal_windows(events[0], n_grid)) | {e5[7], c8}
+        assert e5[7] != c5
+        # 85% of the grid scored, less the outage and the last two positions, and every window
+        # planted over the bar scored, so each is left out by the bar and not by a gap.
+        keep = rng.random(n_grid) < 0.85
+        keep[outage[0] : outage[1]] = False
+        keep[n_grid - 2 :] = False
+        keep[sorted(planted)] = True
+        idx = np.flatnonzero(keep)
+        starts = pd.to_datetime(
+            [START + timedelta(seconds=int(i) * STRIDE_SECONDS) for i in idx], utc=True
+        )
+        scores = pd.DataFrame({"window_start": starts, "score": rng.standard_normal(idx.size)})
+        over = planted | set(np.flatnonzero(rng.random(n_grid) < 0.04).tolist())
+        return _with_bar(scores, over), events, over
+
+    def test_matches_the_brute_force_with_windows_over_the_bar(self) -> None:
+        scores, events, over = self._setting()
+        scored = {
+            int(p)
+            for p in (scores["window_start"] - pd.Timestamp(START))
+            // pd.Timedelta(seconds=STRIDE_SECONDS)
+        }
+        ref = _reference(scores, events, self.N_DAYS, over_bar=frozenset(over & scored))
+        res = aggregate_enrichment(_field(scores, self.N_DAYS), events)
+
+        # The fixture reaches what it is built for: event 1 dropped by both rules, event 8 by
+        # ``central`` alone, event 5 kept by both with a window left out; event 3, in the outage,
+        # empty and not dropped by the bar.
+        assert ref["full"]["bar_ids"] == [1] and ref["central"]["bar_ids"] == [1, 8]
+        assert {5, 8} <= set(ref["full"]["ids"]) and 5 in ref["central"]["ids"]
+        assert 3 not in ref["full"]["ids"] + ref["full"]["bar_ids"]
+        assert any(eid == 5 for eid, _ in ref["full"]["bar_windows"])
+        for name, rule in (("full", res.full), ("central", res.central)):
+            r = ref[name]
+            assert rule.statistic == pytest.approx(r["t0"], rel=1e-12, abs=1e-12)
+            assert rule.n_events == len(r["ids"])
+            assert rule.n_events_empty == len({e.event_id for e in events}) - len(r["ids"])
+            assert rule.event_ids == tuple(r["ids"])
+            np.testing.assert_allclose(rule.event_z, r["z"], rtol=1e-11, atol=1e-12)
+            np.testing.assert_allclose(rule.null_statistics, r["null"], rtol=1e-11, atol=1e-12)
+            assert rule.p_value == r["p"]
+            assert rule.null_bar_event_ids == tuple(r["bar_ids"])
+            assert rule.null_bar_windows == tuple(
+                (eid, (START + timedelta(seconds=w * STRIDE_SECONDS)).isoformat())
+                for eid, w in r["bar_windows"]
+            )
+        assert res.p_value == ref["p"]
+        assert res.n_shifts_without_statistic == ref["n_weeks"] - len(ref["group"])
+
+    def test_the_bar_moves_the_null_and_not_only_the_events_own_times(self) -> None:
+        """The windows over the bar are read as unscored at every shift: the null computed with
+        them differs from the null computed with only the events' own windows over the bar, which
+        is what a bar read at the events' own times alone would give. Oracle: ``_reference``."""
+        scores, events, over = self._setting()
+        n_grid = self.N_DAYS * WINDOWS_PER_DAY
+        own = set().union(*(_literal_windows(e, n_grid) for e in events)) | {
+            _central_window_literal([e for e in events if e.event_id == eid], n_grid)
+            for eid in {e.event_id for e in events}
+        }
+        at_own_times_only = _reference(scores, events, self.N_DAYS, frozenset(over & own))
+        res = aggregate_enrichment(_field(scores, self.N_DAYS), events)
+        for name, rule in (("full", res.full), ("central", res.central)):
+            assert rule.statistic == pytest.approx(at_own_times_only[name]["t0"], rel=1e-12)
+            assert not np.allclose(rule.null_statistics, at_own_times_only[name]["null"])
+
+    def test_the_bar_changes_no_score(self) -> None:
+        """The field's normal scores and de-seasonalised values are the field's without the
+        column, bit for bit; only an event's sum reads the bar."""
+        scores, _, over = self._setting()
+        with_bar = _field(scores, self.N_DAYS)
+        without = _field(scores.drop(columns="over_null_bar"), self.N_DAYS)
+        assert without.over_null_bar is None and with_bar.over_null_bar is not None
+        assert with_bar.values.tobytes() == without.values.tobytes()
+        assert with_bar.normal_scores.tobytes() == without.normal_scores.tobytes()
+        assert np.array_equal(with_bar.present, without.present)
+        expected = np.zeros(self.N_DAYS * WINDOWS_PER_DAY, dtype=bool)
+        expected[sorted(over)] = True
+        assert np.array_equal(with_bar.over_null_bar, expected & with_bar.present)
+        assert np.array_equal(with_bar.readable, with_bar.present & ~expected)
+
+    def test_a_field_with_no_window_over_the_bar_reads_as_one_without_the_reading(self) -> None:
+        """A column all false gives the result of a field built from scores with no column: the
+        bar removes only what is over it."""
+        scores, events, _ = self._setting()
+        clean = _field(scores.assign(over_null_bar=False), self.N_DAYS)
+        unread = _field(scores.drop(columns="over_null_bar"), self.N_DAYS)
+        a, b = aggregate_enrichment(clean, events), aggregate_enrichment(unread, events)
+        for x, y in ((a.full, b.full), (a.central, b.central)):
+            assert x.statistic == y.statistic and x.event_ids == y.event_ids
+            assert x.null_statistics.tobytes() == y.null_statistics.tobytes()
+            assert x.null_bar_event_ids == y.null_bar_event_ids == ()
+            assert x.null_bar_windows == y.null_bar_windows == ()
+        assert a.p_value == b.p_value
+
+    def test_an_event_whose_only_window_is_over_the_bar_has_none_scored(self) -> None:
+        """``has_scored_event``, which tells a caller an arm it may skip, reads the bar as the
+        aggregate does. Mirror: the same event with the column all false."""
+        n_days = 3
+        starts = pd.date_range(START, periods=n_days * WINDOWS_PER_DAY, freq="300s")
+        scores = pd.DataFrame(
+            {"window_start": starts, "score": np.random.default_rng(1).standard_normal(starts.size)}
+        )
+        event = [EventWindow(1, starts[300], starts[301])]  # its windows: positions 298 to 300
+        over = set(_literal_windows(event[0], n_days * WINDOWS_PER_DAY))
+        assert over == {298, 299, 300}
+        assert not has_scored_event(_field(_with_bar(scores, over), n_days), event)
+        assert has_scored_event(_field(_with_bar(scores, set()), n_days), event)
+        with pytest.raises(ValueError):
+            aggregate_enrichment(_field(_with_bar(scores, over), n_days), event)
+
+    @pytest.mark.parametrize("column", [[0, 1, 0], [0.0, 1.0, 0.0], ["no", "yes", "no"]])
+    def test_a_column_that_is_not_boolean_is_refused(self, column: list[Any]) -> None:
+        """Mirror: the same values as booleans are read."""
+        starts = pd.date_range(START, periods=3, freq="300s")
+        scores = pd.DataFrame({"window_start": starts, "score": [0.1, 0.2, 0.3]})
+        with pytest.raises(ValueError):
+            _field(scores.assign(over_null_bar=column), 2)
+        field = _field(scores.assign(over_null_bar=[False, True, False]), 2)
+        assert field.over_null_bar is not None and field.over_null_bar[:3].tolist() == [
+            False,
+            True,
+            False,
+        ]
 
 
 class TestStandardisation:
@@ -798,6 +995,98 @@ class TestEventArms:
         arms = aggregate_event_arms(ev)
         assert sorted({e.event_id for e in arms.headline}) == [1, 3]
         assert sorted({e.event_id for e in arms.headline_minus_peace_day}) == [3]
+
+
+class TestReadOnce:
+    """§4.2's read-once rule on Phase 4's events (the owner's decision of 2026-12-09, item 2 (a)).
+
+    Oracle: the rule as the event plan already applies it to Phases 3 and 5
+    (:func:`gcpsig.eventset.plan.plan_event_windows`, its ``read_once``), on the same synthetic
+    registry, and §4.2's text for what is kept: the first event in registry order.
+    """
+
+    @staticmethod
+    def _registry() -> Any:
+        from gcpsig.acquisition.registry import EventRecord, EventRegistry
+
+        def at(day: int, hour: int, minute: int = 0, second: int = 0) -> datetime:
+            return datetime(2004, 3, day, hour, minute, second, tzinfo=UTC)
+
+        def record(eid: int, windows: tuple[tuple[datetime, datetime], ...], rejected: bool) -> Any:
+            return EventRecord(
+                id=eid,
+                asterisk=False,
+                description=f"e{eid}",
+                windows=windows,
+                resolution="1-sec",
+                recipe="Stouffer Z Meanshift",
+                statistic="Chisquare 600 df weight",
+                include_status="rejected" if rejected else "accepted",
+                include_note=None,
+                include_hedged=False,
+                is_excluded=rejected,
+            )
+
+        two = ((at(2, 10), at(2, 10, 59, 59)), (at(2, 14), at(2, 14, 29, 59)))
+        return EventRegistry(
+            events=(
+                record(40, two, False),
+                # The same two windows, held in the other order: still the same registration.
+                record(41, (two[1], two[0]), True),
+                record(42, two, True),
+                # One of the two windows only: a partial overlap, kept.
+                record(43, two[:1], True),
+                # The same start, one second longer: not identical, kept.
+                record(44, ((at(2, 10), at(2, 11)), two[1]), True),
+                record(45, ((at(3, 9), at(3, 9, 59, 59)),), False),
+                record(46, ((at(3, 9), at(3, 9, 59, 59)),), False),
+            )
+        )
+
+    def test_the_second_of_identical_registrations_is_read_through_the_first(self) -> None:
+        from gcpsig.anomaly.enrichment import ReadOnceEvent, from_event_registry
+
+        windows = from_event_registry(self._registry(), include_excluded=True)
+        kept, read_once = read_identical_windows_once(windows)
+        assert read_once == (
+            ReadOnceEvent(event_id=41, read_by=40),
+            ReadOnceEvent(event_id=42, read_by=40),
+            ReadOnceEvent(event_id=46, read_by=45),
+        )
+        assert sorted({w.event_id for w in kept}) == [40, 43, 44, 45]
+        # Each kept event keeps every window it registers, in the order given.
+        assert kept == tuple(w for w in windows if w.event_id in {40, 43, 44, 45})
+
+    def test_it_reads_once_what_the_event_plan_reads_once(self) -> None:
+        """The plan Phases 3 and 5 read applies the rule to the same registry (oracle)."""
+        from gcpsig.anomaly.enrichment import from_event_registry
+        from gcpsig.eventset.plan import plan_event_windows
+
+        registry = self._registry()
+        _, read_once = read_identical_windows_once(
+            from_event_registry(registry, include_excluded=True)
+        )
+        plan = plan_event_windows(registry)
+        assert [(r.event_id, r.read_by) for r in read_once] == [
+            (r.event_id, r.read_by) for r in plan.read_once
+        ]
+
+    def test_registry_order_decides_not_the_order_given(self) -> None:
+        """The rejected events follow the accepted in arm (iii)'s list; the lower id still keeps."""
+        from gcpsig.anomaly.enrichment import ReadOnceEvent
+
+        a = _event(7, datetime(2005, 5, 5, 5, tzinfo=UTC), 2)
+        b = EventWindow(3, a.start, a.end)
+        kept, read_once = read_identical_windows_once([a, b])
+        assert read_once == (ReadOnceEvent(event_id=7, read_by=3),)
+        assert kept == (b,)
+
+    def test_a_set_with_no_identical_registration_is_returned_whole(self) -> None:
+        ev = [
+            _event(1, datetime(2005, 5, 5, 5, tzinfo=UTC), 2),
+            _event(2, datetime(2005, 5, 5, 6, tzinfo=UTC), 2),
+        ]
+        assert read_identical_windows_once(ev) == (tuple(ev), ())
 
 
 class TestGuards:

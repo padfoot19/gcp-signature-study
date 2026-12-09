@@ -17,6 +17,7 @@ Oracles:
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from datetime import date
 from pathlib import Path
@@ -384,6 +385,29 @@ class TestAGroupsPlacement:
                     outside += b.date() >= date(2001, 4, 1)
             assert json.loads(json.dumps(record)) == record
         assert outside > 0  # the pool reaches past the group: baselines are found there
+
+        # A record frozen before item 20 (a) carries no capacities: it reads back with none, and
+        # the rest of each match as written. Mirror: the record above read them back (equality).
+        capacities = (
+            "pool_capacity",
+            "pool_capacity_without_coverage",
+            "pool_capacity_without_share",
+            "exact_pool_capacity",
+        )
+        assert all(m.pool_capacity is not None for m in placement.test_a)
+        older = json.loads(json.dumps(record))
+        for doc in older["test_a"]:
+            for key in capacities:
+                del doc[key]
+        for (_, read), drawn in zip(ef.placement_contrast(older), placement.test_a, strict=True):
+            assert all(getattr(read, key) is None for key in capacities)
+            assert read == dataclasses.replace(
+                drawn,
+                pool_capacity=None,
+                pool_capacity_without_coverage=None,
+                pool_capacity_without_share=None,
+                exact_pool_capacity=None,
+            )
 
     def test_the_same_replicate_draws_the_same_placement(self) -> None:
         registry = er.small_registry()

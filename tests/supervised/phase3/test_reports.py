@@ -550,9 +550,21 @@ def test_the_exclusion_report_counts_what_it_names() -> None:
     def planned(event: int, sub: bool) -> PlannedWindow:
         return PlannedWindow(event, 900, t0 + timedelta(days=event), "main", sub, False)
 
-    def matched(n: int, pool: int, pool_wo: int, pool_ws: int) -> MatchedWindow:
+    def matched(n: int, cap: int, cap_wo: int, cap_ws: int) -> MatchedWindow:
+        """``n`` baselines; the pool's capacities with every criterion, without 5 and without 6.
+        Every candidate count is 121, ten or more, which the reading before item 20 (a) flagged."""
+        baselines = tuple(t0 - timedelta(days=i + 1) for i in range(n))
         return MatchedWindow(
-            t0, 900, 3, tuple(t0 - timedelta(days=i + 1) for i in range(n)), pool, pool_wo, pool_ws
+            t0,
+            900,
+            3,
+            baselines,
+            121,
+            121,
+            121,
+            pool_capacity=cap,
+            pool_capacity_without_coverage=cap_wo,
+            pool_capacity_without_share=cap_ws,
         )
 
     pairs = [
@@ -560,6 +572,10 @@ def test_the_exclusion_report_counts_what_it_names() -> None:
         (planned(2, False), matched(7, 7, 30, 7)),
         (planned(3, False), matched(6, 6, 6, 6)),
         (planned(6, False), matched(5, 5, 5, 25)),
+        (planned(7, False), matched(8, 12, 12, 12)),
+        (planned(10, False), matched(9, 11, 11, 11)),
+        (planned(11, False), matched(3, 10, 10, 10)),
+        (planned(12, False), matched(4, 4, 15, 4)),
     ]
     admission = SimpleNamespace(
         excluded=(
@@ -589,16 +605,48 @@ def test_the_exclusion_report_counts_what_it_names() -> None:
         3,
         "no_matched_baseline",
     )
-    assert (report["sub_duration_count"], report["short_matches"]) == (1, 3)
-    # Each short event by its registry id, with what it drew (amendment draft [A-2]); event 1
-    # drew ten, and event 4, which drew none, is excluded above, not short.
+    assert (report["sub_duration_count"], report["short_matches"]) == (1, 7)
+    # Each short event by its registry id, with what it drew (amendment draft [A-2]) and why, read
+    # from the capacities (item 20 (a)); event 1 drew ten, and event 4, which drew none, is
+    # excluded above, not short.
+
+    def entry(
+        event: int, drawn: int, c5: bool, c6: bool, order: bool, caps: tuple[int, ...]
+    ) -> Any:
+        return {
+            "event": event,
+            "baselines": drawn,
+            "because_of_criterion_5": c5,
+            "because_of_criterion_6": c6,
+            "by_draw_order": order,
+            "pool_capacity": caps[0],
+            "pool_capacity_without_criterion_5": caps[1],
+            "pool_capacity_without_criterion_6": caps[2],
+        }
+
     assert report["short_match_events"] == [
-        {"event": 2, "baselines": 7},
-        {"event": 3, "baselines": 6},
-        {"event": 6, "baselines": 5},
+        entry(2, 7, True, False, False, (7, 30, 7)),  # room for thirty without criterion 5
+        entry(3, 6, False, False, False, (6, 6, 6)),  # short on the other criteria
+        entry(6, 5, False, True, False, (5, 5, 25)),  # room for 25 without criterion 6
+        entry(7, 8, False, False, True, (12, 12, 12)),  # room for twelve; the draw found eight
+        entry(10, 9, False, False, True, (11, 11, 11)),
+        entry(11, 3, False, False, True, (10, 10, 10)),  # room for exactly ten
+        entry(12, 4, True, False, False, (4, 15, 4)),
     ]
-    assert report["short_because_of_criterion_5"] == 1  # event 2: thirty without criterion 5
-    assert report["short_because_of_criterion_6"] == 1  # event 6: 25 without criterion 6
+    # Three counts, each a different number, so none can stand in for another.
+    assert report["short_because_of_criterion_5"] == 2  # events 2 and 12
+    assert report["short_because_of_criterion_6"] == 1  # event 6
+    assert report["short_by_draw_order"] == 3  # events 7, 10 and 11
+
+
+def test_the_exclusion_report_refuses_a_short_window_with_no_capacities() -> None:
+    """A short window built without the pool's capacities cannot say why it is short, and the
+    report refuses it rather than read a cause from the candidate counts."""
+    t0 = datetime(2005, 3, 1, 12, tzinfo=timezone.utc)
+    planned = PlannedWindow(1, 900, t0, "main", False, False)
+    short = MatchedWindow(t0, 900, 3, (t0 - timedelta(days=1),), 40, 40, 40)
+    with pytest.raises(ValueError):
+        rp.exclusion_report([], [], [(planned, short)])
 
 
 def test_the_echo_reports_its_left_out_windows() -> None:

@@ -68,7 +68,7 @@ from gcpsig.config import RNG_SEED
 from gcpsig.eventset.admission import admit_windows
 from gcpsig.eventset.epochs import RosterEpochs
 from gcpsig.eventset.index import ArchiveIndex
-from gcpsig.eventset.matching import MatchedWindow, match_contrast
+from gcpsig.eventset.matching import MatchedWindow, match_contrast, short_causes
 from gcpsig.eventset.plan import LOCKED_DURATIONS, PlannedWindow, plan_event_windows
 from gcpsig.mmd.permutation import B_PREREG, require_prereg_permutations
 from gcpsig.network.inputs import (
@@ -141,12 +141,17 @@ STREAMS: Final[dict[str, int]] = {"matching": MATCH_STREAM, "run": RUN_STREAM}
 #: record gained ``window_sharing``: each event read once through an earlier one registering the
 #: same windows, and each pair of the set's headline windows that partly overlap, with the seconds
 #: they share (:meth:`gcpsig.eventset.plan.EventWindowPlan.window_sharing`). 7 since 2026-12-09
-#: (the owner's decision on item 21 (b); review round 12's K1 and I1), when ``window_sharing``
-#: gained ``period_tiles``: each pair of events whose period-rule tiles share a second, the tiles
-#: shared (on the event's schedule and on its shadows'), the positions taken out for them, and the
-#: event that keeps them, the first in registry order, which alone reads them
+#: (the owner's decision on item 20 (a), §4.5), when ``baseline_shortfall`` read each cause from the
+#: pool's capacity, the most non-overlapping baselines that fit, not its candidate count: each short
+#: event gained ``by_draw_order``, the capacities its causes read (``pool_capacity`` and without
+#: each criterion, ``exact_pool_capacity``), and the record the count ``short_by_draw_order``; a
+#: version-6 record's two causes compared candidates with ten. 8 since the same day (the owner's
+#: decision on item 21 (b); review round 12's K1 and I1), when ``window_sharing`` gained
+#: ``period_tiles``: each pair of events whose period-rule tiles share a second, the tiles shared
+#: (on the event's schedule and on its shadows'), the positions taken out for them, and the event
+#: that keeps them, the first in registry order, which alone reads them
 #: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`).
-RECORD_SCHEMA_VERSION: Final[int] = 7
+RECORD_SCHEMA_VERSION: Final[int] = 8
 
 
 @dataclass(frozen=True)
@@ -984,17 +989,24 @@ def baseline_shortfall(prepared: PreparedPhase5) -> dict[str, Any]:
     events, those with at least one baseline: an event with none is listed ``unmatched``.
 
     ``events`` flags each event drawn fewer than ten baselines, in the order of the record's
-    ``events``: its id, its count, its two causes as :class:`gcpsig.eventset.matching.MatchedWindow`
-    reads them, and the pool sizes they are read from. Those are §4.5's ±2 pool's sizes, with and
-    without each criterion. Where the baselines were drawn from the exact-set candidates
-    (``exact_active_set`` true), they were drawn from ``exact_pool_size`` candidates and not from
-    that pool, so the pool's sizes are kept beside it: the record carries what each cause was read
-    from.
+    ``events``: its id, its count, its three causes as :class:`gcpsig.eventset.matching.MatchedWindow`
+    reads them (:func:`gcpsig.eventset.matching.short_causes`), and the pool sizes and capacities
+    they are read from. Since the owner's decision of 2026-12-09 (item 20 (a)) a cause is read from
+    the pool's capacity, the most non-overlapping baselines that fit: because of criterion c when
+    at most nine fit with it and ten or more without it, read on §4.5's ±2 pool; by the draw's
+    order when ten fit in the pool the draw read and the draw found fewer. Where the baselines were
+    drawn from the exact-set candidates (``exact_active_set`` true), the draw read
+    ``exact_pool_size`` candidates, ``exact_pool_capacity`` of them disjoint, and not that pool, so
+    the pool's sizes and capacities are kept beside it: the record carries what each cause was read
+    from. An exact-set draw short with ten fitting in the ±2 pool and fewer in the exact set has
+    none of the three causes: it is short because of the preference, which ``exact_active_set``
+    and ``exact_pool_capacity`` show.
 
     References
     ----------
     - ``docs/pre_registration.md`` §4.5, §6.7.
     - ``docs/amendments.md`` 2026-11-28 (criterion 6 and its count).
+    - The owner's decision of 2026-12-09, item 20 (a): the causes read from the capacities.
     """
     short = [(w, m) for w, m in prepared.matched if m.short]
     return {
@@ -1002,10 +1014,10 @@ def baseline_shortfall(prepared: PreparedPhase5) -> dict[str, Any]:
             {
                 "event": int(w.event_id),
                 "baselines": len(m.baselines),
-                "because_of_criterion_5": m.short_because_of_coverage,
-                "because_of_criterion_6": m.short_because_of_share,
+                **short_causes(m),
                 "exact_active_set": m.exact_active_set,
                 "exact_pool_size": m.exact_pool_size,
+                "exact_pool_capacity": m.exact_pool_capacity,
                 "pool_size": m.pool_size,
                 "pool_size_without_criterion_5": m.pool_size_without_coverage,
                 "pool_size_without_criterion_6": m.pool_size_without_share,
@@ -1015,6 +1027,7 @@ def baseline_shortfall(prepared: PreparedPhase5) -> dict[str, Any]:
         "short_matches": len(short),
         "short_because_of_criterion_5": sum(1 for _, m in short if m.short_because_of_coverage),
         "short_because_of_criterion_6": sum(1 for _, m in short if m.short_because_of_share),
+        "short_by_draw_order": sum(1 for _, m in short if m.short_by_draw_order),
     }
 
 

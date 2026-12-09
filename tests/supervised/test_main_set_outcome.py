@@ -4524,7 +4524,7 @@ class TestSection67sPerSummaryTests:
         self, world: World
     ) -> None:
         doc = json.loads(world.phase5.read_text())
-        assert doc["schema_version"] == p5.RECORD_SCHEMA_VERSION == 7
+        assert doc["schema_version"] == p5.RECORD_SCHEMA_VERSION == 8
         stated = mso.compose_outcome_report(world.inputs())["phase5"]["summary_tests"]
         blocks = {"primary": doc["primary"], **doc["arms"]}
         assert set(stated) == set(blocks) == {"primary", _OOB, "error_list"}

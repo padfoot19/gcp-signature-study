@@ -227,6 +227,43 @@ def test_preparing_twice_gives_the_same_contrasts(setting: dict[str, Any]) -> No
     assert "error_list" not in first.period_arms and "error_list" not in first.period_arm_test_c
 
 
+def report_short_counts(report: dict[str, Any]) -> tuple[int, int, int]:
+    """An exclusion report's three cause counts: criterion 5, criterion 6, the draw's order."""
+    return (
+        report["short_because_of_criterion_5"],
+        report["short_because_of_criterion_6"],
+        report["short_by_draw_order"],
+    )
+
+
+def test_the_short_causes_decide_nothing(
+    setting: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§4.5's causes are recorded and decide nothing (the owner's decision of 2026-12-09, item
+    20 (a)): with every capacity the matcher reads replaced by zero, every contrast, and so every
+    baseline and every p computed from them, is the module's. Oracle: the module's preparation,
+    at the real capacities. The record's counts are read from what the matcher returned; here
+    every capacity is zero, so no window is short because of a criterion or by the draw's order."""
+    import gcpsig.eventset.matching as matching
+
+    monkeypatch.setattr(matching, "capacity", lambda starts, duration_seconds: 0)
+    zeroed = prepare_phase3(setting["dir"], setting["registry"], **setting["common"])
+    first = setting["prepared"]
+    assert {t: rec.contrast_fingerprint(c) for t, c in first.contrasts.items()} == {
+        t: rec.contrast_fingerprint(c) for t, c in zeroed.contrasts.items()
+    }
+    assert rec.contrast_fingerprint(first.period_test_c) == rec.contrast_fingerprint(
+        zeroed.period_test_c
+    )
+    for name, arm in first.arms.items():
+        assert rec.contrast_fingerprint(arm) == rec.contrast_fingerprint(zeroed.arms[name])
+    assert [(p, m.baselines) for p, m in first.headline_matched] == [
+        (p, m.baselines) for p, m in zeroed.headline_matched
+    ]
+    assert all(m.pool_capacity == 0 for _, m in zeroed.headline_matched)
+    assert all(report_short_counts(r) == (0, 0, 0) for r in zeroed.exclusions.values())
+
+
 def test_the_record_lists_the_refused_arm_refused(ran: dict[str, Any]) -> None:
     """The run's record carries the refusal as prepare made it, under "refused", and the arm has
     no row: the table holds the out-of-bound arm's and the strata's rows alone."""
@@ -689,7 +726,7 @@ def test_the_record_lists_each_event_short_of_ten_baselines_by_its_registry_id(
     stream, each match's baselines counted.
     """
     from gcpsig.eventset.admission import admit_windows
-    from gcpsig.eventset.matching import N_BASELINE, match_contrast
+    from gcpsig.eventset.matching import N_BASELINE, match_contrast, short_causes
     from gcpsig.eventset.plan import LOCKED_DURATIONS, plan_event_windows
     from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
     from gcpsig.supervised.phase3.run import matching_rng
@@ -724,12 +761,19 @@ def test_the_record_lists_each_event_short_of_ten_baselines_by_its_registry_id(
         registry=registry,
         rng=matching_rng(CONFIG, 3600, SUBPATH_TAU_HEADLINE, 0),
     )
+    # Each with its causes as the matcher reads them (item 20 (a)); their reading is
+    # ``tests/eventset/test_matching.py``'s, against its own oracles.
     short = [
-        {"event": w.event_id, "baselines": len(m.baselines)}
+        {"event": w.event_id, "baselines": len(m.baselines), **short_causes(m)}
         for w, m in zip(windows, matches, strict=True)
         if 0 < len(m.baselines) < N_BASELINE
     ]
     assert [e["event"] for e in short] == [10]
+    assert report_short_counts(prepared.exclusions[3600]) == (
+        sum(e["because_of_criterion_5"] is True for e in short),
+        sum(e["because_of_criterion_6"] is True for e in short),
+        sum(e["by_draw_order"] is True for e in short),
+    )
     report = prepared.exclusions[3600]
     assert report["short_match_events"] == short
     assert report["short_matches"] == len(short)

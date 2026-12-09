@@ -59,6 +59,13 @@ Decisions locked in chunk 3
   2026-11-11, fourth entry); one with some complete sub-paths but not all is left out too,
   since its feature, a mean over fewer sub-paths, is noisier and scores high
   (``docs/phase4_diagnostics.md`` 2026-11-13 and 2026-11-27). The two are counted apart.
+- Each scored window carries whether it is over §4.2's null-trial bar, read on its own
+  (second × delivering egg) cells (:func:`gcpsig.paths.window.exceeds_null_bar`), in the
+  scores' ``over_null_bar`` column (amendment draft [B-6], decided by the owner on 2026-12-09,
+  item 6 (a)). It reads no label and changes no score: the window is ranked and
+  de-seasonalised as any other, and only an event's sum leaves it out
+  (:func:`gcpsig.anomaly.enrichment.aggregate_enrichment`), at the event's own times and at
+  every shift alike, because every scored window carries it.
 
 Constants (completing the seven-element audit table for the label-
 free modules)
@@ -78,7 +85,10 @@ References
 ----------
 - ``docs/pre_registration.md`` §6.6 (window / stride / holdout
   fraction; item 1, the scored window); §5.1 (path construction); Appendix A rows
-  "Anomaly scan window", "Anomaly scan stride", "Anomaly scan k-NN", "Phase-4 scored window".
+  "Anomaly scan window", "Anomaly scan stride", "Anomaly scan k-NN", "Phase-4 scored window";
+  §4.2's null-trial bar, which governs Phases 3-5, read in Phase 4 on each scored window
+  (amendment draft [B-6], ``docs/drafts/amendments_2026-12-08_B.md`` on branch
+  ``s1-amend-drafts-b``; the owner's decision of 2026-12-09, item 6 (a)).
 - ``docs/phase4_diagnostics.md`` chunk-3 entry; 2026-11-13 and 2026-11-27, the partial-window
   measurement behind the scored-window rule.
 """
@@ -110,14 +120,16 @@ from gcpsig.paths.features import (
     complete_subpaths,
     window_feature,
 )
-from gcpsig.paths.window import build_window
+from gcpsig.paths.window import build_window, exceeds_null_bar
 
 __all__ = [
     "HOLDOUT_FRACTION",
+    "NULL_BAR_COLUMN",
     "STRIDE_SECONDS",
     "WINDOW_SECONDS",
     "HoldoutFit",
     "ScanResult",
+    "ScoredWindow",
     "Unscored",
     "WindowFeatures",
     "build_window_starts",
@@ -137,6 +149,11 @@ STRIDE_SECONDS: Final[int] = 300
 #: corpus, pre-reg §6.6 "10 % of windows sampled uniformly from the
 #: main set".
 HOLDOUT_FRACTION: Final[float] = 0.10
+
+#: The scores' column holding whether each scored window is over §4.2's null-trial bar on its own
+#: cells (amendment draft [B-6]); :func:`gcpsig.anomaly.enrichment.build_aggregate_score_field`
+#: reads it by this name.
+NULL_BAR_COLUMN: Final[str] = "over_null_bar"
 
 #: Truncation depth for signatures consumed by the variance norm.
 #: Locked to the pre-reg's headline depth ``L = 5`` (Appendix A row
@@ -249,10 +266,11 @@ class ScanResult:
     Attributes
     ----------
     scores
-        :class:`pandas.DataFrame` with two columns:
-        ``window_start`` (UTC-aware ``datetime64[ns, UTC]``) and
-        ``score`` (``float64``). Rows are in ascending window order.
-        ``+∞`` scores are allowed (chunk-2's out-of-subspace
+        :class:`pandas.DataFrame` with three columns:
+        ``window_start`` (UTC-aware ``datetime64[ns, UTC]``),
+        ``score`` (``float64``) and :data:`NULL_BAR_COLUMN` (``bool``: the window is over
+        §4.2's null-trial bar on its own cells, amendment draft [B-6]). Rows are in ascending
+        window order. ``+∞`` scores are allowed (chunk-2's out-of-subspace
         saturation propagates here); ``NaN`` is not produced.
     n_skipped_windows
         Number of scoring-set windows skipped because they had no feature: zero
@@ -395,7 +413,7 @@ def fit_holdout_scorer(
     n_partial = 0
     for t in holdout_starts:
         sig = (
-            _signature_for_window(archive_path, t, window_seconds)
+            _scored_window(archive_path, t, window_seconds)
             if features is None
             else features(t, window_seconds)
         )
@@ -404,7 +422,7 @@ def fit_holdout_scorer(
         elif sig is Unscored.PARTIAL:
             n_partial += 1
         else:
-            corpus_rows.append(sig)
+            corpus_rows.append(sig.feature)
     if not corpus_rows:
         raise ValueError(
             f"none of the {len(holdout_starts)} holdout windows has every sub-path complete "
@@ -451,7 +469,9 @@ def run_scan(
     4. Score against the fitted ``scorer``.
 
     No intermediate ``(n_windows, signature_dim)`` matrix is ever
-    materialised. Holdout windows are skipped entirely. Windows with no feature — zero
+    materialised. Each scored window's row carries whether it is over §4.2's null-trial bar on
+    its own cells (:data:`NULL_BAR_COLUMN`, amendment draft [B-6]), which leaves its score as it
+    is. Holdout windows are skipped entirely. Windows with no feature — zero
     active eggs (no surviving egg has any non-null reading in the window), or every
     3-second sub-window holding a second no egg reports (amendment 2026-11-11, fourth
     entry) — are skipped and counted in :attr:`ScanResult.n_skipped_windows`. Windows with
@@ -502,14 +522,14 @@ def run_scan(
         stride_seconds=stride_seconds,
     )
     holdout_set = set(holdout_window_starts)
-    score_rows: list[tuple[datetime, float]] = []
+    score_rows: list[tuple[datetime, float, bool]] = []
     n_skipped = 0
     n_partial = 0
     for t in starts:
         if t in holdout_set:
             continue
         sig = (
-            _signature_for_window(archive_path, t, window_seconds)
+            _scored_window(archive_path, t, window_seconds)
             if features is None
             else features(t, window_seconds)
         )
@@ -519,17 +539,19 @@ def run_scan(
         if sig is Unscored.PARTIAL:
             n_partial += 1
             continue
-        score_rows.append((t, scorer.score(sig)))
+        score_rows.append((t, scorer.score(sig.feature), sig.over_null_bar))
 
     if score_rows:
-        df = pd.DataFrame(score_rows, columns=["window_start", "score"])
+        df = pd.DataFrame(score_rows, columns=["window_start", "score", NULL_BAR_COLUMN])
         df["window_start"] = pd.to_datetime(df["window_start"], utc=True)
         df["score"] = df["score"].astype(np.float64)
+        df[NULL_BAR_COLUMN] = df[NULL_BAR_COLUMN].astype(bool)
     else:
         df = pd.DataFrame(
             {
                 "window_start": pd.Series(dtype="datetime64[ns, UTC]"),
                 "score": pd.Series(dtype=np.float64),
+                NULL_BAR_COLUMN: pd.Series(dtype=bool),
             }
         )
     return ScanResult(scores=df, n_skipped_windows=n_skipped, n_partial_windows=n_partial)
@@ -546,12 +568,30 @@ class Unscored(enum.Enum):
     PARTIAL = "partial"
 
 
-#: A window's feature, or why §6.6 leaves it unscored, from its start and length in seconds: what
-#: :func:`fit_holdout_scorer` and :func:`run_scan` read in place of :func:`_signature_for_window` on
-#: the archive when they are given one. §8's out-of-bound and error-list arms pass theirs, which
-#: read §6.6's scored window on the primary analysis's cells and the feature on the arm's trials
-#: (:mod:`gcpsig.controls.phase4_arms`). A callable that raises refuses the run.
-WindowFeatures = Callable[[datetime, int], "npt.NDArray[np.float64] | Unscored"]
+@dataclass(frozen=True, eq=False)
+class ScoredWindow:
+    """A window §6.6 scores: its §5.1 feature, and whether it is over §4.2's null-trial bar.
+
+    Attributes
+    ----------
+    feature
+        The §5.1 sub-path expected signature (L = 5, τ_s* = 3 s) the scorer reads.
+    over_null_bar
+        Whether more than 30% of the window's (second × delivering egg) cells are null
+        (:func:`gcpsig.paths.window.exceeds_null_bar`). It changes nothing in the scan: an
+        event's sum does not read such a window (amendment draft [B-6]).
+    """
+
+    feature: npt.NDArray[np.float64]
+    over_null_bar: bool
+
+
+#: A scored window, or why §6.6 leaves it unscored, from its start and length in seconds: what
+#: :func:`fit_holdout_scorer` and :func:`run_scan` read in place of :func:`_scored_window` on the
+#: archive when they are given one. §8's out-of-bound and error-list arms pass theirs, which read
+#: §6.6's scored window and §4.2's bar on the primary analysis's cells and the feature on the
+#: arm's trials (:mod:`gcpsig.controls.phase4_arms`). A callable that raises refuses the run.
+WindowFeatures = Callable[[datetime, int], "ScoredWindow | Unscored"]
 
 
 def _signature_for_window(
@@ -559,6 +599,20 @@ def _signature_for_window(
     t_start: datetime,
     window_seconds: int,
 ) -> npt.NDArray[np.float64] | Unscored:
+    """Return :func:`_scored_window`'s feature for one window, or why §6.6 leaves it unscored.
+
+    The feature alone, without §4.2's bar: the form the scan read before the bar was carried
+    (amendment draft [B-6]), kept for the tests that hold the scan to its earlier self.
+    """
+    scored = _scored_window(archive_path, t_start, window_seconds)
+    return scored if isinstance(scored, Unscored) else scored.feature
+
+
+def _scored_window(
+    archive_path: Path,
+    t_start: datetime,
+    window_seconds: int,
+) -> ScoredWindow | Unscored:
     """Build the §5.1 sub-path expected-signature feature for one window, or say why not.
 
     Per §6.6 item 1 (amendment 2026-07-11): the mean truncated
@@ -576,6 +630,11 @@ def _signature_for_window(
     the corpus, and :func:`run_scan` counts them apart. At the scan's 900 s and τ_s* = 3 s the
     sub-windows tile the window, so a scored window has an egg reporting in every second.
 
+    A scored window carries whether it is over §4.2's null-trial bar, read on the same window's
+    cells (:func:`gcpsig.paths.window.exceeds_null_bar`; amendment draft [B-6]). Every second
+    reported is not every cell: two of four eggs silent for most of the window leave it scored and
+    over the bar (review round 13, K1).
+
     Notes
     -----
     Reuses :func:`gcpsig.paths.window.build_window`,
@@ -591,4 +650,7 @@ def _signature_for_window(
         return Unscored.NO_FEATURE
     if not complete.all():
         return Unscored.PARTIAL
-    return window_feature(window, tau=SUBPATH_TAU_HEADLINE, depth=_SCAN_SIGNATURE_DEPTH)
+    return ScoredWindow(
+        feature=window_feature(window, tau=SUBPATH_TAU_HEADLINE, depth=_SCAN_SIGNATURE_DEPTH),
+        over_null_bar=exceeds_null_bar(window),
+    )

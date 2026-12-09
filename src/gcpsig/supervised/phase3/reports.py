@@ -56,7 +56,7 @@ import numpy as np
 import numpy.typing as npt
 
 from gcpsig.eventset.admission import Admission
-from gcpsig.eventset.matching import MatchedWindow
+from gcpsig.eventset.matching import MatchedWindow, short_causes
 from gcpsig.eventset.plan import PlanExclusion, PlannedWindow
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.features import N_CHANNELS
@@ -667,7 +667,7 @@ def exclusion_report(
     reads every τ_s alike, so an event in the stratum at a T is a formal window at no τ_s there.
     The counts are §5.3's sub-duration count
     (windows longer than their registered window), §4.5's short matches, and those short because
-    of criterion 5 alone or of criterion 6 alone (amendment 2026-11-28).
+    of criterion 5 or of criterion 6 (amendment 2026-11-28), and by the draw's order.
 
     ``short_match_events`` lists each matched window drawn fewer than ten baselines by its event's
     registry id, with the number drawn, in the plan's registry order: reported, deciding nothing.
@@ -675,6 +675,16 @@ def exclusion_report(
     shortfall rule had touched (round 1, commitments K3; the owner's decision of 2026-12-08, item
     2(a), amendment draft [A-2]). Phase 5's record lists its own match's (``baseline_shortfall``,
     :func:`gcpsig.network.phase5_run.baseline_shortfall`).
+
+    Beside each listed event are its causes, read from the pool's capacities, the most
+    non-overlapping baselines that fit (:class:`gcpsig.eventset.matching.MatchedWindow`; the
+    owner's decision of 2026-12-09, item 20 (a)): ``because_of_criterion_5`` and
+    ``because_of_criterion_6``, at most nine fitting with the criterion and ten or more without it;
+    ``by_draw_order``, ten fitting and the draw finding fewer; and the three capacities they are
+    read from. An event can be short because of both criteria, and one short for neither criterion
+    nor the draw's order is short on the other criteria or the occupancy. Until 2026-12-09 the
+    two counts compared the candidates without the criterion to ten, which a day's 121 candidates
+    at T = 900 s pass with room for nine baselines. The counts decide nothing.
     """
     excluded = [
         {
@@ -726,10 +736,17 @@ def exclusion_report(
         "sub_duration_count": sum(1 for planned, _ in matched if planned.sub_duration),
         "short_matches": sum(1 for _, m in matched if m.short),
         "short_match_events": [
-            {"event": int(w.event_id), "baselines": len(m.baselines)} for w, m in matched if m.short
+            {
+                "event": int(w.event_id),
+                "baselines": len(m.baselines),
+                **short_causes(m),
+            }
+            for w, m in matched
+            if m.short
         ],
         "short_because_of_criterion_5": sum(1 for _, m in matched if m.short_because_of_coverage),
         "short_because_of_criterion_6": sum(1 for _, m in matched if m.short_because_of_share),
+        "short_by_draw_order": sum(1 for _, m in matched if m.short_by_draw_order),
     }
 
 
