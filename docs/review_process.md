@@ -5,8 +5,9 @@ surface. Restructured 2026-09-07: **no review branches, no generic pass, agents 
 time.** Restructured again 2026-12-07, at the owner's request: **the lenses run in two parallel
 waves, and up to three disjoint surfaces are open at once** (§"Parallel rounds"). Cut on
 2026-12-08, at the owner's request, after the first batch's measurements: **two lenses a round,
-no wave 2, no linear pass, at most 4 agents at once** (§"Reduced roster"). Every rule
-below names the measurement or incident that produced it.
+no wave 2, no linear pass, at most 4 agents at once** (§"Reduced roster"). On 2026-12-09, also at
+the owner's request: **agents stop running the full suite on their own branches** (§"Fewer full
+runs"). Every rule below names the measurement or incident that produced it.
 
 ## The shape of a round
 
@@ -219,6 +220,50 @@ retracted three agent claims two agents agreeing would have waved through.
 The orchestrator's re-run, which serial order made affordable for every finding, now covers every
 E1 and every `number` and `verdict` finding. `record` findings are reproduced by a verifier agent
 that did not find them, and spot-checked.
+
+## Fewer full runs (owner, 2026-12-09)
+
+The owner adopted this rule on 2026-12-09 without a prior measurement ("for this once ... it's
+reasonable enough"). It is a judgment, not a measured result, and it is recorded as one.
+
+**An agent does not run the full suite on its own branch.** It runs the tests its change can
+reach, computed by `scripts/hpc/gate/affected_tests.py`:
+
+- the tests that import, directly or through other modules, anything it changed, including
+  through a `conftest.py` on the test's path;
+- the tests that name a script, document or module it changed;
+- every audit in `tests/audit/`, which is what single-file runs missed in November (memory of the
+  2026-11-20 push; §2.5 of `docs/testing_instructions.md`).
+
+```
+sel=$(python <integration worktree>/scripts/hpc/gate/affected_tests.py --repo "$PWD" --base s1-integrate-split --args)
+# exit 3 and FULL: the change touches shared test setup, so the full suite runs instead
+scripts/hpc/gate/vanda_gate.sh --wait --worktree -- -m "not network" $sel
+```
+
+**The full suite runs only at these points:**
+- on the integration branch once per batch of merges, and always before a review round freezes
+  its starting commit (S0) on it;
+- before `main` moves or is pushed;
+- before a commit is pinned for a cluster measurement;
+- after the amendment apply pass, or any change to shared test setup (`conftest.py`, `uv.lock`,
+  `pyproject.toml`, `tests/__init__.py`, `tests/_system_path.py`, the audits). The selector
+  exits 3 for these.
+
+**If a batch run fails,** a few quick targeted runs find which merge caused it.
+
+**What the rule rests on** (`~/.cache/gcpsig-gate`, the 224 gate runs of 2026-12-06 → 09):
+- 24 were full-suite runs, about 6 a day, each a median 27 minutes (at most 48), reserving 28
+  cores and keeping a median 7.6 of them busy (284 core-h reserved, 73 used).
+- 3 of the 24 failed, each on a real defect in the change under test.
+- **A smoke check, not the measurement the owner waived:** on round 5's change (`ea92db6d` →
+  its first gate tree `b6c278b8`), the selector picked all three files holding that run's four
+  failures, out of 240 of the 408 test files. That change was broad (the event planner); a
+  narrow change selects far fewer.
+
+**What it can miss:** an import the static graph cannot see (a module name built from computed
+strings) in a test that also never names the changed file. The full suite at the next
+integration run is the net under it.
 
 ## 1. The chunk
 
