@@ -1,10 +1,14 @@
 # §6.9.1's device mapping: GCP's egg-host table (free text) to one period per egg ID per
 # device-and-site span (amendment 2026-11-20, third entry).
 #
-# STATUS: DRAFT, written 2026-11-20 against the snapshot below, for the owner's review. Every
-# entry under `rows` is a judgement read from the table's text, quoted in its `basis`. It is fixed
-# before lock-in, and the locked file `data/auxiliary/egghosts_locked.csv` is built from it by
-# `gcpsig.alternatives.egghosts`.
+# STATUS: written 2026-11-20 against the snapshot below and REVIEWED by the owner on 2026-12-08
+# and 2026-12-09, row by row, on the review page (all 29 entries below; no flag on a default row).
+# 23 entries were approved as written. Six were flagged: rows 42, 72 and 101 changed at the
+# owner's word (the earlier number's period now ends where its successor's begins); rows 4 and 138
+# were questions, answered in their `basis`, with no change to their periods; row 24 was a
+# question too, and the owner kept it as drafted (2026-12-09). Every entry under `rows` is a
+# judgement read from the table's text, quoted in its `basis`. It is fixed before lock-in, and the locked file `data/auxiliary/egghosts_locked.csv`
+# is built from it by `gcpsig.alternatives.egghosts` (`scripts/study1_egghosts_lock.py`).
 #
 # How it is read (`gcpsig.alternatives.egghosts.build_periods`):
 # - A row not named below gives one period: the family of the keyword found earliest in its
@@ -51,7 +55,7 @@ rows:
 
   - row: 4
     site_id: 112-ETH
-    basis: "comments 'was 1003': the same egg under its earlier number, which the 1998-08-21 archive file carries; when it was renumbered is not recorded"
+    basis: "comments 'was 1003': the same egg under its earlier number, which the 1998-08-21 archive file carries; when it was renumbered is not recorded. The owner asked (2026-12-08) whether the archive holds both numbers over the whole span, or 1003 and then 112, or two eggs at the site: the one archive file in the repository (tests/fixtures/basketdata-1998-08-21.csv) holds 1003 and not 112, eleven days after the row's start, and the rest is read only after lock-in. Both numbers get this site and family throughout, so whichever number reports is read right under either reading"
     periods:
       - {family: Mindsong, from: 1998-08-10}
       - {egg: 1003, family: Mindsong, from: 1998-08-10}
@@ -64,7 +68,7 @@ rows:
 
   - row: 24
     site_id: 1027-ETH
-    basis: "device 'ORION-ORION'; location 'Cincinnati, Ohio, USA, was State College, PA'; comments 'was 40.791, -77.858'; end 'replaced with 1070': an undated move, so the site is uncertain; egg 1070 is read as its successor at the site, with no start recorded"
+    basis: "device 'ORION-ORION'; location 'Cincinnati, Ohio, USA, was State College, PA'; comments 'was 40.791, -77.858'; end 'replaced with 1070': an undated move, so the site is uncertain; egg 1070 is read as its successor at the site, with no start recorded. The owner asked (2026-12-08) whether 1027 should sit at the comment's State College coordinates; that holds only if 1070's replacement came with the move, which the table does not say (row 14 records one egg's undated move the same way), and the owner kept the site uncertain (2026-12-09): 1027 leaves §6.9.2 rather than risk a Cincinnati span read at State College"
     periods:
       - {family: Orion, from: 1999-09-28, site: uncertain}
       - {egg: 1070, family: Orion}
@@ -113,10 +117,10 @@ rows:
 
   - row: 42
     site_id: 1223-ETH
-    basis: "device 'ORION, Debian on Mac'; comments 'was 223, 1st tried MINDSONG': read as the same site's first attempt, a Mindsong under number 223, with no dates recorded"
+    basis: "device 'ORION, Debian on Mac'; comments 'was 223, 1st tried MINDSONG': read as the same site's first attempt, a Mindsong under number 223, with no dates recorded; 223's period ends where 1223's begins, its start unknown (the owner, 2026-12-09)"
     periods:
       - {family: Orion, from: 2001-05-20}
-      - {egg: 223, family: Mindsong}
+      - {egg: 223, family: Mindsong, to: 2001-05-20}
 
   - row: 44
     site_id: 2222-DD
@@ -147,9 +151,9 @@ rows:
 
   - row: 72
     site_id: 4234-ETH
-    basis: "device 'MINDSONG Windows'; comments 'Jul 2014, 2234 -> 4234, TrueRNG': a Mindsong numbered 2234, then a TrueRNG numbered 4234 from July 2014"
+    basis: "device 'MINDSONG Windows'; comments 'Jul 2014, 2234 -> 4234, TrueRNG': a Mindsong numbered 2234, then a TrueRNG numbered 4234 from July 2014; 2234's period ends where 4234's begins (the owner, 2026-12-09)"
     periods:
-      - {egg: 2234, family: Mindsong, from: 2003-05-05}
+      - {egg: 2234, family: Mindsong, from: 2003-05-05, to: 2014-07-01}
       - {family: other, from: 2014-07-01}
 
   - row: 77
@@ -167,9 +171,9 @@ rows:
 
   - row: 101
     site_id: 224-ETH
-    basis: "comments 'was #30; RNG 224 replace 119 Mar 2012' (row 32, GCP's #30, is egg 119 at Grahamstown, '(move to #97)'): egg 119 at this site from the row's start, and RNG 224 from March 2012. Judgement: the row's start is read as egg 119's move here"
+    basis: "comments 'was #30; RNG 224 replace 119 Mar 2012' (row 32, GCP's #30, is egg 119 at Grahamstown, '(move to #97)'): egg 119 at this site from the row's start, and RNG 224 from March 2012. Judgement: the row's start is read as egg 119's move here; 119's period ends where 224's begins (the owner, 2026-12-09)"
     periods:
-      - {egg: 119, family: Mindsong, from: 2006-03-24}
+      - {egg: 119, family: Mindsong, from: 2006-03-24, to: 2012-03-01}
       - {family: Mindsong, from: 2012-03-01}
 
   - row: 110
@@ -211,7 +215,7 @@ rows:
 
   - row: 138
     site_id: 1096-ETH
-    basis: "start '2009-05-14, 2012-07-28'; comments 'Egg 1086 moved from Singapore in 2012' (row 119 is egg 1096 at Singapore from 2009-05-14): here from 2012-07-28"
+    basis: "start '2009-05-14, 2012-07-28'; comments 'Egg 1086 moved from Singapore in 2012' (row 119 is egg 1096 at Singapore from 2009-05-14; the table has no egg 1086): here from 2012-07-28, row 119's Singapore period ending there by succession, so egg 1096 is at Singapore from 2009-05-14 to 2012-07-28 and at Thanedhar after, as the owner read it (2026-12-09)"
     periods:
       - {family: Orion, from: 2012-07-28}
 

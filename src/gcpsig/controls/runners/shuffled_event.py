@@ -35,8 +35,8 @@ References
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
@@ -330,6 +330,11 @@ class ShuffledReplicate:
     central_only: int
     fell_back: int
     redraws: dict[str, int]
+    #: What the placement's period-rule read-once pass took out, each position with the blocks
+    #: that read its tiles first, and the pairs of blocks whose kept tiles partly overlap
+    #: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`; amendment draft
+    #: [D-7]). Empty in a record written before it, which read every shared tile in both blocks.
+    period_tiles: Mapping[str, Sequence[Mapping[str, Any]]] = field(default_factory=dict)
 
 
 def read_placement(
@@ -470,6 +475,7 @@ def read_placement(
         central_only=len(placement.central_only),
         fell_back=len(central5.fell_back),
         redraws=dict(placement.redraws),
+        period_tiles=blocks.sharing_record(),
     )
 
 

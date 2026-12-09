@@ -293,14 +293,15 @@ def _qsub_args(run: Path) -> list[str]:
     return (run / "qsub.args").read_text(encoding="utf-8").splitlines()
 
 
-def test_a_launch_goes_to_the_charged_queue_under_the_personal_project(world: _World) -> None:
-    """The owner's decision of 2026-12-09: gates run on batch_cpu (``-q auto``), charged to personal."""
+def test_a_launch_goes_to_the_charged_queue_under_the_cfp_project(world: _World) -> None:
+    """The owner's decisions of 2026-12-09: gates run on batch_cpu (``-q auto``), charged to
+    CFP05-SF-180 (personal until that evening, when its budget refused a move into batch_cpu)."""
     sha = world.commit({"a.txt": "charged\n"}, "the commit under test")
     done = world.run("--wait", sha)
     assert done.returncode == 0, done.stderr
     (run,) = world.runs()
     args = _qsub_args(run)
-    assert args[:4] == ["-q", "auto", "-P", "personal-e1353371"]
+    assert args[:4] == ["-q", "auto", "-P", "CFP05-SF-180"]
     assert "auto_free" not in args
 
 

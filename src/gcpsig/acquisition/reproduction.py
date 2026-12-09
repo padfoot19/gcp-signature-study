@@ -20,6 +20,16 @@ amendment 2026-11-10 (seventh entry) says what that means. Two checks must both 
    same events. The events left out, each with its reason, and every computed event's difference
    from its published value are in the result whatever it is.
 
+**OWED** (amendments 2026-12-08, third to sixth entries). §11 now reads check 2 on "the events of
+check 1 that the pipeline computes as GCP did", with three reasons to leave an event out read from
+labels and coverage and a floor on the events compared (third entry); each Recipe #2 formula on
+its own source's degrees of freedom (fourth entry); check 1's table row and registry event the
+same event by a stated rule on title and date (fifth entry); and a failure of check 2 traced to the
+pipeline's code fixed in a new registration commit R′ (sixth entry). The text above, and the code,
+are the rules before those entries; each moves with its entry's build
+(``s1-phase1-check2-eligibility-floor``, ``s1-recipe2-df-and-formula-source``,
+``s1-published-record-same-event``, ``s1-phase1-post-r-code-fix-route``).
+
 :func:`reproduce_published_result` runs both and :attr:`Phase1Reproduction.reproduced` is §11's
 verdict, the input :class:`gcpsig.supervised.outcome.OutcomeInputs` names
 ``phase1_integrity_reproduced``.
@@ -913,7 +923,10 @@ def check_pipeline_against_published(
     The compared events are the events of check 1 whose recipe the pipeline implements and for
     every day of whose window the archive holds data. On them the pipeline's composite, by the
     composition check 1 identified, must lie within 0.05 of the composite of GCP's published
-    values for the same events.
+    values for the same events. **OWED** (amendment 2026-12-08, third entry): §11 now compares
+    "the events of check 1 that the pipeline computes as GCP did", leaves an event out for three
+    reasons read from labels and coverage, and needs the events compared to reach a floor; this
+    function reads the rule below until ``s1-phase1-check2-eligibility-floor`` is built.
 
     An event is left out for one of three reasons, read in this order and none of them its value:
     its recipe is not implemented; the archive holds no data for a day of its window; or it has

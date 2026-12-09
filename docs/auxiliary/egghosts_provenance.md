@@ -37,7 +37,7 @@ table: the script reads each `<marker>`'s `number`, `id`, `device`, `lat`, `lng`
 
 ## What a parser will meet, recorded before any is written
 
-These are facts about the snapshot, for the owner. The first three are met by the period file the owner chose (amendment 2026-11-20, third entry), and the mapping's reading of each is a draft for their review.
+These are facts about the snapshot, for the owner. The first three are met by the period file the owner chose (amendment 2026-11-20, third entry), and the mapping's reading of each was reviewed by the owner on 2026-12-08 and 2026-12-09.
 
 1. **Devices changed within the main set, and only the comments say so.** The `device` field is
    the current device. The comments record, among others: egg 1 PEAR to 2001-08-10, then
@@ -61,9 +61,10 @@ These are facts about the snapshot, for the owner. The first three are met by th
    "2014-05-? nominal", "2005-02-28, was 2000-09-25"). The table cannot give the active roster;
    the archive does.
 
-## What the draft mapping gives (2026-11-20)
+## What the mapping gives (2026-11-20; reviewed 2026-12-09)
 
-`configs/device_family_mapping.yaml`, a draft for the owner's review, reads 29 rows otherwise than
+`configs/device_family_mapping.yaml`, drafted on 2026-11-20 and reviewed by the owner row by row on
+2026-12-08 and 2026-12-09, reads 29 rows otherwise than
 by default (23 for histories, six more for coordinates, below), each with the text it rests on; `gcpsig.alternatives.egghosts` builds the
 periods. On this snapshot it gives **165 periods over 142 egg IDs**, none of one ID overlapping:
 93 Orion, 54 Mindsong, 6 PEAR and 12 `other`. Eight earlier rows are ended by a later row for the
@@ -84,7 +85,20 @@ each year, as an upper bound:
 | 2005 | 49 | 41 | 4 | 3 |
 | 2008 | 61 | 41 | 4 | 3 |
 | 2011 | 78 | 40 | 4 | 6 |
-| 2014 | 83 | 42 | 4 | 9 |
+| 2014 | 83 | 39 | 4 | 9 |
+
+**The owner's review (2026-12-08 and 2026-12-09).** All 29 entries were judged on the review page;
+no default row was flagged. 23 were approved as written. Three changed at the owner's word, each
+ending an earlier number's period where its successor's begins: egg 223 at 1223's start
+(2001-05-20, row 42), egg 2234 at 4234's (2014-07-01, row 72) and egg 119 at 224's (2012-03-01,
+row 101). Before them those three periods were open, and the table above read one more Mindsong
+in 2002 to 2011 and three more in 2014; the counts above are after. Two flags were questions,
+answered in the entries' `basis` with no change to a period: whether 112 and 1003 are one egg or
+two (row 4; the 1998-08-21 fixture holds 1003 and not 112), and egg 1096's move from Singapore to
+Thanedhar in 2012 (row 138, which succession already gives). The third question, row 24, asked
+whether egg 1027 sat at State College, its comment's coordinates, throughout. That holds only if
+1070's replacement came with the move to Cincinnati, which the table does not say, and the owner
+kept the draft's reading (2026-12-09): 1027's site is uncertain and it leaves §6.9.2.
 
 **Coordinates that disagree with the row's own location text,** corrected to the named place
 from GeoNames, the owner's decision of 2026-11-20, each mapping entry citing its record. The
@@ -113,8 +127,28 @@ the units counted nobody within 100 km (eggs 2093 and 4101), and the measurement
 | `Northcliff.html` | `2bded7ec03dc1cef3f9593903609a55d26987d22153bff6271ad1fdee3d157dd` |
 | `Saint_John.html` | `2d0a5b62a09c69bdd8976da0ab6910ab7bbb93c487c835339ffb2afd6e9380dd` |
 
+## The locked file (frozen 2026-12-09)
+
+`data/auxiliary/egghosts_locked.csv` was built on 2026-12-09, at the owner's word, by
+`scripts/study1_egghosts_lock.py` from `markers.xml` above and `configs/device_family_mapping.yaml`
+as the owner reviewed it (blob `46e9b206`, integration branch `s1-integrate-split` at `765de95a`).
+It holds 165 periods over 142 egg IDs and read back as built. Its SHA-256 is pinned in
+`configs/auxiliary_manifest.yaml`, and the battery's archive run checks the file against it before
+reading it:
+
+| file | SHA-256 |
+|---|---|
+| `egghosts_locked.csv` | `1c180fd07c18616c9de8757fc2d9c40fc88c3f017b4684c40fdbfcfcd01249fb` |
+
+A preview build to a scratch path, made before the owner's word, gave the same SHA-256. The file
+is kept read-only beside the snapshot and out of tree (data/ is not committed), with a second copy
+at `~/gcpsig-sealed/auxiliary/` on the workstation. Each period's `basis` text is part of the file,
+so the mapping cannot change, even in a word, without changing the hash. Frozen means never
+rebuilt: `scripts/study1_egghosts_lock.py` refuses a file already at its path.
+
 ## Re-verification
 
-`sha256sum data/auxiliary/egghosts_raw_2026-11-20/*` against the table above. The page is live
+`sha256sum data/auxiliary/egghosts_raw_2026-11-20/*` against the table above, and
+`sha256sum data/auxiliary/egghosts_locked.csv` against the locked file's. The page is live
 and may change; a later fetch is compared with this snapshot by hash, and this snapshot is the one
 the locked file is parsed from.

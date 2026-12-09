@@ -160,7 +160,10 @@ class TestTheTableAgainstThePreRegistration:
         assert {m for p in unbuilt for m in re.findall(r"s1-[a-z0-9-]+", p)} == set()
 
     def test_e_is_held_to_section_9_5_s_grid(self, tmp_path: Path) -> None:
-        """Oracle: §9.5, "E ∈ {1, 2, …, 10}": both ends load, each read back as written."""
+        """Oracle: §7.8-D2, "the grid {1, …, 10} that §9.5 searched" (amendment 2026-12-08, seventh
+        entry; it was §9.5's "E ∈ {1, 2, …, 10}"): both ends load, each read back as written. The
+        loader keeps the grid. Ten, the rule, is for K's writer to hold once its producer is the
+        constant (owed: s1-era-epoch-count-calibration)."""
         for e in (1, 10):
             document = _document()
             document["era_check"]["epoch_count"] = e

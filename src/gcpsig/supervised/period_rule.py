@@ -12,6 +12,11 @@ second and third entries), and the reading §6.1 makes of it beside the central 
    the event, the earlier first at equal distance; an event with fewer leaves the rule
    (:func:`shadow_weeks`). A tile of the event or of any shadow that fails §4.2's null bar or has
    no complete sub-path takes its position out of the whole block (:func:`kept_positions`).
+   **A tile is read once** (:func:`read_once`, amendment draft [D-7]): on the schedules alone,
+   before the bar and the sub-path, the blocks in registry order and their positions in time
+   order, a position one of whose tiles starts at the same second as a tile at a position already
+   kept, an earlier block's or its own, is taken out of the whole block, so no two blocks read one
+   tile; a tile that only partly overlaps one already read is kept, and disclosed.
 3. **The statistic.** The unbiased linear MMD² of the φ-weighted §5.1 feature between the event
    tiles and the shadow tiles, each tile weighted by 1/√(its event's tiles)
    (:func:`group_statistics`), split exactly into a sign-keeping and a sign-flipping half by
@@ -43,7 +48,11 @@ References
 - ``docs/amendments.md`` 2026-11-25 and its second and third entries.
 - ``docs/phase3_diagnostics.md`` 2026-11-20 (stage 1: tiles, shadows, block null, weighting),
   2026-11-23 (second entry: the halves), 2026-11-25 (the tree under this reading) and its second
-  entry (the shadow weeks on the calendar).
+  entry (the shadow weeks on the calendar); 2026-12-09, second entry (:func:`read_once`'s null
+  rates before and after, and its cost in positions).
+- Amendment draft [D-7] (``docs/drafts/amendments_2026-12-09_D.md``), the owner's decisions of
+  2026-12-09 on item 21 (b) and on its mechanism (review round 12, protocol lens K1 and behaviour
+  lens I1), extending [A-9]'s read-once rule (§4.2) to the rule's tiles: :func:`read_once`.
 - Westfall, P. H. and Young, S. S. (1993). *Resampling-Based Multiple Testing*. Wiley (Test B's
   single-step max-statistic, read here over the rule's levels).
 """
@@ -219,6 +228,217 @@ def kept_positions(
         raise ValueError("every schedule of a block must hold the event's tiles")
     return np.asarray(
         [all(tile_passes(s[i], tau=tau) for s in block_cells) for i in range(n)], dtype=bool
+    )
+
+
+def in_span(
+    start: datetime, first_day: date, last_day: date, *, duration: int = TILE_SECONDS
+) -> bool:
+    """Return whether a span from ``start`` lies in the days ``first_day`` to ``last_day``.
+
+    Its first and its last second's UTC days both within them, inclusive: the set a run reads. A
+    tile outside is no tile of the set, so its position is not read (§5.3, item 2).
+    """
+    last = (start + timedelta(seconds=duration - 1)).astimezone(UTC).date()
+    return first_day <= start.astimezone(UTC).date() and last <= last_day
+
+
+def positions_in_span(
+    schedules: Sequence[Sequence[datetime]], first_day: date, last_day: date
+) -> npt.NDArray[np.bool_]:
+    """Return, for each position of a block, whether every schedule's tile there lies in the span.
+
+    Read on the schedules alone (:func:`in_span`): the positions :func:`read_once` reads.
+    """
+    n = len(schedules[0]) if schedules else 0
+    return np.asarray(
+        [all(in_span(s[i], first_day, last_day) for s in schedules) for i in range(n)], dtype=bool
+    )
+
+
+@dataclass(frozen=True)
+class TakenOut:
+    """A position the read-once pass takes out of its block, with the blocks that read it first.
+
+    Amendment draft [D-7] (§5.3, item 2): "The record lists each position taken out with the block
+    that read its tile first". ``read_by`` holds every block whose kept position holds a tile
+    identical to one of this position's, in registry order: the one block in nearly every case,
+    two where the position's tiles were read first by two; ``event`` itself where an earlier
+    position of its own block reads it.
+    """
+
+    #: The block's event, and the position taken out of it (the event's tile there at ``start``).
+    event: int
+    position: int
+    start: datetime
+    #: The blocks that read the position's identical tiles first.
+    read_by: tuple[int, ...]
+    #: Whether the event's own tile is one of them, and how many of its five shadow tiles are: a
+    #: position taken out for shadow tiles alone has ``event_tile`` false.
+    event_tile: bool
+    shadow_tiles: int
+
+    def record(self) -> dict[str, object]:
+        """Return the position as a record states it."""
+        return {
+            "event": self.event,
+            "position": self.position,
+            "start": self.start.isoformat(),
+            "read_by": list(self.read_by),
+            "event_tile": self.event_tile,
+            "shadow_tiles": self.shadow_tiles,
+        }
+
+
+@dataclass(frozen=True)
+class TileOverlap:
+    """Two blocks whose kept tiles partly overlap: each tile kept, and the pair disclosed.
+
+    Amendment draft [D-7]: "A tile that only partly overlaps one already read is kept", and the
+    record lists "each pair of blocks whose kept tiles share seconds, with how many".
+    """
+
+    #: The later block in registry order, and the earlier; one block twice where two of its own
+    #: kept tiles overlap.
+    event: int
+    other: int
+    #: How many pairs of their kept tiles overlap, and the seconds they share, summed over the pairs.
+    tile_pairs: int
+    seconds: int
+
+    def record(self) -> dict[str, int]:
+        """Return the pair as a record states it."""
+        return {
+            "event": self.event,
+            "other": self.other,
+            "tile_pairs": self.tile_pairs,
+            "seconds": self.seconds,
+        }
+
+
+@dataclass(frozen=True, eq=False)
+class ReadOnce:
+    """What the read-once pass keeps of each block, what it takes out, and what it keeps twice."""
+
+    #: Each block's positions the pass keeps, in the blocks' given order.
+    kept: tuple[npt.NDArray[np.bool_], ...]
+    #: The positions taken out, in the pass's order: registry order, then time order.
+    taken_out: tuple[TakenOut, ...]
+    #: The pairs of blocks whose kept tiles partly overlap, by ``event`` then ``other``.
+    overlaps: tuple[TileOverlap, ...]
+
+
+def read_once(
+    event_ids: Sequence[int],
+    schedules: Sequence[Sequence[Sequence[datetime]]],
+    in_set: Sequence[npt.NDArray[np.bool_]],
+) -> ReadOnce:
+    """Return what the read-once pass keeps of each block (§5.3, item 2, as amended by [D-7]).
+
+    Amendment draft [D-7], decided by the owner on 2026-12-09: "The blocks are taken in registry
+    order, and a block's positions in time order. A position takes its position out of the whole
+    block, as a failing tile does, when any of its six tiles holds the same 900 seconds as a tile
+    at a position already kept, an earlier block's or an earlier one of its own block. So no two
+    blocks read one tile. A tile that only partly overlaps one already read is kept. This is read
+    on the schedules alone, before §4.2's bar and the sub-path admission, so it reads no trial
+    value."
+
+    So two tiles are one when they start at the same second, a tile being 900 seconds. Registry
+    order is ascending event id; time order is the event's tile start, the position's index
+    breaking a tie. A position kept claims its six tiles whether or not §4.2's bar or the sub-path
+    admission later keeps it; a position taken out claims none. A position whose tiles do not all
+    lie in the set (``in_set`` false) is not read and claims nothing. Then the kept tiles that
+    partly overlap are counted, pair of blocks by pair (:class:`TileOverlap`).
+
+    Sharing reaches the rule three ways on the pinned registry (review round 12, behaviour lens
+    I1): registrations of one occasion from the same instant (the New-Year pairs), the set's end
+    cutting two registrations to the same tiles (tuning #42 and #43), and a shadow week two events
+    take at one clock time, or one long event takes twice at two of its positions.
+
+    Parameters
+    ----------
+    event_ids
+        Each block's event, distinct.
+    schedules
+        Each block's six schedules' tile starts, the event's first, at every position
+        (:func:`schedule_tile_starts`, :func:`moved`).
+    in_set
+        Each block's positions whose every tile lies in the set (:func:`positions_in_span`).
+
+    Returns
+    -------
+    ReadOnce
+        Each block's positions kept, in the blocks' given order, each within ``in_set``; the
+        positions taken out; the partial overlaps of the kept tiles.
+
+    Raises
+    ------
+    ValueError
+        If the three disagree in length, an event is given twice, a block does not hold six
+        schedules of ``in_set``'s length, or a tile start is naive.
+
+    References
+    ----------
+    - Amendment draft [D-7] (``docs/drafts/amendments_2026-12-09_D.md``; the owner's decisions of
+      2026-12-09 on item 21 (b) and on its mechanism); [A-9] (§4.2), whose read-once rule for a
+      window it extends to the tiles.
+    - ``docs/phase3_diagnostics.md`` 2026-12-09 (second entry): its count on the pinned registry,
+      and the null rates under it.
+    """
+    if not len(event_ids) == len(schedules) == len(in_set):
+        raise ValueError(
+            f"{len(event_ids)} events, {len(schedules)} blocks and {len(in_set)} masks disagree"
+        )
+    if len(set(event_ids)) != len(event_ids):
+        raise ValueError("an event is given twice: each block is one event's")
+    starts: list[list[list[int]]] = []
+    for given, mask in zip(schedules, in_set, strict=True):
+        if len(given) != SCHEDULES_PER_BLOCK or any(len(s) != len(mask) for s in given):
+            raise ValueError(
+                f"a block holds {SCHEDULES_PER_BLOCK} schedules of its mask's {len(mask)} positions"
+            )
+        starts.append([[_seconds(t) for t in s] for s in given])
+    claimed: dict[int, int] = {}
+    kept: list[npt.NDArray[np.bool_]] = [np.zeros(len(m), dtype=bool) for m in in_set]
+    taken: list[TakenOut] = []
+    for b in sorted(range(len(event_ids)), key=lambda k: event_ids[k]):
+        event = int(event_ids[b])
+        block = starts[b]
+        positions = [int(i) for i in np.flatnonzero(np.asarray(in_set[b], dtype=bool))]
+        for i in sorted(positions, key=lambda k: (block[0][k], k)):
+            hits = [(j, claimed[s[i]]) for j, s in enumerate(block) if s[i] in claimed]
+            if hits:
+                taken.append(
+                    TakenOut(
+                        event=event,
+                        position=i,
+                        start=schedules[b][0][i],
+                        read_by=tuple(sorted({owner for _, owner in hits})),
+                        event_tile=any(j == 0 for j, _ in hits),
+                        shadow_tiles=sum(1 for j, _ in hits if j > 0),
+                    )
+                )
+                continue
+            kept[b][i] = True
+            for s in block:
+                claimed[s[i]] = event
+    return ReadOnce(kept=tuple(kept), taken_out=tuple(taken), overlaps=_overlaps(claimed))
+
+
+def _overlaps(claimed: dict[int, int]) -> tuple[TileOverlap, ...]:
+    """Return the pairs of blocks whose kept tiles (``start: event``) partly overlap."""
+    rows = sorted(claimed.items())
+    counts: dict[tuple[int, int], list[int]] = {}
+    for k, (t, a) in enumerate(rows):
+        for u, c in rows[k + 1 :]:
+            if u - t >= TILE_SECONDS:
+                break
+            tally = counts.setdefault((max(a, c), min(a, c)), [0, 0])
+            tally[0] += 1
+            tally[1] += TILE_SECONDS - (u - t)
+    return tuple(
+        TileOverlap(event=e, other=o, tile_pairs=n, seconds=sec)
+        for (e, o), (n, sec) in sorted(counts.items())
     )
 
 

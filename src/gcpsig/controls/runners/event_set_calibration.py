@@ -202,8 +202,8 @@ DEFAULT_N_CAL: Final[int] = 30
 #: the calibration runs at 467 before lock, as §6.8.7 always required at the exact M
 #: (``s1-calibration-exact-m-rerun``). Phase 4's calendar of 465 accepted events
 #: (``phase4_enrichment_control.PHASE4_CALENDAR_SHA256``) is no longer this M; the period rule's
-#: geometry on it (§9.2's floors, §6.8.6's period arm, §6.8.7's period reading: 464 of its 465)
-#: is not moved by the decision.
+#: geometry on it (§9.2's floors, §6.8.6's period arm, §6.8.7's period reading: 414 of its 465
+#: since amendment draft [D-7] reads each tile once, 464 before) is not moved by the decision.
 DEFAULT_M_EVENTS: Final[int] = 467
 
 #: §4.5 matched baselines per event.

@@ -14,7 +14,12 @@
 #
 # The raster's is gcpsig.alternatives.population_density.GPW_SHA256, frozen 2026-06-15
 # (docs/auxiliary/gpw_v4_2015_unwpp_provenance.md); a test holds the two equal.
-egghosts: null
+#
+# The egg-host file's, frozen 2026-12-09 at the owner's word: built by
+# scripts/study1_egghosts_lock.py from the 2026-11-20 snapshot and configs/device_family_mapping.yaml
+# as the owner reviewed it (165 periods over 142 egg IDs; docs/auxiliary/egghosts_provenance.md,
+# "The locked file").
+egghosts: 1c180fd07c18616c9de8757fc2d9c40fc88c3f017b4684c40fdbfcfcd01249fb
 raster: c5cfb61df2b783ef320e54c9ec2cccec9b023c245210e6b2d7d187e61f35ec96
 event_category: null
 event_category_first: null

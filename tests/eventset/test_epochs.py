@@ -22,6 +22,7 @@ import numpy as np
 import pytest
 
 from gcpsig.eventset.epochs import (
+    ERA_EPOCH_COUNT,
     ERA_EPOCH_COUNTS,
     TIE_RULE,
     WINDOW_EPOCH_RULE,
@@ -128,6 +129,12 @@ class TestTheCutRefuses:
 
     def test_e_s_grid_is_section_9_5_s(self) -> None:
         assert ERA_EPOCH_COUNTS == (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+
+    def test_e_is_ten_by_rule(self) -> None:
+        """Oracle: §7.8-D2 (amendment 2026-12-08, seventh entry), "E is ten, fixed by rule: the
+        finest cut of the grid {1, …, 10} that §9.5 searched", typed here, not read from the grid."""
+        assert ERA_EPOCH_COUNT == 10
+        assert ERA_EPOCH_COUNT in ERA_EPOCH_COUNTS
 
 
 def _utc(day: date, hour: int = 0, second: int = 0) -> datetime:

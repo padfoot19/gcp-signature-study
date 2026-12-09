@@ -145,8 +145,13 @@ STREAMS: Final[dict[str, int]] = {"matching": MATCH_STREAM, "run": RUN_STREAM}
 #: pool's capacity, the most non-overlapping baselines that fit, not its candidate count: each short
 #: event gained ``by_draw_order``, the capacities its causes read (``pool_capacity`` and without
 #: each criterion, ``exact_pool_capacity``), and the record the count ``short_by_draw_order``; a
-#: version-6 record's two causes compared candidates with ten.
-RECORD_SCHEMA_VERSION: Final[int] = 7
+#: version-6 record's two causes compared candidates with ten. 8 since the same day (the owner's
+#: decision on item 21 (b) and amendment draft [D-7]; review round 12's K1 and I1), when
+#: ``window_sharing`` gained ``period_tiles``: each position the period rule's read-once pass took
+#: out, with the blocks that read its tiles first, and each pair of blocks whose kept tiles partly
+#: overlap, with the seconds they share
+#: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`).
+RECORD_SCHEMA_VERSION: Final[int] = 8
 
 
 @dataclass(frozen=True)
@@ -200,7 +205,9 @@ class PreparedPhase5:
     unmatched: tuple[int, ...]
     #: The set's headline windows two events register identically, each read once, and those that
     #: partly overlap (:meth:`gcpsig.eventset.plan.EventWindowPlan.window_sharing`; §4.2, the
-    #: owner's decision of 2026-12-08, item 25 (a)).
+    #: owner's decision of 2026-12-08, item 25 (a)); and ``period_tiles``, what the period rule's
+    #: read-once pass took out and the partial overlaps of its kept tiles
+    #: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`; amendment draft [D-7]).
     window_sharing: dict[str, Any]
 
 
@@ -496,7 +503,10 @@ def prepare_phase5(
         matched=tuple((w, m) for w, m in pairs if m.baselines),
         period=period,
         unmatched=tuple(w.event_id for w, m in pairs if not m.baselines),
-        window_sharing=plan.window_sharing(sample_set, (HEADLINE_T,)),  # type: ignore[arg-type]
+        window_sharing={
+            **plan.window_sharing(sample_set, (HEADLINE_T,)),  # type: ignore[arg-type]
+            "period_tiles": period.sharing_record(),
+        },
     )
 
 
@@ -675,17 +685,7 @@ def read_arm(
         )
         tiles_with_eggs_out, eggs_out = read.tiles_with_eggs_left_out, read.eggs_left_out
     reading = _carrying(result, period, config)
-    if reading is None:
-        zone = NOT_RUN_ZONE
-    else:
-        # §7.1 reads the interval only at p ≥ 0.20; below it the flag is not consulted.
-        excludes = reading.interval_excludes_null if reading.p >= INTERVAL_P else False
-        zone = read_phase5(
-            reading.p,
-            reading.statistic,
-            effect_floor=reading.floor,
-            effect_ci_excludes_null=excludes,
-        )
+    zone = NOT_RUN_ZONE if reading is None else zone_of_carrying(reading)
     return Phase5Arm(
         central_result=result,
         period_result=period,
@@ -722,6 +722,40 @@ def _arm_rule(primary_window_of: WindowSource) -> ShortWindowRule:
         return "leave_out" if left_short(primary) is not None else "refuse"
 
     return rule
+
+
+def zone_of_carrying(reading: Phase5Reading) -> Phase5Zone:
+    """Return §7.1's zone of Phase 5's carrying ``reading``, and what §7.4 reads from it.
+
+    Its interval is read only at ``p ≥ 0.20`` (:data:`INTERVAL_P`), where it separates the clean
+    null from the tension cell; below it the flag is not consulted. It is read one-sided, wholly
+    above 0, on the side the permutation p tests, as Tests A and B read theirs
+    (:attr:`gcpsig.network.period.Phase5Reading.interval_excludes_null`), whichever reading
+    carries: an interval wholly below 0 beside p ≥ 0.20 says, as the p does, that nothing is there,
+    and reads the clean null.
+
+    The one reading of Phase 5's zone: the archive run zones each arm's carrying reading with it,
+    and the generator routing zones each synthetic replicate's Phase 5 with it
+    (:func:`gcpsig.controls.runners.generator_routing.route_replicate`), so the measurement reads
+    the side the run does.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §7.1, §7.4 (preamble); Appendix A's Phase-5 event-bootstrap
+      interval row, "read one-sided (wholly above 0)" (amendment 2026-11-29, ninth entry).
+    - The owner's decision of 2026-12-08 on review round 2's I1 (option (b)): Phase 5 is read
+      one-sided like Tests A and B; §7.1's Phase-5 line ("keeps the two-sided reading",
+      amendment 2026-11-14, second entry) is amended to match by amendment 2026-12-08, fifteenth
+      entry.
+    """
+    # §7.1 reads the interval only at p ≥ 0.20; below it the flag is not consulted.
+    excludes = reading.interval_excludes_null if reading.p >= INTERVAL_P else False
+    return read_phase5(
+        reading.p,
+        reading.statistic,
+        effect_floor=reading.floor,
+        effect_ci_excludes_null=excludes,
+    )
 
 
 def _carrying(
@@ -970,8 +1004,10 @@ def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
 def baseline_shortfall(prepared: PreparedPhase5) -> dict[str, Any]:
     """Return §4.5's shortfall report on Phase 5's own match, as the record carries it.
 
-    §4.5: "If fewer than 10 matches exist, the maximum available are used and the event is
-    flagged in a sensitivity analysis stratum", and the number of events short of ten because of
+    §4.5: "If fewer than 10 matches exist, the maximum available are used, and the event is listed
+    by its registry id in the record, reported and deciding nothing" (amendment 2026-12-08, ninth
+    entry; it read "the event is flagged in a sensitivity analysis stratum"), and the number of
+    events short of ten because of
     criterion 5 specifically is reported, with the number short because of criterion 6 beside it
     (amendment 2026-11-28). §6.7 makes Phase 5's own draw, preferring the exact active-egg set and
     falling back to §4.5's ±2 count "with its shortfall flag" (:func:`prepare_phase5`). The counts
@@ -1034,7 +1070,8 @@ def phase5_record(run: Phase5Run, prepared: PreparedPhase5) -> dict[str, Any]:
     Each arm's central and period blocks state ``not_run``: ``None`` where the reading ran, its
     reason where it is recorded not run, the block then holding only what was kept and left out
     (amendment 2026-12-07, second entry). ``window_sharing`` states the windows read once and those
-    that partly overlap (§4.2, the owner's decision of 2026-12-08, item 25 (a)).
+    that partly overlap (§4.2, the owner's decision of 2026-12-08, item 25 (a)), and the period
+    rule's read-once pass on its tiles (``period_tiles``; amendment draft [D-7]).
     """
     return {
         "schema_version": RECORD_SCHEMA_VERSION,

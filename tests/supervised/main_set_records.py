@@ -386,9 +386,10 @@ def gate_report(verdict: str = "not_applicable") -> GenuinenessReport:
 TEST_A_REJECTS: tuple[str, ...] = ("clean_rejection", "marginal")
 
 
-def signed_shift_block(direction: str, *, B: int) -> dict[str, Any]:
+def signed_shift_block(direction: str, *, B: int, rule: str = "central") -> dict[str, Any]:
     """§7.4's signed shift S in ``direction``, as the driver records it (``asdict`` of
-    ``SignedShift``) from ``B`` permutations.
+    ``SignedShift``) from ``B`` permutations, read on ``rule``'s windows: the carrier's
+    (amendment draft [A-1]).
 
     Each direction is §7.4's rule on its own numbers, typed here: deficit, S < 0 with its p under
     0.05; excess, S > 0 with its p under 0.05; indeterminate, neither p small. Each p is a count of
@@ -409,6 +410,7 @@ def signed_shift_block(direction: str, *, B: int) -> dict[str, Any]:
         "n_events": 7,
         "n_baselines": 21,
         "B": B,
+        "rule": rule,
     }
 
 
@@ -463,7 +465,9 @@ def phase3_body(
     """
     if signed_shift == "as the driver writes it":
         signed_shift = (
-            signed_shift_block("excess", B=config.B) if zones[0] in TEST_A_REJECTS else None
+            signed_shift_block("excess", B=config.B, rule=carrier)
+            if zones[0] in TEST_A_REJECTS
+            else None
         )
     test_b = _test_b_block(1)
     base = _test_b_block(2) if locus is None else locus_block(locus)
@@ -579,7 +583,11 @@ def phase3_body(
         "echo": {},
         "null_stratum": None,
         "exclusions": {},
-        "window_sharing": {"read_once": [], "partial_overlaps": []},
+        "window_sharing": {
+            "read_once": [],
+            "partial_overlaps": [],
+            "period_tiles": {"read_once": [], "partial_overlaps": []},
+        },
         "arms": {
             "count": len(rows),
             "rows": rows,

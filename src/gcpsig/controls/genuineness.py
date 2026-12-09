@@ -524,9 +524,10 @@ def excluded_by_share_cap(
 
     Each is pre-named, run and reported, but holds more than ``share_cap`` of the evidence, so its
     removal can never trigger the gate (:meth:`SubsetResult.is_admissible`). A disclosure, not a
-    decision: on the registered calendar the period rule's year 2011 holds 47 of its 464 events,
-    0.101, so 2011 cannot trigger the gate on a period-carried rejection (the owner's decision of
-    2026-12-03 to disclose it, not change it). An empty sliver, share 0, is not listed: it holds
+    decision: on the registered calendar the period rule's year 2011 holds 43 of its 414 events,
+    0.104, since amendment draft [D-7] reads each tile once (47 of 464, 0.101, before), so 2011
+    cannot trigger the gate on a period-carried rejection (the owner's decision of 2026-12-03 to
+    disclose it, not change it; ``docs/phase3_diagnostics.md`` 2026-12-09, second entry). An empty sliver, share 0, is not listed: it holds
     nothing, and the cap is not what keeps it out.
     """
     return tuple(

@@ -148,9 +148,13 @@ B_SPECTRAL: Final[int] = 10_000
 #: states the copy read through the first and whether each rater coded the two alike
 #: (``inputs.kappa.tuning_set.read_once``, item 3 (a)), and a period-carried evaluation reports
 #: §6.9.4's out-of-bound rate ratio on the rule's kept tiles (``timing_report``,
-#: :func:`period_timing_report`, item 18 (a)).
+#: :func:`period_timing_report`, item 18 (a)); 7 since the same day (the owner's decision on item
+#: 21 (b) and amendment draft [D-7]; review round 12's K1 and I1), when ``window_sharing`` gained
+#: ``period_tiles``: each position the period rule's read-once pass took out, with the blocks that
+#: read its tiles first, and each pair of blocks whose kept tiles partly overlap, with the seconds
+#: they share (:func:`main_window_sharing`).
 RECORD_FILE: Final[str] = "battery_record.json"
-SCHEMA_VERSION: Final[int] = 6
+SCHEMA_VERSION: Final[int] = 7
 #: What the evaluation records that answers the calibration's question, a strong confirmation at α,
 #: and not the archive's: §7.7's rules, and the fraction read under them. The base outcome, and so
 #: the attribution and whether the fraction is estimable, is the composer's.
@@ -736,17 +740,23 @@ def tuning_read_once(registry: EventRegistry) -> list[dict[str, int]]:
     return read_once
 
 
-def main_window_sharing(registry: EventRegistry) -> dict[str, Any]:
-    """Return what the battery's record states of the main set's shared headline windows.
+def main_window_sharing(registry: EventRegistry, period: PeriodBlocks) -> dict[str, Any]:
+    """Return what the battery's record states of the main set's shared windows and tiles.
 
     The battery reads Phase 3's headline windows (:func:`headline_events`), each read once: of two
     events registering the same windows only the first in registry order is among them (§4.2, the
     owner's decision of 2026-12-08, item 25 (a)). This is each event read once so, and each pair of
     headline windows partly overlapping (:meth:`gcpsig.eventset.plan.EventWindowPlan.
-    window_sharing`).
+    window_sharing`). Its period readings read ``period``, Phase 3's blocks, each tile read once
+    by the first block in registry order: ``period_tiles`` states the positions taken out, each
+    with the blocks that read its tiles first, and the partial overlaps of the kept tiles
+    (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`; amendment draft [D-7]).
     """
     plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
-    return plan.window_sharing("main", (HEADLINE_T,))
+    return {
+        **plan.window_sharing("main", (HEADLINE_T,)),
+        "period_tiles": period.sharing_record(),
+    }
 
 
 def kappa_entry(

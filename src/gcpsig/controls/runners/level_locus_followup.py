@@ -44,7 +44,11 @@ A is the event-set engine's (one level permutation at B = 10,000 on the replicat
 *Period* (:func:`measure_period`). The period rule's §7.6 input on the pinned main-set calendar: the
 464 events the rule admits (#223 is left, amendment 2026-11-25, item 2), each with its §5.3 tiles
 (:func:`~gcpsig.controls.runners.period_floors.event_tiles`, 23,235 in all) and five shadow
-schedules of the same tile count. Every event tile is a 900-s window of the cell's own generator;
+schedules of the same tile count. That is every tile, the rule as it stood before amendment draft
+[D-7]'s read-once pass (17,958 tiles of 414 events there since,
+:func:`~gcpsig.controls.runners.period_floors.read_once_tiles`); the run recorded in
+``docs/phase6_diagnostics.md`` read it, and the geometry is kept as measured, so its plans and
+records still read together. Every event tile is a 900-s window of the cell's own generator;
 every shadow tile is the binomial null. For a sign-mixed cell the sign is the event's, all of its
 tiles sharing it, half the events up and half down in event order, as the central cell splits its
 windows. Each schedule's tiles are summed by production (:func:`gcpsig.supervised.period_rule.

@@ -60,8 +60,10 @@ exception; linear L4) — **gated for specificity**:
   half down: the valence-mixed push. Its split is exactly balanced, and for a balanced set the
   unbiased estimator's odd part has expectation −‖a‖²/(n − 1), not zero (recorded median odd share
   −0.164): the cell tested the most favourable sign-mixed case. Zero holds when each event's sign
-  is an independent fair coin; that case's directional rate is owed as a reported measurement
-  (review, chunk 5, claims C2; amendment 2026-10-01, third entry).
+  is an independent fair coin; that case's directional rate is a reported measurement, owed from
+  2026-10-01 (review, chunk 5, claims C2; amendment 2026-10-01, third entry) and measured on
+  2026-12-08: directional in 0 of 200 at the netvar-matched size (amendment 2026-12-08, twentieth
+  entry; ``docs/phase6_diagnostics.md`` 2026-12-08).
 - ``variance_inflation_1.03`` — generator (iii), 3.65× the expected signal of coherence at ρ_w.
 - ``temporal_ar_0.02`` — per-egg AR(1) with lag-1 correlation 0.02, 1.9× that signal.
 

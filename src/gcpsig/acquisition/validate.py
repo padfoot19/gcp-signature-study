@@ -422,10 +422,16 @@ def _recipe_2_chi2_both(
         byte-identical to perfect data sitting exactly at the mean, and ``evaluate_event``'s
         ``if df == 0`` guard could not fire).
 
+    **OWED** (amendment 2026-12-08, fourth entry): each formula takes its own source's degrees of
+    freedom, the recipe's ``n_blocks × n_eggs`` over the eggs with a measured second and Eq. 4.1's
+    the cells carrying one, as here. This returns the one df until
+    ``s1-recipe2-df-and-formula-source`` is built.
+
     References
     ----------
     - GCP, ``https://global-mind.org/recipe.html``, step 5 (Recipe #2, "Sum Variance").
-    - ``docs/amendments.md`` 2026-12-04 (second entry); ``docs/pre_registration.md`` §11.
+    - ``docs/amendments.md`` 2026-12-04 (second entry), 2026-12-08 (fourth entry);
+      ``docs/pre_registration.md`` §11.
     """
     z = (trial_sums.astype(np.float64) - THEORETICAL_MEAN) / THEORETICAL_STD
     n_seconds, n_eggs = z.shape

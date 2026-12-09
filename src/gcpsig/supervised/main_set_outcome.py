@@ -326,7 +326,7 @@ from gcpsig.supervised.outcome import (
     attributed_standing,
     read_phase5,
 )
-from gcpsig.supervised.period_rule import N_SHADOWS
+from gcpsig.supervised.period_rule import N_SHADOWS, Rule
 from gcpsig.supervised.phase3.driver import ARMS as RECORD_ARMS
 from gcpsig.supervised.phase3.reports import (
     ACTIVE_EGG_STRATA,
@@ -445,9 +445,22 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: names (adopted, and its failing epochs) and, where §7.8-D2's era match was adopted, that the
 #: §6.8.1 and §6.8.2 null controls calibrated the unrestricted match (:func:`era_check_report`;
 #: §10, the §7.8-D2 bullet, amendment 2026-12-06, fourth entry).
+#: 20 since 2026-12-09 (the owner's decision on item 1 (a), drafted as amendment [A-1]):
+#: ``signed_shift_reading`` states S's ``rule``, the window rule whose windows S was read on, the
+#: one carrying Test A, which the Phase-3 record's ``signed_shift`` now carries and the report holds
+#: to the record's carrier (:func:`signed_shift_failures`); under the period rule S is read on its
+#: tiles, ``n_events`` its blocks and ``n_baselines`` their shadow schedules. The same day (item
+#: 21 (b)) the Phase-5 record's version 8 and the battery record's version 7 are read, whose
+#: ``window_sharing`` gained the period rule's ``period_tiles`` (amendment draft [D-7]); the report
+#: reads no field of it.
+#: 21 since 2026-12-09 (the owner's decision on review round 2's K1, §10's two bullets read
+#: apart, built 2026-12-08 as version 19 on its own branch and renumbered at the merge): a primary
+#: test a failed auxiliary dataset demoted reads ``no_reading`` in ``battery_attribution.engaged``
+#: and ``descriptive``, where it read ``demoted``, and is named in the attribution's new
+#: ``no_reading``, not its ``demoted``; no signature naming it is asserted.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 19
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 21
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -1354,6 +1367,8 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
 SIGNED_SHIFT_FIELDS: Final[frozenset[str]] = frozenset(f.name for f in fields(SignedShift))
 #: The three directions §7.4 reads S as.
 SIGNED_SHIFT_DIRECTIONS: Final[dict[str, Direction]] = {d: d for d in get_args(Direction)}
+#: The window rules S is read on: the one carrying Test A (amendment draft [A-1]).
+SIGNED_SHIFT_RULES: Final[dict[str, Rule]] = {r: r for r in get_args(Rule)}
 
 
 def _signed_shift(value: object) -> SignedShift | None:
@@ -1376,6 +1391,9 @@ def _signed_shift(value: object) -> SignedShift | None:
     direction = value["direction"]
     if not isinstance(direction, str) or direction not in SIGNED_SHIFT_DIRECTIONS:
         raise ValueError(f"the signed shift's direction {direction!r} is not one of §7.4's three")
+    rule = value["rule"]
+    if not isinstance(rule, str) or rule not in SIGNED_SHIFT_RULES:
+        raise ValueError(f"the signed shift's rule {rule!r} is neither window rule")
     return SignedShift(
         statistic=_recorded_number(value["statistic"], "the signed shift's statistic"),
         p_excess=_recorded_number(value["p_excess"], "the signed shift's p_excess"),
@@ -1384,6 +1402,7 @@ def _signed_shift(value: object) -> SignedShift | None:
         n_events=_count(value["n_events"]),
         n_baselines=_count(value["n_baselines"]),
         B=_count(value["B"]),
+        rule=SIGNED_SHIFT_RULES[rule],
     )
 
 
@@ -1391,7 +1410,9 @@ def signed_shift_failures(reading: Phase3RecordReading, *, config: Phase3Config)
     """Return why the record's §7.4 signed shift is not one the driver writes; empty when it is.
 
     The driver computes S exactly when Test A rejects (``phase3.driver.run_phase3``, on
-    :data:`~gcpsig.supervised.phase3.run.TEST_A_REJECTING_ZONES`), from ``config.B`` label
+    :data:`~gcpsig.supervised.phase3.run.TEST_A_REJECTING_ZONES`), on the windows of the rule
+    carrying Test A (amendment draft [A-1]; :func:`~gcpsig.supervised.phase3.reports.
+    carrying_signed_shift`), so its ``rule`` is the record's carrier, from ``config.B``
     permutations, and reads its direction by
     :func:`~gcpsig.supervised.phase3.reports.shift_direction`. The report states S's numbers and
     its direction side by side (:func:`signed_shift_reading`), so it re-applies the rule through
@@ -1417,6 +1438,12 @@ def signed_shift_failures(reading: Phase3RecordReading, *, config: Phase3Config)
         failures.append(
             f"the signed shift is read from {shift.B} permutations, not the registered B = "
             f"{config.B}"
+        )
+    if shift.rule != reading.carrier:
+        # Amendment draft [A-1]: S is read on the windows of the reading that carries Test A.
+        failures.append(
+            f"the signed shift is read on the {shift.rule} rule's windows, where the {reading.carrier} "
+            "rule carries Test A: §7.4 reads S on the carrying reading's windows"
         )
     numbers = {
         "statistic": shift.statistic,
@@ -1915,10 +1942,11 @@ class D2PairsLeftOut:
 class EggsLeftOut:
     """One arm's eggs left out of its windows' matrices, their series of zero variance (§6.7).
 
-    §6.7 (amendment 2026-12-06, sixth entry): such an egg "is left out of M_b and of D² for that
-    window, in every reading, and the number left out is reported". Per central window in the
-    record's window order, and for the period reading the tiles that left any out and the eggs left
-    out in all.
+    §6.7 (amendment 2026-12-06, sixth entry; 2026-12-08, nineteenth entry): such an egg "is left
+    out of M_b and of D² for that window, in every reading, and the number left out is reported,
+    counted over the windows and tiles the reading keeps in its contrast". Per central window in
+    the record's window order, and for the period reading the tiles that left any out and the eggs
+    left out in all.
     """
 
     event: tuple[int, ...]
@@ -1934,14 +1962,15 @@ class EggsLeftOut:
 class WindowsLeftOut:
     """One arm's windows and tiles left with fewer than two Phase-5 eggs, so with no M_b (§6.7).
 
-    §6.7 (amendment 2026-12-06, eighth entry): "In the primary reading, such a window or tile is
-    left out of Phase 5's event-versus-baseline contrast, as §4.5 leaves out an event with no
-    baseline, and the number left out is reported. An event window left out takes its event out of
-    Phase 5; a baseline window left out takes that baseline out. In an arm it refuses the arm's
-    Phase-5 run (§8)." The owner's decision of 2026-12-08 (item 27 (a), drafted as amendment
-    [A-11]) reads that last sentence as §8 words it, "the removal leaves": in an arm, one the arm's
-    removal left so refuses the arm's Phase-5 run, and one already so in the primary reading is
-    left out as there. So an arm run leaves out only windows and tiles the primary left out
+    §6.7 (amendment 2026-12-06, eighth entry; 2026-12-08, eighteenth entry): "In the primary
+    reading, such a window or tile is left out of Phase 5's event-versus-baseline contrast, as §4.5
+    leaves out an event with no baseline, and the number left out is reported. An event window left
+    out takes its event out of Phase 5; a baseline window left out takes that baseline out. In an
+    arm, one the arm's removal left so refuses the arm's Phase-5 run, and one short in the primary
+    reading and still short in the arm is left out as there (§8; amendment 2026-12-08, eighteenth
+    entry)." Until that entry the last sentence read "In an arm it refuses the arm's Phase-5 run
+    (§8)"; the owner's decision of 2026-12-08 (item 27 (a)) read it as §8 words it, "the removal
+    leaves". So an arm run leaves out only windows and tiles the primary left out
     (:func:`windows_left_out_failures`). The events are by registry id, as the record's
     ``unmatched`` names §4.5's.
     """
@@ -3694,6 +3723,10 @@ class BatteryEntry:
     verdicts: dict[str, Coordinate] | None
     #: Why it carries no verdict (§9.4's power, or §10's failed dataset); ``None`` where it does.
     demoted: str | None
+    #: Whether a failed auxiliary dataset demoted it (§10's auxiliary-data bullet), so that it has
+    #: no reading at all, whatever K did: read from the record's ``inputs.auxiliary_failures`` by
+    #: :func:`gcpsig.alternatives.auxiliary.demotions`, never from the reason's words.
+    no_reading: bool
 
 
 @dataclass(frozen=True, eq=False)
@@ -3720,6 +3753,9 @@ class BatteryRecordReading:
     #: The record's own entries, as written, which the report states beside the attribution.
     primary_entries: Mapping[str, Any]
     mask_family_entry: Mapping[str, Any]
+    #: The locked auxiliary datasets the run records failed, each with its failure, by manifest key
+    #: (``inputs.auxiliary_failures``, §10).
+    auxiliary_failures: dict[str, str]
     #: §6.9.5's results by scheme, both of
     #: :data:`~gcpsig.alternatives.battery_run.DAY_OF_WEEK_SCHEMES`; ``None`` where the run
     #: refused it, with the reason it states.
@@ -3749,8 +3785,12 @@ def _reason(value: object, where: str) -> str:
     return value
 
 
-def _battery_entry(test: str, raw: object) -> BatteryEntry:
-    """Parse one of §6.9.1–§6.9.4's entries: exactly one of its verdicts and its demotion."""
+def _battery_entry(test: str, raw: object, *, no_reading: bool) -> BatteryEntry:
+    """Parse one of §6.9.1–§6.9.4's entries: exactly one of its verdicts and its demotion.
+
+    ``no_reading`` is whether a dataset the record records failed demotes it (§10); a record that
+    gives such a test a verdict anyway is refused by :func:`_demotion_failures`.
+    """
     section = br.SECTIONS[test]
     if not isinstance(raw, dict) or raw.get("section") != section:
         raise ValueError(f"the record's {test} entry is not {section}'s: {raw!r}")
@@ -3758,13 +3798,32 @@ def _battery_entry(test: str, raw: object) -> BatteryEntry:
     if (verdicts is None) is (demoted is None):
         raise ValueError(f"{section} carries a verdict or the reason it has none, exactly one")
     if verdicts is None:
-        return BatteryEntry(section, None, _reason(demoted, section))
+        return BatteryEntry(section, None, _reason(demoted, section), no_reading)
     if not isinstance(verdicts, dict) or not verdicts:
         raise ValueError(f"{section}'s verdicts {verdicts!r} are not an object by level")
     read = {str(level): Coordinate(value) for level, value in verdicts.items()}
-    if Coordinate.DEMOTED in read.values():
+    if {Coordinate.DEMOTED, Coordinate.NO_READING} & set(read.values()):
         raise ValueError(f"{section} reads demoted beside a verdict and no reason")
-    return BatteryEntry(section, read, None)
+    return BatteryEntry(section, read, None, no_reading)
+
+
+def _auxiliary_failures(doc: Mapping[str, Any]) -> dict[str, str]:
+    """Return the datasets the record records failed, each with its failure (§10).
+
+    A dataset that is not one of the battery's locked datasets is refused where the failures are
+    read (:func:`gcpsig.alternatives.auxiliary.demotions`, in :func:`_parse_battery`).
+
+    Raises
+    ------
+    ValueError
+        If they are not a failure by dataset.
+    """
+    failed = doc["inputs"]["auxiliary_failures"]
+    if not isinstance(failed, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in failed.items()
+    ):
+        raise ValueError(f"the battery record's auxiliary failures {failed!r} are not by dataset")
+    return dict(failed)
 
 
 def _exploratory(
@@ -3854,6 +3913,10 @@ def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
     primary = doc["primary"]
     if not isinstance(primary, dict) or set(primary) != set(br.SECTIONS):
         raise ValueError(f"the primary entries are not §6.9.1 to §6.9.4's, once each: {primary!r}")
+    # §10's two bullets read apart (the owner's decision of 2026-12-08, round 2's K1): which tests
+    # a failed dataset left with no reading, from the record's own inputs.
+    failed = _auxiliary_failures(doc)
+    without_reading = aux.demotions(failed)
     mask = doc["mask_family"]
     if not isinstance(mask, dict) or mask.get("section") != br.MASK_SECTION:
         raise ValueError(f"the mask-family entry is not {br.MASK_SECTION}'s: {mask!r}")
@@ -3900,11 +3963,17 @@ def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
         phase3_record_sha256=phase3["sha256"],
         phase5_record_sha256=phase5["sha256"],
         phase5_carrier=str(phase5["carrier"]),
-        primary={test: _battery_entry(test, primary[test]) for test in br.SECTIONS},
+        primary={
+            test: _battery_entry(
+                test, primary[test], no_reading=br.SECTIONS[test] in without_reading
+            )
+            for test in br.SECTIONS
+        },
         mask_family=verdict,
         mask_family_demoted=None if mask_demoted is None else _reason(mask_demoted, "§6.9.9"),
         primary_entries=primary,
         mask_family_entry=mask,
+        auxiliary_failures=failed,
         day_of_week=day_of_week,
         day_of_week_refused=dow_refused,
         spectral_band=None if band_raw is None else _spectral_band_result(band_raw["result"]),
@@ -3915,8 +3984,11 @@ def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
 def battery_verdicts(reading: BatteryRecordReading, level: float) -> BatteryVerdicts:
     """Return the record's verdicts as §7.7's rules read them at ``level``.
 
-    Each of §6.9.1–§6.9.4 its verdict at ``level``, or ``demoted`` where it carries none; §6.9.9's
-    as the record states it, at α, the one level a base Outcome 8 reads it at.
+    Each of §6.9.1–§6.9.4 its verdict at ``level``, or where it carries none, ``no_reading`` if a
+    failed auxiliary dataset demoted it and ``demoted`` otherwise (K's demotion on power): §10's
+    two bullets, which §7.7's rules read apart (:class:`~gcpsig.alternatives.attribution.
+    Coordinate`; the owner's decision of 2026-12-08 on round 2's K1). §6.9.9's as the record states
+    it, at α, the one level a base Outcome 8 reads it at.
 
     Raises
     ------
@@ -3928,7 +4000,9 @@ def battery_verdicts(reading: BatteryRecordReading, level: float) -> BatteryVerd
     key = str(level)
 
     def coordinate(entry: BatteryEntry) -> Coordinate:
-        return Coordinate.DEMOTED if entry.verdicts is None else entry.verdicts[key]
+        if entry.verdicts is not None:
+            return entry.verdicts[key]
+        return Coordinate.NO_READING if entry.no_reading else Coordinate.DEMOTED
 
     return BatteryVerdicts(
         device_family=coordinate(reading.primary["device_family"]),
@@ -4021,25 +4095,19 @@ def battery_record_failures(doc: Mapping[str, Any], *, registered: RegisteredVal
                     f"{entry.section} reads {coordinate.value} at {level}; the record's evaluation "
                     f"{'reads ' + repr(at.get(test)) if isinstance(at, dict) else 'reads none'}"
                 )
-    failures.extend(_demotion_failures(doc, reading, battery.surviving_tests))
+    failures.extend(_demotion_failures(reading, battery.surviving_tests))
     failures.extend(residual_record_failures(doc, reading))
     return failures
 
 
-def _demotion_failures(
-    doc: Mapping[str, Any], reading: BatteryRecordReading, surviving_tests: Sequence[str]
-) -> list[str]:
-    """Return where a test's demotion is not the one the record's own inputs give."""
-    inputs = doc.get("inputs")
-    failed = inputs.get("auxiliary_failures") if isinstance(inputs, dict) else None
-    if not isinstance(failed, dict) or not all(
-        isinstance(k, str) and isinstance(v, str) for k, v in failed.items()
-    ):
-        return [f"the battery record's auxiliary failures {failed!r} are not a reason by dataset"]
-    try:
-        demoted = aux.demotions(failed)
-    except ValueError as strangers:
-        return [f"the battery record's auxiliary failures cannot be read: {strangers}"]
+def _demotion_failures(reading: BatteryRecordReading, surviving_tests: Sequence[str]) -> list[str]:
+    """Return where a test's demotion is not the one the record's own inputs give.
+
+    The record's failed datasets are read, and refused where they cannot be, by
+    :func:`_parse_battery` (:func:`_auxiliary_failures`).
+    """
+    failed = reading.auxiliary_failures
+    demoted = aux.demotions(failed)
     failures = []
     for entry in reading.primary.values():
         owed = br.demotion_reason(entry.section, surviving_tests=surviving_tests, auxiliary=demoted)
@@ -4538,9 +4606,12 @@ def battery_attribution_report(
     verdicts at the base outcome's level (:func:`~gcpsig.alternatives.attribution.per_test_alpha`,
     with K's fallback): §6.9.1–§6.9.4 for a base Outcome 1, 4, 6 or 12, §6.9.9 alone for a base
     Outcome 8, the four then stated descriptively at α. A test the record demotes is read
-    ``demoted`` and an underpowered one ``underpowered``, which the rules leave out and name
-    (§7.7 rule 4, "Underpowered coordinates"; §10). K's joint false-positive rate is stated beside
-    the attribution (§7.7, "Calibration and fallback").
+    ``demoted`` where K demoted it on power and ``no_reading`` where a failed auxiliary dataset did
+    (:func:`battery_verdicts`), and an underpowered one ``underpowered``: rule 4 leaves each out
+    and names it (§7.7 rule 4, "Underpowered coordinates"; §10), and a signature that names a test
+    with no reading is not asserted (§10's auxiliary-data bullet, "no outcome requiring it can be
+    asserted"; the owner's decision of 2026-12-08 on round 2's K1). K's joint false-positive rate
+    is stated beside the attribution (§7.7, "Calibration and fallback").
 
     Where the overlay is owed and no record is given, the attribution is reported not run, with
     :data:`NOT_RUN_BATTERY`; where it is not owed, not applicable, with

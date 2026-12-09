@@ -309,3 +309,32 @@ def test_a_re_plan_at_another_c_does_not_compose_the_earlier_plans_sets(
     envelope = read_verdict_envelope(out / driver.VERDICT_FILE)
     assert envelope["result"]["config_echo"]["c_phi"] == 0.5
     assert pf.period_floors_verdict_failures(envelope, c_phi=0.5, n_eggs=30) == []
+
+
+def _sharing() -> list[EventWindow]:
+    """Event 1, 10:00 for an hour; event 2, 10:30 for an hour, its first two tiles event 1's last
+    two in all six schedules; event 3, 10:00 for half an hour, both its tiles event 1's (by hand,
+    :class:`test_period_floors.TestTheReadOnceTiles`)."""
+    t = pd.Timestamp("2010-03-01 10:00:00", tz="UTC")
+    return [
+        EventWindow(event_id=1, start=t, end=t + pd.Timedelta(hours=1)),
+        EventWindow(
+            event_id=2, start=t + pd.Timedelta(minutes=30), end=t + pd.Timedelta(minutes=90)
+        ),
+        EventWindow(event_id=3, start=t, end=t + pd.Timedelta(minutes=30)),
+    ]
+
+
+def test_the_plan_and_its_sets_read_each_tile_once(
+    driver: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Amendment draft [D-7], point 7: the floors are sized on the read-once geometry. The plan
+    leaves event 3, whose tiles event 1 reads, and the sets read event 2's last two tiles alone."""
+    monkeypatch.setattr(driver, "load_main_set_calendar", lambda path: _sharing())
+    monkeypatch.setattr(driver, "load_calendar", lambda path: (_sharing(), []))
+    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
+    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
+    assert plan["m_events"] == 2 and plan["left"] == {"3": pf.TILES_READ_ONCE}
+    events = driver._events(plan)
+    assert [(e.event_id, len(e.starts)) for e in events] == [(1, 4), (2, 2)]

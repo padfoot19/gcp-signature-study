@@ -2,7 +2,8 @@
 
 An egg whose series in a window has zero variance, which is an egg with no measured second or one
 whose measured seconds all sit at the expectation, is not one of the window's Phase-5 eggs. It is
-left out of M_b and D² in every reading, and the number left out is reported. A window or tile an
+left out of M_b and D² in every reading, and the number left out is reported, counted over the
+windows and tiles the reading keeps in its contrast. A window or tile an
 arm leaves with fewer than two eggs refuses that arm's Phase-5 run, which is listed refused. A
 window with no valued D² pair has no D² and is left out of D²'s contrast.
 

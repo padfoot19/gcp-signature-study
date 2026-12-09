@@ -2000,3 +2000,110 @@ error in `1 − p`. The test that would have seen it is the identity the functio
 states, read back through `composite_z`. Round 11 asserts it in
 `tests/acquisition/test_reproduction.py` (every thousandth) and `tests/acquisition/test_validate.py`
 (the chain, every hundredth, three df), to 1e-12, about ten times the worst measured above.
+
+## 2026-12-07 (second entry) — §11's check 2 at round 11's leave-outs: 445 events expected on the pinned pages, 423 at a floor of 95%, and the 0.05 band sees at 445 what it saw at 475
+
+**Why.** Round 11 of the code review (2026-12-07) found 28 events scored on another statistic than the one their registry row names. It also found #250 summed with an unrecorded sign, a third reason to leave an event out, and no floor. The owner approved leaving the 29 out and setting a floor (amendment 2026-12-08, third entry). This entry counts what check 2 can then compare, from records alone. It also re-runs the 2026-11-10 band model's like-for-like part at the new counts, to say whether the band still means what §11 says.
+
+**What ran.** Locally, at `1ea094c2`, on one process.
+- **`docs/drafts/study1_phase1_check2_records.py` part A, 8 s.**
+  - It reads the registry snapshot `pred_formal_2026-09-26.html`, sha256 `ee5479c1…`, checked against `phase1_run.REGISTRY_SNAPSHOT_SHA256`.
+  - It reads the results table of 2026-11-13, `e13d7abe…`, checked against the committed correspondence's pin.
+  - Both pages hold event labels and GCP's published per-event Z. Neither holds a trial value, and no archive file was read.
+  - It uses the code's own loader, router and check 1.
+- **`docs/drafts/study1_phase1_band_r11.py`, 0.6 s.** Synthetic only. Seed `default_rng(2026120711)`, fixed in the file before any replicate; 4,000 replicates a row.
+- **The two outputs.** The records output is md5 `05461a46…`. The band model's is md5 `e4fdc648…`, the same on two runs.
+- **Re-run on 2026-12-08 at `c7dc8097` and at `ea92db6d`,** from a scratch directory outside the repository, with that commit's `src/` first on `PYTHONPATH`: both outputs had the same md5s each time. Round 11's fixes, merged since `1ea094c2`, moved no count either part prints.
+
+**Part A, the count.** Check 1 passes on the pinned pages: 498 registry events and two table-only rows. Check 2's reasons, read from labels:
+
+| reason | events |
+|---|---|
+| recipe the pipeline does not route | 21 |
+| epoch-averaged, the Recipe cell containing "Sig Avg" | 22: the New Year means 17, 42, 64, 97, 125, 162, 190, 231, 256, 283, 317, 356, 404, 438, 473 and 494 ("Stouffer Z Sig Avg 37 10 min epochs", one 97,200 s window each); 48 ("… 3 20-min Epochs", 3 windows, 3,600 s); 72, 76 and 82 ("Sig Avg Stouffer Z Meanshift", 18,000, 3,600 and 181 s); 90 ("… 24 15 min epochs", 900 s); 138 ("… 6 15 min epochs", 900 s) |
+| Resolution not the routed block | 6: 46, 51 and 53 (Recipe #1, 1-min); 79 (Recipe #1, 10-min); 37 (Recipe #2, 10-min); 39 (Recipe #2, 1-hour) |
+| "Negative Stouffer Z" | 1: 250 |
+| a day the cleaned archive does not hold | 3 more: 1 (1998-08-07, one of the four days GCP's procedure removes); 387 (2011-08-21) and 388 (2011-08-23), absent on 2026-11-07. #473 and #474 also touch 2014-01-01, served at 46 bytes, and are already out. |
+| **expected compared count** | **445**: 420 Recipe #1 and 25 Recipe #2 |
+
+- **The floor.** At 95% it is ⌈422.75⌉ = 423, leaving room for 22 events lost to the third reason. At 90% it would be 401, with room for 44. Against check 1's 500 at 90% it would be 450, above 445, so it fails by construction.
+- **GCP's table's own Resolution column** agrees with the registry for every one of the 29 except two. #39 is "15-min" in the table, against "1-hour" in the registry. #79 is "1-min", against "10-min". It gives "1-sec, epoch" for #42 and #72.
+- **The count differs from the batch's "about 447"** by #250 and #1. The batch's figure was 475 − 28.
+
+**Part B, the band.** The model is 2026-11-10's. A wrong event's difference from its published value is N(0, 2), and the composite moves by the sum over √n. Each rate is printed with its closed form, erfc(0.05·√n / (2·√m)).
+
+| n compared | a correct pipeline: rounding moves the composite by | one wrong event leaves the band | 5 wrong | 24 wrong | 48 wrong | all wrong | one event's Z moving by one unit moves the composite by |
+|---|---|---|---|---|---|---|---|
+| 475 (2026-11-10) | SD 0.00029, at most 0.00109 | 0.432 (exact 0.441) | 0.735 (0.730) | 0.870 (0.875) | 0.911 (0.911) | 0.972 (0.972) | 0.0459 |
+| **445** | SD 0.00029, at most 0.00108 | 0.463 (exact 0.456) | 0.746 (0.739) | 0.887 (0.879) | 0.912 (0.914) | 0.972 (0.972) | 0.0474 |
+| **423** (the floor) | SD 0.00029, at most 0.00103 | 0.455 (exact 0.467) | 0.742 (0.745) | 0.879 (0.882) | 0.911 (0.916) | 0.971 (0.972) | 0.0486 |
+
+At 475 this reproduces the 2026-11-10 entry's part 3 (42.8%, 73.4%, 87.2%, 91.0%, 97.2%) within its own sampling, on a different seed.
+
+**The reading.**
+- **The band still holds, and it is not re-cut.**
+  - A correct pipeline's composite differs from the published one by the published values' rounding alone. That is SD 0.0003 at every count, and at most 0.0011 in 4,000 draws, against a band of 0.05.
+  - The band sees what it saw at 475, within two points at every m. One unrelated Z among 445 events takes the composite out 46% of the time, and five take it out 74%.
+  - At the floor, 423, the rates move by under a point.
+- **One event's unit move is still about the band:** 0.047 at 445 and 0.049 at 423, against 0.046 at 475. The band still sees a broken pipeline more reliably than a single wrong event, which is why §11 reports the per-event differences.
+- **The floor is about coverage, not the band's arithmetic.** The band means the same at 423 as at 445. What the floor prevents is a check passed on a remnant.
+
+**What this does not establish.**
+- The per-event values are not normal draws, and a wrong event's Z need not be independent of the right one. The rates are for the case that it is.
+- That GCP's printed Z for the 28 is the epoch or Resolution statistic rests on Bancel and Nelson 2008's Table 1 and the registry's wording. The count does not depend on it.
+- How many events the third reason removes. Only the archive can say, after K.
+
+## 2026-12-07 (third entry) — "the same event" for §11's check 1: a rule on title and date that, read number for number on the pinned pages, flags exactly the five rows the correspondence names, and through the correspondence flags nothing
+
+**Why.** Round 11 of the code review found that check 1 cannot see a renumbering (Opus C1 and K2). A correspondence that left out the three renumberings passed, and so did the pinned one with rows 400 and 401 swapped. A rule on dates alone, the finder's first try, missed row 345. The owner asked for a definition of "the same event" that flags the renumberings the correspondence names and nothing else (amendment 2026-12-08, fifth entry). This entry measures the rule proposed, its neighbours, and the simpler rules it was chosen over.
+
+**What ran.** `docs/drafts/study1_phase1_check2_records.py`, part B, on the pages and pins of the entry above (the same run, 8 s). Part B's 300 random swaps draw from `random.Random(2026120712)`, fixed in the file before any draw. Nothing else is random.
+
+**The rule (R*).**
+- **Title.** A table row and a registry event agree on title when a word of one is a word of the other, or a word of four letters or more begins a longer word of the other. Words are runs of letters, three or more, with case and apostrophes ignored.
+- **Date.** They agree on date when the table's Timeframe and the event's windows, as UTC days, come within one day.
+- **Reading through a correspondence:**
+  - a pair fails on neither;
+  - a pair also fails on one only, if another accepted event agrees with the row on both and is "unclaimed", that is, not read by a row it agrees with on both;
+  - a table-only row fails if an unclaimed event agrees with it on both;
+  - an event named as having no published value fails if any row agrees with it on both;
+  - every accepted event must be read or named.
+
+**Result.**
+
+| reading | what R* flags |
+|---|---|
+| B1: the committed correspondence | nothing; of its 498 pairs, 479 agree on both and 19 on one only |
+| B2: number for number, nothing named | rows 344, 346 and 347 (neither); 345 (one only, while unclaimed 346 agrees on both); 508 (no registry event). Exactly the five rows the correspondence names. |
+| B3: naming only row 508 (round 11's (a)) | rows 344 to 347 |
+| B4: the committed one with 400↔401 swapped (round 11's (b)) | rows 400 and 401 (neither) |
+| B5: the committed one less each renumbering in turn | that row, and the event it should read, left unread |
+| B6: every adjacent swap of rows the correspondence leaves alone, 494 | 470 caught. The 24 passed are 23 pairs that agree crosswise on both (same day and a shared word: New Year's mean and variance, Christmas Eve UTC and EST, Casitas Collapse and Flood, 114/115, 207/208, 210/211, 314/315 and so on) and 228↔229, whose table date for 229 is the clerical 2006-11-23. |
+| B7: 300 random swaps | all caught |
+| B8: every four-row rotation, 492 | all caught |
+
+- **The 19 pairs that agree on one only.**
+  - Seven are table dates found wrong on 2026-11-13: 218, 229, 274, 280, 348, 432 and 512. The eighth that entry found, #365, is a day off, inside the slack.
+  - The rest are renamed events, such as #241 "Global Peace Day" for "World Meditation Aggregation" and #376 "Royal Wedding" for "William & Catherine". The committed pair 346→347, "10.10.10 Celebrations" for "World Day of Interconnection", agrees on date only.
+- **B9, the rule's settings.**
+  - A title prefix of 3 or 5 letters, or a date slack of 2 days, gives the same flags number for number, rows 344 to 347 and 508, and passes the committed correspondence.
+  - A slack of 0 flags two correctly paired rows, 351 and 457. Each is a renamed event whose table date is a day from its UTC window.
+
+**B10, the simpler rules a pair could be judged by:**
+
+| a pair is the same event when they agree on | flags through the committed correspondence (should be none) | flags number for number (should be 344, 345, 346, 347; 508 has no event) |
+|---|---|---|
+| date alone | 218, 229, 274, 280, 348, 432, 512 | 218, 229, 274, 280, 344, 346, 347, 348, 432, 512; misses 345 |
+| title alone | 21, 223, 241, 243, 293, 346, 351, 372, 376, 436, 457, 487 | twelve correct rows as well as 344 to 347 |
+| title or date | none | 344, 346, 347; misses 345 |
+| title and date | 19 rows, 346 among them | 22 rows |
+
+Only R*'s rival clause separates row 345. That row, "Internat Peace Day" (2010-09-21), is a day from registry 345, "Astrological Moment III.1" (2010-09-20), while it agrees with registry 346, "International Day of Peace", on both.
+
+**The reading.**
+- **The rule does what §11 asks on the pinned pages.** It passes the committed correspondence, and it fails every way of getting it wrong that was tried, except one class: swaps between two events alike in both title and date.
+- **No rule on titles and dates can see that class.** If both events are compared in check 2, ΣZ does not move, and only the per-event differences show it.
+
+**What this does not establish.**
+- **How the rule behaves on a later snapshot of either page.** A new clerical error could make a correct pair agree on one only with an unclaimed rival. The rule would then fail check 1, which is the loud direction.
+- **That the committed correspondence is right.** The rule shows the correspondence is consistent with both pages' titles and dates. The correspondence was made by hand on 2026-11-13 from GCP's event pages.

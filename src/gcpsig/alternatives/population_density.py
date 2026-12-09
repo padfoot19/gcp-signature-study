@@ -51,6 +51,12 @@ References
   entry (§7.7's residual and fraction).
 - MacKinnon, J. G. & White, H. (1985), Some heteroskedasticity-consistent covariance matrix
   estimators with improved finite sample properties, *Journal of Econometrics* 29(3), 305-325.
+- Long, J. S. & Ervin, L. H. (2000), Using heteroscedasticity consistent standard errors in the
+  linear regression model, *The American Statistician* 54(3), 217-224: the form this interval
+  uses, e²/(1 − h)², as Davidson & MacKinnon's (1993) approximation, cited there, to the
+  jackknife MacKinnon & White named HC3 (amendment 2026-12-08, twenty-fifth entry). Davidson, R.
+  & MacKinnon, J. G. (1993), *Estimation and Inference in Econometrics*, Oxford University
+  Press, as Long & Ervin cite it.
 - CIESIN (2018), Gridded Population of the World, Version 4.11, UN WPP-Adjusted Population
   Count, DOI 10.7927/H4PN93PB.
 """
@@ -401,7 +407,9 @@ def ols_slope(x: F64, y: F64, *, alpha: float = ALPHA, interval: SlopeInterval =
 
     ``"hc3"``, §6.9.2's (amendment 2026-11-20, fourth entry): β̂ ± t(n − 2) · SE, with
     SE² = Σ (xᵢ − x̄)² eᵢ² / (1 − hᵢ)² / (Σ(x − x̄)²)², eᵢ the residuals and
-    hᵢ = 1/n + (xᵢ − x̄)² / Σ(x − x̄)² the leverages (MacKinnon & White 1985). ``"classical"``:
+    hᵢ = 1/n + (xᵢ − x̄)² / Σ(x − x̄)² the leverages: HC3 as Long & Ervin (2000) give it,
+    Davidson & MacKinnon's (1993) approximation to the jackknife MacKinnon & White (1985) named
+    HC3 (amendment 2026-12-08, twenty-fifth entry). ``"classical"``:
     SE² = RSS / (n − 2) / Σ(x − x̄)², one residual variance for every point.
 
     Raises
@@ -486,7 +494,11 @@ def residual_fraction(x: F64, y: F64) -> ResidualFraction:
     - ``docs/pre_registration.md`` §7.7, "Estimability, the residual and the fraction"; §6.9.2,
       Reporting.
     - ``docs/amendments.md`` 2026-12-06, fifth entry; seventh entry (the fraction's quantile).
-    - MacKinnon, J. G. & White, H. (1985), *Journal of Econometrics* 29(3), 305-325 (HC3).
+    - MacKinnon, J. G. & White, H. (1985), *Journal of Econometrics* 29(3), 305-325 (HC3, the
+      jackknife).
+    - Long, J. S. & Ervin, L. H. (2000), *The American Statistician* 54(3), 217-224: the form used
+      here, Davidson & MacKinnon's (1993) approximation as cited there (amendment 2026-12-08,
+      twenty-fifth entry).
     - ``docs/alternatives_diagnostics.md`` 2026-12-06: both intervals' coverage on §6.9.2's
       geometry, and the fraction's two candidate quantiles (``scripts/study1_residual_coverage.py``).
     """

@@ -244,10 +244,14 @@ class TestRun:
         path = tmp_path / "phase5_record.json"
         run.write_phase5_record(run.phase5_record(result, prepared), path, config=config)
         doc = json.loads(path.read_text(encoding="utf-8"))
-        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 7
+        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 8
         # §4.2 (the owner's decision of 2026-12-08, item 25 (a)): its 900 s events, an hour or a
         # day apart, register no window twice and overlap none.
-        assert doc["window_sharing"] == {"read_once": [], "partial_overlaps": []}
+        assert doc["window_sharing"] == {
+            "read_once": [],
+            "partial_overlaps": [],
+            "period_tiles": {"read_once": [], "partial_overlaps": []},
+        }
         blocks = {"primary": doc["primary"], **doc["arms"]}
         assert set(blocks) == {"primary", "out_of_bound_excluded", "error_list"}
         for arm, block in blocks.items():
@@ -302,6 +306,38 @@ def test_at_p_of_point_two_or_more_the_zone_reads_the_carrying_interval(
     arm = run.read_arm(setup["prepared"], setup["config"], run.window_source(archive))
     assert arm.zone == read_phase5(0.5, 2e-3, effect_floor=1e-3, effect_ci_excludes_null=True)
     assert arm.zone != read_phase5(0.5, 2e-3, effect_floor=1e-3, effect_ci_excludes_null=False)
+
+
+def test_a_central_interval_wholly_below_0_at_p_of_point_two_or_more_reads_the_clean_null(
+    setup: dict[str, Any], archive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 2's I1, decided 2026-12-08 (option (b)): Phase 5's interval is read one-sided, on the
+    side its upper-tail p tests, whichever reading carries (Appendix A's Phase-5 interval row). The
+    central reading set at the call site: p 0.5, its bootstrap interval wholly below 0. Oracle:
+    §7.1's table, typed here: at p ≥ 0.20 an interval not wholly above its null value is the clean
+    null, which §7.4 reads as Phase 5 null. Mirror: the two-sided reading's tension cell, no verdict,
+    is not what the run records."""
+    from gcpsig.network.period import Phase5Reading
+    from gcpsig.supervised.combination import Zone
+    from gcpsig.supervised.outcome import Phase5Resolution
+
+    fixed = Phase5Reading(0.5, "central", -4e-4, 1e-3, (-7e-4, -1e-4))
+    monkeypatch.setattr(run, "phase5_two_rules", lambda *a, **kw: fixed)
+    arm = run.read_arm(setup["prepared"], setup["config"], run.window_source(archive))
+    assert (arm.zone.zone, arm.zone.resolution) == (Zone.CLEAN_NULL, Phase5Resolution.NULL)
+    assert arm.zone != read_phase5(0.5, -4e-4, effect_floor=1e-3, effect_ci_excludes_null=True)
+
+
+def test_the_carrying_interval_is_read_only_at_p_of_point_two_or_more() -> None:
+    """§7.1 consults the interval only at p ≥ 0.20, so below it a reading with none is zoned
+    (:func:`run.zone_of_carrying`), and at it one with none is refused, never read as holding 0.
+    Oracle: §7.1's table."""
+    from gcpsig.network.period import Phase5Reading
+
+    low = run.zone_of_carrying(Phase5Reading(0.1, "central", 1e-5, 1e-3, None))
+    assert low == read_phase5(0.1, 1e-5, effect_floor=1e-3, effect_ci_excludes_null=False)
+    with pytest.raises(ValueError):
+        run.zone_of_carrying(Phase5Reading(0.2, "central", 1e-5, 1e-3, None))
 
 
 def test_where_the_central_reading_carries_its_bootstrap_interval_is_read(
@@ -413,8 +449,10 @@ _STAND_IN = run.Phase5Run(
 class TestTheBaselineShortfall:
     """§4.5's shortfall report on Phase 5's own match (round 14's K3).
 
-    §4.5: "If fewer than 10 matches exist, the maximum available are used and the event is flagged
-    in a sensitivity analysis stratum", and "The number of events whose matched-baseline count
+    §4.5: "If fewer than 10 matches exist, the maximum available are used, and the event is listed
+    by its registry id in the record, reported and deciding nothing" (amendment 2026-12-08, ninth
+    entry; it read "flagged in a sensitivity analysis stratum"), and "The number of events whose
+    matched-baseline count
     falls below 10 because of criterion 5 specifically is reported [...] The number short of 10
     because of criterion 6 specifically is reported beside it (amendment 2026-11-28)". §6.7 makes
     Phase 5's own draw, falling back to §4.5's ±2 count "with its shortfall flag".
