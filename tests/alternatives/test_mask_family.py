@@ -428,7 +428,12 @@ class TestTheWindows:
             assert (g.event_id, g.eggs, g.labels) == (w_.event_id, w_.eggs, w_.labels)
             assert np.array_equal(g.excess, w_.excess, equal_nan=True)
         entry = br.mask_family_entry(
-            got, surviving_tests=(), seed=1, exploratory_reason=REASON, auxiliary=None
+            got,
+            surviving_tests=(),
+            seed=1,
+            exploratory_reason=REASON,
+            auxiliary=None,
+            phase5_carrier="central",
         )
         assert entry["pairs_left_out"] == 2
         mirror = mf.central_excesses(
@@ -443,7 +448,12 @@ class TestTheWindows:
         )
         assert mirror.pairs_left_out == 0
         entry = br.mask_family_entry(
-            mirror, surviving_tests=(), seed=1, exploratory_reason=REASON, auxiliary=None
+            mirror,
+            surviving_tests=(),
+            seed=1,
+            exploratory_reason=REASON,
+            auxiliary=None,
+            phase5_carrier="central",
         )
         assert entry["pairs_left_out"] == 0
         unread = br.mask_family_entry(
@@ -452,6 +462,7 @@ class TestTheWindows:
             seed=1,
             exploratory_reason=REASON,
             auxiliary="the egg-host file failed",
+            phase5_carrier="central",
         )
         assert unread["pairs_left_out"] is None
 
@@ -481,7 +492,12 @@ class TestTheWindows:
                 got.blocks, seed=1, n_permutations=1_000, exploratory_reason=REASON
             )
         entry = br.mask_family_entry(
-            got, surviving_tests=(), seed=1, exploratory_reason=REASON, auxiliary=None
+            got,
+            surviving_tests=(),
+            seed=1,
+            exploratory_reason=REASON,
+            auxiliary=None,
+            phase5_carrier="central",
         )
         assert entry["undefined"] and "result" not in entry
         assert entry["pairs_left_out"] == 4
@@ -494,6 +510,7 @@ class TestTheWindows:
             seed=1,
             exploratory_reason=REASON,
             auxiliary=None,
+            phase5_carrier="central",
         )
         assert mirror["undefined"] is None and "result" in mirror
         assert mirror["pairs_left_out"] == 0

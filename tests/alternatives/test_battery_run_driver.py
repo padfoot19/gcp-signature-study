@@ -1158,7 +1158,7 @@ class TestTheRecord:
             }
             assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
             assert set(doc["not_run"]) == {"§6.9.7", "§6.9.8"}
-            assert (doc["schema_version"], doc["control_id"]) == (8, br.CONTROL_ID)
+            assert (doc["schema_version"], doc["control_id"]) == (9, br.CONTROL_ID)
 
 
 # --------------------------------------------------------------------- guards before reading
@@ -1323,6 +1323,18 @@ class TestTheGuardsBeforeTheArchive:
         with pytest.raises(SystemExit) as refused:
             held.main(_argv(world, tmp_path / "out", phase5_record=other))
         assert refused.value.code not in (0, None, 3)
+
+    def test_a_phase5_record_naming_no_carrier_reaches_the_archive(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """Amendment draft [E-2] (round 3, I1): a Phase 5 with neither reading run names no
+        carrier, and the battery runs beside it. The mirror of the refusal above."""
+        doc = json.loads(world["phase5"]["central"].read_text(encoding="utf-8"))
+        doc["primary"]["reading"]["carrier"] = None
+        other = tmp_path / "phase5_record.json"
+        other.write_text(json.dumps(doc), encoding="utf-8")
+        with pytest.raises(_ReachedError):
+            held.main(_argv(world, tmp_path / "out", phase5_record=other))
 
     @pytest.mark.parametrize(
         ("where", "spelled"),
@@ -1672,6 +1684,52 @@ class TestTheGuardsAfterTheArchive:
             },
             "all_coded": {"events": 14, "kappa": whole, "undefined": None},
         }
+
+    def test_beside_a_phase5_with_no_carrier_section_6_9_9_reads_no_window_and_the_rest_run(
+        self,
+        prepared_once: Any,
+        e2e: dict[str, Any],
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Amendment draft [E-2] (the owner's decision of 2026-12-10 on round 3's I1): beside a
+        Phase 5 with neither reading run, whose record names no carrier, §6.9.9 has no windows and
+        its entry reads "no reading: Phase 5 has no carrying reading", recorded as a failed
+        egg-host file's is; §6.9.1–§6.9.4 read nothing of Phase 5 and run as usual. Oracle: the
+        end-to-end period run, whose Phase-5 record is this one with its carrier named: every
+        primary entry and the evaluation are that run's, and §6.9.9's entry is the no-reading
+        entry typed by hand. No excess is built: ``mask_family_excesses`` reads only a rule's
+        windows. Until 2026-12-10 the run refused such a record and wrote nothing."""
+        doc = json.loads(world["phase5"]["central"].read_text(encoding="utf-8"))
+        doc["primary"]["reading"]["carrier"] = None
+        other = tmp_path / "phase5_record.json"
+        other.write_text(json.dumps(doc), encoding="utf-8")
+
+        def never(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("§6.9.9's excesses built beside a Phase 5 with no carrier")
+
+        monkeypatch.setattr(br, "mask_family_excesses", never)
+        assert prepared_once.main(_argv(world, tmp_path / "out", phase5_record=other)) == 0
+        record = json.loads((tmp_path / "out" / br.RECORD_FILE).read_text(encoding="utf-8"))
+        assert record["phase5_record"] == {
+            "path": str(other.resolve()),
+            "sha256": hashlib.sha256(other.read_bytes()).hexdigest(),
+            "carrier": None,
+        }
+        assert record["mask_family"] == {
+            "section": "§6.9.9",
+            "verdict": "demoted",
+            "demoted": "no reading: Phase 5 has no carrying reading",
+            "undefined": None,
+            "n_events": None,
+            "pairs_left_out": None,
+        }
+        carried = e2e["docs"]["period"]
+        assert carried["phase5_record"]["carrier"] == "central"
+        assert record["primary"] == carried["primary"]
+        assert record["evaluation"] == carried["evaluation"]
+        assert record["reading"] == carried["reading"]
 
     @pytest.mark.parametrize("field", ["events", "period_events"])
     def test_a_phase5_record_whose_events_no_rebuild_gives_is_refused_before_a_window(

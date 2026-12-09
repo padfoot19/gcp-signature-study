@@ -461,7 +461,14 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: 22 since 2026-12-10 (review round 3, K1): Outcome 13's reading states, in every reading, the
 #: reported anomaly §7.4 makes the result (``outcome_13_reading.reported_anomaly``: the
 #: disagreement, and roster composition and seasonal period named as the unmatched covariates),
-#: which it had stated, inside reading (a)'s text, under that reading alone.
+#: which it had stated, inside reading (a)'s text, under that reading alone. Within 22 as well
+#: (review round 3, I1; the owner's decision of 2026-12-10, amendment draft [E-2]), the battery
+#: record's version 9 is read: beside a Phase 5 with neither reading run its Phase-5 carrier is
+#: ``None`` (``battery_attribution.reading.phase5``), §6.9.9's entry reads no reading
+#: (:data:`gcpsig.alternatives.battery_run.NO_PHASE5_READING`), named among the tests the run left
+#: out, and §7.7's attribution of a base Outcome 12, the one base outcome the battery attributes
+#: that stays reachable there, is read from §6.9.1–§6.9.4 as usual, where the report had been
+#: refused.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
 OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 22
@@ -3745,9 +3752,11 @@ class BatteryRecordReading:
     carrying_half: str
     #: The Phase-3 record the run read that reading from, by sha256.
     phase3_record_sha256: str
-    #: The Phase-5 record whose carrying reading §6.9.9 read, by sha256, and that reading.
+    #: The Phase-5 record whose carrying reading §6.9.9 read, by sha256, and that reading:
+    #: ``None`` where neither of Phase 5's readings ran, and §6.9.9 had no reading
+    #: (:data:`gcpsig.alternatives.battery_run.NO_PHASE5_READING`, amendment draft [E-2]).
     phase5_record_sha256: str
-    phase5_carrier: str
+    phase5_carrier: str | None
     #: §6.9.1–§6.9.4's entries, by the name :class:`~gcpsig.alternatives.attribution.
     #: BatteryVerdicts` reads each under.
     primary: dict[str, BatteryEntry]
@@ -3912,8 +3921,14 @@ def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
     for name, sha in (("Phase-3", phase3["sha256"]), ("Phase-5", phase5["sha256"])):
         if not isinstance(sha, str) or not _SHA256.fullmatch(sha):
             raise ValueError(f"the {name} record read is named by no sha256: {sha!r}")
-    if phase5["carrier"] not in ("central", "period"):
-        raise ValueError(f"the Phase-5 record's carrier {phase5['carrier']!r} is neither rule")
+    # None where neither of Phase 5's readings ran: §6.9.9 has no reading, and §6.9.1–§6.9.4 are
+    # read as usual (the owner's decision of 2026-12-10 on round 3's I1, amendment draft [E-2]).
+    # Its entry is held to it by _demotion_failures, and the carrier to Phase 5's own record by
+    # battery_tie_failures.
+    if phase5["carrier"] not in (None, "central", "period"):
+        raise ValueError(
+            f"the Phase-5 record's carrier {phase5['carrier']!r} is neither rule nor none"
+        )
     primary = doc["primary"]
     if not isinstance(primary, dict) or set(primary) != set(br.SECTIONS):
         raise ValueError(f"the primary entries are not §6.9.1 to §6.9.4's, once each: {primary!r}")
@@ -3966,7 +3981,7 @@ def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
         carrying_half=str(half),
         phase3_record_sha256=phase3["sha256"],
         phase5_record_sha256=phase5["sha256"],
-        phase5_carrier=str(phase5["carrier"]),
+        phase5_carrier=None if phase5["carrier"] is None else str(phase5["carrier"]),
         primary={
             test: _battery_entry(
                 test, primary[test], no_reading=br.SECTIONS[test] in without_reading
@@ -4042,9 +4057,10 @@ def battery_record_failures(doc: Mapping[str, Any], *, registered: RegisteredVal
     - a test carries **no verdict exactly where it was demoted**, with the reason the record's
       writer gives (:func:`~gcpsig.alternatives.battery_run.demotion_reason`,
       :func:`~gcpsig.alternatives.battery_run.mask_demotion_reason`) re-derived from what the
-      record holds: K's surviving tests (§9.4) and the auxiliary datasets it records failed (§10).
-      Rule 4 leaves a demoted test out, so a demotion with no recorded cause could steer the
-      attribution;
+      record holds: K's surviving tests (§9.4) and the auxiliary datasets it records failed (§10),
+      and for §6.9.9 its Phase-5 carrier, none where neither of Phase 5's readings ran
+      (amendment draft [E-2]). Rule 4 leaves a demoted test out, so a demotion with no recorded
+      cause could steer the attribution;
     - §6.9.2's **residual block**, where §6.9.2 carries a verdict, is its evaluation's, its β̂ the
       slope its entry states, and its numbers finite where its reading is estimable
       (:func:`residual_record_failures`): a substantial residual routes an Outcome-9 attribution to
@@ -4108,7 +4124,9 @@ def _demotion_failures(reading: BatteryRecordReading, surviving_tests: Sequence[
     """Return where a test's demotion is not the one the record's own inputs give.
 
     The record's failed datasets are read, and refused where they cannot be, by
-    :func:`_parse_battery` (:func:`_auxiliary_failures`).
+    :func:`_parse_battery` (:func:`_auxiliary_failures`). §6.9.9's reasons are re-derived from
+    them and from the record's Phase-5 carrier too: a record that ran §6.9.9 beside a Phase 5 with
+    no carrier, or wrote "no reading" beside one that carried, is refused (amendment draft [E-2]).
     """
     failed = reading.auxiliary_failures
     demoted = aux.demotions(failed)
@@ -4125,11 +4143,12 @@ def _demotion_failures(reading: BatteryRecordReading, surviving_tests: Sequence[
         surviving_tests=surviving_tests,
         auxiliary=br.mask_auxiliary(failed),
         undefined=undefined is not None,
+        phase5_carrier=reading.phase5_carrier,
     )
     if reading.mask_family_demoted != owed:
         failures.append(
             f"{br.MASK_SECTION} reads demoted {reading.mask_family_demoted!r}; K's surviving tests, "
-            f"the record's failed datasets and its statistic give {owed!r}"
+            f"the record's failed datasets, its Phase-5 carrier and its statistic give {owed!r}"
         )
     return failures
 
@@ -4278,9 +4297,14 @@ def battery_tie_failures(
       is then not compared): §6.9.1–§6.9.4 stratify Test A's carrying reading (amendment
       2026-11-26, second entry);
     - §6.9.9 read **the Phase-5 record given here**, by its sha256, on its carrying reading
-      (§6.9.9, "The magnitude statistic"). Where neither of Phase 5's readings ran nothing carries
-      (``phase5_carrier`` ``None``; amendment 2026-12-07, second entry), and a record that read a
-      carrier is refused.
+      (§6.9.9, "The magnitude statistic"), the record's carrier being that record's. Where neither
+      of Phase 5's readings ran nothing carries (``phase5_carrier`` ``None``; amendment
+      2026-12-07, second entry): the battery record then names no carrier either, its §6.9.9
+      having no reading (amendment draft [E-2]; its entry is held to that by
+      :func:`battery_record_failures`), and §6.9.1–§6.9.4 are read as usual. A record that names
+      a carrier beside a Phase 5 not run is refused, and so is one that names none beside a Phase
+      5 that carried. Until 2026-12-10 the record's reader refused a carrier ``None`` before this
+      tie was reached, so this case was described here and unreachable (round 3, I1).
     """
     failures = []
     if reading.phase3_record_sha256 != phase3_sha256:

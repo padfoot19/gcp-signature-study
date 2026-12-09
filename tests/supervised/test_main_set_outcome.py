@@ -8914,6 +8914,85 @@ class TestAPhase5ReadingNotRun:
         assert not_run["failed_controls"] == [mso.PHASE5_NOT_RUN_KEY]
         assert demoted["failed_controls"] == [p5_key]
 
+    def test_neither_run_leaves_a_base_outcome_12_attributed_by_the_four_as_usual(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        phase5_no_reading: dict[str, Any],
+    ) -> None:
+        """Amendment draft [E-2] (the owner's decision of 2026-12-10 on round 3's I1): beside a
+        Phase 5 with neither reading run, §6.9.9 has no reading, recorded as a failed auxiliary
+        dataset's entry is, and §6.9.1–§6.9.4, which read nothing of Phase 5, are read as usual.
+        §7.7 engages those four alone for a base Outcome 12 (rule 4 and its framework paragraph),
+        the one base outcome the battery attributes that stays reachable here (amendment
+        2026-12-08, twenty-first entry, item 5). Oracle: the control, the same world with its own
+        Phase 5, both readings run: the attribution is the control's on the quiet evaluation,
+        rule 4. Until 2026-12-10 a battery record beside such a Phase 5 could not be written, and
+        one given was refused with the whole report (round 3's behaviour probe)."""
+        _base_12(world, monkeypatch)
+        _battery(world, monkeypatch)
+        control = mso.compose_outcome_report(world.inputs())["battery_attribution"]
+        assert control["status"] == "applied" and control["attribution"]["rule"] == 4
+        _with_phase5(world, phase5_no_reading)
+        battery = _battery(world, monkeypatch)
+        assert battery["phase5_record"]["carrier"] is None
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["outcome"]["outcome"] == BaseOutcome.DIRECTIONAL_SHIFT_SURVIVING_XOR.value
+        assert report["phase5"]["resolution"] == Phase5Resolution.NO_VERDICT.value
+        got = report["battery_attribution"]
+        assert got["status"] == "applied" and got["attribution"]["rule"] == 4
+        for key in ("base_outcome", "level", "engaged", "descriptive", "attribution"):
+            assert got[key] == control[key], key
+        assert got["outcome_standing"] == control["outcome_standing"]
+        assert got["reading"]["phase5"] is None
+        # §6.9.9's entry: no reading, beside the reason K's demotion gives in this world.
+        mask = got["entries"]["mask_family"]
+        assert mask["verdict"] == "demoted"
+        assert mask["demoted"].split("; ") == [br.K_DEMOTED, br.NO_PHASE5_READING]
+        assert mask["n_events"] is None and mask["pairs_left_out"] is None
+
+    @pytest.mark.parametrize(
+        "case",
+        ["ran_beside_no_carrier", "no_reading_beside_a_carrier", "a_carrier_beside_no_reading"],
+    )
+    def test_a_battery_record_out_of_step_with_phase5_s_carrier_is_refused(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        phase5_no_reading: dict[str, Any],
+        case: str,
+    ) -> None:
+        """Each record is the writer's, with one change. ``ran_beside_no_carrier``: §6.9.9's entry
+        is the control's, a test run, beside a Phase 5 with no carrier; ``no_reading_beside_a_
+        carrier``: the no-reading entry beside a Phase 5 that carried; both refused by the
+        demotion audit, which re-derives §6.9.9's reasons from the record's Phase-5 carrier
+        ([E-2]). ``a_carrier_beside_no_reading``: the record names the control's carrier and holds
+        the control's entry, consistent with each other, beside a Phase 5 with no carrier: only the
+        tie to Phase 5's own record refuses it (:func:`gcpsig.supervised.main_set_outcome.
+        battery_tie_failures`). The unchanged records are read by the test above."""
+        _base_12(world, monkeypatch)
+        ran = _battery(world, monkeypatch)["mask_family"]
+        assert "result" in ran
+        if case == "no_reading_beside_a_carrier":
+            no_reading = {
+                "section": br.MASK_SECTION,
+                "verdict": "demoted",
+                "demoted": f"{br.K_DEMOTED}; {br.NO_PHASE5_READING}",
+                "undefined": None,
+                "n_events": None,
+                "pairs_left_out": None,
+            }
+            world.edit("battery", lambda d: d.update(mask_family=no_reading))
+        else:
+            _with_phase5(world, phase5_no_reading)
+            _battery(world, monkeypatch)
+            world.edit("battery", lambda d: d.update(mask_family=ran))
+            if case == "a_carrier_beside_no_reading":
+                world.edit("battery", lambda d: d["phase5_record"].update(carrier="central"))
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "battery"
+
 
 #: One change each to a record with a reading not run, each refused once (2026-12-07), and the
 #: fixture it is made on.
