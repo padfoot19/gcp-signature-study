@@ -7274,7 +7274,11 @@ commitments:
       gcpsig.supervised.outcome returns the base outcome with battery_overlay_applies set, which
       nothing reads yet. Two readings are the module''s where the text gives one example or none:
       a demoted test is dropped from a signature that asks it to be not supported and blocks one
-      that asks it to be consistent (§10 gives Outcome 9''s case). AMENDED 2026-11-20 (second
+      that asks it to be consistent (§10 gives Outcome 9''s case). 2026-12-08 (round 2 K1, owner's
+      decision (a)): that reading is §10's power bullet's and applies to a test demoted on power
+      only; a test a failed auxiliary dataset demoted reads `NO_READING` and blocks every signature
+      that names it (rules 1 and 3 → rule 5); rule 2's '—' coordinates do not constrain it; rule 4
+      leaves it out and names it (`Attribution.no_reading`). AMENDED 2026-11-20 (second
       entry), the owner''s decisions on what the build found: rule 4 leaves out an underpowered
       test as it does a demoted one, every test left out goes to §7.5, and §7.7''s scope
       paragraph governs a base Outcome 8. The undetermined result the build returned for a base
@@ -8388,12 +8392,17 @@ commitments:
       - gcpsig.supervised.outcome.read_phase5
       - gcpsig.supervised.outcome.phase5_resolution
       - gcpsig.supervised.outcome.Phase5Reading
+      - gcpsig.network.phase5_run.zone_of_carrying
     exercised_by:
       - tests/supervised/test_outcome.py
       - tests/network/test_phase5_run.py
+      - tests/controls/runners/test_generator_routing.py
     wired_into:
       - src/gcpsig/network/phase5_run.py
     note: >
+      2026-12-08 (round 2 I1; amendment 2026-12-08, fifteenth entry): Phase 5's interval is read
+      one-sided, wholly above 0, whichever reading carries, through `phase5_run.zone_of_carrying`,
+      which the archive run's `read_arm` and the generator routing's `route_replicate` share.
       2026-12-09 (amendment 2026-12-08, seventeenth entry, applied): read_phase5 already reads the
       carrying reading's floor (network.period.phase5_two_rules). The lock-in gate's ".phase5_floor"
       row now takes Outcomes 1 and 4, not 8: with §6.7's floor undefined a Phase 5 the period
@@ -8696,12 +8705,19 @@ commitments:
       - gcpsig.controls.runners.event_set_calibration.simulate_replicate
       - gcpsig.mmd.bootstrap.rbf_event_bootstrap_interval
       - gcpsig.supervised.test_c.full_signature_fold_aucs
+      - gcpsig.network.phase5_run.zone_of_carrying
+      - gcpsig.network.period.phase5_central_alone
     exercised_by:
       - tests/controls/runners/test_generator_routing.py
       - tests/controls/runners/test_generator_routing_driver.py
       - tests/mmd/test_bootstrap.py
     wired_into: []
     note: >
+      2026-12-08 (round 2 I1, owner's decision (b); amendment 2026-12-08, fifteenth entry):
+      `route_replicate` zones Phase 5 through `zone_of_carrying` on `phase5_central_alone`,
+      one-sided as the archive run reads it; it read two-sided (§7.1's Phase-5 line) until then. No
+      routing was ever composed under the two-sided reading: the pre-R pilot reads none, and compose
+      refuses measurement-seed records.
       PRE-R PILOT RUN AND READ (docs/phase6_diagnostics.md 2026-12-06): Vanda job 1699150 from a
       clone at 8ac067ea, 24 cores by the owner's OK, exit 0 in 4 min 36 s; 8 records, one seed and
       one commit, record_failures empty. Measured: at most 250 s and 1.74 GiB a generator task,
@@ -11216,8 +11232,14 @@ commitments:
       outcome ("excluded from the §7.7 attribution rules"; "Any §7.7 signature requiring it is
       modified"), so a demoted test leaves 7, 9 and 10 reachable and changes §7.7's signature
       through rule 4. §10's auxiliary-dataset bullet ("no outcome requiring it can be asserted") is
-      read post-lock by the battery's record, which demotes the test, and rules 1 to 3 cannot assert
-      a signature whose defining test is demoted. Consequences: on the all-pass directory every
+      read post-lock: the battery's record gives the test no verdict and records the failed dataset
+      (`inputs.auxiliary_failures`); the composer reads it as `Coordinate.NO_READING`, and no
+      signature of rules 1 to 3 that names it is asserted (rules 1 and 3 fall to rule 5, §7.5; rule
+      4 leaves it out and names it). A test K demoted on power reads `DEMOTED` under §10's power
+      bullet ('modified'): dropped where rules 1 and 3 ask it to be not supported; rule 2 cannot be
+      asserted without it. CORRECTED 2026-12-08 (round 2 K1, owner's decision (a), `s1-r2-fixes`
+      `4077fcf7`): until then this note claimed a reading the code did not give, since the code read
+      both kinds as 'modified'. Consequences: on the all-pass directory every
       outcome is reachable and three warnings fewer are written; a triggered gate's Outcome 7 takes
       its §6.8.6 standing (confirmatory, or exploratory naming the validation) where it read
       undetermined; the ledger's UNREAD_UNDETERMINED_STANDING no longer fires for it; and fork B's
@@ -12470,11 +12492,13 @@ commitments:
       - gcpsig.alternatives.battery_run.mask_family_entry
       - gcpsig.alternatives.battery_run.coding_failure
       - gcpsig.supervised.main_set_outcome.battery_manifest_failures
+      - gcpsig.supervised.main_set_outcome.battery_verdicts
     exercised_by:
       - tests/alternatives/test_auxiliary.py
       - tests/alternatives/test_battery_run.py
       - tests/alternatives/test_battery_run_driver.py
       - tests/supervised/test_main_set_outcome.py
+      - tests/alternatives/test_attribution.py
     wired_into:
       - scripts/study1_battery_run.py
       - src/gcpsig/alternatives/battery_run.py
@@ -12488,7 +12512,11 @@ commitments:
       dependency recorded in the record's inputs. A locked coding that is not the sheets'
       reconciliation or leaves out an event the run reads fails §6.9.3's own check
       (coding_failure) and is read the same way. "No outcome requiring it is asserted" is the
-      composer's: a demoted entry carries no verdict for it to read. The driver suite runs one
+      composer's: `_parse_battery` reads the record's `inputs.auxiliary_failures` and each test they
+      demote reads `Coordinate.NO_READING` (`battery_verdicts`), which no signature naming it
+      accepts (`attribution.attribute`). Until 2026-12-08 (round 2 K1) such an entry read `DEMOTED`
+      and was dropped from rules 1 and 3, so Outcomes 10 and 7 could be asserted through it. The
+      driver suite runs one
       dataset failing at a time and holds every other test's entry to the clean run's.
       2026-12-06 (branch s1-gate-k-fixes; the owner's decision): each reader a failed dataset left
       out is a §12.1 ledger entry, demoted, with the record's §10 reason verbatim and no statistic
