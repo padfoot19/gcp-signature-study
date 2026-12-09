@@ -329,7 +329,8 @@ WHOLE_GRID_UNSCORED = (5 + HOLDOUT_UNSCORED[0], 5 + HOLDOUT_UNSCORED[1])
 
 
 def _fake_scan(chunk: ScanChunk) -> ScanResult:
-    """The chunk's windows not held out, iid normal; its first two count as unscored, one of each.
+    """The chunk's windows not held out, iid normal, none over §4.2's bar; its first two count as
+    unscored, one of each.
 
     The final chunk stops where the whole scan does: its last two positions overrun the span. The
     scores are seeded by the chunk and by whether the archive is labelled a clone, so the clone's
@@ -346,7 +347,12 @@ def _fake_scan(chunk: ScanChunk) -> ScanResult:
     ]
     rng = np.random.default_rng([chunk.index, int(clone)])
     frame = pd.DataFrame(
-        {"window_start": starts[2:], "score": rng.standard_normal(len(starts) - 2)}
+        {
+            "window_start": starts[2:],
+            "score": rng.standard_normal(len(starts) - 2),
+            # §4.2's bar, as the scan carries it (amendment draft [B-6]); no window over it here.
+            "over_null_bar": np.zeros(len(starts) - 2, dtype=bool),
+        }
     )
     return ScanResult(scores=frame, n_skipped_windows=1, n_partial_windows=1)
 
@@ -1678,6 +1684,32 @@ _CLONE_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "headline_p_unread": lambda d: _scan(d)["aggregate"]["headline"].update(p_value=None),
     "headline_p_above_one": lambda d: _scan(d)["aggregate"]["headline"].update(p_value=1.5),
 }
+
+
+def test_a_real_run_whose_scan_carried_no_null_bar_is_refused(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§4.2's null-trial bar in Phase 4 (amendment draft [B-6], the owner's decision of
+    2026-12-09, item 6 (a)): the real run's composition refuses chunks whose scores carry no
+    ``over_null_bar`` column, and writes no verdict. Mirror: the same run with the substituted
+    scan's column composes (``_run_all_real_after``, in ``TestTheRealRunIsComposedAfterTheClone``
+    and above)."""
+    _run_clone(setup)
+
+    def without_bar(chunk: ScanChunk) -> ScanResult:
+        scan = _fake_scan(chunk)
+        return ScanResult(
+            scores=scan.scores.drop(columns="over_null_bar"),
+            n_skipped_windows=scan.n_skipped_windows,
+            n_partial_windows=scan.n_partial_windows,
+        )
+
+    monkeypatch.setattr(scan_run, "_scan_one", without_bar)
+    assert drv.main(setup.fit_args()) == 0
+    for index in range(3):
+        assert drv.main(setup.scan_args(index)) == 0
+    assert _exit_code(setup.real_compose_args()) == 1
+    assert not (setup.out / VERDICT_FILE).exists()
 
 
 class TestTheRealRunIsComposedAfterTheClone:

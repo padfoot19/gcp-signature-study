@@ -244,7 +244,7 @@ class TestRun:
         path = tmp_path / "phase5_record.json"
         run.write_phase5_record(run.phase5_record(result, prepared), path, config=config)
         doc = json.loads(path.read_text(encoding="utf-8"))
-        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 6
+        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 7
         # §4.2 (the owner's decision of 2026-12-08, item 25 (a)): its 900 s events, an hour or a
         # day apart, register no window twice and overlap none.
         assert doc["window_sharing"] == {"read_once": [], "partial_overlaps": []}
@@ -423,12 +423,17 @@ class TestTheBaselineShortfall:
     def test_each_event_short_of_ten_is_flagged_with_its_causes_and_counted(
         self, setup: dict[str, Any], tmp_path: Path
     ) -> None:
-        """Oracle: §4.5's rule applied by hand to the pool sizes typed here, as
-        ``MatchedWindow`` documents its causes (short of ten, where the pool without the criterion
-        held ten or more). Each cause sits at its boundary: event 4's pool without criterion 6
-        and event 6's without criterion 5 hold exactly ten (a cause), event 5's nine without either
-        (neither) and nine baselines (short), event 2's ten baselines (not short). The two counts
-        differ, so neither can be written under the other's name."""
+        """Oracle: §4.5's rule applied by hand to the capacities typed here, as ``MatchedWindow``
+        documents its causes since item 20 (a): short because of criterion c where at most nine
+        fit with it and ten or more without it, on the ±2 pool; by the draw's order where ten fit
+        in the pool the draw read, the exact set's where Phase 5's preference drew from it. Each
+        cause sits at its boundary: event 4's pool without criterion 6 and event 6's without
+        criterion 5 hold room for exactly ten (a cause), event 5's nine without either (neither)
+        and nine baselines (short), event 2's ten baselines (not short). Event 8's exact set holds
+        room for twelve (the draw's order); event 9's for six, though its ±2 pool holds fifteen: no
+        cause the protocol names. Every candidate count is 121, which the reading before item
+        20 (a) compared with ten and flagged under both criteria. The three counts differ, so none
+        can be written under another's name."""
         from dataclasses import replace
 
         from gcpsig.eventset.matching import MatchedWindow
@@ -437,54 +442,87 @@ class TestTheBaselineShortfall:
         t0 = datetime(2010, 1, 25, 1, tzinfo=UTC)
 
         def pair(
-            event: int, drawn: int, pool: int, without_5: int, without_6: int, exact: bool
+            event: int,
+            drawn: int,
+            caps: tuple[int, int, int],
+            exact: bool,
+            exact_capacity: int | None = None,
         ) -> tuple[PlannedWindow, MatchedWindow]:
             start = t0 + timedelta(days=event)
             planned = PlannedWindow(event, 900, start, "main", False, False)
             baselines = tuple(start + timedelta(hours=h) for h in range(1, drawn + 1))
             exact_pool = drawn if exact else 0
             match = MatchedWindow(
-                start, 900, 3, baselines, pool, without_5, without_6, exact, exact_pool
+                start,
+                900,
+                3,
+                baselines,
+                121,
+                121,
+                121,
+                exact,
+                exact_pool,
+                pool_capacity=caps[0],
+                pool_capacity_without_coverage=caps[1],
+                pool_capacity_without_share=caps[2],
+                exact_pool_capacity=exact_capacity,
             )
             return planned, match
 
         matched = (
-            pair(1, 3, 3, 40, 3, True),  # short because of criterion 5 alone
-            pair(2, 10, 50, 50, 50, True),  # ten: not short
-            pair(3, 4, 4, 4, 12, True),  # short because of criterion 6 alone
-            pair(4, 2, 2, 11, 10, False),  # short because of both, on the ±2 fallback
-            pair(5, 9, 9, 9, 9, True),  # short because of neither
-            pair(6, 1, 1, 10, 1, True),  # short because of criterion 5 alone
+            pair(1, 3, (3, 40, 3), True, 3),  # short because of criterion 5 alone
+            pair(2, 10, (50, 50, 50), True, 50),  # ten: not short
+            pair(3, 4, (4, 4, 12), True, 4),  # short because of criterion 6 alone
+            pair(4, 2, (2, 11, 10), False),  # short because of both, on the ±2 fallback
+            pair(5, 9, (9, 9, 9), True, 9),  # short because of neither
+            pair(6, 1, (1, 10, 1), True, 1),  # short because of criterion 5 alone
+            pair(7, 6, (15, 15, 15), False),  # by the draw's order, on the ±2 pool
+            pair(8, 5, (15, 15, 15), True, 12),  # by the draw's order, on the exact set
+            pair(9, 4, (15, 15, 15), True, 6),  # the exact set holds room for six: no cause
         )  # fmt: skip
         prepared = replace(setup["prepared"], matched=matched)
         doc = _written_record(_STAND_IN, prepared, tmp_path / "phase5_record.json", setup["config"])
 
         def entry(
-            event: int, drawn: int, c5: bool, c6: bool, exact: bool, pool: int, w5: int, w6: int
+            event: int,
+            drawn: int,
+            causes: tuple[bool, bool, bool],
+            exact: bool,
+            caps: tuple[int, int, int],
+            exact_capacity: int | None = None,
         ) -> dict[str, Any]:
             return {
                 "event": event,
                 "baselines": drawn,
-                "because_of_criterion_5": c5,
-                "because_of_criterion_6": c6,
+                "because_of_criterion_5": causes[0],
+                "because_of_criterion_6": causes[1],
+                "by_draw_order": causes[2],
+                "pool_capacity": caps[0],
+                "pool_capacity_without_criterion_5": caps[1],
+                "pool_capacity_without_criterion_6": caps[2],
                 "exact_active_set": exact,
                 "exact_pool_size": drawn if exact else 0,
-                "pool_size": pool,
-                "pool_size_without_criterion_5": w5,
-                "pool_size_without_criterion_6": w6,
+                "exact_pool_capacity": exact_capacity,
+                "pool_size": 121,
+                "pool_size_without_criterion_5": 121,
+                "pool_size_without_criterion_6": 121,
             }
 
         assert doc["baseline_shortfall"] == {
             "events": [
-                entry(1, 3, True, False, True, 3, 40, 3),
-                entry(3, 4, False, True, True, 4, 4, 12),
-                entry(4, 2, True, True, False, 2, 11, 10),
-                entry(5, 9, False, False, True, 9, 9, 9),
-                entry(6, 1, True, False, True, 1, 10, 1),
+                entry(1, 3, (True, False, False), True, (3, 40, 3), 3),
+                entry(3, 4, (False, True, False), True, (4, 4, 12), 4),
+                entry(4, 2, (True, True, False), False, (2, 11, 10)),
+                entry(5, 9, (False, False, False), True, (9, 9, 9), 9),
+                entry(6, 1, (True, False, False), True, (1, 10, 1), 1),
+                entry(7, 6, (False, False, True), False, (15, 15, 15)),
+                entry(8, 5, (False, False, True), True, (15, 15, 15), 12),
+                entry(9, 4, (False, False, False), True, (15, 15, 15), 6),
             ],
-            "short_matches": 5,
+            "short_matches": 8,
             "short_because_of_criterion_5": 3,
             "short_because_of_criterion_6": 2,
+            "short_by_draw_order": 2,
         }
 
     def test_phase_5_s_own_draw_short_of_ten_reaches_the_record(
@@ -517,6 +555,7 @@ class TestTheBaselineShortfall:
             "short_matches": 0,
             "short_because_of_criterion_5": 0,
             "short_because_of_criterion_6": 0,
+            "short_by_draw_order": 0,
         }
 
 

@@ -459,9 +459,11 @@ class TestEndToEndSynthetic:
         assert isinstance(synthetic_null_scan_result, ScanResult)
         assert isinstance(synthetic_null_holdout_fit, HoldoutFit)
         df = synthetic_null_scan_result.scores
-        assert list(df.columns) == ["window_start", "score"]
+        assert list(df.columns) == ["window_start", "score", "over_null_bar"]
         assert pd.api.types.is_datetime64_any_dtype(df["window_start"])
         assert df["score"].dtype == np.float64
+        # Every egg reports every second of the synthetic null, so no window is over the bar.
+        assert df["over_null_bar"].dtype == bool and not df["over_null_bar"].any()
         n_windows = len(build_window_starts(start, end))
         n_holdout = len(synthetic_null_holdout_fit.holdout_window_starts)
         assert len(df) == n_windows - n_holdout
@@ -739,7 +741,7 @@ def test_real_archive_one_month_scan_schema(tmp_path: Path) -> None:
         holdout_window_starts=fit.holdout_window_starts,
     )
     assert len(result.scores) > 0
-    assert list(result.scores.columns) == ["window_start", "score"]
+    assert list(result.scores.columns) == ["window_start", "score", "over_null_bar"]
     assert result.scores["score"].notna().all()
     diffs = result.scores["window_start"].diff().dropna()
     assert (diffs > pd.Timedelta(0)).all()

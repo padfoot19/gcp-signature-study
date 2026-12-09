@@ -25,6 +25,7 @@ on a hand-edited archive. The composition is held to the primary's
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import importlib.util
 import json
@@ -54,6 +55,7 @@ from gcpsig.anomaly.scan import (
     STRIDE_SECONDS,
     HoldoutFit,
     ScanResult,
+    ScoredWindow,
     Unscored,
     build_window_starts,
 )
@@ -84,7 +86,7 @@ from gcpsig.controls.pseudorandom_clone import CLONE_MARKER_NAME
 from gcpsig.controls.runners.phase4_anomaly_scan import compose_phase4_anomaly_scan
 from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitter
 from gcpsig.paths.features import window_feature
-from gcpsig.paths.window import build_window
+from gcpsig.paths.window import build_window, exceeds_null_bar
 from gcpsig.supervised.phase3.features import ArmRunRefusedError
 from tests._system_path import SYSTEM_PATH
 from tests.acquisition.phase1_days import write_phase1_verdict
@@ -1186,6 +1188,35 @@ class TestTheCompose:
             whole.config_echo,
         )
 
+    def test_an_arm_field_without_the_null_bars_reading_is_refused(self, arms_setup: Arms) -> None:
+        """§8's arms read §4.2's bar as the headline does (amendment draft [B-6]): an arm's
+        composition refuses a field that carries no reading of it. Mirror: the same field with its
+        reading composes (above)."""
+        fit_doc = json.loads(run_dir(arms_setup.s.out).joinpath(FIT_RECORD).read_text())
+        plan = run.plan_from_record(fit_doc)
+        field_ = load_replicate_field(
+            arms_setup.s.out, run.RUN_REPLICATE, plan.grid, chunk_days=plan.chunk_days
+        )
+        assert field_.over_null_bar is not None
+        kwargs: dict[str, Any] = {
+            "start_date": plan.grid.start,
+            "end_date": plan.grid.end,
+            "events": EVENTS,
+            "rejected_events": REJECTED,
+            "archive_dir": "/the/archive",
+            "holdout_size": 10,
+            "n_skipped": 5,
+            "n_partial": 5,
+            "n_holdout_skipped": 2,
+            "n_holdout_partial": 1,
+            "holdout_fraction": 0.1,
+            "k_neighbors": 50,
+            "seed": 20260504,
+        }
+        compose_arm_field(field_, **kwargs)
+        with pytest.raises(ValueError):
+            compose_arm_field(dataclasses.replace(field_, over_null_bar=None), **kwargs)
+
     def test_the_unbroken_compose_reaches_the_first_score(
         self, arms_setup: Arms, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1613,6 +1644,10 @@ def _feature_archive(
 
 
 def _same(a: object, b: object) -> bool:
+    """Whether two window readings agree on the feature: an arm's :class:`ScoredWindow` is read
+    for its feature, as the primary path's feature alone is."""
+    a = a.feature if isinstance(a, ScoredWindow) else a
+    b = b.feature if isinstance(b, ScoredWindow) else b
     if isinstance(a, Unscored) or isinstance(b, Unscored):
         return a is b
     assert isinstance(a, np.ndarray) and isinstance(b, np.ndarray)
@@ -1708,6 +1743,40 @@ class TestTheArmsWindowFeatures:
         """The mirror: another egg reports in that second, so every sub-path stays complete."""
         primary = _feature_archive(tmp_path / "p", oob=lambda s, e: (s == 300) & (e == 1))
         assert not isinstance(ArmWindowFeatures(OOB, primary, primary)(DAY, W), Unscored)
+
+    @pytest.mark.parametrize("arm", SECTION_8_ARMS)
+    def test_the_null_bar_is_read_on_the_primarys_cells(self, tmp_path: Path, arm: str) -> None:
+        """§8: "§4.2's bar [...] read on the primary analysis's cells"; in Phase 4 on each scored
+        window (amendment draft [B-6]). Oracle: the cells counted by hand. Three eggs; two of them
+        lose seconds 1 to 600 of window 0, in the arm's trials (out of bound, or masked by the
+        error list) or in the primary's.
+
+        - Removed in the arm: the arm's own window is 1,200 of 2,700 cells null, 0.44, over the
+          bar; the primary's has none null. The arm reads the primary's: not over.
+        - Removed in the primary (both archives, so the arm removes nothing more): the primary's
+          window is 0.44 null, and the arm reads it over.
+        """
+        silent = lambda s, e: (s >= 1) & (s <= 600) & (e != 1)  # noqa: E731
+        if arm == OOB:
+            primary = _feature_archive(tmp_path / "p", oob=silent)
+            arm_archive = primary
+        else:
+            primary = _feature_archive(tmp_path / "p")
+            arm_archive = _feature_archive(tmp_path / "el", gone=silent)
+        own = (
+            build_window(primary, DAY, W).without_out_of_bound()
+            if arm == OOB
+            else build_window(arm_archive, DAY, W)
+        )
+        assert 1 - float(own.coverage) == pytest.approx(1200 / 2700)
+        assert exceeds_null_bar(own) and not exceeds_null_bar(build_window(primary, DAY, W))
+        got = ArmWindowFeatures(arm, primary, arm_archive)(DAY, W)
+        assert isinstance(got, ScoredWindow) and got.over_null_bar is False
+
+        damaged = _feature_archive(tmp_path / "d", gone=silent)
+        other = damaged if arm == OOB else _feature_archive(tmp_path / "d_el", gone=silent)
+        got = ArmWindowFeatures(arm, damaged, other)(DAY, W)
+        assert isinstance(got, ScoredWindow) and got.over_null_bar is True
 
     @pytest.mark.parametrize(
         ("arm", "same"),
