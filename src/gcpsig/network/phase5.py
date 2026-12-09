@@ -593,23 +593,39 @@ class Phase5ReadingNotRunError(ValueError):
 def zero_variance_series(z: npt.NDArray[np.floating]) -> npt.NDArray[np.bool_]:
     """Return, for each column of a ``(T, N)`` series, whether it has zero variance over its rows.
 
-    :func:`gcpsig.network.statistics.correlation_matrix`'s own test, on the same rows it reads
-    (one per egg, contiguous, float64), so a series this passes never meets that refusal. Shared
-    by :func:`zero_variance_eggs`, over a window, and by §7.8-A1's lagged correlation, over each
-    span its matrix reads (:func:`gcpsig.network.lagged.lagged_eggs`; amendment 2026-12-06,
-    eighth entry).
+    The test is exact: a series has zero variance when all its values are equal (the owner's
+    decision of 2026-12-09, item 23 (a)). Until then it was
+    :func:`gcpsig.network.statistics.correlation_matrix`'s own float test, ``var == 0.0`` on the
+    float64 rows, and an egg stuck at one trial sum through a 900-s window read as zero variance
+    at only 13 of the 41 sums from 80 to 120 (86–88, 93, 94, 97, 100, 103, 106, 107 and 112–114).
+    At the other 28 the computed variance is about 1e-30, so the egg stayed in, a row of
+    correlations about 1e-16: one physical condition handled two ways, chosen by rounding.
+
+    The exact test reads as flat every series ``correlation_matrix`` refuses on these rows, so a
+    series this passes never meets that refusal: a float variance is zero only where every
+    deviation from the float mean squares to zero, which needs the values equal or their spread
+    under about 1e-162, and z-scores of distinct trial sums are at least 1/√50 apart. The converse
+    is what changed: equal values can carry a float variance above zero, the float mean of 900
+    copies of one value rounding off it. A series with no rows reads as not flat in every column,
+    as it did under ``var == 0.0``, whose variance of no values is NaN.
+    Shared by :func:`zero_variance_eggs`, over a window, and by §7.8-A1's lagged correlation,
+    over each span its matrix reads (:func:`gcpsig.network.lagged.lagged_eggs`; amendment
+    2026-12-06, eighth entry).
     """
     rows = np.ascontiguousarray(np.asarray(z).T, dtype=np.float64)
-    return np.asarray(rows.var(axis=1) == 0.0, dtype=np.bool_)
+    if rows.shape[1] == 0:
+        return np.zeros(rows.shape[0], dtype=np.bool_)
+    return np.asarray((rows == rows[:, :1]).all(axis=1), dtype=np.bool_)
 
 
 def zero_variance_eggs(window: Window) -> tuple[int, ...]:
     """Return the eggs, by id, whose z-score series in the window has zero variance (§6.7).
 
-    The series is the one M_b reads, null trials imputed at 0 (§5.1), and the test is
-    :func:`gcpsig.network.statistics.correlation_matrix`'s own, on the same rows
-    (:func:`zero_variance_series`): an egg with no measured second, or one whose measured seconds
-    all sit at the expectation.
+    The series is the one M_b reads, null trials imputed at 0 (§5.1), and the test is exact, all
+    its values equal (:func:`zero_variance_series`; the owner's decision of 2026-12-09, item
+    23 (a)), on the rows :func:`gcpsig.network.statistics.correlation_matrix` reads: an egg with no
+    measured second, one whose measured seconds all sit at the expectation, or one that reports
+    every second of the window at one value.
     """
     flat = zero_variance_series(z_score(window.trial_sums))
     return tuple(window.egg_ids[i] for i in np.flatnonzero(flat))

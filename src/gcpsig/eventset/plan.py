@@ -26,10 +26,11 @@ steps 1 and 2). It reads the registry alone, no archive, and plans every event's
    It is done here, once, so no analysis reading the plan's windows can read the duplicate: Phase
    3, Phase 5, the null controls, the battery, and the calibrations sized at their sets. Each
    record states what was read once and what overlaps (:meth:`EventWindowPlan.window_sharing`).
-   What codes *events* rather than reading windows, §9.4's κ over the tuning events and §6.9.3's
-   coding sheets, reads every parsed event's id (:meth:`EventWindowPlan.event_ids`), and Phase 4
-   reads the calendar, not this plan: neither is moved by the rule, which the decision does not
-   reach.
+   §9.4's κ over the tuning events reads the same windows once too, by the codes of the event
+   that keeps each (the owner's decision of 2026-12-09, item 3 (a);
+   :func:`gcpsig.alternatives.battery_run.tuning_event_ids`). §6.9.3's coding sheets list every
+   parsed event's id (:meth:`EventWindowPlan.event_ids`), so the raters code the copies as well,
+   and Phase 4 reads the calendar, not this plan: neither is moved by the rule.
 
 What the archive decides comes after this, in later pieces: §4.2's 30% bar, which is read on each
 window's own cells; §5.1's complete sub-path at each τ_s; and §4.5's matching.
@@ -154,11 +155,12 @@ class EventWindowPlan:
     def event_ids(self, sample_set: SampleSet, duration_seconds: int) -> tuple[int, ...]:
         """Return the id of every event §4.3 places in one set at one T, those read once included.
 
-        For what codes events rather than reading their windows: §9.4's κ is "computed on the
-        tuning-set events", every one a rater coded, and §6.9.3's coding sheets list every parsed
-        event. The read-once rule does not reach them (the owner's decision of 2026-12-08 leaves
-        §9.4's κ as it was). These are ids, not windows, so no analysis can read a window twice
-        through them. Registry order.
+        For what lists events rather than reading their windows: §6.9.3's coding sheets list every
+        parsed event, so the raters code an event whose window an earlier one reads too. §9.4's κ
+        does not read these: it reads each window once (:meth:`of`; the owner's decision of
+        2026-12-09, item 3 (a)). Until then it read these, 42 tuning events on the pinned
+        registry. These are ids, not windows, so no analysis can read a window twice through them.
+        Registry order.
         """
         read = {w.event_id for w in self.of(sample_set, duration_seconds)}
         through = {r.event_id for r in self.read_once if r.read_by in read}

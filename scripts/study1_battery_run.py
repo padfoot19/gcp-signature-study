@@ -441,7 +441,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "kappa": (
                     None
                     if sheets is None
-                    else br.kappa_entry(sheets[1], sheets[2], br.tuning_event_ids(registry))
+                    else br.kappa_entry(
+                        sheets[1],
+                        sheets[2],
+                        br.tuning_event_ids(registry),
+                        br.tuning_read_once(registry),
+                    )
                 ),
             },
             auxiliary=demoted,
