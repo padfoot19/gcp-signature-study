@@ -405,6 +405,13 @@ def _matched(doc: Mapping[str, Any]) -> MatchedWindow:
         pool_size_without_share=int(doc["pool_size_without_share"]),
         exact_active_set=doc["exact_active_set"],
         exact_pool_size=doc["exact_pool_size"],
+        # The pool's capacities, which say why a window is short (the owner's decision of
+        # 2026-12-09, item 20 (a)): absent from records frozen before them, read as None there,
+        # and a window read so refuses to name a cause rather than guess one.
+        pool_capacity=doc.get("pool_capacity"),
+        pool_capacity_without_coverage=doc.get("pool_capacity_without_coverage"),
+        pool_capacity_without_share=doc.get("pool_capacity_without_share"),
+        exact_pool_capacity=doc.get("exact_pool_capacity"),
     )
 
 
