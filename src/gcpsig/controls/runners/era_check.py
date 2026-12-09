@@ -14,6 +14,9 @@ epoch failing adopts the era-augmented §4.5 match before the headline run.
 * :func:`era_check_seed` — the one derivation of a replicate's permutation seed, from the master
   seed and the epoch's label, so a replicate's p does not depend on which task scored it.
 * :func:`pool_era_shares` — the per-event era audit D2 commits to on ragged real pools.
+* :func:`clean_adoption_rate` — a clean archive's probability of adopting the era-augmented match
+  at the freeze's epoch count after the merge, E′, which the write-up reports beside E′
+  (amendment 2026-12-08, seventh entry). It is reported, and decides nothing.
 
 **Why its own module.** These lived in :mod:`gcpsig.controls.runners.era_uniformity` until
 2026-12-06, which reaches ``gcpsig.controls.anchor`` through its synthetic harness. The check runs
@@ -24,6 +27,8 @@ References
 ----------
 - ``docs/pre_registration.md`` §7.8-D2 and §10, as amended 2026-10-01 (second, fourth, fifth and
   seventh entries) and 2026-12-05 (second entry); §4.5 (10 matched baselines per event).
+- ``docs/pre_registration.md`` §7.8-D2 as amended 2026-12-08 (seventh entry): E′ is reported with
+  a clean archive's adoption probability at it, 1 − (1 − 0.0924)^E′.
 - ``docs/phase6_diagnostics.md`` 2026-10-01 (third and fourth entries).
 - Kolmogorov (1933), Smirnov (1948): the one-sample K–S test.
 """
@@ -98,6 +103,42 @@ MIN_SET_BASELINES: Final[int] = 2
 #: on review finding F1, ``controls/runners/`` chunk 5; amendment 2026-10-01, fifth entry;
 #: ``docs/phase6_diagnostics.md`` 2026-10-01, fourth entry).
 MIN_PERMUTATION_GROUP: Final[int] = 45
+
+#: The probability that one calibrated epoch fails the check's per-epoch rule (the K–S at 0.05 or
+#: the Type-I rate conjunct), measured on an exactly calibrated Test A at 200 replicates an epoch:
+#: 0.0924, SE 0.0020, over 20,000 epochs at seed 20261001 (``docs/phase6_diagnostics.md``
+#: 2026-10-01, third entry; the K–S alone fails 0.0508, the rate conjunct alone 0.0464). The one
+#: definition of the rate the write-up reports beside E′ (amendment 2026-12-08, seventh entry).
+CLEAN_EPOCH_FAILURE_RATE: Final[float] = 0.0924
+
+
+def clean_adoption_rate(merged_epoch_count: int) -> float:
+    """Return a clean archive's probability of adopting the era-augmented match at E′ epochs.
+
+    Each epoch is read unadjusted (amendment 2026-10-01, fourth entry) and fails with probability
+    :data:`CLEAN_EPOCH_FAILURE_RATE` when every epoch is exactly null, so the check adopts with
+    probability 1 − (1 − 0.0924)^E′ (``docs/phase6_diagnostics.md`` 2026-10-01, third entry: 0.384
+    at 5, 0.621 at 10). ``merged_epoch_count`` is E′, the freeze's epoch count after
+    :func:`merge_small_epochs`, not K's E: the check tests the merged epochs. The write-up reports
+    the rate beside E′ (amendment 2026-12-08, seventh entry); it is the analytic rate, not a
+    measurement of this archive, and it decides nothing: :func:`era_check_verdict` and every
+    reader of the decision read the p-values alone.
+
+    Raises
+    ------
+    ValueError
+        If ``merged_epoch_count`` is not a positive integer: the check tests at least one epoch.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §7.8-D2 (amendment 2026-12-08, seventh entry).
+    - ``docs/phase6_diagnostics.md`` 2026-10-01 (third entry).
+    """
+    if isinstance(merged_epoch_count, bool) or not isinstance(merged_epoch_count, int):
+        raise ValueError(f"E' is a count of epochs, not {merged_epoch_count!r}")
+    if merged_epoch_count < 1:
+        raise ValueError(f"E' = {merged_epoch_count}: the check tests at least one epoch")
+    return 1.0 - (1.0 - CLEAN_EPOCH_FAILURE_RATE) ** merged_epoch_count
 
 
 def permutation_group_size(n_events: int, n_baselines: int) -> int:
@@ -439,8 +480,9 @@ def epoch_replicate_p(
     (:func:`gcpsig.supervised.test_a.run_test_a_on_features`) rebuilds three Grams a draw. The p
     is that entry's, draw for draw: the same seed and shuffles, the same observed statistic, and
     every draw near it evaluated as that entry evaluates it (``docs/optimization_ledger.md`` row
-    26). It is the same in the real check and in §9.5's calibration of E, so §9.5 calibrates the
-    check as it runs. Headline Test A keeps its own engine. The refusals are that entry's, in its
+    26). It was the same in the real check and in §9.5's calibration of E, so §9.5 would have
+    calibrated the check as it runs; §9.5 is retired (amendment 2026-12-08, seventh entry).
+    Headline Test A keeps its own engine. The refusals are that entry's, in its
     order: the B floor, the depth, c, then the features' dimension.
 
     Raises
@@ -579,8 +621,9 @@ def run_era_check(
 
     Each epoch is read at the per-arm levels, **unadjusted across epochs** (the owner's decision on
     review finding I1; amendment 2026-10-01, fourth entry). A calibrated epoch fails with
-    probability about 0.092, so a clean archive adopts the era-augmented match with probability
-    about 1 − 0.908^E: 0.38 at 5 epochs, 0.61 at 10, 0.85 at 20. A false adoption tightens the
+    probability about 0.092 (:data:`CLEAN_EPOCH_FAILURE_RATE`), so a clean archive adopts the
+    era-augmented match with probability about 1 − 0.908^E (:func:`clean_adoption_rate`): 0.38 at
+    5 epochs, 0.61 at 10, 0.85 at 20. A false adoption tightens the
     match and costs matched-pool size, not validity; a Bonferroni level across 10 epochs would
     catch one epoch at twice nominal Type-I with probability 0.45 rather than 0.87
     (``docs/phase6_diagnostics.md`` 2026-10-01).

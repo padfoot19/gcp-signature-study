@@ -150,6 +150,41 @@ class TestTheAudit:
             ec.pool_era_shares([0, 1], [[0]])
 
 
+class TestTheCleanAdoptionRate:
+    """A clean archive's probability of adopting the era match at E′, reported beside E′ (amendment
+    2026-12-08, seventh entry). Oracle: ``docs/phase6_diagnostics.md`` 2026-10-01 (third entry)'s
+    table of 1 − 0.9076^E, at three decimals as that table prints it, and its per-epoch rate."""
+
+    def test_the_per_epoch_rate_is_the_measured_one(self) -> None:
+        assert ec.CLEAN_EPOCH_FAILURE_RATE == 0.0924
+
+    @pytest.mark.parametrize(
+        ("epochs", "printed"),
+        [
+            (1, 0.092),
+            (2, 0.176),
+            (5, 0.384),
+            (8, 0.540),
+            (10, 0.621),
+            (15, 0.766),
+            (20, 0.856),
+            (30, 0.945),
+            (50, 0.992),
+        ],
+    )
+    def test_the_diagnostics_table(self, epochs: int, printed: float) -> None:
+        assert round(ec.clean_adoption_rate(epochs), 3) == pytest.approx(printed, abs=1e-12)
+
+    def test_the_amendment_s_figure_at_ten(self) -> None:
+        """The seventh entry: "That is about 0.62 at ten"."""
+        assert round(ec.clean_adoption_rate(10), 2) == 0.62
+
+    @pytest.mark.parametrize("epochs", [0, -1, True, 2.0, "3"])
+    def test_what_is_not_a_count_of_tested_epochs_is_refused(self, epochs: object) -> None:
+        with pytest.raises(ValueError):
+            ec.clean_adoption_rate(epochs)  # type: ignore[arg-type]
+
+
 class TestTheEngineIsTheEraCheckSAlone:
     """Lever (i): the era check's Test A by sufficient sums, production's p, and no other caller."""
 
@@ -305,9 +340,10 @@ class TestTheEngineIsTheEraCheckSAlone:
 
     def test_only_the_era_check_and_the_sizing_name_the_sum_engine(self) -> None:
         """Read off the source tree itself: every module that names the engine is its own module,
-        the era check's, or §9.5's harness, whose sizing scores on it in the real run (the owner's
-        decision of 2026-12-06, Q12, design notes ninth entry; the docstring's "its callers").
-        Adding a caller is a reviewed edit here."""
+        the era check's, or §9.5's sizing reach probe, the one part of §9.5's harness kept after
+        its retirement (amendment 2026-12-08, seventh entry), whose sizing scores on it (the
+        owner's decision of 2026-12-06, Q12, design notes ninth entry; the docstring's "its
+        callers"). Adding a caller is a reviewed edit here."""
         from pathlib import Path
 
         src = Path(ec.__file__).resolve().parents[2]

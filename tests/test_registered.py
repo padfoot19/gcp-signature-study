@@ -155,15 +155,16 @@ class TestTheTableAgainstThePreRegistration:
         (s1-period-rule-floors), and §9.4's battery on 2026-12-05 (s1-battery-power-calibration,
         s1-battery-joint-fp-fallback). §9.5's E joined it on 2026-12-06, its key added with its
         calibration unbuilt (amendment 2026-12-05, second entry), and left it on 2026-12-07 when
-        K's writer read §9.5's verdict, so no producer is unbuilt."""
+        K's writer read §9.5's verdict; since 2026-12-10 the writer writes it from the constant
+        (amendment 2026-12-08, seventh entry), so no producer is unbuilt."""
         unbuilt = [k.producer for k in REGISTERED_KEYS if "not built" in k.producer]
         assert {m for p in unbuilt for m in re.findall(r"s1-[a-z0-9-]+", p)} == set()
 
-    def test_e_is_held_to_section_9_5_s_grid(self, tmp_path: Path) -> None:
+    def test_e_is_held_to_the_era_check_s_grid(self, tmp_path: Path) -> None:
         """Oracle: §7.8-D2, "the grid {1, …, 10} that §9.5 searched" (amendment 2026-12-08, seventh
         entry; it was §9.5's "E ∈ {1, 2, …, 10}"): both ends load, each read back as written. The
-        loader keeps the grid. Ten, the rule, is for K's writer to hold once its producer is the
-        constant (owed: s1-era-epoch-count-calibration)."""
+        loader keeps the grid; ten, the rule, is K's writer's to hold, and it writes the constant
+        (``tests/controls/runners/test_registered_writer.py``, ``TestTheEpochCountProducer``)."""
         for e in (1, 10):
             document = _document()
             document["era_check"]["epoch_count"] = e

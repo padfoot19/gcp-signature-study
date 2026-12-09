@@ -1,4 +1,8 @@
-"""§9.5's harness (:mod:`gcpsig.controls.runners.e_calibration`): the synthetic archive and the rules.
+"""§9.5's sizing reach probe (:mod:`gcpsig.controls.runners.e_calibration`): its archive and rules.
+
+§9.5 is retired (amendment 2026-12-08, seventh entry): its selection of E, its placements and its
+verdict, with their tests here, are removed; they are re-derived at ``f4801d6a``, where they were
+built and tested. What is left is what the reach probe and the sum-engine bench read.
 
 Oracles, named before each assertion:
 
@@ -12,8 +16,7 @@ Oracles, named before each assertion:
 - **the plant's formula (fork (b)):** a planted trial is ``100 + √s(t)·(x − 100)`` of the clean
   trial at the same cell, with ``s`` computed here from the span's ends; at ``a = 0`` the archives
   are equal; the plant moves no valid cell;
-- **hand-computed P(adopt) tables** for the selection and its tie (fork (d): exact equality);
-- **a hand-traced bisection** for the sizing rule;
+- **a hand-traced bisection** for the sizing rule, whose first read is the probe's;
 - **production's p** for the sizing on the sum engine (Q12): on the same record, archive, c, B and
   seed, ``run_test_a_on_features``'s p, at four small geometries from the merge floor up; and a
   spy's view of the B and seed each engine is given;
@@ -23,8 +26,6 @@ Oracles, named before each assertion:
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
-from fractions import Fraction
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -181,100 +182,24 @@ class TestTrials:
 
 
 class TestSeeds:
-    def test_trial_keys_ignore_e_and_differ_by_set_and_redraw(self) -> None:
-        keys = {ec.trial_key(1, g, d) for g in range(3) for d in range(4)}
-        assert len(keys) == 12
-        assert ec.trial_key(1, 0, 0) == ec.trial_key(1, 0, 0)
+    def test_the_sizing_s_trial_keys_differ_by_seed_and_replicate(self) -> None:
+        keys = {ec.sizing_trial_key(seed, r) for seed in (1, 2) for r in range(4)}
+        assert len(keys) == 8
+        assert ec.sizing_trial_key(1, 0) == ec.sizing_trial_key(1, 0)
 
-    def test_placement_streams_differ_by_e_set_group_and_replicate(self) -> None:
-        draws = {
-            ec.placement_rng(1, n, g, pos, r).integers(2**62)
-            for n in (2, 3)
-            for g in (0, 1)
-            for pos in ((0, 0), (0, 1), (1, 1))
-            for r in (0, 1)
-        }
-        assert len(draws) == 24
-
-
-class TestSelection:
-    def test_the_largest_difference_is_selected(self) -> None:
-        table = {
-            1: {"planted": (40, 100), "clean": (10, 100)},  # 0.30
-            2: {"planted": (70, 100), "clean": (20, 100)},  # 0.50
-            3: {"planted": (80, 100), "clean": (35, 100)},  # 0.45
-        }
-        chosen = ec.select_epoch_count(table)
-        assert chosen.selected == 2 and chosen.tied == (2,)
-        assert chosen.differences[3] == Fraction(45, 100)
-
-    def test_an_exact_tie_goes_to_the_smaller_e(self) -> None:
-        table = {
-            4: {"planted": (60, 100), "clean": (10, 100)},  # 1/2
-            7: {"planted": (120, 200), "clean": (20, 200)},  # 1/2 exactly
-            9: {"planted": (55, 100), "clean": (10, 100)},  # 0.45
-        }
-        chosen = ec.select_epoch_count(table)
-        assert chosen.selected == 4 and chosen.tied == (4, 7)
-
-    def test_a_difference_short_of_the_maximum_by_one_part_in_a_million_is_no_tie(self) -> None:
-        table = {
-            2: {"planted": (500_000, 1_000_000), "clean": (0, 1_000_000)},
-            5: {"planted": (500_001, 1_000_000), "clean": (0, 1_000_000)},
-        }
-        chosen = ec.select_epoch_count(table)
-        assert chosen.selected == 5 and chosen.tied == (5,)
-
-    @pytest.mark.parametrize(
-        ("table", "selected", "tied"),
-        [
-            # Every difference zero: the maximum is 0, and none is selected.
+    def test_the_sizing_s_three_streams_are_apart(self) -> None:
+        """The match, the trials and Test A each draw under their own stream: no two of a
+        replicate's three agree, and none is another replicate's."""
+        words = {
             (
-                {1: {"planted": (1, 4), "clean": (1, 4)}, 2: {"planted": (0, 4), "clean": (0, 4)}},
-                None,
-                (1, 2),
-            ),
-            # Every difference below zero: the maximum is -1/4, and none is selected.
-            (
-                {3: {"planted": (0, 4), "clean": (1, 4)}, 5: {"planted": (1, 4), "clean": (3, 4)}},
-                None,
-                (3,),
-            ),
-            # The smallest positive difference quarters allow, 1/4, is selected.
-            (
-                {1: {"planted": (1, 4), "clean": (1, 4)}, 6: {"planted": (2, 4), "clean": (1, 4)}},
-                6,
-                (6,),
-            ),
-        ],
-        ids=["all-zero", "all-negative", "a-quarter"],
-    )
-    def test_no_e_is_selected_where_the_largest_difference_is_zero_or_below(
-        self,
-        table: dict[int, dict[str, tuple[int, int]]],
-        selected: int | None,
-        tied: tuple[int, ...],
-    ) -> None:
-        """§9.5 (amendment 2026-12-07, third entry): "If the largest difference is zero or below
-        [...] no E is selected". The E's at the maximum are still recorded."""
-        chosen = ec.select_epoch_count(table)
-        assert (chosen.selected, chosen.tied) == (selected, tied)
-
-    @pytest.mark.parametrize(
-        "table",
-        [
-            {},
-            {11: {"planted": (1, 2), "clean": (0, 2)}},
-            {3: {"planted": (1, 2)}},
-            {3: {"planted": (3, 2), "clean": (0, 2)}},
-            {3: {"planted": (1, 0), "clean": (0, 2)}},
-        ],
-    )
-    def test_a_table_it_cannot_read_is_refused(
-        self, table: dict[int, dict[str, tuple[int, int]]]
-    ) -> None:
-        with pytest.raises(ValueError):
-            ec.select_epoch_count(table)
+                int(ec.sizing_match_rng(1, r).integers(2**62)),
+                ec.sizing_trial_key(1, r)[0],
+                ec.sizing_test_a_seed(1, r),
+            )
+            for r in range(3)
+        }
+        flat = [w for triple in words for w in triple]
+        assert len(set(flat)) == 9
 
 
 class TestSizing:
@@ -661,74 +586,3 @@ class TestRecords:
     )
     def test_a_record_short_of_its_provenance_is_refused(self, doc: dict[str, Any]) -> None:
         assert ec.record_failures(doc, seed=5, commit="a" * 40, pieces=("matching",))
-
-
-# ------------------------------------------------------------------------------------- the verdict
-
-
-class TestTheVerdict:
-    """The verdict K reads E from (2026-12-07). Oracles: the planted real verdict's hand-worked
-    selection and bisection (``tests.controls.runners.e_calibration_records``: E = 3 of a tie at 3
-    and 7, sized at 2.34375), the Lock-in clause's window on the shared lock states, and Q6's
-    out-of-reach outcome. The guards are exercised through their callers in
-    ``test_registered_writer.py``, ``test_aggregator.py``, ``test_lock_k_driver.py`` and
-    ``test_e_calibration_driver.py``; this class names what each reads. The auxiliary manifest pins
-    the planted verdict's egg-host file here (``records.lock_egghosts``), except where a test says."""
-
-    @pytest.fixture(autouse=True)
-    def _egghosts_locked(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        from tests.controls.runners import e_calibration_records as records
-
-        records.lock_egghosts(monkeypatch, tmp_path)
-
-    def test_the_planted_real_verdict_selects_three(self) -> None:
-        from tests.controls.runners import e_calibration_records as records
-
-        envelope = records.envelope()
-        assert ec.verdict_failures(envelope, c_phi=records.C_PHI) == []
-        assert ec.selected_epoch_count(envelope, c_phi=records.C_PHI) == 3
-
-    def test_the_sizing_stops_at_exactly_the_target(self) -> None:
-        """The last read, 40 of 400, is exactly 0.10, which reaches the target (≥)."""
-        from tests.controls.runners import e_calibration_records as records
-
-        path = {float(a): (int(k), int(n)) for a, k, n in records.PATH}
-        state = ec.sizing_state(path, a_max=ec.A_MAX, steps=ec.SIZING_STEPS)
-        assert (state.sized, state.reachable, state.next_magnitude) == (2.34375, True, None)
-
-    def test_out_of_reach_it_reads_and_selects_no_e(self) -> None:
-        from tests.controls.runners import e_calibration_records as records
-
-        envelope = records.envelope(reachable=False)
-        assert ec.verdict_failures(envelope, c_phi=records.C_PHI) == []
-        with pytest.raises(ec.EpochCountUndecidedError) as undecided:
-            ec.selected_epoch_count(envelope, c_phi=records.C_PHI)
-        assert undecided.value.cause == ec.NO_SELECTION_OUT_OF_REACH == "plant_out_of_reach"
-
-    def test_a_verdict_that_does_not_read_is_a_value_error_not_undecided(self) -> None:
-        from tests.controls.runners import e_calibration_records as records
-
-        envelope = records.envelope(reachable=False)
-        envelope["result"]["kind"] = ec.PILOT_KIND
-        with pytest.raises(ValueError) as refused:
-            ec.selected_epoch_count(envelope, c_phi=records.C_PHI)
-        assert not isinstance(refused.value, ec.EpochCountUndecidedError)
-
-    def test_an_unfinished_sizing_does_not_read(self) -> None:
-        """Two reads of eight: ``compose`` writes no verdict before the sizing ends, so one that
-        records an unfinished sizing is refused, not read as undecided."""
-        from tests.controls.runners import e_calibration_records as records
-
-        envelope = records.envelope()
-        result = envelope["result"]
-        result["sizing"].update(path=records.PATH[:2], sized=None, reachable=None, open=True)
-        result["magnitude"] = None
-        assert ec.verdict_failures(envelope, c_phi=records.C_PHI) != []
-
-    @pytest.mark.parametrize(
-        ("state", "admitted"), [("DRAFT", False), ("AFTER_R", True), ("AFTER_K", False)]
-    )
-    def test_the_order_is_after_r_and_before_k(self, state: str, admitted: bool) -> None:
-        from tests.acquisition import phase1_days
-
-        assert (ec.order_failures(getattr(phase1_days, state)) == []) is admitted

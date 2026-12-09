@@ -633,8 +633,9 @@ def blobs_at(commit: str, code_root: Path = _CODE_ROOT) -> dict[str, str] | None
 
     ``None`` when there is no repository, git cannot run, or ``commit`` is not one of its commits.
     The lock-in gate's half of the import tie (:func:`import_tie_failures`); moved here from
-    :mod:`gcpsig.controls.runners.aggregator` on 2026-12-07 so that K's writer ties §9.5's verdict
-    to R by the gate's own rule (``registered_writer``, ``era_check.epoch_count``).
+    :mod:`gcpsig.controls.runners.aggregator` on 2026-12-07 so that K's writer could tie §9.5's
+    verdict to R by the gate's own rule. §9.5 is retired and K's writer reads no verdict for E
+    (amendment 2026-12-08, seventh entry); the gate is its one reader.
     """
     top = code_repository(code_root)
     if top is None:
@@ -669,7 +670,8 @@ def import_tie_failures(
     The Lock-in clause (amendment 2026-11-13, third entry): every ``gcpsig`` module the verdict's
     writing process imported, and its driver, at R's blob (``blobs``, :func:`blobs_at` at R), from
     a clean tree (:func:`import_manifest`). At most one failure, the first that applies. The lock-in
-    gate reads every verdict by it (``aggregator._audit_import_tie``), and K's writer §9.5's.
+    gate reads every verdict by it (``aggregator._audit_import_tie``); K's writer read §9.5's by it
+    from 2026-12-07 until §9.5's retirement (amendment 2026-12-08, seventh entry).
 
     The driver is required, and its blob is read at R as each module's is: a manifest whose
     ``driver`` is ``None`` (a script outside the repository, or untracked in it), or whose

@@ -7,7 +7,7 @@ producer and reader. This module is the producers' half:
 
 - :func:`compose_registered` reads the verdict directory as the lock-in gate reads it
   (:func:`gcpsig.controls.runners._verdict.read_verdict_directory`) and takes each value from its
-  producer's verdict. It refuses, with every missing, failing, undecided or unbuilt producer listed
+  producer's verdict. It refuses, with every missing, failing or unbuilt producer listed
   (:class:`RegisteredCompositionError`), rather than return part of a file; it never writes one.
   :func:`gcpsig.registered.write_registered` writes the result once.
 - :func:`check_registered` composes the values again from a verdict mapping and compares a written
@@ -52,29 +52,19 @@ reports in. It is anchor-derived, so the diagnostic reads it from this file and 
 (§7.8-D3; ``docs/preregistration_design_notes.md`` 2026-12-05, item 7). It is fixed at 0.334 and
 does not follow §6.8.7's Z₀ (Appendix A, §6.8.5 structured-model sizes).
 
-**§9.5's E** (``era_check.epoch_count``; amendment 2026-12-05, second entry) is read from §9.5's
-verdict (:data:`~gcpsig.controls.runners.e_calibration.E_CALIBRATION_ID`,
-``scripts/study1_e_calibration.py``'s ``compose``), its ``selection.selected``, through
-:func:`~gcpsig.controls.runners.e_calibration.selected_epoch_count`. It is refused where the verdict
-is absent; where it is a pilot's or a stand-in's, off the registered construction, run at another c
-than the event-set verdict's selected c, admitted outside the window between R and K, or records
-rates or a selection its own checks do not give (``"failing"``); where it was not composed by R's
-code, by the lock-in gate's own import tie read against the R being composed for
-(:func:`~gcpsig.controls.runners._verdict.import_tie_failures`; ``"failing"``); where its sizing
-did not read the registered 400 replicates a read, its egg-host file is not the one the auxiliary
-manifest pins, or the manifest pins none yet (``"failing"``, the last from
-:class:`~gcpsig.controls.runners.e_calibration.EggHostsNotLockedError`; 2026-12-07); and where it
-reads and selects no E, its plant out of reach in the bracket (the design note's Q6) or no E whose
-difference P(adopt | planted) - P(adopt | clean) is above zero (``"undecided"``, from
-:class:`~gcpsig.controls.runners.e_calibration.EpochCountUndecidedError`, whose ``cause`` names
-which; amendment 2026-12-07, third entry): no E is picked in its place. It is the one producer that reads R beside
-the verdicts (:data:`REGISTRATION_PRODUCERS`). *(Built 2026-12-07; from 2026-12-06 it refused as not
-built, naming ``s1-era-epoch-count-calibration``, and no producer is unbuilt now.)*
+**The era check's E** (``era_check.epoch_count``) is a constant of the code,
+:data:`gcpsig.eventset.epochs.ERA_EPOCH_COUNT`: ten, the top of the grid {1, …, 10}, by §7.8-D2's
+rule and not by a verdict (amendment 2026-12-08, seventh entry, which retired §9.5's calibration of
+E). No §9.5 verdict, envelope or record is read. *(From 2026-12-07 to 2026-12-10 the value was read
+from §9.5's real verdict, tied to R by the gate's import tie, and refused as undecided where its
+plant was out of reach; from 2026-12-06 it refused as not built. That producer, the only one that
+read R beside the verdicts, and the ``"undecided"`` kind it alone raised, are retired with §9.5.)*
 
 References
 ----------
 - ``docs/pre_registration.md`` §9, §10, Appendix A, the Lock-in clause.
-- ``docs/amendments.md`` 2026-11-13 (third entry), 2026-11-14 (third entry), 2026-11-25.
+- ``docs/amendments.md`` 2026-11-13 (third entry), 2026-11-14 (third entry), 2026-11-25,
+  2026-12-08 (seventh entry).
 - The registry entries ``s1-registered-values`` and ``s1-calibration-lock-record``.
 """
 
@@ -90,12 +80,7 @@ from gcpsig.config import RNG_SEED
 from gcpsig.controls import phase4_fields
 from gcpsig.controls.anchor import GCP_ANCHOR_XI0, rho_window_equivalent
 from gcpsig.controls.runners import battery_lockin, period_floors
-from gcpsig.controls.runners import e_calibration as ec
-from gcpsig.controls.runners._verdict import (
-    blobs_at,
-    import_tie_failures,
-    read_verdict_directory,
-)
+from gcpsig.controls.runners._verdict import read_verdict_directory
 from gcpsig.controls.runners.directional_cells_trigger import (
     CONTROL_ID as DIRECTIONAL_CELLS_CONTROL_ID,
 )
@@ -114,6 +99,7 @@ from gcpsig.controls.runners.test_b_fallback import (
     fallback_control,
     read_curve_trigger,
 )
+from gcpsig.eventset.epochs import ERA_EPOCH_COUNT
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.phase5 import NULL_DRAWS
 from gcpsig.paths.signature import LOCKED_PHI_C_GRID
@@ -129,7 +115,7 @@ from gcpsig.registered import (
 )
 from gcpsig.supervised.phase3.run import BOOTSTRAP_RESAMPLES
 
-ProblemKind = Literal["missing", "failing", "undecided", "not_built"]
+ProblemKind = Literal["missing", "failing", "not_built"]
 
 #: The injection §10's trigger reads on the event-set final curve (amendment 2026-11-14, third
 #: entry): generator (ii)'s bracket curve at the selected c.
@@ -148,9 +134,8 @@ class ProducerProblem:
     producer: str
     #: ``"missing"``: the directory holds no verdict from the producer. ``"failing"``: it does,
     #: and the value is absent, null or outside its domain, or the verdict does not read.
-    #: ``"undecided"``: the verdict reads and its calibration reached no value, so there is none to
-    #: register (§9.5's plant out of reach in its bracket, 2026-12-07). ``"not_built"``: nothing
-    #: produces it.
+    #: ``"not_built"``: nothing produces it. (``"undecided"``, §9.5's plant out of reach in its
+    #: bracket, left with §9.5's calibration: amendment 2026-12-08, seventh entry.)
     kind: ProblemKind
     reason: str
 
@@ -416,43 +401,6 @@ def _unbuilt(key: str, registry_id: str, reason: str) -> Callable[[Verdicts], An
     return compose
 
 
-def _epoch_count(verdicts: Verdicts, registration: str | None) -> Any:
-    """§9.5's E, from its real run's verdict, tied to R and read at the locked c.
-
-    The verdict must be composed by R's code: the lock-in gate's import tie, every module the
-    writing process imported and its driver at R's blob from a clean tree, read here against the R
-    K is composed for, as the gate reads every verdict K's values come from. Then it must read
-    (:func:`~gcpsig.controls.runners.e_calibration.verdict_failures`: a real run's, at the event-set
-    verdict's selected c, its rates and selection what its checks give), and select an E
-    (:func:`~gcpsig.controls.runners.e_calibration.selected_epoch_count`); one that selects none is
-    ``"undecided"``, and no E is picked in its place.
-    """
-    key, producer = "era_check.epoch_count", ec.E_CALIBRATION_ID
-    envelope = verdicts.get(producer)
-    if envelope is None:
-        raise _missing(key, producer, "the directory holds no §9.5 verdict")
-    if registration is None:
-        raise _failing(key, producer, "no registration commit R is given to tie its verdict to")
-    blobs = blobs_at(registration)
-    if blobs is None:
-        raise _failing(key, producer, f"the registration commit {registration!r} cannot be read")
-    tie = import_tie_failures(producer, envelope, blobs)
-    if tie:
-        raise _failing(key, producer, "; ".join(tie))
-    event_set = verdicts.get(EVENT_SET_CONTROL_ID)
-    result = event_set.get("result") if isinstance(event_set, Mapping) else None
-    selection = result.get("selection") if isinstance(result, Mapping) else None
-    c_phi = selection.get("selected_c") if isinstance(selection, Mapping) else None
-    if c_phi is None:
-        raise _failing(key, producer, "the event-set verdict selects no c to read it at (§9.1)")
-    try:
-        return ec.selected_epoch_count(envelope, c_phi=c_phi)
-    except ec.EpochCountUndecidedError as undecided:
-        raise _Unproduced(ProducerProblem(key, producer, "undecided", str(undecided))) from None
-    except ValueError as unreadable:
-        raise _failing(key, producer, str(unreadable)) from None
-
-
 def _constant(value: Any) -> Callable[[Verdicts], Any]:
     def compose(verdicts: Verdicts) -> Any:
         return value
@@ -548,9 +496,8 @@ def _battery_reference(verdicts: Verdicts) -> dict[str, Any]:
     return values
 
 
-#: Each table key's producer, in the table's order, but those of :data:`REGISTRATION_PRODUCERS`.
-#: A test stands in a producer by putting an entry here, which is read first; the gate and the
-#: writer both read this mapping at call time.
+#: Each table key's producer, in the table's order. A test stands in a producer by putting an
+#: entry here; the gate and the writer both read this mapping at call time.
 PRODUCERS: Final[dict[str, Callable[[Verdicts], Any]]] = {
     "c_phi": _c_phi,
     "effect_threshold": _scalar("effect_threshold", "threshold", "median_mmd"),
@@ -582,21 +529,9 @@ PRODUCERS: Final[dict[str, Callable[[Verdicts], Any]]] = {
     "geometry.n_cal": _scalar("geometry.n_cal", "config_echo", "n_eggs"),
     "geometry.m_events": _scalar("geometry.m_events", "config_echo", "m_events"),
     "day_of_year.fixed_date_unit": _constant(float(phase4_fields.A_W)),
+    # §7.8-D2's rule, not a verdict (amendment 2026-12-08, seventh entry: §9.5 retired, E = 10).
+    "era_check.epoch_count": _constant(int(ERA_EPOCH_COUNT)),
 }
-
-#: The producers that read the registration commit R beside the verdicts: §9.5's E, whose verdict
-#: K's writer ties to R itself (:func:`_epoch_count`; 2026-12-07). An entry of :data:`PRODUCERS`
-#: under the same key is read in its place.
-REGISTRATION_PRODUCERS: Final[dict[str, Callable[[Verdicts, str | None], Any]]] = {
-    "era_check.epoch_count": _epoch_count,
-}
-
-
-def _produce(key: str, verdicts: Verdicts, registration: str | None) -> Any:
-    producer = PRODUCERS.get(key)
-    if producer is not None:
-        return producer(verdicts)
-    return REGISTRATION_PRODUCERS[key](verdicts, registration)
 
 
 def _producer_of(key: str) -> str:
@@ -605,20 +540,15 @@ def _producer_of(key: str) -> str:
     return EVENT_SET_CONTROL_ID if producer.startswith("the event-set verdict") else producer
 
 
-def _compose_leaves(
-    verdicts: Verdicts, registration: str | None
-) -> tuple[dict[str, Any], list[ProducerProblem]]:
-    """Every value its producer gives, by key, with every problem; ``registration_commit`` aside.
-
-    ``registration`` is R, which the producers of :data:`REGISTRATION_PRODUCERS` read.
-    """
+def _compose_leaves(verdicts: Verdicts) -> tuple[dict[str, Any], list[ProducerProblem]]:
+    """Every value its producer gives, by key, with every problem; ``registration_commit`` aside."""
     values: dict[str, Any] = {}
     problems: list[ProducerProblem] = []
     for entry in REGISTERED_KEYS:
         if entry.key == "registration_commit":
             continue
         try:
-            value = _produce(entry.key, verdicts, registration)
+            value = PRODUCERS[entry.key](verdicts)
         except _Unproduced as unproduced:
             problems.extend(unproduced.problems)
             continue
@@ -656,13 +586,13 @@ def compose_registered_from(verdicts: Verdicts, *, registration: str) -> Registe
     ValueError
         If ``registration`` is not a full 40-character commit hash.
     RegisteredCompositionError
-        If any producer is missing, failing, undecided or not built, with every one listed; or if
+        If any producer is missing, failing or not built, with every one listed; or if
         the values, each in its domain, fail a check that reads two of them (a ``"failing"``
         problem on the key it names).
     """
     if not _COMMIT.fullmatch(registration):
         raise ValueError(f"registration {registration!r} is not a full 40-character commit hash")
-    leaves, problems = _compose_leaves(verdicts, registration)
+    leaves, problems = _compose_leaves(verdicts)
     if problems:
         raise RegisteredCompositionError(tuple(problems))
     try:
@@ -716,10 +646,9 @@ def check_registered(
 
     Each key is composed again (:data:`PRODUCERS`) and compared exactly: the writer copied each
     value from the same verdict file, and both JSON and the writer's YAML keep a float's every bit.
-    A key whose producer is missing, failing, undecided or not built is a mismatch too: the file
-    holds a value no verdict gave. With ``registration``, the file must be tied to it, and with
-    ``record_registration``, to the lock record's R. The producers that read R
-    (:data:`REGISTRATION_PRODUCERS`) read ``registration``, else ``record_registration``.
+    A key whose producer is missing, failing or not built is a mismatch too: the file holds a value
+    no verdict gave. With ``registration``, the file must be tied to it, and with
+    ``record_registration``, to the lock record's R.
     """
     mismatches: list[RegisteredMismatch] = []
     if registration is not None and not _registration_matches(
@@ -740,9 +669,7 @@ def check_registered(
                 f"{record_registration[:12]}",
             )
         )
-    leaves, problems = _compose_leaves(
-        verdicts, registration if registration is not None else record_registration
-    )
+    leaves, problems = _compose_leaves(verdicts)
     for problem in problems:
         mismatches.append(
             RegisteredMismatch(

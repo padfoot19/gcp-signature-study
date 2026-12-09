@@ -223,7 +223,8 @@ def geometry_failures(
 
     Until 2026-12-09 a real lock held the plan to its seed and its egg-host file only, and took a
     plan thinned to any size, or not at all (review round 10, K3). §9.5's check of the 65
-    (``central_plan_failures``) is not read: the owner's D2 decision retires §9.5's run.
+    (``central_plan_failures``) is not read: §9.5 is retired (the owner's D2 decision; amendment
+    2026-12-08, seventh entry), and that check is removed with its run.
     """
     failures: list[str] = []
     named = plan.get("registry")
@@ -535,7 +536,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
     if kind == REAL:
         # §9.4's geometry is "from the egg-host locked file", the one the archive run reads under
         # the auxiliary manifest's sha256: a plan built from a draft snapshot, or from a locked file
-        # the manifest does not pin, is refused, as §9.5's real plan is (round 8, S3).
+        # the manifest does not pin, is refused, as §9.5's real plan was until §9.5's retirement
+        # (round 8, S3; amendment 2026-12-08, seventh entry).
         refused = ecal.egghosts_failures(base)
         if refused:
             raise ValueError("a real lock's central plan " + "; ".join(refused))

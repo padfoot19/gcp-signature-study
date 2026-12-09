@@ -257,6 +257,7 @@ from gcpsig.controls.phase4_run import (
     read_phase4_verdict,
 )
 from gcpsig.controls.runners._verdict import git_blob_sha
+from gcpsig.controls.runners.era_check import clean_adoption_rate
 from gcpsig.eventset.plan import LOCKED_DURATIONS
 from gcpsig.mmd.bootstrap import interval_above_zero
 from gcpsig.network.lagged import (
@@ -458,9 +459,13 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: test a failed auxiliary dataset demoted reads ``no_reading`` in ``battery_attribution.engaged``
 #: and ``descriptive``, where it read ``demoted``, and is named in the attribution's new
 #: ``no_reading``, not its ``demoted``; no signature naming it is asserted.
+#: 22 since 2026-12-10 (amendment 2026-12-08, seventh entry: §9.5 retired, E ten by rule):
+#: ``era_check`` gains ``merged_epoch_count``, E′, the freeze's epoch count after the merge, and
+#: ``clean_adoption_rate``, a clean archive's probability of adopting the era-augmented match at
+#: E′, 1 − (1 − 0.0924)^E′ (:func:`era_check_report`). Both are reported; neither decides.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 21
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 22
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -5709,12 +5714,22 @@ def era_check_report(era_check: Mapping[str, Any]) -> dict[str, Any]:
     the unrestricted match (:data:`NULL_CONTROLS_UNRESTRICTED_MATCH`; §10, amendment 2026-12-06,
     fourth entry), and it is ``None`` where it was not, every §4.5 match then being the controls'.
     Until 2026-12-08 the report stated neither (review round 5, K3).
+
+    ``merged_epoch_count`` is E′, the number of the record's ``merged_epochs``, the epochs the
+    check tested, and ``clean_adoption_rate`` a clean archive's probability of adopting the match
+    at E′, 1 − (1 − 0.0924)^E′ (:func:`gcpsig.controls.runners.era_check.clean_adoption_rate`):
+    the pair §7.8-D2 reports since E became ten by rule (amendment 2026-12-08, seventh entry). The
+    rate is computed here from E′, not read, and it is reported only: ``adopted`` and
+    ``null_controls`` are the record's decision whatever it is.
     """
     adopted = bool(era_check["adopted"])
+    merged_epoch_count = len(era_check["merged_epochs"])
     return {
         "adopted": adopted,
         "failing_epochs": list(era_check["failing_epochs"]),
         "null_controls": NULL_CONTROLS_UNRESTRICTED_MATCH if adopted else None,
+        "merged_epoch_count": merged_epoch_count,
+        "clean_adoption_rate": clean_adoption_rate(merged_epoch_count),
     }
 
 

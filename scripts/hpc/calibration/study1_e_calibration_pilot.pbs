@@ -3,6 +3,11 @@
 # §9.5's calibration of E, the pre-R pilot (NUS Vanda, PBS Pro): a dated measurement of what each
 # piece of the read costs, at a seed of its own
 #
+# RETIRED (amendment 2026-12-08, seventh entry): §9.5 is retired and E is ten by rule. The driver's
+#   `plan --pilot` kind, its `place` and `run` steps and its calibration `compose` are removed after
+#   this ran; the pilot is re-derived at its pin below (c7c07c73; the driver's code at f4801d6a,
+#   docs/phase6_diagnostics.md 2026-12-07), which this file keeps as the record of what ran.
+#
 # WHY: §9.5 (amendment 2026-12-05, second entry) runs §7.8-D2's era check at E = 1 … 10 on a clean
 #   and a planted synthetic archive. The owner approved a pilot to measure its real prices before
 #   choosing G, the number of placement sets (1 or 4), or an amendment fixing E by rule (design
