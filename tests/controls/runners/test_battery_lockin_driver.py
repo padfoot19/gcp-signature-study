@@ -606,12 +606,27 @@ class TestTheWindowsModelIsHeld:
         assert d.gather(tmp_path, lock)["period"][bl.minimums_key(P)]["missing_null_cell~r0.01"]
 
 
+def _write_top(tmp_path: Path, top: float = 0.004, commit: str = COMMIT) -> dict[str, Any]:
+    """The outage arm's central top as ``outage_top_owed`` writes it once its ladder stops."""
+    from tests.controls.runners import battery_records as br
+
+    record = br.outage_top(commit, top)
+    directory = tmp_path / "runs" / d.OUTAGE_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "top.json").write_text(json.dumps(record), encoding="utf-8")
+    return record
+
+
 class TestSizingOwed:
     def test_it_owes_each_missing_file_then_the_period_composition_then_nothing(
         self, tmp_path: Path, geometry: Any
     ) -> None:
         lock = _lock(tmp_path)
+        top = _write_top(tmp_path)
         first = d.sizing_owed(tmp_path, lock, _SCRIPT.parent)
+        # The central sizing's plan is the lock plan stating the outage arm's top ([D-11]).
+        base_plan = json.loads((tmp_path / "runs" / "base" / "plan.json").read_text("utf-8"))
+        assert base_plan == {**lock["plan"], "outage_top": top["top"]}
         power = [
             c for c in lock["plan"]["cells"] if c != "null" and not c.startswith("missing_null")
         ]
@@ -635,6 +650,165 @@ class TestSizingOwed:
         assert len(second) == 1 and " size --plan " in second[0] and "sized.json" in second[0]
         (tmp_path / "runs" / "period" / "sized.json").write_text("{}", encoding="utf-8")
         assert d.sizing_owed(tmp_path, lock, _SCRIPT.parent) == []
+
+
+def _share_doc(
+    lock: dict[str, Any], level: float, r: int, full: int, *, events: int = 10, commit: str = COMMIT
+) -> dict[str, Any]:
+    """Replicate ``r``'s share at ``level`` as the central harness's ``matching`` step writes it:
+    ``full`` of ``events`` event windows kept ten baselines."""
+    windows = {"events": events, "events_full": full}
+    return {
+        "geometry": d.GATE_GEOMETRY,
+        "cell": d.OUTAGE_CELL,
+        "first": r,
+        "replicates": 1,
+        **_drawn_under(lock),
+        "by_magnitude": {
+            repr(level): {"events_full_share_mean": full / events, "windows": [windows]}
+        },
+        "commit": commit,
+    }
+
+
+def _write_shares(tmp_path: Path, lock: dict[str, Any], level: float, full: int, **kw: Any) -> None:
+    shares = tmp_path / "runs" / d.OUTAGE_DIR / "shares"
+    shares.mkdir(parents=True, exist_ok=True)
+    for r in range(cal.OUTAGE_LADDER_REPLICATES):
+        doc = _share_doc(lock, level, r, full, **kw)
+        (shares / f"{d._level_name(level)}_r{r:04d}.json").write_text(json.dumps(doc), "utf-8")
+
+
+class TestTheOutageArmsCentralTop:
+    """Amendment draft [D-11], through ``sizing_owed``, the ``owed`` step's sizing. Oracle: the
+    decided rule (the ladder read upward from 0.00025, a rung holding at 99% of the background's
+    median share, the top the rung before the first that fails), and the central harness's own
+    ``matching`` record for the file the ladder reads."""
+
+    def _owed(self, tmp_path: Path, lock: dict[str, Any]) -> list[str]:
+        owed: list[str] = d.sizing_owed(tmp_path, lock, _SCRIPT.parent)
+        return owed
+
+    def test_the_background_and_the_first_rung_are_owed_first_and_the_central_sizing_waits(
+        self, tmp_path: Path, geometry: Any
+    ) -> None:
+        lock = _lock(tmp_path)
+        owed = self._owed(tmp_path, lock)
+        shares = [c for c in owed if "study1_battery_calibration.py matching " in c]
+        n = cal.OUTAGE_LADDER_REPLICATES
+        assert len(shares) == 2 * n
+        assert sum(" --magnitudes 0.0 " in c for c in shares) == n
+        assert sum(f" --magnitudes {cal.OUTAGE_LADDER[0]!r} " in c for c in shares) == n
+        assert all(f"--geometry {d.GATE_GEOMETRY} --cell missing_outage" in c for c in shares)
+        assert {c.split("--first ")[1].split()[0] for c in shares} == {str(r) for r in range(n)}
+        # No central size run before the top, and no base plan to read one from; the period
+        # reading's sizing does not wait.
+        assert not [c for c in owed if "study1_battery_calibration.py size " in c]
+        assert not (tmp_path / "runs" / "base" / "plan.json").exists()
+        assert [c for c in owed if "--part size" in c]
+        # The shares are drawn on the lock plan itself.
+        held = tmp_path / "runs" / d.OUTAGE_DIR / "plan.json"
+        assert json.loads(held.read_text("utf-8")) == lock["plan"]
+
+    def test_each_rung_is_owed_once_the_one_below_holds_and_the_top_is_the_rung_before_the_first_failure(
+        self, tmp_path: Path, geometry: Any
+    ) -> None:
+        lock = _lock(tmp_path)
+        ladder = cal.OUTAGE_LADDER
+        _write_shares(tmp_path, lock, 0.0, 10)
+        for k in range(3):
+            _write_shares(tmp_path, lock, ladder[k], 10)
+            owed = [c for c in self._owed(tmp_path, lock) if " matching " in c]
+            assert {c.split("--magnitudes ")[1].split()[0] for c in owed} == {repr(ladder[k + 1])}
+            assert len(owed) == cal.OUTAGE_LADDER_REPLICATES
+        # Rung 3 keeps a full ten in 9 of 10 events: 0.9 < 0.99 × 1.0, so the top is rung 2.
+        _write_shares(tmp_path, lock, ladder[3], 9)
+        owed = self._owed(tmp_path, lock)
+        assert not [c for c in owed if " matching " in c]
+        top = json.loads((tmp_path / "runs" / d.OUTAGE_DIR / "top.json").read_text("utf-8"))
+        assert top["top"] == ladder[2] and top["commit"] == COMMIT
+        assert [
+            (r["magnitude"], r["median"], r["background_median"], r["holds"]) for r in top["rungs"]
+        ] == [
+            (ladder[0], 1.0, 1.0, True),
+            (ladder[1], 1.0, 1.0, True),
+            (ladder[2], 1.0, 1.0, True),
+            (ladder[3], 0.9, 1.0, False),
+        ]
+        base_plan = json.loads((tmp_path / "runs" / "base" / "plan.json").read_text("utf-8"))
+        assert base_plan["outage_top"] == ladder[2]
+        assert [c for c in owed if "study1_battery_calibration.py size " in c]
+
+    def test_compose_reads_the_top_beside_the_arm_s_central_sizing(
+        self, tmp_path: Path, geometry: Any
+    ) -> None:
+        """``sizing_of``, the compose step's reader: the arm's central sizing carries the top
+        ``top.json`` holds, and no other mechanism carries one."""
+        lock = _lock(tmp_path)
+        top = _write_top(tmp_path)
+        sized = tmp_path / "runs" / "central" / "sized"
+        sized.mkdir(parents=True)
+        for cell in ("missing_outage", "missing_cell"):
+            doc = {"status": "sized", "magnitude": 0.002, "commit": COMMIT, "cell": cell}
+            (sized / f"{d.GATE_GEOMETRY}__{cell}.json").write_text(json.dumps(doc), "utf-8")
+        central = d.sizing_of(tmp_path, lock)["central"]
+        assert central["missing_outage"] == {
+            "status": "sized",
+            "magnitude": 0.002,
+            "commit": COMMIT,
+            "outage_top": top,
+        }
+        assert "outage_top" not in central["missing_cell"]
+
+    def test_at_exactly_99_percent_a_rung_holds(self, tmp_path: Path, geometry: Any) -> None:
+        lock = _lock(tmp_path)
+        ladder = cal.OUTAGE_LADDER
+        # 99 of 100 events keep ten at the rung against all 100 at the background: 0.99 × 1.0.
+        _write_shares(tmp_path, lock, 0.0, 100, events=100)
+        _write_shares(tmp_path, lock, ladder[0], 99, events=100)
+        owed = [c for c in self._owed(tmp_path, lock) if " matching " in c]
+        assert {c.split("--magnitudes ")[1].split()[0] for c in owed} == {repr(ladder[1])}
+
+    def test_a_share_not_the_lock_s_is_refused(self, tmp_path: Path, geometry: Any) -> None:
+        lock = _lock(tmp_path)
+        _write_shares(tmp_path, lock, 0.0, 10)
+        path = tmp_path / "runs" / d.OUTAGE_DIR / "shares" / "background_r0007.json"
+        doc = json.loads(path.read_text("utf-8"))
+        for change in (
+            {"background": {"cell": 0.02, "outage": 0.02}},
+            {"first": 8},
+            {"cell": "missing_cell"},
+            {"by_magnitude": {"0.00025": doc["by_magnitude"]["0.0"]}},
+        ):
+            path.write_text(json.dumps(doc | change), "utf-8")
+            with pytest.raises(ValueError):
+                self._owed(tmp_path, lock)
+
+    def test_shares_drawn_at_two_commits_are_refused(self, tmp_path: Path, geometry: Any) -> None:
+        lock = _lock(tmp_path)
+        _write_shares(tmp_path, lock, 0.0, 10)
+        _write_shares(tmp_path, lock, cal.OUTAGE_LADDER[0], 0, commit="b" * 40)
+        with pytest.raises(ValueError):
+            self._owed(tmp_path, lock)
+        assert not (tmp_path / "runs" / d.OUTAGE_DIR / "top.json").exists()
+
+    def test_the_file_the_harness_s_matching_step_writes_is_the_one_the_ladder_reads(
+        self, tmp_path: Path, geometry: Any
+    ) -> None:
+        # The harness's own record for replicate 3 at the first rung, on the lock plan, with the
+        # commit its step adds: the ladder reads its share as the harness's full_share.
+        lock = _lock(tmp_path)
+        level = cal.OUTAGE_LADDER[0]
+        doc = cal.matching_shares(
+            lock["plan"], d.GATE_GEOMETRY, cal.Cell("missing_outage"), [level], 1, first=3
+        )
+        doc |= {"commit": COMMIT}
+        shares = tmp_path / "runs" / d.OUTAGE_DIR / "shares"
+        shares.mkdir(parents=True)
+        (shares / f"{d._level_name(level)}_r0003.json").write_text(json.dumps(doc), "utf-8")
+        read = d._ladder_shares(shares, lock)
+        windows = doc["by_magnitude"][repr(level)]["windows"][0]
+        assert read == {level: {3: (cal.full_share(windows), COMMIT)}}
 
 
 def _row(r: int, consistent: str | None) -> dict[str, Any]:
@@ -700,9 +874,12 @@ def _write_every_record(
             (central / name).write_text(json.dumps(rows), encoding="utf-8")
     sized_dir = tmp_path / "runs" / "central" / "sized"
     sized_dir.mkdir(parents=True)
+    # The outage arm's central top, and its sizing within it ([D-11]).
+    top = _write_top(tmp_path, commit=central_commit)["top"]
     for cell in bl.mechanism_cells():
         status = (statuses or {}).get(("central", cell), "sized")
-        doc = {"status": status, "magnitude": 0.2, "commit": central_commit, "cell": cell}
+        magnitude = top if cell == d.OUTAGE_CELL else 0.2
+        doc = {"status": status, "magnitude": magnitude, "commit": central_commit, "cell": cell}
         (sized_dir / f"main_thinned__{cell.replace(':', '-')}.json").write_text(
             json.dumps(doc), encoding="utf-8"
         )
@@ -1293,6 +1470,29 @@ class TestARealLockIsHeldToItsInputs:
         elif case == "another registry":
             central["registry"]["sha256"] = "0" * 64
         assert self.refused(real, central)
+
+    @pytest.mark.parametrize("eggs", [4, 5])
+    def test_a_window_of_fewer_than_five_eggs_is_refused(
+        self, real: dict[str, Any], eggs: int
+    ) -> None:
+        """Amendment draft [D-5]: "A real plan with a central event window of fewer than five eggs
+        is refused, so a change to criterion 5 or to the geometry cannot leave the range stale."
+        One event's window in both geometries holds ``eggs`` of the eggs its year keeps, so the
+        thinning draw and every other check stand; at five it locks."""
+        self.manifest(real)
+        central = self.build(real)
+        g = {x["name"]: x for x in central["geometries"]}
+        keep = set(g[d.GATE_GEOMETRY]["events"][0]["eggs"][:eggs])
+        for name in ("main_upper", d.GATE_GEOMETRY):
+            event = g[name]["events"][0]
+            held = [egg in keep for egg in event["eggs"]]
+            for field in ("eggs", "families", "units"):
+                event[field] = [v for v, k in zip(event[field], held, strict=True) if k]
+        assert {len(g[n]["events"][0]["eggs"]) for n in ("main_upper", d.GATE_GEOMETRY)} == {eggs}
+        if eggs < cal.COVERAGE_MIN_EGGS:
+            assert self.refused(real, central)
+        else:
+            assert self.plan(real, central) == 0
 
     @pytest.mark.parametrize(
         "case", ["moved since the plan", "not frozen", "the plan read other bytes", "none named"]

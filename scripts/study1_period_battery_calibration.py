@@ -153,12 +153,16 @@ B_TIMING: Final[int] = 10_000
 SIZING_REPLICATES: Final[int] = 100
 SIZING_BASE: Final[int] = 1_000_000
 GRID_POINTS: Final[int] = 12
-#: Each kind's sizing range, log-spaced: the central calibration's upper bounds.
+#: Each kind's sizing range, log-spaced: the central calibration's upper bounds, but §6.9.4's
+#: per-cell arm's, which ends at §4.2's bar: beyond 0.30 of its cells null the archive run admits no
+#: tile of the arm (``gcpsig.paths.window.NULL_FRACTION_BAR``; amendment draft [D-5], decided
+#: 2026-12-09; the range ended at 0.95). The outage arm's stands: a silent egg delivers no cell, so
+#: it never moves a tile toward the bar, and this reading matches no baseline.
 GRID_RANGE: Final[Mapping[str, tuple[float, float]]] = {
     "family": (1e-3, 4.0),
     "population": (2e-4, 1.0),
     "category": (1e-6, 0.5),
-    "missing_cell": (1e-3, 0.95),
+    "missing_cell": (1e-3, 0.30),
     "missing_outage": (5e-3, 0.95),
 }
 POWER_REPLICATES: Final[int] = 250

@@ -659,6 +659,41 @@ class TestTheVerdictStatesWhatSection94Records:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
 
+    def test_the_outage_arm_s_central_top_is_stated_beside_its_sizing(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Amendment draft [D-11]: "The lock record carries the top and each rung's two medians,
+        beside the sizing." Composed, the gate permits it; the top edited by hand is refused."""
+        doc = _install_passing(verdict_dir)
+        stated = doc["result"]["sizing"]["central"]["missing_outage"]
+        top = br.outage_top()
+        assert stated == {
+            "status": "sized",
+            "magnitude": top["top"],
+            "outage_top": {k: top[k] for k in ("top", "background_median", "rungs")},
+        }
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        stated["outage_top"]["top"] = 0.008
+        _put(verdict_dir, doc)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted and _battery_refusals(verdict)
+
+    @pytest.mark.parametrize("case", ["no top", "sized above it", "drawn at another commit"])
+    def test_an_outage_sizing_outside_its_computed_range_is_refused_at_compose(
+        self, verdict_dir: Path, case: str
+    ) -> None:
+        sized = br.sizing()
+        entry = sized["central"]["missing_outage"]
+        if case == "no top":
+            del entry["outage_top"]
+        elif case == "sized above it":
+            entry["magnitude"] = 2 * entry["outage_top"]["top"]
+        else:
+            entry["outage_top"]["commit"] = "feedface"
+        with pytest.raises(ValueError):
+            _install_passing(verdict_dir, sized=sized)
+
     def test_a_mechanism_with_no_sizing_is_refused_at_compose(self, verdict_dir: Path) -> None:
         sized = br.sizing()
         del sized["central"]["family:Orion"]

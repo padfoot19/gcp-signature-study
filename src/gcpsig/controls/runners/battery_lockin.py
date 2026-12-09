@@ -848,11 +848,45 @@ def mechanism_cells() -> tuple[str, ...]:
     return tuple(c for t in SECTIONS for c in power_cells(t, FAMILIES, CATEGORIES))
 
 
+#: The one mechanism whose search range's top is computed at lock-in, on the reading it is computed
+#: for: §6.9.4's outage arm on the central reading (amendment draft [D-11], decided 2026-12-09).
+OUTAGE_TOP_SIZING: Final[tuple[str, str]] = ("central", "missing_outage")
+
+
+def _outage_top(entry: Mapping[str, Any], magnitude: Any) -> dict[str, Any]:
+    """Return the outage arm's central top as the verdict states it, with the rungs it read.
+
+    The top, the background's median and each rung read, with its median, the background's and
+    whether it held.
+
+    Raises
+    ------
+    ValueError
+        If the sizing carries no top, or its magnitude lies above it: the arm was sized outside
+        the range the ladder gave it.
+    """
+    top = entry.get("outage_top")
+    if not isinstance(top, Mapping) or not isinstance(top.get("top"), float):
+        raise ValueError(
+            "the central reading's missing_outage sizing states no top: its range (0, top] is "
+            "computed at lock-in (amendment draft [D-11])"
+        )
+    # A search that read no median states no magnitude (``unreadable``); any other lies in range.
+    if magnitude is not None and not 0.0 < float(magnitude) <= top["top"]:
+        raise ValueError(
+            f"the central reading's missing_outage was sized at {magnitude!r}, outside its range "
+            f"(0, {top['top']}]"
+        )
+    return {k: top[k] for k in ("top", "background_median", "rungs")}
+
+
 def sizing_read(sizing: Sizing) -> tuple[dict[str, dict[str, dict[str, Any]]], list[str]]:
     """Return each mechanism's sizing as the verdict states it, and §9.4's unreachable statements.
 
     Each mechanism's sizing is read on each reading; each unreachable one gets the statement §9.4
-    has the record make.
+    has the record make. The outage arm's central sizing states the top its range was computed
+    to, the background's median and each rung's two medians (:data:`OUTAGE_TOP_SIZING`; amendment
+    draft [D-11]).
 
     §9.4: "A mechanism that cannot bring it there within its search range (Appendix A) is recorded
     as unreachable: its power is measured at the range's upper bound, and the record states that
@@ -864,7 +898,8 @@ def sizing_read(sizing: Sizing) -> tuple[dict[str, dict[str, dict[str, Any]]], l
     Raises
     ------
     ValueError
-        If a mechanism has no sizing on a reading, or its status is not text.
+        If a mechanism has no sizing on a reading, or its status is not text, or the outage
+        arm's central sizing states no top or lies outside it (:func:`_outage_top`).
     """
     table: dict[str, dict[str, dict[str, Any]]] = {}
     unreachable: list[str] = []
@@ -876,6 +911,8 @@ def sizing_read(sizing: Sizing) -> tuple[dict[str, dict[str, dict[str, Any]]], l
                 raise ValueError(f"the {reading} reading's {cell} has no sizing")
             status, magnitude = entry["status"], entry.get("magnitude")
             table.setdefault(reading, {})[cell] = {"status": status, "magnitude": magnitude}
+            if (reading, cell) == OUTAGE_TOP_SIZING:
+                table[reading][cell]["outage_top"] = _outage_top(entry, magnitude)
             if status == UNREACHABLE:
                 unreachable.append(
                     f"{reading} {cell}: unreachable within its search range, its power measured "
@@ -906,7 +943,12 @@ def records_commit(records: Records, sizing: Sizing) -> str:
             for rows in cells.values():
                 commits.update(row.get("commit") for row in rows)
     for mechanisms in sizing.values():
-        commits.update(entry.get("commit") for entry in mechanisms.values())
+        for entry in mechanisms.values():
+            commits.add(entry.get("commit"))
+            # The outage arm's central top was read from shares the central harness drew.
+            top = entry.get("outage_top")
+            if isinstance(top, Mapping):
+                commits.add(top.get("commit"))
     if len(commits) != 1 or not all(isinstance(c, str) and c for c in commits):
         raise ValueError(
             f"the replicates and sizings name commits {sorted(map(repr, commits))}, not one"

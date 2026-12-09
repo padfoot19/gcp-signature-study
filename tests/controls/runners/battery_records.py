@@ -238,12 +238,40 @@ def coding(
     return out
 
 
+def outage_top(commit: str = COMMIT, top: float = 0.004) -> dict[str, Any]:
+    """The outage arm's central top as the lock-in driver writes it (amendment draft [D-11]):
+    the ladder read to ``top``, every rung up to it holding and the next failing, on shares drawn at
+    ``commit``."""
+    ladder = [0.00025 * 2**k for k in range(12)]
+    stop = ladder.index(top) + 1
+    rungs = [
+        {
+            "magnitude": m,
+            "median": 1.0 if k < stop else 0.9,
+            "background_median": 1.0,
+            "holds": k < stop,
+        }
+        for k, m in enumerate(ladder[: stop + 1])
+    ]
+    return {
+        "top": top,
+        "background_median": 1.0,
+        "rungs": rungs,
+        "ladder": ladder,
+        "hold_share": 0.99,
+        "replicates": 100,
+        "geometry": bl.GATE_GEOMETRY,
+        "commit": commit,
+    }
+
+
 def sizing(
     statuses: Mapping[tuple[str, str], str] | None = None, *, commit: str = COMMIT
 ) -> dict[str, dict[str, dict[str, Any]]]:
-    """Each mechanism's sizing on both readings as the harnesses write it: sized at magnitude 1.0,
-    drawn at ``commit``; ``statuses`` gives a (reading, cell) another status."""
-    return {
+    """Each mechanism's sizing on every reading as the harnesses write it: sized at magnitude 1.0,
+    drawn at ``commit``; ``statuses`` gives a (reading, cell) another status. The outage arm's
+    central sizing is at its range's top, which it carries (:func:`outage_top`, [D-11])."""
+    out: dict[str, dict[str, dict[str, Any]]] = {
         reading: {
             cell: {
                 "status": (statuses or {}).get((reading, cell), "sized"),
@@ -254,6 +282,10 @@ def sizing(
         }
         for reading in bl.READINGS
     }
+    reading, cell = bl.OUTAGE_TOP_SIZING
+    top = outage_top(commit)
+    out[reading][cell] |= {"magnitude": top["top"], "outage_top": top}
+    return out
 
 
 def central_plan(event_list: list[dict[str, Any]]) -> dict[str, Any]:
