@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -237,7 +238,11 @@ class TestTampering:
         levels = document["records"]["central"][bl.minimums_key(P)]["null"][0]["levels"]
         assert levels[str(bl.LEVEL)]["timing_archive"] == "consistent"
         levels[str(bl.LEVEL)]["timing_archive"] = "not_supported"
-        _reseal(verdict_dir, "records_sha256", bl.deposit_bytes(document["records"], []))
+        _reseal(
+            verdict_dir,
+            "records_sha256",
+            bl.deposit_bytes(document["records"], [], document["sizing"]),
+        )
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not verdict.lock_in_permitted
         assert len(_battery_refusals(verdict)) == 2  # the rate and joint_at_alpha
@@ -368,7 +373,7 @@ class TestTheGateRunsDecide:
 
         monkeypatch.setattr(bl, "decide", spy)
         assert aggregate_verdicts(verdict_dir, config_path).lock_in_permitted
-        deposited, _ = bl.read_deposit(verdict_dir, _doc(verdict_dir)["result"]["deposit"])
+        deposited, _, _ = bl.read_deposit(verdict_dir, _doc(verdict_dir)["result"]["deposit"])
         assert seen == [deposited]
 
         def otherwise(records: Any, **kwargs: Any) -> bl.Decision:
@@ -450,7 +455,7 @@ class TestTheSeedsAreTheRegisteredOnes:
     def test_the_all_pass_battery_was_planned_at_them(self, verdict_dir: Path) -> None:
         doc = _doc(verdict_dir)
         assert doc["result"]["config_echo"]["seeds"] == REGISTERED_SEEDS
-        _, lock = bl.read_deposit(verdict_dir, doc["result"]["deposit"])
+        _, lock, _ = bl.read_deposit(verdict_dir, doc["result"]["deposit"])
         assert lock["plan"]["seed"] == REGISTERED_SEEDS["central"]
 
     @pytest.mark.parametrize("case", sorted(OFF_SEED))
@@ -548,3 +553,140 @@ class TestTheBatteryIsSizedAtKsReference:
         assert len(_battery_refusals(verdict)) == 1
         assert set(verdict.demoted_tests) == {"§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4"}
         assert verdict.config_audit_passed is True  # not the seeds' audit: this check's alone
+
+
+def _install_passing(
+    verdict_dir: Path,
+    records: bl.Records | None = None,
+    sized: dict[str, dict[str, dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """The all-pass battery, or ``records`` and ``sized`` in its place, composed through the
+    driver on the directory's validation and installed: the envelope written."""
+    held = br.spec_records("passing")[0] if records is None else records
+    mask_family = {"path": br.VALIDATION_FILE, **br.validation_read(verdict_dir)}
+    return br.install(verdict_dir, br.compose(held, br.spec_lock("passing", mask_family), sized))
+
+
+#: The central outage null at 0.01, where §6.9.4 is planted to read consistent with no rule
+#: naming a mechanism (review round 10, K2).
+OUTAGE = "missing_null_outage~r0.01"
+
+
+class TestTheVerdictStatesWhatSection94Records:
+    """Review round 10. Oracles: §9.4 (amendment 2026-11-22, second entry), "§6.9.4's own rejection
+    rate on the six is reported" (K2); §9.4, "A mechanism that cannot bring it there within its
+    search range (Appendix A) is recorded as unreachable … and the record states that the mechanism
+    could not produce the headline effect on its own" (K4); the Lock-in clause's tie of a verdict
+    to the code it ran, which for the battery is the code that drew its replicates (I2). Counts
+    are planted by hand; each case runs through the gate, and each edit by hand is refused, the
+    mirror being the composed verdict, permitted."""
+
+    @staticmethod
+    def _planted() -> bl.Records:
+        """The all-pass records, §6.9.4 consistent in the outage null's first 40 of 250 and
+        §6.9.2 underpowered there, so §7.7's rule 1 names no mechanism in them (K2's repro)."""
+        records = br.spec_records("passing")[0]
+        for r in records["central"][bl.minimums_key(P)][OUTAGE][:40]:
+            r["levels"][str(bl.LEVEL)]["timing_archive"] = "consistent"
+            r["levels"][str(bl.LEVEL)]["population_density"] = "underpowered"
+        return records
+
+    def test_each_missing_data_null_reports_section_6_9_4_s_own_rejections(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        records = self._planted()
+        doc = _install_passing(verdict_dir, records)
+        nulls = doc["result"]["joint_at_alpha"]["nulls"]
+        entry = nulls["central"][OUTAGE]
+        # The rule names no mechanism in any of the 250; §6.9.4 itself rejects in 40 of them.
+        assert (entry["count"], entry["n"]) == (0, 250)
+        assert entry["timing_archive"] == {"count": 40, "n": 250, "rate": 40 / 250}
+        for reading in bl.READINGS:
+            assert "timing_archive" not in nulls[reading]["null"]
+            for cell in bl.NULL_CELLS[1:]:
+                rows = records[reading][bl.minimums_key(P)][cell][: nulls[reading][cell]["n"]]
+                own = sum(
+                    r["levels"][str(bl.LEVEL)]["timing_archive"] == "consistent" for r in rows
+                )
+                assert nulls[reading][cell]["timing_archive"]["count"] == own
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        doc["result"]["joint_at_alpha"]["nulls"]["central"][OUTAGE]["timing_archive"]["count"] = 0
+        _put(verdict_dir, doc)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted and _battery_refusals(verdict)
+
+    def test_an_unreachable_mechanism_is_stated_as_unreachable(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        sized = br.sizing({("period", "population"): bl.UNREACHABLE})
+        doc = _install_passing(verdict_dir, sized=sized)
+        result = doc["result"]
+        assert result["sizing"]["period"]["population"] == {
+            "status": "unreachable",
+            "magnitude": 1.0,
+        }
+        assert all(
+            entry["status"] == "sized"
+            for reading, cells in result["sizing"].items()
+            for cell, entry in cells.items()
+            if (reading, cell) != ("period", "population")
+        )
+        (statement,) = result["unreachable"]
+        assert statement.startswith("period population: unreachable")
+        assert "could not produce the headline effect on its own" in statement
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        doc["result"]["unreachable"] = []
+        _put(verdict_dir, doc)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted and _battery_refusals(verdict)
+
+    def test_a_final_kappa_of_exactly_three_fifths_keeps_section_6_9_3(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """I4, through the lock the ``plan`` step writes: κ = 3/5 recorded as ``kappa`` 0.6 and
+        ``kappa_exact`` "3/5". §10 demotes on κ < 0.6, and 3/5 is not below it; the float 0.6 read
+        as a fraction is, so a decision on ``kappa`` would demote it."""
+        mask_family = {"path": br.VALIDATION_FILE, **br.validation_read(verdict_dir)}
+        lock = br.lock(mask_family=mask_family, kappa=Fraction(3, 5))
+        assert (lock["kappa"], lock["kappa_exact"]) == (0.6, "3/5")
+        doc = br.install(verdict_dir, br.compose(br.spec_records("passing")[0], lock))
+        assert doc["result"]["outcomes"]["§6.9.3"] == "survives"
+        assert (
+            doc["result"]["kappa_exact"] == "3/5" and "§6.9.3" in doc["result"]["surviving_tests"]
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+
+    def test_a_mechanism_with_no_sizing_is_refused_at_compose(self, verdict_dir: Path) -> None:
+        sized = br.sizing()
+        del sized["central"]["family:Orion"]
+        with pytest.raises(ValueError):
+            _install_passing(verdict_dir, sized=sized)
+
+    @pytest.mark.parametrize("where", ["a replicate", "a sizing"])
+    def test_replicates_drawn_at_two_commits_are_refused_at_compose(
+        self, verdict_dir: Path, where: str
+    ) -> None:
+        records = br.spec_records("passing")[0]
+        sized = br.sizing()
+        if where == "a replicate":
+            records["period"][bl.minimums_key(P)]["null"][7]["commit"] = "feedface"
+        else:
+            sized["period"]["population"]["commit"] = "feedface"
+        with pytest.raises(ValueError):
+            _install_passing(verdict_dir, records, sized)
+
+    def test_a_verdict_composed_at_another_commit_than_its_replicates_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The verdict's ``git_commit``, whose import manifest the tie holds to R, must be the one
+        its replicates were drawn at; the deposit names that one on every row."""
+        doc = _doc(verdict_dir)
+        assert doc["result"]["records_commit"] == doc["git_commit"] == br.COMMIT
+        doc["git_commit"] = "feedface"
+        _put(verdict_dir, doc)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_battery_refusals(verdict)) == 1

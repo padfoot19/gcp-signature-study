@@ -919,7 +919,8 @@ class TestTheRecord:
     ) -> None:
         # By hand: the sheets differ on event 2 alone of 14, so p_o = 13/14; and κ is the raters',
         # not the locked coding's against either (which would read another value).
-        want = cohens_kappa(world["first_coding"], world["second_coding"])
+        # κ is exact (round 10, I4); the record reports it as a float.
+        want = float(cohens_kappa(world["first_coding"], world["second_coding"]))
         assert want != cohens_kappa(world["coding"], world["second_coding"])
         # The world's events are all the main set's, so §9.4's κ, on the tuning set, reads none.
         assert br.tuning_event_ids(world["registry"]) == []
@@ -1453,8 +1454,8 @@ class TestTheGuardsAfterTheArchive:
         assert prepared_once.main(_argv(world, tmp_path / "out")) == 0
         doc = json.loads((tmp_path / "out" / br.RECORD_FILE).read_text(encoding="utf-8"))
         first, second = world["first_coding"], world["second_coding"]
-        lock = cohens_kappa({e: first[e] for e in tuning}, {e: second[e] for e in tuning})
-        whole = cohens_kappa(first, second)
+        lock = float(cohens_kappa({e: first[e] for e in tuning}, {e: second[e] for e in tuning}))
+        whole = float(cohens_kappa(first, second))
         assert lock != whole
         assert len(seen) == 1 and seen[0] is world["registry"]
         assert doc["inputs"]["kappa"] == {

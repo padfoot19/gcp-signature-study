@@ -67,6 +67,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Final
 
@@ -691,7 +692,8 @@ def kappa_entry(
     read κ < 0.6 beside a §6.9.3 verdict §10 let stand on the lock's κ.
     """
 
-    def entry(events: int, kappa: Callable[[], float]) -> dict[str, Any]:
+    def entry(events: int, kappa: Callable[[], Fraction]) -> dict[str, Any]:
+        # κ is exact (round 10, I4); the record reports it as a float and decides nothing on it.
         try:
             return {"events": events, "kappa": float(kappa()), "undefined": None}
         except ValueError as undefined:

@@ -11,6 +11,9 @@ Oracles, by part:
   records.
 - **Sizing**: a median known in closed form, m ↦ k·m², whose root is √(threshold / k).
 - **Composition**: shares counted by hand on fake records.
+- **Provenance** (review round 10, I2): each record names the commit its start check gave, and a
+  draw the end check finds moved writes nothing; the checks are the verdict drivers' own,
+  stood in here as the period harness's tests stand them in.
 """
 
 from __future__ import annotations
@@ -51,6 +54,29 @@ T0 = datetime(2005, 1, 1, tzinfo=timezone.utc)
 FAMILIES = ("PEAR_portable",) * 4 + ("Mindsong",) * 4 + ("Orion",) * 4
 EGGS = tuple(range(1, 13))
 UNITS = tuple((e, 10.0 + e, 20.0) for e in EGGS)
+
+
+#: The commit the harness's start check names in these tests.
+COMMIT = "c" * 40
+
+
+def _at_a_commit(monkeypatch: pytest.MonkeyPatch, *, moved: bool = False) -> list[Path]:
+    """The harness's start and end checks stood in: the tree clean at :data:`COMMIT` before a draw,
+    and moved after it if ``moved``. Returns the drivers the start check was given."""
+    started: list[Path] = []
+
+    def start(driver: Path) -> str:
+        started.append(driver)
+        return COMMIT
+
+    def end(commit: str, driver: Path) -> None:
+        assert commit == COMMIT and driver == started[-1]
+        if moved:
+            raise RuntimeError("the tree moved during the draw")
+
+    monkeypatch.setattr(bc, "start_state", start)
+    monkeypatch.setattr(bc, "unmoved", end)
+    return started
 
 
 def _geometry(n_events: int = 40) -> Any:
@@ -977,6 +1003,7 @@ class TestAStepRunsAtItsPlansValues:
             return float(real(stratum, depth=depth, c_phi=c_phi))
 
         monkeypatch.setattr(be, "stratum_mmd2", recording)
+        started = _at_a_commit(monkeypatch)
         argv = ["x", "task", "--plan", str(tmp_path / "plan.json"), "--sized"]
         monkeypatch.setattr(
             sys,
@@ -986,6 +1013,9 @@ class TestAStepRunsAtItsPlansValues:
         bc.main()
         (record,) = json.loads(next((tmp_path / "rec").glob("*.json")).read_text("utf-8"))
         assert record["c_phi"] == 2.0 and seen and set(seen) == {2.0}
+        # Round 10, I2: the record names the commit the start check gave on this script.
+        assert record["commit"] == COMMIT
+        assert [path.resolve() for path in started] == [_PATH.resolve()]
 
 
 #: A ladder step's minimums: every provisional one raised a step (amendment 2026-11-30, second entry).
@@ -1033,6 +1063,7 @@ class TestALadderStepPlanRunsAtItsMinimums:
         argv = ["x", "task", "--plan", str(tmp_path / "plan.json"), "--sized"]
         argv += [str(tmp_path / "sized"), "--index", "0", "--out", str(tmp_path / "rec")]
         monkeypatch.setattr(sys, "argv", argv)
+        _at_a_commit(monkeypatch)
         bc.main()
         (record,) = json.loads(next((tmp_path / "rec").glob("*.json")).read_text("utf-8"))
         assert record["minimums"] == _RAISED
@@ -1082,9 +1113,85 @@ class TestACellPerCategory:
         (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
         argv = ["x", "task", "--plan", str(tmp_path / "plan.json"), "--sized", str(sized)]
         monkeypatch.setattr(sys, "argv", [*argv, "--index", "0", "--out", str(tmp_path / "rec")])
+        _at_a_commit(monkeypatch)
         bc.main()
         (record,) = json.loads(next((tmp_path / "rec").glob("*.json")).read_text("utf-8"))
         assert record["replicate"] == 0 and "skipped" not in record
+
+
+class TestEachDrawNamesItsCommit:
+    """Review round 10, I2. Oracle: the Lock-in clause ties a lock-in verdict to R by the code it
+    ran; §9.4's replicates are drawn by this harness in processes of their own, so each record
+    must name the commit it was drawn at, as the period harness's do, and a draw during which the
+    code moved must leave nothing behind. Until 2026-12-09 this harness's records named no commit
+    and it ran on any tree."""
+
+    @staticmethod
+    def _task(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        import json
+
+        monkeypatch.setattr(bc, "RUN", dict(bc.RUN))
+        monkeypatch.setattr(bc, "N_BOOT", 200)
+        plan = {
+            "geometries": [bc.geometry_to_json(_geometry(40))],
+            "cells": ["null"],
+            "replicates": {"null": 2, "power": 1},
+            "block": 2,
+        }
+        (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        (tmp_path / "sized").mkdir()
+        argv = ["x", "task", "--plan", str(tmp_path / "plan.json"), "--sized"]
+        argv += [str(tmp_path / "sized"), "--index", "0", "--out", str(tmp_path / "rec")]
+        monkeypatch.setattr(sys, "argv", argv)
+        return tmp_path / "rec"
+
+    def test_every_row_of_a_task_names_the_commit_it_was_drawn_at(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import json
+
+        out = self._task(tmp_path, monkeypatch)
+        _at_a_commit(monkeypatch)
+        bc.main()
+        rows = json.loads(next(out.glob("*.json")).read_text("utf-8"))
+        assert len(rows) == 2 and {r["commit"] for r in rows} == {COMMIT}
+
+    def test_a_task_drawn_while_the_code_moved_writes_no_record(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        out = self._task(tmp_path, monkeypatch)
+        _at_a_commit(monkeypatch, moved=True)
+        with pytest.raises(SystemExit):
+            bc.main()
+        assert not out.exists() or not any(out.iterdir())
+
+    @pytest.mark.parametrize("moved", [False, True])
+    def test_a_sizing_names_its_commit_and_one_drawn_while_the_code_moved_is_not_written(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, moved: bool
+    ) -> None:
+        """The draw itself stood in (``size_cell``): what is under test is the checks around it."""
+        import json
+
+        plan = {
+            "geometries": [bc.geometry_to_json(_geometry(40))],
+            "cells": ["population"],
+            "replicates": {"null": 1, "power": 1},
+            "block": 1,
+        }
+        (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        monkeypatch.setattr(bc, "size_cell", lambda *a, **k: {"status": "sized", "magnitude": 0.25})
+        _at_a_commit(monkeypatch, moved=moved)
+        argv = ["x", "size", "--plan", str(tmp_path / "plan.json"), "--geometry", "toy"]
+        argv += ["--cell", "population", "--out", str(tmp_path / "sized")]
+        monkeypatch.setattr(sys, "argv", argv)
+        if moved:
+            with pytest.raises(SystemExit):
+                bc.main()
+            assert not (tmp_path / "sized").exists()
+            return
+        bc.main()
+        doc = json.loads((tmp_path / "sized" / "toy__population.json").read_text("utf-8"))
+        assert (doc["status"], doc["magnitude"], doc["commit"]) == ("sized", 0.25, COMMIT)
 
 
 def _plan_step_readers(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1156,6 +1263,8 @@ def test_the_plan_step_thins_and_splits_on_its_own_seed(
     monkeypatch.setattr(bc, "assign_categories", split)
     snapshot = tmp_path / "snapshot.txt"
     snapshot.write_text("", encoding="utf-8")
+    (tmp_path / "r").write_text("a registry", encoding="utf-8")
+    (tmp_path / "g").write_bytes(b"a raster")
     common = {
         "registry": tmp_path / "r",
         "snapshot": snapshot,
@@ -1194,6 +1303,8 @@ def test_the_plan_step_reads_the_locked_file_and_names_it_by_its_sha256(
         ],
         locked,
     )
+    (tmp_path / "r").write_text("a registry", encoding="utf-8")
+    (tmp_path / "g").write_bytes(b"a raster")
     plan = bc.build_plan(
         argparse.Namespace(
             registry=tmp_path / "r", egghosts=locked, raster=tmp_path / "g", **_PLAN_ARGS
@@ -1201,6 +1312,14 @@ def test_the_plan_step_reads_the_locked_file_and_names_it_by_its_sha256(
     )
     sha = hashlib.sha256(locked.read_bytes()).hexdigest()
     assert plan["egghosts"] == {"egghosts_locked": str(locked), "sha256": sha}
+    # Round 10, K3 and K5: the registry and the raster the plan read, by path and the sha256 of
+    # their bytes, recomputed here, which a real lock holds to the pinned snapshot and to §11's.
+    for key, name in (("registry", "r"), ("raster", "g")):
+        path = tmp_path / name
+        assert plan[key] == {
+            "path": str(path.resolve()),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }
     for geometry in plan["geometries"]:
         (event,) = geometry["events"]
         assert (event["eggs"], event["families"]) == ([7], ["Orion"])

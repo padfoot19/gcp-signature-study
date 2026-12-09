@@ -560,7 +560,9 @@ def git_blob_sha(data: bytes) -> str:
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 
-def import_manifest(code_root: Path = _CODE_ROOT) -> dict[str, Any]:
+def import_manifest(
+    code_root: Path = _CODE_ROOT, *, scripts: Sequence[Path] = ()
+) -> dict[str, Any]:
     """Return this process's import manifest: what the lock-in gate ties a verdict to R by.
 
     ``files`` maps the repository path of every imported ``gcpsig`` module, and of the driver
@@ -571,6 +573,12 @@ def import_manifest(code_root: Path = _CODE_ROOT) -> dict[str, Any]:
     (:func:`source_state`), so the bytes hashed are a commit's. A Study 2 or documentation commit
     leaves every Study 1 verdict's blobs as they were; a change to code a verdict imported does
     not (amendment 2026-11-13, third entry, decision 3).
+
+    ``scripts`` names other scripts of the repository the verdict's numbers were drawn by, in
+    processes of their own: §9.4's battery's harnesses (review round 10, I2). Each is listed in
+    ``files`` by its blob and read for cleanliness with the driver, so the tie holds it to R as it
+    holds an imported module; one outside the repository or untracked in it leaves the manifest
+    not clean, since nothing could tie it.
 
     A module outside the repository (a built copy) is not listed, and with no repository the
     manifest is empty and not clean: the gate refuses both.
@@ -599,8 +607,25 @@ def import_manifest(code_root: Path = _CODE_ROOT) -> dict[str, Any]:
                 driver = rel
                 files[driver] = git_blob_sha(main_path.read_bytes())
                 also.append(main_path)
+    untied = False
+    for script in scripts:
+        path = Path(script).resolve()
+        rel = (
+            path.relative_to(top).as_posix()
+            if top is not None and path.is_relative_to(top)
+            else None
+        )
+        if top is None or rel is None or _git(["ls-files", "--error-unmatch", rel], top) is None:
+            untied = True
+            continue
+        files[rel] = git_blob_sha(path.read_bytes())
+        also.append(path)
     _, dirty = source_state(code_root, also=also)
-    return {"files": dict(sorted(files.items())), "driver": driver, "clean": dirty is False}
+    return {
+        "files": dict(sorted(files.items())),
+        "driver": driver,
+        "clean": dirty is False and not untied,
+    }
 
 
 def blobs_at(commit: str, code_root: Path = _CODE_ROOT) -> dict[str, str] | None:

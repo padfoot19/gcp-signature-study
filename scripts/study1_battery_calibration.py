@@ -140,7 +140,7 @@ from concurrent.futures import Executor, ProcessPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, TypeVar
 
 import numpy as np
 import numpy.typing as npt
@@ -156,6 +156,7 @@ from gcpsig.alternatives.attribution import (
 )
 from gcpsig.alternatives.egghosts import EggSite
 from gcpsig.alternatives.stratified import StratumContrast, stratum_mmd2
+from gcpsig.controls.runners._verdict import start_state, unmoved
 from gcpsig.controls.runners.event_set_calibration import (
     fast_linear_level_permutation_test,
     wilson_ci,
@@ -170,6 +171,7 @@ from gcpsig.paths.signature import HEADLINE_DEPTH, _level_offsets
 from gcpsig.paths.window import Window
 
 F64 = npt.NDArray[np.float64]
+_T = TypeVar("_T")
 
 SEED: Final[int] = 2026112030
 #: The levels a record reads every primary test at: §9.4's α and §7.7's fallback α/4
@@ -186,6 +188,10 @@ THRESHOLD: Final[float] = 2.59e-4
 #: §9.2 (b), provisional pre-lock.
 RHO_STAR: Final[float] = 4.11e-4
 BASELINES_PER_EVENT: Final[int] = 10
+#: §9.4's gate geometry thins each year's rosters "at random, year by year, to at most 65 eggs, the
+#: late-era network size of §6.8.7": the size every main-set year is thinned to, which the battery
+#: lock-in holds a real lock's plan to (``scripts/study1_battery_lockin.py``, review round 10, K3).
+NETWORK_SIZE: Final[int] = 65
 #: The values a step reads, set from the plan it runs under when it starts (:func:`configure`):
 #: the calibration's c, §9.2's threshold and the seed every draw is spread from. A design plan
 #: holds the constants above, so it runs as it ran; §9.4's lock-in plan
@@ -943,6 +949,33 @@ def geometry_from_json(raw: Mapping[str, Any]) -> Geometry:
     return Geometry(name=str(raw["name"]), events=events, log_population=log_population)
 
 
+def registry_starts(registry: Path) -> dict[str, dict[int, datetime]]:
+    """Return each sample set's planned events at the headline T and their starts.
+
+    The tuning set's and the main set's, as the plan reads the registry.
+
+    The one reading of the registry into the geometry's events: :func:`build_plan` builds the
+    geometries on it, and the battery lock-in holds a real lock's gate geometry to every main-set
+    event it gives (``scripts/study1_battery_lockin.py``, review round 10, K3).
+    """
+    from gcpsig.acquisition.registry import load_event_registry
+    from gcpsig.eventset.plan import plan_event_windows
+
+    plan = plan_event_windows(load_event_registry(registry))
+    return {
+        "tuning": {w.event_id: w.t_start for w in plan.of("tuning", T_SECONDS)},
+        "main": {w.event_id: w.t_start for w in plan.of("main", T_SECONDS)},
+    }
+
+
+def file_read(path: Path) -> dict[str, str]:
+    """Return a file a plan reads, as the plan records it: its path and the sha256 of its bytes."""
+    return {
+        "path": str(Path(path).resolve()),
+        "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(),
+    }
+
+
 def build_plan(args: argparse.Namespace) -> dict[str, Any]:
     """Read the registry, the egg-host periods and the raster into the geometries.
 
@@ -954,13 +987,16 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
     a real lock's plan to the sha256 the auxiliary manifest pins (round 8, S3; until 2026-12-08 the
     plan read the snapshot under the mapping at run time and recorded only the snapshot's sha256,
     so a mapping corrected after the locked file was built moved K's geometry and nothing said so).
+
+    The plan records the registry and the population raster it read, each by path and sha256
+    (:func:`file_read`): the battery lock-in holds a real lock's gate geometry to the pinned
+    registry's main-set events and the raster to the one the auxiliary manifest freezes (review
+    round 10, K3 and K5; until 2026-12-09 the plan named neither).
     """
     seed = int(getattr(args, "seed", SEED))
     import rasterio
 
-    from gcpsig.acquisition.registry import load_event_registry
     from gcpsig.alternatives import egghosts as eh
-    from gcpsig.eventset.plan import plan_event_windows
 
     try:
         periods, source = eh.read_plan_periods(
@@ -973,7 +1009,7 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
     except ValueError as refused:
         raise SystemExit(str(refused)) from refused
     family_of, site_of = eh.family_of(periods), eh.site_of(periods)
-    plan = plan_event_windows(load_event_registry(args.registry))
+    planned = registry_starts(args.registry)
     sizes = (
         {int(k): int(v) for k, v in json.loads(args.network_size).items()}
         if args.network_size
@@ -986,8 +1022,7 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
         ("main_upper", "main"),
         ("main_thinned", "main"),
     ):
-        windows = plan.of("tuning" if sample_set == "tuning" else "main", T_SECONDS)
-        starts = {w.event_id: w.t_start for w in windows}
+        starts = planned[sample_set]
         rosters = {
             e: tuple(sorted({p.egg_id for p in periods if p.covers(t)})) for e, t in starts.items()
         }
@@ -1023,6 +1058,10 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
         # The egg-host file the geometry read: the locked file by its sha256, which a real lock is
         # held to (scripts/study1_battery_lockin.py), or a draft snapshot under the mapping.
         "egghosts": source,
+        # The registry the events were planned from and the raster the log-population table was
+        # read from, each by path and sha256, which a real lock is held to (round 10, K3, K5).
+        "registry": file_read(args.registry),
+        "raster": file_read(args.raster),
         "geometries": [geometry_to_json(Geometry(n, ev, log_population)) for n, ev in geometries],
         "cells": [c.name for c in cells()],
         "sizing": "headline",
@@ -1420,7 +1459,9 @@ def crn_check(
 
     The follow-up draws its base cells' numbers, so its ×1 point must reproduce the base run's
     records exactly; the follow-up's added keys (the pairs, the stratum's own Test A, the
-    baselines dropped) are not in the base records and are not compared.
+    baselines dropped) are not in the base records and are not compared. Nor is the commit a row
+    was drawn at, which rows carry since 2026-12-09 (review round 10, I2): it names the code, not
+    the draw.
     """
     g = FOLLOWUP_GEOMETRY
     out: dict[str, Any] = {}
@@ -1436,7 +1477,7 @@ def crn_check(
             if any(
                 new[rep][key] != old[rep][key]
                 for key in set(new[rep]) & set(old[rep])
-                if key != "cpu_seconds"
+                if key not in ("cpu_seconds", "commit")
             )
         ]
         out[b.name] = {
@@ -1445,6 +1486,26 @@ def crn_check(
             "held": bool(shared) and not differ,
         }
     return out
+
+
+def _drawn(draw: Callable[[], _T]) -> tuple[_T, str]:
+    """Return what ``draw`` draws and the commit it was drawn at, refusing a draw no commit vouches for.
+
+    The verdict drivers' start and end checks (:func:`gcpsig.controls.runners._verdict.start_state`,
+    :func:`~gcpsig.controls.runners._verdict.unmoved`), as the period harness's ``task`` step runs
+    them: ``src/``, this script and ``configs/`` clean at a commit before the draw and the same
+    after it. §9.4's lock-in holds every replicate and sizing to one commit, the one it composes at
+    (review round 10, I2: until 2026-12-09 this harness ran on any tree and its records named no
+    commit). A refusal exits before anything is written.
+    """
+    driver = Path(__file__)
+    try:
+        head = start_state(driver)
+        out = draw()
+        unmoved(head, driver)
+    except RuntimeError as refused:
+        raise SystemExit(f"refused: {refused}") from refused
+    return out, head
 
 
 def _cpu_seconds() -> float:
@@ -1534,8 +1595,13 @@ def main() -> None:
         geometry = geometry_from_json(plan["geometries"][slot])
         cell = Cell.parse(args.cell)
         start = _cpu_seconds()
-        result = size_cell(geometry, slot, cell, args.replicates, args.workers, sizing_rule(plan))
+        result, head = _drawn(
+            lambda: size_cell(
+                geometry, slot, cell, args.replicates, args.workers, sizing_rule(plan)
+            )
+        )
         result |= {
+            "commit": head,
             "sizing": sizing_rule(plan),
             "geometry": args.geometry,
             "cell": args.cell,
@@ -1558,7 +1624,8 @@ def main() -> None:
         target = args.out / name
         if target.exists():
             return  # a pack run again skips what it has recorded
-        rows = run_block(plan, magnitudes, task)
+        drawn, head = _drawn(lambda: run_block(plan, magnitudes, task))
+        rows = [{**row, "commit": head} for row in drawn]
         args.out.mkdir(parents=True, exist_ok=True)
         partial = target.with_suffix(".part")
         partial.write_text(json.dumps(rows) + "\n", encoding="utf-8")

@@ -15,9 +15,9 @@ from __future__ import annotations
 
 import ast
 import importlib.util
-import math
 import sys
 from collections.abc import Iterable, Mapping
+from fractions import Fraction
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -123,7 +123,7 @@ def _decide(records: Any, **kw: Any) -> bl.Decision:
         "families": FAMILIES,
         "categories": CATEGORIES,
         "mask_family_passed": True,
-        "kappa": 0.8,
+        "kappa": Fraction(4, 5),
     }
     return bl.decide(records, **(args | kw))
 
@@ -178,6 +178,7 @@ class TestTheConstants:
         assert [echo[k] for k in named] == [0.05, 0.0125, 0.80, 400, 0.10]
         assert echo["null_stages"] == [250, 2_000] and echo["stage_one_pass"] == 14
         assert echo["kappa_floor"] == 0.6 and echo["start"] == P
+        assert echo["kappa_floor_exact"] == "3/5"
 
     @pytest.mark.parametrize(
         "name",
@@ -190,6 +191,7 @@ class TestTheConstants:
             "NULL_STAGES",
             "STAGE_CONFIDENCE",
             "KAPPA_FLOOR",
+            "KAPPA_FLOOR_EXACT",
             "SECTIONS",
             "MASK_SECTION",
             "MINIMUM_KEYS",
@@ -210,7 +212,7 @@ class TestTheConstants:
         of them echoes it, and is refused. Oracle: the echo before the move."""
         before = bl.rule_constants()
         value = getattr(bl, name)
-        if isinstance(value, bool | int | float):
+        if isinstance(value, bool | int | float | Fraction):
             moved: Any = value / 2 if value else 1
         elif isinstance(value, str):
             moved = value + "-moved"
@@ -466,23 +468,46 @@ class TestTheProcedure:
         assert v["joint_false_positive_target_met"] is False
 
     def test_a_final_kappa_below_0_6_demotes_section_6_9_3(self) -> None:
-        v = _decide(_passing(), kappa=0.55).verdict
+        v = _decide(_passing(), kappa=Fraction(11, 20)).verdict
         assert v is not None and "§6.9.3" not in v["surviving_tests"]
         assert "κ" in v["outcomes"]["§6.9.3"]
+        assert (v["kappa"], v["kappa_exact"]) == (0.55, "11/20")
 
     @pytest.mark.parametrize(
         ("kappa", "demoted"),
-        [(ec.KAPPA_MIN, False), (math.nextafter(ec.KAPPA_MIN, 0.0), True)],
+        [(Fraction(3, 5), False), (Fraction(3, 5) - Fraction(1, 10**12), True)],
     )
-    def test_the_floor_the_decision_reads_is_event_category_s_kappa_min(
-        self, kappa: float, demoted: bool
+    def test_the_floor_the_decision_reads_is_event_category_s_kappa_min_exactly(
+        self, kappa: Fraction, demoted: bool
     ) -> None:
         """Oracle: Appendix A's one κ floor, "Inter-rater κ floor 0.6 (§6.9.3, §9.4)", declared as
-        ``event_category.KAPPA_MIN``: §9.4 demotes on a final κ *below* it, so the value itself
-        survives and the float under it does not."""
+        ``event_category.KAPPA_MIN``: §9.4 and §10 demote on a final κ *below* it, so 3/5 itself
+        survives and any fraction under it does not, compared exactly (review round 10, I4)."""
         v = _decide(_passing(), kappa=kappa).verdict
         assert v is not None
         assert ("§6.9.3" not in v["surviving_tests"]) is demoted
+
+    @pytest.mark.parametrize("kappa", [0.6, 0.5999999999999999, 0.8])
+    def test_a_float_kappa_is_refused_and_not_compared(self, kappa: float) -> None:
+        """A float κ at the floor can lie on either side of 3/5 (0.6 itself is below it), so the
+        decision takes κ only as a fraction; the mirror is every exact case above."""
+        with pytest.raises(TypeError):
+            _decide(_passing(), kappa=kappa)
+
+    @pytest.mark.parametrize("agreements", range(26, 42))
+    def test_every_count_at_n_42_whose_kappa_is_three_fifths_keeps_section_6_9_3(
+        self, agreements: int
+    ) -> None:
+        """Review round 10, I4: the lens's 16 cells. Oracle, worked by hand: at n = 42, κ = (n·a −
+        b)/(n² − b) is 3/5 exactly when b = Σ n₁n₂ = 105a − 2646, for a from 26 to 41. Each is a
+        κ at the floor, not below it: §6.9.3 survives. Three of them, (36, 1134), (40, 1554) and
+        (41, 1659), read below 0.6 in the float formula that computed κ until 2026-12-09
+        (``test_event_category``)."""
+        kappa = ec.kappa_from_counts(42, agreements, 105 * agreements - 2646)
+        assert kappa == Fraction(3, 5)
+        v = _decide(_passing(), kappa=kappa).verdict
+        assert v is not None and "§6.9.3" in v["surviving_tests"]
+        assert v["outcomes"]["§6.9.3"] == "survives" and v["kappa_exact"] == "3/5"
 
 
 def test_the_kappa_floor_is_bound_to_event_category_s_declaration() -> None:
@@ -503,6 +528,15 @@ def test_the_kappa_floor_is_bound_to_event_category_s_declaration() -> None:
         and any(a.name == "KAPPA_MIN" and a.asname is None for a in n.names)
         for n in tree.body
     )
+    # The exact floor the decision compares on is the declared one's, read from its declaration
+    # (round 10, I4): event_category's KAPPA_MIN_EXACT, itself the decimal 0.6 read exactly.
+    (exact,) = [
+        n
+        for n in tree.body
+        if isinstance(n, ast.AnnAssign) and ast.unparse(n.target) == "KAPPA_FLOOR_EXACT"
+    ]
+    assert exact.value is not None and ast.unparse(exact.value) == "KAPPA_MIN_EXACT"
+    assert bl.KAPPA_FLOOR_EXACT == Fraction(3, 5) == Fraction(str(ec.KAPPA_MIN))
 
 
 class TestTheRowsReadAreTheSameReplicates:

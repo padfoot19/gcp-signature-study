@@ -32,6 +32,7 @@ from __future__ import annotations
 import csv
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
+from fractions import Fraction
 from pathlib import Path
 from typing import Final
 
@@ -64,6 +65,9 @@ UNCLASSIFIABLE: Final[str] = "unclassifiable"
 #: still below it demotes §6.9.3 (Appendix A's one κ floor). The lock-in decision reads it as
 #: :data:`gcpsig.controls.runners.battery_lockin.KAPPA_FLOOR`.
 KAPPA_MIN: Final[float] = 0.6
+#: :data:`KAPPA_MIN` as the decimal Appendix A writes, read exactly: 3/5. §10's "κ < 0.6" is
+#: compared on it, with κ exact (:func:`kappa_from_counts`), since the float 0.6 lies below 3/5.
+KAPPA_MIN_EXACT: Final[Fraction] = Fraction(str(KAPPA_MIN))
 #: A coding sheet's columns: what the rater reads, then what the rater writes.
 SHEET_READ: Final[tuple[str, ...]] = (
     "event_id",
@@ -101,12 +105,34 @@ def reconcile(first: Mapping[int, str], second: Mapping[int, str]) -> dict[int, 
     }
 
 
-def cohens_kappa(first: Mapping[int, str], second: Mapping[int, str]) -> float:
-    """Return Cohen's κ of two raters' codings of the same events.
+def kappa_from_counts(n: int, agreements: int, chance: int) -> Fraction:
+    """Return Cohen's κ exactly, from integer counts.
+
+    ``n`` events, ``agreements`` of them coded alike, and ``chance`` = Σ_c n₁(c)·n₂(c), the sum
+    over categories of the two raters' counts multiplied. κ = (p_o − p_e) / (1 − p_e) with
+    p_o = agreements / n and p_e = chance / n², which is (n·agreements − chance) / (n² − chance):
+    a ratio of integers, so it is returned as one. §10 demotes §6.9.3 when κ < 0.6, so a κ that is
+    exactly 3/5 must read as 3/5, not as the float one rounding below it (review round 10, I4: at
+    n = 42 the float formula read three such counts below 0.6, one of them reachable).
+
+    Raises
+    ------
+    ValueError
+        If ``chance`` is n², both raters putting every event in one category, where κ is undefined.
+    """
+    if chance == n * n:
+        raise ValueError("both raters put every event in one category: κ is undefined")
+    return Fraction(n * agreements - chance, n * n - chance)
+
+
+def cohens_kappa(first: Mapping[int, str], second: Mapping[int, str]) -> Fraction:
+    """Return Cohen's κ of two raters' codings of the same events, exactly.
 
     κ = (p_o − p_e) / (1 − p_e), with p_o the share of events coded alike and p_e the share
-    expected from the raters' own category frequencies. ``unclassifiable`` is a category like
-    the others here: a rater chose it.
+    expected from the raters' own category frequencies, computed from the counts as a
+    :class:`~fractions.Fraction` (:func:`kappa_from_counts`). ``unclassifiable`` is a category like
+    the others here: a rater chose it. A caller that reports κ takes ``float`` of it; one that
+    compares it with §10's floor compares the fraction (``battery_lockin.decide``).
 
     Raises
     ------
@@ -118,19 +144,15 @@ def cohens_kappa(first: Mapping[int, str], second: Mapping[int, str]) -> float:
         raise ValueError("the two raters must code the same events, and at least one")
     _checked(first, "the first rater")
     _checked(second, "the second rater")
-    n = len(first)
-    observed = sum(first[event] == second[event] for event in first) / n
+    agreements = sum(first[event] == second[event] for event in first)
     a, b = Counter(first.values()), Counter(second.values())
-    expected = sum(a[category] * b[category] for category in a) / n**2
-    if expected == 1.0:
-        raise ValueError("both raters put every event in one category: κ is undefined")
-    return (observed - expected) / (1.0 - expected)
+    return kappa_from_counts(len(first), agreements, sum(a[c] * b[c] for c in a))
 
 
 def tuning_kappa(
     first: Mapping[int, str], second: Mapping[int, str], tuning: Sequence[int]
-) -> float:
-    """Return Cohen's κ of the two raters on the tuning-set events: §9.4's κ.
+) -> Fraction:
+    """Return Cohen's κ of the two raters on the tuning-set events, exactly: §9.4's κ.
 
     §9.4: "Inter-rater Cohen's κ for the double-coded event categories is computed on the
     tuning-set events. If κ < 0.6" §6.9.3 is demoted (§10). The lock reads it
