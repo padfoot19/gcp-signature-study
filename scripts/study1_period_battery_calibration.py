@@ -510,18 +510,35 @@ def unread_record(
         "events_left": len(acc.left),
         "network_keep": None,
         "device_family": cal.UNREAD,
-        "device_family_events": {},
+        **_unread_stratified("device_family"),
+        "device_family_exclusions": {},
         "event_category": cal.UNREAD,
+        **_unread_stratified("event_category"),
+        "depth_facets": be.PERIOD_DEPTH_FACETS,
         "population_density": cal.UNREAD,
         "population_slope": None,
         "population_units": None,
         "population_unsited": None,
         "population_residual": None,
+        "population_interval": {str(level): None for level in be.LEVELS},
+        "population_robustness": {},
+        "population_excluded": {},
         "timing_archive": cal.UNREAD,
         "timing_p": None,
+        "timing_report": None,
         "attribution": {"rule": None, "outcome": None, "mechanism": None},
         "attributable_fraction": None,
         "timing_unread": True,
+    }
+
+
+def _unread_stratified(name: str) -> dict[str, Any]:
+    """Return a stratified test's Reporting keys (``battery_eval.stratified_reporting``), empty."""
+    return {
+        f"{name}_mmd2": {},
+        f"{name}_mmd2_interval": {},
+        f"{name}_events": {},
+        f"{name}_pairs": [],
     }
 
 

@@ -11,6 +11,11 @@ Oracles, by part:
 - **§6.9.4's p**: production's ``run_timing_archive_test``'s ``joint_linear_p`` on the same windows.
 - **The entries**: the agreed form, against the rule: a demoted test's reason and no verdict, both
   levels only under the fallback, an underpowered test's minimums, §6.9.4 never underpowered.
+- **A period-carried record's Reporting** (round 9, K2): §6.9.1's exclusions, the contributing
+  events and §6.9.4's metric means by hand on the world planted; each test's own result, run
+  apart, for what the record keeps of it.
+- **The ties**: Test A's statistic, each rule's as Phase 3 computes it, on block sums or rows built
+  here, in the unit of the terms' scale summed here row by row or tile by tile.
 """
 
 from __future__ import annotations
@@ -351,10 +356,11 @@ class TestThePeriodRouteSection694Report:
         assert pooled["rate_ratio_ci95_window_bootstrap"] == [pooled["rate_ratio"]] * 2
 
     def test_no_verdict_moves(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
-        """The report is added beside the evaluation and nothing reads it: the record less its
-        ``timing_report`` is :func:`gcpsig.alternatives.battery_eval.evaluate_period`'s on the
-        same blocks, and the record's entries, what the composer reads, are the same with the
-        report taken out or its ratio a thousandfold."""
+        """The report is added to the evaluation's and nothing reads it: the record is
+        :func:`gcpsig.alternatives.battery_eval.evaluate_period`'s on the same blocks, its
+        ``timing_report`` completed with the ratio and the RBF statement and nothing of the
+        evaluation's changed, and the record's entries, what the composer reads, are the same
+        with those taken out or the ratio a thousandfold."""
         acc, inputs = _period_world(monkeypatch, tmp_path)
         record = br.run_primary("period", central=None, period=acc, **inputs)
         want = be.evaluate_period(
@@ -370,10 +376,13 @@ class TestThePeriodRouteSection694Report:
             b_timing=br.B_TIMING,
             minimums=inputs["minimums"],
         )
-        assert set(record) - set(want) == {"timing_report"}
-        assert json.dumps({k: v for k, v in record.items() if k != "timing_report"}) == json.dumps(
-            want
-        )
+        added = {"rbf", "out_of_bound_units", "out_of_bound_diagnostic"}
+        assert set(record) == set(want)
+        assert set(record["timing_report"]) - set(want["timing_report"]) == added
+        stripped = json.loads(json.dumps(record))
+        for key in added:
+            del stripped["timing_report"][key]
+        assert json.dumps(stripped) == json.dumps(want)
         entries = {
             "surviving_tests": ("§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4"),
             "fallback_adopted": True,
@@ -382,6 +391,7 @@ class TestThePeriodRouteSection694Report:
         }
         read = br.primary_entries(record, **entries)
         assert br.primary_entries(want, **entries) == read
+        assert br.primary_entries(stripped, **entries) == read
         inflated = json.loads(json.dumps(record))
         inflated["timing_report"]["out_of_bound_diagnostic"]["rate_ratio"] *= 1_000
         assert br.primary_entries(inflated, **entries) == read
@@ -435,6 +445,262 @@ def test_run_primary_refuses_an_unknown_carrier_or_missing_data() -> None:
         br.run_primary("period", central=None, period=None, **common)
     with pytest.raises(ValueError):
         br.run_primary("other", central=None, period=None, **common)
+
+
+#: Round 9, K2's world: 60 blocks of two kept positions, under minimums the strata clear.
+_K2_BLOCKS = 60
+_K2_MINIMUMS = {
+    "eggs_per_family_per_event": 4,
+    "events_per_family": 2,
+    "events_per_egg": 2,
+    "contributing_eggs": 3,
+    "events_per_category": 2,
+}
+#: The family failures planted, by (block, position, schedule): Orion's tile under the minimum at
+#: block 0 and without a sub-path at block 1, one position each; Mindsong's under the minimum at
+#: both of block 2's positions, so event 2 leaves its stratum.
+_K2_FAILURES = {
+    (0, 0, 3): ("Orion", "minimum"),
+    (1, 1, 0): ("Orion", "subpath"),
+    (2, 0, 1): ("Mindsong", "minimum"),
+    (2, 1, 5): ("Mindsong", "minimum"),
+}
+
+
+def _k2_world() -> tuple[pb_.PeriodAccumulator, dict[str, Any], np.ndarray]:
+    """The accumulator and :func:`br.run_primary`'s inputs for round 9's K2, and the metrics.
+
+    Every tile's features, ⟨z²⟩, 3-vector and out-of-bound count are drawn, as the lens's
+    reproduction drew them. Six
+    units are sited at every tile; a seventh, egg 6, only at block 0's, so it reaches one event
+    and §6.9.2 leaves it out under ``events_per_egg``."""
+    rng = np.random.default_rng(5)
+    width = sum(4**n for n in range(1, PERIOD_DEPTH + 1))
+    acc = pb_.PeriodAccumulator(families=FAMILIES, site_of=lambda egg, when: (egg, 0.0, 0.0))
+    metrics = rng.random((_K2_BLOCKS, 2, 6, 3))
+    for block in range(_K2_BLOCKS):
+        positions = []
+        for position in range(2):
+            readings = []
+            for j in range(6):
+                failed = (
+                    dict([_K2_FAILURES[block, position, j]])
+                    if ((block, position, j) in _K2_FAILURES)
+                    else {}
+                )
+                squares = {u: float(rng.standard_normal()) for u in range(6)}
+                if block == 0:
+                    squares[6] = 1.0
+                readings.append(
+                    pb_.TileReading(
+                        start=T0 + timedelta(days=block, minutes=15 * position),
+                        network=rng.standard_normal(width),
+                        network_read=True,
+                        family={f: rng.standard_normal(width) for f in FAMILIES if f not in failed},
+                        failed=failed,
+                        squares=squares,
+                        metrics=metrics[block, position, j],
+                        out_of_bound=(int(rng.integers(0, 3)), 10_800),
+                    )
+                )
+            positions.append(readings)
+        acc.add_block(block, positions)
+    inputs: dict[str, Any] = {
+        "coding": {k: CATEGORIES[k % 3] for k in range(_K2_BLOCKS)},
+        "site_of": lambda egg, when: (egg, 0.0, 0.0),
+        "log_pop": {
+            r: {(u, 0.0, 0.0): math.log(1.0 + u * r) for u in range(7)}
+            for r in (50.0, 100.0, 200.0)
+        },
+        "c_phi": 0.5,
+        "minimums": _K2_MINIMUMS,
+        "seeds": {"boot": 3, "timing": 4},
+        "half": "keep",
+    }
+    return acc, inputs, metrics
+
+
+class TestAPeriodCarriedRecordKeepsTheReporting:
+    """Round 9, K2: where the period rule carries, §6.9.1–§6.9.4 are computed on its windows
+    (§6.9, amendment 2026-11-26, second entry), and their Reporting clauses are not narrowed to the
+    central route. Until 2026-12-09 the period record kept the four verdicts and little else, and
+    §6.9.1's and §6.9.3's entries stated no statistic, §6.9.4's its p. Driven through
+    :func:`br.run_primary`, the record's producer, and :func:`br.primary_entries`, what the
+    composer reads; the lens's reproduction made a test.
+
+    Oracles: the exclusions, contributing events and metric means by hand on the world planted
+    (:func:`_k2_world`); each test's own result, run apart on the same accumulator, for what the
+    record keeps of it; the clauses quoted from ``docs/pre_registration.md`` at HEAD."""
+
+    @pytest.fixture(scope="class")
+    def record(self) -> dict[str, Any]:
+        acc, inputs, _ = _k2_world()
+        return br.run_primary("period", central=None, period=acc, **inputs)
+
+    def test_section_6_9_1_keeps_each_pair_s_delta_and_interval_and_each_family_s_mmd2(
+        self, record: dict[str, Any]
+    ) -> None:
+        """'The three Δ_{i,j} point estimates and 95% CIs; per-family contributing-event counts;
+        the §6.9.1 verdict; and a figure of per-family MMD² with bootstrap CIs'. Contributing
+        events by hand: Mindsong loses event 2, Orion keeps both its blocks on the other
+        position."""
+        acc, inputs, _ = _k2_world()
+        families, _ = acc.family_strata(inputs["c_phi"])
+        want = pb_.run_period_stratified_test(
+            families,
+            _K2_BLOCKS,
+            control_id="§6.9.1",
+            half="keep",
+            c_phi=inputs["c_phi"],
+            seed=3,
+            n_boot=br.B_BS,
+            min_events=_K2_MINIMUMS["events_per_family"],
+        )
+        assert record["device_family_events"] == {
+            "PEAR_portable": _K2_BLOCKS,
+            "Mindsong": _K2_BLOCKS - 1,
+            "Orion": _K2_BLOCKS,
+        }
+        assert record["device_family_mmd2"] == dict(want.mmd2)
+        assert record["device_family_mmd2_interval"] == {
+            f: None if ci is None else list(ci) for f, ci in want.mmd2_interval.items()
+        }
+        assert record["device_family_pairs"] == [
+            [q.first, q.second, q.delta, None if q.interval is None else list(q.interval), q.status]
+            for q in want.pairs
+        ]
+        assert len(want.pairs) == 3
+        assert all(q.interval is not None for q in want.pairs)
+        assert all(ci is not None for ci in want.mmd2_interval.values())
+
+    def test_section_6_9_1_s_exclusions_are_counted_by_family(self, record: dict[str, Any]) -> None:
+        """'the per-family excluded-event count is reported. […] both counts are reported': on
+        tiles, the positions out under the minimum and without a sub-path, and the events left
+        with none (by hand from :data:`_K2_FAILURES`)."""
+        assert record["device_family_exclusions"] == {
+            "PEAR_portable": {
+                "positions_under_minimum": 0,
+                "positions_without_subpath": 0,
+                "events_left": 0,
+            },
+            "Mindsong": {
+                "positions_under_minimum": 2,
+                "positions_without_subpath": 0,
+                "events_left": 1,
+            },
+            "Orion": {
+                "positions_under_minimum": 1,
+                "positions_without_subpath": 1,
+                "events_left": 0,
+            },
+        }
+        assert all(
+            tuple(counts) == be.PERIOD_EXCLUSION_KINDS
+            for counts in record["device_family_exclusions"].values()
+        )
+
+    def test_section_6_9_3_keeps_each_category_s_mmd2_events_and_pairs(
+        self, record: dict[str, Any]
+    ) -> None:
+        """'Per-category MMD² with bootstrap CIs; pairwise Δ_{i,j} and CIs; inter-rater κ and
+        per-category event counts; the §6.9.3 verdict'. Events by hand: 60 blocks coded in turn,
+        20 a category. κ is the coding's, not the evaluation's (§6.9.5's composition)."""
+        acc, inputs, _ = _k2_world()
+        categories = pb_.category_period_strata(
+            acc.event_ids, acc.network(inputs["c_phi"]), inputs["coding"], CATEGORIES
+        )
+        want = pb_.run_period_stratified_test(
+            categories,
+            _K2_BLOCKS,
+            control_id="§6.9.3",
+            half="keep",
+            c_phi=inputs["c_phi"],
+            seed=3,
+            n_boot=br.B_BS,
+            min_events=_K2_MINIMUMS["events_per_category"],
+        )
+        assert record["event_category_events"] == dict.fromkeys(CATEGORIES, _K2_BLOCKS // 3)
+        assert record["event_category_mmd2"] == dict(want.mmd2)
+        assert record["event_category_mmd2_interval"] == {
+            c: None if ci is None else list(ci) for c, ci in want.mmd2_interval.items()
+        }
+        assert record["event_category_pairs"] == [
+            [q.first, q.second, q.delta, None if q.interval is None else list(q.interval), q.status]
+            for q in want.pairs
+        ]
+        assert len(want.pairs) == 3
+        assert all(q.interval is not None for q in want.pairs)
+        assert all(ci is not None for ci in want.mmd2_interval.values())
+
+    def test_section_6_9_2_keeps_beta_s_interval_the_radii_and_the_units_left_out(
+        self, record: dict[str, Any]
+    ) -> None:
+        """'Slope β with 95% CI; number of contributing eggs; the §6.9.2 verdict; […] robustness
+        across radii R ∈ {50, 100, 200} km'. The interval at α/4 holds the one at α; egg 6,
+        sited at one event, is left out."""
+        interval = record["population_interval"]
+        (low, high), (wide_low, wide_high) = interval["0.05"], interval["0.0125"]
+        assert wide_low < low < record["population_slope"] < high < wide_high
+        assert set(record["population_robustness"]) == {"50", "100", "200"}
+        assert all(fit is not None for fit in record["population_robustness"].values())
+        assert record["population_robustness"]["100"]["beta"] == record["population_slope"]
+        assert record["population_units"] == 6
+        assert [6, 0.0, 0.0] in [
+            u for units in record["population_excluded"].values() for u in units
+        ]
+
+    def test_section_6_9_4_keeps_its_joint_and_per_metric_results(
+        self, record: dict[str, Any]
+    ) -> None:
+        """'Joint MMD p-value and effect size; per-metric p-values and event-vs-baseline means;
+        the §6.9.4 verdict; linear- and RBF-kernel results'. The means by hand: every block holds
+        two tiles, so the tile weights are equal and each arm's mean is its tiles' plain mean. The
+        RBF is stated as not owed (item 18 (a)), beside the out-of-bound ratio."""
+        acc, _, metrics = _k2_world()
+        want = pb_.run_period_timing_test(acc.timing_vectors(), n_permutations=br.B_TIMING, seed=4)
+        report = record["timing_report"]
+        assert (report["run"], report["reason"], report["B"]) == (True, None, br.B_TIMING)
+        assert report["joint"] == {
+            "linear_p": record["timing_p"],
+            "linear_statistic": want.joint_statistic,
+            "rbf_p": None,
+            "rbf_statistic": None,
+        }
+        assert report["rbf"] == br.PERIOD_RBF_NOT_OWED
+        assert "out_of_bound_diagnostic" in report
+        assert list(report["per_metric"]) == list(ta.METRIC_NAMES)
+        for i, name in enumerate(ta.METRIC_NAMES):
+            metric = report["per_metric"][name]
+            assert (metric["p"], metric["statistic"]) == (
+                want.per_metric_p[i],
+                want.per_metric_statistic[i],
+            )
+            assert metric["event_mean"] == pytest.approx(metrics[:, :, 0, i].mean(), rel=1e-12)
+            assert metric["baseline_mean"] == pytest.approx(metrics[:, :, 1:, i].mean(), rel=1e-12)
+
+    def test_the_depth_facets_say_why_they_are_absent(self, record: dict[str, Any]) -> None:
+        """§6.9.1's and §6.9.3's Reporting facet the MMD² by depth L ∈ {4, 5, 6}; the period rule
+        is read at L = 5 alone (§5.3, item 17 (a)), and the record says so."""
+        assert record["depth_facets"] == be.PERIOD_DEPTH_FACETS
+
+    def test_the_entries_state_each_test_s_statistic(self, record: dict[str, Any]) -> None:
+        """§6.9.1's and §6.9.3's statistic is each stratum's MMD², §6.9.2's β̂ and §6.9.4's the
+        joint statistic, its p beside it, as on the central route; until 2026-12-09 the first two
+        were ``None`` and the last was the p. Read through JSON, as the composer reads them."""
+        entries = br.primary_entries(
+            json.loads(json.dumps(record)),
+            surviving_tests=("§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4"),
+            fallback_adopted=False,
+            minimums=_K2_MINIMUMS,
+            auxiliary={},
+        )
+        assert entries["device_family"]["statistic"] == record["device_family_mmd2"]
+        assert entries["event_category"]["statistic"] == record["event_category_mmd2"]
+        assert entries["population_density"]["statistic"] == record["population_slope"]
+        timing = entries["timing_archive"]
+        assert timing["statistic"] == record["timing_report"]["joint"]["linear_statistic"]
+        assert timing["p"] == record["timing_p"]
+        assert timing["statistic"] != timing["p"]
 
 
 def _record(**verdicts: str) -> dict[str, Any]:
@@ -1069,3 +1335,120 @@ def test_the_central_battery_is_held_to_test_a_s_statistic_within_its_tolerance(
         )
     )
     assert isinstance(tie(moved, statistic), str)
+
+
+def _period_tiles(rng: np.random.Generator) -> list[np.ndarray]:
+    """Eight blocks' raw tile features, ``(6, tiles, width)``, one to three kept tiles a block, the
+    sign-flipping coordinates a tenth of the others, so the halves' scales differ a hundredfold."""
+    width = sum(4**n for n in range(1, PERIOD_DEPTH + 1))
+    flip = np.concatenate(list(pr.feature_groups(PERIOD_DEPTH)[1::2]))
+    tiles = [rng.standard_normal((6, int(n), width)) + 0.01 for n in rng.integers(1, 4, size=8)]
+    for block in tiles:
+        block[:, :, flip] *= 0.1
+    return tiles
+
+
+def _period_accumulated(tiles: list[np.ndarray]) -> pb_.PeriodAccumulator:
+    acc = pb_.PeriodAccumulator(families=())
+    for b, block in enumerate(tiles):
+        positions = [
+            [
+                pb_.TileReading(
+                    start=T0 + timedelta(days=b, minutes=15 * i),
+                    network=block[j, i],
+                    network_read=True,
+                    family={},
+                    failed={},
+                    squares={},
+                    metrics=None,
+                )
+                for j in range(6)
+            ]
+            for i in range(block.shape[1])
+        ]
+        acc.add_block(b, positions)
+    return acc
+
+
+@pytest.mark.parametrize("half", ["keep", "flip"])
+def test_the_period_battery_is_held_to_test_a_s_period_statistic_within_its_tolerance(
+    half: pr.Half,
+) -> None:
+    """Round 9, the behaviour lens's lead: where the period rule carries, the battery's network
+    stratum is its carrying half. Oracle: Test A's period statistic, Phase 3's
+    (``phase3.period.period_reading``: :func:`pr.run_period_test` on the block sums at c), on
+    block sums built here tile by tile as Phase 3 defines them, each schedule's features summed
+    and each level-half's squared norms; and the terms' scale, the larger arm's tile-weighted
+    mean squared norm on the half's coordinates, summed tile by tile. The tie passes the
+    statistic and anything within :data:`br.NETWORK_TIE_RTOL` of that scale, and refuses a
+    statistic twice as far, the other half's statistic, a contrast with one tile moved, and a
+    stratum with no statistic. The halves' scales differ a hundredfold here
+    (:func:`_period_tiles`), so a tie read in the other half's unit is seen."""
+    tiles = _period_tiles(np.random.default_rng(9))
+    groups = pr.feature_groups(PERIOD_DEPTH)
+    raw = pr.BlockSums(
+        sums=np.stack([block.sum(axis=1) for block in tiles]),
+        squares=np.asarray(
+            [
+                [[sum(float(f[g] @ f[g]) for f in block[j]) for g in groups] for j in range(6)]
+                for block in tiles
+            ]
+        ),
+        n_tiles=np.asarray([block.shape[1] for block in tiles], dtype=np.int64),
+    )
+    phase3 = pr.run_period_test(
+        raw.at_c(0.5, depth=PERIOD_DEPTH),
+        depth=PERIOD_DEPTH,
+        n_permutations=10,
+        seed=1,
+        exploratory_reason="unit test: the tie reads the observed statistic alone",
+    )
+    statistic = phase3.statistic_keep if half == "keep" else phase3.statistic_flip
+    other = phase3.statistic_flip if half == "keep" else phase3.statistic_keep
+    coordinates = np.concatenate(list(groups[0 if half == "keep" else 1 :: 2]))
+    weights = [block.shape[1] ** pr.TILE_WEIGHT_POWER for block in tiles]
+    total = sum(w * block.shape[1] for w, block in zip(weights, tiles, strict=True))
+
+    def norms(block: np.ndarray, schedules: slice) -> float:
+        weighted = phi_weight(
+            block[schedules].reshape(-1, block.shape[2]), c=0.5, depth=PERIOD_DEPTH
+        )
+        return float((weighted[:, coordinates] ** 2).sum())
+
+    event = sum(w * norms(b, slice(0, 1)) for w, b in zip(weights, tiles, strict=True)) / total
+    shadow = sum(w * norms(b, slice(1, 6)) for w, b in zip(weights, tiles, strict=True)) / (
+        5 * total
+    )
+    step = br.NETWORK_TIE_RTOL * max(event, shadow)
+    acc = _period_accumulated(tiles)
+    assert pb_.period_term_scale(acc.network(0.5), half) == pytest.approx(
+        max(event, shadow), rel=1e-12
+    )
+
+    def tie(network: float | None, stated: float) -> str | None:
+        return br.period_network_tie_failure(acc, network, stated, c_phi=0.5, half=half)
+
+    # The battery's own reading of the same tiles, as evaluate_period records it.
+    held = pb_.period_stratum_statistic(
+        pb_.PeriodStratum("network", tuple(range(len(tiles))), acc.network(0.5)),
+        half,
+        depth=PERIOD_DEPTH,
+    )
+    assert tie(held, statistic) is None
+    assert tie(statistic, statistic) is None
+    assert tie(statistic, statistic + 0.5 * step) is None
+    assert tie(statistic, statistic - 0.5 * step) is None
+    assert isinstance(tie(statistic, statistic + 2 * step), str)
+    assert isinstance(tie(statistic, statistic - 2 * step), str)
+    assert isinstance(tie(other, statistic), str)
+    assert isinstance(tie(None, statistic), str)
+    moved = [block.copy() for block in tiles]
+    moved[0][0, 0] += 0.1
+    shifted = pb_.period_stratum_statistic(
+        pb_.PeriodStratum(
+            "network", tuple(range(len(tiles))), _period_accumulated(moved).network(0.5)
+        ),
+        half,
+        depth=PERIOD_DEPTH,
+    )
+    assert isinstance(tie(shifted, statistic), str)

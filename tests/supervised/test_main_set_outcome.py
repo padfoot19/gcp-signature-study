@@ -7393,7 +7393,7 @@ class TestTheResidualBlocksGuards:
         if form == "period":
             # The producer's own form: evaluate_period's keys, not the central evaluation's.
             assert "network_keep" in doc["evaluation"]
-            assert "device_family_mmd2" not in doc["evaluation"]
+            assert "network_mmd2" not in doc["evaluation"]
             units = sorted(recs.RESIDUAL_X)
             x = [recs.RESIDUAL_X[u] for u in units]
             y = [-0.4 + 0.1 * recs.RESIDUAL_X[u] + recs.RESIDUAL_NOISE[u] for u in units]
