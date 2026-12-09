@@ -37,7 +37,13 @@ References
 - ``docs/pre_registration.md`` §6.9.2; ``docs/amendments.md`` 2026-11-20, third entry (the unit).
 - MacKinnon, J. G. & White, H. (1985), Some heteroskedasticity-consistent covariance matrix
   estimators with improved finite sample properties, *Journal of Econometrics* 29(3), 305-325
-  (HC3).
+  (HC3, the jackknife).
+- Long, J. S. & Ervin, L. H. (2000), Using heteroscedasticity consistent standard errors in the
+  linear regression model, *The American Statistician* 54(3), 217-224: the form this interval
+  uses, e²/(1 − h)², as Davidson & MacKinnon's (1993) approximation, cited there, to the
+  jackknife MacKinnon & White named HC3 (amendment 2026-12-08, twenty-fifth entry). Davidson, R.
+  & MacKinnon, J. G. (1993), *Estimation and Inference in Econometrics*, Oxford University
+  Press, as Long & Ervin cite it.
 - ``docs/alternatives_diagnostics.md`` 2026-11-20 (second entry), the record of this run.
 """
 

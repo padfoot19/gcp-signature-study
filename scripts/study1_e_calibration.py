@@ -1,5 +1,9 @@
 r"""Calibrate E, §7.8-D2's roster-epoch count, on a synthetic main set (§9.5): driver and design note.
 
+**RETIRED** (amendment 2026-12-08, seventh entry): §9.5 is retired and E is ten by rule. The
+``--sizing-probe`` plan stays, for the reach probe its diagnostics entry cites; the real plan is
+removed with ``s1-era-epoch-count-calibration``'s build. What follows is the superseded design.
+
 **Why.** §7.8-D2's era check cuts the main set's daily header rosters into E epochs, places 200
 pseudo-event sets an epoch within it, matches their baselines on the whole main set, and adopts
 the era-augmented §4.5 match if any epoch fails. §9.5 (amendment 2026-12-05, second entry) sets E

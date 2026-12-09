@@ -5,7 +5,8 @@ Why this exists
 §7.8-D2 commits mitigation (i), a measured era-uniformity check run after registration and before
 the first headline run, and (ii), the era-augmented §4.5 match, adopted mechanically if any epoch
 fails. Amendment 2026-12-05 (second entry) fixed its epochs (each main-set daily file's header
-roster, cut into E epochs at least disagreement, E from §9.5), its placement (each pseudo-event
+roster, cut into E epochs at least disagreement, E ten by rule since amendment 2026-12-08, seventh
+entry; it was §9.5's), its placement (each pseudo-event
 moved within its epoch, its baselines drawn from the whole main set) and its timing (the epochs
 and the merge plan written with their inputs' hashes and committed before Phase 1 computes any
 statistic of a trial value). This is its command line. The construction is

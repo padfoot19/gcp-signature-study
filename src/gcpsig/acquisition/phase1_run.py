@@ -311,6 +311,9 @@ DAY_OF_YEAR_DECIDES: Final[str] = (
 #: The days of §4.1's span GCP's server did not serve on 2026-11-07: a HEAD of every day its
 #: listings omit answered 404 (``docs/phase1_diagnostics.md`` 2026-11-07, "Study 1's missing
 #: days"; 31 of the span's 6,362). A fetch that finds one absent finds the gap that was measured.
+#: OWED (amendment 2026-12-08, first entry): the days the cleaned archive does not hold are listed
+#: in ``docs/archive_days_not_held.csv``, which this and :data:`KNOWN_UNDERSIZED_DAYS` move into
+#: with ``s1-archive-days-not-held``'s build; the file and this set hold the same 32 days.
 KNOWN_ABSENT_DAYS: Final[frozenset[date]] = frozenset(
     [date(1998, 8, d) for d in range(1, 5)]
     + [date(2005, 9, 28), date(2008, 7, 19), date(2008, 12, 29), date(2010, 5, 1)]

@@ -155,7 +155,10 @@ def tuning_kappa(
     """Return Cohen's κ of the two raters on the tuning-set events, exactly: §9.4's κ.
 
     §9.4: "Inter-rater Cohen's κ for the double-coded event categories is computed on the
-    tuning-set events. If κ < 0.6" §6.9.3 is demoted (§10). The lock reads it
+    tuning-set events, read once (§4.2): 41 events, #44's codes left out, as #44's window is read
+    as #43's (amendment 2026-12-08, sixteenth entry). If κ < 0.6" §6.9.3 is demoted (§10). The
+    events read are the caller's ``tuning``, read once by
+    :func:`gcpsig.alternatives.battery_run.tuning_event_ids`. The lock reads it
     (``scripts/study1_battery_lockin.py``) and the battery record states it
     (:func:`gcpsig.alternatives.battery_run.kappa_entry`), from this one function.
 

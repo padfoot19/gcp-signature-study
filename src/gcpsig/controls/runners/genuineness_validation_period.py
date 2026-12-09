@@ -7,7 +7,11 @@ carrying half's statistic against that half's own §9.2 floor, subsets as sets o
 removed from every tile of every schedule (§6.8.6, "A rejection the period rule carries").
 
 **The geometry** is the period floors' (§9.2): the main calendar, the events the rule reads, five
-shadow schedules, N_cal and the locked c. Each replicate draws every event's tiles and its five
+shadow schedules, N_cal and the locked c. **OWED** (amendment 2026-12-08, twenty-ninth entry):
+§6.8.6 now reads "§9.2: the main-set events the archive's period rule reads, five shadow
+schedules, N_cal and the locked c"; this module still reads the calendar, as
+:mod:`gcpsig.controls.runners.period_floors` does, until that entry's fixer moves both. Each
+replicate draws every event's tiles and its five
 shadows' as :mod:`gcpsig.controls.runners.period_floors` draws a set (:func:`~gcpsig.controls.
 runners.period_floors.event_tiles`, :func:`~gcpsig.controls.runners.period_floors.draw_seconds`,
 :func:`~gcpsig.controls.runners.period_floors.tile_readings`), and reads them through production's

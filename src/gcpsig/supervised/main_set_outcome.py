@@ -1915,10 +1915,11 @@ class D2PairsLeftOut:
 class EggsLeftOut:
     """One arm's eggs left out of its windows' matrices, their series of zero variance (§6.7).
 
-    §6.7 (amendment 2026-12-06, sixth entry): such an egg "is left out of M_b and of D² for that
-    window, in every reading, and the number left out is reported". Per central window in the
-    record's window order, and for the period reading the tiles that left any out and the eggs left
-    out in all.
+    §6.7 (amendment 2026-12-06, sixth entry; 2026-12-08, nineteenth entry): such an egg "is left
+    out of M_b and of D² for that window, in every reading, and the number left out is reported,
+    counted over the windows and tiles the reading keeps in its contrast". Per central window in
+    the record's window order, and for the period reading the tiles that left any out and the eggs
+    left out in all.
     """
 
     event: tuple[int, ...]
@@ -1934,14 +1935,15 @@ class EggsLeftOut:
 class WindowsLeftOut:
     """One arm's windows and tiles left with fewer than two Phase-5 eggs, so with no M_b (§6.7).
 
-    §6.7 (amendment 2026-12-06, eighth entry): "In the primary reading, such a window or tile is
-    left out of Phase 5's event-versus-baseline contrast, as §4.5 leaves out an event with no
-    baseline, and the number left out is reported. An event window left out takes its event out of
-    Phase 5; a baseline window left out takes that baseline out. In an arm it refuses the arm's
-    Phase-5 run (§8)." The owner's decision of 2026-12-08 (item 27 (a), drafted as amendment
-    [A-11]) reads that last sentence as §8 words it, "the removal leaves": in an arm, one the arm's
-    removal left so refuses the arm's Phase-5 run, and one already so in the primary reading is
-    left out as there. So an arm run leaves out only windows and tiles the primary left out
+    §6.7 (amendment 2026-12-06, eighth entry; 2026-12-08, eighteenth entry): "In the primary
+    reading, such a window or tile is left out of Phase 5's event-versus-baseline contrast, as §4.5
+    leaves out an event with no baseline, and the number left out is reported. An event window left
+    out takes its event out of Phase 5; a baseline window left out takes that baseline out. In an
+    arm, one the arm's removal left so refuses the arm's Phase-5 run, and one short in the primary
+    reading and still short in the arm is left out as there (§8; amendment 2026-12-08, eighteenth
+    entry)." Until that entry the last sentence read "In an arm it refuses the arm's Phase-5 run
+    (§8)"; the owner's decision of 2026-12-08 (item 27 (a)) read it as §8 words it, "the removal
+    leaves". So an arm run leaves out only windows and tiles the primary left out
     (:func:`windows_left_out_failures`). The events are by registry id, as the record's
     ``unmatched`` names §4.5's.
     """
