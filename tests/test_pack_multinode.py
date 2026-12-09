@@ -10,6 +10,11 @@ file before any chunk starts.
 is not promised the job's environment, so the shim gives it none, and the variables a task sees
 are only those the launcher's env file carries. The shim records which chunk index it was given,
 so the test can tell the shards apart.
+
+The shim also points the shard at a stand-in for the node's module init (``PACK_MODULES_INIT``),
+which reads a variable it never sets and defines ``module``, as Vanda's does: on 2026-12-09 that
+init ended every shard under ``set -u`` before it wrote an exit code, which a machine with no
+module init could not show.
 """
 
 from __future__ import annotations
@@ -28,7 +33,12 @@ _SHIM = """#!/bin/bash
 node=$2; shift 3
 echo "$node" >> "{log}/shim_calls.txt"
 if [ -n "${FAIL_LAUNCH_ON:-}" ] && [ "$node" = "$FAIL_LAUNCH_ON" ]; then exit 1; fi
-exec env -i PATH=/usr/bin:/bin HOME="$HOME" FAKE_NODE="$node" "$@"
+exec env -i PATH=/usr/bin:/bin HOME="$HOME" FAKE_NODE="$node" PACK_MODULES_INIT="{log}/modules_init.sh" "$@"
+"""
+
+_MODULES_INIT = """# Vanda's /etc/sysconfig/modules/init.sh, line 1, reads ENABLE_LMOD, which nothing sets.
+if [ "$ENABLE_LMOD" = 1 ]; then :; fi
+module() { echo "$FAKE_NODE $*" >> "{log}/module_calls.txt"; }
 """
 
 _TASK = """#!/bin/bash
@@ -52,6 +62,9 @@ def _run(
     shim = bindir / "pbsdsh"
     shim.write_text(_SHIM.replace("{log}", str(tmp_path)), encoding="utf-8")
     shim.chmod(0o755)
+    (tmp_path / "modules_init.sh").write_text(
+        _MODULES_INIT.replace("{log}", str(tmp_path)), encoding="utf-8"
+    )
     task = tmp_path / "task.sh"
     task.write_text(_TASK.replace("{out}", str(tmp_path)), encoding="utf-8")
     packs = tmp_path / "packs.txt"
@@ -68,6 +81,7 @@ def _run(
         "LOGDIR": str(tmp_path / "logs"),
         "CHUNK_NCPUS": chunk_ncpus,
         "PBS_NODEFILE": str(nodefile),
+        "LOAD_MODULES": "git/2.45.1 other/1",
         "PASS_VARS": "PASSED FAIL_INDEX",
         "PASSED": "yes it is",
         "NOT_PASSED": "leaked",
@@ -111,6 +125,21 @@ def test_each_task_sees_the_passed_variables_and_the_chunk_cores_and_nothing_els
         ncpus, tail = rest.split(" ", 1)
         assert ncpus == "5"
         assert tail == "yes it is unset"
+
+
+def test_each_chunk_loads_the_modules_under_an_init_that_reads_unset_variables(
+    tmp_path: Path,
+) -> None:
+    proc = _run(tmp_path, "0 1 2 3 4", nodes=2)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    calls = sorted((tmp_path / "module_calls.txt").read_text(encoding="utf-8").splitlines())
+    assert calls == [
+        "0 load git/2.45.1",
+        "0 load other/1",
+        "1 load git/2.45.1",
+        "1 load other/1",
+    ]
+    assert len(_ran(tmp_path)) == 5
 
 
 def test_a_failed_task_fails_the_job_and_the_rest_still_run(tmp_path: Path) -> None:

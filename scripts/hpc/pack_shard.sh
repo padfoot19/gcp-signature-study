@@ -18,12 +18,21 @@ logdir=$5
 shift 5
 mkdir -p "$logdir"
 rc=2
+# The exit code reaches LOGDIR/rc however the shard ends, an abort included.
+trap 'echo "$rc" > "$logdir/rc"' EXIT
+# PACK_MODULES_INIT is for the tests; a pbsdsh task never has it, and reads the system's.
+modules_init=${PACK_MODULES_INIT:-/etc/profile.d/modules.sh}
 if [ -r "$env_file" ]; then
-  # shellcheck disable=SC1091
-  [ -f /etc/profile.d/modules.sh ] && source /etc/profile.d/modules.sh
+  # Vanda's module init reads a variable it never sets (/etc/sysconfig/modules/init.sh, line 1:
+  # ENABLE_LMOD, 2026-12-09), which under nounset ended every shard before it wrote an exit code.
+  # The init, the env file and `module` run with nounset off.
+  set +u
+  # shellcheck disable=SC1090
+  [ -f "$modules_init" ] && source "$modules_init"
   # shellcheck disable=SC1090
   source "$env_file"
   for m in ${LOAD_MODULES:-}; do module load "$m" > /dev/null 2>&1 || echo "shard: module $m did not load" >&2; done
+  set -u
   export NCPUS="$ncpus"
   echo "shard: $# task(s) on $(hostname), $ncpus at a time"
   bash "$packer" "$task" "$logdir" "$@"
@@ -31,5 +40,4 @@ if [ -r "$env_file" ]; then
 else
   echo "shard: env file not readable: $env_file" >&2
 fi
-echo "$rc" > "$logdir/rc"
 exit "$rc"
