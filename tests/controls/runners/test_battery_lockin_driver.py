@@ -90,7 +90,7 @@ def _central_plan() -> dict[str, Any]:
     }
 
 
-VALUES = {"c_phi": 1.0, "threshold": 4e-4, "n_cal": 30, "keep_floor": 2e-6}
+VALUES = {"c_phi": 1.0, "threshold": 4e-4, "n_cal": 30, "keep_floor": 2e-6, "flip_floor": 3e-6}
 
 
 def _lock(tmp_path: Path, *, kappa: Fraction | None = None) -> dict[str, Any]:
@@ -144,7 +144,7 @@ def _floors(c: float = 1.0, n: int = 30, passed: bool = True) -> dict[str, Any]:
         "result": {
             "passed": passed,
             "config_echo": {"c_phi": c, "n_eggs": n},
-            "floors": {"period_keep": 2e-6},
+            "floors": {"period_keep": 2e-6, "period_flip": 3e-6},
         },
     }
 
@@ -437,29 +437,61 @@ class TestTheStepPlans:
             2e-6,
             d.lock_seed("period"),
         )
+        # Amendment draft [D-1]: both halves, each sized to its own floor, the lock's.
+        assert design["halves"] == ["keep", "flip"] and design["flip_floor"] == 3e-6
+        assert "half" not in design
         assert design["null_replicates"] == 2_000 and design["power_replicates"] == 400
         assert "minimums" not in design and design["cells"] == lock["plan"]["cells"]
         raised = bl.raise_step(P, "event_category")
         assert d.period_step_design(lock, raised, geometry)["minimums"] == raised
+
+    @staticmethod
+    def _chosen(tmp_path: Path, lock: dict[str, Any], owed: list[bl.Owed]) -> list[Any]:
+        commands = d._run_commands(tmp_path, lock, owed, _SCRIPT.parent)
+        design = json.loads(
+            (tmp_path / "runs" / "period" / bl.minimums_key(P) / "design.json").read_text("utf-8")
+        )
+        table = period.tasks(design, "main")
+        return [table[int(c.split("--index ")[1].split()[0])] for c in commands]
 
     def test_the_period_commands_run_only_the_owed_prefix_of_the_table(
         self, tmp_path: Path, geometry: Any
     ) -> None:
         lock = _lock(tmp_path)
         owed = [
-            bl.Owed("period", "power", ("population",), P, 400),
-            bl.Owed("period", "null", ("missing_null_outage~r0.2",), P, 2_000),
+            bl.Owed("period_keep", "power", ("population",), P, 400),
+            bl.Owed("period_keep", "null", ("missing_null_outage~r0.2",), P, 2_000),
         ]
-        commands = d._run_commands(tmp_path, lock, owed, _SCRIPT.parent)
-        design = json.loads(
-            (tmp_path / "runs" / "period" / bl.minimums_key(P) / "design.json").read_text("utf-8")
-        )
-        table = period.tasks(design, "main")
-        indices = [int(c.split("--index ")[1].split()[0]) for c in commands]
-        chosen = [table[i] for i in indices]
-        assert sum(t.part == "shared" for t in chosen) == 400
+        chosen = self._chosen(tmp_path, lock, owed)
+        shared = [t for t in chosen if t.part == "shared"]
+        assert {t.half for t in shared} == {"keep"} and len(shared) == 400
         missing = [t for t in chosen if t.part == "missing"]
         assert {t.cell for t in missing} == {"missing_null_outage~r0.2"} and len(missing) == 2_000
+
+    def test_both_halves_runs_are_one_design_s_and_the_nulls_are_drawn_once(
+        self, tmp_path: Path, geometry: Any
+    ) -> None:
+        """Amendment draft [D-1]: each half's power cells in its own shared tasks; the plain null
+        in the sign-keeping half's, read on both; each missing null's task read on both. So the
+        sign-flipping half owing its plain null to 2,000 runs the sign-keeping half's shared tasks
+        on, and its power owes its own to 400; a missing null owed by one half runs once."""
+        lock = _lock(tmp_path)
+        owed = [
+            bl.Owed("period_keep", "power", ("population",), P, 400),
+            bl.Owed("period_flip", "power", ("population",), P, 400),
+            bl.Owed("period_keep", "null", ("null",), P, 250),
+            bl.Owed("period_flip", "null", ("null",), P, 2_000),
+            bl.Owed("period_flip", "null", ("missing_null_cell~r0.05",), P, 2_000),
+            bl.Owed("period_keep", "null", ("missing_null_cell~r0.05",), P, 250),
+        ]
+        chosen = self._chosen(tmp_path, lock, owed)
+        assert not (tmp_path / "runs" / "period_keep").exists()
+        assert not (tmp_path / "runs" / "period_flip").exists()
+        shared = {h: sorted(t.replicate for t in chosen if t.half == h) for h in ("keep", "flip")}
+        assert shared == {"keep": list(range(2_000)), "flip": list(range(400))}
+        missing = [t for t in chosen if t.part == "missing"]
+        assert sorted(t.replicate for t in missing) == list(range(2_000))
+        assert {t.cell for t in missing} == {"missing_null_cell~r0.05"}
 
 
 class TestGathering:
@@ -495,31 +527,49 @@ class TestGathering:
         (key_dir / "records").mkdir(parents=True)
         design = d.period_step_design(lock, P, geometry)
         (key_dir / "design.json").write_text(json.dumps(design), encoding="utf-8")
-        sized = {
-            "cells": {
-                c.name: {"magnitude": 0.1, "status": "sized"}
-                for c in period.cells_of(design["cells"])["power"]
-            }
-        }
+        sized = _period_sized(design)
         (tmp_path / "runs" / "period" / "sized.json").write_text(
             json.dumps(sized), encoding="utf-8"
         )
         for r in (1, 0):
+            cell = "missing_null_cell~r0.01"
             doc = {
-                "task": {"part": "missing", "replicate": r, "cell": "missing_null_cell~r0.01"},
+                "task": {"part": "missing", "replicate": r, "cell": cell},
                 "design_sha256": period.design_digest(design),
                 "sized_sha256": period.design_digest(sized),
                 "background": design["background"],
-                "cells": {"missing_null_cell~r0.01": {"minimums": P, "v": r}},
+                # One draw read on both halves (amendment draft [D-1]).
+                "halves": {
+                    "keep": {cell: {"minimums": P, "v": r}},
+                    "flip": {cell: {"minimums": P, "v": 10 + r}},
+                },
                 "provenance": {"git_head": "b" * 40},
             }
             name = f"missing_r{r:04d}_missing_null_cell-r0.01.json"
             (key_dir / "records" / name).write_text(json.dumps(doc), encoding="utf-8")
         got = d.gather(tmp_path, lock)
-        rows = got["period"][bl.minimums_key(P)]["missing_null_cell~r0.01"]
+        assert set(got) == {"period_keep", "period_flip"}
+        rows = got["period_keep"][bl.minimums_key(P)]["missing_null_cell~r0.01"]
         assert [(r["replicate"], r["v"]) for r in rows] == [(0, 0), (1, 1)]
+        flip = got["period_flip"][bl.minimums_key(P)]["missing_null_cell~r0.01"]
+        assert [(r["replicate"], r["v"]) for r in flip] == [(0, 10), (1, 11)]
         # The records' one commit is kept on every row (round 10, I2; it was read and dropped).
-        assert {r["commit"] for r in rows} == {"b" * 40}
+        assert {r["commit"] for r in rows + flip} == {"b" * 40}
+
+    def test_each_half_s_sizing_is_its_own_reading_s(self, tmp_path: Path, geometry: Any) -> None:
+        """``sizing_of``, the compose step's reader: each half's cells in the two-half sizing are
+        that half's reading's (amendment draft [D-1])."""
+        lock = _lock(tmp_path)
+        design = d.period_step_design(lock, P, geometry)
+        statuses = {("period_flip", "population"): "unreachable"}
+        sized = _period_sized(design, commit=COMMIT, statuses=statuses)
+        (tmp_path / "runs" / "period").mkdir(parents=True)
+        (tmp_path / "runs" / "period" / "sized.json").write_text(json.dumps(sized), "utf-8")
+        got = d.sizing_of(tmp_path, lock)
+        assert set(got) == set(bl.READINGS) and got["central"] == {}
+        keep, flip = got["period_keep"]["population"], got["period_flip"]["population"]
+        assert keep == {"status": "sized", "magnitude": 0.1, "commit": COMMIT}
+        assert flip == {"status": "unreachable", "magnitude": 0.15, "commit": COMMIT}
 
 
 class TestTheWindowsModelIsHeld:
@@ -580,21 +630,17 @@ class TestTheWindowsModelIsHeld:
         (key_dir / "records").mkdir(parents=True)
         design = d.period_step_design(lock, P, geometry)
         (key_dir / "design.json").write_text(json.dumps(design), encoding="utf-8")
-        sized = {
-            "cells": {
-                c.name: {"magnitude": 0.1, "status": "sized"}
-                for c in period.cells_of(design["cells"])["power"]
-            }
-        }
+        sized = _period_sized(design)
         (tmp_path / "runs" / "period" / "sized.json").write_text(
             json.dumps(sized), encoding="utf-8"
         )
+        cell = {"missing_null_cell~r0.01": {"minimums": P}}
         doc = {
             "task": {"part": "missing", "replicate": 0, "cell": "missing_null_cell~r0.01"},
             "design_sha256": period.design_digest(design),
             "sized_sha256": period.design_digest(sized),
             "background": {"cell": 0.0, "outage": 0.0},
-            "cells": {"missing_null_cell~r0.01": {"minimums": P}},
+            "halves": {"keep": cell, "flip": cell},
             "provenance": {"git_head": "b" * 40},
         }
         name = "missing_r0000_missing_null_cell-r0.01.json"
@@ -603,7 +649,35 @@ class TestTheWindowsModelIsHeld:
             d.gather(tmp_path, lock)
         doc["background"] = design["background"]
         (key_dir / "records" / name).write_text(json.dumps(doc), encoding="utf-8")
-        assert d.gather(tmp_path, lock)["period"][bl.minimums_key(P)]["missing_null_cell~r0.01"]
+        got = d.gather(tmp_path, lock)
+        assert got["period_keep"][bl.minimums_key(P)]["missing_null_cell~r0.01"]
+        assert got["period_flip"][bl.minimums_key(P)]["missing_null_cell~r0.01"]
+
+
+def _period_sized(
+    design: dict[str, Any],
+    *,
+    commit: str | None = None,
+    statuses: dict[tuple[str, str], str] | None = None,
+) -> dict[str, Any]:
+    """A two-half period sizing as the harness's ``size`` step writes it (amendment draft [D-1]):
+    each half's power cells at 0.1 on the sign-keeping half and 0.15 on the sign-flipping half,
+    ``statuses`` giving a (reading, cell) another status."""
+    power = period.cells_of(design["cells"])["power"]
+    halves = {
+        half: {
+            "cells": {
+                c.name: {
+                    "magnitude": m,
+                    "status": (statuses or {}).get((bl.PERIOD_READINGS[half], c.name), "sized"),
+                }
+                for c in power
+            }
+        }
+        for half, m in (("keep", 0.1), ("flip", 0.15))
+    }
+    head = {} if commit is None else {"commit": commit}
+    return {**head, "halves": halves}
 
 
 def _write_top(tmp_path: Path, top: float = 0.004, commit: str = COMMIT) -> dict[str, Any]:
@@ -848,11 +922,13 @@ def _write_every_record(
     c_phi: float | None = None,
     statuses: dict[tuple[str, str], str] | None = None,
 ) -> None:
-    """Every cell's records on both readings at the provisional minimums: each power cell's own
+    """Every cell's records on every reading at the provisional minimums: each power cell's own
     test consistent in 360 of its 400 replicates, no null asserting a mechanism; every mechanism
-    sized on both readings; all drawn at the lock's c and at :data:`COMMIT`, in a runs directory
+    sized on every reading; all drawn at the lock's c and at :data:`COMMIT`, in a runs directory
     claimed for the lock as ``lock.json`` holds it (``period_commit`` and ``central_commit`` set
-    either reading's commit, and ``statuses`` a (reading, cell)'s sizing status)."""
+    either harness's commit, and ``statuses`` a (reading, cell)'s sizing status). The period
+    records are both halves', as the harness writes them for the lock's two-half design (amendment
+    draft [D-1])."""
     d.runs_held(tmp_path, (tmp_path / d.LOCK_FILE).read_bytes(), claim=True)
     key = bl.minimums_key(P)
     central = tmp_path / "runs" / "central" / key / "records"
@@ -887,31 +963,37 @@ def _write_every_record(
     (key_dir / "records").mkdir(parents=True)
     design = d.period_step_design(lock, P, geometry)
     (key_dir / "design.json").write_text(json.dumps(design), encoding="utf-8")
-    power = period.cells_of(design["cells"])["power"]
-    sized = {
-        "commit": period_commit,
-        "cells": {
-            c.name: {"magnitude": 0.1, "status": (statuses or {}).get(("period", c.name), "sized")}
-            for c in power
-        },
-    }
+    power = [c.name for c in period.cells_of(design["cells"])["power"]]
+    sized = _period_sized(design, commit=period_commit, statuses=statuses)
     (tmp_path / "runs" / "period" / "sized.json").write_text(json.dumps(sized), encoding="utf-8")
-    for t in period.tasks(design, "main"):
-        if t.part == "shared" and t.replicate < 400:
-            names = [c.name for c in power] + ["null"]
-        elif t.part == "missing" and t.replicate < 250:
-            names = [str(t.cell)]
-        else:
-            continue
-        cells = {n: _row(t.replicate, _own_test(n) if t.replicate < 360 else None) for n in names}
+
+    def period_rows(names: list[str], r: int) -> dict[str, Any]:
+        cells = {n: _row(r, _own_test(n) if r < 360 else None) for n in names}
         for row in cells.values():
             del row["replicate"]  # a period row carries no replicate: its task does
+        return cells
+
+    for t in period.tasks(design, "main"):
+        if t.part == "shared" and t.replicate < 400:
+            # The sign-keeping half's task draws the plain null, read on both halves.
+            halves = (
+                {
+                    "keep": period_rows([*power, "null"], t.replicate),
+                    "flip": period_rows(["null"], t.replicate),
+                }
+                if t.half == "keep"
+                else {"flip": period_rows(power, t.replicate)}
+            )
+        elif t.part == "missing" and t.replicate < 250:
+            halves = {h: period_rows([str(t.cell)], t.replicate) for h in ("keep", "flip")}
+        else:
+            continue
         doc = {
-            "task": {"part": t.part, "replicate": t.replicate, "cell": t.cell},
+            "task": t.as_json(),
             "design_sha256": period.design_digest(design),
             "sized_sha256": period.design_digest(sized),
             "background": design["background"],
-            "cells": cells,
+            "halves": halves,
             "provenance": {"git_head": period_commit},
         }
         (key_dir / "records" / f"{t.name}.json").write_text(json.dumps(doc), encoding="utf-8")

@@ -112,9 +112,13 @@ class TestTheOracleSets:
         stopped = joint["nulls"]["central"]["null"]
         assert (stopped["count"], stopped["n"], stopped["first_stage"]) == (14, 250, 14)
         assert stopped["upper_bound"] == bl.upper_bound(14, 250) < 0.10
-        ran_on = joint["nulls"]["period"]["missing_null_cell~r0.05"]
+        ran_on = joint["nulls"]["period_flip"]["missing_null_cell~r0.05"]
         assert (ran_on["count"], ran_on["n"], ran_on["first_stage"]) == (150, 2_000, 15)
-        assert joint["by_reading"] == {"central": 14 / 250, "period": 150 / 2_000}
+        assert joint["by_reading"] == {
+            "central": 14 / 250,
+            "period_keep": 0.0,
+            "period_flip": 150 / 2_000,
+        }
 
     def test_the_fallback_is_read_at_alpha_then_re_read_at_its_level(
         self, verdict_dir: Path
@@ -445,9 +449,10 @@ class TestTheSeedsAreTheRegisteredOnes:
 
     def test_the_registered_seeds_are_the_driver_s(self) -> None:
         """The gate's seeds and the ``plan`` step's are typed in two places (the driver is the
-        battery producer's file); both are the stated construction."""
+        battery producer's file); both are the stated construction. They are the harnesses'
+        seeds, not the readings': one period seed draws both halves (amendment draft [D-1])."""
         assert bl.REGISTERED_ECHO == {"seeds": REGISTERED_SEEDS}
-        assert {r: bl.lock_seed(r) for r in bl.READINGS} == REGISTERED_SEEDS
+        assert {r: bl.lock_seed(r) for r in bl.LOCK_STREAMS} == REGISTERED_SEEDS
         driver = br.driver()
         assert {r: driver.lock_seed(r) for r in driver.STREAMS} == REGISTERED_SEEDS
         assert driver.STREAMS == bl.LOCK_STREAMS
@@ -501,6 +506,8 @@ class TestTheSeedsAreTheRegisteredOnes:
 OFF_REFERENCE: dict[str, dict[str, Any]] = {
     "threshold": {"threshold": 4e-4},
     "keep_floor": {"keep_floor": 2e-6},
+    # Each period half is sized to its own floor (amendment draft [D-1]).
+    "flip_floor": {"flip_floor": 2e-6},
     "c_phi": {"c_phi": 1.0},
     "n_cal": {"n_cal": 31},
 }
@@ -516,6 +523,7 @@ def _registered_reference(directory: Path) -> dict[str, Any]:
         "threshold": event_set["threshold"]["median_mmd"],
         "n_cal": event_set["config_echo"]["n_eggs"],
         "keep_floor": floors["floors"]["period_keep"],
+        "flip_floor": floors["floors"]["period_flip"],
     }
 
 
@@ -619,10 +627,10 @@ class TestTheVerdictStatesWhatSection94Records:
     def test_an_unreachable_mechanism_is_stated_as_unreachable(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
-        sized = br.sizing({("period", "population"): bl.UNREACHABLE})
+        sized = br.sizing({("period_flip", "population"): bl.UNREACHABLE})
         doc = _install_passing(verdict_dir, sized=sized)
         result = doc["result"]
-        assert result["sizing"]["period"]["population"] == {
+        assert result["sizing"]["period_flip"]["population"] == {
             "status": "unreachable",
             "magnitude": 1.0,
         }
@@ -630,10 +638,10 @@ class TestTheVerdictStatesWhatSection94Records:
             entry["status"] == "sized"
             for reading, cells in result["sizing"].items()
             for cell, entry in cells.items()
-            if (reading, cell) != ("period", "population")
+            if (reading, cell) != ("period_flip", "population")
         )
         (statement,) = result["unreachable"]
-        assert statement.startswith("period population: unreachable")
+        assert statement.startswith("period_flip population: unreachable")
         assert "could not produce the headline effect on its own" in statement
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
@@ -707,9 +715,9 @@ class TestTheVerdictStatesWhatSection94Records:
         records = br.spec_records("passing")[0]
         sized = br.sizing()
         if where == "a replicate":
-            records["period"][bl.minimums_key(P)]["null"][7]["commit"] = "feedface"
+            records["period_flip"][bl.minimums_key(P)]["null"][7]["commit"] = "feedface"
         else:
-            sized["period"]["population"]["commit"] = "feedface"
+            sized["period_flip"]["population"]["commit"] = "feedface"
         with pytest.raises(ValueError):
             _install_passing(verdict_dir, records, sized)
 

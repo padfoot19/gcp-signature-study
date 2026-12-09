@@ -384,10 +384,20 @@ class TestTheProcedure:
         v = _decide(_passing(), mask_family_passed=False).verdict
         assert v is not None and "§6.9.9" not in v["surviving_tests"]
 
-    def test_power_is_read_on_both_readings_and_every_cell(self) -> None:
+    def test_the_readings_are_the_central_window_s_and_each_period_half_s(self) -> None:
+        """Amendment draft [D-1]: "Each test's power is measured on each of Test A's three
+        readings, the central window's and the period rule's two halves"."""
+        assert bl.READINGS == ("central", "period_keep", "period_flip")
+        assert bl.PERIOD_READINGS == {"keep": "period_keep", "flip": "period_flip"}
+        # The harness streams stay two: both halves are drawn by the period harness, on one seed.
+        assert bl.REGISTERED_ECHO == {"seeds": {r: bl.lock_seed(r) for r in ("central", "period")}}
+
+    def test_power_is_read_on_every_reading_and_every_cell(self) -> None:
+        """[D-1]: "a test is below 80% if it is on any reading": §6.9.3 short on the sign-flipping
+        half alone climbs, and the step is re-read on every reading."""
         records = _passing()
         cell = bl.power_cells("event_category", FAMILIES, CATEGORIES)[2]
-        records["period"][bl.minimums_key(P)][cell] = _cell("event_category", 319, P)
+        records["period_flip"][bl.minimums_key(P)][cell] = _cell("event_category", 319, P)
         d = _decide(records)
         raised = bl.raise_step(P, "event_category")
         assert d.verdict is None
@@ -429,9 +439,12 @@ class TestTheProcedure:
         assert v["minimums"] == P
         assert v["joint_at_alpha"]["demoted"] == ["population_density"]
 
-    def test_section_6_9_4_has_no_ladder(self) -> None:
+    @pytest.mark.parametrize("reading", ["central", "period_keep", "period_flip"])
+    def test_section_6_9_4_has_no_ladder(self, reading: str) -> None:
+        """[D-1]: §6.9.4, with no minimums, "is demoted as a whole" when either arm is below 80%
+        on any reading: the outage arm short on one reading alone demotes it for every reading."""
         records = _passing()
-        records["period"][bl.minimums_key(P)]["missing_outage"] = _cell("timing_archive", 100, P)
+        records[reading][bl.minimums_key(P)]["missing_outage"] = _cell("timing_archive", 100, P)
         v = _decide(records).verdict
         assert v is not None and "§6.9.4" not in v["surviving_tests"]
         assert v["outcomes"]["§6.9.4"].startswith("demoted")
@@ -440,17 +453,25 @@ class TestTheProcedure:
 
     def test_a_null_above_fourteen_of_250_runs_on_to_2000(self) -> None:
         records = _passing()
-        records["period"][bl.minimums_key(P)]["missing_null_outage~r0.2"] = _null(15, P)
+        records["period_flip"][bl.minimums_key(P)]["missing_null_outage~r0.2"] = _null(15, P)
         d = _decide(records)
         assert d.verdict is None
         assert [(o.reading, o.cells, o.replicates) for o in d.owed] == [
-            ("period", ("missing_null_outage~r0.2",), 2_000)
+            ("period_flip", ("missing_null_outage~r0.2",), 2_000)
         ]
-        records["period"][bl.minimums_key(P)]["missing_null_outage~r0.2"] = _null(150, P, n=2_000)
+        records["period_flip"][bl.minimums_key(P)]["missing_null_outage~r0.2"] = _null(
+            150, P, n=2_000
+        )
         v = _decide(records).verdict
         assert v is not None
-        nulls = v["joint_at_alpha"]["nulls"]["period"]["missing_null_outage~r0.2"]
+        nulls = v["joint_at_alpha"]["nulls"]["period_flip"]["missing_null_outage~r0.2"]
         assert (nulls["count"], nulls["n"]) == (150, 2_000)
+        # [D-1]: the battery's rate is the largest of the three readings', here the flip half's.
+        assert v["joint_at_alpha"]["by_reading"] == {
+            "central": pytest.approx(5 / 250),
+            "period_keep": pytest.approx(5 / 250),
+            "period_flip": pytest.approx(150 / 2_000),
+        }
         assert v["joint_false_positive_rate"] == pytest.approx(150 / 2_000)
 
     def test_a_rate_above_the_target_adopts_the_fallback_reads_power_at_0_0125_and_re_estimates(
@@ -462,7 +483,7 @@ class TestTheProcedure:
             # Each power cell keeps its power at 0.0125 but §6.9.3's on the period reading.
             for test in TESTS:
                 for cell in bl.power_cells(test, FAMILIES, CATEGORIES):
-                    low = reading == "period" and test == "event_category"
+                    low = reading == "period_flip" and test == "event_category"
                     cells[cell] = _cell(test, 360, P, k_fallback=200 if low else 360)
             cells["null"] = _null(300, P, n=2_000)
         d = _decide(records)
@@ -619,7 +640,7 @@ class TestTheBoundaries:
     def test_a_rate_of_exactly_0_10_keeps_the_rules_and_one_more_adopts_the_fallback(self) -> None:
         for k, adopted in ((200, False), (201, True)):
             records = _passing()
-            records["period"][bl.minimums_key(P)]["null"] = _null(k, P, n=2_000)
+            records["period_keep"][bl.minimums_key(P)]["null"] = _null(k, P, n=2_000)
             v = _decide(records).verdict
             assert v is not None
             assert v["joint_at_alpha"]["rate"] == pytest.approx(k / 2_000)

@@ -13,9 +13,10 @@ every trial is drawn.
 
 Steps
 -----
-- ``plan``: the locked c, §9.2's threshold and N_cal (the event-set verdict), the sign-keeping
-  half's floor at that c and N_cal (the period-floors verdict), §6.9.9's validation verdict, read
-  through its auditing reader and on this battery's plan (:func:`mask_family_read`), and
+- ``plan``: the locked c, §9.2's threshold and N_cal (the event-set verdict), each period half's
+  floor at that c and N_cal (the period-floors verdict; the sign-flipping half's since amendment
+  draft [D-1]), §6.9.9's validation verdict, read through its auditing reader and on this
+  battery's plan (:func:`mask_family_read`), and
   the battery geometry: the central harness's own plan (its ``plan`` step at :func:`lock_seed`'s
   central seed; a real run's read from the egg-host locked file the auxiliary manifest pins,
   :func:`gcpsig.controls.runners.e_calibration.egghosts_failures`), its events' categories from
@@ -31,11 +32,13 @@ Steps
   ``DIR/lock.json``.
 - ``owed``: :func:`decide` over every record gathered so far, in a ``DIR/runs/`` this lock claims
   (:func:`runs_held`: a re-planned battery runs in a fresh directory). Sizing is owed first, on each
-  reading, once: a cell is sized on the headline statistic, which reads no minimum, so every ladder
-  step reuses it. Each owed run becomes a central plan or a period design under
-  ``DIR/runs/<reading>/<minimums>/`` and its tasks lines of ``DIR/owed.txt``, one harness command
-  a line; a task already recorded is skipped by its harness, so a null's second stage re-issues
-  its table and runs only what is new.
+  of the three readings, once (the period rule's two halves on one design and one draw, amendment
+  draft [D-1]; the outage arm's central top before the central sizing, [D-11]): a cell is sized on
+  the headline statistic, which reads no minimum, so every ladder step reuses it. Each owed run
+  becomes a central plan or a period design, both halves' runs one design's, under
+  ``DIR/runs/<central|period>/<minimums>/`` and its tasks lines of ``DIR/owed.txt``, one harness
+  command a line; a task already recorded is skipped by its harness, so a null's second stage
+  re-issues its table and runs only what is new.
 - ``compose``: once nothing is owed, the verdict, written once to ``DIR/battery.json`` under
   :data:`CONTROL_ID`, refused unless §6.9.9's validation file is still the bytes ``plan`` read
   (:func:`mask_family_unmoved`), so the sha256 the verdict echoes is the file's. Beside it, in
@@ -128,7 +131,7 @@ def _sha256(path: Path) -> str:
 
 
 def lock_values(event_set: Mapping[str, Any], floors: Mapping[str, Any]) -> dict[str, float]:
-    """Return the locked c, threshold and N_cal, and the keep floor read at them.
+    """Return the locked c, threshold and N_cal, and each period half's floor read at them.
 
     Raises
     ------
@@ -154,11 +157,13 @@ def lock_values(event_set: Mapping[str, Any], floors: Mapping[str, Any]) -> dict
         raise ValueError(
             f"the period floors ran at ({echo['c_phi']}, {echo['n_eggs']}), not ({c}, {n_cal})"
         )
+    # Each period half is sized to its own floor (amendment draft [D-1]).
     return {
         "c_phi": c,
         "threshold": threshold,
         "n_cal": n_cal,
         "keep_floor": float(f["floors"]["period_keep"]),
+        "flip_floor": float(f["floors"]["period_flip"]),
     }
 
 
@@ -529,8 +534,10 @@ def gather(
     """Return every record read so far, as :func:`decide` reads them, replicates in order.
 
     Central rows are the gate geometry's, each drawn at the lock's c and naming the commit its
-    harness drew it at; a period row is given its task's replicate and its records' one commit
-    (``read_records``), which was read and dropped until 2026-12-09 (review round 10, I2). The
+    harness drew it at; a period row is filed under its half's reading
+    (:data:`gcpsig.controls.runners.battery_lockin.PERIOD_READINGS`, amendment draft [D-1]) and
+    given its task's replicate and its records' one commit (``read_records``), which was read and
+    dropped until 2026-12-09 (review round 10, I2). The
     verdict holds them all to one commit (:func:`gcpsig.controls.runners.battery_lockin.
     records_commit`).
 
@@ -577,14 +584,20 @@ def gather(
                 f"{key_dir}: tasks {under[:5]} were not drawn under the lock's background "
                 f"{model.get('background')}"
             )
-        cells: dict[str, list[dict[str, Any]]] = {}
+        # Each half's rows are a reading of their own (amendment draft [D-1]).
+        by_reading: dict[str, dict[str, list[dict[str, Any]]]] = {}
         for doc in docs:
             r = int(doc["task"]["replicate"])
-            for name, row in doc["cells"].items():
-                cells.setdefault(name, []).append({**row, "replicate": r, "commit": commit})
-        records.setdefault("period", {})[key] = {
-            n: sorted(rows, key=lambda r: r["replicate"]) for n, rows in cells.items()
-        }
+            for half, cells in doc["halves"].items():
+                reading = bl.PERIOD_READINGS[half]
+                for name, row in cells.items():
+                    by_reading.setdefault(reading, {}).setdefault(name, []).append(
+                        {**row, "replicate": r, "commit": commit}
+                    )
+        for reading, cells in by_reading.items():
+            records.setdefault(reading, {})[key] = {
+                n: sorted(rows, key=lambda r: r["replicate"]) for n, rows in cells.items()
+            }
     return records
 
 
@@ -670,11 +683,17 @@ def sizing_of(out: Path, lock: Mapping[str, Any]) -> dict[str, dict[str, dict[st
 
     Central: the gate geometry's sizing file of each power cell (``runs/central/sized/``), which
     names its own commit, the outage arm's with the top its range was computed to
-    (``runs/outage_top/top.json``, amendment draft [D-11]). Period: the period sizing's cells
-    (``runs/period/sized.json``), each with the sizing's commit. A file not yet written gives
-    nothing, and the verdict is then refused.
+    (``runs/outage_top/top.json``, amendment draft [D-11]). Period: each half's cells in the
+    period sizing (``runs/period/sized.json``), each with the sizing's commit, under the half's
+    reading (amendment draft [D-1]). A file not yet written gives nothing, and the verdict is then
+    refused.
+
+    Raises
+    ------
+    ValueError
+        If the period sizing holds no cells on a half.
     """
-    sizing: dict[str, dict[str, dict[str, Any]]] = {"central": {}, "period": {}}
+    sizing: dict[str, dict[str, dict[str, Any]]] = {r: {} for r in bl.READINGS}
     sized_dir = out / "runs" / "central" / "sized"
     top_path = out / "runs" / OUTAGE_DIR / "top.json"
     for cell in bl.mechanism_cells():
@@ -690,12 +709,13 @@ def sizing_of(out: Path, lock: Mapping[str, Any]) -> dict[str, dict[str, dict[st
     period_sized = out / "runs" / "period" / "sized.json"
     if period_sized.exists():
         doc = json.loads(period_sized.read_text(encoding="utf-8"))
-        for cell, entry in doc.get("cells", {}).items():
-            sizing["period"][cell] = {
-                "status": entry.get("status"),
-                "magnitude": entry.get("magnitude"),
-                "commit": doc.get("commit"),
-            }
+        for half, reading in bl.PERIOD_READINGS.items():
+            for cell, entry in period.sized_cells(doc, period.cast_half(half)).items():
+                sizing[reading][cell] = {
+                    "status": entry.get("status"),
+                    "magnitude": entry.get("magnitude"),
+                    "commit": doc.get("commit"),
+                }
     return sizing
 
 
@@ -839,7 +859,8 @@ def period_step_design(
 
     The design is the same at every stage, so its records' digest never changes; a stage owes a
     prefix of its task table. Its tiles carry the lock plan's background
-    (:func:`model_failure`: a lock's plan always states one).
+    (:func:`model_failure`: a lock's plan always states one). It names both halves' floors, so it
+    reads both halves, each sized to its own floor (amendment draft [D-1]).
     """
     names = list(lock["plan"]["cells"])
     model = cal.plan_model(lock["plan"])
@@ -852,6 +873,7 @@ def period_step_design(
         seed=int(lock["seeds"]["period"]),
         c_phi=float(lock["c_phi"]),
         keep_floor=float(lock["keep_floor"]),
+        flip_floor=float(lock["flip_floor"]),
         minimums=None if dict(minimums) == dict(PROVISIONAL_MINIMUMS) else dict(minimums),
         cells=names,
         background=None if model.pools is None else model.background,
@@ -1008,7 +1030,7 @@ def outage_top_owed(
 
 
 def sizing_owed(out: Path, lock: Mapping[str, Any], script: Path) -> list[str]:
-    """Return the sizing commands still owed: empty once both readings are sized.
+    """Return the sizing commands still owed: empty once every reading is sized.
 
     Central: first the outage arm's top (:func:`outage_top_owed`), which the central sizing's plan
     states (``DIR/runs/base/plan.json``, the lock plan with ``outage_top``), then a size run for
@@ -1074,8 +1096,11 @@ def _run_commands(
 ) -> list[str]:
     commands: list[str] = []
     by_key: dict[tuple[str, str], list[bl.Owed]] = {}
+    # Both period halves' runs at a minimums are one design's (amendment draft [D-1]).
     for o in owed:
-        by_key.setdefault((o.reading, bl.minimums_key(o.minimums)), []).append(o)
+        harness = "central" if o.reading == "central" else "period"
+        by_key.setdefault((harness, bl.minimums_key(o.minimums)), []).append(o)
+    half_of = {reading: half for half, reading in bl.PERIOD_READINGS.items()}
     geometry = None
     for (reading, key), runs in sorted(by_key.items()):
         target = out / "runs" / reading / key
@@ -1097,13 +1122,24 @@ def _run_commands(
                 write_exclusive(design_path, (json.dumps(design) + "\n").encode("utf-8"))
             design = json.loads(design_path.read_text(encoding="utf-8"))
             table = period.tasks(design, "main")
-            need = {c: o.replicates for o in runs for c in o.cells}
-            power_need = max((n for c, n in need.items() if c not in bl.NULL_CELLS), default=0)
+            # Each half's replicates owed of each cell. A half's shared tasks draw its power cells;
+            # the first half's draw the plain null too, which every half reads, and each missing
+            # null's task is read on every half, so each serves the half that owes most of it.
+            need: dict[tuple[str, str], int] = {}
+            for o in runs:
+                for c in o.cells:
+                    at = (half_of[o.reading], c)
+                    need[at] = max(need.get(at, 0), o.replicates)
+            first = period.halves_of(design)[0]
             for i, task in enumerate(table):
                 if task.part == "shared":
-                    limit = max(power_need, need.get("null", 0))
+                    power = [
+                        n for (h, c), n in need.items() if h == task.half and c not in bl.NULL_CELLS
+                    ]
+                    nulls = [n for (h, c), n in need.items() if c == "null" and task.half == first]
+                    limit = max([*power, *nulls], default=0)
                 else:
-                    limit = need.get(str(task.cell), 0)
+                    limit = max((n for (h, c), n in need.items() if c == task.cell), default=0)
                 if task.replicate < limit:
                     commands.append(
                         f"python {script / 'study1_period_battery_calibration.py'} task --plan "

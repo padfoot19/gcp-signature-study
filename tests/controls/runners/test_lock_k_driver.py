@@ -1113,7 +1113,9 @@ class TestTheBatteryKeysThroughTheStep:
         assert list(out.iterdir()) == []
         assert not driver.default_demotions_path(verdict_dir).exists()
 
-    @pytest.mark.parametrize(("field", "value"), [("threshold", 4e-4), ("keep_floor", 2e-6)])
+    @pytest.mark.parametrize(
+        ("field", "value"), [("threshold", 4e-4), ("keep_floor", 2e-6), ("flip_floor", 2e-6)]
+    )
     def test_a_battery_sized_at_another_reference_refuses_and_writes_nothing(
         self,
         verdict_dir: Path,

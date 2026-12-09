@@ -15,14 +15,16 @@ driver that turns owed runs into their plans is ``scripts/study1_battery_lockin.
 
 - *Power.* A primary test (§6.9.1–§6.9.4) reaches the target at a level when every one of its power
   cells reads ``consistent`` in at least :data:`POWER_TARGET` of its :data:`POWER_REPLICATES`
-  replicates, on both readings (amendment 2026-11-30, second entry). §6.9.1's cells are one a
-  family, §6.9.3's one a category (amendment 2026-12-04), §6.9.2's the population cell, §6.9.4's
-  its two arms, which must both clear.
-- *The ladder.* A test below the target has all of its minimums raised one step at once
-  (:data:`LADDER_STEP`) and its cells re-read at them; the first step at which both readings reach
-  the target locks its minimums. It is demoted at the first step at which, on the geometry's
-  composition, it would read underpowered whatever the data (:func:`underpowered_by_composition`),
-  and §6.9.4, which has no minimums, is demoted where it falls short. A minimum is only raised.
+  replicates, on every reading (amendment 2026-11-30, second entry): the central window's and each
+  half of the period rule's, each sized on its own (:data:`READINGS`; amendment draft [D-1],
+  decided 2026-12-09). §6.9.1's cells are one a family, §6.9.3's one a category (amendment
+  2026-12-04), §6.9.2's the population cell, §6.9.4's its two arms, which must both clear.
+- *The ladder.* A test below the target on any reading has all of its minimums raised one step at
+  once (:data:`LADDER_STEP`) and its cells re-read at them on every reading; the first step at which
+  every reading reaches the target locks its minimums. It is demoted at the first step at which, on
+  the geometry's composition, it would read underpowered whatever the data
+  (:func:`underpowered_by_composition`), and §6.9.4, which has no minimums, is demoted as a whole,
+  for every reading, when either arm falls short on any reading. A minimum is only raised.
 - *§6.9.9* survives on its self-contained validation's verdict, and needs no fallback level.
 - *§6.9.3's coding* (§10): a final κ below :data:`KAPPA_FLOOR` demotes §6.9.3, compared exactly:
   κ is a fraction of counts and the floor 3/5 (:data:`KAPPA_FLOOR_EXACT`; review round 10, I4).
@@ -30,7 +32,8 @@ driver that turns owed runs into their plans is ``scripts/study1_battery_lockin.
   §7.7's rules name a mechanism, the tests the power gate demoted left out, at the minimums the
   surviving tests lock (amendment 2026-12-04); 250 first, and at least 2,000 for a null whose exact
   one-sided 99% upper bound at 250 is not below 0.10 (amendment 2026-11-26, third entry). A
-  reading's rate is the largest of its seven; the battery's, the larger reading's. On each of the
+  reading's rate is the largest of its seven; the battery's, the largest of the three readings'
+  (amendment draft [D-1]). On each of the
   six missing-data nulls §6.9.4's own rejection rate is reported beside it
   (:func:`timing_rejections`; amendment 2026-11-22, second entry).
 - *The fallback.* Adopted if that rate exceeds :data:`JOINT_FP_TARGET`. Then each surviving test of
@@ -65,6 +68,9 @@ References
   entry), 2026-11-30 (second entry), 2026-12-04.
 - Review round 10 (2026-12-09): §6.9.4's own rate on the six (K2), each mechanism's sizing (K4),
   the replicates' commit (I2), κ compared exactly (I4).
+- Amendment drafts [D-1] (the period rule's two halves, each a reading) and [D-11] (the outage
+  arm's central top), decided 2026-12-09 (``docs/drafts/amendments_2026-12-09_D.md``, branch
+  ``s1-amend-drafts-final``).
 - The deposit: agent 15's audit of 2026-12-06 (what the verdict did not record), and the owner's
   choice of its option A the same day.
 """
@@ -103,7 +109,12 @@ from gcpsig.supervised.outcome import BaseOutcome
 
 #: The verdict's control id, which the lock-in gate knows and K's writer reads the battery keys from.
 CONTROL_ID: Final[str] = "§9.4 battery (lock-in)"
-READINGS: Final[tuple[str, ...]] = ("central", "period")
+#: The period rule's two halves as readings: each is sized, powered and null-checked on its own
+#: statistic, since the archive run reads the half that carries (amendment draft [D-1], decided
+#: 2026-12-09; until then the period reading was the sign-keeping half's alone).
+PERIOD_READINGS: Final[dict[str, str]] = {"keep": "period_keep", "flip": "period_flip"}
+#: Test A's three readings, each of which §9.4 measures power and the joint rate on.
+READINGS: Final[tuple[str, ...]] = ("central", *PERIOD_READINGS.values())
 #: §9.4's level, and the fallback's per-test level, α/4 (§7.7).
 LEVEL: Final[float] = ALPHA
 FALLBACK_LEVEL: Final[float] = ALPHA / FALLBACK_DIVISOR
@@ -197,7 +208,7 @@ def lock_seed(reading: str) -> int:
 #: verdict's ``config_echo`` to them (``aggregator.PREREGISTERED_DEFAULTS``; §11). A battery
 #: re-planned at other seeds passed every check until 2026-12-08 (review round 4, K1): the gate
 #: audited every other lock-in verdict's seed and not this one's.
-REGISTERED_ECHO: Final[dict[str, Any]] = {"seeds": {r: lock_seed(r) for r in READINGS}}
+REGISTERED_ECHO: Final[dict[str, Any]] = {"seeds": {r: lock_seed(r) for r in LOCK_STREAMS}}
 
 
 def _level(level: float) -> str:
@@ -564,8 +575,8 @@ class BatteryLockinResult:
     """§9.4's lock-in verdict, as :func:`decide` gives it and the driver echoes its construction.
 
     ``power`` holds every step each test was read at; ``joint_at_alpha`` and
-    ``joint_under_fallback`` each null's rate, count, bound, stage and first stage on both
-    readings, and on each missing-data null §6.9.4's own rejections (:func:`timing_rejections`).
+    ``joint_under_fallback`` each null's rate, count, bound, stage and first stage on every
+    reading, and on each missing-data null §6.9.4's own rejections (:func:`timing_rejections`).
     ``kappa`` is §6.9.3's final κ as a float, ``kappa_exact`` the fraction §10's floor is compared
     on. ``sizing`` states each mechanism's sizing on each reading, its status and magnitude, and
     ``unreachable`` what §9.4 has the record state of a mechanism its search range cannot bring to
@@ -825,6 +836,7 @@ def verdict_echo(lock: Mapping[str, Any]) -> dict[str, Any]:
         "threshold": lock["threshold"],
         "n_cal": lock["n_cal"],
         "keep_floor": lock["keep_floor"],
+        "flip_floor": lock["flip_floor"],
         "seeds": lock["seeds"],
         "power_replicates": POWER_REPLICATES,
         "null_stages": list(NULL_STAGES),
@@ -891,7 +903,7 @@ def sizing_read(sizing: Sizing) -> tuple[dict[str, dict[str, dict[str, Any]]], l
     §9.4: "A mechanism that cannot bring it there within its search range (Appendix A) is recorded
     as unreachable: its power is measured at the range's upper bound, and the record states that
     the mechanism could not produce the headline effect on its own." Each mechanism's status and
-    magnitude are stated on both readings, and each unreachable one is named in a statement of its
+    magnitude are stated on every reading, and each unreachable one is named in a statement of its
     own. Until 2026-12-09 the verdict carried no sizing, and the deposit named neither reading's
     sizing files (review round 10, K4).
 

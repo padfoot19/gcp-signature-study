@@ -20,7 +20,8 @@ and N_cal = 30, holds the values the writer's stand-ins gave before the producer
 surviving. Its rate is the central reading's plain null, 156 of 2,000: its first 250 replicates
 hold more than 14 that §7.7's rules name a mechanism on, so the two-stage rule runs it on to
 2,000 (amendment 2026-11-26, third entry); every other null names none in 250. Every power cell
-reads consistent in 360 of 400 replicates on both readings, at or above 320, 80%.
+reads consistent in 360 of 400 replicates on every reading, the central and each period half
+(amendment draft [D-1]), at or above 320, 80%.
 """
 
 from __future__ import annotations
@@ -60,6 +61,8 @@ C_PHI, N_CAL = 0.5, 30
 #: battery's echo to (review round 4, I1). They were 4e-4 and 2e-6, which neither verdict gave.
 THRESHOLD = 2.5866e-4
 KEEP_FLOOR: float = floors_records.passing_envelope()["result"]["floors"]["period_keep"]
+#: The sign-flipping half's floor, which its cells are sized to (amendment draft [D-1]).
+FLIP_FLOOR: float = floors_records.passing_envelope()["result"]["floors"]["period_flip"]
 VERDICT_FILE = "battery.json"
 VALIDATION_FILE = "mask_family_validation.json"
 #: The commit every row and sizing here names, and the verdict's ``git_commit``: the verdict is
@@ -148,7 +151,7 @@ def power_records(
     k_fallback: Mapping[tuple[str, str], int] | None = None,
     tests: Iterable[str] = TESTS,
 ) -> Records:
-    """Every power cell of ``tests`` on both readings at ``minimums``, each consistent in ``k`` of
+    """Every power cell of ``tests`` on every reading at ``minimums``, each consistent in ``k`` of
     400; ``cells`` and ``k_fallback`` override a (reading, cell)'s count at α and at 0.0125."""
     records: Records = {}
     for reading in bl.READINGS:
@@ -171,7 +174,7 @@ def with_nulls(
     asserted: int = 0,
     nulls: Mapping[tuple[str, str], list[dict[str, Any]]] | None = None,
 ) -> Records:
-    """``records`` with the seven nulls on both readings at ``minimums``, each of 250 rows naming a
+    """``records`` with the seven nulls on every reading at ``minimums``, each of 250 rows naming a
     mechanism in ``asserted``; ``nulls`` gives a (reading, cell) its own rows."""
     for reading in bl.READINGS:
         at = records.setdefault(reading, {}).setdefault(bl.minimums_key(minimums), {})
@@ -320,6 +323,7 @@ def lock(
         "threshold": THRESHOLD,
         "n_cal": N_CAL,
         "keep_floor": KEEP_FLOOR,
+        "flip_floor": FLIP_FLOOR,
         **(values or {}),
     }
     return {
@@ -439,21 +443,24 @@ def spec_records(spec: str) -> tuple[Records, Fraction, tuple[int, int, int] | N
       ladder step asks 25 contributing eggs of the geometry's 24 (:func:`events`): the ladder
       demotes it on the composition. The null at 0.078.
     - ``§6.9.3``: the all-pass records at a final κ of 0.55, below 0.6 (§10).
-    - ``§6.9.4``: §6.9.4's outage arm at 100 of 400 on the period reading, which no minimum can
-      raise; left out of §7.7's rules, it no longer names a mechanism on the nulls.
+    - ``§6.9.4``: §6.9.4's outage arm at 100 of 400 on the sign-flipping half's reading alone,
+      which no minimum can raise: §6.9.4 is demoted as a whole, for every reading (amendment draft
+      [D-1]); left out of §7.7's rules, it no longer names a mechanism on the nulls.
     - ``raised``: §6.9.1's Orion cell at 300 of 400 on the central reading; one step up
       (:data:`R1`, which the geometry's 8 eggs a family in 120 events hold), every family cell
-      reads 340 of 400 (85%) on both readings. The nulls are read at R1, each naming a mechanism
+      reads 340 of 400 (85%) on every reading. The nulls are read at R1, each naming a mechanism
       in 3 of 250.
     - ``composition``: a coding of 40, 20 and 20 events (:data:`THIN_SHARES`, the rest
       unclassifiable), so one category reaches 30 events: §6.9.3 is underpowered on the
       composition at the provisional minimums, and its cells, never read, are not recorded. The
       null at 0.078.
-    - ``two_stage``: the central plain null names a mechanism in 14 of 250; the period reading's
-      cell-missingness null at 0.05 in 15 of its first 250 and 150 of 2,000.
+    - ``two_stage``: the central plain null names a mechanism in 14 of 250; the sign-flipping
+      half's cell-missingness null at 0.05 in 15 of its first 250 and 150 of 2,000, so the joint
+      rate is the largest of the three readings', that half's (amendment draft [D-1]).
     - ``fallback``: the central plain null names one in 300 of 2,000 at α, 0.15; at 0.0125 every
-      cell keeps its power but §6.9.3's on the period reading (200 of 400), which one step up
-      (:data:`R3`; the categories hold 40 events each) reads 340 of 400 on both readings. The
+      cell keeps its power but §6.9.3's on the sign-flipping half's reading (200 of 400), which
+      one step up (:data:`R3`; the categories hold 40 events each) reads 340 of 400 on every
+      reading. The
       nulls at R3 name none at 0.0125.
     """
     zero078 = {("central", "null"): null_cell(156, P, n=bl.NULL_STAGES[1])}
@@ -470,7 +477,7 @@ def spec_records(spec: str) -> tuple[Records, Fraction, tuple[int, int, int] | N
             None,
         )
     if spec == "§6.9.4":
-        cells = {("period", "missing_outage"): 100}
+        cells = {("period_flip", "missing_outage"): 100}
         return with_nulls(power_records(cells=cells), nulls=zero078), KAPPA, None
     if spec == "raised":
         return (
@@ -488,7 +495,7 @@ def spec_records(spec: str) -> tuple[Records, Fraction, tuple[int, int, int] | N
     if spec == "two_stage":
         nulls = {
             ("central", "null"): null_cell(14, P),
-            ("period", "missing_null_cell~r0.05"): null_rows(
+            ("period_flip", "missing_null_cell~r0.05"): null_rows(
                 [*range(15), *range(250, 385)], P, n=bl.NULL_STAGES[1]
             ),
         }
@@ -497,7 +504,7 @@ def spec_records(spec: str) -> tuple[Records, Fraction, tuple[int, int, int] | N
         categories = bl.power_cells("event_category", FAMILIES, ec.CATEGORIES)
         return (
             merged(
-                power_records(k_fallback={("period", c): 200 for c in categories}),
+                power_records(k_fallback={("period_flip", c): 200 for c in categories}),
                 with_nulls({}, P, nulls={("central", "null"): null_cell(300, P, n=2_000)}),
                 power_records(
                     R3,
