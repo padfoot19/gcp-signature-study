@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any, Final, Protocol
@@ -113,11 +113,11 @@ class SubstrateReplicate:
     p5_n_events: int
     p5_n_baselines: int
     p5_fell_back: int
-    #: The period rule's pairs of events whose tiles share a second, each read once by the event
-    #: that keeps them, the first in registry order (:meth:`gcpsig.supervised.phase3.period.
-    #: PeriodBlocks.sharing_record`; the owner's decision of 2026-12-09, item 21 (b)). Empty in a
+    #: What the period rule's read-once pass took out, each position with the blocks that read its
+    #: tiles first, and the pairs of blocks whose kept tiles partly overlap (:meth:`gcpsig.
+    #: supervised.phase3.period.PeriodBlocks.sharing_record`; amendment draft [D-7]). Empty in a
     #: record written before it, which read every shared tile in both blocks.
-    period_tiles: Sequence[Mapping[str, int]] = ()
+    period_tiles: Mapping[str, Sequence[Mapping[str, Any]]] = field(default_factory=dict)
 
 
 def _seed(*parts: int) -> int:
@@ -269,7 +269,7 @@ def pseudorandom_replicate(
         p5_n_events=len(central5.events),
         p5_n_baselines=len(central5.baselines),
         p5_fell_back=len(central5.fell_back),
-        period_tiles=tuple(blocks.sharing_record()),
+        period_tiles=blocks.sharing_record(),
     )
 
 

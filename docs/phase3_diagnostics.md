@@ -2940,75 +2940,121 @@ So the criterion's point reading at n = 6 to 8 sits within the run's resolution 
 - **m = 10n throughout.** A stratum whose events carry fewer baselines was not read.
 - **The 2026-09-07 geometry.** It cannot be recovered, so its numbers are compared by shape only.
 
-## 2026-12-09 (second entry) — the period rule with a shared second read once: on the review lens's own null simulation P(p ≤ 0.05) falls from 0.0805 to 0.0540 (tuning, i.i.d. features), 0.0645 to 0.0520 (tuning, production features) and 0.0920 to 0.0490 (main set), and §6.8.1's Test-A arm from 0.194 to 0.071; 26% of the main set's positions and 64 of its 466 period-rule events go
+## 2026-12-09 (second entry) — the period rule reads a tile once, as decided (amendment draft [D-7]): the geometry reproduces the drafted count exactly (5,359 of the main set's 23,317 positions and 52 of its 466 blocks; 109 of the tuning set's 608 and #43's block), and on the review lens's own null simulation P(p ≤ 0.05) reads 0.0505, 0.0465 and 0.0620 against 0.0805, 0.0645 and 0.0920 before; that harness cannot see the partial overlaps the rule keeps, and an exact linear model of them reads no excess at 0.05 (0.0509 against 0.0513 drawn independently, on 20,000 tuning replicates) but a mean null p 0.005 to 0.017 low; a variant measured first, built to another reading of the decision, is kept below, labelled
 
-**Status of analysis at time of measurement:** none on the archive. The pinned registry's event metadata was read for the geometry (`data/registry/pred_formal_2026-09-26.html`); no trial value. Synthetic features only. **This entry measures a construction the owner decided; it moves no cut.**
+**Status of analysis at time of measurement:** none on the archive. The pinned registry's event metadata was read for the geometry (`data/registry/pred_formal_2026-09-26.html`, with `configs/event_window_overrides.json`); no trial value, no archive file. Synthetic features only. **This entry measures a construction the owner decided; it moves no cut.**
 
-**Why.** Review round 12 (protocol lens K1, behaviour lens I1) found that the period rule (§5.3) read some seconds twice in one statistic. The tiles of New-Year pairs registered an hour apart overlapped. #42 and #43 were cut to byte-identical blocks at the tuning set's end. Events registered whole weeks apart at one clock time took one another's shadow tiles. The tuning set's null p's ran hot. The owner decided item 21 (b) on 2026-12-09: [A-9]'s read-once rule extends to the tiles, and a tile two or more events share is read by the first event in registry order only. The build is `gcpsig.supervised.period_rule.read_once`, called by `gcpsig.supervised.phase3.period.prepare_period_blocks`. A position whose tiles every schedule admits is taken out of its whole block where any of its six tiles shares a second (|t − u| < 900 s) with a tile already read. "Already read" means read by an earlier block in ascending event id, or at an earlier position of the same block. **A shadow tile counts.** The decision's intent is that no second is read twice in one statistic, and a shadow read in two blocks is read twice among the baselines. This run is the check the brief asked for: does the fix do what it is for?
+**Why.** Review round 12 (protocol lens K1, behaviour lens I1) found that the period rule (§5.3) read some seconds twice in one statistic. The tiles of New-Year pairs registered an hour apart overlapped. #42 and #43 were cut to byte-identical blocks at the tuning set's end. Events registered whole weeks apart at one clock time took one another's shadow tiles. The tuning set's null p's ran hot. The owner decided item 21 (b) on 2026-12-09, and its text is amendment draft [D-7]: "The blocks are taken in registry order, and a block's positions in time order. A position takes its position out of the whole block, as a failing tile does, when any of its six tiles holds the same 900 seconds as a tile at a position already kept, an earlier block's or an earlier one of its own block. So no two blocks read one tile. A tile that only partly overlaps one already read is kept. This is read on the schedules alone, before §4.2's bar and the sub-path admission, so it reads no trial value."
 
-**The harness.** It is the lens's own, unchanged in its arms, models, seeds and B, and none of it is committed:
-- **Lens files:** `~/.claude/jobs/R12-behaviour/tmp/f1_sim.py`, `geometry.py` (sha256 `8184e762226d…`) and `f1_arm.py` (`c549836d8e60…`), with the production-feature bank `bank_9000.npy` (`8bcfaf73609b…`).
-- **Geometry variants:** `~/.claude/jobs/d23-period/tmp/sim.py` (`1467def08d47…`) runs the lens's simulation on three geometries, built by `geom_prod.py` (`f7c80c7c642e…`) and `geom_eventonly.py` (`3705d0a0d477…`):
-  - **before:** every admitted position, the rule as built at `25f71c00`.
-  - **event-only:** a scratch variant, not built, in which a position leaves only where its *event* tile shares a second with an event tile already read.
-  - **after:** production's `read_once`.
-- **The geometry:** the plan's events at T = 900 s, with five shadow weeks by `shadow_weeks` on the registry's occupancy. Every day of the set is held. A position is kept where every schedule's tile lies in the set.
-- **The arms:**
-  - *shared* draws one feature per distinct tile start, and every row holding that start reads it, as production reads the same seconds;
-  - *independent* draws every row on its own.
+**What is built.** `gcpsig.supervised.period_rule.read_once` makes the pass, and `gcpsig.supervised.phase3.period.prepare_period_blocks` calls it, so every caller of that function reads it (Phase 3's and Phase 5's drivers, the gate, the battery, §6.8.1's substrate, §6.8.2's shuffled study). §9.2's floors (`controls.runners.period_floors.read_once_tiles`), §6.8.6's period arm and §6.8.7's period reading (`period_reading.event_layouts`, `scripts/study1_genuineness_validation_period.py`) call the same pass on the calendar.
+- **Identical means the same start.** A position leaves where one of its six tiles starts at the same second as a tile at a position already kept. **A shadow tile counts,** as it did.
+- **On the schedules alone.** The pass reads a position whose every schedule's tile lies in the set (`period_rule.positions_in_span`). A position it keeps claims its tiles whether or not §4.2's bar or the sub-path admission later drops it, and those apply afterwards to what it keeps. A block the pass leaves with no position leaves as `tiles_read_once`; one the bar or admission empties leaves as `no_kept_position`, as before.
+- **The record** (`window_sharing["period_tiles"]`, in the substrate's and the shuffled study's records too): `read_once`, each position taken out with the blocks that read its tile first, whether its event tile was one, and how many shadow tiles; and `partial_overlaps`, each pair of blocks whose kept tiles share seconds, with the tile pairs and the seconds.
+- **A reading the text leaves open, taken here and stated:** the partial overlaps are counted on the pass's kept tiles, which read no trial value, and so include a position the bar or admission later drops. Two pairs in the main set are a block with itself (#96, 174 tile pairs; #110, 6), whose own tiles partly overlap; the text speaks of pairs of blocks, and these are listed with them.
+
+**The variant measured first, and how it departed from the decided text.** The rule was first built (`6340c323`) to another reading of the decision, and this entry first recorded it. It departed on two points, both corrected:
+1. **What "shared" means.** It took a position out where any of its tiles shared *any second* with a tile already read (|t − u| < 900 s). The decided text takes out only a tile *identical* to one read, and keeps a partial overlap, disclosed.
+2. **When it is read.** It ran after §4.2's bar and the sub-path admission, on the positions they admitted. The decided text runs it on the schedules alone, before both, so a position claims its tiles whether or not it is later admitted.
+
+Its figures are kept in the tables below, labelled. Under it the main set kept 17,246 positions and lost 64 events, the tuning set kept 482 and lost #18, #40 and #43.
+
+**The geometry against the drafted count.** On the pinned registry, every day of each set taken as held, through production's pass (`gcpsig.supervised.phase3.period._blocks_read_once`), by `~/.claude/jobs/d23-period/tmp/oracle_d7.py` (sha256 `21bcc34b123e…`, output md5 `abb5460a…`):
+
+| | drafted ([D-7], `docs/drafts/study1_period_read_once_count.py`) | built |
+|---|---|---|
+| main: positions in the set | 23,317 | 23,317 |
+| main: taken out (kept) | 5,359 (17,958) | 5,359 (17,958) |
+| main: for a shared event tile / for shadow tiles alone | 1,326 / 4,033 | 1,326 / 4,033 |
+| main: blocks left with no position | 52 of 466 | 52 of 466, the same 52 |
+| main: New-Year registrations among them | 16 | 16, the same 16 |
+| main: the seven blocks of 200+ positions lose | 1,021, all for shadow tiles alone | 1,021, all for shadow tiles alone |
+| tuning: taken out of 608 (event tile / shadows alone) | 109 (69 / 40) | 109 (69 / 40) |
+| tuning: blocks left with no position | #43 | #43 |
+| tile rows read twice after the pass | 0 | 0 in both sets |
+
+Beside the count: 4 of the main set's positions taken out were read first by two blocks, and 278 were read first at an earlier position of their own block; none of either in the tuning set.
+
+**§9.2's floors' calendar.** On the pinned calendar (sha256 `6fac79fc6905…`), `period_floors.read_once_tiles` admits 414 events and 17,958 tiles, where the rule read 464 and 23,235 before. 51 events leave: #223 for want of five shadow weeks, as before, and 50 as `tiles_read_once`. They are the drafted count's 52 less #66 and #81, which the calendar does not hold. §6.9's cap on a calendar year now reads 2011's 43 events of 414 (0.104; 47 of 464, 0.101, before), so the same year is capped, and the sliver bound is ⌊138/10⌋ = 13.
+
+**The null simulation, re-run under the decided rule.** The harness is the lens's own and is unchanged from this entry's first version in arms, models, seeds, counts and B; none of it is committed:
+- **Lens files:** `~/.claude/jobs/R12-behaviour/tmp/geometry.py` (sha256 `8184e762226d…`) and `f1_arm.py` (`c549836d8e60…`), with the production-feature bank `bank_9000.npy` (`8bcfaf73609b…`).
+- **The simulation:** `~/.claude/jobs/d23-period/tmp/sim.py` (`44d3d8ddd9da…`), its geometry now production's `_blocks_read_once` with the admission applied after, as built (`geom_prod.py`, `f7c80c7c642e…`).
+- **The arms:** *shared* draws one feature per distinct tile start, and every row holding that start reads it, as production reads the same seconds; *independent* draws every row on its own.
 - **The reading:** `run_period_test` at B = 999, exploratory.
-- **The feature models:**
-  - *i.i.d.:* standard normal coordinates at depth 2;
-  - *production:* §5.1's tile feature of an i.i.d. normal 900 s series at τ_s = 3, L = 5 and c = 0.5, drawn without replacement from the bank.
-- **Replicates:** 2,000 on the tuning set and 1,000 on the main set, as the lens ran them.
-- **The before rows:** the lens's own runs (`f1_sim_*.log`). The tuning set's i.i.d. before row was re-run here and agrees to the digit (0.0805 / 0.0815 / 0.0730).
+- **The feature models:** *i.i.d.*, standard normal coordinates at depth 2; *production*, §5.1's tile feature of an i.i.d. normal 900 s series at τ_s = 3, L = 5 and c = 0.5, drawn without replacement from the bank.
+- **Replicates:** 2,000 on the tuning set and 1,000 on the main set.
 - **The arm reading:** `f1_arm.py` reads §6.8.1's Test-A arm, the period halves' part, from 4,000 arms of 200 drawn without replacement from each pool.
+- **The tree the run read is pinned.** `run_decided.sh` (`1dc0909eae28…`) copies `src/` and `configs/` into a snapshot laid out as the repository is, and refuses to run unless the snapshot reproduces the drafted count and the simulation's geometry keeps 17,958 positions in 414 blocks. Pools: md5 `b4b10cbe…` (tuning, i.i.d.), `a4b5b1cc…` (tuning, production), `bd5de69c…` (main).
+- **A first run was void and is not reported.** Its snapshot held `src/` without `configs/`, and the registry loader then reads no window overrides, silently: the main set read 463 blocks and kept 18,510 positions, and the tuning set's shared pool differed too. It was discarded and the pinned run above made.
 
-**The run.** It ran locally on the workstation (WSL, at 4 BLAS threads), about 45 minutes wall-clock and about 2–3 core-hours in all.
+**The geometry's cost.**
 
-**The geometry's cost.** Positions are counted on the registry's metadata with every day held:
-
-| set | blocks | positions before → after | events leaving | pairs disclosed | tile rows (distinct) before → after |
-|---|---|---|---|---|---|
-| tuning | 40 | 608 → 482 (20.7% out) | 3 (#18, #40, #43) | 13 | 3,648 (3,120) → 2,892 (2,892) |
-| main | 466 | 23,317 → 17,246 (26.0% out) | 64 | 205 | 139,902 (119,862) → 103,476 (103,476) |
-
-The event-only variant takes 6.6% of the main set's positions (23,317 → 21,786) and 19 events, and leaves 11,066 shadow rows repeating another's seconds.
+| set | positions before → variant measured first → decided | blocks leaving (variant / decided) | tile rows, decided |
+|---|---|---|---|
+| tuning | 608 → 482 → 499 | 3 / 1 (#43) | 2,994 |
+| main | 23,317 → 17,246 → 17,958 | 64 / 52 | 107,748 |
 
 **P(p_pair ≤ 0.05), shared arm** (independent arm in brackets; MC se 0.0049 at 2,000 and 0.0069 at 1,000):
 
-| pool | before | event-only | after (built) |
+| pool | before | variant measured first | decided |
 |---|---|---|---|
-| tuning, i.i.d., 2,000 | 0.0805 [0.0520] | 0.0480 [0.0480] | 0.0540 [0.0455] |
-| tuning, production features, 2,000 | 0.0645 [0.0480] | 0.0590 [0.0505] | 0.0520 [0.0490] |
-| main, i.i.d., 1,000 | 0.0920 [0.0570] | 0.0570 [0.0630] | 0.0490 [0.0500] |
+| tuning, i.i.d., 2,000 | 0.0805 [0.0520] | 0.0540 [0.0455] | 0.0505 [0.0410] |
+| tuning, production features, 2,000 | 0.0645 [0.0480] | 0.0520 [0.0490] | 0.0465 [0.0520] |
+| main, i.i.d., 1,000 | 0.0920 [0.0570] | 0.0490 [0.0500] | 0.0620 [0.0480] |
 
-**§6.8.1's Test-A arm, keep-or-flip failing** (exactly uniform independent streams read 0.058):
+The decided rule's keep and flip halves read 0.0535 and 0.0520, 0.0525 and 0.0500, and 0.0560 and 0.0550.
 
-| pool | before | event-only | after |
+**§6.8.1's Test-A arm, keep-or-flip failing** (independent arm in brackets; exactly uniform independent streams read 0.058):
+
+| pool | before | variant measured first | decided |
 |---|---|---|---|
-| tuning, i.i.d. | 0.797 | 0.037 | 0.053 |
-| tuning, production features | 0.194 | 0.047 | 0.071 |
-| main, i.i.d. | 0.887 | (not read) | 0.027 |
+| tuning, i.i.d. | 0.797 | 0.053 | 0.054 [0.038] |
+| tuning, production features | 0.194 | 0.071 | 0.050 [0.035] |
+| main, i.i.d. | 0.887 | 0.027 | 0.051 [0.033] |
 
-On the main set's pool of 1,000 the arms overlap heavily, and its independent arm reads 0.162. So that row carries its pool's own error and is shown for the direction only (2026-11-27, second entry: an arm read from one pool carries the pool's error).
+**What this harness cannot see.** After the pass no tile start repeats, so the shared arm draws every row on its own: under the decided rule it *is* the independent arm in law, and the two columns differ by sampling alone. The main set's 0.0620 is 1.7 standard errors from 0.05 and is that. The harness draws one feature per distinct start, so it reads a tile that partly overlaps another as independent of it, and the partial overlaps [D-7] keeps cannot show in it:
+
+| set | pairs of blocks (with itself) | tile pairs | seconds shared | offsets between the two starts |
+|---|---|---|---|---|
+| tuning | 3 (0) | 168 | 75,600 | 60 s: 80 (#39/#40 48, #40/#42 32); 450 s: 8 (#17/#18); 840 s: 80 |
+| main | 44 (2) | 3,705 | 1,667,473 | 23 distinct; 1 s: 552 (#305/#306 352, #298/#300 200); 60 s: 800 (#51/#53 752); 300 s: 226; others fewer |
+
+All the pairs at 1 s or 60 s are between shadow rows, but 2 of #50/#51's, which hold an event tile. **The 1-s pairs share 899 of 900 seconds.** #305's and #298's windows are registered from a second before a quarter hour (01:59:59, 08:29:59), and #306's and #300's, less than a week later, on the quarter hour. Where their shadow weeks fall on the same days, their tiles start one second apart. The decided text keeps them, as partial overlaps.
+
+**An exact model of the partial overlaps** (`sim_seg.py`, sha256 `ff1989f56cbe…`; i.i.d. model only). The timeline is cut at every kept tile's start and end, each elementary segment of length ℓ draws N(0, ℓ I_D), and a tile's feature is the sum of its segments over √900. Each tile is N(0, I_D), as in the harness. Two tiles sharing s seconds correlate s/900, which is exact for a linear feature of i.i.d. seconds; identical tiles are one feature, as in the harness's shared arm. The independent arm is the harness's. Same B, same reading. The script's option to draw near pairs apart, added between the tuning and main runs, is off in every run here and moves no draw: the final script reproduces the first pool byte for byte.
+
+| pool | replicates (seeds from) | shared: p_pair (keep, flip) | independent: p_pair | §6.8.1's arm, shared [independent] |
+|---|---|---|---|---|
+| tuning, decided | 2,000 (10,000) | 0.0550 (0.0570, 0.0570) | 0.0410 | 0.088 [0.038] |
+| tuning, decided | 2,000 (50,000) | 0.0620 (0.0485, 0.0630) | 0.0485 | 0.094 [0.041] |
+| tuning, decided | 20,000 (100,000) | 0.0509 (0.0513, 0.0526) | 0.0513 | 0.070 [0.071] |
+| tuning, before the rule (control) | 2,000 (10,000) | 0.0965 (0.0945, 0.0955) | 0.0520 | 0.986 [0.056] |
+| main, decided | 1,000 (10,000) | 0.0480 (0.0410, 0.0560) | 0.0480 | 0.054 [0.033] |
+| main, decided | 5,000 (100,000) | 0.0488 (0.0502, 0.0518) | 0.0490 | 0.070 [0.051] |
+
+MC se at 0.05: 0.0049 at 2,000, 0.0015 at 20,000, 0.0069 at 1,000, 0.0031 at 5,000. Exactly uniform independent streams read the arm at 0.057 to 0.059. Pools: md5 `68c9b2e2…`, `5d8e0182…`, `746c8fba…`, `7d3adfe2…`, `1c6f002a…`, `2e48a1aa…`.
+
+- **On the tuning set the partial overlaps leave no excess that 20,000 replicates resolve.** At 2,000 the shared arm read above the independent one on two seeds (0.0550 and 0.0620; arms 0.088 and 0.094). A pool of 2,000 cannot settle that. Re-sampling a pool of 2,000 with replacement and reading the arm again spreads it with a standard deviation of 0.03 to 0.06 on the three pools read (the two above and the harness's tuning pool; `arm_boot.py`, sha256 `7ec143a5e439…`; the re-sampled pools hold repeated values, which lift the arm's centre, so only the spread is read). On 20,000 fresh replicates the two arms agree, 0.0509 against 0.0513 and 0.070 against 0.071. Their common distance from the uniform streams' 0.059 is the same for both arms, so it is not the overlaps'.
+- **The model sees sharing where there is some.** On the geometry before the rule it reads 0.0965 and fails the arm in 0.986 of arms, above the harness's 0.0805 and 0.797 there, because it also correlates the partial overlaps the harness drew apart.
+- **On the main set** 5,000 replicates read 0.0488 against 0.0490, and the halves 0.0502 and 0.0518 against 0.0460 and 0.0500. The arm reads 0.070 against 0.051; at 2,000 a pool's arm spreads by 0.03 to 0.06, so at 5,000 that difference lies within the pool's error.
+- **The bulk of the null distribution moves a little, the tail does not resolve.** On both sets and both halves the shared arm's mean p sits below the independent arm's: 0.4946 and 0.4946 against 0.5007 and 0.4993 on the tuning set's 20,000, 0.4912 and 0.4896 against 0.5055 and 0.5066 on the main set's 5,000. That is 1.6 to 2.9 standard errors of the difference each, and the same sign four times. The partial overlaps make the test slightly liberal across the body of its null, by about 0.005 to 0.017 in the mean p. At 0.05 the excess is below what 20,000 replicates resolve (0.0509 against 0.0513, se 0.0015).
+
+A half-tile model tried first (each tile as two 450 s halves) saw only 8 shared halves on the tuning set, since the offsets are not 450 s, and read 0.0475 and an arm of 0.058. It is superseded by the segment model.
 
 **What it shows.**
-- **Before:** the shared arm sits 3 to 5 standard errors above 0.05 on every pool, and §6.8.1's arm fails on the tuning set.
-- **After:** every pool reads within about 1 se of 0.05 and of its independent arm, and the arm reads within its pool's error of the uniform reference.
-- **The event-only variant also reads within error** at these counts (0.048, 0.059, 0.057), so this run cannot see the shadow-only sharing's own excess. Its bias, by the unbiased MMD²'s algebra, is about 2/25 of an event-tile duplicate's per tile. **The choice to count shadow tiles rests on the decision's intent, not on a measured excess.** It costs 45 more of the main set's events than the event-only variant (64 against 19), and 19.4 more percentage points of its positions.
+- **The decided rule removes the excess this fix was for.** Every repeated tile is gone, and on the harness that saw the excess (0.0805, 0.0645 and 0.0920 before, §6.8.1's arm failing on the tuning set) every pool now reads within 2 standard errors of 0.05 and the arm within its pool's error of the uniform reference.
+- **The variant measured first and the decided rule read alike on this harness.** The variant took 712 more of the main set's positions and 12 more events. On the harness's terms the decided rule gives nothing up for keeping them.
+- **The partial overlaps the decided rule keeps leave no excess at 0.05 that the exact linear model resolves:** 0.0509 against 0.0513 on 20,000 tuning replicates, 0.0488 against 0.0490 on 5,000 main-set ones. They do lower the mean null p by about 0.005 to 0.017, consistently, which is a small liberal shift in the body of the distribution. They include 552 main-set tile pairs a second apart, which share 899 of their 900 seconds, and 800 a minute apart, which share 840.
+- **The rule matches its drafted count in every figure,** on the same registry, by production's own pass.
 
-**What it disturbs.** Every measurement made on the period rule's registered geometry before this change read the positions now taken out. Most drew each block's tiles on their own, so they never saw the bias this fixes, but they did read a rule a quarter larger than the one now built. Proposed dispositions for the amendment's "Measurements affected" field follow. They are proposed, not decided.
-- **unmeasured:**
-  - this file's 2026-11-20, 2026-11-21, 2026-11-22, 2026-11-23 (third entry) and 2026-11-25: the rule's level, power and floors on the registered calendar. §9.2's floors at lock (`gcpsig.controls.runners.period_floors`) do not yet apply the rule, either.
-  - 2026-11-25 (third entry): Test D's moves, counted over 23,235 positions.
-  - `phase6_diagnostics.md` 2026-11-27, 2026-11-27 (second entry) and 2026-11-28 (third entry): §6.8.1's arms on the tuning geometry. Of these, only the period halves' null rate is re-measured, here, on the lens's harness.
-  - `phase6_diagnostics.md` 2026-11-29 and its second and third entries: §6.8.2's study, in the period halves' and Phase 5's period streams.
-  - `phase6_diagnostics.md` 2026-12-08: the period rule's lag reading.
-  - `alternatives_diagnostics.md` 2026-11-27, 2026-11-28 and 2026-11-28 (second entry): §9.4's battery calibration on the period rule's windows.
-  - `phase5_diagnostics.md` 2026-12-05: Phase 5's period reading against generator (v).
-- **unaffected:**
-  - 2026-11-25 (second entry): the shadow weeks. The rule moves no week.
-  - this file's 2026-12-05 and `phase6_diagnostics.md` 2026-12-05: prices and pilots. Fewer tiles are read, so each stays an upper bound.
-  - `phase6_diagnostics.md` 2026-11-28 and its second entry: neither reads the period rule's geometry.
-  - `phase5_diagnostics.md` 2026-11-26 (second entry): the null table's keys, not which tiles are read.
+**What it does not establish.**
+- The rule's null rate on the archive's held days, or for features that are not linear in the seconds; the segment model is exact only for the i.i.d. model's linear features.
+- Which of the partial overlaps carry the small shift in the mean p.
+- The period reading's power under the rule.
+- §6.8.1's arms under the rule: the lock-in run measures them (amendment draft [D-7]).
+
+**What it disturbs.** [D-7]'s own "Measurements affected" field gives the dispositions, and this entry proposes none beyond it. On the code side:
+- §9.2's floors (`period_floors`), §6.8.6's period arm and §6.8.7's period reading now apply the rule, so the lock-in run reads them under it.
+- `controls.runners.level_locus_followup` (`phase6_diagnostics.md` 2026-12-08) and `scripts/study1_phase5_period_v.py` (`phase5_diagnostics.md` 2026-12-05) keep the geometry their recorded runs measured, stated in their docstrings, so their plans and records still read together. Both stay **unmeasured** under the rule, as [D-7] lists them.
+- `scripts/study1_null_streams_size.py` and `scripts/study1_phase5_coverage.py` feed no floor, arm or reading. Their docstrings state the geometry they read; where one sizes a draw on the event tiles, the old count is an upper bound on the rule's.
+- This entry's first version proposed `phase5_diagnostics.md` 2026-11-26 (second entry) as unaffected; [D-7] lists it as unmeasured, and that stands.

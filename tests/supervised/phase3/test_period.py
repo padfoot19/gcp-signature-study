@@ -163,13 +163,13 @@ def test_each_events_weeks_are_its_five_nearest_admissible(setting: dict[str, An
     assert setting["blocks"].weeks == ((-1, 1, -2, 2, -3),) * 3
 
 
-#: The owner's decision of 2026-12-09, item 21 (b): two events added to :data:`EVENTS` whose
-#: tiles share seconds with blocks read before them. Event 9 is event 1's quarter hour five weeks
-#: on and a quarter hour more, so its first position's week −3 shadow (19 March 12:00) is event
-#: 1's week +2 shadow, and its second's (12:15) ends where that one ends, sharing no second.
-#: Event 10 registers event 2's second quarter hour, so its one tile is that tile, in every
-#: schedule. Neither moves another event's weeks: event 9 sits at event 1's week +5 and event 10
-#: inside event 2's registered time.
+#: Amendment draft [D-7] (the owner's decisions of 2026-12-09, item 21 (b)): two events added to
+#: :data:`EVENTS` whose tiles are tiles of blocks read before them. Event 9 is event 1's quarter
+#: hour five weeks on and a quarter hour more, so its first position's week −3 shadow (19 March
+#: 12:00) is event 1's week +2 shadow, and its second's (12:15) starts where that one ends, sharing
+#: no second. Event 10 registers event 2's second quarter hour, so its one tile is that tile, in
+#: every schedule. Neither moves another event's weeks: event 9 sits at event 1's week +5 and event
+#: 10 inside event 2's registered time.
 SHARING = (
     _event(9, [(_t(2007, 4, 9, 12), 1_800)]),
     _event(10, [(_t(2007, 3, 7, 9, 15), 900)]),
@@ -195,7 +195,8 @@ def test_a_tile_two_events_share_is_read_by_the_first_in_registry_order(
     setting: dict[str, Any], sharing: pp.PeriodBlocks
 ) -> None:
     """Event 10 leaves, its one position event 2's; event 9 keeps its second position alone; the
-    events before them read as they read without them; and the record names each pair."""
+    events before them read as they read without them; and the record names each position taken
+    out, with the block that read its tiles first and which of its tiles those are."""
     assert sharing.event_ids == (9, 3, 2, 1)
     assert sharing.left == {
         10: "tiles_read_once",
@@ -209,9 +210,104 @@ def test_a_tile_two_events_share_is_read_by_the_first_in_registry_order(
     alone = dict(zip(setting["blocks"].event_ids, setting["blocks"].kept, strict=True))
     for event in (1, 2, 3):
         assert by_id[event].tolist() == alone[event].tolist()
-    assert sharing.sharing_record() == [
-        {"event": 9, "kept_by": 1, "event_tiles": 0, "shadow_tiles": 1, "positions": 1},
-        {"event": 10, "kept_by": 2, "event_tiles": 1, "shadow_tiles": 5, "positions": 1},
+    assert sharing.sharing_record() == {
+        "read_once": [
+            {
+                "event": 9,
+                "position": 0,
+                "start": "2007-04-09T12:00:00+00:00",
+                "read_by": [1],
+                "event_tile": False,
+                "shadow_tiles": 1,
+            },
+            {
+                "event": 10,
+                "position": 0,
+                "start": "2007-03-07T09:15:00+00:00",
+                "read_by": [2],
+                "event_tile": True,
+                "shadow_tiles": 5,
+            },
+        ],
+        "partial_overlaps": [],
+    }
+
+
+#: [D-7]'s order and its partial overlaps, through the entry point. Event 11 registers 11 April
+#: 09:00, event 2's first quarter hour five weeks on. Its week −1 (4 April) is the missing day, so
+#: its weeks are (1, −2, 2, −3, 3), and its week −3 shadow (21 March 09:00) is event 2's week +2
+#: shadow, at event 2's first position, the one §4.2's bar drops (its week −1 shadow is
+#: :data:`SPARSE`). Event 12 registers 5 March 12:05, five minutes after event 1's tile, so each of
+#: its six tiles overlaps event 1's by 600 s. Event 13 registers 20 March 10:00: its week +2 shadow
+#: (3 April 10:00) is event 6's week −5 shadow (event 6 takes −1 to −5, its later weeks past the
+#: index), at event 6's one position, whose own tile lies past the set. None moves another event's
+#: weeks.
+ORDERED = (
+    _event(11, [(_t(2007, 4, 11, 9), 900)]),
+    _event(12, [(_t(2007, 3, 5, 12, 5), 900)]),
+    _event(13, [(_t(2007, 3, 20, 10), 900)]),
+)
+
+
+@pytest.fixture(scope="module")
+def ordered(setting: dict[str, Any]) -> pp.PeriodBlocks:
+    return pp.prepare_period_blocks(
+        setting["dir"],
+        EventRegistry(events=EVENTS + ORDERED),
+        [13, 12, 11, 3, 2, 1, 6, 5, 4],
+        index=setting["index"],
+        first_day=FIRST,
+        last_day=LAST,
+        tau=TAU,
+    )
+
+
+def test_a_position_the_bar_later_drops_still_reads_its_tiles_first(
+    setting: dict[str, Any], ordered: pp.PeriodBlocks
+) -> None:
+    """[D-7]: "read on the schedules alone, before §4.2's bar and the sub-path admission ... A
+    position it keeps can still leave at the bar or the admission". Event 2's first position is
+    kept by the pass and dropped by the bar, as without event 11; it read the 21 March tile first,
+    so event 11, whose own tiles all pass the bar, leaves with its one position."""
+    by_id = dict(zip(ordered.event_ids, ordered.kept, strict=True))
+    assert by_id[2].tolist() == [False, True]
+    assert 11 not in by_id and ordered.left[11] == "tiles_read_once"
+    assert ordered.sharing_record()["read_once"] == [
+        {
+            "event": 11,
+            "position": 0,
+            "start": "2007-04-11T09:00:00+00:00",
+            "read_by": [2],
+            "event_tile": False,
+            "shadow_tiles": 1,
+        }
+    ]
+    alone = dict(zip(setting["blocks"].event_ids, setting["blocks"].kept, strict=True))
+    for event in (1, 2, 3):
+        assert by_id[event].tolist() == alone[event].tolist()
+
+
+def test_a_position_outside_the_set_reads_no_tile_first(ordered: pp.PeriodBlocks) -> None:
+    """The pass reads the positions whose every tile lies in the set (amendment draft [D-7]'s
+    count: "A position is kept where every schedule's tile lies in its set"). Event 6's one
+    position lies past the index, so it reads no tile: event 13, later in registry order, keeps
+    the position whose shadow is event 6's, and event 6 leaves with no kept position."""
+    by_id = dict(zip(ordered.event_ids, ordered.kept, strict=True))
+    assert by_id[13].tolist() == [True]
+    assert ordered.left[6] == "no_kept_position"
+    assert all(t["event"] != 13 for t in ordered.sharing_record()["read_once"])
+
+
+def test_a_tile_that_partly_overlaps_one_read_is_kept_and_disclosed(
+    ordered: pp.PeriodBlocks,
+) -> None:
+    """[D-7]: "A tile that only partly overlaps one already read is kept", and the record lists
+    "each pair of blocks whose kept tiles share seconds, with how many": event 12's six tiles each
+    share 600 s with event 1's, 6 · 600 = 3,600 by hand."""
+    by_id = dict(zip(ordered.event_ids, ordered.kept, strict=True))
+    assert by_id[12].tolist() == [True] and by_id[1].tolist() == [True]
+    assert ordered.sharing_record()["partial_overlaps"] == [
+        {"event": 12, "other": 1, "tile_pairs": 6, "seconds": 3_600}
     ]
 
 
@@ -219,7 +315,8 @@ def test_the_blocks_read_no_second_twice_and_sum_only_the_tiles_they_keep(
     sharing: pp.PeriodBlocks, setting: dict[str, Any]
 ) -> None:
     """Every tile the blocks read, schedule by schedule, against every other: none share a second
-    (|t − u| < 900 s). And event 9's sums are its kept tile's features, built directly."""
+    (|t − u| < 900 s), here, where no kept tiles partly overlap. And event 9's sums are its kept
+    tile's features, built directly."""
     read = sorted(
         int((s + timedelta(weeks=w)).timestamp())
         for b, starts in enumerate(sharing.tile_starts)

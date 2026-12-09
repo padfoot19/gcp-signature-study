@@ -14,9 +14,10 @@ Steps
 -----
 - ``plan --event-set-verdict FILE --calendar FILE --out DIR``: the run's c (the event-set
   verdict's §9.1 selection) and N (its ``config_echo.n_eggs``), and the pinned main-set calendar,
-  written once to ``DIR/plan.json``. The sets read the calendar's events the period rule admits
-  (:func:`gcpsig.controls.runners.period_floors.admitted_calendar`); the plan records the events
-  it leaves to the central rule, on the registered calendar #223. ``--provisional`` in place of the verdict plans a dry run at
+  written once to ``DIR/plan.json``. The sets read the calendar's events the period rule reads,
+  at the positions it keeps, each tile once (:func:`gcpsig.controls.runners.period_floors.
+  read_once_tiles`, amendment draft [D-7]); the plan records the events it leaves to the central
+  rule, on the registered calendar #223 for its weeks and 50 by the read-once pass, 414 read. ``--provisional`` in place of the verdict plans a dry run at
   c = 0.5 and N = 30, whose verdict the gate refuses unless the event-set verdict selects them.
 - ``due --out DIR``: the runs now due by the rule, from the records so far.
 - ``run --name NAME --out DIR`` (or ``--index K``, the K-th run due): one due run's sets not yet recorded at this commit, each appended
@@ -125,11 +126,14 @@ def _plan_doc(out: Path) -> tuple[dict[str, Any], str]:
 
 
 def _admitted(path: Path) -> tuple[tuple[pf.EventTiles, ...], dict[int, str]]:
-    """Return the pinned calendar's events the period rule admits, tiled, and those it leaves."""
+    """Return the pinned calendar's events the period rule reads, at its kept tiles, and who leaves.
+
+    :func:`~gcpsig.controls.runners.period_floors.read_once_tiles`: the geometry amendment draft
+    [D-7]'s point 7 sizes the floors on.
+    """
     calendar = load_main_set_calendar(path)
     _events_again, rejected = load_calendar(path)
-    kept, left = pf.admitted_calendar(calendar, rejected=rejected)
-    return pf.event_tiles(kept), left
+    return pf.read_once_tiles(calendar, rejected=rejected)
 
 
 def _events(plan: dict[str, Any]) -> tuple[pf.EventTiles, ...]:

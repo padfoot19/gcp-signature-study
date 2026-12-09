@@ -811,3 +811,23 @@ class TestThePilotsJob:
         (pilot.tmp / "repo" / "src" / "gcpsig" / "shadow.py").write_text("")
         code, calls = pilot.run(STEP="run", PBS_ARRAY_INDEX="0")
         assert code == 3 and calls == []
+
+
+class TestTheReadOnceGeometry:
+    def test_the_plan_reads_the_floors_read_once_tiles(
+        self, run: Run, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Amendment draft [D-7], point 7: §6.8.6's period arm is sized on the read-once
+        geometry, as the floors are. Event 4, 10:00 for half an hour on event 1's day, holds two of
+        event 1's tiles in all six schedules (event 1, 10:00 for an hour, takes weeks (−1, 1, −2,
+        2, −3), and so does event 4, by hand), so it leaves; the other events read as before."""
+        calendar = [*_calendar(), _w(4, "2010-03-01 10:00:00", 1_800)]
+        monkeypatch.setattr(run.driver, "load_main_set_calendar", lambda path: calendar)
+        monkeypatch.setattr(run.driver, "load_calendar", lambda path: (calendar, []))
+        _provisional(run)
+        echo = run.plan()["echo"]
+        assert echo["m_events"] == 3
+        assert echo["left"] == {"223": pf.FEWER_THAN_FIVE_WEEKS, "4": pf.TILES_READ_ONCE}
+        events, years = run.driver._events(run.plan())
+        assert [(e.event_id, len(e.starts)) for e in events] == [(1, 4), (2, 2), (3, 1)]
+        assert years == (2010, 2011, 2012)

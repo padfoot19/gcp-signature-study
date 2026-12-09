@@ -250,7 +250,7 @@ class TestRun:
         assert doc["window_sharing"] == {
             "read_once": [],
             "partial_overlaps": [],
-            "period_tiles": [],
+            "period_tiles": {"read_once": [], "partial_overlaps": []},
         }
         blocks = {"primary": doc["primary"], **doc["arms"]}
         assert set(blocks) == {"primary", "out_of_bound_excluded", "error_list"}

@@ -966,7 +966,7 @@ class TestTheRecord:
             assert doc["window_sharing"] == {
                 "read_once": [],
                 "partial_overlaps": [],
-                "period_tiles": [],
+                "period_tiles": {"read_once": [], "partial_overlaps": []},
             }
 
     def test_kappa_is_reported_from_the_two_raters_sheets(

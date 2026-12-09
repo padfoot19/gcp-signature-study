@@ -27,9 +27,10 @@ Steps
   events, so a plan on the verdict is refused until the owner decides how the central rule reads
   the other two (the period geometry, not decided; ``reading.ReadingPlan.m_events``). The period
   rule reads the calendar's events it
-  admits (:func:`gcpsig.controls.runners.period_floors.admitted_calendar`, as the period floors'
-  driver reads them); the plan records the events it leaves to the central rule, on the registered
-  calendar #223. ``--provisional`` in place of the verdict plans a dry run at c = 0.5, N = 30 and
+  admits, at the positions it keeps, each tile once (:func:`gcpsig.controls.runners.period_floors.
+  read_once_positions`, as the period floors' driver reads them; amendment draft [D-7]); the plan
+  records the events it leaves to the central rule, on the registered calendar #223 for its weeks
+  and 50 by the read-once pass. ``--provisional`` in place of the verdict plans a dry run at c = 0.5, N = 30 and
   the recorded ρ* = 4.11e-4, which the gate reads as not this run's unless the event-set verdict
   selects them.
 - ``due --out DIR``: the tasks now due, from the records so far.
@@ -143,9 +144,10 @@ def _plan(doc: dict[str, Any]) -> reading.ReadingPlan:
 def layouts_of(path: Path) -> tuple[tuple[reading.EventLayout, ...], dict[str, str]]:
     """Return the pinned calendar's events as both rules read them, and those the period rule leaves.
 
-    The calendar loader refuses any file but the pinned one; the events the period rule admits are
-    :func:`~gcpsig.controls.runners.period_floors.admitted_calendar`'s, its registered time the
-    calendar's events and those its calendar step rejected.
+    The calendar loader refuses any file but the pinned one; the events the period rule reads, and
+    their positions, are :func:`~gcpsig.controls.runners.period_floors.read_once_positions`', its
+    registered time the calendar's events and those its calendar step rejected, each tile read
+    once (amendment draft [D-7]).
     """
     calendar = load_main_set_calendar(path)
     _events, rejected = load_calendar(path)

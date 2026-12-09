@@ -18,7 +18,6 @@ Oracles, by part:
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
-from itertools import pairwise
 
 import numpy as np
 import numpy.typing as npt
@@ -557,14 +556,18 @@ def test_the_tuning_sets_controls_admit_its_own_tiles_and_no_main_set_tile() -> 
 
 
 # ---------------------------------------------------------------------------------------------
-# A second is read once (the owner's decision of 2026-12-09, item 21 (b))
+# A tile is read once (amendment draft [D-7]; the owner's decisions of 2026-12-09, item 21 (b))
 # ---------------------------------------------------------------------------------------------
 #
-# Oracle: the decision's text ("a tile two or more events share is read by the first event in
-# registry order only"; no second's data read twice in one statistic) and interval arithmetic
-# worked by hand: two 900-s tiles [t, t + 900) and [u, u + 900) share a second exactly when
-# |t − u| < 900. A position taken out leaves the whole block, as §5.3 takes a position out for a
-# tile failing a data rule (:func:`gcpsig.supervised.period_rule.kept_positions`).
+# Oracle: [D-7]'s text. "The blocks are taken in registry order, and a block's positions in time
+# order. A position takes its position out of the whole block, as a failing tile does, when any of
+# its six tiles holds the same 900 seconds as a tile at a position already kept, an earlier
+# block's or an earlier one of its own block. ... A tile that only partly overlaps one already
+# read is kept. This is read on the schedules alone, before §4.2's bar and the sub-path
+# admission." "The record lists each position taken out with the block that read its tile first,
+# and each pair of blocks whose kept tiles share seconds, with how many." Two tiles hold the same
+# 900 seconds exactly when they start at the same second; [t, t + 900) and [u, u + 900) share
+# 900 − |t − u| seconds when |t − u| < 900, worked by hand.
 
 #: Shadow weeks every hand-built block takes, unless it says otherwise.
 SHADOWS = (-1, 1, -2, 2, -3)
@@ -582,153 +585,219 @@ def _quarters(first: str, n: int) -> list[datetime]:
     return [_t(first) + timedelta(seconds=900 * i) for i in range(n)]
 
 
+def _out(once: pr.ReadOnce) -> list[tuple[int, int, tuple[int, ...], bool, int]]:
+    return [(t.event, t.position, t.read_by, t.event_tile, t.shadow_tiles) for t in once.taken_out]
+
+
+def _pairs(once: pr.ReadOnce) -> list[tuple[int, int, int, int]]:
+    return [(o.event, o.other, o.tile_pairs, o.seconds) for o in once.overlaps]
+
+
 def test_two_events_on_the_same_tiles_are_read_by_the_first_in_registry_order() -> None:
     """Two registrations of one occasion: every tile of event 8 is a tile of event 5, in all six
     schedules, so 5 keeps them all and 8 reads none, though 8 is given first."""
     tiles = _quarters("2006-03-01T10:00:00", 3)
-    read, shared = pr.read_once([8, 5], [_block(tiles), _block(tiles)], [_every(3), _every(3)])
-    assert [r.tolist() for r in read] == [[False] * 3, [True] * 3]
-    assert shared == (
-        pr.SharedTiles(kept_by=5, event=8, event_tiles=3, shadow_tiles=15, positions=3),
-    )
+    once = pr.read_once([8, 5], [_block(tiles), _block(tiles)], [_every(3), _every(3)])
+    assert [r.tolist() for r in once.kept] == [[False] * 3, [True] * 3]
+    assert _out(once) == [(8, i, (5,), True, 5) for i in range(3)]
+    assert [t.start for t in once.taken_out] == tiles
+    assert once.overlaps == ()
 
 
 def test_an_hour_apart_the_later_registration_keeps_the_tiles_the_first_does_not_hold() -> None:
     """The New-Year pairs' shape: event 2's schedule is event 1's moved on by an hour, so of its
-    six positions the first two share every second with event 1's last two."""
+    six positions the first two hold the same tiles as event 1's last two."""
     first = _quarters("2006-12-31T09:30:00", 6)
     later = _quarters("2006-12-31T10:30:00", 6)
-    read, shared = pr.read_once([1, 2], [_block(first), _block(later)], [_every(6), _every(6)])
-    assert read[0].tolist() == [True] * 6
-    assert read[1].tolist() == [False, False, True, True, True, True]
-    assert shared == (
-        pr.SharedTiles(kept_by=1, event=2, event_tiles=2, shadow_tiles=10, positions=2),
-    )
+    once = pr.read_once([1, 2], [_block(first), _block(later)], [_every(6), _every(6)])
+    assert once.kept[0].tolist() == [True] * 6
+    assert once.kept[1].tolist() == [False, False, True, True, True, True]
+    assert _out(once) == [(2, 0, (1,), True, 5), (2, 1, (1,), True, 5)]
+    assert once.overlaps == ()
 
 
 @pytest.mark.parametrize(
-    ("offset", "shares"), [(899, True), (900, False), (-899, True), (-900, False)]
+    ("offset", "same"),
+    [(0, True), (1, False), (450, False), (899, False), (-1, False), (-899, False), (900, False)],
 )
-def test_one_shared_second_is_shared_and_a_tile_end_to_end_is_not(
-    offset: int, shares: bool
+def test_only_the_same_900_seconds_take_a_position_out_and_a_partial_overlap_is_disclosed(
+    offset: int, same: bool
 ) -> None:
-    """Tiles 899 s apart share one second; 900 s apart, none. On the event schedule and on a
-    shadow's: the second block's week −3 shadow sits ``offset`` seconds from the first's +2."""
+    """[D-7]: "Two tiles are one when they hold the same 900 seconds. A partial overlap is kept and
+    disclosed". Event 2's tile sits ``offset`` seconds from event 1's, on the event schedule (all
+    six of its tiles, the weeks alike) and on a shadow alone (event 2 five weeks on, so its week −3
+    shadow is event 1's week +2 moved by ``offset``, and nothing else meets)."""
     a = _quarters("2006-05-10T08:00:00", 1)
-    b_start = a[0] + timedelta(weeks=5, seconds=offset)
-    b = [b_start]
-    # The second's own week −3 is the first's week +2, moved by the offset.
-    read, shared = pr.read_once([1, 2], [_block(a), _block(b)], [_every(1), _every(1)])
-    assert read[1].tolist() == [not shares]
-    assert shared == (
-        (pr.SharedTiles(kept_by=1, event=2, event_tiles=0, shadow_tiles=1, positions=1),)
-        if shares
-        else ()
-    )
-    read, shared = pr.read_once(
-        [1, 2],
-        [_block(a), _block([a[0] + timedelta(seconds=offset)])],
-        [_every(1), _every(1)],
-    )
-    assert read[1].tolist() == [not shares]
-    assert [(s.event_tiles, s.shadow_tiles) for s in shared] == ([(1, 5)] if shares else [])
+    shared = 900 - abs(offset) if abs(offset) < 900 else 0
+    for b, tiles_meeting, event_tile in (
+        ([a[0] + timedelta(seconds=offset)], 6, True),
+        ([a[0] + timedelta(weeks=5, seconds=offset)], 1, False),
+    ):
+        once = pr.read_once([1, 2], [_block(a), _block(b)], [_every(1), _every(1)])
+        assert once.kept[0].tolist() == [True]
+        assert once.kept[1].tolist() == [not same]
+        assert _out(once) == (
+            [(2, 0, (1,), event_tile, tiles_meeting - event_tile)] if same else []
+        )
+        assert _pairs(once) == (
+            [(2, 1, tiles_meeting, tiles_meeting * shared)] if 0 < shared < 900 else []
+        )
 
 
 def test_a_shadow_week_two_events_take_is_read_by_the_first() -> None:
     """Events 79 and 84's shape, registered whole weeks apart at one clock time: event 2 is five
     weeks after event 1, so its week −3 shadow is event 1's week +2 shadow. Their own tiles share
-    nothing; the position goes all the same, every schedule's tile with it."""
+    nothing; the positions go all the same, for a shadow tile alone, every schedule's tile with
+    them."""
     a = _quarters("2006-05-10T08:00:00", 2)
     b = [t + timedelta(weeks=5) for t in a]
-    read, shared = pr.read_once([1, 2], [_block(a), _block(b)], [_every(2), _every(2)])
-    assert read[1].tolist() == [False, False]
-    assert shared == (
-        pr.SharedTiles(kept_by=1, event=2, event_tiles=0, shadow_tiles=2, positions=2),
-    )
+    once = pr.read_once([1, 2], [_block(a), _block(b)], [_every(2), _every(2)])
+    assert once.kept[1].tolist() == [False, False]
+    assert _out(once) == [(2, 0, (1,), False, 1), (2, 1, (1,), False, 1)]
 
 
-def test_two_shadows_of_one_block_on_the_same_seconds_are_read_at_its_earlier_position() -> None:
+def test_two_shadows_of_one_block_on_the_same_tile_are_read_at_its_earlier_position() -> None:
     """An event registered on two days a fortnight apart: its week −1 shadow of the later day and
-    its week +1 shadow of the earlier day are the same quarter hour (10 May), so the block's
-    second position, holding the later, goes, and the event keeps the seconds at its first. Its
-    weeks (−1, 1, 4, 5, −4) differ by two weeks in that one pair alone, and none is ±2, which
-    would land on its own registered day."""
+    its week +1 shadow of the earlier day are the same quarter hour (10 May), so the position
+    holding the later goes, and the event keeps the tile at the earlier. Its weeks (−1, 1, 4, 5,
+    −4) differ by two weeks in that one pair alone, and none is ±2, which would land on its own
+    registered day."""
     a = [_t("2006-05-03T08:00:00"), _t("2006-05-17T08:00:00")]
-    read, shared = pr.read_once([7], [_block(a, (-1, 1, 4, 5, -4))], [_every(2)])
-    assert read[0].tolist() == [True, False]
-    assert shared == (
-        pr.SharedTiles(kept_by=7, event=7, event_tiles=0, shadow_tiles=1, positions=1),
-    )
+    once = pr.read_once([7], [_block(a, (-1, 1, 4, 5, -4))], [_every(2)])
+    assert once.kept[0].tolist() == [True, False]
+    assert _out(once) == [(7, 1, (7,), False, 1)]
 
 
-def test_a_position_the_data_rules_took_out_reads_nothing_and_keeps_nothing() -> None:
-    """Event 1's position fails a data rule, so it reads no second there, and event 2 reads the
-    same tiles: read once. And an admitted position taken out by sharing keeps none either."""
+def test_a_block_s_positions_are_taken_in_time_order_not_in_the_order_given() -> None:
+    """The fortnight case with its positions given later day first: time order keeps the 3 May
+    position (given second) and takes out the 17 May one (given first)."""
+    a = [_t("2006-05-17T08:00:00"), _t("2006-05-03T08:00:00")]
+    once = pr.read_once([7], [_block(a, (-1, 1, 4, 5, -4))], [_every(2)])
+    assert once.kept[0].tolist() == [False, True]
+    assert _out(once) == [(7, 0, (7,), False, 1)]
+
+
+def test_a_position_not_in_the_set_claims_nothing_and_one_taken_out_claims_nothing() -> None:
+    """Event 1's first position lies outside the set, so it claims no tile, and event 2 reads the
+    same tiles there; event 2's second position is taken out by event 1's, so it claims none, and
+    event 3's second position is read first by event 1 alone, its first by event 2 alone."""
     tiles = _quarters("2006-03-01T10:00:00", 2)
-    read, shared = pr.read_once(
+    once = pr.read_once(
         [1, 2, 3],
         [_block(tiles), _block(tiles), _block(tiles)],
         [np.asarray([False, True]), _every(2), _every(2)],
     )
-    assert [r.tolist() for r in read] == [[False, True], [True, False], [False, False]]
-    assert shared == (
-        pr.SharedTiles(kept_by=1, event=2, event_tiles=1, shadow_tiles=5, positions=1),
-        pr.SharedTiles(kept_by=1, event=3, event_tiles=1, shadow_tiles=5, positions=1),
-        pr.SharedTiles(kept_by=2, event=3, event_tiles=1, shadow_tiles=5, positions=1),
+    assert [r.tolist() for r in once.kept] == [[False, True], [True, False], [False, False]]
+    assert _out(once) == [(2, 1, (1,), True, 5), (3, 0, (2,), True, 5), (3, 1, (1,), True, 5)]
+
+
+def test_a_position_read_first_by_two_blocks_names_both() -> None:
+    """Event 3's tile is event 1's, and its week +1 shadow is event 2's own tile: both read one of
+    its tiles first, so both are named, in registry order. Weeks by hand: event 1 holds a and
+    a − 1..5 weeks; event 2 a + 1 week and a + 6..10 weeks; event 3 a, a + 1..4 and a − 6 weeks."""
+    a = _quarters("2006-03-01T10:00:00", 1)
+    b = [a[0] + timedelta(weeks=1)]
+    once = pr.read_once(
+        [3, 2, 1],
+        [
+            _block(a, (1, 2, 3, 4, -6)),
+            _block(b, (5, 6, 7, 8, 9)),
+            _block(a, (-1, -2, -3, -4, -5)),
+        ],
+        [_every(1), _every(1), _every(1)],
     )
+    assert [r.tolist() for r in once.kept] == [[False], [True], [True]]
+    assert _out(once) == [(3, 0, (1, 2), True, 1)]
+
+
+def test_a_block_s_own_kept_tiles_that_partly_overlap_are_disclosed_as_its_own_pair() -> None:
+    """Event 96's shape: two registered windows that overlap, so the block's two tiles start 300 s
+    apart in all six schedules; each is kept, and the pair (96, 96) shares 6 · 600 seconds."""
+    a = [_t("2006-03-01T10:00:00"), _t("2006-03-01T10:05:00")]
+    once = pr.read_once([96], [_block(a)], [_every(2)])
+    assert once.kept[0].tolist() == [True, True]
+    assert _pairs(once) == [(96, 96, 6, 3_600)]
+
+
+def test_a_partial_overlap_with_a_tile_taken_out_is_not_disclosed() -> None:
+    """Only kept tiles are paired: event 3's tile starts 300 s after event 2's, which event 1's
+    identical tile took out, so the overlap is event 1's with event 3's."""
+    a = _quarters("2006-03-01T10:00:00", 1)
+    c = [a[0] + timedelta(seconds=300)]
+    once = pr.read_once([1, 2, 3], [_block(a), _block(a), _block(c)], [_every(1)] * 3)
+    assert [r.tolist() for r in once.kept] == [[True], [False], [True]]
+    assert _pairs(once) == [(3, 1, 6, 3_600)]
 
 
 def test_tiles_apart_are_all_read() -> None:
     """The mirror case: blocks sharing no second lose nothing and name no pair."""
     a = _quarters("2006-03-01T10:00:00", 4)
     b = _quarters("2006-03-02T10:00:00", 4)
-    read, shared = pr.read_once([1, 2], [_block(a), _block(b)], [_every(4), _every(4)])
-    assert [r.tolist() for r in read] == [[True] * 4, [True] * 4]
-    assert shared == ()
+    once = pr.read_once([1, 2], [_block(a), _block(b)], [_every(4), _every(4)])
+    assert [r.tolist() for r in once.kept] == [[True] * 4, [True] * 4]
+    assert once.taken_out == () and once.overlaps == ()
 
 
-def test_on_a_random_calendar_no_second_is_read_twice_and_no_position_leaves_for_nothing() -> None:
-    """A property over 40 blocks placed at random on a quarter-hour grid offset by random seconds,
-    each with random weeks and admitted positions, so every kind of sharing occurs. By brute
-    force over every pair of read tiles: none share a second. And each admitted position taken
-    out has a tile sharing a second with a tile read by an earlier event in registry order, or at
-    an earlier position of its own block; each read position is admitted."""
+def test_on_a_random_calendar_each_tile_is_read_once_by_the_first_and_overlaps_are_counted() -> (
+    None
+):
+    """A property over 40 blocks at random on a grid of 300-s steps, so identical tiles and partial
+    overlaps both occur, with random weeks and positions in the set. By brute force: the kept
+    tiles hold no start twice; a position taken out is in the set and holds a start a kept
+    position earlier in the pass holds (registry order, then the event tile's time), and
+    ``read_by`` names exactly those positions' blocks; a kept position is in the set; and the
+    overlaps are every pair of kept tiles 1 to 899 s apart, counted by blocks."""
     rng = np.random.default_rng(20261209)
     ids = [int(i) for i in rng.permutation(np.arange(100, 140))]
-    schedules, admitted = [], []
+    schedules, in_set = [], []
     for _ in ids:
         n = int(rng.integers(1, 9))
         first = _t("2006-06-01T00:00:00") + timedelta(
-            days=int(rng.integers(0, 40)),
-            seconds=900 * int(rng.integers(0, 8)) + int(rng.integers(0, 3)) * 450,
+            days=int(rng.integers(0, 40)), seconds=300 * int(rng.integers(0, 24))
         )
         weeks = tuple(int(k) for k in rng.choice([-3, -2, -1, 1, 2, 3], size=5, replace=False))
-        schedules.append(_block(_quarters(first.strftime("%Y-%m-%dT%H:%M:%S"), n), weeks))
-        admitted.append(rng.random(n) < 0.8)
-    read, shared = pr.read_once(ids, schedules, admitted)
-    tiles = [
-        (_s(s[i]), ids[b], i)
+        starts = _quarters(first.strftime("%Y-%m-%dT%H:%M:%S"), n)
+        order = rng.permutation(n)
+        schedules.append(_block([starts[i] for i in order], weeks))
+        in_set.append(rng.random(n) < 0.8)
+    once = pr.read_once(ids, schedules, in_set)
+    pass_order = sorted(
+        (ids[b], _s(schedules[b][0][i]), i, b)
+        for b in range(len(ids))
+        for i in range(len(in_set[b]))
+    )
+    rank = {(b, i): k for k, (_, _, i, b) in enumerate(pass_order)}
+    kept = [
+        (_s(s[i]), ids[b], rank[(b, i)])
         for b in range(len(ids))
         for s in schedules[b]
-        for i in np.flatnonzero(read[b])
+        for i in (int(i) for i in np.flatnonzero(once.kept[b]))
     ]
-    assert len(tiles) > 200 and shared, "the calendar must share tiles for the property to bite"
-    tiles.sort()
-    assert all(b[0] - a[0] >= 900 for a, b in pairwise(tiles))
+    assert len(kept) > 200 and once.taken_out and once.overlaps, "the property must bite"
+    assert len({t for t, _, _ in kept}) == len(kept)
+    by_position = {(t.event, t.position): t for t in once.taken_out}
     for b, event in enumerate(ids):
-        assert not (read[b] & ~admitted[b]).any()
-        for i in np.flatnonzero(admitted[b] & ~read[b]):
-            mine = [_s(s[i]) for s in schedules[b]]
-            assert any(
-                abs(t - u) < 900 and (owner < event or (owner == event and j < i))
-                for t in mine
-                for u, owner, j in tiles
-            ), (event, i)
-    # Each position taken out is counted under every event it shares with, at least one.
-    for b, event in enumerate(ids):
-        taken = int((admitted[b] & ~read[b]).sum())
-        mine = [s.positions for s in shared if s.event == event]
-        assert max(mine, default=0) <= taken <= sum(mine), event
+        assert not (once.kept[b] & ~in_set[b]).any()
+        for i in range(len(in_set[b])):
+            mine = {_s(s[i]) for s in schedules[b]}
+            readers = {owner for t, owner, k in kept if t in mine and k < rank[(b, i)]}
+            if once.kept[b][i]:
+                assert not readers, (event, i)
+            elif in_set[b][i]:
+                assert by_position[(event, i)].read_by == tuple(sorted(readers)), (event, i)
+            else:
+                assert (event, i) not in by_position
+    assert len(by_position) == sum(
+        int((m & ~k).sum()) for m, k in zip(in_set, once.kept, strict=True)
+    )
+    counts: dict[tuple[int, int], list[int]] = {}
+    for x, (t, e, _) in enumerate(kept):
+        for u, f, _ in kept[x + 1 :]:
+            if 0 < abs(t - u) < 900:
+                tally = counts.setdefault((max(e, f), min(e, f)), [0, 0])
+                tally[0] += 1
+                tally[1] += 900 - abs(t - u)
+    assert _pairs(once) == [(e, f, n, sec) for (e, f), (n, sec) in sorted(counts.items())]
 
 
 @pytest.mark.parametrize(
@@ -751,3 +820,26 @@ def test_read_once_refuses_a_naive_time() -> None:
     naive = [[datetime(2006, 3, 1, 10)]] * 6
     with pytest.raises(ValueError):
         pr.read_once([1], [naive], [_every(1)])
+
+
+@pytest.mark.parametrize(
+    ("start", "inside"),
+    [
+        ("2006-03-01T00:00:00", True),  # the first day's first second
+        ("2006-02-28T23:59:59", False),  # starts the day before
+        ("2006-03-31T23:45:00", True),  # its last second the last day's last
+        ("2006-03-31T23:45:01", False),  # one second past the last day
+    ],
+)
+def test_a_tile_lies_in_the_span_when_its_first_and_last_seconds_do(
+    start: str, inside: bool
+) -> None:
+    """A tile is the 900 seconds from its start, so its last is start + 899 s; worked by hand. A
+    position is in the span when every schedule's tile is: with the shadows on the event's own
+    tiles (week 0) that is the event tile; a week +1 shadow on 1 April takes its position out."""
+    first, last = date(2006, 3, 1), date(2006, 3, 31)
+    assert pr.in_span(_t(start), first, last) is inside
+    block = _block([_t(start), _t("2006-03-15T12:00:00")], (0, 0, 0, 0, 0))
+    assert pr.positions_in_span(block, first, last).tolist() == [inside, True]
+    block = _block([_t("2006-03-15T12:00:00"), _t("2006-03-25T00:00:00")], (0, 0, 0, 0, 1))
+    assert pr.positions_in_span(block, first, last).tolist() == [True, False]

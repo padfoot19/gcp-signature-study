@@ -19,7 +19,9 @@ Steps
 - ``plan --calendar FILE --out DIR``: the run's construction and the pinned main-set calendar's
   tiles (the events the period rule admits, :func:`~gcpsig.controls.runners.period_floors.
   admitted_calendar`; on the registered calendar 464 of 465, #223 left), written once to
-  ``DIR/plan.json``.
+  ``DIR/plan.json``. Every tile of each: the geometry before amendment draft [D-7]'s read-once
+  pass, kept as the recorded run measured it
+  (:mod:`gcpsig.controls.runners.level_locus_followup`).
 - ``packs --out DIR --packs N [--arm central|period]``: the tasks not yet recorded, dealt into N
   lines, a pack file for ``scripts/hpc/pack_parallel.pbs``.
 - ``run --task K --out DIR``: task K's replicate, written once to

@@ -146,10 +146,10 @@ STREAMS: Final[dict[str, int]] = {"matching": MATCH_STREAM, "run": RUN_STREAM}
 #: event gained ``by_draw_order``, the capacities its causes read (``pool_capacity`` and without
 #: each criterion, ``exact_pool_capacity``), and the record the count ``short_by_draw_order``; a
 #: version-6 record's two causes compared candidates with ten. 8 since the same day (the owner's
-#: decision on item 21 (b); review round 12's K1 and I1), when ``window_sharing`` gained
-#: ``period_tiles``: each pair of events whose period-rule tiles share a second, the tiles shared
-#: (on the event's schedule and on its shadows'), the positions taken out for them, and the event
-#: that keeps them, the first in registry order, which alone reads them
+#: decision on item 21 (b) and amendment draft [D-7]; review round 12's K1 and I1), when
+#: ``window_sharing`` gained ``period_tiles``: each position the period rule's read-once pass took
+#: out, with the blocks that read its tiles first, and each pair of blocks whose kept tiles partly
+#: overlap, with the seconds they share
 #: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`).
 RECORD_SCHEMA_VERSION: Final[int] = 8
 
@@ -205,9 +205,9 @@ class PreparedPhase5:
     unmatched: tuple[int, ...]
     #: The set's headline windows two events register identically, each read once, and those that
     #: partly overlap (:meth:`gcpsig.eventset.plan.EventWindowPlan.window_sharing`; §4.2, the
-    #: owner's decision of 2026-12-08, item 25 (a)); and ``period_tiles``, the period rule's pairs
-    #: of events sharing tiles, read once by the event that keeps them
-    #: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`; 2026-12-09, item 21 (b)).
+    #: owner's decision of 2026-12-08, item 25 (a)); and ``period_tiles``, what the period rule's
+    #: read-once pass took out and the partial overlaps of its kept tiles
+    #: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`; amendment draft [D-7]).
     window_sharing: dict[str, Any]
 
 
@@ -1045,7 +1045,7 @@ def phase5_record(run: Phase5Run, prepared: PreparedPhase5) -> dict[str, Any]:
     reason where it is recorded not run, the block then holding only what was kept and left out
     (amendment 2026-12-07, second entry). ``window_sharing`` states the windows read once and those
     that partly overlap (§4.2, the owner's decision of 2026-12-08, item 25 (a)), and the period
-    rule's tiles two events share, read once (``period_tiles``; 2026-12-09, item 21 (b)).
+    rule's read-once pass on its tiles (``period_tiles``; amendment draft [D-7]).
     """
     return {
         "schema_version": RECORD_SCHEMA_VERSION,

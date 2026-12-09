@@ -98,6 +98,14 @@ Usage::
 
 ``plan --pilot N`` writes a plan of N sets a rule.
 
+**The period rule's geometry, stated (amendment draft [D-7]).** The period cells read every tile
+of each event's schedule, 23,291 event tiles, as the rule stood before [D-7]'s read-once pass
+(on the registered calendar 17,958 tiles of 414 events since). Nothing here feeds §9.2's floors,
+§6.8.6's period arm or §6.8.7's period reading; the constructions it compared were chosen on it
+(amendment 2026-11-27), and it is kept as measured. Where it sizes a draw on the event tiles (the
+standardised table's 1,000,000 draws, set against the bias 23,291 tiles resolve), the count is an
+upper bound on the read-once rule's, so the size still suffices.
+
 References
 ----------
 - ``docs/pre_registration.md`` §4.5, §5.1, §5.3, §6.7, §6.8.7.

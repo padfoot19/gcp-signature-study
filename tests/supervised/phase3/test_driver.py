@@ -689,22 +689,34 @@ def test_the_record_carries_the_gates_per_axis_report(ran: dict[str, Any]) -> No
 
 def test_the_record_discloses_the_windows_its_events_share(ran: dict[str, Any]) -> None:
     """§4.2 (the owner's decision of 2026-12-08, item 25 (a)): the record carries the prepared
-    run's read-once events and partial overlaps; and the period rule's tiles read once (item
-    21 (b), 2026-12-09). Oracles: this registry's events, each on its own day or hours apart, so
-    none registers another's window and none overlaps another. And the shadow weeks of Mondays 5
-    and 19 March, worked by hand from §5.3's nearest five free weeks, the earlier first. 5 March
-    takes -1, +1, -2, -3 and +3 (26 Feb, 12 Mar, 19 Feb, 12 Feb, 26 Mar; +2 is event 8's day).
-    19 March takes -1, +1, +2, -3 and +3 (12 Mar, 26 Mar, 2 Apr, 26 Feb, 9 Apr; -2 is event 1's).
-    Both are at 12:00, so they share three weeks at each of the eight positions: 24 shadow tiles,
-    no event tile, and every position of event 8's, which event 1, first in registry order, keeps.
-    No other two events share a weekday at one hour."""
+    run's read-once events and partial overlaps; and the period rule's tiles read once (amendment
+    draft [D-7]). Oracles: this registry's events, each on its own day or hours apart, so none
+    registers another's window and none overlaps another. And the shadow weeks of Mondays 5 and 19
+    March, worked by hand from §5.3's nearest five free weeks, the earlier first. 5 March takes -1,
+    +1, -2, -3 and +3 (26 Feb, 12 Mar, 19 Feb, 12 Feb, 26 Mar; +2 is event 8's day). 19 March
+    takes -1, +1, +2, -3 and +3 (12 Mar, 26 Mar, 2 Apr, 26 Feb, 9 Apr; -2 is event 1's). Both are
+    at 12:00, so at each of the eight positions three of event 8's shadow tiles are event 1's
+    (26 Feb, 12 Mar, 26 Mar), and no event tile: each position of event 8's is taken out, read
+    first by event 1. No other two events share a weekday at one hour, so no kept tiles overlap."""
     assert ran["body"]["window_sharing"] == ran["prepared"].window_sharing
+    first = datetime(2007, 3, 19, 12, tzinfo=UTC)
     assert ran["body"]["window_sharing"] == {
         "read_once": [],
         "partial_overlaps": [],
-        "period_tiles": [
-            {"event": 8, "kept_by": 1, "event_tiles": 0, "shadow_tiles": 24, "positions": 8}
-        ],
+        "period_tiles": {
+            "read_once": [
+                {
+                    "event": 8,
+                    "position": i,
+                    "start": (first + timedelta(minutes=15 * i)).isoformat(),
+                    "read_by": [1],
+                    "event_tile": False,
+                    "shadow_tiles": 3,
+                }
+                for i in range(8)
+            ],
+            "partial_overlaps": [],
+        },
     }
 
 

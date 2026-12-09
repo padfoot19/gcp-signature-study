@@ -149,10 +149,10 @@ B_SPECTRAL: Final[int] = 10_000
 #: (``inputs.kappa.tuning_set.read_once``, item 3 (a)), and a period-carried evaluation reports
 #: §6.9.4's out-of-bound rate ratio on the rule's kept tiles (``timing_report``,
 #: :func:`period_timing_report`, item 18 (a)); 7 since the same day (the owner's decision on item
-#: 21 (b); review round 12's K1 and I1), when ``window_sharing`` gained ``period_tiles``: each
-#: pair of events whose period-rule tiles share a second, the tiles shared, the positions taken
-#: out for them and the event that keeps them, the first in registry order, which alone reads them
-#: (:func:`main_window_sharing`).
+#: 21 (b) and amendment draft [D-7]; review round 12's K1 and I1), when ``window_sharing`` gained
+#: ``period_tiles``: each position the period rule's read-once pass took out, with the blocks that
+#: read its tiles first, and each pair of blocks whose kept tiles partly overlap, with the seconds
+#: they share (:func:`main_window_sharing`).
 RECORD_FILE: Final[str] = "battery_record.json"
 SCHEMA_VERSION: Final[int] = 7
 #: What the evaluation records that answers the calibration's question, a strong confirmation at α,
@@ -747,10 +747,10 @@ def main_window_sharing(registry: EventRegistry, period: PeriodBlocks) -> dict[s
     events registering the same windows only the first in registry order is among them (§4.2, the
     owner's decision of 2026-12-08, item 25 (a)). This is each event read once so, and each pair of
     headline windows partly overlapping (:meth:`gcpsig.eventset.plan.EventWindowPlan.
-    window_sharing`). Its period readings read ``period``, Phase 3's blocks, whose tiles two events
-    share are read once by the first in registry order: ``period_tiles`` names each pair, the tiles
-    shared and the event keeping them (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.
-    sharing_record`; the owner's decision of 2026-12-09, item 21 (b)).
+    window_sharing`). Its period readings read ``period``, Phase 3's blocks, each tile read once
+    by the first block in registry order: ``period_tiles`` states the positions taken out, each
+    with the blocks that read its tiles first, and the partial overlaps of the kept tiles
+    (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`; amendment draft [D-7]).
     """
     plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
     return {

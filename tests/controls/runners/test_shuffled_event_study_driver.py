@@ -391,21 +391,32 @@ class TestTheLockInReaderIsTheStudy:
     def test_the_reader_states_the_tiles_its_blocks_read_once(
         self, index: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The owner's decision of 2026-12-09, item 21 (b): the replicate names each pair of events
-        whose period-rule tiles its blocks read once, as the blocks state them. The blocks are the
-        real builder's, handed on with a pair stated, so what is checked is that the replicate
-        carries its blocks' own pairs (the pairs themselves are ``read_once``'s, tested in
+        """Amendment draft [D-7]: the replicate names each position its blocks' read-once pass
+        took out and each partial overlap of their kept tiles, as the blocks state them. The blocks
+        are the real builder's, handed on with one of each stated, so what is checked is that the
+        replicate carries its blocks' own record (the record itself is ``read_once``'s, tested in
         ``tests/supervised/test_period_rule.py``)."""
         from dataclasses import replace
+        from datetime import UTC, datetime
 
         from gcpsig.controls.runners import shuffled_event as se
-        from gcpsig.supervised.period_rule import SharedTiles
+        from gcpsig.supervised.period_rule import TakenOut, TileOverlap
 
-        pair = SharedTiles(kept_by=1, event=2, event_tiles=1, shadow_tiles=5, positions=1)
+        taken = TakenOut(
+            event=2,
+            position=0,
+            start=datetime(2001, 3, 5, 12, tzinfo=UTC),
+            read_by=(1,),
+            event_tile=True,
+            shadow_tiles=5,
+        )
+        overlap = TileOverlap(event=3, other=1, tile_pairs=6, seconds=3_600)
         from gcpsig.supervised.phase3.period import prepare_period_blocks as real
 
         monkeypatch.setattr(
-            se, "prepare_period_blocks", lambda *a, **kw: replace(real(*a, **kw), shared=(pair,))
+            se,
+            "prepare_period_blocks",
+            lambda *a, **kw: replace(real(*a, **kw), taken_out=(taken,), overlaps=(overlap,)),
         )
         registry, planned = _small()
         archive = driver.SyntheticArchive(index, (9,))
@@ -421,4 +432,7 @@ class TestTheLockInReaderIsTheStudy:
             null_table=_table(),
             window_of=archive.window,
         )
-        assert got.period_tiles == (pair.record(),)
+        assert got.period_tiles == {
+            "read_once": [taken.record()],
+            "partial_overlaps": [overlap.record()],
+        }

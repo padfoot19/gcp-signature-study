@@ -28,10 +28,12 @@ extension point, which leaves the first four untouched).
   selected c, through the engine's own Test A (:func:`~gcpsig.controls.runners.
   event_set_calibration.replicate_outcome`). Under the window placement every event window, every
   baseline and Test A's p are the engine's at the same seed, byte for byte.
-- *The period rule* reads the events it admits (§5.3 item 2, as the period floors read them:
-  :func:`~gcpsig.controls.runners.period_floors.admitted_calendar`; on the registered calendar
-  464 of 465, #223 left), through their tiles and five shadow schedules
-  (:func:`~gcpsig.controls.runners.period_floors.event_tiles`). Each event's central window is cut
+- *The period rule* reads the events it admits at the positions it keeps (§5.3 item 2, as the
+  period floors read them: :func:`~gcpsig.controls.runners.period_floors.read_once_positions`,
+  each tile read once, amendment draft [D-7]; on the registered calendar 414 of 465, #223 left for
+  its weeks and 50 by the read-once pass, 17,958 of 23,235 tiles kept), through their tiles and
+  five shadow schedules (:func:`~gcpsig.controls.runners.period_floors.event_tiles`, read at the
+  kept positions, :func:`block_schedules`). Each event's central window is cut
   into its tile block at its §5.3 offset (:func:`locate_central`); the block's other seconds and
   every shadow are drawn from the binomial null (:func:`~gcpsig.controls.runners.period_floors.
   draw_seconds`), except that under the field placement the event's other registered seconds carry
@@ -67,15 +69,17 @@ registered time only, the central window's seconds outside it included.
   network's normalised sum of N independent eggs −1/(100 N), so its E[z⁴] is 3 − 1/(100 N)).
   That is about 4% of the fourth-moment effect ξ₀ itself makes, 6(N − 1)ξ₀: 3.3 × 10⁻⁴ against
   7.4 × 10⁻³ at N = 30, 0.045. Disclosed, not changed: the owner's decision of 2026-12-03.
-- A second two of an event's tiles share (registered windows that overlap: on the registered
-  calendar event 96) is drawn once a tile, as the floors draw it, and §5.3's window goes into the
-  block of the registered window it is centred in (:func:`locate_central`).
+- A second two tiles share where they partly overlap (registered windows that overlap: on the
+  registered calendar event 96; and kept tiles of two events, which [D-7] keeps and discloses) is
+  drawn once a tile, as the floors draw it, and §5.3's window goes into the block of the
+  registered window it is centred in (:func:`locate_central`). Two identical tiles are read once.
 - Synthetic tiles have every second and every egg, so no position fails §4.2's null bar or §5.1's
-  complete sub-path, and every tile is kept (as in the floors).
+  complete sub-path, and every position the read-once pass keeps is read (as in the floors).
 
 **The task table.** One replicate a task: task k is replicate ``k mod N`` of point
 ``POINTS[k // N]``, N = :data:`N_REPLICATES` (:func:`task_of`). A replicate's cost is the floors'
-set (six schedules of 23,235 tiles' §5.1 features) plus the engine's Test A at M = 465.
+set (six schedules of 17,958 kept tiles' §5.1 features; each schedule drawn over its 23,235
+tiles) plus the engine's Test A at M = 465.
 
 **The dated pilot** (the owner's decision of 2026-12-03; ``docs/preregistration_design_notes.md``
 2026-12-03). Before R, the same construction is run on a small task table, two replicates a point
@@ -243,8 +247,9 @@ class ReadingPlan:
         then a run's layouts and this M differ and the run is refused.
     period_events, left
         The events the period rule reads and those it leaves to the central rule, with why
-        (:func:`~gcpsig.controls.runners.period_floors.admitted_calendar`): 464 and {#223} on the
-        registered calendar.
+        (:func:`~gcpsig.controls.runners.period_floors.read_once_positions`): 414, and #223 for
+        its weeks with 50 left by the read-once pass (amendment draft [D-7]), on the registered
+        calendar.
     calendar_sha256
         The calendar file's digest.
     """
@@ -371,15 +376,19 @@ class EventLayout:
     """One event of the calendar as both rules read it.
 
     ``central_registered`` marks which of the 900 seconds of §5.3's window lie in a registered
-    window. ``tiles`` is ``None`` for an event the period rule leaves; otherwise
-    ``central_first`` is the second of the schedule's tiles, laid end to end, at which §5.3's
-    window starts.
+    window. ``tiles`` is ``None`` for an event the period rule leaves; otherwise it is the event's
+    whole schedule, ``central_first`` the second of its tiles, laid end to end, at which §5.3's
+    window starts, and ``kept`` the positions the rule reads, each tile read once (amendment draft
+    [D-7]; :func:`~gcpsig.controls.runners.period_floors.read_once_positions`). A replicate draws
+    the whole schedule, cuts §5.3's window in, and reads the kept positions
+    (:func:`block_schedules`), so a kept tile's seconds do not depend on which others are kept.
     """
 
     event_id: int
     central_registered: npt.NDArray[np.bool_]
     tiles: pf.EventTiles | None
     central_first: int | None
+    kept: npt.NDArray[np.bool_] | None = None
 
 
 def _inclusive(windows: Sequence[EventWindow]) -> list[tuple[Any, Any]]:
@@ -445,17 +454,19 @@ def event_layouts(
 ) -> tuple[tuple[EventLayout, ...], dict[str, str]]:
     """Return every event of the calendar in event order, and those the period rule leaves.
 
-    The events the rule admits are the period floors' (:func:`~gcpsig.controls.runners.
-    period_floors.admitted_calendar`, which reads ``rejected``'s windows as registered time), tiled
-    by :func:`~gcpsig.controls.runners.period_floors.event_tiles`.
+    The events the rule reads, and their positions, are the period floors' (:func:`~gcpsig.
+    controls.runners.period_floors.read_once_positions`, which reads ``rejected``'s windows as
+    registered time, then each tile once, amendment draft [D-7]), tiled by
+    :func:`~gcpsig.controls.runners.period_floors.event_tiles`.
 
     Raises
     ------
     ValueError
         If the calendar is empty, or an event's §5.3 window cannot be located in its tiles.
     """
-    kept, left = pf.admitted_calendar(calendar, rejected=rejected)
-    tiles = {t.event_id: t for t in pf.event_tiles(kept)} if kept else {}
+    positions, left = pf.read_once_positions(calendar, rejected=rejected)
+    reads = [w for w in calendar if w.event_id in positions]
+    tiles = {t.event_id: t for t in pf.event_tiles(reads)} if reads else {}
     by_event: dict[int, list[EventWindow]] = {}
     for window in calendar:
         by_event.setdefault(window.event_id, []).append(window)
@@ -469,6 +480,7 @@ def event_layouts(
                 central_registered=central_registered(windows),
                 tiles=own,
                 central_first=None if own is None else locate_central(windows, own),
+                kept=positions.get(event_id),
             )
         )
     return tuple(out), {str(k): str(v) for k, v in sorted(left.items())}
@@ -668,15 +680,20 @@ def block_schedules(
     One at a time, so a caller holds one schedule's seconds with the features already computed.
     The event's is :func:`event_seconds` with §5.3's window ``central`` cut in at the layout's
     offset; each shadow is the binomial null; each schedule draws on its own child of ``seed``.
+    Each is drawn over the whole schedule and yields the layout's kept positions alone, those the
+    rule reads (amendment draft [D-7]): where a tile §5.3's window lies in is taken out, the rule
+    reads the window's seconds in the kept tiles only, and the central rule reads it whole.
 
     Raises
     ------
     ValueError
         If the period rule leaves the event.
     """
-    if layout.tiles is None or layout.central_first is None:
+    if layout.tiles is None or layout.central_first is None or layout.kept is None:
         raise ValueError(f"event {layout.event_id}: the period rule leaves it")
     n_tiles = layout.tiles.registered.shape[0]
+    if layout.kept.shape != (n_tiles,) or not layout.kept.any():
+        raise ValueError(f"event {layout.event_id}: no kept position among its {n_tiles} tiles")
     for j, schedule_seed in enumerate(seed.spawn(pr.SCHEDULES_PER_BLOCK)):
         if j == 0:
             seconds = event_seconds(layout.tiles, placement, rho, n_eggs, schedule_seed)
@@ -684,7 +701,7 @@ def block_schedules(
             seconds[first : first + TILE] = central
         else:
             seconds = pf.draw_seconds("push", np.zeros(n_tiles * TILE), n_eggs, schedule_seed)
-        yield seconds.reshape(n_tiles, TILE, n_eggs)
+        yield seconds.reshape(n_tiles, TILE, n_eggs)[layout.kept]
 
 
 @dataclass(frozen=True, eq=False)

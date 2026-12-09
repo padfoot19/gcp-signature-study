@@ -38,11 +38,11 @@ References
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -86,33 +86,79 @@ class PeriodBlocks:
     kept: tuple[npt.NDArray[np.bool_], ...]
     #: Each schedule's sums over its kept tiles' unweighted features (:meth:`BlockSums.at_c`).
     sums: pr.BlockSums
-    #: The events that left the rule, with the reason: fewer than five admissible weeks; no
-    #: position every schedule's tile admits; or every such position holding a second an earlier
-    #: block reads (``"tiles_read_once"``, :func:`gcpsig.supervised.period_rule.read_once`).
+    #: The events that left the rule, with the reason: fewer than five admissible weeks; every
+    #: position in the set holding a tile an earlier kept position reads (``"tiles_read_once"``,
+    #: :func:`gcpsig.supervised.period_rule.read_once`); or no position the pass keeps that every
+    #: schedule's tile admits.
     left: dict[int, LeftReason] = field(default_factory=dict)
-    #: Each pair of events sharing tiles, the tiles shared, and which event keeps them
-    #: (:class:`gcpsig.supervised.period_rule.SharedTiles`; the owner's decision of 2026-12-09,
-    #: item 21 (b)), by the event whose positions left, then the one that keeps them.
-    shared: tuple[pr.SharedTiles, ...] = ()
+    #: The positions the read-once pass took out, each with the blocks that read its tiles first
+    #: (:class:`gcpsig.supervised.period_rule.TakenOut`; amendment draft [D-7]), in the pass's order.
+    taken_out: tuple[pr.TakenOut, ...] = ()
+    #: The pairs of blocks whose kept tiles partly overlap, with the seconds they share
+    #: (:class:`gcpsig.supervised.period_rule.TileOverlap`).
+    overlaps: tuple[pr.TileOverlap, ...] = ()
 
-    def sharing_record(self) -> list[dict[str, int]]:
-        """Return :attr:`shared` as a record states it, beside the central windows' sharing.
+    def sharing_record(self) -> dict[str, list[dict[str, Any]]]:
+        """Return what the read-once pass took out and kept twice, as a record states it.
 
-        [A-9]'s disclosure of the central windows (``window_sharing``, :meth:`gcpsig.eventset.
-        plan.EventWindowPlan.window_sharing`) extended to the period rule's tiles: each pair of
-        events sharing tiles, the tiles shared and the positions taken out for them, and the
-        event that keeps them (the owner's decision of 2026-12-09, item 21 (b)).
+        [A-9]'s disclosure of the central windows (``window_sharing``'s ``read_once`` and
+        ``partial_overlaps``, :meth:`gcpsig.eventset.plan.EventWindowPlan.window_sharing`) for the
+        period rule's tiles, amendment draft [D-7]: "The record lists each position taken out with
+        the block that read its tile first, and each pair of blocks whose kept tiles share seconds,
+        with how many."
         """
-        return [s.record() for s in self.shared]
+        return {
+            "read_once": [t.record() for t in self.taken_out],
+            "partial_overlaps": [o.record() for o in self.overlaps],
+        }
 
 
 def _cells(
     index: ArchiveIndex, start: datetime, duration: int, first_day: date, last_day: date
 ) -> WindowCells | None:
-    last = (start + timedelta(seconds=duration - 1)).astimezone(UTC).date()
-    if start.astimezone(UTC).date() < first_day or last > last_day:
+    if not pr.in_span(start, first_day, last_day, duration=duration):
         return None
     return index.window(start, duration)
+
+
+def _blocks_read_once(
+    registry: EventRegistry,
+    event_ids: Sequence[int],
+    *,
+    held_days: Container[date],
+    first_day: date,
+    last_day: date,
+    sample_set: str,
+) -> tuple[
+    list[tuple[int, tuple[int, ...], list[tuple[datetime, ...]]]],
+    pr.ReadOnce,
+    dict[int, LeftReason],
+]:
+    """Return each block's weeks and schedules, the read-once pass over them, and who left before it.
+
+    §5.3's shadow weeks, then amendment draft [D-7]'s pass on the schedules alone, before any cell
+    is read: the positions in the span (:func:`gcpsig.supervised.period_rule.positions_in_span`)
+    taken in registry order, then time order (:func:`gcpsig.supervised.period_rule.read_once`).
+    """
+    by_id = {e.id: e for e in registry.events}
+    occupancy = registered_occupancy(registry)
+    planned: list[tuple[int, tuple[int, ...], list[tuple[datetime, ...]]]] = []
+    left: dict[int, LeftReason] = {}
+    for event_id in event_ids:
+        starts = pr.schedule_tile_starts(by_id[event_id].windows)
+        weeks = pr.shadow_weeks(
+            starts, occupancy=occupancy, held_days=held_days, sample_set=sample_set
+        )
+        if weeks is None:
+            left[event_id] = "fewer_than_five_weeks"
+            continue
+        planned.append((event_id, weeks, [starts, *(pr.moved(starts, k) for k in weeks)]))
+    once = pr.read_once(
+        [p[0] for p in planned],
+        [p[2] for p in planned],
+        [pr.positions_in_span(p[2], first_day, last_day) for p in planned],
+    )
+    return planned, once, left
 
 
 def _passes(cells: WindowCells | None, tau: int) -> bool:
@@ -224,13 +270,17 @@ def prepare_period_blocks(
     ``processed_dir``, a calibration's synthetic archive
     (:data:`gcpsig.supervised.phase3.features.WindowSource`); production leaves it out.
 
-    **A second is read once** (the owner's decision of 2026-12-09, item 21 (b)): a position whose
-    tiles every schedule admits is taken out where one of them shares a second with a tile an
-    earlier event's block reads, registry order, or an earlier position of its own block
-    (:func:`gcpsig.supervised.period_rule.read_once`). The pairs are kept
-    (:attr:`PeriodBlocks.shared`), and an event left with no position by it leaves the rule as
-    ``"tiles_read_once"``. Every reading of the rule reads the positions kept here: its p, Test C,
-    Test D, Phase 5, §8's arms, the battery and §7.8-A1 read :attr:`PeriodBlocks.kept`.
+    **A tile is read once** (amendment draft [D-7], §5.3 item 2): after the shadow weeks and
+    before any cell is read, the blocks in registry order and their positions in time order, a
+    position in the span one of whose six tiles starts at the same second as a tile at a position
+    already kept, an earlier block's or its own, is taken out of the whole block
+    (:func:`gcpsig.supervised.period_rule.read_once`). It reads the schedules alone, so whether a
+    position is kept does not depend on the data; §4.2's bar and the sub-path then read only the
+    positions it keeps. A block it leaves with no position leaves the rule as
+    ``"tiles_read_once"``. The positions taken out and the partial overlaps of kept tiles are kept
+    (:meth:`PeriodBlocks.sharing_record`). Every reading of the rule reads the positions kept here:
+    its p, Test C, Test D, Phase 5, §8's arms, the battery and §7.8-A1 read
+    :attr:`PeriodBlocks.kept`.
 
     Raises
     ------
@@ -240,8 +290,14 @@ def prepare_period_blocks(
         If no event keeps a position, or a tile the index admits has no feature on the archive.
     """
     directory = None if processed_dir is None else Path(processed_dir)
-    by_id = {e.id: e for e in registry.events}
-    occupancy = registered_occupancy(registry)
+    planned, once, left = _blocks_read_once(
+        registry,
+        event_ids,
+        held_days=index.days,
+        first_day=first_day,
+        last_day=last_day,
+        sample_set=sample_set,
+    )
     ids: list[int] = []
     weeks_of: list[tuple[int, ...]] = []
     starts_of: list[tuple[datetime, ...]] = []
@@ -249,42 +305,26 @@ def prepare_period_blocks(
     sums: list[npt.NDArray[np.float64]] = []
     squares: list[npt.NDArray[np.float64]] = []
     tiles: list[int] = []
-    left: dict[int, LeftReason] = {}
-    admitted: list[tuple[int, tuple[int, ...], list[tuple[datetime, ...]], npt.NDArray[np.bool_]]]
-    admitted = []
-    # §4.2's bar and §5.1's sub-path, each block on its own cells; then the read-once rule over
-    # the blocks together, which reads each one's admitted positions.
-    for event_id in event_ids:
-        starts = pr.schedule_tile_starts(by_id[event_id].windows)
-        weeks = pr.shadow_weeks(
-            starts, occupancy=occupancy, held_days=index.days, sample_set=sample_set
-        )
-        if weeks is None:
-            left[event_id] = "fewer_than_five_weeks"
+    for (event_id, weeks, schedules), read in zip(planned, once.kept, strict=True):
+        in_span = pr.positions_in_span(schedules, first_day, last_day)
+        if in_span.any() and not read.any():
+            left[event_id] = "tiles_read_once"
             continue
-        schedules = [starts, *(pr.moved(starts, k) for k in weeks)]
+        # §4.2's bar and §5.1's sub-path, on the positions the pass keeps: a position it keeps can
+        # still leave here, as before ([D-7]).
         keep = np.asarray(
             [
-                all(
+                bool(read[i])
+                and all(
                     _passes(_cells(index, s[i], pr.TILE_SECONDS, first_day, last_day), tau)
                     for s in schedules
                 )
-                for i in range(len(starts))
+                for i in range(len(schedules[0]))
             ],
             dtype=bool,
         )
         if not keep.any():
             left[event_id] = "no_kept_position"
-            continue
-        admitted.append((event_id, weeks, schedules, keep))
-    # A second is read once, by the first event in registry order (the owner's decision of
-    # 2026-12-09, item 21 (b)): a position sharing one with a tile already read leaves the block.
-    read, shared = pr.read_once(
-        [a[0] for a in admitted], [a[2] for a in admitted], [a[3] for a in admitted]
-    )
-    for (event_id, weeks, schedules, _), keep in zip(admitted, read, strict=True):
-        if not keep.any():
-            left[event_id] = "tiles_read_once"
             continue
         spans = [[(t, pr.TILE_SECONDS) for t in s] for s in schedules]
         block_sum, block_squares = _block(
@@ -309,8 +349,9 @@ def prepare_period_blocks(
             squares=np.stack(squares),
             n_tiles=np.asarray(tiles, dtype=np.int64),
         ),
-        left=left,
-        shared=shared,
+        left=dict(sorted(left.items())),
+        taken_out=once.taken_out,
+        overlaps=once.overlaps,
     )
 
 

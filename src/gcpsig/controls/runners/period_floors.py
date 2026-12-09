@@ -22,11 +22,14 @@ read through the rule's tiles and shadows, at the locked c and N_cal:
   at the same spacing are searched on the side it falls short of. A second failure fails the
   producer, and lock-in is refused under §10.
 
-**A set.** Every event of the calendar the period rule admits (:func:`admitted_calendar`: an event
-with fewer than five admissible shadow weeks is read by the central rule alone, amendment
-2026-11-25, item 2; on the registered calendar that is #223), with its tiles cut by production's
-rule (:func:`event_tiles`, :func:`gcpsig.supervised.period_rule.schedule_tile_starts`) and five
-shadow schedules of the same tiles. Each tile's ``(900, N)`` trial sums are drawn, its §5.1 feature computed by production
+**A set.** Every event of the calendar the period rule reads, at the positions it keeps
+(:func:`read_once_tiles`): an event with fewer than five admissible shadow weeks is read by the
+central rule alone (amendment 2026-11-25, item 2; on the registered calendar #223), and each tile
+is read once, a position holding a tile an earlier kept position reads taken out of its block and
+a block left with none leaving the rule (amendment draft [D-7], whose point 7 sizes the floors on
+this geometry); its tiles are cut by production's rule (:func:`event_tiles`,
+:func:`gcpsig.supervised.period_rule.schedule_tile_starts`), with five shadow schedules of the same
+tiles. Each tile's ``(900, N)`` trial sums are drawn, its §5.1 feature computed by production
 (:func:`gcpsig.paths.features.stack_window_features`) and its registered M_b triple
 (:func:`gcpsig.network.phase5.registered_triple`; all-valid windows at one egg count, the
 standardised construction's limit, amendment 2026-11-27). The readings are production's: the
@@ -76,7 +79,7 @@ from gcpsig.acquisition._gcp_format import (
     TRIAL_THEORETICAL_VARIANCE,
 )
 from gcpsig.anomaly.enrichment import EventWindow
-from gcpsig.config import RNG_SEED
+from gcpsig.config import MAIN_SET, RNG_SEED
 from gcpsig.controls.anchor import GCP_ANCHOR_Z0, rho_window_equivalent
 from gcpsig.controls.calibration_utils import MEDIAN_RELATIVE_SE, median_relative_se
 from gcpsig.controls.runners.event_set_calibration import interpolate_crossing, wilson_ci
@@ -144,10 +147,15 @@ class EventTiles:
     registered: npt.NDArray[np.bool_]
 
 
-#: Why an event leaves the period rule before any archive is read: production's first reason
-#: (:data:`gcpsig.supervised.phase3.period.LeftReason`). Its second, no position left, needs the
-#: archive, and a synthetic tile always passes.
+#: Why an event leaves the period rule before any archive is read: production's reasons
+#: (:data:`gcpsig.supervised.phase3.period.LeftReason`). Fewer than five admissible weeks
+#: (:func:`admitted_calendar`); every position in the set holding a tile an earlier kept position
+#: reads (amendment draft [D-7], :func:`read_once_positions`); no position whose every tile lies in
+#: the set. Production's other cause of the third, §4.2's bar or the sub-path failing every
+#: position, needs the archive, and a synthetic tile always passes.
 FEWER_THAN_FIVE_WEEKS: Final[str] = "fewer_than_five_weeks"
+TILES_READ_ONCE: Final[str] = "tiles_read_once"
+NO_KEPT_POSITION: Final[str] = "no_kept_position"
 
 
 class _EveryDay:
@@ -164,61 +172,71 @@ def _schedule(windows: Sequence[EventWindow]) -> tuple[datetime, ...]:
     return tuple(pr.schedule_tile_starts([(w.start, w.end - one) for w in ordered]))
 
 
+def _by_event(calendar: Sequence[EventWindow]) -> dict[int, list[EventWindow]]:
+    if not calendar:
+        raise ValueError("the calendar holds no event")
+    by_event: dict[int, list[EventWindow]] = {}
+    for window in calendar:
+        by_event.setdefault(window.event_id, []).append(window)
+    return dict(sorted(by_event.items()))
+
+
+def _shadow_weeks(
+    calendar: Sequence[EventWindow], rejected: Sequence[EventWindow]
+) -> dict[int, tuple[int, ...] | None]:
+    """Return each event's five shadow weeks, ``None`` where it has fewer, in event order."""
+    occupancy = Occupancy(
+        (round(w.start.timestamp()), round(w.end.timestamp())) for w in (*calendar, *rejected)
+    )
+    return {
+        event_id: pr.shadow_weeks(_schedule(windows), occupancy=occupancy, held_days=_EveryDay())
+        for event_id, windows in _by_event(calendar).items()
+    }
+
+
 def admitted_calendar(
     calendar: Sequence[EventWindow], *, rejected: Sequence[EventWindow]
 ) -> tuple[list[EventWindow], dict[int, str]]:
-    """Return the calendar's windows of the events the period rule admits, and those it leaves.
+    """Return the calendar's windows of the events with five shadow weeks, and those it leaves.
 
-    Production's rule (:func:`gcpsig.supervised.phase3.period.prepare_period_blocks`): an event
-    leaves when :func:`gcpsig.supervised.period_rule.shadow_weeks` finds fewer than five weeks at
-    which every tile of its moved schedule lies in the main set and off registered time. Registered
-    time is every window of the calendar's events and of the events its calendar step rejected
-    (``rejected``), as the registry's occupancy reads it. Every day is held: the sets are synthetic
-    and have no gap, so the rule is read on the calendar alone. On the archive a missing day can
-    only remove weeks; on the registered calendar it removes no event the calendar alone keeps
-    (``docs/phase3_diagnostics.md`` 2026-11-25, second entry: 464 of 465 with the archive's 28
-    missing days counted, #223 the one left, by its own windows).
+    Production's first step (:func:`gcpsig.supervised.phase3.period.prepare_period_blocks`): an
+    event leaves when :func:`gcpsig.supervised.period_rule.shadow_weeks` finds fewer than five
+    weeks at which every tile of its moved schedule lies in the main set and off registered time.
+    Registered time is every window of the calendar's events and of the events its calendar step
+    rejected (``rejected``), as the registry's occupancy reads it. Every day is held: the sets are
+    synthetic and have no gap, so the rule is read on the calendar alone. On the archive a missing
+    day can only remove weeks; on the registered calendar it removes no event the calendar alone
+    keeps (``docs/phase3_diagnostics.md`` 2026-11-25, second entry: 464 of 465 with the archive's
+    28 missing days counted, #223 the one left, by its own windows).
+
+    This is the first step only: the tiles the rule reads are :func:`read_once_tiles`', which reads
+    each tile once after it (amendment draft [D-7]).
 
     Raises
     ------
     ValueError
         If the calendar is empty.
     """
-    if not calendar:
-        raise ValueError("the calendar holds no event")
-    occupancy = Occupancy(
-        (round(w.start.timestamp()), round(w.end.timestamp())) for w in (*calendar, *rejected)
-    )
-    by_event: dict[int, list[EventWindow]] = {}
-    for window in calendar:
-        by_event.setdefault(window.event_id, []).append(window)
-    left = {
-        event_id: FEWER_THAN_FIVE_WEEKS
-        for event_id, windows in sorted(by_event.items())
-        if pr.shadow_weeks(_schedule(windows), occupancy=occupancy, held_days=_EveryDay()) is None
-    }
+    weeks = _shadow_weeks(calendar, rejected)
+    left = {event_id: FEWER_THAN_FIVE_WEEKS for event_id, w in weeks.items() if w is None}
     return [w for w in calendar if w.event_id not in left], left
 
 
 def event_tiles(calendar: Sequence[EventWindow]) -> tuple[EventTiles, ...]:
-    """Return every event's tiles, in event order, by production's rule.
+    """Return every event's tiles, every position of its schedule, in event order.
 
     A calendar window's end is exclusive; the registry's is inclusive, as
-    :func:`gcpsig.supervised.period_rule.schedule_tile_starts` reads it.
+    :func:`gcpsig.supervised.period_rule.schedule_tile_starts` reads it. Every position: the tiles
+    the rule reads are :func:`read_once_tiles`'.
 
     Raises
     ------
     ValueError
         If the calendar is empty.
     """
-    if not calendar:
-        raise ValueError("the calendar holds no event")
-    by_event: dict[int, list[EventWindow]] = {}
-    for window in calendar:
-        by_event.setdefault(window.event_id, []).append(window)
     out = []
-    for event_id in sorted(by_event):
-        windows = sorted(by_event[event_id], key=lambda w: (w.start, w.end))
+    for event_id, given in _by_event(calendar).items():
+        windows = sorted(given, key=lambda w: (w.start, w.end))
         starts = _schedule(windows)
         registered = np.zeros((len(starts), TILE), dtype=np.bool_)
         for t, start in enumerate(starts):
@@ -230,6 +248,97 @@ def event_tiles(calendar: Sequence[EventWindow]) -> tuple[EventTiles, ...]:
         seconds = sum(round((w.end - w.start).total_seconds()) for w in windows)
         out.append(EventTiles(event_id, seconds, starts, registered))
     return tuple(out)
+
+
+def read_once_positions(
+    calendar: Sequence[EventWindow], *, rejected: Sequence[EventWindow]
+) -> tuple[dict[int, npt.NDArray[np.bool_]], dict[int, str]]:
+    """Return each event's positions the period rule keeps on the calendar, and those it leaves.
+
+    Production's geometry (:func:`gcpsig.supervised.phase3.period.prepare_period_blocks`): the
+    events with five shadow weeks (:func:`admitted_calendar`), then amendment draft [D-7]'s pass on
+    their schedules alone, the main set's span (:func:`gcpsig.supervised.period_rule.
+    positions_in_span`), registry order and time order, each tile read once
+    (:func:`gcpsig.supervised.period_rule.read_once`). A synthetic tile passes §4.2's bar and the
+    sub-path, so the positions the pass keeps are the positions read. An event left with no
+    position leaves with production's reason.
+
+    Returns
+    -------
+    tuple
+        Each event the rule reads, in event order, with its kept positions over its whole schedule
+        (:func:`event_tiles`); and each event it leaves, with the reason.
+
+    Raises
+    ------
+    ValueError
+        If the calendar is empty.
+    """
+    weeks = _shadow_weeks(calendar, rejected)
+    left: dict[int, str] = {e: FEWER_THAN_FIVE_WEEKS for e, w in weeks.items() if w is None}
+    by_event = _by_event(calendar)
+    ids: list[int] = []
+    schedules: list[list[tuple[datetime, ...]]] = []
+    for event_id, w in weeks.items():
+        if w is None:
+            continue
+        starts = _schedule(by_event[event_id])
+        ids.append(event_id)
+        schedules.append([starts, *(pr.moved(starts, k) for k in w)])
+    first_day, last_day = MAIN_SET
+    spans = [pr.positions_in_span(s, first_day, last_day) for s in schedules]
+    once = pr.read_once(ids, schedules, spans)
+    kept: dict[int, npt.NDArray[np.bool_]] = {}
+    for event_id, span, mask in zip(ids, spans, once.kept, strict=True):
+        if mask.any():
+            kept[event_id] = mask
+        else:
+            left[event_id] = TILES_READ_ONCE if span.any() else NO_KEPT_POSITION
+    return kept, dict(sorted(left.items()))
+
+
+def kept_tiles(tiles: EventTiles, kept: npt.NDArray[np.bool_]) -> EventTiles:
+    """Return an event's tiles at its kept positions; S_e, its registered seconds, is unchanged.
+
+    S_e is the event's: an injection spreads the claimed per-event total over every registered
+    second (:func:`injection_profile`), and the rule reads the part of it its kept tiles hold.
+
+    Raises
+    ------
+    ValueError
+        If ``kept`` is not a mask over the event's positions.
+    """
+    mask = np.asarray(kept)
+    if mask.dtype != np.bool_ or mask.shape != (len(tiles.starts),):
+        raise ValueError(f"event {tiles.event_id}: a mask over its {len(tiles.starts)} positions")
+    return EventTiles(
+        tiles.event_id,
+        tiles.registered_seconds,
+        tuple(t for t, k in zip(tiles.starts, mask, strict=True) if k),
+        tiles.registered[mask],
+    )
+
+
+def read_once_tiles(
+    calendar: Sequence[EventWindow], *, rejected: Sequence[EventWindow]
+) -> tuple[tuple[EventTiles, ...], dict[int, str]]:
+    """Return the tiles the period rule reads on the calendar, in event order, and who it leaves.
+
+    The geometry §9.2's period floors, §6.8.6's period arm and §6.8.7's period reading are sized
+    on (amendment draft [D-7], point 7): :func:`read_once_positions`' kept positions of
+    :func:`event_tiles`. The tiles left are each read once; two may still partly overlap, and each
+    is drawn on its own (a departure, stated in ``docs/phase3_diagnostics.md`` 2026-12-09, second
+    entry).
+
+    Raises
+    ------
+    ValueError
+        If the calendar is empty.
+    """
+    kept, left = read_once_positions(calendar, rejected=rejected)
+    reads = [w for w in calendar if w.event_id in kept]
+    tiles = tuple(kept_tiles(t, kept[t.event_id]) for t in event_tiles(reads)) if reads else ()
+    return tiles, left
 
 
 # ---------------------------------------------------------------------------
@@ -730,7 +839,7 @@ def compose_period_floors(
     """Compose the verdict from every run's records, refusing while a run is still due.
 
     ``m_events`` is the events the sets read, and ``left`` those of the calendar the period rule
-    leaves to the central rule, with why (:func:`admitted_calendar`); both are echoed.
+    leaves to the central rule, with why (:func:`read_once_tiles`); both are echoed.
 
     Raises
     ------

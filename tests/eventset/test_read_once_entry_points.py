@@ -21,11 +21,12 @@ windows (03:22:30 and 03:52:30) none. The positive control in every case is even
 apart, which is read. Phase 3 and Phase 5 run their real admission and §4.5 match on an index built
 here; only the reads of trial values, which the decision does not reach, are stood in.
 
-The period rule's tiles are read once too (the owner's decision of 2026-12-09, item 21 (b)): "a
-tile two or more events share is read by the first event in registry order only", and each pair is
-disclosed beside the windows. Events 2 and 4 are an hour each, half an hour apart, on one Thursday:
-by hand their 900-s tiles are 03:00–03:45 and 03:30–04:15, both take weeks (−1, 1, −2, 2, −3), so
-event 4's first two positions are event 2's last two in all six schedules (:data:`PERIOD_TILES`).
+The period rule's tiles are read once too (amendment draft [D-7], the owner's decisions of
+2026-12-09 on item 21 (b)): a position holding a tile a block earlier in registry order already
+reads is taken out, and each such position is disclosed beside the windows. Events 2 and 4 are an
+hour each, half an hour apart, on one Thursday: by hand their 900-s tiles start 03:00–03:45 and
+03:30–04:15, both take weeks (−1, 1, −2, 2, −3), so event 4's first two positions hold event 2's
+last two tiles in all six schedules (:data:`PERIOD_TILES`), and no kept tiles partly overlap.
 :func:`test_the_period_rule_reads_a_tile_two_events_share_once` builds the real blocks on synthetic
 windows; the records' tests hand the analyses blocks that state it.
 
@@ -67,7 +68,20 @@ TUESDAY = datetime(2010, 1, 12, 3, tzinfo=UTC)
 THURSDAY = datetime(2010, 1, 28, 3, tzinfo=UTC)
 REASON = "unit test of §4.2's read-once rule at each analysis's entry point"
 #: What the period rule's blocks state of this registry's shared tiles (worked in the docstring).
-PERIOD_TILES = [{"event": 4, "kept_by": 2, "event_tiles": 2, "shadow_tiles": 10, "positions": 2}]
+PERIOD_TILES = {
+    "read_once": [
+        {
+            "event": 4,
+            "position": i,
+            "start": f"2010-01-28T03:{30 + 15 * i}:00+00:00",
+            "read_by": [2],
+            "event_tile": True,
+            "shadow_tiles": 5,
+        }
+        for i in range(2)
+    ],
+    "partial_overlaps": [],
+}
 #: What every record states of this registry at the headline T, and at T = 3600 s.
 AT_900 = {"read_once": [{"event": 3, "read_by": 1}], "partial_overlaps": []}
 #: And with the period rule's tiles, as each record states them beside the windows.
@@ -129,7 +143,7 @@ BLOCKS: Any = SimpleNamespace(event_ids=(1, 2, 4), sharing_record=lambda: PERIOD
 
 def test_the_period_rule_reads_a_tile_two_events_share_once() -> None:
     """The real blocks on :data:`INDEX`, synthetic windows standing in for trial values: event 4
-    keeps its last two positions, and the pair is :data:`PERIOD_TILES`."""
+    keeps its last two positions, and its first two are :data:`PERIOD_TILES`."""
     blocks = p3_period.prepare_period_blocks(
         "/no/archive",
         REGISTRY,

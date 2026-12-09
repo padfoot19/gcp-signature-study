@@ -525,3 +525,64 @@ class TestTheAdmittedCalendar:
     def test_an_empty_calendar_is_refused(self) -> None:
         with pytest.raises(ValueError):
             pf.admitted_calendar([], rejected=[])
+
+
+class TestTheReadOnceTiles:
+    """The geometry the floors, §6.8.6's period arm and §6.8.7's period reading are sized on
+    (amendment draft [D-7], point 7): :func:`read_once_tiles`.
+
+    Oracles, worked by hand from [D-7]'s text. Three events on Monday 1 March 2010 and no other
+    registered time near, so each takes weeks (−1, 1, −2, 2, −3) and a tile of one is a tile of
+    another exactly where their own tiles start at one second. Event 1, 10:00 for an hour: tiles
+    10:00, 10:15, 10:30, 10:45. Event 2, 10:30 for an hour: 10:30, 10:45, 11:00, 11:15, its first
+    two event 1's last two in all six schedules. Event 3, 10:00 for half an hour: 10:00 and 10:15,
+    both event 1's. Event 4, 10:05 for 900 s: one tile overlapping event 1's first by 600 s, kept.
+    Event 5 on the main set's last day, 23:50 for 600 s: its one tile, centred, runs 23:47:30 to
+    00:02:29, past the set, so no position lies in it.
+    """
+
+    def _calendar(self) -> list[EventWindow]:
+        return [
+            _w(1, "2010-03-01 10:00:00", 3_600),
+            _w(2, "2010-03-01 10:30:00", 3_600),
+            _w(3, "2010-03-01 10:00:00", 1_800),
+            _w(4, "2010-03-01 10:05:00", 900),
+            _w(5, "2015-12-31 23:50:00", 600),
+        ]
+
+    def test_a_tile_another_block_reads_takes_its_position_out(self) -> None:
+        kept, left = pf.read_once_positions(self._calendar(), rejected=[])
+        assert {e: m.tolist() for e, m in kept.items()} == {
+            1: [True] * 4,
+            2: [False, False, True, True],
+            4: [True],
+        }
+        assert left == {3: pf.TILES_READ_ONCE, 5: pf.NO_KEPT_POSITION}
+
+    def test_the_tiles_are_the_kept_positions_and_s_e_is_the_event_s(self) -> None:
+        tiles, left = pf.read_once_tiles(self._calendar(), rejected=[])
+        whole = {t.event_id: t for t in pf.event_tiles(self._calendar())}
+        assert [t.event_id for t in tiles] == [1, 2, 4]
+        two = tiles[1]
+        assert two.starts == whole[2].starts[2:]
+        assert [s.strftime("%H:%M") for s in two.starts] == ["11:00", "11:15"]
+        np.testing.assert_array_equal(two.registered, whole[2].registered[2:])
+        assert two.registered_seconds == whole[2].registered_seconds == 3_600
+        assert left == {3: pf.TILES_READ_ONCE, 5: pf.NO_KEPT_POSITION}
+
+    def test_the_rejected_events_time_still_moves_the_weeks_first(self) -> None:
+        """Five weeks are the first step: event 7's +1..+3 and −1..−4 blocked, as in
+        :class:`TestTheAdmittedCalendar`, leave it fewer than five, before the read-once pass."""
+        event = [_w(7, TestTheAdmittedCalendar.EVENT, 3_600)]
+        blocked = TestTheAdmittedCalendar()._blocked([1, 2, 3, 4, -1, -2, -3, -4])
+        tiles, left = pf.read_once_tiles(event, rejected=blocked)
+        assert tiles == () and left == {7: pf.FEWER_THAN_FIVE_WEEKS}
+
+    def test_kept_tiles_refuses_a_mask_of_another_length(self) -> None:
+        one = pf.event_tiles(self._calendar())[0]
+        with pytest.raises(ValueError):
+            pf.kept_tiles(one, np.ones(3, dtype=bool))
+
+    def test_an_empty_calendar_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            pf.read_once_tiles([], rejected=[])
