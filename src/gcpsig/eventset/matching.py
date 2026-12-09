@@ -32,9 +32,21 @@ A candidate with no complete sub-path at the τ_s being run is passed over (§4.
 **The draw.** Up to :data:`N_BASELINE` baselines, uniformly at random from the pool and one at a
 time, each from the candidates that overlap none drawn before it. They are returned in time
 order. Fewer than ten are all used and flagged, and none leaves the window unmatched (§4.5, §10).
-The pool's size without criterion 5, and without criterion 6, are returned too, since §4.5 reports
-the events short of ten because of each of those criteria specifically. Each is the count of
-candidates meeting every other criterion.
+The pool's size without criterion 5, and without criterion 6, are returned too: each is the count
+of candidates meeting every other criterion.
+
+**Why a window is short** (§4.5 reports the events short of ten because of criteria 5 and 6;
+the owner's decision of 2026-12-09, item 20 (a)). A count of candidates does not say whether ten
+baselines could be drawn: the candidates sit a minute apart, so one day's ±1 h band at T = 900 s
+holds 121 of them and room for at most nine that do not overlap. What could be drawn is the pool's
+*capacity*, the most non-overlapping windows of the matched length that fit among its candidates
+(:func:`capacity`; exact for windows of one length, by taking the earliest-ending candidate each
+time). It is kept for the pool, for the pool without criterion 5 and for the pool without
+criterion 6, and a short window's cause is read from them (:class:`MatchedWindow`): short
+**because of criterion c** when at most nine fit with every criterion applied and ten or more fit
+without c; short **by the draw's order** when ten fit in the pool the draw read and the random
+order found fewer. The capacities are recorded and decide nothing: the draw reads the pool as it
+did, the same random stream consumed the same way.
 
 **Phase 5's preference** (§6.7; ``docs/preregistration_design_notes.md`` 2026-06-14, def-4).
 Phase 5's baselines prefer an exact active-egg-set match: with ``prefer_exact_active_set``, a
@@ -55,6 +67,11 @@ References
 - ``docs/pre_registration.md`` §4.5, §5.1, §7.8-D2 (ii), Appendix A (N_baseline = 10).
 - ``docs/amendments.md`` 2026-11-14 and 2026-11-28 (criterion 6); registry entries
   ``s1-baseline-matching``, ``s1-sixth-criterion-share`` and ``s1-phase5-exact-active-set-baseline``.
+- The owner's decision of 2026-12-09 on item 20 (a) (``.review-wip/drafting/owner_questions.md``,
+  question 20): a short window's cause read from the capacities.
+- Kleinberg, J. & Tardos, É. (2006). *Algorithm Design*, §4.1 (interval scheduling): taking the
+  compatible interval that ends earliest each time leaves a largest set of pairwise disjoint
+  intervals (:func:`capacity`).
 - ``docs/phase3_diagnostics.md`` 2026-11-18, the measurement behind criterion 6's tolerance.
 - ``docs/phase3_diagnostics.md`` 2026-11-14 and 2026-12-06: the matcher's price at the main set's
   scale, before and after a candidate's read unpacked only its own bytes
@@ -234,6 +251,31 @@ def _coverage_matches(a: Fraction, b: Fraction) -> bool:
     return abs(a - b) <= COVERAGE_TOLERANCE
 
 
+def capacity(starts: Iterable[int], duration_seconds: int) -> int:
+    """Return the most pairwise non-overlapping ``duration_seconds`` windows among ``starts``.
+
+    Windows are half-open, ``[s, s + duration_seconds)``, so two whose starts differ by exactly the
+    duration do not overlap, as the draw reads them. Every window has the one length, so the one
+    ending earliest starts earliest: taking, in start order, each that overlaps none taken before
+    leaves a largest disjoint set (earliest-end greedy, exact for interval scheduling; Kleinberg &
+    Tardos 2006, §4.1). The count is what any draw from the candidates could reach at most.
+
+    Raises
+    ------
+    ValueError
+        If ``duration_seconds`` is not positive.
+    """
+    if duration_seconds <= 0:
+        raise ValueError(f"duration_seconds must be positive; got {duration_seconds}")
+    count = 0
+    free_from: int | None = None
+    for start in sorted(starts):
+        if free_from is None or start >= free_from:
+            count += 1
+            free_from = start + duration_seconds
+    return count
+
+
 @dataclass(frozen=True)
 class MatchedWindow:
     """One analysed window's baselines, with what the report reads beside them."""
@@ -256,6 +298,17 @@ class MatchedWindow:
     exact_active_set: bool | None = None
     #: The pool's candidates whose active eggs are the window's; ``None`` where not applied.
     exact_pool_size: int | None = None
+    #: The most non-overlapping windows of this length that fit among the pool's candidates
+    #: (:func:`capacity`): what any draw from the pool could reach at most. ``None`` only on a
+    #: window built by hand; :func:`match_window` always sets the four capacities (the owner's
+    #: decision of 2026-12-09, item 20 (a)).
+    pool_capacity: int | None = None
+    #: The same among the candidates meeting every criterion but 5.
+    pool_capacity_without_coverage: int | None = None
+    #: The same among the candidates meeting every criterion but 6.
+    pool_capacity_without_share: int | None = None
+    #: The same among the exact-set candidates (Phase 5's preference); ``None`` where not applied.
+    exact_pool_capacity: int | None = None
 
     @property
     def short(self) -> bool:
@@ -266,15 +319,70 @@ class MatchedWindow:
         """
         return len(self.baselines) < N_BASELINE
 
+    def _capacities(self) -> tuple[int, int, int, int]:
+        """Return the capacities: with every criterion, without 5, without 6, and the draw's pool's."""
+        caps = (
+            self.pool_capacity,
+            self.pool_capacity_without_coverage,
+            self.pool_capacity_without_share,
+        )
+        drawn = self.exact_pool_capacity if self.exact_active_set else self.pool_capacity
+        if caps[0] is None or caps[1] is None or caps[2] is None or drawn is None:
+            raise ValueError(
+                "the window carries no pool capacities, so why it is short cannot be read: "
+                "match_window sets them"
+            )
+        return caps[0], caps[1], caps[2], drawn
+
+    def _short_because_of(self, without: int) -> bool:
+        full = self._capacities()[0]
+        return self.short and full < N_BASELINE and without >= N_BASELINE
+
     @property
     def short_because_of_coverage(self) -> bool:
-        """Short of ten, where the pool without criterion 5 held ten or more."""
-        return self.short and self.pool_size_without_coverage >= N_BASELINE
+        """Short of ten because of criterion 5: at most nine fit with it, and ten or more without.
+
+        Read from the pool's capacities, not its candidate count (the owner's decision of
+        2026-12-09, item 20 (a)): until then a pool of ten or more candidates without criterion 5
+        flagged the window, though a day's 121 candidates hold at most nine disjoint windows at
+        T = 900 s.
+        """
+        return self._short_because_of(self._capacities()[1])
 
     @property
     def short_because_of_share(self) -> bool:
-        """Short of ten, where the pool without criterion 6 held ten or more."""
-        return self.short and self.pool_size_without_share >= N_BASELINE
+        """Short of ten because of criterion 6: at most nine fit with it, and ten or more without."""
+        return self._short_because_of(self._capacities()[2])
+
+    @property
+    def short_by_draw_order(self) -> bool:
+        """Short of ten although ten fit in the pool the draw read: the random order found fewer.
+
+        The pool the draw read is the exact-set candidates where Phase 5's preference drew from
+        them (:attr:`exact_active_set` true), and the pool otherwise. A third cause, reported beside
+        the two criteria's (the owner's decision of 2026-12-09, item 20 (a)).
+        """
+        return self.short and self._capacities()[3] >= N_BASELINE
+
+
+def short_causes(match: MatchedWindow) -> dict[str, bool | int | None]:
+    """Return why a window is short of ten baselines, and the pool capacities that say so.
+
+    §4.5's two causes and the draw's order, as :class:`MatchedWindow` reads them from the
+    capacities (the owner's decision of 2026-12-09, item 20 (a)), with the capacities beside them,
+    so a record carries what each cause was read from. Phase 3's record
+    (:func:`gcpsig.supervised.phase3.reports.exclusion_report`) and Phase 5's
+    (:func:`gcpsig.network.phase5_run.baseline_shortfall`) list each short event with these.
+    Reported, deciding nothing.
+    """
+    return {
+        "because_of_criterion_5": match.short_because_of_coverage,
+        "because_of_criterion_6": match.short_because_of_share,
+        "by_draw_order": match.short_by_draw_order,
+        "pool_capacity": match.pool_capacity,
+        "pool_capacity_without_criterion_5": match.pool_capacity_without_coverage,
+        "pool_capacity_without_criterion_6": match.pool_capacity_without_share,
+    }
 
 
 def match_window(
@@ -376,6 +484,13 @@ def match_window(
         pool_size_without_share=len(without_share),
         exact_active_set=on_exact if prefer_exact_active_set else None,
         exact_pool_size=len(exact) if prefer_exact_active_set else None,
+        # Read after the draw, from the candidate lists alone: they decide nothing (item 20 (a)).
+        pool_capacity=capacity(pool, duration_seconds),
+        pool_capacity_without_coverage=capacity(without_coverage, duration_seconds),
+        pool_capacity_without_share=capacity(without_share, duration_seconds),
+        exact_pool_capacity=(
+            capacity(exact, duration_seconds) if prefer_exact_active_set else None
+        ),
     )
 
 

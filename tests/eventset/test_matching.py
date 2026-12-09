@@ -7,22 +7,33 @@ against ``build_window`` in ``test_index.py``).
 
 from __future__ import annotations
 
+import bisect
 from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction
-from itertools import pairwise
-from typing import ClassVar
+from itertools import combinations, pairwise
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
 
 from gcpsig.acquisition.registry import EventRecord, EventRegistry, IncludeStatus
+from gcpsig.eventset.epochs import RosterEpochs
 from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells, WindowCells
 from gcpsig.eventset.matching import (
+    ACTIVE_EGG_TOLERANCE,
     N_BASELINE,
     SHARE_SCALES,
     MatchedWindow,
     Occupancy,
+    _at,
+    _coverage_matches,
+    _has_complete_subpath,
+    _seconds,
+    _shares_match,
     candidate_starts,
+    capacity,
+    complete_shares,
+    coverage_fraction,
     match_contrast,
     match_window,
     registered_occupancy,
@@ -504,7 +515,9 @@ class TestTheSixthCriterion:
         assert m.pool_size == len(pool)
 
     def test_a_short_window_reports_the_criterion_that_made_it_short(self) -> None:
-        """Short of ten, where the pool without criterion 6 held ten or more."""
+        """Short of ten because of criterion c: at most nine fit with it, ten or more without it
+        (the owner's decision of 2026-12-09, item 20 (a)). Read from the capacities, not the
+        candidate counts, which here say the opposite of each."""
 
         def short(without_coverage: int, without_share: int) -> MatchedWindow:
             return MatchedWindow(
@@ -513,13 +526,19 @@ class TestTheSixthCriterion:
                 tau=3,
                 baselines=(self.START,) * 3,
                 pool_size=3,
-                pool_size_without_coverage=without_coverage,
-                pool_size_without_share=without_share,
+                # Candidate counts the old reading compared to ten, set against each capacity.
+                pool_size_without_coverage=40 if without_coverage < N_BASELINE else 3,
+                pool_size_without_share=40 if without_share < N_BASELINE else 3,
+                pool_capacity=3,
+                pool_capacity_without_coverage=without_coverage,
+                pool_capacity_without_share=without_share,
             )
 
-        by_share, by_coverage = short(3, 40), short(40, 3)
+        by_share, by_coverage = short(3, 10), short(10, 3)
         assert by_share.short_because_of_share and not by_share.short_because_of_coverage
         assert by_coverage.short_because_of_coverage and not by_coverage.short_because_of_share
+        assert not short(9, 9).short_because_of_coverage and not short(9, 9).short_because_of_share
+        assert not by_share.short_by_draw_order and not by_coverage.short_by_draw_order
 
 
 @pytest.fixture(scope="module")
@@ -757,3 +776,350 @@ class TestTheFifthCriterion:
         )
         assert (len(without_coverage), len(without_share)) == (12 * 121, 4 * 121)
         assert {int(b.timestamp()) for b in m.baselines} <= within
+
+    def test_a_window_short_because_of_criterion_5_is_read_so(self, index: ArchiveIndex) -> None:
+        """At T = 900 s on the span 21 February to 31 March, the window's ±0.10 keeps one Saturday,
+        6 March at 0.7 on four eggs: 121 candidates, room for nine disjoint windows. Without
+        criterion 5 the Saturdays of 27 February and 13 and 20 March join it, room for 36. So the
+        window is short because of criterion 5 (the owner's decision of 2026-12-09, item 20 (a)).
+        Criterion 6 removes nothing here (every second is reported), so the window is not short
+        because of it, though its pool without criterion 6 holds 121 candidates, which the
+        reading before 2026-12-09 compared with ten and flagged."""
+        m = match_window(
+            self.START,
+            900,
+            tau=3,
+            index=index,
+            first_day=date(2010, 2, 21),
+            last_day=LAST,
+            occupancy=Occupancy(),
+            rng=np.random.default_rng(9),
+        )
+        assert (m.pool_size, m.pool_size_without_coverage, m.pool_size_without_share) == (
+            121,
+            4 * 121,
+            121,
+        )
+        assert (m.pool_capacity, m.pool_capacity_without_coverage) == (9, 36)
+        assert m.pool_capacity_without_share == 9
+        assert m.short and m.short_because_of_coverage
+        assert not m.short_because_of_share and not m.short_by_draw_order
+
+    def test_a_window_short_by_the_draws_order_is_read_so(self, index: ArchiveIndex) -> None:
+        """On 1 to 21 February the pool is three Saturdays, the window's own and 13 and 20
+        February, each a band with room for five disjoint 1,800-s windows (starts 0, 1,800, ...,
+        7,200 s into it): fifteen in all. A draw that falls short there is short by the draw's
+        order, and by no criterion. Some seeds fall short and most do not, so both sides are
+        read."""
+        reads = []
+        for seed in range(40):
+            m = match_window(
+                self.START,
+                1800,
+                tau=3,
+                index=index,
+                first_day=date(2010, 2, 1),
+                last_day=date(2010, 2, 21),
+                occupancy=Occupancy(),
+                rng=np.random.default_rng(seed),
+            )
+            assert m.pool_capacity == 15
+            assert m.short_by_draw_order is m.short
+            assert not m.short_because_of_coverage and not m.short_because_of_share
+            reads.append(m.short)
+        assert any(reads) and not all(reads)
+
+    def test_the_draw_is_the_one_before_the_capacities(self, index: ArchiveIndex) -> None:
+        """The capacities decide nothing: the draw is the matcher's before item 20 (a)."""
+        for first_day, t, seed in ((FIRST, 300, 9), (date(2010, 2, 21), 900, 9), (FIRST, 900, 4)):
+            _assert_the_draw_before(index, self.START, t, first_day, LAST, seed)
+
+
+def _most_disjoint(starts: set[int] | list[int], t: int) -> int:
+    """The largest set of pairwise disjoint ``[s, s + t)`` windows, by dynamic programming over the
+    starts in order (unit-weight interval scheduling: ``f(i) = max(f(i-1), 1 + f(j))``, ``j`` the
+    starts ending by ``s_i``), not by the greedy rule the matcher uses."""
+    xs = sorted(starts)
+    f = [0] * (len(xs) + 1)
+    for i, s in enumerate(xs, start=1):
+        j = bisect.bisect_right(xs, s - t, 0, i - 1)
+        f[i] = max(f[i - 1], 1 + f[j])
+    return f[-1]
+
+
+def _pre_capacity_match_window(
+    window_start: datetime,
+    duration_seconds: int,
+    *,
+    tau: int,
+    index: ArchiveIndex,
+    first_day: date,
+    last_day: date,
+    occupancy: Occupancy,
+    rng: np.random.Generator,
+    prefer_exact_active_set: bool = False,
+    epochs: RosterEpochs | None = None,
+) -> MatchedWindow:
+    """``match_window`` as it stood before item 20 (a), verbatim from 25f71c00 (the docstring
+    dropped): the oracle that the capacities left the draw as it was."""
+    if tau < 2:
+        raise ValueError(f"tau must be at least 2; got {tau}")
+    era: tuple[int, int] | None = None
+    if epochs is not None:
+        lo, hi = epochs.bounds(epochs.index_of(window_start))
+        era = (_seconds(lo), _seconds(hi))
+    target = index.window(window_start, duration_seconds)
+    n_target = len(target.active_egg_ids)
+    target_shares = complete_shares(target)
+    target_coverage = coverage_fraction(target)
+    without_coverage: list[int] = []
+    without_share: list[int] = []
+    pool: list[int] = []
+    exact: list[int] = []
+    for start in candidate_starts(window_start, duration_seconds, first_day, last_day):
+        if era is not None and not era[0] <= start < era[1]:
+            continue
+        if occupancy.overlaps(start, start + duration_seconds):
+            continue
+        cells = index.window(_at(start), duration_seconds)
+        if abs(len(cells.active_egg_ids) - n_target) > ACTIVE_EGG_TOLERANCE:
+            continue
+        if not _has_complete_subpath(cells, tau):
+            continue
+        coverage_ok = _coverage_matches(coverage_fraction(cells), target_coverage)
+        share_ok = _shares_match(complete_shares(cells), target_shares)
+        if share_ok:
+            without_coverage.append(start)
+        if coverage_ok:
+            without_share.append(start)
+        if coverage_ok and share_ok:
+            pool.append(start)
+            if cells.active_egg_ids == target.active_egg_ids:
+                exact.append(start)
+    on_exact = prefer_exact_active_set and bool(exact)
+    drawn_from = exact if on_exact else pool
+    chosen: list[int] = []
+    for i in rng.permutation(len(drawn_from)).tolist():
+        if len(chosen) == N_BASELINE:
+            break
+        start = drawn_from[i]
+        if any(start < c + duration_seconds and c < start + duration_seconds for c in chosen):
+            continue
+        chosen.append(start)
+    for start in chosen:
+        occupancy.add(start, start + duration_seconds)
+    return MatchedWindow(
+        window_start=window_start,
+        duration_seconds=duration_seconds,
+        tau=tau,
+        baselines=tuple(_at(s) for s in sorted(chosen)),
+        pool_size=len(pool),
+        pool_size_without_coverage=len(without_coverage),
+        pool_size_without_share=len(without_share),
+        exact_active_set=on_exact if prefer_exact_active_set else None,
+        exact_pool_size=len(exact) if prefer_exact_active_set else None,
+    )
+
+
+def _assert_the_draw_before(
+    index: ArchiveIndex,
+    start: datetime,
+    t: int,
+    first_day: date,
+    last_day: date,
+    seed: int,
+    *,
+    prefer_exact_active_set: bool = False,
+) -> MatchedWindow:
+    """The matcher and its pre-capacity copy draw the same baselines, on the same stream, from the
+    same pools, and leave the same occupancy and the same stream behind."""
+    kwargs: dict[str, Any] = {
+        "tau": 3,
+        "index": index,
+        "first_day": first_day,
+        "last_day": last_day,
+        "prefer_exact_active_set": prefer_exact_active_set,
+    }
+    occ_now, occ_before = Occupancy(), Occupancy()
+    rng_now, rng_before = np.random.default_rng(seed), np.random.default_rng(seed)
+    now = match_window(start, t, occupancy=occ_now, rng=rng_now, **kwargs)
+    before = _pre_capacity_match_window(start, t, occupancy=occ_before, rng=rng_before, **kwargs)
+    fields = (
+        "baselines",
+        "pool_size",
+        "pool_size_without_coverage",
+        "pool_size_without_share",
+        "exact_active_set",
+        "exact_pool_size",
+    )
+    assert {f: getattr(now, f) for f in fields} == {f: getattr(before, f) for f in fields}
+    assert rng_now.random() == rng_before.random()
+    probe = [int(b.timestamp()) for b in now.baselines]
+    assert all(occ_now.overlaps(s, s + 1) and occ_before.overlaps(s, s + 1) for s in probe)
+    return now
+
+
+class TestWhyAWindowIsShort:
+    """The capacities a short window's cause is read from (the owner's decision of 2026-12-09,
+    item 20 (a)). Oracles: a brute-force search over every subset of candidates, a dynamic
+    programme over them (:func:`_most_disjoint`), the hand-built pools, the day's band counted by
+    hand, and the matcher as it stood before (:func:`_pre_capacity_match_window`)."""
+
+    START = datetime(2010, 2, 6, 6, 0, 13, tzinfo=UTC)  # a Saturday, as TestMatchWindow's
+
+    def test_capacity_is_the_largest_disjoint_set(self) -> None:
+        """Every subset of up to eleven starts, searched: the largest pairwise-disjoint one."""
+        rng = np.random.default_rng(20261209)
+        for _ in range(200):
+            t = int(rng.integers(1, 40))
+            starts = sorted({int(x) for x in rng.integers(0, 120, size=int(rng.integers(0, 12)))})
+            best = 0
+            for k in range(len(starts) + 1):
+                for subset in combinations(starts, k):
+                    if all(b - a >= t for a, b in pairwise(subset)):
+                        best = max(best, k)
+            assert capacity(starts, t) == best == _most_disjoint(starts, t)
+
+    def test_a_days_band_holds_nine_900_second_windows(self) -> None:
+        """121 starts a minute apart span 7,200 s: windows start at 0, 900, ..., 7,200, nine of
+        them, at T = 900 s; 25 at T = 300 s. Half-open: two starts exactly T apart both fit."""
+        band = [60 * k for k in range(121)]
+        assert capacity(band, 900) == 9 and capacity(band, 300) == 25
+        assert capacity([0, 900], 900) == 2 and capacity([0, 899], 900) == 1
+        assert capacity(reversed(band), 900) == 9  # order given does not matter
+        assert capacity([], 900) == 0
+
+    def test_a_non_positive_duration_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            capacity([0, 1], 0)
+
+    @pytest.mark.parametrize(("t", "first_day"), [(300, FIRST), (900, date(2010, 2, 1))])
+    def test_the_matchers_capacities_are_its_pools(
+        self, index: ArchiveIndex, t: int, first_day: date
+    ) -> None:
+        pool, without_coverage, without_share, _ = (
+            _pool_by_hand(index, self.START, t, 3, Occupancy())
+            if first_day == FIRST
+            else _pool_on(index, self.START, t, first_day, date(2010, 2, 7))
+        )
+        m = match_window(
+            self.START,
+            t,
+            tau=3,
+            index=index,
+            first_day=first_day,
+            last_day=LAST if first_day == FIRST else date(2010, 2, 7),
+            occupancy=Occupancy(),
+            rng=np.random.default_rng(1),
+        )
+        assert (
+            m.pool_capacity,
+            m.pool_capacity_without_coverage,
+            m.pool_capacity_without_share,
+        ) == (
+            _most_disjoint(pool, t),
+            _most_disjoint(without_coverage, t),
+            _most_disjoint(without_share, t),
+        )
+        assert m.exact_pool_capacity is None
+
+    def test_a_days_band_is_short_by_neither_criterion(self, index: ArchiveIndex) -> None:
+        """The mechanism of item 20: a one-week span holds one Saturday, the window's, at 50%
+        coverage like the window. At T = 900 s its 121 candidates hold room for at most nine, with
+        every criterion or without either, so the window is short by none of the three causes:
+        short on the span. The reading before 2026-12-09 compared the 121 candidates with ten and flagged it
+        short because of criterion 5 and because of criterion 6."""
+        m = match_window(
+            self.START,
+            900,
+            tau=3,
+            index=index,
+            first_day=date(2010, 2, 1),
+            last_day=date(2010, 2, 7),
+            occupancy=Occupancy(),
+            rng=np.random.default_rng(4),
+        )
+        pool, without_coverage, without_share, _ = _pool_on(
+            index, self.START, 900, date(2010, 2, 1), date(2010, 2, 7)
+        )
+        assert m.short and m.pool_size_without_coverage >= N_BASELINE
+        assert m.pool_size_without_share >= N_BASELINE
+        caps = (m.pool_capacity, m.pool_capacity_without_coverage, m.pool_capacity_without_share)
+        assert caps == tuple(
+            _most_disjoint(p, 900) for p in (pool, without_coverage, without_share)
+        )
+        assert all(c is not None and c <= 9 for c in caps)  # one day's band holds room for nine
+        assert not m.short_because_of_coverage and not m.short_because_of_share
+        assert not m.short_by_draw_order
+
+    def test_the_draw_is_the_one_before_the_capacities(self, index: ArchiveIndex) -> None:
+        for t, first_day, last_day, seed in (
+            (300, FIRST, LAST, 1),
+            (900, date(2010, 2, 1), date(2010, 2, 7), 4),
+            (900, FIRST, LAST, 2),
+            (3600, FIRST, LAST, 3),
+        ):
+            _assert_the_draw_before(index, self.START, t, first_day, last_day, seed)
+
+    def test_phase_5s_draw_reads_the_exact_sets_capacity(self, rotating: ArchiveIndex) -> None:
+        """Phase 5's preference draws from the exact-set candidates: the draw's order is read on
+        their capacity, which the matcher keeps beside the pool's (and draws as before)."""
+        start = _wednesday(SETS[0])
+        m = _assert_the_draw_before(
+            rotating, start, 300, FIRST, LAST, 11, prefer_exact_active_set=True
+        )
+        pool, _, _, _ = _pool_by_hand(rotating, start, 300, 3, Occupancy())
+        target = rotating.window(start, 300).active_egg_ids
+        exact = {
+            s
+            for s in pool
+            if rotating.window(datetime.fromtimestamp(s, UTC), 300).active_egg_ids == target
+        }
+        assert m.exact_active_set is True
+        assert m.exact_pool_capacity == _most_disjoint(exact, 300)
+        assert m.pool_capacity == _most_disjoint(pool, 300) > _most_disjoint(exact, 300)
+
+    def test_the_draws_order_reads_the_pool_the_draw_read(self) -> None:
+        """Hand-built: an exact-set draw from room for five is short by no cause the protocol
+        names, though the ±2 pool holds room for 40; from room for twelve, by the draw's order."""
+
+        def drawn(exact_capacity: int) -> MatchedWindow:
+            return MatchedWindow(
+                window_start=self.START,
+                duration_seconds=300,
+                tau=3,
+                baselines=(self.START,) * 4,
+                pool_size=500,
+                pool_size_without_coverage=500,
+                pool_size_without_share=500,
+                exact_active_set=True,
+                exact_pool_size=100,
+                pool_capacity=40,
+                pool_capacity_without_coverage=40,
+                pool_capacity_without_share=40,
+                exact_pool_capacity=exact_capacity,
+            )
+
+        assert not drawn(5).short_by_draw_order and drawn(12).short_by_draw_order
+        for m in (drawn(5), drawn(12)):
+            assert not m.short_because_of_coverage and not m.short_because_of_share
+
+    def test_a_window_without_capacities_cannot_say_why_it_is_short(self) -> None:
+        m = MatchedWindow(self.START, 300, 3, (self.START,), 1, 1, 1)
+        for cause in ("short_because_of_coverage", "short_because_of_share", "short_by_draw_order"):
+            with pytest.raises(ValueError):
+                getattr(m, cause)
+
+
+def _pool_on(
+    index: ArchiveIndex, start: datetime, t: int, first_day: date, last_day: date
+) -> tuple[set[int], set[int], set[int], set[int]]:
+    """:func:`_pool_by_hand`'s pools, restricted to the candidates of a shorter span."""
+    inside = set(candidate_starts(start, t, first_day, last_day))
+    pools = _pool_by_hand(index, start, t, 3, Occupancy())
+    return (
+        pools[0] & inside,
+        pools[1] & inside,
+        pools[2] & inside,
+        pools[3] & inside,
+    )
