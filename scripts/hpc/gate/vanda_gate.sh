@@ -19,9 +19,11 @@
 # 15 minutes there is acceptable. The free queue (auto_free) charges nothing.
 #
 # The queue (the owner's decision of 2026-12-09): the job goes to the charged queue, `-q auto`,
-# which routes it to batch_cpu, under the project VANDA_GATE_PROJECT (default personal-e1353371).
+# which routes it to batch_cpu, under the project VANDA_GATE_PROJECT (default CFP05-SF-180).
 # On 2026-12-09 the free pool held 28-core gates queued over two hours ("Insufficient amount of
-# resource: node_pool"). --free sends it to auto_free instead.
+# resource: node_pool"). --free sends it to auto_free instead. The default project moved from
+# personal-e1353371 to CFP05-SF-180 the same evening, at the owner's instruction: the personal
+# budget refused a move into batch_cpu ("Required budget is not available").
 #
 # How: the commits since origin/main go in a bundle (Vanda's clone ~/gcpsig-gates came from GitHub,
 # so it has origin/main), are fetched into that clone, and the commit is checked out in a fresh
@@ -50,7 +52,7 @@ NCPUS=28
 MEM=48gb
 WAIT=0
 QUEUE=charged
-PROJECT=${VANDA_GATE_PROJECT:-personal-e1353371}
+PROJECT=${VANDA_GATE_PROJECT:-CFP05-SF-180}
 WORKTREE=0
 KEEP_TREE=0
 COMMIT=
