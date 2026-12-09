@@ -4,8 +4,9 @@ The gate reads the carrying reading: the carrying half's statistic, against that
 (§9.2). The rule weighs every event the same, so a subset is a set of events and its share is its
 share of the events. Removing an egg takes it out of every tile of every schedule, the event's and
 its shadows'. The leverage decile is the tenth of events whose removal changes the statistic most
-(:func:`period_leverage_decile`), and an event's §6.9.4 metrics are read over its tiles. The axes, the cut of a third and the 10%
-admissibility are :mod:`gcpsig.controls.genuineness`'s, which decides.
+(:func:`period_leverage_decile`), and an event's §6.9.4 metrics are read over its tiles. The axes,
+the cut of a third and the 10% admissibility are :mod:`gcpsig.controls.genuineness`'s, which
+decides.
 
 What this module computes is the period-specific part: the carrying half's statistic without each
 subset of events, from the blocks' sums (:mod:`gcpsig.supervised.period_rule`), and the roster the
