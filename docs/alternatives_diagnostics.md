@@ -1477,16 +1477,16 @@ The owner fixed the gating background at (b_cell, b_outage) = (0.01, 0.01) for t
 - **The whole null replicate.** The null at (0.01, 0.01) through `run_block` read §6.9.4 not supported at p = 0.833. Criterion 3 refused 308 candidates, the rest of 4,978 read were accepted, and all 467 events kept a full ten.
 
 *The price.*
-- **Central draw** (seconds, replicate 0, 467 events):
+- **Central draw** (seconds, 467 events, replicates 0 and 1):
 
-| cell | old | design | matched (0, 0) | matched (0.01, 0.01) |
-|---|---|---|---|---|
-| null | 37.2 | 39.1 | 44.8 | 51.4 |
-| `family:Orion` | 46.4 | 45.3 | 46.5 | 59.4 |
+| cell | old | design | matched (0, 0) | matched (0.01, 0.01) | candidates read at (0.01, 0.01) |
+|---|---|---|---|---|---|
+| null | 37.2, 35.4 | 39.1, 36.1 | 44.8, 35.8 | 51.4, 45.3 | 4,978, 4,887 |
+| `family:Orion` | 46.4, 35.8 | 45.3, 34.5 | 46.5, 36.8 | 59.4, 42.7 | 6,848, 5,228 |
 
-  Matching reads each candidate's cells and predicates, about 1.2 to 1.6 ms a window. At (0.01, 0.01) it read 4,978 candidates in the null and 6,848 in `family:Orion`, where the design reads 4,670 windows. In `family:Orion` 466 of the 467 events kept a full ten.
-- **Whole central null replicate:** 607.7 s matched at (0, 0) and 642.1 s at (0.01, 0.01). The difference is the background's refused candidates and §6.9.4 now running in the null; until now its artefact-free short cut skipped it there. Against the old harness's replicate (about 600 s, the same session's 607.7 s less the 7.6 s matching costs at (0, 0)), the change is about **+7%** a central replicate.
-- **Period:** no overhead resolvable. Over three replicates (6 events, 3 tiles each), `run_shared` took 120.2 s old, 114.7 s new at (0, 0) and 106.9 s new at (0.01, 0.01), and `run_missing` (`missing_null_cell~r0.05`) took 40.0, 39.0 and 38.9 s. A tile's admission reads its cells as the central harness reads a window's, about 1.2 to 1.6 ms, against about 16 ms a tile feature (`scripts/hpc/lockin/study1_period_reading.pbs`). §6.9.4 already ran in every period cell, so the background adds no test.
+  The background adds about 7 to 13 s to a draw. Matching reads each candidate's cells and predicates, and the design reads 4,670 windows. In `family:Orion`'s replicate 0, 466 of the 467 events kept a full ten. The same script's rows for two missing-data nulls were drawn at rate 0, not the cells' rates, and are not used.
+- **Whole central null replicate:** 607.7 s matched at (0, 0) and 642.1 s at (0.01, 0.01). The difference is the background's refused candidates and §6.9.4 now running in the null; until now its artefact-free short cut skipped it there. Against the old harness's replicate (about 600 to 608 s: the same session's 607.7 s, less the 0 to 7.6 s matching cost at (0, 0) in the draw table), the change is about **+6 to +7%** a central replicate.
+- **Period:** no overhead resolvable. Over three replicates (6 events, 3 tiles each), `run_shared` took 120.2 s old, 114.7 s new at (0, 0) and 106.9 s new at (0.01, 0.01), and `run_missing` (`missing_null_cell~r0.05`) took 40.0, 39.0 and 38.9 s. A tile's admission reads its cells as the central harness reads a window's, at most about 1.6 ms (the central draw's overhead at (0, 0), which two replicates do not resolve from zero), against about 16 ms a tile feature (`scripts/hpc/lockin/study1_period_reading.pbs`). §6.9.4 already ran in every period cell, so the background adds no test.
 - **Against the lock-in run's price** (`scripts/hpc/lockin/study1_battery_lockin.pbs`: central 1,000 to 2,000 core-hours; period power about 1,300, nulls' first stage about 2,400, with every period null at 2,000 about 15,000 to 20,000 in all): the central reading's share is **about +70 to +140 core-hours**, and the period reading's is within the noise of a few percent of its runs. The run stays at about 15,000 to 20,000 core-hours, about 1% more. The outage arm's sizing under the current range is the exception, below.
 
 *The outage arm under matching* (b3).
