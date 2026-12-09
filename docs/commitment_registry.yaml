@@ -6662,7 +6662,7 @@ commitments:
 
       2026-12-06 (the owner''s decision, unused-code census, option (i)): write_device_family_verdict is removed: the battery runner records §6.9.1 in its own record (gcpsig.alternatives.battery_run), and nothing called the writer.
 
-      WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): on the main set after K, §6.9.1 is read on Test A''s carrying reading at K''s minimums, each family from the locked egg-host file (egghosts.read_locked, family_of), at α and, under the fallback, α/4. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the locked egg-host file itself (built from configs/device_family_mapping.yaml, reviewed by the owner on 2026-12-09), and the composer''s §7.7 overlay, which reads the run''s record (s1-battery-attribution-rules). The note below predates the runner.
+      WIRED 2026-12-05 (the battery''s archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner''s decision of 2026-12-05, one battery)): on the main set after K, §6.9.1 is read on Test A''s carrying reading at K''s minimums, each family from the locked egg-host file (egghosts.read_locked, family_of), at α and, under the fallback, α/4. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver''s evaluation equals the shared battery''s on windows built apart, at K''s c and raised minimums, the record''s half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. The locked egg-host file is built and frozen (2026-12-09, SHA-256 1c180fd0...49fb in configs/auxiliary_manifest.yaml, built from configs/device_family_mapping.yaml as the owner reviewed it). Still owed: the composer''s §7.7 overlay, which reads the run''s record (s1-battery-attribution-rules). The note below predates the runner.
 
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
       not built on main, and on the locked egg-host file. Checked: run_device_family_test,
@@ -9131,7 +9131,12 @@ commitments:
       approved, rows 42, 72 and 101 changed (an earlier number's period ends where its
       successor's begins), rows 4 and 138 answered with no change (docs/auxiliary/
       egghosts_provenance.md); row 24 (egg 1027's site) was a question, kept as drafted the same
-      day. The review is complete; the builder has not yet run, so this freeze stays absent.
+      day. The review is complete. FROZEN the same day at the owner's word (branch
+      s1-egghost-lock): scripts/study1_egghosts_lock.py built data/auxiliary/egghosts_locked.csv,
+      165 periods over 142 egg IDs, read back as built, SHA-256 1c180fd0...49fb, now
+      pinned in configs/auxiliary_manifest.yaml (docs/auxiliary/egghosts_provenance.md, "The
+      locked file"). The raster and the egg-host file are frozen; the event-category coding and the
+      two raters' sheets are not, so this entry stays absent.
 
   - id: s1-phase1-integrity-gate
     study: 1

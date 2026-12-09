@@ -127,8 +127,28 @@ the units counted nobody within 100 km (eggs 2093 and 4101), and the measurement
 | `Northcliff.html` | `2bded7ec03dc1cef3f9593903609a55d26987d22153bff6271ad1fdee3d157dd` |
 | `Saint_John.html` | `2d0a5b62a09c69bdd8976da0ab6910ab7bbb93c487c835339ffb2afd6e9380dd` |
 
+## The locked file (frozen 2026-12-09)
+
+`data/auxiliary/egghosts_locked.csv` was built on 2026-12-09, at the owner's word, by
+`scripts/study1_egghosts_lock.py` from `markers.xml` above and `configs/device_family_mapping.yaml`
+as the owner reviewed it (blob `46e9b206`, integration branch `s1-integrate-split` at `765de95a`).
+It holds 165 periods over 142 egg IDs and read back as built. Its SHA-256 is pinned in
+`configs/auxiliary_manifest.yaml`, and the battery's archive run checks the file against it before
+reading it:
+
+| file | SHA-256 |
+|---|---|
+| `egghosts_locked.csv` | `1c180fd07c18616c9de8757fc2d9c40fc88c3f017b4684c40fdbfcfcd01249fb` |
+
+A preview build to a scratch path, made before the owner's word, gave the same SHA-256. The file
+is kept read-only beside the snapshot and out of tree (data/ is not committed), with a second copy
+at `~/gcpsig-sealed/auxiliary/` on the workstation. Each period's `basis` text is part of the file,
+so the mapping cannot change, even in a word, without changing the hash. Frozen means never
+rebuilt: `scripts/study1_egghosts_lock.py` refuses a file already at its path.
+
 ## Re-verification
 
-`sha256sum data/auxiliary/egghosts_raw_2026-11-20/*` against the table above. The page is live
+`sha256sum data/auxiliary/egghosts_raw_2026-11-20/*` against the table above, and
+`sha256sum data/auxiliary/egghosts_locked.csv` against the locked file's. The page is live
 and may change; a later fetch is compared with this snapshot by hash, and this snapshot is the one
 the locked file is parsed from.
