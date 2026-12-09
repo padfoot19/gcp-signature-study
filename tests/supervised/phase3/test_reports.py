@@ -440,6 +440,13 @@ def test_the_exclusion_report_counts_what_it_names() -> None:
     assert report["excluded"][2]["rule"] == "no_matched_baseline"
     assert report["null_stratum_events"] == [8]
     assert (report["sub_duration_count"], report["short_matches"]) == (1, 3)
+    # Each short event by its registry id, with what it drew (amendment draft [A-2]); event 1
+    # drew ten, and event 4, which drew none, is excluded above, not short.
+    assert report["short_match_events"] == [
+        {"event": 2, "baselines": 7},
+        {"event": 3, "baselines": 6},
+        {"event": 6, "baselines": 5},
+    ]
     assert report["short_because_of_criterion_5"] == 1  # event 2: thirty without criterion 5
     assert report["short_because_of_criterion_6"] == 1  # event 6: 25 without criterion 6
 

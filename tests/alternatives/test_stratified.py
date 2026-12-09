@@ -3,8 +3,11 @@
 Oracles, by part:
 
 - **A replicate**: the resampled rows laid out one by one, duplicates and all, and production's
-  unbiased linear MMD² taken on them; the tie correction from §6.9.5's sentence, the resampled
-  rows' covariance trace over their number, typed here.
+  unbiased linear MMD² taken on them; the tie correction, one constant from the stratum's own rows
+  (the owner's decision of 2026-12-08, item 6(a), amendment draft [A-6]), typed here.
+- **The tie correction**: Efron's bias correction, E*[θ̂*] − θ̂ (Efron & Tibshirani 1993, ch. 10),
+  by enumerating every resample of a six-event set and feeding all 6⁶ of them to the bootstrap in
+  place of its draws, so the bootstrap mean is exact and carries no Monte Carlo error.
 - **The resample**: counts that sum to the event set's size, and one resample for every stratum.
 - **The verdict**: §6.9.1's three clauses worked by hand on hand-built pairs.
 - **The reading**: constructions whose answer is known, a stratum carrying a large effect and
@@ -64,10 +67,26 @@ def _rows(
     return np.asarray(xs), np.asarray(ys)
 
 
-def _trace_over_n(rows: F64) -> float:
-    """§6.9.5's tie term: the trace of the rows' covariance, over their number."""
-    centred = rows - rows.mean(axis=0)
-    return float((centred**2).sum() / rows.shape[0] / rows.shape[0])
+def _tie_constant(stratum: st.StratumContrast, *, matched: bool) -> float:
+    """[A-6]'s constant from the stratum's φ-weighted rows: the event arm's ``tr(Σ̂)/n`` at divisor
+    n − 1 (``np.cov``); with ``matched``, each event's baseline sum about its rows' share of the
+    baseline mean, over M(M − 1), less twice its covariance with the event's row over nM."""
+    x = phi_weight(stratum.events, c=C, depth=DEPTH)
+    n = int(x.shape[0])
+    shift = float(np.trace(np.cov(x, rowvar=False, ddof=1))) / n
+    if not matched:
+        return shift
+    y = phi_weight(stratum.baselines, c=C, depth=DEPTH)
+    m, y_bar, x_bar = int(y.shape[0]), y.mean(axis=0), x.mean(axis=0)
+    owners = np.asarray(stratum.baseline_event_ids)
+    within = between = 0.0
+    for event in sorted(set(stratum.baseline_event_ids)):
+        rows = y[owners == event]
+        residual = rows.sum(axis=0) - len(rows) * y_bar
+        within += float(residual @ residual)
+        if event in stratum.event_ids:
+            between += float((x[stratum.event_ids.index(event)] - x_bar) @ residual)
+    return shift + within / (m * (m - 1)) - 2.0 * between / (n * m)
 
 
 @pytest.mark.parametrize("baselines", ["matched", "fixed"])
@@ -98,10 +117,143 @@ def test_a_replicate_is_the_unbiased_mmd_on_the_resampled_rows(
                 continue
             expected = float(linear_mmd_squared(x, y))
             if tie_corrected:
-                expected -= _trace_over_n(x)
-                if baselines == "matched":
-                    expected -= _trace_over_n(y)
+                expected -= _tie_constant(stratum, matched=baselines == "matched")
             assert replicate == pytest.approx(expected, rel=1e-9, abs=1e-12)
+
+
+#: The event set the enumeration resamples: 6⁶ = 46,656 resamples, every one.
+N_ENUMERATED = 6
+
+
+def _every_resample(monkeypatch: pytest.MonkeyPatch) -> int:
+    """Feed :func:`st.paired_bootstrap` every resample of the event set in place of its draws."""
+    import itertools
+
+    every = np.asarray(
+        [
+            np.bincount(idx, minlength=N_ENUMERATED)
+            for idx in itertools.product(range(N_ENUMERATED), repeat=N_ENUMERATED)
+        ],
+        dtype=np.float64,
+    )
+
+    def counts(n_events: int, n_boot: int, seed: int) -> F64:
+        assert (n_events, n_boot) == (N_ENUMERATED, every.shape[0])
+        return every
+
+    monkeypatch.setattr(st, "bootstrap_counts", counts)
+    return int(every.shape[0])
+
+
+def _clustered(events: list[int], per_event: dict[int, int], seed: int) -> st.StratumContrast:
+    """A stratum whose rows share a component by event: each event's baselines share one (an
+    intra-class correlation of 0.5), and the event's own row carries it too, so the event arm, the
+    baseline arm's clusters and the cross term each move the bootstrap."""
+    rng = np.random.default_rng(seed)
+    shared = rng.standard_normal((N_ENUMERATED, DIM))
+    owners = [e for e in events for _ in range(per_event[e])]
+    return st.StratumContrast(
+        name="s",
+        event_ids=tuple(events),
+        baseline_event_ids=tuple(owners),
+        events=rng.standard_normal((len(events), DIM)) + 0.5 + 0.8 * shared[events],
+        baselines=np.asarray(
+            [rng.standard_normal(DIM) * np.sqrt(0.5) + np.sqrt(0.5) * shared[e] for e in owners]
+        ),
+    )
+
+
+def _bootstrap_means(
+    stratum: st.StratumContrast, baselines: st.BaselineResampling, n_boot: int
+) -> tuple[float, float, float]:
+    """The stratum's MMD², and its replicates' means over every resample, uncorrected and
+    corrected; a resample leaving an arm with fewer than two rows has no replicate, and is left
+    out of both."""
+    raw, corrected = (
+        st.paired_bootstrap(
+            [stratum],
+            list(range(N_ENUMERATED)),
+            depth=DEPTH,
+            c_phi=C,
+            n_boot=n_boot,
+            seed=0,
+            baselines=baselines,
+            tie_corrected=tie,
+        )["s"]
+        for tie in (False, True)
+    )
+    finite = np.isfinite(raw)
+    assert np.array_equal(finite, np.isfinite(corrected))
+    observed = st.stratum_mmd2(stratum, depth=DEPTH, c_phi=C)
+    assert observed is not None
+    return observed, float(raw[finite].mean()), float(corrected[finite].mean())
+
+
+class TestTheTieCorrectionByEnumeration:
+    """Efron's bias correction removes the shift resampling adds, exactly where the arm sizes are
+    fixed (round 1's conformance F1, round 8's F2; amendment draft [A-6])."""
+
+    def test_the_matched_reading_is_exact_where_every_event_carries_its_baselines(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Every event of the set in the stratum with three baselines each: a replicate's arm sizes
+        are fixed, and the corrected replicates' mean is the stratum's MMD² to rounding. The
+        fixture is not saturated: the cross term alone is over a tenth of the shift, so a
+        correction that left it out, or read the baselines as independent rows, would miss."""
+        n_boot = _every_resample(monkeypatch)
+        events = list(range(N_ENUMERATED))
+        stratum = _clustered(events, dict.fromkeys(events, 3), seed=7)
+        observed, raw, corrected = _bootstrap_means(stratum, "matched", n_boot)
+        shift = raw - observed
+        assert shift > 0.1
+        x = phi_weight(stratum.events, c=C, depth=DEPTH)
+        y = phi_weight(stratum.baselines, c=C, depth=DEPTH)
+        sums = y.reshape(N_ENUMERATED, 3, DIM).sum(axis=1)
+        cross = 2.0 * float(((x - x.mean(axis=0)) * (sums - sums.mean(axis=0))).sum()) / (6 * 18)
+        assert abs(cross) > 0.1 * shift
+        assert corrected == pytest.approx(observed, rel=1e-10, abs=1e-12)
+        assert shift == pytest.approx(_tie_constant(stratum, matched=True), rel=1e-10)
+
+    def test_the_fixed_reading_is_exact_on_a_stratum_of_part_of_the_set(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With the baselines fixed, only the event arm moves; given how many of its four events a
+        resample draws, they are drawn uniformly, so the constant is exact over the resamples that
+        draw two or more. The per-replicate correction this replaced left 0.43 of the shift here
+        (measured by the same enumeration, 2026-12-09)."""
+        n_boot = _every_resample(monkeypatch)
+        stratum = _clustered([0, 1, 2, 3], dict.fromkeys(range(4), 2), seed=5)
+        observed, raw, corrected = _bootstrap_means(stratum, "fixed", n_boot)
+        assert raw - observed > 0.1
+        assert corrected == pytest.approx(observed, rel=1e-10, abs=1e-12)
+
+    @pytest.mark.parametrize(
+        ("events", "per_event", "measured"),
+        [
+            (list(range(6)), {e: 2 + e % 2 for e in range(6)}, -0.0097),
+            ([0, 1, 2, 3], dict.fromkeys(range(4), 2), -0.0505),
+        ],
+    )
+    def test_where_the_arm_sizes_vary_the_residual_is_the_one_measured(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        events: list[int],
+        per_event: dict[int, int],
+        measured: float,
+    ) -> None:
+        """Unequal baseline counts, or a stratum of part of the set: a replicate's arm sizes are
+        random, its terms ratios, and no constant is exact. A change-detector, labelled as one
+        (``docs/testing_instructions.md`` §5): the residual's share of the shift, measured
+        2026-12-09 by this enumeration, at six events where second-order terms are largest; the
+        per-replicate form this replaced left −0.110 and −0.087 of it on the same resamples. At a
+        stratum's real size the residual is smaller still (round 8's conformance harness, re-run
+        2026-12-09: within 0.008 of the shift at 30 to 300 events of 465 with an intra-class
+        correlation of 0.3, against 0.20 to 0.24 under the per-replicate form)."""
+        n_boot = _every_resample(monkeypatch)
+        seed = 7 if len(events) == N_ENUMERATED else 5
+        stratum = _clustered(events, per_event, seed=seed)
+        observed, raw, corrected = _bootstrap_means(stratum, "matched", n_boot)
+        assert (corrected - observed) / (raw - observed) == pytest.approx(measured, abs=0.002)
 
 
 def test_one_resample_serves_every_stratum_and_follows_the_seed() -> None:
