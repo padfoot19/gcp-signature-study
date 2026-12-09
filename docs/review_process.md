@@ -157,8 +157,8 @@ A round run in full cost about 2.5 M tokens. The eleven rounds left, plus the de
   - *fix-diff:* the fixer shows each fix's test failing under a mutated call site (exit 1) with an unmutated control passing. The orchestrator reads the fixer's diff before merging, and the full Vanda gate runs on the merge;
   - *test-vacuity:* the mutation campaign measures source-side vacuity exactly. Its coverage map is extended to `scripts/`, so the drivers are mutated too;
   - *linear:* pinning a slot needs an independent oracle, a mutation kill and a degenerate-input battery (`docs/verdict_surface_audit_2026-11-09.md`). The behaviour lens and the campaign supply these.
-- **Campaigns** stay one per round, started at S0, priced in two stages: coverage and baseline first, then the mutant stage at its measured price.
-- **Survivor adjudication:** one agent per batch, not per round.
+- **Campaigns** stay one per round, started at S0, priced in two stages: coverage and baseline first, then the mutant stage at its measured price. *Superseded 2026-12-09: one end-of-review campaign (below).*
+- **Survivor adjudication:** one agent per batch, not per round. *Superseded 2026-12-09 with the campaigns.*
 - **Verification:** the orchestrator re-runs every E1, `number` and `verdict` finding (`[V]`). `record` findings are carried on the lens's evidence (`[A]`). No `[R]` verifier agents run.
 - **At most 4 agents run at once,** of every kind together (owner, 2026-12-08). Two rounds are open at once, at two lenses each. A round's fixer takes a slot as its lenses finish.
 - **The delta round** reads every fixer diff since its round's S0, with one protocol lens and one behaviour lens. This is where the dropped fix-diff work goes, so the delta round grows, but it runs once.
@@ -220,6 +220,34 @@ retracted three agent claims two agents agreeing would have waved through.
 The orchestrator's re-run, which serial order made affordable for every finding, now covers every
 E1 and every `number` and `verdict` finding. `record` findings are reproduced by a verifier agent
 that did not find them, and spot-checked.
+
+## One end-of-review campaign (owner, 2026-12-09)
+
+**The pre-R review runs one mutation campaign, at its end, not one per round.** It comes after the
+delta round, once the code has stopped moving, and it mutates the **deciding functions of the 33
+verdict slots** (`docs/commitment_registry.yaml`), the scope pinning needs. Its survivors are
+adjudicated once. Pinning keeps its three conditions: an independent oracle, a mutation kill and a
+degenerate-input battery. Only the timing of the kill moves.
+
+Why (the owner's question was whether the runs could be made cheaper, and how essential they are):
+
+- **A per-round campaign measures code that later fixes change.** Every earlier campaign's survivors
+  had to be replayed at a newer commit before they could be adjudicated
+  (`scripts/hpc/mutation/campaigns/README.md`). A campaign on code that has stopped moving is
+  adjudicated once.
+- **The cost was never the compute.** The prices quoted per campaign (r11 2,432, r1 2,016, r8 1,696
+  core-hours) are strict ceilings, with every mutant at the 7,200 s budget. The last comparable
+  campaign, `ctlrest`, used 211.6 core-hours for 2,025 mutants, about 5 % of its ceiling. What a
+  campaign costs is the queue wait (Atlas's parallel pool was full on 2026-12-09) and the
+  adjudication of its survivors.
+- **What a campaign finds is E4:** lines that could be wrong without a test noticing. It does not
+  find a wrong number directly. Those gaps matter at the end, when the tests must hold the final
+  deciding code, more than at each round's S0.
+
+What this replaces: step 2's "start the mutation campaign at S0" and step 3's re-run on the
+functions the fixes touched, for the pre-R rounds. The three campaigns submitted for rounds 11, 1
+and 8 (Atlas `1056138`–`1056140`) were deleted while queued, before any started. Their records stay
+in the campaigns README. The rule that the delta round reads every fixer diff is unchanged.
 
 ## Fewer full runs (owner, 2026-12-09)
 

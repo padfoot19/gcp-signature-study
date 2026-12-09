@@ -450,7 +450,7 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: one carrying Test A, which the Phase-3 record's ``signed_shift`` now carries and the report holds
 #: to the record's carrier (:func:`signed_shift_failures`); under the period rule S is read on its
 #: tiles, ``n_events`` its blocks and ``n_baselines`` their shadow schedules. The same day (item
-#: 21 (b)) the Phase-5 record's version 7 and the battery record's version 6 are read, whose
+#: 21 (b)) the Phase-5 record's version 7 and the battery record's version 7 are read, whose
 #: ``window_sharing`` gained the period rule's ``period_tiles``; the report reads no field of it.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).

@@ -160,9 +160,11 @@ def lock_values(event_set: Mapping[str, Any], floors: Mapping[str, Any]) -> dict
 
 
 def tuning_event_ids(registry: Path) -> list[int]:
-    """Return the tuning set's planned events at the headline T, from the pinned registry snapshot.
+    """Return the tuning set's events at the headline T, from the pinned registry snapshot.
 
-    §9.4 reads Cohen's κ on the tuning-set events.
+    §9.4 reads Cohen's κ on the tuning-set events, a window two events register identically read
+    once, by the first in registry order (the owner's decision of 2026-12-09, item 3 (a);
+    :func:`gcpsig.alternatives.battery_run.tuning_event_ids`): 41 on the pinned snapshot.
 
     Raises
     ------

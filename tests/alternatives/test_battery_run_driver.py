@@ -533,7 +533,55 @@ class TestWhatTheRunRead:
         )
         doc = e2e["docs"]["period"]
         assert doc["reading"] == {"carrier": "period", "carrying_half": "flip"}
-        assert doc["evaluation"] == _as_json(_unattributed(want))
+        # §6.9.4's out-of-bound ratio on the kept tiles beside it (item 18 (a)), checked below.
+        assert set(doc["evaluation"]) - set(want) == {"timing_report"}
+        evaluation = {k: v for k, v in doc["evaluation"].items() if k != "timing_report"}
+        assert evaluation == _as_json(_unattributed(want))
+
+    def test_the_period_rule_s_section_6_9_4_report_is_the_ratio_on_its_kept_tiles(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        """The owner's decision of 2026-12-09, item 18 (a): on the period route §6.9.4's RBF
+        companion is not owed and its out-of-bound rate ratio is reported. Oracle: §6.9.4's
+        Reporting, read off the kept tiles built apart from the archive (egg 1 is out of bound
+        every 97 seconds, so both arms hold flags): each arm's count and non-null trials summed
+        by hand, the Haldane–Anscombe ratio ((k_e + ½)/n_e) / ((k_b + ½)/n_b) and its Poisson
+        interval exp(log RR ± 1.96 √(1/(k_e + ½) + 1/(k_b + ½))) computed here, and the window
+        bootstrap the shared one on each block's schedules, the event's kept tiles one unit and
+        each shadow schedule's another."""
+        blocks = e2e["prepared"].period
+        events: list[tuple[int, int]] = []
+        shadows: list[tuple[int, int]] = []
+        for starts, weeks, kept in zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True):
+            for j, at in enumerate([starts, *(pr.moved(starts, w) for w in weeks)]):
+                tiles = [_window(world, at[i], pr.TILE_SECONDS) for i in range(len(at)) if kept[i]]
+                unit = (
+                    sum(int((t.out_of_bound & t.valid_mask).sum()) for t in tiles),
+                    sum(int(t.valid_mask.sum()) for t in tiles),
+                )
+                (shadows if j else events).append(unit)
+        k_e, n_e = (sum(u[i] for u in events) for i in (0, 1))
+        k_b, n_b = (sum(u[i] for u in shadows) for i in (0, 1))
+        assert min(k_e, k_b) > 0 and len(shadows) == 5 * len(events)
+        report = e2e["docs"]["period"]["evaluation"]["timing_report"]
+        assert report["rbf"] == br.PERIOD_RBF_NOT_OWED
+        assert report["out_of_bound_units"] == br.PERIOD_OUT_OF_BOUND_UNITS
+        diagnostic = report["out_of_bound_diagnostic"]
+        assert (diagnostic["event_out_of_bound_count"], diagnostic["event_exposure"]) == (k_e, n_e)
+        assert (diagnostic["baseline_out_of_bound_count"], diagnostic["baseline_exposure"]) == (
+            k_b,
+            n_b,
+        )
+        ratio = ((k_e + 0.5) / n_e) / ((k_b + 0.5) / n_b)
+        assert diagnostic["rate_ratio"] == pytest.approx(ratio, rel=1e-12)
+        half_width = 1.96 * math.sqrt(1 / (k_e + 0.5) + 1 / (k_b + 0.5))
+        assert diagnostic["rate_ratio_ci95"] == pytest.approx(
+            [ratio * math.exp(-half_width), ratio * math.exp(half_width)], rel=1e-12
+        )
+        shared = ta.out_of_bound_rate_ratio(events, shadows)
+        assert diagnostic["rate_ratio_ci95_window_bootstrap"] == pytest.approx(
+            shared["rate_ratio_ci95_window_bootstrap"], rel=0, abs=0
+        )
 
     def test_the_central_rule_s_battery_is_the_shared_one_on_its_matches(
         self, e2e: dict[str, Any], central: dict[str, Any]
@@ -1024,7 +1072,7 @@ class TestTheRecord:
             }
             assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
             assert set(doc["not_run"]) == {"§6.9.7", "§6.9.8"}
-            assert (doc["schema_version"], doc["control_id"]) == (6, br.CONTROL_ID)
+            assert (doc["schema_version"], doc["control_id"]) == (7, br.CONTROL_ID)
 
 
 # --------------------------------------------------------------------- guards before reading
@@ -1449,24 +1497,45 @@ class TestTheGuardsAfterTheArchive:
         from its definition. The world's archive holds main-set events only, so the plan's
         tuning set is stood in by events 1 to 7, through the reader the driver calls, which is
         shown the run's registry. Event 2, where the sheets differ, is among them, so the two κ
-        differ. Until 2026-12-08 the record stated only the whole sheet's, as "κ"."""
+        differ. Until 2026-12-08 the record stated only the whole sheet's, as "κ".
+
+        §9.4's κ reads a window two tuning events register identically once (the owner's decision
+        of 2026-12-09, item 3 (a)): the plan's copies are stood in too, event 8 read through
+        event 2 and event 11 through event 5, through the reader the driver calls. κ reads
+        neither copy, and each is stated with whether each rater coded it as they coded the event
+        reading its window: by hand from the sheets, which code e as CATEGORIES[e % 3] but for the
+        second rater's event 2, so 8 and 2 alike for the first rater only, 11 and 5 for both."""
         seen: list[Any] = []
         tuning = [1, 2, 3, 4, 5, 6, 7]
+        copies = [{"event": 8, "read_by": 2}, {"event": 11, "read_by": 5}]
 
         def plan_tuning(registry: Any) -> list[int]:
             seen.append(registry)
             return tuning
 
+        def plan_copies(registry: Any) -> list[dict[str, int]]:
+            seen.append(registry)
+            return copies
+
         monkeypatch.setattr(br, "tuning_event_ids", plan_tuning)
+        monkeypatch.setattr(br, "tuning_read_once", plan_copies)
         assert prepared_once.main(_argv(world, tmp_path / "out")) == 0
         doc = json.loads((tmp_path / "out" / br.RECORD_FILE).read_text(encoding="utf-8"))
         first, second = world["first_coding"], world["second_coding"]
         lock = float(cohens_kappa({e: first[e] for e in tuning}, {e: second[e] for e in tuning}))
         whole = float(cohens_kappa(first, second))
         assert lock != whole
-        assert len(seen) == 1 and seen[0] is world["registry"]
+        assert len(seen) == 2 and all(r is world["registry"] for r in seen)
         assert doc["inputs"]["kappa"] == {
-            "tuning_set": {"events": 7, "kappa": lock, "undefined": None},
+            "tuning_set": {
+                "events": 7,
+                "kappa": lock,
+                "undefined": None,
+                "read_once": [
+                    {"event": 8, "read_by": 2, "coded_alike": {"first": True, "second": False}},
+                    {"event": 11, "read_by": 5, "coded_alike": {"first": True, "second": True}},
+                ],
+            },
             "all_coded": {"events": 14, "kappa": whole, "undefined": None},
         }
 

@@ -40,6 +40,8 @@ from gcpsig.controls.runners import period_floors as pf
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 
 _SCRIPT = Path(__file__).parents[3] / "scripts" / "study1_battery_lockin.py"
+#: The pinned registry snapshot, where the repository's data holds it (event metadata only).
+_SNAPSHOT = Path(__file__).parents[3] / "data" / "registry" / "pred_formal_2026-09-26.html"
 P = dict(PROVISIONAL_MINIMUMS)
 #: The commit the tests' ``start_state`` names, and every record and sizing here is drawn at.
 COMMIT = "a" * 40
@@ -330,6 +332,25 @@ class TestTheCoding:
         a = ec.CATEGORIES[0]
         with pytest.raises(ValueError):
             d.coding_of({1: a}, {1: a}, [1, 2])
+
+    @pytest.mark.skipif(
+        not _SNAPSHOT.exists(), reason="GCP's registry page is not in the repository"
+    )
+    def test_the_lock_reads_kappa_over_the_tuning_windows_each_read_once(self) -> None:
+        """The owner's decision of 2026-12-09, item 3 (a), through the lock's own reader of the
+        pinned snapshot: §9.4's κ reads 41 tuning events, #44's window read once, through #43.
+        Oracle: [A-9]'s count of the snapshot's metadata (42 events, 41 distinct windows). Two
+        raters who agree on every event but the copy, #44, read κ = 1 by hand (every reading
+        agrees, and more than one category is used, so p_o = 1 > p_e); read over the copy too, as
+        before the decision, they would read below 1."""
+        tuning = d.tuning_event_ids(_SNAPSHOT)
+        assert len(tuning) == 41 and 43 in tuning and 44 not in tuning
+        a, b, _ = ec.CATEGORIES
+        first = {e: ec.CATEGORIES[e % 3] for e in (*tuning, 44)}
+        second = {**first, 44: a if first[44] != a else b}
+        _, kappa = d.coding_of(first, second, tuning)
+        assert kappa == 1
+        assert ec.cohens_kappa(first, second) < 1
 
 
 class TestTheLockPlan:

@@ -29,9 +29,9 @@ event 4's first two positions are event 2's last two in all six schedules (:data
 :func:`test_the_period_rule_reads_a_tile_two_events_share_once` builds the real blocks on synthetic
 windows; the records' tests hand the analyses blocks that state it.
 
-§9.4's κ and the coding sheets code events, not windows, and the decision leaves them as they were
-(the brief's "NOT decided"): :class:`TestWhatCodesEventsReadsThemAll` holds them to every event the
-plan places. Phase 4's event set does not read the planner at all
+§9.4's κ reads each window once too (the owner's decision of 2026-12-09, item 3 (a);
+:class:`TestSection94sKappaReadsEachWindowOnce`), and the coding sheets list every event the plan
+places, the copy too. Phase 4's event set does not read the planner at all
 (``tests/controls/test_phase4_calendar_registration.py`` pins its calendar, #116 among the
 Include-ignoring arm's events).
 """
@@ -39,6 +39,7 @@ Include-ignoring arm's events).
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -48,14 +49,16 @@ import pytest
 
 from gcpsig.acquisition.registry import EventRecord, EventRegistry, load_event_registry
 from gcpsig.alternatives import battery_run as br
+from gcpsig.alternatives import event_category as ec
+from gcpsig.alternatives.event_category import CATEGORIES
 from gcpsig.controls import era_freeze as ef
 from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells
-from gcpsig.eventset.plan import LOCKED_DURATIONS
+from gcpsig.eventset.plan import LOCKED_DURATIONS, plan_event_windows
 from gcpsig.network import phase5_run as p5
 from gcpsig.paths.window import Window
 from gcpsig.supervised.phase3 import driver as p3
 from gcpsig.supervised.phase3 import period as p3_period
-from gcpsig.supervised.phase3.run import Phase3Config
+from gcpsig.supervised.phase3.run import HEADLINE_T, Phase3Config
 
 SNAPSHOT = Path(__file__).resolve().parents[2] / "data" / "registry" / "pred_formal_2026-09-26.html"
 FIRST, LAST = date(2010, 1, 4), date(2010, 2, 14)
@@ -263,22 +266,61 @@ TUNING = EventRegistry(
 )
 
 
-class TestWhatCodesEventsReadsThemAll:
-    """§9.4's κ (``tuning_event_ids``) codes events, and the owner's decision leaves it as it was:
-    every event the plan places in the tuning set, the one whose window another reads among them.
-    The coding sheets' 510 on the pinned registry are ``tests/alternatives/test_event_category.py``'s.
+class TestSection94sKappaReadsEachWindowOnce:
+    """§9.4's κ reads a window two tuning events register identically once, by the codes of the
+    first in registry order (the owner's decision of 2026-12-09, item 3 (a)): ``tuning_event_ids``
+    is the plan's tuning windows at the headline T, the copy among none of them, and
+    ``tuning_read_once`` names the copy with the event that reads its window. Until then κ read
+    every event the plan placed, the copy too (42 on the pinned registry). The coding sheets still
+    list every event, the copy too: their 510 on the pinned registry are
+    ``tests/alternatives/test_event_category.py``'s.
+
+    Oracles: the decision's text (event 3 registers event 1's window, so κ reads events 1 and 2);
+    Cohen's κ by hand from its integer form, (n·agreements − Σ n₁n₂) / (n² − Σ n₁n₂); and on the
+    pinned registry the [A-9] draft's count of its metadata, 41 distinct tuning windows of 42
+    events, #44 read through #43. Mirror: event 3 registered apart is read.
     """
 
-    def test_section_9_4_s_kappa_reads_every_tuning_event(self) -> None:
-        assert br.tuning_event_ids(TUNING) == [1, 2, 3]
+    def test_section_9_4_s_kappa_reads_the_copy_s_window_once_through_the_first(self) -> None:
+        assert br.tuning_event_ids(TUNING) == [1, 2]
+        assert br.tuning_read_once(TUNING) == [{"event": 3, "read_by": 1}]
 
-    def test_the_main_set_s_events_are_not_in_it(self) -> None:
+    def test_an_event_registered_apart_is_read(self) -> None:
+        apart = EventRegistry(
+            events=(*TUNING.events[:2], _event(3, datetime(1999, 4, 7, 9, tzinfo=UTC)))
+        )
+        assert br.tuning_event_ids(apart) == [1, 2, 3]
+        assert br.tuning_read_once(apart) == []
+
+    def test_the_main_set_s_events_and_copies_are_not_in_it(self) -> None:
+        """REGISTRY's events are the main set's, its copy (3 through 1) among them."""
         assert br.tuning_event_ids(REGISTRY) == []
+        assert br.tuning_read_once(REGISTRY) == []
+
+    def test_a_copy_the_raters_coded_differently_moves_no_kappa(self) -> None:
+        """κ reads the window's first event's codes, whatever the raters gave the copy. By hand on
+        events 1 and 2: the first rater B, D and the second B, S agree once, and Σ n₁n₂ = 1 (B), so
+        κ = (2·1 − 1) / (4 − 1) = 1/3. Read over the copy too, as before the decision, with the
+        copy coded B and D: agreements 1 of 3, Σ n₁n₂ = 2·1 (B) + 1·1 (D) = 3, so
+        κ = (3 − 3) / (9 − 3) = 0."""
+        b, d, s = CATEGORIES
+        tuning = br.tuning_event_ids(TUNING)
+        first = {1: b, 2: d, 3: b}
+        for copy in (b, d, s):
+            second = {1: b, 2: s, 3: copy}
+            assert ec.tuning_kappa(first, second, tuning) == Fraction(1, 3)
+        second = {1: b, 2: s, 3: d}
+        assert ec.tuning_kappa(first, second, [1, 2, 3]) == 0
 
     @pytest.mark.skipif(
         not SNAPSHOT.exists(), reason="GCP's registry page is not in the repository"
     )
-    def test_on_the_pinned_registry_kappa_reads_its_42_tuning_events(self) -> None:
-        """Amendment 2026-11-14's 42 tuning events, #44 among them though #43 reads its window."""
-        ids = br.tuning_event_ids(load_event_registry(SNAPSHOT))
-        assert len(ids) == 42 and {43, 44} <= set(ids)
+    def test_on_the_pinned_registry_kappa_reads_41_of_the_42_tuning_events(self) -> None:
+        """Amendment 2026-11-14's 42 tuning events, read once: 41, #44 read through #43. The
+        sheets' events at the same T are still the 42 (``event_ids``)."""
+        registry = load_event_registry(SNAPSHOT)
+        ids = br.tuning_event_ids(registry)
+        assert len(ids) == 41 and 43 in ids and 44 not in ids
+        assert br.tuning_read_once(registry) == [{"event": 44, "read_by": 43}]
+        listed = plan_event_windows(registry).event_ids("tuning", HEADLINE_T)
+        assert set(listed) == {*ids, 44}

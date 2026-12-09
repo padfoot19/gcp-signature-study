@@ -19,7 +19,9 @@ writes the record the main-set outcome composer applies §7.7's overlay from.
   :func:`gcpsig.alternatives.period_battery.read_tile`.
 - :func:`run_primary`: the carrying reading's battery, §6.9.4 decided by production's
   :func:`gcpsig.alternatives.timing_archive.run_timing_archive_test` on the central reading (the
-  calibration decides on the shortcut that equals its ``joint_linear_p``).
+  calibration decides on the shortcut that equals its ``joint_linear_p``), with what its Reporting
+  names (:func:`timing_report`); on the period reading, its out-of-bound rate ratio on the kept
+  tiles beside it (:func:`period_timing_report`; the owner's decision of 2026-12-09, item 18 (a)).
 - :func:`primary_entries`: each primary test in the record's agreed form: its verdict at each level
   the composer may read (α, and α/4 where the fallback is adopted), its statistic, and apart, the
   reason it is underpowered or demoted. The base outcome, and so the level, is the composer's
@@ -47,8 +49,8 @@ period puts no egg in a §6.9.1 family and no egg at a site; no raster gives no 
 reads every event ``unclassifiable``, §6.9.3's default, and §6.9.5 reports no composition. The
 locked coding is read where it and the two raters' sheets pass, and fails §6.9.3's own checks
 (:func:`coding_failure`) where it is not their reconciliation or leaves out an event the run reads.
-κ is reported from the sheets on the tuning-set events, §9.4's, and on every event they code, each
-labelled (:func:`kappa_entry`).
+κ is reported from the sheets on the tuning-set events, §9.4's, each window read once, and on every
+event they code, each labelled (:func:`kappa_entry`).
 
 References
 ----------
@@ -141,13 +143,18 @@ B_SPECTRAL: Final[int] = 10_000
 #: interval, §6.9.1's exclusions, and §6.9.2's interval at each level, slope at each radius and
 #: units left out; §6.9.1's and §6.9.3's bootstraps draw B_bs = 5,000 (:data:`B_BS`), not
 #: 10,000 (K1); and ``inputs.kappa`` states §9.4's κ, on the tuning-set events, beside the whole
-#: sheet's, each labelled (S2, :func:`kappa_entry`); 6 since 2026-12-09 (the owner's decision on
-#: item 21 (b); review round 12's K1 and I1), when ``window_sharing`` gained ``period_tiles``: each
+#: sheet's, each labelled (S2, :func:`kappa_entry`); 6 since 2026-12-09 (the owner's decisions of
+#: that day): §9.4's κ reads a window two tuning events register identically once, and its entry
+#: states the copy read through the first and whether each rater coded the two alike
+#: (``inputs.kappa.tuning_set.read_once``, item 3 (a)), and a period-carried evaluation reports
+#: §6.9.4's out-of-bound rate ratio on the rule's kept tiles (``timing_report``,
+#: :func:`period_timing_report`, item 18 (a)); 7 since the same day (the owner's decision on item
+#: 21 (b); review round 12's K1 and I1), when ``window_sharing`` gained ``period_tiles``: each
 #: pair of events whose period-rule tiles share a second, the tiles shared, the positions taken
 #: out for them and the event that keeps them, the first in registry order, which alone reads them
 #: (:func:`main_window_sharing`).
 RECORD_FILE: Final[str] = "battery_record.json"
-SCHEMA_VERSION: Final[int] = 6
+SCHEMA_VERSION: Final[int] = 7
 #: What the evaluation records that answers the calibration's question, a strong confirmation at α,
 #: and not the archive's: §7.7's rules, and the fraction read under them. The base outcome, and so
 #: the attribution and whether the fraction is estimable, is the composer's.
@@ -417,6 +424,35 @@ def timing_report(timing: ProductionTiming, data: be.BatteryData) -> dict[str, A
     }
 
 
+#: Why the period route's §6.9.4 report holds no RBF result: the owner's decision of 2026-12-09,
+#: item 18 (a).
+PERIOD_RBF_NOT_OWED: Final[str] = (
+    "not owed on the period rule's block null, as §6.7 exempts its own period reading from its "
+    "RBF companion (the owner's decision of 2026-12-09, item 18 (a))"
+)
+#: What each unit of the period route's out-of-bound ratio is, its window bootstrap's draw.
+PERIOD_OUT_OF_BOUND_UNITS: Final[str] = (
+    "a block's schedule: the event's kept tiles together, and each of its five shadow schedules' "
+    "kept tiles, one unit each"
+)
+
+
+def period_timing_report(period: pb.PeriodAccumulator) -> dict[str, Any]:
+    """Return what the period route reports of §6.9.4 beside its verdict (item 18 (a)).
+
+    The out-of-bound rate ratio with its Poisson and window-bootstrap intervals, on the period
+    rule's kept tiles, event schedules against shadow schedules, each schedule a unit
+    (:meth:`gcpsig.alternatives.period_battery.PeriodAccumulator.out_of_bound_diagnostic`); and,
+    stated, why it holds no RBF result (:data:`PERIOD_RBF_NOT_OWED`). Descriptive: no verdict
+    reads it, as no verdict reads the central route's (:func:`timing_report`).
+    """
+    return {
+        "rbf": PERIOD_RBF_NOT_OWED,
+        "out_of_bound_units": PERIOD_OUT_OF_BOUND_UNITS,
+        "out_of_bound_diagnostic": period.out_of_bound_diagnostic(),
+    }
+
+
 def run_primary(
     carrier: str,
     *,
@@ -458,7 +494,7 @@ def run_primary(
     if carrier == "period":
         if period is None:
             raise ValueError("the period rule carried, and its accumulated blocks were not given")
-        return be.evaluate_period(
+        record = be.evaluate_period(
             period,
             coding=coding,
             log_population=log_pop,
@@ -471,6 +507,8 @@ def run_primary(
             b_timing=B_TIMING,
             minimums=minimums,
         )
+        record["timing_report"] = period_timing_report(period)
+        return record
     raise ValueError(f"the carrier {carrier!r} is neither rule")
 
 
@@ -675,15 +713,31 @@ def coding_failure(
 
 
 def tuning_event_ids(registry: EventRegistry) -> list[int]:
-    """Return the tuning set's planned events at the headline T, on which §9.4 reads κ.
+    """Return the tuning set's events at the headline T, each window read once: §9.4's κ reads them.
 
-    Every event §4.3 places in the tuning set, an event whose window an earlier one reads included
-    (:meth:`gcpsig.eventset.plan.EventWindowPlan.event_ids`): κ codes events, not windows, and the
-    owner's decision of 2026-12-08 on item 25 (a), which reads such a window once, leaves §9.4's κ
-    as it was. On the pinned registry 42, #44 among them.
+    The events whose windows the plan places in the tuning set (:meth:`gcpsig.eventset.plan.
+    EventWindowPlan.of`), registry order. Of two events registering the same window only the first
+    in registry order is among them, the plan's own read-once rule (§4.2, the owner's decision of
+    2026-12-08 on item 25 (a)), so §9.4's κ reads such a window once, by that event's codes, as the
+    owner decided on 2026-12-09 (item 3 (a)). The other is read nowhere in κ, whatever the raters
+    coded it, and :func:`kappa_entry` reports it by id (:func:`tuning_read_once`). On the pinned
+    registry 41: #44 is read through #43. Until 2026-12-09 this read every event the plan placed,
+    the copies too (:meth:`~gcpsig.eventset.plan.EventWindowPlan.event_ids`), 42.
     """
     plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
-    return list(plan.event_ids("tuning", HEADLINE_T))
+    return [w.event_id for w in plan.of("tuning", HEADLINE_T)]
+
+
+def tuning_read_once(registry: EventRegistry) -> list[dict[str, int]]:
+    """Return each tuning event §9.4's κ reads through an earlier one, with the event that reads it.
+
+    The plan's record of the read-once rule at the headline T (:meth:`gcpsig.eventset.plan.
+    EventWindowPlan.window_sharing`'s ``read_once``): ``[{"event": 44, "read_by": 43}]`` on the
+    pinned registry.
+    """
+    plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
+    read_once: list[dict[str, int]] = plan.window_sharing("tuning", (HEADLINE_T,))["read_once"]
+    return read_once
 
 
 def main_window_sharing(registry: EventRegistry, period: PeriodBlocks) -> dict[str, Any]:
@@ -706,16 +760,25 @@ def main_window_sharing(registry: EventRegistry, period: PeriodBlocks) -> dict[s
 
 
 def kappa_entry(
-    first: Mapping[int, str], second: Mapping[int, str], tuning: Sequence[int]
+    first: Mapping[int, str],
+    second: Mapping[int, str],
+    tuning: Sequence[int],
+    read_once: Sequence[Mapping[str, int]] = (),
 ) -> dict[str, Any]:
     """Return §6.9.3's inter-rater agreement as reported: Cohen's κ, each labelled by its events.
 
-    ``tuning_set`` is §9.4's κ, on the tuning-set events (``tuning``,
+    ``tuning_set`` is §9.4's κ, on the tuning-set events, each window read once (``tuning``,
     :func:`tuning_event_ids`), read as the lock reads it
     (:func:`gcpsig.alternatives.event_category.tuning_kappa`): the κ whose value under 0.6 demotes
     §6.9.3 (§10). ``all_coded`` is on every event the two sheets code, the tuning set's and the
     main set's, and decides nothing. Each carries the number of events it reads and its κ, or why
     it is undefined.
+
+    ``tuning_set`` also carries ``read_once``: each tuning event whose window an earlier event
+    reads (``read_once``, :func:`tuning_read_once`), which κ does not read (the owner's decision of
+    2026-12-09, item 3 (a)), with whether each rater coded it as they coded the event that reads its
+    window (``None`` where that rater left either uncoded). Two raters who coded the copy
+    differently move no κ: it is stated, and decides nothing.
 
     Round 8, S2: until 2026-12-08 the record stated only the second, as "κ", so a record could
     read κ < 0.6 beside a §6.9.3 verdict §10 let stand on the lock's κ.
@@ -728,8 +791,25 @@ def kappa_entry(
         except ValueError as undefined:
             return {"events": events, "kappa": None, "undefined": str(undefined)}
 
+    def alike(sheet: Mapping[int, str], copy: int, read_by: int) -> bool | None:
+        if copy not in sheet or read_by not in sheet:
+            return None
+        return sheet[copy] == sheet[read_by]
+
+    tuning_set = entry(len(tuning), lambda: tuning_kappa(first, second, tuning))
+    tuning_set["read_once"] = [
+        {
+            "event": r["event"],
+            "read_by": r["read_by"],
+            "coded_alike": {
+                "first": alike(first, r["event"], r["read_by"]),
+                "second": alike(second, r["event"], r["read_by"]),
+            },
+        }
+        for r in read_once
+    ]
     return {
-        "tuning_set": entry(len(tuning), lambda: tuning_kappa(first, second, tuning)),
+        "tuning_set": tuning_set,
         "all_coded": entry(len(first), lambda: cohens_kappa(first, second)),
     }
 
