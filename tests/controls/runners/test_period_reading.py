@@ -308,7 +308,12 @@ class TestTheRegisteredCalendar:
 
     Counted when this was written (2026-11-30) and typed here: 465 events, #223 left, 23,235
     tiles; 425 of the 464 windows lie across two tiles; 11 hold seconds outside registered time;
-    event 96's registered windows overlap, so two blocks cover its window's start.
+    event 96's registered windows overlap, so two blocks cover its window's start. Since amendment
+    draft [D-7] reads each tile once (``docs/phase3_diagnostics.md`` 2026-12-09, second entry),
+    counted again on 2026-12-09 through :func:`~gcpsig.controls.runners.period_reading.
+    event_layouts`: the rule reads 414 events, 17,958 of their 20,633 tiles kept; 50 more leave,
+    their every position's tile read by an earlier block; 375 of the 414 windows lie across two
+    tiles.
     """
 
     @pytest.fixture(scope="class")
@@ -328,13 +333,17 @@ class TestTheRegisteredCalendar:
         beside the period rule's geometry, a run's layouts (these) and its M differ, and the
         driver refuses its plan. *(It read "M = 465, the main-set calendar's accepted events", and
         this asserted the two equal, until then.)*"""
-        rows, left, _calendar_windows = layouts
+        rows, shared, _calendar_windows = layouts
+        left = dict(shared)  # the fixture is the class's
         assert len(rows) == 465
         assert esc.DEFAULT_M_EVENTS == len(rows) + 2 == 467
-        assert left == {"223": pf.FEWER_THAN_FIVE_WEEKS}
+        assert left.pop("223") == pf.FEWER_THAN_FIVE_WEEKS
+        assert len(left) == 50 and set(left.values()) == {pf.TILES_READ_ONCE}
         admitted = [r for r in rows if r.tiles is not None]
-        assert len(admitted) == 464
-        assert sum(len(r.tiles.starts) for r in admitted if r.tiles is not None) == 23_235
+        assert len(admitted) == 414
+        assert {str(r.event_id) for r in rows if r.tiles is None} == {"223", *left}
+        assert sum(len(r.tiles.starts) for r in admitted if r.tiles is not None) == 20_633
+        assert sum(int(r.kept.sum()) for r in admitted if r.kept is not None) == 17_958
 
     def test_every_window_lies_where_its_clock_says(self, layouts: Any) -> None:
         rows, _left, calendar = layouts
@@ -353,7 +362,7 @@ class TestTheRegisteredCalendar:
             if second:
                 across += 1
                 assert row.tiles.starts[tile + 1] - row.tiles.starts[tile] == timedelta(seconds=900)
-        assert across == 425
+        assert across == 375
 
     def test_the_windows_outside_registered_time(self, layouts: Any) -> None:
         rows = layouts[0]
@@ -773,3 +782,64 @@ class TestTheDatedPilot:
             rows[0]["record"]["point"] = "field_xi0"
         with pytest.raises(ValueError):
             reading.summarise_pilot(rows, plan=plan)
+
+
+class TestTheReadOnceTiles:
+    """Amendment draft [D-7], point 7: the reading's period rule is sized on the read-once
+    geometry. By hand: event 1, 10:00 for 45 min, tiles 10:00, 10:15, 10:30; event 6, 10:15 for 45
+    min on the same day, tiles 10:15, 10:30, 10:45, its first two event 1's in all six schedules
+    (both take weeks (−1, 1, −2, 2, −3)). Event 6's §5.3 window is its middle tile, which is taken
+    out: the central rule reads it whole, the period rule none of it."""
+
+    def _layouts(self) -> tuple[reading.EventLayout, ...]:
+        calendar = [_w(1, "2010-03-01 10:00:00", 2_700), _w(6, "2010-03-01 10:15:00", 2_700)]
+        layouts, left = reading.event_layouts(calendar, rejected=[])
+        assert left == {}
+        return layouts
+
+    def test_the_layouts_carry_the_positions_the_floors_keep(self) -> None:
+        one, six = self._layouts()
+        assert one.kept is not None and one.kept.tolist() == [True, True, True]
+        assert six.kept is not None and six.kept.tolist() == [False, False, True]
+        assert six.tiles is not None and len(six.tiles.starts) == 3
+        assert six.central_first == 900
+
+    def test_a_schedule_reads_its_kept_tiles_as_the_whole_schedule_draws_them(self) -> None:
+        """Oracle: the same layout with every position kept, at a fresh copy of the same seed (a
+        seed's spawn moves it on): the kept rows are
+        its rows at the kept positions, schedule by schedule, and §5.3's window (planted, 0.5, not
+        a binomial sum) is in its middle tile, which the read-once layout does not read."""
+        six = self._layouts()[1]
+        central = np.full((900, 4), 0.5, dtype=np.float32)
+        kept = list(
+            reading.block_schedules(six, central, "window", 0.0, 4, np.random.SeedSequence(5))
+        )
+        whole = list(
+            reading.block_schedules(
+                replace(six, kept=np.ones(3, dtype=np.bool_)),
+                central,
+                "window",
+                0.0,
+                4,
+                np.random.SeedSequence(5),
+            )
+        )
+        assert [k.shape for k in kept] == [(1, 900, 4)] * 6
+        for k, w in zip(kept, whole, strict=True):
+            np.testing.assert_array_equal(k, w[2:])
+        np.testing.assert_array_equal(whole[0][1], central)
+        assert all(_integral(k) for k in kept)
+
+    def test_a_layout_keeping_no_position_is_refused(self) -> None:
+        six = self._layouts()[1]
+        with pytest.raises(ValueError):
+            next(
+                reading.block_schedules(
+                    replace(six, kept=np.zeros(3, dtype=np.bool_)),
+                    np.zeros((900, 4), dtype=np.float32),
+                    "window",
+                    0.0,
+                    4,
+                    np.random.SeedSequence(1),
+                )
+            )

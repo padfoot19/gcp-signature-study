@@ -460,8 +460,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         # The era check's verdict, its freeze and its decision, as Phase 3's record carries them.
         "era_check": None if era is None else era.record,
         # §4.2 (the owner's decision of 2026-12-08, item 25 (a)): the headline windows read once,
-        # and those partly overlapping.
-        "window_sharing": br.main_window_sharing(registry),
+        # and those partly overlapping; and the period rule's tiles two events share, read once by
+        # the first in registry order (2026-12-09, item 21 (b)).
+        "window_sharing": br.main_window_sharing(registry, prepared.period),
     }
     args.out.mkdir(parents=True, exist_ok=True)
     try:

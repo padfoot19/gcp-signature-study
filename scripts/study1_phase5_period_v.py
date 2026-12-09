@@ -32,6 +32,14 @@ Usage::
     run --calendar C --n-eggs 65 --multiples 3 9 --sets 2 --workers 4 --out DIR
     summary --out DIR
 
+**The period rule's geometry, stated (amendment draft [D-7]).** A set reads every tile of each
+admitted event (:func:`gcpsig.controls.runners.period_floors.admitted_calendar`,
+:func:`~gcpsig.controls.runners.period_floors.event_tiles`: 464 events, 23,235 tiles on the
+registered calendar), the rule as it stood before [D-7]'s read-once pass; the result recorded
+in ``docs/phase5_diagnostics.md`` was measured on it, and it is kept as measured. Under the
+read-once rule (:func:`~gcpsig.controls.runners.period_floors.read_once_tiles`) the rule reads
+17,958 tiles of 414 events there, so the recorded power is not that of the rule as decided.
+
 References
 ----------
 - ``docs/pre_registration.md`` §6.7 (the period reading, amendment 2026-11-25), §6.9.9.

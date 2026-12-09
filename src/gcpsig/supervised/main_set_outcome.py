@@ -326,7 +326,7 @@ from gcpsig.supervised.outcome import (
     attributed_standing,
     read_phase5,
 )
-from gcpsig.supervised.period_rule import N_SHADOWS
+from gcpsig.supervised.period_rule import N_SHADOWS, Rule
 from gcpsig.supervised.phase3.driver import ARMS as RECORD_ARMS
 from gcpsig.supervised.phase3.reports import (
     ACTIVE_EGG_STRATA,
@@ -445,9 +445,17 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: names (adopted, and its failing epochs) and, where §7.8-D2's era match was adopted, that the
 #: §6.8.1 and §6.8.2 null controls calibrated the unrestricted match (:func:`era_check_report`;
 #: §10, the §7.8-D2 bullet, amendment 2026-12-06, fourth entry).
+#: 20 since 2026-12-09 (the owner's decision on item 1 (a), drafted as amendment [A-1]):
+#: ``signed_shift_reading`` states S's ``rule``, the window rule whose windows S was read on, the
+#: one carrying Test A, which the Phase-3 record's ``signed_shift`` now carries and the report holds
+#: to the record's carrier (:func:`signed_shift_failures`); under the period rule S is read on its
+#: tiles, ``n_events`` its blocks and ``n_baselines`` their shadow schedules. The same day (item
+#: 21 (b)) the Phase-5 record's version 8 and the battery record's version 7 are read, whose
+#: ``window_sharing`` gained the period rule's ``period_tiles`` (amendment draft [D-7]); the report
+#: reads no field of it.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 19
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 20
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -1354,6 +1362,8 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
 SIGNED_SHIFT_FIELDS: Final[frozenset[str]] = frozenset(f.name for f in fields(SignedShift))
 #: The three directions §7.4 reads S as.
 SIGNED_SHIFT_DIRECTIONS: Final[dict[str, Direction]] = {d: d for d in get_args(Direction)}
+#: The window rules S is read on: the one carrying Test A (amendment draft [A-1]).
+SIGNED_SHIFT_RULES: Final[dict[str, Rule]] = {r: r for r in get_args(Rule)}
 
 
 def _signed_shift(value: object) -> SignedShift | None:
@@ -1376,6 +1386,9 @@ def _signed_shift(value: object) -> SignedShift | None:
     direction = value["direction"]
     if not isinstance(direction, str) or direction not in SIGNED_SHIFT_DIRECTIONS:
         raise ValueError(f"the signed shift's direction {direction!r} is not one of §7.4's three")
+    rule = value["rule"]
+    if not isinstance(rule, str) or rule not in SIGNED_SHIFT_RULES:
+        raise ValueError(f"the signed shift's rule {rule!r} is neither window rule")
     return SignedShift(
         statistic=_recorded_number(value["statistic"], "the signed shift's statistic"),
         p_excess=_recorded_number(value["p_excess"], "the signed shift's p_excess"),
@@ -1384,6 +1397,7 @@ def _signed_shift(value: object) -> SignedShift | None:
         n_events=_count(value["n_events"]),
         n_baselines=_count(value["n_baselines"]),
         B=_count(value["B"]),
+        rule=SIGNED_SHIFT_RULES[rule],
     )
 
 
@@ -1391,7 +1405,9 @@ def signed_shift_failures(reading: Phase3RecordReading, *, config: Phase3Config)
     """Return why the record's §7.4 signed shift is not one the driver writes; empty when it is.
 
     The driver computes S exactly when Test A rejects (``phase3.driver.run_phase3``, on
-    :data:`~gcpsig.supervised.phase3.run.TEST_A_REJECTING_ZONES`), from ``config.B`` label
+    :data:`~gcpsig.supervised.phase3.run.TEST_A_REJECTING_ZONES`), on the windows of the rule
+    carrying Test A (amendment draft [A-1]; :func:`~gcpsig.supervised.phase3.reports.
+    carrying_signed_shift`), so its ``rule`` is the record's carrier, from ``config.B``
     permutations, and reads its direction by
     :func:`~gcpsig.supervised.phase3.reports.shift_direction`. The report states S's numbers and
     its direction side by side (:func:`signed_shift_reading`), so it re-applies the rule through
@@ -1417,6 +1433,12 @@ def signed_shift_failures(reading: Phase3RecordReading, *, config: Phase3Config)
         failures.append(
             f"the signed shift is read from {shift.B} permutations, not the registered B = "
             f"{config.B}"
+        )
+    if shift.rule != reading.carrier:
+        # Amendment draft [A-1]: S is read on the windows of the reading that carries Test A.
+        failures.append(
+            f"the signed shift is read on the {shift.rule} rule's windows, where the {reading.carrier} "
+            "rule carries Test A: §7.4 reads S on the carrying reading's windows"
         )
     numbers = {
         "statistic": shift.statistic,

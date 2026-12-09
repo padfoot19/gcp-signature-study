@@ -678,3 +678,23 @@ class TestThePilotsJob:
         (pilot.tmp / "repo" / "src" / "gcpsig" / "shadow.py").write_text("")
         code, calls = pilot.run(STEP="run", PBS_ARRAY_INDEX="0")
         assert code == 3 and calls == []
+
+
+class TestTheReadOnceGeometry:
+    def test_the_plan_reads_the_floors_read_once_positions(
+        self, run: Run, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Amendment draft [D-7], point 7: §6.8.7's period reading is sized on the read-once
+        geometry, as the floors are. Event 4, 10:00 for half an hour on event 1's day, holds two of
+        event 1's tiles in all six schedules (both take weeks (−1, 1, −2, 2, −3), by hand), so the
+        period rule leaves it and the central rule still reads it."""
+        calendar = [*_calendar(), _w(4, "2010-03-01 10:00:00", 1_800)]
+        monkeypatch.setattr(run.driver, "load_main_set_calendar", lambda path: calendar)
+        monkeypatch.setattr(run.driver, "load_calendar", lambda path: (calendar, []))
+        _provisional(run)
+        echo = run.plan()["echo"]
+        assert (echo["m_events"], echo["period_events"]) == (5, 3)
+        assert echo["left"] == {"223": "fewer_than_five_weeks", "4": "tiles_read_once"}
+        layouts, _ = run.driver.layouts_of(run.calendar)
+        four = next(lay for lay in layouts if lay.event_id == 4)
+        assert four.tiles is None and four.kept is None
