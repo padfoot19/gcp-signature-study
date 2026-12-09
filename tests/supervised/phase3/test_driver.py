@@ -711,6 +711,86 @@ def test_the_record_lists_each_event_short_of_ten_baselines_by_its_registry_id(
     assert all(prepared.exclusions[t]["short_match_events"] == [] for t in (60, 300, 900))
 
 
+def _stratum_by_hand(setting: dict[str, Any]) -> tuple[list[int], list[int]]:
+    """§4.2's stratum at the headline T and §4.5's matcher on it, by hand: the stratum's events,
+    and those the matcher drew no baseline for, on the stratum's own stream."""
+    from gcpsig.eventset.admission import admit_windows
+    from gcpsig.eventset.matching import match_contrast
+    from gcpsig.eventset.plan import LOCKED_DURATIONS, plan_event_windows
+    from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+    from gcpsig.supervised.phase3.driver import _NULL_STRATUM_CONTRAST
+    from gcpsig.supervised.phase3.run import matching_rng
+
+    stratum = admit_windows(
+        plan_event_windows(setting["registry"], durations=LOCKED_DURATIONS).of("main", 900),
+        setting["index"],
+        tau=SUBPATH_TAU_HEADLINE,
+    ).null_stratum
+    matches = match_contrast(
+        [(w.t_start, 900) for w in stratum],
+        tau=SUBPATH_TAU_HEADLINE,
+        index=setting["index"],
+        first_day=FIRST,
+        last_day=LAST,
+        registry=setting["registry"],
+        rng=matching_rng(CONFIG, 900, SUBPATH_TAU_HEADLINE, _NULL_STRATUM_CONTRAST),
+    )
+    return [w.event_id for w in stratum], [
+        w.event_id for w, m in zip(stratum, matches, strict=True) if not m.baselines
+    ]
+
+
+def _no_baseline(report: dict[str, Any]) -> list[tuple[int, int, int | None]]:
+    return [
+        (e["event"], e["duration_seconds"], e.get("tau"))
+        for e in report["excluded"]
+        if e["rule"] == "no_matched_baseline"
+    ]
+
+
+def test_a_null_stratum_window_no_candidate_matches_is_reported_unmatched(
+    setting: dict[str, Any],
+) -> None:
+    """§4.2's stratum, contrasted at the headline T only (amendment draft [A-3]): a window over the
+    bar that no candidate matches leaves the stratum's contrast and is reported, by registry id,
+    under §4.5's ``no_matched_baseline`` at the T and τ_s it was matched at, as the headline's
+    unmatched windows are (round 12, I2). Until 2026-12-09 it left with no reason recorded.
+
+    Oracle: the sparse event's central 900 s are half null (:data:`SPARSE_SECONDS`), so its
+    coverage is about 0.5 where every other window of its weekday and season sits near 0.98:
+    outside criterion 5's ±0.10. §4.5's matcher run by hand on the stratum, on the stratum's own
+    stream, draws it nothing. At the shorter T the event is over the bar too and listed in the
+    stratum, but the stratum is not contrasted there, so nothing is matched and nothing is
+    reported unmatched for it.
+    """
+    stratum, unmatched = _stratum_by_hand(setting)
+    sparse = len(EVENT_DAYS) + 1
+    assert stratum == [sparse] and unmatched == [sparse], "the case is live"
+    prepared = setting["prepared"]
+    assert prepared.null_stratum is not None and prepared.null_stratum.event_ids == ()
+    report = prepared.exclusions[900]
+    assert report["null_stratum_events"] == [sparse]
+    assert [e for e in _no_baseline(report) if e[0] == sparse] == [(sparse, 900, 3)]
+    for t in (60, 300):
+        assert sparse in prepared.exclusions[t]["null_stratum_events"]
+        assert not [e for e in _no_baseline(prepared.exclusions[t]) if e[0] == sparse]
+
+
+def test_the_record_reports_the_null_stratums_unmatched_window(
+    ran: dict[str, Any], tmp_path: Path
+) -> None:
+    """The record, written by ``write_phase3_record``, names the stratum's unmatched event under
+    ``no_matched_baseline`` at T = 900 beside the stratum's ids, and its stratum block reads no
+    event contrasted (round 12, I2)."""
+    rec.write_phase3_record(ran["body"], tmp_path / "phase3_record.json", config=CONFIG)
+    doc = json.loads((tmp_path / "phase3_record.json").read_text())
+    sparse = len(EVENT_DAYS) + 1
+    report = doc["exclusions"]["900"]
+    assert report["null_stratum_events"] == [sparse]
+    assert [e for e in _no_baseline(report) if e[0] == sparse] == [(sparse, 900, 3)]
+    assert doc["null_stratum"] == {"events": [], "n_baselines": 0, "test_a": None}
+
+
 def test_the_record_names_its_span_and_the_period_rules_events(ran: dict[str, Any]) -> None:
     body = ran["body"]
     assert body["span"] == {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()}
