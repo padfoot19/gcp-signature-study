@@ -500,9 +500,9 @@ coverage:
                  #   §6.9.9's validation is self-contained               s1-battery-mask-family-pairwise (absent)
                  "9.3", "9.4",
                  # §9.5, created and reconciled together 2026-12-05 (amendment 2026-12-05,
-                 # second entry): its one commitment is registered.
-                 #   E selected on synthetic data at §9.4's geometry   s1-era-epoch-count-calibration (built, wired
-                 #     into K's writer and the lock-in gate 2026-12-07; nothing run)
+                 # second entry); retired 2026-12-08 (seventh entry), E fixed at ten by rule:
+                 #   E = 10, written at K from the rule                s1-era-epoch-count-calibration (absent:
+                 #     the producer still reads §9.5's verdict until the build)
                  "9.5",
                  # §4.1, §4.2 and §4.4, reconciled together 2026-10-08 against the 2026-09-26
                  # registry snapshot. Six E1s, all decided by the owner (amendments.md 2026-10-08,
@@ -2365,10 +2365,9 @@ commitments:
     statement: >
       The raw archive is GCP's bulk daily files
       (data/eggsummary/<year>/basketdata-<date>.csv.gz, one request for each day of the span,
-      a day with no file recorded as absent apart from a failed request); because the
-      bulk and extract streams need not carry the same bytes, the out-of-bound count over the
-      analysed span is reported, and a count of zero is reported as the retention rule and the
-      §8 out-of-bound arm having had nothing to act on.
+      a day with no file recorded as absent apart from a failed request). The out-of-bound
+      counts §4.1 reports over the analysed span are s1-out-of-bound-two-counts (amendment
+      2026-12-08, second entry).
     status: implemented
     symbols:
       - gcpsig.acquisition.download.download_archive
@@ -2429,6 +2428,56 @@ commitments:
       uninformative: 0 out-of-bound cells in 316,950, against an expected 4.8e-05 under a
       clean binomial, so it discriminates nothing. Consequence axis: E2 · record · latent,
       escalating to `number` if the streams differ in pre-cleaning.
+
+  - id: s1-out-of-bound-two-counts
+    study: 1
+    source: >
+      docs/pre_registration.md §4.1 ("Two counts of out-of-bound trials over the analysed span are
+      therefore reported"), as amended by docs/amendments.md 2026-12-08 (second entry)
+    statement: >
+      Two out-of-bound counts over the analysed span are reported: the stream's as served, and
+      the cleaned archive's, which leaves out the trials §4.2's error list removes. A first count of
+      zero is reported as a stream that may have been cleaned upstream; a second count of zero as
+      the retention rule and the §8 out-of-bound arm having had nothing to act on.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-12-08 with the amendment (round 11, Fable K6; the owner's C3 of 2026-12-07). Not
+      built: clean._build_day_table counts oob before the error list's mask, and
+      phase1_run.clean_span writes out_of_bound_disclosure from that one count. The second count is
+      the flagged trials that still hold a value (out_of_bound and not rotten), one line from the
+      cleaned table's two flags.
+
+  - id: s1-archive-days-not-held
+    study: 1
+    source: >
+      docs/pre_registration.md §4.1 ("Each request has one of three outcomes"; "The days the
+      cleaned archive does not hold are listed in one data file outside the code"), as amended by
+      docs/amendments.md 2026-12-08 (first entry)
+    statement: >
+      Each day's request is fetched (a file that reads to its end), absent (HTTP 404) or failed
+      (anything else, a served file that does not read to its end among them), and a failed day is
+      asked for again. The days the cleaned archive does not hold are listed in
+      docs/archive_days_not_held.csv, outside src/ and configs/, starting with the 31 days absent
+      on 2026-11-07 and 2014-01-01 at 46 bytes; the completeness report and the cleaning's record
+      cite it by SHA-256. A day absent or failed that the file does not list stops Phase 1 for its
+      span until a later request fetches it or an amendment adds it to the file; no code change
+      adds one.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-12-08 with the amendment (round 11, Opus K3 and the protocol half of Opus I3; the
+      owner's B2 and C2 of 2026-12-07). Not built: the record is
+      gcpsig.acquisition.phase1_run.KNOWN_ABSENT_DAYS and KNOWN_UNDERSIZED_DAYS, constants in src/,
+      read by _missing_why; a 404 on any other day returns passable False with no route but a code
+      change, which contact_failures refuses after R. The truncated-gzip half (a served file that
+      does not read to its end recorded as failed, not fetched) is built: round 11's fixer added
+      download._is_complete_gzip and FAILURE_INCOMPLETE_GZIP (merged 2c0b1333), and this entry's
+      statement relies on it.
 
   - id: s1-pseudorandom-archive-substrate
     study: 1
@@ -6201,65 +6250,34 @@ commitments:
   - id: s1-era-epoch-count-calibration
     study: 1
     source: >
-      docs/pre_registration.md §9.5 and §7.8 (item D2), added by docs/amendments.md 2026-12-05
-      (second entry); Appendix A's era-check epoch count row
+      docs/pre_registration.md §7.8 (item D2: "E is ten, fixed by rule") and §9.5 (retired), and
+      Appendix A's era-check epoch count row, as amended by docs/amendments.md 2026-12-08 (seventh
+      entry); first added by docs/amendments.md 2026-12-05 (second entry)
     statement: >
-      On synthetic data at §9.4's geometry, before any main-set file is read, E (the number of
-      §7.8-D2's roster epochs before its merge rule) is selected from {1, ..., 10}: §9.4's
-      egg-host rosters are cut by D2's least-disagreement rule at each E, and the check is run
-      as D2 runs it (merge rule, 200 replicates per epoch, both conjuncts unadjusted) on a clean
-      synthetic archive and on one with a planted era imbalance at which the headline's pooled
-      Test A Type-I is 0.10; the E maximising P(adopt | planted) - P(adopt | clean), ties to the
-      smaller E, is written to configs/registered.yaml at K. Both rates at every E and the real
-      freeze's epoch count after the merge are reported. The planted mechanism, its placement and
-      the replicate counts are fixed in a design note before any replicate.
-    status: implemented
-    symbols:
-      - gcpsig.controls.runners.e_calibration.coverage_of
-      - gcpsig.controls.runners.e_calibration.TrialArchive
-      - gcpsig.controls.runners.e_calibration.score_replicate
-      - gcpsig.controls.runners.e_calibration.check_verdict
-      - gcpsig.controls.runners.e_calibration.sizing_state
-      - gcpsig.controls.runners.e_calibration.sizing_p
-      - gcpsig.controls.runners.e_calibration.select_epoch_count
-      - gcpsig.controls.runners.e_calibration.E_CALIBRATION_ID
-      - gcpsig.controls.runners.e_calibration.ECalibrationResult
-      - gcpsig.controls.runners.e_calibration.REGISTERED_ECHO
-      - gcpsig.controls.runners.e_calibration.rates_and_selection
-      - gcpsig.controls.runners.e_calibration.sizing_record_of
-      - gcpsig.controls.runners.e_calibration.order_failures
-      - gcpsig.controls.runners.e_calibration.verdict_failures
-      - gcpsig.controls.runners.e_calibration.selected_epoch_count
-      - gcpsig.controls.runners.e_calibration.EpochCountUndecidedError
-      - gcpsig.controls.runners.e_calibration.no_selection_of
-      - gcpsig.controls.runners.e_calibration.SIZING_REPLICATES
-      - gcpsig.controls.runners.e_calibration.egghosts_failures
-      - gcpsig.controls.runners.e_calibration.locked_egghosts_sha256
-      - gcpsig.controls.runners.e_calibration.EggHostsNotLockedError
-      - gcpsig.controls.runners.e_calibration.PROBE_KIND
-      - gcpsig.controls.runners.e_calibration.PROBE_SEED
-      - gcpsig.controls.runners.e_calibration.SIZING_PROBE_ID
-      - gcpsig.controls.runners.e_calibration.SizingReachResult
-      - gcpsig.controls.runners.e_calibration.sizing_reach
-      - gcpsig.controls.runners.e_calibration.PROBE_DIAGNOSTIC_MAGNITUDES
-      - gcpsig.controls.runners.e_calibration.span_position
-      - gcpsig.controls.runners.e_calibration.span_positions
-      - gcpsig.controls.runners.e_calibration.first_order_contrast
-      - gcpsig.controls.runners.e_calibration.span_record
-      - gcpsig.controls.runners.e_calibration.diagnostic_beyond_bracket
-    exercised_by:
-      - tests/controls/runners/test_e_calibration.py
-      - tests/controls/runners/test_e_calibration_driver.py
-      - tests/controls/runners/test_e_calibration_job.py
-      - tests/controls/runners/test_e_sizing_probe_job.py
-      - tests/controls/runners/test_registered_writer.py
-      - tests/controls/runners/test_aggregator.py
-      - tests/controls/runners/test_lock_k_driver.py
-    wired_into:
-      - src/gcpsig/controls/runners/registered_writer.py
-      - src/gcpsig/controls/runners/aggregator.py
-      - scripts/study1_e_calibration.py
+      E, the number of §7.8-D2's roster epochs before its merge rule, is 10, fixed by rule. It is
+      written to configs/registered.yaml at K as era_check.epoch_count by its producer from that
+      value, not from any calibration verdict, and the lock-in gate does not wait for §9.5, which is
+      retired and runs nothing. The freeze cuts the header rosters into ten epochs and applies the
+      merge rule; the epoch count after the merge, E′, is reported with a clean archive's adoption
+      probability at it, 1 - (1 - 0.0924)^E′, and the write-up states that the check's sensitivity
+      is uncalibrated.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
     note: >
+      AMENDED 2026-12-08 (seventh entry): E is fixed at 10 by rule and §9.5 is retired, after the
+      reach probe (docs/phase6_diagnostics.md 2026-12-07, second entry) found the plant out of
+      reach. What is built implements the superseded selection:
+      registered_writer's era_check.epoch_count producer reads §9.5's verdict, the aggregator's
+      lock-in gate waits on it, and gcpsig.controls.runners.e_calibration selects, sizes and plans
+      the real run. The build replaces the producer's source with the constant and drops §9.5 from
+      the gate. It retires the selection, the sizing and the real plan of e_calibration and
+      scripts/study1_e_calibration.py, keeping the reach probe that the diagnostics entry cites, and
+      withdraws scripts/hpc/lockin/study1_e_calibration.pbs. Until then this entry is absent. The
+      symbols it listed belonged to the selection. Its history follows.
+
+
       FILED 2026-12-05 with the amendment that creates §9.5. Nothing is built: not the cut, the
       synthetic archives, the planted imbalance or the selection. Its design note, with a price,
       is owed before any replicate; the one-run lower bound for the real check is about 2,580
@@ -9315,8 +9333,9 @@ commitments:
       the recipe's chi-square composite; the two pages are read through a correspondence fixed
       with the snapshot that names each way they are known to differ, and any other difference,
       or a named one that is absent, fails; the check reads no RNG data, is run before
-      registration, and reads a snapshot fixed by its sha256 in the lock record. (2) On the events of check 1 whose recipe the pipeline implements at
-      registration and for every day of whose window the archive holds data, the pipeline's
+      registration, and reads a snapshot fixed by its sha256 in the lock record. (2) On the events of check 1 that §11's three reasons to leave an event out
+      leave, at least 95% of those the first two leave (s1-phase1-check2-eligibility-floor;
+      amendment 2026-12-08, third entry), the pipeline's
       composite lies within 0.05 of the composite of GCP's published values for the same events,
       by the composition check 1 identifies; the events left out, each with its reason, and every
       computed event's difference from its published value are reported whatever the result.
@@ -9347,6 +9366,11 @@ commitments:
       - scripts/study1_phase1_run.py
       - scripts/study1_lock_k.py
     note: >
+      AMENDED 2026-12-08 (third entry): which events check 2 compares, and the floor, are
+      s1-phase1-check2-eligibility-floor's, which is absent. Until it is built the code compares the
+      events left by its two written conditions and the no-statistic reason, with no floor.
+
+
       CHECK 1 BEFORE REGISTRATION, BUILT 2026-12-08 (review round 11, B3 = F-K1, the owner's
       approval of 2026-12-07). §11 says check 1 "is run before this document is registered" and
       its only production caller was reproduce, which refuses before K; its one run was by hand on
@@ -9487,6 +9511,96 @@ commitments:
       does not carry it (main_set_outcome reads Phase1Reading for reproduced alone); the verdict
       is where it is reported.
 
+  - id: s1-phase1-post-r-code-fix-route
+    study: 1
+    source: >
+      docs/pre_registration.md §11, check 2 ("a failure traced to the pipeline's code is fixed in a
+      new registration commit R′"), and the Lock-in clause ("A new registration commit R′, when
+      §11's check 2 fails on the code"), as amended by docs/amendments.md 2026-12-08 (sixth entry)
+    statement: >
+      A check-2 failure traced to the pipeline's code is fixed in a new registration commit R′,
+      whose code differs from R's by the fix alone (machine-checked), filed on OSF with its diff
+      and the failure before anything runs at it. R′ then stands for R and a calibration commit K′
+      made from it stands for K. A lock-in verdict the gate read at R carries over when the import
+      tie, read against R′, passes for it (none of its imported module blobs nor its driver blob
+      changed), unless the fix changes a file of R's under configs/, when none carries over; every
+      other lock-in verdict is re-run at R′'s code, and which were carried over and which re-run is
+      reported. K′'s hash and manifest are filed, and the steps after K run again from K′, the
+      main-set clone's first, before check 2 is read again; K′'s registered values are reported
+      beside K's where they differ.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-12-08 with the amendment (round 11, Opus K1; the owner's B1 (a) of 2026-12-07 and
+      the carry-over of 2026-12-08; the configs/ clause is the drafter's, confirmed by the
+      owner on 2026-12-09). Not built, and three checks refuse the route as it stands:
+      phase1_run.contact_failures holds every Phase-1 step's src/ and driver to R, and since round
+      11's C1 (configs_failures) configs/ to K once K is in the step's history;
+      post_lock_freeze.calibration_commit takes K as the first commit that added
+      configs/registered.yaml, so a K′ is never read as K; and _verdict.import_tie_failures
+      requires each imported blob to be R's. post_lock_freeze.registration_commit reads one R from
+      the header. The carry-over itself needs no new check: aggregator._audit_import_tie read
+      against R′'s blobs passes a verdict exactly when its manifest's files are unchanged.
+
+  - id: s1-published-record-same-event
+    study: 1
+    source: >
+      docs/pre_registration.md §11, check 1 ("A table row and a registry event agree on title";
+      "Every accepted event must be read by a row or named"), as amended by docs/amendments.md
+      2026-12-08 (fifth entry)
+    statement: >
+      Check 1 reads every pair of the correspondence by a rule on title and date. Titles agree when
+      a word is shared or a word of four letters or more begins a longer one (words: runs of three
+      or more letters, case and apostrophes ignored). Dates agree when the table's timeframe and
+      the event's windows, as UTC days, come within one day. A pair fails on neither, or on one
+      while an accepted event unread by a row it agrees with on both agrees with the row on both. A
+      table-only row fails if such an unread event agrees with it on both, and an event without a
+      published value fails if any row agrees with it on both. Every accepted event is read or
+      named.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-12-08 with the amendment (round 11: Opus C1 = K2; the owner's B4 of 2026-12-07).
+      Not built: check_published_record's named_as_found checks only the accepted-without-value
+      class, and a renumbering is never compared with either page. The reference reading is the
+      Rule class of docs/drafts/study1_phase1_check2_records.py, measured in
+      docs/phase1_diagnostics.md 2026-12-07 (third entry). The production table reader must keep
+      each row's Description and Timeframe for it.
+
+  - id: s1-phase1-check2-eligibility-floor
+    study: 1
+    source: >
+      docs/pre_registration.md §11, check 2 ("An event is left out, with its reason, for one of
+      three reasons"; "At least 95% of the events the first two reasons leave, rounded up, must be
+      compared"), and Appendix A ("Phase-1 reproduction, the pipeline"), as amended by
+      docs/amendments.md 2026-12-08 (third entry)
+    statement: >
+      Check 2 compares the events of check 1 the pipeline computes as GCP did. An event is left out,
+      with its reason, for one of three reasons read from the registry's labels or the archive's
+      coverage and never from a value: (i) recipe not implemented: an unimplemented recipe, a Recipe
+      cell containing "Sig Avg", "Negative Stouffer Z", or a Resolution cell other than "1-sec" for
+      Recipe #1 or "15-min" for Recipe #2; (ii) a day of its window the cleaned archive does not hold,
+      by §4.1's record or as one of the four days GCP's procedure removes; (iii) no usable statistic:
+      no window, no row in its windows, every trial value removed, or no Recipe #2 window as long as
+      a block. At least ceil(0.95 x the events (i) and (ii) leave) are compared, counted when check 2
+      runs, or the check fails: 445 and 423 on the pinned snapshots.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-12-08 with the amendment (round 11: Fable C2, C3, C4, I2 and K3; the owner's A1-A4
+      of 2026-12-07). Not built. check_pipeline_against_published leaves out only an unrouted
+      recipe, a day not held and an evaluation with no statistic, and sets no floor. So 28 events
+      are compared on another statistic than GCP's, #250 enters with Recipe #1's sign, and one
+      computed event can pass. The count and the band at it are docs/phase1_diagnostics.md
+      2026-12-07 (second entry). A reference reading of the leave-outs from the pinned snapshots is part A of
+      docs/drafts/study1_phase1_check2_records.py.
+
   - id: s1-high-null-event-exclusion
     study: 1
     source: "docs/pre_registration.md §4.2 (Inclusion and exclusion), third bullet"
@@ -9582,6 +9696,14 @@ commitments:
     wired_into:
       - src/gcpsig/acquisition/phase1_run.py
     note: >
+      AMENDED 2026-12-08 (fourth entry): each formula takes its own source's df, the recipe's
+      blocks x the eggs with a measured second in the event's windows, and Eq. 4.1's one for each
+      block and egg with a measured second; the second formula is cited as Bancel and Nelson 2008,
+      Eq. 4.1; the tie goes to it. Those three are s1-recipe2-df-and-formula-source's, which is
+      absent. Until it is built, both formulas take the code's one df, the cells with a measured
+      second, and the tie goes to the recipe's formula.
+
+
       FILED 2026-09-09, `acquisition/` chunk 1, agent 3 (E3 lens). THREE FINDINGS, ONE ROOT:
       the published recipe defines the statistic only for complete data, and Phase 1 is a
       MECHANICAL REPRODUCTION of it (§1.3), so departing from the literal formula is a
@@ -9643,6 +9765,36 @@ commitments:
       absolute differences, the choice ignored, the choice forced). TestRecipe2CountsDataNotShape
       still pins the recipe's formula, which check 2 still computes. NOT RUN: check 2 has never
       read the archive (it runs after K, amendment 2026-11-29, eighth entry).
+
+  - id: s1-recipe2-df-and-formula-source
+    study: 1
+    source: >
+      docs/pre_registration.md §11, check 2's Recipe #2 paragraph ("Each formula's χ² takes its
+      own source's degrees of freedom"), and Appendix A ("Phase-1 reproduction, Recipe #2's
+      formula"), as amended by docs/amendments.md 2026-12-08 (fourth entry); Bancel and Nelson
+      2008, p. 9, Eq. 4.1-4.2
+    statement: >
+      For check 2's Recipe #2 events each formula's chi-square takes its own source's df, the eggs
+      being those with a measured second in the event's windows. The recipe's, W = Sum z /
+      sqrt(900), has df = blocks x eggs, a cell in which such an egg measured no second having
+      W = 0 and one df. Eq. 4.1's, W = Sum z / sqrt(k), has one df for each block and egg with
+      k >= 1 measured seconds, a cell with none adding nothing to its chi-square or df. The second
+      formula is cited as Bancel and Nelson 2008's Eq. 4.1 in the protocol and in the code. Where
+      the two formulas' sums of absolute differences from GCP's published values differ by less
+      than 0.0005 for each event on which they disagree, an event with an empty cell among them,
+      the comparison uses Eq. 4.1's formula.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-12-08 with the amendment (round 11: Opus F1 and K5, Fable C1; the owner's A5, C5
+      and C6 of 2026-12-07, and the df and the tie of 2026-12-08). Not built:
+      validate._recipe_2_chi2_both returns one df for both formulas, the cells with a measured
+      second (int((measured > 0).sum())), which is Eq. 4.1's df and not the recipe's; the code
+      cites recipe.html alone; and reproduction.choose_recipe_2_formula gives a tie to the
+      recipe's formula. choose_recipe_2_formula's formulas_differ compares the two Z, so it
+      counts an event with an empty cell once the dfs differ, with no change of its own.
 
   - id: s1-phase1-window-coverage-disclosure
     study: 1
@@ -10902,10 +11054,10 @@ commitments:
   - id: s1-calibration-exact-m-rerun
     study: 1
     source: >
-      docs/pre_registration.md §6.8.7 ("the main-set calendar's accepted events (the 2026-09-26
-      registry snapshot, §4.2/§4.3), which reads no RNG data and so is fixed now"; "The lock-in
-      gate refuses a calibration verdict at any M but 465, or at any N_baseline but 10"), AS
-      AMENDED by docs/amendments.md 2026-09-25 (eighth entry) and 2026-11-30 (third entry); §6.8's
+      docs/pre_registration.md §6.8.7 ("the main-set windows Test A reads at the headline T = 900
+      s"; "which reads no RNG data and so is fixed now"; "The lock-in gate refuses a calibration
+      verdict at any M but 467, or at any N_baseline but 10"), AS AMENDED by docs/amendments.md
+      2026-09-25 (eighth entry), 2026-11-30 (third entry) and 2026-12-08 (twenty-ninth entry); §6.8's
       replicate-count paragraph ("the §6.8.7 re-run at the exact M before lock must meet the
       floors")
     statement: >

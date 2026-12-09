@@ -13303,3 +13303,1250 @@ The sentence then goes on as now ("the calibration and measurement scripts under
 - `docs/phase6_diagnostics.md` 2026-11-28 — **basis**. Its power table reads each test at α = 0.05; the level adopted here is that one.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-07.
+
+## 2026-12-08 — §4.1: a request is fetched, absent or failed, a day served but unreadable is failed, and the days the cleaned archive does not hold are listed in one data file outside the code, to which a day is added only by amendment
+
+**Status of analysis at time of amendment:** none on the archive. The fetch has been built and has not run on the real archive: it refuses until R. The days absent on 2026-11-07 were found by a HEAD request on each day the server's listings omit. No file of the span has been read.
+- **Found by:** round 11 of the code review (Phase 1, frozen at `4f6b437c`, 2026-12-07), two findings:
+  - **Opus commitments K3.** A day that answers 404 and is not one of the 31 found absent on 2026-11-07 stops Phase 1 for good. The only record of an absent day is `KNOWN_ABSENT_DAYS`, a constant in `src/`. After R every Phase-1 step holds `src/` to R's, so the only route left would be a new registration.
+  - **Opus invariants I3,** its protocol half. A truncated gzip was recorded as fetched, and the cleaning then died on it. §4.1 gives no outcome for a day that is served but cannot be read.
+- **Decided:** by the owner on 2026-12-07, the recommended option for each (round 11's batch, B2 and C2).
+
+**Sections affected:**
+- `pre_registration.md` §4.1, its sentence on absent days.
+- New: `docs/archive_days_not_held.csv`, the record of the days the cleaned archive does not hold.
+- **No cascade into `proposal_v2.tex`:** its §4 gives the 31 days without a file on 2026-11-07, which stand. It states no rule for a day found missing later.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-12-07):
+1. **Three outcomes.** A request is *fetched*, *absent* (a 404) or *failed* (anything else, a file served that does not read to its end among them). A failed day is asked for again.
+2. **One record, outside the code.** The days the cleaned archive does not hold are listed in a data file, each with what the server did and when. The fetch's completeness report and the cleaning's record cite it by its SHA-256.
+3. **A new gap is recorded by amendment, not by a code change.** A day absent or failed that the file does not list stops Phase 1 for that span until it is resolved. It is resolved by a later request that fetches it, or by an amendment that adds it to the file.
+
+**The new text** (§4.1, replacing the sentence "A day for which the server holds no file is recorded as absent, apart from a failed request."):
+> Each request has one of three outcomes. A day is **fetched** when the server sends a file that reads to its end, **absent** when the server answers that it holds no file (HTTP 404), and **failed** otherwise: a request that does not complete, or a file served that does not read to its end, such as a truncated gzip. A failed day is asked for again. The days the cleaned archive does not hold are listed in one data file outside the code, `docs/archive_days_not_held.csv`, each with what the server did and the date it was seen. It starts with the 31 days of the span the server did not serve on 2026-11-07 and 2014-01-01, served that day at 46 bytes (`docs/phase1_diagnostics.md` 2026-11-07). The fetch's completeness report and the cleaning's record cite the file by its SHA-256. A day absent or failed that the file does not list stops Phase 1 for that span. It is asked for again, and if it stays absent or unreadable it is added to the file by an amendment recording the requests and the server's answers, before the span is cleaned; it is never added by a change to the code. A listed day the server serves later is fetched and cleaned like any other, and that it was is reported. *(Amendment 2026-12-08, first entry: this read "A day for which the server holds no file is recorded as absent, apart from a failed request." It gave a day served but unreadable no outcome. The only record of the days known absent was a constant in the code, which the Lock-in clause holds to R, so a day lost from the server after registration would have stopped Phase 1 with no route but a new registration.)*
+
+**Why.**
+- **A served but unreadable file is a failed request, not data.** The cleaning cannot read it, and asking again is the remedy a failed request already has.
+- **A gap in the archive is a fact about the server, not about the analysis.** Recording one is a dated amendment, as §13 requires for any change, and it reads no trial value. Holding the record in `src/` made it a code change, which after R the Lock-in clause cannot take without a new registration (the sixth entry of this date).
+- **Out of `configs/` as well.** Round 11's C1 fix holds `configs/` to K at every Phase-1 step, so a file there would need an exemption. A record under `docs/`, changed only by amendment, needs none.
+
+**Chosen over:**
+- **A list in the fetch manifest itself.** The manifest is the run's append-only output. A list there would be written by the step it governs.
+- **Passing any 404 day.** A day the server served on 2026-11-07 and does not serve now is a change in the archive. It is recorded, not passed silently.
+
+**What it does not settle:** what an amendment does when the lost day carries a registered event's window. The days only enter §11's check 2 (the third entry of this date: "a day not held") and the coverage every analysis already reads.
+
+**In the same commit:**
+- **The record:** `docs/archive_days_not_held.csv`, columns `day`, `outcome` (`absent` or `unreadable`), `seen` (the date), `evidence` (`HTTP 404`, `46 bytes`). The 32 rows are transcribed from `docs/phase1_diagnostics.md` 2026-11-07.
+- **The registry:** a new entry, `s1-archive-days-not-held`, absent.
+- **Reading copies:** `pre_registration.md` and `amendments.md`, md5s checked.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-11-07 — **basis**. It found the 31 absent days and the 46-byte file that the record starts with.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-07.
+
+## 2026-12-08 (second entry) — §4.1: two out-of-bound counts are reported, the stream's as served and the cleaned archive's after the error list, and "nothing to act on" is read on the second
+
+**Status of analysis at time of amendment:** none on the archive. The count is built into the cleaning's record and has never run on archive data.
+- **Found by:** round 11 of the code review (Phase 1, 2026-12-07), Fable commitments K6. The cleaning counts out-of-bound trials before §4.2's error list is applied. In the finder's probe, one listed egg whose every trial that day was out of bound gave 60 by the cleaning's count, while none was left for the retention rule or the §8 arm to act on.
+- **Decided:** by the owner on 2026-12-07, the recommended option (round 11's batch, C3).
+
+**Sections affected:**
+- `pre_registration.md` §4.1, the paragraph "Whether the stream was cleaned upstream".
+- **No cascade into `proposal_v2.tex`:** it says out-of-bound trials are flagged and retained, and reports no count.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The new text** (§4.1, replacing the sentence "The number of out-of-bound trials over the analysed span is therefore reported, and if it is zero the stream may have been cleaned upstream: the retention rule and the §8 out-of-bound arm are then reported as having had nothing to act on."):
+> Two counts of out-of-bound trials over the analysed span are therefore reported: those in the stream as served, and those the cleaned archive retains, which leaves out the trials §4.2's error list removes. If the first is zero, the stream may have been cleaned upstream. If the second is zero, the retention rule and the §8 out-of-bound arm are reported as having had nothing to act on. *(Amendment 2026-12-08, second entry: this reported one count and did not say whether it was taken before the error list or after it. The cleaning counted before it, so out-of-bound trials on a listed egg were counted although nothing was left for the rule or the arm to act on.)*
+
+**Why.** The sentence does two jobs, and each needs its own count.
+- **Whether GCP cleaned the stream upstream** is a question about the stream as served. Its count includes trials on listed eggs, since an upstream cleaning would have removed those too.
+- **Whether the retention rule and the §8 arm had anything to act on** is a question about the trials the cleaned archive keeps. The error list is GCP's list of faulty hardware, and §4.1 says nearly every out-of-bound trial in a raw stream is a hardware fault, so the two counts can differ by a great deal.
+
+**What it does not settle:** the seven unsynchronised eggs. Phases 3–5, where the §8 arm acts, leave them out, while the cleaned archive keeps them for §11. A retained count that is not zero but lies wholly on those eggs would report the arm as having had something to act on when it had nothing. Zero retained means zero on any subset, so the reading "nothing to act on" is never wrong in that direction.
+
+**In the same commit:**
+- **The registry:** `s1-archive-acquisition-endpoint`'s statement now points to a new entry, `s1-out-of-bound-two-counts`, which is absent.
+- **Reading copies:** `pre_registration.md` and `amendments.md`, md5s checked.
+
+**Measurements affected:** none. The probe that found the difference is a review probe on a synthetic day, not a dated measurement.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-07.
+
+## 2026-12-08 (third entry) — §11's check 2 compares the events the pipeline computes as GCP did: three reasons leave an event out, each read from labels or coverage, and at least 95% of the events the first two leave must be compared
+
+**Status of analysis at time of amendment:** none on the archive. Check 1 ran on 2026-11-13 on GCP's published table, which holds no RNG data. Check 2 has never run. The counts below are read from the pinned registry snapshot and the pinned results table alone. The band model is synthetic.
+- **Found by:** round 11 of the code review (Phase 1, frozen at `4f6b437c`, 2026-12-07). Fable conformance C3 and C4 found the epoch and Resolution events. Fable conformance C2 found #250. Fable invariants I2 found that check 2 has no floor, and Fable commitments K3 found its third reason. Each was reproduced by the round's verifiers.
+- **Decided:** by the owner on 2026-12-07, the recommended option for each (round 11's batch, A1 (a), A2, A3, A4 (a)).
+
+**The gap.**
+1. **28 events are scored on another statistic than their registry row names.** The code routes them to a recipe it implements over the registry's window.
+   - **22 epoch events.** Their Recipe cell names an epoch-averaged statistic ("Stouffer Z Sig Avg 37 10 min epochs" for the sixteen New Year means). For the New Year means the code reads one 97,200-second window, where the recipe names 37 ten-minute epochs (22,200 s). #90 and #138 read 900 s of the 21,600 and 5,400 their epochs name.
+   - **Six Resolution events.** Their Resolution, the registry's time blocking, is not the block their recipe is computed at. #46, #51 and #53 (1-min) and #79 (10-min) run as one-second Recipe #1. #37 (10-min) and #39 (1-hour) run as fifteen-minute Recipe #2.
+   - **What GCP computed.** Bancel and Nelson 2008 (p. 10, Table 1) list the formal recipes by time blocking: 1, 60, 120, 600, 900 and 3,600 s. Their caption reads "Epoch averaging is applied to punctuated events such as New Year's Eve, which is comprised of successive midnights in different time zones." GCP's results table gives "1-sec, epoch" as the Resolution of #42 and #72.
+   - **The cost.** Under the null, these 28 alone take an otherwise exact pipeline out of the 0.05 band 87% of the time (the finder's model).
+2. **#250, "Negative Stouffer Z", the one event routed to Recipe #1.5,** enters ΣZ with Recipe #1's sign. Whether GCP signs its printed Z by the prediction is not on record. If it does, its difference is 2|Z|, which alone leaves the band about 59% of the time (the finder's model).
+3. **No floor.** On one computed event of 500, check 2 can report a reproduction and release the hold.
+4. **A third reason.** §11 names two reasons an event is not compared: a recipe not implemented, and a day not held. The code also leaves out an event with no usable statistic. In the finder's probe, two events meeting both written conditions were left out for it, and check 2 passed on four.
+
+**Sections affected:**
+- `pre_registration.md` §11, check 2, its first sentence.
+- `pre_registration.md` Appendix A, the row "Phase-1 reproduction, the pipeline".
+- **Cascade into `proposal_v2.tex` §5.1,** the Phase-1 gate's sentence on the second check, its count and the composite a band on 7.31 would see. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-12-07):
+1. **A1 and A4.** The 28 events and #250 are left out as "recipe not implemented", as the 21 unrouted recipes already are. Each is left out by the convention of its label, never by its value.
+2. **A3.** The third reason is named in §11.
+3. **A2.** There is a floor on the compared count, as a fraction of the events the first two reasons leave. A fraction of check 1's 500 would fail by construction: 90% of 500 is 450, against the 445 that can be compared.
+4. **The band is not re-cut.** The 2026-11-10 band model was re-run at the new count (`docs/phase1_diagnostics.md` 2026-12-07 (second entry)), and the band means at 445 what it meant at 475.
+
+**The count, from records alone** (`docs/phase1_diagnostics.md` 2026-12-07 (second entry)):
+
+| | events |
+|---|---|
+| check 1's registry events | 498 |
+| recipe not implemented: unrouted | −21 |
+| recipe not implemented: epoch-averaged ("Sig Avg") | −22 |
+| recipe not implemented: Resolution other than the routed block | −6 |
+| recipe not implemented: "Negative Stouffer Z" (#250) | −1 |
+| a day not held: #1 (1998-08-07, removed), #387 (2011-08-21), #388 (2011-08-23) | −3 |
+| **expected compared count** | **445** (420 Recipe #1, 25 Recipe #2) |
+| floor, ⌈0.95 × 445⌉ = ⌈422.75⌉ | **423**, so up to 22 events may leave for the third reason |
+
+#473 and #474 also touch 2014-01-01, the 46-byte day, and are already out on their recipes.
+
+**The new text** (§11, check 2, replacing its first sentence, "Those are the events of check 1 whose recipe the pipeline implements at registration and for every day of whose window the archive holds data."):
+> Those are the events of check 1 that the pipeline computes as GCP did. An event is left out, with its reason, for one of three reasons, each read from the registry's labels or the archive's coverage and none from a value. (i) **Recipe not implemented:** its Recipe cell names a recipe the pipeline does not implement at registration; or an epoch-averaged statistic (the cell contains "Sig Avg"), which the pipeline does not compute; or "Negative Stouffer Z", whose sign in GCP's signed total the record does not fix; or its Resolution cell, the time blocking, is not the block its recipe is computed at, "1-sec" for Recipe #1 and "15-min" for Recipe #2. On the registry snapshot pinned for lock-in this leaves out 50 events: 21 whose recipe is not implemented, 22 epoch-averaged ones (the sixteen New Year means, #48, #72, #76, #82, #90 and #138), #250, and six at another block (#37, #39, #46, #51, #53 and #79). (ii) **A day not held:** a day of its window is one the cleaned archive does not hold, one §4.1 records as not held or one of the four days GCP's procedure removes (1998-08-05 to 1998-08-08, `gcpdata.html`); on the snapshot three more, #1 (1998-08-07), #387 (2011-08-21) and #388 (2011-08-23). (iii) **No usable statistic:** its windows give the computation nothing to work on. It has no window, the cleaned archive holds no row in its windows, every trial value in them is removed (by §4.2's error list, as out of support, or by GCP's out-of-bound rule, which the reproduction applies, §1.3), or, for Recipe #2, no window is as long as one block. At least 95% of the events the first two reasons leave, rounded up, must be compared, so that the third cannot hollow out the check: 423 of 445 on the snapshot. The count is taken when check 2 runs, from §4.1's record of the days not held, and fewer fails the check. *(Amendment 2026-12-08, third entry: this read "Those are the events of check 1 whose recipe the pipeline implements at registration and for every day of whose window the archive holds data." It scored the 22 epoch-averaged events and the six at another block on a statistic GCP did not compute them by. It summed #250 with a sign nothing fixed, named two of the three reasons the code applies, and set no floor, so one computed event could pass the check (`docs/phase1_diagnostics.md` 2026-12-07, second entry).)*
+
+**Why these reasons, read this way.**
+- **The labels decide, not the values.** §11 says no event enters or leaves the comparison on its value. Every reason above is read from the registry's Recipe and Resolution cells or from the archive's coverage. #250 leaves because its label's sign convention is unrecorded, whatever its Z.
+- **Leaving out costs nothing the check needs.** Check 2 compares like with like, the pipeline's composite against the published composite of the same events. An event left out leaves both sides, and the band measures the same thing on fewer events (the diagnostics entry).
+- **Implementing the epoch statistic** would need `recipe.html`'s epoch steps, fetched as a dated snapshot. The owner kept that for later (A1 (b)), to be taken only if the extra 28 events are wanted in the reproduction.
+
+**Why 95% of the expected count.**
+- **It is a floor on the third reason, not on the first two.** Those are read from records before the archive is, so at registration the expected count is known: 445.
+- **The third reason has no record-level cause on the snapshot.** Every event has a window after §5.2's repairs, and every Recipe #2 window is a whole number of blocks. Only the archive can remove an event for it: no row in a window, or every value in it removed.
+- **The floor at 95% lets 22 events go that way,** about as many as the 21 unrouted recipes. 90% would let 44 go, and the check would then rest on 401 events with nothing stating why 44 vanished.
+- **The band does not need the floor to mean anything.** At 423 it sees what it sees at 445, within a point (the diagnostics entry). The floor protects the claim that the check covers the archive, not the band's arithmetic.
+
+**Chosen over:**
+- **(A1 (b)) implementing epoch averaging and Resolution blocking.** It needs the recipe page's epoch steps, which the round kept unfetched.
+- **(A4 (b)) flipping #250's sign.** It would rest on a convention nothing records.
+- **A floor of 90% of check 1's 500.** That is 450, more than can be compared, so it fails by construction.
+- **A floor of 90% of the expected count, 401.** It lets twice as many events vanish for a reason no record predicts.
+
+**What it does not settle:**
+- **Whether GCP's printed values for the 28 events are the epoch statistic.** That rests on Bancel and Nelson 2008's Table 1 caption and the registry's own wording.
+- **#39.** Its table Resolution is "15-min", the block the pipeline computes, while the registry's is "1-hour". The rule reads the registry, so #39 is left out.
+- **Days lost after registration.** The count is taken when check 2 runs, so a day lost later lowers it, and the floor with it.
+
+**In the same commit:**
+- **The protocol:** `pre_registration.md` §11 and Appendix A.
+- **The proposal:** `proposal_v2.tex` §5.1, and `proposal_v2.pdf` rebuilt.
+- **The measurement this entry rests on:** `docs/phase1_diagnostics.md` 2026-12-07 (second entry), with its two scripts.
+- **The registry:**
+  - a new entry, `s1-phase1-check2-eligibility-floor`, which is absent;
+  - `s1-phase1-reproduction-tolerance`'s statement now points to it.
+- **Reading copies:** `pre_registration.md`, `amendments.md` and `proposal_v2.pdf`, md5s checked.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-12-07 (second entry) — **basis**. The count of 445, the floor of 423, and the band model at 475, 445 and 423.
+- `docs/phase1_diagnostics.md` 2026-11-10 — **re-run**. Its part 3, the band on a like-for-like composite, was modelled at 475 events. It is re-run at 445 and 423, and the new result is recorded in the 2026-12-07 (second entry). Its parts 0 to 2 are about a band on 7.31 and on the published record, which this entry does not change.
+- `docs/phase1_diagnostics.md` 2026-11-07 — **basis**. The days the archive does not hold, which take #387 and #388 out.
+- `docs/phase1_diagnostics.md` 2026-11-13 — **unaffected**. Check 1 and its correspondence are unchanged by which events check 2 compares.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-07.
+
+## 2026-12-08 (fourth entry) — §11's check 2, Recipe #2: each formula takes its own source's degrees of freedom, the recipe's blocks × eggs and Bancel and Nelson 2008's one per block holding a Z_B; the second formula is their Eq. 4.1, now cited; the tie goes to it; Appendix A gains the choice rule
+
+**Status of analysis at time of amendment:** none on the archive. No Recipe #2 event has been computed on archive data, and check 2 has never run.
+- **Found by:** round 11 of the code review (Phase 1, 2026-12-07), three findings:
+  - **A5, Opus conformance F1.** Amendment 2026-12-04 (second entry), decision 1, drops a block in which an egg measured no second from df. The recipe gives df = blocks × regs. An egg-block going from 1 measured second to 0 leaves the recipe's χ² nearly unchanged (45.4127 to 45.4121) but drops df from 48 to 47, moving Z by +0.104. With one egg dark for an hour, the code's Z is −0.284 against −0.712 at the recipe's df.
+  - **C5, Opus commitments K5.** No frozen region holds the choice rule or its tie of 0.0005.
+  - **C6, Fable conformance C1, verified.** Bancel and Nelson 2008 (p. 9, Eq. 4.1) publish the formula the code calls "corrected", equal to it to 7e-15, and neither the amendment nor the code cites the paper.
+- **Decided:** by the owner on 2026-12-07, the recommended option for each (round 11's batch, A5 (b), C5, C6). On 2026-12-08 the owner settled the two points that approval left open: each formula takes its own source's degrees of freedom, and the tie goes to Eq. 4.1's formula.
+
+**The gap.**
+- **The df.** `recipe.html` step 5 gives Recipe #2's χ² df = blocks × regs. Amendment 2026-12-04's decision 1 instead gives a block in which an egg measured no second "no cell for that egg", adding "nothing to df", under both formulas. Under the recipe's formula that cell's W is 0, by the same amendment's rule that an unmeasured second counts as z = 0. So a dark egg-block lowers the recipe's df while adding nothing to its χ², and pulls its Z up, away from the statistic the recipe defines.
+- **The source.** That amendment says `recipe.html` "states no rule for a block with unmeasured seconds", and it leaves open what GCP computed. That is true of the page. But Bancel and Nelson 2008, GCP's own account of the formal event statistics (p. 9), states one:
+  - Eq. 4.1 is Z_B = (1/√N) Σ z over a block, "N is the number of terms in the sum".
+  - Eq. 4.2 sums Z_B² into "chi-squared with B degrees of freedom".
+  - And: "The normalization of Z_B by N in Eq. 4.1 removes complications from trial vacancies (nulls) when summing over a block."
+  
+  That is the second formula, W = Σz/√k, and its own df. A block of one egg with no measured second has N = 0 and no Z_B, so it has no degree of freedom. The project holds the paper at sha256 `ea0df31a…`.
+- **The record.** The choice rule and its tie stand in §11's prose and in no Appendix A row, so the Lock-in clause's freeze does not hold them.
+
+**Sections affected:**
+- `pre_registration.md` §11, check 2's Recipe #2 paragraph: its formulas, its blocks and each formula's df, and its tie.
+- `pre_registration.md` Appendix A: a new row, "Phase-1 reproduction, Recipe #2's formula".
+- **No cascade into `proposal_v2.tex`:** its Phase-1 gate states the two checks and their bands, not how a recipe is computed under missing data.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-12-07 and 2026-12-08):
+1. **Each formula takes its own source's degrees of freedom (A5; the owner, 2026-12-08).** The eggs are those that measured at least one second in the event's windows.
+   - **The recipe's formula,** W = Σz/√900, has df = blocks × regs, one for each block and each of those eggs (`recipe.html` step 5). A cell in which such an egg measured no second has W = 0 and counts one degree of freedom.
+   - **Eq. 4.1's formula,** W = Σz/√k, has Bancel and Nelson's B degrees of freedom (Eq. 4.2), one for each block of one egg holding a Z_B, that is, with at least one measured second. A cell with none has no Z_B and adds nothing to χ² or to df.
+   - This supersedes decision 1 of amendment 2026-12-04 (second entry), in its words "has no cell for that egg and adds nothing to df", for the recipe's formula. For Eq. 4.1's formula those words stand. The decision's other parts stand for both: clock-time blocks, and a trailing part-block dropped and reported.
+2. **The second formula is cited as Bancel and Nelson 2008's Eq. 4.1 (C6),** in §11, Appendix A and the code's `References`.
+3. **The tie goes to Eq. 4.1's formula (C6; the owner, 2026-12-08).** Where the two sums of absolute differences from GCP's published values differ by less than 0.0005 for each event on which the formulas disagree, the comparison uses Eq. 4.1's formula.
+4. **Appendix A holds the rule (C5).**
+
+**What the df does to the tie.** Its basis is unchanged, and it is not re-cut: 0.0005 for each event on which the formulas disagree, the published values' rounding. Which events those are changes.
+- **Until now** the two formulas shared one df and gave an empty cell W = 0 alike, so they disagreed only on an event with a cell holding between 1 and 899 measured seconds.
+- **Now they also disagree on any event with an empty cell,** one in which an egg measured no second in one of its blocks, even where every other cell is complete. There the χ² is the same and the dfs are not. Such an event enters the tie's count, adding 0.0005 to it, and its two Z enter the two sums.
+- **Round 11's case under the decision.** On the finder's synthetic array (three hours, four eggs, seed 7; re-run by the drafter on 2026-12-08 at `c7dc8097`), one egg dark for the last hour gives χ² 40.7491 under both formulas. The recipe's formula reads Z −0.712 at df 48, and Eq. 4.1's reads −0.284 at df 44. One shared df would have given the two the same Z. One egg-block at k = 0 gives −0.201 at df 48 and −0.097 at df 47.
+- **How many compared Recipe #2 events have an empty cell** is not known before check 2 reads the archive after K, so neither is how many the tie counts. Both are in check 2's report, which lists the events on which the formulas differ.
+
+**Why each formula's own df.**
+- **Each df is its own source's.** The recipe defines W = Σz/√900 on df = blocks × regs. Bancel and Nelson define Z_B = Σz/√N with χ² on B degrees of freedom. Check 2 asks which statistic GCP computed, and each formula with its own source's df is one whole candidate. One formula on the other's df is neither source's statistic.
+- **Each is then continuous where its own rule says it should be.**
+  - Under the recipe, an empty cell is W = 0, one of the blocks × regs terms. Kept in df, an egg-block going from 1 measured second to 0 moves Z by about 1e-4 (−0.2005 to −0.2006). Dropped, it moves Z by +0.104 (the finder's case).
+  - Under Eq. 4.1, a Z_B over N ≥ 1 terms has unit variance under the null whatever N is, so χ² over the blocks holding one is on B degrees of freedom. A block with no term has no Z_B to add and no degree of freedom to take. That is what the paper's normalisation "removes complications from trial vacancies (nulls)" for.
+
+**Why the tie goes to Eq. 4.1.**
+- **The literal formula on an incomplete block has no source.** The recipe page defines W for complete data only, and zero-filling an incomplete block over √900 extends it.
+- **The paper is the better evidence of what GCP computed.** It is GCP's own published account of the formal statistics, and it addresses nulls in exactly this place.
+- **Its period covers most of the Recipe #2 events.** The paper's formal experiment runs from December 1998. Of the 25 Recipe #2 events check 2 compares, 18 lie in it. The other seven, #3 to #9 (August to November 1998), are among the ten early events the paper excludes as "registered prior to stable operation" (p. 9, footnote), which the registry now accepts. The paper excluded them for the network's stability, not for their statistic.
+- **The tie only acts where the published values cannot tell the formulas apart.** There, the formula with a published source is the better default.
+
+**Chosen over:**
+- **(A5 (a)) keeping decision 1 for both formulas, with the departure recorded.** The recipe's formula would then not be `recipe.html`'s statistic, and the recipe's df is the only df GCP published for it.
+- **Both formulas on the recipe's df, blocks × regs** (this entry as drafted on 2026-12-07). Eq. 4.1's formula would then count a degree of freedom for a block with no Z_B, which neither source does.
+- **The tie to the recipe's formula, as amendment 2026-12-04 had it.** It gives the tie to the formula whose reading of an incomplete block has no source.
+
+**What it does not settle:** whether GCP's printed values used either formula. Check 2's per-event differences will say.
+
+**The new text** (§11, check 2, the Recipe #2 paragraph).
+
+The first part replaces "the recipe's W = Σz/√900, an unmeasured second counted as z = 0, and W = Σz/√k over the block's k measured seconds. The two agree on a complete block. Blocks are consecutive 900-second intervals of the window's clock time, and a block in which an egg measured no second has no cell for that egg.":
+> the recipe's W = Σz/√900, an unmeasured second counted as z = 0, and W = Σz/√k over the block's k measured seconds, the normalisation Bancel and Nelson give for the formal events (2008, p. 9, Eq. 4.1: Z_B = Σz/√N over a block's N terms, which "removes complications from trial vacancies (nulls)"). The two agree on a complete block. Blocks are consecutive 900-second intervals of the window's clock time, and the eggs are those that measured at least one second in the event's windows. Each formula's χ² takes its own source's degrees of freedom. The recipe's has df = blocks × regs, one for each block and each of those eggs, so a block in which such an egg measured no second is a cell whose W is 0 and which counts one degree of freedom. Eq. 4.1's has Bancel and Nelson's B degrees of freedom (Eq. 4.2), one for each block of one egg that holds a measured second, so a block in which an egg measured no second has no Z_B for that egg and adds nothing to its χ² or df. So the two formulas' Z agree on an event whose eggs each measured every second of every block, and can differ on any other, through their dfs alone where an egg measured no second in a block.
+
+The second part replaces "where the two sums differ by less than the published values' rounding, 0.0005 for each event on which the formulas disagree, it uses the recipe's. Both formulas' values for every event are reported. *(Amendment 2026-12-04, second entry: the recipe defines W for complete data only.)*":
+> where the two sums differ by less than the published values' rounding, 0.0005 for each event on which the formulas disagree, it uses Eq. 4.1's. Both formulas' values for every event are reported. *(Amendment 2026-12-04, second entry: the recipe defines W for complete data only.)* *(Amendment 2026-12-08, fourth entry: a block in which an egg measured no second had "no cell for that egg" under both formulas, which took it out of the recipe's df = blocks × regs. The paragraph did not cite Bancel and Nelson 2008, which publishes the second formula as the one GCP used, and the tie went to the recipe's formula.)*
+
+**Appendix A**, a new row after "Phase-1 reproduction, the pipeline":
+> | Phase-1 reproduction, Recipe #2's formula | — | both formulas per egg and 900-second clock block, each on its own source's df: W = Σz/√900, an unmeasured second as z = 0, on df = blocks × the eggs with a measured second in the event's windows, an empty cell's W being 0 (`recipe.html`); and W = Σz/√k over the block's k measured seconds, on one df for each block and egg with k ≥ 1 (Bancel and Nelson 2008, Eq. 4.1–4.2); one formula for every compared Recipe #2 event, the one whose per-event Z lie closer to GCP's published values by the smaller sum of absolute differences; a difference of the two sums below 0.0005 for each event on which the formulas disagree goes to Eq. 4.1's _(added 2026-12-08, fourth entry; the rule, 2026-12-04, second entry)_ | §11 |
+
+**In the same commit:**
+- **The code** follows the decision (below), and `docs/phase1_acquisition_spec.md` §9 states each formula's df and cites the paper.
+- **The registry:**
+  - a new entry, `s1-recipe2-df-and-formula-source`, which is absent;
+  - `s1-recipe2-coverage-bias` gets a dated line.
+- **Reading copies:** `pre_registration.md` and `amendments.md`, md5s checked.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-09-09 — **unaffected**. Its coverage-bias replicates hold a measured second in every cell, even at coverage 0.1 (900 seconds a block), so no cell is empty and both formulas' dfs are the cell count.
+- `docs/phase1_diagnostics.md` 2026-09-09 (second entry) — **unaffected**. Its Recipe #2 row is at full coverage, where the formulas and their dfs agree.
+- `docs/phase1_diagnostics.md` 2026-11-10 — **unaffected**. It modelled the band from which events are left out, not from any recipe's arithmetic.
+- `docs/phase1_diagnostics.md` 2026-12-07 — **unaffected**. It measured the accuracy of the chain that reads a Z from a χ² on a given df (48, 600 and 10,800), which every per-event Z and so the tie reads; which df each formula takes does not change it.
+- `docs/phase1_diagnostics.md` 2026-12-07 (second entry) — **unaffected**. It counts the compared events; this entry changes how 25 of them are computed, not whether they are.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-07 and 2026-12-08.
+
+## 2026-12-08 (fifth entry) — §11's check 1: a table row and a registry event are the same event by a stated rule on title and date, which flags exactly the renumberings the correspondence names on the pinned pages
+
+**Status of analysis at time of amendment:** check 1 ran on 2026-11-13 on GCP's published table, which holds no RNG data, and passed. The rule below was measured on the same two pinned pages and reads no RNG data (`docs/phase1_diagnostics.md` 2026-12-07, third entry).
+- **Found by:** round 11 of the code review (Phase 1, 2026-12-07), Opus claims C1 and Opus commitments K2, independently. §11 says the correspondence names "a table row whose number is not the registry's for the same event", and that "a difference it does not name fails the check, and so does one it names that is not there". "The same event" has no reading, so check 1 cannot see a renumbering. A correspondence that left out the three renumberings passed, and so did the pinned one with rows 400 and 401 swapped. A rule on dates alone, the finder's first try, missed table row 345.
+- **Decided:** by the owner on 2026-12-07, the recommended option (round 11's batch, B4): check 1 checks each pair against both pages' dates and titles, under a definition of "the same event" given here.
+
+**Sections affected:**
+- `pre_registration.md` §11, check 1: after the sentence "A difference it does not name fails the check, and so does one it names that is not there."
+- **No cascade into `proposal_v2.tex`:** its Phase-1 gate says "any other difference fails the check" and does not define a difference.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The new text** (§11, check 1, added after "A difference it does not name fails the check, and so does one it names that is not there."):
+> A table row and a registry event agree on **title** when a word of one is a word of the other, or a word of four letters or more begins a longer word of the other, a word being a run of three or more letters, with case and apostrophes ignored. They agree on **date** when the table's timeframe and the event's windows, read as UTC days, come within one day of each other. Read through the correspondence, a row read as an accepted event fails the check when the two agree on neither, or agree on one only while another accepted event agrees with the row on both and is not itself read by a row it agrees with on both. A row named as having no registry row fails when such an unread event agrees with it on both. An event named as having no published value fails when any row agrees with it on both. Every accepted event must be read by a row or named. On the pinned snapshots the rule passes the committed correspondence, and read number for number it flags exactly the five rows the correspondence names, 344 to 347 and 508 (`docs/phase1_diagnostics.md` 2026-12-07, third entry). It cannot tell apart two events alike in title and date, such as a New Year's mean and its variance; a swap of two such events, if both are compared, leaves ΣZ unchanged and shows only in check 2's per-event differences. *(Amendment 2026-12-08, fifth entry: "the same event" had no reading, so check 1 could not see a renumbering. A correspondence naming none of the three passed, and so did one swapping rows 400 and 401.)*
+
+**Why this rule** (`docs/phase1_diagnostics.md` 2026-12-07, third entry):
+- **Neither page's date or title can be trusted alone.** The table's dates carry clerical errors in eight events (2026-11-13: 218, 229, 274, 280, 348, 365, 432, 512), and its titles are often not the registry's (#241 "Global Peace Day" for "World Meditation Aggregation"; #376 "Royal Wedding" for "William & Catherine"). Of the 498 pairs the committed correspondence reads, 479 agree on both and 19 on one only.
+- **Each simpler rule fails on the pinned pages:**
+  - **Date alone** flags seven correctly paired rows through the correspondence, and misses row 345 number for number.
+  - **Title alone** flags twelve correct rows.
+  - **Both together** flag nineteen correct rows, the named 346→347 among them.
+  - **Either one** passes everything through the correspondence, but misses row 345 number for number. Row 345, "Internat Peace Day" (2010-09-21), is a day from registry 345, "Astrological Moment III.1" (2010-09-20), so the two agree on date.
+- **The rival clause is what catches row 345.** It agrees with registry 345 on date only, while registry 346, "International Day of Peace", read by no row it agrees with on both, agrees with it on both.
+- **One day of slack** is the gap between a UTC window and the table's local date (2026-11-13). With none, the rule flags two correctly paired renamed events a day apart, #351 and #457.
+- **The rule is not sensitive to its settings.** A prefix of three or five letters, or a slack of two days, gives the same flags number for number and passes the correspondence.
+- **What it catches:** every renumbering the correspondence names, each one left out in turn, the 400↔401 swap, 300 random swaps of rows the correspondence leaves alone, and all 492 four-row rotations of them.
+- **What it misses:** 24 of 494 adjacent swaps. Twenty-three are pairs that agree crosswise on both (same day, sharing a word), such as New Year's mean and variance, Christmas Eve UTC and EST, or Casitas Collapse and Flood. The twenty-fourth is 228↔229, whose table date for 229 is one of the clerical errors.
+
+**Chosen over:**
+- **Matching by GCP's per-event pages.** That fetches pages the round kept unfetched.
+- **The correspondence alone, checked by hand at each new snapshot.** That is the state the finding showed passes a wrong correspondence.
+
+**What it does not settle:** a future snapshot whose clerical errors make a renumbered row agree on one only with an unread rival. The rule then fails check 1, and the difference is resolved by amendment before registration, as check 1 already requires.
+
+**In the same commit:**
+- **The registry:** a new entry, `s1-published-record-same-event`, which is absent.
+- **The measurement:** `docs/phase1_diagnostics.md` 2026-12-07 (third entry), with its script.
+- **Reading copies:** `pre_registration.md` and `amendments.md`, md5s checked.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-12-07 (third entry) — **basis**. The rule's reading of the pinned pages.
+- `docs/phase1_diagnostics.md` 2026-11-13 — **basis**. The hand reading of the four differences, the three renumberings and the clerical dates the rule reproduces. Its count and composite are unchanged: the rule passes the committed correspondence.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-07.
+
+## 2026-12-08 (sixth entry) — §11 and the Lock-in clause: a failure of check 2 traced to the pipeline's code is fixed in a new registration commit R′, filed on OSF with its diff and the failure; a lock-in verdict whose imported modules and driver R′ leaves unchanged carries over, and the rest of what follows R is run again from it
+
+**Status of analysis at time of amendment:** none on the archive. The Lock-in clause's guards are built and have never run against a real registration. Check 2 has never run.
+- **Found by:** round 11 of the code review (Phase 1, 2026-12-07), Opus commitments K1. §11 says a check-2 failure traced to the code is "a code change after R, so the lock-in verdicts are re-run at the new code and K is made again". The Lock-in clause's own checks refuse every step of that route:
+  - every Phase-1 step requires `src/` and its driver to be R's (`phase1_run.contact_failures`);
+  - K is the first commit that adds `configs/registered.yaml` (`post_lock_freeze.calibration_commit`);
+  - the gate requires each verdict's imported blobs to be R's (`_verdict.import_tie_failures`).
+  
+  Read together, the route needs a new registration, which the protocol does not state.
+- **Decided:** by the owner on 2026-12-07, the recommended option (round 11's batch, B1 (a)). On 2026-12-08 the owner decided the point that approval left open: a lock-in verdict whose code is unchanged carries over to R′. On 2026-12-09 the owner kept the drafter's clause on inputs outside the code (decision 3 below; question 11 (a)).
+
+**Sections affected:**
+- `pre_registration.md` §11, check 2, its last sentence.
+- `pre_registration.md` the Lock-in clause: a new paragraph after the one on the verdicts' import tie.
+- **Cascade into `proposal_v2.tex` §5.1,** the Phase-1 gate's "On failure" sentence. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-12-07 and 2026-12-08):
+1. **The route is a new registration commit, R′.** It is filed on OSF with its diff from R and the failure that required it, and the Lock-in clause reads R′ and a new calibration commit K′ in place of R and K from then on.
+2. **A lock-in verdict whose code is unchanged carries over to R′ (the owner, 2026-12-08).** A verdict the lock-in gate read at R carries over when none of its imported module blobs nor its driver blob changed between R and R′, as the import tie shows: read against R′, the tie passes for it. Every other lock-in verdict is re-run at R′'s code.
+3. **Inputs outside the code (drafted by the drafter, confirmed by the owner on 2026-12-09).** The import tie reads code only, and the lock-in runs also read files under `configs/`, the event-window override table and GCP's error list among them (`_verdict.start_state`). So if the fix changes a file of R's under `configs/`, no verdict carries over.
+
+**What is still run again at R′:**
+- every lock-in verdict the tie refuses at R′: one whose writing process imported a `gcpsig` module the fix changes, or whose driver the fix changes; and every lock-in verdict, under item 3, if the fix changes a file of R's under `configs/`;
+- K′, made from R′ with the verdicts carried over and those re-run;
+- the steps the Lock-in clause orders after K, from K′: the main-set clone first, then check 2.
+
+**The new text** (§11, check 2, replacing "a failure traced to the pipeline's code is a code change after R, so the lock-in verdicts are re-run at the new code and K is made again. *(Amendment 2026-11-29, eighth entry: when check 2 ran was unstated.)*"):
+> a failure traced to the pipeline's code is fixed in a new registration commit R′, and what follows R is run again from it, except the lock-in verdicts whose code the fix leaves unchanged (the Lock-in clause). *(Amendment 2026-11-29, eighth entry: when check 2 ran was unstated.)* *(Amendment 2026-12-08, sixth entry: this read "a failure traced to the pipeline's code is a code change after R, so the lock-in verdicts are re-run at the new code and K is made again". The Lock-in clause's own checks refuse that route: they hold every step's code to R, read K as the first commit that adds `configs/registered.yaml`, and tie each verdict's imports to R.)*
+
+**The new text** (the Lock-in clause, a paragraph after "**The verdicts the lock-in gate reads are tied to R by their imports.** …"):
+> **A new registration commit R′, when §11's check 2 fails on the code** *(amendment 2026-12-08, sixth entry)*. A failure of §11's check 2 traced to the pipeline's code is fixed in a new registration commit, R′. Its code differs from R's by the fix alone, which is machine-checked. It carries the amendment entry that records the failure and the fix, with any protocol text that entry changes. R′ is filed on OSF as an update to the registration, with its diff from R and the failure, before anything runs at it. From then on R′ stands for R in this clause, and K′, a calibration commit made from R′ as K was from R, stands for K. A lock-in verdict the gate read at R carries over to R′ when none of its imported module blobs nor its driver blob changed between R and R′, that is, when the import tie above, read against R′, passes for it. The tie reads code only, so if the fix changes a file of R's under `configs/`, no verdict carries over. Every other lock-in verdict is re-run at R′'s code. Which verdicts carried over and which were re-run is reported, each re-run one with the files that changed under it. K′'s hash and manifest are filed on OSF. The steps this clause orders after K run again from K′, the main-set clone's first, before check 2 is read again. Where K′'s registered values differ from K's, both are reported. A second such failure needs its own new registration commit, under the same rule, with R′ in R's place.
+
+**Why.**
+- **Every guard the clause has is a guard on R.** A route around them would be a second way to change the code after registration, unfiled and unmarked.
+- **A new registration keeps the guards and adds a record.** Its diff and the failure are on OSF before anything runs at it. A reader can then see that the only change after registration was the fix, and why it was made.
+- **A verdict whose code the fix leaves unchanged has nothing to re-run.** Every module its writing process imported, and its driver, is byte for byte R′'s, so a re-run would run again the code that already ran. The check that says so is the one the gate already reads every verdict by, the import tie, read against R′ in place of R. It adds no new standard of evidence.
+- **Why not code alone.** The import manifest records the `gcpsig` modules and the driver, not the configuration a run reads beside them. A fix that changes a file of R's under `configs/` could change a verdict whose code it leaves alone, and the tie could not show which. Re-running every verdict then is the reading that cannot carry over a verdict whose inputs moved.
+- **The cost.** Amendment 2026-11-29 (eighth entry) priced re-running every lock-in verdict at about 10,000 core-hours, and that is now the most this route costs. What a carry-over saves depends on which modules the fix changes. No source prices the lock-in verdict by verdict against the modules each imports, so no saving is stated. With round 11's A1–A3 settled before R, check 2's known causes of failure are removed, so reaching this route is unlikely.
+
+**Chosen over:**
+- **(B1 (b)) a recorded fix commit the guards accept.** It would leave the registration naming code that no longer runs.
+- **Re-running every lock-in verdict at R′,** as §11 said and as this entry was first drafted. A verdict whose code is unchanged would compute again what it already computed (the owner, 2026-12-08).
+
+**What it does not settle:** whether the main-set clone's scan needs re-running when the fix does not touch the cleaning. The text re-runs it, because its verdict would otherwise come from code that is no longer the registration's.
+
+**In the same commit:**
+- **The protocol:** `pre_registration.md` §11 and the Lock-in clause.
+- **The proposal:** `proposal_v2.tex` §5.1, and `proposal_v2.pdf` rebuilt.
+- **The registry:** a new entry, `s1-phase1-post-r-code-fix-route`, which is absent.
+- **Reading copies:** `pre_registration.md`, `amendments.md` and `proposal_v2.pdf`, md5s checked.
+
+**Measurements affected:** none. No measurement has read the Lock-in clause's guards on a change of code after R.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-07 and 2026-12-08; the `configs/` clause (decision 3), the drafter's, confirmed by the owner on 2026-12-09.
+
+## 2026-12-08 (seventh entry) — §9.5 is retired: §7.8-D2's epoch count E is fixed at ten by rule, the era check stays as a safeguard, and its sensitivity is reported as uncalibrated
+
+**Status of analysis at time of amendment:** none on the archive. §9.5's harness, K's producer for E and the real job are built, and the real job has not been submitted. Two runs have read §9.5 on synthetic data, each a dated measurement at its own seed: the pilot (`docs/phase6_diagnostics.md` 2026-12-07) and the sizing's reach probe (`docs/phase6_diagnostics.md` 2026-12-07, second entry). No E has been selected.
+- **Found by:** the reach probe (Vanda job `1712269`, seed 2026120701). §9.5's planted era imbalance does not reach its target:
+  - at the bracket's top, a = 4, it gave 0 rejections in 400 replicates, 95% interval [0, 0.0092], against the target Type-I of 0.10;
+  - at a = 40 it gave 1.5%, and at a = 400 it gave 3.25%.
+  
+  So under amendment 2026-12-07 (third entry), §9.5 would select no E, and lock-in would wait for the owner.
+- **Decided:** by the owner on 2026-12-07. E is fixed by a stated rule now, before R. The era check stays as a safeguard, and its uncalibrated sensitivity is disclosed. The owner's example of a rule was "the finest roster cut the merge rule keeps", and the drafter proposed the rule below. On 2026-12-08 the owner decided that §9.5 runs nothing and that the analytic adoption rate is reported. On 2026-12-09 the owner confirmed the rule, E = 10 (question 12 (a)).
+
+**Why the plant cannot reach.** The plant is a drift in trial scale growing linearly over the main set's span. A window's mean planted scale is 1 + a × its position on the span. §4.5's match draws an event's baselines from around its own point of the span: events sit at 0.510 of the span on average, and their baselines at 0.516. So the relative difference the two sides carry, a(b − e)/(1 + ae), levels off at (b − e)/e, about 0.014, however large a grows. A smooth drift cancels to first order in the matched contrast Test A reads. That is evidence the headline test is robust to a smooth drift. It is not evidence that no era structure inflates it.
+
+**Sections affected:**
+- `pre_registration.md` §9.5: retired, its rule kept as a dated note.
+- `pre_registration.md` §7.8, item D2: its sentence "E is set by §9.5's calibration.", and the disclosure of the check's sensitivity.
+- `pre_registration.md` Appendix A: the §7.8-D2 era check row and the era-check epoch count row.
+- **Cascade into `proposal_v2.tex` §4,** the roster paragraph: the epochs' number and the check's sensitivity. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The rule.** E = 10, the top of the grid {1, …, 10} that §9.5 searched. The freeze cuts the main set's header rosters into ten epochs by §7.8-D2's least-disagreement rule. The merge rule then joins any epoch too small to test, as D2 already says.
+- **Finest within the grid, because of where the risk is.** The match already cancels a smooth drift, so the risk it leaves is local: a roster change, or a hardware family, confined to part of the span. Finer epochs isolate such a change. Coarse ones dilute it among epochs that carry none.
+- **No finer, because of what false adoption would become.** A calibrated epoch fails at about 0.0924, so a clean archive adopts (ii) with probability 1 − 0.9076^E (`docs/phase6_diagnostics.md` 2026-10-01, third entry). That is about 0.62 at ten. A cut at every roster change gives 63 to 72 epochs and 0.998 (`docs/phase6_diagnostics.md` 2026-12-05, second entry), under which the check would adopt (ii) almost always and test nothing.
+- **What a false adoption costs.** D2 already argues that it tightens the match and costs matched-pool size, not validity.
+- **No new number.** Ten is the grid's top, fixed by amendment 2026-12-05 (second entry) before any §9.5 replicate ran. The rule chooses no value that was not already in the protocol.
+- **What it gives where it can be read without the archive.** On the draft egg-host snapshot at §9.4's thinning, the ten epochs hold 147, 20, 73, 34, 40, 47, 34, 35, 21 and 17 events, so the merge rule merges none (`docs/drafts/s9_5_design_note.md` §3). Every cut there falls on 1 January, an artefact of the thinning's yearly redraw. The real freeze's epochs, and its count after the merge, E′, are known only once the header rosters are read after K.
+
+**What is written to `configs/registered.yaml` at K for E:** `era_check.epoch_count: 10`. Its producer writes Appendix A's value, not a §9.5 verdict.
+
+**What §9.5 still runs:** nothing (the owner, 2026-12-08). The section is retired, as §9.3 was, and the lock-in gate does not wait for it. The real freeze's E′ is reported with a clean archive's adoption probability at it, 1 − (1 − 0.0924)^E′, the analytic rate.
+
+**The new text.**
+- **§9.5 becomes:**
+  > ### 9.5 Era-check epoch count — retired
+  >
+  > **Retired by amendment 2026-12-08, seventh entry.** E, the number of §7.8-D2's roster epochs before its merge rule, is fixed at ten by rule (§7.8-D2, Appendix A). Nothing of this section runs, nothing it would have written goes into `configs/registered.yaml`, and the lock-in gate does not wait for it. It could not have selected E. The planted era imbalance it was to be sized against, a drift in trial scale growing linearly over the main set's span, did not bring the headline's pooled Test A Type-I to 0.10 at the bracket's top (0 rejections in 400 replicates at a = 4, 95% interval [0, 0.0092]), nor at a = 40 (1.5%) or a = 400 (3.25%). §4.5's match draws each event's baselines from around its own point of the span, so the planted contrast between the two sides levels off near 1.4% however large the drift (`docs/phase6_diagnostics.md` 2026-12-07, second entry).
+  >
+  > *(The retired rule, added by amendment 2026-12-05, second entry, its selection amended 2026-12-07, third entry: on synthetic data at §9.4's geometry, before any main-set file was read, the check as §7.8-D2 runs it was read at each E ∈ {1, …, 10} on a clean archive and on one with a planted era imbalance at which the headline's pooled Test A Type-I on the synthetic main set is 0.10. The E maximising P(adopt | planted) − P(adopt | clean), a tie going to the smaller E, was written to `configs/registered.yaml` at K. None was selected if no E separated the archives or the plant could not reach the target, and the decision then returned to the protocol owner.)*
+- **§7.8-D2**, replacing "E is set by §9.5's calibration.":
+  > E is ten, fixed by rule: the finest cut of the grid {1, …, 10} that §9.5 searched. It is written to `configs/registered.yaml` at K. The risk §4.5's match leaves is local, a roster change or a hardware family confined to part of the span, and finer epochs isolate it. The price of more epochs is a higher chance that a clean archive adopts (ii), which costs matched-pool size and not validity (below). Ten keeps that chance near 0.6, where a cut at every roster change would make it about 0.998 (`docs/phase6_diagnostics.md` 2026-12-05, second entry). The check's sensitivity is not calibrated. §9.5's plant, a drift in trial scale growing linearly over the span, could not bring Test A's Type-I to 0.10 even at a hundred times the bracket's top, because §4.5's match puts each event's baselines at about its own point of the span, and a smooth drift cancels to first order in the contrast (`docs/phase6_diagnostics.md` 2026-12-07, second entry). The write-up states that the check's power against an era imbalance that does inflate Test A is unmeasured. It reports the freeze's epoch count after the merge, E′, with a clean archive's probability of adopting (ii) at that count, 1 − (1 − 0.0924)^E′ (`docs/phase6_diagnostics.md` 2026-10-01, third entry). *(Amendment 2026-12-08, seventh entry: this read "E is set by §9.5's calibration", and §9.5 is retired.)*
+- **Appendix A**, the §7.8-D2 row: "(E from §9.5)" becomes "(E = 10, fixed by rule)", and its history gains "; E, 2026-12-08, seventh entry".
+- **Appendix A**, the era-check epoch count row:
+  > | Era-check epoch count | E | 10, fixed by rule (§7.8-D2); written to `configs/registered.yaml` at K _(2026-12-08, seventh entry; selected at §9.5 calibration from {1, …, 10} until then, 2026-12-05, second entry)_ | §7.8, §9.5 |
+- **`proposal_v2.tex` §4**, the roster paragraph: "their number set by a synthetic calibration" becomes "ten of them, fixed by rule (amendment 2026-12-08)". After "that costs matched-pool size, not validity (amendment 2026-10-01, fourth entry)." it adds: "The check's sensitivity is not calibrated: a smooth drift over the span cancels to first order in the matched contrast, so the drift plant built to size it never reached its target (amendment 2026-12-08)."
+
+**Chosen over:**
+- **The largest E ≤ 10 whose epochs the merge rule keeps whole,** the owner's example read literally. It also gives ten on the draft snapshot. But E would then be read off the header rosters after K, so K could not hold it, and the freeze would need a search over E. It differs from ten only where the merge rule would join epochs at ten, and D2's merge already handles that.
+- **The every-instant cut, merged.** Its clean adoption probability is about 0.998.
+- **A coarser E, such as 5** (clean adoption 0.38). It gives fewer false adoptions and coarser localisation. Nothing measurable before R says which is better. The finer cut favours detecting the local structure the match leaves, at a cost D2 already accepts.
+- **The real sizing's first read (D2 (a)).** It is gated after R and before K: it needs the locked egg-host file, §9.4's central plan and §9.1's c. The probe forecasts it out of reach.
+- **A different plant (D2 (c)).** It would be chosen after seeing that the first could not reach.
+- **Demoting §7.8-D2's era check (D2 (d)).** The owner keeps it as a safeguard.
+- **Measuring a clean adoption rate at E = 10 as a report.** About 570 to 2,300 core-hours (`docs/drafts/s9_5_design_note.md` §10), for a rate the analytic formula already gives. The owner declined it on 2026-12-08.
+
+**What it does not settle:** the check's power against any era imbalance that does inflate Test A. It is unmeasured, and the write-up says so.
+
+**Supersedes:**
+- amendment 2026-12-05 (second entry), in its words "E is set by §9.5's calibration", and its §9.5;
+- amendment 2026-12-07 (third entry), whose rule for a plant out of reach no longer has a calibration to govern.
+
+**In the same commit:**
+- **The protocol:** `pre_registration.md` §9.5, §7.8-D2 and Appendix A.
+- **The proposal:** `proposal_v2.tex` §4, and `proposal_v2.pdf` rebuilt.
+- **The registry:** `s1-era-epoch-count-calibration` is restated to the rule and becomes absent until the build writes the constant. The section-scope note for §9.5 is updated.
+- **Reading copies:** `pre_registration.md`, `amendments.md` and `proposal_v2.pdf`, md5s checked.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-12-07 (second entry) — **basis**. The reach probe, which shows the plant cannot reach its target.
+- `docs/phase6_diagnostics.md` 2026-12-07 — **unaffected**. The pilot's prices stand as measured. The run they priced is retired, so nothing reads them.
+- `docs/phase6_diagnostics.md` 2026-12-07 (third entry) — **unaffected**. The sum engine's agreement with production stands, and the real era check still reads Test A through it.
+- `docs/phase6_diagnostics.md` 2026-12-06 (second entry) — **unaffected**. The era check's two engine changes, which the real check still uses.
+- `docs/phase6_diagnostics.md` 2026-12-05 (second entry) — **basis**. The every-instant cut's 63 to 72 epochs and its adoption probability of 0.998, which bound E.
+- `docs/phase6_diagnostics.md` 2026-10-01 (third entry) — **basis**. The per-epoch failure rate of 0.0924 behind the reported adoption probability.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-07 and 2026-12-08; the rule, E = 10, the drafter's proposal on the owner's example, confirmed by the owner on 2026-12-09.
+
+## 2026-12-08 (eighth entry) — §7.4: the signed shift S is read on the windows of the rule that carries Test A
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 1 (2026-12-08), its commitments lens, finding K2, confirmed by the round's adjudicator by re-running it. §7.4's Outcome-8 note (iii) reads S "on the windows the echo reads", and the echo is the central rule's. The driver reads S on the central rule's T = 900 s windows whatever rule carries Test A. Amendment 2026-11-25 lists how each reading of Test A moves to the carrying reading (§5.3), and S is not on the list.
+- **Decided:** by the owner on 2026-12-08, the recommended option of three. On 2026-12-09 the owner confirmed the reading on the period rule's tiles drafted here, by analogy with §7.6, with a tile entering a schedule's mean as the period rule's own tile admission admits it. Later on 2026-12-09 the owner read this entry and decided as drafted how a kept tile's netvar reads a second no egg reports.
+
+**Sections affected:**
+- `pre_registration.md` §7.4, Outcome 8's note (iii), which Outcome 1's direction disclosure reads; and §5.3, the paragraph on where Test A is read on the carrying reading.
+- **No cascade into `proposal_v2.tex`:** its sentence on the signed shift names the statistic and its two one-sided p-values, and names no windows.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §7.4, Outcome 8's note (iii), after "with its two one-sided permutation p-values from the same B = 10,000 stream.", add:
+> Under two window rules S is read on the windows of the reading that carries Test A (§5.3). Where the central rule carries, they are the windows above. Where the period rule carries, they are its tiles, read as §7.6 reads that rule: one row a schedule, each schedule's mean tile netvar over the positions the rule's own admission keeps (§5.3, item 2), the event schedules against their shadow schedules, with S's two one-sided p-values from the period rule's own block permutations. A kept tile with a second no egg reports enters as that admission admits it, its netvar the mean of z_net(t)² over the seconds some egg reports, Z_net being undefined at N = 0 (§5.1). *(Amendment 2026-12-08, eighth entry: S was read on the central rule's windows whichever rule carried, and no sentence said which.)*
+
+In §5.3, after "§7.1's effect conjunct, §6.2's Test B, §6.4's Test D, §6.8.6's gate and §7.6's locus, each as its section says.", add: "§7.4's signed shift S is read on the carrying reading too (amendment 2026-12-08, eighth entry)."
+
+**Why.** S describes the rejection that was made. Where the period rule carries Test A, the central windows did not make it.
+
+**Chosen over:** keeping S on the central windows, stated by amendment; reporting both, with the carrier marked.
+
+**What it does not settle:** nothing the decision left open. The decision fixed which tiles enter a schedule's mean. How a kept tile's netvar reads a second no egg reports, the mean over the seconds some egg reports, is this text's reading, which the owner decided as drafted later on 2026-12-09; the echo never meets the case, since it reads only windows with every second reported. S decides nothing either way.
+
+**Measurements affected:** none. No recorded measurement read S under the period rule.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (ninth entry) — §4.5: an event with fewer than ten baselines is listed by its registry id, reported and deciding nothing; no sensitivity analysis is defined on it
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 1 (2026-12-08), its commitments lens, finding K3. §4.5 says an event with fewer than ten matches "is flagged in a sensitivity analysis stratum". The record carries only counts (`short_matches` and the counts short because of criteria 5 and 6), names no flagged event, and no analysis reads the stratum. §8, the list of sensitivity analyses, names none.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two.
+
+**Sections affected:**
+- `pre_registration.md` §4.5, the paragraph on N_baseline.
+- **Cascade into `proposal_v2.tex`:** §5.1, its *Baseline matching* paragraph, the sentence on fewer than ten matches. The PDF is rebuilt in the same commit, and its reading copy refreshed.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §4.5, replace "If fewer than 10 matches exist, the maximum available are used and the event is flagged in a sensitivity analysis stratum." with:
+> If fewer than 10 matches exist, the maximum available are used, and the event is listed by its registry id in the record, reported and deciding nothing. *(Amendment 2026-12-08, ninth entry: this read "the event is flagged in a sensitivity analysis stratum", and no analysis of the stratum was defined.)*
+
+In the proposal's *Baseline matching* paragraph, "the event is flagged into a sensitivity stratum" becomes "the event is listed by its registry id, reported and deciding nothing".
+
+**Why.** The record could not say which events had fewer baselines, and "sensitivity analysis stratum" promised an analysis that §8 never defined. A list by id is what the record can carry and what a reader needs, and it decides nothing.
+
+**Chosen over:** defining a sensitivity analysis, Test A re-run without the listed events as an arm, at about an arm's compute.
+
+**What it does not settle:** nothing measured. How many events fall short on the archive is not known before the main set is read.
+
+**Measurements affected:** none.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (tenth entry) — §4.2: the null-trial stratum's Test A is read at the headline T = 900 s only, and its events are listed at every T
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 1 (2026-12-08), its commitments lens, finding K4. §4.2 says the stratum reports "Test A statistic against their own matched baselines" without naming a T, and reads the bar at each of §5.3's T-windows. The driver contrasts the stratum at T = 900 s only and lists its ids at every T. No decision recorded the narrowing.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two.
+
+**Sections affected:**
+- `pre_registration.md` §4.2, the bullet on null trials.
+- **No cascade into `proposal_v2.tex`:** its sentence reports the stratum and reads the bar on each analysed window, and names no T for the stratum's statistic.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §4.2's null-trials bullet, after "An event can therefore be admitted at one T and not at another. *(Amendment 2026-11-14: the window was not named, and §5.3 gives each event four.)*", add:
+> The stratum lists its events by count and ID at every T. Its Test A statistic is read at the headline T = 900 s only, on the events over the bar there, against their own matched baselines. *(Amendment 2026-12-08, tenth entry: the T of the stratum's statistic was not named.)*
+
+**Why.** The stratum is descriptive, and the headline T is where Test A decides. An event over the bar at one T alone is still named in the record.
+
+**Chosen over:** contrasting the stratum at every T.
+
+**What it does not settle:** nothing measured.
+
+**Measurements affected:** none.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (eleventh entry) — §6.4 and the proposal's §5.1 read §4.5's six matching criteria: a cascade of amendment 2026-11-28, no rule changes
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 1 (2026-12-08), its claims lens, finding C4, confirmed by the round's adjudicator. Amendment 2026-11-28 added §4.5's sixth criterion and changed "all five criteria" to "all six" in §4.5. §6.4 still says "§4.5's five criteria", and the proposal's *Baseline matching* paragraph, which that entry did cascade to, still says "satisfy all five" in its sentence on zero matches. The code matches on six.
+- **Decided:** by the owner on 2026-12-08, the recommendation: a cascade correction.
+
+**Sections affected:**
+- `pre_registration.md` §6.4, the sentence on which events a perturbed window admits.
+- **Cascade into `proposal_v2.tex`:** §5.1, the *Baseline matching* paragraph's sentence on zero matches. The PDF is rebuilt in the same commit, and its reading copy refreshed.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** This is a cascade-only correction: no rule changes. In §6.4, "at least one baseline matches it on §4.5's five criteria" becomes "at least one baseline matches it on §4.5's six criteria". In the proposal, "if \emph{zero} matches satisfy all five" becomes "if \emph{zero} matches satisfy all six".
+
+**Why.** §4.5 has had six criteria since 2026-11-28, and the matcher reads six. The two sentences were missed by that entry's cascade.
+
+**Chosen over:** nothing; a stale count has one correction.
+
+**What it does not settle:** nothing.
+
+**Measurements affected:** none.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (twelfth entry) — §6.4: under the period rule, each perturbation moves only the block positions the unperturbed reading keeps
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 1 (2026-12-08), its invariants lens, finding I1, confirmed by the round's adjudicator by re-running its probe. `period_test_d` admits each perturbation's positions afresh, so a position §5.3 took out of the unperturbed reading comes back where its moved tiles pass. On a synthetic archive where one shadow tile is over §4.2's null bar, three of the four deciding perturbations read four positions where the reading they perturb kept three. At the +60 s shift the period pair's p was 0.498, against 0.896 with the perturbation confined to the kept positions (999 permutations). The central rule never does this: its Test D perturbs only the events its unperturbed contrast holds. The amendment's own count read the calendar only, so it could not see a position dropped for its data.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two.
+
+**Sections affected:**
+- `pre_registration.md` §6.4, the paragraph "Under two window rules", and Appendix A's "Test D under two rules" row.
+- **No cascade into `proposal_v2.tex`:** its Test D sentence, that every tile moves with the window and the verdict reads the carrying rule's p, stays true.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §6.4's "Under two window rules", after the history note that ends "beyond what the data rules drop (`docs/phase3_diagnostics.md` 2026-11-25 (third entry)). The owner's decision.)*", add:
+> Each perturbation moves only the positions the unperturbed reading keeps, as the central rule's perturbations read only the events its unperturbed contrast holds: a position §5.3 takes out of the unperturbed contrast is read under no perturbation, whatever its moved tiles. *(Amendment 2026-12-08, twelfth entry: each perturbation admitted its positions afresh, so a position the unperturbed reading had dropped came back where its moved tiles passed.)*
+
+**Why.** Test D asks whether the result that carried Test A survives small moves of its windows. A perturbation that reads a block set the result never read is testing a different result. Confined, Test D perturbs the result it is testing, as the central rule already does.
+
+**Chosen over:** keeping each perturbation's fresh admission, and amending the text to say so.
+
+**What it does not settle:** how often a position comes back on the archive. It needs a tile near §4.2's bar within one perturbation's reach, which cannot be counted without the data.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-11-25 (third entry) — **unaffected**. It counted the positions the admission rule drops on the calendar alone, with no trial value, so it never saw a position dropped for its data. Under the confinement every position it counted is still dropped where it was.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (thirteenth entry) — §7.1 and §6.9.5: the event bootstrap subtracts one constant, the sample's own tie shift, from every resample (Efron's bias correction); the n ≥ 8 floor, re-measured under it, stays 8
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 1 (2026-12-08), its conformance lens, finding F1, confirmed by the round's adjudicator by enumerating every resample; and round 8's conformance lens, finding F2.
+  - The unbiased MMD² of a resample with replacement is shifted by the ties: in expectation over resamples, by tr(Σ̂_X)/n, Σ̂_X the sample's event-row covariance at divisor n − 1. Enumerated exactly at n = 4 and n = 5, that constant removes the shift exactly.
+  - The code subtracted each resample's own trace at divisor n, which §7.1's "its own tr(Σ̂)/n" fixes. That leaves (2n − 1)/n² of the shift: 0.4375 of it at n = 4, 0.234 at n = 8, 0.0975 at n = 20 and 0.0043 at n = 465. At Phase 3's headline it moves the interval by about 0.1% of its width.
+  - The RBF twin, Phase 5's interval, has the same residual in the kernel's feature space.
+  - §6.9's stratified bootstrap has a second copy of the per-replicate form. On its matched arm, where baselines are resampled with their events, the shift is a cluster-level one, and the row-level trace leaves about a fifth of it when an event's baselines share a component of intra-class correlation 0.3. There only the reported corrected readings are affected: the verdicts read the matched arm uncorrected.
+  - §6.9.5's floor of n ≥ 8 was set on the per-replicate form.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two. Later on 2026-12-09 the owner read this entry and decided as drafted the two additions made to it that day: §6.9.5's matched-arm terms, and the floor's re-measurement as its basis, the floor kept at 8.
+
+**Sections affected:**
+- `pre_registration.md` §7.1, the bullet on Tests A and B's interval; §6.9.5, the bootstrap convention's correction clause; Appendix A, the event bootstrap's row.
+- **No cascade into `proposal_v2.tex`:** its §7.3 names a bias-corrected interval and does not say how it is corrected.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. In §7.1, "each resample's linear MMD² is taken less its own tr(Σ̂)/n" becomes "each resample's linear MMD² is taken less one constant, the sample's tr(Σ̂)/n, Σ̂ the event rows' covariance at divisor n − 1".
+2. In §6.9.5's convention, "each replicate is **bias-corrected** by subtracting `tr(Σ̂_X)/n`, the event-arm covariance trace over the stratum size" becomes:
+   > each replicate is **bias-corrected** by subtracting one constant computed from the sample, the shift that resampling with replacement adds in expectation (Efron's bias correction): `tr(Σ̂_X)/n`, the sample's event-arm covariance trace at divisor n − 1, in the kernel's feature space for a kernel other than the linear one, over the stratum size. Where baselines are resampled with their events, as §6.9.1's and §6.9.3's matched arm resamples them, the constant adds the baseline arm's, taken at the event-cluster level on the per-event baseline sums, `Σ‖Y_e − k_e ȳ‖²/(M(M − 1))`, and subtracts the cross term's, `2Σ⟨x_e − x̄, Y_e − k_e ȳ⟩/(nM)`: x_e are the event rows and x̄ their mean, Y_e the sum of event e's k_e baseline rows, ȳ the baseline rows' mean and M their number, and an event and its own baselines are drawn together. *(Amendment 2026-12-08, thirteenth entry: each replicate subtracted its own trace at divisor n, which leaves (2n − 1)/n² of the shift.)*
+3. **The n ≥ 8 floor stands.** It was re-measured under the amended form on 2026-12-09, on §9's null windows at every c of the grid (`docs/phase3_diagnostics.md` 2026-12-09). By the criterion amendment 2026-09-07 set it on, it reads 6 to 8 across the grid, and 8 at c = 0.5 and c = 1. No cut moves. A change to it would be a separate amendment.
+
+**Why.** The constant is the bootstrap's own estimate of its bias, and removes the tie shift exactly in expectation over resamples. The per-replicate form was chosen on 2026-09-07 on the belief that the resampled rows' trace removes more; enumeration shows the reverse.
+
+**Chosen over:** keeping the per-replicate form and disclosing its residual.
+
+**What it does not settle:**
+- **Whether the floor should move below 8.** It was set on null coverage under the per-replicate form, 10.0% from above at n = 4 against a nominal 2.5% (`docs/roster_power_test_2026-09-07.md`). Under the constant, the re-measurement reads 6.77% at n = 4 and 1.67% at n = 8 at c = 0.5, and the floor 6 at some c. That is a cut, and moving it is the owner's, as an amendment of its own. The owner kept it at 8 on 2026-12-09, deciding this entry as drafted.
+- **What the corrected battery readings become.** They are reported and decide nothing, and are not re-run here.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-12-09 — **basis**. The n ≥ 8 floor re-measured under the constant, on §9's null windows at every c of the grid: 8 at c = 0.5 and c = 1, 6 to 8 across the grid. It moves no cut.
+- `docs/roster_power_test_2026-09-07.md` — **superseded** as the floor's basis by the re-measurement above. It measured the per-replicate form. It is not a diagnostics file, so no gate reads this line.
+- `docs/optimization_ledger.md` row 21 (the event bootstrap computed from sums) — its ≤ULP evidence was taken on the per-replicate path, and is owed again on the constant. It is not a diagnostics file, so no gate reads this line.
+- `docs/alternatives_diagnostics.md` 2026-11-20 — **unmeasured**. Its tie-corrected columns took each replicate less its own trace. Its uncorrected readings, which the verdicts read, are unaffected.
+- `docs/alternatives_diagnostics.md` 2026-11-21 — **unmeasured**, for its tie-corrected readings only, on the same ground.
+- `docs/alternatives_diagnostics.md` 2026-11-22 — **unmeasured**, for its tie-corrected readings only, on the same ground.
+- `docs/phase6_diagnostics.md` 2026-12-06 — **unaffected**. The routing pilot opened no record and read no interval. It timed the two bootstraps under the per-replicate form, and the constant does no more work than that form.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (fourteenth entry) — `proposal_v2.tex` §8: an erratum at the decision tree, which still sent a base Outcome 8 to Outcomes 9 and 10 and a population-and-category signature to Outcome 9 whatever its residual; a cascade of amendments 2026-11-20 (second entry) and 2026-12-06 (ninth entry), no rule changes
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 2 (2026-12-08), its protocol lens, finding K2. The proposal's §8 introduces its decision tree with a battery "modifier overlay" on every rejection leaf, Outcomes 1, 4, 6, 8 and 12, and its figure's caption repeats it. Two amendments changed that routing, and the code follows them.
+  - Amendment 2026-11-20 (second entry): a base Outcome 8 is attributed by §6.9.9 alone and reaches neither Outcome 9 nor 10, and a result whose every engaged battery test is left out goes to §7.5. Its cascade named the proposal's §5.1, §5.3 and §7.6, not the tree.
+  - Amendment 2026-12-06 (ninth entry): a population-and-category signature with a substantial residual is a §7.5 mixed pattern, not Outcome 9. It recorded no cascade, but the tree names that routing.
+- **Decided:** by the owner on 2026-12-08, the recommendation: an erratum remark at the tree's paragraph and its caption, in the style of the proposal's existing errata.
+
+**Sections affected:**
+- **Cascade into `proposal_v2.tex`:** §8, the decision tree's introductory paragraph and its figure's caption, each by an erratum remark. The PDF is rebuilt in the same commit, and its reading copy refreshed.
+- `pre_registration.md`: no text changes. §7.4's normative-status note already makes §7.4 govern where the tree differs, and promises a visible erratum in the proposal.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** This is a cascade-only correction: no rule changes. The tree's paragraph and its caption keep their text, and each gains an erratum remark that points to §7.4 and §7.7 of the pre-registration and states the three routes those amendments changed.
+
+**Why.** §7.4 says a visible erratum is added where the tree differs from it. The tree is the proposal's one picture of the routing, and it read wrong on three routes.
+
+**Chosen over:** redrawing the overlay sentence. The existing errata keep the superseded text and say what supersedes it, so a reader of an earlier copy can see what changed.
+
+**What it does not settle:** nothing.
+
+**Measurements affected:** none.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (fifteenth entry) — §7.1: Phase 5's joint-RBF MMD² is read on the side its p tests, as Tests A and B are; Appendix A's zone rows read one rule for every test
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 2 (2026-12-08), its behaviour lens, finding I1, confirmed by the round's adjudicator; found again by round 14's protocol lens, finding K1. The pre-registration read two ways.
+  - §7.1, by the owner's decision of 2026-11-14 (second entry): "Phase 5. Its joint-RBF MMD² keeps the two-sided reading."
+  - Appendix A's event-bootstrap row, written by amendment 2026-11-29 (ninth entry) as a transcription: Phase 5's interval is "read one-sided (wholly above 0)".
+  - Production follows the row and the zone-routing calibration follows §7.1. Where the central reading carries Phase 5 at p ≥ 0.20 and its interval lies wholly below 0, production reads a clean null and the calibration the tension cell. Beside a correlation-localised rejection the first gives Outcome 6 and the second §7.5.
+  - The cell is rare: round 2's lens reached it in none of 200 complete-null replicates, in a scratch run at 465 events and 2,000 resamples.
+- **Decided:** by the owner on 2026-12-08, option (b) of two, against the recommendation: make Phase 5 one-sided, like Tests A and B, amend §7.1's Phase 5 line, and change the routing measurement.
+
+**Sections affected:**
+- `pre_registration.md` §7.1: the zone table's clean-null and tension rows, the heading "Tests A and B are read on that side too", and its Phase 5 bullet. Appendix A: the clean-null and gap rows. The event bootstrap's row already reads Phase 5 one-sided and stands.
+- **Cascade into `proposal_v2.tex`:** §7.3, its clean-null and inconclusive items. The PDF is rebuilt in the same commit, and its reading copy refreshed.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** §7.1's Phase 5 bullet becomes:
+> **Phase 5.** Its joint-RBF MMD² is read on that side too: its p counts the permuted values at least as large as the observed one, so only an interval wholly above 0 is in tension with a weak p, and one wholly below 0 is a clean null. *(Amendment 2026-12-08, fifteenth entry: this read "Its joint-RBF MMD² keeps the two-sided reading." The owner's decision.)*
+
+The zone table's two rows read "for Tests A, B and C and Phase 5" where they read "for Tests A, B and C". Appendix A's clean-null and gap rows state the one rule. The proposal's §7.3 names Phase 5 beside Tests A and B in both items.
+
+**Why.** §7.1's reason for reading Tests A and B one-sided applies to Phase 5 word for word. Its p is an upper-tail permutation p, so an interval wholly below 0 says, as the p does, that nothing is there. The period reading was already read one-sided (amendment 2026-11-29, sixth entry), so Phase 5's two readings now read alike.
+
+**Chosen over:** keeping §7.1's two-sided reading, correcting the Appendix A row as a transcription slip, and changing production to read the central interval two-sided.
+
+**What it does not settle:** nothing measured. How often the cell arises on the archive is not known.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-12-06 — **unaffected**. The routing pilot opened no record and read no interval, so the side was never read. The lock-in routing run reads the interval as this entry does.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (sixteenth entry) — §4.2: a window two events register identically is read once, by the first in registry order, wherever the event set is read, Phase 4's arm that ignores the Include column and §9.4's κ and geometry included; partial overlaps are kept and disclosed
+
+**Status of analysis at time of amendment:** none on the archive. The registry's event metadata was read; no trial value.
+- **Found by:** the review of round 5 (2026-12-08), its behaviour lens, finding I1, confirmed by the round's adjudicator by re-running it and counting on the pinned registry.
+  - Tuning events #43 and #44 register the same seconds, 1999-12-31 09:30 to 2000-01-01 11:29:59 UTC. Every §6.8.1 replicate therefore reads one window twice: 41 distinct event rows of 42 in Test A's central contrast, and one 58-tile block twice in its period rule.
+  - A duplicated row biases the unbiased MMD² upward under the null, the mechanism amendment 2026-09-07 records for §6.9's bootstrap. In the lens's scratch measurement on null 900-s features (42 events, 420 baselines, B = 999), the central stream's K–S p over the pool was 0.0015 with the duplicate against 0.58 without, and the §6.8.1 Test-A arm failed about 0.14 of the time against about 0.056. A failure of that arm blocks lock-in. The bias is 0.058 of the null statistic's SD at 42 events and about 0.005 SD at the main set's 468.
+  - The main set has the same shape: #115 and #116 register the same day, 2002-09-11, the whole UTC day, and share one window at every T.
+  - The protocol was silent. §4.5's no-overlap rule covers baselines only.
+- **Decided:** by the owner on 2026-12-08, the recommended option of three. On 2026-12-09 the owner decided the three points the first draft of this entry left open, each the recommended option: Phase 4's sensitivity arm that ignores the Include column reads the duplicate once (question 2); §9.4's κ is read over the tuning set's 41 events (question 3); and the main set Test A reads is 467 windows (question 4). Later on 2026-12-09 the owner read this entry and decided as drafted the two readings this text made: Phase 4's arm (iii) keeps its registered input and reads #116 once, and the battery's geometry is 467 in §9.4 and in the proposal's §5.3.
+
+**Sections affected:**
+- `pre_registration.md` §4.2, a new bullet after the Include column's; §6.6, sensitivity arm (iii); §9.4, its Geometry paragraph's event count and its coding-reliability paragraph; Appendix A, the row "Phase-4 calendar".
+- **Cascade into `proposal_v2.tex` §5.3**, its battery item, which sizes the battery at the main set's geometry, "its 468 events": read once, 467. The PDF is rebuilt in the same commit, and its reading copy refreshed. The proposal's §5.1 describes the event set by the registry's events and their windows, and says nothing of two events registering the same window.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §4.2, after the bullet on the registry's Include column, add:
+> - **A window two events register identically is read once,** in Phase 3 (Test A, and Tests B to D, which read its event set), in the null controls of §6.8.1 and §6.8.2, in Phase 5, in the §6.9 battery and its calibration (§9.4), in §9.4's coding-reliability κ, and in Phase 4's sensitivity arm that ignores the Include column (§6.6). The first event in registry order keeps the window, and the other is reported by id and read nowhere. Windows that only partly overlap are each kept, and the overlaps are disclosed: the pairs, and the seconds they share at each T. On the pinned registry two pairs register identical windows: #43 and #44 in the tuning set (1999-12-31 09:30 to 2000-01-01 11:29:59 UTC) and #115 and #116 in the main set (2002-09-11, the whole UTC day). Read once, the tuning set's 42 events give 41 windows at every T and the main set's 468 give 467. In both pairs GCP's Include column rejects the second, so Phase 4's headline set, which reads that column, and §11, which follows GCP's procedure, read no duplicate, and Phase 4's arm that ignores the column reads #116 as #115. *(Amendment 2026-12-08, sixteenth entry: the protocol said nothing of two events registering the same seconds, and each was read as a window of its own.)*
+
+In §6.6, sensitivity arm (iii) gains: "a window two events register identically is read once (§4.2), so #116, identical to #115, is read as #115 and the arm adds #81". Appendix A's "Phase-4 calendar" row says the same of the arm's registered input, whose digest is unchanged.
+
+In §9.4, the coding-reliability κ "is computed on the tuning-set events" read once, 41 of them, #44's codes left out; and the battery's geometry, "Every parsed main-set event (§4.2, §4.3: 468 on the pinned registry)", reads 467 windows. The proposal's §5.3 says 467.
+
+**Why.** Two identical rows are one observation, not two. Read twice, the window biases the unbiased MMD² upward under the null, and the bias is largest in the tuning set, where §6.8.1's arm decides lock-in. Dropping the duplicate changes nothing else.
+
+**Chosen over:**
+- reading each registered event as built, disclosing the bias, and re-measuring §6.8.1's false-block rate with the duplicate in place;
+- applying §4.5's baseline rule to events, setting aside any event that shares a second with another, which would drop real, distinct events.
+
+**What the count found, on the pinned registry's metadata** (re-counted for this entry with the event plan, no trial value):
+- Identical windows at every T: #43 and #44 (tuning), #115 and #116 (main). In each pair the first is accepted with a note and the second rejected by GCP's Include column.
+- Partial overlaps, kept and disclosed: in the main set, #210 and #211 share 120 s at T = 300 s and 720 s at T = 900 s, and at T = 3600 s eighteen pairs overlap besides #115 and #116. In the tuning set, at T = 3600 s, #42 shares 1,800 s with each of #43 and #44.
+
+**What it does not settle:**
+- **The partial overlaps' effect** on the central windows, which was not measured. The period rule's tiles are amendment 2026-12-09, [D-7].
+- **How Phase 4's arm (iii) reads #116 once** is this text's reading: its registered input stays the three events the Include column rejects, and the arm reads them with the accepted events, an identical window read once. The other reading would re-register the input as #66 and #81 alone, at a new digest. The owner decided this text's reading as drafted later on 2026-12-09.
+
+§6.8.7's main-set size is amendment 2026-12-08, twenty-ninth entry: 467.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-11-27 — **unaffected**. Its 41 planned tuning events, the plan at its commit, drew #43 and #44 independently, so it never held the duplicate this entry removes. The amended control reads 41 distinct windows too. One event differs: #25, which the plan at that commit did not hold, is in, and #44 is out.
+- `docs/phase6_diagnostics.md` 2026-11-27 (second entry) — **unaffected**, on the same ground. It holds the 0.097 false-block rate §6.8.1 discloses.
+- `docs/phase6_diagnostics.md` 2026-11-28 (third entry) — **unaffected**, on the same ground. The Phase-5 arm's rate, on the same pools' geometry.
+- `docs/phase6_diagnostics.md` 2026-11-29 — **unaffected**. §6.8.2's study placed 41 events, #43 and #44 apart, so it never held the duplicate either. The amended construction places 41.
+- `docs/alternatives_diagnostics.md` 2026-11-20 (second entry) — **unmeasured**. §6.9.2's slope interval, on the main set's 468 planned windows, #115 and #116 both read.
+- `docs/alternatives_diagnostics.md` 2026-11-21 — **unmeasured**. §9.4's battery calibration at its geometry's 468 events. One duplicated window of 468 moves the null statistic by about 0.005 SD (above); that is not measured on the battery.
+- `docs/alternatives_diagnostics.md` 2026-11-22 — **unmeasured**, on the same ground.
+- `docs/alternatives_diagnostics.md` 2026-11-22 (second entry) — **unmeasured**, on the same ground.
+- `docs/alternatives_diagnostics.md` 2026-11-22 (third entry) — **unmeasured**, on the same ground.
+- `docs/alternatives_diagnostics.md` 2026-12-04 — **unmeasured**. §6.9.9's design measurement at the battery geometry, 468 events.
+- `docs/alternatives_diagnostics.md` 2026-12-06 — **unmeasured**. §7.7's residual and fraction on the 468 planned windows.
+- `docs/alternatives_diagnostics.md` 2026-12-07 — **unmeasured**, for its value: κ was read on the 42 tuning events, 0.358, and is not recomputed on 41. Its verdict stands: 24 of 42 were coded alike, so on 41 at most 24 are, 0.585, and κ cannot exceed the share coded alike, so it stays below 0.6 and the contingency fires either way.
+- `docs/phase6_diagnostics.md` 2026-12-06 (second entry) — **unaffected**. Its §9.5 price was taken at 468 events, and §9.5 is retired (amendment 2026-12-08, seventh entry). Its engine checks read no event count.
+- `docs/phase6_diagnostics.md` 2026-12-07 — **unaffected**. §9.5's pilot, retired with it.
+- `docs/phase6_diagnostics.md` 2026-12-07 (second entry) — **unaffected**. §9.5's reach probe at 468 events, retired with it.
+- `docs/phase6_diagnostics.md` 2026-12-07 (third entry) — **unaffected**. §9.5's sum engine at 468 events, retired with it.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (seventeenth entry) — §7.4 and §6.8: Phase 5's zone reads the floor of the reading that carries it, so a period-carried Phase 5 keeps its clean-rejection zone where §6.7's floor cannot exist; a cascade of amendment 2026-11-25
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 14 (2026-12-08), its protocol lens, finding K2, confirmed by the round's adjudicator by re-running it.
+  - Amendment 2026-11-25 gave Phase 5's period reading a floor of its own, and §6.7 reads "its zone reads the statistic of the reading with the smaller p against that reading's floor (§9.2)".
+  - Three places were not reached: §7.4 ("One floor serves every use, §6.7's; where it cannot exist …, Phase 5 has no clean-rejection zone"), §6.8's "Replicate counts" and Appendix A's "Phase-5 reading in the outcomes" row.
+  - The code follows §6.7. With §6.7's floor undefined, a period-carried p of 2×10⁻⁴ at the period floor reads a clean rejection (relational), where §7.4 and §6.8 give Phase 5 no clean-rejection zone.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two.
+
+**Sections affected:**
+- `pre_registration.md` §7.4, the paragraph "How Phase 5 is read"; §6.8, the paragraph "Replicate counts"; Appendix A, the "Phase-5 reading in the outcomes" row.
+- **No cascade into `proposal_v2.tex`:** its §7.3 names Phase 5's zones and no floor.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** This carries amendment 2026-11-25's rule, already in §6.7, to the three places it missed. In §7.4, "One floor serves every use, §6.7's; where it cannot exist (§6.8, "Replicate counts"), Phase 5 has no clean-rejection zone." becomes:
+> Phase 5's zone reads the floor of the reading that carries it (§6.7): §6.7's floor where the central reading carries, and the period reading's own floor (§9.2) where that reading carries. Where §6.7's floor cannot exist (§6.8, "Replicate counts"), a Phase 5 the central reading carries has no clean-rejection zone. The period reading's floor always exists at lock, since §9.2 refuses lock-in without it, so a Phase 5 the period reading carries keeps its clean-rejection zone. *(Amendment 2026-12-08, seventeenth entry: this read "One floor serves every use, §6.7's; where it cannot exist (§6.8, "Replicate counts"), Phase 5 has no clean-rejection zone." Amendment 2026-11-25 gave the period reading its own floor and did not reach this paragraph.)*
+
+§6.8's sentence and Appendix A's row say the same.
+
+**Why.** The 2026-11-25 amendment judges a period-carried result at its own power point. Requiring §6.7's central floor as well would let an underpowered central reading veto a period result that met its own floor.
+
+**Chosen over:** keeping the text as it stands, with no clean-rejection zone for Phase 5 without §6.7's floor whichever reading carries, and changing the code to refuse the zone then.
+
+**What it does not settle:** nothing measured. Whether §6.7's floor exists is known only at lock.
+
+**Measurements affected:** none. No recorded measurement read Phase 5 with §6.7's floor undefined.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (eighteenth entry) — §8 and §6.7: a §8 arm's Phase-5 run is refused only for a window or tile its own removal leaves with fewer than two eggs; one short in the primary reading and still short in the arm is left out as the primary reading leaves it out
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 14 (2026-12-08), its protocol lens, finding K4. §8 refuses an arm's Phase-5 run for a window or tile "the removal leaves with fewer than two eggs". §6.7 says flatly "In an arm it refuses the arm's Phase-5 run (§8)." The code refuses an arm for every short window, one already short before anything was removed included. On a test world the out-of-bound arm, which removed nothing, was refused for such a window, and its refusal named no egg left out.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two. On 2026-12-09 the owner tightened the text to a window or tile "short in the primary reading and still short in the arm" (question 23 (a)), which is what the build reads: an arm can give a window short in the primary reading two Phase-5 eggs, as when it nulls seconds of an egg stuck at one value (amendment 2026-12-09, [D-9]), and such a window is read in the arm.
+
+**Sections affected:**
+- `pre_registration.md` §8, the Phase-5 paragraph; §6.7, item 1, the sentence on an arm.
+- **No cascade into `proposal_v2.tex`:** its §9 lists the arms and what each re-runs, Phase 5's joint test among them, and says nothing of a refusal.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §8, after "as a window with no complete sub-path refuses Phase 3's.", add:
+> Only a window or tile the removal made short refuses it: one short in the primary reading and still short in the arm, with fewer than two Phase-5 eggs in both, is left out of the arm's contrast, as the primary reading leaves it out (§6.7), and one short in the primary reading that the arm leaves with two or more is read in the arm. *(Amendment 2026-12-08, eighteenth entry: the code refused an arm for any short window, one already short before anything was removed included.)*
+
+In §6.7, "In an arm it refuses the arm's Phase-5 run (§8)." becomes "In an arm, one the arm's removal left so refuses the arm's Phase-5 run, and one short in the primary reading and still short in the arm is left out as there (§8; amendment 2026-12-08, eighteenth entry)."
+
+**Why.** An arm should differ from the headline only by what it removes. A window the removal did not touch is read in the arm as the headline reads it.
+
+**Chosen over:** keeping the code's reading, an arm refused for every short window, and amending §8's wording to say so.
+
+**What it does not settle:** nothing measured. §8's arms decide nothing, so no verdict moves either way.
+
+**Measurements affected:** none.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (nineteenth entry) — §6.7: the number of eggs left out is counted over the windows and tiles the reading keeps in its contrast
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 14 (2026-12-08), its behaviour lens, finding I2, confirmed by the round's adjudicator. §6.7 says an egg with zero variance in a window is left out "and the number left out is reported", without saying over which windows. The central reading counts only the windows it keeps. The period reading counts every tile it reads, the tiles it then leaves out included. On identical inputs the record reads 0 eggs left out on the central reading against 6 on the period reading. No p or zone moves.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two.
+
+**Sections affected:**
+- `pre_registration.md` §6.7, item 1, the sentence on an egg with zero variance.
+- **No cascade into `proposal_v2.tex`:** its Phase-5 text says nothing of the count.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §6.7, item 1, "in every reading, and the number left out is reported." becomes:
+> in every reading, and the number left out is reported, counted over the windows and tiles the reading keeps in its contrast. *(Amendment 2026-12-08, nineteenth entry: which windows were counted was not said, and the two readings counted over different ones.)*
+
+**Why.** The number describes the windows the statistic was computed on. A window or tile left out is already reported as left out.
+
+**Chosen over:** counting over everything read, the windows and tiles left out included, so that both readings agree with the period reading's count.
+
+**What it does not settle:** nothing measured.
+
+**Measurements affected:** none.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (twentieth entry) — §7.6 and §7.8-C2: the three rates owed since 2026-10-01 are measured and recorded; generator (ii)'s conditional rate and the period rule's fresh labels are disclosed; no cut moves
+
+**Status of analysis at time of amendment:** none on the archive. Synthetic injections only, at the production geometry.
+- **Found by:** the dated follow-up measurement fixed before any replicate (`docs/phase6_diagnostics.md` 2026-12-08; Atlas summary 1055547; seed 2026120501; 2,042.1 core-hours). It carried the three reported rates amendment 2026-10-01 owed, K4's in its second entry and C1's and C2's in its third, and the lag reading under the period rule, which the owner asked for on 2026-12-04.
+- **Decided:** by the owner on 2026-12-08, the recommendation: record (i) and (ii) as disclosures in §7.6 and §7.8-C2, and move the 2026-09-19 entry to re-measured. Neither re-cuts anything.
+
+**Sections affected:**
+- `pre_registration.md` §7.6, the directional region's paragraph: its two sentences calling these rates owed.
+- `pre_registration.md` §7.8-C2, the verification's third bullet.
+- **No cascade into `proposal_v2.tex`:** its §7.4 sign-breaking item states the identity and the cut, and quotes neither rate nor the verification's "never labelled".
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**What was measured** (`docs/phase6_diagnostics.md` 2026-12-08). Every interval is a two-sided 95% Clopper–Pearson.
+1. **Conditional specificity (K4).** Among the replicates where Test A rejects at α = 0.05 and c = 0.5, generator (ii) at ρ\* read directional in 2 of 172 (0.0116; 0.0014–0.0414). As a point estimate that is above the 1 in 200 §7.6 quotes and above the ≤ 1% the pre-adoption verification gated. The interval contains both, so the run places the true rate on neither side of either. Conditioning did not lower the rate: the cell's two directional reads are both among the rejections, at every c and both α. The ρ\*-sized sign-mixed push read directional in 0 of 92 rejections (0–0.0393).
+2. **The random-sign push (C2).** With each event window's sign an independent fair coin, at the netvar-matched size, none of 200 read directional (0–0.0183). Its odd share straddles zero, as the 2026-10-01 rewording says it does.
+3. **The removed population (C1).** Among the replicates the persistence conjunct removes, 0 of 649 read DECAYING (0–0.0057), on a fresh draw at M = 465. The 2026-09-19 entry could only bound this: at most 694, with 0 or 1 DECAYING.
+4. **The lag reading under the period rule.** It met all four of the 2026-09-19 verification's criteria. It labelled 3 of 800 fresh-each-second profiles, all DECAYING, where §7.8-C2's verification sentence says "never labelled" of the central run. That is inside the criterion's 5% a cell and near the 0.0028 a cell the central prediction gives, 2.24 expected in 800. None of the three has persistence share ≥ 0.5, so none is a profile whose label §7.8-C2 interprets.
+
+**The change.**
+1. In §7.6, "the rate conditional on a rejection at ρ\* is owed as a reported measurement, gating nothing (the owner's decision on review finding K4)." becomes a statement of reading 1, reported and gating nothing.
+2. In §7.6, "the directional rate under independent random signs is owed as a reported measurement, gating nothing (the owner's decision on review finding C2)." becomes a statement of reading 2.
+3. In §7.8-C2, the verification's third bullet keeps "fresh-each-second profiles never labelled" and gains readings 4 and 3.
+
+**Why.** The rates are measured, and the binding text still called them owed. Reading 1 is the one to weigh: its point estimate is above the figure §7.6 quotes, and §7.6's reading of a directional result leans on that figure. It is recorded as a disclosure, not used to move the cut: measuring a cut and re-cutting it are two acts.
+
+**Chosen over:** more replicates of reading 1's cell before recording it (about 1,000 at ρ\*, a few hundred core-hours), which the owner was offered and did not take; and leaving the text to say "owed".
+
+**What it does not settle:**
+- **Where reading 1's true rate lies** against 0.005 and 0.01.
+- **The operating point.** ρ\* is the provisional 4.11×10⁻⁴, measured at M = 450. §9 fixes the 465-event ρ\* at lock, and a re-run at K's ρ\* stays open.
+- **The period rule's conditional rate.** The period arm ran no Test A, so its locus counts are unconditional.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-12-08 — **basis**. The follow-up measurement this entry records.
+- `docs/phase6_diagnostics.md` 2026-09-19 — **re-measured**. The rate among the removed replicates, which amendment 2026-10-01 (third entry) marked owed and this entry's basis measured afresh. Its counts stand as counts of persistence share ≥ 0.5, and its PASS stands.
+- `docs/phase6_diagnostics.md` 2026-09-18 — **unaffected**. The directional verification. Its verdicts and the 1 in 200 §7.6 quotes stand as its own counts, with the conditional rate disclosed beside them.
+- `docs/phase6_diagnostics.md` 2026-09-18 (second entry) — **unaffected**. The persistence verification's unconditional counts stay disclosed in §7.6 as they are.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (twenty-first entry) — §6.7: five readings of amendment 2026-12-07 (second entry) stated as built: a period reading with exactly one block stops the Phase 5 run; a reading given too few windows is recorded not run; D², 1/IPR and the per-window egg counts beside a central reading not run; and what the §10 reading moves
+
+**Status of analysis at time of amendment:** none on the archive. The 2026-12-07 (second entry) build has not run on archive data.
+- **Found by:** agent 42's build of amendment 2026-12-07 (second entry), branch `s1-p5-not-run`, which returned five readings as built to the owner. That entry names a reading "left by these rules with fewer than two event windows or fewer than two baseline windows, or a period reading left with no block". It does not name a reading given too few windows before any rule acts, nor a period reading with exactly one block, and it does not say what is reported beside a central reading not run.
+- **Verification:** each reading was read in the code at `f71babf9`. The first was also run: `network/period.period_phase5_test` on one synthetic block raises `ValueError` ("the period reading needs at least two blocks; got 1"), and on two blocks returns a p.
+- **Decided:** by the owner on 2026-12-08: the five readings are confirmed as built. This entry states them and changes no code.
+
+**Sections affected:**
+- `pre_registration.md` §6.7, item 1, after amendment 2026-12-07 (second entry)'s sentences.
+- **No cascade into `proposal_v2.tex`:** its Phase-5 text says nothing of a reading with too few windows (as amendment 2026-12-07, second entry, recorded).
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §6.7, item 1, after "*(Amendment 2026-12-07, second entry: both cases raised and took the whole Phase 5 run down.)*", add:
+> *As built (amendment 2026-12-08, twenty-first entry; the owner's decision):*
+> 1. **A period reading with exactly one block is not recorded as not run: it stops the Phase 5 run.** Its test needs two blocks. Given one by §5.3's rule, or left with one by the rule above, it raises, nothing catches it, and the run ends with no Phase-5 record written, for the primary reading and every arm. Only a period reading left with no block is recorded not run.
+> 2. **A reading given too few windows is recorded not run, under its own reason:** the central reading given fewer than two event windows or fewer than two baseline windows before any is left out, or the period reading given no block by §5.3's rule. It is read as a reading left so by these rules is.
+> 3. **D² and 1/IPR are reported not run,** with the central reading's reason, beside a central reading recorded not run.
+> 4. **No per-window count of eggs left out is recorded** for a central reading recorded not run; the record states that it did not run.
+> 5. **With neither reading run,** Phase 5 has no zone and gives no verdict. The §10 reading holds Outcomes 1, 4, 6 and 8 unreachable, which a Phase 5 with no verdict cannot name in any case, so it moves no outcome. The report lists the reading not run among the keys that demote Phase 5 (its failed controls and phase demotions), although no control failed.
+
+**Why.** The owner confirmed the five readings as built. The text now says what the code does, so a reader of §6.7 is not surprised by any of them. The first is stated plainly because it is the one where the run stops.
+
+**Chosen over:** nothing; the owner took the readings as built. Changing any of them would be a separate amendment.
+
+**What it does not settle:**
+- **How often a period reading is given or left with exactly one block** on the archive. At 465 events it is not expected, and counting it would read the archive.
+- **The gaps the build found and did not fix.** `alternatives/battery_run.py` refuses a Phase-5 record with no carrier, so §6.9.9 cannot run beside a Phase 5 not run. Phase 3's `run_period_test` raises on fewer than two blocks. These, and two record defects, are outside this decision.
+
+**Measurements affected:** none. A one-block period reading raises, so no recorded measurement holds one, and the other four readings concern records no measurement has read.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (twenty-second entry) — §6.9's preamble: an uncorrected p-value is reported for each primary test that defines one, and §6.9.1–§6.9.3 report their intervals; the Implementation paragraph describes the battery's one record
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read.
+- **Found by:** the review of round 8 (2026-12-08), its commitments lens, finding K5.
+  - §6.9's preamble says "Uncorrected p-values are reported for every primary test". §6.9.1, §6.9.2 and §6.9.3 decide by 95% intervals, the paired bootstrap's on each Δ_{i,j} and HC3's on β, and define no p-value. §6.9.4's joint MMD and §6.9.9's magnitude tier are permutation tests, and the battery record carries their p (`timing_p`; the §6.9.9 entry's `p`).
+  - The preamble's Implementation paragraph says each primary test "emits a verdict using the shared envelope in `controls/runners/_verdict.py`". The per-test verdict writers (`write_device_family_verdict` and three more) were removed on 2026-12-06 (`2cd19a26`), by the owner's decision to delete code only its own tests used, "the battery runner writes its own record". Since then the battery's archive runner (`alternatives/battery_run.py`) writes one record, `battery_record.json`, under `_verdict.py`'s import-manifest provenance.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two.
+
+**Sections affected:**
+- `pre_registration.md` §6.9, the preamble's *Interpretation framework* (its sentence on p-values) and *Implementation* (its sentence on verdicts).
+- **No cascade into `proposal_v2.tex`:** its §5.1 battery paragraph names the primary verdicts and their joint attribution, and promises no p-value for them.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. In *Interpretation framework*, "Uncorrected p-values are reported for every primary test." becomes:
+   > Uncorrected p-values are reported for every primary test that defines one; §6.9.1–§6.9.3, which decide by intervals, report their intervals.
+2. In *Implementation*, the sentence on the shared envelope becomes:
+   > The battery's archive run (`alternatives/battery_run.py`) writes one record, `battery_record.json`, with the provenance of `controls/runners/_verdict.py` (the import manifest, the root seed and its streams): each **primary** test's verdict, or the reason it has none, and the exploratory tests' readings, which carry **no verdict**. That is enforced structurally — the exploratory modules carry no `CONTROL_ID` and no verdict, and a test asserts their absence from every aggregator gating set.
+
+**Why.** §6.9.1–§6.9.3 were specified as interval tests, and their decision rules read the intervals. A p-value for them would be a statistic chosen after the build. The Implementation sentence described a writer the runner no longer has.
+
+**Chosen over:** defining p-values for §6.9.1–§6.9.3.
+
+**The original text.**
+- "Uncorrected p-values are reported for every primary test."
+- "Each **primary** test emits a verdict using the shared envelope in `controls/runners/_verdict.py`; the exploratory tests emit **no verdict**, which is enforced structurally — they carry no `CONTROL_ID` and no verdict writer, and a test asserts their absence from every aggregator gating set."
+
+**Measurements affected:** none. No recorded measurement read a p-value of §6.9.1–§6.9.3 or a per-test verdict file.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (twenty-third entry) — §6.9.1 and §6.9.3: a family or category at the minimum whose paired bootstrap cannot be read is read as one under the minimum, on either window rule, as §6.9.2 reads a slope with no interval
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read.
+- **Found by:** the review of round 8 (2026-12-08), its invariants lens, finding I3; the period route by round 9.
+  - §6.9.1 counts a family's contributing *events* against its minimum of 30. Its baselines are filtered on their own, by the same four-egg rule. So a family can pass the minimum while its family-qualified baselines sit in a few events.
+  - A paired-bootstrap resample that draws none of those events leaves the baseline arm with fewer than two rows, where the unbiased MMD² is undefined. `stratified.compose_stratified` then raises (`stratified.py:462`). Nothing catches the raise, so the run stops after unblinding, and §6.9.2–§6.9.4, computed in the same call, are lost with it. No battery record is written.
+  - With a family's baselines in k events, a resample draws none of them with probability about e^(−k). Over the 10,000 resamples the run then drew, a raise is near-certain at k = 5 and about one in three at k = 10 (R8 I3). At B_bs = 5,000, the count the run now draws, it is about one in five at k = 10 (computed for this entry).
+  - The case is plausible for the PEAR family: four IDs in the egg-host table, and a window needing all four active (`docs/auxiliary/egghosts_provenance.md`: "PEAR is thin"). It is not for Orion or Mindsong. §9.4's calibration cannot see it, because it draws every baseline on its event's own roster.
+  - §6.9.2's sibling case, a slope with no HC3 interval, was made to read "underpowered" by amendment 2026-11-21 (third entry). §6.9.1 and §6.9.3 were not.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two. On 2026-12-09 the owner confirmed the reading drafted here, per pair, as §6.9.1's minimum already reads (question 10).
+
+**Sections affected:**
+- `pre_registration.md` §6.9.1 and §6.9.3, each decision rule's "Underpowered" line.
+- **No cascade into `proposal_v2.tex`:** its §5.1 battery paragraph does not state the battery's decision rules.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** §6.9.1's "Underpowered" line gains:
+> A family with at least 30 contributing events whose bootstrap cannot be read, a resample leaving one of its arms with fewer than two rows, where the unbiased MMD² is undefined, is read as a family under the minimum, on either window rule (§6.9).
+
+§6.9.3's gains the same for a category.
+
+**Why.** A stratum whose interval cannot be formed has no reading to decide by, which is what "underpowered" means elsewhere in the battery. Reading it so keeps the run, and the other primary tests with it, from stopping on one stratum after unblinding, where the stop would hand the owner a post-hoc choice.
+
+**Chosen over:** leaving the raise, which ends the battery run with no record.
+
+**What it does not settle.** How often a real family reaches it. That depends on where the family-qualified baselines fall, which is not known before the archive is read.
+
+**The original text.**
+- §6.9.1: "**Underpowered** — any family with < 30 contributing events; the affected pair's Δ is reported descriptively only and the test result for that pair is "underpowered — not informative.""
+- §6.9.3: "**Underpowered** — any category with < 30 events; affected pairs reported descriptively only."
+
+**Measurements affected:** none. No recorded run reached the case: §9.4's calibration draws each baseline on its event's own roster, so a family-qualified event always brings family-qualified baselines.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (twenty-fourth entry) — §6.9.5's bootstrap convention: §6.9.1 and §6.9.3 read their own paired bootstrap, matched and uncorrected, and the convention's corrected readings are reported beside it; no rule changes
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read.
+- **Found by:** the review of round 8 (2026-12-08): its reuse lens (the tie correction computed twice) and the adjudicator's cut list (which reading is the verdict).
+  - §6.9.5's convention says §6.9.1 and §6.9.3 "inherit this convention": event rows resampled, each replicate bias-corrected.
+  - The verdict has always read §6.9.1's own procedure as written there: events resampled with replacement, each with its matched baselines, no correction (`battery_eval.READINGS[0]`, `("matched", False)`). Where the central window carries, the run computes three more readings beside it and records their verdicts: the matched rows corrected, and the baselines held fixed, uncorrected and corrected. The period rule's reading has the matched one alone.
+  - No recorded decision chose between the convention and §6.9.1's procedure.
+- **Decided:** by the owner on 2026-12-08: amend the text to name what is read, and disclose the agreement. On 2026-12-09 the owner confirmed the disclosure as drafted: the 1.5×10⁻¹⁶ compares two implementations of the corrected form, and is owed again once amendment 2026-12-08, thirteenth entry, lands (question 9).
+
+**Sections affected:**
+- `pre_registration.md` §6.9.5, a paragraph after the bootstrap convention's 2026-09-07 note.
+- **No cascade into `proposal_v2.tex`:** its §5.1 battery paragraph does not say how the battery's intervals are formed.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** No rule changes: this states what the verdicts already read. After the convention's 2026-09-07 note, add:
+> **What §6.9.1 and §6.9.3 read (amendment 2026-12-08, twenty-fourth entry).** Their verdicts, and the intervals their Reporting clauses name, read §6.9.1's paired bootstrap as its procedure states it: events resampled with replacement, each with its matched baselines, and no correction. Where the central window carries, the run also computes the other three readings — the matched rows corrected by this convention, and the baselines held fixed, uncorrected and corrected — and reports their verdicts, which decide nothing. *(The convention said §6.9.1 and §6.9.3 inherit it, and the verdict read their own uncorrected bootstrap. The convention's corrected form is computed twice, in §6.9's code and in Phase 3's interval, and the two agree on the same resamples to 1.5×10⁻¹⁶, under the per-replicate form.)*
+
+**Why.** §6.9.1's procedure text, which §6.9.3 inherits, is the more specific clause, and it is what the verdict was built and calibrated on (§9.4 read the matched, uncorrected reading). A binding document that names another estimator than the one its verdict reads is the defect this project has a record of.
+
+**What was measured, and what was not.**
+- **The agreement.** Round 8's reuse lens ran `stratified`'s fixed-baseline corrected reading and Phase 3's `mmd.bootstrap` formula on the same resamples: the largest difference was 1.5×10⁻¹⁶. That is the agreement disclosed. It compares two implementations of the corrected form, not the verdict's reading with a corrected one.
+- **How far the readings part** was modelled on a scratch model, not measured on the pipeline (`docs/alternatives_diagnostics.md` 2026-11-20). With no effect, every reading read a confound in about 1% of sets or fewer. With a common effect, the uncorrected readings read one in 4.0% to 7.5% of sets and the corrected ones in 2.5% to 3.5%.
+
+**What it does not settle.** Amendment 2026-12-08, thirteenth entry, if applied, changes the corrected form. The agreement above was measured under the form it replaces, and is owed again on the amended code.
+
+**The original text.** None is replaced. The convention's heading list ("§6.9.1, §6.9.3, §6.9.5, and the §7.4 decision-rule interval") and its 2026-09-07 note ("§6.9.1 and §6.9.3 are unbuilt and inherit this convention so the battery does not acquire three different bootstraps") stand as the record of what was intended then.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-20 — **basis**. The scratch model of the four readings this entry cites. Its uncorrected readings are the verdict's; nothing in it changes.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (twenty-fifth entry) — §6.9.2: HC3's citation corrected to Long & Ervin (2000), who give the form the interval uses as Davidson & MacKinnon's (1993) approximation to MacKinnon & White's (1985) jackknife; the interval is unchanged
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read.
+- **Found by:** the review of round 8 (2026-12-08), its conformance lens, finding F1.
+  - §6.9.2 and amendment 2026-11-20 (fourth entry) credit the interval's variance, SE² = Σ(xᵢ − x̄)²eᵢ²/(1 − hᵢ)² / (Σ(xᵢ − x̄)²)², to MacKinnon & White (1985). Their HC3 is the jackknife, ((n − 1)/n)(XᵀX)⁻¹[Xᵀ diag(u*ᵢ²) X − (1/n) Xᵀu*u*ᵀX](XᵀX)⁻¹ with u*ᵢ = eᵢ/(1 − hᵢ). The form without the (n − 1)/n and the centring term is Davidson & MacKinnon's (1993) approximation to it, the form now called HC3.
+  - On the lens's scratch fits the code matched the e²/(1 − h)² form to a relative 7.6×10⁻¹⁴ to 8.9×10⁻¹⁴. The jackknife's standard error was 0.9746, 0.9874 and 0.9967 of it (medians) at n = 20, 40 and 152.
+- **Decided:** by the owner on 2026-12-08: correct the citation, with no rule change. On 2026-12-09 the owner chose the source (question 5 (a)): Long & Ervin (2000) is cited, and Davidson & MacKinnon (1993) as cited there, since the 1993 text was not reached.
+
+**Sections affected:**
+- `pre_registration.md` §6.9.2, its sharp null's citation.
+- **No cascade into `proposal_v2.tex`:** its §5.1 battery paragraph does not state the interval or cite it.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** A citation correction; no rule changes. In §6.9.2, "(MacKinnon & White 1985)" becomes "HC3 as Long & Ervin (2000) give it: Davidson & MacKinnon's (1993) approximation, as cited there, to the jackknife estimator MacKinnon & White (1985) named HC3". The formula, the t quantile and the interval are unchanged. Amendment 2026-11-20 (fourth entry) carries the same attribution and stands as the record of what was written then.
+
+**Why.** A reader checking the cited paper finds a different estimator under the same name, and could conclude the implementation drifted.
+
+**The source.** Long, J. S. & Ervin, L. H. (2000), "Using heteroscedasticity consistent standard errors in the linear regression model", *The American Statistician* 54(3), 217–224. Davidson, R. & MacKinnon, J. G. (1993), *Estimation and Inference in Econometrics*, Oxford University Press, is cited as Long & Ervin cite it: the 1993 text was not reached for this entry. Kranz (2024), arXiv 2411.14763, footnote 7, agrees on the attribution.
+
+**The original text.** "(MacKinnon & White 1985)".
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-20 (second entry) — **unaffected**. Its coverage, 0.950 for HC3 against 0.937 for the classical interval, was measured on the formula this entry leaves unchanged.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (twenty-sixth entry) — Lock-in clause: once K exists, every step after it holds `configs/` to K; an amendment after K that changes `configs/registered.yaml` carries its own dated change to that guard, which stays fail-closed
+
+**Status of analysis at time of amendment:** none on the real archive. Neither R nor K exists.
+- **Found by:** round 11's follow-up fixer (2026-12-08), building C1 (`17797e0b`).
+  - The owner approved C1 on 2026-12-07: "the step guard also holds configs/ to K".
+  - Since C1, every step that runs after K, and its job, refuses where a path under `configs/` differs from K's, committed or in the working tree. The one exception is §7.8-D2's era freeze, `configs/era_freeze.json`, which is added after K. The code is `phase1_run.read_lock_state` (`LockState.configs_moved_since_k`), `contact_failures` and the eight job guards.
+  - The post-lock freeze check, `post_lock_freeze.check_freeze`, still accepts a `registered.yaml` changed after K when an amendment dated after the lock names it, as the Lock-in clause's freeze sentence says.
+  - So a legitimate post-K amendment of `registered.yaml` would pass the freeze check and halt every step after K. The stricter of the two wins.
+- **Decided:** by the owner on 2026-12-08, the recommendation: keep it fail-closed.
+
+**Sections affected:**
+- `pre_registration.md` Lock-in clause, the paragraph "The freeze is machine-checked".
+- **No cascade into `proposal_v2.tex`:** its §5.3 says the calibrated values are committed as the calibration commit and its hash filed on OSF, and says nothing of a change after it.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** After the freeze sentence, add:
+> Once K exists, every step that runs after it, and its job, refuses where a path under `configs/` differs from K's, committed or in the working tree, §7.8-D2's era freeze (`configs/era_freeze.json`, added after K) aside. The guard reads no amendment and stays fail-closed. An amendment after K that changes `configs/registered.yaml` carries its own dated change to the guard, and until it does every step after K refuses.
+
+**Why.** Such an amendment is exceptional, and halting is safer than a quiet path around the freeze. A guard that admitted what the freeze check admits would depend on parsing amendment text, which no guard in the lock-in chain does.
+
+**Chosen over:** letting the guard accept what `check_freeze` accepts.
+
+**The original text.** None is replaced; the freeze sentence stands.
+
+**Measurements affected:** none. No measurement reads the guard.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (twenty-seventh entry) — §4.2 and §6.6: Phase 4 reads §4.2's null-trial bar on each scored window a rule sums for an event, at the event's own times and at every whole-week shift, so the shift null stays exact
+
+**Status of analysis at time of amendment:** none on the real archive. Phase 4 has not run on it.
+- **Found by:** the review of round 13 (2026-12-08), its protocol lens, finding K1, re-run by the adjudicator.
+  - §4.2's scope bullet (amendment 2026-10-08, sixth entry) says the 30% rule "govern[s] the formal analysis (Phases 3–5)". Phases 3 and 5 apply it. Phase 4 builds its event set from event dates alone.
+  - §6.6's own coverage rule is a different criterion: a window is scored if every sub-path is complete, that is, if *some* egg reports in every second.
+  - The lens's probe (`k1_null_bar.py`) silenced two of four eggs from second 100 of a registered 15-minute window. That left the window's null fraction at 0.4444, over the bar, and the event still entered Phase 4's headline under both rules.
+  - §4.2 names the window the bar is read on for Phase 3 only. It does not say how a dropped event meets Phase 4's whole-week-shift null, which stays exact only if the same rule runs at every shift.
+  - The registry entry `s1-high-null-event-exclusion` states Phases 3–5 and is wired into Phase 3 alone.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two: Phase 4 applies the bar, read on each window at each whole-week shift, on that window's own cells. The owner left the window to be named by this text. On 2026-12-09 the owner confirmed the window drafted here, each scored window a rule sums for the event, at its own times and every shift (question 6 (a)).
+
+**Sections affected:**
+- `pre_registration.md` §4.2, its scope bullet; §6.6, its per-event statistic's drop rule.
+- **No cascade into `proposal_v2.tex`:** its §4 already says the bar is counted over each event's delivering eggs and that "each analysed window is read on its own cells", and its §5.1 Phase 4 description states no coverage rule.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** §4.2's scope bullet gains:
+> In Phase 4 the bar is read on each scored window a rule sums for an event (§6.6), at the event's own times and at every whole-week shift, on that window's own cells, as §5.3's period rule reads it on each tile. A window over the bar is not read for the event under that rule, as an unscored window is not, and an event left with none is dropped there for that rule. The same rule runs at every shift, so the null stays exact. The events and windows it leaves out at the events' own times are reported by id and rule.
+
+§6.6's drop rule gains: "a scored window over §4.2's null-trial bar is not read for the event (§4.2)".
+
+**Why.** The binding text already put Phase 4 under the bar. Reading it on each window, at every position the null places an event, keeps the null exact. Phase 4's own coverage rule cannot stand in for it: a window can have a complete sub-path in every second while most of its delivering eggs are silent.
+
+**Chosen over:** narrowing §4.2's scope to Phases 3 and 5 and letting §6.6's scored-window rule govern Phase 4's data quality. That would amend the protocol to fit what was built.
+
+**The window, and the readings not taken.** Phase 4 contrasts no single window an event owns, so the decision left the window to this text. It is each scored 900-s window the rule sums: one window under `central`, where this is an event-level drop, and every scored window overlapping a registered window under `full`. Three other readings were considered and are not taken:
+- dropping the event for a rule if any of its windows is over the bar;
+- reading the bar once over the union of a rule's windows;
+- reading it on the event's registered windows.
+
+The reading taken is the one Phase 3's period rule already makes on its tiles (§5.3).
+
+**What it does not settle.**
+- **How many main-set events or windows cross the bar.** That cannot be known before the archive is read.
+- **Blinding.** Whether a window is over the bar reads no label, so it is recorded beside the score field in the score-field half and read only where the enrichment step reads the event windows.
+
+**The original text.** §4.2: "The 30% rule and the unspecified-event rule govern the formal analysis (Phases 3–5)." §6.6: "**An event with no scored window under a rule at a position — at its own times, or where a shift puts it — is dropped there for that rule, and M counts the rest**".
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-11-27 — **unmeasured**. Stage 2 of the partial-window study read §6.6's enrichment under four outage models, whose silenced eggs put windows over the bar. The floor of 1 that amendment 2026-11-27 (second entry) adopted rests on it, and its rates were measured without the bar.
+- `docs/phase4_diagnostics.md` 2026-11-13 — **unaffected**. Stage 1 read window scores against their complete-sub-path share, and no event's sum.
+- `docs/phase4_diagnostics.md` 2026-10-16 — **unaffected**. The §6.8.5 control re-run: its Type-I arms read score-level and kNN archives, which are network z-series with no per-egg cells, and its real-scan parts (fidelity, diurnality, recall at planted windows) read the score field, not an event's sum over windows.
+- `docs/phase4_diagnostics.md` 2026-10-21 (second entry) — **unaffected**. The Type-I arms re-run on fresh streams, on the same archives.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (twenty-eighth entry) — §6.9.1 and §6.9.3: the verdict is read at L = 5, and the facets at L = 4 and L = 6 their Reporting clauses promise are reported on the central rule and decide nothing; the period rule is read at L = 5 alone
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read.
+- **Found by:** review round 8's fixer (2026-12-08), on the commitments lens's finding K4.
+  - §6.9.1's and §6.9.3's Reporting clauses report per-family and per-category MMD² with bootstrap intervals "faceted by depth L ∈ {4, 5, 6}". The archive run evaluates both at L = 5 alone (`battery_run.run_primary`, `HEADLINE_DEPTH`), so no L = 4 or L = 6 value exists to report.
+  - §6.9.1 names L = 5 among its locked parameters, and §6.9.3 reaches it only through "all locked parameters unchanged". Neither says the other facets decide nothing, and §6.9.3's list ("the §6.9.3 verdict; faceted by depth L ∈ {4, 5, 6}") can be read as a verdict at each depth.
+  - The fixer filed `s1-battery-depth-facets`, status absent, and built nothing.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two. On 2026-12-09 the owner decided that the facets are built on the central rule alone, as §5.3 reads the period rule at the headline depth only (question 17 (a)).
+
+**Sections affected:**
+- `pre_registration.md` §6.9.1 and §6.9.3, each Reporting clause.
+- **No cascade into `proposal_v2.tex`:** its §5.1 battery paragraph does not state the battery's reporting or its depths.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In each Reporting clause the verdict is read at L = 5, §6.1's headline depth, and the facets at L = 4 and L = 6 are reported on the central rule and decide nothing, as Study 1 reports depth everywhere else (§6.1: L = 5 the headline, 4 and 6 robustness). Where the period rule carries, the battery is read at L = 5 alone, since §5.3 reads the period rule "at the headline's depth, kernel, τ_s and c only".
+
+**Why.** The clauses promise the facets, they cost compute and no judgement, and reading them as robustness keeps one rule for depth across the study.
+
+**Chosen over:** dropping the facets by amendment and reporting L = 5 alone.
+
+**The original text.** §6.9.1: "and a figure of per-family MMD² with bootstrap CIs, faceted by depth L ∈ {4, 5, 6}." §6.9.3: "the §6.9.3 verdict; faceted by depth L ∈ {4, 5, 6}."
+
+**Measurements affected:** none. §9.4's calibration read the verdict at L = 5, which this entry keeps, and no recorded measurement read L = 4 or L = 6.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (twenty-ninth entry) — §6.8.7, §9.2 and §6.8.6: the main-set replication is sized at the main-set windows Test A reads, 467, not at Phase 4's 465 accepted events, and the period floors, §6.8.6's period arm and §6.8.7's period reading read the events the archive's period rule reads, the same 467; every measurement taken at 465 or on the calendar's period blocks is unmeasured
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read, and §9's calibration has not run.
+- **Found by:** the review of round 5 (2026-12-08), its protocol lens, finding K1, re-run by the adjudicator.
+  - Amendment 2026-11-30 (third entry) fixed M = 465, "the main-set calendar's accepted events". The registry's Include column enters Phase 4's event set and no other analysis (§4.2). Test A reads every event of the 2026-09-26 snapshot that §4.3 places in the main set: 468 at T = 900 s (§4.3; `plan_event_windows(...).of('main', 900)`).
+  - So the event-set calibration, which sets §9.2's threshold and ρ\* for Test A, is sized on Phase 4's set. By 1/M scaling the threshold sits about 0.6% high and ρ\* about 0.3% high. That is not measured at scale.
+  - Amendment 2026-12-08, sixteenth entry, reads a window two events register identically once. On the main set, #115 and #116 register the same day, so Test A reads 467 windows.
+  - The period side reads Phase 4's set too. §9.2's period floors, §6.8.6's period arm and §6.8.7's period reading are drawn "on the main set's calendar", the 465 accepted events, of which the period rule admits 464. On the archive, Phase 3's period rule reads the event plan's main-set events at T = 900 s (`supervised/phase3/period.headline_period_blocks`), the Include-rejected among them.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two: size the replication at the main set Test A reads, change the constant, and record every measurement taken at 465 as unmeasured, to be re-run at the calibration. On 2026-12-09 the owner decided the three points the first draft of this entry left open (question 7): M is 467, the sixteenth entry applied; the period side is sized on the set the archive's period rule reads, its measurements owed and priced; and "every measurement at 465" includes the prices and the bit-identity check. Later on 2026-12-09 the owner read this entry and decided as drafted that the period set is stated by rule, not by count, and that its measurements are made at lock, as below.
+
+**Sections affected:**
+- `pre_registration.md` §6.8.7, its parameters sentence on M and the lock-in gate's check of M; §9.2, the paragraph "The period readings' floors", the set its floors are drawn on; §6.8.6, the period arm's geometry; Appendix A, the row "Calibration egg count / event count".
+- **No cascade into `proposal_v2.tex`:** its §5.3 describes the synthetic main-set replication and does not state its M or the period floors' geometry.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** §6.8.7's M becomes 467, the main-set windows Test A reads at the headline T = 900 s:
+- every event of the 2026-09-26 snapshot that §4.3 places in the main set, whatever its Include column says;
+- a window two events register identically read once (§4.2, amendment 2026-12-08, sixteenth entry).
+
+It reads no RNG data and so is fixed now. The lock-in gate refuses a calibration verdict at any M but 467. Every verdict drawn at §6.8.7's geometry reads it: §9.1's selection, §9.2's curve, threshold and ρ\*, §6.8.3's gate, §6.8.6's central validation arm ("at §9.2's geometry"), §6.8.7's period reading, the generator routing and §7.6's lock check.
+
+The period side reads the same events. §9.2's period floors are drawn on the main-set events the archive's period rule reads, which are the 467 windows above, through the rule's tiles and shadows as §5.3 builds them. §6.8.6's period arm reads the floors' geometry, and §6.8.7's period reading reads one event set for both rules. On the pinned registry, every day taken as held, the rule admits 466 of the 467, #223 alone lacking five admissible shadow weeks as on the calendar. The set is stated by rule, not by count, so a later change to §5.3's blocks, such as amendment 2026-12-09, [D-7], reaches it without a further entry.
+
+**Why.** The calibration exists to set Test A's threshold at Test A's own size, and each period floor at the period rule's own geometry. §9 has not run, so nothing real is re-run for it.
+
+**Chosen over:** keeping 465 and saying the calibration is sized on Phase 4's calendar, accepting the offset; moving §6.8.7's M alone, so that §6.8.7's period reading carried two event sets, 467 for its central rule and the calendar's 464 for its period rule.
+
+**What it costs, priced.** No run is added. The floors, §6.8.6's period arm and §6.8.7's period reading are measured at lock in any case (amendment 2026-11-30, first and third entries; amendment 2026-12-08, thirty-second entry). On the new set the period rule reads 466 blocks and 23,317 tile positions, against the calendar's 464 and 23,235, so each run costs what it was priced at to within half a percent. Under amendment 2026-12-09, [D-7], it reads fewer. The design measurements listed unmeasured below are not repeated by the calibration.
+
+**What it does not settle.** Which listed measurements are re-run. The calibration re-runs what it measures at the new M and the new period set: the replication, the floors and the verdicts drawn at their geometry. The design measurements listed below were taken at 465 or on the calendar's blocks and are not repeated by it. They stay unmeasured.
+
+**The original text.** "**M = 465**, the main-set calendar's accepted events (the 2026-09-26 registry snapshot, §4.2/§4.3), which reads no RNG data and so is fixed now" and "The lock-in gate refuses a calibration verdict at any M but 465"; §9.2: "on synthetic sets on the main set's calendar read through the rule's tiles and shadows"; §6.8.6: "(§9.2: the main calendar, the events the rule reads, five shadow schedules, N_cal and the locked c)".
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-12-05 — **unmeasured**. The pre-R pilots of §6.8.6's period arm, on the calendar's 464 events, and §6.8.7's period reading, at 465 events.
+- `docs/phase6_diagnostics.md` 2026-12-06 — **unmeasured**. The generator routing's pre-R pilot, at M = 465.
+- `docs/phase6_diagnostics.md` 2026-12-08 — **unmeasured**. The §7.6 / §7.8-C2 follow-up: its central cells at 465 event windows and 4,650 baselines, its period cells on the calendar's 464 events.
+- `docs/phase3_diagnostics.md` 2026-11-20 — **unmeasured**. Test A under both rules on synthetic sets on the 465-event calendar.
+- `docs/phase3_diagnostics.md` 2026-11-21 — **unmeasured**. The period readings' floors, on the calendar's period tiles.
+- `docs/phase3_diagnostics.md` 2026-11-22 — **unmeasured**. Stage 2b's tree, on stage 2a's geometry, the calendar.
+- `docs/phase3_diagnostics.md` 2026-11-23 — **unmeasured**. Stage 2b's records read again, on the same geometry.
+- `docs/phase3_diagnostics.md` 2026-11-23 (second entry) — **unmeasured**. Test A by sign parity under both rules, on the calendar.
+- `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **unmeasured**. The parity tree's period floors, the provisional values of §9.2, on the calendar.
+- `docs/phase3_diagnostics.md` 2026-11-25 — **unmeasured**. The tree with the period rule, on the floors' plan (`ed1bb0ad…`, the 465-event calendar).
+- `docs/phase3_diagnostics.md` 2026-11-25 (second entry) — **unaffected**. It counts the calendar's admissible shadow weeks and reads no M. Re-counted on the new set for this revision, #223 is again the one event of 467 without five.
+- `docs/phase3_diagnostics.md` 2026-11-25 (third entry) — **unmeasured**. It counts the calendar's shadow tiles under Test D's perturbations; the new set adds #66's and #81's.
+- `docs/phase3_diagnostics.md` 2026-12-04 — **unmeasured**. A price of §7.8's supplementaries on 465 events.
+- `docs/phase3_diagnostics.md` 2026-12-05 — **unmeasured**. §7.8-A1's price on both window sets, the calendar's.
+- `docs/phase3_diagnostics.md` 2026-12-06 — **unmeasured**. Its Phase-3 matching price, at 465 events. Its §9.5 price, at 468 pseudo-events, is another geometry.
+- `docs/phase5_diagnostics.md` 2026-11-26 — **unmeasured**. Phase 5's central reading at 465 event windows against 4,650.
+- `docs/phase5_diagnostics.md` 2026-11-26 (second entry) — **unmeasured**. The smoke's contrasts, 465 against 4,650 windows, and its period reading on the calendar.
+- `docs/phase5_diagnostics.md` 2026-11-27 — **unmeasured**. Both rules on the calendar's events, the central on 465 against 4,650 baselines.
+- `docs/phase5_diagnostics.md` 2026-11-27 (second entry) — **unmeasured**. A price, on the calibration's plan of 465 events and the calendar's tiles.
+- `docs/phase5_diagnostics.md` 2026-12-05 — **unmeasured**. Phase 5's period reading against generator (v), on the calendar's 464 events.
+- `docs/alternatives_diagnostics.md` 2026-11-27 — **unmeasured**. §9.4's battery sizing on the period rule's tiles, the calendar's.
+- `docs/alternatives_diagnostics.md` 2026-11-28 — **unmeasured**. The battery's period stage one, on the same tiles.
+- `docs/alternatives_diagnostics.md` 2026-11-28 (second entry) — **unmeasured**. §6.9.2 on the same period windows.
+- `docs/alternatives_diagnostics.md` 2026-12-08 — **unmeasured**. The central battery's network stratum against Test A's statistic, at 465 events.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08, and its open points on 2026-12-09.
+
+## 2026-12-08 (thirtieth entry) — §6.8.6: the integrity sliver is ⌊tertile/10⌋ windows, 15 at every size the gate reads, so "at most 15" holds
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read.
+- **Found by:** the review of round 5 (2026-12-08), its protocol lens, finding K2, re-run by the adjudicator.
+  - §6.8.6 and Appendix A define the sliver as the worst tenth of the worst-integrity tertile, "at most 15 of 450 windows", and set no rounding.
+  - The code takes `max(1, round(tertile × 0.1))` (`genuineness.integrity_subsets`). The worst tertile holds 150 windows at 450, 155 at 464 or 465, and 156 at 467 or 468, so a tenth is 15, 15.5 or 15.6. Python's `round` gives 15, 16 and 16. At every size the gate now reads, the sliver is 16, past "at most 15".
+- **Decided:** by the owner on 2026-12-08, the recommended option of two.
+
+**Sections affected:**
+- `pre_registration.md` §6.8.6, axis 4 (*Instrumental*); Appendix A, the row "Genuineness-gate integrity sliver".
+- **No cascade into `proposal_v2.tex`:** its §5.1 names "the worst-integrity tenth of an instrumentally-flagged tertile" and no count.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** The sliver is ⌊tertile/10⌋ windows: 15 at every size from 450 to 468 windows, so "at most 15" holds. Ties with the flagged tertile's least-atypical window still leave the sliver, which can be smaller or empty, as before.
+
+**Why.** "At most" and "worst tenth" are both met only by rounding down at these sizes. The difference is one window of the gate's 450 or more.
+
+**Chosen over:** rounding to nearest, 16 as built, with the "at most 15" figure updated.
+
+**The original text.** §6.8.6: "(at most 15 of 450 windows, 3.3% of the evidence)". Appendix A: "at most 15 of 450 windows".
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-30 — **unaffected**. Its sliver was 15 of 450 windows, where rounding down and to nearest agree.
+- `docs/phase6_diagnostics.md` 2026-11-19 (fourth entry) — **unaffected**, on the same ground: 450 windows, a sliver of 15, and its 185 of 187 carried slivers caught.
+- `docs/phase6_diagnostics.md` 2026-12-05 — **unaffected**. The pilot of §6.8.6's period arm drew its sliver at 464 events, 16 under the rounding as built, where this entry gives 15. It timed tasks and audited records, and read no rate.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (thirty-first entry) — §6.8's "Replicate counts": §6.8.6's two-stage count is a second exception beside §9.4's; a cascade of amendment 2026-11-30 (third entry), no rule changes
+
+**Status of analysis at time of amendment:** none on the real archive. Neither of §6.8.6's arms has run at its registered count.
+- **Found by:** the review of round 6 (2026-12-08), its protocol lens, finding P1, re-run by the adjudicator.
+  - §6.8's "Replicate counts" says "§9.4's joint false-positive rate is the one exception", and "the lock-in gate refuses a verdict below its floor". A rate read against 0.95 needs 1,900 replicates under its rule.
+  - Amendment 2026-11-30 (third entry), the owner's decision, counts both of §6.8.6's arms in two stages, taking §9.4's as its precedent: 200 replicates a half, a half passing at 197 or more and failing at 181 or fewer, and otherwise running on to 1,900 and passing at 1,805 or more. That entry says the 190 of 200 it replaced "is below §6.8's replicate-count rule". Its "Sections affected" did not name §6.8.
+  - Read literally, §6.8 refuses a §6.8.6 verdict closed at 200 replicates a half, which demotes Outcomes 1, 4, 6, 7 and 12 under §10. The code follows §6.8.6.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two.
+
+**Sections affected:**
+- `pre_registration.md` §6.8, the paragraph "Replicate counts", its sentence on the exception.
+- **No cascade into `proposal_v2.tex`:** its §5.3 states neither the replicate-count rule nor the gate validation's count.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** A cascade only; no rule changes. §6.8's "the one exception" becomes two, the second being the count §6.8.6 already states.
+
+**Why.** The owner decided the count on 2026-11-30; only its cascade into §6.8 was missed.
+
+**Chosen over:** keeping §6.8 as written and running §6.8.6 to the rule's count, about 1,900 a half.
+
+**The original text.** "§9.4's joint false-positive rate is the one exception: a null stops at 250 resamples where its exact one-sided 99% upper bound lies below the 0.10 target, which resolves its decision by the bound rather than by the standard error, and any other null runs to 2,000 *(amendment 2026-11-26, third entry; the owner's decision)*."
+
+**Measurements affected:** none. The count's rule changes nowhere, and no measurement read §6.8's sentence.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (thirty-second entry) — §9.2: the period readings' floors are measured at lock whatever c §9 locks, and the provisional values are design values; a cascade of amendment 2026-11-30 (first entry)
+
+**Status of analysis at time of amendment:** none on the real archive. The period floors have provisional values and no lock-time run.
+- **Found by:** the review of round 6 (2026-12-08), its protocol lens, finding P2, re-run by the adjudicator.
+  - §9.2 still says the provisional floors are "measured again at the locked values" only "if §9 locks a c other than these, or an amendment changes N_cal".
+  - Amendment 2026-11-30 (first entry), the owner's decision, adopted a search, a crossing and a final run "at the locked c and N_cal". Among the options it rejected was "**Keeping the provisional values** where §9 locks c = 0.5 and N_cal = 30. Their sign-flipping point read 0.750, and they were a design measurement, not one made at R."
+  - K's writer and the lock-in gate refuse K without the lock-time run whatever c is locked (`registered_writer._period_floor`, `aggregator._period_floors_failures`).
+  - If §9 locks c = 0.5 and N_cal = 30, the conditional sentence lets K register the provisional floors, and the code registers what the lock-time run measures.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two.
+
+**Sections affected:**
+- `pre_registration.md` §9.2, the paragraph "The period readings' floors", its sentence on when they are measured; Appendix A, the row "Period readings' floors".
+- **No cascade into `proposal_v2.tex`:** its §5.3 describes the central effect-size threshold and not the period readings' floors.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** The conditional sentence becomes:
+> They are design values. Whatever c §9 locks, the floors are measured at lock, at the locked c and N_cal (30 eggs, §6.8.7), before a main-set file is read, as §6.1's rates are, and K registers what that run measures.
+
+**Why.** This is the owner's 2026-11-30 decision, already built. Its reason holds: the provisional values were a design measurement, not one made at R, and the sign-flipping point they were read at reached 0.750, not 0.80.
+
+**Chosen over:** keeping the conditional, so that at c = 0.5 and N = 30 K registers the provisional values, and changing the code.
+
+**The original text.** "If §9 locks a c other than these, or an amendment changes N_cal (30 eggs, §6.8.7), they are measured again at the locked values before a main-set file is read, as §6.1's rates are *(amendment 2026-11-29, ninth entry: this read "a c or an N other than these")*."
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **basis**. The run that gave the provisional values, which stay in §9.2 as design values and are not registered.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-08 (thirty-third entry) — §9.2: each period floor's search has one refinement in all, and an extension of the grid uses it up, so a point found on the extended grid is decided by its final run
+
+**Status of analysis at time of amendment:** none on the real archive. The period floors' producer has not run.
+- **Found by:** the review of round 6 (2026-12-08), its protocol lens, finding P3, re-run by the adjudicator.
+  - §9.2 (amendment 2026-11-30, first entry) says: "If a point fails, its final run joins the curve, the crossing is read again and one more run of 400 decides; if no crossing lies in the grid, two multiples … are added on the side it falls short of. If the refinement fails too, lock-in is refused".
+  - It does not say whether a point found on the extended grid, whose final run fails, gets the run of 400.
+  - The code counts the extension as the one refinement (`period_floors.injection_next`: `if first.passed or extended or len(finals) == 2: return None`). The lens's synthetic records showed both paths. A point found in the grid whose first final failed was given a second final. A point found after an extension whose first final read 280 of 400 (Wilson interval 0.653–0.743) was given none, and the producer failed.
+- **Decided:** by the owner on 2026-12-08: option (b), one refinement in all, as built. The text says the extension uses it up. On 2026-12-09 the owner confirmed the disclosure of what this costs (question 8), and that the entry lists §6.9.9, whose validation point is found by this rule (question 16).
+
+**Sections affected:**
+- `pre_registration.md` §9.2, "How each point is found", its refinement sentences; Appendix A, the row "Period readings' floors".
+- `pre_registration.md` §6.9.9, its "The point" bullet, whose validation point is "found by §9.2's period-floor rule", the extension included. Its text is unchanged here: the extension it borrows is the same two multiples, and §6.9.9's validation reads its own 400 sets at the crossing with no refinement run, so the refinement this entry spends never reaches it. What a §6.9.9 search with no crossing does is amendment 2026-12-09, [D-2].
+- **No cascade into `proposal_v2.tex`:** its §5.3 does not describe the period readings' floors.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** Each injection has one refinement in all.
+- If a point found in the grid fails, its final run joins the curve, the crossing is read again, and one more run of 400 decides.
+- If no crossing lies in the grid, the two added multiples are the refinement. A point found on the extended grid is decided by its final run, with no further run of 400. An extended grid with no crossing fails.
+- If the refinement fails, lock-in is refused under §10 until an amendment resolves it.
+
+**Why.** This is the producer as built, and the decision keeps it. Each injection's search has a fixed bound: at most nine multiples and two final runs.
+
+**Chosen over:** granting the re-run on both paths, so that a failed final after an extension also gets one more run of 400. That would be a code change, at the cost of one more run of 400 sets.
+
+**What is given up, stated.** Amendment 2026-11-30 (first entry) rejected refusing at once because "an exact crossing fails a 95% check about 5% of the time; with one refinement a chance block falls to about 0.3%". That figure holds for a point found in the grid. A point found on the extended grid is decided by one final run, so a true 0.80 there is refused about 5% of the time. The extension is reached when an injection's crossing lies outside half to twice its provisional point, which is more likely if §9 locks a c other than 0.5.
+
+**The original text.** "If a point fails, its final run joins the curve, the crossing is read again and one more run of 400 decides; if no crossing lies in the grid, two multiples at the same spacing, 200 sets each, are added on the side it falls short of. If the refinement fails too, lock-in is refused under §10 until an amendment resolves it."
+
+**Measurements affected:** none. The producer has not run, and no recorded measurement read the refinement.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.

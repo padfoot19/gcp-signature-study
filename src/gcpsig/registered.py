@@ -100,15 +100,17 @@ producer; reader.
 
 **§7.8-D2's era check**
 
-- ``era_check.epoch_count`` — §9.5 (amendment 2026-12-05, second entry). E, the number of roster
-  epochs the main set's header rosters are cut into before the merge rule. An int in 1 .. 10.
-  §9.5's verdict (``scripts/study1_e_calibration.py``'s ``compose``), ``result.selection.selected``
-  of a real run tied to R, read through
-  :func:`gcpsig.controls.runners.e_calibration.selected_epoch_count`; one that selects no E (its
-  plant out of reach in the bracket, or no E whose difference is above zero: amendment 2026-12-07,
-  third entry) is refused as undecided, never filled (2026-12-07; until then
-  the producer was not built, ``s1-era-epoch-count-calibration``). ``scripts/study1_era_check.py``'s
-  ``cut`` step, through :func:`gcpsig.controls.era_freeze.cut_main_set`.
+- ``era_check.epoch_count`` — §7.8-D2 (amendment 2026-12-08, seventh entry; first added by
+  amendment 2026-12-05, second entry, under §9.5). E, the number of roster epochs the main set's
+  header rosters are cut into before the merge rule. An int in 1 .. 10, and 10 at K: "E is ten,
+  fixed by rule", :data:`gcpsig.eventset.epochs.ERA_EPOCH_COUNT`, a constant of the code and not a
+  verdict, as ``day_of_year.fixed_date_unit`` is. §9.5 is retired by that entry. OWED with
+  ``s1-era-epoch-count-calibration`` (absent): K's writer still reads §9.5's verdict
+  (``scripts/study1_e_calibration.py``'s ``compose``, ``result.selection.selected`` of a real run
+  tied to R, through :func:`gcpsig.controls.runners.e_calibration.selected_epoch_count`, refusing
+  one that selects no E as undecided), and the build moves it to the constant.
+  ``scripts/study1_era_check.py``'s ``cut`` step, through
+  :func:`gcpsig.controls.era_freeze.cut_main_set`.
 
 **The calibration's geometry, and R**
 
@@ -186,7 +188,7 @@ from gcpsig.alternatives import device_family, population_density, stratified
 from gcpsig.alternatives.attribution import MASK_SECTION, SECTIONS
 from gcpsig.audit.post_lock_freeze import REGISTERED_REL
 from gcpsig.config import RNG_SEED
-from gcpsig.eventset.epochs import ERA_EPOCH_COUNTS
+from gcpsig.eventset.epochs import ERA_EPOCH_COUNT, ERA_EPOCH_COUNTS
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.phase5 import NULL_DRAWS
 from gcpsig.paths.signature import HEADLINE_DEPTH, LOCKED_PHI_C_GRID, require_prereg_c
@@ -246,7 +248,8 @@ class Floors:
     #: §6.3's Test C AUC floor.
     test_c_auc: float
     #: §6.7's Phase-5 joint-RBF floor; ``None`` where ρ*_P5 is undefined, which the lock-in gate
-    #: reads as undefined rather than missing (Outcomes 1, 4 and 8 then demote).
+    #: reads as undefined rather than missing (Outcomes 1 and 4 then demote; 8 did too until
+    #: amendment 2026-12-08, seventeenth entry, since a period-carried Phase 5 reads its own floor).
     phase5_joint_rbf: float | None
     #: §9.2's floors for §5.3's period readings (amendment 2026-11-25).
     period_keep: float
@@ -320,7 +323,7 @@ class DayOfYear:
 
 @dataclass(frozen=True)
 class EraCheck:
-    """§7.8-D2's era check: E, the roster epochs before the merge rule (§9.5)."""
+    """§7.8-D2's era check: E, the roster epochs before the merge rule (ten by rule, 2026-12-08)."""
 
     epoch_count: int
 
@@ -622,10 +625,13 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
     ),
     RegisteredKey(
         "era_check.epoch_count",
-        "§9.5",
+        "§7.8",
         "It is written to configs/registered.yaml at K",
-        f"int in {ERA_EPOCH_COUNTS[0]} .. {ERA_EPOCH_COUNTS[-1]}",
-        "§9.5 (E calibration) result.selection.selected, a real run's tied to R",
+        f"int in {ERA_EPOCH_COUNTS[0]} .. {ERA_EPOCH_COUNTS[-1]}; "
+        f"{ERA_EPOCH_COUNT} at K (§7.8-D2's rule)",
+        "the code: gcpsig.eventset.epochs.ERA_EPOCH_COUNT (§7.8-D2's rule, not a verdict); OWED: "
+        "K's writer still reads §9.5's retired verdict until s1-era-epoch-count-calibration's "
+        "build moves it to the constant",
         "scripts/study1_era_check.py's cut step (gcpsig.controls.era_freeze.cut_main_set)",
         ("Era-check epoch count",),
     ),
@@ -660,6 +666,10 @@ NOT_REGISTERED: Final[dict[str, str]] = {
     "Battery minimums ladder": (
         "a rule §9.4's calibration applies (amendment 2026-11-30, second entry); what it locks is "
         "battery.minimums, and a test it demotes leaves battery.surviving_tests"
+    ),
+    "Phase-5 reading in the outcomes": (
+        "a reading rule (amendment 2026-12-08, seventeenth entry); the floors it reads are "
+        "floors.phase5_joint_rbf and floors.period_phase5"
     ),
 }
 
@@ -1024,7 +1034,10 @@ def _count(value: Any) -> list[str]:
 def _epoch_count(value: Any) -> list[str]:
     problem = _int_problem(value, minimum=ERA_EPOCH_COUNTS[0])
     if problem is None and value not in ERA_EPOCH_COUNTS:
-        problem = f"{value!r} is not on §9.5's grid {ERA_EPOCH_COUNTS[0]} .. {ERA_EPOCH_COUNTS[-1]}"
+        problem = (
+            f"{value!r} is not on the era check's grid "
+            f"{ERA_EPOCH_COUNTS[0]} .. {ERA_EPOCH_COUNTS[-1]}"
+        )
     return _one(problem)
 
 

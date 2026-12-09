@@ -13,8 +13,11 @@ best constant roster:
 
 where :math:`n_e` is the number of the epoch's days with a file and :math:`n_{e,g}` the number of
 those that list egg g. A day with no file counts nothing. The minimum is found exactly by dynamic
-programming (:func:`cut_epochs`), and each epoch starts at 00:00 UTC on its first day. E is set by
-§9.5's calibration and read from ``configs/registered.yaml``.
+programming (:func:`cut_epochs`), and each epoch starts at 00:00 UTC on its first day. E is ten,
+fixed by rule (:data:`ERA_EPOCH_COUNT`), and read from ``configs/registered.yaml``: §7.8-D2, "E is
+ten, fixed by rule: the finest cut of the grid {1, …, 10} that §9.5 searched. It is written to
+``configs/registered.yaml`` at K." (amendment 2026-12-08, seventh entry; until then E was set by
+§9.5's calibration, which that entry retires).
 
 **The tie rule** (:data:`TIE_RULE`). The amendment says "a tie goes to the earliest cut". With one
 cut that is unambiguous. With several, two optimal cut vectors can each be earlier in one place
@@ -33,7 +36,8 @@ build.
 
 References
 ----------
-- ``docs/pre_registration.md`` §7.8-D2 and §9.5, as amended 2026-12-05 (second entry).
+- ``docs/pre_registration.md`` §7.8-D2 and §9.5, as amended 2026-12-05 (second entry) and
+  2026-12-08 (seventh entry: E = 10 by rule, §9.5 retired).
 - ``docs/phase6_diagnostics.md`` 2026-12-05 (second entry): a boundary at every up/down instant.
 - Bellman, R. (1957), *Dynamic Programming*, Princeton University Press: the optimal-partition
   recursion.
@@ -51,9 +55,14 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
-#: §9.5's grid for E, the number of roster epochs before the merge rule (amendment 2026-12-05,
-#: second entry). ``configs/registered.yaml``'s ``era_check.epoch_count`` is one of them.
+#: The grid for E, the number of roster epochs before the merge rule, that §9.5 searched
+#: (amendment 2026-12-05, second entry). ``configs/registered.yaml``'s ``era_check.epoch_count``
+#: is one of them.
 ERA_EPOCH_COUNTS: Final[tuple[int, ...]] = tuple(range(1, 11))
+
+#: §7.8-D2's E, fixed by rule (amendment 2026-12-08, seventh entry): the top of the grid §9.5
+#: searched, which K writes as ``era_check.epoch_count``.
+ERA_EPOCH_COUNT: Final[int] = ERA_EPOCH_COUNTS[-1]
 
 #: The tie rule this build reads (see the module docstring). Any other value is refused.
 TIE_RULE: Final[str] = "lexicographic"
