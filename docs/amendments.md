@@ -15127,3 +15127,90 @@ The other measurements below that read the period rule are re-run where the lock
 - `docs/alternatives_diagnostics.md` 2026-12-09 — **basis**. The build's indicative shares across the arm's rates, and the cost a rung.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-09: (b3) in the evening, and "nearly all" as drafted, its relative 99% rule and its ladder, at night.
+
+## 2026-12-10 — §6.1: the rates its table of 24 is read against stand at M = 450, the event count they were drawn at, and §6.1 and the report say so; a re-measurement that c or N_cal triggers reads §9.2's geometry as it then stands; three measurements two cascades missed are recorded
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read, and §9's calibration has not run.
+- **Found by:** the review of round 3 (2026-12-10), its protocol lens, finding K2, confirmed by the round's adjudicator by re-running it.
+  - §6.1's "How the 24 are read" prints a table of rates and says they were counted "at §9.2's geometry". They were counted on 400 synthetic sets, each of 450 event windows against 4,500 baselines, at c = 0.5 and N = 30 (`docs/phase3_diagnostics.md` 2026-11-17; the counts by window, `docs/phase3_diagnostics.md` 2026-11-19). The 800 further null sets its first bullet cites are the same design (`docs/phase3_diagnostics.md` 2026-11-17 (second entry)).
+  - §9.2's geometry is §6.8.7's main-set replication. Amendment 2026-11-30 (third entry) moved its M from the nominal 450 to 465, and amendment 2026-12-08 (twenty-ninth entry) moved it to 467. So "at §9.2's geometry" now reads M = 467, which the rates were not drawn at.
+  - The first of those amendments recorded `docs/phase3_diagnostics.md` 2026-11-17 as unmeasured. It did not record that date's second entry, or the count by window of 2026-11-19, which §6.1 prints from the same sets. The second amendment recorded none of the three. Neither reached §6.1's sentence.
+  - §6.1's trigger for measuring the rates again names c and N_cal, not M, so no rule reached them.
+  - The outcome report prints the rates with the c and N_cal they were measured at, beside K's, and states `at_the_locked_values: true` where those two agree (`supervised/main_set_outcome.grid_reading`). It states no M. The adjudicator's re-run read true with K at M = 450 and at M = 467.
+- **Decided:** by the owner on 2026-12-10, the second of two options: "Keep them at 450". The rates stand at M = 450, that M is stated in §6.1 and in the report, nothing is run, and the measurements the two cascades missed are recorded here. The decision did not say which M a re-measurement reads when c or N_cal triggers one. This entry reads it as §9.2's geometry as it then stands. That reading is the drafter's, for the owner to confirm, and so is the striking of §9.2's comparison "as §6.1's rates are", which this entry makes false (below).
+
+**Sections affected:**
+- `pre_registration.md` §6.1, "How the 24 are read": the sentence that introduces the table of rates, and the bullet on the values the rates were measured at, which holds their trigger.
+- `pre_registration.md` Appendix A, the row "§6.1 table's reading".
+- `pre_registration.md` §9.2, the paragraph "The period readings' floors": its clause "as §6.1's rates are" is struck. Since amendment 2026-12-08 (thirty-second entry) the floors are measured at lock whatever c §9 locks, and under this entry §6.1's rates are not.
+- **No cascade into `proposal_v2.tex`:** its §5.1, "the windows other than the headline's are read against rates measured on synthetic effects", states neither their geometry nor their counts.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. §6.1's sentence that introduces the table of rates states their geometry, each set 450 event windows against 4,500 baselines, where it read "at §9.2's geometry":
+   > The rates are counts of 400 synthetic sets in which a window's reading rejects, each set 450 event windows against 4,500 baselines, ten an event, on generator (ii) at the claimed size (`docs/phase3_diagnostics.md` 2026-11-17, and 2026-11-19 for the counts by window):
+2. §6.1's bullet on the values the rates were measured at keeps its first sentence and adds the M:
+   > - The rates are at §9's provisional c = 0.5 and N = 30 eggs. They are at M = 450, §6.8.7's nominal M when they were drawn, and they stand at it, the report stating that M beside them: §6.8.7's M has since moved to 467, and a change of M alone does not measure them again. If §9 locks another c, or an amendment changes N_cal (30 eggs, §6.8.7), they are measured again at the locked values and at §9.2's geometry as it then stands, §6.8.7's M with ten baselines an event, before a main-set file is read, and this table is replaced by a dated amendment *(amendment 2026-11-29, ninth entry: this read "another c or another N"; amendment 2026-12-10, first entry: the sentence that introduces the table read "at §9.2's geometry", which amendments 2026-11-30 (third entry) and 2026-12-08 (twenty-ninth entry) moved to M = 465 and then 467 while the rates stayed at 450, and the M a re-measurement reads was not stated)*.
+3. Appendix A's row "§6.1 table's reading" says the same: the rates at M = 450, c = 0.5 and N_cal = 30, measured again at §9.2's geometry as it then stands on another c or N_cal, and not for a change of M alone.
+4. In §9.2, "before a main-set file is read, as §6.1's rates are, and K registers what that run measures" becomes "before a main-set file is read, and K registers what that run measures".
+
+**Why.**
+- **The rates decide nothing.** They are printed beside the 23 combinations other than the headline, which §6.1 reads as arms in §8's sense: none of them changes a §7.1 zone, a §7.2 verdict or a §7.4 outcome. Stating the M they were drawn at makes the table true as printed, at no cost.
+- **What M changes.** The null row reads the test's size, which an exact permutation test holds at any M. The effect rows are powers, which rise with M. At 467 events, 3.8% more than 450, they are not measured.
+- **The trigger stays.** A change of c or N_cal can move every row, and it still has the rates measured again.
+- **The M of that run.** A re-measurement is made at the geometry the calibration reads, §9.2's, so the table it gives is at the M the lock fixes.
+
+**Chosen over:** re-measuring the rates at M = 467 before a main-set file is read, with §6.1's trigger made to reach M. If c locks at 0.5 that costs about 525 core-hours: the measurement's 505 charged core-hours scaled by 467/450 (round 3's adjudication). The 800 further null sets of §6.1's first bullet are not in that price. Any other c re-measures the rates anyway.
+
+**What it does not settle.**
+- **The effect rows at 467 events** are not measured. The report states 450 beside K's M, so the gap is visible where the table is read.
+- **The M a re-measurement reads** is the drafter's reading, for the owner to confirm (Decided, above).
+
+**The cascades this records.**
+- **Amendment 2026-11-30 (third entry)** moved M from 450 to 465. Its field recorded `docs/phase3_diagnostics.md` 2026-11-17 as unmeasured, "likewise", among the design measurements at the nominal M = 450 that it did not re-run.
+  - It did not record the 800 further null sets of that date's second entry.
+  - Nor did it record the count by window of 2026-11-19.
+  - §6.1 prints both, and both are the same design.
+- **Amendment 2026-12-08 (twenty-ninth entry)** moved M to 467 and recorded none of the three: its list is of measurements taken at 465 or on the calendar's period blocks.
+- An entry is not amended once written, so this entry's field records all three.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-11-17 — **basis**. The rates by combination: 400 sets of 450 event windows against 4,500 baselines, at c = 0.5 and N = 30, which §6.1 now states at that M. At §6.8.7's M of 467 they are not measured. Amendment 2026-11-30 (third entry) recorded this entry unmeasured at 465, and that stands for any reading at 467.
+- `docs/phase3_diagnostics.md` 2026-11-17 (second entry) — **basis**. The 800 further null sets §6.1's first bullet cites, at the same 450 against 4,500. Missed by amendments 2026-11-30 (third entry) and 2026-12-08 (twenty-ninth entry). At 465 or 467 it is unmeasured.
+- `docs/phase3_diagnostics.md` 2026-11-19 — **basis**. The count by window that §6.1's table prints: the first entry's 400 sets recounted, with no set drawn. Missed by the same two amendments. At 465 or 467 it is unmeasured.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-10.
+
+## 2026-12-10 (second entry) — §6.9.9: beside a Phase 5 with neither reading run, §6.9.9 has no reading, its entry stating "no reading: Phase 5 has no carrying reading", recorded as a test whose locked auxiliary dataset failed is recorded; it decides nothing, and §6.9.1–§6.9.4 run and are read as usual
+
+**Status of analysis at time of amendment:** none on the archive. The battery's archive run has not run.
+- **Found by:** the review of round 3 (2026-12-10), its behaviour lens, finding I1, run through the production writers. The round's adjudicator sent the code's refusal to the fixer, and the question of what §6.9.9's entry states to the owner.
+  - Amendment 2026-12-07 (second entry) records a Phase 5 with neither reading run as not run, and its record then names no carrying reading.
+  - §6.9.9 reads its windows from Phase 5's carrying reading. The battery's run refuses a Phase-5 record that names none (`alternatives/battery_run.phase5_record_failures`), and so does the outcome composer's reading of a battery record.
+  - So with neither Phase-5 reading run, no battery record can be written or read. §7.7's attribution of a base Outcome 12 is then withheld, although §7.7 engages §6.9.1–§6.9.4 for it and none of them reads Phase 5.
+  - Amendment 2026-12-08 (twenty-first entry) disclosed that "§6.9.9 cannot run beside a Phase 5 not run" and left it outside its decision. §6.9.9 said nothing of its entry in that case.
+- **Decided:** by the owner on 2026-12-10, the recommended option: "No reading". With neither Phase-5 reading run, §6.9.9's entry reads "no reading: Phase 5 has no carrying reading", recorded as a test whose locked auxiliary dataset failed is recorded (§10). §6.9.1–§6.9.4 run and are read as usual, so a base Outcome 12's attribution is not withheld.
+
+**Sections affected:**
+- `pre_registration.md` §6.9.9, its decision rule: a bullet after "Not evaluable".
+- No change to §7.7 or §10. §7.7's scope paragraph routes a base Outcome 8 whose §6.9.9 is left out, and its rule 4 engages §6.9.9 only for a base Outcome 8. With neither Phase-5 reading run there is no base Outcome 8, so neither has a case to read. §10's auxiliary-data bullet is the model the entry is recorded on, and is unchanged.
+- **No cascade into `proposal_v2.tex`:** its §5.1 scopes the mask-family coordinate to Outcome 8 and says nothing of a Phase 5 with no reading.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §6.9.9's decision rule, after the "Not evaluable" bullet, add:
+> - **No reading** — where neither of Phase 5's readings ran (§6.7, item 1), Phase 5 has no carrying reading, and §6.9.9 has no windows. Its entry reads "no reading: Phase 5 has no carrying reading". No test is run. The entry is recorded as §10 records a test whose locked auxiliary dataset failed: it carries no verdict, and it states what it lacked. It decides nothing: §6.9.9 is engaged only for a base Outcome 8, which a Phase 5 with neither reading run cannot give (§6.7, item 1). §6.9.1–§6.9.4 stratify Test A's carrying reading and read nothing of Phase 5, so they run and are read as for any base outcome they engage, a base Outcome 12 among them. *(Amendment 2026-12-10, second entry: §6.9.9 said nothing of its entry beside a Phase 5 with no carrying reading, and the battery's run refused such a Phase 5, which left §6.9.1–§6.9.4 unrun too.)*
+
+**Why.**
+- A test with no windows has no reading, as a test whose dataset failed has none. Recording the two alike keeps one form for "no reading" in the battery's record.
+- §6.9.9 decides only for a base Outcome 8, which a Phase 5 with no verdict cannot give (amendment 2026-12-08, twenty-first entry, item 5), so the entry changes no outcome.
+- §6.9.1–§6.9.4 read nothing of Phase 5. Leaving them unrun because §6.9.9 has no windows would withhold the attribution §7.7 owes a base Outcome 12, for a reason that does not bear on it.
+
+**Chosen over:**
+- recording §6.9.9 as "not evaluable", the reason its decision rule gives a statistic that is undefined on windows it did read, which would say that a test ran where none did;
+- leaving the protocol silent and the battery unrun beside such a Phase 5, with a base Outcome 12 reported unattributed.
+
+**What it does not settle:** how often both Phase-5 readings go unrun on the archive. Amendment 2026-12-07 (second entry) expects neither of the cases that leave a reading unrun at 465 events, and counting them would read the archive.
+
+**Measurements affected:** none. No recorded measurement holds a Phase 5 with neither reading run: until amendment 2026-12-07 (second entry) such a run raised, and no measurement since has drawn one. §6.9.9's validation reads Phase 5's central reading on synthetic sets in which it runs, and the battery's archive run has not run.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-10.
