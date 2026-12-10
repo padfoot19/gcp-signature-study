@@ -18,6 +18,7 @@ Oracles, by part:
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -411,40 +412,141 @@ def test_a_stratum_under_the_minimum_has_no_interval_and_makes_the_test_underpow
     assert lower.verdict == "consistent"
 
 
-def test_a_resample_that_leaves_a_read_stratum_an_arm_of_one_row_is_refused() -> None:
-    # Two events a stratum, read at a minimum of two: some resample draws one of them once or
-    # not at all, where the estimator divides by n (n − 1) = 0.
-    rng = np.random.default_rng(11)
-    strata = [_stratum(rng, "a", [1, 2]), _stratum(rng, "b", [3, 4])]
-    counts = st.bootstrap_counts(4, 200, 1)
-    assert (counts[:, :2].sum(axis=1) < 2).any()
-    with pytest.raises(ValueError):
-        st.run_stratified_test(
-            strata,
-            [1, 2, 3, 4],
-            control_id="x",
-            depth=DEPTH,
-            c_phi=C,
-            seed=1,
-            n_boot=200,
-            min_events=2,
+def _unbiased(stratum: st.StratumContrast) -> float:
+    """Production's unbiased linear MMD² on a stratum's φ-weighted rows, taken apart from it."""
+    return float(
+        linear_mmd_squared(
+            phi_weight(stratum.events, c=C, depth=DEPTH),
+            phi_weight(stratum.baselines, c=C, depth=DEPTH),
         )
-    # Beside a stratum under the minimum no pair is read, so nothing is refused; the stratum's own
-    # interval is withheld all the same.
-    lone = st.run_stratified_test(
-        [strata[0], _stratum(rng, "thin", [3])],
-        [1, 2, 3, 4],
-        control_id="x",
-        depth=DEPTH,
-        c_phi=C,
-        seed=1,
-        n_boot=200,
-        min_events=2,
     )
-    assert lone.verdict == "underpowered" and lone.mmd2_interval == {"a": None, "thin": None}
-    replicates = st.paired_bootstrap(strata, [1, 2, 3, 4], depth=DEPTH, c_phi=C, n_boot=200, seed=1)
-    assert not np.isfinite(replicates["a"][counts[:, :2].sum(axis=1) < 2]).any()
-    assert np.isfinite(replicates["a"][counts[:, :2].sum(axis=1) >= 2]).all()
+
+
+class TestAStratumWhoseBootstrapCannotBeRead:
+    """Amendment 2026-12-08, twenty-third entry: a stratum at the minimum whose paired bootstrap
+    cannot be read, a resample leaving it an arm of fewer than two rows, is read as one under the
+    minimum, per pair, as the minimum reads (the owner's confirmation of 2026-12-09, question 10).
+    Until 2026-12-10 the pair's difference raised, and the battery run stopped with no record.
+
+    Oracles: the short resamples counted by hand on production's draws (:func:`st.bootstrap_counts`)
+    from each arm's rows, laid out by the stratum's owners; each Δ from production's unbiased
+    estimator on the φ-weighted rows, taken apart; the reading under the minimum as
+    :func:`test_a_stratum_under_the_minimum_has_no_interval_and_makes_the_test_underpowered` pins
+    it. Driven through :func:`st.run_stratified_test`, the entry the central reading takes."""
+
+    def test_two_event_strata_at_a_minimum_of_two_are_read_under_it_and_nothing_is_refused(
+        self,
+    ) -> None:
+        # Two events a stratum at a minimum of two: some resample draws one of them once or not
+        # at all, where the estimator divides by n (n − 1) = 0. Each event brings three
+        # baselines, so only the event arm runs short.
+        rng = np.random.default_rng(11)
+        strata = [_stratum(rng, "a", [1, 2]), _stratum(rng, "b", [3, 4])]
+        counts = st.bootstrap_counts(4, 200, 1)
+        short = {
+            "a": int(np.count_nonzero(counts[:, :2].sum(axis=1) < 2)),
+            "b": int(np.count_nonzero(counts[:, 2:].sum(axis=1) < 2)),
+        }
+        assert 0 < short["a"] < 200 and 0 < short["b"] < 200
+        kwargs: dict[str, Any] = {
+            "control_id": "x",
+            "depth": DEPTH,
+            "c_phi": C,
+            "seed": 1,
+            "n_boot": 200,
+            "min_events": 2,
+        }
+        got = st.run_stratified_test(strata, [1, 2, 3, 4], **kwargs)
+        assert got.contributing_events == {"a": 2, "b": 2}
+        assert got.unreadable == short
+        (pair,) = got.pairs
+        assert (pair.status, pair.interval, pair.excludes_zero) == ("underpowered", None, None)
+        assert pair.delta == pytest.approx(_unbiased(strata[0]) - _unbiased(strata[1]), rel=1e-12)
+        assert got.mmd2_interval == {"a": None, "b": None}
+        assert (got.verdict, got.rejected) == ("underpowered", False)
+        # A stratum already under the minimum is under it, not unreadable: only "a" is named.
+        lone = st.run_stratified_test(
+            [strata[0], _stratum(rng, "thin", [3])], [1, 2, 3, 4], **kwargs
+        )
+        assert lone.unreadable == {"a": short["a"]}
+        assert lone.verdict == "underpowered" and lone.mmd2_interval == {"a": None, "thin": None}
+        # The replicates the rule reads as unreadable are exactly the short ones.
+        replicates = st.paired_bootstrap(
+            strata, [1, 2, 3, 4], depth=DEPTH, c_phi=C, n_boot=200, seed=1
+        )
+        assert not np.isfinite(replicates["a"][counts[:, :2].sum(axis=1) < 2]).any()
+        assert np.isfinite(replicates["a"][counts[:, :2].sum(axis=1) >= 2]).all()
+
+    def test_a_family_whose_baselines_sit_in_two_events_is_read_under_the_minimum_where_they_follow(
+        self,
+    ) -> None:
+        """R8 I3's case: forty contributing events, its family-qualified baselines in two of them.
+        Where the baselines follow their events, a resample drawing neither leaves the baseline
+        arm empty; held fixed, all six are in every replicate, and that bootstrap is read."""
+        rng = np.random.default_rng(12)
+        events = list(range(40))
+        a, b = _stratum(rng, "a", events), _stratum(rng, "b", events)
+        thin = st.StratumContrast(
+            name="thin",
+            event_ids=tuple(events),
+            baseline_event_ids=(0, 0, 0, 1, 1, 1),
+            events=rng.standard_normal((40, DIM)),
+            baselines=rng.standard_normal((6, DIM)),
+        )
+        kwargs: dict[str, Any] = {
+            "control_id": "§6.9.1",
+            "depth": DEPTH,
+            "c_phi": C,
+            "seed": 4,
+            "n_boot": 300,
+            "min_events": 30,
+        }
+        got = st.run_stratified_test([a, b, thin], events, **kwargs)
+        counts = st.bootstrap_counts(40, 300, 4)
+        # Every resample draws forty of thin's event rows; its baseline arm holds three rows a
+        # draw of event 0 or 1, so it is short only where neither is drawn.
+        short = int(np.count_nonzero(counts[:, :2].sum(axis=1) == 0))
+        assert 0 < short < 300
+        assert got.unreadable == {"thin": short}
+        by_pair = {(p.first, p.second): p for p in got.pairs}
+        for first in ("a", "b"):
+            pair = by_pair[first, "thin"]
+            assert (pair.status, pair.interval, pair.excludes_zero) == ("underpowered", None, None)
+            want = _unbiased(a if first == "a" else b) - _unbiased(thin)
+            assert pair.delta == pytest.approx(want, rel=1e-12)
+        # The pair of two readable strata is read: one stratum's bootstrap does not stop the test.
+        assert by_pair["a", "b"].interval is not None
+        assert by_pair["a", "b"].status == "not_supported"
+        assert got.verdict == "underpowered"
+        assert got.mmd2_interval["thin"] is None and got.mmd2_interval["a"] is not None
+        fixed = st.run_stratified_test([a, b, thin], events, baselines="fixed", **kwargs)
+        assert fixed.unreadable == {}
+        assert fixed.mmd2_interval["thin"] is not None
+        assert all(p.status != "underpowered" for p in fixed.pairs)
+
+    def test_a_replicate_not_finite_for_another_reason_is_refused_and_not_read_as_unreadable(
+        self,
+    ) -> None:
+        """A NaN in a feature row makes most replicates NaN with every arm at forty rows: not the
+        case the amendment reads, so the test refuses it (ValueError) rather than reading the
+        stratum as under the minimum. The same strata without the NaN are read, so the refusal is
+        the NaN's."""
+        rng = np.random.default_rng(13)
+        events = list(range(40))
+        a, b = _stratum(rng, "a", events), _stratum(rng, "b", events)
+        broken = replace(b, events=b.events.copy())
+        broken.events[5, 0] = np.nan
+        kwargs: dict[str, Any] = {
+            "control_id": "x",
+            "depth": DEPTH,
+            "c_phi": C,
+            "seed": 1,
+            "n_boot": 200,
+        }
+        with pytest.raises(ValueError):
+            st.run_stratified_test([a, broken], events, **kwargs)
+        clean = st.run_stratified_test([a, b], events, **kwargs)
+        assert clean.unreadable == {} and clean.pairs[0].interval is not None
 
 
 def test_the_reading_of_the_bootstrap_is_recorded_with_the_result() -> None:

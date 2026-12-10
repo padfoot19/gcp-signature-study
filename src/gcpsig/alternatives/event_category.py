@@ -291,7 +291,8 @@ def run_event_category_test(
 
     ``consistent`` reads "consistent with broadcast/engagement-dependent effect",
     ``not_supported`` "engagement-independent", and ``underpowered`` that a category has fewer
-    than ``min_events`` events.
+    than ``min_events`` events, or is read as having fewer because its bootstrap cannot be read
+    (amendment 2026-12-08, twenty-third entry; the result's ``unreadable``).
 
     Raises
     ------

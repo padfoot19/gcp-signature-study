@@ -327,6 +327,7 @@ def _evaluate(
             verdict=verdict[control_id],
             mmd2={},
             mmd2_interval={},
+            unreadable={},
             contributing_events={},
             pairs=(),
         )
@@ -574,7 +575,12 @@ class TestTheRecord:
         def stratified(strata: Any, n: int, *, control_id: str, **kw: Any) -> Any:
             verdict = "consistent" if control_id == "§6.9.3" else "not_supported"
             return SimpleNamespace(
-                verdict=verdict, contributing_events={}, mmd2={}, mmd2_interval={}, pairs=()
+                verdict=verdict,
+                contributing_events={},
+                mmd2={},
+                mmd2_interval={},
+                unreadable={},
+                pairs=(),
             )
 
         monkeypatch.setattr(pb, "run_period_stratified_test", stratified)

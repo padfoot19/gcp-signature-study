@@ -188,6 +188,23 @@ def resampled_half(block: pr.BlockSums, half: pr.Half, counts: F64, *, depth: in
     return out
 
 
+def short_block_resamples(counts: F64) -> int:
+    """Return how many resamples draw fewer than two of a stratum's blocks, leaving it unread.
+
+    ``counts`` is ``(R, the stratum's blocks)``: row r draws block b ``counts[r, b]`` times. A
+    period stratum's rows are its blocks (:class:`PeriodStratum`), an event with its five shadows,
+    and the carrying half's statistic needs two of them: :func:`resampled_half` reads a resample
+    drawing fewer than two distinct blocks as ``nan``, and :func:`period_stratum_statistic` a
+    stratum of fewer than two as ``None``. A stratum at the minimum with any such resample has a
+    bootstrap that cannot be read, and §6.9.1 and §6.9.3 read it as one under the minimum on the
+    period rule as on the central (amendment 2026-12-08, twenty-third entry;
+    :func:`gcpsig.alternatives.stratified.compose_stratified`). Counted on the draws themselves,
+    so a ``nan`` from any other cause is not read so.
+    """
+    c = np.asarray(counts, dtype=np.float64)
+    return int(np.count_nonzero((c > 0).sum(axis=1) < 2))
+
+
 @dataclass(frozen=True, eq=False)
 class PeriodStratum:
     """One stratum of the period reading: its blocks, by place in the set, and their sums.
@@ -268,7 +285,9 @@ def run_period_stratified_test(
 
     ``n_blocks`` is the set's blocks, the event set the bootstrap resamples; a stratum's
     ``positions`` are among them, and a block a stratum lacks contributes nothing to it when
-    drawn. ``half`` is the carrying half.
+    drawn. ``half`` is the carrying half. A stratum at the minimum that some resample draws in
+    fewer than two blocks (:func:`short_block_resamples`) is read as one under the minimum
+    (amendment 2026-12-08, twenty-third entry).
 
     Raises
     ------
@@ -301,6 +320,9 @@ def run_period_stratified_test(
         {s.name: len(s.positions) for s in strata},
         {s.name: period_stratum_statistic(s, half, depth=depth) for s in strata},
         replicates,
+        short_resamples={
+            s.name: short_block_resamples(counts[:, list(s.positions)]) for s in strata
+        },
         control_id=control_id,
         min_events=min_events,
         n_boot=n_boot,

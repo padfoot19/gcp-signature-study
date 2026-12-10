@@ -860,7 +860,12 @@ class TestTheLevelsAtTheCallSite:
         def stratified(*a: Any, **kw: Any) -> Any:
             verdict = f"a{kw.get('alpha', 0.05)}e{kw['min_events']}"
             return SimpleNamespace(
-                verdict=verdict, mmd2={}, mmd2_interval={}, contributing_events={}, pairs=()
+                verdict=verdict,
+                mmd2={},
+                mmd2_interval={},
+                unreadable={},
+                contributing_events={},
+                pairs=(),
             )
 
         def population(*a: Any, **kw: Any) -> Any:

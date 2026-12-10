@@ -62,6 +62,7 @@ def _compose(replicates: dict[str, Any], alpha: float | None = None) -> st.Strat
         dict.fromkeys(replicates, 40),
         {name: float(np.mean(r)) for name, r in replicates.items()},
         replicates,
+        short_resamples=dict.fromkeys(replicates, 0),
         control_id="§6.9.1",
         min_events=30,
         n_boot=20_000,

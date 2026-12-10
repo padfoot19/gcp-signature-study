@@ -1125,6 +1125,7 @@ def period_battery_evaluation(
                 contributing_events={},
                 mmd2={},
                 mmd2_interval={},
+                unreadable={},
                 pairs=(),
             ),
         )

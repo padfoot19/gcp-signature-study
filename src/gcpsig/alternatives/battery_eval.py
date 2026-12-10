@@ -15,6 +15,11 @@ here, so the battery §9.4 certifies is the battery that runs.
 - :func:`evaluate_period` does the same on the period rule's accumulated blocks
   (:class:`gcpsig.alternatives.period_battery.PeriodAccumulator`), its stratified tests on the
   half it is handed.
+- :func:`depth_facets` reads §6.9.1's and §6.9.3's strata at L = 4 and L = 6 on the central
+  windows, beside the verdict's L = 5, and decides nothing (amendment 2026-12-08, twenty-eighth
+  entry). The archive run reports them where the central rule carries
+  (:func:`gcpsig.alternatives.battery_run.run_primary`); §9.4's calibration reads the verdict alone
+  and computes none.
 
 Both keep what §6.9.1–§6.9.4's Reporting clauses name, in one form
 (:func:`stratified_reporting`, :func:`population_reporting`; §6.9.4's report is the archive
@@ -42,7 +47,8 @@ References
 ----------
 - ``docs/pre_registration.md`` §6.9.1–§6.9.4, §7.7, §9.4.
 - ``docs/amendments.md`` 2026-11-20 (second to fourth entries), 2026-11-26 (second entry),
-  2026-11-30 (second entry), 2026-12-04, 2026-12-06 (fifth entry).
+  2026-11-30 (second entry), 2026-12-04, 2026-12-06 (fifth entry), 2026-12-08 (twenty-third
+  entry: a stratum whose bootstrap cannot be read; twenty-eighth entry: the depth facets).
 - The owner's decisions of 2026-12-09, items 17 (a) and 18 (a): the period reading's depth and
   its §6.9.4 RBF companion.
 """
@@ -50,7 +56,7 @@ References
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Final
 
@@ -76,7 +82,13 @@ from gcpsig.alternatives.stratified import (
     run_stratified_test,
     stratum_mmd2,
 )
-from gcpsig.paths.features import NoCompleteSubpathError, stack_window_features, window_feature
+from gcpsig.paths.features import (
+    N_CHANNELS,
+    NoCompleteSubpathError,
+    stack_window_features,
+    window_feature,
+)
+from gcpsig.paths.signature import HEADLINE_DEPTH, LOCKED_DEPTHS, truncated_signature_dim
 from gcpsig.paths.window import Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised import period_rule as pr
@@ -123,6 +135,24 @@ PERIOD_DEPTH_FACETS: Final[str] = (
     "not computed: where the period rule carries, §6.9.1 and §6.9.3 are read at L = 5 alone, the "
     "period rule's one depth (§5.3: 'The period rule is read at the headline's depth, kernel, τ_s "
     "and c only'; the owner's decision of 2026-12-09, item 17 (a))"
+)
+
+
+#: The depths §6.9.1's and §6.9.3's Reporting facet each stratum's MMD² at beside L = 5, the
+#: verdict's: §6.1's robustness depths (amendment 2026-12-08, twenty-eighth entry).
+FACET_DEPTHS: Final[tuple[int, ...]] = tuple(sorted(LOCKED_DEPTHS - {HEADLINE_DEPTH}))
+#: The depth the facets' features are computed at, the shallower facet read as its leading levels,
+#: as Phase 3 reads its depths (:data:`gcpsig.supervised.phase3.features.COMPUTED_DEPTH`;
+#: ``docs/optimization_ledger.md`` row 20).
+FACET_COMPUTED_DEPTH: Final[int] = max(LOCKED_DEPTHS)
+#: The views :func:`add_event` gathers for the facets: the features the strata are built from.
+FACET_VIEWS: Final[frozenset[str]] = frozenset({"network", "families"})
+#: What a central record's depth facets are, and that they decide nothing.
+CENTRAL_DEPTH_FACETS: Final[str] = (
+    "reported, deciding nothing: §6.9.1's and §6.9.3's verdicts are read at L = 5, §6.1's headline "
+    "depth; the facets at L = 4 and L = 6 are each stratum's MMD² with its 95% bootstrap interval, "
+    "on the verdict's reading of the paired bootstrap (matched baselines, uncorrected) and its "
+    "resamples (amendment 2026-12-08, twenty-eighth entry)"
 )
 
 
@@ -289,21 +319,38 @@ def _interval(slope: pd_.Slope | None) -> list[float] | None:
     return None if slope is None else list(slope.interval)
 
 
-def stratified_reporting(name: str, result: StratifiedResult) -> dict[str, Any]:
-    """Return what §6.9.1's or §6.9.3's Reporting names, from its registered reading at α.
+def stratum_reporting(name: str, result: StratifiedResult) -> dict[str, Any]:
+    """Return each stratum's MMD² and bootstrap interval, and those read as under the minimum.
 
-    ``name`` is the test's record name (``device_family`` or ``event_category``). Each stratum's
-    MMD² with its bootstrap interval, the figure §6.9.1's Reporting names and §6.9.3's "Per-category
-    MMD² with bootstrap CIs"; each stratum's contributing events; and each pair's difference Δ with
-    its 95% interval and its status, as ``[first, second, Δ, interval, status]``, so a rejection's
-    pair and direction are read off the record (§6.9.1 and §6.9.3 have the direction reported).
-    One form on either carrying reading (:func:`evaluate_central`, :func:`evaluate_period`).
+    The figure §6.9.1's Reporting names and §6.9.3's "Per-category MMD² with bootstrap CIs", at the
+    depth ``result`` was read at; and each stratum at the minimum whose bootstrap cannot be read,
+    with the resamples that left it an arm of fewer than two rows (``{name}_unreadable``; amendment
+    2026-12-08, twenty-third entry), which is why its interval is withheld. The part of
+    :func:`stratified_reporting` the depth facets carry (:func:`depth_facets`).
     """
     return {
         f"{name}_mmd2": dict(result.mmd2),
         f"{name}_mmd2_interval": {
             s: None if ci is None else list(ci) for s, ci in result.mmd2_interval.items()
         },
+        f"{name}_unreadable": dict(result.unreadable),
+    }
+
+
+def stratified_reporting(name: str, result: StratifiedResult) -> dict[str, Any]:
+    """Return what §6.9.1's or §6.9.3's Reporting names, from its registered reading at α.
+
+    ``name`` is the test's record name (``device_family`` or ``event_category``). Each stratum's
+    MMD² with its bootstrap interval, the figure §6.9.1's Reporting names and §6.9.3's "Per-category
+    MMD² with bootstrap CIs", and the strata read as under the minimum because their bootstrap
+    cannot be read (:func:`stratum_reporting`); each stratum's contributing events; and each pair's
+    difference Δ with its 95% interval and its status, as ``[first, second, Δ, interval, status]``,
+    so a rejection's pair and direction are read off the record (§6.9.1 and §6.9.3 have the
+    direction reported). One form on either carrying reading (:func:`evaluate_central`,
+    :func:`evaluate_period`).
+    """
+    return {
+        **stratum_reporting(name, result),
         f"{name}_events": dict(result.contributing_events),
         f"{name}_pairs": [
             [q.first, q.second, q.delta, None if q.interval is None else list(q.interval), q.status]
@@ -703,8 +750,105 @@ def evaluate_period(
     }
 
 
+def at_depth(stratum: StratumContrast, depth: int) -> StratumContrast:
+    """Return a stratum with its rows truncated at ``depth``: their leading levels.
+
+    A truncated signature's coordinates run level by level, so its first
+    ``truncated_signature_dim(4, depth)`` are the signature truncated at ``depth``
+    (:meth:`gcpsig.supervised.phase3.features.ContrastFeatures.at_depth` reads Phase 3's depths so).
+
+    Raises
+    ------
+    ValueError
+        If ``depth`` is not one of §6.1's locked depths, or the rows hold fewer coordinates.
+    """
+    if depth not in LOCKED_DEPTHS:
+        raise ValueError(f"depth must be one of {sorted(LOCKED_DEPTHS)}; got {depth}")
+    dim = truncated_signature_dim(N_CHANNELS, depth)
+    if min(stratum.events.shape[1], stratum.baselines.shape[1]) < dim:
+        raise ValueError(f"{stratum.name}'s rows hold fewer than depth {depth}'s {dim} coordinates")
+    return replace(stratum, events=stratum.events[:, :dim], baselines=stratum.baselines[:, :dim])
+
+
+def depth_facets(
+    data: BatteryData,
+    *,
+    coding: Mapping[int, str],
+    c_phi: float,
+    boot_seed: int,
+    n_boot: int,
+    minimums: Mapping[str, int] | None = None,
+) -> dict[str, Any]:
+    """Return §6.9.1's and §6.9.3's depth facets on a set's central windows: they decide nothing.
+
+    §6.9.1's Reporting has "a figure of per-family MMD² with bootstrap CIs, faceted by depth L ∈
+    {4, 5, 6}", and §6.9.3's the per-category MMD² so faceted. The verdict is read at L = 5
+    (:func:`evaluate_central`), and the facets at L = 4 and L = 6 (:data:`FACET_DEPTHS`) are
+    reported on the central rule and decide nothing (amendment 2026-12-08, twenty-eighth entry):
+    each depth's entry is each stratum's MMD² with its interval, and the strata whose bootstrap
+    cannot be read (:func:`stratum_reporting`), and carries no verdict, no pair and no status.
+
+    ``data`` is the central windows' network and family features at
+    :data:`FACET_COMPUTED_DEPTH` (:func:`add_event` with :data:`FACET_VIEWS`), the same windows
+    and rows as the verdict's data at L = 5; L = 4 is read as their leading levels
+    (:func:`at_depth`). Each facet reads the verdict's reading of the paired bootstrap
+    (:data:`READINGS`' first: matched baselines, uncorrected) at α, at the verdict's seed and
+    minimums, so the three depths' intervals come from the same resamples. ``reads`` states what
+    the facets are (:data:`CENTRAL_DEPTH_FACETS`).
+
+    Raises
+    ------
+    ValueError
+        If a feature row of ``data`` is not at :data:`FACET_COMPUTED_DEPTH`, or as
+        :func:`gcpsig.alternatives.stratified.run_stratified_test`.
+    """
+    width = truncated_signature_dim(N_CHANNELS, FACET_COMPUTED_DEPTH)
+    rows = [
+        *data.network_events,
+        *data.network_baselines,
+        *(row for held in data.families.values() for row in (*held["ev"], *held["bl"])),
+    ]
+    if any(np.shape(row) != (width,) for row in rows):
+        raise ValueError(
+            f"the depth facets read features at L = {FACET_COMPUTED_DEPTH} ({width} coordinates), "
+            "and a row of the data given is not one"
+        )
+    mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
+    tests = (
+        ("device_family", df.CONTROL_ID, "events_per_family"),
+        ("event_category", ec.CONTROL_ID, "events_per_category"),
+    )
+    strata = {
+        "device_family": family_strata(data, depth=FACET_COMPUTED_DEPTH),
+        "event_category": category_strata(data, coding, depth=FACET_COMPUTED_DEPTH),
+    }
+    depths: dict[str, dict[str, Any]] = {}
+    for depth in FACET_DEPTHS:
+        facet: dict[str, Any] = {}
+        for name, control, minimum in tests:
+            result = run_stratified_test(
+                [at_depth(s, depth) for s in strata[name]],
+                data.event_ids,
+                control_id=control,
+                depth=depth,
+                c_phi=c_phi,
+                seed=boot_seed,
+                n_boot=n_boot,
+                baselines=READINGS[0][0],  # type: ignore[arg-type]
+                tie_corrected=READINGS[0][1],
+                min_events=mins[minimum],
+            )
+            facet.update(stratum_reporting(name, result))
+        depths[str(depth)] = facet
+    return {"reads": CENTRAL_DEPTH_FACETS, "depths": depths}
+
+
 __all__ = [
     "ALL_VIEWS",
+    "CENTRAL_DEPTH_FACETS",
+    "FACET_COMPUTED_DEPTH",
+    "FACET_DEPTHS",
+    "FACET_VIEWS",
     "LEVELS",
     "PERIOD_DEPTH_FACETS",
     "PERIOD_EXCLUSION_KINDS",
@@ -713,8 +857,10 @@ __all__ = [
     "Target",
     "add_event",
     "artefact_free",
+    "at_depth",
     "category_strata",
     "coordinate",
+    "depth_facets",
     "evaluate_central",
     "evaluate_period",
     "family_strata",
@@ -725,4 +871,5 @@ __all__ = [
     "period_timing_reporting",
     "population_reporting",
     "stratified_reporting",
+    "stratum_reporting",
 ]
