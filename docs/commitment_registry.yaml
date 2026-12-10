@@ -501,8 +501,8 @@ coverage:
                  "9.3", "9.4",
                  # §9.5, created and reconciled together 2026-12-05 (amendment 2026-12-05,
                  # second entry); retired 2026-12-08 (seventh entry), E fixed at ten by rule:
-                 #   E = 10, written at K from the rule                s1-era-epoch-count-calibration (absent:
-                 #     the producer still reads §9.5's verdict until the build)
+                 #   E = 10, written at K from the rule                s1-era-epoch-count-calibration (implemented
+                 #     2026-12-10: the producer writes the constant)
                  "9.5",
                  # §4.1, §4.2 and §4.4, reconciled together 2026-10-08 against the 2026-09-26
                  # registry snapshot. Six E1s, all decided by the owner (amendments.md 2026-10-08,
@@ -3213,6 +3213,8 @@ commitments:
       - gcpsig.supervised.main_set_outcome.OUTCOME_13_ARCHIVE_STRUCTURE
       - gcpsig.supervised.main_set_outcome.OUTCOME_13_SPREAD_EFFECT
       - gcpsig.supervised.main_set_outcome.OUTCOME_13_CANNOT_TELL
+      - gcpsig.supervised.main_set_outcome.OUTCOME_13_DISAGREEMENT
+      - gcpsig.supervised.main_set_outcome.OUTCOME_13_UNMATCHED_COVARIATES
       - gcpsig.controls.phase4_run.Phase4Reading.full_p_value
       - gcpsig.controls.phase4_run.Phase4Reading.central_p_value
     exercised_by:
@@ -3221,6 +3223,10 @@ commitments:
     wired_into:
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-10 (review round 3, K1, merged bb28cfe4): the report states Outcome 13's reported
+      anomaly in every reading, the disagreement stated explicitly (OUTCOME_13_DISAGREEMENT) and
+      roster composition and seasonal period named as the unmatched covariates
+      (OUTCOME_13_UNMATCHED_COVARIATES), after the three readings and with no condition.
       WIRED 2026-12-04 (the main-set outcome composer), and the reading's text BUILT.
       main_set_outcome.outcome_13_reading is reported whenever Outcome 13's pattern is satisfied
       (named, or with Outcome 8 under §7.5): Phase 3's period reading alone, read at §7.1's zones
@@ -3778,7 +3784,10 @@ commitments:
       (±45 d of the event's day of the year, read across the year's end, in any year of the
       event's set), window coverage (±0.10) and the share of complete sub-paths (±0.05 at
       tau_s = 3 and 15 s; amendment 2026-11-28, s1-sixth-criterion-share) — with an event short of ten listed by registry id
-      in the record, deciding nothing (amendment 2026-12-08, ninth entry), and zero matches excluding the event from the headline contrast. The pool is the
+      in the record, deciding nothing (amendment 2026-12-08, ninth entry); short because of
+      criterion 5 or 6 read as a capacity, earliest-end greedy, with and without the criterion;
+      short by the draw's order reported beside them (amendment 2026-12-09, sixth entry); and zero
+      matches excluding the event from the headline contrast. The pool is the
       event's own §4.3 set: no baseline reads a day of another set (amendment 2026-11-11, second
       entry). On §8's out-of-bound arm the matching inputs read the primary analysis's cells
       (2026-11-11, third entry). Since amendment 2026-11-14 the criteria are read on the window
@@ -3794,6 +3803,8 @@ commitments:
       - gcpsig.eventset.matching.match_contrast
       - gcpsig.eventset.matching.candidate_starts
       - gcpsig.eventset.matching.registered_occupancy
+      - gcpsig.eventset.matching.capacity
+      - gcpsig.eventset.matching.short_causes
       - gcpsig.eventset.index.build_archive_index
       - gcpsig.supervised.phase3.reports.exclusion_report
       - gcpsig.network.phase5_run.baseline_shortfall
@@ -3808,6 +3819,14 @@ commitments:
       - src/gcpsig/supervised/phase3/driver.py
       - src/gcpsig/network/phase5_run.py
     note: >
+      2026-12-10 (amendment 2026-12-09, sixth entry, applied): BUILT before the apply (the owner's
+      item 20 (a), 24f6b72b, merged with s1-d23-phase4 at 0fe13c8d). matching.capacity counts the
+      most pairwise disjoint windows among a pool's starts (earliest-end greedy); the match reads
+      the causes, criterion 5 or 6 or the draw's order, from the capacities with and without each
+      criterion; short_causes writes each short event's causes and capacities into Phase 3's record
+      (phase3.reports.exclusion_report) and Phase 5's (network.phase5_run.baseline_shortfall). The
+      sixth entry's registry field filed the entry implemented_unwired until the counts were built;
+      they are, so it stays implemented.
       2026-12-09 (amendment 2026-12-08, ninth entry, applied): §4.5 lists an event drawn fewer than
       ten baselines by its registry id in the record, reported and deciding nothing, where it read
       "flagged in a sensitivity analysis stratum" and no analysis of the stratum was defined. Built:
@@ -4216,7 +4235,7 @@ commitments:
     source: >
       docs/pre_registration.md §6.1 ("How the 24 are read"), §8 (the sentence closing "How the
       arms are read") and Appendix A ("§6.1 table's reading"), as added by docs/amendments.md
-      2026-11-19 (third entry)
+      2026-11-19 (third entry) and 2026-12-10 (first entry)
     statement: >
       §6.1's table of 24 is read one window at a time. A window's reading is its linear, L = 5
       combination at p < 0.05; the other five at that window are reported and not counted. The
@@ -4225,20 +4244,29 @@ commitments:
       Beside a rejecting headline a silent window is not called fragility and a rejecting one is
       not called replication; the table is printed with §6.1's measured rates. A window that
       rejects beside a silent headline is not a rejection and is reported with the §7.8
-      limitation it bears on. If §9 locks another c, or an amendment changes N_cal (30 eggs;
-      amendment 2026-11-29, ninth entry), the rates are measured again before a main-set file is
-      read.
+      limitation it bears on. The rates stand at M = 450 against 4,500 baselines, the geometry they
+      were drawn at, and the report states that M beside K's. If §9 locks another c, or an amendment
+      changes N_cal (30 eggs; amendment 2026-11-29, ninth entry), they are measured again at §9.2's
+      geometry as it then stands before a main-set file is read. A change of M alone does not
+      measure them again (amendment 2026-12-10, first entry).
     status: implemented
     symbols:
       - gcpsig.supervised.main_set_outcome.grid_reading
       - gcpsig.supervised.main_set_outcome.GridCell
       - gcpsig.supervised.main_set_outcome.GRID_RATES
       - gcpsig.supervised.main_set_outcome.GRID_RATES_NOTES
+      - gcpsig.supervised.main_set_outcome.GRID_RATES_M_EVENTS
     exercised_by:
       - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-10 (amendment 2026-12-10, first entry, applied; built by review round 3's fixer,
+      merged bb28cfe4): the report states the M the rates were drawn at, M = 450 against 4,500
+      baselines (main_set_outcome.GRID_RATES_M_EVENTS, the grid block's m_events), beside K's c and
+      N_cal, and the flag compares c and N_cal alone (at_the_locked_c_and_n_cal, renamed from
+      at_the_locked_values at 8df0da91). The re-measurement, owed only if §9 locks another c or an
+      amendment changes N_cal, is unbuilt, as before.
       2026-12-05: §6.1's "The 23 combinations beside the headline are arms in §8's sense" is now
       read in §8's table too (main_set_outcome.grid_arm_rows, s1-robustness-arms-reading): each
       of the 23 is a row there once, read by §8's rule beside the central p, and the table states
@@ -4254,8 +4282,10 @@ commitments:
       words of rules 2 and 3, and a split among the six at 900 s beside a rejecting headline. It
       names §7.8's A1, A2 and A4 beside a window that rejects beside a silent headline. It prints
       §6.1's rates and their notes, with the values they were measured at beside K's
-      (at_the_locked_values). And it carries amendment 2026-11-28's RBF disclosure, which had no
-      entry of its own. The record is refused unless its grid is exactly the 24, each once. Tested against the
+      (at_the_locked_c_and_n_cal; at_the_locked_values until 8df0da91). And it carries amendment
+      2026-11-28's RBF disclosure, which had no
+      entry of its own. The record is refused unless its grid is exactly the 24, each once. Tested
+      against the
       record's own cells, every headline-by-window combination, p = 0.05 at each boundary, and
       §6.1's table and bullets read from the document (TestTheGridReading, TestPhase3Guards).
       OPEN, with the owner: which §7.8 limitation a given window bears on (§6.1 does not map them,
@@ -4277,7 +4307,8 @@ commitments:
       (main_set_outcome.GRID_SECTION_7_8_LIMITATIONS), each stated with its quoted sentence
       (GRID_SECTION_7_8_LIMITATION_BASIS, held to §7.8's text by a test); (2) the §6.1 rates are
       printed with the c and N_cal they were measured at beside K's, the mismatch flagged
-      (at_the_locked_values); a route for re-measured rates (a K value or an input file) is chosen
+      (at_the_locked_c_and_n_cal; at_the_locked_values until 8df0da91); a route for re-measured
+      rates (a K value or an input file) is chosen
       only if §9 locks c other than 0.5 or N_cal changes; (3) the headline in §6.1's rules is the
       900-s central cell at p < 0.05, as built. Call-site mutants on the mapping: 4 of 4 killed.
 
@@ -4585,6 +4616,7 @@ commitments:
       - gcpsig.controls.runners.period_floors.run_set
       - gcpsig.controls.runners.period_floors.next_runs
       - gcpsig.controls.runners.period_floors.admitted_calendar
+      - gcpsig.controls.runners.period_floors.read_once_tiles
       - gcpsig.controls.runners.period_floors.compose_period_floors
       - gcpsig.controls.runners.period_floors.period_floors_verdict_failures
       - gcpsig.controls.runners.period_floors.final_check
@@ -4599,6 +4631,11 @@ commitments:
       - src/gcpsig/controls/runners/aggregator.py
       - scripts/study1_period_floors.py
     note: >
+      2026-12-10 (amendment 2026-12-09, seventh entry, applied): the floors' calendar reads the
+      period rule's read-once pass (period_floors.read_once_tiles; branch s1-d23-period, merged
+      2cdc6378): 414 events, 17,958 tiles under amendment 2026-12-09, seventh entry, where it read
+      464 and 23,235 before (docs/phase3_diagnostics.md 2026-12-09, third entry). The pass is
+      s1-period-rule-tiles-read-once.
       OWED (amendment 2026-12-08, twenty-ninth entry, applied 2026-12-09): the period geometry reads
       the main-set events the archive's period rule reads, the windows Test A reads at T = 900 s
       (§6.8.7's M = 467), not the calendar's 465 accepted events. The code still builds its blocks
@@ -4633,6 +4670,84 @@ commitments:
       2026-11-29 (s1-registered-values): registered.yaml's keys floors.period_keep, period_flip,
       period_test_c_auc and period_phase5 hold them, read by Phase3Config and Phase 5's config;
       the writer refuses while this producer is absent, naming this entry.
+
+  - id: s1-period-rule-tiles-read-once
+    study: 1
+    source: >
+      docs/pre_registration.md §5.3 item 2, as amended by docs/amendments.md 2026-12-09 (seventh
+      entry: the owner's decision of 2026-12-09 on item 21 (b), the period rule reads a tile once)
+    statement: >
+      The period rule's blocks are taken in registry order and a block's positions in time order. A
+      position leaves its whole block when any of its six tiles holds the same 900 seconds as a tile
+      at a position already kept, an earlier block's or an earlier one of its own block; a tile that
+      only partly overlaps one already read is kept. The pass reads the schedules alone, before
+      §4.2's bar and the sub-path admission, so it reads no trial value. The record lists each
+      position taken out with the block that read its tile first, and each pair of blocks whose kept
+      tiles share seconds, with how many.
+    status: implemented
+    symbols:
+      - gcpsig.supervised.period_rule.read_once
+      - gcpsig.supervised.period_rule.positions_in_span
+      - gcpsig.supervised.phase3.period.prepare_period_blocks
+      - gcpsig.controls.runners.period_floors.read_once_positions
+      - gcpsig.controls.runners.period_floors.read_once_tiles
+    exercised_by:
+      - tests/supervised/test_period_rule.py
+      - tests/supervised/phase3/test_period.py
+      - tests/eventset/test_read_once_entry_points.py
+      - tests/controls/runners/test_period_floors.py
+      - tests/controls/runners/test_period_floors_driver.py
+      - tests/controls/runners/test_period_reading.py
+      - tests/controls/runners/test_period_reading_driver.py
+      - tests/controls/runners/test_genuineness_validation_period_driver.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/period.py
+      - src/gcpsig/controls/runners/period_reading.py
+      - scripts/study1_period_floors.py
+      - scripts/study1_genuineness_validation_period.py
+    note: >
+      FILED 2026-12-09 with the amendment drafted for item 21 (b), applied 2026-12-10 as amendment
+      2026-12-09 (seventh entry); it replaces round 12's filed
+      s1-period-rule-shared-registered-seconds (registry_edits_pending.md), which named the gap.
+      BUILT the same day (branch s1-d23-period, merged 2cdc6378), so the amendment's own registry
+      field, which filed this entry absent, was overtaken before the apply. period_rule.read_once
+      makes the pass on the positions every schedule's tile of which lies in the set
+      (positions_in_span); prepare_period_blocks runs it before §4.2's bar and the sub-path
+      admission, so every caller (Phase 3's and Phase 5's drivers, the gate, the battery, §6.8.1's
+      substrate, §6.8.2's shuffled study) reads it; window_sharing["period_tiles"] carries
+      "read_once" and "partial_overlaps". §9.2's floors (period_floors.read_once_tiles), §6.8.6's
+      period arm and §6.8.7's period reading (period_reading.event_layouts) read the same pass on
+      the calendar. On the pinned registry it reproduces the drafted count
+      (docs/phase3_diagnostics.md 2026-12-09, second entry) in every figure (5,359 of the main set's
+      23,317 positions, 52 of 466 blocks; 109 of the tuning set's 608, #43), and the floors'
+      calendar keeps 414 events and 17,958 tiles (docs/phase3_diagnostics.md 2026-12-09, third
+      entry, the build's measurement). A partial overlap is counted on the pass's kept tiles, a
+      reading the text leaves open. First built (6340c323) to another reading, any shared second and
+      after admission, and rebuilt to the decided text. OWED: §6.8.1's arms re-measured under the
+      pass, in the lock-in run (s1-null-control-arm-remeasure-read-once).
+
+  - id: s1-null-control-arm-remeasure-read-once
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8.1 and §5.3 item 2, as amended by docs/amendments.md 2026-12-09
+      (seventh entry: the owner decided that §6.8.1's re-measurement under the rule is made in the
+      lock-in run)
+    statement: >
+      §6.8.1's arms are re-measured under the period rule as it reads a tile once (amendment
+      2026-12-09, seventh entry). The re-measurement is made by §6.8.1's run in the lock-in run,
+      before any main-set file is read, and adds no run to it.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-12-10 at amendment set D's apply, from the seventh entry's registry field. Absent
+      because nothing has run: §6.8.1's run reads the period rule through prepare_period_blocks,
+      which makes the read-once pass for every caller (s1-period-rule-tiles-read-once), so the
+      lock-in run's §6.8.1 measures its arms under the rule. The build's null simulation
+      (docs/phase3_diagnostics.md 2026-12-09, third entry) is not this re-measurement: it read the
+      review lens's harness and an exact linear model of the partial overlaps, not §6.8.1's run on
+      production features.
 
   - id: s1-period-rule-arms
     study: 1
@@ -4700,8 +4815,9 @@ commitments:
       §6.9.1-§6.9.4 stratify Test A's carrying reading. Where the period rule carries, each is
       computed on its windows: kept event tiles against their shadow schedules' tiles, each tile
       weighted by 1/sqrt(its event's tiles), under the block null; a tile a test excludes takes
-      its position out of its block. §9.4's power calibration and the joint false-positive rate
-      are measured for each reading.
+      its position out of its block. §9.4's power calibration and the joint false-positive rate are
+      measured for each reading. The period rule's two halves are two readings: each is sized,
+      powered and null-checked on its own statistic (amendment 2026-12-09, first entry).
     status: implemented
     symbols:
       - gcpsig.alternatives.period_battery.resampled_group_statistics
@@ -4712,12 +4828,25 @@ commitments:
       - gcpsig.alternatives.period_battery.period_timing_vectors
       - gcpsig.alternatives.period_battery.run_period_timing_test
       - gcpsig.alternatives.stratified.compose_stratified
+      - gcpsig.alternatives.period_battery.period_term_scale
+      - gcpsig.alternatives.battery_run.period_network_tie_failure
     exercised_by:
       - tests/alternatives/test_period_battery.py
       - tests/alternatives/test_battery_run_driver.py
+      - tests/alternatives/test_battery_run.py
     wired_into:
       - src/gcpsig/alternatives/battery_eval.py
     note: >
+      2026-12-10 (amendment 2026-12-09, first entry, applied): the period rule's two halves are two
+      readings in §9.4's calibration, each sized, powered and null-checked on its own statistic. The
+      calibration's code is built at 9dad19f7 and not yet run (s1-battery-period-flip-calibration);
+      the archive run is unchanged. 2026-12-09 (review round 9, K2, merged f97399c7): a
+      period-carried battery evaluation keeps what §6.9.1-§6.9.4's Reporting names, as a central one
+      does, and §6.9.4's entry states its joint statistic on either route. The period tie: the
+      carrying half's network_keep is held to Phase 3's statistic within NETWORK_TIE_RTOL in that
+      half's term scale (battery_run.period_network_tie_failure, period_battery.period_term_scale),
+      measured within 0.9 ε of the terms on one machine and 3.6 ε across OpenBLAS kernels and thread
+      counts (docs/alternatives_diagnostics.md 2026-12-09, second entry).
       WIRED 2026-12-05 (the battery's archive runner, scripts/study1_battery_run.py through gcpsig.alternatives.battery_run into battery_eval, the evaluation §9.4 calibrated (the owner's decision of 2026-12-05, one battery)): where the Phase-3 record names the period rule as Test A's carrier, the run reads the rule's kept tiles and their five shadows (battery_run.period_accumulator, read_tile) and battery_eval.evaluate_period runs these readings on its carrying half, refusing period blocks that are not the record's events. Tested end to end on the pseudo-archive under both rules (tests/alternatives/test_battery_run_driver.py: the driver's evaluation equals the shared battery's on windows built apart, at K's c and raised minimums, the record's half and seeds); 18 faults planted one at a time at the call sites, each failing a test, an unmutated control passing. Still owed: the composer's overlay. The note below predates the runner.
 
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery's archive runner, which is not
@@ -4734,8 +4863,11 @@ commitments:
       over blocks computed from count-weighted block aggregates (a stratum of every block reads
       the rule's carrying statistic), §6.9.2's Δ as tile-weighted means into §6.9.2's own
       regression, §6.9.4's 3-vectors under the block null. UNWIRED: the battery has no archive
-      driver for either rule. Not built: §6.9.4's RBF companion and its out-of-bound rate ratio on
-      tiles. Owed before a main-set file is read: §9.4's calibration of the period readings.
+      driver for either rule. Not built then: §6.9.4's RBF companion and its out-of-bound rate ratio
+      on tiles (SUPERSEDED: the ratio is reported since 2026-12-09, item 18 (a), 11a39af2, and the
+      RBF is stated as not owed, amendment 2026-12-09, third entry;
+      s1-battery-timing-period-reporting). Owed before a main-set file is read: §9.4's calibration
+      of the period readings.
 
   - id: s1-test-b-fwer-fallback
     study: 1
@@ -6067,7 +6199,8 @@ commitments:
       After OSF registration and before the first headline run, roster-epoch boundaries are
       frozen from egg up/down metadata alone: each main-set daily file's header roster (the eggs
       its type-12 line lists, less §4.2's removals), cut into E contiguous epochs at least
-      disagreement, E set by §9.5's calibration (s1-era-epoch-count-calibration), the merge rule
+      disagreement, E ten by rule (amendment 2026-12-08, seventh entry;
+      s1-era-epoch-count-calibration), the merge rule
       reading the cleaned archive's valid-cell index for null-ness alone, and the epochs and merge
       plan committed with their inputs' hashes before Phase 1 computes any statistic of a trial
       value (amendment 2026-12-05, second entry); within each epoch the §6.8.2 shuffled-event
@@ -6178,7 +6311,8 @@ commitments:
       epoch_replicate_p scores Test A by sufficient sums (mmd.permutation.
       linear_sum_permutation_test, ledger row 26: the same draws, each p production's, measured
       at the check's geometry in docs/phase6_diagnostics.md 2026-12-06, second entry). The real
-      check and §9.5 read the same two; headline Test A keeps run_test_a_on_features. Where the
+      check reads the same two (§9.5 read them too until its retirement, amendment 2026-12-08,
+      seventh entry); headline Test A keeps run_test_a_on_features. Where the
       entries below say the check scores "through Test A's production feature entry", that was
       the build until this date.
       BUILT 2026-12-06, WIRED, NOT RUN (branch s1-era-check). scripts/study1_era_check.py (job
@@ -6203,8 +6337,8 @@ commitments:
       (WINDOW_EPOCH_RULE), the event set counted (the planned T = 900 main windows), and the
       single-commit chain (Phase 1's clone, cleaning and reproduction are held to one commit, the
       freeze must be committed between the cleaning and the reproduction; DECIDED 2026-12-06, the
-      first paragraph). E's producer is
-      unbuilt (s1-era-epoch-count-calibration), so K cannot be written until §9.5 is.
+      first paragraph). E's producer was unbuilt (s1-era-epoch-count-calibration) until 2026-12-07;
+      since 2026-12-10 it writes the constant ten (amendment 2026-12-08, seventh entry).
       RE-AUDIT 2026-12-04, STILL UNWIRED, for a narrower reason than below. Checked: run_era_check
       and merge_small_epochs have no caller in src/ or scripts/ outside era_uniformity.py and its
       tests (scripts/study1_era_uniformity_validation.py runs the older synthetic harness,
@@ -6382,7 +6516,8 @@ commitments:
       permutation alternative is not the mechanical response. §4.5 itself is
       s1-baseline-matching (absent when this was filed; implemented since). AMENDED 2026-12-05
       (second entry): the epoch it adds is the frozen header-roster epoch of
-      s1-era-uniformity-check, cut at least disagreement into §9.5's E epochs and merged.
+      s1-era-uniformity-check, cut at least disagreement into E epochs (ten by rule since amendment
+      2026-12-08, seventh entry; §9.5's E before) and merged.
 
   - id: s1-era-epoch-count-calibration
     study: 1
@@ -6398,11 +6533,46 @@ commitments:
       merge rule; the epoch count after the merge, E′, is reported with a clean archive's adoption
       probability at it, 1 - (1 - 0.0924)^E′, and the write-up states that the check's sensitivity
       is uncalibrated.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.eventset.epochs.ERA_EPOCH_COUNT
+      - gcpsig.controls.runners.registered_writer.PRODUCERS
+      - gcpsig.controls.runners.era_check.CLEAN_EPOCH_FAILURE_RATE
+      - gcpsig.controls.runners.era_check.clean_adoption_rate
+      - gcpsig.controls.era_freeze.EraCheckRun
+      - gcpsig.supervised.main_set_outcome.era_check_report
+    exercised_by:
+      - tests/controls/runners/test_registered_writer.py
+      - tests/controls/runners/test_aggregator.py
+      - tests/controls/runners/test_lock_k_driver.py
+      - tests/test_registered.py
+      - tests/controls/runners/test_era_check.py
+      - tests/controls/test_era_freeze.py
+      - tests/controls/runners/test_era_check_driver.py
+      - tests/supervised/test_main_set_outcome.py
+      - tests/controls/runners/test_e_calibration_driver.py
+    wired_into:
+      - src/gcpsig/controls/runners/registered_writer.py
+      - src/gcpsig/controls/era_freeze.py
+      - scripts/study1_era_check.py
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      BUILT 2026-12-10 (branch s1-c7-era-rule, merged eacc7c2d; amendment 2026-12-08, seventh
+      entry). K's writer writes era_check.epoch_count from the constant ERA_EPOCH_COUNT (10)
+      (registered_writer.PRODUCERS) and reads no §9.5 verdict. The lock-in gate no longer knows
+      §9.5's id, so a §9.5 verdict left in a directory refuses as an unknown id, as §9.3's does.
+      Retired: e_calibration's selection, sizing, real plan, the pilot and stand-in kinds, the
+      calibration's compose and verdict reader, and scripts/hpc/lockin/study1_e_calibration.pbs.
+      Kept: the sizing reach probe the diagnostics entry cites, the pieces the sum-engine bench's
+      part C reads, and the egg-host lock reader §9.4's battery lock-in holds its central plan to.
+      Reproduction commits are named in the docstrings: the pilot f4801d6a (job pin c7c07c73), the
+      probe 1712269 at d3bcf9ab (code 4944dcd7), the bench 1710654 at 1476fe38. E′ and its rate:
+      era_check.CLEAN_EPOCH_FAILURE_RATE = 0.0924 (docs/phase6_diagnostics.md 2026-10-01, third
+      entry) and clean_adoption_rate(E′) = 1 − (1 − 0.0924)^E′; the era check's verdict
+      (era_freeze.EraCheckRun) derives it beside merged_epoch_count, and the outcome report's
+      era_check block states both (main_set_outcome.era_check_report; schema 22). The rate decides
+      nothing: tests hold the decision fixed while it moves. The write-up's sentence that the
+      check's sensitivity is uncalibrated is a write-up duty, not built.
       AMENDED 2026-12-08 (seventh entry): E is fixed at 10 by rule and §9.5 is retired, after the
       reach probe (docs/phase6_diagnostics.md 2026-12-07, second entry) found the plant out of
       reach. What is built implements the superseded selection:
@@ -6411,7 +6581,7 @@ commitments:
       the real run. The build replaces the producer's source with the constant and drops §9.5 from
       the gate. It retires the selection, the sizing and the real plan of e_calibration and
       scripts/study1_e_calibration.py, keeping the reach probe that the diagnostics entry cites, and
-      withdraws scripts/hpc/lockin/study1_e_calibration.pbs. Until then this entry is absent. The
+      withdraws scripts/hpc/lockin/study1_e_calibration.pbs. Until then this entry was absent. The
       symbols it listed belonged to the selection. Its history follows.
 
 
@@ -6824,10 +6994,15 @@ commitments:
     - tests/alternatives/test_egghosts.py
     - tests/alternatives/test_battery_run_driver.py
     - tests/alternatives/test_battery_eval.py
+    - tests/alternatives/test_battery_run.py
     wired_into:
     - src/gcpsig/alternatives/battery_eval.py
     - scripts/study1_battery_run.py
-    note: '2026-12-09 (amendment 2026-12-08, thirteenth entry, applied; built 68c25187): the event
+    note: '2026-12-09 (review round 9, K2, merged f97399c7): the period record keeps §6.9.1''s MMD²,
+      intervals, pairs and events, and its exclusions on tiles, as the central record does; the
+      entries state the MMD² on both routes.
+
+      2026-12-09 (amendment 2026-12-08, thirteenth entry, applied; built 68c25187): the event
       bootstrap''s tie correction is Efron''s constant, the sample''s tr(Σ̂, ddof 1)/n, subtracted
       from every resample; the matched arm at the cluster level.
 
@@ -6913,8 +7088,8 @@ commitments:
       shares its event''s start, and no recorded §9.4 record moves. The central record now keeps
       β''s HC3 interval at each level its verdict is read at, the slope at each radius and the units
       left out (battery_eval.evaluate_central: population_interval, population_robustness,
-      population_excluded); until then only β̂ was written (K3). The period evaluation does not yet
-      (review round 9).
+      population_excluded); until then only β̂ was written (K3). The period evaluation does since
+      2026-12-09 (review round 9, K2).
 
       2026-12-06 (the owner''s decision, unused-code census, option (i)): egg_effects, verify_raster and write_population_density_verdict are removed; nothing in src/ or scripts/ called them. NOTE CORRECTED: the runner does not refuse a raster through verify_raster, as the WIRED paragraph below says; it checks it against the auxiliary manifest (alternatives.auxiliary.check, from scripts/study1_battery_run.py), whose raster entry is population_density.GPW_SHA256 (tests/alternatives/test_auxiliary.py).
 
@@ -6980,7 +7155,11 @@ commitments:
     wired_into:
     - src/gcpsig/alternatives/battery_run.py
     - scripts/study1_battery_run.py
-    note: '2026-12-09 (amendment 2026-12-08, thirteenth entry, applied; built 68c25187): the event
+    note: '2026-12-09 (review round 9, K2, merged f97399c7): the period record keeps §6.9.3''s MMD²,
+      intervals, pairs and events, as the central record does; the entries state the MMD² on both
+      routes.
+
+      2026-12-09 (amendment 2026-12-08, thirteenth entry, applied; built 68c25187): the event
       bootstrap''s tie correction is Efron''s constant, the sample''s tr(Σ̂, ddof 1)/n, subtracted
       from every resample; the matched arm at the cluster level.
 
@@ -7048,7 +7227,9 @@ commitments:
       recorded where it belongs: each stratum''s bootstrap interval and §6.9.1''s exclusion counts
       are now in the central record (battery_eval.evaluate_central: device_family_mmd2_interval,
       event_category_mmd2_interval, device_family_exclusions; s1-battery-device-family,
-      s1-battery-event-category); the period record does not carry them yet (review round 9).
+      s1-battery-event-category); the period record carries the intervals and exclusions since
+      2026-12-09 (review round 9, K2) and states why it has no facets (§5.3, the owner''s item 17
+      (a)); this entry''s status follows the central route''s decision.
 
       '
   - id: s1-battery-timing-archive
@@ -7080,14 +7261,23 @@ commitments:
     - tests/alternatives/test_battery_run.py
     wired_into:
     - src/gcpsig/alternatives/battery_run.py
-    note: '2026-12-08 (review round 8, K2): the central route''s record keeps §6.9.4''s Reporting clause
+    note: '2026-12-10 (amendment 2026-12-09, third entry, applied): where the period rule carries,
+      §6.9.4''s joint statistic is linear only, no RBF computed or owed, and the out-of-bound rate
+      ratio is reported on that route too, over the event schedules'' kept tiles against the shadow
+      schedules'' kept tiles, its bootstrap interval resampling blocks. The ratio is built (item 18
+      (a), 11a39af2; battery_run.period_timing_report) with each schedule its own bootstrap unit;
+      the block bootstrap is owed (s1-battery-timing-period-reporting). The share of eggs silent
+      through a window (amendment 2026-12-09, tenth entry) is s1-timing-archive-silent-egg-share.
+
+      2026-12-08 (review round 8, K2): the central route''s record keeps §6.9.4''s Reporting clause
       (battery_run.timing_report, the evaluation''s timing_report): the joint MMD''s p and statistic
       under the linear kernel and the RBF, each metric''s p, statistic and event and baseline means,
       and the out-of-bound rate ratio with its Poisson and window-bootstrap intervals; where no window
       misses a trial and no test is run, the reason and the ratio. Until then the record kept the
-      deciding p alone. The period route''s record does not (s1-period-rule-battery, review round 9).
-      The entry''s ``statistic`` is still the p (battery_run.primary_entries), the joint statistic
-      being in timing_report.
+      deciding p alone. The period route''s record keeps the joint and per-metric results since
+      2026-12-09 (review round 9, K2), its RBF fields None with the reason stated, and the entry''s
+      ``statistic`` is the joint linear statistic on both routes (battery_run.primary_entries); it
+      was the p.
 
       2026-12-06 (the owner''s decision, unused-code census, option (i)): write_timing_archive_verdict is removed: the battery runner records §6.9.4 in its own record, and nothing called the writer.
 
@@ -7143,6 +7333,55 @@ commitments:
       Retire to `implemented` when an adapter and a runner compose it.
 
       '
+  - id: s1-battery-timing-period-reporting
+    study: 1
+    source: >
+      docs/pre_registration.md §6.9.4 (Reporting), as amended by docs/amendments.md 2026-12-09
+      (third entry: the period route's reporting)
+    statement: >
+      Where the period rule carries, §6.9.4's joint statistic is linear only, and no RBF result is
+      computed or owed. The out-of-bound rate ratio is reported on that route too, its counts over
+      the event schedules' kept tiles against the shadow schedules' kept tiles, with its Poisson
+      interval, a bootstrap interval that resamples blocks, a block's six schedules together, and
+      Haldane–Anscombe where a count is zero.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-12-10 at amendment set D's apply, absent as the third entry's registry field files
+      it. What exists at this commit: the ratio on the kept tiles with its Poisson interval and
+      Haldane–Anscombe (item 18 (a), 11a39af2: battery_run.period_timing_report, through
+      period_battery.PeriodAccumulator.out_of_bound_diagnostic and
+      timing_archive.out_of_bound_rate_ratio), with a bootstrap that resamples each schedule as its
+      own unit, and the RBF stated as not owed (battery_run.PERIOD_RBF_NOT_OWED). The block
+      bootstrap the amendment names is not on this branch (review round 9's fixer, phase 2,
+      unmerged); until it lands the record's bootstrap interval is not the amended one.
+
+  - id: s1-timing-archive-silent-egg-share
+    study: 1
+    source: >
+      docs/pre_registration.md §6.9.4 (Reporting), as amended by docs/amendments.md 2026-12-09
+      (tenth entry: the share of eggs silent through a window)
+    statement: >
+      The share of eggs silent through a window is reported beside the means. An egg is silent
+      through a window when it is on the window's roster, as item 1 counts the roster, and delivers
+      no trial in it; an egg the error list masks through the whole window is silent. The share is
+      pooled, the (window, roster egg) pairs in which the egg is silent over all (window, roster
+      egg) pairs, reported with both counts for the baselines and beside it the same for the events:
+      on the central reading the windows §6.9.4 reads, where the period rule carries the shadow and
+      event schedules' kept tiles, each tile a window with its own roster, counted once, unweighted.
+      It is read against the 0.01 at which §9.4's calibration silences each egg, and decides
+      nothing.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-12-10 at amendment set D's apply, from the tenth entry's registry field. Absent:
+      the share is built by review round 9's fixer, phase 2 (branch s1-r9-fixes), which is not
+      merged; nothing on this branch computes it.
+
   - id: s1-battery-attribution-rules
     study: 1
     source: >
@@ -7624,7 +7863,10 @@ commitments:
       validation: generator (v) on the PEAR and Orion eggs only (instrumental) against every egg with
       random balanced signs (genuine), at §9.4''s battery geometry, at Phase 5''s (v) 80% crossing found
       there by the period-floor rule, 400 sets a simulation; passes at >= 0.80 instrumental and a genuine
-      rate not shown above 0.05 by a one-sided exact binomial test.
+      rate not shown above 0.05 by a one-sided exact binomial test. Beside a Phase 5 with neither
+      reading run, §6.9.9 has no reading. Its entry states "no reading: Phase 5 has no carrying
+      reading", no test is run, and it is recorded as a test that a failed locked auxiliary dataset
+      leaves unrun (amendment 2026-12-10, second entry).
 
       '
     status: implemented
@@ -7641,14 +7883,24 @@ commitments:
       - gcpsig.alternatives.battery_run.mask_family_excesses
       - gcpsig.alternatives.battery_run.mask_family_entry
       - gcpsig.alternatives.battery_run.read_phase5_carrier
+      - gcpsig.alternatives.battery_run.NO_PHASE5_READING
+      - gcpsig.alternatives.battery_run.mask_unread
     exercised_by:
       - tests/alternatives/test_mask_family.py
       - tests/alternatives/test_battery_run.py
       - tests/alternatives/test_battery_run_driver.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/alternatives/battery_run.py
       - scripts/study1_battery_run.py
-    note: 'WIRED 2026-12-05 (branch s1-battery-run): the battery''s archive run reads §6.9.9 on Phase
+    note: '2026-12-10 (amendment 2026-12-10, second entry, applied; built by review round 3''s
+      fixer, I1, merged bb28cfe4): a Phase-5 record with neither reading run is read, its carrier
+      None (battery_run.read_phase5_carrier), and §6.9.9''s entry reads demoted with
+      NO_PHASE5_READING and no window read (battery_run.mask_unread), as a failed egg-host file''s
+      does; §6.9.1-§6.9.4 run as usual. Until then the run refused such a record
+      (battery_run.phase5_record_failures) and wrote none.
+
+      WIRED 2026-12-05 (branch s1-battery-run): the battery''s archive run reads §6.9.9 on Phase
       5''s carrying reading. scripts/study1_battery_run.py takes --phase5-record and refuses
       one that is not this run''s (battery_run.phase5_record_failures: kind, Phase-1 verdict
       and commit, span, registry, Phase 5''s registered config, a clean tree for a real run, a
@@ -7763,7 +8015,9 @@ commitments:
       each of the instrumental simulation (v on the PEAR and Orion eggs only) and the genuine one
       (v on every egg, random balanced signs) are read there; §6.9.9 passes when its magnitude
       tier fires on >= 0.80 of the instrumental sets and its genuine rate is not shown above 0.05
-      by a one-sided exact binomial test at 0.05. A failure demotes §6.9.9 under §10.
+      by a one-sided exact binomial test at 0.05. A failure demotes §6.9.9 under §10. A search with
+      no crossing after the extension demotes §6.9.9 (§10), and lock-in goes ahead (amendment
+      2026-12-09, second entry).
     status: implemented
     symbols:
       - gcpsig.controls.runners.mask_family_validation.draw_set
@@ -7786,6 +8040,9 @@ commitments:
       - scripts/study1_lock_k.py
       - scripts/study1_battery_lockin.py
     note: >
+      2026-12-10 (amendment 2026-12-09, second entry, applied): as built. compose_validation returns
+      a verdict that did not pass, "no crossing of 0.80 after the extension: the validation cannot
+      be read (§10)", and the aggregator demotes §6.9.9 on it.
       2026-12-06, latest (branch s1-gate-k-fixes): THE LOCK-IN RUN CANNOT START OFF ITS POINT OR
       PLAN. A run at another provisional point than 8.739, or on a plan other than the battery
       lock's central plan, was refused only at its end (the gate's echo audit; the battery lock's
@@ -7979,7 +8236,8 @@ commitments:
       short; nineteenth entry: the count over the windows and tiles kept)
     statement: >
       An egg whose series in a window has zero variance (no measured second, or every measured
-      second at the expectation) is not one of the window's Phase-5 eggs: it is left out of M_b
+      second at the expectation, or one that holds one value throughout, the test exact (amendment
+      2026-12-09, ninth entry)) is not one of the window's Phase-5 eggs: it is left out of M_b
       and of D² for that window, in every reading, and the number left out is reported, counted
       over the windows and tiles the reading keeps (amendment 2026-12-08, nineteenth entry). A
       window
@@ -8032,12 +8290,19 @@ commitments:
       - tests/network/test_phase5.py
       - tests/network/test_inputs.py
       - tests/supervised/test_main_set_outcome.py
+      - tests/network/test_phase5_flat_series.py
     wired_into:
       - src/gcpsig/network/phase5_run.py
       - src/gcpsig/network/inputs.py
       - src/gcpsig/supervised/ledger.py
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-10 (amendment 2026-12-09, ninth entry, applied): the test was exact before the apply
+      (fadf503c, the owner's item 23 (a)): phase5.zero_variance_series reads a series flat when all
+      its values are equal, where the float var == 0.0 read an egg stuck at one trial sum through a
+      900-s window as flat at only 13 of the 41 sums from 80 to 120
+      (tests/network/test_phase5_flat_series.py). The ninth entry's registry field filed the entry
+      implemented_unwired until the test was exact; it is, so the entry stays implemented.
       2026-12-09 (amendments 2026-12-08, eighteenth and nineteenth entries, applied): BUILT on
       branch s1-items-27-28 (b4792879, bb5c2eeb; gate 1728127), merged 122c39af. On an arm, a window
       or tile short in the primary reading and still short in the arm is left out, one the arm's
@@ -8167,16 +8432,23 @@ commitments:
       - gcpsig.supervised.main_set_outcome.ARMS_PHASE5_NEITHER_RUN
       - gcpsig.supervised.main_set_outcome.ARMS_BESIDE_PHASE5_NOT_RUN
       - gcpsig.supervised.main_set_outcome.OUTCOME_REPORT_SCHEMA_VERSION
+      - gcpsig.alternatives.battery_run.mask_unread
     exercised_by:
       - tests/network/test_phase5_not_run.py
       - tests/network/test_phase5.py
       - tests/network/test_period.py
       - tests/supervised/test_main_set_outcome.py
+      - tests/alternatives/test_battery_run_driver.py
+      - tests/alternatives/test_battery_run.py
     wired_into:
       - src/gcpsig/network/phase5_run.py
       - src/gcpsig/supervised/main_set_outcome.py
       - src/gcpsig/controls/runners/aggregator.py
+      - scripts/study1_battery_run.py
     note: >
+      2026-12-10 (amendment 2026-12-10, second entry, applied): with neither reading run the battery
+      runs, and §6.9.9 is recorded with no reading (s1-battery-mask-family-pairwise;
+      battery_run.mask_unread, read by scripts/study1_battery_run.py).
       BUILT 2026-12-07, WIRED, NOT RUN (branch s1-p5-not-run, agent 42). read_arm catches the
       two typed errors and records the reading not run (Phase5Arm.central_not_run /
       period_not_run; the record's version 3: each central and period block states "not_run",
@@ -8795,7 +9067,8 @@ commitments:
     source: >
       docs/pre_registration.md §7.4 Outcome 8 ("Binding consequences ... (iii)") and §7.4
       Outcome 1 ("Direction disclosure"), AS ADDED by docs/amendments.md 2026-07-19
-      ("§7.4 direction-of-shift disclosure (B-lite)")
+      ("§7.4 direction-of-shift disclosure (B-lite)") and 2026-12-08 (eighth entry: which windows S
+      is read on)
     statement: >
       whenever the set-level Test A rejects, the analysis reports alongside the verdict the
       signed aggregate-shift statistic S = (mean over event windows - mean over baseline
@@ -8803,7 +9076,12 @@ commitments:
       one-sided permutation p-values from the same B = 10,000 label-permutation stream; a
       deficit-direction rejection (S < 0, one-sided p < alpha) is not claimed as
       confirmation of the (ii)-shaped effect, and neither one-sided test small means the
-      direction is reported as indeterminate.
+      direction is reported as indeterminate. Under two window rules S is read on the windows of the
+      reading that carries Test A: where the period rule carries, on its tiles, one row a schedule,
+      each schedule's mean tile netvar over the positions the rule's own admission keeps, the event
+      schedules against their shadow schedules, with S's two one-sided p from the rule's own block
+      permutations; a kept tile's netvar is the mean of z_net(t)^2 over the seconds some egg reports
+      (amendment 2026-12-08, eighth entry).
     status: implemented
     symbols:
       - gcpsig.supervised.phase3.reports.signed_shift
@@ -8813,6 +9091,8 @@ commitments:
       - gcpsig.supervised.phase3.reports.shift_direction
       - gcpsig.supervised.phase3.reports.period_signed_shift
       - gcpsig.supervised.phase3.reports.carrying_signed_shift
+      - gcpsig.supervised.phase3.reports.reported_netvar
+      - gcpsig.supervised.phase3.period.PeriodBlocks
       - gcpsig.supervised.main_set_outcome.signed_shift_reading
       - gcpsig.supervised.main_set_outcome.signed_shift_failures
       - gcpsig.supervised.main_set_outcome.SIGNED_SHIFT_READINGS
@@ -8821,10 +9101,17 @@ commitments:
       - tests/supervised/phase3/test_reports.py
       - tests/supervised/phase3/test_driver.py
       - tests/supervised/test_main_set_outcome.py
+      - tests/supervised/phase3/test_period.py
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      FIXED 2026-12-10 (review round 3, the lead, 32181dd3): on the period rule a tile's netvar is
+      the mean z_net² over the seconds some egg reports (amendment 2026-12-08, eighth entry), read
+      from the tile's trials (reports.reported_netvar, PeriodBlocks.netvars), where
+      period_signed_shift had read it off the tile's §5.1 feature over its complete sub-paths. The
+      statement gained the period rule's windows the same day; it had described the central rule's
+      alone.
       REPORTED 2026-12-07 (the owner's decision on agent 41's round-0 finding 1: the outcome
       report never read the record's S). The composer reads the Phase-3 record's signed_shift and
       states it beside the verdict whenever Test A rejects (main_set_outcome.signed_shift_reading,
@@ -12128,11 +12415,21 @@ commitments:
       second entry; 0.010 before it). A test below either is demoted to exploratory. The
       provisional minimums are verified adequate for those targets, raised or the test demoted, and
       each primary test is confirmed to have stratum occupancy to run. Since amendment 2026-11-30
-      (second entry): on both of Test A's readings, 400 replicates a power cell, a test
-      surviving only if both reach 80%; a failing test's minimums all raised a step at once (event
+      (second entry): on each of Test A's three readings, the central and each period half
+      (amendment 2026-12-09, first entry), 400 replicates a power cell, a test surviving only if
+      every reading reaches 80%; a failing test's minimums all raised a step at once (event
       counts +10, contributing eggs +5, eggs per family per event +1) on the same replicates
-      until both readings reach 80%, or demoted where it would read underpowered on the
-      geometry's composition.
+      until every reading reaches 80%, or demoted where it would read underpowered on the geometry's
+      composition. Every window and tile drawn is admitted as the archive run admits it, §4.2's null
+      bar included (amendment 2026-12-09, fourth entry). The search ranges: §6.9.4's per-cell arm
+      (0, 0.08] on the central reading and (0, 0.30] on the period reading, its outage arm (0, top]
+      on the central reading, the top computed at lock-in from the harness's matching at the
+      battery's background, and (0, 0.95] on the period reading (amendment 2026-12-09, fifth and
+      eleventh entries). The lock requires each rater's frozen sheet to code both stages (amendment
+      2026-12-09, eighth entry). Every window, event and baseline, carries a background of missing
+      data, each cell missing and each egg silent with probability 0.01, the gate read at it, and
+      each event's baselines are matched from its pool as the archive run matches them (amendment
+      2026-12-09, tenth entry).
     status: implemented
     symbols:
       - gcpsig.controls.runners.battery_lockin.decide
@@ -12147,17 +12444,48 @@ commitments:
       - gcpsig.controls.runners.battery_lockin.rule_constants
       - gcpsig.controls.runners.battery_lockin.read_deposit
       - gcpsig.controls.runners.battery_lockin.verdict_failures
+      - gcpsig.controls.runners.battery_lockin.PERIOD_READINGS
+      - gcpsig.controls.runners.battery_lockin.READINGS
+      - gcpsig.controls.runners.battery_lockin.OUTAGE_TOP_SIZING
+      - gcpsig.controls.runners.battery_lockin.sizing_read
     exercised_by:
       - tests/controls/runners/test_battery_lockin.py
       - tests/controls/runners/test_battery_lockin_driver.py
       - tests/controls/runners/test_registered_writer.py
       - tests/controls/runners/test_battery_rederive.py
       - tests/controls/runners/test_lock_k_driver.py
+      - tests/alternatives/test_battery_calibration_ranges.py
+      - tests/alternatives/test_battery_calibration_background.py
+      - tests/alternatives/test_battery_calibration_driver.py
+      - tests/controls/runners/test_period_battery_calibration_driver.py
     wired_into:
       - scripts/study1_battery_lockin.py
       - src/gcpsig/controls/runners/registered_writer.py
       - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-12-10 (amendment set D applied: amendment 2026-12-09, first, fourth, fifth, eighth, tenth
+      and eleventh entries). BUILT on s1-d23-background (steps 1 and 2, merged b164866b and
+      f7452722) and at 9dad19f7, NOT RUN. Each of the three readings is sized, powered and
+      null-checked on its own statistic (s1-battery-period-flip-calibration); the lock-in run
+      measures the sign-flipping half before any main-set file is read, about 1,300 core-hours
+      added. Both harnesses admit every window and tile as the archive run does, §4.2's null bar
+      included (the central harness through paths.window.exceeds_null_bar, the period harness's
+      kept_block through period_rule.kept_positions), so the OWED note the fourth entry's registry
+      field asked for is not filed: the bar was built before the apply. The per-cell arm's re-sizing
+      and power under the admission is s1-battery-per-cell-arm-remeasure. The outage arm's top on
+      the central reading is computed in the lock-in run, before the sizing and before any main-set
+      file is read, at about 10 core-hours (battery_lockin.sizing_read states it with each rung's
+      medians, OUTAGE_TOP_SIZING); its re-sizing and power within (0, top] add no run. The ranges
+      are pinned by tests/alternatives/test_battery_calibration_ranges.py against the harness
+      constants (matching.COVERAGE_TOLERANCE, the binomial tail, NULL_FRACTION_BAR). The background
+      and the matching are s1-battery-background-matching; the lock-in run measures under them. The
+      raters' sheets coding both stages is as built (scripts/study1_battery_lockin.py, lock_plan). A
+      replicate whose §6.9.4 the harness cannot compute, with fewer than TIMING_MIN_WINDOWS blocks
+      or windows a side after admission, is marked timing_unread: it counts as no detection and no
+      false positive, and its share is reported. THE SEAM: the gate
+      (aggregator._battery_reference_failures) and K's writer (registered_writer._battery_reference)
+      hold the verdict's echoed flip_floor to floors.period_flip, so a battery verdict composed
+      before the first entry is refused and must be re-made.
       2026-12-06 (later the same day): THE GATE RE-DERIVES THE VERDICT (option A, branch
       s1-battery-rederive). The driver's compose step deposits decide's inputs beside the verdict,
       in battery_deposit/: the records it gathered (each harness file they came from named by
@@ -12236,7 +12564,8 @@ commitments:
       file (--egghosts) or a draft (--snapshot), through egghosts.read_plan_periods, which §9.5's
       harness shares, and records which as the plan's egghosts; the lock-in's real plan step
       refuses a plan not read from the file the auxiliary manifest pins
-      (e_calibration.egghosts_failures, §9.5's rule). The coding's half of the seam (the raters'
+      (e_calibration.egghosts_failures, §9.5's rule until its retirement; the reader stays in
+      e_calibration for §9.4's lock-in). The coding's half of the seam (the raters'
       sheets the lock reads carry no hash check) is not closed.
 
   - id: s1-structural-blinding
@@ -12400,8 +12729,9 @@ commitments:
       primary test for a base Outcome 1, 4, 6 or 12; a base Outcome 8 engages §6.9.9 alone, which
       needs none), per-test power is re-checked at 0.0125, and a test below 80% there demoted,
       the joint rate is re-estimated on the tests that remain, and the adopted scheme is locked.
-      The rate is the larger of Test A's two readings' (amendment 2026-11-30, second entry), the
-      fallback adopted if it exceeds 0.10, and re-estimated under it on both readings.
+      The rate is the largest of Test A's three readings' (amendment 2026-11-30, second entry;
+      amendment 2026-12-09, first entry), the fallback adopted if it exceeds 0.10, and re-estimated
+      under it on every reading, the largest locked.
     status: implemented
     symbols:
       - gcpsig.controls.runners.battery_lockin.decide
@@ -12423,6 +12753,14 @@ commitments:
       - src/gcpsig/controls/runners/registered_writer.py
       - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-12-10 (amendment 2026-12-09, first and tenth entries, applied): the rate is the largest
+      of three readings', the central and each period half (battery_lockin.decide reads READINGS,
+      built 9dad19f7, not run), and under the fallback it is re-estimated on every reading, the
+      largest locked. The first null carries the battery's background alone, the six add their arm
+      to it alike in events and baselines, and all seven are matched as the archive run matches
+      (s1-battery-background-matching); the statement's seven synthetic nulls stand. A replicate
+      whose §6.9.4 the harness cannot compute (timing_unread) counts as no false positive, and its
+      share is reported.
       2026-12-06: THE GATE RE-DERIVES THE RATE AND THE SCHEME (s1-battery-power-calibration's note
       of the same date). The lock-in gate re-runs decide on the deposit beside the verdict and
       refuses a joint rate, a null's count, a stage, the fallback's adoption or its re-estimate
@@ -12473,6 +12811,118 @@ commitments:
       fallback is "any other calibration failure" and refuses lock-in until an amendment resolves
       it. OWED WITH THIS PRODUCER: the gate's refusal of it (s1-registered-values' battery keys); it
       is not built before the value has a producer, since nothing could reach it.
+
+  - id: s1-battery-period-flip-calibration
+    study: 1
+    source: >
+      docs/pre_registration.md §6.9 and §9.4, as amended by docs/amendments.md 2026-12-09 (first
+      entry: the period rule's two halves are two readings)
+    statement: >
+      The period rule's sign-flipping half is a reading of its own in §9.4's calibration: its
+      sizing, power cells and nulls are run on its own statistic, as the central reading's and the
+      sign-keeping half's are. They are made in the lock-in run, before any main-set file is read,
+      at about 1,300 core-hours added to it, plus about 2,780 for each null that runs on for this
+      half alone.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.battery_lockin.PERIOD_READINGS
+      - gcpsig.controls.runners.battery_lockin.READINGS
+      - gcpsig.controls.runners.battery_lockin.decide
+    exercised_by:
+      - tests/controls/runners/test_period_battery_calibration_driver.py
+      - tests/controls/runners/test_battery_lockin_driver.py
+      - tests/controls/runners/test_battery_lockin.py
+      - tests/controls/runners/test_battery_rederive.py
+      - tests/controls/runners/test_registered_writer.py
+      - tests/controls/runners/test_lock_k_driver.py
+    wired_into: []
+    note: >
+      FILED 2026-12-10 at amendment set D's apply. BUILT at 9dad19f7 (branch s1-d23-background,
+      merged f7452722), NOT RUN: the period harness (scripts/study1_period_battery_calibration.py)
+      reads each half on its own statistic (its driver's TestEachHalfIsReadOnItsOwnStatistic); the
+      lock-in driver (scripts/study1_battery_lockin.py) emits both halves' tasks; and
+      gcpsig.controls.runners.battery_lockin.decide_lock, through decide, reads three readings'
+      power rows and joint rates (READINGS: the central and PERIOD_READINGS' two halves), the joint
+      rate the largest of three and every reading at 80% for the ladder. The first entry's registry
+      field filed this absent; the background builder's proposal, made after the build, files it
+      implemented_unwired, built and tested with no run read, and that is the status here. The seam
+      to K: s1-battery-power-calibration's note (flip_floor).
+
+  - id: s1-battery-per-cell-arm-remeasure
+    study: 1
+    source: >
+      docs/pre_registration.md §9.4 and §6.9.4, as amended by docs/amendments.md 2026-12-09 (fourth
+      entry: every window and tile admitted as the archive run admits it; fifth entry: the per-cell
+      arm's ranges)
+    statement: >
+      §6.9.4's per-cell arm is re-sized and its power re-measured on every reading under the
+      admission, within (0, 0.08] on the central reading and (0, 0.30] on the period reading. It is
+      made in the lock-in run, before any main-set file is read, and adds no run to it.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-12-10 at amendment set D's apply, from the fourth entry's registry field, with the
+      fifth entry's ranges. Absent because nothing has run: the harnesses apply the admission and
+      the ranges (s1-battery-power-calibration), and the lock-in run makes the re-measurement.
+
+  - id: s1-battery-background-matching
+    study: 1
+    source: >
+      docs/pre_registration.md §9.4 (Geometry), as amended by docs/amendments.md 2026-12-09 (tenth
+      entry: what a window carries, and how its baselines are matched)
+    statement: >
+      Every window the calibration draws, event and baseline alike, in every sizing, power cell and
+      null and on every reading, the period halves included, carries one background of missing data,
+      drawn independently for each window: each cell is missing with probability 0.01, and each egg
+      is silent through the whole window with probability 0.01. A silent egg stays on the roster.
+      §6.9.4's arms add to the background in the event windows alone; a missing-data null's arm adds
+      to it alike in events and baselines. Each event's pool is the most disjoint candidate windows
+      that §4.5's criteria 1, 2 and 4 give it and that hold no registered window's seconds, counted
+      on the registry's metadata by the archive run's matcher. Its candidates are drawn on its
+      roster, each carrying its own background, and read one at a time until ten are kept or the
+      pool is read through, a candidate kept where the archive run's matching keeps it, in its
+      order: §4.2's null bar, §4.5's criterion 3, the complete-sub-path rule, criterion 5 and
+      criterion 6. An event left with fewer than ten keeps those it has, and one left with none
+      leaves the contrast. On the period reading every shadow tile carries the same background and
+      is admitted as the archive run admits it. The gate is read at this background alone. A plan
+      that states no background and no pool is read as the model before this amendment and draws
+      what that model drew, byte for byte, except where the admission of amendment 2026-12-09
+      (fourth entry) leaves a window out.
+    status: implemented
+    symbols:
+      - gcpsig.eventset.matching.active_eggs_match
+      - gcpsig.eventset.matching.capacity
+      - gcpsig.eventset.matching.candidate_starts
+      - gcpsig.eventset.matching.registered_occupancy
+      - gcpsig.paths.window.exceeds_null_bar
+      - gcpsig.supervised.period_rule.kept_positions
+    exercised_by:
+      - tests/alternatives/test_battery_calibration_background.py
+      - tests/alternatives/test_battery_calibration_driver.py
+      - tests/controls/runners/test_battery_lockin_driver.py
+      - tests/controls/runners/test_period_battery_calibration_driver.py
+      - tests/eventset/test_matching.py
+    wired_into:
+      - scripts/study1_battery_calibration.py
+      - scripts/study1_period_battery_calibration.py
+    note: >
+      FILED 2026-12-10 at amendment set D's apply, from the tenth entry's registry field: absent
+      until the build on s1-d23-background merged, then implemented. BUILT on s1-d23-background
+      (step 1 b164866b, step 2 f7452722), NOT RUN. The central harness's model
+      (scripts/study1_battery_calibration.py: Background, plan_model, window_missing,
+      candidate_refusal, candidate_pools, matching_shares) draws each window's background and reads
+      each event's pool by the archive run's matcher (matching.candidate_starts,
+      registered_occupancy, capacity), keeping a candidate in the archive run's order: §4.2's null
+      bar (paths.window.exceeds_null_bar), criterion 3 (matching.active_eggs_match), the complete
+      sub-path, criteria 5 and 6. The period harness admits each shadow tile as the archive run does
+      (kept_block, through period_rule.kept_positions). The lock refuses a plan that states no
+      background and no pool, a design run's model (scripts/study1_battery_lockin.py,
+      model_failure). The recorded runs reproduce bit for bit wherever neither change bites
+      (docs/alternatives_diagnostics.md 2026-12-09). The symbols are the library functions the
+      harness scripts call; the model itself lives in the scripts, named above. The archive's own
+      rates are read by the archive run alone (s1-timing-archive-silent-egg-share).
 
   - id: s1-auxiliary-dataset-contingency
     study: 1
