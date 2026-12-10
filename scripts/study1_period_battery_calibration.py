@@ -746,7 +746,7 @@ def run_sizing(
     (:func:`same_window`): a cell injects only its events' tiles, so an event it does not inject (a
     category cell's other categories, a family cell's event holding none of the family's eggs) is
     drawn the same at every point, and was read again at each of them until 2026-12-10. Every
-    statistic is what reading it again gives, to the byte (``docs/optimization_ledger.md`` row 29).
+    statistic is what reading it again gives, to the byte (``docs/optimization_ledger.md`` row 30).
     """
     world = cal.NO_BACKGROUND if background is None else background
     read = _reader(geometry, battery=False)

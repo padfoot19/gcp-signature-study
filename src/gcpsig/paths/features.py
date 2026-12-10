@@ -207,8 +207,8 @@ def subpath_expected_signature(
     ----------
     - ``docs/pre_registration.md`` §5.1 (amendments 2026-07-11, 2026-08-19, 2026-11-11 fourth
       entry).
-    - ``docs/phase2_diagnostics.md`` 2026-12-10 (one signature call a window: its byte-identity
-      evidence and its speed); ``docs/optimization_ledger.md`` row 27.
+    - ``docs/phase2_diagnostics.md`` 2026-12-10, second entry (one signature call a window: its
+      byte-identity evidence and its speed); ``docs/optimization_ledger.md`` row 28.
     """
     n_seconds = int(net_z.shape[0])
     if tau < 2:
@@ -244,8 +244,8 @@ def subpath_expected_signature(
     paths = lift_to_paths(segments, T=float(tau))
     # One signature call over every complete sub-path, then their sum row by row in sub-path
     # order, as the per-sub-path loop summed them until 2026-12-10, so the mean is that loop's
-    # to the byte (``docs/phase2_diagnostics.md`` 2026-12-10). Not `sum(axis=0)`, whose order
-    # numpy does not promise.
+    # to the byte (``docs/phase2_diagnostics.md`` 2026-12-10, second entry). Not `sum(axis=0)`,
+    # whose order numpy does not promise.
     sigs = truncated_signatures(paths, depth)
     total = sigs[0].copy()
     for i in range(1, kept):

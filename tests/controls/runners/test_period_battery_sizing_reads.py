@@ -5,7 +5,7 @@ the 12 grid points of each power cell. A cell injects only its events' tiles, so
 not inject (a category cell's other categories, a family cell's event holding none of the family's
 eggs, the population cell's event with no populated egg) is drawn the same at every point, and was
 read again at each until 2026-12-10. It is now read once and its reading reused
-(``same_window``; ``docs/optimization_ledger.md`` row 29). The claim is byte-identical.
+(``same_window``; ``docs/optimization_ledger.md`` row 30). The claim is byte-identical.
 
 **Oracle.** :func:`_reference_run_sizing`, ``run_sizing`` as it stood at ``8ed661db``, copied here:
 every tile drawn and read at every point. It calls only the driver's helpers this change leaves as

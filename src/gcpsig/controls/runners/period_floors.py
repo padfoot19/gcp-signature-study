@@ -429,7 +429,7 @@ def tile_features(trials: F32, *, depth: int, tau: int) -> F64:
     triples, and the one path to them: §6.8.6's and §6.8.7's period arms read the features alone
     (``genuineness_validation_period.event_block_sums``, ``period_reading.event_block``), and
     until 2026-12-10 computed every tile's registered triple to discard it
-    (``docs/optimization_ledger.md`` row 28).
+    (``docs/optimization_ledger.md`` row 29).
     """
     windows = _tile_windows(trials)
     return np.asarray(stack_window_features(windows, tau=tau, depth=depth), dtype=np.float64)

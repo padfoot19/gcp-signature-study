@@ -2,7 +2,7 @@
 # ===========================================================================
 # Study 1's compute cut, levers 1-2, at production scale: the code at 8ed661db against the branch,
 # on the same node at once (NUS Vanda, free queue): a dated measurement,
-# docs/phase2_diagnostics.md 2026-12-10 and docs/optimization_ledger.md rows 27-29.
+# docs/phase2_diagnostics.md 2026-12-10 (second entry) and docs/optimization_ledger.md rows 28-30.
 #
 # WHY: the owner's compute cut of 2026-12-10 takes only byte-identical changes. Lever 1 computes a
 #   window's sub-path signatures in one iisignature call; lever 2 drops the floors' triple where

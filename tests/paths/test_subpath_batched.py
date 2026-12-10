@@ -4,7 +4,7 @@
 2026-12-10 (300 ``iisignature.sig`` calls a 900-s tile at τ_s = 3). It now lifts them together
 (:func:`gcpsig.paths.transforms.lift_to_paths`), signs them in one call
 (:func:`gcpsig.paths.signature.truncated_signatures`) and sums the rows in sub-path order. The
-change is claimed **byte-identical** (``docs/optimization_ledger.md`` row 27), and these tests are
+change is claimed **byte-identical** (``docs/optimization_ledger.md`` row 28), and these tests are
 that claim's evidence.
 
 **Oracle.** :func:`_reference`, the loop as it stood at ``8ed661db`` (``src/gcpsig/paths/
@@ -24,7 +24,7 @@ entry point with the reference substituted at the one call site every harness re
 
 References
 ----------
-- ``docs/phase2_diagnostics.md`` 2026-12-10, ``docs/optimization_ledger.md`` row 27.
+- ``docs/phase2_diagnostics.md`` 2026-12-10 (second entry), ``docs/optimization_ledger.md`` row 28.
 - ``docs/testing_instructions.md`` §2.5 (the call site), §3 (an independent reference).
 """
 
@@ -161,7 +161,7 @@ class TestTheVersionTheEqualityWasEstablishedOn:
     def test_iisignature_is_the_version_the_equality_was_measured_on(self) -> None:
         """Byte identity across a stack rests on iisignature running its single-path routine on
         each path of it: measured on 0.24, and a new version re-opens it (ledger rows 20, 25,
-        27). This fails first, so the equalities below are re-measured, not assumed."""
+        28). This fails first, so the equalities below are re-measured, not assumed."""
         assert iisignature.__version__ == ESTABLISHED_ON
 
 

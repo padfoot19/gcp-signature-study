@@ -2,8 +2,8 @@
 
 Until 2026-12-10 ``genuineness_validation_period.event_block_sums`` and
 ``period_reading.event_block`` called ``period_floors.tile_readings`` and kept its ``[0]``: every
-tile's registered M_b triple was computed and thrown away (``docs/optimization_ledger.md`` row 28,
-its cost in ``docs/phase2_diagnostics.md`` 2026-12-10). Both now call
+tile's registered M_b triple was computed and thrown away (``docs/optimization_ledger.md`` row 29,
+its cost in ``docs/phase2_diagnostics.md`` 2026-12-10, second entry). Both now call
 ``period_floors.tile_features``, which ``tile_readings`` calls too, so the floors' features and
 the arms' are one function's.
 

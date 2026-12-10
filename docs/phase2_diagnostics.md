@@ -1024,9 +1024,9 @@ each window has the same offsets throughout.
 - The test's power. The tables compare the excess, which drives the level-2 coordinates. Nothing here
   ran §6.1's MMD on these cases.
 
-## 2026-12-10 — §5.1's sub-path feature in one signature call a window: the per-sub-path loop's bytes on every case tested and through every harness that reads it
+## 2026-12-10 (second entry) — §5.1's sub-path feature in one signature call a window: the per-sub-path loop's bytes on every case tested and through every harness that reads it
 
-**Status of analysis at time of measurement:** none on the archive. Synthetic draws and the one real-data fixture (`tests/fixtures/basketdata-1998-08-21.csv`) only. **This entry measures; it moves no registered value.** It is the evidence for the owner's compute cut of 2026-12-10, lever 1 (`docs/optimization_ledger.md` row 27), whose claim class is byte-identical.
+**Status of analysis at time of measurement:** none on the archive. Synthetic draws and the one real-data fixture (`tests/fixtures/basketdata-1998-08-21.csv`) only. **This entry measures; it moves no registered value.** It is the evidence for the owner's compute cut of 2026-12-10, lever 1 (`docs/optimization_ledger.md` row 28), whose claim class is byte-identical.
 
 **What changed.** `gcpsig.paths.features.subpath_expected_signature` lifted and signed each complete sub-path in a Python loop: 300 calls each of `lift_to_path` and `truncated_signature` for a 900 s window at τ = 3. It now:
 - lifts every complete sub-path at once (`gcpsig.paths.transforms.lift_to_paths`), by the same arithmetic: the cumulative sum restarted at the origin, time augmentation over τ, then Morrill's lead-lag;

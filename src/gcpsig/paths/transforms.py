@@ -312,7 +312,7 @@ def lift_to_paths(
     ----------
     - ``docs/pre_registration.md`` §5.1 steps 3-5; ``docs/amendments.md`` 2026-08-19,
       2026-08-24 (why the lift has one home).
-    - ``docs/phase2_diagnostics.md`` 2026-12-10 (one signature call a window: the
+    - ``docs/phase2_diagnostics.md`` 2026-12-10, second entry (one signature call a window: the
       measurement this batched form was built for, and its byte-identity evidence).
     """
     arr = np.asarray(z_rows, dtype=np.float64)
