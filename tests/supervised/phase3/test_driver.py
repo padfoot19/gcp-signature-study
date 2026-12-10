@@ -1223,7 +1223,7 @@ class TestTheSignedShiftThroughTheDriver:
             ), counts
         blocks = setting["prepared"].period
         counts = (len(blocks.event_ids), 5 * len(blocks.event_ids))
-        return period_signed_shift(blocks.sums, tau=3, **kw), counts
+        return period_signed_shift(blocks, **kw), counts
 
     @pytest.mark.parametrize("which", ["own", "other"])
     def test_a_rejecting_zone_reports_s_on_the_carrying_rules_windows(
@@ -1242,6 +1242,66 @@ class TestTheSignedShiftThroughTheDriver:
             CONFIG.B,
             rule,
         )
+
+    def test_on_the_period_rule_s_reads_each_tile_over_the_seconds_some_egg_reports(
+        self,
+        setting: dict[str, Any],
+        ran_marginal: dict[str, Any],
+        ran_other_carrier: dict[str, Any],
+    ) -> None:
+        """Amendment 2026-12-08, eighth entry, decided as drafted on 2026-12-09: where the period
+        rule carries, "A kept tile with a second no egg reports enters as that admission admits it,
+        its netvar the mean of z_net(t)² over the seconds some egg reports, Z_net being undefined
+        at N = 0 (§5.1)".
+
+        Oracle: that sentence by hand on the archive's trials. Each kept tile's cells are read
+        once (``build_window``); z_net(t) is Σ_e (x − 100)/√50 over the eggs reporting at t, over
+        √N(t); the tile's netvar is the mean of z_net² over the seconds with N ≥ 1; a schedule's
+        row is its kept tiles' mean; S is the event schedules' mean less the shadows'. The sparse
+        event's tiles hold seconds no egg reports beside reported seconds in the same 3-s
+        sub-path, so a reading over the complete sub-paths alone, the tile's §5.1 feature, gives
+        another S. The driver read it so until 2026-12-10 (review round 3, the lead off the
+        surface), and this test is the one that tells the two apart."""
+        from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
+        from gcpsig.paths.window import build_window
+        from gcpsig.supervised import period_rule as pr
+
+        body = next(
+            b
+            for b in (ran_marginal, ran_other_carrier)
+            if b["test_a_decision"]["carrier"] == "period"
+        )
+        blocks = setting["prepared"].period
+        tau = 3
+        text = np.zeros((len(blocks.event_ids), 6))
+        complete_only = np.zeros_like(text)
+        for b, (starts, weeks, keep) in enumerate(
+            zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True)
+        ):
+            for j, schedule in enumerate([starts, *(pr.moved(starts, k) for k in weeks)]):
+                by_text, by_subpath = [], []
+                for start in (s for s, kept in zip(schedule, keep, strict=True) if kept):
+                    window = build_window(
+                        setting["dir"], start, pr.TILE_SECONDS, excluded_eggs=UNSYNCHRONISED_EGGS
+                    )
+                    valid = np.asarray(window.valid_mask)
+                    n = valid.sum(axis=1)
+                    x = np.asarray(window.trial_sums, dtype=np.float64)
+                    z = np.where(valid, (x - 100.0) / np.sqrt(50.0), 0.0)
+                    some = n > 0
+                    z_net = np.zeros(n.size)
+                    z_net[some] = z[some].sum(axis=1) / np.sqrt(n[some])
+                    by_text.append(float(np.mean(z_net[some] ** 2)))
+                    whole = np.repeat(some.reshape(-1, tau).all(axis=1), tau)
+                    by_subpath.append(float(np.mean(z_net[whole] ** 2)))
+                text[b, j], complete_only[b, j] = np.mean(by_text), np.mean(by_subpath)
+        want = text[:, 0].mean() - text[:, 1:].mean()
+        other = complete_only[:, 0].mean() - complete_only[:, 1:].mean()
+        got = body["signed_shift"]["statistic"]
+        tol = 1e-12 * float(text.mean())
+        # The premise: the two readings differ here by far more than the tolerance.
+        assert abs(want - other) > 1e6 * tol
+        assert got == pytest.approx(want, rel=0, abs=tol)
 
     def test_the_two_rules_read_s_on_different_windows(
         self, ran_marginal: dict[str, Any], ran_other_carrier: dict[str, Any]

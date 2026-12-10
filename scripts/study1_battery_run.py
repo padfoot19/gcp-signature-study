@@ -26,7 +26,11 @@ registered values, as the supplementaries read it
 period-rule events to Phase 5's matches and blocks rebuilt here before any window is read
 (:func:`gcpsig.supervised.supplementaries_run.refuse_other_period_events`,
 :func:`~gcpsig.supervised.supplementaries_run.refuse_other_events`; until 2026-12-08 the run read
-neither, round 8, C4). The battery's network stratum is the contrast Test A decided on, and a run
+neither, round 8, C4). A Phase-5 record with neither reading run names no carrier: §6.9.9 then has
+no windows and its entry reads no reading (:data:`gcpsig.alternatives.battery_run.
+NO_PHASE5_READING`), with no excess built, and §6.9.1–§6.9.4 run as usual (the owner's decision of
+2026-12-10 on review round 3's I1, amendment draft [E-2]; until then such a record was refused,
+and no battery record could be written). The battery's network stratum is the contrast Test A decided on, and a run
 whose network statistic is not the Phase-3 record's is refused before its record is written: where
 the central rule carried, its MMD² (:func:`gcpsig.alternatives.battery_run.network_tie_failure`;
 round 8, R4), and where the period rule carried, its carrying half's statistic
@@ -372,17 +376,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                 lambda lat, lon, radius: pd_.population_within(dataset, lat, lon, radius),
             )
     seeds = br.run_seeds(config.root_seed)
-    mask_unread = br.mask_auxiliary(failures)
+    mask_failed = br.mask_auxiliary(failures)
+    # §6.9.9 reads the windows of Phase 5's carrying reading: none where the egg-host file failed,
+    # and none where Phase 5 has no carrier, neither of its readings having run ([E-2]).
     mask_family = br.mask_family_entry(
         mf.PairExcesses((), 0)
-        if mask_unread is not None
+        if br.mask_unread(auxiliary=mask_failed, phase5_carrier=phase5.carrier)
         else br.mask_family_excesses(
             phase5.carrier, prepared5, window_source(args.processed), family_of
         ),
         surviving_tests=battery.surviving_tests,
         seed=seeds["mask"],
         exploratory_reason=config.exploratory_reason,
-        auxiliary=mask_unread,
+        auxiliary=mask_failed,
+        phase5_carrier=phase5.carrier,
     )
     exploratory = br.exploratory_entries(
         headline,
@@ -485,7 +492,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     verdicts = {t: e["verdicts"] for t, e in body["primary"].items()}
     print(
         f"wrote {path}: {carrying.carrier} reading, {verdicts}; "
-        f"§6.9.9 on Phase 5's {phase5.carrier} reading: {mask_family['verdict']}"
+        f"§6.9.9 on Phase 5's {phase5.carrier or 'no carrying'} reading: {mask_family['verdict']}"
     )
     return 0
 

@@ -21,7 +21,11 @@ S is read on the windows of the reading that carries Test A (amendment draft [A-
 decision of 2026-12-08 on item 1 (a), confirmed 2026-12-09; :func:`carrying_signed_shift`): the
 echo's, where the central rule carries; where the period rule carries, its tiles, one row a
 schedule, each schedule's mean tile netvar, with both p's from the rule's own block permutations
-(:func:`period_signed_shift`). Until then S read the central windows whichever rule carried.
+(:func:`period_signed_shift`). Until then S read the central windows whichever rule carried. A
+tile's netvar is the mean of z_net(t)² over the seconds some egg reports (:func:`reported_netvar`;
+amendment 2026-12-08, eighth entry), read from the tile's trials and not off its signature: a kept
+tile can hold a second no egg reports, and the §5.1 feature reads only the seconds of the tile's
+complete sub-paths.
 
 §8's active-egg strata
 ----------------------
@@ -50,7 +54,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -64,7 +68,6 @@ from gcpsig.paths.signature import truncated_signature_dim
 from gcpsig.supervised.period_rule import (
     N_SHADOWS,
     SCHEDULES_PER_BLOCK,
-    BlockSums,
     PeriodResult,
     Rule,
     combined_p,
@@ -81,6 +84,9 @@ from gcpsig.supervised.phase3.run import (
 )
 from gcpsig.supervised.test_a import TestAResult, run_test_a_on_features
 from gcpsig.supervised.test_d import ROBUSTNESS_LABELS, TestDResult
+
+if TYPE_CHECKING:
+    from gcpsig.supervised.phase3.period import PeriodBlocks
 
 #: The lead-lag path's channels, ``(τ_lead, S_lead, τ_lag, S_lag)`` (§5.1 step 5).
 _S_LEAD: Final[int] = 1
@@ -124,6 +130,35 @@ def window_netvar(rows: npt.NDArray[np.float64], *, T_seconds: int) -> npt.NDArr
         raise ValueError(f"T_seconds must be positive; got {T_seconds}")
     area = x[:, _level2_index(_S_LEAD, _S_LAG)] - x[:, _level2_index(_S_LAG, _S_LEAD)]
     return np.asarray(area / T_seconds, dtype=np.float64)
+
+
+def reported_netvar(z_net: npt.NDArray[np.float64], reported: npt.NDArray[np.bool_]) -> float:
+    """Return a window's netvar, the mean of z_net(t)² over the seconds some egg reports.
+
+    Amendment 2026-12-08, eighth entry (§7.4 Outcome 8, consequence (iii)), decided as drafted on
+    2026-12-09: on the period rule "A kept tile with a second no egg reports enters as that
+    admission admits it, its netvar the mean of z_net(t)² over the seconds some egg reports, Z_net
+    being undefined at N = 0 (§5.1)". ``z_net`` is the window's network series
+    (:meth:`gcpsig.paths.window.Window.network_z_series`), ``0.0`` at a second no egg reports, and
+    ``reported`` its seconds some egg reports (:meth:`gcpsig.paths.window.Window.
+    reported_seconds`). On a window with every second reported it is :func:`window_netvar` of the
+    window's whole signature, the echo's netvar. A second no egg reports is left out, and so is
+    nothing else: the tile's §5.1 feature, which reads only its complete τ-second sub-paths, also
+    leaves out the reported seconds that share a sub-path with one, so its level-2 pair is not
+    this reading on such a tile (review round 3: until 2026-12-10 S read it off the feature).
+
+    Raises
+    ------
+    ValueError
+        If the two are not one series of seconds, or no second is reported.
+    """
+    z = np.asarray(z_net, dtype=np.float64)
+    some = np.asarray(reported, dtype=np.bool_)
+    if z.ndim != 1 or some.shape != z.shape:
+        raise ValueError(f"need one series and its reported seconds; got {z.shape}, {some.shape}")
+    if not some.any():
+        raise ValueError("a window with no second reported has no netvar: Z_net is undefined")
+    return float(np.mean(z[some] ** 2))
 
 
 @dataclass(frozen=True)
@@ -191,9 +226,8 @@ def signed_shift(
 
 
 def period_signed_shift(
-    sums: BlockSums,
+    blocks: PeriodBlocks,
     *,
-    tau: int,
     B: int,
     seed: int,
     alpha: float = ARMS_ALPHA,
@@ -209,36 +243,35 @@ def period_signed_shift(
     every block at once, which of its six schedules is the event
     (:func:`gcpsig.supervised.period_rule.draw_choices`), from S's own stream ``seed``.
 
-    **A tile's netvar is read off its §5.1 feature**, the mean signature of its complete τ-second
-    sub-paths, which ``sums`` holds summed over each schedule's kept tiles (unweighted,
-    :attr:`gcpsig.supervised.phase3.period.PeriodBlocks.sums`). A sub-path's antisymmetric
-    level-2 lead-lag pair is the sum of its seconds' z_net² (the module docstring's identity), so
-    the feature's pair over τ is the mean z_net² over the seconds of the tile's complete sub-paths,
-    and a schedule's mean of it over its tiles is :func:`window_netvar` of its mean feature at
-    ``T_seconds = tau``. On a tile with every second reported that is the tile's mean_t z_net(t)²,
-    the central echo's netvar; on one with an unreported second, which the period rule's own tile
-    admission keeps (§5.3, §4.2's bar; the owner's decision of 2026-12-09 on [A-1]'s undrafted
-    detail), it reads the seconds the rule's feature reads, and not the whole-window path's
-    placeholder zeros, which are no draw of the network (:meth:`gcpsig.paths.window.Window.
-    reported_seconds`).
+    **A tile's netvar is the mean of z_net(t)² over the seconds some egg reports** (amendment
+    2026-12-08, eighth entry, decided as drafted on 2026-12-09; :func:`reported_netvar`), which
+    the blocks hold summed over each schedule's kept tiles
+    (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.schedule_netvars`). A kept tile can hold
+    a second no egg reports: the rule's admission keeps a tile under §4.2's bar with one complete
+    sub-path (§5.3, item 2). On a tile with every second reported this is the tile's mean_t
+    z_net(t)², the central echo's netvar. Until 2026-12-10 it was read off the tile's §5.1 feature,
+    which reads only the seconds of the tile's complete τ-second sub-paths, so a reported second
+    sharing a sub-path with an unreported one was left out (review round 3, the lead off the
+    surface); this docstring had called that reading the owner's decision of 2026-12-09, where
+    the decided text reads the seconds some egg reports.
 
     Raises
     ------
     ValueError
-        If fewer than two blocks are given, or the sums are not whole signatures to level 2.
+        If fewer than two blocks are given, or the blocks hold no netvars (a calibration's, built
+        without the archive's seconds).
     gcpsig.mmd.permutation.ProtocolViolationError
         If B is below §6.1's floor without a stated reason.
     """
     require_prereg_permutations(
         B, context="§7.4's signed shift S on the period rule", exploratory_reason=exploratory_reason
     )
-    means = sums.schedule_means()
-    n_blocks, n_schedules, width = means.shape
+    rows = blocks.schedule_netvars()
+    n_blocks, n_schedules = rows.shape
     if n_blocks < 2 or n_schedules != SCHEDULES_PER_BLOCK:
         raise ValueError(
-            f"S on the period rule needs two blocks of six schedules; got {means.shape}"
+            f"S on the period rule needs two blocks of six schedules; got {rows.shape}"
         )
-    rows = window_netvar(means.reshape(-1, width), T_seconds=tau).reshape(n_blocks, n_schedules)
     total = float(rows.sum())
     n_shadows = N_SHADOWS * n_blocks
 
@@ -259,16 +292,16 @@ def period_signed_shift(
 def carrying_signed_shift(
     carrier: Rule,
     central: ContrastFeatures,
-    period: BlockSums,
+    period: PeriodBlocks,
     config: Phase3Config,
-    *,
-    tau: int,
 ) -> SignedShift:
     """Return S on the windows of the reading that carries Test A (amendment draft [A-1]).
 
     ``"central"``: the headline contrast's echo windows at T = 900 s (:func:`signed_shift`);
-    ``"period"``: the period rule's schedules, its tiles' features at ``tau``
+    ``"period"``: the period rule's schedules, its kept tiles' netvars
     (:func:`period_signed_shift`). Both draw from S's own stream (:func:`signed_shift_seed`).
+    Until 2026-12-10 the period rule's S read the tiles' features and took their sub-path scale
+    ``tau`` here (review round 3).
     Until the owner's decision of 2026-12-08 (item 1 (a); review round 1, commitments lens K2), S
     read the central rule's windows whichever rule carried.
 
@@ -289,7 +322,7 @@ def carrying_signed_shift(
         )
     if carrier == "period":
         return period_signed_shift(
-            period, tau=tau, B=config.B, seed=seed, exploratory_reason=config.exploratory_reason
+            period, B=config.B, seed=seed, exploratory_reason=config.exploratory_reason
         )
     raise ValueError(f"Test A is carried by the central or the period rule; got {carrier!r}")
 

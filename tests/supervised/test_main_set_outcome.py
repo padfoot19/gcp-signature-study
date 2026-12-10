@@ -980,6 +980,43 @@ class TestOutcome13sReading:
         assert o13["period_reading"]["zone"] is None
 
     @pytest.mark.parametrize(
+        ("period", "zone"),
+        [
+            ({"period_p": 0.03, "period_interval": (1e-6, 3e-6)}, Zone.MARGINAL),
+            ({"period_p": 0.6, "period_interval": (-2e-6, 1e-6)}, Zone.CLEAN_NULL),
+            ({"period_p": 0.1, "period_interval": (-2e-6, 1e-6)}, Zone.INDETERMINATE),
+            ({"period_p": 0.6, "period_interval": (1e-7, 1e-6)}, Zone.POWER_ESTIMATION_TENSION),
+            ({"period_events": ()}, None),
+        ],
+        ids=["marginal", "clean_null", "indeterminate", "tension", "no_period_reading"],
+    )
+    def test_the_reported_anomaly_is_stated_in_every_reading(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        period: dict[str, Any],
+        zone: Zone | None,
+    ) -> None:
+        """§7.4 Outcome 13, after the three readings and with no condition: "The result is a
+        **reported anomaly**: the disagreement stated explicitly, roster composition and seasonal
+        period named as the unmatched covariates". The oracle is that sentence: the two covariates
+        are its words, and the disagreement is Phase 4 enriched beside a Test A that does not
+        reject. Review round 3, K1: these were stated inside reading (a)'s text alone, so the
+        three other cells named no covariate and no reading stated the disagreement."""
+        if zone is None:
+            world.edit("phase5", _no_period_events)
+        world.rewrite_phase3(monkeypatch, **period)
+        _enriched(world)
+        o13 = mso.compose_outcome_report(world.inputs())["outcome_13_reading"]
+        assert o13["period_reading"]["zone"] == (None if zone is None else zone.value)
+        anomaly = o13["reported_anomaly"]
+        assert anomaly["unmatched_covariates"] == ["roster composition", "seasonal period"]
+        assert anomaly["disagreement"] == mso.OUTCOME_13_DISAGREEMENT
+        # The disagreement names both sides: Phase 4's enrichment and Test A not rejecting.
+        assert "§6.6's enrichment criterion" in anomaly["disagreement"]
+        assert "Test A) does not reject" in anomaly["disagreement"]
+
+    @pytest.mark.parametrize(
         # The headline's min-p, 0.001 (``_enriched``), lies between the smaller rule's p and twice
         # it, as the Phase-4 reading holds it to (review round 13).
         ("full", "central", "rule"),
@@ -1768,12 +1805,14 @@ class TestTheGridReading:
     ) -> None:
         rates = mso.compose_outcome_report(world.inputs())["test_a_grid"]["rates"]
         assert rates["sets"] == 400
-        assert rates["measured_at"] == {"c_phi": 0.5, "n_cal": 30}
+        assert rates["measured_at"] == {"c_phi": 0.5, "n_cal": 30, "m_events": 450}
         assert rates["locked"] == {
             "c_phi": world.registered.c_phi,
             "n_cal": world.registered.geometry.n_cal,
+            "m_events": world.registered.geometry.m_events,
         }
-        assert rates["at_the_locked_values"] is True
+        assert rates["at_the_locked_c_and_n_cal"] is True
+        assert "at_the_locked_values" not in rates
         assert rates["rows"] == [dataclasses.asdict(row) for row in mso.GRID_RATES]
         assert rates["notes"] == list(mso.GRID_RATES_NOTES)
 
@@ -1793,9 +1832,34 @@ class TestTheGridReading:
         world.registered = registered
         world.rewrite_phase3(monkeypatch)
         rates = mso.compose_outcome_report(world.inputs())["test_a_grid"]["rates"]
-        assert rates["at_the_locked_values"] is False
-        assert rates["locked"] == {"c_phi": registered.c_phi, "n_cal": registered.geometry.n_cal}
-        assert rates["measured_at"] == {"c_phi": 0.5, "n_cal": 30}
+        assert rates["at_the_locked_c_and_n_cal"] is False
+        assert rates["locked"] == {
+            "c_phi": registered.c_phi,
+            "n_cal": registered.geometry.n_cal,
+            "m_events": registered.geometry.m_events,
+        }
+        assert rates["measured_at"] == {"c_phi": 0.5, "n_cal": 30, "m_events": 450}
+
+    @pytest.mark.parametrize("m_events", [450, 467, 451])
+    def test_rates_beside_another_m_alone_stand_and_state_both(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, m_events: int
+    ) -> None:
+        """The owner's decision of 2026-12-10 on round 3's K2 (amendment draft [E-1]): §6.1's rates
+        stand at M = 450, the event count they were drawn at, and the report states that M beside
+        K's; a change of M alone does not measure them again, so the flag, which compares the two
+        values §6.1's re-measurement reads, still reads true. Oracle: the decision, at K's c = 0.5
+        and N_cal = 30 with M = 450, at §6.8.7's 467 and one off 450. Until 2026-12-10 the report
+        stated no M and its flag, then ``at_the_locked_values``, read true beside any (the
+        protocol lens's probe ``k_grid.py``)."""
+        registered = world.registered
+        assert (registered.c_phi, registered.geometry.n_cal) == (0.5, 30)
+        geometry = dataclasses.replace(registered.geometry, m_events=m_events)
+        world.registered = dataclasses.replace(registered, geometry=geometry)
+        world.rewrite_phase3(monkeypatch)
+        rates = mso.compose_outcome_report(world.inputs())["test_a_grid"]["rates"]
+        assert rates["at_the_locked_c_and_n_cal"] is True
+        assert rates["measured_at"]["m_events"] == 450
+        assert rates["locked"]["m_events"] == m_events
 
     def test_the_rates_are_section_6_1_s_table(self) -> None:
         """The document's own rows (§2.8): each row's five counts, read from the table under "How
@@ -1818,6 +1882,16 @@ class TestTheGridReading:
             assert note.removesuffix(".") in section, note
         assert "The rates are at §9's provisional c = 0.5 and N = 30 eggs." in section
         assert (mso.GRID_RATES_C, mso.GRID_RATES_N_CAL, mso.GRID_RATES_SETS) == (0.5, 30, 400)
+        # The M they were drawn at (amendment draft [E-1]), as the run's design fixed it before any
+        # replicate (``docs/phase3_diagnostics.md`` 2026-11-17). §6.1's sentence stating it is not
+        # asserted here until that amendment is applied.
+        design = " ".join(
+            (_ROOT / "scripts" / "study1_robustness_grid.py").read_text(encoding="utf-8").split()
+        )
+        assert "Six cells of 400 replicate sets, at §9.2's geometry: 450 events against 4,500" in (
+            design
+        )
+        assert mso.GRID_RATES_M_EVENTS == 450
 
     def test_the_rbf_disclosure_is_the_amendment_s_sentence(self) -> None:
         """Amendment 2026-11-28, "What it costs": "That is disclosed beside the RBF cells of
@@ -4222,7 +4296,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["arms_nonlinear_reading"] == before
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 22
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 23
         assert written["phase5"]["nonlinear_reading"] == _nonlinear_stated(ps, text, halves)
 
     def test_an_arm_reads_its_own_p_s_not_the_primary_s(self, world: World) -> None:
@@ -4315,7 +4389,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["zone"] == before["phase5"]["zone"]
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 22
+        assert written["schema_version"] == 23
         assert written["phase5"]["nonlinear_reading"] == phase5["nonlinear_reading"]
         assert written["phase5"]["arms_nonlinear_reading"] == phase5["arms_nonlinear_reading"]
 
@@ -4539,7 +4613,7 @@ class TestSection67sPerSummaryTests:
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
         assert written["phase5"]["summary_tests"] == stated
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 22
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 23
 
     def test_they_decide_nothing(self, world: World) -> None:
         """Every per-summary p of every arm moved to an end of its range: the stated p's move (the
@@ -5476,7 +5550,7 @@ class TestThePhase4Arms:
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 22
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 23
         assert written["day_of_year"]["status"] == "not_run"
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
@@ -7282,7 +7356,7 @@ class TestTheResidualAndTheFraction:
         _with_residual(world, monkeypatch, _BLOCKS["substantial_negative"]())
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 22
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 23
         battery = written["battery_attribution"]
         assert battery["attribution"]["outcome"] is None
         assert battery["attribution"]["section_7_5"] == SECTION_7_5_RESIDUAL
@@ -8914,6 +8988,85 @@ class TestAPhase5ReadingNotRun:
             assert not_run[name] == demoted[name], name
         assert not_run["failed_controls"] == [mso.PHASE5_NOT_RUN_KEY]
         assert demoted["failed_controls"] == [p5_key]
+
+    def test_neither_run_leaves_a_base_outcome_12_attributed_by_the_four_as_usual(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        phase5_no_reading: dict[str, Any],
+    ) -> None:
+        """Amendment draft [E-2] (the owner's decision of 2026-12-10 on round 3's I1): beside a
+        Phase 5 with neither reading run, §6.9.9 has no reading, recorded as a failed auxiliary
+        dataset's entry is, and §6.9.1–§6.9.4, which read nothing of Phase 5, are read as usual.
+        §7.7 engages those four alone for a base Outcome 12 (rule 4 and its framework paragraph),
+        the one base outcome the battery attributes that stays reachable here (amendment
+        2026-12-08, twenty-first entry, item 5). Oracle: the control, the same world with its own
+        Phase 5, both readings run: the attribution is the control's on the quiet evaluation,
+        rule 4. Until 2026-12-10 a battery record beside such a Phase 5 could not be written, and
+        one given was refused with the whole report (round 3's behaviour probe)."""
+        _base_12(world, monkeypatch)
+        _battery(world, monkeypatch)
+        control = mso.compose_outcome_report(world.inputs())["battery_attribution"]
+        assert control["status"] == "applied" and control["attribution"]["rule"] == 4
+        _with_phase5(world, phase5_no_reading)
+        battery = _battery(world, monkeypatch)
+        assert battery["phase5_record"]["carrier"] is None
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["outcome"]["outcome"] == BaseOutcome.DIRECTIONAL_SHIFT_SURVIVING_XOR.value
+        assert report["phase5"]["resolution"] == Phase5Resolution.NO_VERDICT.value
+        got = report["battery_attribution"]
+        assert got["status"] == "applied" and got["attribution"]["rule"] == 4
+        for key in ("base_outcome", "level", "engaged", "descriptive", "attribution"):
+            assert got[key] == control[key], key
+        assert got["outcome_standing"] == control["outcome_standing"]
+        assert got["reading"]["phase5"] is None
+        # §6.9.9's entry: no reading, beside the reason K's demotion gives in this world.
+        mask = got["entries"]["mask_family"]
+        assert mask["verdict"] == "demoted"
+        assert mask["demoted"].split("; ") == [br.K_DEMOTED, br.NO_PHASE5_READING]
+        assert mask["n_events"] is None and mask["pairs_left_out"] is None
+
+    @pytest.mark.parametrize(
+        "case",
+        ["ran_beside_no_carrier", "no_reading_beside_a_carrier", "a_carrier_beside_no_reading"],
+    )
+    def test_a_battery_record_out_of_step_with_phase5_s_carrier_is_refused(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        phase5_no_reading: dict[str, Any],
+        case: str,
+    ) -> None:
+        """Each record is the writer's, with one change. ``ran_beside_no_carrier``: §6.9.9's entry
+        is the control's, a test run, beside a Phase 5 with no carrier; ``no_reading_beside_a_
+        carrier``: the no-reading entry beside a Phase 5 that carried; both refused by the
+        demotion audit, which re-derives §6.9.9's reasons from the record's Phase-5 carrier
+        ([E-2]). ``a_carrier_beside_no_reading``: the record names the control's carrier and holds
+        the control's entry, consistent with each other, beside a Phase 5 with no carrier: only the
+        tie to Phase 5's own record refuses it (:func:`gcpsig.supervised.main_set_outcome.
+        battery_tie_failures`). The unchanged records are read by the test above."""
+        _base_12(world, monkeypatch)
+        ran = _battery(world, monkeypatch)["mask_family"]
+        assert "result" in ran
+        if case == "no_reading_beside_a_carrier":
+            no_reading = {
+                "section": br.MASK_SECTION,
+                "verdict": "demoted",
+                "demoted": f"{br.K_DEMOTED}; {br.NO_PHASE5_READING}",
+                "undefined": None,
+                "n_events": None,
+                "pairs_left_out": None,
+            }
+            world.edit("battery", lambda d: d.update(mask_family=no_reading))
+        else:
+            _with_phase5(world, phase5_no_reading)
+            _battery(world, monkeypatch)
+            world.edit("battery", lambda d: d.update(mask_family=ran))
+            if case == "a_carrier_beside_no_reading":
+                world.edit("battery", lambda d: d["phase5_record"].update(carrier="central"))
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "battery"
 
 
 #: One change each to a record with a reading not run, each refused once (2026-12-07), and the

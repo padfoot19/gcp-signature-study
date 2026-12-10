@@ -1314,7 +1314,8 @@ def write_battery_record(
 
     The primary entries are ``evaluation``'s (:func:`battery_evaluation`'s quiet one by default) at
     K's levels, K's demotions and ``auxiliary_failures``' applied by the record's rule. §6.9.9's
-    entry is its writer's on a test returning ``mask`` (``None``: its statistic undefined). The
+    entry is its writer's on a test returning ``mask`` (``None``: its statistic undefined), or its
+    no-reading entry where the Phase-5 record names no carrier (amendment draft [E-2]). The
     carrying readings are the Phase-3 and Phase-5 records' at ``phase3`` and ``phase5``, named by
     sha256, as the driver reads them; the fields the driver adds are set as a real run sets them.
     §6.9.5's and §6.9.6's entries are ``exploratory`` (:func:`battery_exploratory`'s by default).
@@ -1340,6 +1341,8 @@ def write_battery_record(
             seed=1,
             exploratory_reason=None,
             auxiliary=br.mask_auxiliary(failures),
+            # Phase 5's carrier, as the driver hands it: None where neither reading ran ([E-2]).
+            phase5_carrier=doc5["primary"]["reading"]["carrier"],
         )
     body = {
         **br.battery_body(

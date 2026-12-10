@@ -615,15 +615,7 @@ def run_phase3(
     shift = None
     if zone_a in TEST_A_REJECTING_ZONES:
         # §7.4's S on the carrying reading's windows (amendment draft [A-1]).
-        shift = asdict(
-            carrying_signed_shift(
-                reading.carrier,
-                headline,
-                prepared.period.sums,
-                config,
-                tau=SUBPATH_TAU_HEADLINE,
-            )
-        )
+        shift = asdict(carrying_signed_shift(reading.carrier, headline, prepared.period, config))
     # §8's arms re-run both window rules as the headline reads them, so they are set beside the
     # headline's decision p's: Test A's combination, the carrying rule's Test B (the zone's own
     # derivation, round 1 reuse R2), and Test C's combination (amendment 2026-11-26, second entry).

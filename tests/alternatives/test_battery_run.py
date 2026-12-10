@@ -911,15 +911,50 @@ class TestTheDemotionReasons:
         assert br.mask_auxiliary({"raster": "fails its sha256"}) is None
         kept = ("§6.9.9",)
         assert (
-            br.mask_demotion_reason(surviving_tests=kept, auxiliary=None, undefined=False) is None
+            br.mask_demotion_reason(
+                surviving_tests=kept, auxiliary=None, undefined=False, phase5_carrier="central"
+            )
+            is None
         )
-        assert br.mask_demotion_reason(surviving_tests=kept, auxiliary=None, undefined=True) == (
-            br.UNDEFINED_READING
-        )
+        assert br.mask_demotion_reason(
+            surviving_tests=kept, auxiliary=None, undefined=True, phase5_carrier="central"
+        ) == (br.UNDEFINED_READING)
         # An unread test has no statistic, defined or not.
-        assert br.mask_demotion_reason(surviving_tests=(), auxiliary=egghosts, undefined=True) == (
-            f"{br.K_DEMOTED}; {egghosts}"
-        )
+        assert br.mask_demotion_reason(
+            surviving_tests=(), auxiliary=egghosts, undefined=True, phase5_carrier="central"
+        ) == (f"{br.K_DEMOTED}; {egghosts}")
+
+    def test_section_6_9_9_has_no_reading_beside_a_phase5_with_no_carrier(self) -> None:
+        """Amendment draft [E-2] (the owner's decision of 2026-12-10 on round 3's I1): beside a
+        Phase 5 with neither reading run, §6.9.9's entry reads "no reading: Phase 5 has no
+        carrying reading", recorded as a failed auxiliary dataset's entry is, every reason that
+        applies given. Oracle: that sentence, and §10's every-reason rule as the egg-host case
+        reads it above. Mirror: each rule's carrier gives no such reason."""
+        egghosts = br.mask_auxiliary({"egghosts": "fails its sha256"})
+        assert egghosts is not None
+        assert br.NO_PHASE5_READING == "no reading: Phase 5 has no carrying reading"
+        kept, cut = ("§6.9.9",), ()
+        for undefined in (False, True):
+            # No window was read, so no statistic, defined or not.
+            assert br.mask_demotion_reason(
+                surviving_tests=kept, auxiliary=None, undefined=undefined, phase5_carrier=None
+            ) == (br.NO_PHASE5_READING)
+        assert br.mask_demotion_reason(
+            surviving_tests=cut, auxiliary=egghosts, undefined=False, phase5_carrier=None
+        ) == (f"{br.K_DEMOTED}; {egghosts}; {br.NO_PHASE5_READING}")
+        for carrier in ("central", "period"):
+            assert (
+                br.mask_demotion_reason(
+                    surviving_tests=kept, auxiliary=None, undefined=False, phase5_carrier=carrier
+                )
+                is None
+            )
+        # §6.9.9 reads no window exactly where the egg-host file failed or nothing carries.
+        assert [
+            br.mask_unread(auxiliary=a, phase5_carrier=c)
+            for a in (None, egghosts)
+            for c in ("central", "period", None)
+        ] == [False, False, True, True, True, True]
 
     def test_the_levels_are_alpha_and_alpha_over_four_under_the_fallback(self) -> None:
         assert br.entry_levels(fallback_adopted=False) == ("0.05",)
@@ -1189,7 +1224,12 @@ class TestSection699sEntry:
 
         monkeypatch.setattr(mf, "run_mask_family_test", run)
         entry = br.mask_family_entry(
-            _NONE, surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None, auxiliary=None
+            _NONE,
+            surviving_tests=self.SURVIVING,
+            seed=1,
+            exploratory_reason=None,
+            auxiliary=None,
+            phase5_carrier="central",
         )
         assert asked == [10_000]
         assert (entry["verdict"], entry["sign_tier"], entry["p"]) == (
@@ -1205,7 +1245,12 @@ class TestSection699sEntry:
     ) -> None:
         monkeypatch.setattr(mf, "run_mask_family_test", lambda *a, **kw: _mask_result(True))
         entry = br.mask_family_entry(
-            _NONE, surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None, auxiliary=None
+            _NONE,
+            surviving_tests=("§6.9.1",),
+            seed=1,
+            exploratory_reason=None,
+            auxiliary=None,
+            phase5_carrier="central",
         )
         assert entry["verdict"] == "demoted" and "§9.4" in entry["demoted"]
         assert entry["result"]["p_value"] == 0.004
@@ -1220,14 +1265,24 @@ class TestSection699sEntry:
 
         monkeypatch.setattr(mf, "run_mask_family_test", undefined)
         kept = br.mask_family_entry(
-            _NONE, surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None, auxiliary=None
+            _NONE,
+            surviving_tests=self.SURVIVING,
+            seed=1,
+            exploratory_reason=None,
+            auxiliary=None,
+            phase5_carrier="central",
         )
         assert kept["verdict"] == "demoted" and "result" not in kept
         assert kept["demoted"] == br.UNDEFINED_READING
         assert kept["undefined"] == "§6.9.9 reads no deterministic pair or no any-Mindsong pair"
         # K's demotion, where there is one, is the reason recorded; the undefined beside it.
         demoted = br.mask_family_entry(
-            _NONE, surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None, auxiliary=None
+            _NONE,
+            surviving_tests=("§6.9.1",),
+            seed=1,
+            exploratory_reason=None,
+            auxiliary=None,
+            phase5_carrier="central",
         )
         assert demoted["verdict"] == "demoted" and "§9.4" in demoted["demoted"]
         assert demoted["undefined"]
@@ -1241,14 +1296,53 @@ class TestSection699sEntry:
         monkeypatch.setattr(mf, "run_mask_family_test", never)
         reason = "§10: the locked egg-host file fails its hash (§11)"
         kept = br.mask_family_entry(
-            _NONE, surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None, auxiliary=reason
+            _NONE,
+            surviving_tests=self.SURVIVING,
+            seed=1,
+            exploratory_reason=None,
+            auxiliary=reason,
+            phase5_carrier="central",
         )
         assert kept["verdict"] == "demoted" and kept["demoted"] == reason
         assert "result" not in kept and kept["undefined"] is None
         both = br.mask_family_entry(
-            _NONE, surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None, auxiliary=reason
+            _NONE,
+            surviving_tests=("§6.9.1",),
+            seed=1,
+            exploratory_reason=None,
+            auxiliary=reason,
+            phase5_carrier="central",
         )
         assert both["demoted"] == f"{br.K_DEMOTED}; {reason}"
+
+    def test_a_phase5_with_no_carrier_reads_no_reading_and_is_not_run(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Amendment draft [E-2]: beside a Phase 5 with neither reading run, §6.9.9 has no
+        windows, no test is run, and the entry is the one a failed egg-host file gives (above),
+        its reason "no reading: Phase 5 has no carrying reading". Oracle: that entry's shape, typed
+        here by hand."""
+
+        def never(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("§6.9.9 run beside a Phase 5 with no carrier")
+
+        monkeypatch.setattr(mf, "run_mask_family_test", never)
+        entry = br.mask_family_entry(
+            _NONE,
+            surviving_tests=self.SURVIVING,
+            seed=1,
+            exploratory_reason=None,
+            auxiliary=None,
+            phase5_carrier=None,
+        )
+        assert entry == {
+            "section": "§6.9.9",
+            "verdict": "demoted",
+            "demoted": "no reading: Phase 5 has no carrying reading",
+            "undefined": None,
+            "n_events": None,
+            "pairs_left_out": None,
+        }
 
 
 CONFIG5 = Phase5Config(
@@ -1309,23 +1403,55 @@ class TestThePhase5RecordIsThisRuns:
 
     @pytest.mark.parametrize(
         "reading",
-        [{"reading": {"carrier": "combined"}}, {"reading": {"carrier": None}}, {}],
-        ids=["neither-rule", "none", "no-reading"],
+        [{"reading": {"carrier": "combined"}}, {}],
+        ids=["neither-rule", "no-reading"],
     )
     def test_a_carrier_that_is_not_a_rule_is_refused(self, reading: dict[str, Any]) -> None:
-        """§6.9.9 reads the windows of the rule that carried Phase 5, so a record naming none is
-        refused here, where the supplementaries' reader passes it (it reads ``None`` as no
-        carrier). A carrier neither rule, or none to read, the supplementaries' checks refuse too."""
+        """A carrier neither rule nor none, or no reading to read it from, is refused, as the
+        supplementaries' checks refuse it. A record naming no carrier is read
+        (:meth:`test_a_phase5_with_neither_reading_run_is_read_with_no_carrier`); until 2026-12-10
+        it was refused here too, its id ``none`` in this parametrisation (round 3, I1)."""
         failures = _failures(_phase5_doc(primary=reading))
         assert failures and all("carr" in f for f in failures)
-        assert sr.phase5_record_failures(
-            _phase5_doc(primary=reading),
-            synthetic_stand_in=False,
-            phase1_verdict=HOLD,
-            span=SPAN,
-            registry_sha256="a" * 64,
-            config=CONFIG5,
-        ) == ([] if reading == {"reading": {"carrier": None}} else failures[:1])
+        assert (
+            sr.phase5_record_failures(
+                _phase5_doc(primary=reading),
+                synthetic_stand_in=False,
+                phase1_verdict=HOLD,
+                span=SPAN,
+                registry_sha256="a" * 64,
+                config=CONFIG5,
+            )
+            == failures[:1]
+        )
+
+    def test_a_record_with_no_carrier_field_is_refused(self) -> None:
+        """A reading that states no carrier at all is not one that states none: the record Phase 5
+        writes beside neither reading run carries ``carrier`` ``None`` (amendment 2026-12-07,
+        second entry), so a record without the field is not that record."""
+        failures = _failures(_phase5_doc(primary={"reading": {}}))
+        assert len(failures) == 1 and "carr" in failures[0]
+
+    def test_a_phase5_with_neither_reading_run_is_read_with_no_carrier(self, tmp_path: Any) -> None:
+        """Amendment draft [E-2] (the owner's decision of 2026-12-10 on round 3's I1): beside a
+        Phase 5 with neither reading run, whose record names no carrier (amendment 2026-12-07,
+        second entry), §6.9.9 has no reading and §6.9.1–§6.9.4 run as usual, so the battery reads
+        the record, as the supplementaries do. Oracle: the supplementaries' checks and reader on
+        the same file, which read ``None`` as no carrier."""
+        doc = _phase5_doc(primary={"reading": {"carrier": None}})
+        assert _failures(doc) == []
+        path = tmp_path / "phase5_record.json"
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        args: dict[str, Any] = {
+            "synthetic_stand_in": False,
+            "phase1_verdict": HOLD,
+            "span": SPAN,
+            "registry_sha256": "a" * 64,
+            "config": CONFIG5,
+        }
+        got = br.read_phase5_carrier(path, **args)
+        assert (got.carrier, got.event_ids, got.period_event_ids) == (None, (3, 1, 2), (1, 2))
+        assert got == sr.read_phase5_carrier(path, **args)
 
     def test_the_record_s_events_and_carrier_are_read_as_the_supplementaries_read_them(
         self, tmp_path: Any
