@@ -29,10 +29,12 @@ from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners._verdict import VERDICT_SCHEMA_VERSION
 from gcpsig.controls.runners.directional_cells_trigger import (
     CONTROL_ID,
+    DEFAULT_FEATURE_FORM,
     compose_directional_cells,
     trigger_cells,
 )
 from gcpsig.controls.runners.level_locus_verification import Cell, label_word
+from gcpsig.paths.polynomial_feature import feature_form_echo
 
 #: The level MMD² at c = 0.5 every synthetic replicate carries: level 1 the largest share.
 LEVELS: tuple[float, ...] = (4.0e-4, 1.0e-4, 3.0e-4, 1.0e-4, 1.0e-4)
@@ -73,6 +75,8 @@ def record(
         "test_a_p": 0.001,
         "test_b_p_unadjusted": [0.001] * 5,
         "test_b_p_fwer": fwer,
+        # The lock-in's form (amendment 2026-12-10, sixth entry).
+        **feature_form_echo(DEFAULT_FEATURE_FORM, tau=3),
     }
 
 

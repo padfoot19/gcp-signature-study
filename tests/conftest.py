@@ -22,7 +22,10 @@ repository split).
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -97,6 +100,69 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 #: agent's run of tests/acquisition on Vanda, without it, sent a HEAD to GCP's daily route and
 #: fetched GCP's two error-list pages (no trial value read).
 _NETWORK_SKIP = "contacts a live endpoint: run with --network or an -m that names network"
+
+
+class PolynomialFormReachedError(AssertionError):
+    """A run that reads trial values from a file reached the polynomial form of the §5.1 feature."""
+
+
+class PolynomialPin:
+    """The file-reading pin, as :func:`iisignature_only` yields it: held, or suspended while a test
+    builds a gate input that an in-memory calibration computes (:meth:`suspended`)."""
+
+    def __init__(self) -> None:
+        self.held = True
+
+    @contextlib.contextmanager
+    def suspended(self) -> Iterator[None]:
+        """Let the polynomial form compute inside the block, and hold the pin again after it.
+
+        For a test module whose file-reading run is pinned and which also builds the lock-in
+        gate's other inputs, such as ``test_aggregator``'s all-pass directory: those inputs are the
+        in-memory calibrations' verdicts, which compute in the polynomial form as they do at the
+        lock. Only such a build goes inside; the module's own run stays outside, held.
+        """
+        self.held = False
+        try:
+            yield
+        finally:
+            self.held = True
+
+
+@pytest.fixture(scope="module")
+def iisignature_only() -> Iterator[PolynomialPin]:
+    """Refuse the polynomial form of the §5.1 feature for a whole module, its module fixtures too.
+
+    Amendment 2026-12-10 (sixth entry): every run that reads trial values from a file computes the
+    feature through iisignature, as the main set's analysis does: the archive, the tuning set's
+    files (§6.8.2), §6.8.1's clone, §6.8.5's fidelity scans and scan-recall replicate written to
+    files, and §7.8-D2's era check, with the archive's battery beside them. The test modules of
+    those runs take this fixture (``pytestmark = pytest.mark.usefixtures("iisignature_only")``), so
+    a run of theirs that reached the polynomial form, at any depth of a call, fails every test that
+    drives it. The one way into the form's arithmetic is
+    :func:`gcpsig.paths.polynomial_feature._monomial_means`, which every route to it calls, and
+    which is made to raise here; an ``AssertionError`` so that no ``except ValueError`` on the way
+    swallows it. Module-scoped, so a module fixture that runs the whole entry point once is held
+    too. It yields the pin, which a module building the gate's in-memory inputs suspends for that
+    build alone (:meth:`PolynomialPin.suspended`). ``tests/paths/test_iisignature_only_pin.py``
+    shows it has power, and that a suspension ends.
+    """
+    import gcpsig.paths.polynomial_feature as poly
+
+    pin = PolynomialPin()
+    real = poly._monomial_means
+
+    def refused(*args: Any, **kwargs: Any) -> Any:
+        if not pin.held:
+            return real(*args, **kwargs)
+        raise PolynomialFormReachedError(
+            "a run that reads trial values from a file reached the polynomial form "
+            "(amendment 2026-12-10, sixth entry)"
+        )
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(poly, "_monomial_means", refused)
+        yield pin
 
 
 @pytest.fixture(scope="session")

@@ -101,6 +101,9 @@ def test_part_v_is_the_registered_plan_under_a_seed_of_its_own() -> None:
         "sub_window_tau": 3,
         "n_years": 16,
         "seed": 2026111901,
+        # The form the registered plan computes the §5.1 feature in (amendment 2026-12-10, sixth
+        # entry): the polynomial one. The 2026-11-19 run computed through iisignature.
+        "feature_form": "polynomial",
     }
     assert driver.SEED != RNG_SEED
     registered = asdict(ValidationPlan(es_floor=2.5866e-4, c_phi=0.5))

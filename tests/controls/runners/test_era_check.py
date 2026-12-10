@@ -43,6 +43,11 @@ from gcpsig.paths.features import N_CHANNELS
 from gcpsig.paths.signature import HEADLINE_DEPTH, truncated_signature_dim
 from gcpsig.supervised.phase3.run import HEADLINE_T
 
+# A run that reads trial values from a file computes the §5.1 feature through iisignature
+# (amendment 2026-12-10, sixth entry): this module's runs, its module fixtures included, are held
+# to it (``tests/conftest.py``, ``iisignature_only``).
+pytestmark = pytest.mark.usefixtures("iisignature_only")
+
 REASON = "unit test: the split's composition at a small B"
 DIM = sum(N_CHANNELS**n for n in range(1, HEADLINE_DEPTH + 1))
 PLAN = (ec.MergedEpoch(("e00",), 3), ec.MergedEpoch(("e01", "e02"), 4))

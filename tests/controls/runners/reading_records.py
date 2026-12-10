@@ -20,6 +20,7 @@ from typing import Any
 
 from gcpsig.controls.runners import period_reading as reading
 from gcpsig.controls.runners._verdict import VERDICT_SCHEMA_VERSION
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_FIELDS, feature_form_echo
 
 #: The four points, typed from amendment 2026-11-30 (third entry): the window placement at ξ₀, ρ*
 #: and ρ_w, and the field placement at ξ₀.
@@ -56,7 +57,14 @@ def record(
         "statistic_keep": 2.0e-6,
         "statistic_flip": 3.0e-6,
         **by_hand(p_central, p_keep, p_flip),
+        # The lock-in's form (amendment 2026-12-10, sixth entry).
+        **feature_form_echo(reading.DEFAULT_FEATURE_FORM, tau=reading.TAU),
     }
+
+
+def unformed(record_: Mapping[str, Any]) -> dict[str, Any]:
+    """``record_`` as a record written before amendment 2026-12-10 (sixth entry) reads: no form."""
+    return {k: v for k, v in record_.items() if k not in FEATURE_FORM_FIELDS}
 
 
 def pattern(point_index: int, replicate: int) -> tuple[float, float, float]:
@@ -170,7 +178,8 @@ def pilot_rows(the_plan: reading.ReadingPlan) -> list[dict[str, Any]]:
             "seed": the_plan.seed,
             "task": k,
             "provenance": {**PILOT_PROVENANCE, "wall_s": 2_700.0 + 60.0 * k},
-            "record": record(name, r, *pattern(POINT_NAMES.index(name), r)),
+            # The pilot ran on 2026-12-03, before records stated a form.
+            "record": unformed(record(name, r, *pattern(POINT_NAMES.index(name), r))),
         }
         for k, (name, r) in enumerate(reading.MEASUREMENT_TASKS)
     ]

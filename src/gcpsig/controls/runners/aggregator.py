@@ -236,6 +236,9 @@ from gcpsig.controls.runners.event_set_calibration import (
     generator_iii_grid,
     interpolate_crossing,
 )
+from gcpsig.controls.runners.event_set_calibration import (
+    DEFAULT_FEATURE_FORM as EVENT_SET_FEATURE_FORM,
+)
 from gcpsig.controls.runners.genuineness_validation import (
     CARRIER_DELTA_SIGMA,
     N_YEARS,
@@ -247,6 +250,9 @@ from gcpsig.controls.runners.genuineness_validation import (
 )
 from gcpsig.controls.runners.genuineness_validation import (
     CONTROL_ID as GENUINENESS_VALIDATION_CONTROL_ID,
+)
+from gcpsig.controls.runners.genuineness_validation import (
+    DEFAULT_FEATURE_FORM as GENUINENESS_VALIDATION_FEATURE_FORM,
 )
 from gcpsig.controls.runners.genuineness_validation_period import (
     CONTROL_ID as GENUINENESS_PERIOD_CONTROL_ID,
@@ -339,11 +345,15 @@ from gcpsig.controls.runners.xor_ablation import (
     DEFAULT_REJECTION_RATE_THRESHOLD,
 )
 from gcpsig.controls.runners.xor_ablation import (
+    DEFAULT_FEATURE_FORM as XOR_ABLATION_FEATURE_FORM,
+)
+from gcpsig.controls.runners.xor_ablation import (
     DEFAULT_N_EGGS_PER_WINDOW as XOR_N_EGGS_PER_WINDOW,
 )
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.phase5 import NULL_DRAWS, SUMMARY_NAMES
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.polynomial_feature import feature_form_echo
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.registered import load_registered
 from gcpsig.supervised.level_locus import LEVEL_SHARE_LOCK_MIN_RATE, level_share_region_rate
@@ -579,6 +589,11 @@ _EVENT_SET_RUN: Final[dict[str, Any]] = {
     "alpha": float(DEFAULT_ALPHA_REJECTION),
     "target_power": float(DEFAULT_TARGET_POWER),
     "monotonic_tolerance": float(MONOTONE_TOLERANCE),
+    # The form the §5.1 feature was computed in and the map's digest (amendment 2026-12-10, sixth
+    # entry): every in-memory synthetic calibration computes it through the exact polynomial form
+    # and states so, and a verdict, or a stage of one, stating none or another digest is refused.
+    # The form is the engine's own constant, so a harness whose check fails flips it there.
+    **feature_form_echo(EVENT_SET_FEATURE_FORM, tau=SUBPATH_TAU_HEADLINE),
 }
 
 #: The geometry each sub-result's own echo must carry. The gate's decisions are read from the
@@ -594,6 +609,9 @@ _CURVE_GEOMETRY: Final[tuple[str, ...]] = (
     "sub_window_tau",
     "m_events",
     "n_baseline_per_event",
+    # Each stage states the form its features were computed in (amendment 2026-12-10, sixth entry).
+    "feature_form",
+    "feature_digest",
 )
 
 
@@ -805,6 +823,9 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         # The gate's rule the arms were read by (amendment 2026-11-19, second entry). A verdict
         # made under the floor reading echoes no cut, and validated another gate.
         "attenuation_cut": float(ATTENUATION_CUT),
+        # The form its features were computed in and the map's digest (amendment 2026-12-10, sixth
+        # entry), from the harness's own constant.
+        **feature_form_echo(GENUINENESS_VALIDATION_FEATURE_FORM, tau=SUBPATH_TAU_HEADLINE),
     },
     # §6.8.1/§6.8.2 run §6.1's Test A, so they are audited at τ_s*: a whole-window verdict passed
     # this row while calibrating a feature the primary analysis does not use (chunk-3 finding K1,
@@ -838,6 +859,9 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         # The §5.1 sub-path construction §6.8 item 4 was re-verified on; whole-window was
         # accepted (review finding S7, 2026-09-25).
         "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
+        # The form its features were computed in and the map's digest (amendment 2026-12-10, sixth
+        # entry), from the harness's own constant.
+        **feature_form_echo(XOR_ABLATION_FEATURE_FORM, tau=SUBPATH_TAU_HEADLINE),
         **_HEADLINE_RUN,
     },
     # §6.9.4 battery test (audit-only). Locked B (Appendix A) and per-test α (§6.9 / §7.7), from

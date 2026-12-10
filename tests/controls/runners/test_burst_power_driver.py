@@ -30,6 +30,7 @@ from gcpsig.controls.runners.event_set_calibration import (
 )
 from gcpsig.controls.runners.power_sweep import BURST_SECONDS
 from gcpsig.controls.synthetic import FluctuatingInterEggCorrelationGenerator
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_IISIGNATURE
 
 _PATH = Path(__file__).parents[3] / "scripts" / "study1_burst_power.py"
 
@@ -154,13 +155,16 @@ def _write_run(records: Path, *, grid: tuple[float, ...], n: int, commit: str = 
 
 class TestAgainstTheCurveRunner:
     def test_u_reproduces_run_bracket_curve(self, tmp_path: Path) -> None:
-        """Oracle: the runner the uniform curve was measured with, at the same seed and geometry.
-        U is the control only if it is that curve."""
+        """Oracle: the runner the uniform curve was measured with, at the same seed and geometry,
+        and in its form: through iisignature, as every curve measured before amendment 2026-12-10
+        (sixth entry) was, and as this dated measurement's driver still computes. U is the control
+        only if it is that curve."""
         _write_run(tmp_path, grid=TINY_GRID, n=3)
         doc = driver.compose(tmp_path, geometry=TINY, grid=TINY_GRID, n_replicates=3, seed=SEED)
         curve = run_bracket_curve(
             c_phi=driver.C_PHI,
             grid=TINY_GRID,
+            feature_form=FEATURE_FORM_IISIGNATURE,
             n_replicates=3,
             m_events=TINY.m_events,
             n_baseline_per_event=TINY.n_baseline_per_event,

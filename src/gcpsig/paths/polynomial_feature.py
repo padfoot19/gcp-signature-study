@@ -56,10 +56,11 @@ from __future__ import annotations
 import hashlib
 import itertools
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import numpy as np
 import numpy.typing as npt
@@ -68,9 +69,14 @@ from gcpsig.paths.features import (
     N_CHANNELS,
     SUBPATH_TAU_HEADLINE,
     NoCompleteSubpathError,
+    stack_window_features,
     subpath_expected_signature,
+    window_feature,
 )
 from gcpsig.paths.signature import LOCKED_DEPTHS, truncated_signature_dim
+
+if TYPE_CHECKING:
+    from gcpsig.paths.window import Window
 
 F64 = npt.NDArray[np.float64]
 I64 = npt.NDArray[np.int64]
@@ -542,4 +548,166 @@ def polynomial_feature(
         raise ValueError(f"net_z must be 1-D (n_seconds,); got ndim={z.ndim}")
     flags = None if reported is None else np.asarray(reported)[None, ...]
     row: F64 = polynomial_features(z[None, :], tau=tau, depth=depth, reported=flags)[0]
+    return row
+
+
+# ---------------------------------------------------------------------------
+# The form a synthetic calibration computes the feature in
+# ---------------------------------------------------------------------------
+
+#: The forms a synthetic calibration's record may state.
+FEATURE_FORMS: Final[tuple[str, str]] = (FEATURE_FORM_POLYNOMIAL, FEATURE_FORM_IISIGNATURE)
+
+#: The fields a record states its form in (:func:`feature_form_echo`'s keys).
+FEATURE_FORM_FIELDS: Final[tuple[str, str]] = ("feature_form", "feature_digest")
+
+
+def require_feature_form(form: str) -> str:
+    """Return ``form`` if it names one of :data:`FEATURE_FORMS`; refuse it otherwise.
+
+    Raises
+    ------
+    ValueError
+        If ``form`` is not :data:`FEATURE_FORM_POLYNOMIAL` or :data:`FEATURE_FORM_IISIGNATURE`.
+    """
+    if form not in FEATURE_FORMS:
+        raise ValueError(f"feature form must be one of {FEATURE_FORMS}; got {form!r}")
+    return form
+
+
+def effective_feature_form(form: str, *, tau: int | None) -> str:
+    r"""Return the form a feature at ``tau`` is computed in when ``form`` is asked for.
+
+    The polynomial form exists at τ_s\* = 3 only: asked for at any other τ_s, the feature goes
+    through iisignature (amendment 2026-12-10, sixth entry: "A feature at any other τ_s goes
+    through iisignature"), and the record says so. ``tau=None``, the engine's whole-window
+    signature, is such a τ_s.
+
+    Raises
+    ------
+    ValueError
+        If ``form`` is not one of :data:`FEATURE_FORMS`.
+    """
+    require_feature_form(form)
+    if form == FEATURE_FORM_POLYNOMIAL and tau == TAU:
+        return FEATURE_FORM_POLYNOMIAL
+    return FEATURE_FORM_IISIGNATURE
+
+
+def feature_form_echo(form: str, *, tau: int | None) -> dict[str, str | None]:
+    """Return the two fields a synthetic calibration's record states about its feature.
+
+    ``feature_form`` is the form the feature was computed in (:func:`effective_feature_form`), and
+    ``feature_digest`` is :data:`POLYNOMIAL_FEATURE_DIGEST` for the polynomial form and ``None`` for
+    iisignature. The lock-in gate refuses a record without them, or one whose digest is not the one
+    fixed (``gcpsig.controls.runners.aggregator``; amendment 2026-12-10, sixth entry).
+    """
+    effective = effective_feature_form(form, tau=tau)
+    digest = POLYNOMIAL_FEATURE_DIGEST if effective == FEATURE_FORM_POLYNOMIAL else None
+    return {"feature_form": effective, "feature_digest": digest}
+
+
+def complete_rows(reported: npt.NDArray[np.bool_]) -> npt.NDArray[np.bool_]:
+    """Return, for each row of ``(rows, T)`` flags, whether it holds a complete 3-s sub-path."""
+    flags = np.asarray(reported, dtype=np.bool_)
+    m = flags.shape[1] // TAU
+    if m < 1:
+        return np.zeros(flags.shape[0], dtype=np.bool_)
+    whole = np.all(flags[:, : m * TAU].reshape(flags.shape[0], m, TAU), axis=2)
+    return np.asarray(np.any(whole, axis=1), dtype=np.bool_)
+
+
+def series_features(
+    net_z: npt.NDArray[np.floating],
+    *,
+    tau: int,
+    depth: int,
+    form: str,
+    reported: npt.NDArray[np.bool_] | None = None,
+) -> F64:
+    """Return each row's §5.1 feature in ``form``: the synthetic calibrations' series bridge.
+
+    Through iisignature, row ``r`` is :func:`~gcpsig.paths.features.subpath_expected_signature` of
+    ``net_z[r]`` and ``reported[r]``, called once a row as the harnesses called it before amendment
+    2026-12-10 (sixth entry), so that form is theirs to the byte. Through the polynomial form it is
+    :func:`polynomial_features` of the whole batch.
+
+    Raises
+    ------
+    ValueError
+        As the form's own function does, and if ``form`` is not one of :data:`FEATURE_FORMS`.
+    NoCompleteSubpathError
+        If some row has no complete sub-path.
+    """
+    z = np.asarray(net_z)
+    if z.ndim != 2:
+        raise ValueError(f"net_z must be 2-D (rows, seconds); got ndim={z.ndim}")
+    if effective_feature_form(form, tau=tau) == FEATURE_FORM_POLYNOMIAL:
+        return polynomial_features(z, tau=tau, depth=depth, reported=reported)
+    flags = None if reported is None else np.asarray(reported)
+    rows = [
+        subpath_expected_signature(
+            z[r], tau=tau, depth=depth, reported=None if flags is None else flags[r]
+        )
+        for r in range(z.shape[0])
+    ]
+    return np.asarray(np.vstack([row[None, :] for row in rows]), dtype=np.float64)
+
+
+def stack_features(windows: Sequence[Window], *, tau: int, depth: int, form: str) -> F64:
+    """Return each window's §5.1 feature in ``form``: the synthetic calibrations' window bridge.
+
+    Through iisignature it is :func:`~gcpsig.paths.features.stack_window_features` itself, the
+    bridge every harness read before amendment 2026-12-10 (sixth entry). Through the polynomial
+    form, each window's :meth:`~gcpsig.paths.window.Window.network_z_series` and
+    :meth:`~gcpsig.paths.window.Window.reported_seconds`, the inputs
+    :func:`~gcpsig.paths.features.window_feature` reads, go through :func:`polynomial_features`,
+    windows of one duration in one batch, the rows returned in the windows' order.
+
+    Only a run whose trials the project's generators drew in memory may ask for the polynomial
+    form; a run that reads trial values from a file calls
+    :func:`~gcpsig.paths.features.stack_window_features` (the amendment's scope, pinned by tests).
+
+    Raises
+    ------
+    ValueError
+        If ``windows`` is empty, or as :func:`series_features`.
+    NoCompleteSubpathError
+        If a window has no complete sub-path; the message names the first such window.
+    """
+    if effective_feature_form(form, tau=tau) == FEATURE_FORM_IISIGNATURE:
+        return stack_window_features(windows, tau=tau, depth=depth)
+    if not windows:
+        raise ValueError("windows must contain at least one window")
+    out = np.empty((len(windows), truncated_signature_dim(N_CHANNELS, depth)), dtype=np.float64)
+    groups: dict[int, list[int]] = {}
+    for i, window in enumerate(windows):
+        groups.setdefault(int(window.duration_seconds), []).append(i)
+    for indices in groups.values():
+        net = np.stack([windows[i].network_z_series() for i in indices])
+        flags = np.stack([windows[i].reported_seconds() for i in indices])
+        empty = np.flatnonzero(~complete_rows(flags))
+        if empty.size:
+            first = windows[indices[int(empty[0])]]
+            raise NoCompleteSubpathError(
+                f"window at {first.t_start.isoformat()} ({first.duration_seconds} s): none of "
+                f"its sub-windows of {TAU} s has a reporting egg in every second"
+            )
+        out[indices] = polynomial_features(net, tau=tau, depth=depth, reported=flags)
+    return out
+
+
+def window_feature_in(window: Window, *, tau: int, depth: int, form: str) -> F64:
+    """Return one window's §5.1 feature in ``form`` (:func:`stack_features` of one window).
+
+    Through iisignature it is :func:`~gcpsig.paths.features.window_feature` itself.
+
+    Raises
+    ------
+    NoCompleteSubpathError
+        If the window has no complete sub-path.
+    """
+    if effective_feature_form(form, tau=tau) == FEATURE_FORM_IISIGNATURE:
+        return window_feature(window, tau=tau, depth=depth)
+    row: F64 = stack_features([window], tau=tau, depth=depth, form=form)[0]
     return row

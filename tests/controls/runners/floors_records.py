@@ -20,6 +20,7 @@ import numpy as np
 
 from gcpsig.controls.runners import period_floors as pf
 from gcpsig.controls.runners._verdict import VERDICT_SCHEMA_VERSION
+from gcpsig.paths.polynomial_feature import feature_form_echo
 
 #: Each floor's provisional value (§9.2), which the planted statistics sit at.
 FLOORS: dict[str, float] = {
@@ -47,6 +48,9 @@ def run_records(spec: pf.RunSpec, share: float, seed: int) -> list[dict[str, Any
             "statistic_flip": float(rng.normal(FLOORS["period_flip"], 1e-8)),
             "test_c_auc": float(rng.normal(FLOORS["period_test_c_auc"], 1e-5)),
             "phase5_statistic": float(rng.normal(FLOORS["period_phase5"], 1e-7)),
+            # The form the harness computes its tiles' feature in, as each set states it
+            # (amendment 2026-12-10, sixth entry).
+            **feature_form_echo(pf.DEFAULT_FEATURE_FORM, tau=3),
         }
         for i in range(spec.sets)
     ]

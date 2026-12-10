@@ -502,6 +502,64 @@ class TestTheStepPlans:
         assert sorted(t.replicate for t in missing) == list(range(2_000))
         assert {t.cell for t in missing} == {"missing_null_cell~r0.05"}
 
+    def test_the_unthinned_geometry_s_nulls_are_drawn_to_250_and_no_further(
+        self, tmp_path: Path
+    ) -> None:
+        """§9.4, Geometry (amendment 2026-12-10, fifth entry): "every power cell's 400 and each
+        null's first 250, none of them running a second stage". Through ``central_step_plans`` and
+        the central harness's own task table: the gate's null running on to 2,000 draws its
+        unthinned twin to 250, and the unthinned rosters' own owed null to 250, while the gate
+        geometry draws the gate's counts and no unthinned cell."""
+        lock = _lock(tmp_path)
+        missing = bl.NULL_CELLS[1]
+        owed = [
+            bl.Owed("central", "null", ("null",), P, 2_000),
+            bl.Owed("central", "power", ("population",), P, 400),
+            bl.Owed(bl.UNTHINNED_READINGS["central"], "null", (missing,), P, 250),
+        ]
+        gate, upper = d.central_step_plans(lock, owed)
+        assert gate["task_geometries"] == [bl.GATE_GEOMETRY]
+        assert gate["replicates_by_cell"] == {"null": 2_000, "population": 400}
+        assert upper["task_geometries"] == [bl.UNTHINNED_GEOMETRY]
+        assert upper["replicates_by_cell"] == {"null": 250, "population": 400, missing: 250}
+        reach: dict[tuple[str, str], int] = {}
+        for plan in (gate, upper):
+            for t in cal.tasks(plan):
+                key = (t["geometry"], t["cell"])
+                reach[key] = max(reach.get(key, 0), int(t["last"]))
+        assert reach == {
+            (bl.GATE_GEOMETRY, "null"): 2_000,
+            (bl.GATE_GEOMETRY, "population"): 400,
+            (bl.UNTHINNED_GEOMETRY, "null"): 250,
+            (bl.UNTHINNED_GEOMETRY, "population"): 400,
+            (bl.UNTHINNED_GEOMETRY, missing): 250,
+        }
+        (only,) = d.central_step_plans(lock, owed[2:])
+        assert only["task_geometries"] == [bl.UNTHINNED_GEOMETRY]
+
+    def test_the_unthinned_period_design_draws_each_null_to_250_and_no_further(
+        self, tmp_path: Path, geometry: Any
+    ) -> None:
+        """The period rule's unthinned design: its table's missing nulls end at 250, the gate
+        design's at 2,000, both power halves at 400 (amendment 2026-12-10, fifth entry); and both
+        compute the feature in the lock's form (sixth entry)."""
+        lock = _lock(tmp_path)
+        designs = {
+            name: d.period_step_design(lock, P, g)
+            for name, g in (
+                (bl.GATE_GEOMETRY, geometry),
+                (bl.UNTHINNED_GEOMETRY, _unthinned(geometry)),
+            )
+        }
+        for name, nulls in ((bl.GATE_GEOMETRY, 2_000), (bl.UNTHINNED_GEOMETRY, 250)):
+            design = designs[name]
+            assert (design["null_replicates"], design["power_replicates"]) == (nulls, 400)
+            assert design["feature_form"] == bl.FEATURE_FORM
+            table = period.tasks(design, "main")
+            assert 1 + max(t.replicate for t in table if t.part == "missing") == nulls
+            # The shared replicates draw the plain null beside the power cells: to the larger.
+            assert 1 + max(t.replicate for t in table if t.part == "shared") == max(nulls, 400)
+
     def test_a_plain_null_owed_alone_runs_no_sign_flipping_task(
         self, tmp_path: Path, geometry: Any
     ) -> None:
@@ -1218,9 +1276,12 @@ class TestTheUnthinnedRosters:
     """Review round 9, K6. §9.4, Geometry: "The rosters are thinned at random, year by year, to at
     most 65 eggs, … and this thinned geometry is the one every gate below reads. The unthinned
     rosters, an upper bound since the file's end dates are mostly absent, are run on the same
-    replicates and reported beside it." Until 2026-12-10 the lock gathered no central unthinned
-    row and the period rule's design read the thinned geometry alone. Oracles: that sentence, and
-    the gate's verdict read with the unthinned rows at another count, which must not move it."""
+    replicates, every power cell's 400 and each null's first 250, none of them running a second
+    stage, and reported beside it" (as amended 2026-12-10, fifth entry; the counts are held by
+    TestTheStepPlans and TestTheGateHoldsTheUnthinnedNulls). Until 2026-12-10 the lock gathered no
+    central unthinned row and the period rule's design read the thinned geometry alone. Oracles:
+    that sentence, and the gate's verdict read with the unthinned rows at another count, which
+    must not move it."""
 
     def test_the_period_design_on_the_unthinned_rosters_reads_the_plan_s_unthinned_events(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1228,7 +1289,8 @@ class TestTheUnthinnedRosters:
         """The lens's prediction, through ``sizing_owed`` and the calendar read
         (:func:`_period_geometry`, only the calendar file's read stubbed): the lock-in writes a
         period design on the plan's ``main_upper``, at the gate design's seed, values and cells,
-        whose rosters are the plan's unthinned ones, two eggs wider here than the thinned."""
+        whose rosters are the plan's unthinned ones, two eggs wider here than the thinned, and whose
+        nulls stop at their first 250 (amendment 2026-12-10, fifth entry)."""
         lock = _lock(tmp_path)
         upper = next(g for g in lock["plan"]["geometries"] if g["name"] == "main_upper")
         for e in upper["events"]:
@@ -1259,8 +1321,11 @@ class TestTheUnthinnedRosters:
             len(e["eggs"]) + 2 for e in gate["geometry"]["events"]
         ]
         assert design["tiles"] == gate["tiles"] == list(tiles.values())
-        assert {k: v for k, v in design.items() if k != "geometry"} == {
-            k: v for k, v in gate.items() if k != "geometry"
+        # Each null to its first 250 and no second stage (amendment 2026-12-10, fifth entry),
+        # where the gate's design draws to the second stage's 2,000; nothing else differs.
+        assert (design["null_replicates"], gate["null_replicates"]) == (250, 2000)
+        assert {k: v for k, v in design.items() if k not in ("geometry", "null_replicates")} == {
+            k: v for k, v in gate.items() if k not in ("geometry", "null_replicates")
         }
 
     def test_an_owed_unthinned_period_run_is_drawn_on_its_own_design(
@@ -1368,6 +1433,84 @@ class TestTheUnthinnedRosters:
             "central|population"
         ]["rate"] = 0.9
         assert bl.verdict_failures(edited, tmp_path / "300", mask_family_sha256=sha["sha256"]) != []
+
+
+class TestTheGateHoldsTheUnthinnedNulls:
+    """The lock-in gate's reading (:func:`~gcpsig.controls.runners.battery_lockin.verdict_failures`)
+    refuses an unthinned null read over more than its first 250 (amendment 2026-12-10, fifth entry),
+    on the verdict it is given and on the one its deposit recomposes to. Oracle: the guard's own
+    output (``unthinned_null_failures``) reaching the gate's, through the real entry point."""
+
+    @pytest.fixture
+    def composed(
+        self, tmp_path: Path, geometry: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> tuple[dict[str, Any], Path, str]:
+        from gcpsig.controls.runners._verdict import read_verdict_envelope
+
+        monkeypatch.setattr(d, "sizing_owed", lambda out, lock, script: [])
+        monkeypatch.setattr(d, "start_state", lambda driver: COMMIT)
+        lock = _gate_lock(tmp_path)
+        _write_every_record(tmp_path, lock, geometry)
+        assert d.main(["owed", "--out", str(tmp_path)]) == 0
+        assert d.main(["compose", "--out", str(tmp_path)]) == 0
+        envelope = read_verdict_envelope(tmp_path / d.VERDICT_FILE)
+        sha = json.loads((tmp_path / d.LOCK_FILE).read_text("utf-8"))["mask_family"]["sha256"]
+        assert bl.verdict_failures(envelope, tmp_path, mask_family_sha256=sha) == []
+        return envelope, tmp_path, sha
+
+    def test_a_verdict_reading_a_null_over_2000_is_refused(
+        self, composed: tuple[dict[str, Any], Path, str]
+    ) -> None:
+        envelope, out, sha = composed
+        edited = json.loads(json.dumps(envelope))
+        edited["result"]["unthinned"]["joint_at_alpha"]["nulls"]["central"]["null"]["n"] = 2_000
+        named = bl.unthinned_null_failures(edited["result"]["unthinned"])
+        assert len(named) == 1
+        assert set(named) <= set(bl.verdict_failures(edited, out, mask_family_sha256=sha))
+
+    def test_a_deposit_recomposing_to_one_is_refused(
+        self,
+        composed: tuple[dict[str, Any], Path, str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """This code reading a null over more than 250 is refused on the recomposition alone: the
+        verdict given reads 250, and the gate's recomposition, here made to read 2,000, is named."""
+        envelope, out, sha = composed
+        real = bl.unthinned_report
+
+        def over(records: Any, verdict: Any) -> Any:
+            owed, report = real(records, verdict)
+            if report is not None:
+                report = json.loads(json.dumps(report))
+                report["joint_at_alpha"]["nulls"]["central"]["null"]["n"] = 2_000
+            return owed, report
+
+        monkeypatch.setattr(bl, "unthinned_report", over)
+        recomposed = {"joint_at_alpha": {"nulls": {"central": {"null": {"n": 2_000}}}}}
+        expected = {
+            f"{f} (as its deposit recomposes)" for f in bl.unthinned_null_failures(recomposed)
+        }
+        assert len(expected) == 1
+        assert bl.unthinned_null_failures(envelope["result"]["unthinned"]) == []
+        assert expected <= set(bl.verdict_failures(envelope, out, mask_family_sha256=sha))
+
+    def test_a_lock_whose_plan_computes_in_another_form_is_refused(
+        self,
+        composed: tuple[dict[str, Any], Path, str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Amendment 2026-12-10, sixth entry: the lock writes its form into the central plan, and
+        the gate holds the plan to the registered form. The lock here computed in the polynomial
+        form; with the registered form read as iisignature, as a harness whose check failed would
+        set it, exactly one more failure is named, and it is the plan's."""
+        envelope, out, sha = composed
+        before = set(bl.verdict_failures(envelope, out, mask_family_sha256=sha))
+        monkeypatch.setitem(bl.REGISTERED_ECHO, "feature_form", "iisignature")
+        after = set(bl.verdict_failures(envelope, out, mask_family_sha256=sha))
+        assert before == set() and len(after - before) == 1
+        assert json.loads((out / d.LOCK_FILE).read_text("utf-8"))["plan"]["feature_form"] == (
+            "polynomial"
+        )
 
 
 @pytest.mark.parametrize("step", ["owed", "compose"])

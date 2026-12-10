@@ -142,6 +142,13 @@ from gcpsig.controls.runners.genuineness_validation import (
 )
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.polynomial_feature import (
+    FEATURE_FORM_FIELDS,
+    FEATURE_FORM_IISIGNATURE,
+    FEATURE_FORM_POLYNOMIAL,
+    feature_form_echo,
+    require_feature_form,
+)
 from gcpsig.paths.signature import LOCKED_PHI_C_GRID
 from gcpsig.paths.window import centred_window_start
 from gcpsig.supervised import period_rule as pr
@@ -177,7 +184,16 @@ RECORD_FIELDS: Final[tuple[str, ...]] = (
     "triggering_subset",
     "subsets",
     "held",
+    # The form the replicate's §5.1 features were computed in and the map's digest (amendment
+    # 2026-12-10, sixth entry); the composition refuses a record not in the plan's form.
+    "feature_form",
+    "feature_digest",
 )
+
+#: The form this harness computes its tiles' §5.1 feature in (amendment 2026-12-10, sixth entry):
+#: the exact polynomial form, since its trials are drawn in memory. A harness whose check against
+#: iisignature fails computes it through iisignature, and this is where that is set.
+DEFAULT_FEATURE_FORM: Final[str] = FEATURE_FORM_POLYNOMIAL
 
 
 # ---------------------------------------------------------------------------
@@ -215,6 +231,8 @@ class PeriodValidationPlan:
     n_permutations: int = B_PREREG
     count: TwoStageCount = TWO_STAGE
     seed: int = RNG_SEED
+    #: The form every replicate computes the §5.1 feature in (amendment 2026-12-10, sixth entry).
+    feature_form: str = DEFAULT_FEATURE_FORM
 
     def __post_init__(self) -> None:
         """Refuse a plan no replicate could validate, before thousands of core-hours read it.
@@ -223,8 +241,10 @@ class PeriodValidationPlan:
         ------
         ValueError
             If a floor is not positive and finite, ``c_phi`` is off the locked grid, there are
-            fewer than three events or two eggs, or a magnitude is negative.
+            fewer than three events or two eggs, a magnitude is negative, or the feature form is
+            not one of the two.
         """
+        require_feature_form(self.feature_form)
         for name in ("floor_keep", "floor_flip"):
             value = getattr(self, name)
             if not (isinstance(value, float) and math.isfinite(value) and value > 0.0):
@@ -267,6 +287,9 @@ REGISTERED_ECHO: Final[dict[str, Any]] = {
     "depth": int(PERIOD_DEPTH),
     "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
     "attenuation_cut": float(ATTENUATION_CUT),
+    # The form and the map's digest every replicate's features were computed in (amendment
+    # 2026-12-10, sixth entry): a verdict without them, or at another digest, is refused.
+    **feature_form_echo(DEFAULT_FEATURE_FORM, tau=SUBPATH_TAU_HEADLINE),
 }
 
 
@@ -279,6 +302,7 @@ def plan_echo(plan: PeriodValidationPlan) -> dict[str, Any]:
         "depth": DEPTH,
         "sub_window_tau": TAU,
         "attenuation_cut": float(ATTENUATION_CUT),
+        **feature_form_echo(plan.feature_form, tau=TAU),
     }
 
 
@@ -306,6 +330,9 @@ def plan_of(echo: Mapping[str, Any]) -> PeriodValidationPlan:
         n_permutations=echo["n_permutations"],
         count=TwoStageCount(**count),
         seed=echo["seed"],
+        # An echo written before amendment 2026-12-10 (sixth entry) states no form; its features
+        # went through iisignature. Its recomposition then states one, and does not match.
+        feature_form=echo.get("feature_form", FEATURE_FORM_IISIGNATURE),
     )
 
 
@@ -448,14 +475,16 @@ def draw_schedule(
     raise ValueError(f"unknown half {half!r}")
 
 
-def event_block_sums(schedules: Sequence[F32]) -> list[pr.BlockSums]:
+def event_block_sums(
+    schedules: Sequence[F32], *, feature_form: str = FEATURE_FORM_IISIGNATURE
+) -> list[pr.BlockSums]:
     """Return one event's block sums: every egg, then without each egg in turn.
 
     ``schedules`` are the event's six ``(tiles, 900, eggs)`` draws, its own first. An egg's removal
     takes it out of every tile of every schedule (§6.8.6). Each variant's features are
     :func:`~gcpsig.controls.runners.period_floors.tile_features`', the floors' (without the
-    registered triples the floors read beside them, which this arm never did), and its sums
-    :func:`gcpsig.supervised.period_rule.block_sums`' on the raw (c = 1) features.
+    registered triples the floors read beside them, which this arm never did) in ``feature_form``,
+    and its sums :func:`gcpsig.supervised.period_rule.block_sums`' on the raw (c = 1) features.
     """
     groups = pr.feature_groups(DEPTH)
     n_eggs = schedules[0].shape[2]
@@ -463,7 +492,10 @@ def event_block_sums(schedules: Sequence[F32]) -> list[pr.BlockSums]:
     for drop in (None, *range(n_eggs)):
         features = [
             pf.tile_features(
-                trials if drop is None else np.delete(trials, drop, axis=2), depth=DEPTH, tau=TAU
+                trials if drop is None else np.delete(trials, drop, axis=2),
+                depth=DEPTH,
+                tau=TAU,
+                feature_form=feature_form,
             )
             for trials in schedules
         ]
@@ -525,7 +557,8 @@ def run_replicate(
             draw_schedule(half, tiles, injected=j == 0, plan=plan, seed=schedule_seed)
             for j, schedule_seed in enumerate(event_seed.spawn(pr.SCHEDULES_PER_BLOCK))
         ]
-        for variant, block in zip(variants, event_block_sums(schedules), strict=True):
+        blocks = event_block_sums(schedules, feature_form=plan.feature_form)
+        for variant, block in zip(variants, blocks, strict=True):
             variant.append(block)
         del schedules
     full = stack_blocks(variants[0]).at_c(plan.c_phi, depth=DEPTH)
@@ -574,6 +607,7 @@ def run_replicate(
             for s in report.subsets
         ],
         "held": holds(half, report),
+        **feature_form_echo(plan.feature_form, tau=TAU),
     }
 
 
@@ -634,7 +668,9 @@ def record_failures(
     whether the replicate held are read again.
     """
     where = f"{record.get('half')!r} replicate {record.get('replicate')!r}"
-    missing = [f for f in RECORD_FIELDS if f not in record]
+    # A record written before amendment 2026-12-10 (sixth entry), a dated pilot's, states no
+    # form, and reads here; the composition refuses one not in the plan's form.
+    missing = [f for f in RECORD_FIELDS if f not in record and f not in FEATURE_FORM_FIELDS]
     if missing:
         return [f"{where}: no {missing}"]
     if record["half"] not in HALVES or type(record["replicate"]) is not int:
@@ -784,11 +820,16 @@ def compose_period_validation(
         if replicates != list(range(len(rows))):
             raise ValueError(f"{half}: replicates are not 0 to {len(rows) - 1}, once each")
         failures: list[str] = []
+        form = feature_form_echo(plan.feature_form, tau=TAU)
         for row in rows:
             if row.get("half") != half:
                 failures.append(f"{half}: replicate {row['replicate']} is a record of another half")
             else:
                 failures.extend(record_failures(row, plan=plan, years=years))
+                if {key: row.get(key) for key in form} != form:
+                    failures.append(
+                        f"{half}: replicate {row['replicate']} is not in the plan's feature form"
+                    )
         if failures:
             raise ValueError(f"records that do not read: {failures[:5]}")
         flags = [bool(r["held"]) for r in rows]

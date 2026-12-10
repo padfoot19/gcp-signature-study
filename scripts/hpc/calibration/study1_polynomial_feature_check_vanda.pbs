@@ -1,0 +1,112 @@
+#!/bin/bash
+# ===========================================================================
+# Amendment 2026-12-10 ([G-2], sixth entry)'s check, on NUS Vanda's free queue: each in-memory
+# synthetic harness through its own entry point, 20 replicates computed both ways, every verdict
+# equal (scripts/study1_polynomial_feature_check.py). A dated measurement: its entry is
+# docs/phase2_diagnostics.md's, dated by this run, and docs/optimization_ledger.md row 32 cites it.
+#
+# WHY: every in-memory synthetic calibration computes the §5.1 feature at tau_s* = 3 through its
+#   exact polynomial form. The amendment checks the form against iisignature "through each harness's
+#   own entry point, on 20 replicates computed both ways. Every verdict a record states must be
+#   equal." A harness whose check fails computes through iisignature: its DEFAULT_FEATURE_FORM.
+# WHAT: `plan` (once, recording each input by its sha256), then the table's 201 tasks PAR at a time
+#   in the table's order, the costliest harness first, then `summary`. A task runs one replicate of
+#   one harness through iisignature (each feature compared with the polynomial form's as it is
+#   computed) and again through the polynomial form (its rows and any iisignature call counted), and
+#   writes both records once; a task already recorded is skipped, so a job cut short is submitted
+#   again as it was.
+# SEED: 2026121002, the check's own, fixed in code before any replicate.
+# COST: a §6.8.6 period replicate 13-16 h before the compute cut's levers 1-2 (15.7 h on Atlas,
+#   2026-12-05) and less after, a §9.4 period shared task 3.2 h before (Vanda, 2026-11-27); each
+#   runs twice, the polynomial run mostly drawing trials. The other nine harnesses' tasks run in
+#   minutes to an hour on the workstation (the XOR ablation's 20 simulations 4.8 min, a §10 cells
+#   replicate 2.2 min, both forms). About 300-550 core-hours in all, at no charge.
+# MEMORY: 2.23 GiB a §6.8.6 task (its pilot), 1.4 GB a §9.4 period task (its design run); the rest
+#   less. 72 at once fit well inside a node's 440 GB.
+# WALLTIME: 72 h, about 3.5x the longest task's estimate (a §6.8.6 task about 20 h both ways); the
+#   free queue charges nothing.
+#
+# SUBMIT: REPO is a commit's tree sent to Vanda by scripts/hpc/gate/vanda_gate.sh --keep-tree (its
+#   run directory's tree/), at PRECOMMIT_SHA or a descendant whose src/ and the scripts the driver
+#   imports equal it; VENV that clone's .venv. CALENDAR is the pinned main-set calendar
+#   (sha256 6fac79fc...); BATTERY_PLAN and BATTERY_SIZED §9.4's central design run's plan and sized/
+#   directory (~/battery_nulls, 2026-11-22); PERIOD_PLAN and PERIOD_SIZED its period design run's
+#   (~/s1_period_battery, 2026-11-28).
+#   OUT=/scratch/e1353371/s1_polynomial_feature_check/<date>; mkdir -p "$OUT"
+#   qsub -v REPO=$T,VENV=$HOME/gcpsig-gates/.venv,OUTDIR=$OUT,CALENDAR=..,BATTERY_PLAN=..,\
+#     BATTERY_SIZED=..,PERIOD_PLAN=..,PERIOD_SIZED=.. -o "$OUT/job.log" \
+#     $T/scripts/hpc/calibration/study1_polynomial_feature_check_vanda.pbs
+#   Read: $OUT/summary.json; each task's record under $OUT/records/ and its log under $OUT/logs/.
+#   The job exits 1 if a task failed or the summary could not be written.
+# ===========================================================================
+#PBS -q auto_free
+#PBS -l select=1:ncpus=72:mem=440gb
+#PBS -l walltime=72:00:00
+#PBS -j oe
+#PBS -N s1polychk
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${VENV:?VENV not set}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${CALENDAR:?CALENDAR not set}"
+: "${BATTERY_PLAN:?BATTERY_PLAN not set}"
+: "${BATTERY_SIZED:?BATTERY_SIZED not set}"
+: "${PERIOD_PLAN:?PERIOD_PLAN not set}"
+: "${PERIOD_SIZED:?PERIOD_SIZED not set}"
+PAR="${PAR:-72}"
+PRECOMMIT_SHA="bb5c0a9d"
+DRIVER=scripts/study1_polynomial_feature_check.py
+# The scripts the driver imports, and theirs: the harnesses' drivers and the measurement's Worst.
+DEPS=(scripts/study1_battery_calibration.py scripts/study1_genuineness_validation_period.py
+  scripts/study1_period_battery_calibration.py scripts/study1_period_floors.py
+  scripts/study1_period_reading.py scripts/study1_period_rule.py
+  scripts/study1_polynomial_feature_measurement.py scripts/study1_tree_power.py)
+# The free queue's nodes have no git on PATH; the module puts one there, which the guards and the
+# driver's start-state check read. Not piped: a pipe runs `module` in a subshell and loses its PATH.
+module load git/2.45.1-GCCcore-13.3.0
+command -v git > /dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="$VENV/bin/python"
+cd "$REPO"
+# The code that runs must be the pinned commit's: src/ and the scripts unchanged since it, nothing
+# uncommitted, and no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" "${DEPS[@]}" || ! git diff --quiet HEAD -- src "$DRIVER" "${DEPS[@]}" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER" "${DEPS[@]}")" ]; then
+  echo "FATAL: src/, $DRIVER or a script it imports differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+mkdir -p "$OUTDIR/logs"
+{
+  hostname
+  echo "job ${PBS_JOBID:-?} queue ${PBS_QUEUE:-?} commit $(git rev-parse HEAD) par $PAR"
+  git status --porcelain
+  "$PY" -c "import iisignature, numpy; print('iisignature', iisignature.__version__, 'numpy', numpy.__version__)"
+  date -Is
+} >> "$OUTDIR/node.txt" 2>&1
+
+if [ ! -f "$OUTDIR/plan.json" ]; then
+  "$PY" "$DRIVER" plan --out "$OUTDIR" --calendar "$CALENDAR" --battery-plan "$BATTERY_PLAN" \
+    --battery-sized "$BATTERY_SIZED" --period-battery-plan "$PERIOD_PLAN" \
+    --period-battery-sized "$PERIOD_SIZED" > "$OUTDIR/logs/plan.log" 2>&1
+fi
+N_TASKS=$("$PY" "$DRIVER" count --out "$OUTDIR")
+echo "tasks $N_TASKS, $PAR at a time, from $(date -Is)" >> "$OUTDIR/node.txt"
+
+export PY DRIVER OUTDIR
+rc=0
+seq 0 "$((N_TASKS - 1))" | xargs -P "$PAR" -I{} sh -c \
+  '/usr/bin/time -v -o "$OUTDIR/logs/task_$0.time" "$PY" "$DRIVER" task --out "$OUTDIR" --index "$0" > "$OUTDIR/logs/task_$0.log" 2>&1' \
+  {} || rc=1
+"$PY" "$DRIVER" summary --out "$OUTDIR" > "$OUTDIR/logs/summary.log" 2>&1 || rc=1
+echo "finished $(date -Is) rc=$rc" >> "$OUTDIR/node.txt"
+exit "$rc"

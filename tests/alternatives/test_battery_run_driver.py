@@ -84,6 +84,11 @@ from tests.network.test_phase5_run import EVENTS, FIRST, LAST, _event, _WithExtr
 from tests.supervised import main_set_records as recs
 from tests.test_registered import _document, _written
 
+# A run that reads trial values from a file computes the §5.1 feature through iisignature
+# (amendment 2026-12-10, sixth entry): this module's runs, its module fixtures included, are held
+# to it (``tests/conftest.py``, ``iisignature_only``).
+pytestmark = pytest.mark.usefixtures("iisignature_only")
+
 REASON = "unit test of the battery's archive driver"
 _SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "study1_battery_run.py"
 HOLD = {

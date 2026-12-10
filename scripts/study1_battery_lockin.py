@@ -39,11 +39,16 @@ Steps
   runs one design's, under ``DIR/runs/<central|period>/<minimums>/`` and its tasks lines of
   ``DIR/owed.txt``, one harness command a line; a task already recorded is skipped by its harness,
   so a null's second stage re-issues its table and runs only what is new. The unthinned rosters are
-  run on the same replicates and reported beside the gate's (§9.4, Geometry; review round 9, K6):
-  the central harness draws them beside the gate geometry in every task of its plan, and the period
-  rule's on a design of their own (:data:`PERIOD_UNTHINNED`), sized on their own, under
+  run on the same replicates, every power cell's 400 and each null's first 250, none of them running
+  a second stage, and reported beside the gate's (§9.4, Geometry; review round 9, K6; amendment
+  2026-12-10, fifth entry): the central harness draws them beside the gate geometry on a plan of
+  their own at each step, each null to :data:`~gcpsig.controls.runners.battery_lockin.
+  UNTHINNED_NULL_REPLICATES` (:func:`central_step_plans`), and the period rule's on a design of
+  their own (:data:`PERIOD_UNTHINNED`), its nulls' table 250 long, sized on their own, under
   ``DIR/runs/period_unthinned/``; once :func:`decide` gives its verdict, the unthinned rows of
-  every rate it read are owed.
+  every rate it read are owed. Both harnesses compute the §5.1 feature in the lock's form
+  (:data:`~gcpsig.controls.runners.battery_lockin.FEATURE_FORM`; amendment 2026-12-10, sixth
+  entry), which the lock's central plan and every period design state.
 - ``compose``: once nothing is owed, the verdict, written once to ``DIR/battery.json`` under
   :data:`CONTROL_ID`, refused unless §6.9.9's validation file is still the bytes ``plan`` read
   (:func:`mask_family_unmoved`), so the sha256 the verdict echoes is the file's. Beside it, in
@@ -231,8 +236,10 @@ def geometry_failures(
 
     §9.4, Geometry: "Every parsed main-set event … at its §5.3 headline window … The rosters are
     thinned at random, year by year, to at most 65 eggs, the late-era network size of §6.8.7, and
-    this thinned geometry is the one every gate below reads. The unthinned rosters … are run on
-    the same replicates and reported beside it." Held, in order:
+    this thinned geometry is the one every gate below reads. The unthinned rosters, an upper bound
+    since the file's end dates are mostly absent, are run on the same replicates, every power cell's
+    400 and each null's first 250, none of them running a second stage, and reported beside it, each
+    null's rate with its count and its exact one-sided 99% upper bound." Held, in order:
 
     - the plan names the registry it read (``build_plan``), and it is the pinned snapshot the lock
       is given, ``registry_sha256``;
@@ -526,6 +533,9 @@ def lock_plan(
         cells=["null", *power, *(c for c in bl.NULL_CELLS if c != "null")],
         replicates={"null": bl.NULL_STAGES[0], "power": bl.POWER_REPLICATES},
         block=10,
+        # The form every task computes the §5.1 feature in (amendment 2026-12-10, sixth entry);
+        # each row the harness writes states it and the map's digest.
+        feature_form=bl.FEATURE_FORM,
     )
     return plan
 
@@ -625,9 +635,13 @@ def gather(
                     reading = bl.PERIOD_READINGS[half]
                     if geometry == UNTHINNED_GEOMETRY:
                         reading = bl.UNTHINNED_READINGS[reading]
+                    # The form the task's features were computed in, which its record states
+                    # once for its cells (amendment 2026-12-10, sixth entry); a record stating
+                    # none gives its rows none, and the verdict is refused.
+                    form = {k: doc[k] for k in ("feature_form", "feature_digest") if k in doc}
                     for name, row in cells.items():
                         by_reading.setdefault(reading, {}).setdefault(name, []).append(
-                            {**row, "replicate": r, "commit": commit}
+                            {**row, "replicate": r, "commit": commit, **form}
                         )
             for reading, cells in by_reading.items():
                 records.setdefault(reading, {})[key] = {
@@ -885,39 +899,80 @@ def _key_dir(out: Path, reading: str, minimums: Mapping[str, int]) -> Path:
     return out / "runs" / reading / bl.minimums_key(minimums)
 
 
-def central_step_plan(lock: Mapping[str, Any], owed: Sequence[bl.Owed]) -> dict[str, Any]:
-    """Return the central plan for owed runs at one minimums: their cells to their counts."""
+def central_step_plan(
+    lock: Mapping[str, Any],
+    owed: Sequence[bl.Owed],
+    *,
+    geometry: str | None = None,
+    null_cap: int | None = None,
+) -> dict[str, Any]:
+    """Return the central plan for owed runs at one minimums: their cells to their counts.
+
+    ``geometry``, when given, is the one geometry the plan's tasks draw (``task_geometries``), and
+    ``null_cap`` the most replicates a null cell is drawn to on it.
+    """
     plan: dict[str, Any] = json.loads(json.dumps(lock["plan"]))
     counts: dict[str, int] = {}
     for o in owed:
         for cell in o.cells:
             counts[cell] = max(counts.get(cell, 0), o.replicates)
+    if null_cap is not None:
+        counts = {c: min(n, null_cap) if c in bl.NULL_CELLS else n for c, n in counts.items()}
     plan["cells"] = sorted(counts)
     plan["replicates_by_cell"] = counts
+    if geometry is not None:
+        plan["task_geometries"] = [geometry]
     minimums = dict(owed[0].minimums)
     if minimums != dict(PROVISIONAL_MINIMUMS):
         plan["minimums"] = minimums
     return plan
 
 
+def central_step_plans(lock: Mapping[str, Any], owed: Sequence[bl.Owed]) -> list[dict[str, Any]]:
+    """Return the central plans for owed runs at one minimums, one a geometry.
+
+    The gate geometry's draws the cells the gate's own reading owes, at their counts. The unthinned
+    geometry's draws every owed cell, on the same replicates, each null to its first
+    :data:`~gcpsig.controls.runners.battery_lockin.UNTHINNED_NULL_REPLICATES` only: "every power
+    cell's 400 and each null's first 250, none of them running a second stage" (§9.4, Geometry;
+    amendment 2026-12-10, fifth entry). Until then one plan drew both geometries to the gate's
+    counts, so a null the gate ran on to 2,000 drew its unthinned twin to 2,000 too.
+    """
+    gate = [o for o in owed if o.reading == "central"]
+    plans = []
+    if gate:
+        plans.append(central_step_plan(lock, gate, geometry=GATE_GEOMETRY))
+    plans.append(
+        central_step_plan(
+            lock, owed, geometry=UNTHINNED_GEOMETRY, null_cap=bl.UNTHINNED_NULL_REPLICATES
+        )
+    )
+    return plans
+
+
 def period_step_design(
     lock: Mapping[str, Any], minimums: Mapping[str, int], geometry: Any
 ) -> dict[str, Any]:
-    """Return the period design at one minimums: the locked values, every lock cell, 2,000 nulls.
+    """Return the period design at one minimums: the locked values, every lock cell, its nulls.
 
     The design is the same at every stage, so its records' digest never changes; a stage owes a
     prefix of its task table. Its tiles carry the lock plan's background
     (:func:`model_failure`: a lock's plan always states one). It names both halves' floors, so it
-    reads both halves, each sized to its own floor (amendment 2026-12-09, first entry).
+    reads both halves, each sized to its own floor (amendment 2026-12-09, first entry). The gate
+    geometry's nulls' table is 2,000 long; the unthinned geometry's 250, its nulls' first stage and
+    no second (amendment 2026-12-10, fifth entry). Its tiles' §5.1 feature is computed in the lock's
+    form (:data:`~gcpsig.controls.runners.battery_lockin.FEATURE_FORM`; amendment 2026-12-10, sixth
+    entry).
     """
     names = list(lock["plan"]["cells"])
     model = cal.plan_model(lock["plan"])
+    unthinned = geometry.geometry.name == UNTHINNED_GEOMETRY
     return period.design_record(
         geometry,
         central_sha256=lock["central_plan_sha256"],
         calendar_sha256=lock["calendar_sha256"],
         power_replicates=bl.POWER_REPLICATES,
-        null_replicates=bl.NULL_STAGES[1],
+        null_replicates=bl.UNTHINNED_NULL_REPLICATES if unthinned else bl.NULL_STAGES[1],
         seed=int(lock["seeds"]["period"]),
         c_phi=float(lock["c_phi"]),
         keep_floor=float(lock["keep_floor"]),
@@ -925,6 +980,7 @@ def period_step_design(
         minimums=None if dict(minimums) == dict(PROVISIONAL_MINIMUMS) else dict(minimums),
         cells=names,
         background=None if model.pools is None else model.background,
+        feature_form=bl.FEATURE_FORM,
     )
 
 
@@ -1174,14 +1230,15 @@ def _run_commands(
         target = out / "runs" / reading / key
         target.mkdir(parents=True, exist_ok=True)
         if reading == "central":
-            plan = central_step_plan(lock, runs)
-            path = target / f"plan_{len(list(target.glob('plan_*.json'))):02d}.json"
-            write_exclusive(path, (json.dumps(plan) + "\n").encode("utf-8"))
-            for i in range(len(cal.tasks(plan))):
-                commands.append(
-                    f"python {script / 'study1_battery_calibration.py'} task --plan {path} "
-                    f"--sized {out / 'runs' / 'central' / 'sized'} --index {i} --out {target / 'records'}"
-                )
+            for plan in central_step_plans(lock, runs):
+                path = target / f"plan_{len(list(target.glob('plan_*.json'))):02d}.json"
+                write_exclusive(path, (json.dumps(plan) + "\n").encode("utf-8"))
+                for i in range(len(cal.tasks(plan))):
+                    commands.append(
+                        f"python {script / 'study1_battery_calibration.py'} task --plan {path} "
+                        f"--sized {out / 'runs' / 'central' / 'sized'} --index {i} "
+                        f"--out {target / 'records'}"
+                    )
         else:
             design_path = target / "design.json"
             if not design_path.exists():

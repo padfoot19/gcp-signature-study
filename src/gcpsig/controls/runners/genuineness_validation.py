@@ -79,7 +79,13 @@ from gcpsig.controls.runners.event_set_calibration import (
     _simulate_group,
 )
 from gcpsig.controls.runners.power_sweep import _generate_window_trial_sums
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, phi_weight, subpath_expected_signature
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, phi_weight
+from gcpsig.paths.polynomial_feature import (
+    FEATURE_FORM_POLYNOMIAL,
+    feature_form_echo,
+    require_feature_form,
+    series_features,
+)
 from gcpsig.paths.signature import LOCKED_PHI_C_GRID
 
 F64 = npt.NDArray[np.float64]
@@ -224,6 +230,12 @@ def read_half(holds: Sequence[bool], count: TwoStageCount = TWO_STAGE) -> HalfRe
 # ---------------------------------------------------------------------------
 
 
+#: The form this harness computes the §5.1 feature in (amendment 2026-12-10, sixth entry): the
+#: exact polynomial form, since its trials are drawn in memory. A harness whose check against
+#: iisignature fails computes it through iisignature, and this is where that is set.
+DEFAULT_FEATURE_FORM: Final[str] = FEATURE_FORM_POLYNOMIAL
+
+
 @dataclass(frozen=True, kw_only=True)
 class ValidationPlan:
     """What a run reads at. Only ``es_floor`` and ``c_phi`` are not registered here: §9 sets both.
@@ -253,6 +265,9 @@ class ValidationPlan:
     sub_window_tau: int = SUB_WINDOW_TAU
     n_years: int = N_YEARS
     seed: int = RNG_SEED
+    #: The form the events' and baselines' §5.1 feature is computed in (amendment 2026-12-10,
+    #: sixth entry). It moves no draw.
+    feature_form: str = DEFAULT_FEATURE_FORM
 
     def __post_init__(self) -> None:
         """Refuse what no replicate could validate, before a run of 45 core-hours writes it.
@@ -260,9 +275,11 @@ class ValidationPlan:
         Raises
         ------
         ValueError
-            If ``es_floor`` is not positive and finite, or ``c_phi`` is off the locked grid. A count
-            with no replicate to read is refused by :class:`TwoStageCount` itself.
+            If ``es_floor`` is not positive and finite, ``c_phi`` is off the locked grid, or the
+            feature form is not one of the two. A count with no replicate to read is refused by
+            :class:`TwoStageCount` itself.
         """
+        require_feature_form(self.feature_form)
         if not (math.isfinite(self.es_floor) and self.es_floor > 0.0):
             raise ValueError(f"es_floor must be positive and finite; got {self.es_floor}")
         if self.c_phi not in LOCKED_PHI_C_GRID:
@@ -327,19 +344,16 @@ def _event_z(
 
 
 def _features(plan: ValidationPlan, z: F64, eggs: npt.NDArray[np.int64]) -> F64:
-    """Return the φ-weighted §5.1 features over ``eggs``.
+    """Return the φ-weighted §5.1 features over ``eggs``, in the plan's feature form.
 
     The network aggregate is computed here, not through ``Window.network_z_series`` as the floor's
     baselines are; a test pins the two equal to 1e-12 on the same trial sums (the ``controls/``
-    round, chunk 3, lens 8, L7).
+    round, chunk 3, lens 8, L7). Through iisignature each window's feature is
+    :func:`~gcpsig.paths.features.subpath_expected_signature`'s, called once a window as before
+    amendment 2026-12-10 (sixth entry) (:func:`~gcpsig.paths.polynomial_feature.series_features`).
     """
     net = z[:, :, eggs].sum(axis=2) / np.sqrt(eggs.size)
-    raw = np.stack(
-        [
-            subpath_expected_signature(window, tau=plan.sub_window_tau, depth=plan.depth)
-            for window in net
-        ]
-    )
+    raw = series_features(net, tau=plan.sub_window_tau, depth=plan.depth, form=plan.feature_form)
     return phi_weight(raw, c=plan.c_phi, depth=plan.depth)
 
 
@@ -354,6 +368,7 @@ def _baselines(plan: ValidationPlan, seq: np.random.SeedSequence) -> F64:
         chunk_size=64,
         with_triples=False,
         sub_window_tau=plan.sub_window_tau,
+        feature_form=plan.feature_form,
     )
     return phi_weight(raw, c=plan.c_phi, depth=plan.depth)
 
@@ -491,6 +506,9 @@ def run_genuineness_validation(
             **asdict(plan),
             "streams": dict(VALIDATION_STREAMS),
             "attenuation_cut": ATTENUATION_CUT,
+            # The form the features were computed in and the map's digest (amendment 2026-12-10,
+            # sixth entry): the gate refuses a verdict without them or at another digest.
+            **feature_form_echo(plan.feature_form, tau=plan.sub_window_tau),
         },
     )
 

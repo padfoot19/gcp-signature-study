@@ -84,6 +84,7 @@ from gcpsig.controls.runners.uniformity import (
     SHUFFLED_EVENT_CONTROL_ID,
 )
 from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONTROL_ID
+from gcpsig.paths.polynomial_feature import POLYNOMIAL_FEATURE_DIGEST
 from gcpsig.registered import RegisteredValuesError, write_registered
 from tests.controls.runners import (
     battery_records,
@@ -260,6 +261,7 @@ def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dic
         "rejection_rate_threshold": 0.80,
         "seed": 20_260_506,
         "sub_window_tau": 3,
+        **_POLYNOMIAL,
     }
     config_echo.update(config_overrides)
     return {
@@ -325,6 +327,7 @@ def _genuineness_validation_result(
         "seed": RNG_SEED,
         "streams": dict(VALIDATION_STREAMS),
         "attenuation_cut": 1.0 / 3.0,
+        **_POLYNOMIAL,
         **config_overrides,
     }
 
@@ -461,6 +464,13 @@ def _real_generator(generator: str) -> dict[str, Any]:
     return loaded
 
 
+#: Every in-memory synthetic calibration's record states this form and digest (amendment
+#: 2026-12-10, sixth entry).
+_POLYNOMIAL: dict[str, Any] = {
+    "feature_form": "polynomial",
+    "feature_digest": POLYNOMIAL_FEATURE_DIGEST,
+}
+
 _EVENT_SET_ECHO: dict[str, Any] = {
     "n_eggs": 30,
     "T_seconds": 900,
@@ -474,6 +484,10 @@ _EVENT_SET_ECHO: dict[str, Any] = {
     # refuses (TestExactM).
     "m_events": 467,
     "n_baseline_per_event": 10,
+    # The form the in-memory calibrations compute the §5.1 feature in, and the map's digest
+    # (amendment 2026-12-10, sixth entry, typed from its text; the digest is the map's identity,
+    # pinned by tests/paths/test_polynomial_feature.py).
+    **_POLYNOMIAL,
 }
 
 #: ρ_w(30, 900 s), written from §6.8.7's formula rather than read from the aggregator:
@@ -1377,9 +1391,12 @@ def _retired_phase4_scan_result() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
-def verdict_dir(tmp_path: Path) -> Path:
-    """Directory with one passing verdict per control.
+def build_verdict_dir(tmp_path: Path) -> Path:
+    """Directory with one passing verdict per control (the :func:`verdict_dir` fixture's).
+
+    A plain function too, so that a module whose file-reading run is pinned to iisignature can build
+    it with the pin suspended (``tests/conftest.py``, ``PolynomialPin.suspended``): its in-memory
+    calibrations' verdicts compute in the polynomial form, as at the lock.
 
     It holds no §9.5 verdict: §9.5 is retired and E is ten by rule (amendment 2026-12-08, seventh
     entry). From 2026-12-07 it held one, read against an egg-host file this fixture pinned in the
@@ -1437,6 +1454,12 @@ def verdict_dir(tmp_path: Path) -> Path:
         reading_records.envelope(rho_star=float(event_set["rho_star_final"])),
     )
     return d
+
+
+@pytest.fixture
+def verdict_dir(tmp_path: Path) -> Path:
+    """:func:`build_verdict_dir` under ``tmp_path``."""
+    return build_verdict_dir(tmp_path)
 
 
 @pytest.fixture
@@ -2029,6 +2052,14 @@ class TestRefusalConfigDeviation:
             (PHASE4_ANOMALY_SCAN_CONTROL_ID, "tropical_year_days", 365.0),
             (PHASE4_ANOMALY_SCAN_CONTROL_ID, "window_lag_correlations", [0.5, 0.25]),
             (PHASE4_ANOMALY_SCAN_CONTROL_ID, "peace_day_exclusion_dates", [[9, 21]]),
+            # The form the §5.1 feature was computed in and the map's digest (amendment
+            # 2026-12-10, sixth entry): another form, another digest, or none.
+            (XOR_ABLATION_CONTROL_ID, "feature_form", "iisignature"),
+            (XOR_ABLATION_CONTROL_ID, "feature_digest", "0" * 64),
+            (EVENT_SET_CONTROL_ID, "feature_digest", None),
+            (EVENT_SET_CONTROL_ID, "feature_form", "iisignature"),
+            (GENUINENESS_VALIDATION_CONTROL_ID, "feature_digest", "0" * 64),
+            (GENUINENESS_VALIDATION_CONTROL_ID, "feature_form", None),
         ],
     )
     def test_a_headline_value_off_its_registered_value_refuses(
@@ -2051,6 +2082,10 @@ class TestRefusalConfigDeviation:
             XOR_ABLATION_CONTROL_ID: (
                 "xor_ablation.json",
                 lambda: _xor_ablation_result(**{key: value}),
+            ),
+            GENUINENESS_VALIDATION_CONTROL_ID: (
+                "genuineness_validation.json",
+                lambda: _genuineness_validation_result(**{key: value}),
             ),
             EVENT_SET_CONTROL_ID: ("event_set.json", lambda: _event_set_result(**{key: value})),
             OUTCOME8_SET_CONTROL_ID: (
@@ -4360,6 +4395,14 @@ class TestSubResultGeometry:
              "n_baseline_per_event"),
             (lambda: _mutated_event_set(**{"final_curve.config_echo.m_events": 1}),
              "final_curve.m_events"),
+            # Each stage states the form its features were computed in (amendment 2026-12-10,
+            # sixth entry): another digest, another form, or none.
+            (lambda: _mutated_event_set(**{"selection.config_echo.feature_digest": "0" * 64}),
+             "selection.feature_digest"),
+            (lambda: _mutated_event_set(**{"threshold.config_echo.feature_form": "iisignature"}),
+             "threshold.feature_form"),
+            (lambda: _mutated_event_set(**{"pass1_curve.config_echo.feature_digest": None}),
+             "pass1_curve.feature_digest"),
         ],
     )  # fmt: skip
     def test_an_event_set_sub_result_off_the_registered_geometry_is_refused(
@@ -4794,7 +4837,12 @@ def _widen_the_tie_set(result: dict[str, Any]) -> None:
 #: §6.6, §6.8, §6.9.4): the headline run, the event-set geometry every sub-result carries, and each
 #: control's own registered values.
 _HEADLINE_KEYS = {"B", "depth", "T_seconds", "seed"}
-_GEOMETRY_KEYS = _HEADLINE_KEYS | {"n_eggs", "sub_window_tau", "m_events", "n_baseline_per_event"}
+#: The form an in-memory calibration computes the §5.1 feature in and the map's digest (amendment
+#: 2026-12-10, sixth entry), on every calibration whose features are drawn in memory.
+_FORM_KEYS = {"feature_form", "feature_digest"}
+_GEOMETRY_KEYS = (
+    _HEADLINE_KEYS | {"n_eggs", "sub_window_tau", "m_events", "n_baseline_per_event"} | _FORM_KEYS
+)
 _SET_RUN_KEYS = _GEOMETRY_KEYS | {"alpha", "target_power", "monotonic_tolerance"}
 
 
@@ -4889,6 +4937,7 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "n_years",
         "streams",
         "attenuation_cut",
+        *_FORM_KEYS,
     },
     # §7.6's directional cells for §10's trigger: the verification's construction at the one seed.
     DIRECTIONAL_CELLS_CONTROL_ID: {
@@ -4906,6 +4955,7 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "alpha",
         "mcnemar_level",
         "cells",
+        *_FORM_KEYS,
     },
     # §9.2's period floors: the search, final and refinement construction (amendment 2026-11-30).
     PERIOD_FLOORS_CONTROL_ID: {
@@ -4921,6 +4971,7 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "depth",
         "sub_window_tau",
         "provisional_points",
+        *_FORM_KEYS,
     },
     # §6.8.6's period arm: its halves' magnitudes, the count, B, the construction and the cut
     # (amendment 2026-11-30, third entry).
@@ -4935,6 +4986,7 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "depth",
         "sub_window_tau",
         "attenuation_cut",
+        *_FORM_KEYS,
     },
     XOR_ABLATION_CONTROL_ID: _HEADLINE_KEYS
     | {
@@ -4946,6 +4998,7 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "n_event_paths",
         "n_baseline_paths",
         "sub_window_tau",
+        *_FORM_KEYS,
     },
     TIMING_ARCHIVE_CONTROL_ID: {"alpha", "B"},
     # §6.9.9's validation (2026-12-06): B with no exploratory reason, the table, its stream and the
@@ -4957,8 +5010,9 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "stream",
         "provisional",
     },
-    # §9.4's battery at lock (review round 4, K1): the seeds its two harnesses draw by.
-    BATTERY_LOCKIN_CONTROL_ID: {"seeds"},
+    # §9.4's battery at lock (review round 4, K1): the seeds its two harnesses draw by, and the form
+    # they compute the feature in (amendment 2026-12-10, sixth entry).
+    BATTERY_LOCKIN_CONTROL_ID: {"seeds", *_FORM_KEYS},
 }
 
 

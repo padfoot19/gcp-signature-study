@@ -52,6 +52,11 @@ from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.phase3.period import PERIOD_DEPTH
 from tests.network.test_phase5_run import _event as _registry_event
 
+# A run that reads trial values from a file computes the §5.1 feature through iisignature
+# (amendment 2026-12-10, sixth entry): this module's runs, its module fixtures included, are held
+# to it (``tests/conftest.py``, ``iisignature_only``).
+pytestmark = pytest.mark.usefixtures("iisignature_only")
+
 EGGS = tuple(range(1, 13))
 FAMILY = {e: FAMILIES[(e - 1) // 4] for e in EGGS}
 T0 = datetime(2005, 1, 3, tzinfo=UTC)

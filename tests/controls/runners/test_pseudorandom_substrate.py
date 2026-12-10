@@ -21,6 +21,11 @@ from gcpsig.acquisition.registry import EventRecord, EventRegistry
 from gcpsig.controls.runners import pseudorandom_substrate as ps
 from gcpsig.supervised.period_rule import combined_p
 
+# A run that reads trial values from a file computes the §5.1 feature through iisignature
+# (amendment 2026-12-10, sixth entry): this module's runs, its module fixtures included, are held
+# to it (``tests/conftest.py``, ``iisignature_only``).
+pytestmark = pytest.mark.usefixtures("iisignature_only")
+
 EGGS = (1, 28, 37, 100)
 HOURS = 4
 REASON = "unit test of §6.8.1's real-substrate replicate"

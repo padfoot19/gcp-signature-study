@@ -50,6 +50,7 @@ from gcpsig.controls.runners import period_floors as pf
 from gcpsig.controls.runners import period_reading as reading
 from gcpsig.paths import features
 from gcpsig.paths.features import NoCompleteSubpathError, complete_subpaths
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_IISIGNATURE
 from gcpsig.paths.signature import truncated_signature, truncated_signatures
 from gcpsig.paths.transforms import (
     cumulative_sum,
@@ -441,6 +442,9 @@ class TestThroughTheHarnesses:
                 seed=np.random.SeedSequence(41),
                 n_permutations=99,
                 exploratory_reason="the batched feature's equality test",
+                # The batching is iisignature's; the lock-in's form is the polynomial one
+                # (amendment 2026-12-10, sixth entry).
+                feature_form=FEATURE_FORM_IISIGNATURE,
             )
 
         old, calls = before(entry)

@@ -165,7 +165,13 @@ from gcpsig.mmd.kernels import median_heuristic_sigma, rbf_gram
 from gcpsig.mmd.permutation import B_PREREG, PermutationResult, _resolve_rng
 from gcpsig.network.phase5 import _child_seeds, _second_moment_offdiag, _standardise_pooled
 from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.polynomial_feature import (
+    FEATURE_FORM_IISIGNATURE,
+    FEATURE_FORM_POLYNOMIAL,
+    feature_form_echo,
+    stack_features,
+)
 from gcpsig.paths.signature import HEADLINE_DEPTH, _level_offsets, truncated_signature
 from gcpsig.paths.transforms import z_score
 from gcpsig.supervised.level_locus import LEVEL_LOCUS_C
@@ -373,6 +379,7 @@ def _stage_echo(
     depth: int,
     seed: int | None,
     sub_window_tau: int | None,
+    feature_form: str,
     n_replicates: int,
     **extra: Any,
 ) -> dict[str, Any]:
@@ -385,10 +392,18 @@ def _stage_echo(
         "depth": depth,
         "seed": int(RNG_SEED if seed is None else seed),
         "sub_window_tau": sub_window_tau,
+        **feature_form_echo(feature_form, tau=sub_window_tau),
         "n_replicates": n_replicates,
         **extra,
     }
 
+
+#: The form this engine's lock-in runs compute the §5.1 feature in at τ_s* (amendment 2026-12-10,
+#: sixth entry): the exact polynomial form, since their trials are drawn in memory. The default of
+#: every public run here and of the harnesses built on this engine; the lock-in gate expects their
+#: records to state it (``aggregator``). A harness whose check against iisignature fails computes
+#: the feature through iisignature, and this is where that is set.
+DEFAULT_FEATURE_FORM: Final[str] = FEATURE_FORM_POLYNOMIAL
 
 #: Windows generated per chunk inside a replicate (memory control:
 #: a chunk holds ``(T, chunk, N)`` float32 trial sums ≈ 54 MB at the
@@ -687,6 +702,7 @@ def _simulate_group(
     chunk_size: int,
     with_triples: bool,
     sub_window_tau: int | None = None,
+    feature_form: str = FEATURE_FORM_IISIGNATURE,
     injection: Injection = EVENT_SET_INJECTION,
     with_d2: bool = False,
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64] | None, npt.NDArray[np.float64] | None]:
@@ -760,13 +776,16 @@ def _simulate_group(
         # it zones, with every test green (review, chunk 4, R1). Byte-identical, measured on 45
         # cells and a full replicate (``docs/optimization_ledger.md``). The retired whole-window
         # echo keeps its own path, pinned by ``TestSyntheticNetworkPathBitIdentity``.
+        # Through ``feature_form``'s bridge since amendment 2026-12-10 (sixth entry): the trials
+        # here are drawn in memory, so at τ_s* the lock-in reads the exact polynomial form, and
+        # through iisignature the bridge is ``stack_window_features`` itself.
         windows = (
             _windows_from_trial_sums(trial_sums)
             if sub_window_tau is not None or d2 is not None
             else None
         )
         sub_features = (
-            stack_window_features(windows, tau=sub_window_tau, depth=depth)
+            stack_features(windows, tau=sub_window_tau, depth=depth, form=feature_form)
             if windows is not None and sub_window_tau is not None
             else None
         )
@@ -844,6 +863,12 @@ class _ReplicateSpec:
     #: Also run the exploratory D⁽²⁾ test on the same draws (the (iv) battery). Not part of the
     #: seeding entropy: D⁽²⁾ takes the fifth Phase-5 child seed, which no other test reads.
     with_d2: bool = False
+    #: The form the §5.1 feature is computed in (:mod:`gcpsig.paths.polynomial_feature`; amendment
+    #: 2026-12-10, sixth entry). Not part of the seeding entropy, so both forms read the same
+    #: draws: the check against iisignature compares them replicate for replicate. iisignature by
+    #: default, the engine's form before the amendment; the lock-in's entry points pass
+    #: :data:`DEFAULT_FEATURE_FORM`.
+    feature_form: str = FEATURE_FORM_IISIGNATURE
 
 
 def _replicate_seed_seq(spec: _ReplicateSpec) -> np.random.SeedSequence:
@@ -893,6 +918,7 @@ def simulate_replicate(spec: _ReplicateSpec) -> ReplicateDraws:
         chunk_size=spec.chunk_size,
         with_triples=spec.with_phase5,
         sub_window_tau=spec.sub_window_tau,
+        feature_form=spec.feature_form,
         injection=spec.injection,
         with_d2=spec.with_d2,
     )
@@ -906,6 +932,7 @@ def simulate_replicate(spec: _ReplicateSpec) -> ReplicateDraws:
         chunk_size=spec.chunk_size,
         with_triples=spec.with_phase5,
         sub_window_tau=spec.sub_window_tau,
+        feature_form=spec.feature_form,
         with_d2=spec.with_d2,
     )
     return ReplicateDraws(
@@ -1351,6 +1378,7 @@ def _curve_specs(
     chunk_size: int,
     with_phase5: bool,
     sub_window_tau: int | None = None,
+    feature_form: str = FEATURE_FORM_IISIGNATURE,
     injection: Injection = "inter_egg_correlation",
     with_d2: bool = False,
 ) -> list[_ReplicateSpec]:
@@ -1370,6 +1398,7 @@ def _curve_specs(
             chunk_size=chunk_size,
             with_phase5=with_phase5,
             sub_window_tau=sub_window_tau,
+            feature_form=feature_form,
             injection=injection,
             with_d2=with_d2,
         )
@@ -1499,6 +1528,7 @@ def run_bracket_curve(
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     arm: int = _ARM_CURVE,
     sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
+    feature_form: str = DEFAULT_FEATURE_FORM,
     injection: Injection = EVENT_SET_INJECTION,
     with_d2: bool = False,
 ) -> BracketCurveResult:
@@ -1541,6 +1571,7 @@ def run_bracket_curve(
         chunk_size=chunk_size,
         with_phase5=with_phase5,
         sub_window_tau=sub_window_tau,
+        feature_form=feature_form,
         injection=injection,
         with_d2=with_d2,
     )
@@ -1586,6 +1617,7 @@ def run_bracket_curve(
             "seed": master_seed,
             "arm": arm,
             "sub_window_tau": sub_window_tau,
+            **feature_form_echo(feature_form, tau=sub_window_tau),
             "injection": injection,
             # The tolerance that decided ``monotonic``; the 2026-08-24 curves record none.
             "monotonic_tolerance": monotonic_tolerance,
@@ -1687,6 +1719,7 @@ def run_outcome8_verdict_discrimination(
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
+    feature_form: str = DEFAULT_FEATURE_FORM,
     monotonic_tolerance: float = MONOTONE_TOLERANCE,
 ) -> Outcome8VerdictResult:
     """Run the §6.8(v) Outcome-8 control on the live set-level verdicts.
@@ -1783,6 +1816,7 @@ def run_outcome8_verdict_discrimination(
         "chunk_size": chunk_size,
         "arm": _ARM_O8_VERDICT,
         "sub_window_tau": sub_window_tau,
+        "feature_form": feature_form,
         "injection": OUTCOME8_INJECTION,
         "monotonic_tolerance": monotonic_tolerance,
     }
@@ -1827,6 +1861,7 @@ def run_outcome8_verdict_discrimination(
             "dual_c1_grid": list(dual_t),
             "rho_w": rho_w,
             **{k: v for k, v in common.items() if k not in ("with_phase5", "arm")},
+            **feature_form_echo(feature_form, tau=sub_window_tau),
         },
     )
 
@@ -1986,6 +2021,7 @@ def run_generator_battery(
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
+    feature_form: str = DEFAULT_FEATURE_FORM,
     monotonic_tolerance: float = MONOTONE_TOLERANCE,
 ) -> GeneratorBatteryResult:
     """Push §6.8 item 3's generator (i), (iii) or (iv) through the full set-level battery.
@@ -2085,6 +2121,7 @@ def run_generator_battery(
         chunk_size=chunk_size,
         arm={"i": _ARM_GEN_I, "iii": _ARM_GEN_III, "iv": _ARM_GEN_IV}[generator],
         sub_window_tau=sub_window_tau,
+        feature_form=feature_form,
         injection=GENERATOR_INJECTION[generator],
         # §6.7's D⁽²⁾ beside M_b on (iv)'s draws, so that its reading is measured, not assumed (the
         # owner's decision on review finding K1, 2026-09-28; settled on the registered run,
@@ -2116,6 +2153,7 @@ def run_generator_battery(
             chunk_size=chunk_size,
             arm=_ARM_GEN_III_POSITIVE,
             sub_window_tau=sub_window_tau,
+            feature_form=feature_form,
             injection=EVENT_SET_INJECTION,
         )
     positive_power = positive.points[0].phase5_joint_power if positive is not None else None
@@ -2169,6 +2207,7 @@ def run_generator_battery(
             "n_workers": n_workers,
             "chunk_size": chunk_size,
             "sub_window_tau": sub_window_tau,
+            **feature_form_echo(feature_form, tau=sub_window_tau),
             "monotonic_tolerance": monotonic_tolerance,
             "with_d2": generator == "iv",
         },
@@ -2250,6 +2289,7 @@ def run_c_selection(
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
+    feature_form: str = DEFAULT_FEATURE_FORM,
 ) -> SelectionResult:
     """§9.1 pass-2: constrained argmax over c at the selection point.
 
@@ -2286,6 +2326,7 @@ def run_c_selection(
         chunk_size=chunk_size,
         with_phase5=False,
         sub_window_tau=sub_window_tau,
+        feature_form=feature_form,
     )
     null_specs = _curve_specs(
         master_seed=master_seed,
@@ -2302,6 +2343,7 @@ def run_c_selection(
         chunk_size=chunk_size,
         with_phase5=False,
         sub_window_tau=sub_window_tau,
+        feature_form=feature_form,
     )
 
     # The per-c p-values are recoverable from the level decomposition,
@@ -2347,6 +2389,7 @@ def run_c_selection(
             depth=depth,
             seed=seed,
             sub_window_tau=sub_window_tau,
+            feature_form=feature_form,
             n_replicates=n_replicates,
             alpha=alpha,
             alpha_type_i=alpha_type_i,
@@ -2368,6 +2411,7 @@ def _run_replicate_level(spec: _ReplicateSpec) -> LevelPermResult:
         chunk_size=spec.chunk_size,
         with_triples=False,
         sub_window_tau=spec.sub_window_tau,
+        feature_form=spec.feature_form,
     )
     Y, _, _ = _simulate_group(
         rho=0.0,
@@ -2379,6 +2423,7 @@ def _run_replicate_level(spec: _ReplicateSpec) -> LevelPermResult:
         chunk_size=spec.chunk_size,
         with_triples=False,
         sub_window_tau=spec.sub_window_tau,
+        feature_form=spec.feature_form,
     )
     offsets = _level_offsets(_N_CHANNELS, spec.depth)
     ta_seed = int(ta_seq.generate_state(1, dtype=np.uint32)[0])
@@ -2412,6 +2457,7 @@ def run_threshold_batch(
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     arm: int = _ARM_THRESHOLD,
     sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
+    feature_form: str = DEFAULT_FEATURE_FORM,
 ) -> ThresholdBatchResult:
     """§9.2 threshold batch: median set-level MMD² at (ρ, c) + level shares.
 
@@ -2444,6 +2490,7 @@ def run_threshold_batch(
         chunk_size=chunk_size,
         with_phase5=False,
         sub_window_tau=sub_window_tau,
+        feature_form=feature_form,
     )
     level_results = _run_replicates_level(specs, n_workers)
 
@@ -2489,6 +2536,7 @@ def run_threshold_batch(
             depth=depth,
             seed=seed,
             sub_window_tau=sub_window_tau,
+            feature_form=feature_form,
             n_replicates=n_replicates,
             alpha=alpha,
         ),
@@ -2510,6 +2558,7 @@ def run_test_c_auc_floor(
     seed: int | None = None,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
+    feature_form: str = DEFAULT_FEATURE_FORM,
 ) -> TestCFloorResult:
     """§7.2 Test-C AUC floor: median nested-CV AUC at the §9.2 injection.
 
@@ -2548,6 +2597,7 @@ def run_test_c_auc_floor(
             chunk_size=chunk_size,
             with_phase5=False,
             sub_window_tau=sub_window_tau,
+            feature_form=feature_form,
         )
         rep_seq = _replicate_seed_seq(spec)
         ev_seq, bl_seq, tc_seq, _ = rep_seq.spawn(4)
@@ -2561,6 +2611,7 @@ def run_test_c_auc_floor(
             chunk_size=chunk_size,
             with_triples=False,
             sub_window_tau=sub_window_tau,
+            feature_form=feature_form,
         )
         Y_raw, _, _ = _simulate_group(
             rho=0.0,
@@ -2572,6 +2623,7 @@ def run_test_c_auc_floor(
             chunk_size=chunk_size,
             with_triples=False,
             sub_window_tau=sub_window_tau,
+            feature_form=feature_form,
         )
         tc_seed = int(tc_seq.generate_state(1, dtype=np.uint32)[0])
         # No c_phi: Test C uses the raw §5.1 feature vectors (amendment 2026-08-21) — φ-scaling
@@ -2605,6 +2657,7 @@ def run_test_c_auc_floor(
             depth=depth,
             seed=seed,
             sub_window_tau=sub_window_tau,
+            feature_form=feature_form,
             n_replicates=n_replicates,
             n_outer_folds=n_outer_folds,
             n_inner_folds=n_inner_folds,
@@ -2635,6 +2688,7 @@ def run_event_set_calibration(
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
+    feature_form: str = DEFAULT_FEATURE_FORM,
 ) -> EventSetCalibrationResult:
     r"""Run the §9.1 two-pass event-set calibration (§6.8.7/§9.1/§9.2).
 
@@ -2695,6 +2749,8 @@ def run_event_set_calibration(
         "n_workers": n_workers,
         "chunk_size": chunk_size,
         "sub_window_tau": sub_window_tau,
+        # The form asked for; each stage echoes the form it computed in and the map's digest.
+        "feature_form": feature_form,
     }
     pass1 = run_bracket_curve(
         c_phi=1.0,
@@ -2705,7 +2761,12 @@ def run_event_set_calibration(
         with_phase5=with_phase5,
         **common,
     )
-    config_echo = {**common, "grid": list(grid_t), "c_grid": list(c_grid)}
+    config_echo = {
+        **common,
+        **feature_form_echo(feature_form, tau=sub_window_tau),
+        "grid": list(grid_t),
+        "c_grid": list(c_grid),
+    }
     failed: dict[str, Any] = {
         "final_curve": None,
         "threshold": None,
@@ -2776,6 +2837,7 @@ def run_event_set_calibration(
             seed=seed,
             chunk_size=chunk_size,
             sub_window_tau=sub_window_tau,
+            feature_form=feature_form,
         )
     return assemble_event_set_result(
         pass1=pass1,

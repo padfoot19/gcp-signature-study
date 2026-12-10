@@ -49,7 +49,8 @@ from gcpsig.alternatives.stratified import (
     StratumContrast,
     run_stratified_test,
 )
-from gcpsig.paths.features import NoCompleteSubpathError, window_feature
+from gcpsig.paths.features import NoCompleteSubpathError
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_IISIGNATURE, window_feature_in
 from gcpsig.paths.signature import truncated_signature_dim
 from gcpsig.paths.window import Window
 
@@ -120,6 +121,7 @@ def family_contrasts(
     depth: int,
     families: Sequence[str] = FAMILIES,
     min_eggs: int = MIN_FAMILY_EGGS,
+    feature_form: str = FEATURE_FORM_IISIGNATURE,
 ) -> tuple[list[StratumContrast], dict[str, FamilyExclusions]]:
     """Build each family's contrast from the headline's windows, one window at a time.
 
@@ -135,6 +137,11 @@ def family_contrasts(
         The sub-path scale and the signature depth of the §5.1 feature.
     families, min_eggs
         The families compared, and the four-egg rule's minimum.
+    feature_form
+        The form the §5.1 feature is computed in
+        (:func:`gcpsig.paths.polynomial_feature.window_feature_in`; amendment 2026-12-10, sixth
+        entry), routed per caller: the archive's run keeps the default, iisignature, and §9.4's
+        in-memory calibration passes the polynomial form.
 
     Returns
     -------
@@ -153,7 +160,7 @@ def family_contrasts(
         if restricted is None:
             return None, "minimum"
         try:
-            return window_feature(restricted, tau=tau, depth=depth), ""
+            return window_feature_in(restricted, tau=tau, depth=depth, form=feature_form), ""
         except NoCompleteSubpathError:
             return None, "subpath"
 

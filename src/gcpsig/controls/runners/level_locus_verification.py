@@ -122,7 +122,8 @@ from gcpsig.controls.runners.power_sweep import (
 )
 from gcpsig.controls.synthetic import TemporalCorrelationGenerator
 from gcpsig.mmd.permutation import B_PREREG
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_IISIGNATURE, stack_features
 from gcpsig.paths.signature import _level_offsets
 from gcpsig.supervised.level_locus import (
     LEVEL_LOCUS_C,
@@ -369,7 +370,9 @@ def baseline_trial_sums(
     )
 
 
-def window_features(trial_sums: npt.NDArray[np.floating]) -> npt.NDArray[np.float64]:
+def window_features(
+    trial_sums: npt.NDArray[np.floating], *, feature_form: str = FEATURE_FORM_IISIGNATURE
+) -> npt.NDArray[np.float64]:
     """§5.1 features, one row per ``(T, n_windows, N)`` window, through the shared bridge.
 
     :func:`gcpsig.controls.runners.power_sweep._windows_from_trial_sums` then
@@ -378,9 +381,17 @@ def window_features(trial_sums: npt.NDArray[np.floating]) -> npt.NDArray[np.floa
     to ``Window.network_z_series`` would have left this copy, and every re-run of the three
     verifications, on the old feature with no test failing (review, chunk 5, reuse R1; chunk 3's
     R1 and chunk 4's R1 moved the other synthetic controls). Every recorded draw is unchanged.
+
+    ``feature_form`` is routed per caller (:func:`gcpsig.paths.polynomial_feature.stack_features`;
+    amendment 2026-12-10, sixth entry). The dated verifications that read this keep the default,
+    iisignature, the form their measurements were made in; §10's directional-cells trigger, a
+    lock-in run, passes its own (``directional_cells_trigger.DEFAULT_FEATURE_FORM``).
     """
-    return stack_window_features(
-        _windows_from_trial_sums(trial_sums), tau=SUBPATH_TAU_HEADLINE, depth=LEVEL_LOCUS_DEPTH
+    return stack_features(
+        _windows_from_trial_sums(trial_sums),
+        tau=SUBPATH_TAU_HEADLINE,
+        depth=LEVEL_LOCUS_DEPTH,
+        form=feature_form,
     )
 
 
@@ -465,15 +476,20 @@ def replicate_features(
     *,
     n_event: int = N_EVENT,
     n_baseline: int = N_BASELINE,
+    feature_form: str = FEATURE_FORM_IISIGNATURE,
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], np.random.SeedSequence]:
     """Draw one replicate's event and baseline features; return them and Test B's own child seed.
 
     The replicate's first three children, in order: the event windows, the baselines, and Test B's
-    permutation draw.
+    permutation draw. ``feature_form`` is :func:`window_features`'; it moves no draw.
     """
     event_seq, baseline_seq, test_seq = replicate_seq.spawn(3)
-    ev = window_features(event_trial_sums(cell, n_windows=n_event, seed_seq=event_seq))
-    bl = window_features(baseline_trial_sums(n_windows=n_baseline, seed_seq=baseline_seq))
+    ev = window_features(
+        event_trial_sums(cell, n_windows=n_event, seed_seq=event_seq), feature_form=feature_form
+    )
+    bl = window_features(
+        baseline_trial_sums(n_windows=n_baseline, seed_seq=baseline_seq), feature_form=feature_form
+    )
     return ev, bl, test_seq
 
 

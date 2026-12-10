@@ -25,6 +25,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     _ARM_CURVE,
     _ARM_O8_VERDICT,
     _ARM_TYPE_I,
+    DEFAULT_FEATURE_FORM,
     OUTCOME8_GRID_MULTIPLES,
     _curve_specs,
     _replicate_seed_seq,
@@ -34,6 +35,7 @@ from gcpsig.controls.runners.event_set_calibration import (
 )
 from gcpsig.mmd.bootstrap import event_bootstrap_interval
 from gcpsig.paths.features import phi_weight
+from gcpsig.paths.polynomial_feature import feature_form_echo
 from gcpsig.supervised import main_set_outcome as mso
 from gcpsig.supervised.combination import Zone
 from gcpsig.supervised.outcome import Phase5Resolution, read_phase5
@@ -63,6 +65,7 @@ class TestTheArmsRebuildTheirControlsReplicates:
             c_phi=0.5,
             n_replicates=3,
             with_phase5=True,
+            feature_form=DEFAULT_FEATURE_FORM,
             **GEOMETRY,
         )
         at_rho_w = [s for s in curve if abs(s.rho - rho_window_equivalent(30, 900.0)) < 1e-15]
@@ -78,6 +81,7 @@ class TestTheArmsRebuildTheirControlsReplicates:
             n_replicates=2,
             with_phase5=True,
             injection="sign_balanced",
+            feature_form=DEFAULT_FEATURE_FORM,
             **GEOMETRY,
         )
         assert gr.arm_specs("v", c_phi=0.5, seed=7, n_replicates=2) == [
@@ -155,7 +159,15 @@ class TestTheReplicateRecord:
         assert (small_record["locus"] is not None) == (small_record["test_a_p"] < 0.05)
 
     def test_a_null_record_holds_test_c_only(self, small_null_record: dict[str, Any]) -> None:
-        assert set(small_null_record) == {"arm", "replicate", "rho", "c_phi", "test_c_fold_aucs"}
+        assert set(small_null_record) == {
+            "arm",
+            "replicate",
+            "rho",
+            "c_phi",
+            "test_c_fold_aucs",
+            "feature_form",
+            "feature_digest",
+        }
 
 
 ZONES = gr.ZoneValues(effect_threshold=1e-4, auc_floor=0.54, phase5_floor=2e-3)
@@ -178,6 +190,7 @@ def _record(**over: Any) -> dict[str, Any]:
         "p5_joint_mmd": 5e-3,
         "p5_interval": [1e-3, 9e-3],
         "locus": "correlation",
+        **feature_form_echo(DEFAULT_FEATURE_FORM, tau=3),
     }
     record.update(over)
     return record
@@ -403,6 +416,7 @@ def _null(**over: Any) -> dict[str, Any]:
         "rho": 0.0,
         "c_phi": 1.0,
         "test_c_fold_aucs": [0.5] * 5,
+        **feature_form_echo(DEFAULT_FEATURE_FORM, tau=3),
     }
     record.update(over)
     return record

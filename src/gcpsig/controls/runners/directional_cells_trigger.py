@@ -126,6 +126,11 @@ from gcpsig.controls.runners.test_b_fallback import (
 )
 from gcpsig.mmd.permutation import B_PREREG, require_prereg_permutations
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.polynomial_feature import (
+    FEATURE_FORM_POLYNOMIAL,
+    feature_form_echo,
+    require_feature_form,
+)
 from gcpsig.supervised.level_locus import LEVEL_LOCUS_C, LEVEL_LOCUS_DEPTH
 
 #: The verdict's control id: its own, so no other verdict reads as it.
@@ -154,8 +159,17 @@ RECORD_KEYS: Final[frozenset[str]] = frozenset(
         "test_a_p",
         "test_b_p_unadjusted",
         "test_b_p_fwer",
+        # The form the replicate's §5.1 features were computed in and the map's digest (amendment
+        # 2026-12-10, sixth entry).
+        "feature_form",
+        "feature_digest",
     }
 )
+
+#: The form this harness computes the §5.1 feature in (amendment 2026-12-10, sixth entry): the
+#: exact polynomial form, since its trials are drawn in memory. A harness whose check against
+#: iisignature fails computes it through iisignature, and this is where that is set.
+DEFAULT_FEATURE_FORM: Final[str] = FEATURE_FORM_POLYNOMIAL
 
 
 def trigger_cells() -> tuple[Cell, ...]:
@@ -184,6 +198,10 @@ REGISTERED_ECHO: Final[dict[str, Any]] = {
     "alpha": ALPHA,
     "mcnemar_level": float(MCNEMAR_LEVEL),
     "cells": _cells_echo(trigger_cells()),
+    # The form every record's features were computed in and the map's digest (amendment
+    # 2026-12-10, sixth entry), as the records state them: the gate refuses a verdict without them
+    # or at another digest.
+    **feature_form_echo(DEFAULT_FEATURE_FORM, tau=SUBPATH_TAU_HEADLINE),
 }
 
 
@@ -209,19 +227,24 @@ def measure_trigger_replicate(
     n_event: int = N_EVENT,
     n_baseline: int = N_BASELINE,
     seed_sequence: np.random.SeedSequence | None = None,
+    feature_form: str = DEFAULT_FEATURE_FORM,
 ) -> dict[str, Any]:
     """Draw one replicate of a directional cell and return what §10's trigger reads of it.
 
     The draw is the verification's (:func:`~gcpsig.controls.runners.level_locus_verification.
     measure_replicate`) on the root :func:`trigger_seed_sequence`, or ``seed_sequence`` when given
     (a test passes the verification's own, to compare the two). ``n_event`` and ``n_baseline`` are
-    the verification's unless a test sets them; the record names them.
+    the verification's unless a test sets them; the record names them. The features are computed
+    in ``feature_form`` (amendment 2026-12-10, sixth entry), which the record states with the map's
+    digest; the form moves no draw.
 
     Raises
     ------
     ValueError
-        If ``cell`` is not a directional cell, or ``replicate`` is not a non-negative int.
+        If ``cell`` is not a directional cell, ``replicate`` is not a non-negative int, or the
+        feature form is not one of the two.
     """
+    require_feature_form(feature_form)
     # The verdict layer: §6.1's floor, B = 10,000, held here as at every lock-in verdict's entry
     # (tests/audit/test_permutation_floor_wiring.py); the level test draws B_PREREG permutations.
     require_prereg_permutations(
@@ -232,7 +255,9 @@ def measure_trigger_replicate(
     if type(replicate) is not int or replicate < 0:
         raise ValueError(f"replicate must be a non-negative int; got {replicate!r}")
     seq = trigger_seed_sequence(cell, replicate) if seed_sequence is None else seed_sequence
-    ev, bl, _test_b_child = replicate_features(cell, seq, n_event=n_event, n_baseline=n_baseline)
+    ev, bl, _test_b_child = replicate_features(
+        cell, seq, n_event=n_event, n_baseline=n_baseline, feature_form=feature_form
+    )
     observed, p_values = directional_level_test(ev, bl, seq)
     level = [float(v) for v in observed]
     total = math.fsum(level)
@@ -252,6 +277,7 @@ def measure_trigger_replicate(
         "test_a_p": float(p_values["test_a_p"]),
         "test_b_p_unadjusted": [float(p) for p in p_values["test_b_p_unadjusted"]],
         "test_b_p_fwer": [float(p) for p in p_values["test_b_p_fwer"]],
+        **feature_form_echo(feature_form, tau=SUBPATH_TAU_HEADLINE),
     }
 
 
@@ -397,6 +423,7 @@ def compose_directional_cells(
     composed: list[dict[str, Any]] = []
     roots: set[tuple[int, int]] = set()
     geometry: set[tuple[int, int]] = set()
+    forms: set[tuple[Any, Any]] = set()
     failures: list[str] = []
     for cell in cells:
         records = sorted(
@@ -409,6 +436,7 @@ def compose_directional_cells(
             continue
         roots |= {(r["entropy"][0], r["entropy"][1]) for r in records}
         geometry |= {(r["n_event"], r["n_baseline"]) for r in records}
+        forms |= {(r["feature_form"], r["feature_digest"]) for r in records}
         composed.append(
             {
                 "label": cell.label,
@@ -419,12 +447,14 @@ def compose_directional_cells(
         )
     if failures:
         raise ValueError("the directional cells do not compose: " + "; ".join(failures[:10]))
-    if len(roots) != 1 or len(geometry) != 1:
+    if len(roots) != 1 or len(geometry) != 1 or len(forms) != 1:
         raise ValueError(
-            f"the cells were drawn at roots {sorted(roots)} and geometries {sorted(geometry)}"
+            f"the cells were drawn at roots {sorted(roots)}, geometries {sorted(geometry)} and "
+            f"feature forms {sorted(map(str, forms))}"
         )
     ((seed, stream),) = roots
     ((n_event, n_baseline),) = geometry
+    ((form, digest),) = forms
     for cell, entry in zip(cells, composed, strict=True):
         entry["reading"] = asdict(_reading_of(cell, entry["records"]))
     echo = {
@@ -434,6 +464,8 @@ def compose_directional_cells(
         "n_sim": int(n_sim),
         "n_event": n_event,
         "n_baseline": n_baseline,
+        "feature_form": form,
+        "feature_digest": digest,
     }
     return DirectionalCellsResult(
         config_echo=echo,
@@ -504,6 +536,13 @@ def directional_cells_verdict_failures(envelope: Mapping[str, Any]) -> list[str]
                 echo.get("n_baseline"),
             ):
                 failures.append(f"{cell.label}: a record's geometry is not the echo's")
+                break
+        for record in records:
+            if (record["feature_form"], record["feature_digest"]) != (
+                echo.get("feature_form"),
+                echo.get("feature_digest"),
+            ):
+                failures.append(f"{cell.label}: a record's feature form is not the echo's")
                 break
         try:
             reading = _reading_of(cell, records)

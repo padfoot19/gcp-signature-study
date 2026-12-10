@@ -95,7 +95,14 @@ from gcpsig.eventset.matching import Occupancy
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.period import period_phase5_test
 from gcpsig.network.phase5 import registered_triple
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.polynomial_feature import (
+    FEATURE_FORM_IISIGNATURE,
+    FEATURE_FORM_POLYNOMIAL,
+    feature_form_echo,
+    require_feature_form,
+    stack_features,
+)
 from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised.phase3.period import PERIOD_DEPTH, PeriodBlocks, period_test_c_contrast
 from gcpsig.supervised.phase3.run import groups_for_test_c
@@ -104,6 +111,11 @@ from gcpsig.supervised.test_c import run_test_c_on_features
 F32 = npt.NDArray[np.float32]
 F64 = npt.NDArray[np.float64]
 Injection = Literal["spread", "push"]
+
+#: The form this harness computes its tiles' §5.1 feature in (amendment 2026-12-10, sixth
+#: entry): the exact polynomial form, since its trials are drawn in memory. A harness whose check
+#: against iisignature fails computes it through iisignature, and this is where that is set.
+DEFAULT_FEATURE_FORM: Final[str] = FEATURE_FORM_POLYNOMIAL
 
 #: The lock-in verdict's control id.
 CONTROL_ID: Final[str] = "§9.2 (period floors)"
@@ -422,7 +434,9 @@ def _tile_windows(trials: F32) -> list[Any]:
     return _windows_from_trial_sums(np.ascontiguousarray(trials.transpose(1, 0, 2)))
 
 
-def tile_features(trials: F32, *, depth: int, tau: int) -> F64:
+def tile_features(
+    trials: F32, *, depth: int, tau: int, feature_form: str = FEATURE_FORM_IISIGNATURE
+) -> F64:
     """Return a schedule's ``(tiles, D)`` §5.1 features, by production's feature map.
 
     ``trials`` is ``(tiles, 900, eggs)``. The features :func:`tile_readings` returns beside the
@@ -430,17 +444,27 @@ def tile_features(trials: F32, *, depth: int, tau: int) -> F64:
     (``genuineness_validation_period.event_block_sums``, ``period_reading.event_block``), and
     until 2026-12-10 computed every tile's registered triple to discard it
     (``docs/optimization_ledger.md`` row 29).
+
+    ``feature_form`` is the form the feature is computed in
+    (:func:`gcpsig.paths.polynomial_feature.stack_features`; amendment 2026-12-10, sixth entry).
+    The tiles' trials are drawn in memory, so the lock-in's runs pass the polynomial form; the
+    default, iisignature, is the map every caller read before the amendment.
     """
     windows = _tile_windows(trials)
-    return np.asarray(stack_window_features(windows, tau=tau, depth=depth), dtype=np.float64)
+    return np.asarray(
+        stack_features(windows, tau=tau, depth=depth, form=feature_form), dtype=np.float64
+    )
 
 
-def tile_readings(trials: F32, *, depth: int, tau: int) -> tuple[F64, F64]:
+def tile_readings(
+    trials: F32, *, depth: int, tau: int, feature_form: str = FEATURE_FORM_IISIGNATURE
+) -> tuple[F64, F64]:
     """Return a schedule's ``(tiles, D)`` §5.1 features and ``(tiles, 3)`` registered triples.
 
-    ``trials`` is ``(tiles, 900, eggs)``. The features are :func:`tile_features`'.
+    ``trials`` is ``(tiles, 900, eggs)``. The features are :func:`tile_features`', in
+    ``feature_form``.
     """
-    features = tile_features(trials, depth=depth, tau=tau)
+    features = tile_features(trials, depth=depth, tau=tau, feature_form=feature_form)
     triples = np.stack([registered_triple(w) for w in _tile_windows(trials)])
     return features, triples
 
@@ -468,12 +492,16 @@ def run_set(
     seed: np.random.SeedSequence,
     n_permutations: int = B_PREREG,
     exploratory_reason: str | None = None,
+    feature_form: str = DEFAULT_FEATURE_FORM,
 ) -> dict[str, Any]:
     """Draw one set and read it through production's period readings.
 
     Returns the record the composition reads: the pair's p and its carrying half, each half's
-    statistic, Test C's period AUC and Phase 5's period block statistic.
+    statistic, Test C's period AUC and Phase 5's period block statistic, and the form the tiles'
+    §5.1 feature was computed in with the map's digest (``feature_form``, ``feature_digest``;
+    amendment 2026-12-10, sixth entry). The form moves no draw.
     """
+    require_feature_form(feature_form)
     draws, readings = seed.spawn(2)
     per_event = draws.spawn(len(events))
     features: list[F64] = []
@@ -490,7 +518,9 @@ def run_set(
             trials = draw_seconds(injection, profile, n_eggs, schedule_seed).reshape(
                 profile.shape[0], TILE, n_eggs
             )
-            f, t = tile_readings(trials, depth=PERIOD_DEPTH, tau=SUBPATH_TAU_HEADLINE)
+            f, t = tile_readings(
+                trials, depth=PERIOD_DEPTH, tau=SUBPATH_TAU_HEADLINE, feature_form=feature_form
+            )
             f_rows.append(f)
             t_rows.append(t)
         features.append(np.stack(f_rows))
@@ -533,6 +563,7 @@ def run_set(
         "statistic_flip": float(period.statistic_flip),
         "test_c_auc": float(test_c.full_signature_auc),
         "phase5_statistic": float(phase5.statistic),
+        **feature_form_echo(feature_form, tau=SUBPATH_TAU_HEADLINE),
     }
 
 
@@ -835,6 +866,10 @@ REGISTERED_ECHO: Final[dict[str, Any]] = {
     "depth": int(PERIOD_DEPTH),
     "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
     "provisional_points": dict(PROVISIONAL_POINTS),
+    # The form every set's tile features were computed in and the map's digest (amendment
+    # 2026-12-10, sixth entry), as the sets' records state them: a verdict without them, or at
+    # another digest, is refused by the gate's config audit.
+    **feature_form_echo(DEFAULT_FEATURE_FORM, tau=SUBPATH_TAU_HEADLINE),
 }
 
 
@@ -886,6 +921,7 @@ def compose_period_floors(
     )
     echo = {
         **REGISTERED_ECHO,
+        **records_feature_form(runs),
         "c_phi": float(c_phi),
         "n_eggs": int(n_eggs),
         "m_events": int(m_events),
@@ -899,6 +935,28 @@ def compose_period_floors(
         floors=floors,
         passed=passed,
     )
+
+
+def records_feature_form(runs: Runs) -> dict[str, Any]:
+    """Return the ``feature_form`` and ``feature_digest`` every set of ``runs`` states.
+
+    A set recorded before amendment 2026-12-10 (sixth entry) states neither, and reads as ``None``;
+    the gate's config audit then refuses the verdict.
+
+    Raises
+    ------
+    ValueError
+        If the sets state more than one form or digest: one verdict is read in one form.
+    """
+    stated = {
+        (r.get("feature_form"), r.get("feature_digest"))
+        for records in runs.values()
+        for r in records
+    }
+    if len(stated) > 1:
+        raise ValueError(f"the sets state more than one feature form: {sorted(map(str, stated))}")
+    form, digest = next(iter(stated), (None, None))
+    return {"feature_form": form, "feature_digest": digest}
 
 
 def _scheduled(runs: Runs) -> list[str]:
@@ -982,6 +1040,11 @@ def period_floors_verdict_failures(
     for key in ("injections", "floors", "passed"):
         if _plain(result.get(key)) != stored[key]:
             failures.append(f"its {key} are not what its runs compose to")
+    # The echo states the form the sets were computed in; the gate's config audit reads the echo,
+    # so it must be the sets' own (amendment 2026-12-10, sixth entry).
+    for key in ("feature_form", "feature_digest"):
+        if echo.get(key) != stored["config_echo"][key]:
+            failures.append(f"its echo's {key} is not what its sets state")
     return failures
 
 

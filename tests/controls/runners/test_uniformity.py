@@ -30,6 +30,11 @@ from gcpsig.controls.runners.uniformity import (
 from gcpsig.paths.features import subpath_expected_signature
 from gcpsig.supervised.test_a import run_test_a_on_features
 
+# A run that reads trial values from a file computes the §5.1 feature through iisignature
+# (amendment 2026-12-10, sixth entry): this module's runs, its module fixtures included, are held
+# to it (``tests/conftest.py``, ``iisignature_only``).
+pytestmark = pytest.mark.usefixtures("iisignature_only")
+
 
 def _d2(p: float) -> SimpleNamespace:
     """A stand-in for :class:`gcpsig.network.phase5.SecondMomentTest` that ran, its p ``p``: the

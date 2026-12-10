@@ -32,6 +32,7 @@ from typing import Any
 import pytest
 
 from gcpsig.controls.runners.event_set_calibration import CONTROL_ID
+from gcpsig.paths.polynomial_feature import POLYNOMIAL_FEATURE_DIGEST
 from tests._system_path import SYSTEM_PATH
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -150,6 +151,13 @@ class TestTheSelectedC:
 PILOT_SEED = 2026120503
 LOCK_IN_SEED = 20_260_506
 COMMIT = "a" * 40
+#: The form a lock-in record states and the map's digest (amendment 2026-12-10, sixth entry),
+#: typed from the amendment; the digest is the map's identity, pinned by
+#: tests/paths/test_polynomial_feature.py.
+POLYNOMIAL: dict[str, Any] = {
+    "feature_form": "polynomial",
+    "feature_digest": POLYNOMIAL_FEATURE_DIGEST,
+}
 
 
 def _null_record(replicate: int) -> dict[str, Any]:
@@ -161,6 +169,7 @@ def _null_record(replicate: int) -> dict[str, Any]:
         "rho": 0.0,
         "c_phi": 1.0,
         "test_c_fold_aucs": aucs,
+        **POLYNOMIAL,
     }
 
 
@@ -183,6 +192,7 @@ def _generator_record(replicate: int, *, arm: str = "ii", c: float = 0.5) -> dic
         "p5_summary_ps": [0.5, 0.5, 0.5],
         "p5_interval": [1e-3, 9e-3],
         "locus": "correlation",
+        **POLYNOMIAL,
     }
 
 
@@ -207,9 +217,14 @@ def _write(
     commit: str = COMMIT,
     seed: int | None = None,
     wall_s: float = 300.0,
+    stated_form: bool = False,
 ) -> None:
     records.mkdir(exist_ok=True)
     if seed is not None:
+        # A pilot's records were written before amendment 2026-12-10 (sixth entry) and state no
+        # feature form, as its real records on Vanda do, unless ``stated_form``.
+        if not stated_form:
+            record = {k: v for k, v in record.items() if k not in POLYNOMIAL}
         record = {**record, "measurement_seed": seed}
     name = f"routing_{record['arm']}_{record['replicate']:04d}.json"
     doc = {"record": record, "provenance": _provenance(commit, wall_s)}
@@ -305,6 +320,50 @@ class TestCompose:
         assert driver.run_failures(driver.read_records(records)) == []
         with pytest.raises(ValueError):
             driver.compose(records, _zones(tmp_path))
+
+    @pytest.mark.parametrize(
+        ("arm", "change"),
+        [
+            ("ii", {"feature_form": None, "feature_digest": None}),
+            ("null", {"feature_form": None, "feature_digest": None}),
+            ("ii", {"feature_digest": "0" * 64}),
+            ("null", {"feature_form": "iisignature"}),
+            ("ii", {"feature_form": "iisignature", "feature_digest": None}),
+        ],
+    )
+    def test_a_lock_in_record_off_the_controls_form_is_refused(
+        self, driver: ModuleType, tmp_path: Path, arm: str, change: dict[str, Any]
+    ) -> None:
+        """Amendment 2026-12-10, sixth entry: the routing reads the controls' own draws and Test A's
+        p, so its records are in the controls' form, the polynomial one, and state it with the map's
+        digest. A record stating none (as before the amendment; ``None`` drops the key), another
+        digest, a form whose digest it does not carry, or every field of the other form is refused
+        by ``compose``, beside records of one run that compose (above). Oracle: the amendment's
+        text."""
+        records = _one_run(tmp_path)
+        base = _null_record(1) if arm == "null" else _generator_record(1)
+        record = {k: v for k, v in {**base, **change}.items() if v is not None}
+        _write(records, record)
+        code, out = _compose(driver, records, tmp_path)
+        assert code not in (0, None)
+        assert not out.exists()
+
+    def test_a_whole_run_in_the_other_form_is_refused(
+        self, driver: ModuleType, tmp_path: Path
+    ) -> None:
+        """Every record well formed in iisignature, one run at one commit, seed and form: the run
+        audit passes it, and ``compose`` refuses it, since the controls compute in the polynomial
+        form (amendment 2026-12-10, sixth entry). Oracle: the audit's verdict on the same records,
+        read first, and the amendment's text."""
+        records = tmp_path / "records"
+        other = {"feature_form": "iisignature", "feature_digest": None}
+        for r in (0, 1):
+            _write(records, {**_null_record(r), **other})
+            _write(records, {**_generator_record(r), **other})
+        assert driver.run_failures(driver.read_records(records)) == []
+        code, out = _compose(driver, records, tmp_path)
+        assert code not in (0, None)
+        assert not out.exists()
 
     def test_a_record_the_audit_fails_is_refused(self, driver: ModuleType, tmp_path: Path) -> None:
         """A locus present at Test A's p = 0.3, which the routing would read past without a word."""
@@ -488,13 +547,32 @@ class TestTheAudit:
         assert _keys(doc).isdisjoint(read)
 
     def test_the_audit_names_two_seeds(self, driver: ModuleType, tmp_path: Path) -> None:
-        """Every record well formed and one commit: the mix of seeds alone is the failure."""
+        """Every record well formed, one commit and one form: the mix of seeds alone is the
+        failure. The pilot's record states the lock-in records' form here, so that the form is not
+        a second failure (the test below)."""
         records = _one_run(tmp_path)
-        _write(records, _generator_record(1, arm="v"), seed=PILOT_SEED)
+        _write(records, _generator_record(1, arm="v"), seed=PILOT_SEED, stated_form=True)
         code, doc = self._audit(driver, records, tmp_path)
         assert code == 1
         assert len(doc["record_failures"]) == 1
         assert sorted(doc["seeds"], key=str) == [PILOT_SEED, "RNG_SEED"]
+
+    def test_the_audit_names_two_feature_forms(self, driver: ModuleType, tmp_path: Path) -> None:
+        """Amendment 2026-12-10, sixth entry: one run computes its features in one form. Every
+        record well formed (an iisignature record's digest is ``None``), one commit and one seed:
+        the mix of forms alone is the failure, through the audit's entry point."""
+        records = _one_run(tmp_path)
+        iisignature = {
+            **_generator_record(1, arm="v"),
+            "feature_form": "iisignature",
+            "feature_digest": None,
+        }
+        assert driver.gr.record_failures(iisignature) == []
+        _write(records, iisignature)
+        code, doc = self._audit(driver, records, tmp_path)
+        assert code == 1
+        assert len(doc["record_failures"]) == 1
+        assert doc["seeds"] == ["RNG_SEED"] and doc["commits"] == [COMMIT]
 
     def test_the_audit_names_a_malformed_record(self, driver: ModuleType, tmp_path: Path) -> None:
         records = _one_run(tmp_path, seed=PILOT_SEED)

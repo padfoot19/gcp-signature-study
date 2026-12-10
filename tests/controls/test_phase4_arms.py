@@ -106,6 +106,11 @@ from tests.controls.test_phase4_run_driver import (
     write_calendar,
 )
 
+# A run that reads trial values from a file computes the §5.1 feature through iisignature
+# (amendment 2026-12-10, sixth entry): this module's runs, its module fixtures included, are held
+# to it (``tests/conftest.py``, ``iisignature_only``).
+pytestmark = pytest.mark.usefixtures("iisignature_only")
+
 _ROOT = Path(__file__).parents[2]
 _ARMS_DRIVER = _ROOT / "scripts" / "study1_phase4_arms.py"
 _ARMS_JOB = _ROOT / "scripts" / "hpc" / "phase4" / "study1_phase4_arms.pbs"

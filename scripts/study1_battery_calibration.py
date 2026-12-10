@@ -256,6 +256,11 @@ from gcpsig.paths.features import (
     N_CHANNELS,
     SUBPATH_TAU_HEADLINE,
 )
+from gcpsig.paths.polynomial_feature import (
+    FEATURE_FORM_IISIGNATURE,
+    feature_form_echo,
+    require_feature_form,
+)
 from gcpsig.paths.signature import HEADLINE_DEPTH, _level_offsets
 from gcpsig.paths.window import Window
 
@@ -292,19 +297,27 @@ NETWORK_SIZE: Final[int] = 65
 #: holds the constants above, so it runs as it ran; §9.4's lock-in plan
 #: (``scripts/study1_battery_lockin.py``) holds the locked values and ``RNG_SEED``.
 RUN: dict[str, float] = {"c_phi": C_PHI, "threshold": THRESHOLD, "seed": SEED}
+#: The form the §5.1 feature is computed in (amendment 2026-12-10, sixth entry), set from the plan
+#: by :func:`configure`. A design plan states none and runs through iisignature, as it ran; §9.4's
+#: lock-in plan states the polynomial form (``battery_lockin.FEATURE_FORM``), and every row it
+#: writes states the form and the map's digest (:func:`run_block`).
+FEATURE: dict[str, str] = {"form": FEATURE_FORM_IISIGNATURE}
 
 
 def configure(plan: Mapping[str, Any]) -> None:
     """Set :data:`RUN` from ``plan``'s ``c_phi``, ``threshold`` and ``seed``, or the constants.
 
     The plan's ``outage_top``, the outage arm's central top the lock-in run computed, is set too
-    (``OUTAGE``); a plan stating none leaves none.
+    (``OUTAGE``); a plan stating none leaves none. So is its ``feature_form`` (:data:`FEATURE`);
+    a plan stating none runs through iisignature.
 
     Raises
     ------
     ValueError
-        If the plan's ``outage_top`` is not a rung of :data:`OUTAGE_LADDER`.
+        If the plan's ``outage_top`` is not a rung of :data:`OUTAGE_LADDER`, or its
+        ``feature_form`` is not one of the two.
     """
+    FEATURE["form"] = require_feature_form(str(plan.get("feature_form", FEATURE_FORM_IISIGNATURE)))
     RUN["c_phi"] = float(plan.get("c_phi", C_PHI))
     RUN["threshold"] = float(plan.get("threshold", THRESHOLD))
     RUN["seed"] = int(plan.get("seed", SEED))
@@ -1085,6 +1098,7 @@ def simulate(
             depth=DEPTH,
             min_family_eggs=min_family_eggs,
             views=views,
+            feature_form=FEATURE["form"],
         )
     return data
 
@@ -1978,6 +1992,10 @@ def run_block(
             # The model the row was drawn under, and how its windows were admitted and matched;
             # a design run's row carries neither, as those runs wrote it.
             record |= {**record_entries(model), "windows": data.windows}
+        if "feature_form" in plan:
+            # The form the row's features were computed in and the map's digest (amendment
+            # 2026-12-10, sixth entry); a design run's row carries neither, as those runs wrote it.
+            record |= feature_form_echo(FEATURE["form"], tau=TAU)
         out.append(record)
     return out
 
