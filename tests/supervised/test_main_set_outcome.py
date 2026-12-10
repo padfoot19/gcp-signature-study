@@ -1811,7 +1811,8 @@ class TestTheGridReading:
             "n_cal": world.registered.geometry.n_cal,
             "m_events": world.registered.geometry.m_events,
         }
-        assert rates["at_the_locked_values"] is True
+        assert rates["at_the_locked_c_and_n_cal"] is True
+        assert "at_the_locked_values" not in rates
         assert rates["rows"] == [dataclasses.asdict(row) for row in mso.GRID_RATES]
         assert rates["notes"] == list(mso.GRID_RATES_NOTES)
 
@@ -1831,7 +1832,7 @@ class TestTheGridReading:
         world.registered = registered
         world.rewrite_phase3(monkeypatch)
         rates = mso.compose_outcome_report(world.inputs())["test_a_grid"]["rates"]
-        assert rates["at_the_locked_values"] is False
+        assert rates["at_the_locked_c_and_n_cal"] is False
         assert rates["locked"] == {
             "c_phi": registered.c_phi,
             "n_cal": registered.geometry.n_cal,
@@ -1848,15 +1849,15 @@ class TestTheGridReading:
         K's; a change of M alone does not measure them again, so the flag, which compares the two
         values §6.1's re-measurement reads, still reads true. Oracle: the decision, at K's c = 0.5
         and N_cal = 30 with M = 450, at §6.8.7's 467 and one off 450. Until 2026-12-10 the report
-        stated no M and its flag ``at_the_locked_values`` read true beside any (the protocol lens's
-        probe ``k_grid.py``)."""
+        stated no M and its flag, then ``at_the_locked_values``, read true beside any (the
+        protocol lens's probe ``k_grid.py``)."""
         registered = world.registered
         assert (registered.c_phi, registered.geometry.n_cal) == (0.5, 30)
         geometry = dataclasses.replace(registered.geometry, m_events=m_events)
         world.registered = dataclasses.replace(registered, geometry=geometry)
         world.rewrite_phase3(monkeypatch)
         rates = mso.compose_outcome_report(world.inputs())["test_a_grid"]["rates"]
-        assert rates["at_the_locked_values"] is True
+        assert rates["at_the_locked_c_and_n_cal"] is True
         assert rates["measured_at"]["m_events"] == 450
         assert rates["locked"]["m_events"] == m_events
 

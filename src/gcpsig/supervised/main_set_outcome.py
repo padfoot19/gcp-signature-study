@@ -471,7 +471,9 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: refused. Within 22 as well (review round 3, K2; the owner's decision of 2026-12-10, amendment
 #: draft [E-1]), ``test_a_grid.rates`` states the M §6.1's rates were drawn at, 450
 #: (``measured_at.m_events``), beside K's (``locked.m_events``); its flag ``at_the_locked_values``
-#: compares the two values §6.1's re-measurement reads, c and N_cal, and no M.
+#: compares the two values §6.1's re-measurement reads, c and N_cal, and no M. Within 22 as well
+#: (review round 3, K2's rename; [E-1]'s code note, its wording not yet confirmed by the owner),
+#: that flag is named ``at_the_locked_c_and_n_cal``, which is what it compares.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
 OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 22
@@ -5919,10 +5921,11 @@ def grid_reading(phase3: Phase3RecordReading, registered: RegisteredValues) -> d
     scope: "§6.1's table of 24 ... read the central rule"), as the rates' own "headline" is. The
     rates are §6.1's, at its provisional c and N_cal and at M = 450 events
     (:data:`GRID_RATES_M_EVENTS`), the three stated beside K's values. §6.1 has them measured again
-    when §9 locks another c or an amendment changes N_cal, and ``at_the_locked_values``
+    when §9 locks another c or an amendment changes N_cal, and ``at_the_locked_c_and_n_cal``
     compares those two alone: a change of M alone measures nothing again, and K's M is stated
     beside 450 and not compared (the owner's decision of 2026-12-10 on round 3's K2, amendment
-    draft [E-1]). Until then the report stated no M.
+    draft [E-1]). Until then the report stated no M, and the flag was ``at_the_locked_values``,
+    a name that claimed more than it compared once M is stated beside it ([E-1]'s code note).
     """
     headline_cell = phase3.grid[(HEADLINE_T, HEADLINE_DEPTH, HEADLINE_KERNEL)]
     headline_rejects = headline_cell.p_value < GRID_READING_ALPHA
@@ -5988,7 +5991,7 @@ def grid_reading(phase3: Phase3RecordReading, registered: RegisteredValues) -> d
             },
             "locked": locked,
             # §6.1's trigger reads c and N_cal; M is stated beside them and not compared ([E-1]).
-            "at_the_locked_values": (locked["c_phi"], locked["n_cal"])
+            "at_the_locked_c_and_n_cal": (locked["c_phi"], locked["n_cal"])
             == (GRID_RATES_C, GRID_RATES_N_CAL),
             "rows": [asdict(row) for row in GRID_RATES],
             "notes": list(GRID_RATES_NOTES),
