@@ -1201,3 +1201,32 @@ the change the draw is about 98% of what the feature and the draw cost together.
   sums the monomials through a batched matrix product, whose order of summation depends on the BLAS
   build. That is a difference of order ε between machines; within one environment the evaluation is
   deterministic.
+
+## 2026-12-10 (second entry) — §5.1's sub-path feature in one signature call a window: the per-sub-path loop's bytes on every case tested and through every harness that reads it
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic draws and the one real-data fixture (`tests/fixtures/basketdata-1998-08-21.csv`) only. **This entry measures; it moves no registered value.** It is the evidence for the owner's compute cut of 2026-12-10, lever 1 (`docs/optimization_ledger.md` row 28), whose claim class is byte-identical.
+
+**What changed.** `gcpsig.paths.features.subpath_expected_signature` lifted and signed each complete sub-path in a Python loop: 300 calls each of `lift_to_path` and `truncated_signature` for a 900 s window at τ = 3. It now:
+- lifts every complete sub-path at once (`gcpsig.paths.transforms.lift_to_paths`), by the same arithmetic: the cumulative sum restarted at the origin, time augmentation over τ, then Morrill's lead-lag;
+- signs the stack in one `iisignature.sig` call (`gcpsig.paths.signature.truncated_signatures`);
+- sums the rows in sub-path order, one at a time, then divides by their count, as the loop did. It does not use `sum(axis=0)`, whose order numpy does not promise.
+
+`lift_to_path` now routes through `lift_to_paths`, so the origin restart still lives in one place (amendment 2026-08-24). The two functions' checks are kept on the batch: the depth in the locked set, and each path's shape, which every path of a stack shares. Neither function checked for finite values before, and neither does now; a NaN is carried to the same bytes either way.
+
+**Why it can be byte-identical.** iisignature 0.24 runs its single-path routine on each path of a 3-D array in turn, so row i of one call is the call on path i. The lift is the same elementwise arithmetic on a stacked array. The sum is the same additions in the same order. Each step is tested rather than assumed, and iisignature's version is pinned by a test, because the identity rests on that routine.
+
+**The tests** (`tests/paths/test_subpath_batched.py`, 151 cases). The oracle is the loop as it stood at `8ed661db`, copied into the test with the old `lift_to_path` body; neither calls the new code. Every comparison is of shape, dtype and `tobytes()`.
+- **The feature.** 72 windows of 900 s, each with its mask and without: binomial and Gaussian trial sums, through production's `z_score` and `network_average`; 10, 30 and 65 eggs; no gaps, 3% null cells, or null cells and 2% of seconds that no egg reports; (τ, L) at (3, 5), (3, 6), (15, 5) and (3, 4). Also windows of 902, 1,000 and 61 s, which τ does not divide; masks keeping one sub-path, the first, the eighth or the last; a float32 series; and a series holding a NaN.
+- **The refusals.** Eleven inputs raise the same exception type both ways, compared with `is`; `NoCompleteSubpathError` and plain `ValueError` are both among them.
+- **The parts.** Each row of `lift_to_paths` against the old lift, `lift_to_path` against it, and the origin restart; each row of `truncated_signatures` against `truncated_signature` at depths 4, 5 and 6, and the same refusals.
+- **Through every harness that reads it**, each run before (the oracle patched in, a spy confirming it ran) and after, on a fixed seed: `period_floors.run_set` (a spread and a pushed injection) and `tile_readings`; `genuineness_validation_period.event_block_sums`; `period_reading.event_block` (a window and a field); `period_battery.read_tile`.
+- **On the real day.** `window_feature` on windows of the 1998-08-21 fixture, cleaned by `clean_archive`: four starts at τ = 3 and 15. Also one real tile with seconds 100–104 and 451 taken from every egg, so that sub-windows 33, 34 and 150 are incomplete; the fixture itself has no second that no egg reports.
+
+**Mutation** (`docs/testing_instructions.md` §2.5), at the call site, on the final code, with `__pycache__` cleared and the unmutated file passing first:
+- a pairwise sum of the rows: 102 of 151 fail;
+- the mask dropped, every sub-path summed: 47 fail;
+- `np.sum(sigs, axis=0)`: **survives**, every case equal on numpy 2.4.6. It is an equivalent mutant on this numpy, and the code does not use it because numpy does not promise that order. A test pins that a pairwise order gives other bytes (`TestTheEqualityCanSeeAnOrder`), so the equalities can see an order change.
+
+**Production scale.** One §6.8.6 period replicate, one §9.4 period shared task and one §9.4 sizing task, each run at `8ed661db` and at this branch on one Vanda node at once, with every record compared (`scripts/hpc/bench/study1_compute_cut_ab_vanda.pbs`). The result is recorded below when the job ends.
+
+**What this does not establish.** Other iisignature versions, which the pin refuses first. Other numpy builds for the lift: its cumulative sum is numpy's `cumsum` on the same values as before, the stacked form adding only a leading axis, and the tests run on numpy 2.4.6.

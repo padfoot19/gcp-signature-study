@@ -63,10 +63,10 @@ import numpy.typing as npt
 
 from gcpsig.paths.signature import (
     _level_offsets,
-    truncated_signature,
     truncated_signature_dim,
+    truncated_signatures,
 )
-from gcpsig.paths.transforms import lift_to_path
+from gcpsig.paths.transforms import lift_to_paths
 
 if TYPE_CHECKING:
     from gcpsig.paths.window import Window
@@ -159,7 +159,7 @@ def subpath_expected_signature(
         perturbations, all multiples of 15 s).
     depth
         Truncation depth ``L`` (locked set {4, 5, 6}; validated by
-        :func:`gcpsig.paths.signature.truncated_signature`).
+        :func:`gcpsig.paths.signature.truncated_signatures`).
     reported
         Per-second flags, shape ``(T,)``: ``True`` where at least one egg reported. A
         sub-window holding an unreported second is left out of the mean (amendment 2026-11-11,
@@ -189,13 +189,26 @@ def subpath_expected_signature(
     (``docs/phase3_diagnostics.md`` 2026-11-11). What is left is precision: a window with
     fewer complete sub-paths is a noisier estimate at the same scale.
 
+    The complete sub-paths are lifted together (:func:`gcpsig.paths.transforms.lift_to_paths`)
+    and signed in one call (:func:`gcpsig.paths.signature.truncated_signatures`), and their
+    signatures summed row by row in sub-path order: the per-sub-path loop of 2026-08-19 to
+    2026-12-10, to the byte.
+
     Raises
     ------
     ValueError
-        If ``tau < 2``, no sub-window fits (``tau > T``), or ``reported`` is not a boolean
-        array of ``net_z``'s shape.
+        If ``tau < 2``, no sub-window fits (``tau > T``), ``reported`` is not a boolean
+        array of ``net_z``'s shape, or ``net_z`` is not one-dimensional where a sub-window is
+        complete.
     NoCompleteSubpathError
         If every sub-window holds an unreported second.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §5.1 (amendments 2026-07-11, 2026-08-19, 2026-11-11 fourth
+      entry).
+    - ``docs/phase2_diagnostics.md`` 2026-12-10, second entry (one signature call a window: its
+      byte-identity evidence and its speed); ``docs/optimization_ledger.md`` row 28.
     """
     n_seconds = int(net_z.shape[0])
     if tau < 2:
@@ -210,28 +223,33 @@ def subpath_expected_signature(
                 f"reported has shape {np.shape(reported)}; the series has {n_seconds} seconds"
             )
         keep = complete_subpaths(reported, tau=tau)
-    total: npt.NDArray[np.float64] | None = None
-    kept = 0
-    for j in range(m):
-        if keep is not None and not keep[j]:
-            continue
-        kept += 1
-        segment = net_z[j * tau : (j + 1) * tau]
-        # Cumulative sum restarted **at the origin**, not at the segment's first value:
-        # a signature is translation-invariant, so starting at z_1 would make the
-        # sub-path depend only on its tau-1 later increments and discard the
-        # sub-window's first second entirely (amendment 2026-08-19). `lift_to_path` is
-        # the one place that restart lives, shared with `Window.network_path` (and
-        # `Window.per_egg_paths` until its removal on 2026-12-06). Before 2026-08-24 each
-        # carried its own copy, which is how the 2026-08-19 fix reached only this call
-        # site for five days (amendment 2026-08-24).
-        path = lift_to_path(segment, T=float(tau))
-        sig = truncated_signature(path, depth)
-        total = sig if total is None else total + sig
-    if total is None:
+    kept = m if keep is None else int(np.count_nonzero(keep))
+    if kept == 0:
         raise NoCompleteSubpathError(
             f"none of the {m} sub-windows of {tau} s has a reporting egg in every second"
         )
+    series = np.asarray(net_z[: m * tau], dtype=np.float64)
+    if series.ndim != 1:
+        raise ValueError(f"net_z must be 1-D (n_seconds,); got ndim={np.ndim(net_z)}")
+    segments = series.reshape(m, tau)
+    if keep is not None:
+        segments = segments[keep]
+    # Cumulative sum restarted **at the origin**, not at the segment's first value: a
+    # signature is translation-invariant, so starting at z_1 would make the sub-path depend
+    # only on its tau-1 later increments and discard the sub-window's first second entirely
+    # (amendment 2026-08-19). `lift_to_paths` is the one place that restart lives, and
+    # `lift_to_path` (`Window.network_path`'s) routes through it. Before 2026-08-24 each call
+    # site carried its own copy, which is how the 2026-08-19 fix reached only this one for
+    # five days (amendment 2026-08-24).
+    paths = lift_to_paths(segments, T=float(tau))
+    # One signature call over every complete sub-path, then their sum row by row in sub-path
+    # order, as the per-sub-path loop summed them until 2026-12-10, so the mean is that loop's
+    # to the byte (``docs/phase2_diagnostics.md`` 2026-12-10, second entry). Not `sum(axis=0)`,
+    # whose order numpy does not promise.
+    sigs = truncated_signatures(paths, depth)
+    total = sigs[0].copy()
+    for i in range(1, kept):
+        total += sigs[i]
     return np.asarray(total / kept, dtype=np.float64)
 
 

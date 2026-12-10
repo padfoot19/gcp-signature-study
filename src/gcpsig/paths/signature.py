@@ -228,6 +228,52 @@ def truncated_signature(
     return np.asarray(sig, dtype=np.float64)
 
 
+def truncated_signatures(
+    paths: npt.NDArray[np.floating],
+    depth: int,
+) -> npt.NDArray[np.float64]:
+    """Compute :func:`truncated_signature` of each path of a ``(k, n_samples, n_channels)`` stack.
+
+    One ``iisignature.sig`` call over the stack, which runs the single-path routine on each path
+    in turn, so row ``i`` is ``truncated_signature(paths[i], depth)`` to the byte. That rests on
+    the pinned iisignature (0.24), and a change of version re-opens it:
+    ``tests/paths/test_subpath_batched.py`` pins both the version and the equality.
+
+    Parameters
+    ----------
+    paths
+        ``k ≥ 1`` piecewise-linear paths of one shape ``(n_samples, n_channels)``,
+        ``n_samples ≥ 2``, stacked on the first axis.
+    depth
+        Truncation depth in ``LOCKED_DEPTHS``.
+
+    Returns
+    -------
+    np.ndarray of float64, shape ``(k, siglength(n_channels, depth))``
+
+    Raises
+    ------
+    ValueError
+        If ``depth`` is not a locked depth, or ``paths`` is not a non-empty stack of paths
+        :func:`truncated_signature` would take.
+
+    References
+    ----------
+    iisignature 0.24, ``iisignature.sig`` on an array of paths. ``docs/phase2_diagnostics.md``
+    2026-12-10 (the measurement: one call a window, and its byte-identity evidence).
+    """
+    _validate_depth(depth)
+    arr = np.ascontiguousarray(paths, dtype=np.float64)
+    if arr.ndim != 3:
+        raise ValueError(f"paths must be 3-D (k, n_samples, n_channels); got ndim={arr.ndim}")
+    if arr.shape[0] < 1:
+        raise ValueError("paths must hold at least one path")
+    # Each path held to what `truncated_signature` holds one to.
+    _validate_path(arr[0])
+    sig = iisignature.sig(arr, depth)
+    return np.asarray(sig, dtype=np.float64)
+
+
 def signature_levels(
     path: npt.NDArray[np.floating],
     depth: int,

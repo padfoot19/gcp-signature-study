@@ -14,7 +14,7 @@ schedules, N_cal and the locked c"; this module still reads the calendar, as
 replicate draws every event's tiles and its five
 shadows' as :mod:`gcpsig.controls.runners.period_floors` draws a set (:func:`~gcpsig.controls.
 runners.period_floors.event_tiles`, :func:`~gcpsig.controls.runners.period_floors.draw_seconds`,
-:func:`~gcpsig.controls.runners.period_floors.tile_readings`), and reads them through production's
+:func:`~gcpsig.controls.runners.period_floors.tile_features`), and reads them through production's
 period rule (:func:`gcpsig.supervised.period_rule.run_period_test`) and gate
 (:func:`gcpsig.controls.period_gate.period_gate`, what
 :func:`gcpsig.supervised.phase3.gate.period_gate_on_archive` composes on the archive).
@@ -453,7 +453,8 @@ def event_block_sums(schedules: Sequence[F32]) -> list[pr.BlockSums]:
 
     ``schedules`` are the event's six ``(tiles, 900, eggs)`` draws, its own first. An egg's removal
     takes it out of every tile of every schedule (§6.8.6). Each variant's features are
-    :func:`~gcpsig.controls.runners.period_floors.tile_readings`', the floors', and its sums
+    :func:`~gcpsig.controls.runners.period_floors.tile_features`', the floors' (without the
+    registered triples the floors read beside them, which this arm never did), and its sums
     :func:`gcpsig.supervised.period_rule.block_sums`' on the raw (c = 1) features.
     """
     groups = pr.feature_groups(DEPTH)
@@ -461,9 +462,9 @@ def event_block_sums(schedules: Sequence[F32]) -> list[pr.BlockSums]:
     out = []
     for drop in (None, *range(n_eggs)):
         features = [
-            pf.tile_readings(
+            pf.tile_features(
                 trials if drop is None else np.delete(trials, drop, axis=2), depth=DEPTH, tau=TAU
-            )[0]
+            )
             for trials in schedules
         ]
         out.append(pr.block_sums([np.stack(features)], groups))

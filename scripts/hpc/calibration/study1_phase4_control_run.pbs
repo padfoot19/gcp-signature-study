@@ -18,8 +18,18 @@
 #     cross-check (7 models x 10 blocks of 100 archives, ~6 h each at 12 workers).
 #   then `fit-response` once (seconds; login node) writes $OUTDIR/records/response.json.
 #   stage 2 (8 tasks): the seven structured arms and the ToD-matched placement.
+# PACKING: 20 cores a task (2026-12-10; 12 before). A task's replicates are 100 kNN archives, 9,900
+# Type-I replicates or 4,000 positive (800 at 5 magnitudes), each a multiple of 20, so a 20-worker
+# pool runs whole rounds. At 12 a kNN task ran 9 rounds, the ninth 4 archives on 12 cores: about 7%
+# of its reservation idle, and the kNN tasks were 10,873 of the 2026-10-10 run's 10,906 stage-1
+# core-hours (docs/phase4_diagnostics.md 2026-10-16). The response task's 12 archives (about 1.2 h
+# each) leave 8 of 20 idle in its one round, about 10 core-hours. Atlas's cap of 4 running jobs a
+# user then holds 80 cores, not 48. WORKERS changes no value (below;
+# tests/controls/test_phase4_control_run.py,
+# test_a_task_returns_what_the_block_returns_for_any_worker_count), only the record's provenance.
 # MEMORY (fourth entry, measured per task kind): every stage-1 task and stage-2 indices 0-5 and 7
-# hold ~1 GB per worker at full span, so 48 GB; stage-2 index 6 (`all_1`) holds ~11 GB per worker.
+# hold ~1 GB per worker at full span (no worker above 1.2 GB on 2026-10-10), so 48 GB: 20 x 1.2 =
+# 24 GB, about 26 with 2015 folded in; stage-2 index 6 (`all_1`) holds ~11 GB per worker.
 # At 192 GB it waited a day on the parallel queue's nodes (359 GB, nearly all held; 2026-10-07), so
 # it runs at WORKERS=4 in 64 GB. WORKERS (default NCPUS) changes how many processes share the
 # replicates, never what any computes: every replicate draws from its own stream.
@@ -68,7 +78,7 @@
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
 #PBS -q parallel
-#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l select=1:ncpus=20:mem=48gb
 #PBS -l walltime=48:00:00
 #PBS -j oe
 #PBS -N s1p4run
@@ -78,7 +88,7 @@ set -euo pipefail
 : "${STAGE:?STAGE not set (1 or 2)}"
 IDX="${PBS_ARRAY_INDEX:-${INDEX:-}}"
 : "${IDX:?neither an array subjob nor INDEX set}"
-WORKERS="${WORKERS:-${NCPUS:-12}}"
+WORKERS="${WORKERS:-${NCPUS:-20}}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
 PRECOMMIT_SHA="14e3bac"
 SCRIPT=scripts/study1_phase4_control_run.py

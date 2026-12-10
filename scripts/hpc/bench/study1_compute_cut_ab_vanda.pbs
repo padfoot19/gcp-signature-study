@@ -1,0 +1,200 @@
+#!/bin/bash
+# ===========================================================================
+# Study 1's compute cut, levers 1-2, at production scale: the code at 8ed661db against the branch,
+# on the same node at once (NUS Vanda, free queue): a dated measurement,
+# docs/phase2_diagnostics.md 2026-12-10 (second entry) and docs/optimization_ledger.md rows 28-30.
+#
+# WHY: the owner's compute cut of 2026-12-10 takes only byte-identical changes. Lever 1 computes a
+#   window's sub-path signatures in one iisignature call; lever 2 drops the floors' triple where
+#   §6.8.6 and §6.8.7 throw it away and reads §9.4's sizing tiles a cell does not inject once. The
+#   tests pin each at a small size; this job runs the production calls at the main set's geometry
+#   and compares every record both ways, and times them on one node.
+# WHAT, each side (old: a clone of REPO's repository at 8ed661db; new: REPO itself) on a core of
+#   its own, the two sides at once:
+#   - §6.8.6's period arm, the pilot's measurement mode (seed 2026120301, MEASUREMENT_SEED):
+#     measure-plan on CALENDAR, then measure-run --task 0, one full replicate (uniform half,
+#     replicate 0): 6 schedules of 23,235 tiles, 31 roster variants each;
+#   - §9.4's period battery (scripts/study1_period_battery_calibration.py): plan from CENTRAL and
+#     CALENDAR, then main task 0 (the shared cells of replicate 0) on SIZED, then sizing task 0.
+#   Before them, on the new side: the per-call timing of the §5.1 feature (the test's copy of the
+#   8ed661db loop against the batched call, seed 2026121002), and of 20 tiles of 65 eggs through
+#   the floors' tile_readings against tile_features (lever 2.1: the triple's share).
+#   Then compare.json: for each record both sides wrote, whether its bytes are equal and every
+#   JSON path at which the two differ. Provenance (host, start, wall time, memory) and the commit
+#   differ by construction; nothing else may.
+# SEEDS: the harnesses' own (2026120301 for §6.8.6's pilot mode; the period battery's SEED); the
+#   per-call timing's 2026121002, fixed before the run.
+# COST: from the records of the design runs and the pilot: a §6.8.6 replicate about 13-16 h
+#   before (15.7 h on Atlas, 2026-12-05), a period battery shared task 3.2 h and a sizing task
+#   8.9 h (Vanda, 2026-11-27): about 28 core-hours before, and less after; about 40-45 in all.
+# MEMORY: 2.23 GiB a §6.8.6 task (the pilot), 1.4 GB a battery task (the design run): about 8 GB
+#   for four at once; 16 GB asked.
+# WALLTIME: 40 h, about 2.5x the longest side's estimate; the free queue charges nothing.
+#
+# SUBMIT: REPO is a commit's tree sent to Vanda by scripts/hpc/gate/vanda_gate.sh --keep-tree
+#   (its run directory's tree/); VENV that clone's .venv. CALENDAR is the pinned main-set calendar
+#   (sha256 6fac79fc...), CENTRAL the central calibration's plan of 2026-11-22
+#   (plan_resize.json), SIZED the period battery's sizing of 2026-11-27 (sized.json, md5
+#   7822d793...).
+#   OUT=/scratch/e1353371/s1_compute_cut_ab/<date>; mkdir -p "$OUT"
+#   qsub -v REPO=$T,VENV=$HOME/gcpsig-gates/.venv,OUTDIR=$OUT,CALENDAR=..,CENTRAL=..,SIZED=.. \
+#     -o "$OUT/job.log" $T/scripts/hpc/bench/study1_compute_cut_ab_vanda.pbs
+#   Read: $OUT/compare.json, $OUT/percall.json, $OUT/{old,new}/*.time (/usr/bin/time -v) and the
+#   records' provenance. The job exits 1 if a step failed or a record differs beyond provenance.
+# ===========================================================================
+#PBS -q auto_free
+#PBS -l select=1:ncpus=4:mem=16gb
+#PBS -l walltime=40:00:00
+#PBS -j oe
+#PBS -N s1cutab
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${VENV:?VENV not set}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${CALENDAR:?CALENDAR not set}"
+: "${CENTRAL:?CENTRAL not set}"
+: "${SIZED:?SIZED not set}"
+OLD=8ed661dbb18063150dbe686123773abb57c6de25
+module load git/2.45.1-GCCcore-13.3.0
+command -v git > /dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+PY="$VENV/bin/python"
+mkdir -p "$OUTDIR/old" "$OUTDIR/new"
+cp "$CALENDAR" "$OUTDIR/calendar.json"
+cp "$CENTRAL" "$OUTDIR/plan_resize.json"
+cp "$SIZED" "$OUTDIR/sized.json"
+COMMON=$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)
+git clone --quiet --shared --no-checkout "$COMMON" "$OUTDIR/old/tree"
+git -C "$OUTDIR/old/tree" checkout --quiet --detach "$OLD"
+{
+  hostname
+  echo "job ${PBS_JOBID:-?} queue ${PBS_QUEUE:-?}"
+  echo "old $(git -C "$OUTDIR/old/tree" rev-parse HEAD)"
+  echo "new $(git -C "$REPO" rev-parse HEAD)"
+  git -C "$REPO" status --porcelain
+  "$PY" -c "import iisignature, numpy; print('iisignature', iisignature.__version__, 'numpy', numpy.__version__)"
+  sha256sum "$OUTDIR/calendar.json" "$OUTDIR/plan_resize.json" "$OUTDIR/sized.json"
+  date -Is
+} > "$OUTDIR/node.txt" 2>&1
+
+tree_of() { if [ "$1" = old ]; then echo "$OUTDIR/old/tree"; else echo "$REPO"; fi; }
+# run SIDE NAME SCRIPT ARGS...: one step in SIDE's tree, its gcpsig from that tree's src/.
+run() {
+  local side=$1 name=$2 tree
+  shift 2
+  tree=$(tree_of "$side")
+  (cd "$tree" && PYTHONPATH="$tree/src" /usr/bin/time -v -o "$OUTDIR/$side/$name.time" \
+    "$PY" "$@") > "$OUTDIR/$side/$name.log" 2>&1
+}
+# Each step refuses unless gcpsig is its own tree's.
+for side in old new; do
+  tree=$(tree_of "$side")
+  (cd "$tree" && PYTHONPATH="$tree/src" "$PY" -c \
+    "import gcpsig, sys; sys.exit(not gcpsig.__file__.startswith('$tree/src/'))") ||
+    { echo "FATAL: gcpsig is not imported from $tree/src"; exit 3; }
+done
+
+(cd "$REPO" && PYTHONPATH="$REPO/src:$REPO" "$PY" - > "$OUTDIR/percall.json") <<'EOF'
+import json, statistics, time
+from gcpsig.paths import features
+from tests.paths.test_subpath_batched import _network, _reference
+
+nets = [_network("binomial", 65, 900, "cells", 2026121002 + i) for i in range(20)]
+rows = []
+for tau, depth in [(3, 5), (3, 6), (15, 5), (3, 4)]:
+    per = {"loop": [], "batched": []}
+    equal = 0
+    for net, rep in nets:
+        old = lambda: _reference(net, tau=tau, depth=depth, reported=rep)
+        new = lambda: features.subpath_expected_signature(net, tau=tau, depth=depth, reported=rep)
+        equal += old().tobytes() == new().tobytes()
+        for name, fn in (("loop", old), ("batched", new)):
+            best = float("inf")
+            for _ in range(5):
+                t0 = time.perf_counter()
+                fn()
+                best = min(best, time.perf_counter() - t0)
+            per[name].append(best)
+    a, b = statistics.median(per["loop"]), statistics.median(per["batched"])
+    rows.append({"tau": tau, "depth": depth, "tiles": len(nets), "equal": equal,
+                 "loop_ms": 1e3 * a, "batched_ms": 1e3 * b, "ratio": a / b})
+import numpy as np
+from gcpsig.controls.runners import period_floors as pf
+
+trials = np.random.default_rng(2026121002).binomial(200, 0.5, (20, 900, 65)).astype(np.float32)
+tile = {}
+outs = {}
+for name, fn in (("readings", lambda: pf.tile_readings(trials, depth=5, tau=3)[0]),
+                 ("features", lambda: pf.tile_features(trials, depth=5, tau=3))):
+    best = float("inf")
+    for _ in range(3):
+        t0 = time.perf_counter()
+        outs[name] = fn()
+        best = min(best, time.perf_counter() - t0)
+    tile[name + "_ms_a_tile"] = 1e3 * best / len(trials)
+tile["equal"] = outs["readings"].tobytes() == outs["features"].tobytes()
+print(json.dumps({"seed": 2026121002, "rows": rows, "tiles_65_eggs": tile}, indent=1))
+EOF
+
+GV=scripts/study1_genuineness_validation_period.py
+PB=scripts/study1_period_battery_calibration.py
+for side in old new; do
+  run "$side" gvper_plan "$GV" measure-plan --calendar "$OUTDIR/calendar.json" \
+    --out "$OUTDIR/$side/gvper"
+  run "$side" pbat_plan "$PB" plan --central-plan "$OUTDIR/plan_resize.json" \
+    --calendar "$OUTDIR/calendar.json" --out "$OUTDIR/$side/pbat_plan.json"
+done
+pids=()
+for side in old new; do
+  run "$side" gvper_run "$GV" measure-run --task 0 --out "$OUTDIR/$side/gvper" &
+  pids+=($!)
+  (
+    run "$side" pbat_shared "$PB" task --plan "$OUTDIR/$side/pbat_plan.json" --part main \
+      --sized "$OUTDIR/sized.json" --index 0 --out "$OUTDIR/$side/pbat_records"
+    run "$side" pbat_size "$PB" task --plan "$OUTDIR/$side/pbat_plan.json" --part size \
+      --index 0 --out "$OUTDIR/$side/pbat_sizing"
+  ) &
+  pids+=($!)
+done
+rc=0
+for pid in "${pids[@]}"; do wait "$pid" || rc=1; done
+
+"$PY" - "$OUTDIR" > "$OUTDIR/compare.json" <<'EOF' || rc=1
+import json, sys
+from pathlib import Path
+
+out = Path(sys.argv[1])
+names = ["pbat_plan.json"]
+for sub in ("gvper", "pbat_records", "pbat_sizing"):
+    names += sorted(str(p.relative_to(out / "old")) for p in (out / "old" / sub).rglob("*.json"))
+
+def diff(a, b, at=""):
+    if type(a) is not type(b):
+        return [at or "/"]
+    if isinstance(a, dict):
+        keys = sorted(set(a) | set(b))
+        return [p for k in keys for p in
+                (diff(a[k], b[k], f"{at}/{k}") if k in a and k in b else [f"{at}/{k}"])]
+    if isinstance(a, list):
+        if len(a) != len(b):
+            return [at or "/"]
+        return [p for i, (x, y) in enumerate(zip(a, b)) for p in diff(x, y, f"{at}/{i}")]
+    return [] if repr(a) == repr(b) else [at or "/"]
+
+# What differs by construction: the run's provenance and the commit it names.
+EXPECTED = ("provenance", "git_commit", "git_head", "commit")
+rows, bad = [], 0
+for name in names:
+    old, new = out / "old" / name, out / "new" / name
+    if not new.exists():
+        rows.append({"file": name, "missing_new": True}); bad += 1; continue
+    paths = diff(json.loads(old.read_text()), json.loads(new.read_text()))
+    other = [p for p in paths if not any(part in EXPECTED for part in p.split("/"))]
+    bad += bool(other)
+    rows.append({"file": name, "bytes_equal": old.read_bytes() == new.read_bytes(),
+                 "differing_paths": paths, "beyond_provenance": other})
+print(json.dumps({"files": rows, "differ_beyond_provenance": bad}, indent=1))
+sys.exit(1 if bad or not rows else 0)
+EOF
+echo "finished $(date -Is) rc=$rc" >> "$OUTDIR/node.txt"
+exit "$rc"

@@ -118,7 +118,7 @@ import statistics
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final
@@ -555,6 +555,30 @@ def _tile(read: Callable[[Window], pb.TileReading], window: Window) -> Tile:
     return read(window), cal.window_cells(window)
 
 
+def same_window(a: Window, b: Window) -> bool:
+    """Return whether two windows hold the same bytes in every field, so one's reading is both's.
+
+    Every dataclass field of :class:`~gcpsig.paths.window.Window` is compared: an array by its
+    shape, dtype and bytes (so a NaN is equal to the same NaN), anything else by ``==``. A tile's
+    reading (:func:`gcpsig.alternatives.period_battery.read_tile`, ``window_cells``) is a function of
+    those fields alone, so two windows equal here read the same.
+    """
+    for f in fields(Window):
+        x, y = getattr(a, f.name), getattr(b, f.name)
+        if isinstance(x, np.ndarray) or isinstance(y, np.ndarray):
+            if not (
+                isinstance(x, np.ndarray)
+                and isinstance(y, np.ndarray)
+                and x.shape == y.shape
+                and x.dtype == y.dtype
+                and x.tobytes() == y.tobytes()
+            ):
+                return False
+        elif x != y:
+            return False
+    return True
+
+
 def run_shared(
     geometry: PeriodGeometry,
     magnitudes: Mapping[str, float],
@@ -718,6 +742,12 @@ def run_sizing(
     every cell (the shadows are shared) and every half (amendment 2026-12-09, first entry). Every
     tile carries the design's background, and each block keeps the positions the archive run would
     (:func:`kept_block`), as the power cells'.
+
+    An event tile drawn the same, byte for byte, as at the cell's previous grid point is read once
+    (:func:`same_window`): a cell injects only its events' tiles, so an event it does not inject (a
+    category cell's other categories, a family cell's event holding none of the family's eggs) is
+    drawn the same at every point, and was read again at each of them until 2026-12-10. Every
+    statistic is what reading it again gives, to the byte (``docs/optimization_ledger.md`` row 30).
     """
     world = cal.NO_BACKGROUND if background is None else background
     read = _reader(geometry, battery=False)
@@ -743,16 +773,19 @@ def run_sizing(
             for i in range(n)
         ]
         for cell in CELLS["power"]:
+            last: list[tuple[Window, Tile]] = []
             for g, m in enumerate(grid(cell.kind)):
-                events = [
-                    _tile(
-                        read,
-                        tile_window(
-                            spec, cell, m, x100, _seed(slot(cell), r, k, i, 0), background=world
-                        ),
+                drawn = [
+                    tile_window(
+                        spec, cell, m, x100, _seed(slot(cell), r, k, i, 0), background=world
                     )
                     for i in range(n)
                 ]
+                events = [
+                    last[i][1] if last and same_window(window, last[i][0]) else _tile(read, window)
+                    for i, window in enumerate(drawn)
+                ]
+                last = list(zip(drawn, events, strict=True))
                 kept, _ = kept_block([[events[i], *shadows[i]] for i in range(n)])
                 accs[(cell.name, g)].add_block(spec.event_id, kept)
     out: dict[str, dict[str, list[float | None]]] = {h: {} for h in halves}

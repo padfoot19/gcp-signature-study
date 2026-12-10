@@ -417,14 +417,31 @@ def draw_seconds(injection: str, profile: F64, n_eggs: int, seed: np.random.Seed
     return np.asarray(sums, dtype=np.float32)
 
 
+def _tile_windows(trials: F32) -> list[Any]:
+    """Return a schedule's tiles as all-valid windows; ``trials`` is ``(tiles, 900, eggs)``."""
+    return _windows_from_trial_sums(np.ascontiguousarray(trials.transpose(1, 0, 2)))
+
+
+def tile_features(trials: F32, *, depth: int, tau: int) -> F64:
+    """Return a schedule's ``(tiles, D)`` §5.1 features, by production's feature map.
+
+    ``trials`` is ``(tiles, 900, eggs)``. The features :func:`tile_readings` returns beside the
+    triples, and the one path to them: §6.8.6's and §6.8.7's period arms read the features alone
+    (``genuineness_validation_period.event_block_sums``, ``period_reading.event_block``), and
+    until 2026-12-10 computed every tile's registered triple to discard it
+    (``docs/optimization_ledger.md`` row 29).
+    """
+    windows = _tile_windows(trials)
+    return np.asarray(stack_window_features(windows, tau=tau, depth=depth), dtype=np.float64)
+
+
 def tile_readings(trials: F32, *, depth: int, tau: int) -> tuple[F64, F64]:
     """Return a schedule's ``(tiles, D)`` §5.1 features and ``(tiles, 3)`` registered triples.
 
-    ``trials`` is ``(tiles, 900, eggs)``.
+    ``trials`` is ``(tiles, 900, eggs)``. The features are :func:`tile_features`'.
     """
-    windows = _windows_from_trial_sums(np.ascontiguousarray(trials.transpose(1, 0, 2)))
-    features = np.asarray(stack_window_features(windows, tau=tau, depth=depth), dtype=np.float64)
-    triples = np.stack([registered_triple(w) for w in windows])
+    features = tile_features(trials, depth=depth, tau=tau)
+    triples = np.stack([registered_triple(w) for w in _tile_windows(trials)])
     return features, triples
 
 

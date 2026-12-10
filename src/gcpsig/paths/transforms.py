@@ -267,8 +267,68 @@ def lift_to_path(
     arr = np.asarray(z_series, dtype=np.float64)
     if arr.ndim != 1:
         raise ValueError(f"z_series must be 1-D (n_seconds,); got ndim={arr.ndim}")
-    from_origin = np.concatenate(([0.0], cumulative_sum(arr)))
-    return lead_lag(time_augment(from_origin, T=T))
+    # One series is a batch of one: the three steps, and the origin restart, live in
+    # `lift_to_paths` alone (2026-12-10; this function's own steps until then).
+    path: npt.NDArray[np.float64] = lift_to_paths(arr[None, :], T=T)[0]
+    return path
+
+
+def lift_to_paths(
+    z_rows: npt.NDArray[np.floating],
+    *,
+    T: float,  # noqa: N803 — symbol matches ``docs/pre_registration.md`` §5.1
+) -> npt.NDArray[np.float64]:
+    r"""Lift each row of a ``(k, n)`` array to its §5.1 4-channel path, as :func:`lift_to_path`.
+
+    The batched form of :func:`lift_to_path`, which routes through this function: each row is one
+    series' cumulative sum **restarted at the origin**, time augmentation over ``T``, then the
+    Morrill et al. 2021 lead-lag. The ``k`` rows are carried as ``k`` channels of one time-first series
+    through the same three primitives (:func:`cumulative_sum`, :func:`time_augment`,
+    :func:`lead_lag`), each of which acts on a channel alone and copies the time column to every
+    row, so row ``i`` of the result is the path of row ``i`` by the same arithmetic, value for
+    value: a cumulative sum along time is the same sequential addition for one channel or many,
+    and the rest are copies.
+
+    Parameters
+    ----------
+    z_rows
+        ``(k, n)`` z-increment series, one a row (a window's complete sub-windows, for
+        :func:`gcpsig.paths.features.subpath_expected_signature`).
+    T
+        Duration the time coordinate normalises against. Strictly positive.
+
+    Returns
+    -------
+    np.ndarray of float64, shape ``(k, 2n + 1, 4)``
+        Row ``i`` is ``lift_to_path(z_rows[i], T=T)``: columns ``(τ_lead, S_lead, τ_lag,
+        S_lag)``.
+
+    Raises
+    ------
+    ValueError
+        If ``z_rows`` is not two-dimensional, or ``T`` is not strictly positive.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §5.1 steps 3-5; ``docs/amendments.md`` 2026-08-19,
+      2026-08-24 (why the lift has one home).
+    - ``docs/phase2_diagnostics.md`` 2026-12-10, second entry (one signature call a window: the
+      measurement this batched form was built for, and its byte-identity evidence).
+    """
+    arr = np.asarray(z_rows, dtype=np.float64)
+    if arr.ndim != 2:
+        raise ValueError(f"z_rows must be 2-D (k, n_seconds); got ndim={arr.ndim}")
+    k, n = arr.shape
+    # Time first, a series a channel: the origin, then each channel's running sum.
+    from_origin = np.concatenate((np.zeros((1, k)), cumulative_sum(arr.T)))
+    # Columns: τ_lead, k leads, τ_lag, k lags (lead_lag's [leads | lags] block layout).
+    joint = lead_lag(time_augment(from_origin, T=T))
+    out = np.empty((k, 2 * n + 1, 4), dtype=np.float64)
+    out[:, :, 0] = joint[:, 0]
+    out[:, :, 1] = joint[:, 1 : k + 1].T
+    out[:, :, 2] = joint[:, k + 1]
+    out[:, :, 3] = joint[:, k + 2 :].T
+    return out
 
 
 def network_average(
