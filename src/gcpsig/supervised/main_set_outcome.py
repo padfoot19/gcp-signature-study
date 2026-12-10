@@ -481,9 +481,12 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: compares the two values §6.1's re-measurement reads, c and N_cal, and no M. Within 23 as well
 #: (review round 3, K2's rename; [E-1]'s code note, the draft the owner read on 2026-12-10),
 #: that flag is named ``at_the_locked_c_and_n_cal``, which is what it compares.
+#: 24 since 2026-12-10 (review round 7, K1): ``era_check`` gains ``disclosure``, §7.8-D2's
+#: statement that the check's power against an era imbalance that does inflate Test A is
+#: unmeasured (:data:`ERA_CHECK_POWER_UNMEASURED`), in every report. It decides nothing.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 23
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 24
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -5788,6 +5791,15 @@ NULL_CONTROLS_UNRESTRICTED_MATCH: Final[str] = (
     "finish before K, while the era check runs after it. They calibrated the unrestricted §4.5 "
     "match (§10)."
 )
+#: §7.8-D2's disclosure (amendment 2026-12-08, seventh entry): "The write-up states that the
+#: check's power against an era imbalance that does inflate Test A is unmeasured." The check's
+#: sensitivity is not calibrated: §9.5's plant, a linear drift in trial scale, could not inflate
+#: Test A, which §4.5's match cancels to first order (``docs/phase6_diagnostics.md`` 2026-12-07,
+#: second entry). Stated in every report's ``era_check``, adopted or not (review round 7, K1); it
+#: decides nothing.
+ERA_CHECK_POWER_UNMEASURED: Final[str] = (
+    "§7.8-D2: the check's power against an era imbalance that does inflate Test A is unmeasured."
+)
 
 
 def era_check_report(era_check: Mapping[str, Any]) -> dict[str, Any]:
@@ -5806,7 +5818,10 @@ def era_check_report(era_check: Mapping[str, Any]) -> dict[str, Any]:
     at E′, 1 − (1 − 0.0924)^E′ (:func:`gcpsig.controls.runners.era_check.clean_adoption_rate`):
     the pair §7.8-D2 reports since E became ten by rule (amendment 2026-12-08, seventh entry). The
     rate is computed here from E′, not read, and it is reported only: ``adopted`` and
-    ``null_controls`` are the record's decision whatever it is.
+    ``null_controls`` are the record's decision whatever it is. ``disclosure`` states that the
+    check's power against an era imbalance that does inflate Test A is unmeasured
+    (:data:`ERA_CHECK_POWER_UNMEASURED`; §7.8-D2, review round 7, K1), whatever the decision, and
+    decides nothing.
     """
     adopted = bool(era_check["adopted"])
     merged_epoch_count = len(era_check["merged_epochs"])
@@ -5816,6 +5831,7 @@ def era_check_report(era_check: Mapping[str, Any]) -> dict[str, Any]:
         "null_controls": NULL_CONTROLS_UNRESTRICTED_MATCH if adopted else None,
         "merged_epoch_count": merged_epoch_count,
         "clean_adoption_rate": clean_adoption_rate(merged_epoch_count),
+        "disclosure": ERA_CHECK_POWER_UNMEASURED,
     }
 
 

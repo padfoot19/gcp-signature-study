@@ -4297,7 +4297,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["arms_nonlinear_reading"] == before
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 23
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 24
         assert written["phase5"]["nonlinear_reading"] == _nonlinear_stated(ps, text, halves)
 
     def test_an_arm_reads_its_own_p_s_not_the_primary_s(self, world: World) -> None:
@@ -4390,7 +4390,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["zone"] == before["phase5"]["zone"]
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 23
+        assert written["schema_version"] == 24
         assert written["phase5"]["nonlinear_reading"] == phase5["nonlinear_reading"]
         assert written["phase5"]["arms_nonlinear_reading"] == phase5["arms_nonlinear_reading"]
 
@@ -4614,7 +4614,7 @@ class TestSection67sPerSummaryTests:
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
         assert written["phase5"]["summary_tests"] == stated
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 23
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 24
 
     def test_they_decide_nothing(self, world: World) -> None:
         """Every per-summary p of every arm moved to an end of its range: the stated p's move (the
@@ -5551,7 +5551,7 @@ class TestThePhase4Arms:
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 23
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 24
         assert written["day_of_year"]["status"] == "not_run"
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
@@ -7357,7 +7357,7 @@ class TestTheResidualAndTheFraction:
         _with_residual(world, monkeypatch, _BLOCKS["substantial_negative"]())
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 23
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 24
         battery = written["battery_attribution"]
         assert battery["attribution"]["outcome"] is None
         assert battery["attribution"]["section_7_5"] == SECTION_7_5_RESIDUAL
@@ -8678,8 +8678,15 @@ class TestTheEraDecision:
             "null_controls": mso.NULL_CONTROLS_UNRESTRICTED_MATCH if failing else None,
             "merged_epoch_count": 2,
             "clean_adoption_rate": pytest.approx(1 - (1 - 0.0924) ** 2, rel=1e-12),
+            "disclosure": mso.ERA_CHECK_POWER_UNMEASURED,
         }
         assert "calibrated the unrestricted §4.5 match" in mso.NULL_CONTROLS_UNRESTRICTED_MATCH
+        # §7.8-D2: "The write-up states that the check's power against an era imbalance that does
+        # inflate Test A is unmeasured" (review round 7, K1), adopted or not.
+        assert (
+            "the check's power against an era imbalance that does inflate Test A is unmeasured"
+            in mso.ERA_CHECK_POWER_UNMEASURED
+        )
         # Through the driver: the report it writes states it too.
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
@@ -8754,6 +8761,34 @@ class TestTheEraDecision:
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
         assert written["era_check"]["clean_adoption_rate"] == rate
+        assert written["outcome"] == before["outcome"]
+        assert written["era_check"]["adopted"] is bool(failing)
+
+    @pytest.mark.parametrize("failing", [(), ("e00",)], ids=["not_adopted", "adopted"])
+    def test_the_power_disclosure_decides_nothing(
+        self,
+        world: World,
+        supplementaries: SupplementariesRun,
+        monkeypatch: pytest.MonkeyPatch,
+        failing: tuple[str, ...],
+    ) -> None:
+        """§7.8-D2's disclosure is stated and decides nothing (review round 7, K1): with the
+        records fixed and the constant replaced, the report differs in that one field and nowhere
+        else, through the composer and through the driver; and the outcome is the same."""
+        world.era = recs.era_decision(world.tmp / "era_decided", failing=failing)
+        for name in ("phase3", "phase5"):
+            world.edit(name, lambda d: d.update(era_check=world.era))
+        _every_era_record(world, supplementaries, monkeypatch)
+        before = mso.compose_outcome_report(world.inputs())
+        assert before["era_check"]["disclosure"] == mso.ERA_CHECK_POWER_UNMEASURED
+        monkeypatch.setattr(mso, "ERA_CHECK_POWER_UNMEASURED", "another sentence")
+        after = mso.compose_outcome_report(world.inputs())
+        assert after["era_check"]["disclosure"] == "another sentence"
+        after["era_check"]["disclosure"] = before["era_check"]["disclosure"]
+        assert after == before
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["era_check"]["disclosure"] == "another sentence"
         assert written["outcome"] == before["outcome"]
         assert written["era_check"]["adopted"] is bool(failing)
 
