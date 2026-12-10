@@ -3062,3 +3062,26 @@ A half-tile model tried first (each tile as two 450 s halves) saw only 8 shared 
 - `controls.runners.level_locus_followup` (`phase6_diagnostics.md` 2026-12-08) and `scripts/study1_phase5_period_v.py` (`phase5_diagnostics.md` 2026-12-05) keep the geometry their recorded runs measured, stated in their docstrings, so their plans and records still read together. Both stay **unmeasured** under the rule, as [D-7] lists them.
 - `scripts/study1_null_streams_size.py` and `scripts/study1_phase5_coverage.py` feed no floor, arm or reading. Their docstrings state the geometry they read; where one sizes a draw on the event tiles, the old count is an upper bound on the rule's.
 - This entry's first version proposed `phase5_diagnostics.md` 2026-11-26 (second entry) as unaffected; [D-7] lists it as unmeasured, and that stands.
+
+## 2026-12-10 — §4.5's archive index builds in 5.2 s for 7 days at 65 eggs, not 23 s: the main set's index takes at most about 1.2 h, and §7.8-D2's place step is sized to one task of 12 cores
+
+**Status of analysis at time of measurement:** none on the archive. A synthetic archive only; no archive file read. **This entry measures; it moves no registered value.** It re-times the one figure of 2026-11-14 that 2026-12-06 left standing, the index's build, which `scripts/hpc/lockin/study1_era_check.pbs` priced at "about 5 h at most" and reserved 50 cores through.
+
+**Why.** 2026-12-06 found 2026-11-14's cost a candidate four to five times too high and could not recover the cause, since that record did not note the workstation's load. The same probe timed `build_archive_index` at 23 s for 7 days at 65 eggs. The era check's place step builds the main set's index once a task, single-threaded, before its workers start, so the build sets how much of each task's reservation idles (the owner's compute cut of 2026-12-10, lever 3).
+
+**The run.** The workstation (i7-9750H; load average 0.65 when the builds began), one process, one BLAS thread, at branch `s1-compute-cut-a`, whose `src/gcpsig/eventset/` and `src/gcpsig/acquisition/` are `8ed661db`'s. The seed is 2026121001, fixed before the run. The construction is 2026-11-14's probe's, re-seeded:
+- 7 days, 2010-03-01 to 2010-03-07, of 65 eggs (ids 1–65), each egg-second reported with probability 0.97;
+- one parquet file under `gcpsig.acquisition.clean.PARQUET_SCHEMA`, a row group a day, `trial_sum` binomial(200, 0.5) as float32, `out_of_bound` and `rotten` false;
+- `gcpsig.eventset.index.build_archive_index` on it three times, after the file was written.
+
+**Result.** 5.24, 5.18 and 5.18 s of wall time (5.19, 5.13 and 5.26 s of CPU time); 0.39 GB peak resident memory.
+
+**What it means.**
+- **The main set's index.** 0.74 s a day at 65 eggs, so the main set's 5,844 days take at most about 4,330 s, about 1.2 h; the early years' rosters are smaller. 2026-11-14's 23 s is 4.4 times this, the factor its candidate cost was off by, which fits a loaded machine.
+- **The place step's work.** At 2026-12-06's 1.38 s a window for Test A's plain draw and 1.59 s for Phase 5's exact-set draw, both at T = 900, the main set's ~465 events placed 200 times are about 77 core-hours, before redraws and merged groups. The job file priced them at about 2,580.
+- **The reservation.** As four tasks of 50 cores, each task built the index again with 49 cores idle: about 320 core-hours reserved for 77 of work at these figures, 1,080 at the old ones. Vanda also debits ncpus × requested walltime when a job starts: 50 × 168 h = 8,400 core-hours a task. As one task of 12, the index is built once and the matching takes about 77 / 12 = 6.4 h: about 7.6 h and 91 core-hours, of which the build idles 11 cores for at most 1.2 h. The job file's place line is now that, at 30 h of walltime; its run step, unmeasured, keeps the header's 50 cores. A placement record is seeded by its group and replicate, so the split changes no record (`tests/controls/runners/test_era_check_driver.py`, `test_the_freeze_is_the_same_whichever_tasks_draw_it`).
+
+**What this does not establish.**
+- **The real cleaned archive's files** were not read. Their row groups, day sizes and gaps differ from the probe's one file of seven full days.
+- **One machine was timed.** Vanda's nodes were not, and the build is I/O as well as CPU.
+- **The place step's own cost** is priced from 2026-12-06's windows, not measured: a placement matches its group's events twice, redraws an event with no baseline and matches the whole group again, and a merged group is placed again. The pilot (`PILOT=2`) times it before the full submission.

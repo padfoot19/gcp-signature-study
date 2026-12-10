@@ -38,7 +38,7 @@ extension point, which leaves the first four untouched).
   every shadow are drawn from the binomial null (:func:`~gcpsig.controls.runners.period_floors.
   draw_seconds`), except that under the field placement the event's other registered seconds carry
   generator (ii) at ξ₀. The features are the floors' (:func:`~gcpsig.controls.runners.
-  period_floors.tile_readings`), and the rule is production's
+  period_floors.tile_features`), and the rule is production's
   (:func:`gcpsig.supervised.period_rule.block_sums`, :meth:`~gcpsig.supervised.period_rule.
   BlockSums.at_c`, :func:`~gcpsig.supervised.period_rule.run_period_test`).
 - *The decision*: production's :func:`~gcpsig.supervised.period_rule.pair_p` and
@@ -652,7 +652,7 @@ def event_block(
 
     The event's schedule is :func:`event_seconds` with §5.3's window ``central`` cut in at the
     layout's offset; each shadow is the binomial null. Each schedule's tile features are the
-    floors' (:func:`~gcpsig.controls.runners.period_floors.tile_readings`), summed by production
+    floors' (:func:`~gcpsig.controls.runners.period_floors.tile_features`), summed by production
     (:func:`gcpsig.supervised.period_rule.block_sums`).
 
     Raises
@@ -661,7 +661,7 @@ def event_block(
         If the period rule leaves the event.
     """
     features = [
-        pf.tile_readings(trials, depth=DEPTH, tau=TAU)[0]
+        pf.tile_features(trials, depth=DEPTH, tau=TAU)
         for trials in block_schedules(layout, central, placement, rho, n_eggs, seed)
     ]
     return pr.block_sums([np.stack(features)], pr.feature_groups(DEPTH))

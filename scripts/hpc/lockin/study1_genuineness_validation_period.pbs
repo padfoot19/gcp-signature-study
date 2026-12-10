@@ -29,10 +29,17 @@
 #   14.4 ms a tile feature, so about 17 core-hours a replicate; the registry's scoping read about 13
 #   on Vanda. Budget at 13-20 a replicate:
 #   - pilot: 4 replicates, 52-80 core-hours of work on a 12-core pack (12 x 20 h reserved = 240);
-#   - stage 1: 400 replicates (396 after the pilot), 5,200-8,000 core-hours; on 4 packs of 24
-#     cores (Atlas's 96-core cap) each pack runs 99 tasks in 5 rounds of 13-20 h: about 65-100 h;
+#   - stage 1: 400 replicates (396 after the pilot), 5,200-8,000 core-hours; on 4 packs of 20
+#     cores each pack runs its 99 tasks in 5 rounds of 13-20 h, the fifth 19 of 20: about 65-100 h.
+#     Until 2026-12-10 the packs were 24 cores (Atlas's 96-core cap over 4), whose fifth round ran
+#     3 tasks on 24 cores: 17.5% of each pack's reservation idle, about 1,320 core-hours over the
+#     4 packs at the pilot's 15.7 h a replicate (about 60 at 20), for the same 5 rounds and wall
+#     time. 20 is the largest pack that fills 5 rounds and keeps 4 packs under the cap (80
+#     cores); a pack is 99 processes of one task each, so its size changes no record;
 #   - stage 2, only for a half between the cuts: 1,700 replicates, 22,100-34,000 core-hours, about
-#     10-15 days at 96 cores; both halves 44,200-68,000.
+#     10-15 days at 96 cores; both halves 44,200-68,000. Its packs are 24 cores (the cap): a half's
+#     1,700 deal 425 a pack, 18 rounds, and both halves' 3,400 deal 850, 36, each within 2% of full;
+#     20 would fill them no better (3.4% and 1.2% idle) and add a fifth to the wall time.
 #   At Atlas's $0.01 a core-hour: stage 1 about $52-80, a half's stage 2 about $220-340.
 # MEMORY: measured 1.33 GB peak for the largest event's step (#51's 892 tiles, six schedules held,
 #   one variant's features at a time; same date and machine). A task also accumulates 31 variants'
@@ -42,7 +49,9 @@
 #   set stage 1's request at measured + ~50% if they read above this.
 #   MEASURED by the pre-R pilot on Atlas (docs/phase6_diagnostics.md 2026-12-05): 2.23 GiB a task,
 #   below 2.5, so the request stands (a thin margin, about 12%); 15.7 h a replicate, inside the
-#   13-20 budget: stage 1 about 6,220 core-hours, about 79 h a 24-core pack.
+#   13-20 budget: stage 1 about 6,220 core-hours of work, about 79 h a pack, 6,280 core-hours
+#   reserved at 20 cores a pack (7,540 at 24). A 20-core pack holds 20 x 2.23 = 44.6 GiB at most,
+#   so its 64gb keeps about 43% (a 24-core pack's 53.5 GiB kept 12%); a stage-2 pack is 24 again.
 # WALLTIME: a task cannot be split; 48 h covers one at twice the estimate. A pack: 240 h for 5
 #   rounds. A walltime kill loses only the tasks running, and a resubmitted pack skips the rest.
 #
@@ -64,13 +73,14 @@
 #   qsub -q parallel -l select=1:ncpus=12:mem=32gb -l walltime=48:00:00 -N s1gvperP \
 #        -v "PACKER=$PK/pack_parallel.sh,TASK_SCRIPT=$J,PACK_FILE=$OUT/packs_pilot.txt,LOGDIR=$OUT/packs_pilot,STEP=run,$V" \
 #        "$PK/pack_parallel.pbs"
-#   3. stage 1, the other 396 tasks, four 24-core packs (memory from the pilot):
+#   3. stage 1, the other 396 tasks, four 20-core packs of 99 (memory from the pilot):
 #   PY $S packs --out $OUT --packs 4 > $OUT/packs_stage1.txt
-#   qsub -J 0-3 -q parallel -l select=1:ncpus=24:mem=64gb -l walltime=240:00:00 -N s1gvper1 \
+#   qsub -J 0-3 -q parallel -l select=1:ncpus=20:mem=64gb -l walltime=240:00:00 -N s1gvper1 \
 #        -v "PACKER=$PK/pack_parallel.sh,TASK_SCRIPT=$J,PACK_FILE=$OUT/packs_stage1.txt,LOGDIR=$OUT/packs_stage1,STEP=run,$V" \
 #        "$PK/pack_parallel.pbs"
 #   4. status (or PY $S status --out $OUT); if `due` lists tasks, a half runs on: deal them with
-#      `PY $S packs --out $OUT --packs 4 > $OUT/packs_stage2.txt` and submit as in 3.
+#      `PY $S packs --out $OUT --packs 4 > $OUT/packs_stage2.txt` and submit as in 3, at
+#      ncpus=24:mem=64gb (24 x 2.23 = 53.5 GiB) and a walltime for its rounds (18 or 36 of 13-20 h).
 #   5. compose, once nothing is due:
 #   qsub -q serial -l select=1:ncpus=1:mem=8gb -l walltime=04:00:00 -v STEP=compose,$V "$J"
 # ===========================================================================
