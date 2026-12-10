@@ -48,18 +48,17 @@ from gcpsig.controls.phase4_fields import (
 )
 from gcpsig.controls.phase4_knn_archives import (
     CHUNK_DAYS,
+    DEPTH,
     RESPONSE_LEVELS,
     ResponseStatistics,
     archive_scores,
     designed_structure,
-    feature_span,
     fit_structure_response,
     knn_archive_field,
     knn_archive_p,
     knn_field_path,
     knn_scores,
     monomial_block_sums,
-    monomial_exponents,
     response_statistics,
     simulate_block_z,
     simulate_seconds,
@@ -69,6 +68,7 @@ from gcpsig.controls.phase4_knn_archives import (
 from gcpsig.controls.runners import phase4_enrichment_control as control
 from gcpsig.controls.runners.genuineness_validation import VALIDATION_STREAMS
 from gcpsig.paths.features import subpath_expected_signature
+from gcpsig.paths.polynomial_feature import feature_span, monomial_exponents
 
 UTC = timezone.utc
 EMPTY = np.empty(0, dtype=np.int64)
@@ -100,7 +100,7 @@ class _Ones:
 
 class TestFeatureSpan:
     def test_fifty_six_monomials_of_degree_at_most_five(self) -> None:
-        exps = monomial_exponents()
+        exps = monomial_exponents(DEPTH)
         assert len(exps) == 56 == len(set(exps))
         assert exps[0] == (0, 0, 0) and max(sum(e) for e in exps) == 5
 
@@ -109,7 +109,7 @@ class TestFeatureSpan:
         span = feature_span()
         x = np.random.default_rng(7).uniform(-2.0, 2.0, size=(40, 3))
         design = np.stack(
-            [np.prod(x ** np.asarray(e), axis=1) for e in monomial_exponents()], axis=1
+            [np.prod(x ** np.asarray(e), axis=1) for e in monomial_exponents(DEPTH)], axis=1
         )
         expected = np.vstack([subpath_expected_signature(r, tau=3, depth=5) for r in x])
         np.testing.assert_allclose(design @ span.coef, expected, rtol=1e-9, atol=1e-9)
@@ -129,7 +129,7 @@ class TestMonomialBlockSums:
         x = np.random.default_rng(0).standard_normal(300)
         a, b, c = x[0::3], x[1::3], x[2::3]
         sums = monomial_block_sums(x)[0]
-        index = {e: i for i, e in enumerate(monomial_exponents()[1:])}
+        index = {e: i for i, e in enumerate(monomial_exponents(DEPTH)[1:])}
         assert sums[index[(1, 0, 0)]] == pytest.approx(a.sum())
         assert sums[index[(0, 2, 1)]] == pytest.approx((b * b * c).sum())
         assert sums[index[(2, 1, 2)]] == pytest.approx((a * a * b * c * c).sum())
@@ -141,6 +141,78 @@ class TestMonomialBlockSums:
         chunk 2, lens 7, V4)."""
         with pytest.raises(ValueError):
             monomial_block_sums(np.zeros(n))
+
+
+def _premove_monomial_exponents() -> list[tuple[int, ...]]:
+    """``monomial_exponents`` at ``8ed661db``, its ``DEPTH = 5`` and ``TAU = 3`` written in."""
+    exps = {e for d in range(5 + 1) for e in itertools.product(range(d + 1), repeat=3)}
+    return sorted((e for e in exps if sum(e) <= 5), key=lambda e: (sum(e), e))
+
+
+def _premove_feature_span() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``feature_span`` at ``8ed661db`` (coef, projection, basis), its constants written in."""
+    exps = _premove_monomial_exponents()
+    rng = np.random.default_rng(np.random.SeedSequence([2026091901, 999_999]))
+    x = rng.uniform(-1.5, 1.5, size=(500, 3))
+    feats = np.vstack([subpath_expected_signature(r, tau=3, depth=5) for r in x])
+    design = np.stack([np.prod(x ** np.asarray(e), axis=1) for e in exps], axis=1)
+    coef, *_ = np.linalg.lstsq(design, feats, rcond=None)
+    u, s, vt = np.linalg.svd(coef[1:], full_matrices=False)
+    assert int(np.sum(s > s[0] * 1e-9)) == 44
+    return coef, u[:, :44] * s[:44], vt[:44]
+
+
+def _premove_monomial_block_sums(x: np.ndarray) -> np.ndarray:
+    """``monomial_block_sums`` at ``8ed661db``, reading the pre-move monomials."""
+    a, b, c = x[0::3], x[1::3], x[2::3]
+    powers = []
+    for v in (a, b, c):
+        p = [np.ones_like(v), v, v * v]
+        p += [p[2] * p[1], p[2] * p[2], p[2] * p[2] * p[1]]
+        powers.append(p)
+    pa, pb, pc = powers
+    cols = [pa[i] * pb[j] * pc[k] for (i, j, k) in _premove_monomial_exponents()[1:]]
+    return np.stack([col.reshape(-1, 100).sum(axis=1) for col in cols], axis=1)
+
+
+class TestTheSpansMoveChangedNoByte:
+    """The span and its monomials moved to :mod:`gcpsig.paths.polynomial_feature` on 2026-12-10,
+    the map the synthetic calibrations' polynomial form shares (amendment 2026-12-10, [G-2]).
+
+    Oracle: the pre-move code, copied above from this module at ``8ed661db`` with its module
+    constants written in as literals, run beside the moved code in the same process. Every kNN
+    archive is ``monomial_block_sums(x) @ projection`` a block, then sums, whitening and the kNN
+    score of those, none of which moved: equal bytes here are equal archives. A change to the shared
+    module's fit, seed, rank cut or monomial order — the ways the polynomial form's work could
+    reach Phase 4 — fails these.
+    """
+
+    def test_the_monomials_are_the_pre_move_ones(self) -> None:
+        assert list(monomial_exponents(DEPTH)) == _premove_monomial_exponents()
+
+    def test_the_span_is_the_pre_move_one_byte_for_byte(self) -> None:
+        span = feature_span()
+        for moved, premove in zip(
+            (span.coef, span.projection, span.basis), _premove_feature_span(), strict=True
+        ):
+            assert (moved.dtype, moved.shape) == (premove.dtype, premove.shape)
+            assert moved.tobytes() == premove.tobytes()
+
+    def test_an_archives_block_coordinates_are_the_pre_move_ones_byte_for_byte(self) -> None:
+        """Through the archives' real entry point, :func:`simulate_block_z`, on a lagged archive."""
+        grid = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 2)
+        realised = _realised(
+            grid,
+            var_day=np.array([1.0, 1.5]),
+            mean_day=np.array([0.0, 1.0]),
+            lag_day=np.full(2, 0.5 / RHO_T),
+        )
+        got = simulate_block_z(realised, np.random.default_rng(11))
+        x, _ = simulate_seconds(realised, np.random.default_rng(11), 0, 2, None)
+        _, projection, _ = _premove_feature_span()
+        expected = (_premove_monomial_block_sums(x) @ projection)[: got.shape[0]]
+        assert got.shape == (grid.n_windows, 44)
+        assert got.tobytes() == expected.tobytes()
 
 
 class TestTheScoreIsProductions:

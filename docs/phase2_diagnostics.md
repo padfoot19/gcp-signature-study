@@ -1023,3 +1023,181 @@ each window has the same offsets throughout.
 - That any of the seven is in fact offset, by how much, or whether constantly.
 - The test's power. The tables compare the excess, which drives the level-2 coordinates. Nothing here
   ran §6.1's MMD on these cases.
+
+## 2026-12-10 — the §5.1 feature at τ_s\* = 3 through its exact polynomial form: which map, how close to iisignature, and what a tile costs
+
+**Question.** Amendment 2026-12-10 ([G-2]; decided by the owner the same day, drafted in
+`docs/drafts/amendments_2026-12-10_G.md` on `s1-amend-drafts-final` at `743930ee`, not yet applied)
+moves every in-memory synthetic calibration's τ_s\* = 3 feature to its exact polynomial form: a fixed
+map applied to the mean of the complete sub-paths' monomials of degree ≤ L in the three one-second
+steps. The amendment's text leaves three things to measurement. Should the map be fitted to
+iisignature, as Phase 4's span is, or derived exactly? How far does the form sit from iisignature?
+It was "estimated at about 10⁻¹³ relative and not yet measured". And what does a tile cost each way?
+This entry steers the first choice, and its numbers are the evidence for
+`docs/optimization_ledger.md` row 27.
+
+**Harness.** `scripts/study1_polynomial_feature_measurement.py`, seed 2026121001, fixed before any
+replicate (the dated-measurement exception to `RNG_SEED`). It ran on the laptop (i7-9750H), one core,
+pinned with `taskset`, with `OMP_NUM_THREADS = OPENBLAS_NUM_THREADS = MKL_NUM_THREADS = 1`, under
+numpy 2.4.6, iisignature 0.24 and Python 3.11.15. Records are in
+`results/polynomial_feature_2026-12-10/` (not committed). Every reference value is
+`gcpsig.paths.features.subpath_expected_signature`, production's path through iisignature.
+
+**The two maps.**
+- *Exact* (`gcpsig.paths.polynomial_feature.polynomial_map`). A sub-path's lift has six linear
+  pieces, lead then lag for each second: `(1/3, x_i, 0, 0)` and `(0, 0, 1/3, x_i)`. By Chen's
+  identity its signature is the product of their exponentials. Each word's coefficient is an integer
+  over `n!·3^t`, found by cutting the word into six consecutive blocks, one for each piece. It is
+  converted to float64 by one correctly rounded division. Deriving and checking the map takes under a
+  second at each depth, once a process (0.02, 0.2 and 0.9 s at L = 4, 5 and 6 on the loaded laptop).
+- *Fitted.* A least-squares fit to iisignature on 500 sub-paths drawn uniform on [−1.5, 1.5], with
+  Phase 4's seed, as `feature_span` fits Phase 4's map. At L = 5 it is Phase 4's map exactly.
+
+The two sets of coefficients differ by at most 9.5×10⁻¹⁵ (L = 4), 4.9×10⁻¹⁵ (L = 5) and 6.8×10⁻¹⁵
+(L = 6).
+
+**The statistics.** Four are computed for each coordinate, then maximised over coordinates and draws:
+- the **absolute** difference;
+- the **elementwise relative** difference, over every coordinate whose reference is non-zero;
+- the **level-scale** relative difference: the difference over the largest reference in the
+  coordinate's level, for each draw;
+- the **term-scale** relative difference: the difference over `Σ_k c_k |m_k(x)|`, the sum of the
+  magnitudes of the terms the coordinate sums. Every coefficient is non-negative, so this is also the
+  feature of the steps' absolute values.
+
+The term scale is what rounding is relative to, however much a coordinate's terms cancel. It is the
+statistic that holds a near-zero coordinate to the same standard as the rest. The elementwise
+relative difference is reported because the question asked for it, and it is meaningless where the
+reference is zero up to rounding.
+
+**Sample.**
+- *Windows:* 900 at each depth. That is five laws × three missing-data patterns × T ∈ {60, 300, 900,
+  901, 3600}, with 12 windows in each cell.
+  - The laws: binomial networks of 10, 30 and 65 eggs, through production's z-score and network
+    average; a Gaussian series; and a stress law, 3 × Student-t with 3 degrees of freedom.
+  - The missing-data patterns: every second reported; null cells (10% of cells, or for a single
+    series 1% of seconds); and outages of 1–30 s.
+  - A Gaussian or stress outage holds `NaN`, so the mask's exclusion is exercised.
+- *Single sub-paths:* 19,998 at each depth, a third each of uniform, Gaussian and stress.
+
+**Table 1 — each map against iisignature, worst case.**
+
+| L | sample | map | absolute | elementwise rel. | level-scale rel. | term-scale rel. |
+|---|---|---|---|---|---|---|
+| 4 | windows | exact | 1.6×10⁻⁹ | 2.2 | 4.8×10⁻¹⁵ | 2.9×10⁻¹⁴ |
+| 4 | windows | fitted | 2.9×10⁻⁸ | 340 | 6.2×10⁻⁹ | 8.1×10⁻⁹ |
+| 4 | sub-paths | exact | 6.0×10⁻⁸ | 0.88 | 1.8×10⁻¹⁵ | 4.2×10⁻¹³ |
+| 4 | sub-paths | fitted | 3.6×10⁻⁶ | 44 | 9.4×10⁻⁹ | 1.8×10⁻⁶ |
+| 5 | windows | exact | 6.0×10⁻⁷ | 9.6 | 9.4×10⁻¹⁵ | 1.2×10⁻¹³ |
+| 5 | windows | fitted | 1.3×10⁻⁵ | 259 | 4.6×10⁻⁶ | 6.1×10⁻⁶ |
+| 5 | sub-paths | exact | 3.0×10⁻⁸ | 6.6 | 1.8×10⁻¹⁵ | 6.5×10⁻¹³ |
+| 5 | sub-paths | fitted | 3.0×10⁻⁶ | 920 | 1.4×10⁻⁸ | 0.37 |
+| 6 | windows | exact | 5.5×10⁻⁵ | 4.7 | 7.9×10⁻¹⁵ | 2.9×10⁻¹⁴ |
+| 6 | windows | fitted | 1.5×10⁻³ | 1,593 | 7.7×10⁻⁴ | 5.4×10⁻⁴ |
+| 6 | sub-paths | exact | 2.4×10⁻⁶ | 9.7 | 1.9×10⁻¹⁵ | 1.7×10⁻¹¹ |
+| 6 | sub-paths | fitted | 8.7×10⁻⁴ | 1.6×10⁷ | 4.1×10⁻⁶ | 1.6×10⁷ |
+
+The large absolute differences are all the stress law's. Its values reach 10⁶ and more, and its
+coordinates of degree 6 reach 10¹² and more. Every elementwise relative difference above 10⁻¹² sits
+on a reference below 2×10⁻¹⁶ in magnitude, a coordinate that is zero up to rounding. At L = 6, the 64
+words that start with a lag letter and alternate lead and lag six times are identically zero for every
+sub-path: the lift has no seventh piece to reach them. Both forms return exactly 0 there in every
+window and every sub-path. On 2 of the 19,998 sub-paths at L = 6, iisignature also returned an
+exact 0 for a coordinate that is not identically zero, where its terms cancelled. The polynomial
+form returned a non-zero rounding residue there, which the term-scale statistic counts within its
+1.7×10⁻¹¹.
+
+**The choice: the exact map.** It has the smaller difference on every statistic, at every depth and
+in both samples, by two to twenty orders of magnitude. The fitted map extrapolates badly outside its
+fitting box. That is the stress law's 10⁻⁴ level-scale difference at L = 6. Its bytes, and so a
+digest of it, are also those of the LAPACK build that fitted it. The exact map's bytes are the same
+on every machine.
+
+**Table 2 — the exact map, by law, worst case over every T and missing-data pattern.**
+
+| L | binomial-10 / 30 / 65 and Gaussian windows: level-scale | the same: term-scale | stress windows: term-scale | sub-paths, Gaussian / uniform / stress: term-scale |
+|---|---|---|---|---|
+| 4 | ≤ 3.1×10⁻¹⁵ | 2.9×10⁻¹⁴ | 2.9×10⁻¹⁴ | 1.6×10⁻¹³ / 2.4×10⁻¹⁴ / 4.2×10⁻¹³ |
+| 5 | ≤ 3.7×10⁻¹⁵ | 2.9×10⁻¹⁴ | 1.2×10⁻¹³ | 3.6×10⁻¹³ / 1.0×10⁻¹³ / 6.5×10⁻¹³ |
+| 6 | ≤ 3.2×10⁻¹⁵ | 2.9×10⁻¹⁴ | 2.9×10⁻¹⁴ | 4.5×10⁻¹² / 3.9×10⁻¹³ / 1.7×10⁻¹¹ |
+
+The 2.9×10⁻¹⁴ in every window row is one coordinate, `τ_lag τ_lead τ_lag τ_lead`. It is a constant
+of the lift, and iisignature's running sum of 300 equal values drifts from it by about `m·ε`.
+
+**Table 3 — which form is off: each against the exact value.** The exact value is computed in
+rational arithmetic from the float steps: each step as the rational it is, the exact monomial means,
+and the exact coefficients.
+- *Four windows a depth:* binomial-30 with outages at 300 s, binomial-65 with null cells at 900 s,
+  Gaussian with outages at 900 s, and the stress law at 300 s.
+- *The 40 worst sub-paths of 3,000 stress draws:* the ones on which the two forms disagree most.
+
+| L | windows: iisignature, term-scale | windows: polynomial, term-scale | worst sub-paths: iisignature | worst sub-paths: polynomial |
+|---|---|---|---|---|
+| 4 | 4.9×10⁻¹⁵ | 3.6×10⁻¹⁶ | 3.1×10⁻¹³ | 4.3×10⁻¹⁶ |
+| 5 | 7.5×10⁻¹⁵ | 5.5×10⁻¹⁶ | 1.5×10⁻¹¹ | 4.9×10⁻¹⁶ |
+| 6 | 8.2×10⁻¹⁵ | 6.5×10⁻¹⁶ | 5.0×10⁻¹² | 5.7×10⁻¹⁶ |
+
+Where the two forms disagree, it is iisignature that is off. The polynomial form is within 6×10⁻¹⁶ of
+the exact value, term-scale, everywhere this measured.
+
+The mechanism is the lift. iisignature receives the cumulative sum and differences it again, so a
+step after a much larger one comes back with an error of order `ε·|x₁|`, not `ε·|x₂|`. The polynomial
+form reads the steps themselves. In a binomial network the steps are of one order, and the window
+rows of Table 2 show it: there the difference is the running sum's 2.9×10⁻¹⁴.
+
+**Against the amendment's estimate.** Its "about 10⁻¹³ relative" holds as a level-scale bound by two
+orders of magnitude: 9.4×10⁻¹⁵ at worst. It holds as a term-scale bound on every window drawn: 1.2×10⁻¹³
+at worst, from the stress law, and 2.9×10⁻¹⁴ under the laws the harnesses draw. It does not hold
+elementwise, on coordinates that are zero up to rounding, where no relative bound can. It is exceeded
+term-scale on single stress sub-paths, at 1.7×10⁻¹¹, and Table 3 places that error in iisignature.
+
+**The test tolerance.** `tests/paths/test_polynomial_feature.py` asserts a term-scale difference
+below 10⁻¹¹ on binomial networks of 10, 30 and 65 eggs and on Gaussian series. It covers every
+missing-data pattern, T ∈ {60, 300, 900, 3600} and L ∈ {4, 5, 6}. The worst measured under those laws
+is 2.9×10⁻¹⁴, so the tolerance has about 350× of headroom. The stress law is left out of the test,
+since its worst single sub-path at L = 6 is iisignature's own 1.7×10⁻¹¹. Its `TestCheckHasPower`
+asserts that the same tolerance catches four faults in the map the feature reads:
+- `S^{13}` and `S^{31}` transposed;
+- the word order reversed;
+- lead and lag swapped;
+- one coefficient off by one part in 10⁹.
+
+**Rank and digest.** The map's non-constant rows have rank 25, 44 and 70 at L = 4, 5 and 6. By
+degree that is 3 + 6 + 9 + 7, then 3 + 6 + 10 + 14 + 11 (Phase 4's 44, 2026-09-18 in
+`docs/phase4_diagnostics.md`), then 3 + 6 + 10 + 15 + 20 + 16. The smallest kept singular value is
+3.4×10⁻², 1.3×10⁻² and 4.1×10⁻³ of the largest, and the largest dropped one at most 2.9×10⁻¹⁷ of it.
+`polynomial_map` refuses a map of another rank or another digest. The digests:
+- L = 4: `a7c812de…`;
+- L = 5: `2fd910d0…`;
+- L = 6: `4cf61696…`;
+- the digest a record will state, over all three: `POLYNOMIAL_FEATURE_DIGEST = 67d2b0fe…`.
+
+**Table 4 — seconds a 900-s tile, one core.** A 65-egg binomial tile with every second reported; the
+best of seven timings (five for the slowest column).
+
+| L | iisignature, one call a sub-path (production's path) | iisignature, one call a tile | polynomial, one tile a call | polynomial, 512 tiles a call |
+|---|---|---|---|---|
+| 4 | 7.06 ms | 1.81 ms | 0.132 ms | 0.059 ms |
+| 5 | 12.85 ms | 7.04 ms | 0.154 ms | 0.077 ms |
+| 6 | 36.7 ms | 29.6 ms | 0.242 ms | 0.121 ms |
+
+Drawing the tile's trial sums and averaging the network costs 3.61 ms. At L = 5 a batched tile's
+feature is 166× cheaper than production's path and 91× cheaper than one iisignature call a tile. After
+the change the draw is about 98% of what the feature and the draw cost together.
+- The second column is this script's own stacked lift. It agrees with production's path to 10⁻¹²
+  relative, and it is not builder A's implementation.
+- Two other runs on the shared laptop, under load from other sessions, read up to twice these at
+  L = 4. The record is the quiet run.
+
+**What this does not establish.**
+- **That any verdict is unchanged.** Everything here compares feature coordinates. A statistic that
+  sits within the difference of its cut could still read differently. Amendment [G-2]'s 20-replicate
+  check, through each harness's own entry point, is what measures that, and it has not run.
+- **Vanda's speed.** The timings are the laptop's. The ratios should carry over; the milliseconds may
+  not.
+- **Laws beyond those sampled.** A harness drawing steps that differ by many orders of magnitude
+  within one sub-path would see larger differences, and Table 3 says they would be iisignature's.
+- **The batched form's last bits across machines.** The digest pins the map's bytes. The evaluation
+  sums the monomials through a batched matrix product, whose order of summation depends on the BLAS
+  build. That is a difference of order ε between machines; within one environment the evaluation is
+  deterministic.

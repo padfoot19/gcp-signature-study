@@ -33,7 +33,7 @@ from typing import Any
 
 from gcpsig.anomaly.scan import WINDOW_SECONDS
 from gcpsig.controls import phase4_fields as fields
-from gcpsig.controls import phase4_knn_archives as archives
+from gcpsig.paths import polynomial_feature as span_map
 
 _SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 _TARGETED = _SCRIPTS / "study1_phase4_targeted_power.py"
@@ -106,10 +106,14 @@ def test_the_gcp_scale_unit_is_the_design_measurements() -> None:
 
 
 def test_the_map_seed_is_the_adoption_measurements() -> None:
-    """Oracle: ``knn_aggregate.feature_map``'s key, ``[base.SEED_WINDOWS, 999_999]``."""
+    """Oracle: ``knn_aggregate.feature_map``'s key, ``[base.SEED_WINDOWS, 999_999]``.
+
+    The seed moved with the fit from ``phase4_knn_archives`` to ``gcpsig.paths.polynomial_feature``
+    on 2026-12-10, which the kNN archives import it from.
+    """
     head, tail = _map_seed_key()
     assert head == "base.SEED_WINDOWS"
-    assert archives._MAP_SEED == (_script_constants()["SEED_WINDOWS"], tail)
+    assert span_map._MAP_SEED == (_script_constants()["SEED_WINDOWS"], tail)
 
 
 def test_the_script_takes_its_window_from_production() -> None:
