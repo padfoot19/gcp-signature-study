@@ -158,6 +158,17 @@ from typing import Any, Final
 from gcpsig.alternatives.attribution import MASK_SECTION, SECTIONS
 from gcpsig.alternatives.timing_archive import DEFAULT_ALPHA as TIMING_ARCHIVE_DEFAULT_ALPHA
 from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
+from gcpsig.audit.post_lock_freeze import (
+    CALIBRATION_RECORD_REL,
+    calibration_in_force,
+    descends_from,
+    file_at,
+    files_at,
+    fix_changed_paths,
+    fix_failures,
+    registration_chain,
+    resolve_commit,
+)
 from gcpsig.audit.post_lock_freeze import registration_commit as _registration_in_header
 from gcpsig.config import MAIN_SET as MAIN_SET
 from gcpsig.config import RNG_SEED
@@ -177,6 +188,7 @@ from gcpsig.controls.runners import battery_lockin
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     blobs_at,
+    code_repository,
     import_tie_failures,
     read_verdict_directory,
 )
@@ -245,7 +257,13 @@ from gcpsig.controls.runners.genuineness_validation_period import (
 from gcpsig.controls.runners.genuineness_validation_period import (
     period_validation_verdict_failures,
 )
-from gcpsig.controls.runners.lock_record import check_lock_record, load_lock_record
+from gcpsig.controls.runners.lock_record import (
+    CalibrationLockRecord,
+    CarryOver,
+    check_lock_record,
+    load_lock_record,
+    lock_record_from_text,
+)
 from gcpsig.controls.runners.mask_family_validation import (
     CONTROL_ID as MASK_FAMILY_VALIDATION_CONTROL_ID,
 )
@@ -1136,6 +1154,12 @@ class LockInVerdict:
     #: Each demoted phase's reasons, one per key of :attr:`demoted_phases`, in its order: the
     #: reason the gate gives that key's row.
     demoted_phase_reasons: dict[str, list[str]] = field(default_factory=dict)
+    #: The carry-over the gate read at a registration commit after the first, R′ (the Lock-in
+    #: clause, "How R′ is made, recorded and checked"; amendment 2026-12-10, seventh entry): for
+    #: each verdict file, whether it carried over, and for each that did not, the files the fix
+    #: changed under it (:func:`carry_over_reading`). ``None`` with R alone recorded, when nothing
+    #: carries over.
+    carry_over: CarryOver | None = None
 
 
 def aggregate_verdicts(
@@ -1257,6 +1281,11 @@ def aggregate_verdicts(
             "(the Lock-in clause; amendment 2026-11-13, third entry)"
         )
     findings.extend(_prefix(tie_failures, SEVERITY_REFUSAL))
+    carry_over, carry_over_failures = carry_over_reading(read, registration)
+    findings.extend(_prefix(carry_over_failures, SEVERITY_REFUSAL))
+    if lock_record is not None:
+        stated = carry_over_record_failures(load_lock_record(lock_record), carry_over)
+        findings.extend(_prefix(_prefix(stated, "lock record"), SEVERITY_REFUSAL))
 
     blocking_failures = _check_blocking_gates(verdicts)
     findings.extend(_prefix(blocking_failures, SEVERITY_BLOCKING))
@@ -1308,6 +1337,7 @@ def aggregate_verdicts(
         demoted_test_reasons=demoted_test_reasons,
         demoted_phases=demoted_phases,
         demoted_phase_reasons=demoted_phase_reasons,
+        carry_over=carry_over,
     )
 
 
@@ -2356,6 +2386,175 @@ def _battery_harness_tie_failures(battery: Mapping[str, Any]) -> list[str]:
         f"import tie: verdict {BATTERY_LOCKIN_CONTROL_ID!r} does not record the harness scripts "
         f"that drew its replicates, {missing}, so they cannot be tied to R"
     ]
+
+
+def carry_over_reading(
+    read: Sequence[tuple[Path, Mapping[str, Any]]],
+    registration: str | None,
+    *,
+    prereg_text: str | None = None,
+    repo: Path | None = None,
+) -> tuple[CarryOver | None, list[str]]:
+    """Read which verdicts carried over to a later registration commit, and which were re-run.
+
+    The Lock-in clause, "How R′ is made, recorded and checked" (amendment 2026-12-10, seventh entry,
+    clarifying amendment 2026-12-08, sixth entry): "The lock-in gate reads the carry-over. A verdict
+    file that K's lock record names by its SHA-256 carries over when the import tie, read against
+    R′, passes for it and the fix changes no file of R's under ``configs/``; a verdict written at R′
+    or after it is a re-run; any other verdict is refused."
+
+    ``read`` is the verdict directory as the gate read it, ``registration`` the registration commit
+    the gate ties the verdicts to. The header's chain is read from ``prereg_text`` (the working
+    tree's pre-registration, as the gate reads R, by default), and git from ``repo`` (the imported
+    code's repository by default). With two or more registration commits recorded, R′ is the last
+    and R the one before it ("A second such failure needs its own new registration commit, under
+    the same rule, with R′ in R's place"):
+
+    - the gate's ``registration`` must be R′, the registration commit in force;
+    - R′ must be R with its declared fix alone (:func:`gcpsig.audit.post_lock_freeze.fix_failures`);
+    - K is R's calibration commit (:func:`gcpsig.audit.post_lock_freeze.calibration_in_force` over
+      the chain up to R), and its lock record is read as K commits it;
+    - a verdict whose ``git_commit`` is R′ or descends from it is a re-run;
+    - a verdict whose file's SHA-256 K's record names carries over, unless the fix changes a file R
+      holds under ``configs/`` (then none does) or its import tie read against R′ fails (refused by
+      the tie, :func:`_audit_import_tie`, and here as not re-run);
+    - any other verdict is refused.
+
+    For each verdict that did not carry over, the files the fix changed under it are the paths the
+    fix changes outside ``docs/`` (:func:`gcpsig.audit.post_lock_freeze.fix_changed_paths`) among
+    the files its import manifest records (its imported modules and its driver), and every file of
+    R's under ``configs/`` the fix changes.
+
+    Returns
+    -------
+    tuple
+        ``(None, [])`` with R alone, or none, recorded. Otherwise the reading
+        (:class:`~gcpsig.controls.runners.lock_record.CarryOver`, ``None`` if R or R′ cannot be
+        read) and every refusal, each prefixed ``"carry-over: "``.
+    """
+    text = _PREREG_PATH.read_text(encoding="utf-8") if prereg_text is None else prereg_text
+    chain = registration_chain(text)
+    if len(chain) < 2:
+        return None, []
+    root = code_repository() if repo is None else repo
+    if root is None:
+        return None, ["carry-over: no repository holds the registration commits the header records"]
+    in_force, previous = resolve_commit(root, chain[-1]), resolve_commit(root, chain[-2])
+    if in_force is None or previous is None:
+        return None, [
+            f"carry-over: git cannot read the registration commits {chain[-2]} and {chain[-1]}"
+        ]
+    failures: list[str] = []
+    given = None if registration is None else resolve_commit(root, registration)
+    if given != in_force:
+        failures.append(
+            f"the gate ties the verdicts to {registration!r}, not to the registration commit in "
+            f"force {in_force[:12]}"
+        )
+    failures.extend(fix_failures(root, text))
+    named, record_failures = _named_by_k(root, chain[:-1])
+    failures.extend(record_failures)
+    fix = fix_changed_paths(root, previous, in_force)
+    held = files_at(root, previous, "configs")
+    if fix is None or held is None:
+        failures.append(f"git cannot compare {previous[:12]} with {in_force[:12]}")
+        fix, held = [], []
+    configs_moved = sorted(set(fix) & set(held))
+    blobs = blobs_at(in_force, root)
+    carried: dict[str, bool] = {}
+    changed: dict[str, tuple[str, ...]] = {}
+    for path, envelope in read:
+        control_id = envelope.get("control_id")
+        commit = envelope.get("git_commit")
+        rerun = (
+            isinstance(commit, str)
+            and resolve_commit(root, commit) == commit
+            and descends_from(root, in_force, commit)
+        )
+        tied = blobs is not None and not import_tie_failures(str(control_id), envelope, blobs)
+        if not rerun and hashlib.sha256(path.read_bytes()).hexdigest() in named:
+            if configs_moved:
+                failures.append(
+                    f"verdict {control_id!r} does not carry over: the fix changes {configs_moved}, "
+                    f"files of {previous[:12]}'s under configs/, and it was not re-run"
+                )
+            elif not tied:
+                failures.append(
+                    f"verdict {control_id!r} does not carry over: its import tie read against "
+                    f"{in_force[:12]} fails, and it was not re-run"
+                )
+            else:
+                carried[path.name] = True
+                continue
+        elif not rerun:
+            failures.append(
+                f"verdict {control_id!r} is neither named by K's lock record nor written at or after "
+                f"the registration commit in force {in_force[:12]}"
+            )
+        carried[path.name] = False
+        changed[path.name] = _changed_under(envelope, fix, configs_moved)
+    reading = CarryOver(previous_registration=previous, carried=carried, changed=changed)
+    return reading, [f"carry-over: {failure}" for failure in failures]
+
+
+def _named_by_k(repo: Path, chain: Sequence[str]) -> tuple[frozenset[str], list[str]]:
+    """Return the SHA-256s the calibration commit made from ``chain[-1]`` names, and any refusal.
+
+    No such commit names none: every verdict must then be re-run.
+    """
+    k = calibration_in_force(repo, chain)
+    if k is None:
+        return frozenset(), []
+    text = file_at(repo, k, CALIBRATION_RECORD_REL)
+    if text is None:
+        return frozenset(), [f"K {k[:12]} holds no {CALIBRATION_RECORD_REL}"]
+    try:
+        record = lock_record_from_text(text, source=f"{CALIBRATION_RECORD_REL} at {k[:12]}")
+    except ValueError as unread:
+        return frozenset(), [f"K's lock record cannot be read: {unread}"]
+    return frozenset(entry.sha256 for entry in record.verdicts), []
+
+
+def _changed_under(
+    envelope: Mapping[str, Any], fix: Sequence[str], configs_moved: Sequence[str]
+) -> tuple[str, ...]:
+    """Return the files the fix changed among a verdict's imports and driver, and in configs/."""
+    manifest = envelope.get("import_manifest")
+    files = manifest.get("files") if isinstance(manifest, Mapping) else None
+    recorded = set(files) if isinstance(files, Mapping) else set()
+    return tuple(sorted((set(fix) & recorded) | set(configs_moved)))
+
+
+def carry_over_record_failures(
+    record: CalibrationLockRecord, reading: CarryOver | None
+) -> list[str]:
+    """Return how a lock record's carry-over differs from the gate's reading; ``[]`` if it does not.
+
+    K′'s lock record "states for each verdict whether it carried over, and for each re-run one the
+    files the fix changes" (amendment 2026-12-10, seventh entry): it must state what the gate read
+    (:func:`carry_over_reading`). With R alone recorded, nothing carried over, and the record names
+    no earlier registration commit.
+    """
+    previous = None if reading is None else reading.previous_registration
+    failures: list[str] = []
+    if record.previous_registration_commit != previous:
+        failures.append(
+            f"it names {record.previous_registration_commit!r} as the registration commit before "
+            f"its own, and the header records {previous!r}"
+        )
+    for entry in record.verdicts:
+        carried = False if reading is None else reading.carried.get(entry.path, False)
+        changed = () if reading is None else reading.changed.get(entry.path, ())
+        if entry.carried_over != carried:
+            failures.append(
+                f"{entry.path}: carried_over is {entry.carried_over}, the gate read {carried}"
+            )
+        if entry.changed_files != tuple(changed):
+            failures.append(
+                f"{entry.path}: changed_files is {list(entry.changed_files)}, the gate read "
+                f"{list(changed)}"
+            )
+    return failures
 
 
 # ---------------------------------------------------------------------------

@@ -28,7 +28,10 @@ amendment 2026-11-10 (seventh entry) says what that means. Two checks must both 
 
 A failure of check 2 traced to the pipeline's code is fixed in a new registration commit R′
 (amendment 2026-12-08, sixth entry). That route lives in the Lock-in clause's guards, not here:
-nothing in this module reads R. It is not built (``s1-phase1-post-r-code-fix-route``).
+nothing in this module reads R. It is built there to amendment 2026-12-10 (seventh entry): the
+header's chain and the fix check (:func:`gcpsig.audit.post_lock_freeze.fix_failures`), and the
+lock-in gate's carry-over (:func:`gcpsig.controls.runners.aggregator.carry_over_reading`;
+``s1-phase1-post-r-code-fix-route``).
 
 :func:`reproduce_published_result` runs both and :attr:`Phase1Reproduction.reproduced` is §11's
 verdict, the input :class:`gcpsig.supervised.outcome.OutcomeInputs` names

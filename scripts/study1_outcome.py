@@ -21,7 +21,10 @@ Steps
    working tree's (:func:`gcpsig.audit.post_lock_freeze.committed_registration`; review round 11,
    wave 2: an uncommitted header edit changes nothing here), refused while it is a draft; K the
    commit that first added ``configs/registered.yaml``
-   (:func:`gcpsig.audit.post_lock_freeze.calibration_commit`).
+   (:func:`gcpsig.audit.post_lock_freeze.calibration_commit`). With a new registration commit R′
+   recorded after R, R′ is R and K′, the first commit after R′ that adds the file, is K
+   (:func:`gcpsig.audit.post_lock_freeze.calibration_in_force`; the Lock-in clause, amendment
+   2026-12-10, seventh entry).
 4. **The lock.** K's ``registered.yaml`` and the lock-in gate's demotions, which the K step wrote
    beside the verdict directory, tied to R and to K's lock record
    (:func:`gcpsig.supervised.lock_in_demotions.read_lock_in_demotions`): the outcomes the gate
@@ -94,8 +97,9 @@ from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.audit.post_lock_freeze import (
     CALIBRATION_RECORD_REL,
     REGISTERED_REL,
-    calibration_commit,
+    calibration_in_force,
     committed_registration,
+    committed_registration_chain,
 )
 from gcpsig.controls.runners._verdict import start_state, unmoved
 from gcpsig.registered import RegisteredValuesError, load_registered
@@ -165,6 +169,25 @@ def resolve_registration(repo: Path) -> str:
     if resolved.returncode != 0 or not resolved.stdout.strip():
         raise Refused(2, f"the header's R {header} is not a commit of {repo}")
     return resolved.stdout.strip()
+
+
+def _registration_chain(repo: Path) -> tuple[str, ...]:
+    """Return every registration commit the header records as committed at ``repo``'s HEAD.
+
+    K is read through it (:func:`gcpsig.audit.post_lock_freeze.calibration_in_force`): with a new
+    registration commit R′ recorded after R, K′, the first commit after R′ that adds
+    ``configs/registered.yaml`` (the Lock-in clause, amendment 2026-12-10, seventh entry); with R
+    alone, K as before.
+
+    Raises
+    ------
+    Refused
+        With status 2, if git cannot read the header.
+    """
+    try:
+        return committed_registration_chain(repo)
+    except RuntimeError as unread:
+        raise Refused(2, str(unread)) from None
 
 
 def blobs_at(repo: Path, commit: str) -> dict[str, str]:
@@ -250,7 +273,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         except RuntimeError as dirty:
             raise Refused(2, str(dirty)) from None
         registration = resolve_registration(repo)
-        calibration = calibration_commit(repo)
+        calibration = calibration_in_force(repo, _registration_chain(repo))
         off = run_commit_failures(
             composer, registration=registration, calibration=calibration, repo=repo
         )
