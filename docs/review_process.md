@@ -249,6 +249,35 @@ functions the fixes touched, for the pre-R rounds. The three campaigns submitted
 and 8 (Atlas `1056138`–`1056140`) were deleted while queued, before any started. Their records stay
 in the campaigns README. The rule that the delta round reads every fixer diff is unchanged.
 
+## The delta round's shape (owner, 2026-12-10)
+
+**Size.** Measured at `ed3f0865` before the round was planned. The lines changed since each round's S0 come to about 9,500 in the fourteen rounds' own files, plus about 3,300 in files no round read.
+
+| Kind of line | Lines |
+|---|---|
+| Code, in the rounds' files | ~4,600 |
+| Comment, docstring or blank, in the rounds' files | ~4,900 |
+| Library code no round read: `polynomial_feature.py`, `timing_archive.py`, `enrichment.py` | ~430 code + ~530 prose |
+| Measurement-only scripts | ~1,230 |
+| Tooling | ~700 |
+| Job files | ~650 |
+
+**Scope.** About 5,000 lines of code: the rounds' files plus the unread library code. Five rules set it:
+
+- **Code only for the behaviour lens.** The protocol lens also reads new docstrings and comments, because a stale statement of a rule is a protocol finding.
+- **Mechanically verified prose is skipped.** The four citation re-point commits (`b2061b3a`, `2ee192f7`, `2ef63d34`, `fd649f47`, about 570 lines) were checked by re-applying the drafts and by a token comparison.
+- **Measurement-only scripts and tooling are left out.** This is §5's existing rule for measurement-only scripts. The end campaign and the full suite exercise the tooling.
+- **The protocol lens works from the list of amendment entries applied since the rounds' S0s.** It traces each entry to the code that carries it, rather than reading for one.
+- **A byte-identical change is checked by its proof.** The reviewer confirms that its byte-equality test runs through each real call site (mutate the call site), and does not read it line by line.
+
+**Shape: one round, two agents a lens.** There is one S0, one adjudication, one fixer and one full suite. Each lens's two agents read about 2,500 lines each: one takes the battery and the polynomial feature, the other everything else. That puts four agents running at once, the whole cap.
+
+The single reading agent stays within §1's 3,000–3,500-line budget. The 5,000 code lines sit inside about 10,000 lines of file content, so one agent a lens would read the later files thinly, with nothing to show which.
+
+**Timing.** The round opens once every owed build has landed: the compute cut's builders A and B, Phase 1's 2026-12-08 first to sixth entries, the twenty-ninth entry's period geometry, [B-2]'s stratified composition and the twenty-eighth entry's depth facets.
+
+**The alternative not taken** was two halves of about 2,500 lines, the settled half opening at once. Its head start (about a day) roughly equalled a second round's overhead (about half a day). The owner chose one round as simpler, with one batch of findings to decide on.
+
 ## Fewer full runs (owner, 2026-12-09)
 
 The owner adopted this rule on 2026-12-09 without a prior measurement ("for this once ... it's
