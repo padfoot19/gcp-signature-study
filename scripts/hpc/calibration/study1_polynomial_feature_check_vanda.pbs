@@ -54,7 +54,7 @@ set -euo pipefail
 : "${PERIOD_PLAN:?PERIOD_PLAN not set}"
 : "${PERIOD_SIZED:?PERIOD_SIZED not set}"
 PAR="${PAR:-72}"
-PRECOMMIT_SHA="a3438327"
+PRECOMMIT_SHA="bb5c0a9d"
 DRIVER=scripts/study1_polynomial_feature_check.py
 # The scripts the driver imports, and theirs: the harnesses' drivers and the measurement's Worst.
 DEPS=(scripts/study1_battery_calibration.py scripts/study1_genuineness_validation_period.py
