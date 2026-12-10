@@ -53,9 +53,11 @@ floor at the top of its range is unreachable, and its power is measured there (�
    :data:`STAGE_ONE_PASS` or fewer of 250 is within target at 250; any other runs to 2,000, and the
    joint rate is the largest of the seven at their counts, against :data:`JOINT_FP_TARGET`.
 
-Reported, with no line: every test's rate in every cell; §6.9.4's rejection rate on the six
-missing-data nulls; the underpowered rates; each cell's median sign-keeping statistic beside the
-floor, the sizing's own check; the sizing medians at every grid point.
+Reported, with no line: every test's rate in every cell; §6.9.4's rejection rate on each of the
+seven nulls (§9.4, amendment 2026-12-09, tenth entry: under a design's background, *The
+background* below, the plain null misses data too, so §6.9.4 can reject there); the underpowered
+rates; each cell's median sign-keeping statistic beside the floor, the sizing's own check; the
+sizing medians at every grid point.
 
 **Model choices, stated.** The central calibration's (its docstring's 1 to 4), and: a tile carries
 its event's start; a design run reads the sign-keeping half; the provisional floor at c = 0.5

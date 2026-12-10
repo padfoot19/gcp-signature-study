@@ -585,16 +585,26 @@ def _install_passing(
 #: The central outage null at 0.01, where §6.9.4 is planted to read consistent with no rule
 #: naming a mechanism (review round 10, K2).
 OUTAGE = "missing_null_outage~r0.01"
+#: The plain null's replicates on each reading where §6.9.4 is planted to read consistent with no
+#: rule naming a mechanism (delta round, PA-K1): the central one's 10 inside its first 250 and 40
+#: past it, 7 and 11 on the halves.
+PLAIN: dict[str, tuple[int, ...]] = {
+    "central": (*range(200, 210), *range(300, 340)),
+    "period_keep": tuple(range(7)),
+    "period_flip": tuple(range(11)),
+}
 
 
 class TestTheVerdictStatesWhatSection94Records:
-    """Review round 10. Oracles: §9.4 (amendment 2026-11-22, second entry), "§6.9.4's own rejection
-    rate on the six is reported" (K2); §9.4, "A mechanism that cannot bring it there within its
-    search range (Appendix A) is recorded as unreachable … and the record states that the mechanism
-    could not produce the headline effect on its own" (K4); the Lock-in clause's tie of a verdict
-    to the code it ran, which for the battery is the code that drew its replicates (I2). Counts
-    are planted by hand; each case runs through the gate, and each edit by hand is refused, the
-    mirror being the composed verdict, permitted."""
+    """Review round 10. Oracles: §9.4 (amendment 2026-12-09, tenth entry), "§6.9.4's own rejection
+    rate on each of the seven is reported", where it read "on the six" (amendment 2026-11-22,
+    second entry; K2, and the delta round's PA-K1 of 2026-12-11 for the plain null); §9.4, "A
+    mechanism that cannot bring it there within its search range (Appendix A) is recorded as
+    unreachable … and the record states that the mechanism could not produce the headline effect
+    on its own" (K4); the Lock-in clause's tie of a verdict to the code it ran, which for the
+    battery is the code that drew its replicates (I2). Counts are planted by hand; each case runs
+    through the gate, and each edit by hand is refused, the mirror being the composed verdict,
+    permitted."""
 
     @staticmethod
     def _planted() -> bl.Records:
@@ -605,6 +615,32 @@ class TestTheVerdictStatesWhatSection94Records:
             r["levels"][str(bl.LEVEL)]["timing_archive"] = "consistent"
             r["levels"][str(bl.LEVEL)]["population_density"] = "underpowered"
         return records
+
+    @staticmethod
+    def _quiet(row: dict[str, Any], level: float) -> None:
+        """§6.9.4 consistent in ``row`` at ``level`` with §6.9.2 underpowered, so §7.7's rule 1
+        names no mechanism there (K2's repro): §6.9.4's own rejection, no false positive."""
+        row["levels"][str(level)]["timing_archive"] = "consistent"
+        row["levels"][str(level)]["population_density"] = "underpowered"
+
+    def _planted_plain(
+        self,
+        records: br.Records,
+        minimums: dict[str, int],
+        level: float,
+        planted: dict[str, tuple[int, ...]],
+    ) -> None:
+        """The plain null's own rejections, by hand, on every reading at ``minimums``: at ``level``
+        §6.9.4 rejects where no rule names a mechanism, in the replicates ``planted`` lists. A
+        plain null of 250 is drawn on to 300, its last 50 rejecting too, so a count over more
+        than the 250 the null's rate is read at shows."""
+        for reading, replicates in planted.items():
+            rows = records[reading][bl.minimums_key(minimums)]["null"]
+            if len(rows) == bl.NULL_STAGES[0]:
+                rows.extend(br.null_rows((), minimums, n=300)[len(rows) :])
+                replicates = (*replicates, *range(250, 300))
+            for r in replicates:
+                self._quiet(rows[r], level)
 
     def test_each_missing_data_null_reports_section_6_9_4_s_own_rejections(
         self, verdict_dir: Path, config_path: Path
@@ -617,7 +653,6 @@ class TestTheVerdictStatesWhatSection94Records:
         assert (entry["count"], entry["n"]) == (0, 250)
         assert entry["timing_archive"] == {"count": 40, "n": 250, "rate": 40 / 250}
         for reading in bl.READINGS:
-            assert "timing_archive" not in nulls[reading]["null"]
             for cell in bl.NULL_CELLS[1:]:
                 rows = records[reading][bl.minimums_key(P)][cell][: nulls[reading][cell]["n"]]
                 own = sum(
@@ -630,6 +665,82 @@ class TestTheVerdictStatesWhatSection94Records:
         _put(verdict_dir, doc)
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not verdict.lock_in_permitted and _battery_refusals(verdict)
+
+    def test_the_plain_null_reports_section_6_9_4_s_own_rejections_on_every_reading(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The plain null carries the background since the tenth entry, so §6.9.4 runs there and
+        its rate is the seventh (delta round, PA-K1). Read on the replicates the null's rate is
+        read at: the central one's 2,000, its 156 named and the 50 planted at 200-209 and
+        300-339, 206; each half's 250, not the 300 drawn. The unthinned twins (``br.compose``
+        copies each reading's rows to its twin) read each null's first 250: 156 + 10 = 166 on the
+        central one. The null's own count is unmoved: §6.9.4's planted rejections name nothing."""
+        records = br.spec_records("passing")[0]
+        self._planted_plain(records, P, bl.LEVEL, PLAIN)
+        doc = _install_passing(verdict_dir, records)
+        gate = doc["result"]["joint_at_alpha"]["nulls"]
+        unthinned = doc["result"]["unthinned"]["joint_at_alpha"]["nulls"]
+        stated = {
+            # reading: (count, n, §6.9.4's own at n), (its unthinned own at 250)
+            "central": ((156, 2_000, 206), 166),
+            "period_keep": ((0, 250, 7), 7),
+            "period_flip": ((0, 250, 11), 11),
+        }
+        for reading, ((count, n, own), twin) in stated.items():
+            entry = gate[reading]["null"]
+            assert (entry["count"], entry["n"]) == (count, n), reading
+            assert entry["timing_archive"] == {"count": own, "n": n, "rate": own / n}, reading
+            assert unthinned[reading]["null"]["timing_archive"] == {
+                "count": twin,
+                "n": 250,
+                "rate": twin / 250,
+            }, reading
+        assert doc["result"]["joint_false_positive_rate"] == 156 / 2_000
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        # The plain null's own count edited by hand, in the gate's report and in the unthinned.
+        for unthinned_report in (False, True):
+            edited = json.loads(json.dumps(doc))
+            result = edited["result"]["unthinned"] if unthinned_report else edited["result"]
+            result["joint_at_alpha"]["nulls"]["period_flip"]["null"]["timing_archive"]["count"] = 0
+            _put(verdict_dir, edited)
+            verdict = aggregate_verdicts(verdict_dir, config_path)
+            assert not verdict.lock_in_permitted and _battery_refusals(verdict)
+
+    def test_under_the_fallback_the_plain_null_reports_it_at_the_fallback_s_level(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The fallback set: at α the central plain null names a mechanism in 300 of 2,000, each by
+        §6.9.4, so its own is 300 of 2,000; under the fallback the nulls are read at R3 and 0.0125,
+        where §6.9.4 is planted to reject, naming nothing, in 5, 7 and 11 of each plain null's
+        250 (each drawn on to 300). The gate's and the unthinned twins' read the same 250."""
+        own = {"central": 5, "period_keep": 7, "period_flip": 11}
+        records = br.spec_records("fallback")[0]
+        planted = {reading: tuple(range(k)) for reading, k in own.items()}
+        self._planted_plain(records, br.R3, bl.FALLBACK_LEVEL, planted)
+        doc = _install_passing(verdict_dir, records)
+        result = doc["result"]
+        assert result["fallback_adopted"] is True
+        at_alpha = result["joint_at_alpha"]["nulls"]
+        assert at_alpha["central"]["null"]["timing_archive"] == {
+            "count": 300,
+            "n": 2_000,
+            "rate": 300 / 2_000,
+        }
+        for reading in ("period_keep", "period_flip"):
+            assert at_alpha[reading]["null"]["timing_archive"] == {
+                "count": 0,
+                "n": 250,
+                "rate": 0.0,
+            }
+        for joint in (result["joint_under_fallback"], result["unthinned"]["joint_under_fallback"]):
+            assert (joint["level"], joint["minimums"], joint["rate"]) == (0.0125, br.R3, 0.0)
+            for reading, k in own.items():
+                entry = joint["nulls"][reading]["null"]
+                assert (entry["count"], entry["n"]) == (0, 250), reading
+                assert entry["timing_archive"] == {"count": k, "n": 250, "rate": k / 250}, reading
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
 
     def test_an_unreachable_mechanism_is_stated_as_unreachable(
         self, verdict_dir: Path, config_path: Path
