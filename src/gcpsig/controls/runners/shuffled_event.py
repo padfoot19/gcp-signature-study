@@ -67,6 +67,16 @@ REDRAW_CAUSES: Final[tuple[str, ...]] = ("registered", "placement", "admission",
 #: events, so a placement that needs this many has a geometry the rules cannot place.
 MAX_DRAWS: Final[int] = 10_000
 
+
+class PlacementNotDrawnError(ValueError):
+    """A placement's draw gave up: an event, or the placement's matching, drawn :data:`MAX_DRAWS` times.
+
+    A draw from a fixed seed gives up again from that seed, so §7.8-D2's era check reads it as an
+    epoch too small to test (the owner's decision of 2026-12-10 on round 7's I1 and set F's joint
+    case (option C), amendment draft [F-1]). A :class:`ValueError`, as the draw raised before.
+    """
+
+
 _EPOCH: Final[datetime] = datetime(1970, 1, 1, tzinfo=UTC)
 
 Windows = tuple[tuple[datetime, datetime], ...]
@@ -197,9 +207,9 @@ def admissible_shifts(
     parsed event's in ``registry``, its own included, and its T-window admitted on ``index``. It is
     enumerated, not drawn, so an event with none is known to have none, not merely missed.
 
-    It leaves out the two rules that read the rest of the placement, which a draw meets only in
-    the draw: another placed event's windows, and a §4.5 baseline in each draw. An event this
-    counts placeable can still fail there.
+    It leaves out the §4.5 baseline, which :func:`first_placement` reads, and another placed
+    event's windows, which a draw meets only in the draw: an event with shifts here can still have
+    no placement, and events each with a placement can still give a placement that cannot be drawn.
 
     Raises
     ------
@@ -217,6 +227,66 @@ def admissible_shifts(
         if _refusal(moved, moved_t, real=real, busy=None, index=index, tau=tau) is None:
             shifts.append(days)
     return tuple(shifts)
+
+
+def first_placement(
+    registry: EventRegistry,
+    window: PlannedWindow,
+    *,
+    index: ArchiveIndex,
+    first_day: date,
+    last_day: date,
+    pool_first_day: date,
+    pool_last_day: date,
+    tau: int,
+) -> int | None:
+    """Return the first whole-day shift that places one event alone, or ``None`` where none does.
+
+    The shifts :func:`admissible_shifts` lists, in order, read with the third test on which
+    :func:`draw_placement` draws an event again: a §4.5 baseline for the shifted T-window, matched
+    in the pool span, ``pool_first_day`` to ``pool_last_day``, with the real registered windows and
+    the event's own moved windows as event time, as the draw matches a placement holding that event
+    alone. ``None`` is decided over every shift the span allows, not drawn, so an event with no
+    placement is known to have none (the owner's decision of 2026-12-10 on round 7's I1 and set F's
+    joint case (option C), amendment draft [F-1]).
+
+    A match has a baseline exactly where its §4.5 pool holds a candidate: the draw keeps the first
+    candidate of a shuffled pool, and Phase 5's preference falls back to the pool where no exact
+    set is. So whether it has one does not depend on the stream it is drawn with.
+
+    Raises
+    ------
+    KeyError
+        If the event is not in ``registry``.
+    ValueError
+        If ``tau`` is below 2, the pool span does not hold the span, or a moved T-window or a
+        candidate reads outside the index's span.
+    """
+    if not (pool_first_day <= first_day and last_day <= pool_last_day):
+        raise ValueError(
+            f"the pool span {pool_first_day} .. {pool_last_day} must hold the placement span "
+            f"{first_day} .. {last_day}"
+        )
+    windows = tuple({e.id: e for e in registry.events}[window.event_id].windows)
+    real_intervals = _intervals([tuple(e.windows) for e in registry.events])
+    shifts = admissible_shifts(
+        registry, window, index=index, first_day=first_day, last_day=last_day, tau=tau
+    )
+    for days in shifts:
+        moved, moved_t = _shifted(windows, window, days)
+        matched = match_window(
+            moved_t.t_start,
+            moved_t.duration_seconds,
+            tau=tau,
+            index=index,
+            first_day=pool_first_day,
+            last_day=pool_last_day,
+            occupancy=Occupancy(real_intervals + _intervals([moved])),
+            rng=np.random.default_rng(RNG_SEED),
+        )
+        if matched.baselines:
+            return days
+    return None
 
 
 def draw_placement(
@@ -249,8 +319,10 @@ def draw_placement(
     KeyError
         If a planned event is not in ``registry``.
     ValueError
-        If an event's schedule cannot fit the span, the pool span does not hold the span, or an
-        event is drawn :data:`MAX_DRAWS` times.
+        If an event's schedule cannot fit the span, or the pool span does not hold the span.
+    PlacementNotDrawnError
+        If an event is drawn :data:`MAX_DRAWS` times without a place, or the placement is matched
+        :data:`MAX_DRAWS` times without every baseline.
     """
     pool_first = first_day if pool_first_day is None else pool_first_day
     pool_last = last_day if pool_last_day is None else pool_last_day
@@ -276,7 +348,9 @@ def draw_placement(
             if cause is None:
                 return moved, moved_t, days
             redraws[cause] += 1
-        raise ValueError(f"event {t_window.event_id} was drawn {MAX_DRAWS} times without a place")
+        raise PlacementNotDrawnError(
+            f"event {t_window.event_id} was drawn {MAX_DRAWS} times without a place"
+        )
 
     for k in range(len(planned)):
         placed.append(draw_one(k, [w for w, _, _ in placed]))
@@ -315,7 +389,9 @@ def draw_placement(
         redraws["unmatched"] += 1
         placed[empty] = draw_one(empty, [w for j, (w, _, _) in enumerate(placed) if j != empty])
     else:
-        raise ValueError(f"the placement was matched {MAX_DRAWS} times without every baseline")
+        raise PlacementNotDrawnError(
+            f"the placement was matched {MAX_DRAWS} times without every baseline"
+        )
     events = tuple(
         ShiftedEvent(
             event_id=t.event_id,

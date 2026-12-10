@@ -31,8 +31,9 @@ References
   seventh entries) and 2026-12-05 (second entry); §4.5 (10 matched baselines per event).
 - ``docs/pre_registration.md`` §7.8-D2 as amended 2026-12-08 (seventh entry): E′ is reported with
   a clean archive's adoption probability at it, 1 − (1 − 0.0924)^E′.
-- The owner's decision of 2026-12-10 on round 7's I1, amendment draft [F-1]: an epoch where some
-  registered event has no possible placement within it is too small to test, and merges.
+- The owner's decision of 2026-12-10 on round 7's I1 and set F's joint case (option C), amendment
+  draft [F-1]: an epoch where some registered event has no possible placement within it, or one of
+  whose seeded placements cannot be drawn, is too small to test, and merges.
 - ``docs/phase6_diagnostics.md`` 2026-10-01 (third and fourth entries).
 - Kolmogorov (1933), Smirnov (1948): the one-sample K–S test.
 """
@@ -165,16 +166,19 @@ class MergedEpoch:
 
 #: Why the merge rule finds an epoch too small to test, in the order it asks (§7.8-D2): fewer
 #: than :data:`MIN_EPOCH_EVENTS` registered events; an event of it with no possible placement
-#: within it; a pseudo-event set with fewer than :data:`MIN_SET_BASELINES` matched baselines; a
-#: set with fewer than :data:`MIN_PERMUTATION_GROUP` distinct labelings. The second is the owner's
-#: decision of 2026-12-10 on round 7's I1, amendment draft [F-1].
+#: within it; one of its seeded placements that cannot be drawn; a pseudo-event set with fewer
+#: than :data:`MIN_SET_BASELINES` matched baselines; a set with fewer than
+#: :data:`MIN_PERMUTATION_GROUP` distinct labelings. The second and third are the owner's decision
+#: of 2026-12-10 on round 7's I1 and set F's joint case (option C), amendment draft [F-1].
 TOO_FEW_EVENTS: Final[str] = "fewer_than_two_events"
 NO_PLACEMENT: Final[str] = "an_event_with_no_placement"
+NOT_DRAWN: Final[str] = "a_seeded_placement_not_drawn"
 TOO_FEW_BASELINES: Final[str] = "fewer_than_two_baselines"
 TOO_FEW_LABELINGS: Final[str] = "fewer_than_45_labelings"
 MERGE_REASONS: Final[tuple[str, ...]] = (
     TOO_FEW_EVENTS,
     NO_PLACEMENT,
+    NOT_DRAWN,
     TOO_FEW_BASELINES,
     TOO_FEW_LABELINGS,
 )
@@ -203,13 +207,14 @@ def merge_small_epochs(
     *,
     smallest_baselines: Callable[[tuple[str, ...]], int] | None = None,
     placeable: Callable[[tuple[str, ...]], bool] | None = None,
+    drawn: Callable[[tuple[str, ...]], bool] | None = None,
 ) -> tuple[MergedEpoch, ...]:
     """§7.8-D2's merge rule: an epoch too small to test joins its neighbour.
 
     The epochs it returns; :func:`merge_with_reasons` returns them with why each merge was made.
     """
     plan, _ = merge_with_reasons(
-        event_counts, smallest_baselines=smallest_baselines, placeable=placeable
+        event_counts, smallest_baselines=smallest_baselines, placeable=placeable, drawn=drawn
     )
     return plan
 
@@ -219,12 +224,14 @@ def merge_with_reasons(
     *,
     smallest_baselines: Callable[[tuple[str, ...]], int] | None = None,
     placeable: Callable[[tuple[str, ...]], bool] | None = None,
+    drawn: Callable[[tuple[str, ...]], bool] | None = None,
 ) -> tuple[tuple[MergedEpoch, ...], tuple[MergeStep, ...]]:
     """§7.8-D2's merge rule, with each merge it makes and why.
 
     An epoch is too small when it has fewer than :data:`MIN_EPOCH_EVENTS` registered events
     (amendment 2026-10-01, fourth entry; review finding I6), when one of its registered events has
-    no possible placement within it (the owner's decision of 2026-12-10 on round 7's I1, amendment
+    no possible placement within it, when one of its seeded placements cannot be drawn (both the
+    owner's decision of 2026-12-10 on round 7's I1 and set F's joint case (option C), amendment
     draft [F-1]), or when one of its pseudo-event sets has fewer than :data:`MIN_SET_BASELINES`
     matched baselines (seventh entry; finding L5) or fewer than :data:`MIN_PERMUTATION_GROUP`
     distinct labelings (fifth entry; finding F1). A too-small epoch merges into the preceding
@@ -233,7 +240,8 @@ def merge_with_reasons(
     and each pseudo-event set then has its (merged) epoch's registered event count.
 
     The rule asks in that order and stops at the first that holds, so an epoch with no placement
-    is never asked for its baselines: it has no pseudo-event set to count them on.
+    is never asked whether its placements were drawn, and one whose placements were not all drawn
+    is never asked for its baselines: it has no complete pseudo-event sets to count them on.
 
     Parameters
     ----------
@@ -246,7 +254,11 @@ def merge_with_reasons(
     placeable
         For a candidate epoch, whether every one of its registered events has a possible placement
         within it, enumerated from metadata
-        (:func:`gcpsig.controls.runners.shuffled_event.admissible_shifts`). ``None`` asks nothing.
+        (:func:`gcpsig.controls.runners.shuffled_event.first_placement`). ``None`` asks nothing.
+    drawn
+        For a candidate epoch, whether every one of its seeded placements was drawn: none gave up
+        (:class:`gcpsig.controls.runners.shuffled_event.PlacementNotDrawnError`). The seeds are
+        fixed, so it is decided from metadata. ``None`` asks nothing.
 
     Returns
     -------
@@ -261,7 +273,7 @@ def merge_with_reasons(
         is negative, or the epochs merged into one still cannot be tested.
     TypeError
         If a label is not a string, a count or a baseline count not an integer, or ``placeable``
-        returns anything but a bool.
+        or ``drawn`` returns anything but a bool.
     """
     if not event_counts:
         raise ValueError("event_counts is empty: there is no epoch to merge")
@@ -288,6 +300,12 @@ def merge_with_reasons(
                 raise TypeError(f"placeable{tuple(members)} must be a bool; got {ok!r}")
             if not ok:
                 return NO_PLACEMENT
+        if drawn is not None:
+            every = drawn(tuple(members))
+            if not isinstance(every, bool):
+                raise TypeError(f"drawn{tuple(members)} must be a bool; got {every!r}")
+            if not every:
+                return NOT_DRAWN
         if smallest_baselines is None:
             return None
         n_b = smallest_baselines(tuple(members))

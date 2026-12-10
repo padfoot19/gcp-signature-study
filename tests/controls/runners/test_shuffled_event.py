@@ -275,6 +275,60 @@ class TestShiftRange:
             registry, t_window, first_day=three[0], last_day=three[1], **kw
         ) == (1,)
 
+    @pytest.mark.parametrize("where", ["an-event", "the-matching"])
+    def test_a_draw_that_gives_up_raises_its_own_error(
+        self, index: ArchiveIndex, monkeypatch: pytest.MonkeyPatch, where: str
+    ) -> None:
+        """Both places a draw gives up raise :class:`se.PlacementNotDrawnError`, the type the era
+        check records a placement not drawn by (amendment draft [F-1]); :data:`se.MAX_DRAWS` is
+        cut to 5 to reach them. An event: event 1 in a span of its own day alone, where its one
+        shift, 0, is its own window. The matching: an event of three hours from 10:00 on
+        1999-03-10, its T-window in the middle, placed in 03-09 .. 03-12 with that span as the
+        pool, so a candidate is on its own day within an hour, inside its own three hours, and
+        it never has a baseline. The mirror: a pool span that does not hold the span is an error
+        of the call, raised as a plain ValueError."""
+        monkeypatch.setattr(se, "MAX_DRAWS", 5)
+        registry, planned = _setup()
+        rng = np.random.default_rng(0)
+        if where == "an-event":
+            day = date(1999, 3, 3)
+            span, window = (day, day), planned[0]
+        else:
+            start = _at(date(1999, 3, 10), 10)
+            long = _event(5, [(start, start + timedelta(hours=3, seconds=-1))])
+            registry = EventRegistry(events=(*registry.events, long))
+            window = replace(planned[0], event_id=5, t_start=start + timedelta(seconds=4950))
+            span = (date(1999, 3, 9), date(1999, 3, 12))
+        kw: dict[str, Any] = {"index": index, "first_day": span[0], "last_day": span[1], "tau": 3}
+        with pytest.raises(se.PlacementNotDrawnError):
+            se.draw_placement(registry, [window], rng=rng, **kw)
+        with pytest.raises(ValueError) as call:
+            se.draw_placement(
+                registry, [window], rng=rng, pool_first_day=span[0] + timedelta(days=1), **kw
+            )
+        assert not isinstance(call.value, se.PlacementNotDrawnError)
+
+    def test_the_first_placement_needs_a_pool_that_holds_the_span(
+        self, index: ArchiveIndex
+    ) -> None:
+        """:func:`se.first_placement` matches as :func:`se.draw_placement` does, whose pool span
+        must hold its span; one that does not is refused, and one that does is read."""
+        registry, planned = _setup()
+        span = (date(1999, 3, 1), date(1999, 3, 12))
+        kw: dict[str, Any] = {"index": index, "first_day": span[0], "last_day": span[1], "tau": 3}
+        with pytest.raises(ValueError):
+            se.first_placement(
+                registry,
+                planned[0],
+                pool_first_day=span[0] + timedelta(days=1),
+                pool_last_day=span[1],
+                **kw,
+            )
+        first = se.first_placement(
+            registry, planned[0], pool_first_day=index.first_day, pool_last_day=index.last_day, **kw
+        )
+        assert first in se.admissible_shifts(registry, planned[0], **kw)
+
     def test_an_event_near_the_span_end_reads_the_central_rule_only(self) -> None:
         """An index of three weeks holds no five admissible shadow weeks for any event."""
         short = _index(first=date(1999, 6, 1), last=date(1999, 6, 21))

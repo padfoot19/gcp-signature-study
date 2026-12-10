@@ -86,6 +86,7 @@ def freeze_doc(
     calendar: RosterEpochs = CALENDAR,
     merges: Sequence[MergeStep] = MERGES,
     without_a_place: Mapping[str, Sequence[int]] | None = None,
+    not_drawn: Mapping[str, int] | None = None,
 ) -> dict[str, object]:
     """A freeze record of ``plan`` over ``calendar``, its inputs' hashes stood in."""
     cut = EpochCut(
@@ -111,6 +112,7 @@ def freeze_doc(
         plan=plan,
         merges=merges,
         without_a_place=dict(without_a_place or {}),
+        not_drawn=dict(not_drawn or {}),
         smallest={m.label: 30 for m in plan},
         placements={
             m.label: {"replicates": 200, "git_commit": FROZEN_AT, "sha256": "2" * 64} for m in plan
@@ -203,6 +205,38 @@ def _event(i: int, start: datetime, hours: int = 1) -> EventRecord:
         include_hedged=False,
         is_excluded=False,
     )
+
+
+#: Set F's joint shapes (amendment draft [F-1]): the four days the epoch holding them spans.
+JOINT_FIRST, JOINT_LAST = date(2001, 3, 10), date(2001, 3, 13)
+
+
+def joint_registry(hours: int) -> EventRegistry:
+    """Six events, two in each of three stretches, the middle two on :data:`JOINT_FIRST` and the
+    day after it at 10:00 UTC: event 3 for one hour, event 4 for ``hours``; the rest one hour each.
+    """
+    starts = [
+        (datetime(2001, 1, 20, 3, tzinfo=UTC), 1),
+        (datetime(2001, 2, 7, 11, tzinfo=UTC), 1),
+        (datetime(2001, 3, 10, 10, tzinfo=UTC), 1),
+        (datetime(2001, 3, 11, 10, tzinfo=UTC), hours),
+        (datetime(2001, 4, 22, 1, tzinfo=UTC), 1),
+        (datetime(2001, 5, 9, 14, tzinfo=UTC), 1),
+    ]
+    return EventRegistry(events=tuple(_event(i + 1, s, h) for i, (s, h) in enumerate(starts)))
+
+
+def gapped_index(
+    day: date, hour: int, first: date = SMALL_FIRST, last: date = SMALL_LAST
+) -> ArchiveIndex:
+    """:func:`full_index`, with no valid cell on ``day`` from ``hour`` o'clock UTC for an hour."""
+    full = full_index(first, last)
+    cells = np.ones((5, DAY_SECONDS), dtype=bool)
+    cells[:, hour * 3600 : (hour + 1) * 3600] = False
+    days = dict(full.days)
+    if day in days:
+        days[day] = DayCells(day=day, egg_ids=(1, 2, 3, 4, 5), packed=np.packbits(cells, axis=1))
+    return ArchiveIndex(first_day=first, last_day=last, days=days)
 
 
 def small_registry() -> EventRegistry:

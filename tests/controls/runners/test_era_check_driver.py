@@ -388,9 +388,16 @@ class TestAnEpochWithAnEventWithNoPlacement:
         ]
         # e01 was enumerated, found no placement for either event, and never owed a placement.
         (shifts,) = store.read_records(short.out, "shifts/e01", 1, HEAD)
-        assert shifts["events"] == [{"event_id": 3, "shifts": 0}, {"event_id": 4, "shifts": 0}]
+        assert shifts["events"] == [
+            {"event_id": 3, "shifts": 0, "first_placement": None},
+            {"event_id": 4, "shifts": 0, "first_placement": None},
+        ]
+        # e00 alone: every day of its 68 but each event's own; the first, 01-01, places each.
         (alone,) = store.read_records(short.out, "shifts/e00", 1, HEAD)
-        assert alone["events"] == [{"event_id": 1, "shifts": 67}, {"event_id": 2, "shifts": 67}]
+        assert alone["events"] == [
+            {"event_id": 1, "shifts": 67, "first_placement": -19},
+            {"event_id": 2, "shifts": 67, "first_placement": -37},
+        ]
         assert not (short.out / "placements" / "e01").exists()
         assert sorted(p.name for p in (short.out / "placements").iterdir()) == [
             "e00",
@@ -423,12 +430,124 @@ class TestAnEpochWithAnEventWithNoPlacement:
     def test_another_task_s_enumeration_must_be_this_one_s(self, short: World) -> None:
         """Every task makes the same enumeration and the first written stands: a second writer
         finding one checks it is the same, and refuses another."""
-        record = {"replicate": 0, "group": "e00", "events": [{"event_id": 1, "shifts": 67}]}
+        event = {"event_id": 1, "shifts": 67, "first_placement": -19}
+        record = {"replicate": 0, "group": "e00", "events": [event]}
         drv._write_shifts(short.out, record, commit=HEAD, contact=None)
         drv._write_shifts(short.out, record, commit=HEAD, contact=None)  # the same: let through
-        other = {**record, "events": [{"event_id": 1, "shifts": 66}]}
+        other = {**record, "events": [{**event, "first_placement": -18}]}
         with pytest.raises(ValueError):
             drv._write_shifts(short.out, other, commit=HEAD, contact=None)
+
+
+#: Set F's two joint shapes (amendment draft [F-1]): event 4's hours, and the hour 03-13 loses.
+JOINT_SHAPES = {"d": (1, 10), "e": (3, 11)}
+#: Each shape's enumeration of e01, by hand: each event alone has a placement.
+JOINT_ENUMERATION = {
+    # Event 3 (03-10): 03-11 holds event 4, 03-13 no cell at 10:00, so only 03-12; event 4 (03-11):
+    # 03-10 holds event 3, 03-13 no cell, so only 03-12. Both alone on 03-12 at 10:00.
+    "d": [
+        {"event_id": 3, "shifts": 1, "first_placement": 2},
+        {"event_id": 4, "shifts": 1, "first_placement": 1},
+    ],
+    # Event 3: 03-12 or 03-13 (its T-window, 10:22:30, misses the lost hour); event 4 (10:00 to
+    # 12:59, its T-window 11:22:30 in the lost hour on 03-13): only 03-12.
+    "e": [
+        {"event_id": 3, "shifts": 2, "first_placement": 2},
+        {"event_id": 4, "shifts": 1, "first_placement": 1},
+    ],
+}
+
+
+class TestAnEpochWithASeededPlacementThatCannotBeDrawn:
+    """Set F's joint shapes, through ``main`` (the owner's decision of 2026-12-10 on round 7's I1
+    and set F's joint case (option C), amendment draft [F-1]). The header lists three more eggs on
+    03-10 .. 03-13 alone, so the cut at E = 3 isolates those four days as e01, which holds events
+    3 (03-10, 10:00, one hour) and 4 (03-11, 10:00); the index holds no cell on 03-13 for one
+    hour. Each event alone has a placement, so the enumeration merges nothing
+    (:data:`JOINT_ENUMERATION`):
+
+    - (d) event 4 lasts an hour and 03-13 loses 10:00: both events' one shift lands on 03-12 at
+      10:00, so no placement of both exists, and every seeded draw gives up.
+    - (e) event 4 lasts three hours and 03-13 loses 11:00, its T-window's hour and not event 3's.
+      A placement of both exists (3 on 03-13, 4 on 03-12), and the draw, placing event 3 first,
+      misses it at the seeds where event 3 takes 03-12.
+
+    Before the decision ``place`` raised on e01's draws and ``merge`` named it owed for good: no
+    freeze could be written. Now each draw that gives up is recorded, e01 merges into e00, and the
+    freeze names the first replicate not drawn. The plan draws four replicates a group."""
+
+    @pytest.fixture(params=sorted(JOINT_SHAPES))
+    def joint(
+        self, request: pytest.FixtureRequest, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> tuple[str, World]:
+        import shutil
+
+        shape = str(request.param)
+        hours, lost = JOINT_SHAPES[shape]
+        shutil.rmtree(world.raw)
+        extra = (*ROSTER_A, 906, 907, 908)
+        write_fetch(
+            world.raw,
+            er.SMALL_FIRST,
+            er.SMALL_LAST,
+            SPLIT,
+            roster_of=lambda day: extra if er.JOINT_FIRST <= day <= er.JOINT_LAST else ROSTER_A,
+        )
+        monkeypatch.setattr(drv, "load_event_registry", lambda _path: er.joint_registry(hours))
+
+        def index(_processed: object, first: date, last: date) -> Any:
+            return er.gapped_index(er.JOINT_LAST, lost, first, last)
+
+        monkeypatch.setattr(drv, "build_archive_index", index)
+        argv = world.plan()
+        argv[argv.index("--epochs") + 1] = "3"
+        argv[argv.index("--replicates") + 1] = "4"
+        assert code(argv) == 0
+        assert code(world.step("cut")) == 0
+        cut = world.doc(drv.CUT_FILE)
+        assert [(e["label"], e["first_day"], e["last_day"]) for e in cut["epochs"]] == [
+            ("e00", "2001-01-01", "2001-03-09"),
+            ("e01", "2001-03-10", "2001-03-13"),
+            ("e02", "2001-03-14", "2001-06-30"),
+        ]
+        assert cut["event_counts"] == {"e00": 2, "e01": 2, "e02": 2}
+        return shape, world
+
+    def test_it_merges_into_the_preceding_epoch_and_the_freeze_is_written(
+        self, joint: tuple[str, World]
+    ) -> None:
+        shape, w = joint
+        rounds = []
+        for _ in range(3):  # each group the rule asks about, enumerated and placed in turn
+            rounds.append((code(w.step("place")), code(w.step("merge"))))
+            if rounds[-1][1] == 0:
+                break
+        assert rounds == [(0, PENDING), (0, 0)]  # e00, e01, e02 alone; then e00+e01
+        (shifts,) = store.read_records(w.out, "shifts/e01", 1, HEAD)
+        assert shifts["events"] == JOINT_ENUMERATION[shape]
+        records = store.read_records(w.out, "placements/e01", 4, HEAD)
+        gave_up = [r["replicate"] for r in records if ef.is_not_drawn(r)]
+        if shape == "d":
+            assert gave_up == [0, 1, 2, 3]  # no placement of both exists
+        else:
+            assert 0 < len(gave_up) < 4  # one exists, and the draw finds it at some seeds only
+        freeze = ef.read_freeze((w.out / drv.FREEZE_FILE).read_bytes())
+        assert [m.members for m in freeze.plan] == [("e00", "e01"), ("e02",)]
+        assert freeze.doc["merges"] == [
+            {
+                "members": ["e01"],
+                "reason": ec.NOT_DRAWN,
+                "into": ["e00"],
+                "replicate_not_drawn": min(gave_up),
+            }
+        ]
+        # The merged group is placed again, every draw of it made, and the verdict composes.
+        merged = store.read_records(w.out, "placements/e00+e01", 4, HEAD)
+        assert not any(ef.is_not_drawn(r) for r in merged)
+        assert code(w.step("run")) == 0
+        assert code(w.step("compose")) == 0
+        result = w.doc(drv.VERDICT_FILE)["result"]
+        assert [v["epoch"] for v in result["check"]["epochs"]] == ["e00+e01", "e02"]
 
 
 class TestTheRunScoresByTheEraCheckSEngine:

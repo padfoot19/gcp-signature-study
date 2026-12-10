@@ -28,12 +28,15 @@ Steps
   each epoch's registered events. Writes ``rosters.json`` and ``cut.json`` once.
 - ``place --task K --tasks N --workers W --out OUT``: what the merge rule needs next
   (:func:`gcpsig.controls.era_freeze.pending_groups`). First each owed group's enumeration: every
-  event's possible placements within the group (:func:`gcpsig.controls.era_freeze.group_shifts`),
-  written once to ``OUT/shifts/<group>`` by whichever task makes it first, and checked equal by any
-  other. A group where some event has none merges as too small to test and is owed no placement
-  (the owner's decision of 2026-12-10 on round 7's I1, amendment draft [F-1]). Then the others'
-  placements, 200 a group, each §6.8.2's placement within the group's span, matched by §4.5 on the
-  whole main set, on the cleaned archive's valid-cell index. Resumable; ``--pilot M`` draws only M
+  event's possible placements within the group, its §4.5 baseline among the tests
+  (:func:`gcpsig.controls.era_freeze.group_shifts`), written once to ``OUT/shifts/<group>`` by
+  whichever task makes it first, and checked equal by any other. A group where some event has none
+  merges as too small to test and is owed no placement. Then the others' placements, 200 a group,
+  each §6.8.2's placement within the group's span, matched by §4.5 on the whole main set, on the
+  cleaned archive's valid-cell index; a placement whose draw gives up is recorded as not drawn
+  (:func:`gcpsig.controls.era_freeze.group_placement_record`), and its group merges as too small
+  to test (both the owner's decision of 2026-12-10 on round 7's I1 and set F's joint case
+  (option C), amendment draft [F-1]). Resumable; ``--pilot M`` draws only M
   of this task's placements, for a timing pilot. When it reports nothing pending, run ``merge``;
   when ``merge`` exits 4, run ``place`` again.
 - ``merge --out OUT``: D2's merge rule on the enumerations and the placements' baseline floors;
@@ -105,8 +108,9 @@ References
 - ``docs/pre_registration.md`` §7.8-D2, §9.5 (retired), §10; ``docs/amendments.md`` 2026-12-05
   (second entry), 2026-10-01 (second, fourth, fifth and seventh entries), 2026-11-29 (tenth
   entry), 2026-12-08 (seventh entry).
-- The owner's decision of 2026-12-10 on round 7's I1, amendment draft [F-1]: an epoch where some
-  event has no possible placement merges as too small to test.
+- The owner's decision of 2026-12-10 on round 7's I1 and set F's joint case (option C), amendment
+  draft [F-1]: an epoch where some event has no possible placement, or one of whose seeded
+  placements cannot be drawn, merges as too small to test.
 """
 
 from __future__ import annotations
@@ -148,6 +152,7 @@ from gcpsig.controls.runners._verdict import (
 from gcpsig.controls.runners.era_check import (
     ERA_CHECK_ID,
     NO_PLACEMENT,
+    NOT_DRAWN,
     check_epoch_replicate,
     epoch_replicate_p,
     era_check_verdict,
@@ -409,18 +414,35 @@ def _placement_dir(label: str) -> str:
     return f"{PLACEMENTS}/{label}"
 
 
-def _placed(out: Path, commit: str, replicates: int) -> ef.Placed:
-    """Return the fewest matched baselines of a group's placements at ``commit``, or ``None``."""
+def _draws(out: Path, commit: str, replicates: int) -> tuple[ef.Placed, ef.Undrawn]:
+    """Return a group's placements at ``commit`` as the merge rule reads them.
+
+    The fewest matched baselines among the placements drawn, ``None`` until every replicate is
+    recorded (:data:`gcpsig.controls.era_freeze.Placed`); and the first replicate that could not
+    be drawn, ``None`` where every one was (:data:`gcpsig.controls.era_freeze.Undrawn`). The first
+    is the lowest replicate, read once all are recorded, so it does not depend on which task drew
+    which.
+    """
 
     @cache
-    def placed(members: tuple[str, ...]) -> int | None:
+    def read(members: tuple[str, ...]) -> tuple[int, int | None] | None:
         directory = _placement_dir(ef.group_label(members))
         if store.recorded_by_commit(out, directory, replicates).get(commit, 0) < replicates:
             return None
         records = store.read_records(out, directory, replicates, commit)
-        return min(ef.set_baselines(r) for r in records)
+        drawn = [r for r in records if not ef.is_not_drawn(r)]
+        undrawn = [int(r["replicate"]) for r in records if ef.is_not_drawn(r)]
+        return min((ef.set_baselines(r) for r in drawn), default=0), min(undrawn, default=None)
 
-    return placed
+    def placed(members: tuple[str, ...]) -> int | None:
+        held = read(members)
+        return None if held is None else held[0]
+
+    def first_undrawn(members: tuple[str, ...]) -> int | None:
+        held = read(members)
+        return None if held is None else held[1]
+
+    return placed, first_undrawn
 
 
 def _shifts_dir(label: str) -> str:
@@ -486,7 +508,7 @@ _WORKER: dict[str, Any] = {}
 def _place_one(unit: tuple[tuple[str, ...], int]) -> dict[str, Any]:
     members, replicate = unit
     w = _WORKER
-    placement = ef.draw_group_placement(
+    return ef.group_placement_record(
         w["registry"],
         w["planned"],
         w["calendar"],
@@ -495,7 +517,6 @@ def _place_one(unit: tuple[tuple[str, ...], int]) -> dict[str, Any]:
         pool=w["pool"],
         replicate=replicate,
     )
-    return ef.placement_record(members, replicate, placement)
 
 
 def _pool_map(fn: Any, units: Sequence[Any], workers: int, write: Any) -> None:
@@ -520,7 +541,8 @@ def cmd_place(args: argparse.Namespace) -> int:
     _, calendar, counts = _cut(out)
     replicates = int(plan["replicates"])
     placeable = _placeable(out, commit)
-    pending = ef.pending_groups(counts, _placed(out, commit, replicates), placeable)
+    placed, undrawn = _draws(out, commit, replicates)
+    pending = ef.pending_groups(counts, placed, placeable, undrawn)
     if not pending:
         print("no placement is owed: the merge plan is decided; run merge")
         return 0
@@ -536,18 +558,21 @@ def cmd_place(args: argparse.Namespace) -> int:
         return contact, registry, planned, build_archive_index(plan["processed"], first, last)
 
     # Each owed group's enumeration first: a group where some event has no placement merges as too
-    # small to test and is owed none (the owner's decision of 2026-12-10 on round 7's I1, draft
-    # [F-1]). Every task makes the same enumeration, so the partition below is every task's.
+    # small to test and is owed none (the owner's decision of 2026-12-10 on round 7's I1 and set
+    # F's joint case (option C), draft [F-1]). Every task makes the same enumeration, so the
+    # partition below is every task's.
     known: dict[tuple[str, ...], bool] = {}
     for group in pending:
         held = placeable(group)
         if held is None:
             contact, registry, planned, index = archive()
-            shifts = ef.group_shifts(registry, planned, calendar, group, index=index)
+            shifts = ef.group_shifts(
+                registry, planned, calendar, group, index=index, pool=(first, last)
+            )
             record = ef.shifts_record(group, shifts)
             _write_shifts(out, record, commit=commit, contact=contact)
             held = not ef.events_without_a_place(record)
-            least = min((n for _, n in shifts), default=0)
+            least = min((n for _, n, _ in shifts), default=0)
             print(
                 f"{ef.group_label(group)}: {len(shifts)} events, the fewest placements {least}"
                 + ("" if held else f"; no placement for {ef.events_without_a_place(record)}")
@@ -583,7 +608,8 @@ def cmd_place(args: argparse.Namespace) -> int:
             unmoved=lambda: unmoved(commit, Path(__file__)),
         )
         elapsed = time.monotonic() - started
-        print(f"{record['group']} {record['replicate']}: drawn at {elapsed:.0f} s", flush=True)
+        how = "not drawn" if ef.is_not_drawn(record) else "drawn"
+        print(f"{record['group']} {record['replicate']}: {how} at {elapsed:.0f} s", flush=True)
 
     _pool_map(_place_one, todo, args.workers, write)
     return 0
@@ -605,10 +631,12 @@ def cmd_merge(args: argparse.Namespace) -> int:
     plan = _plan(out)
     cut_doc, calendar, counts = _cut(out)
     replicates = int(plan["replicates"])
-    placed = _placed(out, commit, replicates)
+    placed, undrawn = _draws(out, commit, replicates)
     enumerations: dict[tuple[str, ...], dict[str, Any]] = {}
     try:
-        merged, steps = ef.merge_decision(counts, placed, _placeable(out, commit, enumerations))
+        merged, steps = ef.merge_decision(
+            counts, placed, _placeable(out, commit, enumerations), undrawn
+        )
     except ef.PendingGroupsError as owed:
         print(
             f"enumerations or placements owed for {[ef.group_label(g) for g in owed.groups]}: "
@@ -624,6 +652,12 @@ def cmd_merge(args: argparse.Namespace) -> int:
         ef.group_label(step.members): ef.events_without_a_place(enumerations[step.members])
         for step in steps
         if step.reason == NO_PLACEMENT
+    }
+    # The first replicate that could not be drawn, for each merge made for that (draft [F-1]).
+    not_drawn = {
+        ef.group_label(step.members): undrawn(step.members)
+        for step in steps
+        if step.reason == NOT_DRAWN
     }
     processed = Path(plan["processed"])
     clean: dict[str, Any] | None = None
@@ -642,6 +676,7 @@ def cmd_merge(args: argparse.Namespace) -> int:
         plan=merged,
         merges=steps,
         without_a_place=without_a_place,
+        not_drawn={k: int(v) for k, v in not_drawn.items() if v is not None},
         smallest={k: int(v) for k, v in smallest.items() if v is not None},
         placements={
             m.label: {
