@@ -1484,22 +1484,31 @@ commitments:
       - gcpsig.controls.runners.genuineness_validation_period.cap_excluded
       - gcpsig.controls.genuineness.excluded_by_share_cap
       - gcpsig.controls.runners.aggregator._genuineness_period_failure
+      - gcpsig.controls.runners.genuineness_validation_period.registry_event_years
+      - gcpsig.supervised.phase3.gate.period_event_years
     exercised_by:
       - tests/controls/runners/test_genuineness_validation_period.py
       - tests/controls/runners/test_genuineness_validation_period_driver.py
       - tests/controls/runners/test_aggregator.py
       - tests/supervised/test_outcome_lock_in.py
+      - tests/controls/runners/test_period_geometry.py
     wired_into:
       - scripts/study1_genuineness_validation_period.py
       - src/gcpsig/controls/runners/aggregator.py
     note: >
-      OWED (amendment 2026-12-08, twenty-ninth entry, applied 2026-12-09): the period geometry reads
-      the main-set events the archive's period rule reads, the windows Test A reads at T = 900 s
-      (§6.8.7's M = 467), not the calendar's 465 accepted events. The code still builds its blocks
-      from the registered calendar (period_floors.admitted_calendar and its callers) until that
-      entry's fixer moves it to the event plan, as supervised/phase3/period.headline_period_blocks
-      reads it on the archive; the statement below is the amended rule, false of the code until
-      then.
+      2026-12-11 (amendment 2026-12-08, twenty-ninth entry, period half; branch s1-period-geometry,
+      250ed269, merged into integration d55be2f3): BUILT. The arm's plan reads the floors' geometry
+      from the registry snapshot (scripts/study1_genuineness_validation_period.py registry_admitted:
+      period_floors.registry_read_once_tiles), each event's year by production's gate
+      (period_event_years, which period_gate_on_archive now calls): 414 events, 17,958 tiles, 2011
+      the capped year at 43 of 414. The plan states registry_sha256 (PeriodValidationPlan states
+      exactly one of registry_sha256 and calendar_sha256; the dated pilot's measure-plan stays on
+      the calendar), and the gate reads it against the floors' verdict
+      (aggregator._genuineness_period_failure passes both digests from the floors' echo), so an arm
+      on the calendar's events beside floors on the registry's demotes. The job's COST is rescaled
+      by 17,958 / 23,235: 3.34 million tile features, about 12.9-13.4 core-hours a replicate at the
+      workstation's rate, a budget of 10-15.5; stage 1 4,000-6,200 core-hours; the pilot's 15.7 h
+      scales to about 12.1 h. NOT YET RUN.
       BUILT 2026-11-30 from amendment 2026-11-30 (third entry), on main at f17f364, which merged
       period_floors.admitted_calendar (2b06c73), whose events it reads. NOT YET RUN. The
       production pieces are reused, not copied: the floors' event_tiles, injection_profile,
@@ -4815,8 +4824,13 @@ commitments:
       - gcpsig.controls.runners.period_floors.CONTROL_ID
       - gcpsig.controls.runners.period_floors.run_set
       - gcpsig.controls.runners.period_floors.next_runs
-      - gcpsig.controls.runners.period_floors.admitted_calendar
-      - gcpsig.controls.runners.period_floors.read_once_tiles
+      - gcpsig.controls.runners.period_floors.load_pinned_registry
+      - gcpsig.controls.runners.period_floors.registry_geometry
+      - gcpsig.controls.runners.period_floors.registry_read_once_positions
+      - gcpsig.controls.runners.period_floors.registry_event_tiles
+      - gcpsig.controls.runners.period_floors.registry_read_once_tiles
+      - gcpsig.supervised.phase3.period.schedule_geometry
+      - gcpsig.supervised.phase3.period.headline_period_event_ids
       - gcpsig.controls.runners.period_floors.compose_period_floors
       - gcpsig.controls.runners.period_floors.period_floors_verdict_failures
       - gcpsig.controls.runners.period_floors.final_check
@@ -4826,6 +4840,7 @@ commitments:
       - tests/controls/runners/test_period_floors_driver.py
       - tests/controls/runners/test_registered_writer.py
       - tests/controls/runners/test_aggregator.py
+      - tests/controls/runners/test_period_geometry.py
     wired_into:
       - src/gcpsig/controls/runners/registered_writer.py
       - src/gcpsig/controls/runners/aggregator.py
@@ -4836,13 +4851,26 @@ commitments:
       2cdc6378): 414 events, 17,958 tiles under amendment 2026-12-09, seventh entry, where it read
       464 and 23,235 before (docs/phase3_diagnostics.md 2026-12-09, third entry). The pass is
       s1-period-rule-tiles-read-once.
-      OWED (amendment 2026-12-08, twenty-ninth entry, applied 2026-12-09): the period geometry reads
-      the main-set events the archive's period rule reads, the windows Test A reads at T = 900 s
-      (§6.8.7's M = 467), not the calendar's 465 accepted events. The code still builds its blocks
-      from the registered calendar (period_floors.admitted_calendar and its callers) until that
-      entry's fixer moves it to the event plan, as supervised/phase3/period.headline_period_blocks
-      reads it on the archive; the statement below is the amended rule, false of the code until
-      then.
+      2026-12-11 (amendment 2026-12-08, twenty-ninth entry, period half; branch s1-period-geometry,
+      250ed269, merged into integration d55be2f3): BUILT. The sets read the main-set events the
+      archive's period rule reads, through the archive's own code with every day held:
+      period_floors.registry_geometry calls supervised/phase3/period.schedule_geometry (the
+      cell-free part of prepare_period_blocks, which prepare_period_blocks now calls) on
+      headline_period_event_ids (the event plan's main-set windows at T = 900 s, which
+      headline_period_blocks now reads too), over MAIN_SET with _EveryDay. The plan step reads the
+      registry snapshot (--registry), held to REGISTRY_SNAPSHOT_SHA256 by load_pinned_registry, and
+      the verdict echoes registry_sha256 where it echoed calendar_sha256; a floors verdict without
+      it does not read. On the pinned snapshot: 467 planned, 466 admitted (#223 left for its weeks),
+      5,359 of 23,317 positions taken out, 52 blocks emptied (#66 and #81 among them), 414 events
+      and 17,958 tiles read, the figures of amendment 2026-12-08 (twenty-ninth entry), amendment
+      2026-12-09 (seventh entry) and docs/phase3_diagnostics.md 2026-12-09 (second and third
+      entries). On the 414 the geometry is the calendar's, tile for tile; the set gains #66 and #81
+      only as left. test_period_geometry compares each driver's plan, through main(), with
+      prepare_period_blocks on a planted registry (an Include-rejected event, an identical-window
+      duplicate, a tile-sharing event and #223's shape) and reads the pinned count off each driver's
+      plan; a mutant pointing each driver's call site back at the calendar is killed. The job's COST
+      is rescaled by 17,958 / 23,235 (about 0.61 core-hours a set, about 2,200 in all, at most about
+      3,170). NOT YET RUN.
       2026-11-30: the procedure DECIDED by the owner and written into §9.2 (amendment
       2026-11-30), and BUILT (branch s1-fold-2015). controls/runners/period_floors.py draws each
       set on the main set's calendar, its tiles by production's rule, the spread (generator
@@ -12258,8 +12286,9 @@ commitments:
       2026-12-09 (amendment 2026-12-08, twenty-ninth entry, applied): M is 467, the main-set windows
       Test A reads at T = 900 s, a window two events register identically read once. Built at
       3ed34bec: event_set_calibration.DEFAULT_M_EVENTS is 467 and the gate refuses any other
-      (tests/controls/runners/test_event_set_calibration_m.py). OWED: the period side, which the
-      entry puts on the same events; see s1-period-rule-floors.
+      (tests/controls/runners/test_event_set_calibration_m.py). The period side, which the
+      entry puts on the same events, BUILT 2026-12-11 (branch s1-period-geometry, 250ed269, merged
+      into integration d55be2f3); see s1-period-rule-floors.
       BUILT 2026-11-30 from amendment 2026-11-30 (third entry), which fixed M = 465 now that Phase
       1's data step runs after K. event_set_calibration.DEFAULT_M_EVENTS moved 450 -> 465; the gate
       reads it into aggregator._EVENT_SET_RUN, so every §6.8.7-scale audit row reads 465: the
@@ -12304,7 +12333,8 @@ commitments:
     study: 1
     source: >
       docs/pre_registration.md §6.8.7 ("The period rule in the replication", its last paragraph;
-      the parameters sentence, M = 465), AS ADDED by docs/amendments.md 2026-11-30 (third entry,
+      the parameters sentence, M = 467 (amendment 2026-12-08, twenty-ninth entry; M = 465 until
+      then)), AS ADDED by docs/amendments.md 2026-11-30 (third entry,
       the §6.8.7 decision, items 1-8), which closed amendment 2026-11-25's item (e) for the
       replication; §5.3 items 5 and 6 (the pair and Test A's decision p)
     statement: >
@@ -12331,21 +12361,27 @@ commitments:
       - gcpsig.controls.runners.event_set_calibration._ARM_PERIOD_READING_WINDOW
       - gcpsig.controls.runners.event_set_calibration._ARM_PERIOD_READING_FIELD
       - gcpsig.controls.runners.aggregator._warning_entries_for_period_reading
+      - gcpsig.controls.runners.period_reading.registry_event_layouts
     exercised_by:
       - tests/controls/runners/test_period_reading.py
       - tests/controls/runners/test_period_reading_driver.py
       - tests/controls/runners/test_aggregator.py
+      - tests/controls/runners/test_period_geometry.py
     wired_into:
       - scripts/study1_period_reading.py
       - src/gcpsig/controls/runners/aggregator.py
     note: >
-      OWED (amendment 2026-12-08, twenty-ninth entry, applied 2026-12-09): the period geometry reads
-      the main-set events the archive's period rule reads, the windows Test A reads at T = 900 s
-      (§6.8.7's M = 467), not the calendar's 465 accepted events. The code still builds its blocks
-      from the registered calendar (period_floors.admitted_calendar and its callers) until that
-      entry's fixer moves it to the event plan, as supervised/phase3/period.headline_period_blocks
-      reads it on the archive; the statement below is the amended rule, false of the code until
-      then.
+      2026-12-11 (amendment 2026-12-08, twenty-ninth entry, period half; branch s1-period-geometry,
+      250ed269, merged into integration d55be2f3): BUILT. The reading reads one event set for both
+      rules: registry_event_layouts gives the 467 main-set windows Test A reads, in registry order,
+      414 with the period rule's blocks at the floors' geometry (period_floors.registry_geometry,
+      every day held) and 53 left to the central rule. The plan's M is the layouts' 467, so a
+      lock-in run no longer stands refused at 465 against 467. The plan states registry_sha256
+      (ReadingPlan states exactly one digest; the dated pilot's measure-plan and the 20-replicate
+      check of amendment 2026-12-10 (sixth entry) stay on the calendar), read by the gate against
+      the floors' verdict. Each replicate draws 6 x 20,633 whole-schedule tiles and features 6 x
+      17,958 kept ones; the job's COST is rescaled by 0.79 (about 0.56 core-hours of tiles a
+      replicate, a run of 1,760-2,010 core-hours). NOT YET RUN.
       BUILT 2026-11-30 from amendment 2026-11-30 (third entry). NOT YET RUN. A replicate is the
       event-set engine's at an arm slot of its own (6_871 the window placement, 6_872 the field
       placement, tags no other module, script or dated measurement uses; a test reads src/,
