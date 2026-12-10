@@ -42,6 +42,7 @@ import pytest
 from gcpsig.acquisition import phase1_run
 from gcpsig.acquisition._gcp_format import ARCHIVE_END, ARCHIVE_START
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
+from gcpsig.acquisition.days_not_held import DaysNotHeldError
 from gcpsig.acquisition.phase1_run import (
     CONTROL_ID,
     FETCH_MANIFEST,
@@ -71,6 +72,7 @@ from tests._system_path import SYSTEM_PATH
 from tests.acquisition.phase1_days import (
     AFTER_K,
     AFTER_R,
+    DAYS_NOT_HELD_CITATION,
     DRAFT,
     HEAD,
     phase1_envelope,
@@ -496,7 +498,7 @@ class TestTheManifest:
         line = {"kind": "day", "day": "2014-01-01", "status": "failed", **failure}
         self._write(tmp_path, [json.dumps(line) + "\n"])
         report = completeness_report(tmp_path, "archive")
-        assert report["missing"][0]["known_2026_11_07"]
+        assert report["missing"][0]["listed"]
         assert report["missing"][0]["passable"] is passable and report["cleanable"] is passable
 
     def test_a_measured_gap_now_served_is_named(
@@ -506,7 +508,162 @@ class TestTheManifest:
         line = {"kind": "day", "day": "1998-08-04", "status": "fetched", "sha256": "1" * 64}
         self._write(tmp_path, [json.dumps({**line, "size": 9}) + "\n"])
         report = completeness_report(tmp_path, "archive")
-        assert report["complete"] and report["known_gaps_now_served"] == ["1998-08-04"]
+        assert report["complete"] and report["listed_days_served"] == ["1998-08-04"]
+
+
+class TestTheRecordOfTheDaysNotHeld:
+    """§4.1 as amended 2026-12-08 (first entry): "The days the cleaned archive does not hold are
+    listed in one data file outside the code ... A day absent or failed that the file does not
+    list stops Phase 1 for that span. It is asked for again, and if it stays absent or
+    unreadable it is added to the file by an amendment ...; it is never added by a change to the
+    code." Each test writes its own record and points the completeness report at it, so a day
+    passes or stops on what the file says."""
+
+    @staticmethod
+    def _record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *rows: str) -> Path:
+        path = tmp_path / "days_not_held.csv"
+        path.write_text("day,outcome,seen,evidence\n" + "".join(f"{r}\n" for r in rows))
+        monkeypatch.setattr(phase1_run, "DAYS_NOT_HELD_PATH", path)
+        return path
+
+    @staticmethod
+    def _manifest(raw: Path, *lines: dict[str, Any]) -> None:
+        raw.mkdir(parents=True, exist_ok=True)
+        (raw / FETCH_MANIFEST).write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+    @pytest.mark.parametrize("listed", [True, False])
+    def test_an_absent_day_passes_only_when_the_file_lists_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, listed: bool
+    ) -> None:
+        """2003-06-10 is in no record of this project's; a 404 passes the cleaning only once the
+        file lists it, and the report cites the file it read by its sha256."""
+        rows = ("2003-06-10,absent,2026-12-10,HTTP 404",) if listed else ()
+        path = self._record(tmp_path, monkeypatch, *rows)
+        monkeypatch.setitem(phase1_run.SPANS, "archive", (date(2003, 6, 10), date(2003, 6, 10)))
+        self._manifest(tmp_path / "raw", {"kind": "day", "day": "2003-06-10", "status": "absent"})
+        report = completeness_report(tmp_path / "raw", "archive")
+        (missing,) = report["missing"]
+        assert (missing["listed"], missing["passable"], report["cleanable"]) == (
+            listed,
+            listed,
+            listed,
+        )
+        assert report["days_not_held"] == {
+            "path": "docs/archive_days_not_held.csv",
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "n_days": len(rows),
+        }
+
+    @pytest.mark.parametrize(
+        ("record", "line", "passable"),
+        [
+            ("absent,2026-11-07,HTTP 404", {"status": "absent"}, True),
+            ("absent,2026-11-07,HTTP 404", {"status": "failed", "reason": "request_error"}, False),
+            ("absent,2026-11-07,HTTP 404", {"status": "failed"}, False),
+            ("unreadable,2026-11-07,46 bytes", {"status": "absent"}, False),
+            (
+                "unreadable,2026-11-07,46 bytes",
+                {"status": "failed", "reason": "not_gzip", "body_bytes": 46},
+                True,
+            ),
+            (
+                "unreadable,2026-11-07,46 bytes",
+                {"status": "failed", "reason": "not_gzip", "body_bytes": 47},
+                False,
+            ),
+            (
+                "unreadable,2026-11-07,a gzip cut short",
+                {"status": "failed", "reason": "not_gzip", "body_bytes": 900},
+                True,
+            ),
+            (
+                "unreadable,2026-11-07,a gzip cut short",
+                {"status": "failed", "reason": "http_status"},
+                False,
+            ),
+        ],
+        ids=[
+            "absent_404",
+            "absent_timeout",
+            "absent_no_reason",
+            "unreadable_404",
+            "unreadable_its_size",
+            "unreadable_another_size",
+            "unreadable_no_size_recorded",
+            "unreadable_a_status",
+        ],
+    )
+    def test_a_listed_day_passes_only_as_the_server_did_what_the_file_says(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        record: str,
+        line: dict[str, Any],
+        passable: bool,
+    ) -> None:
+        """A failed day "is asked for again": a listed day whose request did not complete, or
+        whose server now does another thing than the file records, is not passed on the listing.
+        The evidence is read for a body's size where it gives one ("46 bytes"), and for nothing
+        otherwise (round 11's F-S-D = F-I1, read from the file for every listed day)."""
+        self._record(tmp_path, monkeypatch, f"2003-06-10,{record}")
+        monkeypatch.setitem(phase1_run.SPANS, "archive", (date(2003, 6, 10), date(2003, 6, 10)))
+        self._manifest(tmp_path / "raw", {"kind": "day", "day": "2003-06-10", **line})
+        report = completeness_report(tmp_path / "raw", "archive")
+        assert report["missing"][0]["listed"]
+        assert report["missing"][0]["passable"] is passable and report["cleanable"] is passable
+
+    def test_a_listed_day_the_server_now_serves_is_named_and_fetched(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._record(tmp_path, monkeypatch, "2003-06-10,absent,2026-11-07,HTTP 404")
+        monkeypatch.setitem(phase1_run.SPANS, "archive", (date(2003, 6, 10), date(2003, 6, 10)))
+        line = {"kind": "day", "day": "2003-06-10", "status": "fetched", "sha256": "1" * 64}
+        self._manifest(tmp_path / "raw", {**line, "size": 9})
+        report = completeness_report(tmp_path / "raw", "archive")
+        assert report["complete"] and report["missing"] == []
+        assert report["listed_days_served"] == ["2003-06-10"]
+
+    def test_a_record_of_another_form_stops_the_report(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._record(tmp_path, monkeypatch, "2003-06-10,lost,2026-11-07,HTTP 404")
+        monkeypatch.setitem(phase1_run.SPANS, "archive", (date(2003, 6, 10), date(2003, 6, 10)))
+        self._manifest(tmp_path / "raw", {"kind": "day", "day": "2003-06-10", "status": "absent"})
+        with pytest.raises(DaysNotHeldError):
+            completeness_report(tmp_path / "raw", "archive")
+
+    def test_the_record_is_the_committed_file(self) -> None:
+        assert phase1_run.DAYS_NOT_HELD_PATH == _ROOT / "docs" / "archive_days_not_held.csv"
+        assert phase1_run.read_days_not_held().citation()["n_days"] == 32
+
+
+class TestTheTwoOutOfBoundReadings:
+    """§4.1 as amended 2026-12-08 (second entry): "If the first is zero, the stream may have been
+    cleaned upstream. If the second is zero, the retention rule and the §8 out-of-bound arm are
+    reported as having had nothing to act on."""
+
+    @pytest.mark.parametrize(
+        ("served", "retained", "upstream", "nothing"),
+        [(0, 0, True, True), (5, 0, False, True), (5, 3, False, False), (5, 5, False, False)],
+    )
+    def test_each_zero_is_read_on_its_own_count(
+        self, served: int, retained: int, upstream: bool, nothing: bool
+    ) -> None:
+        reading = phase1_run.out_of_bound_reading(served, retained)
+        assert reading == {
+            "served": served,
+            "retained": retained,
+            "stream_may_be_cleaned_upstream": upstream,
+            "nothing_to_act_on": nothing,
+        }
+        assert isinstance(phase1_run.out_of_bound_disclosure(served, retained), str)
+
+    @pytest.mark.parametrize(("served", "retained"), [(-1, 0), (0, -1), (3, 4)])
+    def test_counts_that_cannot_be_are_refused(self, served: int, retained: int) -> None:
+        with pytest.raises(ValueError):
+            phase1_run.out_of_bound_reading(served, retained)
+        with pytest.raises(ValueError):
+            phase1_run.out_of_bound_disclosure(served, retained)
 
 
 # -------------------------------------------------------------------------------- coverage
@@ -619,6 +776,7 @@ def _envelope(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]
                 "registry_sha256": REGISTRY_SNAPSHOT_SHA256,
                 "published_sha256": "e" * 64,
                 "span": {"first_day": "1998-08-01", "last_day": "2015-12-31"},
+                "days_not_held": DAYS_NOT_HELD_CITATION,
             },
             "reproduction": {
                 "reproduced": False,
@@ -627,7 +785,7 @@ def _envelope(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]
                     **checks["pipeline"],
                     "passed": True,
                     "compared": compared,
-                    "left_out": [{"event_id": 3, "reason": "why"}],
+                    "left_out": [{"event_id": 3, "reason_class": "day_not_held", "reason": "why"}],
                 },
             },
             "window_coverage": [
@@ -786,6 +944,35 @@ UNSOUND_CHECKS: dict[str, Any] = {
     "check_2_an_event_number_a_list": lambda e: _check(e, "pipeline")["compared"][0].update(
         event_id=[1]
     ),
+    # Amendment 2026-12-08, third entry: two compared and one left out for want of a statistic
+    # is three the first two reasons leave, at a floor of three, stated so; it cannot pass.
+    "check_2_below_its_floor": lambda e: _check(e, "pipeline").update(
+        left_out=[{"event_id": 9, "reason_class": "no_usable_statistic", "reason": "x"}],
+        n_eligible=3,
+        floor=3,
+    ),
+    # A count its events do not give, though the pass they give is the one it reads.
+    "check_2_floor_misstated": lambda e: _check(e, "pipeline").update(n_eligible=1, floor=1),
+    "check_2_another_floor_percent": lambda e: _check(e, "pipeline").update(floor_percent=90),
+    "check_2_within_band_misstated": lambda e: _check(e, "pipeline").update(within_band=False),
+    "check_2_left_out_without_a_reason_class": lambda e: _check(e, "pipeline").update(
+        left_out=[{"event_id": 9, "reason": "x"}]
+    ),
+    "check_2_left_out_with_another_reason_class": lambda e: _check(e, "pipeline").update(
+        left_out=[{"event_id": 9, "reason_class": "its_value", "reason": "x"}]
+    ),
+    "check_2_read_another_record_of_days": lambda e: _check(e, "pipeline").update(
+        days_not_held_sha256="0" * 64
+    ),
+    "check_2_no_record_of_days_cited": lambda e: e["result"]["inputs"].pop("days_not_held"),
+    # Amendment 2026-12-08, fifth entry: the same-event rule's failures fail check 1.
+    "check_1_a_same_event_failure": lambda e: _check(e, "published_record")["same_event"][
+        "failures"
+    ].append({"kind": "neither", "row": 400, "event": 400, "others": []}),
+    "check_1_same_event_rule_at_other_settings": lambda e: _check(e, "published_record")[
+        "same_event"
+    ]["rule"].update(prefix=3),
+    "check_1_no_same_event_rule": lambda e: _check(e, "published_record").pop("same_event"),
 }
 
 

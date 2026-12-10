@@ -33,7 +33,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import ModuleType
@@ -53,6 +53,7 @@ from gcpsig.acquisition.day_of_year import (
     calendar_profile,
     new_year_departure,
 )
+from gcpsig.acquisition.days_not_held import load_days_not_held
 from gcpsig.acquisition.download import DAILY_URL_TEMPLATE, download_archive
 from gcpsig.acquisition.phase1_run import (
     CLEAN_RECORD,
@@ -844,6 +845,37 @@ class TestTheCleaning:
         assert record["main_set_clone"] is None
         assert record["counts"]["total_seconds"] == sum(len(SECONDS[d]) for d in _days(TUNING))
 
+    def test_the_record_carries_both_out_of_bound_counts_and_the_days_not_held(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """§4.1 (amendment 2026-12-08, first and second entries): the cleaning's record cites the
+        record of the days not held by its sha256, and reports the out-of-bound trials of the
+        stream as served and of the cleaned archive, each zero read on its own count. The served
+        days hold no out-of-bound trial (Binomial(200, ½) is 45 from its mean at 6.4σ), so the
+        cleaning's two counts are set apart here, 7 and 3, to show which feeds which reading."""
+        raw, out = tmp_path / "raw", tmp_path / "out"
+        _fetch_all(monkeypatch, raw)
+        real = clean_archive
+
+        def counted(*args: Any, **kwargs: Any) -> Any:
+            report = real(*args, **kwargs)
+            return replace(report, out_of_bound_trials=7, out_of_bound_retained_trials=3)
+
+        monkeypatch.setattr(phase1_run, "clean_archive", counted)
+        _at(monkeypatch, AFTER_R)
+        assert run("clean", "--raw", str(raw), "--out", str(out), "--span", "tuning") == 0
+        record = json.loads((out / CLEAN_RECORD).read_text())
+        counts = record["counts"]
+        assert (counts["out_of_bound_trials"], counts["out_of_bound_retained_trials"]) == (7, 3)
+        assert record["out_of_bound"] == {
+            "served": 7,
+            "retained": 3,
+            "stream_may_be_cleaned_upstream": False,
+            "nothing_to_act_on": False,
+        }
+        assert record["days_not_held"] == load_days_not_held().citation()
+        assert record["listed_days_served"] == []
+
     def test_the_whole_span_records_the_clone_it_waited_for(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
     ) -> None:
@@ -1034,9 +1066,23 @@ def _registry_html(rows: list[list[str]]) -> str:
     return f'<html><body><table id="registry"><tbody>{body}</tbody></table></body></html>'
 
 
-def _results_html(z: dict[int, float]) -> str:
-    rows = "".join(f"<tr><td>{i}</td><td>{v:.3f}</td></tr>" for i, v in z.items())
-    return f"<html><body><table><tr><th>Event</th><th>Z-score</th></tr>{rows}</table></body></html>"
+def _results_html(z: dict[int, float], days: dict[int, date]) -> str:
+    """GCP's per-event table in the columns the reader reads: each row titled as the registry
+    titles its event, ``synthetic <n>``, and dated by its window's first day, so check 1's
+    same-event rule (amendment 2026-12-08, fifth entry) reads every row as its own number's
+    event; a row with no event in ``days`` is titled ``unregistered <n>`` and dated 2001-06-01."""
+    rows = "".join(
+        f"<tr><td>{i}</td><td>{'synthetic' if i in days else 'unregistered'} {i}</td>"
+        f"<td>{days.get(i, date(2001, 6, 1)):%Y%m%d}</td><td>{v:.3f}</td></tr>"
+        for i, v in z.items()
+    )
+    head = "<tr><th>Event</th><th>Description</th><th>Timeframe</th><th>Z-score</th></tr>"
+    return f"<html><body><table>{head}{rows}</table></body></html>"
+
+
+def _event_days() -> dict[int, date]:
+    """Each of :data:`EVENTS`' first day."""
+    return {i: datetime.fromisoformat(b).date() for i, b, _, _, _ in EVENTS}
 
 
 #: (id, begin, end, recipe, include). Ids above the registry's, so no committed override applies.
@@ -1049,6 +1095,8 @@ EVENTS: list[tuple[int, str, str, str, str]] = [
     (906, "1999-12-30 00:10:00", "1999-12-30 00:14:59", "Device Variance", "Yes"),
     (907, "1999-12-30 00:20:00", "1999-12-30 00:24:59", "Stouffer Z Meanshift", "No"),
 ]
+#: The Resolution cell of a recipe the pipeline computes at another block than one second.
+_BLOCK: dict[str, str] = {"Sum Variance": "15-min"}
 #: The accepted events' published values: ΣZ/√6 = 17.906/√6 = 7.3101, within check 1's 0.002 of
 #: 7.310, so check 1 names a composition and check 2 is computed. Six values are not 500, so check 1
 #: fails on its count, and the verdict reads not reproduced.
@@ -1102,13 +1150,15 @@ def _snapshots(
     correspondence, as the committed one names table rows 347 and 508."""
     table_only = table_only or {}
     registry = tmp / "pred_formal.html"
+    # Each event at the block its recipe is computed at, so check 2's first reason leaves out
+    # only the recipe the pipeline does not implement (amendment 2026-12-08, third entry).
     rows = [
-        [str(i), f"synthetic {i}", b, e, "1-sec", rec, "Chisquare", inc]
+        [str(i), f"synthetic {i}", b, e, _BLOCK.get(rec, "1-sec"), rec, "Chisquare", inc]
         for i, b, e, rec, inc in EVENTS
     ]
     registry.write_text(_registry_html(rows))
     published = tmp / "results.html"
-    published.write_text(_results_html({**PUBLISHED_Z, **table_only}))
+    published.write_text(_results_html({**PUBLISHED_Z, **table_only}, _event_days()))
     corr = tmp / "correspondence.json"
     corr.write_text(
         json.dumps(
@@ -1419,10 +1469,35 @@ class TestTheReproduction:
                     prepared.published, expected_sha256=correspondence.snapshot_sha256
                 ),
                 correspondence,
+                days_not_held=load_days_not_held(),
             )
         )
         assert written == json.loads(json.dumps(direct))
         assert written["pipeline"]["n_compared"] == 4
+
+    def test_check_2_reads_the_record_of_the_days_not_held_when_it_runs(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        prepared: Prepared,
+        settled: None,
+        tmp_path: Path,
+    ) -> None:
+        """§11, check 2 (ii): "The count is taken when check 2 runs, from §4.1's record of the
+        days not held". The record is changed after the cleaning to list 2000-01-02, a day the
+        cleaned archive holds: event 904 is left out for it, and the verdict cites the record
+        read, by its sha256, in its inputs and in check 2."""
+        record = tmp_path / "days_not_held_later.csv"
+        record.write_text("day,outcome,seen,evidence\n2000-01-02,absent,2026-12-10,HTTP 404\n")
+        monkeypatch.setattr(phase1_run, "DAYS_NOT_HELD_PATH", record)
+        assert run(*prepared.argv()) == 0
+        envelope = read_verdict_envelope(prepared.out / VERDICT_FILE)
+        pipeline = envelope["result"]["reproduction"]["pipeline"]
+        assert [c["event_id"] for c in pipeline["compared"]] == [901, 902, 903]
+        left_out = {row["event_id"]: row["reason_class"] for row in pipeline["left_out"]}
+        assert left_out[904] == "day_not_held"
+        sha = hashlib.sha256(record.read_bytes()).hexdigest()
+        assert pipeline["days_not_held_sha256"] == sha
+        assert envelope["result"]["inputs"]["days_not_held"]["sha256"] == sha
 
     def test_the_open_items_are_disclosed(
         self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
@@ -1491,10 +1566,22 @@ class TestTheReproduction:
         assert [c["event_id"] for c in pipeline["compared"]] == [901, 902, 903, 904]
         registry_rows = [row for row in pipeline["left_out"] if row["event_id"] is not None]
         table_rows = [row for row in pipeline["left_out"] if row["event_id"] is None]
-        assert [row["event_id"] for row in registry_rows] == [905, 906]
-        assert table_rows == [
-            {"event_id": None, "table_number": 908, "reason": reproduction.NO_REGISTRY_ROW}
+        # 905's window, 2000-01-03, is past the span cleaned; 906's recipe is not implemented
+        # (§11, check 2's (ii) and (i)); the table's row has no registry row and no reason class.
+        assert [(row["event_id"], row["reason_class"]) for row in registry_rows] == [
+            (905, "day_not_held"),
+            (906, "recipe_not_implemented"),
         ]
+        assert table_rows == [
+            {
+                "event_id": None,
+                "table_number": 908,
+                "reason_class": None,
+                "reason": reproduction.NO_REGISTRY_ROW,
+            }
+        ]
+        # The first two reasons leave four, all compared: ⌈95% of 4⌉ = 4.
+        assert (pipeline["n_eligible"], pipeline["floor"]) == (4, 4)
         assert len(pipeline["compared"]) + len(pipeline["left_out"]) == record["count"]
         reading = drv.read_phase1_verdict(envelope)
         assert (reading.n_compared, reading.n_left_out) == (4, 3)
@@ -1582,7 +1669,9 @@ class TestTheReproduction:
         report = envelope["result"]["reproduction"]
         record, pipeline = report["published_record"], report["pipeline"]
         record.update(count=record["expected_count"], count_matches=True, passed=True)
-        pipeline.update(published_composite=pipeline["pipeline_composite"], passed=True)
+        pipeline.update(
+            published_composite=pipeline["pipeline_composite"], within_band=True, passed=True
+        )
         report["reproduced"] = True
         assert phase1_run.phase1_verdict_failures(envelope) == []
         assert len(phase1_run.phase1_hold_failures(envelope, git_head=HEAD)) == 1
@@ -1629,7 +1718,8 @@ def _five_hundred_pages(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Pat
     registry = tmp / "pred_formal_500.html"
     registry.write_text(_registry_html(rows))
     published = tmp / "results_500.html"
-    published.write_text(_results_html(FIVE_HUNDRED))
+    days = {i: (first + timedelta(days=k)).date() for k, i in enumerate(FIVE_HUNDRED)}
+    published.write_text(_results_html(FIVE_HUNDRED, days))
     corr = tmp / "correspondence_500.json"
     corr.write_text(
         json.dumps(
@@ -2021,7 +2111,12 @@ def released(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
     commit, covers the main set, and names both cleanings, as ``reproduce`` names them; K's file."""
     monkeypatch.setitem(phase1_run.SPANS, "main", DOY_MAIN)
     monkeypatch.setitem(phase1_run.SPANS, "archive", (TUNING[0], DOY_MAIN[1]))
-    monkeypatch.setattr(phase1_run, "KNOWN_ABSENT_DAYS", frozenset({DOY_GAP}))
+    # §4.1's record lists the gap, as an amendment would once it stayed absent.
+    record = tmp_path / "days_not_held.csv"
+    record.write_text(
+        f"day,outcome,seen,evidence\n{DOY_GAP.isoformat()},absent,2026-12-10,HTTP 404\n"
+    )
+    monkeypatch.setattr(phase1_run, "DAYS_NOT_HELD_PATH", record)
     server.serve(
         [d for d in _days(DOY_MAIN) if d not in SECONDS and d != DOY_GAP], range(DOY_SECONDS)
     )

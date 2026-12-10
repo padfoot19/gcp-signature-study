@@ -163,6 +163,15 @@ class FakeServer:
         )
 
 
+#: §4.1's record of the days not held as a verdict's inputs cite it
+#: (:meth:`~gcpsig.acquisition.days_not_held.DaysNotHeld.citation`); check 2 names the same sha256.
+DAYS_NOT_HELD_CITATION: dict[str, Any] = {
+    "path": "docs/archive_days_not_held.csv",
+    "sha256": "c" * 64,
+    "n_days": 32,
+}
+
+
 def phase1_envelope(
     git_commit: str,
     *,
@@ -178,7 +187,9 @@ def phase1_envelope(
     passes combined, as the reader re-derives it. Each check carries the figures its ``passed`` is
     re-derived from (review round 11, O-S4 = O-I2): check 1 counts 500 values whose ΣZ/√n is
     7.310, its χ² composite outside the band; check 2's two composites agree, or lie six bands
-    apart when it fails. Two events are compared, each fully covered. The
+    apart when it fails. Two events are compared, each fully covered, at a floor of two; check 1's
+    same-event rule finds nothing, and check 2 read the record of the days not held its inputs
+    cite (amendment 2026-12-08, first, third and fifth entries). The
     pins are read from :mod:`gcpsig.acquisition.phase1_run` at call time, so a test that moves them
     gets a verdict on its own. ``clean_record_sha256``, where given, names the cleaning the checks
     read, by its record's sha256, as ``reproduce`` names it; the hold does not read it, and a real
@@ -202,6 +213,7 @@ def phase1_envelope(
                 "registry_sha256": phase1_run.REGISTRY_SNAPSHOT_SHA256,
                 "published_sha256": pin,
                 "span": {"first_day": first_day.isoformat(), "last_day": last_day.isoformat()},
+                "days_not_held": DAYS_NOT_HELD_CITATION,
                 **named,
             },
             "reproduction": {
@@ -218,6 +230,12 @@ def phase1_envelope(
                     "composition": "stouffer",
                     "accepted_without_published_z": [],
                     "correspondence": {"accepted_without_published_value": []},
+                    "same_event": {
+                        "rule": {"min_word": 3, "prefix": 4, "slack_days": 1},
+                        "pairs_on_both": PUBLISHED_EVENT_COUNT,
+                        "pairs_on_one": 0,
+                        "failures": [],
+                    },
                 },
                 "pipeline": {
                     "passed": reproduced,
@@ -225,8 +243,15 @@ def phase1_envelope(
                     "band": PIPELINE_BAND,
                     "pipeline_composite": 1.0 if reproduced else 1.0 + 6 * PIPELINE_BAND,
                     "published_composite": 1.0,
+                    "within_band": reproduced,
                     "compared": [{"event_id": 1}, {"event_id": 2}],
                     "left_out": [],
+                    # Two events compared and none left out for want of a statistic: two the
+                    # first two reasons leave, and ⌈95% of 2⌉ = 2 (amendment 2026-12-08, third).
+                    "n_eligible": 2,
+                    "floor_percent": 95,
+                    "floor": 2,
+                    "days_not_held_sha256": DAYS_NOT_HELD_CITATION["sha256"],
                 },
             },
             "window_coverage": [

@@ -9,26 +9,26 @@ amendment 2026-11-10 (seventh entry) says what that means. Two checks must both 
    does not reject must carry a published value, and the values must number 500 and compose to
    7.310 within 0.002, as ΣZ/√n or as the recipe's χ² composite. The two pages are read through
    a pinned correspondence (:class:`PublishedCorrespondence`) naming the ways they are known to
-   differ, and any other difference fails the check. The composition that returns the total is
-   the one the second check uses on both sides; if both return it, ΣZ/√n. This check takes the
-   published table, the registry and the correspondence and nothing else: it has no archive
-   argument and reads no RNG data.
+   differ, and any other difference fails the check. Each table row read as an event must be that
+   event by a stated rule on title and date (:func:`same_event_reading`; amendment 2026-12-08,
+   fifth entry), which, read number for number on the pinned pages, flags exactly the rows the
+   correspondence names. The composition that returns the total is the one the second check uses
+   on both sides; if both return it, ΣZ/√n. This check takes the published table, the registry
+   and the correspondence and nothing else: it has no archive argument and reads no RNG data.
 2. **The pipeline matches the published record on the events it can compute**
-   (:func:`check_pipeline_against_published`). Those are the events of check 1 whose recipe the
-   pipeline implements and for every day of whose window the archive holds data. On them the
-   pipeline's composite must lie within 0.05 of the composite of GCP's published values for the
-   same events. The events left out, each with its reason, and every computed event's difference
+   (:func:`check_pipeline_against_published`). Those are "the events of check 1 that the pipeline
+   computes as GCP did". An event is left out for one of three reasons, read from labels and
+   coverage and never from a value (:class:`LeaveOutReason`; amendment 2026-12-08, third entry):
+   its recipe is not implemented, a day of its window is not held, or it has no usable statistic.
+   On the compared events the pipeline's composite must lie within 0.05 of the composite of GCP's
+   published values for the same events, and at least 95% of the events the first two reasons
+   leave, rounded up, must be compared (:func:`pipeline_floor`), 423 of 445 on the pinned
+   snapshot. The events left out, each with its reason, and every computed event's difference
    from its published value are in the result whatever it is.
 
-**OWED** (amendments 2026-12-08, third to sixth entries). §11 now reads check 2 on "the events of
-check 1 that the pipeline computes as GCP did", with three reasons to leave an event out read from
-labels and coverage and a floor on the events compared (third entry); each Recipe #2 formula on
-its own source's degrees of freedom (fourth entry); check 1's table row and registry event the
-same event by a stated rule on title and date (fifth entry); and a failure of check 2 traced to the
-pipeline's code fixed in a new registration commit R′ (sixth entry). The text above, and the code,
-are the rules before those entries; each moves with its entry's build
-(``s1-phase1-check2-eligibility-floor``, ``s1-recipe2-df-and-formula-source``,
-``s1-published-record-same-event``, ``s1-phase1-post-r-code-fix-route``).
+A failure of check 2 traced to the pipeline's code is fixed in a new registration commit R′
+(amendment 2026-12-08, sixth entry). That route lives in the Lock-in clause's guards, not here:
+nothing in this module reads R. It is not built (``s1-phase1-post-r-code-fix-route``).
 
 :func:`reproduce_published_result` runs both and :attr:`Phase1Reproduction.reproduced` is §11's
 verdict, the input :class:`gcpsig.supervised.outcome.OutcomeInputs` names
@@ -40,15 +40,19 @@ times in seven (``docs/phase1_diagnostics.md`` 2026-11-10).
 :func:`gcpsig.acquisition.validate.reproduce_stouffer_z` still makes that comparison. It is kept
 for the acquisition spec's 2004 waypoint, and a pass or a fail there is not §11's.
 
-**Recipe #2 under missing data** (amendment 2026-12-04, second entry). ``recipe.html`` defines
-Recipe #2's block statistic, ``W = Sum[z]/Sqrt[900]``, for complete data only. Check 2 computes
-it both ways, the recipe's ``Σz/√900`` with an unmeasured second counted as ``z = 0`` and the
-corrected ``Σz/√k`` over the block's ``k`` measured seconds, on clock-time blocks, and uses for
-every Recipe #2 event the formula GCP's published values lie closer to
-(:func:`choose_recipe_2_formula`). Both are reported (:class:`Recipe2Choice`).
+**Recipe #2 under missing data** (amendments 2026-12-04, second entry, and 2026-12-08, fourth
+entry). ``recipe.html`` defines Recipe #2's block statistic, ``W = Sum[z]/Sqrt[900]``, for complete
+data only. Check 2 computes it both ways on clock-time blocks, each on its own source's degrees of
+freedom: the recipe's ``Σz/√900`` with an unmeasured second counted as ``z = 0``, on ``blocks ×
+regs``; and Bancel and Nelson 2008's Eq. 4.1, ``Σz/√k`` over the block's ``k`` measured seconds
+(called "corrected" here since 2026-12-04), on one df for each block of one egg holding a
+measured second (their Eq. 4.2). It uses for every Recipe #2 event the formula GCP's published
+values lie closer to, a tie going to Eq. 4.1's (:func:`choose_recipe_2_formula`). Both are
+reported (:class:`Recipe2Choice`).
 
-The four cuts, 500 events, 0.002, 0.05 and Recipe #2's tie at 0.0005 an event, are module
-constants and no function here takes one as an argument, so none can be moved at a call site.
+The cuts, 500 events, 0.002, 0.05, the floor's 95%, Recipe #2's tie at 0.0005 an event and the
+same-event rule's word length, prefix and day of slack, are module constants and no function
+here takes one as an argument, so none can be moved at a call site.
 
 **State of the reader of GCP's table.** :func:`parse_published_results_html` was written from the
 table's column headers and two example rows, which a page fetch returned on 2026-11-10. It was
@@ -77,9 +81,15 @@ References
 ----------
 - ``docs/pre_registration.md`` §11 (Phase 1 data integrity check), §7.4 Outcome 2, Appendix A
   ("Phase-1 reproduction, the published record"; "Phase-1 reproduction, the pipeline").
-- ``docs/amendments.md`` 2026-11-10 (seventh entry); 2026-12-04 (second entry), Recipe #2.
+- ``docs/amendments.md`` 2026-11-10 (seventh entry); 2026-12-04 (second entry), Recipe #2;
+  2026-12-08 (third entry, check 2's leave-outs and floor; fourth, Recipe #2's dfs and tie;
+  fifth, the same-event rule; sixth, the R′ route).
 - ``docs/phase1_diagnostics.md`` 2026-11-10 (the model the two bands rest on, and what GCP
-  publishes).
+  publishes); 2026-12-07 (second entry, check 2's expected count and floor; third entry, the
+  same-event rule on the pinned pages).
+- Bancel, P. A., & Nelson, R. D. (2008). The GCP event experiment: design, analytical methods,
+  results. *Journal of Scientific Exploration*, 22(3), 309–333; p. 9, Eq. 4.1–4.2 (the project's
+  copy, sha256 ``ea0df31a…``).
 - ``https://global-mind.org/results.html`` (Table 1, the total; Table 2, the per-event values) and
   ``https://global-mind.org/recipe.html`` (steps 6 and 7, the χ² composite).
 """
@@ -91,7 +101,7 @@ import json
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta, timezone
 from enum import Enum
 from pathlib import Path
@@ -104,6 +114,8 @@ import pyarrow.parquet as pq
 from bs4 import BeautifulSoup, Tag
 from scipy import stats
 
+from gcpsig.acquisition._gcp_format import BAD_DAYS_REMOVED
+from gcpsig.acquisition.days_not_held import DaysNotHeld
 from gcpsig.acquisition.registry import (
     EventRecord,
     EventRegistry,
@@ -149,11 +161,26 @@ PUBLISHED_ROUNDING_ALONE: Final[float] = 0.001
 #: comparison.
 PIPELINE_BAND: Final[float] = PHASE1_REPRODUCTION_TOLERANCE
 
-#: Recipe #2's tie (§11, check 2; amendment 2026-12-04, second entry): the two formulas' sums of
+#: Recipe #2's tie (§11, check 2; Appendix A, "Phase-1 reproduction, Recipe #2's formula";
+#: amendments 2026-12-04, second entry, and 2026-12-08, fourth entry): the two formulas' sums of
 #: absolute differences from the published values are read as equal when they differ by less
-#: than this for each event on which the formulas disagree. It is the published values' rounding:
-#: GCP prints each Z to three decimals, so a printed value lies within 0.0005 of its own.
+#: than this for each event on which the formulas disagree, and the tie goes to Eq. 4.1's. It is
+#: the published values' rounding: GCP prints each Z to three decimals, so a printed value lies
+#: within 0.0005 of its own.
 RECIPE_2_TIE_PER_EVENT: Final[float] = 0.0005
+
+#: Check 2's floor (§11, check 2; Appendix A, "Phase-1 reproduction, the pipeline"; amendment
+#: 2026-12-08, third entry): "At least 95% of the events the first two reasons leave, rounded up,
+#: must be compared", 423 of 445 on the pinned snapshot. A percentage, so the rounding up is
+#: integer arithmetic (:func:`pipeline_floor`).
+PIPELINE_FLOOR_PERCENT: Final[int] = 95
+
+#: The block each implemented recipe is computed at, as the registry's Resolution cell writes it
+#: (§11, check 2, reason (i): "'1-sec' for Recipe #1 and '15-min' for Recipe #2"). Recipe #1.5
+#: is left out by its label before its Resolution is read.
+COMPUTED_RESOLUTION: Final[Mapping[RecipeKind, str]] = MappingProxyType(
+    {RecipeKind.RECIPE_1: "1-sec", RecipeKind.RECIPE_2: "15-min"}
+)
 
 #: Check 2's reason for leaving out a published event check 1 composes and the registry holds no
 #: row for (§11: "The events left out, each with its reason ... are reported").
@@ -165,10 +192,25 @@ _EVENT_HEADER: Final[str] = "event"
 #: The header cell of its Z-score column, case-folded. The summary table's total is headed
 #: "Stouffer Z", which this does not match.
 _Z_HEADER: Final[str] = "z-score"
+#: The header cells of the two columns check 1's same-event rule reads, case-folded: each row's
+#: title and its timeframe (amendment 2026-12-08, fifth entry).
+_DESCRIPTION_HEADER: Final[str] = "description"
+_TIMEFRAME_HEADER: Final[str] = "timeframe"
+#: A date in a Timeframe cell, ``YYYYMMDD``; the first and the last are the row's days.
+_TIMEFRAME_DATE_RE: Final[re.Pattern[str]] = re.compile(r"\d{8}")
+
+#: §11, check 1's same-event rule (amendment 2026-12-08, fifth entry): "a word being a run of three
+#: or more letters, with case and apostrophes ignored".
+SAME_EVENT_MIN_WORD: Final[int] = 3
+#: "or a word of four letters or more begins a longer word of the other".
+SAME_EVENT_PREFIX: Final[int] = 4
+#: "They agree on date when the table's timeframe and the event's windows, read as UTC days, come
+#: within one day of each other."
+SAME_EVENT_SLACK_DAYS: Final[int] = 1
 
 #: An event cell: the number, with any trailing asterisks the registry's ``Num`` cell also carries,
 #: and the leading tilde the page writes on every number from 317 (2026-11-13 snapshot).
-_EVENT_CELL_RE: Final[re.Pattern[str]] = re.compile(r"^(?P<tilde>~)?(?P<id>\d+)\**$")
+_EVENT_CELL_RE: Final[re.Pattern[str]] = re.compile(r"^(?P<tilde>~)?(?P<id>\d+)(?P<stars>\**)$")
 #: A Z-score cell: a signed decimal. Three decimals as a rule; the page prints one with four, and
 #: one with no digit before the point (event 104, ``-.064``).
 _Z_CELL_RE: Final[re.Pattern[str]] = re.compile(r"^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$")
@@ -191,6 +233,22 @@ class Composition(str, Enum):
 
 
 @dataclass(frozen=True)
+class PublishedRow:
+    """One numbered row of GCP's per-event table: the cells check 1's same-event rule reads."""
+
+    number: int
+    #: The Description cell, trailing asterisks and spaces removed.
+    title: str
+    #: The row carries an asterisk, after its number or its description: one of the thirteen
+    #: events GCP excludes from its formal set, outside its 500 (§11: "GCP's 500 are the table's
+    #: rows without an asterisk"; ``docs/phase1_diagnostics.md`` 2026-11-13).
+    starred: bool
+    #: The first and the last date its Timeframe cell writes.
+    first_day: date
+    last_day: date
+
+
+@dataclass(frozen=True)
 class PublishedResults:
     """GCP's published per-event Z-scores, as read from one snapshot of its results table."""
 
@@ -208,6 +266,10 @@ class PublishedResults:
     #: Event numbers the table writes with a leading tilde, ascending. Reported; the tilde marks
     #: numbers that are not always the registry's, which the correspondence corrects.
     approximate_numbers: tuple[int, ...] = ()
+    #: Every numbered row read, by its number, with or without a value: the title, asterisk and
+    #: timeframe check 1's same-event rule reads (amendment 2026-12-08, fifth entry). Check 1
+    #: refuses a table any of whose values has no row here.
+    rows: Mapping[int, PublishedRow] = field(default_factory=lambda: MappingProxyType({}))
 
 
 @dataclass(frozen=True)
@@ -368,7 +430,10 @@ def parse_published_results_html(html: str | bytes) -> PublishedResults:
 
     The table is found by its header row, the one row of the document whose cells include
     ``Event`` and ``Z-score`` (any case). Each later row of the same table gives one event: the
-    number from the ``Event`` column and the value from the ``Z-score`` column.
+    number from the ``Event`` column and the value from the ``Z-score`` column. Since amendment
+    2026-12-08 (fifth entry) each numbered row's ``Description`` and ``Timeframe`` are kept too
+    (:attr:`PublishedResults.rows`), which check 1's same-event rule reads, with whether the row
+    carries an asterisk on its number or after its description.
 
     Parameters
     ----------
@@ -383,16 +448,17 @@ def parse_published_results_html(html: str | bytes) -> PublishedResults:
     Raises
     ------
     ValueError
-        If the document does not hold exactly one header row naming both columns, or the table
-        gives one event number twice. Either means the table is not the one this reader was
-        written for, and a guess here would decide §11's first check.
+        If the document does not hold exactly one header row naming both columns, its header
+        does not name a ``Description`` and a ``Timeframe`` column once each, or the table gives
+        one event number twice. Each means the table is not the one this reader was written
+        for, and a guess here would decide §11's first check.
 
     Notes
     -----
-    A row with another number of cells than the header, an event cell that is not a number, or a
-    Z-score cell that is not a decimal is not guessed at: it is returned in ``unreadable_rows``.
-    A row whose cells are all empty is skipped. See the module docstring for what this reader has
-    and has not been run on.
+    A row with another number of cells than the header, an event cell that is not a number, a
+    Timeframe cell that writes no ``YYYYMMDD`` date, or a Z-score cell that is not a decimal is
+    not guessed at: it is returned in ``unreadable_rows``. A row whose cells are all empty is
+    skipped. See the module docstring for what this reader has and has not been run on.
     """
     soup = BeautifulSoup(html, "html.parser")
     headers: list[tuple[Tag, int, int, int]] = []
@@ -406,6 +472,13 @@ def parse_published_results_html(html: str | bytes) -> PublishedResults:
             f"{len(headers)}"
         )
     header_row, event_col, z_col, n_cells = headers[0]
+    names = [_cell_text(cell).casefold() for cell in _row_cells(header_row)]
+    if names.count(_DESCRIPTION_HEADER) != 1 or names.count(_TIMEFRAME_HEADER) != 1:
+        raise ValueError(
+            "the table's header does not name a 'Description' and a 'Timeframe' column once each, "
+            "which check 1's same-event rule reads"
+        )
+    title_col, timeframe_col = names.index(_DESCRIPTION_HEADER), names.index(_TIMEFRAME_HEADER)
     table = header_row.find_parent("table")
     if not isinstance(table, Tag):
         raise ValueError("the header row naming 'Event' and 'Z-score' is not inside a <table>")
@@ -414,6 +487,7 @@ def parse_published_results_html(html: str | bytes) -> PublishedResults:
     without_z: list[int] = []
     approximate: list[int] = []
     unreadable: list[tuple[int, str, str]] = []
+    published_rows: dict[int, PublishedRow] = {}
     rows = [row for row in table.find_all("tr") if row.find_parent("table") is table]
     for index, row in enumerate(rows[rows.index(header_row) + 1 :], start=1):
         cells = [_cell_text(cell) for cell in _row_cells(row)]
@@ -432,6 +506,26 @@ def parse_published_results_html(html: str | bytes) -> PublishedResults:
         event_id = int(match.group("id"))
         if event_id in z_by_event or event_id in without_z:
             raise ValueError(f"event {event_id} appears twice in the published table")
+        try:
+            days = [
+                date(int(d[:4]), int(d[4:6]), int(d[6:]))
+                for d in _TIMEFRAME_DATE_RE.findall(cells[timeframe_col])
+            ]
+        except ValueError:
+            days = []
+        if not days:
+            unreadable.append(
+                (index, raw_event, f"the Timeframe cell {cells[timeframe_col]!r} gives no date")
+            )
+            continue
+        title = cells[title_col]
+        published_rows[event_id] = PublishedRow(
+            number=event_id,
+            title=title.rstrip(" *"),
+            starred=bool(match.group("stars")) or title.endswith("*"),
+            first_day=days[0],
+            last_day=days[-1],
+        )
         if match.group("tilde"):
             approximate.append(event_id)
         # A typographic minus sign is a minus sign.
@@ -440,6 +534,7 @@ def parse_published_results_html(html: str | bytes) -> PublishedResults:
             without_z.append(event_id)
             continue
         if _Z_CELL_RE.match(raw_z) is None:
+            del published_rows[event_id]
             unreadable.append((index, raw_event, f"the Z-score cell {raw_z!r} is not a decimal"))
             continue
         z_by_event[event_id] = float(raw_z)
@@ -448,6 +543,7 @@ def parse_published_results_html(html: str | bytes) -> PublishedResults:
         events_without_z=tuple(without_z),
         unreadable_rows=tuple(unreadable),
         approximate_numbers=tuple(sorted(approximate)),
+        rows=MappingProxyType(dict(sorted(published_rows.items()))),
     )
 
 
@@ -504,6 +600,7 @@ def load_published_results(path: Path | str, *, expected_sha256: str | None) -> 
         sha256=digest,
         source=source,
         approximate_numbers=parsed.approximate_numbers,
+        rows=parsed.rows,
     )
 
 
@@ -589,13 +686,199 @@ def _within(value: float, target: float, band: float) -> bool:
     return math.isfinite(value) and abs(value - target) < band
 
 
+class SameEventFailureKind(str, Enum):
+    """How a reading of GCP's two pages fails check 1's same-event rule, one kind for each clause.
+
+    Amendment 2026-12-08, fifth entry.
+    """
+
+    #: An unstarred row read as a number no accepted event holds, and not named as having no
+    #: registry row: "A difference it does not name fails the check."
+    NO_ACCEPTED_EVENT = "no_accepted_event"
+    #: A row read as an accepted event with which it agrees on neither title nor date.
+    NEITHER = "neither"
+    #: A row read as an accepted event with which it agrees on one only, while another accepted
+    #: event, read by no row it agrees with on both, agrees with the row on both.
+    RIVAL = "rival"
+    #: A row named as having no registry row, with which such an unread event agrees on both.
+    TABLE_ONLY_RIVAL = "table_only_rival"
+    #: An event named as having no published value, with which a row agrees on both.
+    NAMED_WITHOUT_VALUE_HAS_ROW = "named_without_value_has_row"
+    #: An accepted event read by no row and not named as having no published value.
+    UNREAD = "unread"
+
+
+@dataclass(frozen=True)
+class SameEventFailure:
+    """One failure of check 1's same-event rule."""
+
+    kind: SameEventFailureKind
+    #: The table row's number, where the failure is a row's; ``None`` for an event's.
+    row: int | None
+    #: The registry number the row is read as, or the event failing; ``None`` where none.
+    event: int | None
+    #: The events or rows agreeing on both that make it fail, ascending.
+    others: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class SameEventReading:
+    """Check 1's same-event rule applied to one reading of the two pages."""
+
+    #: Every failure, rows ascending, then events ascending. Empty when the reading passes.
+    failures: tuple[SameEventFailure, ...]
+    #: Of the pairs read (an unstarred row read as an accepted event), how many agree on both,
+    #: and how many on one only (``docs/phase1_diagnostics.md`` 2026-12-07, third entry: 479
+    #: and 19 of 498 on the pinned pages through the committed correspondence).
+    pairs_on_both: int
+    pairs_on_one: int
+
+
+def title_words(text: str) -> frozenset[str]:
+    """Return a title's words for the same-event rule (amendment 2026-12-08, fifth entry).
+
+    Runs of three or more letters, with case and apostrophes ignored.
+    """
+    folded = re.sub("['\u2019]", "", text.casefold())
+    return frozenset(w for w in re.findall(r"[a-z]+", folded) if len(w) >= SAME_EVENT_MIN_WORD)
+
+
+def _words_agree(x: str, y: str) -> bool:
+    """Equal, or the shorter, of :data:`SAME_EVENT_PREFIX` letters or more, begins the longer."""
+    if x == y:
+        return True
+    short, long_ = sorted((x, y), key=len)
+    return len(short) < len(long_) and len(short) >= SAME_EVENT_PREFIX and long_.startswith(short)
+
+
+def agree_on_title(row: PublishedRow, event: EventRecord) -> bool:
+    """Return whether a row and an event agree on title (§11, check 1).
+
+    They agree when a word of one is a word of the other, or a word of four letters or more begins
+    a longer word of the other.
+    """
+    event_words = title_words(event.description)
+    return any(_words_agree(x, y) for x in title_words(row.title) for y in event_words)
+
+
+def agree_on_date(row: PublishedRow, event: EventRecord) -> bool:
+    """Return whether a row and an event agree on date (§11, check 1).
+
+    They agree when the row's timeframe and the event's windows, as UTC days, come within one day
+    of each other. An event with no window agrees with no date.
+    """
+    if not event.windows:
+        return False
+    first = min(start for start, _ in event.windows).astimezone(timezone.utc).date()
+    last = max(end for _, end in event.windows).astimezone(timezone.utc).date()
+    slack = timedelta(days=SAME_EVENT_SLACK_DAYS)
+    return row.first_day <= last + slack and first - slack <= row.last_day
+
+
+def same_event_reading(
+    published: PublishedResults,
+    accepted: Mapping[int, EventRecord],
+    correspondence: PublishedCorrespondence,
+) -> SameEventReading:
+    """§11, check 1: apply the same-event rule to the two pages read through ``correspondence``.
+
+    The rule's text (amendment 2026-12-08, fifth entry): "A table row and a registry event agree
+    on title when a word of one is a word of the other, or a word of four letters or more begins
+    a longer word of the other, a word being a run of three or more letters, with case and
+    apostrophes ignored. They agree on date when the table's timeframe and the event's windows,
+    read as UTC days, come within one day of each other. Read through the correspondence, a row
+    read as an accepted event fails the check when the two agree on neither, or agree on one only
+    while another accepted event agrees with the row on both and is not itself read by a row it
+    agrees with on both. A row named as having no registry row fails when such an unread event
+    agrees with it on both. An event named as having no published value fails when any row agrees
+    with it on both. Every accepted event must be read by a row or named."
+
+    The rows are the table's unstarred numbered rows, GCP's 500 (§11), with or without a value;
+    a row is read as the registry number the correspondence renumbers it to, or as its own, and
+    an unstarred row read as no accepted event fails as a difference not named. This is the
+    reading the rule was measured in, ``docs/drafts/study1_phase1_check2_records.py``, part B
+    (``docs/phase1_diagnostics.md`` 2026-12-07, third entry), where on the pinned pages it passes
+    the committed correspondence and, read number for number, flags rows 344 to 347 and 508.
+
+    Raises
+    ------
+    ValueError
+        If a value of the table, or a row the correspondence names, has no row of
+        :attr:`PublishedResults.rows`: the rule cannot read its title and timeframe.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §11, check 1; ``docs/amendments.md`` 2026-12-08 (fifth entry).
+    - ``docs/phase1_diagnostics.md`` 2026-12-07 (third entry): what the rule flags on the pinned
+      pages, and the simpler rules it was chosen over.
+    """
+    rows = published.rows
+    named = (
+        set(published.z_by_event)
+        | set(correspondence.renumbered)
+        | correspondence.published_without_registry_row
+    )
+    unread_rows = sorted(named - set(rows))
+    if unread_rows:
+        raise ValueError(
+            f"the table gives no title or timeframe for rows {unread_rows[:10]}, which check 1's "
+            "same-event rule reads"
+        )
+    table = {n: row for n, row in rows.items() if not row.starred}
+    table_only = correspondence.published_without_registry_row
+
+    def grade(row: PublishedRow, event: EventRecord) -> int:
+        return int(agree_on_title(row, event)) + int(agree_on_date(row, event))
+
+    both = {
+        n: frozenset(i for i, event in accepted.items() if grade(row, event) == 2)
+        for n, row in table.items()
+    }
+    pairing = {n: correspondence.renumbered.get(n, n) for n in table if n not in table_only}
+    claimed = {r for n, r in pairing.items() if r in accepted and r in both[n]}
+    failures: list[SameEventFailure] = []
+    on_both = on_one = 0
+    for n, r in sorted(pairing.items()):
+        if r not in accepted:
+            failures.append(SameEventFailure(SameEventFailureKind.NO_ACCEPTED_EVENT, n, r))
+            continue
+        g = grade(table[n], accepted[r])
+        if g == 2:
+            on_both += 1
+        elif g == 0:
+            failures.append(SameEventFailure(SameEventFailureKind.NEITHER, n, r))
+        else:
+            on_one += 1
+            rivals = tuple(sorted(i for i in both[n] if i != r and i not in claimed))
+            if rivals:
+                failures.append(SameEventFailure(SameEventFailureKind.RIVAL, n, r, rivals))
+    for n in sorted(table_only):
+        rivals = tuple(sorted(i for i in both.get(n, frozenset()) if i not in claimed))
+        if rivals:
+            failures.append(
+                SameEventFailure(SameEventFailureKind.TABLE_ONLY_RIVAL, n, None, rivals)
+            )
+    for r in sorted(correspondence.accepted_without_published_value):
+        agreeing = tuple(sorted(n for n in table if r in both[n]))
+        if agreeing:
+            failures.append(
+                SameEventFailure(
+                    SameEventFailureKind.NAMED_WITHOUT_VALUE_HAS_ROW, None, r, agreeing
+                )
+            )
+    read = set(pairing.values())
+    for r in sorted(set(accepted) - read - correspondence.accepted_without_published_value):
+        failures.append(SameEventFailure(SameEventFailureKind.UNREAD, None, r))
+    return SameEventReading(failures=tuple(failures), pairs_on_both=on_both, pairs_on_one=on_one)
+
+
 @dataclass(frozen=True)
 class PublishedRecordCheck:
     """The result of §11's first check, with everything a failure is diagnosed from."""
 
     #: Every accepted event carries a published value or is named as having none, the
-    #: correspondence's named differences are all there, the values number 500, and a
-    #: composition returns 7.310.
+    #: correspondence's named differences are all there, the values number 500, a composition
+    #: returns 7.310, and the same-event rule finds no failure.
     passed: bool
     #: The registry's events of check 1, ascending registry numbers: accepted, and carrying a
     #: published value through the correspondence.
@@ -631,6 +914,9 @@ class PublishedRecordCheck:
     registry_parse_errors: tuple[tuple[int, str, str], ...]
     #: sha256 of the snapshot read, carried into §11's report; ``None`` if the table had no file.
     snapshot_sha256: str | None
+    #: The same-event rule on the two pages read through the correspondence (amendment
+    #: 2026-12-08, fifth entry); check 1 fails on any of its failures.
+    same_event: SameEventReading
     #: The cuts the check was read against, echoed.
     expected_count: int = PUBLISHED_EVENT_COUNT
     total: float = PUBLISHED_TOTAL_Z
@@ -720,8 +1006,13 @@ def check_published_record(
     # The named differences are exactly the ones found: one not named fails, and so does one
     # named that is not there, since the correspondence then describes another pair of pages.
     named_as_found = set(without) == set(correspondence.accepted_without_published_value)
+    # Each row read as an event is that event, by title and date (amendment 2026-12-08, fifth
+    # entry): until then a correspondence naming none of the renumberings passed.
+    same_event = same_event_reading(published, accepted, correspondence)
     return PublishedRecordCheck(
-        passed=count_matches and composition is not None and named_as_found,
+        passed=(
+            count_matches and composition is not None and named_as_found and not same_event.failures
+        ),
         event_ids=event_ids,
         count_matches=count_matches,
         count=len(values),
@@ -738,15 +1029,20 @@ def check_published_record(
             (err.row_index, err.raw_num, err.message) for err in registry.parse_errors
         ),
         snapshot_sha256=published.sha256,
+        same_event=same_event,
     )
 
 
 class Recipe2Formula(str, Enum):
-    """The two ways §11's check 2 computes Recipe #2's block statistic."""
+    """The two ways §11's check 2 computes Recipe #2's block statistic, each on its own df."""
 
-    #: The recipe's own: ``W = Σz/√900``, an unmeasured second counted as ``z = 0``.
+    #: The recipe's own: ``W = Σz/√900``, an unmeasured second counted as ``z = 0``, on
+    #: ``blocks × regs`` (``recipe.html`` step 5).
     RECIPE = "recipe"
-    #: ``W = Σz/√k`` over the block's ``k`` measured seconds.
+    #: Bancel and Nelson 2008's Eq. 4.1: ``W = Σz/√k`` over the block's ``k`` measured seconds,
+    #: on one df for each (block, egg) cell with ``k ≥ 1`` (their Eq. 4.2). Named "corrected"
+    #: since 2026-12-04, before the paper was cited (amendment 2026-12-08, fourth entry); the
+    #: value is kept so that records read alike.
     CORRECTED = "corrected"
 
 
@@ -758,10 +1054,14 @@ class Recipe2Event:
     published_z: float
     #: The pipeline's Z by the recipe's formula.
     recipe_z: float
-    #: The pipeline's Z by the corrected formula.
+    #: The pipeline's Z by Eq. 4.1's formula.
     corrected_z: float
     #: Seconds dropped from the ends of windows that are not whole blocks.
     dropped_seconds: int
+    #: The recipe's df, ``blocks × regs``; ``None`` where not given.
+    recipe_df: int | None = None
+    #: Eq. 4.1's df, the cells holding a measured second; ``None`` where not given.
+    corrected_df: int | None = None
 
 
 @dataclass(frozen=True)
@@ -781,7 +1081,9 @@ class Recipe2Choice:
     #: The events of :attr:`events` on which the two formulas' Z differ, ascending: the events the
     #: choice can move, and the count :attr:`tie` is taken over. A block whose every second is
     #: measured gives both formulas the same value, so an event is here when one of its blocks
-    #: holds an absent second or a null trial, whatever its window's coverage by row.
+    #: holds an absent second or a null trial, whatever its window's coverage by row; and, since
+    #: each formula takes its own df, when an egg measured no second in one of its blocks, where
+    #: the two χ² agree and the dfs do not (amendment 2026-12-08, fourth entry).
     formulas_differ: tuple[int, ...]
 
 
@@ -791,8 +1093,13 @@ def choose_recipe_2_formula(events: Sequence[Recipe2Event]) -> Recipe2Choice:
     The formula whose per-event Z values have the smaller sum of absolute differences from the
     published Z is used, for all the events. Where the two sums differ by less than the published
     values' rounding, :data:`RECIPE_2_TIE_PER_EVENT` for each event on which the two formulas'
-    Z differ, the recipe's own formula is used. On a complete block the formulas agree to the
-    bit, so an event set with no missing second always takes the recipe's.
+    Z differ, Bancel and Nelson 2008's Eq. 4.1 is used (amendment 2026-12-08, fourth entry: "the
+    tie goes to Eq. 4.1's formula"). On an event whose eggs each measured every second of every
+    block the formulas agree to the bit, so an event set with no missing second has a tie of 0,
+    both sums equal, and takes Eq. 4.1's, the same Z.
+
+    Until 2026-12-08 the tie went to the recipe's formula, whose reading of an incomplete block
+    has no source (that entry, "Why the tie goes to Eq. 4.1").
 
     Parameters
     ----------
@@ -805,16 +1112,21 @@ def choose_recipe_2_formula(events: Sequence[Recipe2Event]) -> Recipe2Choice:
 
     References
     ----------
-    - ``docs/pre_registration.md`` §11, check 2; ``docs/amendments.md`` 2026-12-04 (second entry).
+    - ``docs/pre_registration.md`` §11, check 2, and Appendix A ("Phase-1 reproduction, Recipe
+      #2's formula"); ``docs/amendments.md`` 2026-12-04 (second entry), 2026-12-08 (fourth
+      entry).
+    - Bancel, P. A., & Nelson, R. D. (2008). The GCP event experiment: design, analytical
+      methods, results. *Journal of Scientific Exploration*, 22(3), 309–333; p. 9, Eq. 4.1–4.2.
     """
     ordered = tuple(sorted(events, key=lambda e: e.event_id))
     recipe_sum = math.fsum(abs(e.recipe_z - e.published_z) for e in ordered)
     corrected_sum = math.fsum(abs(e.corrected_z - e.published_z) for e in ordered)
     differ = tuple(e.event_id for e in ordered if e.recipe_z != e.corrected_z)
     tie = RECIPE_2_TIE_PER_EVENT * len(differ)
-    corrected = corrected_sum < recipe_sum and recipe_sum - corrected_sum >= tie
+    # The recipe's only where it is closer by the tie or more; a tie goes to Eq. 4.1's.
+    recipe = recipe_sum < corrected_sum and corrected_sum - recipe_sum >= tie
     return Recipe2Choice(
-        formula=Recipe2Formula.CORRECTED if corrected else Recipe2Formula.RECIPE,
+        formula=Recipe2Formula.RECIPE if recipe else Recipe2Formula.CORRECTED,
         recipe_sum=recipe_sum,
         corrected_sum=corrected_sum,
         tie=tie,
@@ -837,11 +1149,84 @@ class EventComparison:
     difference: float
 
 
+class LeaveOutReason(str, Enum):
+    """§11, check 2's three reasons to leave an event out, read in this order, none from a value.
+
+    Amendment 2026-12-08 (third entry): "An event is left out, with its reason, for one of three
+    reasons, each read from the registry's labels or the archive's coverage and none from a
+    value." The floor is a fraction of the events the first two leave.
+    """
+
+    #: (i): an unimplemented recipe, an epoch-averaged one ("Sig Avg"), "Negative Stouffer Z",
+    #: or a Resolution other than the block its recipe is computed at.
+    RECIPE_NOT_IMPLEMENTED = "recipe_not_implemented"
+    #: (ii): a day of its window the cleaned archive does not hold, §4.1 records as not held, or
+    #: GCP's procedure removes.
+    DAY_NOT_HELD = "day_not_held"
+    #: (iii): its windows give the computation nothing to work on.
+    NO_USABLE_STATISTIC = "no_usable_statistic"
+
+
+@dataclass(frozen=True)
+class LeftOutEvent:
+    """A registry event of check 1 that check 2 did not compare, with its reason."""
+
+    event_id: int
+    reason: LeaveOutReason
+    #: The reason in words: the label, the days, or the evaluation's own reason.
+    why: str
+
+
+def pipeline_floor(n_eligible: int) -> int:
+    """§11, check 2's floor: :data:`PIPELINE_FLOOR_PERCENT` of ``n_eligible``, rounded up.
+
+    ``n_eligible`` is the count of the events the first two reasons leave. On the pinned snapshot
+    445 gives 423 (⌈422.75⌉).
+    """
+    if n_eligible < 0:
+        raise ValueError(f"{n_eligible} events cannot be counted")
+    return -(-PIPELINE_FLOOR_PERCENT * n_eligible // 100)
+
+
+def recipe_not_implemented(event: EventRecord) -> str | None:
+    """Return why ``event`` is left out as "recipe not implemented" (§11, check 2, (i)), or ``None``.
+
+    Read from the registry's Recipe and Resolution cells alone, in the order the count of the
+    amendment was read in (``docs/drafts/study1_phase1_check2_records.py``, part A): a recipe the
+    pipeline does not route; an epoch-averaged one, whose Recipe cell contains "Sig Avg" (any
+    case, as routing reads it); "Negative Stouffer Z", the one label routed to Recipe #1.5; a
+    Resolution that is not :data:`COMPUTED_RESOLUTION`'s block for its recipe.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §11, check 2, reason (i); ``docs/amendments.md`` 2026-12-08
+      (third entry). On the pinned snapshot it leaves out 50 events: 21, 22, 1 and 6.
+    """
+    kind = route_recipe(event.recipe)
+    if kind is RecipeKind.UNSUPPORTED:
+        return f"recipe not implemented: {event.recipe!r}"
+    if "sig avg" in event.recipe.casefold():
+        return f"recipe not implemented: {event.recipe!r} is epoch-averaged ('Sig Avg')"
+    if kind is RecipeKind.RECIPE_1_5:
+        return (
+            f"recipe not implemented: {event.recipe!r}, whose sign in GCP's signed total the "
+            "record does not fix"
+        )
+    block = COMPUTED_RESOLUTION[kind]
+    if event.resolution.strip() != block:
+        return (
+            f"recipe not implemented: Resolution {event.resolution!r}, not the {block!r} block "
+            f"{kind.value} is computed at"
+        )
+    return None
+
+
 @dataclass(frozen=True)
 class PipelineCheck:
     """The result of §11's second check: the composites, every event's difference, every omission."""
 
-    #: The two composites lie within :data:`PIPELINE_BAND` of each other.
+    #: The two composites lie within :data:`PIPELINE_BAND` of each other, and at least
+    #: :attr:`floor` events were compared.
     passed: bool
     #: The composition check 1 identified, used on both sides.
     composition: Composition
@@ -853,19 +1238,28 @@ class PipelineCheck:
     difference: float
     #: Every compared event, ascending by number.
     compared: tuple[EventComparison, ...]
-    #: Every registry event of check 1 that was not compared: ``(registry number, reason)``,
-    #: ascending.
-    left_out: tuple[tuple[int, str], ...]
+    #: Every registry event of check 1 that was not compared, with its reason, ascending.
+    left_out: tuple[LeftOutEvent, ...]
     #: Check 1's published events with no registry row, which it composes into the 500 and this
     #: check cannot compute, having no recipe or window for them: ``(table number, reason)``,
     #: ascending, the reason :data:`NO_REGISTRY_ROW`. Kept apart from :attr:`left_out` because a
     #: table number can be another event's registry number (the committed correspondence's table
     #: 347 has no registry row; the registry's 347 is the table's 346).
     left_out_without_registry_row: tuple[tuple[int, str], ...]
+    #: The composites lie within :data:`PIPELINE_BAND`.
+    within_band: bool
+    #: The events the first two reasons leave: the compared ones and those left out for (iii).
+    n_eligible: int
+    #: :func:`pipeline_floor` of :attr:`n_eligible`; the check needs at least this many compared.
+    floor: int
+    #: sha256 of §4.1's record of the days not held, read when the check ran (reason (ii)).
+    days_not_held_sha256: str
     #: The cut, echoed.
     band: float = PIPELINE_BAND
     #: The Recipe #2 formula used and what chose it; ``None`` if no Recipe #2 event was compared.
     recipe_2: Recipe2Choice | None = None
+    #: The floor's percentage, echoed.
+    floor_percent: int = PIPELINE_FLOOR_PERCENT
 
 
 def event_days(event: EventRecord) -> frozenset[date]:
@@ -917,31 +1311,42 @@ def check_pipeline_against_published(
     registry: EventRegistry,
     published: PublishedResults,
     record: PublishedRecordCheck,
+    *,
+    days_not_held: DaysNotHeld,
 ) -> PipelineCheck:
     """§11, check 2: the pipeline matches the published record on the events it can compute.
 
-    The compared events are the events of check 1 whose recipe the pipeline implements and for
-    every day of whose window the archive holds data. On them the pipeline's composite, by the
-    composition check 1 identified, must lie within 0.05 of the composite of GCP's published
-    values for the same events. **OWED** (amendment 2026-12-08, third entry): §11 now compares
-    "the events of check 1 that the pipeline computes as GCP did", leaves an event out for three
-    reasons read from labels and coverage, and needs the events compared to reach a floor; this
-    function reads the rule below until ``s1-phase1-check2-eligibility-floor`` is built.
+    The compared events are "the events of check 1 that the pipeline computes as GCP did". An
+    event is left out, with its reason, for one of three reasons, read in this order, each from
+    the registry's labels or the archive's coverage and none from a value
+    (:class:`LeaveOutReason`; amendment 2026-12-08, third entry):
 
-    An event is left out for one of three reasons, read in this order and none of them its value:
-    its recipe is not implemented; the archive holds no data for a day of its window; or it has
-    no usable statistic (:func:`gcpsig.acquisition.validate.evaluate_event`'s reason: no time
-    window, every trial null or masked, or a window shorter than its recipe's block). Check 1's
-    published events with no registry row are left out too, by their table numbers, for that
-    reason (:data:`NO_REGISTRY_ROW`), so the compared and left-out events together are the
-    events check 1 counted (:attr:`PipelineCheck.left_out_without_registry_row`).
+    (i) **recipe not implemented** (:func:`recipe_not_implemented`): an unrouted recipe, an
+        epoch-averaged one ("Sig Avg"), "Negative Stouffer Z", or a Resolution other than the
+        block its recipe is computed at;
+    (ii) **a day not held**: a day of its window the cleaned archive does not hold, one §4.1's
+        record lists (``days_not_held``, read when the check runs), or one of the four days
+        GCP's procedure removes (:data:`~gcpsig.acquisition._gcp_format.BAD_DAYS_REMOVED`);
+    (iii) **no usable statistic** (:func:`gcpsig.acquisition.validate.evaluate_event`'s
+        reason): no window, no row in its windows, every trial value in them removed, or, for
+        Recipe #2, no window as long as one block.
+
+    On the compared events the pipeline's composite, by the composition check 1 identified, must
+    lie within 0.05 of the composite of GCP's published values for the same events, and at least
+    95% of the events the first two reasons leave, rounded up (:func:`pipeline_floor`), must be
+    compared, "so that the third cannot hollow out the check". Check 1's published events with no
+    registry row are left out too, by their table numbers, for that reason
+    (:data:`NO_REGISTRY_ROW`), outside the floor's count, so the compared and left-out events
+    together are the events check 1 counted
+    (:attr:`PipelineCheck.left_out_without_registry_row`).
 
     The reproduction follows GCP's own procedure, so out-of-bound trials are removed here, where
     the analysis retains them (§4.2), and the seven unsynchronised eggs are kept.
 
-    A Recipe #2 event is computed on clock-time blocks by both of §11's formulas, and every one
-    takes the formula :func:`choose_recipe_2_formula` picks from the published values
-    (amendment 2026-12-04, second entry); :attr:`PipelineCheck.recipe_2` reports both.
+    A Recipe #2 event is computed on clock-time blocks by both of §11's formulas, each on its
+    own source's df, and every one takes the formula :func:`choose_recipe_2_formula` picks from
+    the published values (amendments 2026-12-04, second entry, and 2026-12-08, fourth entry);
+    :attr:`PipelineCheck.recipe_2` reports both.
 
     Parameters
     ----------
@@ -954,6 +1359,11 @@ def check_pipeline_against_published(
         The published table check 1 read.
     record
         Check 1's result on the two.
+    days_not_held
+        §4.1's record of the days the cleaned archive does not hold
+        (:func:`gcpsig.acquisition.days_not_held.load_days_not_held`), read when the check runs:
+        "The count is taken when check 2 runs, from §4.1's record of the days not held".
+        Required, with no default, so that which record the count was taken from is stated.
 
     Returns
     -------
@@ -965,6 +1375,12 @@ def check_pipeline_against_published(
         If check 1 identified no composition, so there is nothing to compare by, or ``record``
         names an event the registry does not accept or the table gives no value for: it was then
         not computed from these two.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §11, check 2, and Appendix A ("Phase-1 reproduction, the
+      pipeline"); ``docs/amendments.md`` 2026-12-08 (third entry).
+    - ``docs/phase1_diagnostics.md`` 2026-12-07 (second entry): 445 expected, 423 at the floor.
     """
     if record.composition is None:
         raise ValueError(
@@ -984,28 +1400,43 @@ def check_pipeline_against_published(
     events = [accepted[i] for i in record.event_ids]
     years = sorted({day.year for event in events for day in event_days(event)})
     held = archive_days_held(processed_dir, years)
+    listed = days_not_held.listed()
 
-    left_out: list[tuple[int, str]] = []
-    # (event, kind, published Z, χ²₆₀₀ by the recipe's formula, by the corrected one or None)
-    evaluated: list[tuple[EventRecord, RecipeKind, float, float, float | None, int]] = []
+    left_out: list[LeftOutEvent] = []
+    # (event, kind, published Z, χ²₆₀₀ by the recipe's formula, by Eq. 4.1's or None, dropped,
+    # the recipe's df, Eq. 4.1's df)
+    evaluated: list[
+        tuple[EventRecord, RecipeKind, float, float, float | None, int, int | None, int | None]
+    ] = []
     for event in events:
-        kind = route_recipe(event.recipe)
-        if kind is RecipeKind.UNSUPPORTED:
-            left_out.append((event.id, f"recipe not implemented: {event.recipe!r}"))
+        why = recipe_not_implemented(event)
+        if why is not None:
+            left_out.append(LeftOutEvent(event.id, LeaveOutReason.RECIPE_NOT_IMPLEMENTED, why))
             continue
-        missing = sorted(event_days(event) - held)
-        if missing:
-            left_out.append(
-                (
-                    event.id,
-                    "the archive holds no data for "
-                    + ", ".join(day.isoformat() for day in missing),
-                )
+        days = event_days(event)
+        not_held = {
+            "the cleaned archive does not hold": sorted(days - held),
+            "§4.1's record lists as not held": sorted(days & listed),
+            "GCP's procedure removes": sorted(days & BAD_DAYS_REMOVED),
+        }
+        if any(not_held.values()):
+            why = "a day not held: " + "; ".join(
+                f"{what} {', '.join(day.isoformat() for day in found)}"
+                for what, found in not_held.items()
+                if found
             )
+            left_out.append(LeftOutEvent(event.id, LeaveOutReason.DAY_NOT_HELD, why))
             continue
+        kind = route_recipe(event.recipe)
         evaluation = evaluate_event(event, processed_dir, exclude_out_of_bound=True)
         if evaluation.excluded_reason is not None or evaluation.chi2_600_equivalent is None:
-            left_out.append((event.id, evaluation.excluded_reason or "no usable statistic"))
+            left_out.append(
+                LeftOutEvent(
+                    event.id,
+                    LeaveOutReason.NO_USABLE_STATISTIC,
+                    evaluation.excluded_reason or "no usable statistic",
+                )
+            )
             continue
         if kind is RecipeKind.RECIPE_2 and evaluation.recipe_2_corrected_chi2_600 is None:
             raise AssertionError(
@@ -1019,6 +1450,8 @@ def check_pipeline_against_published(
                 evaluation.chi2_600_equivalent,
                 evaluation.recipe_2_corrected_chi2_600,
                 evaluation.dropped_seconds,
+                evaluation.df_raw,
+                evaluation.recipe_2_corrected_df,
             )
         )
 
@@ -1030,8 +1463,10 @@ def check_pipeline_against_published(
             recipe_z=composite_z([recipe_chi2]),
             corrected_z=composite_z([corrected_chi2]),
             dropped_seconds=dropped,
+            recipe_df=recipe_df,
+            corrected_df=corrected_df,
         )
-        for event, kind, published_z, recipe_chi2, corrected_chi2, dropped in evaluated
+        for event, kind, published_z, recipe_chi2, corrected_chi2, dropped, recipe_df, corrected_df in evaluated
         if kind is RecipeKind.RECIPE_2 and corrected_chi2 is not None
     ]
     choice = choose_recipe_2_formula(recipe_2_events) if recipe_2_events else None
@@ -1039,7 +1474,7 @@ def check_pipeline_against_published(
 
     compared: list[EventComparison] = []
     chi2_600_values: list[float] = []
-    for event, kind, published_z, recipe_chi2, corrected_chi2, _ in evaluated:
+    for event, kind, published_z, recipe_chi2, corrected_chi2, *_ in evaluated:
         chi2_600 = recipe_chi2
         if kind is RecipeKind.RECIPE_2 and use_corrected and corrected_chi2 is not None:
             chi2_600 = corrected_chi2
@@ -1060,8 +1495,14 @@ def check_pipeline_against_published(
         pipeline_composite = stouffer_composite([c.pipeline_z for c in compared])
     else:
         pipeline_composite = composite_z(chi2_600_values)
+    within_band = _within(pipeline_composite, published_composite, PIPELINE_BAND)
+    # The events the first two reasons leave: those compared, and those the third left out.
+    n_eligible = len(compared) + sum(
+        e.reason is LeaveOutReason.NO_USABLE_STATISTIC for e in left_out
+    )
+    floor = pipeline_floor(n_eligible)
     return PipelineCheck(
-        passed=_within(pipeline_composite, published_composite, PIPELINE_BAND),
+        passed=bool(compared) and within_band and len(compared) >= floor,
         composition=record.composition,
         pipeline_composite=pipeline_composite,
         published_composite=published_composite,
@@ -1071,6 +1512,10 @@ def check_pipeline_against_published(
         left_out_without_registry_row=tuple(
             (number, NO_REGISTRY_ROW) for number in record.published_without_registry_row
         ),
+        within_band=within_band,
+        n_eligible=n_eligible,
+        floor=floor,
+        days_not_held_sha256=days_not_held.sha256,
         recipe_2=choice,
     )
 
@@ -1094,6 +1539,8 @@ def reproduce_published_result(
     registry: EventRegistry,
     published: PublishedResults,
     correspondence: PublishedCorrespondence,
+    *,
+    days_not_held: DaysNotHeld,
 ) -> Phase1Reproduction:
     """Run §11's two checks and return both results.
 
@@ -1112,6 +1559,9 @@ def reproduce_published_result(
         GCP's per-event Z-scores, from :func:`load_published_results`.
     correspondence
         How the two pages differ (:func:`check_published_record`).
+    days_not_held
+        §4.1's record of the days not held, read when check 2 runs
+        (:func:`check_pipeline_against_published`).
 
     Returns
     -------
@@ -1121,7 +1571,9 @@ def reproduce_published_result(
     pipeline = (
         None
         if record.composition is None
-        else check_pipeline_against_published(processed_dir, registry, published, record)
+        else check_pipeline_against_published(
+            processed_dir, registry, published, record, days_not_held=days_not_held
+        )
     )
     return Phase1Reproduction(published_record=record, pipeline=pipeline)
 
@@ -1241,6 +1693,19 @@ def published_record_report(record: PublishedRecordCheck) -> dict[str, object]:
                 record.correspondence.accepted_without_published_value
             ),
         },
+        "same_event": {
+            "rule": {
+                "min_word": SAME_EVENT_MIN_WORD,
+                "prefix": SAME_EVENT_PREFIX,
+                "slack_days": SAME_EVENT_SLACK_DAYS,
+            },
+            "pairs_on_both": record.same_event.pairs_on_both,
+            "pairs_on_one": record.same_event.pairs_on_one,
+            "failures": [
+                {"kind": f.kind.value, "row": f.row, "event": f.event, "others": list(f.others)}
+                for f in record.same_event.failures
+            ],
+        },
         "approximate_numbers": list(record.approximate_numbers),
         "unreadable_published_rows": [list(row) for row in record.unreadable_published_rows],
         "registry_parse_errors": [list(row) for row in record.registry_parse_errors],
@@ -1271,6 +1736,14 @@ def reproduction_report(reproduction: Phase1Reproduction) -> dict[str, object]:
             "pipeline_composite": number(pipeline.pipeline_composite),
             "published_composite": number(pipeline.published_composite),
             "difference": number(pipeline.difference),
+            "within_band": pipeline.within_band,
+            # The floor (amendment 2026-12-08, third entry): the events the first two reasons
+            # leave, the compared ones and those left out for no usable statistic, and how many
+            # of them must be compared.
+            "n_eligible": pipeline.n_eligible,
+            "floor_percent": pipeline.floor_percent,
+            "floor": pipeline.floor,
+            "days_not_held_sha256": pipeline.days_not_held_sha256,
             "n_compared": len(pipeline.compared),
             "compared": [
                 {
@@ -1285,9 +1758,14 @@ def reproduction_report(reproduction: Phase1Reproduction) -> dict[str, object]:
             # Registry events by their registry number; then check 1's published events with no
             # registry row, by their table number and with no registry number, so the two cannot
             # be read as one (a table number can be another event's registry number).
-            "left_out": [{"event_id": i, "reason": reason} for i, reason in pipeline.left_out]
+            # Check 1's table-only events carry no reason class: no registry row, so none of
+            # the three reasons, and outside the floor's count.
+            "left_out": [
+                {"event_id": e.event_id, "reason_class": e.reason.value, "reason": e.why}
+                for e in pipeline.left_out
+            ]
             + [
-                {"event_id": None, "table_number": n, "reason": reason}
+                {"event_id": None, "table_number": n, "reason_class": None, "reason": reason}
                 for n, reason in pipeline.left_out_without_registry_row
             ],
             "recipe_2": None,
@@ -1298,8 +1776,10 @@ def reproduction_report(reproduction: Phase1Reproduction) -> dict[str, object]:
                 "formula": choice.formula.value,
                 "rule": (
                     "the formula whose per-event Z lie closer to the published Z, by the smaller "
-                    "sum of absolute differences; the recipe's where the sums differ by less than "
-                    "the tie (amendment 2026-12-04, second entry)"
+                    "sum of absolute differences; Bancel and Nelson 2008's Eq. 4.1 ('corrected') "
+                    "where the sums differ by less than the tie; each formula on its own df, the "
+                    "recipe's blocks x regs and Eq. 4.1's cells holding a measured second "
+                    "(amendments 2026-12-04, second entry, and 2026-12-08, fourth entry)"
                 ),
                 "recipe_sum": number(choice.recipe_sum),
                 "corrected_sum": number(choice.corrected_sum),
@@ -1311,6 +1791,8 @@ def reproduction_report(reproduction: Phase1Reproduction) -> dict[str, object]:
                         "published_z": e.published_z,
                         "recipe_z": number(e.recipe_z),
                         "corrected_z": number(e.corrected_z),
+                        "recipe_df": e.recipe_df,
+                        "corrected_df": e.corrected_df,
                         "dropped_seconds": e.dropped_seconds,
                     }
                     for e in choice.events
