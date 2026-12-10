@@ -25,8 +25,8 @@ pseudo-events are drawn. This module is that construction, read from metadata al
    make, are never owed. An epoch one of whose seeded placements cannot be drawn
    (:func:`group_placement_record`) is too small to test too, its events placeable alone but not
    all together, or not in the draw's order. Both are the owner's decision of 2026-12-10 on round
-   7's I1 and set F's joint case (option C), amendment draft [F-1]. The rule may ask about a
-   merged epoch the enumerations and placements do not yet hold; the freeze then names it
+   7's I1 and set F's joint case (option C), amendment 2026-12-10, third entry. The rule may ask
+   about a merged epoch the enumerations and placements do not yet hold; the freeze then names it
    (:func:`pending_groups`), and its enumeration and placements are made next.
 4. **The freeze record** (:func:`freeze_record`), written with its inputs' hashes: the fetch
    manifest and each header file, the error list, E's file, the registry, the cleaned archive's
@@ -59,8 +59,8 @@ References
 - ``docs/amendments.md`` 2026-10-01 (fourth, fifth and seventh entries), 2026-11-29 (tenth entry),
   2026-12-06 (fourth entry: the era match reaches Phase 5).
 - The owner's decision of 2026-12-10 on round 7's I1 and set F's joint case (option C), amendment
-  draft [F-1]: an epoch where some event has no possible placement, or one of whose seeded
-  placements cannot be drawn, merges as too small to test.
+  2026-12-10, third entry: an epoch where some event has no possible placement, or one of whose
+  seeded placements cannot be drawn, merges as too small to test.
 - ``docs/phase3_diagnostics.md`` 2026-11-14: §4.5's match, about 50 s a window on the archive.
 """
 
@@ -132,7 +132,7 @@ from gcpsig.supervised.phase3.run import HEADLINE_DEPTH, HEADLINE_T
 FREEZE_REL: Final[str] = ERA_FREEZE_REL
 #: The freeze record's form: 2 since 2026-12-10, when it gained ``merges``, each merge the rule
 #: made and why (the owner's decision of 2026-12-10 on round 7's I1 and set F's joint case
-#: (option C), amendment draft [F-1]).
+#: (option C), amendment 2026-12-10, third entry).
 FREEZE_SCHEMA: Final[int] = 2
 #: Pseudo-event sets an epoch is tested on: §6.8.1/§6.8.2's floor, which D2 applies per epoch.
 PLACEMENTS_PER_EPOCH: Final[int] = ERA_CHECK_REPLICATE_FLOOR
@@ -405,7 +405,8 @@ def group_shifts(
     (:func:`gcpsig.controls.runners.shuffled_event.first_placement`); ``None`` where none has. They
     are enumerated, not drawn, so an event with no placement is known to have none from metadata
     alone (the owner's decision of 2026-12-10 on round 7's I1 and set F's joint case (option C),
-    amendment draft [F-1]). The events are :func:`group_events`', in the plan's registry order.
+    amendment 2026-12-10, third entry). The events are :func:`group_events`', in the plan's registry
+    order.
     """
     first, last = group_span(calendar, members)
     out: list[tuple[int, int, int | None]] = []
@@ -507,8 +508,8 @@ def group_placement_record(
     Where the draw gives up (:class:`gcpsig.controls.runners.shuffled_event.
     PlacementNotDrawnError`), the record says so (:func:`not_drawn_record`). The seed is fixed, so
     the same draw gives up again: the group is too small to test (the owner's decision of
-    2026-12-10 on round 7's I1 and set F's joint case (option C), amendment draft [F-1]). Any other
-    error is raised.
+    2026-12-10 on round 7's I1 and set F's joint case (option C), amendment 2026-12-10, third
+    entry). Any other error is raised.
     """
     try:
         placement = draw_group_placement(
@@ -596,7 +597,7 @@ def merge_decision(
     (``undrawn``), and only then for their baseline floor. A group where some event has no
     placement merges as too small to test and is never owed a placement; one with a seeded
     placement that could not be drawn merges too (the owner's decision of 2026-12-10 on round 7's
-    I1 and set F's joint case (option C), amendment draft [F-1]).
+    I1 and set F's joint case (option C), amendment 2026-12-10, third entry).
 
     Raises
     ------

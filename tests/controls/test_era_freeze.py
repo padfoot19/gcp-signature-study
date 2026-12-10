@@ -6,12 +6,12 @@ Oracles:
   :func:`gcpsig.controls.runners.era_check.merge_small_epochs` on the same table, and the groups it
   reports owed are the ones that rule asks about, in its order, worked by hand here;
 - **the owner's decision of 2026-12-10 on round 7's I1 and set F's joint case (option C)**
-  (amendment draft [F-1]): an epoch where some event has no possible placement within it merges as
-  too small to test, decided from the enumeration and never by a draw, and is owed no placement;
-  the enumeration's counts and first placements are worked by hand from the fixture's dates (a
-  one-day epoch's only shift, 0, overlaps the event's own window; a pool whose every candidate is
-  event time gives no baseline); and an epoch one of whose seeded placements cannot be drawn
-  merges too, once its placements are all recorded, the freeze naming the replicate;
+  (amendment 2026-12-10, third entry): an epoch where some event has no possible placement within it
+  merges as too small to test, decided from the enumeration and never by a draw, and is owed no
+  placement; the enumeration's counts and first placements are worked by hand from the fixture's
+  dates (a one-day epoch's only shift, 0, overlaps the event's own window; a pool whose every
+  candidate is event time gives no baseline); and an epoch one of whose seeded placements cannot be
+  drawn merges too, once its placements are all recorded, the freeze naming the replicate;
 - **the freeze's own content:** a record read back is the record written, and a record whose merged
   epochs are not its plan's, or that misses a placement digest, is refused;
 - **the decision's re-derivation:** a verdict whose decision is not the one its own p-values give,
@@ -112,8 +112,8 @@ class TestTheMergePlan:
 
 class TestAnEpochWithAnEventWithNoPlacement:
     """The owner's decision of 2026-12-10 on round 7's I1 and set F's joint case (option C),
-    amendment draft [F-1]: an epoch where some event has no possible placement within it is too
-    small to test. It merges into the
+    amendment 2026-12-10, third entry: an epoch where some event has no possible placement within it
+    is too small to test. It merges into the
     preceding epoch (the first into the following one) under the existing rule, re-applied, and is
     decided from the enumeration, so its placements are never asked for. Oracle: the rule's words,
     worked by hand on three epochs, e01 holding two events and no placement for one of them."""
@@ -181,10 +181,10 @@ class TestAnEpochWithAnEventWithNoPlacement:
 
 class TestASeededPlacementThatCannotBeDrawn:
     """The owner's decision of 2026-12-10 on round 7's I1 and set F's joint case (option C),
-    amendment draft [F-1]: an epoch any of whose seeded placements cannot be drawn is too small to
-    test, and merges under the existing rule. It is asked once the epoch's placements are all
-    recorded, after its enumeration and before its baselines. Oracle: the decision's words, worked
-    by hand on three epochs, every epoch's floor 30 so that no other case merges one."""
+    amendment 2026-12-10, third entry: an epoch any of whose seeded placements cannot be drawn is
+    too small to test, and merges under the existing rule. It is asked once the epoch's placements
+    are all recorded, after its enumeration and before its baselines. Oracle: the decision's words,
+    worked by hand on three epochs, every epoch's floor 30 so that no other case merges one."""
 
     COUNTS = (("e00", 5), ("e01", 2), ("e02", 4))
     PLACED: ClassVar[dict[tuple[str, ...], int]] = {
@@ -300,9 +300,9 @@ def _hour(day: date, hour: int, n: int, *, days: tuple[int, ...] = (0,)) -> Even
 
 class TestTheEnumeration:
     """:func:`ef.group_shifts`: each event's shifts within a group and its first placement, the
-    placement's own tests for it alone, its §4.5 baseline among them (amendment draft [F-1]:
-    decided by enumeration, not by a draw). Oracle: counts and first shifts worked by hand from
-    the dates, each case isolating one test. The pool is the whole small main set, where every
+    placement's own tests for it alone, its §4.5 baseline among them (amendment 2026-12-10, third
+    entry: decided by enumeration, not by a draw). Oracle: counts and first shifts worked by hand
+    from the dates, each case isolating one test. The pool is the whole small main set, where every
     shift's T-window has candidates on other weeks, except where a case narrows it."""
 
     @staticmethod
@@ -500,7 +500,7 @@ class TestTheFreezeRecord:
     def test_it_records_each_merge_and_why(self) -> None:
         """Each merge the rule made, in order, with its reason, as :func:`ef.merge_decision`
         returns it (the owner's decision of 2026-12-10 on round 7's I1 and set F's joint case
-        (option C), amendment draft [F-1]: the freeze records why each epoch merged)."""
+        (option C), amendment 2026-12-10, third entry: the freeze records why each epoch merged)."""
         merges = ef.read_freeze(er.freeze_bytes()).doc["merges"]
         assert merges[:2] == [
             {"members": ["e02"], "reason": TOO_FEW_BASELINES, "into": ["e01"]},

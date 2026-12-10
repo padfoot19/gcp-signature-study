@@ -36,7 +36,7 @@ Steps
   cleaned archive's valid-cell index; a placement whose draw gives up is recorded as not drawn
   (:func:`gcpsig.controls.era_freeze.group_placement_record`), and its group merges as too small
   to test (both the owner's decision of 2026-12-10 on round 7's I1 and set F's joint case
-  (option C), amendment draft [F-1]). Resumable; ``--pilot M`` draws only M
+  (option C), amendment 2026-12-10, third entry). Resumable; ``--pilot M`` draws only M
   of this task's placements, for a timing pilot. When it reports nothing pending, run ``merge``;
   when ``merge`` exits 4, run ``place`` again.
 - ``merge --out OUT``: D2's merge rule on the enumerations and the placements' baseline floors;
@@ -109,8 +109,8 @@ References
   (second entry), 2026-10-01 (second, fourth, fifth and seventh entries), 2026-11-29 (tenth
   entry), 2026-12-08 (seventh entry).
 - The owner's decision of 2026-12-10 on round 7's I1 and set F's joint case (option C), amendment
-  draft [F-1]: an epoch where some event has no possible placement, or one of whose seeded
-  placements cannot be drawn, merges as too small to test.
+  2026-12-10, third entry: an epoch where some event has no possible placement, or one of whose
+  seeded placements cannot be drawn, merges as too small to test.
 """
 
 from __future__ import annotations
@@ -559,8 +559,8 @@ def cmd_place(args: argparse.Namespace) -> int:
 
     # Each owed group's enumeration first: a group where some event has no placement merges as too
     # small to test and is owed none (the owner's decision of 2026-12-10 on round 7's I1 and set
-    # F's joint case (option C), draft [F-1]). Every task makes the same enumeration, so the
-    # partition below is every task's.
+    # F's joint case (option C), amendment 2026-12-10, third entry). Every task makes the same
+    # enumeration, so the partition below is every task's.
     known: dict[tuple[str, ...], bool] = {}
     for group in pending:
         held = placeable(group)
@@ -646,14 +646,15 @@ def cmd_merge(args: argparse.Namespace) -> int:
         return PENDING
     contact = _contact(plan)
     smallest = {m.label: placed(m.members) for m in merged}
-    # Which events had no placement, for each merge made for that (amendment draft [F-1]): the
-    # rule read the group's enumeration to make it.
+    # Which events had no placement, for each merge made for that (amendment 2026-12-10, third
+    # entry): the rule read the group's enumeration to make it.
     without_a_place = {
         ef.group_label(step.members): ef.events_without_a_place(enumerations[step.members])
         for step in steps
         if step.reason == NO_PLACEMENT
     }
-    # The first replicate that could not be drawn, for each merge made for that (draft [F-1]).
+    # The first replicate that could not be drawn, for each merge made for that (amendment
+    # 2026-12-10, third entry).
     not_drawn = {
         ef.group_label(step.members): undrawn(step.members)
         for step in steps

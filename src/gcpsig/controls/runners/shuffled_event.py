@@ -73,7 +73,8 @@ class PlacementNotDrawnError(ValueError):
 
     A draw from a fixed seed gives up again from that seed, so §7.8-D2's era check reads it as an
     epoch too small to test (the owner's decision of 2026-12-10 on round 7's I1 and set F's joint
-    case (option C), amendment draft [F-1]). A :class:`ValueError`, as the draw raised before.
+    case (option C), amendment 2026-12-10, third entry). A :class:`ValueError`, as the draw raised
+    before.
     """
 
 
@@ -248,7 +249,7 @@ def first_placement(
     the event's own moved windows as event time, as the draw matches a placement holding that event
     alone. ``None`` is decided over every shift the span allows, not drawn, so an event with no
     placement is known to have none (the owner's decision of 2026-12-10 on round 7's I1 and set F's
-    joint case (option C), amendment draft [F-1]).
+    joint case (option C), amendment 2026-12-10, third entry).
 
     A match has a baseline exactly where its §4.5 pool holds a candidate: the draw keeps the first
     candidate of a shuffled pool, and Phase 5's preference falls back to the pool where no exact

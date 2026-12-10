@@ -14,7 +14,8 @@ controls: the enumeration finds the four call sites the modules have, and on Pha
 whose matches take the era epochs, it finds the keyword passed, so it can see one. The fourth,
 :func:`gcpsig.controls.runners.shuffled_event.first_placement`, is §7.8-D2's enumeration of an
 event's placement alone (the owner's decision of 2026-12-10 on round 7's I1 and set F's joint case
-(option C), amendment draft [F-1]): it matches as the placement's own draw does, with no epoch.
+(option C), amendment 2026-12-10, third entry): it matches as the placement's own draw does, with no
+epoch.
 """
 
 from __future__ import annotations

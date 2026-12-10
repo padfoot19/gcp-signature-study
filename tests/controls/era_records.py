@@ -207,7 +207,8 @@ def _event(i: int, start: datetime, hours: int = 1) -> EventRecord:
     )
 
 
-#: Set F's joint shapes (amendment draft [F-1]): the four days the epoch holding them spans.
+#: Set F's joint shapes (amendment 2026-12-10, third entry): the four days the epoch holding them
+#: spans.
 JOINT_FIRST, JOINT_LAST = date(2001, 3, 10), date(2001, 3, 13)
 
 

@@ -3504,16 +3504,23 @@ commitments:
       - gcpsig.paths.features.NoCompleteSubpathError
       - gcpsig.paths.features.subpath_expected_signature
       - gcpsig.paths.window.Window.reported_seconds
+      - gcpsig.paths.polynomial_feature.polynomial_features
     exercised_by:
       - tests/paths/test_features.py
       - tests/paths/test_window.py
       - tests/supervised/test_test_d.py
       - tests/anomaly/test_scan.py
+      - tests/paths/test_polynomial_feature.py
     wired_into:
       - src/gcpsig/paths/features.py
       - src/gcpsig/anomaly/scan.py
       - src/gcpsig/supervised/test_d.py
     note: >
+      2026-12-10 (builder B, phase 1, merged b8d5787d; amendment 2026-12-10, sixth entry):
+      gcpsig.paths.polynomial_feature.polynomial_features is a second route to the §5.1 feature at
+      τ_s* = 3, its exact polynomial form, and keeps the same mask: the mean over the complete
+      sub-paths alone, divided by the count kept. Not yet routed into any harness
+      (s1-synthetic-calibration-polynomial-feature).
       FILED 2026-11-11 by the supervised/ round, chunk 1, seams lens (S1); the owner chose the
       feature change, project-wide. One route from a Window to its feature, window_feature, taken
       by stack_window_features (Phase 3, every control, Study 2's provider) and by §6.6's scan,
@@ -3552,6 +3559,50 @@ commitments:
       tests/study2/gdelt/sweep/test_archive_provider.py, one of the consumers' entry points the
       power check above killed mutants through. The four Study 1 files above carry the claim, and
       the public repository does not hold that one, so it is named here instead.
+
+  - id: s1-synthetic-calibration-polynomial-feature
+    study: 1
+    source: >
+      docs/pre_registration.md §5.1 ("How the feature is computed in the synthetic calibrations")
+      and Appendix A's row "Feature arithmetic in the synthetic calibrations", as amended by
+      docs/amendments.md 2026-12-10 (sixth entry); proposal_v2.tex §6.1
+    statement: >
+      Every synthetic calibration whose trials the project's generators draw in memory computes the
+      §5.1 feature at τ_s* = 3 through its exact polynomial form: a fixed map applied to the mean of
+      the monomials of degree ≤ L in the three one-second steps, over the same complete sub-paths a
+      run through iisignature keeps. Every run that reads trial values from a file (the archive, the
+      tuning set's files, §6.8.1's clone, a synthetic archive written to files and read back) and
+      every other τ_s computes it through iisignature. Before any lock-in run reads the form, it is
+      fixed, its rank checked and its digest recorded, and every record those runs write states the
+      form and the digest. The form is checked against iisignature through each harness's own entry
+      point on 20 replicates computed both ways, every verdict a record states equal, the largest
+      relative differences recorded in docs/*_diagnostics.md; a harness whose check fails computes
+      the feature through iisignature.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.paths.polynomial_feature.polynomial_features
+      - gcpsig.paths.polynomial_feature.polynomial_feature
+      - gcpsig.paths.polynomial_feature.polynomial_map
+      - gcpsig.paths.polynomial_feature.POLYNOMIAL_FEATURE_DIGEST
+      - gcpsig.paths.polynomial_feature.MAP_RANKS
+    exercised_by:
+      - tests/paths/test_polynomial_feature.py
+      - tests/controls/test_phase4_knn_archives.py
+    wired_into: []
+    note: >
+      FILED 2026-12-10 with amendment 2026-12-10 (sixth entry), applied after its text. Built:
+      builder B's phase 1 (merged into integration b8d5787d), the map in
+      gcpsig.paths.polynomial_feature, derived exactly by Chen's identity over the lift's six
+      pieces, rank 25/44/70 at L = 4/5/6 (MAP_RANKS), its digest POLYNOMIAL_FEATURE_DIGEST
+      (67d2b0fe…); Phase 4's span moved there byte for byte (docs/optimization_ledger.md row 27,
+      accepted-risk). Measured at the merge: on 120 binomial windows (N = 10/30/65, with and without
+      gaps) it agrees with iisignature to 1.5–1.7e-15 level-scale relative at L = 4, 5, 6. UNWIRED:
+      no harness routes through it. It is implemented only when all of these exist: its routing in
+      every in-memory synthetic harness the lock-in runs, the records' feature_form and digest
+      field, the lock-in gate's refusal of a record without them or with another digest, and the
+      20-replicate check through each harness's entry point, recorded in a dated diagnostics entry.
+      The notes naming the form on the harness entries are owed with that routing (builder B, phase
+      2).
 
   - id: s1-path-lift-single-implementation
     study: 1
@@ -6199,7 +6250,7 @@ commitments:
       docs/pre_registration.md §7.8 (item D2, mitigation (i), as pre-committed by
       docs/amendments.md 2026-10-01, second entry) and §10 (the D2 bullet); §4.5's
       exchangeability-scope sentence; the epochs' source, cut and timing, and the placement and
-      pool, by docs/amendments.md 2026-12-05 (second entry)
+      pool, by docs/amendments.md 2026-12-05 (second entry) and 2026-12-10 (third entry)
     statement: >
       After OSF registration and before the first headline run, roster-epoch boundaries are
       frozen from egg up/down metadata alone: each main-set daily file's header roster (the eggs
@@ -6214,8 +6265,11 @@ commitments:
       baseline drawn again, and Test A's pooled-permutation
       p-values pass the §6.8.1/§6.8.2 rule (K-S against U(0, 1) at alpha = 0.05 and the binomial
       Type-I rate conjunct) at no fewer than 200 replicates per epoch, unadjusted across epochs;
-      each pseudo-event set has its epoch's registered event count, and an epoch with fewer than
-      2 registered events, or a pseudo-event set with fewer than 2 matched baselines or fewer
+      each pseudo-event set has its epoch's registered event count, and an epoch with fewer than 2
+      registered events, or whose pseudo-event sets cannot all be placed (a registered event with no
+      possible placement within it, read alone over every shift, or any of its 200 sets, each drawn
+      at its fixed seed, that §6.8.2's placement gives up on after 10,000 draws; amendment
+      2026-12-10, third entry), or a pseudo-event set with fewer than 2 matched baselines or fewer
       than 45 distinct labelings, merges
       into the preceding epoch (the first into the following one), re-applied until every epoch
       can be tested, decided from metadata at the freeze (amendment 2026-10-01, fourth,
@@ -6232,6 +6286,14 @@ commitments:
       - gcpsig.controls.runners.era_check.pool_era_shares
       - gcpsig.controls.runners.era_check.merge_small_epochs
       - gcpsig.controls.runners.era_check.MergedEpoch
+      - gcpsig.controls.runners.era_check.merge_with_reasons
+      - gcpsig.controls.runners.era_check.MergeStep
+      - gcpsig.controls.runners.era_check.MERGE_REASONS
+      - gcpsig.controls.runners.era_check.NO_PLACEMENT
+      - gcpsig.controls.runners.era_check.NOT_DRAWN
+      - gcpsig.controls.runners.era_check.TOO_FEW_EVENTS
+      - gcpsig.controls.runners.era_check.TOO_FEW_BASELINES
+      - gcpsig.controls.runners.era_check.TOO_FEW_LABELINGS
       - gcpsig.controls.runners.era_check.MIN_EPOCH_EVENTS
       - gcpsig.controls.runners.era_check.MIN_PERMUTATION_GROUP
       - gcpsig.controls.runners.era_check.MIN_SET_BASELINES
@@ -6254,7 +6316,18 @@ commitments:
       - gcpsig.controls.era_freeze.read_freeze
       - gcpsig.controls.era_freeze.epoch_replicate
       - gcpsig.controls.era_freeze.era_audit
+      - gcpsig.controls.era_freeze.merge_decision
+      - gcpsig.controls.era_freeze.Undrawn
+      - gcpsig.controls.era_freeze.group_shifts
+      - gcpsig.controls.era_freeze.shifts_record
+      - gcpsig.controls.era_freeze.events_without_a_place
+      - gcpsig.controls.era_freeze.group_placement_record
+      - gcpsig.controls.era_freeze.not_drawn_record
+      - gcpsig.controls.era_freeze.is_not_drawn
       - gcpsig.controls.runners.shuffled_event.draw_placement
+      - gcpsig.controls.runners.shuffled_event.admissible_shifts
+      - gcpsig.controls.runners.shuffled_event.first_placement
+      - gcpsig.controls.runners.shuffled_event.PlacementNotDrawnError
       - gcpsig.audit.post_lock_freeze.commit_chain_failures
       - gcpsig.audit.post_lock_freeze.ERA_FREEZE_REL
       - gcpsig.supervised.main_set_outcome.run_commit_failures
@@ -6270,6 +6343,7 @@ commitments:
       - tests/acquisition/test_header_roster.py
       - tests/eventset/test_epochs.py
       - tests/controls/runners/test_shuffled_event_pool_span.py
+      - tests/controls/runners/test_shuffled_event.py
       - tests/audit/test_post_lock_freeze.py
       - tests/acquisition/test_phase1_run_driver.py
       - tests/supervised/test_main_set_outcome.py
@@ -6280,6 +6354,25 @@ commitments:
       - src/gcpsig/supervised/main_set_outcome.py
       - scripts/study1_outcome.py
     note: >
+      2026-12-10 (amendment 2026-12-10, third entry, applied; review round 7's fixer, I1, merged
+      into integration f56bfdbd): an epoch whose pseudo-event sets cannot all be placed merges as
+      too small to test, read in two ways, the first before the second. First, an event of the epoch
+      with no possible placement within it, read alone over every whole-day shift by the placement's
+      own tests (shuffled_event.admissible_shifts; era_freeze.group_shifts, events_without_a_place,
+      shifts_record), exact and drawing nothing. Second, any of the epoch's 200 sets at its fixed
+      seed that the placement gives up on after MAX_DRAWS = 10,000
+      (shuffled_event.PlacementNotDrawnError, a type of its own, so a refused input still raises as
+      a fault; era_freeze.Undrawn, is_not_drawn, not_drawn_record, group_placement_record). The
+      merge rule reads both before the baseline floors (era_check.merge_with_reasons,
+      era_freeze.merge_decision), and freeze schema 2 records each merge's reason (MergeStep,
+      MERGE_REASONS: NO_PLACEMENT, NOT_DRAWN, TOO_FEW_EVENTS, TOO_FEW_BASELINES, TOO_FEW_LABELINGS).
+      The null controls' match reads the placement's own draw (shuffled_event.first_placement).
+      Found and not fixed, for the delta round: a give-up at 10,000 draws merges even where more
+      draws might succeed (the owner's choice); each failing replicate pays the full 10,000 rounds;
+      read_freeze does not check that a merge step's detail field matches its reason; the freeze
+      carries no digest of the enumeration or not-drawn records. Amendment 2026-12-10 (fourth entry)
+      corrects §7.8-D2's harness status and its clean adoption rate and changes no rule, so no edit
+      here.
       THE COMPOSER ACCEPTS F, BUILT 2026-12-06 (the owner's decision, design notes 2026-12-06
       seventh entry; branch s1-composer-f-p5). main_set_outcome.commit_failures accepted a run set
       only if every input named one commit, R or K, so it would have refused every real run set,
@@ -6546,6 +6639,10 @@ commitments:
       - gcpsig.controls.runners.era_check.clean_adoption_rate
       - gcpsig.controls.era_freeze.EraCheckRun
       - gcpsig.supervised.main_set_outcome.era_check_report
+      - gcpsig.supervised.main_set_outcome.era_cut_failures
+      - gcpsig.supervised.main_set_outcome.ERA_CHECK_POWER_UNMEASURED
+      - gcpsig.controls.era_freeze.admit_era_verdict
+      - gcpsig.controls.era_freeze.read_freeze
     exercised_by:
       - tests/controls/runners/test_registered_writer.py
       - tests/controls/runners/test_aggregator.py
@@ -6556,12 +6653,22 @@ commitments:
       - tests/controls/runners/test_era_check_driver.py
       - tests/supervised/test_main_set_outcome.py
       - tests/controls/runners/test_e_calibration_driver.py
+      - tests/supervised/phase3/test_era_hold.py
+      - tests/network/test_phase5_era_match.py
+      - tests/supervised/test_rebuild_era_match.py
     wired_into:
       - src/gcpsig/controls/runners/registered_writer.py
       - src/gcpsig/controls/era_freeze.py
       - scripts/study1_era_check.py
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-10 (review round 7, merged into integration f56bfdbd; outcome schema 24): a real era
+      check and its readers hold the freeze to E = 10, ERA_EPOCH_COUNT: the plan
+      (scripts/study1_era_check.py's plan step), the admission (era_freeze.admit_era_verdict),
+      read_freeze, and the composer (main_set_outcome.era_cut_failures). K1: the outcome report's
+      era_check block states that the check's power against an era imbalance that does inflate Test
+      A is unmeasured (era_check.disclosure, ERA_CHECK_POWER_UNMEASURED), in every report; it
+      decides nothing.
       BUILT 2026-12-10 (branch s1-c7-era-rule, merged eacc7c2d; amendment 2026-12-08, seventh
       entry). K's writer writes era_check.epoch_count from the constant ERA_EPOCH_COUNT (10)
       (registered_writer.PRODUCERS) and reads no §9.5 verdict. The lock-in gate no longer knows
@@ -6576,8 +6683,9 @@ commitments:
       entry) and clean_adoption_rate(E′) = 1 − (1 − 0.0924)^E′; the era check's verdict
       (era_freeze.EraCheckRun) derives it beside merged_epoch_count, and the outcome report's
       era_check block states both (main_set_outcome.era_check_report; schema 22). The rate decides
-      nothing: tests hold the decision fixed while it moves. The write-up's sentence that the
-      check's sensitivity is uncalibrated is a write-up duty, not built.
+      nothing: tests hold the decision fixed while it moves. The check's uncalibrated sensitivity is
+      stated in the report (era_check.disclosure, main_set_outcome.ERA_CHECK_POWER_UNMEASURED,
+      schema 24; review round 7, K1); until 2026-12-10 it was a write-up duty, not built.
       AMENDED 2026-12-08 (seventh entry): E is fixed at 10 by rule and §9.5 is retired, after the
       reach probe (docs/phase6_diagnostics.md 2026-12-07, second entry) found the plant out of
       reach. What is built implements the superseded selection:
@@ -9608,7 +9716,8 @@ commitments:
       draws: both July measurements seeded per chunk, retired by 2eb5529 (2026-08-21) for per-window
       seeding (docs/phase4_diagnostics.md 2026-10-21). (Corrected the same day, lens 2, C2: this
       said the search found only study1_protocol_null_rate.py.) The (a-iii) kNN archives' feature
-      map is fitted on the adoption measurement's seed (phase4_knn_archives._MAP_SEED), and is
+      map is fitted on the adoption measurement's seed (gcpsig.paths.polynomial_feature._MAP_SEED,
+      moved there from phase4_knn_archives byte for byte by builder B's phase 1, b8d5787d), and is
       reused beside the fitted response by the owner's decision: it is an exact fit, its
       coefficients moving by at most 5.8e-14 relative under three other seeds (amendment
       2026-10-21, second entry; the scripts/ round, chunk 2, lens 1, K9).
@@ -12531,6 +12640,16 @@ commitments:
       - src/gcpsig/controls/runners/registered_writer.py
       - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-12-10 (amendment 2026-12-10, fifth entry, applied; OWED): §9.4's unthinned rosters run
+      every power cell's 400 replicates and each null's first 250, none running a second stage, each
+      null reported with its count and its exact one-sided 99% upper bound. The code is builder B's
+      (after the text): today the lock-in driver runs each unthinned null to the count the gate's
+      two stages stopped it at (battery_lockin.unthinned_report), and the quotation of §9.4 in
+      battery_lockin's comments is the superseded sentence. Owed: the twin at 250 with no second
+      stage, the composer's count and Clopper–Pearson bound, and the lock-in gate's refusal of an
+      unthinned null record above 250; the symbol that fixes it is added when it is built. The
+      statement above still holds of the code: run on the same replicates, reported beside the gate,
+      deciding nothing.
       2026-12-10 (review round 9, K6; merged into integration 8ed661db, battery record schema 10):
       §9.4's unthinned rosters (geometry main_upper, battery_lockin.UNTHINNED_GEOMETRY) are run on
       the same replicates and reported beside the gate: the central harness draws them beside the

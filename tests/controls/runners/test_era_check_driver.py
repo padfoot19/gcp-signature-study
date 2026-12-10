@@ -333,11 +333,11 @@ class TestAnEpochWithAnEventWithNoPlacement:
     lists three more eggs on 2001-03-10 alone, so the cut at E = 3 isolates that day as e01, which
     holds two one-hour events. A one-day epoch has one whole-day shift, 0, and it leaves each event
     on its own registered window, so no placement of e01 exists. Before the owner's decision of
-    2026-12-10 (amendment draft [F-1]) the merge rule asked for e01's placements, ``place`` refused
-    on every draw and ``merge`` named e01 owed for good: no freeze could be written. Oracle: that
-    decision's words, an epoch where some event has no possible placement merges into the
-    preceding one as too small to test, decided from metadata; the counts by hand (e00 is 68 days,
-    and each of its events' own day is refused)."""
+    2026-12-10 (amendment 2026-12-10, third entry) the merge rule asked for e01's placements,
+    ``place`` refused on every draw and ``merge`` named e01 owed for good: no freeze could be
+    written. Oracle: that decision's words, an epoch where some event has no possible placement
+    merges into the preceding one as too small to test, decided from metadata; the counts by hand
+    (e00 is 68 days, and each of its events' own day is refused)."""
 
     @pytest.fixture
     def short(self, world: World, monkeypatch: pytest.MonkeyPatch) -> World:
@@ -439,7 +439,8 @@ class TestAnEpochWithAnEventWithNoPlacement:
             drv._write_shifts(short.out, other, commit=HEAD, contact=None)
 
 
-#: Set F's two joint shapes (amendment draft [F-1]): event 4's hours, and the hour 03-13 loses.
+#: Set F's two joint shapes (amendment 2026-12-10, third entry): event 4's hours, and the hour 03-13
+#: loses.
 JOINT_SHAPES = {"d": (1, 10), "e": (3, 11)}
 #: Each shape's enumeration of e01, by hand: each event alone has a placement.
 JOINT_ENUMERATION = {
@@ -460,10 +461,10 @@ JOINT_ENUMERATION = {
 
 class TestAnEpochWithASeededPlacementThatCannotBeDrawn:
     """Set F's joint shapes, through ``main`` (the owner's decision of 2026-12-10 on round 7's I1
-    and set F's joint case (option C), amendment draft [F-1]). The header lists three more eggs on
-    03-10 .. 03-13 alone, so the cut at E = 3 isolates those four days as e01, which holds events
-    3 (03-10, 10:00, one hour) and 4 (03-11, 10:00); the index holds no cell on 03-13 for one
-    hour. Each event alone has a placement, so the enumeration merges nothing
+    and set F's joint case (option C), amendment 2026-12-10, third entry). The header lists three
+    more eggs on 03-10 .. 03-13 alone, so the cut at E = 3 isolates those four days as e01, which
+    holds events 3 (03-10, 10:00, one hour) and 4 (03-11, 10:00); the index holds no cell on 03-13
+    for one hour. Each event alone has a placement, so the enumeration merges nothing
     (:data:`JOINT_ENUMERATION`):
 
     - (d) event 4 lasts an hour and 03-13 loses 10:00: both events' one shift lands on 03-12 at
