@@ -160,8 +160,13 @@ B_SPECTRAL: Final[int] = 10_000
 #: joint and per-metric results in ``timing_report``) and says why it has no depth facets
 #: (``depth_facets``); and §6.9.4's entry states the joint statistic as its ``statistic`` on either
 #: reading, where it had stated the p (:func:`timing_statistic`).
+#: 9 since 2026-12-10 (review round 3, I1; the owner's decision that day, amendment draft [E-2]):
+#: a Phase-5 record with neither reading run is read, ``phase5_record.carrier`` is then ``None``,
+#: and §6.9.9's entry reads ``demoted`` with :data:`NO_PHASE5_READING` and no window read, as a
+#: failed egg-host file's does; §6.9.1–§6.9.4 run as usual. Until then such a record was refused,
+#: and no record was written.
 RECORD_FILE: Final[str] = "battery_record.json"
-SCHEMA_VERSION: Final[int] = 8
+SCHEMA_VERSION: Final[int] = 9
 #: What the evaluation records that answers the calibration's question, a strong confirmation at α,
 #: and not the archive's: §7.7's rules, and the fraction read under them. The base outcome, and so
 #: the attribution and whether the fraction is estimable, is the composer's.
@@ -185,6 +190,15 @@ UNDEFINED_READING: Final[str] = (
     "could not have attributed it (§6.9.9's decision rule, §7.7's scope and rule 4; amendment "
     "2026-12-06)"
 )
+#: How §6.9.9 reads beside a Phase 5 with neither reading run, whose record names no carrying
+#: reading (amendment 2026-12-07, second entry): it has no windows, no test is run, and its entry
+#: is recorded as a test whose locked auxiliary dataset failed is (§10), verdict ``demoted`` with
+#: this reason and no window read. It decides nothing: §6.9.9 is engaged only for a base Outcome
+#: 8, which a Phase 5 with neither reading run cannot give (amendment 2026-12-08, twenty-first
+#: entry, item 5). §6.9.1–§6.9.4 read nothing of Phase 5 and run as usual. The owner's decision of
+#: 2026-12-10 on review round 3's I1, drafted as amendment [E-2] (§6.9.9's "No reading" bullet),
+#: whose text this is.
+NO_PHASE5_READING: Final[str] = "no reading: Phase 5 has no carrying reading"
 #: The run's seeds, each drawn from the root seed on its own stream: the stratified tests' paired
 #: bootstrap, §6.9.4's permutations, §6.9.9's permutations and bootstrap, and the bootstraps of
 #: §6.9.5 (its per-stratum offsets taken from this base) and §6.9.6 (its per-band spawns).
@@ -614,20 +628,39 @@ def mask_auxiliary(failures: Mapping[str, str]) -> str | None:
     return aux.demotions(failures).get(MASK_SECTION) if "egghosts" in failures else None
 
 
+def mask_unread(*, auxiliary: str | None, phase5_carrier: str | None) -> bool:
+    """Return whether §6.9.9 reads no window: its egg-host file failed, or Phase 5 has no carrier.
+
+    ``auxiliary`` is :func:`mask_auxiliary`'s reason; ``phase5_carrier`` the Phase-5 record's
+    carrying reading, ``None`` where neither of its readings ran (:data:`NO_PHASE5_READING`).
+    :func:`mask_family_entry` reads it, and so does the driver, which builds no excesses where it
+    holds: :func:`mask_family_excesses` reads only a rule's windows.
+    """
+    return auxiliary is not None or phase5_carrier is None
+
+
 def mask_demotion_reason(
-    *, surviving_tests: Sequence[str], auxiliary: str | None, undefined: bool
+    *,
+    surviving_tests: Sequence[str],
+    auxiliary: str | None,
+    undefined: bool,
+    phase5_carrier: str | None,
 ) -> str | None:
     """Return why §6.9.9 carries no verdict, or ``None`` where it carries one.
 
-    K demoted it, a failed egg-host file left it unrun (``auxiliary``, :func:`mask_auxiliary`), or
-    its statistic was undefined (``undefined``: no event held a read pair of one class,
-    :data:`UNDEFINED_READING`); every reason that applies. :func:`mask_family_entry` writes it; the
-    main-set outcome composer re-derives it from the record's own inputs.
+    K demoted it, a failed egg-host file left it unrun (``auxiliary``, :func:`mask_auxiliary`),
+    Phase 5 has no carrying reading (``phase5_carrier`` ``None``, :data:`NO_PHASE5_READING`;
+    amendment draft [E-2]), or its statistic was undefined on the windows it read (``undefined``:
+    no event held a read pair of one class, :data:`UNDEFINED_READING`); every reason that applies.
+    A test that read no window has no statistic, defined or not. :func:`mask_family_entry` writes
+    it; the main-set outcome composer re-derives it from the record's own inputs.
     """
     reasons = [] if MASK_SECTION in surviving_tests else [K_DEMOTED]
     if auxiliary is not None:
         reasons.append(auxiliary)
-    elif undefined:
+    if phase5_carrier is None:
+        reasons.append(NO_PHASE5_READING)
+    if undefined and not mask_unread(auxiliary=auxiliary, phase5_carrier=phase5_carrier):
         reasons.append(UNDEFINED_READING)
     return "; ".join(reasons) or None
 
@@ -906,11 +939,17 @@ def phase5_record_failures(
     (:func:`gcpsig.supervised.supplementaries_run.phase5_record_failures`): its **kind**, the
     **Phase-1 verdict** its hold released it on, its **span**, its **registry**, its
     **configuration** and a real run's **import manifest**, and its events and period-rule events
-    lists of event ids; and its primary reading's **carrier** a rule, which §6.9.9 reads. The
+    lists of event ids; and its primary reading's **carrier** a rule, which §6.9.9 reads, or
+    ``None``, where neither of Phase 5's readings ran (amendment 2026-12-07, second entry): §6.9.9
+    then has no reading (:data:`NO_PHASE5_READING`) and §6.9.1–§6.9.4, which read nothing of
+    Phase 5, run as usual (the owner's decision of 2026-12-10 on review round 3's I1, amendment
+    draft [E-2]). A record with no ``carrier`` field, or any other value, is refused. The
     events are held to Phase 5's matches and blocks once the driver rebuilds them
     (:func:`gcpsig.supervised.supplementaries_run.refuse_other_period_events`,
     :func:`~gcpsig.supervised.supplementaries_run.refuse_other_events`). Until 2026-12-08 this
-    was a copy of those checks without the events (round 8, C4, R2).
+    was a copy of those checks without the events (round 8, C4, R2). Until 2026-12-10 it refused
+    a carrier ``None`` too, so with neither Phase-5 reading run no battery record could be written,
+    and a base Outcome 12 went unattributed (round 3, I1).
     """
     failures = sr.phase5_record_failures(
         doc,
@@ -925,8 +964,8 @@ def phase5_record_failures(
     except (KeyError, TypeError) as unreadable:
         failures.append(f"the Phase-5 record's carrying reading cannot be read: {unreadable!r}")
     else:
-        if carrier not in ("central", "period"):
-            failures.append(f"the Phase-5 record's carrier {carrier!r} is neither rule")
+        if carrier is not None and carrier not in ("central", "period"):
+            failures.append(f"the Phase-5 record's carrier {carrier!r} is neither rule nor none")
     return failures
 
 
@@ -942,7 +981,8 @@ def read_phase5_carrier(
     """Read the Phase-5 record's carrier and events, refusing a record that is not this run's.
 
     The supplementaries' reading of the record
-    (:class:`gcpsig.supervised.supplementaries_run.Phase5Carrier`), its carrier a rule.
+    (:class:`gcpsig.supervised.supplementaries_run.Phase5Carrier`), its carrier a rule, or
+    ``None`` where neither of Phase 5's readings ran (:func:`phase5_record_failures`).
 
     Raises
     ------
@@ -982,7 +1022,8 @@ def mask_family_excesses(
     :func:`gcpsig.alternatives.mask_family.carrying_excesses`' reading, with only the carrying
     rule's windows built: Phase 5's central windows and their own baselines
     (:func:`gcpsig.network.inputs.central_windows` on its matches), or the period rule's kept
-    tiles against their shadows.
+    tiles against their shadows. A Phase 5 with no carrier has no windows to read, and the driver
+    does not call this for it (:func:`mask_unread`).
 
     Raises
     ------
@@ -1004,6 +1045,7 @@ def mask_family_entry(
     seed: int,
     exploratory_reason: str | None,
     auxiliary: str | None,
+    phase5_carrier: str | None,
 ) -> dict[str, Any]:
     """Return §6.9.9's entry: its verdict as attribution's ``MaskFamily`` value, tier and p.
 
@@ -1012,19 +1054,24 @@ def mask_family_entry(
     undefined, and the entry reads ``demoted`` too, with the reason: §6.9.9 not evaluable, so a base
     Outcome 8 is reported under §7.5 by §7.7 rule 4, with no claim that it survived §6.9.9
     (:data:`UNDEFINED_READING`). Where the egg-host file failed (``auxiliary``, §10's reason) the
-    test is not run, since no egg is read in a family, and the entry reads ``demoted``. Every reason
-    that applies is given.
+    test is not run, since no egg is read in a family, and the entry reads ``demoted``. Where
+    Phase 5 has no carrying reading (``phase5_carrier`` ``None``: neither of its readings ran),
+    §6.9.9 has no windows, and its entry is that same entry, with :data:`NO_PHASE5_READING` for its
+    reason (amendment draft [E-2]). Every reason that applies is given.
 
     ``pairs_left_out`` is the number of pairs the windows left out for an egg of zero variance
     (§6.9.9, amendment 2026-12-06, eighth entry; :class:`gcpsig.alternatives.mask_family.PairExcesses`),
-    ``None`` where no window was read because the egg-host file failed.
+    ``None`` where no window was read, because the egg-host file failed or Phase 5 has no carrier.
     """
-    if auxiliary is not None:
+    if mask_unread(auxiliary=auxiliary, phase5_carrier=phase5_carrier):
         return {
             "section": MASK_SECTION,
             "verdict": MaskFamily.DEMOTED.value,
             "demoted": mask_demotion_reason(
-                surviving_tests=surviving_tests, auxiliary=auxiliary, undefined=False
+                surviving_tests=surviving_tests,
+                auxiliary=auxiliary,
+                undefined=False,
+                phase5_carrier=phase5_carrier,
             ),
             "undefined": None,
             "n_events": None,
@@ -1042,13 +1089,21 @@ def mask_family_entry(
             "section": MASK_SECTION,
             "verdict": MaskFamily.DEMOTED.value,
             "demoted": mask_demotion_reason(
-                surviving_tests=surviving_tests, auxiliary=None, undefined=True
+                surviving_tests=surviving_tests,
+                auxiliary=None,
+                undefined=True,
+                phase5_carrier=phase5_carrier,
             ),
             "undefined": str(undefined),
             "n_events": len(excesses.blocks),
             "pairs_left_out": int(excesses.pairs_left_out),
         }
-    demoted = mask_demotion_reason(surviving_tests=surviving_tests, auxiliary=None, undefined=False)
+    demoted = mask_demotion_reason(
+        surviving_tests=surviving_tests,
+        auxiliary=None,
+        undefined=False,
+        phase5_carrier=phase5_carrier,
+    )
     return {
         "section": MASK_SECTION,
         "verdict": MaskFamily.DEMOTED.value if demoted else result.verdict.value,

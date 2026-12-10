@@ -61,6 +61,7 @@ from gcpsig.supervised.phase3.features import (
     WindowSource,
     arm_window,
 )
+from gcpsig.supervised.phase3.reports import reported_netvar
 from gcpsig.supervised.phase3.run import HEADLINE_T, PERIOD_ARM
 from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
 from gcpsig.supervised.test_d import PERTURBATION_LABELS, perturbation_spec, perturbed_span
@@ -97,6 +98,12 @@ class PeriodBlocks:
     #: The pairs of blocks whose kept tiles partly overlap, with the seconds they share
     #: (:class:`gcpsig.supervised.period_rule.TileOverlap`).
     overlaps: tuple[pr.TileOverlap, ...] = ()
+    #: Each schedule's sum over its kept tiles of the tile's netvar, ``(blocks, 6)``: the mean of
+    #: z_net(t)² over the seconds some egg reports (:func:`gcpsig.supervised.phase3.reports.
+    #: reported_netvar`; amendment 2026-12-08, eighth entry), which §7.4's S reads where the rule
+    #: carries Test A (:meth:`schedule_netvars`). ``None`` on blocks built without the archive's
+    #: seconds, a calibration's, which read no S.
+    netvars: npt.NDArray[np.float64] | None = None
 
     def sharing_record(self) -> dict[str, list[dict[str, Any]]]:
         """Return what the read-once pass took out and kept twice, as a record states it.
@@ -111,6 +118,18 @@ class PeriodBlocks:
             "read_once": [t.record() for t in self.taken_out],
             "partial_overlaps": [o.record() for o in self.overlaps],
         }
+
+    def schedule_netvars(self) -> npt.NDArray[np.float64]:
+        """Return each schedule's mean tile netvar, ``(blocks, 6)``: S's one row a schedule.
+
+        Raises
+        ------
+        ValueError
+            If the blocks hold no netvars.
+        """
+        if self.netvars is None:
+            raise ValueError("these blocks were built without their tiles' netvars")
+        return np.asarray(self.netvars / self.sums.n_tiles[:, None], dtype=np.float64)
 
 
 def _cells(
@@ -169,7 +188,7 @@ def _passes(cells: WindowCells | None, tau: int) -> bool:
 PERIOD_ARMS: Final[tuple[str, ...]] = ("out_of_bound_excluded", "error_list")
 
 
-def _tile_feature(
+def _tile_reading(
     processed_dir: Path | None,
     start: datetime,
     duration: int,
@@ -177,8 +196,12 @@ def _tile_feature(
     excluded_eggs: frozenset[int],
     arm: str,
     window_of: WindowSource | None = None,
-) -> npt.NDArray[np.float64]:
-    """Return one tile's feature, its out-of-bound trials removed on that arm.
+) -> tuple[npt.NDArray[np.float64], float]:
+    """Return one tile's feature and its netvar, its out-of-bound trials removed on that arm.
+
+    Both from the one window read: the §5.1 feature over the tile's complete sub-paths, and the
+    mean of z_net(t)² over the seconds some egg reports, which §7.4's S reads (amendment
+    2026-12-08, eighth entry; :func:`gcpsig.supervised.phase3.reports.reported_netvar`).
 
     Raises
     ------
@@ -191,7 +214,7 @@ def _tile_feature(
     # The arm's trials are the central rule's decision (round 1, reuse R3: this was a copy).
     window = arm_window(processed_dir, start, duration, arm, excluded_eggs, window_of)
     try:
-        return window_feature(window, tau=tau, depth=PERIOD_DEPTH)
+        feature = window_feature(window, tau=tau, depth=PERIOD_DEPTH)
     except NoCompleteSubpathError as exc:
         if arm == "primary":
             raise ValueError(
@@ -199,6 +222,7 @@ def _tile_feature(
                 "index read it to have: the archive differs from the index"
             ) from exc
         raise ArmLeftNoSubpathError(arm, "tile", start.isoformat(), tau, "the tile") from exc
+    return feature, reported_netvar(window.network_z_series(), window.reported_seconds())
 
 
 def _schedule_sums(
@@ -209,17 +233,19 @@ def _schedule_sums(
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
     arm: str = "primary",
     window_of: WindowSource | None = None,
-) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
-    """Return one schedule's feature sum and per-group squared-norm sums over its tiles."""
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], float]:
+    """Return one schedule's feature sum, per-group squared-norm sums and netvar sum over its tiles."""
     total: npt.NDArray[np.float64] | None = None
     squares = np.zeros(len(groups), dtype=np.float64)
+    netvar = 0.0
     for start, duration in spans:
-        f = _tile_feature(processed_dir, start, duration, tau, excluded_eggs, arm, window_of)
+        f, v = _tile_reading(processed_dir, start, duration, tau, excluded_eggs, arm, window_of)
         total = f.copy() if total is None else total + f
         squares += np.asarray([float(f[g] @ f[g]) for g in groups])
+        netvar += v
     if total is None:
         raise ValueError("a schedule with no kept tile has no sum")
-    return total, squares
+    return total, squares, netvar
 
 
 def _block(
@@ -230,7 +256,7 @@ def _block(
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
     arm: str = "primary",
     window_of: WindowSource | None = None,
-) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     groups = pr.feature_groups(PERIOD_DEPTH)
     rows = [
         _schedule_sums(
@@ -244,7 +270,11 @@ def _block(
         )
         for spans in schedules
     ]
-    return np.stack([r[0] for r in rows]), np.stack([r[1] for r in rows])
+    return (
+        np.stack([r[0] for r in rows]),
+        np.stack([r[1] for r in rows]),
+        np.asarray([r[2] for r in rows], dtype=np.float64),
+    )
 
 
 def prepare_period_blocks(
@@ -304,6 +334,7 @@ def prepare_period_blocks(
     kept_of: list[npt.NDArray[np.bool_]] = []
     sums: list[npt.NDArray[np.float64]] = []
     squares: list[npt.NDArray[np.float64]] = []
+    netvars: list[npt.NDArray[np.float64]] = []
     tiles: list[int] = []
     for (event_id, weeks, schedules), read in zip(planned, once.kept, strict=True):
         in_span = pr.positions_in_span(schedules, first_day, last_day)
@@ -327,7 +358,7 @@ def prepare_period_blocks(
             left[event_id] = "no_kept_position"
             continue
         spans = [[(t, pr.TILE_SECONDS) for t in s] for s in schedules]
-        block_sum, block_squares = _block(
+        block_sum, block_squares, block_netvars = _block(
             directory, spans, keep, tau, excluded_eggs, window_of=window_of
         )
         ids.append(event_id)
@@ -336,6 +367,7 @@ def prepare_period_blocks(
         kept_of.append(keep)
         sums.append(block_sum)
         squares.append(block_squares)
+        netvars.append(block_netvars)
         tiles.append(int(keep.sum()))
     if not ids:
         raise ValueError("no event keeps a position in the period rule")
@@ -352,6 +384,7 @@ def prepare_period_blocks(
         left=dict(sorted(left.items())),
         taken_out=once.taken_out,
         overlaps=once.overlaps,
+        netvars=np.stack(netvars),
     )
 
 
@@ -413,12 +446,17 @@ def period_arm_blocks(
     directory = Path(processed_dir)
     sums: list[npt.NDArray[np.float64]] = []
     squares: list[npt.NDArray[np.float64]] = []
+    netvars: list[npt.NDArray[np.float64]] = []
     for starts, weeks, keep in zip(primary.tile_starts, primary.weeks, primary.kept, strict=True):
         schedules = [starts, *(pr.moved(starts, k) for k in weeks)]
         spans = [[(t, pr.TILE_SECONDS) for t in s] for s in schedules]
-        block_sum, block_squares = _block(directory, spans, keep, tau, excluded_eggs, arm)
+        block_sum, block_squares, block_netvars = _block(
+            directory, spans, keep, tau, excluded_eggs, arm
+        )
         sums.append(block_sum)
         squares.append(block_squares)
+        netvars.append(block_netvars)
+    # The arm's own netvars, so no field of the primary's is carried onto the arm's trials.
     return replace(
         primary,
         sums=pr.BlockSums(
@@ -426,6 +464,7 @@ def period_arm_blocks(
             squares=np.stack(squares),
             n_tiles=primary.sums.n_tiles.copy(),
         ),
+        netvars=np.stack(netvars),
     )
 
 
@@ -618,7 +657,8 @@ def period_test_d(
             )
             if not keep.any():
                 continue
-            block_sum, block_squares = _block(directory, spans, keep, tau)
+            # Test D reads the pair, not S, so the moved tiles' netvars are not kept.
+            block_sum, block_squares, _ = _block(directory, spans, keep, tau)
             sums.append(block_sum)
             squares.append(block_squares)
             tiles.append(int(keep.sum()))

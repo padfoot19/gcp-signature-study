@@ -349,6 +349,94 @@ def test_a_blocks_sums_are_its_tiles_features_built_directly(setting: dict[str, 
             np.testing.assert_allclose(blocks.sums.squares[b, j], squares, rtol=1e-12)
 
 
+#: The second of every tile no egg reports in :func:`test_a_blocks_netvars_read_the_seconds_some_
+#: egg_reports`: the sub-path over seconds 450–452 holds it, and 450 and 452 are reported.
+GAP_SECOND = 451
+
+
+def _text_netvar(window: Any, *, complete_only: bool = False) -> float:
+    """By hand: a tile's mean z_net(t)² over the seconds some egg reports (amendment 2026-12-08,
+    eighth entry), z_net(t) = Σ_e (x − 100)/√50 over the N(t) eggs reporting, over √N(t). With
+    ``complete_only``, over the seconds of its complete τ-second sub-paths instead, as its §5.1
+    feature reads it."""
+    valid = np.asarray(window.valid_mask)
+    n = valid.sum(axis=1)
+    x = np.asarray(window.trial_sums, dtype=np.float64)
+    total = np.where(valid, (x - 100.0) / np.sqrt(50.0), 0.0).sum(axis=1)
+    some = n > 0
+    if complete_only:
+        some = np.repeat(some.reshape(-1, TAU).all(axis=1), TAU)
+    return float(np.mean((total[some] / np.sqrt(n[some])) ** 2))
+
+
+def test_a_blocks_netvars_read_the_seconds_some_egg_reports(setting: dict[str, Any]) -> None:
+    """Amendment 2026-12-08, eighth entry, decided as drafted on 2026-12-09: a kept tile with a
+    second no egg reports enters S "as that admission admits it, its netvar the mean of z_net(t)²
+    over the seconds some egg reports". Every tile here is read with :data:`GAP_SECOND` reported
+    by no egg, through the run's own window source, so its neighbours 450 and 452 sit in a
+    sub-path that is not complete. Oracle: each kept tile's netvar by hand from its cells, summed
+    and averaged per schedule; and the reading over the complete sub-paths, the tile's feature's,
+    which the blocks are not. Until 2026-12-10 the blocks held no netvars and S read the
+    feature's (review round 3)."""
+    from dataclasses import replace
+
+    d = setting["dir"]
+
+    def gapped(start: datetime, duration: int) -> Any:
+        window = build_window(d, start, duration)
+        valid, x = np.array(window.valid_mask), np.array(window.trial_sums)
+        valid[GAP_SECOND], x[GAP_SECOND] = False, np.nan
+        return replace(window, trial_sums=x, valid_mask=valid)
+
+    blocks = pp.prepare_period_blocks(
+        None,
+        setting["registry"],
+        [1, 2, 3, 4, 5, 6],
+        index=setting["index"],
+        first_day=FIRST,
+        last_day=LAST,
+        tau=TAU,
+        window_of=gapped,
+    )
+    assert blocks.event_ids == setting["blocks"].event_ids
+    assert blocks.netvars is not None
+    shape = (len(blocks.event_ids), 6)
+    sums, text, complete_only = np.zeros(shape), np.zeros(shape), np.zeros(shape)
+    for b, (starts, weeks, keep) in enumerate(
+        zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True)
+    ):
+        for j, schedule in enumerate([starts, *(pr.moved(starts, k) for k in weeks)]):
+            windows = [gapped(t, 900) for t, k in zip(schedule, keep, strict=True) if k]
+            values = [_text_netvar(w) for w in windows]
+            sums[b, j], text[b, j] = np.sum(values), np.mean(values)
+            complete_only[b, j] = np.mean([_text_netvar(w, complete_only=True) for w in windows])
+    np.testing.assert_allclose(blocks.netvars, sums, rtol=1e-12)
+    np.testing.assert_allclose(blocks.schedule_netvars(), text, rtol=1e-12)
+    # The premise: the two readings differ here, at every schedule.
+    assert np.all(np.abs(text - complete_only) > 1e-9 * text)
+
+
+def test_an_arms_blocks_hold_the_arms_own_netvars(
+    setting: dict[str, Any], flagged: dict[str, Any]
+) -> None:
+    """§8's arm re-reads every kept tile, so its netvars are its trials' and not the primary's
+    carried over. Oracle: each kept tile's netvar by hand on the arm's trials."""
+    blocks = setting["blocks"]
+    arm = pp.period_arm_blocks(blocks, flagged["some"], arm="out_of_bound_excluded", tau=TAU)
+    assert arm.netvars is not None and blocks.netvars is not None
+    for b, (starts, weeks, keep) in enumerate(
+        zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True)
+    ):
+        for j, schedule in enumerate([starts, *(pr.moved(starts, k) for k in weeks)]):
+            want = sum(
+                _text_netvar(build_window(flagged["some"], t, 900).without_out_of_bound())
+                for t, k in zip(schedule, keep, strict=True)
+                if k
+            )
+            np.testing.assert_allclose(arm.netvars[b, j], want, rtol=1e-12)
+    assert not np.allclose(arm.netvars, blocks.netvars)
+
+
 def test_the_reading_is_the_rule_on_the_sums_at_the_selected_c(setting: dict[str, Any]) -> None:
     blocks = setting["blocks"]
     got = pp.period_reading(blocks, c_phi=0.5, n_permutations=99, exploratory_reason=REASON)

@@ -125,9 +125,13 @@ Values the protocol fixes, echoed
 other value. They are the ones a driver's config takes as a field (B, the event bootstrap's
 resamples, Phase 5's null draws, the seed), so each config field reads this file and nothing
 else, and the c grid, which is ``c_phi``'s domain. ``geometry`` records the egg count and event
-count the calibration ran at, read from the event-set verdict: §9.2's period floors and §6.1's
-rates are re-measured if §9 locks another c, or an amendment changes N_cal (amendment 2026-11-29,
-ninth entry: "another N" is N_cal, which §9 does not select). The other fixed values (the
+count the calibration ran at, read from the event-set verdict. §9.2's period floors are measured
+at lock whatever c §9 locks (amendment 2026-12-08, thirty-second entry). §6.1's rates stand at
+M = 450, the event count they were drawn at, unless §9 locks another c or an amendment changes
+N_cal (amendment 2026-11-29, ninth entry: "another N" is N_cal, which §9 does not select), when
+they are measured again at §9.2's geometry as it then stands; a change of M alone does not
+(amendment draft [E-1], the owner's decision of 2026-12-10). Until then this read that the floors
+and the rates were both re-measured on another c or N_cal. The other fixed values (the
 depths, the windows, τ_s) are read by every consumer from the code, fixed at R, and are not echoed:
 a copy here would have no reader.
 

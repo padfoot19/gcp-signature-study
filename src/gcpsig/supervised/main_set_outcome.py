@@ -463,9 +463,26 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: ``era_check`` gains ``merged_epoch_count``, E′, the freeze's epoch count after the merge, and
 #: ``clean_adoption_rate``, a clean archive's probability of adopting the era-augmented match at
 #: E′, 1 − (1 − 0.0924)^E′ (:func:`era_check_report`). Both are reported; neither decides.
+#: 23 since 2026-12-10 (review round 3, K1; built as 22 on its own branch and renumbered at the
+#: merge after C7's 22): Outcome 13's reading states, in every reading, the reported anomaly §7.4
+#: makes the result (``outcome_13_reading.reported_anomaly``: the disagreement, and roster
+#: composition and seasonal period named as the unmatched covariates), which it had stated, inside
+#: reading (a)'s text, under that reading alone. Within 23 as well
+#: (review round 3, I1; the owner's decision of 2026-12-10, amendment draft [E-2]), the battery
+#: record's version 9 is read: beside a Phase 5 with neither reading run its Phase-5 carrier is
+#: ``None`` (``battery_attribution.reading.phase5``), §6.9.9's entry reads no reading
+#: (:data:`gcpsig.alternatives.battery_run.NO_PHASE5_READING`), named among the tests the run left
+#: out, and §7.7's attribution of a base Outcome 12, the one base outcome the battery attributes
+#: that stays reachable there, is read from §6.9.1–§6.9.4 as usual, where the report had been
+#: refused. Within 23 as well (review round 3, K2; the owner's decision of 2026-12-10, amendment
+#: draft [E-1]), ``test_a_grid.rates`` states the M §6.1's rates were drawn at, 450
+#: (``measured_at.m_events``), beside K's (``locked.m_events``); its flag ``at_the_locked_values``
+#: compares the two values §6.1's re-measurement reads, c and N_cal, and no M. Within 23 as well
+#: (review round 3, K2's rename; [E-1]'s code note, its wording not yet confirmed by the owner),
+#: that flag is named ``at_the_locked_c_and_n_cal``, which is what it compares.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 22
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 23
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -3746,9 +3763,11 @@ class BatteryRecordReading:
     carrying_half: str
     #: The Phase-3 record the run read that reading from, by sha256.
     phase3_record_sha256: str
-    #: The Phase-5 record whose carrying reading §6.9.9 read, by sha256, and that reading.
+    #: The Phase-5 record whose carrying reading §6.9.9 read, by sha256, and that reading:
+    #: ``None`` where neither of Phase 5's readings ran, and §6.9.9 had no reading
+    #: (:data:`gcpsig.alternatives.battery_run.NO_PHASE5_READING`, amendment draft [E-2]).
     phase5_record_sha256: str
-    phase5_carrier: str
+    phase5_carrier: str | None
     #: §6.9.1–§6.9.4's entries, by the name :class:`~gcpsig.alternatives.attribution.
     #: BatteryVerdicts` reads each under.
     primary: dict[str, BatteryEntry]
@@ -3913,8 +3932,14 @@ def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
     for name, sha in (("Phase-3", phase3["sha256"]), ("Phase-5", phase5["sha256"])):
         if not isinstance(sha, str) or not _SHA256.fullmatch(sha):
             raise ValueError(f"the {name} record read is named by no sha256: {sha!r}")
-    if phase5["carrier"] not in ("central", "period"):
-        raise ValueError(f"the Phase-5 record's carrier {phase5['carrier']!r} is neither rule")
+    # None where neither of Phase 5's readings ran: §6.9.9 has no reading, and §6.9.1–§6.9.4 are
+    # read as usual (the owner's decision of 2026-12-10 on round 3's I1, amendment draft [E-2]).
+    # Its entry is held to it by _demotion_failures, and the carrier to Phase 5's own record by
+    # battery_tie_failures.
+    if phase5["carrier"] not in (None, "central", "period"):
+        raise ValueError(
+            f"the Phase-5 record's carrier {phase5['carrier']!r} is neither rule nor none"
+        )
     primary = doc["primary"]
     if not isinstance(primary, dict) or set(primary) != set(br.SECTIONS):
         raise ValueError(f"the primary entries are not §6.9.1 to §6.9.4's, once each: {primary!r}")
@@ -3967,7 +3992,7 @@ def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
         carrying_half=str(half),
         phase3_record_sha256=phase3["sha256"],
         phase5_record_sha256=phase5["sha256"],
-        phase5_carrier=str(phase5["carrier"]),
+        phase5_carrier=None if phase5["carrier"] is None else str(phase5["carrier"]),
         primary={
             test: _battery_entry(
                 test, primary[test], no_reading=br.SECTIONS[test] in without_reading
@@ -4043,9 +4068,10 @@ def battery_record_failures(doc: Mapping[str, Any], *, registered: RegisteredVal
     - a test carries **no verdict exactly where it was demoted**, with the reason the record's
       writer gives (:func:`~gcpsig.alternatives.battery_run.demotion_reason`,
       :func:`~gcpsig.alternatives.battery_run.mask_demotion_reason`) re-derived from what the
-      record holds: K's surviving tests (§9.4) and the auxiliary datasets it records failed (§10).
-      Rule 4 leaves a demoted test out, so a demotion with no recorded cause could steer the
-      attribution;
+      record holds: K's surviving tests (§9.4) and the auxiliary datasets it records failed (§10),
+      and for §6.9.9 its Phase-5 carrier, none where neither of Phase 5's readings ran
+      (amendment draft [E-2]). Rule 4 leaves a demoted test out, so a demotion with no recorded
+      cause could steer the attribution;
     - §6.9.2's **residual block**, where §6.9.2 carries a verdict, is its evaluation's, its β̂ the
       slope its entry states, and its numbers finite where its reading is estimable
       (:func:`residual_record_failures`): a substantial residual routes an Outcome-9 attribution to
@@ -4109,7 +4135,9 @@ def _demotion_failures(reading: BatteryRecordReading, surviving_tests: Sequence[
     """Return where a test's demotion is not the one the record's own inputs give.
 
     The record's failed datasets are read, and refused where they cannot be, by
-    :func:`_parse_battery` (:func:`_auxiliary_failures`).
+    :func:`_parse_battery` (:func:`_auxiliary_failures`). §6.9.9's reasons are re-derived from
+    them and from the record's Phase-5 carrier too: a record that ran §6.9.9 beside a Phase 5 with
+    no carrier, or wrote "no reading" beside one that carried, is refused (amendment draft [E-2]).
     """
     failed = reading.auxiliary_failures
     demoted = aux.demotions(failed)
@@ -4126,11 +4154,12 @@ def _demotion_failures(reading: BatteryRecordReading, surviving_tests: Sequence[
         surviving_tests=surviving_tests,
         auxiliary=br.mask_auxiliary(failed),
         undefined=undefined is not None,
+        phase5_carrier=reading.phase5_carrier,
     )
     if reading.mask_family_demoted != owed:
         failures.append(
             f"{br.MASK_SECTION} reads demoted {reading.mask_family_demoted!r}; K's surviving tests, "
-            f"the record's failed datasets and its statistic give {owed!r}"
+            f"the record's failed datasets, its Phase-5 carrier and its statistic give {owed!r}"
         )
     return failures
 
@@ -4279,9 +4308,14 @@ def battery_tie_failures(
       is then not compared): §6.9.1–§6.9.4 stratify Test A's carrying reading (amendment
       2026-11-26, second entry);
     - §6.9.9 read **the Phase-5 record given here**, by its sha256, on its carrying reading
-      (§6.9.9, "The magnitude statistic"). Where neither of Phase 5's readings ran nothing carries
-      (``phase5_carrier`` ``None``; amendment 2026-12-07, second entry), and a record that read a
-      carrier is refused.
+      (§6.9.9, "The magnitude statistic"), the record's carrier being that record's. Where neither
+      of Phase 5's readings ran nothing carries (``phase5_carrier`` ``None``; amendment
+      2026-12-07, second entry): the battery record then names no carrier either, its §6.9.9
+      having no reading (amendment draft [E-2]; its entry is held to that by
+      :func:`battery_record_failures`), and §6.9.1–§6.9.4 are read as usual. A record that names
+      a carrier beside a Phase 5 not run is refused, and so is one that names none beside a Phase
+      5 that carried. Until 2026-12-10 the record's reader refused a carrier ``None`` before this
+      tie was reached, so this case was described here and unreachable (round 3, I1).
     """
     failures = []
     if reading.phase3_record_sha256 != phase3_sha256:
@@ -5357,6 +5391,18 @@ OUTCOME_13_SPREAD_EFFECT: Final[str] = (
     "while Phase 3's central window holds a fraction of it"
 )
 OUTCOME_13_CANNOT_TELL: Final[str] = "the design cannot tell (a) from (b)"
+#: Outcome 13's reported anomaly, stated in every reading (§7.4 Outcome 13, *No further diagnostic*,
+#: amendment 2026-10-10): "The result is a reported anomaly: the disagreement stated explicitly,
+#: roster composition and seasonal period named as the unmatched covariates". The sentence follows
+#: the three readings and carries no condition (review round 3, K1).
+OUTCOME_13_DISAGREEMENT: Final[str] = (
+    "Phase 4 and Phase 3 disagree: Phase 4's anomaly scores meet §6.6's enrichment criterion, "
+    "while Phase 3's network-path test (Test A) does not reject, in the null or indeterminate zone "
+    "(§7.1)"
+)
+#: The covariates §4.5's matching holds and Phase 4's unmatched ranking does not, named in every
+#: reading (§7.4 Outcome 13); the §6.6 null already keeps day of week and time of day.
+OUTCOME_13_UNMATCHED_COVARIATES: Final[tuple[str, str]] = ("roster composition", "seasonal period")
 
 
 def outcome_13_reading(period: PeriodReadingAlone, phase4: Phase4Reading) -> dict[str, Any]:
@@ -5365,7 +5411,12 @@ def outcome_13_reading(period: PeriodReadingAlone, phase4: Phase4Reading) -> dic
     Amendment 2026-11-28 (third entry): Phase 3's period reading, read alone at §7.1's zones
     against its own floor, decides: marginal reads (b), clean null reads (a), and indeterminate,
     the tension cell or no period reading reads that the design cannot tell. The report states in
-    every case which Phase-4 rule carried the enrichment.
+    every case which Phase-4 rule carried the enrichment. And in every case it states the result
+    as §7.4 does, a reported anomaly (``reported_anomaly``): the disagreement stated explicitly
+    (:data:`OUTCOME_13_DISAGREEMENT`), and roster composition and seasonal period named as the
+    unmatched covariates (:data:`OUTCOME_13_UNMATCHED_COVARIATES`), whichever reading the period
+    reading gives. §7.4's §7.8-D4 caveat, in the same sentence, is a write-up obligation
+    (``s1-go-scope-reporting``), not stated here.
 
     Raises
     ------
@@ -5386,6 +5437,10 @@ def outcome_13_reading(period: PeriodReadingAlone, phase4: Phase4Reading) -> dic
     return {
         "reported": True,
         "reading": cause,
+        "reported_anomaly": {
+            "disagreement": OUTCOME_13_DISAGREEMENT,
+            "unmatched_covariates": list(OUTCOME_13_UNMATCHED_COVARIATES),
+        },
         "period_reading": {
             "zone": None if period.zone is None else period.zone.value,
             "events": period.events,
@@ -5767,6 +5822,12 @@ GRID_RATES_SETS: Final[int] = 400
 #: The c and N_cal §6.1's rates were measured at (§6.1: "§9's provisional c = 0.5 and N = 30").
 GRID_RATES_C: Final[float] = 0.5
 GRID_RATES_N_CAL: Final[int] = 30
+#: The event count §6.1's rates were drawn at, against ten baselines an event, 4,500
+#: (``docs/phase3_diagnostics.md`` 2026-11-17, both entries, and 2026-11-19): §6.8.7's nominal M
+#: when they were drawn. They stand at it, the report stating it beside K's M, and a change of M
+#: alone does not measure them again; another c or N_cal does, at §9.2's geometry as it then stands
+#: (the owner's decision of 2026-12-10 on round 3's K2, amendment draft [E-1]).
+GRID_RATES_M_EVENTS: Final[int] = 450
 #: §6.1's table of rates (amendment 2026-11-19, third entry; ``docs/phase3_diagnostics.md``
 #: 2026-11-17, and 2026-11-19 for the counts by window), printed with the table.
 GRID_RATES: Final[tuple[GridRateRow, ...]] = (
@@ -5874,8 +5935,13 @@ def grid_reading(phase3: Phase3RecordReading, registered: RegisteredValues) -> d
 
     The headline is the 900-s window's reading, the central rule's (amendment 2026-11-25, its
     scope: "§6.1's table of 24 ... read the central rule"), as the rates' own "headline" is. The
-    rates are §6.1's, at its provisional c and N_cal, stated beside K's values: §6.1 has them
-    measured again when §9 locks another c or an amendment changes N_cal.
+    rates are §6.1's, at its provisional c and N_cal and at M = 450 events
+    (:data:`GRID_RATES_M_EVENTS`), the three stated beside K's values. §6.1 has them measured again
+    when §9 locks another c or an amendment changes N_cal, and ``at_the_locked_c_and_n_cal``
+    compares those two alone: a change of M alone measures nothing again, and K's M is stated
+    beside 450 and not compared (the owner's decision of 2026-12-10 on round 3's K2, amendment
+    draft [E-1]). Until then the report stated no M, and the flag was ``at_the_locked_values``,
+    a name that claimed more than it compared once M is stated beside it ([E-1]'s code note).
     """
     headline_cell = phase3.grid[(HEADLINE_T, HEADLINE_DEPTH, HEADLINE_KERNEL)]
     headline_rejects = headline_cell.p_value < GRID_READING_ALPHA
@@ -5920,7 +5986,11 @@ def grid_reading(phase3: Phase3RecordReading, registered: RegisteredValues) -> d
         else:
             window["beside_the_headline"] = GRID_SILENT_BESIDE_A_SILENT_HEADLINE
         windows.append(window)
-    locked = {"c_phi": registered.c_phi, "n_cal": registered.geometry.n_cal}
+    locked = {
+        "c_phi": registered.c_phi,
+        "n_cal": registered.geometry.n_cal,
+        "m_events": registered.geometry.m_events,
+    }
     return {
         "rule": GRID_READING_RULE,
         "results": len(phase3.grid),
@@ -5930,9 +6000,15 @@ def grid_reading(phase3: Phase3RecordReading, registered: RegisteredValues) -> d
         "rbf_cells_disclosure": GRID_RBF_DISCLOSURE,
         "rates": {
             "sets": GRID_RATES_SETS,
-            "measured_at": {"c_phi": GRID_RATES_C, "n_cal": GRID_RATES_N_CAL},
+            "measured_at": {
+                "c_phi": GRID_RATES_C,
+                "n_cal": GRID_RATES_N_CAL,
+                "m_events": GRID_RATES_M_EVENTS,
+            },
             "locked": locked,
-            "at_the_locked_values": locked == {"c_phi": GRID_RATES_C, "n_cal": GRID_RATES_N_CAL},
+            # §6.1's trigger reads c and N_cal; M is stated beside them and not compared ([E-1]).
+            "at_the_locked_c_and_n_cal": (locked["c_phi"], locked["n_cal"])
+            == (GRID_RATES_C, GRID_RATES_N_CAL),
             "rows": [asdict(row) for row in GRID_RATES],
             "notes": list(GRID_RATES_NOTES),
         },
