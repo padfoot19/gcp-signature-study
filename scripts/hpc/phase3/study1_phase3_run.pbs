@@ -85,7 +85,23 @@ fi
 # but §7.8-D2's freeze, which F adds after K (amendment 2026-12-05, second entry). Before K,
 # configs/ may still change and is not held. No `|| true` on K's read: a git that cannot read the
 # log stops the job (set -e), not the guard.
-K_SHA=$(git log --diff-filter=A --format=%H -- configs/registered.yaml | tail -n 1)
+# With a new registration commit R′ recorded in the header after R (the Lock-in clause, amendment
+# 2026-12-10, seventh entry), K is K′, the first commit after R′ that adds configs/registered.yaml,
+# and none until it is made (gcpsig.audit.post_lock_freeze.calibration_in_force): the header is read
+# as committed at HEAD, each "registration commit R… `<hash>`" before its first `---` line, the last
+# in force. With R alone, or none, K is read as before.
+PREREG_AT_HEAD=""
+if git cat-file -e HEAD:docs/pre_registration.md 2> /dev/null; then
+  PREREG_AT_HEAD=$(git show HEAD:docs/pre_registration.md)
+fi
+R_IN_FORCE=$(printf '%s\n' "$PREREG_AT_HEAD" | awk 'NR > 1 && /^---/ {stop = 1} !stop {print}' \
+  | { grep -o 'registration commit R[^`]*`[0-9a-f]\{7,40\}`' || true; } \
+  | sed -n '2,$s/.*`\([0-9a-f]*\)`$/\1/p' | tail -n 1)
+if [ -n "$R_IN_FORCE" ]; then
+  K_SHA=$(git log --diff-filter=A --format=%H "$R_IN_FORCE..HEAD" -- configs/registered.yaml | tail -n 1)
+else
+  K_SHA=$(git log --diff-filter=A --format=%H -- configs/registered.yaml | tail -n 1)
+fi
 if [ -n "$K_SHA" ] && { [ -n "$(git diff --name-only --no-renames "$K_SHA" HEAD -- configs | grep -vxF configs/era_freeze.json)" ] \
    || ! git diff --quiet HEAD -- configs || [ -n "$(git status --porcelain --untracked-files=all -- configs)" ]; }; then
   echo "FATAL: configs/ differs from the calibration commit K $K_SHA"; exit 3

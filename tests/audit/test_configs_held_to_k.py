@@ -31,6 +31,7 @@ import pytest
 
 from gcpsig.audit.post_lock_freeze import ERA_FREEZE_REL
 from tests._system_path import SYSTEM_PATH
+from tests.audit.rprime_history import FIX_ENTRY, header
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -225,3 +226,76 @@ def test_every_post_k_job_is_here() -> None:
         if "is not K's committed file" in path.read_text(encoding="utf-8")
     }
     assert found <= set(JOBS), sorted(found - set(JOBS))
+
+
+# ------------------------------------------------------------ after a new registration commit R′
+# The Lock-in clause, "How R′ is made, recorded and checked" (amendment 2026-12-10, seventh entry):
+# R′ is recorded in the header after R and is in force; K′, the first commit after R′ that adds
+# configs/registered.yaml, is the calibration commit in force, and none until it is made. Each job
+# reads the header as committed at HEAD. The history: R (the fixture), the header recording R, K,
+# the freeze F; R′ from F with K's file and the freeze removed and a fix; the header recording R′
+# after R; the jobs pinned at R′. K′'s registered.yaml differs from K's, so a job still reading K
+# refuses at K′ and before it, where configs/ is R′'s and not K's.
+
+#: Each cell: (K′ made, the change after it, reached).
+RPRIME_CELLS: dict[str, tuple[bool, Mapping[str, str | None], bool]] = {
+    "before_k_prime": (False, {}, True),
+    "at_k_prime": (True, {}, True),
+    "an_edit_after_k_prime": (True, _EDIT, False),
+    "the_freeze_after_k_prime": (True, {ERA_FREEZE_REL: "{}\n"}, True),
+}
+
+
+def _through_r_prime(scratch: Scratch) -> None:
+    r = scratch.r
+    scratch.change({"docs/pre_registration.md": header((r, None))}, commit=True)
+    scratch.calibrate()
+    scratch.change({ERA_FREEZE_REL: "{}\n"}, commit=True)
+    scratch.change(
+        {"configs/registered.yaml": None, ERA_FREEZE_REL: None, "src/gcpsig/fix.py": "fixed\n"},
+        commit=True,
+    )
+    scratch.r = scratch.git("rev-parse", "HEAD")
+    scratch.change(
+        {"docs/pre_registration.md": header((r, None), (scratch.r, FIX_ENTRY))}, commit=True
+    )
+
+
+#: Every job in every cell, but before K′ the jobs that read K's file unconditionally.
+_RPRIME_RUNS = [
+    (job, cell)
+    for job in JOBS
+    for cell, (k_prime, _changes, _reached) in RPRIME_CELLS.items()
+    if k_prime or job not in NEEDS_K
+]
+
+
+@pytest.mark.parametrize(
+    ("job", "cell"), _RPRIME_RUNS, ids=[f"{Path(j).stem}-{c}" for j, c in _RPRIME_RUNS]
+)
+def test_after_r_prime_configs_is_held_to_k_prime(scratch: Scratch, job: str, cell: str) -> None:
+    k_prime, changes, reached = RPRIME_CELLS[cell]
+    _through_r_prime(scratch)
+    if k_prime:
+        scratch.change({"configs/registered.yaml": "schema_version: 1\nat: K-prime\n"}, commit=True)
+    if changes:
+        scratch.change(changes, commit=True)
+    status, ran = scratch.run(job, REGISTERED=str(scratch.tmp / "scratch_registered.yaml"))
+    if reached:
+        assert ran, f"{job} stopped before its import check (exit {status})"
+    else:
+        assert (status, ran) == (3, False)
+
+
+@pytest.mark.parametrize("job", list(JOBS), ids=[Path(j).stem for j in JOBS])
+def test_with_r_alone_k_is_read_as_before(scratch: Scratch, job: str) -> None:
+    """With R alone recorded, K is the first commit that adds the file, unbounded, as before R′
+    was built: here R itself, so an edit after it is held. A reading bounded at R from the first
+    registration on would find no K and hold nothing."""
+    scratch.change({"configs/registered.yaml": "schema_version: 1\n"}, commit=False)
+    scratch.git("add", "-A")
+    scratch.git("commit", "-q", "--amend", "-m", "R, holding registered.yaml")
+    scratch.r = scratch.git("rev-parse", "HEAD")
+    scratch.change({"docs/pre_registration.md": header((scratch.r, None))}, commit=True)
+    scratch.change(_EDIT, commit=True)
+    assert scratch.run(job) == (3, False)

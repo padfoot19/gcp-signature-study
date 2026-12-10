@@ -25,10 +25,14 @@ protocol does not yet allow:
   and ``src/`` and the driver must be R's.
 - **The main set** (2000-01-01 to 2015-12-31) after the calibration commit K. The Lock-in clause:
   "Before any main-set file is read:", whose first item is "K's hash and the manifest are filed on
-  OSF as an update to the registration". K is the commit that first added ``configs/registered.yaml``
-  (:func:`gcpsig.audit.post_lock_freeze.calibration_commit`), and must descend from R, as a later
-  commit than R. The OSF filing cannot be checked from the repository, so the main-set fetch
-  takes the filing's reference as a stated attestation and records it; it does not verify it.
+  OSF as an update to the registration". K is the commit that first added
+  ``configs/registered.yaml`` (:func:`gcpsig.audit.post_lock_freeze.calibration_commit`), and must
+  descend from R, as a later commit than R. With a new registration commit R′ recorded after R (the
+  Lock-in clause, amendment 2026-12-10, seventh entry), R′ stands for R and K′, the first commit
+  after R′ that adds the file, for K (:func:`gcpsig.audit.post_lock_freeze.calibration_in_force`),
+  and R′ must be R with its declared fix alone (:func:`gcpsig.audit.post_lock_freeze.fix_failures`).
+  The OSF filing cannot be checked from the repository, so the main-set fetch takes the filing's
+  reference as a stated attestation and records it; it does not verify it.
 - **Once K is in the step's history, ``configs/`` is K's** (review round 11, C1), for every step
   and either set: every path under it is K's at the step's commit, but §7.8-D2's freeze
   (:data:`gcpsig.audit.post_lock_freeze.ERA_FREEZE_REL`), which the freeze commit F adds after K
@@ -255,9 +259,11 @@ from gcpsig.acquisition.rotten_list import PROSE_ARM_SPEC_PATH
 from gcpsig.acquisition.validate import route_recipe
 from gcpsig.audit.post_lock_freeze import (
     ERA_FREEZE_REL,
-    calibration_commit,
+    calibration_in_force,
     commit_chain_failures,
-    committed_registration,
+    committed_prereg,
+    fix_failures,
+    registration_chain,
 )
 from gcpsig.config import MAIN_SET, TUNING_SET
 from gcpsig.controls.phase4_run import read_clone_label
@@ -457,7 +463,8 @@ class LockState:
     #: The commit the step runs at.
     head: str
     #: R as the pre-registration's header records it at the step's commit, resolved to a full
-    #: hash; ``None`` while the document is a draft.
+    #: hash; ``None`` while the document is a draft. With a later registration commit R′ recorded
+    #: after R, R′: the one recorded last is in force (amendment 2026-12-10, seventh entry).
     registration_commit: str | None
     #: The header names R but git cannot resolve it to a commit.
     registration_unreadable: bool
@@ -466,13 +473,19 @@ class LockState:
     #: ``src/`` and the driver are byte-identical to R's.
     code_at_r: bool
     #: K, the commit that first added ``configs/registered.yaml`` in the step's history; ``None``
-    #: before calibration.
+    #: before calibration. With R′ in force, K′, the first commit after R′ that adds it, ``None``
+    #: until K′ is made (:func:`gcpsig.audit.post_lock_freeze.calibration_in_force`).
     calibration_commit: str | None
     #: R is an ancestor of K, and K is not R.
     k_descends_from_r: bool
     #: The paths under ``configs/`` that differ between K and the step's commit, §7.8-D2's freeze
     #: aside (:data:`~gcpsig.audit.post_lock_freeze.ERA_FREEZE_REL`), sorted; empty before K.
     configs_moved_since_k: tuple[str, ...]
+    #: Why a registration commit the header records after R is not the one before it with its
+    #: declared fix alone (:func:`gcpsig.audit.post_lock_freeze.fix_failures`; the Lock-in clause,
+    #: amendment 2026-12-10, seventh entry); empty with R alone. Not carried by :meth:`as_record`: a
+    #: step writes its record only once :func:`contact_failures` is empty, where this is too.
+    fix_failures: tuple[str, ...] = ()
 
     def as_record(self) -> dict[str, Any]:
         """Return the state as a record carries it."""
@@ -534,6 +547,14 @@ def read_lock_state(repo: Path, *, driver: Path) -> LockState:
     ``configs/`` that differ between K and the step's commit are read, the era freeze aside
     (review round 11, C1; :func:`contact_failures` refuses on any).
 
+    With a later registration commit R′ recorded after R (the Lock-in clause, "How R′ is made,
+    recorded and checked"; amendment 2026-12-10, seventh entry), R′ is the registration commit in
+    force, so ``src/`` and the driver are held to R′'s; K is K′, the first commit after R′ that adds
+    ``configs/registered.yaml`` (:func:`gcpsig.audit.post_lock_freeze.calibration_in_force`), and
+    none until it is made; and each registration commit after the first must be the one before it
+    with its declared fix alone (:func:`gcpsig.audit.post_lock_freeze.fix_failures`). With R alone
+    each is read as before.
+
     Raises
     ------
     RuntimeError
@@ -548,7 +569,9 @@ def read_lock_state(repo: Path, *, driver: Path) -> LockState:
     if done is None or done.returncode != 0 or not _COMMIT_HEX.fullmatch(done.stdout.strip()):
         raise RuntimeError(f"git cannot name the commit of {repo}")
     head = done.stdout.strip()
-    header_r = committed_registration(repo, head)
+    prereg = committed_prereg(repo, head)
+    chain = registration_chain(prereg)
+    header_r = chain[-1] if chain else None
     r: str | None = None
     unreadable = False
     head_contains_r = False
@@ -563,7 +586,7 @@ def read_lock_state(repo: Path, *, driver: Path) -> LockState:
             driver_rel = Path(driver).resolve().relative_to(repo).as_posix()
             same = _git(["diff", "--quiet", r, head, "--", "src", driver_rel], repo)
             code_at_r = same is not None and same.returncode == 0
-    k = calibration_commit(repo)
+    k = calibration_in_force(repo, chain)
     return LockState(
         head=head,
         registration_commit=r,
@@ -573,6 +596,7 @@ def read_lock_state(repo: Path, *, driver: Path) -> LockState:
         calibration_commit=k,
         k_descends_from_r=bool(k and r and k != r and _is_ancestor(r, k, repo)),
         configs_moved_since_k=() if k is None else _configs_moved(k, head, repo),
+        fix_failures=tuple(fix_failures(repo, prereg)),
     )
 
 
@@ -610,9 +634,12 @@ def contact_failures(state: LockState, contact: Contact) -> list[str]:
 
     The tuning set needs R recorded, readable and in the step's history, with ``src/`` and the
     driver R's; the main set needs that and K, descending from R. Either needs ``configs/`` K's
-    once K is in the step's history (:func:`configs_failures`).
+    once K is in the step's history (:func:`configs_failures`), and, with a registration commit R′
+    recorded after R, each later registration commit the one before it with its declared fix alone
+    (:attr:`LockState.fix_failures`; amendment 2026-12-10, seventh entry).
     """
     failures = configs_failures(state)
+    failures.extend(f"registration commit not the fix alone: {f}" for f in state.fix_failures)
     if state.registration_unreadable:
         failures.append("the header names a registration commit R that git cannot read")
     elif state.registration_commit is None:

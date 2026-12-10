@@ -219,7 +219,15 @@ class AmendmentEntry:
 
 def load_entries(path: Path | None = None) -> list[AmendmentEntry]:
     """Parse `amendments.md` into its entries, in document order."""
-    text = (path or AMENDMENTS_PATH).read_text(encoding="utf-8")
+    return entries_from_text((path or AMENDMENTS_PATH).read_text(encoding="utf-8"))
+
+
+def entries_from_text(text: str) -> list[AmendmentEntry]:
+    """Parse the text of an amendment log into its entries, in document order.
+
+    :func:`load_entries` reads the file; the post-lock freeze reads a later registration commit's
+    log as that commit holds it (``git show``), and parses it here by the same rule.
+    """
     matches = list(_ENTRY_HEADING.finditer(text))
     entries: list[AmendmentEntry] = []
     for i, match in enumerate(matches):
