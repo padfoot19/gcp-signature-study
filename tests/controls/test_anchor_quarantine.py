@@ -250,6 +250,11 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_xor_edge.py",
         "study1_xor_verdict.py",
         # Job files, by their inline Python (lens 3, I1):
+        # Study 1's compute cut, before against after (2026-12-10; docs/optimization_ledger.md rows
+        # 27-29): its per-call timing reads period_floors' tile features on synthetic trials, and
+        # it runs §6.8.6's period arm and §9.4's period battery, both listed above, on synthetic
+        # draws; it reads no anchor value and no archive file.
+        "hpc/bench/study1_compute_cut_ab_vanda.pbs",
         "hpc/calibration/study1_lag_structure_verification.pbs",
         "hpc/calibration/study1_level_locus_persistence_verification.pbs",
         "hpc/calibration/study1_level_locus_verification.pbs",
