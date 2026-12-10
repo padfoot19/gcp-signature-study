@@ -41,6 +41,13 @@ driver that turns owed runs into their plans is ``scripts/study1_battery_lockin.
   minimums it holds, and the rate re-estimated at that level on the tests that remain; that rate
   is locked. Still above the target, the verdict says so, and the lock-in gate refuses it until an
   amendment resolves it (amendment 2026-11-29, ninth entry).
+- *The unthinned geometry.* Every rate the gate read is read again on the unthinned rosters
+  (:data:`UNTHINNED_GEOMETRY`), at the same step, level, minimums and replicate count, on each
+  reading's twin (:data:`UNTHINNED_READINGS`), and reported beside the gate's
+  (:func:`unthinned_report`): "The unthinned rosters … are run on the same replicates and reported
+  beside it" (§9.4, Geometry). They decide nothing, and the verdict waits for them as it waits for
+  any run owed. Until 2026-12-10 the lock gathered no unthinned row on the central reading and the
+  period reading drew none (review round 9, K6).
 
 **A record** is a replicate's row as either harness writes it: ``levels[str(level)][test]`` holds
 each primary test's verdict at each level, ``minimums`` the minimums it ran at, and ``replicate``
@@ -51,8 +58,8 @@ re-read of the nulls reads the same replicates as the step before it (:func:`che
 step's summary, not what decides it: the rows, the gate geometry's composition and the coding
 behind its categories, a null's first stage, §6.9.9's ``passed``. So the driver deposits
 :func:`decide`'s inputs beside the verdict, in :data:`DEPOSIT_DIR`, each file named by its sha256:
-the records it read and each mechanism's sizing (with every harness file it read them from, by
-path and sha256) and the lock plan's own bytes (``lock.json``: the gate geometry, whose categories
+the records it read and each mechanism's sizing, the unthinned rosters' with them (with every
+harness file it read them from, by path and sha256) and the lock plan's own bytes (``lock.json``: the gate geometry, whose categories
 are the coding, κ and §6.9.9's ``passed``). The verdict names both by sha256 (``deposit``), states
 each mechanism's sizing (:func:`sizing_read`) and the one commit its replicates were drawn at
 (:func:`records_commit`), and echoes the rule's constants
@@ -169,6 +176,14 @@ NULL_CELLS: Final[tuple[str, ...]] = (
 
 #: The gate geometry §9.4 reads (amendment 2026-11-21, second entry); the unthinned one is reported.
 GATE_GEOMETRY: Final[str] = "main_thinned"
+#: §9.4, Geometry: "The unthinned rosters, an upper bound since the file's end dates are mostly
+#: absent, are run on the same replicates and reported beside it." The central plan's unthinned
+#: geometry, which the central harness draws beside the gate's on every task and the period
+#: harness on a design of its own (review round 9, K6).
+UNTHINNED_GEOMETRY: Final[str] = "main_upper"
+#: Each reading's unthinned twin: the name its unthinned rows are filed under in :data:`Records`
+#: and its sizing in :data:`Sizing`. :func:`decide` reads none of them.
+UNTHINNED_READINGS: Final[dict[str, str]] = {r: f"{r}_unthinned" for r in READINGS}
 #: A lock plan's kind for a real run; any other is a dry run's, on a synthetic stand-in.
 REAL_KIND: Final[str] = "real"
 #: The deposit's directory beside the verdict: :func:`decide`'s inputs, each file named by its
@@ -577,8 +592,10 @@ class BatteryLockinResult:
     ``power`` holds every step each test was read at; ``joint_at_alpha`` and
     ``joint_under_fallback`` each null's rate, count, bound, stage and first stage on every
     reading, and on each missing-data null §6.9.4's own rejections (:func:`timing_rejections`).
-    ``kappa`` is §6.9.3's final κ as a float, ``kappa_exact`` the fraction §10's floor is compared
-    on. ``sizing`` states each mechanism's sizing on each reading, its status and magnitude, and
+    ``unthinned`` is the same rates on the unthinned rosters, reported beside them and deciding
+    nothing, with each mechanism's unthinned sizing (:func:`unthinned_report`,
+    :func:`unthinned_sizing`). ``kappa`` is §6.9.3's final κ as a float, ``kappa_exact`` the
+    fraction §10's floor is compared on. ``sizing`` states each mechanism's sizing on each reading, its status and magnitude, and
     ``unreachable`` what §9.4 has the record state of a mechanism its search range cannot bring to
     the headline effect (:func:`sizing_read`). ``records_commit`` is the one commit every replicate
     and sizing was drawn at (:func:`records_commit`). ``rules`` echoes the rule's constants
@@ -597,6 +614,7 @@ class BatteryLockinResult:
     power: dict[str, list[dict[str, Any]]]
     joint_at_alpha: dict[str, Any]
     joint_under_fallback: dict[str, Any] | None
+    unthinned: dict[str, Any]
     sizing: dict[str, dict[str, dict[str, Any]]]
     unreachable: list[str]
     records_commit: str
@@ -708,6 +726,125 @@ def decide(
     return Decision((), verdict)
 
 
+def unthinned_report(
+    records: Records, verdict: Mapping[str, Any]
+) -> tuple[tuple[Owed, ...], dict[str, Any] | None]:
+    """Return the runs the unthinned report still owes, or the report once none is.
+
+    §9.4, Geometry: "The unthinned rosters, an upper bound since the file's end dates are mostly
+    absent, are run on the same replicates and reported beside it." Each rate ``verdict`` read on
+    a reading is read again on its twin's rows (:data:`UNTHINNED_READINGS`): every power step's
+    cells at the step's minimums and level over :data:`POWER_REPLICATES` replicates, and each null
+    of each joint read (at α, and under the fallback where it was adopted) at that read's minimums,
+    level and demoted tests over the replicates the gate read it at, with §6.9.4's own rejections
+    on the six missing-data nulls. A reading's unthinned rate is the largest of its seven, and the
+    battery's the largest of the three readings', as the gate's are. A step the composition
+    demoted read no cell, and has none here. Nothing here decides: the gate's verdict is
+    :func:`decide`'s alone (review round 9, K6).
+
+    Raises
+    ------
+    ValueError
+        As :func:`checked_rows` raises on an unthinned cell's rows.
+    """
+    ledger = _Ledger()
+    power: dict[str, list[dict[str, Any]]] = {}
+    for test, steps in verdict["power"].items():
+        read: list[dict[str, Any]] = []
+        for step in steps:
+            if "cells" not in step:
+                continue
+            cells: dict[str, Any] = {}
+            for name in step["cells"]:
+                reading, cell = name.split("|", 1)
+                rows = ledger.rows(
+                    records,
+                    UNTHINNED_READINGS[reading],
+                    step["minimums"],
+                    cell,
+                    POWER_REPLICATES,
+                    "power",
+                )
+                if rows is not None:
+                    cells[name] = cell_power(rows, test, step["level"])
+            read.append({"minimums": step["minimums"], "level": step["level"], "cells": cells})
+        power[test] = read
+    joints: dict[str, Any] = {}
+    for key in ("joint_at_alpha", "joint_under_fallback"):
+        joint = verdict[key]
+        if joint is None:
+            joints[key] = None
+            continue
+        level, minimums = joint["level"], joint["minimums"]
+        demoted = frozenset(joint["demoted"])
+        by_reading: dict[str, Any] = {}
+        for reading, nulls in joint["nulls"].items():
+            read_nulls: dict[str, Any] = {}
+            for cell, gate in nulls.items():
+                n = int(gate["n"])
+                twin = UNTHINNED_READINGS[reading]
+                rows = records.get(twin, {}).get(minimums_key(minimums), {}).get(cell, ())
+                checked = checked_rows(rows, minimums, f"{twin} {cell}")
+                if len(checked) < n:
+                    ledger.owed.append(Owed(twin, "null", (cell,), dict(minimums), n))
+                    continue
+                head = checked[:n]
+                k = sum(asserted(r, level, demoted) for r in head)
+                entry: dict[str, Any] = {
+                    "count": k,
+                    "n": n,
+                    "rate": k / n,
+                    "timing_unread": sum(bool(r.get("timing_unread")) for r in head),
+                }
+                if cell != "null":
+                    entry["timing_archive"] = timing_rejections(head, level)
+                read_nulls[cell] = entry
+            by_reading[reading] = read_nulls
+        joints[key] = {
+            "level": level,
+            "minimums": dict(minimums),
+            "demoted": sorted(demoted),
+            "nulls": by_reading,
+        }
+    if ledger.owed:
+        return tuple(ledger.owed), None
+    for joint in joints.values():
+        if joint is not None:
+            rates = {
+                r: max(v["rate"] for v in nulls.values()) for r, nulls in joint["nulls"].items()
+            }
+            joint["by_reading"] = rates
+            joint["rate"] = max(rates.values())
+    return (), {"geometry": UNTHINNED_GEOMETRY, "power": power, **joints}
+
+
+def unthinned_sizing(sizing: Sizing) -> dict[str, dict[str, dict[str, Any]]]:
+    """Return each mechanism's sizing on each reading's unthinned twin, its status and magnitude.
+
+    The unthinned rosters are sized on their own, as the central harness sizes each geometry of its
+    plan, and the period harness its unthinned design (review round 9, K6). Keyed by the gate's
+    reading, as :func:`unthinned_report` is.
+
+    Raises
+    ------
+    ValueError
+        If a mechanism has no sizing on a reading's twin, or its status is not text.
+    """
+    table: dict[str, dict[str, dict[str, Any]]] = {}
+    for reading in READINGS:
+        twin = UNTHINNED_READINGS[reading]
+        given = sizing.get(twin, {})
+        for cell in mechanism_cells():
+            entry = given.get(cell)
+            if not isinstance(entry, Mapping) or not isinstance(entry.get("status"), str):
+                raise ValueError(f"the {twin} reading's {cell} has no sizing")
+            table.setdefault(reading, {})[cell] = {
+                "status": entry["status"],
+                "magnitude": entry.get("magnitude"),
+            }
+    return table
+
+
 def _merge(base: Mapping[str, int], held: Mapping[str, Mapping[str, int]]) -> dict[str, int]:
     """Return the minimums the battery locks: each test's own keys at what it holds."""
     out = dict(base)
@@ -733,7 +870,8 @@ def rule_constants() -> dict[str, Any]:
     The levels, the target and its replicates, the two stages and their confidence, the first
     stage's passing count, κ's floor, the tests and their minimums, one ladder step, the minimums
     the ladder starts from, the readings, the seven nulls, the families and categories whose cells
-    are read, and the gate geometry and the category its composition leaves out. A verdict echoing
+    are read, the gate geometry and the category its composition leaves out, and the unthinned
+    geometry and the readings its rows are filed under. A verdict echoing
     others was not made by this code, and the lock-in gate refuses it (:func:`verdict_failures`).
     """
     constants: dict[str, Any] = _plain(
@@ -758,6 +896,8 @@ def rule_constants() -> dict[str, Any]:
             "families": FAMILIES,
             "categories": CATEGORIES,
             "gate_geometry": GATE_GEOMETRY,
+            "unthinned_geometry": UNTHINNED_GEOMETRY,
+            "unthinned_readings": UNTHINNED_READINGS,
             "unclassifiable": UNCLASSIFIABLE,
         }
     )
@@ -784,7 +924,9 @@ def decide_lock(records: Records, lock: Mapping[str, Any]) -> Decision:
     The composition is the gate geometry's (:func:`gate_composition`), whose categories are the
     coding; κ and §6.9.9's ``passed`` are the lock's; the families and categories whose cells are
     read are the code's. The driver's ``owed`` and ``compose`` steps and the lock-in gate all reach
-    :func:`decide` through here.
+    :func:`decide` through here. Once :func:`decide` gives its verdict, the unthinned rosters' rows
+    at every rate it read are owed (:func:`unthinned_report`), and the verdict carries their report
+    as ``unthinned``.
 
     κ is the lock's ``kappa_exact``, the fraction the ``plan`` step wrote, held to its ``kappa``.
 
@@ -797,7 +939,7 @@ def decide_lock(records: Records, lock: Mapping[str, Any]) -> Decision:
     passed = lock["mask_family"]["passed"]
     if type(passed) is not bool:
         raise ValueError(f"the lock's §6.9.9 passed is {passed!r}, not a bool")
-    return decide(
+    decision = decide(
         records,
         composition=gate_composition(lock["plan"]),
         families=FAMILIES,
@@ -805,6 +947,14 @@ def decide_lock(records: Records, lock: Mapping[str, Any]) -> Decision:
         mask_family_passed=passed,
         kappa=lock_kappa(lock),
     )
+    if decision.verdict is None:
+        return decision
+    # The unthinned rosters, read at every rate the gate read and reported beside it (§9.4,
+    # Geometry; review round 9, K6): owed once the gate's own reads are complete, deciding nothing.
+    owed, unthinned = unthinned_report(records, decision.verdict)
+    if owed:
+        return Decision(owed, None)
+    return Decision((), {**decision.verdict, "unthinned": unthinned})
 
 
 def lock_kappa(lock: Mapping[str, Any]) -> Fraction | None:
@@ -976,20 +1126,22 @@ def compose_verdict(
     The one construction of the verdict: the driver's ``compose`` step writes it from the deposit
     it has just written, and the lock-in gate re-runs it on the deposit it reads
     (:func:`verdict_failures`). Beside :func:`decide`'s verdict it states each mechanism's sizing
-    (:func:`sizing_read`) and the commit the replicates were drawn at (:func:`records_commit`).
+    (:func:`sizing_read`), the unthinned rosters' rates and sizing (:func:`unthinned_report`,
+    :func:`unthinned_sizing`), and the commit the replicates were drawn at (:func:`records_commit`).
 
     Raises
     ------
     ValueError
-        If any run is still owed, a mechanism has no sizing, the records and sizings do not name
-        one commit, or as :func:`decide_lock` raises.
+        If any run is still owed, a mechanism has no sizing on a reading or its unthinned twin,
+        the records and sizings do not name one commit, or as :func:`decide_lock` raises.
     """
     decision = decide_lock(records, lock)
     if decision.owed or decision.verdict is None:
         raise ValueError(f"{len(decision.owed)} runs are still owed")
     table, unreachable = sizing_read(sizing)
+    unthinned = {**decision.verdict["unthinned"], "sizing": unthinned_sizing(sizing)}
     return BatteryLockinResult(
-        **decision.verdict,
+        **{**decision.verdict, "unthinned": unthinned},
         sizing=table,
         unreachable=unreachable,
         records_commit=records_commit(records, sizing),
@@ -1005,7 +1157,9 @@ def compose_verdict(
 def deposit_bytes(records: Records, sources: Sequence[Mapping[str, str]], sizing: Sizing) -> bytes:
     """Return the records' deposit file: the rows, the sizing and the files they came from.
 
-    The rows are those :func:`decide` reads, and the sizing each mechanism's (:func:`sizing_read`).
+    The rows are those :func:`decide` reads and the unthinned rosters' that :func:`unthinned_report`
+    reads, and the sizing each mechanism's on every reading and its unthinned twin
+    (:func:`sizing_read`, :func:`unthinned_sizing`).
 
     ``sources`` names each harness file the rows and sizings were read from, by its path in the
     run directory and its sha256. Keys are sorted, so the same records always give the same bytes.
