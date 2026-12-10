@@ -896,6 +896,10 @@ class TestAGroupsPlacement:
                     assert er.SMALL_FIRST <= b.date() <= er.SMALL_LAST
                     outside += b.date() >= date(2001, 4, 1)
             assert json.loads(json.dumps(record)) == record
+            # Phase 5's matches read back whole too, the exact set's capacities with each
+            # criterion lifted included (§4.5, amendment 2026-12-09, sixth entry).
+            assert all(m.exact_pool_capacity_without_coverage is not None for m in placement.phase5)
+            assert [ef._matched(d) for d in record["phase5"]] == list(placement.phase5)
         assert outside > 0  # the pool reaches past the group: baselines are found there
 
         # A record frozen before item 20 (a) carries no capacities: it reads back with none, and

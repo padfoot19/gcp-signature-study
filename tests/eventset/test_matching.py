@@ -8,6 +8,7 @@ against ``build_window`` in ``test_index.py``).
 from __future__ import annotations
 
 import bisect
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction
 from itertools import combinations, pairwise
@@ -38,6 +39,7 @@ from gcpsig.eventset.matching import (
     match_window,
     registered_occupancy,
     season_distance,
+    short_causes,
 )
 from gcpsig.paths.features import complete_subpaths
 
@@ -1022,6 +1024,8 @@ class TestWhyAWindowIsShort:
             _most_disjoint(without_share, t),
         )
         assert m.exact_pool_capacity is None
+        assert m.exact_pool_capacity_without_coverage is None
+        assert m.exact_pool_capacity_without_share is None
 
     def test_a_days_band_is_short_by_neither_criterion(self, index: ArchiveIndex) -> None:
         """The mechanism of item 20: a one-week span holds one Saturday, the window's, at 50%
@@ -1068,22 +1072,48 @@ class TestWhyAWindowIsShort:
         m = _assert_the_draw_before(
             rotating, start, 300, FIRST, LAST, 11, prefer_exact_active_set=True
         )
-        pool, _, _, _ = _pool_by_hand(rotating, start, 300, 3, Occupancy())
+        pools = _pool_by_hand(rotating, start, 300, 3, Occupancy())
         target = rotating.window(start, 300).active_egg_ids
-        exact = {
-            s
-            for s in pool
-            if rotating.window(datetime.fromtimestamp(s, UTC), 300).active_egg_ids == target
-        }
+        pool, without_coverage, without_share = pools[0], pools[1], pools[2]
+        exact, exact_without_coverage, exact_without_share = (
+            {
+                s
+                for s in p
+                if rotating.window(datetime.fromtimestamp(s, UTC), 300).active_egg_ids == target
+            }
+            for p in (pool, without_coverage, without_share)
+        )
         assert m.exact_active_set is True
         assert m.exact_pool_capacity == _most_disjoint(exact, 300)
         assert m.pool_capacity == _most_disjoint(pool, 300) > _most_disjoint(exact, 300)
+        # The exact set's capacities with each criterion lifted (§4.5, amendment 2026-12-09, sixth
+        # entry), on the hand-built pools.
+        assert m.exact_pool_capacity_without_coverage == _most_disjoint(exact_without_coverage, 300)
+        assert m.exact_pool_capacity_without_share == _most_disjoint(exact_without_share, 300)
 
     def test_the_draws_order_reads_the_pool_the_draw_read(self) -> None:
-        """Hand-built: an exact-set draw from room for five is short by no cause the protocol
-        names, though the ±2 pool holds room for 40; from room for twelve, by the draw's order."""
+        """Hand-built: each of the three causes reads the candidates the draw read and would read,
+        the preference applied with and without the criterion (§4.5, amendment 2026-12-09, sixth
+        entry; the owner's decision of 2026-12-11 on the delta round's PB-K1).
 
-        def drawn(exact_capacity: int) -> MatchedWindow:
+        Oracle: §4.5's sentences applied by hand to the capacities typed here. ``pool`` is the ±2
+        pool's (every criterion, without 5, without 6), ``exact`` the exact set's.
+        - An exact-set draw from room for five is short by no cause, though the ±2 pool holds room
+          for 40; from room for twelve, by the draw's order.
+        - From room for five, with room for twelve among the exact set without criterion 5 (or 6),
+          it is short because of that criterion, though the ±2 pool, at 40 with every criterion,
+          names none: before PB-K1 the record read the ±2 pool and counted neither.
+        - The converse: the ±2 pool fits nine, 90 without criterion 5, the exact set nine either
+          way. No cause; before PB-K1 the record counted criterion 5.
+        - On the ±2 fallback (no exact-set candidate meets every criterion), with criterion 5
+          lifted the preference reads the exact-set candidates where any exist (room for three):
+          no cause. Where none exists either way it reads the pool without criterion 5 (room for
+          90): criterion 5.
+        """
+
+        def drawn(
+            pool: tuple[int, int, int], exact: tuple[int, int, int], *, on_exact: bool = True
+        ) -> MatchedWindow:
             return MatchedWindow(
                 window_start=self.START,
                 duration_seconds=300,
@@ -1092,17 +1122,40 @@ class TestWhyAWindowIsShort:
                 pool_size=500,
                 pool_size_without_coverage=500,
                 pool_size_without_share=500,
-                exact_active_set=True,
-                exact_pool_size=100,
-                pool_capacity=40,
-                pool_capacity_without_coverage=40,
-                pool_capacity_without_share=40,
-                exact_pool_capacity=exact_capacity,
+                exact_active_set=on_exact,
+                exact_pool_size=100 if on_exact else 0,
+                pool_capacity=pool[0],
+                pool_capacity_without_coverage=pool[1],
+                pool_capacity_without_share=pool[2],
+                exact_pool_capacity=exact[0],
+                exact_pool_capacity_without_coverage=exact[1],
+                exact_pool_capacity_without_share=exact[2],
             )
 
-        assert not drawn(5).short_by_draw_order and drawn(12).short_by_draw_order
-        for m in (drawn(5), drawn(12)):
-            assert not m.short_because_of_coverage and not m.short_because_of_share
+        def causes(m: MatchedWindow) -> tuple[bool, bool, bool]:
+            return (m.short_because_of_coverage, m.short_because_of_share, m.short_by_draw_order)
+
+        wide = (40, 40, 40)
+        assert causes(drawn(wide, (5, 5, 5))) == (False, False, False)
+        assert causes(drawn(wide, (12, 12, 12))) == (False, False, True)
+        assert causes(drawn(wide, (5, 12, 5))) == (True, False, False)
+        assert causes(drawn(wide, (5, 5, 12))) == (False, True, False)
+        assert causes(drawn((9, 90, 9), (9, 9, 9))) == (False, False, False)
+        assert causes(drawn((9, 90, 9), (0, 3, 0), on_exact=False)) == (False, False, False)
+        assert causes(drawn((9, 90, 9), (0, 0, 0), on_exact=False)) == (True, False, False)
+        # §4.5's match (no preference) reads the pool alone, the exact set's capacities unread.
+        plain = replace(drawn((9, 90, 9), (9, 9, 9)), exact_active_set=None)
+        assert causes(plain) == (True, False, False)
+        # A Phase-5 window without the exact set's capacities with a criterion lifted (built by
+        # hand, or read from a record frozen before them) cannot say why it is short.
+        unread = replace(
+            drawn(wide, (5, 12, 12)),
+            exact_pool_capacity_without_coverage=None,
+            exact_pool_capacity_without_share=None,
+        )
+        for cause in ("short_because_of_coverage", "short_because_of_share"):
+            with pytest.raises(ValueError):
+                getattr(unread, cause)
 
     def test_a_window_without_capacities_cannot_say_why_it_is_short(self) -> None:
         m = MatchedWindow(self.START, 300, 3, (self.START,), 1, 1, 1)
@@ -1123,3 +1176,208 @@ def _pool_on(
         pools[2] & inside,
         pools[3] & inside,
     )
+
+
+# -------------------------------------------------- Phase 5's causes on the candidates its draw reads
+
+#: The event window of Phase 5's cause cases: a Wednesday, matched at T = 900 s and τ_s = 3 s.
+P5_START = datetime(2010, 2, 3, 6, 0, 13, tzinfo=UTC)
+P5_T = 900
+#: The event's active eggs, and another roster of the same count (a ±2 match, not an exact one).
+P5_SET, P5_OTHER = (1, 2, 3, 4, 5), (6, 7, 8, 9, 10)
+#: The two Wednesdays after the event's, named by each case; every other Wednesday holds its
+#: default.
+P5_D1, P5_D2 = date(2010, 2, 10), date(2010, 2, 17)
+#: Each case: (the first named day, the second, every other Wednesday), each a roster and its
+#: kind (:func:`phase5_cause_index`); and what §4.5's text reads, (exact_active_set, (because of
+#: criterion 5, because of criterion 6, by the draw's order)). Every case is short: the
+#: candidates the draw read fit nine, one day's ±1 h band at T = 900 s.
+_P5Day = tuple[tuple[int, ...], str]
+P5_CASES: dict[str, tuple[tuple[_P5Day, _P5Day, _P5Day], tuple[bool, tuple[bool, bool, bool]]]] = {
+    # The exact set fits nine, eighteen with criterion 5 lifted; the ±2 pool fits 81.
+    "exact_set_thin_by_criterion_5": (
+        ((P5_SET, "full"), (P5_SET, "thin_coverage"), (P5_OTHER, "full")),
+        (True, (True, False, False)),
+    ),
+    # The same with criterion 6.
+    "exact_set_thin_by_criterion_6": (
+        ((P5_SET, "full"), (P5_SET, "thin_share"), (P5_OTHER, "full")),
+        (True, (False, True, False)),
+    ),
+    # The converse: the ±2 pool fits nine and 90 with criterion 5 lifted; the exact set nine
+    # either way.
+    "pool_thin_by_criterion_5": (
+        ((P5_SET, "full"), (P5_OTHER, "thin_coverage"), (P5_OTHER, "thin_coverage")),
+        (True, (False, False, False)),
+    ),
+    # No exact-set candidate meets every criterion, so the draw falls back to the ±2 pool (nine).
+    # With criterion 5 lifted the preference reads the exact set's nine, not the pool's 90.
+    "fallback_exact_set_without_criterion_5": (
+        ((P5_SET, "thin_coverage"), (P5_OTHER, "full"), (P5_OTHER, "thin_coverage")),
+        (False, (False, False, False)),
+    ),
+    # The fallback with no exact-set candidate either way: the pool without criterion 5 is read.
+    "fallback_no_exact_set_either_way": (
+        ((P5_OTHER, "full"), (P5_OTHER, "thin_coverage"), (P5_OTHER, "thin_coverage")),
+        (False, (True, False, False)),
+    ),
+}
+
+
+def _p5_day(day: date, eggs: tuple[int, ...], kind: str, rng: np.random.Generator) -> DayCells:
+    valid = np.ones((len(eggs), DAY_SECONDS), dtype=bool)
+    if kind == "event":
+        sod = _seconds(P5_START) % DAY_SECONDS
+        valid[:] = False
+        valid[:, sod : sod + P5_T] = True
+    elif kind == "thin_coverage":
+        valid[:2] = rng.random((2, DAY_SECONDS)) < 0.10
+    elif kind == "thin_share":
+        valid[:, ::15] = False
+    elif kind != "full":
+        raise ValueError(kind)
+    return DayCells(day=day, egg_ids=eggs, packed=np.packbits(valid, axis=1))
+
+
+def phase5_cause_index(case: str) -> ArchiveIndex:
+    """Wednesdays of 2010-01-01 to 2010-03-31 only, built for one of :data:`P5_CASES`.
+
+    The event's day holds :data:`P5_SET` reporting only inside the event window: coverage 1 and
+    every sub-path complete, and no candidate elsewhere that day. A ``"full"`` day reports every
+    cell. On a ``"thin_coverage"`` day the first two eggs report a tenth of seconds at random:
+    coverage about (3 + 0.2)/5 = 0.64, outside criterion 5's ±0.10, while the other three report
+    every second, so every sub-path is complete and criterion 6 passes. On a ``"thin_share"`` day
+    no egg reports a second of the day divisible by 15: coverage 14/15, inside ±0.10, and every
+    15-s sub-path incomplete, outside criterion 6's ±0.05.
+    """
+    rng = np.random.default_rng(20261211)
+    (d1, d2, rest), _ = P5_CASES[case]
+    named = {P5_START.date(): (P5_SET, "event"), P5_D1: d1, P5_D2: d2}
+    days: dict[date, DayCells] = {}
+    day = FIRST
+    while day <= LAST:
+        if day.weekday() == 2:
+            eggs, kind = named.get(day, rest)
+            days[day] = _p5_day(day, eggs, kind, rng)
+        day += timedelta(days=1)
+    return ArchiveIndex(first_day=FIRST, last_day=LAST, days=days)
+
+
+def _p5_occupied() -> Occupancy:
+    """The event's own registered window, as :func:`registered_occupancy` holds it."""
+    s = _seconds(P5_START)
+    return Occupancy([(s, s + P5_T)])
+
+
+def phase5_cause_match(case: str, index: ArchiveIndex) -> MatchedWindow:
+    """The event window matched as Phase 5 matches it: with the exact active-egg-set preference."""
+    return match_window(
+        P5_START,
+        P5_T,
+        tau=3,
+        index=index,
+        first_day=FIRST,
+        last_day=LAST,
+        occupancy=_p5_occupied(),
+        rng=np.random.default_rng(20261211),
+        prefer_exact_active_set=True,
+    )
+
+
+class TestPhase5CausesReadTheCandidatesTheDrawReads:
+    """§4.5 (amendment 2026-12-09, sixth entry): "In Phase 5, whose draw reads only the exact
+    active-egg-set candidates where any exist (§6.7), each count reads the candidates the draw
+    would read, the preference applied with and without the criterion." The owner decided on
+    2026-12-11 (the delta round's PB-K1) that the code follows this text; until then the two
+    criteria's causes read the ±2 pool's capacities whatever the draw read.
+
+    Oracle: the pools built by hand (:func:`_pool_by_hand`), their exact-set candidates picked by
+    their active eggs, and each capacity by dynamic programming (:func:`_most_disjoint`), read as
+    the sentence says: with every criterion the exact set where it holds a candidate, the pool
+    otherwise; with criterion c lifted the exact set without c where it holds one, the pool
+    without c otherwise. Each case is first checked to read as designed by hand, and, where the
+    text and the ±2 pool's reading differ, to tell them apart, so it cannot pass on a matcher that
+    reads either.
+    """
+
+    @pytest.fixture(scope="class", params=sorted(P5_CASES))
+    def case(self, request: pytest.FixtureRequest) -> tuple[str, ArchiveIndex]:
+        name: str = request.param
+        return name, phase5_cause_index(name)
+
+    @staticmethod
+    def _by_hand(index: ArchiveIndex) -> dict[str, tuple[int, int, int]]:
+        """The capacities, by hand: the ±2 pool's and the exact set's, each with every criterion,
+        without 5 and without 6."""
+        pool, without_coverage, without_share, _ = _pool_by_hand(
+            index, P5_START, P5_T, 3, _p5_occupied()
+        )
+        target = index.window(P5_START, P5_T).active_egg_ids
+
+        def caps(pools: tuple[set[int], set[int], set[int]]) -> tuple[int, int, int]:
+            a, b, c = (_most_disjoint(p, P5_T) for p in pools)
+            return a, b, c
+
+        def exact(p: set[int]) -> set[int]:
+            return {s for s in p if index.window(_at(s), P5_T).active_egg_ids == target}
+
+        return {
+            "pool": caps((pool, without_coverage, without_share)),
+            "exact": caps((exact(pool), exact(without_coverage), exact(without_share))),
+        }
+
+    @staticmethod
+    def _reading(read: int, without_5: int, without_6: int) -> tuple[bool, bool, bool]:
+        return (
+            read < N_BASELINE <= without_5,
+            read < N_BASELINE <= without_6,
+            read >= N_BASELINE,
+        )
+
+    def test_the_case_reads_as_designed_by_hand(self, case: tuple[str, ArchiveIndex]) -> None:
+        name, index = case
+        caps = self._by_hand(index)
+        pool, exact = caps["pool"], caps["exact"]
+        on_exact, designed = P5_CASES[name][1]
+        assert (exact[0] > 0) is on_exact
+        text = self._reading(
+            exact[0] if on_exact else pool[0],
+            *(e if e > 0 else p for e, p in zip(exact[1:], pool[1:], strict=True)),
+        )
+        assert text == designed
+        if name != "fallback_no_exact_set_either_way":
+            # The case separates the decided reading from the ±2 pool's.
+            assert self._reading(*pool) != text
+
+    def test_the_matcher_reads_the_candidates_the_draw_read(
+        self, case: tuple[str, ArchiveIndex]
+    ) -> None:
+        """Through the production call, ``match_window(..., prefer_exact_active_set=True)``, then
+        :func:`short_causes` as Phase 5's record reads it."""
+        name, index = case
+        m = phase5_cause_match(name, index)
+        on_exact, designed = P5_CASES[name][1]
+        caps = self._by_hand(index)
+        assert m.exact_active_set is on_exact and m.short
+        pool = (m.pool_capacity, m.pool_capacity_without_coverage, m.pool_capacity_without_share)
+        assert pool == caps["pool"]
+        assert (
+            m.exact_pool_capacity,
+            m.exact_pool_capacity_without_coverage,
+            m.exact_pool_capacity_without_share,
+        ) == caps["exact"]
+        got = short_causes(m)
+        assert (
+            got["because_of_criterion_5"],
+            got["because_of_criterion_6"],
+            got["by_draw_order"],
+        ) == designed
+
+    def test_the_draw_is_the_one_before(self, case: tuple[str, ArchiveIndex]) -> None:
+        """The capacities kept beside it leave the draw as it was: the same baselines, pools and
+        stream as the matcher before item 20 (a), with and without the preference."""
+        _, index = case
+        for prefer in (True, False):
+            _assert_the_draw_before(
+                index, P5_START, P5_T, FIRST, LAST, 5, prefer_exact_active_set=prefer
+            )
