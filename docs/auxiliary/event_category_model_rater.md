@@ -73,5 +73,6 @@
 | stage | round | file | SHA-256 | events | submitted (UTC) |
 |---|---|---|---|---|---|
 | tuning | 1 | `/home/prayas/gcpsig-sealed/event_coding/rater_a_tuning_round1.json` | `220ca845d09528f3281bac91a0990826fbd8dfd924d543e75c6bbe0a8b426f44` | 42 | 2026-12-06 16:08:19 |
+| tuning | 2 | `/home/prayas/gcpsig-sealed/event_coding/rater_a_tuning_round2.json` | `c739046825b3fd26d79a77f02457099afabb07b3b84b39b9b6cac76e08d52b23` | 42 | 2026-12-10 14:34:11 |
 
-**κ by round.** Tuning, round 1: **0.358**, 24 of 42 alike, below 0.6, so the rubric is sharpened and both raters recode once (`docs/alternatives_diagnostics.md` 2026-12-07). Round 2 runs under the rubric at `da296b45…` (`docs/amendments.md` 2026-12-07): both raters recode the 42 tuning events once, rater A from blank codes and without B's round-1 codes, and B sealed before A submits.
+**κ by round.** Tuning, round 1: **0.358**, 24 of 42 alike, below 0.6, so the rubric is sharpened and both raters recode once (`docs/alternatives_diagnostics.md` 2026-12-07). Round 2 runs under the rubric at `da296b45…` (`docs/amendments.md` 2026-12-07): both raters recode the 42 tuning events once, rater A from blank codes and without B's round-1 codes, and B sealed before A submits. Tuning, round 2 (final): **0.494** (38/77), 29 of 42 alike, still below 0.6, so §10 demotes §6.9.3 to exploratory, and no further recode is allowed (`docs/alternatives_diagnostics.md` 2026-12-10). The main set is still coded, under the rubric at `da296b45…`, and the sheets carry round 2's tuning codes.
