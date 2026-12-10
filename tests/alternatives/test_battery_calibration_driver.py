@@ -875,6 +875,8 @@ class TestTheLevelsAtTheCallSite:
                 radius_km=100.0,
                 robustness={},
                 excluded_eggs={},
+                regressor=(),
+                delta=(),
             )
 
         monkeypatch.setattr(bc, "N_BOOT", 50)

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, ClassVar
@@ -68,6 +68,28 @@ def _synthetic(start: datetime, seconds: int) -> Window:
         valid_mask=valid,
         out_of_bound=np.zeros_like(valid),
         roster_egg_ids=EGGS,
+    )
+
+
+def _silenced(
+    window: Window, *, off: int = 0, masked: Sequence[int] = (), roster: Sequence[int] = ()
+) -> Window:
+    """``window`` with its last ``off`` eggs taken off the delivering axis, the eggs ``masked``
+    null through every second, and the eggs ``roster`` added to its roster delivering nothing:
+    each such egg silent through the window (§6.9.4, Reporting, amendment 2026-12-09, [D-10])."""
+    keep = len(window.egg_ids) - off
+    valid = window.valid_mask[:, :keep].copy()
+    for egg in masked:
+        valid[:, window.egg_ids.index(egg)] = False
+    assert window.out_of_bound is not None
+    return Window(
+        t_start=window.t_start,
+        duration_seconds=window.duration_seconds,
+        egg_ids=window.egg_ids[:keep],
+        trial_sums=window.trial_sums[:, :keep],
+        valid_mask=valid,
+        out_of_bound=window.out_of_bound[:, :keep],
+        roster_egg_ids=(*(window.roster_egg_ids or window.egg_ids), *roster),
     )
 
 
@@ -197,6 +219,49 @@ def test_an_artefact_free_set_s_section_6_9_4_report_says_why_and_keeps_the_rati
         0,
     )
     assert diagnostic["rate_ratio"] == pytest.approx(2.0, rel=1e-12)
+    # No window misses a trial, so no egg is silent through one: 6 and 12 windows of 12 eggs.
+    assert report["silent_share"] == {
+        "event": {"silent": 0, "roster": 72, "share": 0.0},
+        "baseline": {"silent": 0, "roster": 144, "share": 0.0},
+    }
+
+
+def test_the_central_route_reports_the_share_of_eggs_silent_through_a_window() -> None:
+    """§6.9.4, Reporting (amendment 2026-12-09, [D-10]), on the central reading's windows, through
+    :func:`br.run_primary`. Oracle, by hand: event 0 has eggs 11 and 12 off the delivering axis
+    and event 1 egg 3 null through every second, 3 silent of 6 × 12 roster pairs; one baseline of
+    event 2 carries egg 99 on its roster delivering nothing, 1 of 12 × 12 + 1. The windows miss
+    trials, so the test runs and the share is read from its result."""
+    data = be.new_battery_data()
+    for k in range(6):
+        t = T0 + timedelta(days=k)
+        event = _synthetic(t, 60)
+        if k == 0:
+            event = _silenced(event, off=2)
+        if k == 1:
+            event = _silenced(event, masked=(3,))
+        baselines = [_synthetic(t + timedelta(hours=h), 60) for h in (1, 2)]
+        if k == 2:
+            baselines[0] = _silenced(baselines[0], roster=(99,))
+        be.add_event(data, k, event, baselines, lambda e, w: FAMILY.get(e, ""), tau=3, depth=5)
+    record = br.run_primary(
+        "central",
+        central=data,
+        period=None,
+        coding={k: CATEGORIES[k % 3] for k in range(6)},
+        site_of=lambda egg, when: None,
+        log_pop={r: {} for r in (50.0, 100.0, 200.0)},
+        c_phi=0.5,
+        minimums=PROVISIONAL_MINIMUMS,
+        seeds={"boot": 1, "timing": 2},
+        half="keep",
+    )
+    report = record["timing_report"]
+    assert report["run"] is True
+    assert report["silent_share"] == {
+        "event": {"silent": 3, "roster": 72, "share": 3 / 72},
+        "baseline": {"silent": 1, "roster": 145, "share": 1 / 145},
+    }
 
 
 #: The period route's test geometry: three events, each two kept tiles of three, and five shadows.
@@ -209,15 +274,20 @@ def _period_starts(b: int) -> tuple[datetime, ...]:
     return tuple(t + timedelta(seconds=pr.TILE_SECONDS * i) for i in range(3))
 
 
-def _flagged_reads(monkeypatch: pytest.MonkeyPatch, flags: dict[datetime, int]) -> None:
+def _flagged_reads(
+    monkeypatch: pytest.MonkeyPatch,
+    flags: dict[datetime, int],
+    silent: Mapping[datetime, int] | None = None,
+) -> None:
     """Each tile built synthetic, egg 1 flagged out of bound on its first ``flags[start]``
-    seconds (none where the start is not listed)."""
+    seconds (none where the start is not listed), and its last ``silent[start]`` eggs off the
+    delivering axis, on the roster still (none where not listed)."""
 
     def build(directory: Any, start: datetime, seconds: int, *, excluded_eggs: Any) -> Window:
         window = _synthetic(start, seconds)
         flagged = np.zeros_like(window.valid_mask)
         flagged[: flags.get(start, 0), 0] = True
-        return Window(
+        window = Window(
             t_start=window.t_start,
             duration_seconds=window.duration_seconds,
             egg_ids=window.egg_ids,
@@ -226,12 +296,17 @@ def _flagged_reads(monkeypatch: pytest.MonkeyPatch, flags: dict[datetime, int]) 
             out_of_bound=flagged,
             roster_egg_ids=window.roster_egg_ids,
         )
+        return _silenced(window, off=(silent or {}).get(start, 0))
 
     monkeypatch.setattr(br, "build_window", build)
 
 
 def _period_world(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, shadow_flags: Mapping[int, int] | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+    shadow_flags: Mapping[int, int] | None = None,
+    block_flags: Sequence[int] | None = None,
+    silent: Mapping[datetime, int] | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     """The accumulator :func:`br.period_accumulator` reads, and :func:`br.run_primary`'s inputs.
 
@@ -240,17 +315,23 @@ def _period_world(
     two kept tiles and each shadow schedule 2, the same in every block, while the tiles alone
     differ: 10 and 0, 0 and 2. Position 1 of each block is not kept, and flagged 50 times on every
     schedule, so a reading that took it would be seen. ``shadow_flags`` replaces the 2 on each
-    shadow schedule's second kept tile by its week's own count (none where a week is not listed)."""
+    shadow schedule's second kept tile by its week's own count (none where a week is not listed).
+    ``block_flags`` gives block ``b`` its own count on every schedule, ``block_flags[b]`` on the
+    event's first kept tile and on each shadow's second. ``silent`` takes a tile's last eggs off
+    its delivering axis, by the tile's start (:func:`_flagged_reads`)."""
     flags: dict[datetime, int] = {}
     for b in range(len(_PERIOD_EVENTS)):
         starts = _period_starts(b)
-        flags[starts[0]] = 10
+        flags[starts[0]] = 10 if block_flags is None else block_flags[b]
         flags[starts[1]] = 50
         for k in _PERIOD_WEEKS:
             moved = pr.moved(starts, k)
             flags[moved[1]] = 50
-            flags[moved[2]] = 2 if shadow_flags is None else shadow_flags.get(k, 0)
-    _flagged_reads(monkeypatch, flags)
+            if block_flags is not None:
+                flags[moved[2]] = block_flags[b]
+            else:
+                flags[moved[2]] = 2 if shadow_flags is None else shadow_flags.get(k, 0)
+    _flagged_reads(monkeypatch, flags, silent)
     blocks = SimpleNamespace(
         event_ids=_PERIOD_EVENTS,
         tile_starts=tuple(_period_starts(b) for b in range(len(_PERIOD_EVENTS))),
@@ -310,11 +391,11 @@ class TestThePeriodRouteSection694Report:
             [5.0 * math.exp(-half_width), 5.0 * math.exp(half_width)], rel=1e-12
         )
 
-    def test_the_window_bootstrap_resamples_schedules_not_tiles(
+    def test_the_bootstrap_resamples_blocks_not_tiles(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
     ) -> None:
         """Every event schedule holds 10 flags over the same trials and every shadow schedule 2,
-        so no resample of schedules moves either arm's total: the bootstrap interval is the ratio
+        so no resample of blocks moves either arm's total: the bootstrap interval is the ratio
         itself. Mirror: the same flags resampled tile by tile (10 and 0 on the event tiles, 0 and
         2 on the shadows') move it, so the unit is what the degenerate interval pins."""
         acc, inputs = _period_world(monkeypatch, tmp_path)
@@ -330,30 +411,92 @@ class TestThePeriodRouteSection694Report:
         low, high = tiles["rate_ratio_ci95_window_bootstrap"]
         assert low < ratio < high
 
-    def test_each_shadow_schedule_is_its_own_unit_not_its_block_s_five_together(
+    def test_a_block_s_five_shadows_are_one_unit_not_five(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
     ) -> None:
         """Only the first shadow week, -2, is flagged, 10 times in each block: the arms' totals
         are the first test's (ratio 5), and every block's five shadows together hold the same 10,
-        so a bootstrap over blocks' shadows pooled would read the ratio itself. Over schedules,
+        so a bootstrap over blocks reads the ratio itself in every replicate (amendment
+        2026-12-09, [D-3]: "resamples blocks, a block's six schedules together"). Over schedules,
         one shadow in five holds the flags, and the interval spreads. Oracle: the central route's
-        function on the units counted by hand, each schedule 2 × 900 × 12 = 21,600 trials, the
-        shadows in block order and each block's in its weeks' order; and the pooled reading,
-        degenerate, which it must not be."""
+        function on the units counted by hand, each schedule 2 × 900 × 12 = 21,600 trials; the
+        per-schedule reading, which spreads, and which this must not be."""
         acc, inputs = _period_world(monkeypatch, tmp_path, shadow_flags={-2: 10})
         diagnostic = br.run_primary("period", central=None, period=acc, **inputs)["timing_report"][
             "out_of_bound_diagnostic"
         ]
+        assert diagnostic["rate_ratio"] == pytest.approx(5.0, rel=1e-12)
+        assert diagnostic["rate_ratio_ci95_window_bootstrap"] == [diagnostic["rate_ratio"]] * 2
+        blocks = ta.out_of_bound_rate_ratio([(10, 21_600)] * 3, [(10, 108_000)] * 3, paired=True)
+        assert diagnostic == blocks
         per_schedule = ta.out_of_bound_rate_ratio(
             [(10, 21_600)] * 3,
             [(10, 21_600), (0, 21_600), (0, 21_600), (0, 21_600), (0, 21_600)] * 3,
         )
-        assert diagnostic == per_schedule
-        low, high = diagnostic["rate_ratio_ci95_window_bootstrap"]
-        assert diagnostic["rate_ratio"] == pytest.approx(5.0, rel=1e-12)
+        low, high = per_schedule["rate_ratio_ci95_window_bootstrap"]
+        assert per_schedule["rate_ratio"] == diagnostic["rate_ratio"]
         assert low < diagnostic["rate_ratio"] < high
-        pooled = ta.out_of_bound_rate_ratio([(10, 21_600)] * 3, [(10, 108_000)] * 3)
-        assert pooled["rate_ratio_ci95_window_bootstrap"] == [pooled["rate_ratio"]] * 2
+
+    def test_a_block_s_event_and_its_shadows_are_drawn_together(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    ) -> None:
+        """Each block's six schedules hold one count, 2, 10 and 40 flags in blocks 0 to 2, so a
+        fault that rises and falls by block moves both arms alike. Drawn together, a replicate
+        holding event total K holds 5K on the shadows over five times the trials, so its ratio is
+        exactly 5(K + ½)/(5K + ½) (Haldane–Anscombe), which falls as K rises; K lies in [6, 120],
+        so every replicate, and both percentiles, lie in [5 × 120.5/600.5, 5 × 6.5/30.5] =
+        [1.0033, 1.0656]. Drawn apart, the arms' totals vary independently and the interval
+        leaves that range. Oracle: that bound, by hand; the point ratio 5 × 52.5/260.5; and the
+        apart reading of the same units, which must spread past it."""
+        acc, inputs = _period_world(monkeypatch, tmp_path, block_flags=(2, 10, 40))
+        diagnostic = br.run_primary("period", central=None, period=acc, **inputs)["timing_report"][
+            "out_of_bound_diagnostic"
+        ]
+        assert (diagnostic["event_out_of_bound_count"], diagnostic["event_exposure"]) == (
+            52,
+            64_800,
+        )
+        assert (diagnostic["baseline_out_of_bound_count"], diagnostic["baseline_exposure"]) == (
+            260,
+            324_000,
+        )
+        assert diagnostic["rate_ratio"] == pytest.approx(5 * 52.5 / 260.5, rel=1e-12)
+        floor, ceiling = 5 * 120.5 / 600.5, 5 * 6.5 / 30.5
+        low, high = diagnostic["rate_ratio_ci95_window_bootstrap"]
+        assert floor <= low <= high <= ceiling
+        assert low < high
+        apart = ta.out_of_bound_rate_ratio(
+            [(f, 21_600) for f in (2, 10, 40)],
+            [(f, 21_600) for f in (2, 10, 40) for _ in range(5)],
+        )
+        assert apart["rate_ratio"] == diagnostic["rate_ratio"]
+        assert apart["rate_ratio_ci95"] == diagnostic["rate_ratio_ci95"]
+        a_low, a_high = apart["rate_ratio_ci95_window_bootstrap"]
+        assert a_low < floor and a_high > ceiling
+
+    def test_the_share_of_eggs_silent_is_read_on_the_kept_tiles_each_counted_once(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    ) -> None:
+        """§6.9.4, Reporting (amendment 2026-12-09, [D-10]): "Where the period rule carries they
+        are the shadow schedules' kept tiles and the event schedules' kept tiles, each tile a
+        window with its own roster and every tile counted once, unweighted." Oracle, by hand:
+        block 0's first event tile has 2 eggs silent and each block's week −1 shadow its second
+        kept tile 1, so 2 of 3 × 2 × 12 = 72 event pairs and 3 of 3 × 5 × 2 × 12 = 360 shadow
+        pairs; the position not kept has 5 silent on every schedule, which a reading that took it
+        would count."""
+        silent: dict[datetime, int] = {_period_starts(0)[0]: 2}
+        for b in range(len(_PERIOD_EVENTS)):
+            starts = _period_starts(b)
+            silent[starts[1]] = 5
+            for k in _PERIOD_WEEKS:
+                silent[pr.moved(starts, k)[1]] = 5
+            silent[pr.moved(starts, -1)[2]] = 1
+        acc, inputs = _period_world(monkeypatch, tmp_path, silent=silent)
+        report = br.run_primary("period", central=None, period=acc, **inputs)["timing_report"]
+        assert report["silent_share"] == {
+            "event": {"silent": 2, "roster": 72, "share": 2 / 72},
+            "baseline": {"silent": 3, "roster": 360, "share": 3 / 360},
+        }
 
     def test_no_verdict_moves(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
         """The report is added to the evaluation's and nothing reads it: the record is
@@ -648,6 +791,28 @@ class TestAPeriodCarriedRecordKeepsTheReporting:
         assert [6, 0.0, 0.0] in [
             u for units in record["population_excluded"].values() for u in units
         ]
+
+    def test_section_6_9_2_keeps_the_scatter_its_figure_is_drawn_from(
+        self, record: dict[str, Any]
+    ) -> None:
+        """'a scatter of Δ_egg against log-population with fitted line' (review round 9's fixer,
+        2026-12-10). Oracles: each contributing unit's regressor is the log-population given at
+        100 km; its Δ is the accumulator's tile-weighted event mean less its shadows'; and a
+        straight line fitted to the record's own points by ``numpy.polyfit``, not the test's
+        estimator, is the record's slope and its fitted line. Egg 6, left out, is not a point."""
+        acc, inputs, _ = _k2_world()
+        effects, _ = acc.site_effects()
+        scatter = record["population_scatter"]
+        units = [tuple(u) for u in scatter["units"]]
+        assert units == [(u, 0.0, 0.0) for u in range(6)]
+        assert scatter["log_population"] == [inputs["log_pop"][100.0][u] for u in units]
+        assert scatter["delta"] == [effects[u].delta for u in units]
+        beta, intercept = np.polyfit(scatter["log_population"], scatter["delta"], 1)
+        assert scatter["fitted_line"] == {
+            "beta": pytest.approx(beta, rel=1e-9),
+            "intercept": pytest.approx(intercept, rel=1e-9, abs=1e-12),
+        }
+        assert scatter["fitted_line"]["beta"] == record["population_slope"]
 
     def test_section_6_9_4_keeps_its_joint_and_per_metric_results(
         self, record: dict[str, Any]

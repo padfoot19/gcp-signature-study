@@ -326,17 +326,24 @@ class PeriodGeometry:
         return self.geometry.events
 
 
-def period_geometry(central: Mapping[str, Any], tiles_of: Mapping[int, int]) -> PeriodGeometry:
-    """Return the central plan's gating geometry restricted to the calendar's events.
+def period_geometry(
+    central: Mapping[str, Any], tiles_of: Mapping[int, int], name: str = GEOMETRY
+) -> PeriodGeometry:
+    """Return the central plan's geometry ``name`` restricted to the calendar's events.
+
+    The gating geometry, :data:`GEOMETRY`, by default. §9.4's lock-in reads its unthinned rosters
+    too, ``main_upper``, "run on the same replicates and reported beside it" (§9.4, Geometry):
+    the same design at the same seed on that geometry (``scripts/study1_battery_lockin.py``;
+    review round 9, K6).
 
     Raises
     ------
     ValueError
-        If the plan has no :data:`GEOMETRY`, or a calendar event is not in it.
+        If the plan has no geometry ``name``, or a calendar event is not in it.
     """
-    raw = next((g for g in central["geometries"] if g["name"] == GEOMETRY), None)
+    raw = next((g for g in central["geometries"] if g["name"] == name), None)
     if raw is None:
-        raise ValueError(f"the central plan has no geometry {GEOMETRY!r}")
+        raise ValueError(f"the central plan has no geometry {name!r}")
     geometry = cal.geometry_from_json(raw)
     by_id = {e.event_id: e for e in geometry.events}
     missing = sorted(set(tiles_of) - set(by_id))
@@ -344,7 +351,7 @@ def period_geometry(central: Mapping[str, Any], tiles_of: Mapping[int, int]) -> 
         raise ValueError(f"calendar events {missing[:5]} are not in the central geometry")
     events = tuple(by_id[e] for e in sorted(tiles_of))
     return PeriodGeometry(
-        geometry=cal.Geometry(GEOMETRY, events, geometry.log_population),
+        geometry=cal.Geometry(name, events, geometry.log_population),
         tiles=tuple(int(tiles_of[e.event_id]) for e in events),
     )
 
@@ -523,6 +530,7 @@ def unread_record(
         "population_interval": {str(level): None for level in be.LEVELS},
         "population_robustness": {},
         "population_excluded": {},
+        "population_scatter": None,
         "timing_archive": cal.UNREAD,
         "timing_p": None,
         "timing_report": None,

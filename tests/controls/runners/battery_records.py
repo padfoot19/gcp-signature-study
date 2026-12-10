@@ -183,6 +183,18 @@ def with_nulls(
     return records
 
 
+def with_unthinned(records: bl.Records) -> bl.Records:
+    """``records`` with each reading's rows copied to its unthinned twin where it holds none
+    (``bl.UNTHINNED_READINGS``): the unthinned rosters read as the gate geometry does, which §9.4
+    reports beside it and which decides nothing (review round 9, K6)."""
+    out = dict(copy.deepcopy(dict(records)))
+    for reading in bl.READINGS:
+        twin = bl.UNTHINNED_READINGS[reading]
+        if reading in out and twin not in out:
+            out[twin] = copy.deepcopy(out[reading])
+    return out
+
+
 def merged(*parts: Records) -> Records:
     """The records of every part, a later part's cell replacing an earlier's."""
     out: Records = {}
@@ -271,9 +283,10 @@ def outage_top(commit: str = COMMIT, top: float = 0.004) -> dict[str, Any]:
 def sizing(
     statuses: Mapping[tuple[str, str], str] | None = None, *, commit: str = COMMIT
 ) -> dict[str, dict[str, dict[str, Any]]]:
-    """Each mechanism's sizing on every reading as the harnesses write it: sized at magnitude 1.0,
-    drawn at ``commit``; ``statuses`` gives a (reading, cell) another status. The outage arm's
-    central sizing is at its range's top, which it carries (:func:`outage_top`, [D-11])."""
+    """Each mechanism's sizing on every reading and its unthinned twin as the harnesses write it:
+    sized at magnitude 1.0, drawn at ``commit``; ``statuses`` gives a (reading, cell) another
+    status. The outage arm's central sizing is at its range's top, which it carries
+    (:func:`outage_top`, [D-11])."""
     out: dict[str, dict[str, dict[str, Any]]] = {
         reading: {
             cell: {
@@ -283,7 +296,7 @@ def sizing(
             }
             for cell in bl.mechanism_cells()
         }
-        for reading in bl.READINGS
+        for reading in (*bl.READINGS, *bl.UNTHINNED_READINGS.values())
     }
     reading, cell = bl.OUTAGE_TOP_SIZING
     top = outage_top(commit)
@@ -353,7 +366,8 @@ def compose(
 ) -> tuple[dict[str, Any], dict[str, bytes]]:
     """The verdict's envelope and its deposit's files, by name, as the driver's compose step writes
     them from ``records``, ``lock_plan`` and ``sized`` (every mechanism sized, :func:`sizing`, by
-    default): the lock's bytes as ``plan`` writes them.
+    default): the lock's bytes as ``plan`` writes them. A reading whose unthinned twin ``records``
+    does not hold has its rows read on the twin too (:func:`with_unthinned`).
 
     Raises
     ------
@@ -364,7 +378,7 @@ def compose(
     with tempfile.TemporaryDirectory(prefix="battery-") as scratch:
         out = Path(scratch)
         held = sizing() if sized is None else sized
-        result = driver().deposit_and_compose(out, records, lock_bytes, [], held)
+        result = driver().deposit_and_compose(out, with_unthinned(records), lock_bytes, [], held)
         files = {p.name: p.read_bytes() for p in sorted((out / bl.DEPOSIT_DIR).iterdir())}
     return envelope(json.loads(json.dumps(asdict(result)))), files
 

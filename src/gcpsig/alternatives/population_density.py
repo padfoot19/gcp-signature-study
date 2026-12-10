@@ -168,6 +168,12 @@ class PopulationDensityResult:
     #: is, since the two read one fit. Whether it is estimable for an attribution is §7.7's
     #: (:func:`gcpsig.alternatives.attribution.attributable_fraction`).
     residual: ResidualFraction | None = None
+    #: The fit's points at the verdict's radius, one per unit of ``contributing_eggs`` in its order:
+    #: each unit's log₁₀ population and its Δ. §6.9.2's Reporting names "a scatter of Δ_egg
+    #: against log-population with fitted line", which these and ``slope`` draw (review round 9's
+    #: fixer, 2026-12-10). Empty only for a result built by hand without them.
+    regressor: tuple[float, ...] = ()
+    delta: tuple[float, ...] = ()
 
 
 def window_mean_squares(window: Window) -> dict[int, float]:
@@ -661,11 +667,10 @@ def run_population_density_test(
         )
 
     eggs = usable(radius_km)
+    x, y = _xy(effects, log_population[radius_km], eggs)
     slope = _regress(effects, log_population[radius_km], eggs, alpha=alpha)
     # §7.7's residual reads the slope's own fit, so it has an interval exactly where the slope has.
-    residual = (
-        None if slope is None else residual_fraction(*_xy(effects, log_population[radius_km], eggs))
-    )
+    residual = None if slope is None else residual_fraction(x, y)
     if len(eggs) < min_eggs or slope is None:
         verdict = UNDERPOWERED
     elif slope.interval[0] > 0.0 or slope.interval[1] < 0.0:
@@ -703,4 +708,6 @@ def run_population_density_test(
             "not_supported": "otherwise",
         },
         residual=residual,
+        regressor=tuple(float(v) for v in x),
+        delta=tuple(float(v) for v in y),
     )
