@@ -104,11 +104,10 @@ producer; reader.
   amendment 2026-12-05, second entry, under §9.5). E, the number of roster epochs the main set's
   header rosters are cut into before the merge rule. An int in 1 .. 10, and 10 at K: "E is ten,
   fixed by rule", :data:`gcpsig.eventset.epochs.ERA_EPOCH_COUNT`, a constant of the code and not a
-  verdict, as ``day_of_year.fixed_date_unit`` is. §9.5 is retired by that entry. OWED with
-  ``s1-era-epoch-count-calibration`` (absent): K's writer still reads §9.5's verdict
-  (``scripts/study1_e_calibration.py``'s ``compose``, ``result.selection.selected`` of a real run
-  tied to R, through :func:`gcpsig.controls.runners.e_calibration.selected_epoch_count`, refusing
-  one that selects no E as undecided), and the build moves it to the constant.
+  verdict, as ``day_of_year.fixed_date_unit`` is; K's writer composes it from the constant
+  (:data:`gcpsig.controls.runners.registered_writer.PRODUCERS`) and reads no §9.5 verdict. §9.5 is
+  retired by that entry. *(From 2026-12-07 until 2026-12-10 the writer read §9.5's real verdict,
+  ``result.selection.selected``, tied to R.)*
   ``scripts/study1_era_check.py``'s ``cut`` step, through
   :func:`gcpsig.controls.era_freeze.cut_main_set`.
 
@@ -629,9 +628,7 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         "It is written to configs/registered.yaml at K",
         f"int in {ERA_EPOCH_COUNTS[0]} .. {ERA_EPOCH_COUNTS[-1]}; "
         f"{ERA_EPOCH_COUNT} at K (§7.8-D2's rule)",
-        "the code: gcpsig.eventset.epochs.ERA_EPOCH_COUNT (§7.8-D2's rule, not a verdict); OWED: "
-        "K's writer still reads §9.5's retired verdict until s1-era-epoch-count-calibration's "
-        "build moves it to the constant",
+        "the code: gcpsig.eventset.epochs.ERA_EPOCH_COUNT (§7.8-D2's rule, not a verdict)",
         "scripts/study1_era_check.py's cut step (gcpsig.controls.era_freeze.cut_main_set)",
         ("Era-check epoch count",),
     ),

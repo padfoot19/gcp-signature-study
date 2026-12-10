@@ -4,6 +4,10 @@
 # measurement prepared 2026-12-07, NOT RUN; it extends docs/optimization_ledger.md row 26 and goes
 # in docs/phase6_diagnostics.md when read.
 #
+# RAN as Vanda job 1710654 from a clone at 1476fe38 (docs/phase6_diagnostics.md 2026-12-07, third
+#   entry), where it is re-derived. The §9.5 driver's `plan --synthetic-stand-in` step below is
+#   retired with §9.5 (amendment 2026-12-08, seventh entry); this file is the record of what ran.
+#
 # WHY: the owner decided on 2026-12-06 (design notes, ninth entry, Q12) that §9.5's sizing in the
 #   real run scores the headline's pooled Test A on the era check's sum engine, the change built
 #   and its evidence extended before the real run relies on it. Row 26's evidence at 468 + 4,680 is

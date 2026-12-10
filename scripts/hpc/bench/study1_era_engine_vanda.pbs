@@ -7,7 +7,8 @@
 # WHY: the owner decided on 2026-12-06 (design notes, fifth entry, item 3) that §7.8-D2's era
 #   check, real and in §9.5, builds features at depth 5 without the echo (lever ii, claimed
 #   byte-identical) and scores Test A by sufficient sums (lever i, claimed ≤ULP on the statistic
-#   and no p changed), each measured against production before §9.5 relies on it.
+#   and no p changed), each measured against production before §9.5 relies on it. (§9.5 is
+#   retired since, amendment 2026-12-08, seventh entry; the real era check keeps both levers.)
 # WHAT: scripts/study1_era_engine_bench.py (its docstring states the archive, the geometries and the
 #   comparisons). "Before" is features.py, era_freeze.py and era_check.py as they stood at
 #   9dec75c7 (the merge preceding the levers), read from git here, not retyped.

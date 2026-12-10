@@ -1,51 +1,28 @@
-"""§9.5's driver (``scripts/study1_e_calibration.py``), driven through its ``main``.
+"""§9.5's driver (``scripts/study1_e_calibration.py``) through its ``main``: the reach probe.
 
-A run goes end to end on a small main set: eight registered events in the first half of 2001,
-seven eggs, one of which starts reporting on 1 April, so E = 2 cuts there. The pilot's own kind is
-run (its seed, its reason, both archives, its provisional plant), its shape cut down to E = 2, two
-redraws and two sizing replicates, at 3 placements a group and B = 39, both below the floors and
-allowed by the pilot's exploratory reason. Each step's exit status is read as the PBS job reads it.
-
-At this size neither archive's check adopts, and no plant would make it: over the span's six months
-the drift's variance ratio is at most 1.5 whatever a is (a = 400 was tried: no p below 0.3 in the
-sizing). So the verdict oracle reads the p-values each epoch's verdict is built from, which differ
-between the archives, as well as the adoption, which here does not.
+§9.5 is retired (amendment 2026-12-08, seventh entry). The driver keeps one step of it, the sizing
+reach probe (``docs/phase6_diagnostics.md`` 2026-12-07, second entry); its pilot, its real run and
+its stand-in, with their tests here, are removed and re-derived at ``f4801d6a``, where they were
+built and tested. The probe runs end to end on a small main set: eight registered events in the
+first half of 2001, seven eggs, one of which starts reporting on 1 April. Over the span's six
+months the drift's variance ratio is at most 1.5 whatever a is, so no drift reaches here.
 
 Oracles:
 
-- **the check is §7.8-D2's**: the verdict each check reports is
-  :func:`gcpsig.controls.runners.era_check.run_era_check`'s on the same replicates, rebuilt here
-  from the placement records and the archives; and the calls are seen (``era_check_verdict`` once
-  per check and archive, ``epoch_replicate_p`` once per replicate and archive);
-- **common random numbers**, by construction of the design note: every window the planted archive
-  reads, the clean one reads at the same key, at the same cells; a redraw's key is the same at
-  every E;
-- **the plant moves trial values only**: each window the two archives serve has the same eggs and
-  the same valid cells;
-- **the record contract**: ``compose`` refuses (exit 1, no result written) a record without its
-  seed, at another commit, or without a piece's timing, and composes the untouched records;
-- **the pilot's shape**, as the note fixes it: one E, one set, one redraw (Q8, decided
-  2026-12-06), both archives, four sizing replicates at two magnitudes, a = 1, c = 0.5, its own
-  seed;
-- **the era check's engines** (ledger rows 25 and 26): each recorded p is production's, rebuilt
-  from the placements by the depth-6 build and ``run_test_a_on_features``, and each adoption the
-  verdict on those; ``run`` reaches the sum engine and never the Gram engine, the pilot's ``size``
-  the reverse;
-- **the sizing's engine by kind** (Q12, the owner's decision of 2026-12-06): a real run's and a
-  stand-in's ``size`` reach the sum engine and never production's, the pilot's the reverse, each
-  seen by spies on both engines with the B and permutation seed they are given; each recorded
-  sizing p is production's (``run_test_a_on_features`` on the features rebuilt from the records,
-  at the plan's B and the sizing's seed); the plan and each sizing record name the engine, and
-  ``size`` and ``compose`` refuse a plan or a record that names another.
-- **the Lock-in clause's order** (2026-12-07; the design note's §14): a real ``plan`` and
-  ``compose`` exit 3 before their first read at a lock state short of R or past K
-  (``tests.acquisition.phase1_days``' DRAFT and AFTER_K), and run at AFTER_R, recording it; the
-  pilot and a stand-in never read the lock state (a spy on ``read_lock_state``);
-- **the verdict K reads** (2026-12-07): ``compose`` writes a verdict envelope under §9.5's control
-  id; the pilot's is refused as K's writer reads it (a ``ValueError``, not undecided), and a real
-  run whose plant is out of reach in the bracket composes a verdict that selects no E, which K's
-  writer refuses as undecided (``EpochCountUndecidedError``). The out-of-reach case is the small
-  set's own: no plant moves its p below 0.3 (above), so the first read, at a_max = 4, misses.
+- **the probe's shape and seed**, as the coordinator's brief fixed them (2026-12-07), and its seed
+  different from every other dated seed in ``src/`` and ``scripts/`` and from the pilot's
+  2026120621 (the pilot's at ``f4801d6a``);
+- **the sizing's engine** (Q12, the owner's decision of 2026-12-06): spies on both engines with the
+  B and permutation seed they are given; each recorded p is production's
+  (``run_test_a_on_features`` on the features rebuilt from the records);
+- **the read counted from its records**, its interval in closed form at 0 of n and n of n, and
+  "reaches" as §9.5's target, 1/10 compared exactly;
+- **the drift's mean planted scale** over each window's seconds for the span positions and the
+  first-order contrast;
+- **the retirement** (amendment 2026-12-08, seventh entry): ``plan`` has no retired kind's flag
+  (argparse's exit 2, nothing written), and ``size`` and ``compose`` refuse a plan of a retired
+  kind, whatever engine it names or none, and a probe's plan naming another engine (exit 1,
+  nothing written); mirror: the probe's own plan, sized and composed by the module's fixture.
 """
 
 from __future__ import annotations
@@ -57,7 +34,7 @@ import json
 import re
 import shutil
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import ModuleType
@@ -73,29 +50,16 @@ from gcpsig.controls import era_freeze as ef
 from gcpsig.controls.runners import e_calibration as ec
 from gcpsig.controls.runners import era_check as era
 from gcpsig.controls.runners import null_control_records as store
-from gcpsig.controls.runners.era_check import MergedEpoch
-from tests.acquisition.phase1_days import AFTER_K, AFTER_R, DRAFT
+from gcpsig.controls.runners.aggregator import KNOWN_CONTROL_IDS
 from tests.controls import era_records as er
-from tests.controls.runners import e_calibration_records
 
 _ROOT = Path(__file__).resolve().parents[3]
 _SCRIPT = _ROOT / "scripts" / "study1_e_calibration.py"
 HEAD = "c" * 40
-PENDING, REFUSED, ORDER_REFUSED = 4, 1, 3
+PENDING, REFUSED, USAGE = 4, 1, 2
 SPLIT = date(2001, 4, 1)
-SHAPE: dict[str, Any] = {
-    "epochs": [2],
-    "sets": 1,
-    "redraws": 2,
-    "sizing_replicates": 2,
-    "sizing_steps": 2,
-    "a_max": 4.0,
-    "magnitude": 1.0,
-    "c_phi": 0.5,
-}
-#: Below the floors, as the pilot's reason allows: 3 placements a group, and B = 39, the fewest
-#: permutations at which a p below 0.05 (Test A's level, and the rate conjunct's) can occur.
-REPLICATES, PERMUTATIONS = 3, 39
+#: The pilot's seed (``MEASUREMENT_SEED`` at ``f4801d6a``), removed from the code with its kind.
+PILOT_SEED = 2026120621
 
 
 def _driver() -> ModuleType:
@@ -140,28 +104,6 @@ def _patch(mp: pytest.MonkeyPatch) -> None:
     mp.setattr(drv, "start_state", lambda _driver: HEAD)
     mp.setattr(drv, "unmoved", lambda _commit, _driver: None)
     mp.setattr(drv, "load_event_registry", lambda _path: er.small_registry())
-    mp.setattr(drv, "PILOT_SHAPE", dict(SHAPE))
-
-
-def _plan_args(out: Path, registry: Path, egghosts: Path, *extra: str) -> list[str]:
-    return [
-        "plan",
-        "--registry",
-        str(registry),
-        "--egghosts",
-        str(egghosts),
-        "--out",
-        str(out),
-        "--first",
-        er.SMALL_FIRST.isoformat(),
-        "--last",
-        er.SMALL_LAST.isoformat(),
-        "--replicates",
-        str(REPLICATES),
-        "--permutations",
-        str(PERMUTATIONS),
-        *extra,
-    ]
 
 
 def _until_done(step: str, out: Path) -> None:
@@ -173,359 +115,9 @@ def _until_done(step: str, out: Path) -> None:
     raise AssertionError(f"{step} never finished")
 
 
-@pytest.fixture(scope="module")
-def pilot(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
-    """The pilot's kind, end to end to just before compose, with every window read logged."""
-    root = tmp_path_factory.mktemp("e_calibration")
-    out = root / "out"
-    registry, egghosts = _inputs(root)
-    reads: list[tuple[tuple[int, int], float, datetime, tuple[int, ...], bytes]] = []
-    original = ec.TrialArchive.window
-
-    def logged(self: ec.TrialArchive, t_start: datetime, duration_seconds: int) -> Any:
-        w = original(self, t_start, duration_seconds)
-        key = (int(self.key[0]), int(self.key[1]))
-        reads.append((key, self.magnitude, t_start, w.egg_ids, w.valid_mask.tobytes()))
-        return w
-
-    with pytest.MonkeyPatch.context() as mp:
-        _patch(mp)
-        mp.setattr(ec.TrialArchive, "window", logged)
-        assert drv.main([*_plan_args(out, registry, egghosts), "--pilot"]) == 0
-        _until_done("place", out)
-        _until_done("size", out)
-        assert drv.main(["run", "--out", str(out)]) == 0
-    yield {"out": out, "root": root, "reads": reads, "registry": registry, "egghosts": egghosts}
-
-
 def _plan(out: Path) -> dict[str, Any]:
     doc: dict[str, Any] = json.loads((out / drv.PLAN_FILE).read_text(encoding="utf-8"))
     return doc
-
-
-class TestPilotShape:
-    def test_the_note_s_shape(self) -> None:
-        shape = dict(drv.PILOT_SHAPE)
-        assert shape == {
-            "epochs": [10],
-            "sets": 1,
-            "redraws": 1,
-            "sizing_replicates": 4,
-            "sizing_steps": 2,
-            "a_max": 4.0,
-            "magnitude": 1.0,
-            "c_phi": 0.5,
-        }
-        assert ec.MEASUREMENT_SEED != RNG_SEED
-
-    def test_its_run_scores_one_e_one_set_one_redraw_at_two_hundred(self) -> None:
-        plan = {**drv.PILOT_SHAPE, "replicates": 200}
-        decided = {(10, 0): (MergedEpoch(("e00",), 40), MergedEpoch(("e01", "e02"), 60))}
-        units = drv.check_units(plan, decided)
-        assert len(units) == 1 * 2 * 200
-        assert {(n, g) for n, g, *_ in units} == {(10, 0)}
-        assert {d for _, _, d, _, _ in units} == {0}
-
-    def test_the_plan_records_the_pilot_s_seed_reason_and_shape(
-        self, pilot: dict[str, Any]
-    ) -> None:
-        plan = _plan(pilot["out"])
-        assert plan["kind"] == drv.PILOT and plan["seed"] == ec.MEASUREMENT_SEED
-        assert plan["exploratory_reason"] == drv.PILOT_REASON
-        assert {k: plan[k] for k in SHAPE} == SHAPE
-        assert plan["events"] == 8
-        assert plan["cuts"]["2"]["event_counts"] == {"e00": 4, "e01": 4}
-        assert plan["cuts"]["2"]["epochs"][1]["first_day"] == SPLIT.isoformat()
-
-
-class TestThePieces:
-    def test_each_record_carries_its_seed_and_its_pieces(self, pilot: dict[str, Any]) -> None:
-        out = pilot["out"]
-        found = {"placements": 0, "checks": 0, "sizing/match": 0, "sizing/a": 0}
-        expect = {
-            "placements": {"matching"},
-            "checks": {"features_clean", "test_a_clean", "features_planted", "test_a_planted"},
-            "sizing/match": {"matching"},
-            "sizing/a": {"features", "test_a"},
-        }
-        for path in out.rglob("*.json"):
-            if path.name == drv.PLAN_FILE:
-                continue
-            rel = path.relative_to(out).as_posix()
-            kind = next(k for k in found if rel.startswith(k))
-            doc = json.loads(path.read_text(encoding="utf-8"))
-            assert doc["git_commit"] == HEAD
-            assert doc["record"]["seed"] == ec.MEASUREMENT_SEED
-            assert set(doc["record"]["pieces"]) == expect[kind], rel
-            found[kind] += 1
-        # 3 placements of each of the two epochs; 2 redraws x 2 epochs x 3; 2 matches
-        assert found["placements"] == 6 and found["checks"] == 12 and found["sizing/match"] == 2
-        # one magnitude, or two if a_max reached Type-I 0.10 on two replicates; each read in full
-        read = len(list((out / "sizing").glob("a*")))
-        assert read in (1, 2) and found["sizing/a"] == SHAPE["sizing_replicates"] * read
-
-    def test_both_archives_are_scored_at_the_pilot_s_plant(self, pilot: dict[str, Any]) -> None:
-        for path in (pilot["out"] / "checks").rglob("*.json"):
-            record = json.loads(path.read_text(encoding="utf-8"))["record"]
-            assert set(record["p"]) == {"clean", "planted"}
-            assert record["magnitude"] == SHAPE["magnitude"]
-
-
-class TestCommonRandomNumbers:
-    def test_the_planted_archive_reads_every_window_the_clean_one_reads(
-        self, pilot: dict[str, Any]
-    ) -> None:
-        checks = {ec.trial_key(ec.MEASUREMENT_SEED, 0, d) for d in range(SHAPE["redraws"])}
-        reads = [(k, a, t) for k, a, t, _, _ in pilot["reads"] if k in checks]
-        clean = {(k, t) for k, a, t in reads if a == 0.0}
-        planted = {(k, t) for k, a, t in reads if a == SHAPE["magnitude"]}
-        assert clean and clean == planted
-        assert {a for _, a, _ in reads} == {0.0, SHAPE["magnitude"]}
-
-    def test_the_plant_moves_no_egg_and_no_valid_cell(self, pilot: dict[str, Any]) -> None:
-        cells: dict[tuple[Any, datetime], set[tuple[tuple[int, ...], bytes]]] = {}
-        for k, _, t, eggs, mask in pilot["reads"]:
-            cells.setdefault((k, t), set()).add((eggs, mask))
-        assert all(len(v) == 1 for v in cells.values())
-
-    def test_a_redraw_s_key_is_the_same_at_every_e(self) -> None:
-        assert ec.trial_key(ec.MEASUREMENT_SEED, 0, 1) == ec.trial_key(ec.MEASUREMENT_SEED, 0, 1)
-        keys = {(n, ec.trial_key(ec.MEASUREMENT_SEED, 0, 1)) for n in ec.E_GRID}
-        assert len({k for _, k in keys}) == 1
-
-
-def _compose(out: Path) -> int:
-    with pytest.MonkeyPatch.context() as mp:
-        _patch(mp)
-        rc: int = drv.main(["compose", "--out", str(out)])
-        return rc
-
-
-class TestTheCheckIsSevenEightD2s:
-    def test_compose_calls_the_check_s_verdict_on_the_records_p_values(
-        self, pilot: dict[str, Any], tmp_path: Path
-    ) -> None:
-        out = tmp_path / "out"
-        shutil.copytree(pilot["out"], out)
-        calls: list[dict[str, list[float]]] = []
-        original = era.era_check_verdict
-
-        def spy(p_values: Any, **kw: Any) -> era.EraCheckResult:
-            calls.append({k: list(v) for k, v in p_values.items()})
-            return original(p_values, **kw)
-
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            mp.setattr(era, "era_check_verdict", spy)
-            assert drv.main(["compose", "--out", str(out)]) == 0
-        result = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))["result"]
-        assert len(result["checks"]) == 2 and len(calls) == 4  # 2 redraws x 2 archives
-        for d in range(2):
-            for a in ec.ARCHIVES:
-                expected = {
-                    label: [
-                        json.loads(p.read_text(encoding="utf-8"))["record"]["p"][a]
-                        for p in sorted(
-                            (out / f"checks/E02/g00/d{d:03d}/{label}").glob("*.json"),
-                            key=lambda q: int(q.stem),
-                        )
-                    ]
-                    for label in ("e00", "e01")
-                }
-                assert expected in calls
-
-    def test_each_verdict_is_run_era_check_s_on_the_same_replicates(
-        self, pilot: dict[str, Any], tmp_path: Path
-    ) -> None:
-        out = tmp_path / "out"
-        shutil.copytree(pilot["out"], out)
-        assert _compose(out) == 0
-        result = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))["result"]
-        plan = _plan(out)
-        decided, owed = drv.merge_plans(out, plan, HEAD)
-        assert not owed
-        merged = decided[(2, 0)]
-        index = ec.Coverage.from_record(plan["coverage"]).index()
-        seen: dict[str, list[list[float]]] = {"clean": [], "planted": []}
-        for check in result["checks"]:
-            key = ec.trial_key(ec.MEASUREMENT_SEED, 0, check["redraw"])
-            for a, magnitude in (("clean", 0.0), ("planted", SHAPE["magnitude"])):
-                archive = ec.TrialArchive(index, key, magnitude=magnitude)
-                replicates = {
-                    m.label: [
-                        ef.epoch_replicate(
-                            None,
-                            store.read_records(
-                                out, f"placements/E02/g00/{m.label}", REPLICATES, HEAD
-                            )[r],
-                            window_of=archive.window,
-                        )
-                        for r in range(REPLICATES)
-                    ]
-                    for m in merged
-                }
-                verdict = era.run_era_check(
-                    replicates,
-                    plan=merged,
-                    c_phi=0.5,
-                    B=PERMUTATIONS,
-                    seed=ec.MEASUREMENT_SEED,
-                    exploratory_reason="the oracle: run_era_check on the same replicates",
-                )
-                assert check["adopt"][a] == verdict.adopt_era_augmented_match
-                # What the verdict is built from: each epoch's p-values, the records' for this
-                # archive, in replicate order.
-                for epoch in verdict.epochs:
-                    recorded = [
-                        json.loads(q.read_text(encoding="utf-8"))["record"]["p"][a]
-                        for q in sorted(
-                            (out / f"checks/E02/g00/d{check['redraw']:03d}/{epoch.epoch}").glob(
-                                "*.json"
-                            ),
-                            key=lambda q: int(q.stem),
-                        )
-                    ]
-                    assert list(epoch.p_values) == recorded
-                    seen[a].append(recorded)
-        # The oracle can fail: the archives' p-values differ, so a swap would show.
-        assert seen["clean"] != seen["planted"]
-
-    def test_run_scores_through_the_check_s_replicate_p(self, tmp_path: Path) -> None:
-        out = tmp_path / "out"
-        registry, egghosts = _inputs(tmp_path)
-        seen: list[tuple[str, int]] = []
-        original = era.epoch_replicate_p
-
-        def spy(rep: Any, **kw: Any) -> float:
-            seen.append((kw["epoch"], kw["replicate"]))
-            return float(original(rep, **kw))
-
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            mp.setattr(drv, "PILOT_SHAPE", {**SHAPE, "redraws": 1, "sizing_replicates": 1})
-            mp.setattr(era, "epoch_replicate_p", spy)
-            assert drv.main([*_plan_args(out, registry, egghosts), "--pilot"]) == 0
-            _until_done("place", out)
-            assert drv.main(["run", "--out", str(out)]) == 0
-        # one call per replicate and archive: 2 epochs x 3 replicates x 2 archives
-        assert sorted(seen) == sorted(
-            (e, r) for e in ("e00", "e01") for r in range(3) for _ in "ab"
-        )
-
-
-class TestTheCheckSEngine:
-    """The era check's two engine changes through ``main`` (``docs/optimization_ledger.md`` rows 25
-    and 26): ``run`` scores each check replicate's features at depth 5 without the echo and its
-    Test A by sufficient sums, and records production's p; ``size`` keeps production's Test A.
-    The oracle is the path the check took before 2026-12-06, rebuilt here from the placement records
-    and the archives: the depth-6 build read at depth 5 (``contrast_features(...).at_depth(5)``)
-    and production's Test A on it (``run_test_a_on_features``, three Grams a draw)."""
-
-    def test_each_recorded_p_and_adoption_is_production_s(
-        self, pilot: dict[str, Any], tmp_path: Path
-    ) -> None:
-        from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
-        from gcpsig.supervised.phase3.features import contrast_features
-        from gcpsig.supervised.test_a import run_test_a_on_features
-
-        out = tmp_path / "out"
-        shutil.copytree(pilot["out"], out)
-        assert _compose(out) == 0
-        result = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))["result"]
-        plan = _plan(out)
-        merged = drv.merge_plans(out, plan, HEAD)[0][(2, 0)]
-        index = ec.Coverage.from_record(plan["coverage"]).index()
-        compared: list[float] = []
-        for check in result["checks"]:
-            d = check["redraw"]
-            key = ec.trial_key(ec.MEASUREMENT_SEED, 0, d)
-            for a, magnitude in (("clean", 0.0), ("planted", SHAPE["magnitude"])):
-                archive = ec.TrialArchive(index, key, magnitude=magnitude)
-                production: dict[str, list[float]] = {}
-                for m in merged:
-                    placements = store.read_records(
-                        out, f"placements/E02/g00/{m.label}", REPLICATES, HEAD
-                    )
-                    records = sorted(
-                        (out / f"checks/E02/g00/d{d:03d}/{m.label}").glob("*.json"),
-                        key=lambda q: int(q.stem),
-                    )
-                    production[m.label] = []
-                    for r, (placement, path) in enumerate(zip(placements, records, strict=True)):
-                        events, baselines = contrast_features(
-                            None,
-                            ef.placement_contrast(placement),
-                            tau=SUBPATH_TAU_HEADLINE,
-                            window_of=archive.window,
-                        ).at_depth(5)
-                        p = run_test_a_on_features(
-                            events,
-                            baselines,
-                            depth=5,
-                            T_seconds=900,
-                            c_phi=SHAPE["c_phi"],
-                            kernel="linear",
-                            B=PERMUTATIONS,
-                            seed=era.era_check_seed(m.label, r, seed=ec.MEASUREMENT_SEED),
-                            exploratory_reason="the oracle: production's Test A",
-                        ).p_value
-                        recorded = json.loads(path.read_text(encoding="utf-8"))["record"]["p"][a]
-                        assert recorded == p, (d, a, m.label, r)
-                        production[m.label].append(p)
-                        compared.append(p)
-                verdict = era.era_check_verdict(
-                    production,
-                    plan=merged,
-                    c_phi=SHAPE["c_phi"],
-                    B=PERMUTATIONS,
-                    seed=ec.MEASUREMENT_SEED,
-                    exploratory_reason="the oracle: production's Test A",
-                )
-                assert check["adopt"][a] == verdict.adopt_era_augmented_match
-        assert len(compared) == 2 * 2 * 2 * REPLICATES and len(set(compared)) > 1
-
-    def test_run_scores_by_sums_and_size_by_production_s_engine(self, tmp_path: Path) -> None:
-        """The pilot: its checks on the era check's sum engine, its sizing on production's. The sum
-        engine is spied where the era check binds it and where §9.5's sizing binds it."""
-        import gcpsig.supervised.test_a as test_a
-
-        out = tmp_path / "out"
-        registry, egghosts = _inputs(tmp_path)
-        calls = {"sums": 0, "production": 0}
-        from gcpsig.mmd import permutation_test as production
-        from gcpsig.mmd.permutation import linear_sum_permutation_test as sums
-
-        def counted_sums(*a: Any, **k: Any) -> Any:
-            calls["sums"] += 1
-            return sums(*a, **k)
-
-        def counted_production(*a: Any, **k: Any) -> Any:
-            calls["production"] += 1
-            return production(*a, **k)
-
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            mp.setattr(drv, "PILOT_SHAPE", {**SHAPE, "redraws": 1, "sizing_replicates": 1})
-            mp.setattr(era, "linear_sum_permutation_test", counted_sums)
-            mp.setattr(ec, "linear_sum_permutation_test", counted_sums)
-            mp.setattr(test_a, "permutation_test", counted_production)
-            assert drv.main([*_plan_args(out, registry, egghosts), "--pilot"]) == 0
-            _until_done("place", out)
-            _until_done("size", out)
-            assert calls["sums"] == 0 and calls["production"] > 0
-            calls.update(sums=0, production=0)
-            assert drv.main(["run", "--out", str(out)]) == 0
-        # 2 epochs x 3 replicates x 2 archives, all by sums
-        assert calls == {"sums": 12, "production": 0}
-
-
-def _sizing_records(out: Path) -> list[dict[str, Any]]:
-    """Every sizing p record, in (magnitude, replicate) order."""
-    return [
-        json.loads(path.read_text(encoding="utf-8"))["record"]
-        for folder in sorted((out / "sizing").glob("a*"))
-        for path in sorted(folder.glob("*.json"), key=lambda q: int(q.stem))
-    ]
 
 
 def _production_sizing_p(out: Path, record: Mapping[str, Any]) -> float:
@@ -589,550 +181,15 @@ class _EngineSpies:
         mp.setattr(test_a, "permutation_test", counted_production)
 
 
-def _real_plan_args(root: Path, out: Path, mp: pytest.MonkeyPatch) -> list[str]:
-    """``plan --real`` on the small main set, its refusals met by stand-ins: the small span as the
-    main set, the stand-in registry's hash as the pinned snapshot's, §9.4's central plan built on
-    this geometry, and §9.1's c read as 0.5; the verdict's registered echo held to the same span and
-    hash. One sizing replicate, in the bracket the owner decided (a_max = 4, 8 reads), and the
-    registered echo's count held to it; on this small set the first read misses, so the sizing
-    stops there. The auxiliary manifest pins the egg-host file's own sha256, from its bytes, since
-    a real plan refuses any other (2026-12-07). The lock state is after R (AFTER_R)."""
-    registry, egghosts = _inputs(root)
-    planned = ef.main_set_plan(er.small_registry())
-    thinned, _ = drv.thinned_rosters(_periods(), planned)
-    central = root / "central_plan.json"
-    events = [
-        {
-            "event_id": w.event_id,
-            "t_start": w.t_start.isoformat(),
-            "eggs": list(thinned[w.event_id]),
-        }
-        for w in planned
-    ]
-    central.write_text(
-        json.dumps(
-            {
-                "seed": drv.lockin.lock_seed("central"),
-                "geometries": [{"name": drv.THINNED_GEOMETRY, "events": events}],
-            }
-        ),
-        encoding="utf-8",
-    )
-    verdict = root / "event_set_verdict.json"
-    verdict.write_text("{}", encoding="utf-8")
-    mp.setattr(drv, "REGISTRY_SNAPSHOT_SHA256", drv._sha256(registry))
-    mp.setattr(drv, "MAIN_SET", (er.SMALL_FIRST, er.SMALL_LAST))
-    mp.setattr(drv, "_selected_c", lambda _path: 0.5)
-    mp.setattr(drv, "read_lock_state", lambda *_a, **_k: AFTER_R)
-    mp.setitem(ec.REGISTERED_ECHO, "first", er.SMALL_FIRST.isoformat())
-    mp.setitem(ec.REGISTERED_ECHO, "last", er.SMALL_LAST.isoformat())
-    mp.setitem(ec.REGISTERED_ECHO, "registry_sha256", drv._sha256(registry))
-    mp.setitem(ec.REGISTERED_ECHO, "sizing_replicates", 1)
-    e_calibration_records.lock_egghosts(mp, root, hashlib.sha256(egghosts.read_bytes()).hexdigest())
-    return [
-        "plan",
-        "--registry",
-        str(registry),
-        "--egghosts",
-        str(egghosts),
-        "--out",
-        str(out),
-        "--real",
-        "--central-plan",
-        str(central),
-        "--event-set-verdict",
-        str(verdict),
-        "--sizing-replicates",
-        "1",
-    ]
-
-
-class TestTheSizingEngine:
-    """The sizing's engine by the run's kind (the owner's decision of 2026-12-06, Q12; design notes
-    ninth entry), through ``main``: a real run's and a stand-in's on the era check's sum engine,
-    the pilot's on production's, as it was built and submitted before Q12."""
-
-    def test_each_kind_s_engine(self) -> None:
-        """The table the plan writes from: the pilot alone keeps production's engine, and the
-        sizing reach probe (2026-12-07) reads the real sizing's."""
-        assert drv.SIZING_ENGINE == {
-            drv.REAL: ec.SIZING_ENGINE_SUM,
-            drv.STAND_IN: ec.SIZING_ENGINE_SUM,
-            drv.PILOT: ec.SIZING_ENGINE_PRODUCTION,
-            drv.PROBE: ec.SIZING_ENGINE_SUM,
-        }
-
-    def test_a_real_run_sizes_on_the_sum_engine_at_b_10000_and_its_seed(
-        self, tmp_path: Path
-    ) -> None:
-        """At the real run's B = 10,000 and seed (``RNG_SEED``): the sum engine is given the
-        sizing's B and permutation seed (stream 9_505), production's engine is never reached, the
-        plan and the record name the sum engine, and the recorded p is production's."""
-        out = tmp_path / "out"
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            assert drv.main(_real_plan_args(tmp_path, out, mp)) == 0
-            spies = _EngineSpies(mp)
-            assert drv.main(["size", "--out", str(out)]) == 0
-        plan = _plan(out)
-        assert plan["kind"] == drv.REAL and plan["seed"] == RNG_SEED
-        assert plan["n_permutations"] == 10_000 and plan["exploratory_reason"] is None
-        assert plan["sizing_engine"] == ec.SIZING_ENGINE_SUM
-        assert spies.sums == [(10_000, ec.sizing_test_a_seed(RNG_SEED, 0))]
-        assert spies.production == []
-        (record,) = _sizing_records(out)
-        assert record["engine"] == ec.SIZING_ENGINE_SUM and record["magnitude"] == 4.0
-        assert record["p"] == _production_sizing_p(out, record)
-
-    def test_a_stand_in_sizes_on_the_sum_engine_at_its_own_b(self, tmp_path: Path) -> None:
-        """At B = 39 (below the floor, with a reason), so a B the engine did not get from the plan
-        shows in the p: each recorded p is production's at the plan's B and the sizing's seed."""
-        out = tmp_path / "out"
-        registry, egghosts = _inputs(tmp_path)
-        args = [
-            *_plan_args(out, registry, egghosts),
-            "--synthetic-stand-in",
-            "--c-phi",
-            "0.5",
-            "--exploratory-reason",
-            "a test of the stand-in's sizing below the floors",
-            "--sizing-replicates",
-            "3",
-            "--sizing-steps",
-            "1",
-        ]
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            assert drv.main(args) == 0
-            spies = _EngineSpies(mp)
-            assert drv.main(["size", "--out", str(out)]) == 0
-        assert _plan(out)["sizing_engine"] == ec.SIZING_ENGINE_SUM
-        assert sorted(spies.sums) == sorted(
-            (PERMUTATIONS, ec.sizing_test_a_seed(RNG_SEED, r)) for r in range(3)
-        )
-        assert spies.production == []
-        records = _sizing_records(out)
-        assert len(records) == 3 and {r["engine"] for r in records} == {ec.SIZING_ENGINE_SUM}
-        ps = [r["p"] for r in records]
-        assert ps == [_production_sizing_p(out, r) for r in records]
-        assert len(set(ps)) > 1  # three distinct p: a stream the engine did not get would show
-
-    def test_the_pilot_sizes_on_production_s_engine(self, pilot: dict[str, Any]) -> None:
-        """The pilot's plan and every sizing record name production's engine, and each p is
-        production's."""
-        out = pilot["out"]
-        assert _plan(out)["sizing_engine"] == ec.SIZING_ENGINE_PRODUCTION
-        records = _sizing_records(out)
-        assert records and {r["engine"] for r in records} == {ec.SIZING_ENGINE_PRODUCTION}
-        assert [r["p"] for r in records] == [_production_sizing_p(out, r) for r in records]
-
-    @pytest.mark.parametrize(
-        "change",
-        [
-            lambda plan: plan.update(sizing_engine=ec.SIZING_ENGINE_SUM),
-            lambda plan: plan.pop("sizing_engine"),
-            lambda plan: plan.update(sizing_engine="gram"),
-        ],
-        ids=["another engine than its kind's", "none (written before Q12)", "an unknown one"],
-    )
-    def test_size_refuses_a_plan_whose_engine_is_not_its_kind_s(
-        self, pilot: dict[str, Any], tmp_path: Path, change: Any
-    ) -> None:
-        """Through ``size`` on the pilot's records: the untouched plan reads its finished sizing and
-        exits 0; a plan naming another engine, or none, exits 1."""
-        for tampered in (False, True):
-            out = tmp_path / f"out_{tampered}"
-            shutil.copytree(pilot["out"], out)
-            if tampered:
-                plan = _plan(out)
-                change(plan)
-                (out / drv.PLAN_FILE).write_text(json.dumps(plan), encoding="utf-8")
-            with pytest.MonkeyPatch.context() as mp:
-                _patch(mp)
-                rc = drv.main(["size", "--out", str(out)])
-            assert rc == (REFUSED if tampered else 0)
-
-
-class TestComposeRefuses:
-    def _tamper(self, pilot: dict[str, Any], tmp_path: Path, change: Any) -> Path:
-        out = tmp_path / "out"
-        shutil.copytree(pilot["out"], out)
-        path = next((out / "checks").rglob("*.json"))
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        change(doc)
-        path.write_text(json.dumps(doc), encoding="utf-8")
-        return out
-
-    def test_the_untouched_records_compose(self, pilot: dict[str, Any], tmp_path: Path) -> None:
-        out = tmp_path / "out"
-        shutil.copytree(pilot["out"], out)
-        assert _compose(out) == 0 and (out / drv.RESULT_FILE).exists()
-        result = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))["result"]
-        assert {"matching", "features_clean", "test_a_planted", "sizing_test_a"} <= set(
-            result["cost"]
-        )
-        assert result["selection"] is None  # the pilot selects nothing
-        assert set(result["rates"]["2"]) == {"clean", "planted"}
-        assert result["sizing"]["engine"] == ec.SIZING_ENGINE_PRODUCTION
-
-    def test_the_pilot_s_verdict_is_refused_as_k_reads_it(
-        self, pilot: dict[str, Any], tmp_path: Path
-    ) -> None:
-        """Composed through ``main`` under §9.5's control id: a verdict K's writer refuses as not a
-        real run's (a ``ValueError``), never as an undecided one, and never gives an E."""
-        out = tmp_path / "out"
-        shutil.copytree(pilot["out"], out)
-        assert _compose(out) == 0
-        envelope = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))
-        assert envelope["control_id"] == ec.E_CALIBRATION_ID
-        assert envelope["result"]["kind"] == drv.PILOT
-        with pytest.raises(ValueError) as refused:
-            ec.selected_epoch_count(envelope, c_phi=0.5)
-        assert not isinstance(refused.value, ec.EpochCountUndecidedError)
-
-    def test_a_plan_written_at_another_commit(self, pilot: dict[str, Any], tmp_path: Path) -> None:
-        """Every record at this commit, the plan alone at another: refused, no result."""
-        out = tmp_path / "out"
-        shutil.copytree(pilot["out"], out)
-        plan = _plan(out)
-        plan["git_commit"] = "d" * 40
-        (out / drv.PLAN_FILE).write_text(json.dumps(plan), encoding="utf-8")
-        assert _compose(out) == REFUSED
-        assert not (out / drv.RESULT_FILE).exists()
-
-    def test_a_sizing_record_scored_on_another_engine(
-        self, pilot: dict[str, Any], tmp_path: Path
-    ) -> None:
-        out = tmp_path / "out"
-        shutil.copytree(pilot["out"], out)
-        path = next((out / "sizing").glob("a*/*.json"))
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        doc["record"]["engine"] = ec.SIZING_ENGINE_SUM
-        path.write_text(json.dumps(doc), encoding="utf-8")
-        assert _compose(out) == REFUSED
-        assert not (out / drv.RESULT_FILE).exists()
-
-    @pytest.mark.parametrize(
-        "change",
-        [
-            lambda plan: plan.update(sizing_engine=ec.SIZING_ENGINE_SUM),
-            lambda plan: plan.pop("sizing_engine"),
-        ],
-        ids=["another engine than its kind's", "none (written before Q12)"],
-    )
-    def test_a_plan_whose_engine_is_not_its_kind_s(
-        self, pilot: dict[str, Any], tmp_path: Path, change: Any
-    ) -> None:
-        """The pilot's records under a plan naming the sum engine, or none: refused, no result.
-
-        ``compose`` reads the plan's engine through ``sizing_engine``, so a plan whose engine is
-        not its kind's is refused before any record is read against it.
-        """
-        out = tmp_path / "out"
-        shutil.copytree(pilot["out"], out)
-        plan = _plan(out)
-        change(plan)
-        (out / drv.PLAN_FILE).write_text(json.dumps(plan), encoding="utf-8")
-        assert _compose(out) == REFUSED
-        assert not (out / drv.RESULT_FILE).exists()
-
-    @pytest.mark.parametrize(
-        "change",
-        [
-            lambda d: d["record"].pop("seed"),
-            lambda d: d.update(git_commit="d" * 40),
-            lambda d: d["record"]["pieces"].pop("test_a_planted"),
-            lambda d: d["record"]["pieces"]["features_clean"].pop("wall_s"),
-        ],
-        ids=["no seed", "another commit", "a piece missing", "a timing missing"],
-    )
-    def test_a_record_without_its_provenance(
-        self, pilot: dict[str, Any], tmp_path: Path, change: Any
-    ) -> None:
-        out = self._tamper(pilot, tmp_path, change)
-        assert _compose(out) == REFUSED
-        assert not (out / drv.RESULT_FILE).exists()
-
-
-class TestPlanRefuses:
-    def test_a_real_run_without_its_inputs(self, tmp_path: Path) -> None:
-        """After R (the order admits it), so the refusal is the inputs' own."""
-        registry, egghosts = _inputs(tmp_path)
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            mp.setattr(drv, "read_lock_state", lambda *_a, **_k: AFTER_R)
-            rc = drv.main(
-                [
-                    "plan",
-                    "--registry",
-                    str(registry),
-                    "--egghosts",
-                    str(egghosts),
-                    "--out",
-                    str(tmp_path / "out"),
-                    "--real",
-                ]
-            )
-        assert rc == REFUSED and not (tmp_path / "out" / drv.PLAN_FILE).exists()
-
-    def test_a_stand_in_below_the_floors_without_a_reason(self, tmp_path: Path) -> None:
-        registry, egghosts = _inputs(tmp_path)
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            rc = drv.main(
-                [
-                    *_plan_args(tmp_path / "out", registry, egghosts),
-                    "--synthetic-stand-in",
-                    "--c-phi",
-                    "0.5",
-                ]
-            )
-        assert rc == REFUSED and not (tmp_path / "out" / drv.PLAN_FILE).exists()
-
-
-class TestCentralPlan:
-    def test_it_must_be_the_same_thinned_geometry(self) -> None:
-        planned = ef.main_set_plan(er.small_registry())
-        thinned, _ = drv.thinned_rosters(_periods(), planned)
-        events: list[dict[str, Any]] = [
-            {
-                "event_id": w.event_id,
-                "t_start": w.t_start.isoformat(),
-                "eggs": list(thinned[w.event_id]),
-            }
-            for w in planned
-        ]
-        seed = drv.lockin.lock_seed("central")
-        doc = {"seed": seed, "geometries": [{"name": "main_thinned", "events": events}]}
-        assert drv.central_plan_failures(doc, thinned, planned) == []
-        events[0] = {**events[0], "eggs": events[0]["eggs"][:-1]}
-        assert drv.central_plan_failures(doc, thinned, planned)
-        assert drv.central_plan_failures({**doc, "seed": seed + 1}, thinned, planned)
-
-
-# ------------------------------------------------------------------------------- the lock-in order
-
-
-class _ReachedError(Exception):
-    """A read the order check should have stopped before."""
-
-
-def _reached(*_a: Any, **_k: Any) -> Any:
-    raise _ReachedError
-
-
 def _code(argv: list[str]) -> int:
-    """``main``'s status as the job reads it: a ``SystemExit`` (the order's refusal) included."""
+    """``main``'s status as the job reads it: a ``SystemExit`` (argparse's usage error) included."""
     try:
         return int(drv.main(argv))
     except SystemExit as stop:
         return stop.code if isinstance(stop.code, int) else REFUSED
 
 
-@pytest.fixture(scope="module")
-def real_out(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A real run planned and sized after R, before compose: its plant out of reach."""
-    root = tmp_path_factory.mktemp("e_calibration_real")
-    out = root / "out"
-    with pytest.MonkeyPatch.context() as mp:
-        _patch(mp)
-        assert drv.main(_real_plan_args(root, out, mp)) == 0
-        assert drv.main(["size", "--out", str(out)]) == 0
-    return out
-
-
-class TestTheLockInOrder:
-    """§9.5 runs after R and before K (the Lock-in clause; the design note's Q3 and §14)."""
-
-    @pytest.mark.parametrize("state", [DRAFT, AFTER_K], ids=["draft", "after-K"])
-    def test_a_real_plan_outside_the_window_exits_3_before_any_read(
-        self, tmp_path: Path, state: Any
-    ) -> None:
-        out = tmp_path / "out"
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            args = _real_plan_args(tmp_path, out, mp)
-            mp.setattr(drv, "read_lock_state", lambda *_a, **_k: state)
-            mp.setattr(drv, "load_event_registry", _reached)
-            mp.setattr(drv, "_selected_c", _reached)
-            assert _code(args) == ORDER_REFUSED
-        assert not (out / drv.PLAN_FILE).exists()
-
-    def test_after_r_a_real_plan_runs_and_records_its_state(self, real_out: Path) -> None:
-        """The positive control: the same plan at AFTER_R (``real_out``) is written, and records
-        the state it was admitted under."""
-        plan = _plan(real_out)
-        assert plan["kind"] == drv.REAL and plan["lock_state"] == AFTER_R.as_record()
-
-    @pytest.mark.parametrize("state", [DRAFT, AFTER_K], ids=["draft", "after-K"])
-    @pytest.mark.parametrize("kind", ["--pilot", "--synthetic-stand-in"])
-    def test_the_pilot_and_a_stand_in_never_read_the_lock_state(
-        self, tmp_path: Path, state: Any, kind: str
-    ) -> None:
-        out = tmp_path / "out"
-        registry, egghosts = _inputs(tmp_path)
-        read: list[Any] = []
-
-        def spy(*_a: Any, **_k: Any) -> Any:
-            read.append(state)
-            return state
-
-        extra = [kind]
-        if kind == "--synthetic-stand-in":
-            extra += ["--c-phi", "0.5", "--exploratory-reason", "a test of the order's exemption"]
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            mp.setattr(drv, "read_lock_state", spy)
-            assert _code([*_plan_args(out, registry, egghosts), *extra]) == 0
-        assert read == [] and _plan(out)["lock_state"] is None
-
-    @pytest.mark.parametrize("state", [DRAFT, AFTER_K], ids=["draft", "after-K"])
-    def test_a_real_compose_outside_the_window_exits_3_before_any_read(
-        self, real_out: Path, tmp_path: Path, state: Any
-    ) -> None:
-        out = tmp_path / "out"
-        shutil.copytree(real_out, out)
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            mp.setattr(drv, "read_lock_state", lambda *_a, **_k: state)
-            mp.setattr(drv, "sizing_of", _reached)
-            assert _code(["compose", "--out", str(out)]) == ORDER_REFUSED
-        assert not (out / drv.RESULT_FILE).exists()
-
-
-def _as_registered(mp: pytest.MonkeyPatch, out: Path, egghosts: str | None) -> None:
-    """The small real run's echo as the registered construction: its span, its registry, its one
-    sizing replicate a read; the auxiliary manifest pinning ``egghosts``; compose after R."""
-    for key, value in (
-        ("first", er.SMALL_FIRST.isoformat()),
-        ("last", er.SMALL_LAST.isoformat()),
-        ("registry_sha256", _plan(out)["registry_sha256"]),
-        ("sizing_replicates", 1),
-    ):
-        mp.setitem(ec.REGISTERED_ECHO, key, value)
-    e_calibration_records.lock_egghosts(mp, out.parent, egghosts)
-    mp.setattr(drv, "read_lock_state", lambda *_a, **_k: AFTER_R)
-
-
-def _egghosts_sha256(real_out: Path) -> str:
-    """The sha256 of the egg-host file the real plan read (``_inputs``), from its bytes."""
-    return hashlib.sha256((real_out.parent / "egghosts_locked.csv").read_bytes()).hexdigest()
-
-
-class TestARealRunOutOfReach:
-    """Q6's outcome through ``main``: a real run whose plant is out of reach in the bracket composes
-    a verdict that reads and selects no E; K's writer refuses it as undecided, and picks none."""
-
-    def test_its_verdict_reads_and_selects_no_e(self, real_out: Path, tmp_path: Path) -> None:
-        out = tmp_path / "out"
-        shutil.copytree(real_out, out)
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            _as_registered(mp, out, _egghosts_sha256(real_out))
-            assert _code(["compose", "--out", str(out)]) == 0
-            envelope = json.loads((out / drv.RESULT_FILE).read_text(encoding="utf-8"))
-            result = envelope["result"]
-            assert result["sizing"]["reachable"] is False
-            assert len(result["sizing"]["path"]) == 1 and result["sizing"]["path"][0][0] == 4.0
-            assert result["checks"] == [] and result["selection"] is None
-            assert result["no_selection"] == ec.NO_SELECTION_OUT_OF_REACH
-            assert result["lock_state"] == AFTER_R.as_record()
-            assert ec.verdict_failures(envelope, c_phi=0.5) == []
-            with pytest.raises(ec.EpochCountUndecidedError) as undecided:
-                ec.selected_epoch_count(envelope, c_phi=0.5)
-            assert undecided.value.cause == ec.NO_SELECTION_OUT_OF_REACH
-
-    @pytest.mark.parametrize(
-        "case", ["the manifest pins none", "another egg-host file", "400 sizing replicates"]
-    )
-    def test_a_real_compose_off_the_lock_or_the_sizing_count_writes_nothing(
-        self, real_out: Path, tmp_path: Path, case: str
-    ) -> None:
-        """``compose`` reads a real verdict as K's writer does before writing it (2026-12-07): with
-        the manifest pinning no egg-host file (``EggHostsNotLockedError``, a ``ValueError`` the
-        driver refuses on), pinning another, or the registered 400 sizing replicates a read against
-        the plan's one, it exits 1 and writes no verdict. Mirror:
-        ``test_its_verdict_reads_and_selects_no_e``."""
-        out = tmp_path / "out"
-        shutil.copytree(real_out, out)
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            pinned = {"the manifest pins none": None, "another egg-host file": "5" * 64}
-            _as_registered(mp, out, pinned.get(case, _egghosts_sha256(real_out)))
-            if case == "400 sizing replicates":
-                mp.setitem(ec.REGISTERED_ECHO, "sizing_replicates", ec.SIZING_REPLICATES)
-            assert _code(["compose", "--out", str(out)]) == REFUSED
-        assert not (out / drv.RESULT_FILE).exists()
-
-    @pytest.mark.parametrize(
-        "case", ["the manifest pins none", "another egg-host file", "another sizing count"]
-    )
-    def test_a_real_plan_off_the_lock_or_the_sizing_count_is_refused_before_any_read(
-        self, tmp_path: Path, case: str
-    ) -> None:
-        """What ``compose`` refuses of a real run (``test_a_real_compose_off_the_lock_or_the_
-        sizing_count_writes_nothing``), ``plan`` refuses up front (2026-12-07): the manifest
-        pinning no egg-host file, pinning another than the file's own sha256 (``"5" * 64``), or
-        two sizing replicates a read against the registered echo's one. Each exits 1 through
-        ``main`` and writes no plan, before the registry is loaded or §9.1's verdict read (each a
-        stand-in that raises if reached), so a real run is not computed for days to be refused at
-        compose. Mirror: ``test_the_mirror_a_real_plan_on_the_lock_and_the_count_is_written``."""
-        out = tmp_path / "out"
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            args = _real_plan_args(tmp_path, out, mp)
-            if case == "another sizing count":
-                assert args[-2:] == ["--sizing-replicates", "1"]
-                args = [*args[:-1], "2"]
-            else:
-                pinned = None if case == "the manifest pins none" else "5" * 64
-                e_calibration_records.lock_egghosts(mp, tmp_path, pinned)
-            mp.setattr(drv, "load_event_registry", _reached)
-            mp.setattr(drv, "_selected_c", _reached)
-            assert _code(args) == REFUSED
-        assert not (out / drv.PLAN_FILE).exists()
-
-    def test_the_manifest_pinning_none_is_refused_with_its_own_error(self, tmp_path: Path) -> None:
-        """The typed error a caller branches on: ``plan`` raises ``EggHostsNotLockedError`` (the
-        one ``compose`` raises) while the manifest pins nothing, and ``main`` refuses on it as on
-        any ``ValueError``."""
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            args = _real_plan_args(tmp_path, tmp_path / "out", mp)
-            e_calibration_records.lock_egghosts(mp, tmp_path, None)
-            mp.setattr(drv, "load_event_registry", _reached)
-            mp.setattr(drv, "_selected_c", _reached)
-            with pytest.raises(ec.EggHostsNotLockedError):
-                drv.cmd_plan(drv._parser().parse_args(args))
-        assert not (tmp_path / "out" / drv.PLAN_FILE).exists()
-
-    def test_the_mirror_a_real_plan_on_the_lock_and_the_count_is_written(
-        self, real_out: Path
-    ) -> None:
-        """The same plan with the manifest pinning the file's own sha256 and the registered count
-        (``real_out``): written, recording the locked file it read by that sha256 and the count."""
-        plan = _plan(real_out)
-        assert plan["egghosts"] == {
-            "egghosts_locked": str(real_out.parent / "egghosts_locked.csv"),
-            "sha256": _egghosts_sha256(real_out),
-        }
-        assert plan["sizing_replicates"] == 1
-
-    def test_a_real_plan_outside_the_bracket_is_refused(self, tmp_path: Path) -> None:
-        """The bracket the owner decided (Q6): a real plan asking another is refused at plan time,
-        as K's writer would refuse its verdict."""
-        out = tmp_path / "out"
-        with pytest.MonkeyPatch.context() as mp:
-            _patch(mp)
-            args = _real_plan_args(tmp_path, out, mp)
-            assert _code([*args, "--a-max", "8"]) == REFUSED
-            assert _code([*args, "--sizing-steps", "4"]) == REFUSED
-        assert not (out / drv.PLAN_FILE).exists()
-
-
-# ------------------------------------------------------------------------ the sizing reach probe
-
-#: The probe's replicates at the small main set: four, its shape's 400 cut down as the pilot's is.
+#: The probe's replicates at the small main set: four, its shape's 400 cut down.
 PROBE_REPLICATES = 4
 #: The probe's three reads: a_max, which decides, and the two beyond the bracket, which do not.
 PROBE_READS = (4.0, 40.0, 400.0)
@@ -1152,11 +209,11 @@ def _probe_inputs(root: Path) -> tuple[Path, Path]:
 
 
 def _as_probe(mp: pytest.MonkeyPatch, registry: Path, snapshot: Path) -> None:
-    """The probe's refusals met by stand-ins, as a real plan's are (:func:`_real_plan_args`): the
-    small span as the main set, the stand-in registry's hash as the pinned snapshot's; its shape's
-    400 replicates cut to :data:`PROBE_REPLICATES`, the rest of the shape the probe's; and the
-    egg-host snapshot read under the real draft mapping with its pin moved to the stand-in's bytes
-    (so the driver's sha check runs as written), its periods the small set's."""
+    """The probe's refusals met by stand-ins: the small span as the main set, the stand-in
+    registry's hash as the pinned snapshot's; its shape's 400 replicates cut to
+    :data:`PROBE_REPLICATES`, the rest of the shape the probe's; and the egg-host snapshot read
+    under the real draft mapping with its pin moved to the stand-in's bytes (so the driver's sha
+    check runs as written), its periods the small set's."""
     mp.setattr(drv, "REGISTRY_SNAPSHOT_SHA256", drv._sha256(registry))
     mp.setattr(drv, "MAIN_SET", (er.SMALL_FIRST, er.SMALL_LAST))
     mp.setattr(drv, "PROBE_SHAPE", {**drv.PROBE_SHAPE, "sizing_replicates": PROBE_REPLICATES})
@@ -1297,10 +354,10 @@ class TestTheSizingReachProbe:
         assert drv.SEED[drv.PROBE] == ec.PROBE_SEED
 
     def test_its_seed_is_its_own(self) -> None:
-        """Different from every other seed §9.5 draws from: the real run's and the pilot's, and no
-        dated seed written anywhere else in ``src/`` or ``scripts/`` (the sizing-engine bench's
-        2026120634 draws the same sizing streams)."""
-        assert ec.PROBE_SEED not in {RNG_SEED, ec.MEASUREMENT_SEED}
+        """Different from every other seed §9.5 drew from: the retired real run's and the pilot's
+        (2026120621, at ``f4801d6a``), and no dated seed written anywhere else in ``src/`` or
+        ``scripts/`` (the sizing-engine bench's 2026120634 draws the same sizing streams)."""
+        assert ec.PROBE_SEED not in {RNG_SEED, PILOT_SEED}
         elsewhere = {
             int(found)
             for top in _SRC_AND_SCRIPTS
@@ -1384,7 +441,10 @@ class TestTheSizingReachProbe:
         }
         assert result["cost"]["sizing_matching"]["n"] == PROBE_REPLICATES
         assert result["cost"]["diagnostic_test_a"]["n"] == 2 * PROBE_REPLICATES
-        assert not (probe / drv.RESULT_FILE).exists()  # never §9.5's verdict
+        # Its plan and its record, and no other file: never a calibration's verdict.
+        assert sorted(q.name for q in probe.glob("*.json")) == sorted(
+            [drv.PLAN_FILE, drv.PROBE_RESULT_FILE]
+        )
 
     def test_its_span_positions_and_contrast_are_the_drift_s(self, probe: Path) -> None:
         """Each replicate's mean planted scale on its events and on its baselines, from the
@@ -1411,14 +471,12 @@ class TestTheSizingReachProbe:
             assert got["least"] == pytest.approx(min(contrasts), rel=1e-6, abs=1e-12)
             assert got["greatest"] == pytest.approx(max(contrasts), rel=1e-6, abs=1e-12)
 
-    def test_k_s_reader_refuses_it(self, probe: Path) -> None:
-        """K's writer reads E from §9.5's verdict alone: the probe's record is refused as not one
-        (a ``ValueError``), never read as an undecided calibration."""
-        envelope = _probe_record(probe)
-        assert ec.verdict_failures(envelope, c_phi=None) != []
-        with pytest.raises(ValueError) as refused:
-            ec.selected_epoch_count(envelope, c_phi=None)
-        assert not isinstance(refused.value, ec.EpochCountUndecidedError)
+    def test_nothing_at_lock_in_reads_it(self) -> None:
+        """The gate knows neither the probe's id nor §9.5's (amendment 2026-12-08, seventh entry),
+        so either record in a verdict directory is refused as any unknown id is
+        (``test_aggregator.py``'s ``TestSection95IsRetired`` reads that through the gate)."""
+        assert ec.SIZING_PROBE_ID not in KNOWN_CONTROL_IDS
+        assert ec.E_CALIBRATION_ID not in KNOWN_CONTROL_IDS
 
     def test_each_replicate_is_matched_once_and_read_at_every_magnitude_on_it(
         self, tmp_path: Path
@@ -1637,13 +695,14 @@ class TestTheSizingReachProbe:
     )
     def test_its_plan_refuses_what_its_shape_fixes(self, tmp_path: Path, extra: list[str]) -> None:
         """Each flag the probe's shape or geometry fixes is refused, at its own value too, and no
-        plan is written. Mirror: ``test_the_plan_is_the_probe_s``, the bare plan written."""
+        plan is written: since §9.5's retirement ``plan`` has none of them (argparse's usage
+        error, exit 2). Mirror: ``test_the_plan_is_the_probe_s``, the bare plan written."""
         out = tmp_path / "out"
         registry, snapshot = _probe_inputs(tmp_path)
         with pytest.MonkeyPatch.context() as mp:
             _patch(mp)
             _as_probe(mp, registry, snapshot)
-            assert drv.main(_probe_args(out, registry, snapshot, *extra)) == REFUSED
+            assert _code(_probe_args(out, registry, snapshot, *extra)) == USAGE
         assert not (out / drv.PLAN_FILE).exists()
 
     def test_its_plan_refuses_the_locked_egghost_file(self, tmp_path: Path) -> None:
@@ -1660,7 +719,7 @@ class TestTheSizingReachProbe:
         with pytest.MonkeyPatch.context() as mp:
             _patch(mp)
             _as_probe(mp, registry, snapshot)
-            assert drv.main(args) == REFUSED
+            assert _code(args) == USAGE
         assert not (out / drv.PLAN_FILE).exists()
 
     def test_its_plan_refuses_a_snapshot_off_the_mapping_s_pin(self, tmp_path: Path) -> None:
@@ -1686,20 +745,104 @@ class TestTheSizingReachProbe:
             assert drv.main(_probe_args(out, registry, snapshot)) == REFUSED
         assert not (out / drv.PLAN_FILE).exists()
 
-    @pytest.mark.parametrize("state", [DRAFT, AFTER_K], ids=["draft", "after-K"])
-    def test_it_never_reads_the_lock_state(self, tmp_path: Path, state: Any) -> None:
-        """A dated measurement before R, as the pilot is: its plan never reads the lock state."""
+    def test_it_never_reads_the_lock_state(self, probe: Path) -> None:
+        """A dated measurement before R, as the pilot was: its plan records no lock state, and the
+        driver no longer names the reader (the retired real run's, ``read_lock_state``)."""
+        assert _plan(probe)["lock_state"] is None
+        assert "read_lock_state" not in _SCRIPT.read_text(encoding="utf-8")
+
+
+#: Each retired kind's plan as it was written before §9.5's retirement, with the engine it named
+#: (Q12: the sum engine for a real run and a stand-in, production's for the pilot), and the same
+#: kind with no engine recorded.
+RETIRED_PLANS = [
+    ("real", ec.SIZING_ENGINE_SUM),
+    ("synthetic_stand_in", ec.SIZING_ENGINE_SUM),
+    ("pilot", ec.SIZING_ENGINE_PRODUCTION),
+    ("real", None),
+    ("pilot", None),
+]
+
+
+def _rewritten(probe: Path, out: Path, *, with_records: bool, **change: Any) -> None:
+    """A copy of the probe's run under ``out``, its plan rewritten (``None`` drops a field)."""
+    if with_records:
+        shutil.copytree(probe, out)
+        (out / drv.PROBE_RESULT_FILE).unlink()
+    else:
+        out.mkdir(parents=True)
+        shutil.copy(probe / drv.PLAN_FILE, out / drv.PLAN_FILE)
+    plan = _plan(out)
+    for field, value in change.items():
+        if value is None:
+            plan.pop(field, None)
+        else:
+            plan[field] = value
+    (out / drv.PLAN_FILE).write_text(json.dumps(plan), encoding="utf-8")
+
+
+class TestSection95IsRetired:
+    """§9.5's real run, pilot and stand-in are retired (amendment 2026-12-08, seventh entry), so the
+    driver plans none of them and resumes none: ``plan`` has no flag for a retired kind, and
+    ``size`` and ``compose`` refuse a plan of one, written before the retirement, through
+    :func:`study1_e_calibration.sizing_engine`, exit 1 and nothing written. Mirror: the probe's own
+    plan, sized and composed by the module fixture (``probe``), and its untouched copy composed
+    (``test_compose_refuses_a_record_that_cannot_vouch[mirror]``)."""
+
+    def test_the_retired_kinds_are_the_ones_its_plans_named(self) -> None:
+        assert drv.RETIRED_KINDS == ("real", "pilot", "synthetic_stand_in")
+        assert drv.PROBE not in drv.RETIRED_KINDS
+        assert drv.SIZING_ENGINE == {drv.PROBE: ec.SIZING_ENGINE_SUM}
+
+    @pytest.mark.parametrize("flag", ["--real", "--pilot", "--synthetic-stand-in"])
+    def test_plan_has_no_retired_kind(self, tmp_path: Path, flag: str) -> None:
         out = tmp_path / "out"
         registry, snapshot = _probe_inputs(tmp_path)
-        read: list[Any] = []
-
-        def spy(*_a: Any, **_k: Any) -> Any:
-            read.append(state)
-            return state
-
+        args = _probe_args(out, registry, snapshot)
+        args[args.index("--sizing-probe")] = flag
         with pytest.MonkeyPatch.context() as mp:
             _patch(mp)
             _as_probe(mp, registry, snapshot)
-            mp.setattr(drv, "read_lock_state", spy)
-            assert _code(_probe_args(out, registry, snapshot)) == 0
-        assert read == [] and _plan(out)["lock_state"] is None
+            assert _code(args) == USAGE
+            assert _code([*args, "--sizing-probe"]) == USAGE
+        assert not out.exists()
+
+    @pytest.mark.parametrize(("kind", "engine"), RETIRED_PLANS)
+    def test_size_refuses_a_retired_kind_s_plan(
+        self, probe: Path, tmp_path: Path, kind: str, engine: str | None
+    ) -> None:
+        out = tmp_path / "out"
+        _rewritten(probe, out, with_records=False, kind=kind, sizing_engine=engine)
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            assert drv.main(["size", "--out", str(out)]) == REFUSED
+        assert sorted(q.name for q in out.iterdir()) == [drv.PLAN_FILE]
+
+    @pytest.mark.parametrize(("kind", "engine"), RETIRED_PLANS)
+    def test_compose_refuses_a_retired_kind_s_plan(
+        self, probe: Path, tmp_path: Path, kind: str, engine: str | None
+    ) -> None:
+        out = tmp_path / "out"
+        _rewritten(probe, out, with_records=True, kind=kind, sizing_engine=engine)
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            assert drv.main(["compose", "--out", str(out)]) == REFUSED
+        assert not (out / drv.PROBE_RESULT_FILE).exists()
+
+    @pytest.mark.parametrize("step", ["size", "compose"])
+    def test_a_probe_s_plan_naming_another_engine_is_refused(
+        self, probe: Path, tmp_path: Path, step: str
+    ) -> None:
+        out = tmp_path / "out"
+        _rewritten(
+            probe,
+            out,
+            with_records=step == "compose",
+            sizing_engine=ec.SIZING_ENGINE_PRODUCTION,
+        )
+        with pytest.MonkeyPatch.context() as mp:
+            _patch(mp)
+            assert drv.main([step, "--out", str(out)]) == REFUSED
+        assert not (out / drv.PROBE_RESULT_FILE).exists()
+        if step == "size":
+            assert not (out / "sizing").exists()

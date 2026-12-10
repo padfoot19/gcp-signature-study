@@ -1,81 +1,65 @@
-r"""§9.5's calibration of E, the number of §7.8-D2's roster epochs, on a synthetic main set.
+r"""§9.5's sizing reach probe, the one part of §9.5's harness kept after its retirement.
 
-**RETIRED** (amendment 2026-12-08, seventh entry): §9.5 is retired and E is ten by rule
-(:data:`gcpsig.eventset.epochs.ERA_EPOCH_COUNT`), after the reach probe
-(``docs/phase6_diagnostics.md`` 2026-12-07, second entry) found the plant out of reach. What
-follows describes the superseded selection. ``s1-era-epoch-count-calibration``'s build keeps only
-what the reach probe's record needs and retires the selection, the sizing and the real plan.
+**§9.5 is retired** (amendment 2026-12-08, seventh entry): E, the number of §7.8-D2's roster
+epochs, is ten by rule (:data:`gcpsig.eventset.epochs.ERA_EPOCH_COUNT`), K's writer composes it from
+that constant, and the lock-in gate waits for no §9.5 verdict. §9.5 runs nothing. Its selection
+(the E maximising P(adopt | planted) − P(adopt | clean) over E ∈ {1, …, 10}), the bisection that
+would have sized its plant for the real run, the real run's plan, its checks and its verdict, with
+the reader K's writer and the gate held it by, are removed from this module and from its driver
+(``scripts/study1_e_calibration.py``), and its lock-in job is withdrawn. What is left serves the
+reach probe, which still runs from here, the sum-engine bench, and §9.4's egg-host lock.
 
-§9.5 sets E before any main-set file is read: at each E ∈ {1, …, 10} it runs §7.8-D2's era check,
-as the check runs, on a clean synthetic archive and on one with a planted era imbalance, reads
-P(adopt) on each, and selects the E that maximises P(adopt | planted) − P(adopt | clean), a tie
-going to the smaller E. This module is its harness; ``scripts/study1_e_calibration.py`` is its
-driver, and that driver's module docstring is the design note §9.5 requires before any replicate.
+**What is kept, and why.**
 
-What is reused, and what is new
--------------------------------
-The check is §7.8-D2's own code, composed as its driver (``scripts/study1_era_check.py``) composes
-it: each epoch's roster cut (:func:`gcpsig.controls.era_freeze.cut_main_set`), each group's
-§6.8.2 placement within its span with §4.5 baselines from the whole main set
-(:func:`~gcpsig.controls.era_freeze.draw_group_placement`, its Phase-5 draw sharing the matcher's
-stream and an event with an empty match drawn again), the merge rule on the placements' baseline
-floors (:func:`~gcpsig.controls.era_freeze.merge_plan`), each replicate's features
-(:func:`~gcpsig.controls.era_freeze.epoch_replicate`), its contract
-(:func:`~gcpsig.controls.runners.era_check.check_epoch_replicate`), its Test A p
-(:func:`~gcpsig.controls.runners.era_check.epoch_replicate_p`) and the verdict, both conjuncts
-unadjusted across epochs (:func:`~gcpsig.controls.runners.era_check.era_check_verdict`). The
-three calls of the last step are made through the module, so a test can see which ran.
+- **The sizing reach probe** (:data:`PROBE_KIND`; ``docs/phase6_diagnostics.md`` 2026-12-07,
+  second entry), the measurement the amendment rests on: the sizing's first read alone, at the
+  bracket's top on the real sizing's geometry, a dated pre-R measurement at its own seed
+  (:data:`PROBE_SEED`). Its record is :class:`SizingReachResult` under :data:`SIZING_PROBE_ID`,
+  the read's Type-I with its interval and whether it reaches the target
+  (:func:`sizing_reach`, :func:`sizing_state` at one step), the owner's diagnostic reads beyond
+  the bracket (:data:`PROBE_DIAGNOSTIC_MAGNITUDES`, :func:`diagnostic_beyond_bracket`), and each
+  replicate's mean span positions, events against baselines (:func:`span_positions`), from which
+  the drift's first-order contrast (:func:`first_order_contrast`). Kept whole, with what it reads:
+  the synthetic coverage (:class:`Coverage`, :func:`coverage_of`), the clean and planted trials
+  (:class:`TrialArchive`, :func:`drift_scale`), the sizing's streams and its Test A on either
+  engine (:func:`sizing_p`), and the record contract (:func:`record_failures`).
+- **The sum-engine bench's part C** (``scripts/study1_era_engine_bench.py``;
+  ``docs/phase6_diagnostics.md`` 2026-12-07, third entry) reads :class:`Coverage`,
+  :class:`TrialArchive`, :func:`sizing_record`, the sizing's seeds and :func:`sizing_p`; they are
+  the probe's own.
+- **The egg-host lock's reader** (:func:`egghosts_failures`, :func:`locked_egghosts_sha256`,
+  :class:`EggHostsNotLockedError`, :data:`AUXILIARY_MANIFEST`), which §9.4's lock-in battery
+  (``scripts/study1_battery_lockin.py``) holds its central plan to. It is §9.4's now; it stays here
+  so that the battery's driver and its tests are unchanged by this retirement.
 
-New here are only the synthetic archive and the calibration's own arithmetic:
+**Reproduction routes.** A dated measurement is re-derived at the commit it ran, not at HEAD:
 
-- :class:`Coverage`: each egg reports every second its egg-host period is open, in the years it
-  survives §9.4's 65-egg thinning (the owner's fork (a), design notes 2026-12-06, fourth entry,
-  item 7). From it come the daily rosters the cut reads (:meth:`Coverage.header_rosters`) and the
-  per-second valid-cell index §4.5's matcher reads (:meth:`Coverage.index`).
-- :class:`TrialArchive`: trial values on that index, drawn by counter-based random access, so a
-  second's value does not depend on which window reads it. The clean archive is Binomial(200, ½)
-  by inverse CDF; the planted one is the same draw with its deviation from 100 scaled by
-  ``√s(t)``, ``s(t) = 1 + a·(t − t0)/(t1 − t0)`` linear over the main set (fork (b)): a smooth
-  drift in per-egg trial variance, aligned with no E's cut, and at ``a = 0`` the clean archive
-  value for value.
-- :func:`select_epoch_count` (the selection, a tie read as exact equality, fork (d), and no E
-  where the largest difference is zero or below, amendment 2026-12-07, third entry),
-  :func:`sizing_state` (the bisection that sizes ``a``) and :func:`record_failures` (what a
-  record must carry before the composer reads it).
-- :func:`sizing_p`, the headline's pooled Test A that sizes the plant, on a named engine: the
-  era check's sum engine in the real run (the owner's decision of 2026-12-06, Q12), production's
-  in the pilot, which was built and submitted before that decision.
-- The verdict (2026-12-07): the composed calibration is a lock-in verdict,
-  :class:`ECalibrationResult` under :data:`E_CALIBRATION_ID`, written by the driver's ``compose``
-  with its import manifest. :func:`verdict_failures` re-derives what it records (the rates and the
-  selection from its checks, the bisection's state from its path) and reads its echo against
-  :data:`REGISTERED_ECHO` (its sizing's 400 replicates a read among it) and its lock states
-  against the Lock-in clause's order, and holds the egg-host file it read to the one the auxiliary
-  manifest pins (:func:`locked_egghosts_sha256`, which raises :class:`EggHostsNotLockedError`
-  while the manifest pins none); :func:`selected_epoch_count` is what K's writer and the lock-in
-  gate read, and raises :class:`EpochCountUndecidedError` where §9.5 reached no E rather than pick
-  one, for either of the two causes the amendment of 2026-12-07 (third entry) names, recorded in
-  the verdict (``no_selection``).
-- The sizing reach probe (2026-12-07, :data:`PROBE_KIND`): the sizing's first read alone, at the
-  bracket's top on the real sizing's geometry and count, a dated pre-R measurement at its own seed
-  (:data:`PROBE_SEED`) of whether the real sizing can reach its target. Its record is
-  :class:`SizingReachResult` under :data:`SIZING_PROBE_ID`, the read's Type-I with its interval
-  and whether it reaches (:func:`sizing_reach`); it is not §9.5's verdict and selects nothing.
-  Beside it, the owner's diagnostic reads beyond the bracket (:data:`PROBE_DIAGNOSTIC_MAGNITUDES`,
-  a = 40 and 400) on the same replicates, matches and seeds, which decide nothing
-  (:func:`diagnostic_beyond_bracket`), and each replicate's mean span positions, events against
-  baselines (:func:`span_positions`), from which the drift's first-order contrast at each a
-  (:func:`first_order_contrast`).
+- the pilot (``docs/phase6_diagnostics.md`` 2026-12-07): the driver at ``f4801d6a``, its job
+  ``scripts/hpc/calibration/study1_e_calibration_pilot.pbs`` pinned to ``c7c07c73``. Its kind, its
+  placements, checks and composed verdict are removed here; that commit holds them.
+- the reach probe (``docs/phase6_diagnostics.md`` 2026-12-07, second entry): Vanda job ``1712269``
+  at ``d3bcf9ab``, code ``4944dcd7``, the pin of its job
+  ``scripts/hpc/calibration/study1_e_sizing_probe.pbs``. Its ``plan --sizing-probe``, ``size``
+  and ``compose`` are kept here, with the tests written for them, so it also runs from HEAD.
+- the sum engine at the sizing's geometry (``docs/phase6_diagnostics.md`` 2026-12-07, third
+  entry): Vanda job ``1710654`` from a clone at ``1476fe38``
+  (``docs/preregistration_design_notes.md``), whose plan was the driver's
+  ``plan --synthetic-stand-in``, a kind removed here.
+
+All three commits are in this branch's history.
+
+**The superseded design** is recorded where it was decided: ``docs/drafts/s9_5_design_note.md``,
+the driver's docstring at ``f4801d6a``, and the registry entry ``s1-era-epoch-count-calibration``'s
+history.
 
 References
 ----------
-- ``docs/pre_registration.md`` §9.5, §7.8-D2, §9.4 (Geometry), §6.8.2, §4.5; amendments
-  2026-12-05 (second entry) and 2026-12-07 (third entry: no E where none separates the archives
-  or the plant is out of reach).
+- ``docs/pre_registration.md`` §9.5 (retired), §7.8-D2, §9.4 (Geometry), §4.5; amendments
+  2026-12-05 (second entry), 2026-12-07 (third entry) and 2026-12-08 (seventh entry: §9.5 retired).
+- ``docs/phase6_diagnostics.md`` 2026-12-07 (first to third entries).
 - ``docs/preregistration_design_notes.md`` 2026-12-06 (fourth entry), item 7: the decided forks;
   (ninth entry), item 1: the sizing's engine (Q12).
 - ``docs/optimization_ledger.md`` row 26: the sum engine, measured against production.
-- ``docs/drafts/s9_5_design_note.md`` §6 (the bracket, Q6) and §14 (K's wiring, the order).
 - Salmon, Moraes, Dror & Shaw (2011), "Parallel random numbers: as easy as 1, 2, 3" (SC11): the
   Philox counter-based generator.
 - Clopper & Pearson (1934), Biometrika 26:404–413: the interval on each rate.
@@ -83,7 +67,6 @@ References
 
 from __future__ import annotations
 
-import json
 import math
 import resource
 import time
@@ -103,25 +86,17 @@ from gcpsig.acquisition._gcp_format import (
     TRIAL_THEORETICAL_MEAN,
     UNSYNCHRONISED_EGGS,
 )
-from gcpsig.acquisition.phase1_run import (
-    REGISTRY_SNAPSHOT_SHA256,
-    Contact,
-    LockState,
-    contact_failures,
-)
 from gcpsig.alternatives import auxiliary as aux
 from gcpsig.alternatives.egghosts import Period
-from gcpsig.config import MAIN_SET, RNG_SEED
+from gcpsig.config import MAIN_SET
 from gcpsig.controls import era_freeze as ef
-from gcpsig.controls.runners import era_check as era
 from gcpsig.controls.runners.level_locus_followup import clopper_pearson
 from gcpsig.controls.runners.null_stream import TYPE_I_RATE_LEVEL
-from gcpsig.eventset.epochs import ERA_EPOCH_COUNTS, RosterEpochs
+from gcpsig.eventset.epochs import ERA_EPOCH_COUNTS
 from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.mmd.permutation import (
-    B_PREREG,
     linear_sum_permutation_test,
     require_prereg_permutations,
 )
@@ -131,55 +106,46 @@ from gcpsig.paths.window import Window
 from gcpsig.supervised.phase3.run import HEADLINE_T
 from gcpsig.supervised.test_a import run_test_a_on_features
 
-#: The control id a composed calibration carries.
+#: The id §9.5's plan carries (``plan.json``'s ``control_id``), the probe's among them. A composed
+#: calibration carried it as its control id until §9.5 was retired (amendment 2026-12-08, seventh
+#: entry); the lock-in gate no longer knows it.
 E_CALIBRATION_ID: Final[str] = "§9.5 (E calibration)"
-#: §9.5's grid, the era check's own (:data:`gcpsig.eventset.epochs.ERA_EPOCH_COUNTS`).
+#: §9.5's grid, the era check's own (:data:`gcpsig.eventset.epochs.ERA_EPOCH_COUNTS`): the probe's
+#: plan records the cut at each E of it, as the retired plan did.
 E_GRID: Final[tuple[int, ...]] = tuple(ERA_EPOCH_COUNTS)
 #: The planted archive's size: the headline's pooled Test A Type-I on the synthetic main set, twice
 #: nominal (§9.5). Compared exactly.
 TARGET_TYPE_I: Final[Fraction] = Fraction(1, 10)
-#: The two archives, clean first.
-ARCHIVES: Final[tuple[str, str]] = ("clean", "planted")
-#: A run's kinds: §9.5's calibration after R, the pre-R pilot (a dated measurement at its own seed)
-#: and a synthetic stand-in (a dry run of the real one). Only a real run's verdict registers E.
-REAL_KIND: Final[str] = "real"
-PILOT_KIND: Final[str] = "pilot"
-STAND_IN_KIND: Final[str] = "synthetic_stand_in"
-#: The sizing's bracket: ``a_max`` = 4 read first, 8 reads in all (the owner's decision of
-#: 2026-12-06, the note's Q6). A target out of reach in it is reported and goes back to the owner;
-#: the run does not widen it.
+#: The sizing's bracket top, ``a_max`` = 4 (the owner's decision of 2026-12-06, the note's Q6): the
+#: magnitude the probe's deciding read is at. (The retired real sizing read it first and bisected
+#: below it, 8 reads in all.)
 A_MAX: Final[float] = 4.0
-SIZING_STEPS: Final[int] = 8
-#: The sizing's replicates a read (the design note's §6, "The replicates. 400."), the real run's
-#: count, which its verdict's reader holds it to (:data:`REGISTERED_ECHO`; 2026-12-07).
+#: The sizing's replicates a read (the design note's §6, "The replicates. 400."): the probe's count,
+#: the retired real run's.
 SIZING_REPLICATES: Final[int] = 400
 
-#: §9.5's streams, each under the run's seed: placements, check trials, the sizing match, the
-#: sizing trials and the sizing Test A permutations. The era check's own placement and permutation
-#: streams are 7_823 and 7_821; §9.4's lock-in streams are 9_401 and 9_402.
-PLACEMENT_STREAM: Final[int] = 9_501
-TRIAL_STREAM: Final[int] = 9_502
+#: The sizing's streams, each under the run's seed: the match, the trials and the Test A
+#: permutations. (§9.5's placement and check-trial streams, 9_501 and 9_502, are retired with its
+#: checks.) The era check's own placement and permutation streams are 7_823 and 7_821; §9.4's
+#: lock-in streams are 9_401 and 9_402.
 SIZING_MATCH_STREAM: Final[int] = 9_503
 SIZING_TRIAL_STREAM: Final[int] = 9_504
 SIZING_TEST_A_STREAM: Final[int] = 9_505
 
-#: The pre-R pilot's seed, a dated measurement's own (amendment 2026-10-08), fixed here before any
-#: replicate. The real calibration draws from ``RNG_SEED``.
-MEASUREMENT_SEED: Final[int] = 2026120621
 
 #: §9.5's sizing reach probe (2026-12-07): the sizing's first read alone, at the bracket's top
 #: (``a_max``) on the real sizing's geometry and count, a dated pre-R measurement of whether the
-#: real sizing can reach its target. If it cannot, §9.5 selects no E and returns to the owner
-#: (amendment 2026-12-07, third entry), so the owner reads this before choosing G and R. It sizes
-#: no plant and selects nothing; its record is :class:`SizingReachResult` under
-#: :data:`SIZING_PROBE_ID`, which K's writer never reads.
+#: real sizing could reach its target. It could not, and §9.5 was retired (amendment 2026-12-08,
+#: seventh entry). It sizes no plant and selects nothing; its record is :class:`SizingReachResult`
+#: under :data:`SIZING_PROBE_ID`, which nothing at lock-in reads.
 PROBE_KIND: Final[str] = "sizing_probe"
 #: The probe's seed, a dated measurement's own (amendment 2026-10-08), fixed here before any
-#: replicate and different from every other seed §9.5 draws from: ``RNG_SEED`` (the real run's and
-#: a stand-in's), :data:`MEASUREMENT_SEED` (the pilot's) and the sizing-engine bench's 2026120634
-#: (``scripts/study1_era_engine_bench.py``).
+#: replicate and different from every other seed §9.5 drew from: ``RNG_SEED`` (the retired real
+#: run's and a stand-in's), 2026120621 (the pilot's, at ``f4801d6a``) and the sizing-engine bench's
+#: 2026120634 (``scripts/study1_era_engine_bench.py``).
 PROBE_SEED: Final[int] = 2026120701
-#: The control id the probe's record carries, apart from :data:`E_CALIBRATION_ID`.
+#: The control id the probe's record carries. The lock-in gate does not know it, so a probe's record
+#: in a verdict directory is refused as any unknown id is.
 SIZING_PROBE_ID: Final[str] = "§9.5 (sizing reach probe)"
 #: The probe's diagnostic reads beyond the bracket (the owner's request, 2026-12-07): a = 40 and
 #: a = 400, on the same replicates, matches, trial keys and permutation seeds as its read at a_max,
@@ -188,8 +154,8 @@ SIZING_PROBE_ID: Final[str] = "§9.5 (sizing reach probe)"
 #: alone, and the bracket's a_max stays 4.
 PROBE_DIAGNOSTIC_MAGNITUDES: Final[tuple[float, ...]] = (40.0, 400.0)
 
-#: The pilot's c: the provisional value (``docs/phase6_diagnostics.md`` 2026-08-24; register S10).
-#: A real run reads §9.1's selected c from the event-set verdict.
+#: The probe's c, and the pilot's: the provisional value (``docs/phase6_diagnostics.md`` 2026-08-24;
+#: register S10). The retired real run would have read §9.1's selected c.
 PILOT_C_PHI: Final[float] = 0.5
 
 #: The sizing's two Test A engines (:func:`sizing_p`). ``"production"`` is Test A's feature entry,
@@ -197,9 +163,10 @@ PILOT_C_PHI: Final[float] = 0.5
 #: which headline Test A runs on. ``"sum"`` is the era check's engine,
 #: :func:`gcpsig.mmd.permutation.linear_sum_permutation_test`: the same draws, each draw's
 #: statistic from sufficient sums, a draw near the observed statistic handed back to production's
-#: estimator (``docs/optimization_ledger.md`` row 26). The real run's sizing scores on the sum
-#: engine (the owner's decision of 2026-12-06, Q12, ``docs/preregistration_design_notes.md``
-#: 2026-12-06, ninth entry); the pilot, built before it, on production's.
+#: estimator (``docs/optimization_ledger.md`` row 26). The probe's sizing scores on the sum engine,
+#: as the retired real run's would have (the owner's decision of 2026-12-06, Q12,
+#: ``docs/preregistration_design_notes.md`` 2026-12-06, ninth entry); the pilot, built before it,
+#: scored on production's, which the sum-engine bench reads beside it.
 SIZING_ENGINE_PRODUCTION: Final[str] = "production"
 SIZING_ENGINE_SUM: Final[str] = "sum"
 SIZING_ENGINES: Final[tuple[str, str]] = (SIZING_ENGINE_PRODUCTION, SIZING_ENGINE_SUM)
@@ -229,26 +196,6 @@ def _state(seed: int, *parts: int) -> np.random.SeedSequence:
     return np.random.SeedSequence(int(seed), spawn_key=tuple(int(p) for p in parts))
 
 
-def placement_rng(
-    seed: int, n_epochs: int, placement_set: int, positions: tuple[int, int], replicate: int
-) -> np.random.Generator:
-    """Return a group's placement stream: E, the placement set, the group's first and last epoch.
-
-    Every archive and every trial redraw reads the placements drawn from it (common random
-    numbers): the archives differ only in their trial values.
-    """
-    first, last = positions
-    return np.random.default_rng(
-        _state(seed, PLACEMENT_STREAM, n_epochs, placement_set, first, last, replicate)
-    )
-
-
-def trial_key(seed: int, placement_set: int, redraw: int) -> tuple[int, int]:
-    """Return a check's trial key: the placement set and the redraw, the same at every E."""
-    words = _state(seed, TRIAL_STREAM, placement_set, redraw).generate_state(2, np.uint64)
-    return int(words[0]), int(words[1])
-
-
 def sizing_match_rng(seed: int, replicate: int) -> np.random.Generator:
     """Return a sizing replicate's §4.5 match stream."""
     return np.random.default_rng(_state(seed, SIZING_MATCH_STREAM, replicate))
@@ -263,11 +210,6 @@ def sizing_trial_key(seed: int, replicate: int) -> tuple[int, int]:
 def sizing_test_a_seed(seed: int, replicate: int) -> int:
     """Return a sizing replicate's Test A permutation seed, the same at every magnitude."""
     return int(_state(seed, SIZING_TEST_A_STREAM, replicate).generate_state(1)[0])
-
-
-def group_positions(calendar: RosterEpochs, members: Sequence[str]) -> tuple[int, int]:
-    """Return a group's first and last epoch positions in the calendar."""
-    return calendar.labels.index(members[0]), calendar.labels.index(members[-1])
 
 
 # ------------------------------------------------------------------------------------ coverage
@@ -538,74 +480,6 @@ def _piece(started: float) -> dict[str, float]:
     return {"wall_s": time.perf_counter() - started, "peak_rss_gb": peak_rss_gb()}
 
 
-# ---------------------------------------------------------------------------------- the check
-
-
-def score_replicate(
-    record: Mapping[str, Any],
-    *,
-    epoch: era.MergedEpoch,
-    replicate: int,
-    archives: Mapping[str, Callable[[datetime, int], Window]],
-    c_phi: float,
-    n_permutations: int,
-    seed: int | None,
-    exploratory_reason: str | None,
-) -> dict[str, Any]:
-    """Score one placement replicate of one epoch on each archive, as §7.8-D2's driver does.
-
-    Its features (:func:`gcpsig.controls.era_freeze.epoch_replicate`), the check's contract on
-    them (:func:`gcpsig.controls.runners.era_check.check_epoch_replicate`) and its Test A p
-    (:func:`~gcpsig.controls.runners.era_check.epoch_replicate_p`, seeded by the check's
-    :func:`~gcpsig.controls.runners.era_check.era_check_seed` under ``seed``), on each archive in
-    turn. Returns each archive's p and each piece's cost, ``features_<archive>`` and
-    ``test_a_<archive>``.
-    """
-    p: dict[str, float] = {}
-    pieces: dict[str, dict[str, float]] = {}
-    for name, source in archives.items():
-        started = time.perf_counter()
-        rep = ef.epoch_replicate(None, record, window_of=source)
-        pieces[f"features_{name}"] = _piece(started)
-        era.check_epoch_replicate(
-            rep,
-            where=f"{name}: epoch {epoch.label!r}, replicate {replicate}",
-            n_events=epoch.n_events,
-        )
-        started = time.perf_counter()
-        p[name] = era.epoch_replicate_p(
-            rep,
-            epoch=epoch.label,
-            replicate=replicate,
-            c_phi=c_phi,
-            B=n_permutations,
-            seed=seed,
-            exploratory_reason=exploratory_reason,
-        )
-        pieces[f"test_a_{name}"] = _piece(started)
-    return {"p": p, "pieces": pieces}
-
-
-def check_verdict(
-    p_values_by_epoch: Mapping[str, Sequence[float]],
-    *,
-    plan: Sequence[era.MergedEpoch],
-    c_phi: float,
-    n_permutations: int,
-    seed: int | None,
-    exploratory_reason: str | None,
-) -> era.EraCheckResult:
-    """Return one check's verdict from its epochs' p-values: §7.8-D2's, through its own rule."""
-    return era.era_check_verdict(
-        p_values_by_epoch,
-        plan=plan,
-        c_phi=c_phi,
-        B=n_permutations,
-        seed=seed,
-        exploratory_reason=exploratory_reason,
-    )
-
-
 # ------------------------------------------------------------------------------------- sizing
 
 
@@ -658,8 +532,9 @@ def sizing_p(
       same φ-weighted features, ``n_permutations`` and ``seed``: the same draws, each draw's
       statistic from the groups' sums, and a draw within its guard band of the observed statistic
       evaluated by production's estimator, so its p is production's (``docs/optimization_ledger.md``
-      row 26). The real run's sizing scores on it (the owner's decision of 2026-12-06, Q12,
-      ``docs/preregistration_design_notes.md`` 2026-12-06, ninth entry): about 9.8 s a replicate
+      row 26). The probe's sizing scores on it, as the retired real run's would have (the owner's
+      decision of 2026-12-06, Q12, ``docs/preregistration_design_notes.md`` 2026-12-06, ninth
+      entry): about 9.8 s a replicate
       at 468 + 4,680 rows on Vanda against production's 6,646 s. Headline Test A on the archive
       keeps production's engine.
 
@@ -773,59 +648,7 @@ def sizing_state(
     return SizingState(tuple(path), None, hi, True)
 
 
-# ----------------------------------------------------------------------------------- selection
-
-
-@dataclass(frozen=True)
-class EpochCountSelection:
-    """§9.5's selection and the quantities behind it."""
-
-    #: The E selected; ``None`` where the largest difference is zero or below (amendment
-    #: 2026-12-07, third entry).
-    selected: int | None
-    #: P(adopt | planted) − P(adopt | clean) at each E, exactly.
-    differences: Mapping[int, Fraction]
-    #: The E at the maximum, ascending; more than one is a tie, gone to the smallest.
-    tied: tuple[int, ...]
-
-
-def select_epoch_count(
-    adoptions: Mapping[int, Mapping[str, tuple[int, int]]],
-) -> EpochCountSelection:
-    """Select E: the maximum of P(adopt | planted) − P(adopt | clean), a tie to the smaller E.
-
-    ``adoptions[E][archive]`` is ``(adopting checks, checks)``. The differences are compared as
-    exact fractions, so a tie is exact equality (the owner's fork (d), design notes 2026-12-06,
-    fourth entry, item 7). Where the largest difference is zero or below, no E separates a planted
-    imbalance from a clean archive, and none is selected (``selected`` is ``None``; the E's at the
-    maximum are still recorded): §9.5, "If the largest difference is zero or below [...] no E is
-    selected: nothing is written to ``configs/registered.yaml`` for E, lock-in waits, and the
-    decision returns to the protocol owner" (amendment 2026-12-07, third entry).
-
-    Raises
-    ------
-    ValueError
-        If no E is given, an E is off §9.5's grid, an archive is missing, or a count is impossible.
-    """
-    if not adoptions:
-        raise ValueError("no E was read")
-    diffs: dict[int, Fraction] = {}
-    for e, by_archive in sorted(adoptions.items()):
-        if e not in E_GRID:
-            raise ValueError(f"E = {e} is off §9.5's grid {E_GRID}")
-        rates = []
-        for archive in ("planted", "clean"):
-            if archive not in by_archive:
-                raise ValueError(f"E = {e} has no {archive} archive")
-            k, n = by_archive[archive]
-            if not (n > 0 and 0 <= k <= n):
-                raise ValueError(f"E = {e}, {archive}: an impossible count {k} of {n}")
-            rates.append(Fraction(int(k), int(n)))
-        diffs[e] = rates[0] - rates[1]
-    best = max(diffs.values())
-    tied = tuple(e for e in sorted(diffs) if diffs[e] == best)
-    selected = tied[0] if best > 0 else None
-    return EpochCountSelection(selected=selected, differences=diffs, tied=tied)
+# ---------------------------------------------------------------------------- the probe's reads
 
 
 def rate(k: int, n: int) -> dict[str, Any]:
@@ -839,9 +662,10 @@ def sizing_reach(state: SizingState) -> dict[str, Any]:
     The magnitude read (``a``, the bracket's top), its Type-I (the share of p below Test A's
     level, :func:`type_i_count`) with its Clopper–Pearson 95% interval (:func:`rate`), the target,
     and whether the read reaches it. ``reaches`` is the bisection's own verdict on that one read,
-    :func:`sizing_state` at one step, so the probe says what the real sizing would conclude from
-    the same count: at a share below the target the real run stops there and selects no E
-    (amendment 2026-12-07, third entry).
+    :func:`sizing_state` at one step, so the probe says what the real sizing would have concluded
+    from the same count: at a share below the target the real run would have stopped there and
+    selected no E (amendment 2026-12-07, third entry). It read below, and §9.5 was retired
+    (amendment 2026-12-08, seventh entry).
 
     Raises
     ------
@@ -965,7 +789,7 @@ def diagnostic_beyond_bracket(
     its Clopper–Pearson 95% interval (:func:`rate`) and the drift's first-order contrast beside it
     (:func:`first_order_contrast`). ``decides`` is ``False`` and no read carries a ``reaches``:
     whether the sizing reaches its target is the bisection's first read at ``a_max`` alone
-    (:func:`sizing_reach`), and a read beyond the bracket moves nothing §9.5 decides.
+    (:func:`sizing_reach`), and a read beyond the bracket moved nothing §9.5 decided.
 
     Raises
     ------
@@ -1020,65 +844,18 @@ def record_failures(
     return failures
 
 
-# ------------------------------------------------------------------------------------- the verdict
-
-
-#: The construction a real run's verdict echoes (``config_echo``), each value §9.5's, Appendix A's
-#: or the owner's decision recorded in the design note: the run's seed, §4.3's main set, the pinned
-#: registry snapshot, §7.8-D2's 200 placements a group, B = 10,000, §9.5's grid, the bracket (Q6),
-#: the sizing's 400 replicates a read (the note's §6; held since 2026-12-07), a plant that is sized
-#: and not given, the sum engine for the sizing (Q12) and no exploratory reason. G and R (``sets``, ``redraws``; the note's open Q1 and Q7) are the owner's and are not
-#: held to a value here; the checks must number them.
-REGISTERED_ECHO: Final[dict[str, Any]] = {
-    "kind": REAL_KIND,
-    "seed": int(RNG_SEED),
-    "first": MAIN_SET[0].isoformat(),
-    "last": MAIN_SET[1].isoformat(),
-    "registry_sha256": REGISTRY_SNAPSHOT_SHA256,
-    "replicates": int(ef.PLACEMENTS_PER_EPOCH),
-    "n_permutations": int(B_PREREG),
-    "epochs": list(E_GRID),
-    "a_max": A_MAX,
-    "sizing_steps": SIZING_STEPS,
-    "sizing_replicates": SIZING_REPLICATES,
-    "magnitude": None,
-    "sizing_engine": SIZING_ENGINE_SUM,
-    "exploratory_reason": None,
-}
-
-
-#: Why a verdict that reads selects no E, as it records it (``no_selection``): §9.5's two causes
-#: (amendment 2026-12-07, third entry). The plant out of reach in the bracket (the design note's
-#: Q6): its Type-I stays below 0.10 at ``a_max``, so no planted archive is read and no check runs.
-NO_SELECTION_OUT_OF_REACH: Final[str] = "plant_out_of_reach"
-#: No E separates the archives: the largest P(adopt | planted) − P(adopt | clean) is zero or below.
-NO_SELECTION_NO_SEPARATION: Final[str] = "no_e_separates"
-
-
-class EpochCountUndecidedError(ValueError):
-    """§9.5 reached no E, so there is none to register: the reader refuses rather than pick one.
-
-    §9.5 (amendment 2026-12-07, third entry): "If the largest difference is zero or below, or if
-    the planted archive cannot reach the target Type-I within the design note's bracket, no E is
-    selected: nothing is written to ``configs/registered.yaml`` for E, lock-in waits, and the
-    decision returns to the protocol owner, recorded as an amendment." ``cause`` names which:
-    :data:`NO_SELECTION_OUT_OF_REACH` or :data:`NO_SELECTION_NO_SEPARATION`, as the verdict records
-    it. A verdict whose sizing is unfinished, or whose read is short of the grid, is not one
-    ``compose`` writes and is refused as not reading (:func:`verdict_failures`), not as undecided.
-    """
-
-    def __init__(self, cause: str, message: str) -> None:
-        super().__init__(message)
-        self.cause = cause
+# ------------------------------------------------------------------------ the egg-host lock
 
 
 class EggHostsNotLockedError(ValueError):
-    """The auxiliary manifest pins no egg-host file yet, so no real §9.5 verdict can be read.
+    """The auxiliary manifest pins no egg-host file yet, so no real run can be held to it.
 
     A real run reads the egg-host locked file (``data/auxiliary/egghosts_locked.csv``), whose
     sha256 ``configs/auxiliary_manifest.yaml`` pins once the owner's mapping review is done
-    (:mod:`gcpsig.alternatives.auxiliary`). Until it does, a verdict cannot be held to the file
-    the protocol locks, and it is refused with this type rather than read (2026-12-07).
+    (:mod:`gcpsig.alternatives.auxiliary`). Until it does, a plan cannot be held to the file the
+    protocol locks, and it is refused with this type rather than read (2026-12-07). §9.5's real
+    verdict was its first reader; §9.4's lock-in battery is its one reader since §9.5's retirement
+    (amendment 2026-12-08, seventh entry).
     """
 
 
@@ -1103,17 +880,18 @@ def locked_egghosts_sha256() -> str:
     if sha is None:
         raise EggHostsNotLockedError(
             f"{AUXILIARY_MANIFEST} pins no egg-host file yet: the egg-host lock is pending the "
-            "owner's mapping review, so no real §9.5 verdict can be held to the file it locks"
+            "owner's mapping review, so no real run can be held to the file it locks"
         )
     return sha
 
 
 def egghosts_failures(echo: Mapping[str, Any]) -> list[str]:
-    """Return why the egg-host file a verdict's plan read is not the locked one; empty if it is.
+    """Return why the egg-host file a plan read is not the locked one; empty if it is.
 
     The plan records the locked file it read as ``{"egghosts_locked": path, "sha256": digest}``
-    (``scripts/study1_e_calibration.py``'s ``_periods``); a draft snapshot read under the draft
-    mapping is not the locked file.
+    (:func:`gcpsig.alternatives.egghosts.locked_source`; §9.4's central plan, which
+    ``scripts/study1_battery_lockin.py`` holds to it); a draft snapshot read under the draft mapping
+    is not the locked file.
 
     Raises
     ------
@@ -1132,69 +910,14 @@ def egghosts_failures(echo: Mapping[str, Any]) -> list[str]:
     return []
 
 
-def no_selection_of(state: SizingState, selection: Mapping[str, Any] | None) -> str | None:
-    """Return why a composed calibration selects no E, as its verdict records it, or ``None``.
-
-    :data:`NO_SELECTION_OUT_OF_REACH` where the bisection found the target out of reach;
-    :data:`NO_SELECTION_NO_SEPARATION` where the selection over the whole grid selected none
-    (:func:`select_epoch_count`); ``None`` otherwise, an E selected or no selection made (the
-    pilot, a partial grid). Amendment 2026-12-07, third entry.
-    """
-    if state.reachable is False:
-        return NO_SELECTION_OUT_OF_REACH
-    if selection is not None and selection.get("selected") is None:
-        return NO_SELECTION_NO_SEPARATION
-    return None
-
-
-@dataclass(frozen=True)
-class ECalibrationResult:
-    """A composed §9.5 calibration, as its verdict records it (``scripts/study1_e_calibration.py``).
-
-    The envelope's ``git_commit`` is the commit ``compose`` ran at, which every record and the plan
-    must name; its import manifest ties the verdict to R (the lock-in gate's rule).
-    """
-
-    #: :data:`REAL_KIND`, :data:`PILOT_KIND` or :data:`STAND_IN_KIND`.
-    kind: str
-    #: The plan's construction: its kind, seed, span, inputs' hashes, counts, bracket, c, engine,
-    #: reason, the commit it was written at (``plan_commit``), its bytes' sha256 and the lock
-    #: state it was admitted under (``lock_state``; ``None`` for a pilot or a stand-in).
-    config_echo: Mapping[str, Any]
-    #: The lock state ``compose`` was admitted under; ``None`` for a pilot or a stand-in.
-    lock_state: Mapping[str, Any] | None
-    seed: int
-    c_phi: float
-    #: The planted archive's magnitude: the sized one, or the pilot's or a stand-in's given one.
-    magnitude: float | None
-    #: The bisection: ``engine``, ``path`` (``[a, rejections, replicates]`` a read), ``sized``,
-    #: ``reachable`` and ``open``.
-    sizing: Mapping[str, Any]
-    #: Each E's P(adopt) on each archive, with its Clopper-Pearson interval (:func:`rate`).
-    rates: Mapping[str, Any]
-    #: ``selected``, ``tied`` and ``differences``; ``None`` for the pilot, a partial grid or a
-    #: plant out of reach. ``selected`` is ``None`` where no E separates the archives.
-    selection: Mapping[str, Any] | None
-    #: Why no E is selected (:func:`no_selection_of`): :data:`NO_SELECTION_OUT_OF_REACH`,
-    #: :data:`NO_SELECTION_NO_SEPARATION`, or ``None`` (amendment 2026-12-07, third entry).
-    no_selection: str | None
-    #: One entry a check: ``E``, ``set``, ``redraw``, ``merged_epochs`` and ``adopt`` by archive.
-    checks: Sequence[Mapping[str, Any]]
-    #: Each (E, set)'s merged epoch count, keyed ``E05/g00``.
-    merged_epoch_counts: Mapping[str, int]
-    #: Each piece's price (wall seconds, peak memory).
-    cost: Mapping[str, Any]
-    features_s_per_window: Mapping[str, float]
-
-
 @dataclass(frozen=True)
 class SizingReachResult:
     """§9.5's sizing reach probe, as its record carries it (:data:`SIZING_PROBE_ID`).
 
     Written by ``scripts/study1_e_calibration.py``'s ``compose`` on a probe's plan
     (:data:`PROBE_KIND`): the sizing's first read alone, at the bracket's top. It sizes no plant,
-    runs no check and selects nothing, and it is not §9.5's verdict: K's writer reads E from
-    :data:`E_CALIBRATION_ID` alone.
+    runs no check and selects nothing, and nothing at lock-in reads it: K's writer composes E from
+    the constant (amendment 2026-12-08, seventh entry).
     """
 
     #: :data:`PROBE_KIND`.
@@ -1222,45 +945,8 @@ class SizingReachResult:
     cost: Mapping[str, Any]
 
 
-def adoption_counts(
-    checks: Iterable[Mapping[str, Any]],
-) -> dict[int, dict[str, list[bool]]]:
-    """Return each E's adoptions by archive, in the checks' order."""
-    adoptions: dict[int, dict[str, list[bool]]] = {}
-    for check in checks:
-        for archive in ARCHIVES:
-            adoptions.setdefault(int(check["E"]), {}).setdefault(archive, []).append(
-                bool(check["adopt"][archive])
-            )
-    return adoptions
-
-
-def rates_and_selection(
-    checks: Sequence[Mapping[str, Any]], *, kind: str
-) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """Return each E's rates and §9.5's selection from the checks, as ``compose`` records them.
-
-    The selection is :func:`select_epoch_count`'s over every E of the grid, and ``None`` for the
-    pilot or a read that does not cover the grid.
-    """
-    adoptions = adoption_counts(checks)
-    rates = {
-        str(n): {a: rate(sum(v), len(v)) for a, v in by.items()} for n, by in adoptions.items()
-    }
-    if kind == PILOT_KIND or sorted(adoptions) != list(E_GRID):
-        return rates, None
-    chosen = select_epoch_count(
-        {n: {a: (sum(v), len(v)) for a, v in by.items()} for n, by in adoptions.items()}
-    )
-    return rates, {
-        "selected": chosen.selected,
-        "tied": list(chosen.tied),
-        "differences": {str(k): str(v) for k, v in chosen.differences.items()},
-    }
-
-
 def sizing_record_of(state: SizingState, engine: str) -> dict[str, Any]:
-    """Return the bisection's state as the verdict records it."""
+    """Return the bisection's state as the probe's record carries it (``sizing``)."""
     return {
         "engine": engine,
         "path": [[a, k, n] for a, k, n in state.path],
@@ -1268,210 +954,3 @@ def sizing_record_of(state: SizingState, engine: str) -> dict[str, Any]:
         "reachable": state.reachable,
         "open": state.next_magnitude is not None,
     }
-
-
-def order_failures(state: LockState) -> list[str]:
-    """Return why §9.5's real run may not run in ``state``; empty inside the Lock-in clause's window.
-
-    After R: the pre-registration records R, the step's commit contains it, and ``src/`` and the
-    driver are R's (:func:`gcpsig.acquisition.phase1_run.contact_failures`; §9.5 reads no archive
-    file, so R's conditions are the tuning set's, which are R's alone). Before K: no commit has
-    added ``configs/registered.yaml``, since K writes the E this run selects (the order §9.1, then
-    §9.5's sizing and read, then K: the note's Q3).
-    """
-    failures = contact_failures(state, Contact.TUNING)
-    if state.calibration_commit is not None:
-        failures.append(
-            f"the calibration commit K {state.calibration_commit[:12]} has added "
-            "configs/registered.yaml: §9.5 selects the E that K writes, so it runs before K"
-        )
-    return failures
-
-
-def _json(value: Any) -> Any:
-    return json.loads(json.dumps(value))
-
-
-def echo_deviations(echo: Mapping[str, Any]) -> list[str]:
-    """Return each key of :data:`REGISTERED_ECHO` an echo does not hold at its registered value."""
-    return [
-        f"{key}: expected {want!r}, got {echo.get(key, '<missing>')!r}"
-        for key, want in REGISTERED_ECHO.items()
-        if _json(echo.get(key)) != _json(want)
-    ]
-
-
-def _lock_state_failures(where: str, record: Any) -> list[str]:
-    if not isinstance(record, Mapping):
-        return [f"{where} records no lock state"]
-    try:
-        state = LockState(**record)
-    except TypeError:
-        return [f"{where}'s lock state is not one"]
-    return [f"{where} ran outside the Lock-in clause's window: {f}" for f in order_failures(state)]
-
-
-def _check_failures(
-    checks: Sequence[Mapping[str, Any]], echo: Mapping[str, Any], merged: Mapping[str, Any]
-) -> list[str]:
-    """Return why the checks are not one a (E, set, redraw) of the grid; empty if they are."""
-    try:
-        sets, redraws = int(echo["sets"]), int(echo["redraws"])
-        seen = sorted((int(c["E"]), int(c["set"]), int(c["redraw"])) for c in checks)
-    except (KeyError, TypeError, ValueError):
-        return ["its checks or its counts cannot be read"]
-    want = [(n, g, d) for n in E_GRID for g in range(sets) for d in range(redraws)]
-    if seen != want:
-        return [f"its checks are not one a (E, set, redraw) over E {E_GRID}, G = {sets}, {redraws}"]
-    failures: list[str] = []
-    for c in checks:
-        where = f"check E = {c['E']}, set {c['set']}, redraw {c['redraw']}"
-        adopt = c.get("adopt")
-        if not isinstance(adopt, Mapping) or any(type(adopt.get(a)) is not bool for a in ARCHIVES):
-            failures.append(f"{where} records no adoption")
-        count = merged.get(f"E{int(c['E']):02d}/g{int(c['set']):02d}")
-        if type(c.get("merged_epochs")) is not int or c["merged_epochs"] < 1:
-            failures.append(f"{where} records no epoch count")
-        elif count != c["merged_epochs"]:
-            failures.append(f"{where}: its merge is not its set's")
-    return failures
-
-
-def verdict_failures(envelope: Mapping[str, Any], *, c_phi: float | None) -> list[str]:
-    """Return every way ``envelope`` is not a real §9.5 verdict ``compose`` wrote; empty if none.
-
-    Its control id is :data:`E_CALIBRATION_ID` and its kind a real run's, not the pilot's or a
-    stand-in's. Its echo is :data:`REGISTERED_ECHO`'s, its c the one it ran at, and the event-set
-    verdict's selected c where ``c_phi`` is given. The plan and ``compose`` were each admitted
-    inside the Lock-in clause's window (:func:`order_failures`) and the plan was written at the
-    verdict's commit. The bisection's state is :func:`sizing_state`'s on its own path and finished,
-    and the plant the sized magnitude. With the target reached, the checks are one a (E, set,
-    redraw) of the grid and the rates and the selection are what they give
-    (:func:`rates_and_selection`); out of reach, no check is recorded and nothing is selected. Two
-    verdicts read and select no E (amendment 2026-12-07, third entry): the plant out of reach, and a
-    read whose largest difference is zero or below; each records its cause (``no_selection``,
-    :func:`no_selection_of`). That R's code ran is the import tie's
-    (:func:`gcpsig.controls.runners._verdict.import_tie_failures`), read by its readers with R.
-
-    Since 2026-12-07 it also holds the sizing to the registered count, 400 replicates a read (the
-    echo's ``sizing_replicates``, :data:`REGISTERED_ECHO`, and every read on its path), and the
-    egg-host file its plan read to the sha256 the auxiliary manifest pins
-    (:func:`egghosts_failures`).
-
-    Raises
-    ------
-    EggHostsNotLockedError
-        For a real run's verdict, while the manifest pins no egg-host file: it is not read.
-    """
-    if envelope.get("control_id") != E_CALIBRATION_ID:
-        return [f"its control id is {envelope.get('control_id')!r}, not {E_CALIBRATION_ID!r}"]
-    result = envelope.get("result")
-    if not isinstance(result, Mapping):
-        return ["it has no result"]
-    if result.get("kind") != REAL_KIND:
-        return [
-            f"it is a {result.get('kind')!r} run's, not a real one's: only §9.5's real run sets E"
-        ]
-    echo, sizing = result.get("config_echo"), result.get("sizing")
-    checks, merged = result.get("checks"), result.get("merged_epoch_counts")
-    if not (
-        isinstance(echo, Mapping)
-        and isinstance(sizing, Mapping)
-        and isinstance(checks, list)
-        and isinstance(merged, Mapping)
-    ):
-        return ["its result lacks the echo, the sizing, the checks or the merge counts"]
-    failures = [f"its echo is off the registered construction, {d}" for d in echo_deviations(echo)]
-    failures += egghosts_failures(echo)
-    if echo.get("c_phi") != result.get("c_phi") or result.get("seed") != echo.get("seed"):
-        failures.append("its c or its seed is not its plan's")
-    if c_phi is not None and result.get("c_phi") != c_phi:
-        failures.append(f"it ran at c = {result.get('c_phi')}, not the selected c = {c_phi}")
-    if echo.get("plan_commit") != envelope.get("git_commit"):
-        failures.append("its plan was written at another commit than the verdict's")
-    failures += _lock_state_failures("its plan", echo.get("lock_state"))
-    failures += _lock_state_failures("its compose", result.get("lock_state"))
-    if sizing.get("engine") != echo.get("sizing_engine"):
-        failures.append("its sizing was scored on another engine than its plan's")
-    if failures:
-        return failures
-    try:
-        path = {float(a): (int(k), int(n)) for a, k, n in sizing["path"]}
-        state = sizing_state(path, a_max=float(echo["a_max"]), steps=int(echo["sizing_steps"]))
-    except (KeyError, TypeError, ValueError) as unreadable:
-        return [f"its sizing cannot be read ({unreadable})"]
-    if _json(sizing_record_of(state, str(sizing["engine"]))) != _json(sizing):
-        return ["its sizing is not what its own path gives under the bisection"]
-    short = [(a, n) for a, _, n in state.path if n != echo.get("sizing_replicates")]
-    if short:
-        return [
-            f"its sizing read {short} (a, replicates), not {echo.get('sizing_replicates')} a read"
-        ]
-    if state.reachable is None:
-        return ["its sizing is not finished, so no plant was sized for its checks"]
-    if result.get("magnitude") != state.sized:
-        failures.append(f"its plant {result.get('magnitude')} is not the sized {state.sized}")
-    if state.reachable is False:
-        if checks or result.get("rates") or result.get("selection") is not None:
-            failures.append("its plant is out of reach in the bracket, and it records a read")
-        if "no_selection" not in result or result["no_selection"] != no_selection_of(state, None):
-            failures.append(
-                f"it records no E selected as {result.get('no_selection')!r}, not as "
-                f"{NO_SELECTION_OUT_OF_REACH!r}"
-            )
-        return failures
-    failures += _check_failures(checks, echo, merged)
-    if failures:
-        return failures
-    rates, selection = rates_and_selection(checks, kind=REAL_KIND)
-    if _json(rates) != _json(result.get("rates")):
-        failures.append("its rates are not what its checks give")
-    if _json(selection) != _json(result.get("selection")):
-        failures.append(
-            "its selection is not what its checks give (§9.5: the maximum, a tie low, none at zero "
-            "or below)"
-        )
-    cause = no_selection_of(state, selection)
-    if "no_selection" not in result or result["no_selection"] != cause:
-        failures.append(
-            f"it records no E selected as {result.get('no_selection')!r}, not {cause!r}"
-        )
-    return failures
-
-
-def selected_epoch_count(envelope: Mapping[str, Any], *, c_phi: float | None) -> int:
-    """Return the E a real §9.5 verdict selects, as K registers it.
-
-    Raises
-    ------
-    ValueError
-        Listing :func:`verdict_failures`, if the verdict is not a real run's that reads.
-    EpochCountUndecidedError
-        If it reads and selects no E, with its ``cause``: the plant out of reach in the bracket
-        (the design note's Q6), or no E whose difference is above zero. No E is picked in its
-        place, and the decision returns to the owner (amendment 2026-12-07, third entry).
-    EggHostsNotLockedError
-        While the auxiliary manifest pins no egg-host file (:func:`verdict_failures`).
-    """
-    failures = verdict_failures(envelope, c_phi=c_phi)
-    if failures:
-        raise ValueError("; ".join(failures))
-    result = envelope["result"]
-    sizing = result["sizing"]
-    if result["no_selection"] == NO_SELECTION_OUT_OF_REACH:
-        raise EpochCountUndecidedError(
-            NO_SELECTION_OUT_OF_REACH,
-            f"the plant's Type-I stays below {TARGET_TYPE_I} at a_max = {sizing['path'][0][0]}: the "
-            "target is out of reach in the bracket, so no planted archive is read and §9.5 selects "
-            "no E; the outcome goes back to the owner (the design note's Q6; amendment 2026-12-07, "
-            "third entry)",
-        )
-    if result["no_selection"] == NO_SELECTION_NO_SEPARATION:
-        differences = result["selection"]["differences"]
-        raise EpochCountUndecidedError(
-            NO_SELECTION_NO_SEPARATION,
-            f"no E separates the archives: the largest P(adopt | planted) - P(adopt | clean) is "
-            f"{max(Fraction(v) for v in differences.values())}, zero or below, so §9.5 selects no E "
-            "and the decision returns to the owner (amendment 2026-12-07, third entry)",
-        )
-    return int(result["selection"]["selected"])
