@@ -32,8 +32,8 @@ References
 - ``docs/pre_registration.md`` §7.8-D2 as amended 2026-12-08 (seventh entry): E′ is reported with
   a clean archive's adoption probability at it, 1 − (1 − 0.0924)^E′.
 - The owner's decision of 2026-12-10 on round 7's I1 and set F's joint case (option C), amendment
-  draft [F-1]: an epoch where some registered event has no possible placement within it, or one of
-  whose seeded placements cannot be drawn, is too small to test, and merges.
+  2026-12-10, third entry: an epoch where some registered event has no possible placement within it,
+  or one of whose seeded placements cannot be drawn, is too small to test, and merges.
 - ``docs/phase6_diagnostics.md`` 2026-10-01 (third and fourth entries).
 - Kolmogorov (1933), Smirnov (1948): the one-sample K–S test.
 """
@@ -169,7 +169,8 @@ class MergedEpoch:
 #: within it; one of its seeded placements that cannot be drawn; a pseudo-event set with fewer
 #: than :data:`MIN_SET_BASELINES` matched baselines; a set with fewer than
 #: :data:`MIN_PERMUTATION_GROUP` distinct labelings. The second and third are the owner's decision
-#: of 2026-12-10 on round 7's I1 and set F's joint case (option C), amendment draft [F-1].
+#: of 2026-12-10 on round 7's I1 and set F's joint case (option C), amendment 2026-12-10, third
+#: entry.
 TOO_FEW_EVENTS: Final[str] = "fewer_than_two_events"
 NO_PLACEMENT: Final[str] = "an_event_with_no_placement"
 NOT_DRAWN: Final[str] = "a_seeded_placement_not_drawn"
@@ -232,12 +233,13 @@ def merge_with_reasons(
     (amendment 2026-10-01, fourth entry; review finding I6), when one of its registered events has
     no possible placement within it, when one of its seeded placements cannot be drawn (both the
     owner's decision of 2026-12-10 on round 7's I1 and set F's joint case (option C), amendment
-    draft [F-1]), or when one of its pseudo-event sets has fewer than :data:`MIN_SET_BASELINES`
-    matched baselines (seventh entry; finding L5) or fewer than :data:`MIN_PERMUTATION_GROUP`
-    distinct labelings (fifth entry; finding F1). A too-small epoch merges into the preceding
-    epoch, the first epoch into the following one, and the rule is re-applied to the merged epochs
-    until every epoch can be tested. It is applied from metadata alone, before any value is read,
-    and each pseudo-event set then has its (merged) epoch's registered event count.
+    2026-12-10, third entry), or when one of its pseudo-event sets has fewer than
+    :data:`MIN_SET_BASELINES` matched baselines (2026-10-01, seventh entry; finding L5) or fewer
+    than :data:`MIN_PERMUTATION_GROUP` distinct labelings (2026-10-01, fifth entry; finding F1). A too-small epoch
+    merges into the preceding epoch, the first epoch into the following one, and the rule is
+    re-applied to the merged epochs until every epoch can be tested. It is applied from metadata
+    alone, before any value is read, and each pseudo-event set then has its (merged) epoch's
+    registered event count.
 
     The rule asks in that order and stops at the first that holds, so an epoch with no placement
     is never asked whether its placements were drawn, and one whose placements were not all drawn

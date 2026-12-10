@@ -19,8 +19,8 @@ afterwards, so the check was split on 2026-12-06 into :func:`epoch_replicate_p` 
 - **the pins the driver relies on**, each against the constant it must equal;
 - **the merge rule's words, worked by hand** for why each merge is made (:func:`merge_with_reasons`):
   §7.8-D2's three counts and the owner's two cases of 2026-12-10 (round 7's I1 and set F's joint
-  case (option C), amendment draft [F-1]), an epoch where some event has no possible placement and
-  one with a seeded placement that cannot be drawn, asked in that order.
+  case (option C), amendment 2026-12-10, third entry), an epoch where some event has no possible
+  placement and one with a seeded placement that cannot be drawn, asked in that order.
 """
 
 from __future__ import annotations
@@ -148,8 +148,8 @@ class TestTheMergeReasons:
     """Why each merge is made (:func:`ec.merge_with_reasons`), worked by hand: an epoch with fewer
     than two events, with an event that has no possible placement, with a seeded placement that
     cannot be drawn (the owner's decision of 2026-12-10 on round 7's I1 and set F's joint case
-    (option C), amendment draft [F-1]), with a set short of two baselines, or of 45 labelings,
-    joins the preceding epoch; the rule asks in that order and stops at the first."""
+    (option C), amendment 2026-12-10, third entry), with a set short of two baselines, or of 45
+    labelings, joins the preceding epoch; the rule asks in that order and stops at the first."""
 
     COUNTS = (("a", 5), ("b", 3), ("c", 4))
 

@@ -280,11 +280,11 @@ class TestShiftRange:
         self, index: ArchiveIndex, monkeypatch: pytest.MonkeyPatch, where: str
     ) -> None:
         """Both places a draw gives up raise :class:`se.PlacementNotDrawnError`, the type the era
-        check records a placement not drawn by (amendment draft [F-1]); :data:`se.MAX_DRAWS` is
-        cut to 5 to reach them. An event: event 1 in a span of its own day alone, where its one
-        shift, 0, is its own window. The matching: an event of three hours from 10:00 on
-        1999-03-10, its T-window in the middle, placed in 03-09 .. 03-12 with that span as the
-        pool, so a candidate is on its own day within an hour, inside its own three hours, and
+        check records a placement not drawn by (amendment 2026-12-10, third entry);
+        :data:`se.MAX_DRAWS` is cut to 5 to reach them. An event: event 1 in a span of its own day
+        alone, where its one shift, 0, is its own window. The matching: an event of three hours from
+        10:00 on 1999-03-10, its T-window in the middle, placed in 03-09 .. 03-12 with that span as
+        the pool, so a candidate is on its own day within an hour, inside its own three hours, and
         it never has a baseline. The mirror: a pool span that does not hold the span is an error
         of the call, raised as a plain ValueError."""
         monkeypatch.setattr(se, "MAX_DRAWS", 5)

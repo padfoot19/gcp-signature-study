@@ -13,7 +13,7 @@ The score is the production score, not a surrogate:
   ``coef₀ + z·V₄₄``, with ``z`` the window's summed monomials times ``P = U·S`` over 300 sub-paths,
   from the thin SVD of the 55 non-constant rows of the monomial → feature map (:func:`feature_span`).
   The map and its monomials live in :mod:`gcpsig.paths.polynomial_feature` since 2026-12-10, which
-  the synthetic calibrations' polynomial form shares (amendment 2026-12-10, [G-2]); the fit is
+  the synthetic calibrations' polynomial form shares (amendment 2026-12-10, sixth entry); the fit is
   unchanged, byte for byte (``tests/paths/test_polynomial_feature.py``).
 - **The distance.** ``F ↦ z`` is an isometry of the span, so the production variance norm — squared
   distances whitened by the centred corpus's singular values — is reproduced exactly in ``z``, and

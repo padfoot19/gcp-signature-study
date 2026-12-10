@@ -177,7 +177,7 @@ def _premove_monomial_block_sums(x: np.ndarray) -> np.ndarray:
 
 class TestTheSpansMoveChangedNoByte:
     """The span and its monomials moved to :mod:`gcpsig.paths.polynomial_feature` on 2026-12-10,
-    the map the synthetic calibrations' polynomial form shares (amendment 2026-12-10, [G-2]).
+    the map the synthetic calibrations' polynomial form shares (amendment 2026-12-10, sixth entry).
 
     Oracle: the pre-move code, copied above from this module at ``8ed661db`` with its module
     constants written in as literals, run beside the moved code in the same process. Every kNN

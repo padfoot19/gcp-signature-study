@@ -1,4 +1,4 @@
-r"""The §5.1 feature at τ_s\* = 3 through its exact polynomial form (amendment 2026-12-10, [G-2]).
+r"""The §5.1 feature at τ_s\* = 3 through its exact polynomial form (amendment 2026-12-10, sixth entry).
 
 A 3-s sub-path with one-second steps ``x = (x₁, x₂, x₃)`` lifts (:func:`gcpsig.paths.transforms.
 lift_to_path`) to a piecewise-linear path in four channels ``(τ_lead, S_lead, τ_lag, S_lag)`` with
@@ -28,9 +28,9 @@ the LAPACK build that fitted it (``docs/phase2_diagnostics.md`` 2026-12-10).
 It also holds Phase 4's fitted span (:func:`feature_span`), moved here from
 ``gcpsig.controls.phase4_knn_archives`` so the kNN archives and the synthetic calibrations share one
 module. That fit is kept byte for byte: the kNN archives' projection is what §6.8.5's records were
-computed from, and nothing in [G-2] touches them.
+computed from, and nothing in amendment 2026-12-10 (sixth entry) touches them.
 
-Scope (amendment 2026-12-10, [G-2]): every synthetic calibration whose trials the project's
+Scope (amendment 2026-12-10, sixth entry): every synthetic calibration whose trials the project's
 generators draw in memory computes the τ_s\* = 3 feature through this form; every run that reads
 trial values from a file, and every other τ_s, computes it through iisignature
 (:func:`gcpsig.paths.features.subpath_expected_signature`). A record written through this form
@@ -40,7 +40,8 @@ References
 ----------
 - ``docs/pre_registration.md`` §5.1 (the feature), §6.6 (the disclosure that each coordinate is a
   polynomial in the sub-path's steps).
-- ``docs/amendments.md`` 2026-12-10 ([G-2]; drafted in ``docs/drafts/amendments_2026-12-10_G.md``
+- ``docs/amendments.md`` 2026-12-10 (sixth entry; drafted in
+``docs/drafts/amendments_2026-12-10_G.md``
   on ``s1-amend-drafts-final``).
 - ``docs/phase4_diagnostics.md`` 2026-09-18 — the 44-dimensional span at L = 5.
 - ``docs/phase2_diagnostics.md`` 2026-12-10 — the exact map against the fitted one and against
@@ -75,7 +76,7 @@ F64 = npt.NDArray[np.float64]
 I64 = npt.NDArray[np.int64]
 
 #: The one sub-path scale the polynomial form exists at (§5.1's τ_s\*). Any other τ_s goes through
-#: iisignature (amendment 2026-12-10, [G-2]).
+#: iisignature (amendment 2026-12-10, sixth entry).
 TAU: Final[int] = SUBPATH_TAU_HEADLINE
 
 #: What a record states as ``feature_form`` for a feature computed here, and for one computed

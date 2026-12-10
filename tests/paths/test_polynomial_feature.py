@@ -578,7 +578,8 @@ class TestExceptions:
 
     @pytest.mark.parametrize("tau", [2, 15])
     def test_another_tau_is_refused(self, tau: int) -> None:
-        """Any other τ_s goes through iisignature (amendment 2026-12-10, [G-2]), which computes it."""
+        """Any other τ_s goes through iisignature (amendment 2026-12-10, sixth entry), which
+        computes it."""
         assert subpath_expected_signature(_GOOD, tau=tau, depth=5).shape == (1364,)
         with pytest.raises(ValueError):
             polynomial_feature(_GOOD, tau=tau, depth=5)
