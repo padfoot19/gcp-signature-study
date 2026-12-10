@@ -319,8 +319,11 @@ def population_reporting(
 
     β's HC3 interval at each level its verdict is read at (``population_interval``, by
     :data:`LEVELS`), the slope and interval at each robustness radius (``population_robustness``),
-    and the units left out of the fit by reason (``population_excluded``). One form on either
-    carrying reading.
+    the units left out of the fit by reason (``population_excluded``), and what draws "a scatter
+    of Δ_egg against log-population with fitted line" (``population_scatter``): each contributing
+    unit, its log₁₀ population at the verdict's radius and its Δ, and the fit's slope and
+    intercept, ``None`` where no slope was fitted (review round 9's fixer, 2026-12-10; the figure
+    itself is not drawn). One form on either carrying reading.
     """
     return {
         "population_interval": {
@@ -334,6 +337,17 @@ def population_reporting(
         "population_excluded": {
             why: [list(unit) if isinstance(unit, tuple) else unit for unit in units]
             for why, units in at_alpha.excluded_eggs.items()
+        },
+        "population_scatter": {
+            "units": [
+                list(unit) if isinstance(unit, tuple) else unit
+                for unit in at_alpha.contributing_eggs
+            ],
+            "log_population": list(at_alpha.regressor),
+            "delta": list(at_alpha.delta),
+            "fitted_line": None
+            if at_alpha.slope is None
+            else {"beta": at_alpha.slope.beta, "intercept": at_alpha.slope.intercept},
         },
     }
 
@@ -349,7 +363,10 @@ def period_timing_reporting(timing: pb.PeriodTimingResult) -> dict[str, Any]:
     beside them with the out-of-bound rate ratio
     (:func:`gcpsig.alternatives.battery_run.period_timing_report`). The test always runs on this
     reading: a coordinate with no spread passes the standardisation unscaled, so a set of
-    artefact-free tiles reads a statistic of zero and p = 1.
+    artefact-free tiles reads a statistic of zero and p = 1. ``silent_share`` is the share of eggs
+    silent through a window on the event and shadow schedules' kept tiles, with both counts
+    (amendment 2026-12-09, [D-10]), ``None`` where the tiles were read without their rosters; it
+    decides nothing.
     """
     return {
         "run": True,
@@ -370,6 +387,7 @@ def period_timing_reporting(timing: pb.PeriodTimingResult) -> dict[str, Any]:
             }
             for i, name in enumerate(ta.METRIC_NAMES)
         },
+        "silent_share": None if timing.silent_counts is None else timing.silent_counts.report(),
     }
 
 
@@ -618,7 +636,10 @@ def evaluate_period(
     population = population_at(alpha)
     population_fallback = population_at(fallback)
     timing = pb.run_period_timing_test(
-        acc.timing_vectors(), n_permutations=b_timing, seed=timing_seed
+        acc.timing_vectors(),
+        n_permutations=b_timing,
+        seed=timing_seed,
+        silent_counts=acc.silent_counts(),
     )
     timing_verdict = "consistent" if timing.rejected else "not_supported"
     verdicts = BatteryVerdicts(

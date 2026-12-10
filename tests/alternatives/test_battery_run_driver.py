@@ -571,23 +571,27 @@ class TestWhatTheRunRead:
         Reporting, read off the kept tiles built apart from the archive (egg 1 is out of bound
         every 97 seconds, so both arms hold flags): each arm's count and non-null trials summed
         by hand, the Haldane–Anscombe ratio ((k_e + ½)/n_e) / ((k_b + ½)/n_b) and its Poisson
-        interval exp(log RR ± 1.96 √(1/(k_e + ½) + 1/(k_b + ½))) computed here, and the window
-        bootstrap the shared one on each block's schedules, the event's kept tiles one unit and
-        each shadow schedule's another."""
+        interval exp(log RR ± 1.96 √(1/(k_e + ½) + 1/(k_b + ½))) computed here, and the bootstrap
+        the shared one over blocks, each block's event schedule against its five shadows together,
+        drawn together (amendment 2026-12-09, [D-3])."""
         blocks = e2e["prepared"].period
         events: list[tuple[int, int]] = []
         shadows: list[tuple[int, int]] = []
         for starts, weeks, kept in zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True):
-            for j, at in enumerate([starts, *(pr.moved(starts, w) for w in weeks)]):
+            block: list[tuple[int, int]] = []
+            for at in [starts, *(pr.moved(starts, w) for w in weeks)]:
                 tiles = [_window(world, at[i], pr.TILE_SECONDS) for i in range(len(at)) if kept[i]]
-                unit = (
-                    sum(int((t.out_of_bound & t.valid_mask).sum()) for t in tiles),
-                    sum(int(t.valid_mask.sum()) for t in tiles),
+                block.append(
+                    (
+                        sum(int((t.out_of_bound & t.valid_mask).sum()) for t in tiles),
+                        sum(int(t.valid_mask.sum()) for t in tiles),
+                    )
                 )
-                (shadows if j else events).append(unit)
+            events.append(block[0])
+            shadows.append((sum(k for k, _ in block[1:]), sum(n for _, n in block[1:])))
         k_e, n_e = (sum(u[i] for u in events) for i in (0, 1))
         k_b, n_b = (sum(u[i] for u in shadows) for i in (0, 1))
-        assert min(k_e, k_b) > 0 and len(shadows) == 5 * len(events)
+        assert min(k_e, k_b) > 0 and len(shadows) == len(events)
         report = e2e["docs"]["period"]["evaluation"]["timing_report"]
         assert report["rbf"] == br.PERIOD_RBF_NOT_OWED
         assert report["out_of_bound_units"] == br.PERIOD_OUT_OF_BOUND_UNITS
@@ -603,7 +607,7 @@ class TestWhatTheRunRead:
         assert diagnostic["rate_ratio_ci95"] == pytest.approx(
             [ratio * math.exp(-half_width), ratio * math.exp(half_width)], rel=1e-12
         )
-        shared = ta.out_of_bound_rate_ratio(events, shadows)
+        shared = ta.out_of_bound_rate_ratio(events, shadows, paired=True)
         assert diagnostic["rate_ratio_ci95_window_bootstrap"] == pytest.approx(
             shared["rate_ratio_ci95_window_bootstrap"], rel=0, abs=0
         )
@@ -1158,7 +1162,7 @@ class TestTheRecord:
             }
             assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
             assert set(doc["not_run"]) == {"§6.9.7", "§6.9.8"}
-            assert (doc["schema_version"], doc["control_id"]) == (9, br.CONTROL_ID)
+            assert (doc["schema_version"], doc["control_id"]) == (10, br.CONTROL_ID)
 
 
 # --------------------------------------------------------------------- guards before reading
@@ -1616,7 +1620,7 @@ class TestTheGuardsAfterTheArchive:
         assert refused.value.code not in (0, None, 3)
         assert not (out / br.RECORD_FILE).exists()
         network = period_apart.network(_k(world)["c_phi"])
-        keep, flip = (pb.period_term_scale(network, half) for half in ("keep", "flip"))
+        keep, flip = pb.period_term_scale(network, "keep"), pb.period_term_scale(network, "flip")
         assert keep > 16 * flip
         near = _phase3_record(
             tmp_path / "near",

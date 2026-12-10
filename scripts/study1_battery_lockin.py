@@ -33,12 +33,17 @@ Steps
 - ``owed``: :func:`decide` over every record gathered so far, in a ``DIR/runs/`` this lock claims
   (:func:`runs_held`: a re-planned battery runs in a fresh directory). Sizing is owed first, on each
   of the three readings, once (the period rule's two halves on one design and one draw, amendment
-  2026-12-09, first entry; the outage arm's central top before the central sizing, amendment
-  2026-12-09 (eleventh entry)): a cell is sized on the headline statistic, which reads no minimum,
-  so every ladder step reuses it. Each owed run becomes a central plan or a period design, both
-  halves' runs one design's, under ``DIR/runs/<central|period>/<minimums>/`` and its tasks lines of
-  ``DIR/owed.txt``, one harness command a line; a task already recorded is skipped by its harness,
-  so a null's second stage re-issues its table and runs only what is new.
+  draft [D-1]; the outage arm's central top before the central sizing, [D-11]): a cell is sized on
+  the headline statistic, which reads no minimum, so every ladder step reuses it. Each owed run
+  becomes a central plan or a period design, both halves' runs one design's, under
+  ``DIR/runs/<central|period>/<minimums>/`` and its tasks lines of ``DIR/owed.txt``, one harness
+  command a line; a task already recorded is skipped by its harness, so a null's second stage
+  re-issues its table and runs only what is new. The unthinned rosters are run on the same
+  replicates and reported beside the gate's (§9.4, Geometry; review round 9, K6): the central
+  harness draws them beside the gate geometry in every task of its plan, and the period rule's
+  on a design of their own (:data:`PERIOD_UNTHINNED`), sized on their own, under
+  ``DIR/runs/period_unthinned/``; once :func:`decide` gives its verdict, the unthinned rows of
+  every rate it read are owed.
 - ``compose``: once nothing is owed, the verdict, written once to ``DIR/battery.json`` under
   :data:`CONTROL_ID`, refused unless §6.9.9's validation file is still the bytes ``plan`` read
   (:func:`mask_family_unmoved`), so the sha256 the verdict echoes is the file's. Beside it, in
@@ -62,6 +67,8 @@ References
 - ``docs/amendments.md`` 2026-11-26 (third entry), 2026-11-30 (second entry), 2026-12-04.
 - Review round 10 (2026-12-09): the real lock's inputs held (K1, K3, K5), the coding complete (I3),
   the runs directory claimed (I1), every replicate's commit (I2).
+- Review round 9, K6 (fixed 2026-12-10): §9.4's unthinned rosters, gathered on the central reading
+  and drawn on the period rule's.
 """
 
 from __future__ import annotations
@@ -112,6 +119,14 @@ RASTER = "raster"
 SHEETS = ("event_category_first", "event_category_second")
 #: The gate geometry §9.4 reads (amendment 2026-11-21, second entry); the unthinned one is reported.
 GATE_GEOMETRY = bl.GATE_GEOMETRY
+UNTHINNED_GEOMETRY = bl.UNTHINNED_GEOMETRY
+#: The period rule's runs directory for each geometry under ``DIR/runs/``, and its base design's
+#: file under ``DIR/runs/base/``: the gate's, and the unthinned rosters' (review round 9, K6).
+PERIOD_RUNS: dict[str, tuple[str, str]] = {
+    GATE_GEOMETRY: ("period", "design.json"),
+    UNTHINNED_GEOMETRY: ("period_unthinned", "design_unthinned.json"),
+}
+PERIOD_UNTHINNED = PERIOD_RUNS[UNTHINNED_GEOMETRY][0]
 #: The event-set verdict's and the period floors' control ids, typed here as the other lock-in
 #: drivers type theirs; tests pin them to their sources.
 EVENT_SET_CONTROL_ID = "§6.8.7+§9.1+§9.2 (event-set)"
@@ -540,7 +555,12 @@ def gather(
     entry) and given its task's replicate and its records' one commit (``read_records``), which was
     read and dropped until 2026-12-09 (review round 10, I2). The
     verdict holds them all to one commit (:func:`gcpsig.controls.runners.battery_lockin.
-    records_commit`).
+    records_commit`). The unthinned rosters' rows, the central harness's
+    :data:`UNTHINNED_GEOMETRY` rows and the period rule's under ``DIR/runs/period_unthinned/``, are
+    held alike and filed under each reading's twin
+    (:data:`gcpsig.controls.runners.battery_lockin.UNTHINNED_READINGS`), which :func:`decide` does
+    not read and its unthinned report does (review round 9, K6: until 2026-12-10 the central
+    reading's were drawn and left out, and the period reading drew none).
 
     A central row states the background and candidate pool it was drawn under, and a period
     record its background; each must be the lock plan's (the owner's decision of 2026-12-09).
@@ -554,51 +574,65 @@ def gather(
     """
     records: dict[str, dict[str, dict[str, list[dict[str, Any]]]]] = {}
     model = cal.record_entries(cal.plan_model(lock["plan"]))
+    central_readings = {
+        GATE_GEOMETRY: "central",
+        UNTHINNED_GEOMETRY: bl.UNTHINNED_READINGS["central"],
+    }
     for key_dir in sorted((out / "runs" / "central").glob("*/records")):
         key = key_dir.parent.name
         for name, rows in cal.read_records(key_dir).items():
             geometry, cell = name.split("|", 1)
-            if geometry == GATE_GEOMETRY:
+            if geometry in central_readings:
                 rows = sorted((r for r in rows if "skipped" not in r), key=lambda r: r["replicate"])
                 drawn_at = sorted({repr(r.get("c_phi")) for r in rows} - {repr(lock["c_phi"])})
                 if drawn_at:
                     raise ValueError(
-                        f"{key_dir}: {cell}'s rows were drawn at c {drawn_at}, not the lock's "
-                        f"{lock['c_phi']}"
+                        f"{key_dir}: {geometry} {cell}'s rows were drawn at c {drawn_at}, not "
+                        f"the lock's {lock['c_phi']}"
                     )
                 other = [r["replicate"] for r in rows if {k: r.get(k) for k in model} != model]
                 if other:
                     raise ValueError(
-                        f"{key_dir}: {cell}'s rows {other[:5]} were not drawn under the lock's "
-                        f"background and candidate pools {model}"
+                        f"{key_dir}: {geometry} {cell}'s rows {other[:5]} were not drawn under "
+                        f"the lock's background and candidate pools {model}"
                     )
-                records.setdefault("central", {}).setdefault(key, {})[cell] = rows
-    sized_path = out / "runs" / "period" / "sized.json"
-    for key_dir in sorted((out / "runs" / "period").glob("*/records")):
-        key = key_dir.parent.name
-        design = json.loads((key_dir.parent / "design.json").read_text(encoding="utf-8"))
-        sized = json.loads(sized_path.read_text(encoding="utf-8"))
-        docs, commit = period.read_records(key_dir, design, "main", sized, complete=False)
-        under = [d["task"] for d in docs if d.get("background") != model.get("background")]
-        if under:
-            raise ValueError(
-                f"{key_dir}: tasks {under[:5]} were not drawn under the lock's background "
-                f"{model.get('background')}"
-            )
-        # Each half's rows are a reading of their own (amendment 2026-12-09, first entry).
-        by_reading: dict[str, dict[str, list[dict[str, Any]]]] = {}
-        for doc in docs:
-            r = int(doc["task"]["replicate"])
-            for half, cells in doc["halves"].items():
-                reading = bl.PERIOD_READINGS[half]
-                for name, row in cells.items():
-                    by_reading.setdefault(reading, {}).setdefault(name, []).append(
-                        {**row, "replicate": r, "commit": commit}
-                    )
-        for reading, cells in by_reading.items():
-            records.setdefault(reading, {})[key] = {
-                n: sorted(rows, key=lambda r: r["replicate"]) for n, rows in cells.items()
-            }
+                reading = central_readings[geometry]
+                records.setdefault(reading, {}).setdefault(key, {})[cell] = rows
+    for geometry, (directory, _) in PERIOD_RUNS.items():
+        sized_path = out / "runs" / directory / "sized.json"
+        for key_dir in sorted((out / "runs" / directory).glob("*/records")):
+            key = key_dir.parent.name
+            design = json.loads((key_dir.parent / "design.json").read_text(encoding="utf-8"))
+            if design["geometry"]["name"] != geometry:
+                raise ValueError(
+                    f"{key_dir}: its design reads the {design['geometry']['name']!r} geometry, not "
+                    f"{geometry!r}"
+                )
+            sized = json.loads(sized_path.read_text(encoding="utf-8"))
+            docs, commit = period.read_records(key_dir, design, "main", sized, complete=False)
+            under = [d["task"] for d in docs if d.get("background") != model.get("background")]
+            if under:
+                raise ValueError(
+                    f"{key_dir}: tasks {under[:5]} were not drawn under the lock's background "
+                    f"{model.get('background')}"
+                )
+            # Each half's rows are a reading of their own (amendment draft [D-1]); the unthinned
+            # rosters' each half's twin (review round 9, K6).
+            by_reading: dict[str, dict[str, list[dict[str, Any]]]] = {}
+            for doc in docs:
+                r = int(doc["task"]["replicate"])
+                for half, cells in doc["halves"].items():
+                    reading = bl.PERIOD_READINGS[half]
+                    if geometry == UNTHINNED_GEOMETRY:
+                        reading = bl.UNTHINNED_READINGS[reading]
+                    for name, row in cells.items():
+                        by_reading.setdefault(reading, {}).setdefault(name, []).append(
+                            {**row, "replicate": r, "commit": commit}
+                        )
+            for reading, cells in by_reading.items():
+                records.setdefault(reading, {})[key] = {
+                    n: sorted(rows, key=lambda r: r["replicate"]) for n, rows in cells.items()
+                }
     return records
 
 
@@ -685,36 +719,42 @@ def sizing_of(out: Path, lock: Mapping[str, Any]) -> dict[str, dict[str, dict[st
 
     Central: the gate geometry's sizing file of each power cell (``runs/central/sized/``), which
     names its own commit, the outage arm's with the top its range was computed to
-    (``runs/outage_top/top.json``, amendment 2026-12-09, eleventh entry). Period: each half's cells
-    in the period sizing (``runs/period/sized.json``), each with the sizing's commit, under the
-    half's reading (amendment 2026-12-09, first entry). A file not yet written gives nothing, and
-    the verdict is then refused.
+    (``runs/outage_top/top.json``, amendment draft [D-11]). Period: each half's cells in the
+    period sizing (``runs/period/sized.json``), each with the sizing's commit, under the half's
+    reading (amendment draft [D-1]). The unthinned rosters' alike, each reading's under its twin
+    (:data:`gcpsig.controls.runners.battery_lockin.UNTHINNED_READINGS`): the central
+    :data:`UNTHINNED_GEOMETRY` files and ``runs/period_unthinned/sized.json`` (review round 9, K6).
+    A file not yet written gives nothing, and the verdict is then refused.
 
     Raises
     ------
     ValueError
         If the period sizing holds no cells on a half.
     """
-    sizing: dict[str, dict[str, dict[str, Any]]] = {r: {} for r in bl.READINGS}
+    twin = bl.UNTHINNED_READINGS
+    sizing: dict[str, dict[str, dict[str, Any]]] = {r: {} for r in (*bl.READINGS, *twin.values())}
     sized_dir = out / "runs" / "central" / "sized"
     top_path = out / "runs" / OUTAGE_DIR / "top.json"
-    for cell in bl.mechanism_cells():
-        path = sized_dir / f"{GATE_GEOMETRY}__{cell.replace(':', '-')}.json"
-        if path.exists():
-            row = json.loads(path.read_text(encoding="utf-8"))
-            sizing["central"][cell] = {k: row.get(k) for k in ("status", "magnitude", "commit")}
-            if cell == OUTAGE_CELL and top_path.exists():
-                # The search range's top the arm was sized within (amendment 2026-12-09, eleventh
-                # entry).
-                sizing["central"][cell]["outage_top"] = json.loads(
-                    top_path.read_text(encoding="utf-8")
-                )
-    period_sized = out / "runs" / "period" / "sized.json"
-    if period_sized.exists():
+    for geometry, reading in ((GATE_GEOMETRY, "central"), (UNTHINNED_GEOMETRY, twin["central"])):
+        for cell in bl.mechanism_cells():
+            path = sized_dir / f"{geometry}__{cell.replace(':', '-')}.json"
+            if path.exists():
+                row = json.loads(path.read_text(encoding="utf-8"))
+                sizing[reading][cell] = {k: row.get(k) for k in ("status", "magnitude", "commit")}
+                if reading == "central" and cell == OUTAGE_CELL and top_path.exists():
+                    # The search range's top the arm was sized within (amendment draft [D-11]).
+                    sizing[reading][cell]["outage_top"] = json.loads(
+                        top_path.read_text(encoding="utf-8")
+                    )
+    for geometry, (directory, _) in PERIOD_RUNS.items():
+        period_sized = out / "runs" / directory / "sized.json"
+        if not period_sized.exists():
+            continue
         doc = json.loads(period_sized.read_text(encoding="utf-8"))
         for half, reading in bl.PERIOD_READINGS.items():
+            filed = twin[reading] if geometry == UNTHINNED_GEOMETRY else reading
             for cell, entry in period.sized_cells(doc, period.cast_half(half)).items():
-                sizing[reading][cell] = {
+                sizing[filed][cell] = {
                     "status": entry.get("status"),
                     "magnitude": entry.get("magnitude"),
                     "commit": doc.get("commit"),
@@ -760,9 +800,10 @@ def record_sources(out: Path) -> list[dict[str, str]]:
 
     The central records of every minimums, the plans that drew them, the base plan the central
     sizing read and the sizing files (named since 2026-12-09, review round 10, I1 and K4), and the
-    outage arm's top with the plan and shares it was read from (amendment 2026-12-09, eleventh
-    entry); the period records, each minimums' period design, the base design and the period sizing;
-    and the runs directory's claim (:func:`runs_held`).
+    outage arm's top with the plan and shares it was read from (amendment draft [D-11]); the
+    period records, each minimums' period design, the base design and the period sizing, on the
+    gate geometry and on the unthinned rosters (:data:`PERIOD_RUNS`; review round 9, K6); and the
+    runs directory's claim (:func:`runs_held`).
     """
     runs = out / "runs"
     paths = [
@@ -773,12 +814,15 @@ def record_sources(out: Path) -> list[dict[str, str]]:
         *runs.glob(f"{OUTAGE_DIR}/shares/*.json"),
         *runs.glob(f"{OUTAGE_DIR}/top.json"),
         *runs.glob("base/plan.json"),
-        *runs.glob("base/design.json"),
-        *runs.glob("period/*/records/*.json"),
-        *runs.glob("period/*/design.json"),
-        *runs.glob("period/sized.json"),
         *runs.glob(RUNS_LOCK),
     ]
+    for directory, design in PERIOD_RUNS.values():
+        paths += [
+            *runs.glob(f"base/{design}"),
+            *runs.glob(f"{directory}/*/records/*.json"),
+            *runs.glob(f"{directory}/*/design.json"),
+            *runs.glob(f"{directory}/sized.json"),
+        ]
     return [
         {"path": path.relative_to(out).as_posix(), "sha256": _sha256(path)}
         for path in sorted(set(paths))
@@ -883,10 +927,11 @@ def period_step_design(
     )
 
 
-def _period_geometry(lock: Mapping[str, Any]) -> Any:
+def _period_geometry(lock: Mapping[str, Any], name: str = GATE_GEOMETRY) -> Any:
+    """Return the lock plan's geometry ``name`` restricted to the calendar's events, with tiles."""
     calendar = load_main_set_calendar(Path(lock["calendar"]))
     tiles_of = {s.event_id: s.n_tiles for s in period_rule.schedules(calendar)}
-    return period.period_geometry(lock["plan"], tiles_of)
+    return period.period_geometry(lock["plan"], tiles_of, name)
 
 
 def cmd_owed(args: argparse.Namespace) -> int:
@@ -1040,7 +1085,10 @@ def sizing_owed(out: Path, lock: Mapping[str, Any], script: Path) -> list[str]:
     states (``DIR/runs/base/plan.json``, the lock plan with ``outage_top``), then a size run for
     each power cell of each geometry whose sizing file is missing. Period: each sizing task not
     yet recorded, then, with all recorded, the composition of the sizing; the period reading's
-    ranges are fixed, so it does not wait for the top.
+    ranges are fixed, so it does not wait for the top. The period rule's unthinned rosters are
+    sized the same way on their own design, ``DIR/runs/base/design_unthinned.json``, into
+    ``DIR/runs/period_unthinned/sized.json``, as the central harness sizes each geometry of its
+    plan (review round 9, K6).
 
     Raises
     ------
@@ -1070,28 +1118,33 @@ def sizing_owed(out: Path, lock: Mapping[str, Any], script: Path) -> list[str]:
                 f"python {script / 'study1_battery_calibration.py'} size --plan {plan_path} "
                 f"--geometry {g['name']} --cell {cell} --out {sized_dir}"
             )
-    sized_period = out / "runs" / "period" / "sized.json"
-    if sized_period.exists():
-        return commands
-    design_path = base / "design.json"
-    if not design_path.exists():
-        design = period_step_design(lock, PROVISIONAL_MINIMUMS, _period_geometry(lock))
-        write_exclusive(design_path, (json.dumps(design) + "\n").encode("utf-8"))
-    design = json.loads(design_path.read_text(encoding="utf-8"))
-    records = base / "sizing_records"
-    table = period.tasks(design, "size")
-    missing = [i for i, t in enumerate(table) if not (records / f"{t.name}.json").exists()]
-    for i in missing:
-        commands.append(
-            f"python {script / 'study1_period_battery_calibration.py'} task --plan {design_path} "
-            f"--part size --index {i} --out {records}"
+    for geometry, (directory, design_name) in PERIOD_RUNS.items():
+        sized_period = out / "runs" / directory / "sized.json"
+        if sized_period.exists():
+            continue
+        design_path = base / design_name
+        if not design_path.exists():
+            design = period_step_design(
+                lock, PROVISIONAL_MINIMUMS, _period_geometry(lock, geometry)
+            )
+            write_exclusive(design_path, (json.dumps(design) + "\n").encode("utf-8"))
+        design = json.loads(design_path.read_text(encoding="utf-8"))
+        records = base / (
+            "sizing_records" if directory == "period" else f"sizing_records_{directory}"
         )
-    if not missing:
-        sized_period.parent.mkdir(parents=True, exist_ok=True)
-        commands.append(
-            f"python {script / 'study1_period_battery_calibration.py'} size --plan {design_path} "
-            f"--records {records} --out {sized_period}"
-        )
+        table = period.tasks(design, "size")
+        missing = [i for i, t in enumerate(table) if not (records / f"{t.name}.json").exists()]
+        for i in missing:
+            commands.append(
+                f"python {script / 'study1_period_battery_calibration.py'} task --plan "
+                f"{design_path} --part size --index {i} --out {records}"
+            )
+        if not missing:
+            sized_period.parent.mkdir(parents=True, exist_ok=True)
+            commands.append(
+                f"python {script / 'study1_period_battery_calibration.py'} size --plan "
+                f"{design_path} --records {records} --out {sized_period}"
+            )
     return commands
 
 
@@ -1100,12 +1153,22 @@ def _run_commands(
 ) -> list[str]:
     commands: list[str] = []
     by_key: dict[tuple[str, str], list[bl.Owed]] = {}
-    # Both period halves' runs at a minimums are one design's (amendment 2026-12-09, first entry).
+    twin = bl.UNTHINNED_READINGS
+    # The central harness draws the unthinned rosters beside the gate's in every task of a plan,
+    # so a run owed on either is a central plan; the period rule's unthinned runs are their own
+    # design's (review round 9, K6). Both period halves' runs at a minimums are one design's
+    # (amendment draft [D-1]).
+    harness_of = {
+        "central": "central",
+        twin["central"]: "central",
+        **dict.fromkeys(bl.PERIOD_READINGS.values(), "period"),
+        **{twin[reading]: PERIOD_UNTHINNED for reading in bl.PERIOD_READINGS.values()},
+    }
     for o in owed:
-        harness = "central" if o.reading == "central" else "period"
-        by_key.setdefault((harness, bl.minimums_key(o.minimums)), []).append(o)
+        by_key.setdefault((harness_of[o.reading], bl.minimums_key(o.minimums)), []).append(o)
     half_of = {reading: half for half, reading in bl.PERIOD_READINGS.items()}
-    geometry = None
+    half_of |= {twin[reading]: half for half, reading in bl.PERIOD_READINGS.items()}
+    geometry_of = {directory: g for g, (directory, _) in PERIOD_RUNS.items()}
     for (reading, key), runs in sorted(by_key.items()):
         target = out / "runs" / reading / key
         target.mkdir(parents=True, exist_ok=True)
@@ -1119,9 +1182,9 @@ def _run_commands(
                     f"--sized {out / 'runs' / 'central' / 'sized'} --index {i} --out {target / 'records'}"
                 )
         else:
-            geometry = geometry or _period_geometry(lock)
             design_path = target / "design.json"
             if not design_path.exists():
+                geometry = _period_geometry(lock, geometry_of[reading])
                 design = period_step_design(lock, runs[0].minimums, geometry)
                 write_exclusive(design_path, (json.dumps(design) + "\n").encode("utf-8"))
             design = json.loads(design_path.read_text(encoding="utf-8"))
@@ -1147,7 +1210,7 @@ def _run_commands(
                 if task.replicate < limit:
                     commands.append(
                         f"python {script / 'study1_period_battery_calibration.py'} task --plan "
-                        f"{design_path} --part main --sized {out / 'runs' / 'period' / 'sized.json'} "
+                        f"{design_path} --part main --sized {out / 'runs' / reading / 'sized.json'} "
                         f"--index {i} --out {target / 'records'}"
                     )
     return commands

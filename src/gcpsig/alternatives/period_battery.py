@@ -79,10 +79,12 @@ from gcpsig.alternatives.stratified import (
     compose_stratified,
 )
 from gcpsig.alternatives.timing_archive import (
+    SilentCounts,
     data_handling_feature,
     from_window,
     out_of_bound_counts,
     out_of_bound_rate_ratio,
+    silent_eggs,
 )
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd.permutation import require_prereg_permutations
@@ -397,7 +399,10 @@ class TileReading:
     ``"subpath"``. ``squares`` is §6.9.2's ⟨z²⟩ by egg and ``metrics`` §6.9.4's 3-vector, ``None``
     where not read; ``out_of_bound`` is the tile's out-of-bound count and its non-null trials,
     which §6.9.4's rate ratio reads (:func:`gcpsig.alternatives.timing_archive.
-    out_of_bound_counts`), ``None`` where not read. ``eq=False`` because it carries arrays.
+    out_of_bound_counts`), and ``silent`` its roster eggs silent through it and its roster's size,
+    which §6.9.4's silent share reads (:func:`gcpsig.alternatives.timing_archive.silent_eggs`;
+    amendment 2026-12-09, [D-10]), each ``None`` where not read. ``eq=False`` because it carries
+    arrays.
     """
 
     start: datetime
@@ -408,6 +413,7 @@ class TileReading:
     squares: Mapping[int, float]
     metrics: F64 | None
     out_of_bound: tuple[int, int] | None = None
+    silent: tuple[int, int] | None = None
 
 
 def read_tile(
@@ -456,6 +462,7 @@ def read_tile(
         squares=squares,
         metrics=None if artefact is None else data_handling_feature(artefact),
         out_of_bound=None if artefact is None else out_of_bound_counts(artefact),
+        silent=None if artefact is None else silent_eggs(artefact),
     )
 
 
@@ -496,6 +503,7 @@ class PeriodAccumulator:
         self._unsited: dict[int, int] = {}
         self._vectors: list[F64] = []
         self._out_of_bound: list[npt.NDArray[np.int64]] = []
+        self._silent: list[npt.NDArray[np.int64]] = []
 
     def _sums(self, rows: Sequence[F64]) -> tuple[F64, F64]:
         f = np.stack(rows, axis=1)
@@ -562,6 +570,12 @@ class PeriodAccumulator:
             # Each schedule's out-of-bound count and non-null trials over the kept positions.
             self._out_of_bound.append(
                 np.asarray([[r.out_of_bound for r in p] for p in kept], dtype=np.int64).sum(axis=0)
+            )
+        if all(r.silent is not None for p in kept for r in p):
+            # Each schedule's silent roster eggs and roster eggs over the kept positions, every
+            # tile a window counted once (§6.9.4's silent share, amendment 2026-12-09, [D-10]).
+            self._silent.append(
+                np.asarray([[r.silent for r in p] for p in kept], dtype=np.int64).sum(axis=0)
             )
 
     def network(self, c_phi: float) -> pr.BlockSums:
@@ -632,18 +646,39 @@ class PeriodAccumulator:
             raise ValueError("the metrics were not read for every kept block")
         return list(self._vectors)
 
+    def silent_counts(self) -> SilentCounts | None:
+        """Return §6.9.4's silent-egg counts on the kept tiles, event schedules against shadows.
+
+        §6.9.4, Reporting (amendment 2026-12-09, [D-10]): "Where the period rule carries they are
+        the shadow schedules' kept tiles and the event schedules' kept tiles, each tile a window
+        with its own roster and every tile counted once, unweighted." ``None`` where a kept
+        block's tiles carry no counts: read without the battery, or built by hand without them.
+        """
+        if not self.event_ids or len(self._silent) != len(self.event_ids):
+            return None
+        held = np.asarray(self._silent, dtype=np.int64)
+        return SilentCounts(
+            event_silent=int(held[:, 0, 0].sum()),
+            event_roster=int(held[:, 0, 1].sum()),
+            baseline_silent=int(held[:, 1:, 0].sum()),
+            baseline_roster=int(held[:, 1:, 1].sum()),
+        )
+
     def out_of_bound_diagnostic(self) -> dict[str, Any]:
         """Return §6.9.4's out-of-bound rate ratio on the kept tiles, events against shadows.
 
         The owner's decision of 2026-12-09, item 18 (a). The central route's ratio (:func:`gcpsig.alternatives.timing_archive.
-        out_of_bound_rate_ratio`), each unit a block's schedule: the event's kept tiles together,
-        and each of its five shadow schedules' kept tiles. The ratio and its Poisson interval read
-        the arms' totals, every kept tile's count and non-null trials, unweighted, as the central
-        route sums its windows'. The window bootstrap resamples schedules, not tiles: an event's
-        tiles are the period rule's window for it, the unit its block null moves as one, and a
-        fault persists across seconds, so across adjacent tiles; a tile alone would split it
-        between replicates, the clustering the interval exists to carry (§6.9.4, Reporting, as
-        amended 2026-09-07). Descriptive: it decides nothing.
+        out_of_bound_rate_ratio`), each unit a block: its event schedule's kept tiles on the event
+        arm and its five shadow schedules' kept tiles together on the shadow arm. The ratio and its
+        Poisson interval read the arms' totals, every kept tile's count and non-null trials,
+        unweighted, as the central route sums its windows'. The bootstrap resamples blocks, a
+        block's six schedules together (``paired``): §6.9.4's Reporting, as amended 2026-12-09
+        ([D-3], decided as drafted), since a block is the period rule's exchangeable unit, the one
+        its block null moves, and a fault persists across seconds, so across adjacent tiles; a
+        tile alone would split it between replicates, the clustering the interval exists to carry
+        (§6.9.4, Reporting, as amended 2026-09-07). Until 2026-12-10 each schedule was its own
+        unit, the event's and each shadow's resampled apart (review round 9's fixer, found in its
+        first phase). Descriptive: it decides nothing.
 
         Raises
         ------
@@ -653,8 +688,8 @@ class PeriodAccumulator:
         if len(self._out_of_bound) != len(self.event_ids):
             raise ValueError("the out-of-bound counts were not read for every kept block")
         events = [(int(b[0, 0]), int(b[0, 1])) for b in self._out_of_bound]
-        shadows = [(int(k), int(n)) for b in self._out_of_bound for k, n in b[1:]]
-        return out_of_bound_rate_ratio(events, shadows)
+        shadows = [(int(b[1:, 0].sum()), int(b[1:, 1].sum())) for b in self._out_of_bound]
+        return out_of_bound_rate_ratio(events, shadows, paired=True)
 
 
 def _blocks_read(
@@ -778,6 +813,10 @@ class PeriodTimingResult:
     n_permutations: int
     #: The level the joint p was read at (§7.7's fallback reads α/4).
     alpha: float = TIMING_ALPHA
+    #: The share of eggs silent through a window on the event and shadow schedules' kept tiles,
+    #: unweighted (:meth:`PeriodAccumulator.silent_counts`; amendment 2026-12-09, [D-10]), as the
+    #: caller read them; ``None`` where it read none. Reported; it decides nothing.
+    silent_counts: SilentCounts | None = None
 
 
 def _weighted_means(vectors: Sequence[F64]) -> tuple[F64, F64]:
@@ -799,6 +838,7 @@ def run_period_timing_test(
     seed: int | None = None,
     exploratory_reason: str | None = None,
     alpha: float = TIMING_ALPHA,
+    silent_counts: SilentCounts | None = None,
 ) -> PeriodTimingResult:
     """Run §6.9.4 on each block's ``(6, tiles, 3)`` data-handling 3-vectors under the block null.
 
@@ -807,7 +847,9 @@ def run_period_timing_test(
     3-vectors and each metric's the same on its coordinate alone, all on one set of draws of which
     schedule of each block is the event; each p counted as §6.1 counts. Without a ``seed`` the
     draws are keyed on :data:`gcpsig.config.RNG_SEED`, the block count and
-    :data:`TIMING_STREAM`.
+    :data:`TIMING_STREAM`. ``silent_counts`` are the same tiles' silent-egg counts
+    (:meth:`PeriodAccumulator.silent_counts`), which the 3-vectors do not carry; the result holds
+    them for §6.9.4's Reporting, and no statistic reads them.
 
     Raises
     ------
@@ -862,4 +904,5 @@ def run_period_timing_test(
         n_blocks=n,
         n_permutations=n_permutations,
         alpha=float(alpha),
+        silent_counts=silent_counts,
     )

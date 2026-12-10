@@ -111,10 +111,19 @@ def _lock(tmp_path: Path, *, kappa: Fraction | None = None) -> dict[str, Any]:
     return lock
 
 
+def _unthinned(g: Any) -> Any:
+    """The period geometry ``g`` under the unthinned geometry's name, as the lock plan's
+    ``main_upper`` reads in these tests (:func:`_central_plan`)."""
+    return period.PeriodGeometry(
+        cal.Geometry(bl.UNTHINNED_GEOMETRY, g.geometry.events, g.geometry.log_population), g.tiles
+    )
+
+
 @pytest.fixture
 def geometry(monkeypatch: pytest.MonkeyPatch) -> Any:
     g = _period_geometry()
-    monkeypatch.setattr(d, "_period_geometry", lambda lock: g)
+    by_name = {bl.GATE_GEOMETRY: g, bl.UNTHINNED_GEOMETRY: _unthinned(g)}
+    monkeypatch.setattr(d, "_period_geometry", lambda lock, name=bl.GATE_GEOMETRY: by_name[name])
     return g
 
 
@@ -579,10 +588,34 @@ class TestGathering:
         (tmp_path / "runs" / "period").mkdir(parents=True)
         (tmp_path / "runs" / "period" / "sized.json").write_text(json.dumps(sized), "utf-8")
         got = d.sizing_of(tmp_path, lock)
-        assert set(got) == set(bl.READINGS) and got["central"] == {}
+        twins = set(bl.UNTHINNED_READINGS.values())
+        assert set(got) == {*bl.READINGS, *twins} and got["central"] == {}
+        assert all(got[t] == {} for t in twins)
         keep, flip = got["period_keep"]["population"], got["period_flip"]["population"]
         assert keep == {"status": "sized", "magnitude": 0.1, "commit": COMMIT}
         assert flip == {"status": "unreachable", "magnitude": 0.15, "commit": COMMIT}
+        # The unthinned rosters' sizing, its own file, is each half's twin's (review round 9, K6),
+        # and leaves the gate's as it was.
+        upper = _period_sized(
+            d.period_step_design(lock, P, _unthinned(geometry)),
+            commit=COMMIT,
+            statuses={("period_keep", "population"): "unreachable"},
+            magnitudes=(0.25, 0.35),
+        )
+        (tmp_path / "runs" / d.PERIOD_UNTHINNED).mkdir(parents=True)
+        (tmp_path / "runs" / d.PERIOD_UNTHINNED / "sized.json").write_text(
+            json.dumps(upper), "utf-8"
+        )
+        again = d.sizing_of(tmp_path, lock)
+        assert {r: again[r] for r in bl.READINGS} == {r: got[r] for r in bl.READINGS}
+        twin = bl.UNTHINNED_READINGS
+        assert again[twin["period_keep"]]["population"] == {
+            "status": "unreachable",
+            "magnitude": 0.25,
+            "commit": COMMIT,
+        }
+        assert again[twin["period_flip"]]["population"]["status"] == "sized"
+        assert again[twin["central"]] == {}
 
 
 class TestTheWindowsModelIsHeld:
@@ -672,10 +705,11 @@ def _period_sized(
     *,
     commit: str | None = None,
     statuses: dict[tuple[str, str], str] | None = None,
+    magnitudes: tuple[float, float] | None = None,
 ) -> dict[str, Any]:
-    """A two-half period sizing as the harness's ``size`` step writes it (amendment 2026-12-09,
-    first entry): each half's power cells at 0.1 on the sign-keeping half and 0.15 on the
-    sign-flipping half, ``statuses`` giving a (reading, cell) another status."""
+    """A two-half period sizing as the harness's ``size`` step writes it (amendment draft [D-1]):
+    each half's power cells at 0.1 on the sign-keeping half and 0.15 on the sign-flipping half
+    (``magnitudes`` in their place), ``statuses`` giving a (reading, cell) another status."""
     power = period.cells_of(design["cells"])["power"]
     halves = {
         half: {
@@ -687,7 +721,7 @@ def _period_sized(
                 for c in power
             }
         }
-        for half, m in (("keep", 0.1), ("flip", 0.15))
+        for half, m in zip(("keep", "flip"), magnitudes or (0.1, 0.15), strict=True)
     }
     head = {} if commit is None else {"commit": commit}
     return {**head, "halves": halves}
@@ -720,9 +754,17 @@ class TestSizingOwed:
         ]
         central = [c for c in first if "study1_battery_calibration.py size" in c]
         assert len(central) == 2 * len(power)
-        design = json.loads((tmp_path / "runs" / "base" / "design.json").read_text("utf-8"))
+        base = tmp_path / "runs" / "base"
+        design = json.loads((base / "design.json").read_text("utf-8"))
+        # The unthinned rosters are sized on their own design (review round 9, K6).
+        upper = json.loads((base / "design_unthinned.json").read_text("utf-8"))
+        table = period.tasks(design, "size")
+        assert period.tasks(upper, "size") == table
         size_tasks = [c for c in first if "--part size" in c]
-        assert len(size_tasks) == len(period.tasks(design, "size"))
+        assert len(size_tasks) == 2 * len(table)
+        assert sum(f"--plan {base / 'design_unthinned.json'} " in c for c in size_tasks) == len(
+            table
+        )
         # The period sizing is composed only once every sizing task is recorded.
         assert not [c for c in first if "study1_period_battery_calibration.py size " in c]
         sized = tmp_path / "runs" / "central" / "sized"
@@ -730,13 +772,17 @@ class TestSizingOwed:
         for g in ("main_thinned", "main_upper"):
             for cell in power:
                 (sized / f"{g}__{cell.replace(':', '-')}.json").write_text("{}", encoding="utf-8")
-        records = tmp_path / "runs" / "base" / "sizing_records"
-        records.mkdir()
-        for t in period.tasks(design, "size"):
-            (records / f"{t.name}.json").write_text("{}", encoding="utf-8")
+        for name in ("sizing_records", f"sizing_records_{d.PERIOD_UNTHINNED}"):
+            (base / name).mkdir()
+            for t in table:
+                (base / name / f"{t.name}.json").write_text("{}", encoding="utf-8")
         second = d.sizing_owed(tmp_path, lock, _SCRIPT.parent)
-        assert len(second) == 1 and " size --plan " in second[0] and "sized.json" in second[0]
+        assert len(second) == 2 and all(" size --plan " in c for c in second)
+        assert second[0].endswith(f"--out {tmp_path / 'runs' / 'period' / 'sized.json'}")
+        assert second[1].endswith(f"--out {tmp_path / 'runs' / d.PERIOD_UNTHINNED / 'sized.json'}")
         (tmp_path / "runs" / "period" / "sized.json").write_text("{}", encoding="utf-8")
+        assert d.sizing_owed(tmp_path, lock, _SCRIPT.parent) == second[1:]
+        (tmp_path / "runs" / d.PERIOD_UNTHINNED / "sized.json").write_text("{}", "utf-8")
         assert d.sizing_owed(tmp_path, lock, _SCRIPT.parent) == []
 
 
@@ -908,6 +954,15 @@ def _row(r: int, consistent: str | None) -> dict[str, Any]:
     return {"replicate": r, "minimums": dict(P), "levels": levels}
 
 
+def _drawn_row_test(cell: str, r: int, k: int, nk: int) -> str | None:
+    """The test a written row reads consistent: a power cell's own in its first ``k`` replicates,
+    and §6.9.4, so that §7.7's rule 1 names a mechanism, in a null's first ``nk``."""
+    if cell in bl.NULL_CELLS:
+        return "timing_archive" if r < nk else None
+    own = _own_test(cell)
+    return own if r < k else None
+
+
 def _own_test(cell: str) -> str | None:
     kind = cell.split(":")[0]
     return {
@@ -935,6 +990,9 @@ def _write_every_record(
     period_commit: str = COMMIT,
     c_phi: float | None = None,
     statuses: dict[tuple[str, str], str] | None = None,
+    unthinned: int = 360,
+    unthinned_null: int = 0,
+    unthinned_period: bool = True,
 ) -> None:
     """Every cell's records on every reading at the provisional minimums: each power cell's own
     test consistent in 360 of its 400 replicates, no null asserting a mechanism; every mechanism
@@ -942,26 +1000,34 @@ def _write_every_record(
     claimed for the lock as ``lock.json`` holds it (``period_commit`` and ``central_commit`` set
     either harness's commit, and ``statuses`` a (reading, cell)'s sizing status). The period
     records are both halves', as the harness writes them for the lock's two-half design (amendment
-    2026-12-09, first entry)."""
+    draft [D-1]). The unthinned rosters' alike, as the central harness draws them beside the gate
+    geometry and the period harness on their own design (review round 9, K6), each power cell's
+    own test consistent in ``unthinned`` of 400 and each sizing at magnitude 0.3 on the central
+    reading, 0.25 and 0.35 on the period halves, and each of their nulls asserting a mechanism
+    (§6.9.4 consistent) in its first ``unthinned_null`` replicates; ``unthinned_period`` false
+    leaves the period rule's unthinned runs undrawn and unsized."""
     d.runs_held(tmp_path, (tmp_path / d.LOCK_FILE).read_bytes(), claim=True)
     key = bl.minimums_key(P)
     central = tmp_path / "runs" / "central" / key / "records"
     central.mkdir(parents=True)
-    for cell in lock["plan"]["cells"]:
-        n = 250 if cell in bl.NULL_CELLS else 400
-        own = _own_test(cell)
-        for first in range(0, n, 50):
-            rows = [
-                {
-                    **_row(r, own if r < 360 else None),
-                    "c_phi": lock["c_phi"] if c_phi is None else c_phi,
-                    "commit": central_commit,
-                    **_drawn_under(lock),
-                }
-                for r in range(first, first + 50)
-            ]
-            name = f"main_thinned__{cell.replace(':', '-')}__{first:05d}.json"
-            (central / name).write_text(json.dumps(rows), encoding="utf-8")
+    for geometry_name, k, nk in (
+        (bl.GATE_GEOMETRY, 360, 0),
+        (bl.UNTHINNED_GEOMETRY, unthinned, unthinned_null),
+    ):
+        for cell in lock["plan"]["cells"]:
+            n = 250 if cell in bl.NULL_CELLS else 400
+            for first in range(0, n, 50):
+                rows = [
+                    {
+                        **_row(r, _drawn_row_test(cell, r, k, nk)),
+                        "c_phi": lock["c_phi"] if c_phi is None else c_phi,
+                        "commit": central_commit,
+                        **_drawn_under(lock),
+                    }
+                    for r in range(first, first + 50)
+                ]
+                name = f"{geometry_name}__{cell.replace(':', '-')}__{first:05d}.json"
+                (central / name).write_text(json.dumps(rows), encoding="utf-8")
     sized_dir = tmp_path / "runs" / "central" / "sized"
     sized_dir.mkdir(parents=True)
     # The outage arm's central top, and its sizing within it (amendment 2026-12-09, eleventh entry).
@@ -973,44 +1039,65 @@ def _write_every_record(
         (sized_dir / f"main_thinned__{cell.replace(':', '-')}.json").write_text(
             json.dumps(doc), encoding="utf-8"
         )
-    key_dir = tmp_path / "runs" / "period" / key
-    (key_dir / "records").mkdir(parents=True)
-    design = d.period_step_design(lock, P, geometry)
-    (key_dir / "design.json").write_text(json.dumps(design), encoding="utf-8")
-    power = [c.name for c in period.cells_of(design["cells"])["power"]]
-    sized = _period_sized(design, commit=period_commit, statuses=statuses)
-    (tmp_path / "runs" / "period" / "sized.json").write_text(json.dumps(sized), encoding="utf-8")
+        upper = {"status": "sized", "magnitude": 0.3, "commit": central_commit, "cell": cell}
+        (sized_dir / f"{bl.UNTHINNED_GEOMETRY}__{cell.replace(':', '-')}.json").write_text(
+            json.dumps(upper), encoding="utf-8"
+        )
 
-    def period_rows(names: list[str], r: int) -> dict[str, Any]:
-        cells = {n: _row(r, _own_test(n) if r < 360 else None) for n in names}
+    def period_rows(names: list[str], r: int, k: int, nk: int) -> dict[str, Any]:
+        cells = {n: _row(r, _drawn_row_test(n, r, k, nk)) for n in names}
         for row in cells.values():
             del row["replicate"]  # a period row carries no replicate: its task does
         return cells
 
-    for t in period.tasks(design, "main"):
-        if t.part == "shared" and t.replicate < 400:
-            # The sign-keeping half's task draws the plain null, read on both halves.
-            halves = (
-                {
-                    "keep": period_rows([*power, "null"], t.replicate),
-                    "flip": period_rows(["null"], t.replicate),
+    for directory, g, k, nk in (
+        ("period", geometry, 360, 0),
+        *(
+            ((d.PERIOD_UNTHINNED, _unthinned(geometry), unthinned, unthinned_null),)
+            if unthinned_period
+            else ()
+        ),
+    ):
+        key_dir = tmp_path / "runs" / directory / key
+        (key_dir / "records").mkdir(parents=True)
+        design = d.period_step_design(lock, P, g)
+        (key_dir / "design.json").write_text(json.dumps(design), encoding="utf-8")
+        power = [c.name for c in period.cells_of(design["cells"])["power"]]
+        sized = _period_sized(
+            design,
+            commit=period_commit,
+            statuses=statuses if directory == "period" else None,
+            magnitudes=None if directory == "period" else (0.25, 0.35),
+        )
+        (tmp_path / "runs" / directory / "sized.json").write_text(
+            json.dumps(sized), encoding="utf-8"
+        )
+        for t in period.tasks(design, "main"):
+            if t.part == "shared" and t.replicate < 400:
+                # The sign-keeping half's task draws the plain null, read on both halves.
+                halves = (
+                    {
+                        "keep": period_rows([*power, "null"], t.replicate, k, nk),
+                        "flip": period_rows(["null"], t.replicate, k, nk),
+                    }
+                    if t.half == "keep"
+                    else {"flip": period_rows(power, t.replicate, k, nk)}
+                )
+            elif t.part == "missing" and t.replicate < 250:
+                halves = {
+                    h: period_rows([str(t.cell)], t.replicate, k, nk) for h in ("keep", "flip")
                 }
-                if t.half == "keep"
-                else {"flip": period_rows(power, t.replicate)}
-            )
-        elif t.part == "missing" and t.replicate < 250:
-            halves = {h: period_rows([str(t.cell)], t.replicate) for h in ("keep", "flip")}
-        else:
-            continue
-        doc = {
-            "task": t.as_json(),
-            "design_sha256": period.design_digest(design),
-            "sized_sha256": period.design_digest(sized),
-            "background": design["background"],
-            "halves": halves,
-            "provenance": {"git_head": period_commit},
-        }
-        (key_dir / "records" / f"{t.name}.json").write_text(json.dumps(doc), encoding="utf-8")
+            else:
+                continue
+            doc = {
+                "task": t.as_json(),
+                "design_sha256": period.design_digest(design),
+                "sized_sha256": period.design_digest(sized),
+                "background": design["background"],
+                "halves": halves,
+                "provenance": {"git_head": period_commit},
+            }
+            (key_dir / "records" / f"{t.name}.json").write_text(json.dumps(doc), encoding="utf-8")
 
 
 def _gate_lock(tmp_path: Path, values: dict[str, float] | None = None) -> dict[str, Any]:
@@ -1124,6 +1211,162 @@ class TestTheWholeLoop:
         assert d.main(["compose", "--out", str(tmp_path)]) == 1
         assert not (tmp_path / d.VERDICT_FILE).exists()
         assert records_file.read_bytes().endswith(b" ")
+
+
+class TestTheUnthinnedRosters:
+    """Review round 9, K6. §9.4, Geometry: "The rosters are thinned at random, year by year, to at
+    most 65 eggs, … and this thinned geometry is the one every gate below reads. The unthinned
+    rosters, an upper bound since the file's end dates are mostly absent, are run on the same
+    replicates and reported beside it." Until 2026-12-10 the lock gathered no central unthinned
+    row and the period rule's design read the thinned geometry alone. Oracles: that sentence, and
+    the gate's verdict read with the unthinned rows at another count, which must not move it."""
+
+    def test_the_period_design_on_the_unthinned_rosters_reads_the_plan_s_unthinned_events(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The lens's prediction, through ``sizing_owed`` and the calendar read
+        (:func:`_period_geometry`, only the calendar file's read stubbed): the lock-in writes a
+        period design on the plan's ``main_upper``, at the gate design's seed, values and cells,
+        whose rosters are the plan's unthinned ones, two eggs wider here than the thinned."""
+        lock = _lock(tmp_path)
+        upper = next(g for g in lock["plan"]["geometries"] if g["name"] == "main_upper")
+        for e in upper["events"]:
+            extra = [900 + 10 * int(e["event_id"]) + i for i in (0, 1)]
+            e["eggs"] = [*e["eggs"], *extra]
+            e["families"] = [*e["families"], "Orion", "Orion"]
+            e["units"] = [*e["units"], *([x, 1.0 * x, 2.0] for x in extra)]
+        (tmp_path / d.LOCK_FILE).write_text(json.dumps(lock), encoding="utf-8")
+        tiles = {int(e["event_id"]): 1 + k % 2 for k, e in enumerate(upper["events"])}
+        monkeypatch.setattr(d, "load_main_set_calendar", lambda path: "calendar")
+        monkeypatch.setattr(
+            d.period_rule,
+            "schedules",
+            lambda calendar: [
+                type("S", (), {"event_id": e, "n_tiles": n})() for e, n in tiles.items()
+            ],
+        )
+        _write_top(tmp_path)
+        d.sizing_owed(tmp_path, lock, _SCRIPT.parent)
+        base = tmp_path / "runs" / "base"
+        gate = json.loads((base / "design.json").read_text("utf-8"))
+        design = json.loads((base / "design_unthinned.json").read_text("utf-8"))
+        assert design["geometry"]["name"] == bl.UNTHINNED_GEOMETRY
+        assert [e["eggs"] for e in design["geometry"]["events"]] == [
+            e["eggs"] for e in upper["events"]
+        ]
+        assert [len(e["eggs"]) for e in design["geometry"]["events"]] == [
+            len(e["eggs"]) + 2 for e in gate["geometry"]["events"]
+        ]
+        assert design["tiles"] == gate["tiles"] == list(tiles.values())
+        assert {k: v for k, v in design.items() if k != "geometry"} == {
+            k: v for k, v in gate.items() if k != "geometry"
+        }
+
+    def test_an_owed_unthinned_period_run_is_drawn_on_its_own_design(
+        self, tmp_path: Path, geometry: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Through ``owed``: with every gate record drawn and the period rule's unthinned runs
+        not, the gate's verdict is complete and the unthinned rows of every rate it read are owed,
+        on a design of their own under ``runs/period_unthinned/``, read with their own sizing."""
+        lock = _gate_lock(tmp_path)
+        monkeypatch.setattr(d, "sizing_owed", lambda out, lock, script: [])
+        _write_every_record(tmp_path, lock, geometry, unthinned_period=False)
+        assert d.main(["owed", "--out", str(tmp_path)]) == 0
+        owed = (tmp_path / d.OWED_FILE).read_text("utf-8").splitlines()
+        key_dir = tmp_path / "runs" / d.PERIOD_UNTHINNED / bl.minimums_key(P)
+        design = json.loads((key_dir / "design.json").read_text("utf-8"))
+        assert design == json.loads(json.dumps(d.period_step_design(lock, P, _unthinned(geometry))))
+        assert design["geometry"]["name"] == bl.UNTHINNED_GEOMETRY
+        sized = tmp_path / "runs" / d.PERIOD_UNTHINNED / "sized.json"
+        assert owed and all(
+            f"--plan {key_dir / 'design.json'} --part main --sized {sized} " in c for c in owed
+        )
+        # The tasks a lock's period run draws: each half's power to 400, the nulls to 250.
+        table = period.tasks(design, "main")
+        drawn = {int(c.split(" --index ")[1].split()[0]) for c in owed}
+        assert drawn == {
+            i for i, t in enumerate(table) if t.replicate < (400 if t.part == "shared" else 250)
+        }
+
+    def test_gather_files_the_unthinned_rows_under_each_reading_s_twin(
+        self, tmp_path: Path, geometry: Any
+    ) -> None:
+        lock = _gate_lock(tmp_path)
+        _write_every_record(tmp_path, lock, geometry, unthinned=300)
+        got = d.gather(tmp_path, lock)
+        key = bl.minimums_key(P)
+        assert set(got) == {*bl.READINGS, *bl.UNTHINNED_READINGS.values()}
+        for reading, twin in bl.UNTHINNED_READINGS.items():
+            for cell, own in (("population", "population_density"), ("null", None)):
+                gate, upper = got[reading][key][cell], got[twin][key][cell]
+                assert [r["replicate"] for r in upper] == [r["replicate"] for r in gate]
+                if own is not None:
+                    hits = [
+                        sum(bl._consistent(r, own, bl.LEVEL) for r in rows)
+                        for rows in (gate, upper)
+                    ]
+                    assert hits == [360, 300]
+
+    def test_the_verdict_reports_the_unthinned_rates_beside_the_gate_s_and_decides_on_neither(
+        self, tmp_path: Path, geometry: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Through ``compose`` and the lock-in gate's reading: the unthinned rosters read 300 of
+        400 in every power cell where the gate geometry reads 360, and each null asserts a
+        mechanism in 5 of its 250 where the gate's asserts none; the verdict reports 0.75 beside
+        the gate's 0.9, 5 of 250 beside the gate's 0, and each mechanism's unthinned sizing as the
+        harnesses wrote it; every other field is the verdict composed with the unthinned rows as
+        the gate's. An edit to the report is refused by the gate."""
+        from gcpsig.controls.runners._verdict import read_verdict_envelope
+
+        monkeypatch.setattr(d, "sizing_owed", lambda out, lock, script: [])
+        monkeypatch.setattr(d, "start_state", lambda driver: COMMIT)
+        results = []
+        for unthinned, nulls in ((300, 5), (360, 0)):
+            out = tmp_path / str(unthinned)
+            out.mkdir()
+            lock = _gate_lock(out)
+            _write_every_record(out, lock, geometry, unthinned=unthinned, unthinned_null=nulls)
+            assert d.main(["owed", "--out", str(out)]) == 0
+            assert (out / d.OWED_FILE).read_text("utf-8") == ""
+            assert d.main(["compose", "--out", str(out)]) == 0
+            results.append(read_verdict_envelope(out / d.VERDICT_FILE))
+        envelope, same = results
+        result = envelope["result"]
+        report = result["unthinned"]
+        assert report["geometry"] == bl.UNTHINNED_GEOMETRY
+        for test, steps in result["power"].items():
+            (gate_step,), (upper_step,) = steps, report["power"][test]
+            assert set(upper_step["cells"]) == set(gate_step["cells"])
+            assert {c["rate"] for c in gate_step["cells"].values()} == {0.9}
+            assert {c["rate"] for c in upper_step["cells"].values()} == {0.75}
+            assert (upper_step["minimums"], upper_step["level"]) == (P, bl.LEVEL)
+        joint = report["joint_at_alpha"]
+        assert set(joint["nulls"]) == set(bl.READINGS)
+        gate_joint = result["joint_at_alpha"]
+        for reading, nulls in joint["nulls"].items():
+            assert {c: (v["count"], v["n"]) for c, v in nulls.items()} == dict.fromkeys(
+                bl.NULL_CELLS, (5, 250)
+            )
+            assert {
+                c: v["count"] for c, v in gate_joint["nulls"][reading].items()
+            } == dict.fromkeys(bl.NULL_CELLS, 0)
+        assert joint["by_reading"] == dict.fromkeys(bl.READINGS, 0.02) and joint["rate"] == 0.02
+        assert gate_joint["rate"] == 0.0 and report["joint_under_fallback"] is None
+        assert {
+            r: {e["magnitude"] for e in cells.values()} for r, cells in report["sizing"].items()
+        } == {"central": {0.3}, "period_keep": {0.25}, "period_flip": {0.35}}
+        for key in set(result) - {"unthinned", "deposit"}:
+            assert result[key] == same["result"][key], key
+        assert same["result"]["unthinned"]["power"] != report["power"]
+        sha = json.loads((tmp_path / "300" / d.LOCK_FILE).read_text("utf-8"))["mask_family"]
+        assert (
+            bl.verdict_failures(envelope, tmp_path / "300", mask_family_sha256=sha["sha256"]) == []
+        )
+        edited = json.loads(json.dumps(envelope))
+        edited["result"]["unthinned"]["power"]["population_density"][0]["cells"][
+            "central|population"
+        ]["rate"] = 0.9
+        assert bl.verdict_failures(edited, tmp_path / "300", mask_family_sha256=sha["sha256"]) != []
 
 
 @pytest.mark.parametrize("step", ["owed", "compose"])
