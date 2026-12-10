@@ -48,7 +48,7 @@ References
 - ``docs/amendments.md`` 2026-11-25 and its second and third entries.
 - ``docs/phase3_diagnostics.md`` 2026-11-20 (stage 1: tiles, shadows, block null, weighting),
   2026-11-23 (second entry: the halves), 2026-11-25 (the tree under this reading) and its second
-  entry (the shadow weeks on the calendar); 2026-12-09, second entry (:func:`read_once`'s null
+  entry (the shadow weeks on the calendar); 2026-12-09, third entry (:func:`read_once`'s null
   rates before and after, and its cost in positions).
 - Amendment draft [D-7] (``docs/drafts/amendments_2026-12-09_D.md``), the owner's decisions of
   2026-12-09 on item 21 (b) and on its mechanism (review round 12, protocol lens K1 and behaviour

@@ -906,7 +906,7 @@ class TestTheCapsDisclosure:
     (production's ``period_gate`` through ``excluded_by_share_cap``); and on the registered
     calendar, the registry's count of 2026-11-30, "2011 holds 47 of the 464 events, 0.101", as
     amendment draft [D-7]'s read-once pass leaves it: 43 of 414, 0.104
-    (``docs/phase3_diagnostics.md`` 2026-12-09, second entry)."""
+    (``docs/phase3_diagnostics.md`` 2026-12-09, third entry)."""
 
     def test_a_year_over_the_cap_is_listed_and_one_at_it_is_not(self) -> None:
         assert gv.cap_excluded(TWENTY, 30) == [

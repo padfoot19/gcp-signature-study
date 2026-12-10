@@ -309,7 +309,7 @@ class TestTheRegisteredCalendar:
     Counted when this was written (2026-11-30) and typed here: 465 events, #223 left, 23,235
     tiles; 425 of the 464 windows lie across two tiles; 11 hold seconds outside registered time;
     event 96's registered windows overlap, so two blocks cover its window's start. Since amendment
-    draft [D-7] reads each tile once (``docs/phase3_diagnostics.md`` 2026-12-09, second entry),
+    draft [D-7] reads each tile once (``docs/phase3_diagnostics.md`` 2026-12-09, third entry),
     counted again on 2026-12-09 through :func:`~gcpsig.controls.runners.period_reading.
     event_layouts`: the rule reads 414 events, 17,958 of their 20,633 tiles kept; 50 more leave,
     their every position's tile read by an earlier block; 375 of the 414 windows lie across two

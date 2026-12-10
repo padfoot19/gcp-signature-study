@@ -30,7 +30,7 @@ References
 ----------
 - ``docs/pre_registration.md`` §5.3, §6.4, §7.6.
 - ``docs/amendments.md`` 2026-11-25 and its second and third entries; 2026-11-26, second entry.
-- ``docs/phase3_diagnostics.md`` 2026-11-25 and its second and third entries; 2026-12-09, second
+- ``docs/phase3_diagnostics.md`` 2026-11-25 and its second and third entries; 2026-12-09, third
   entry (the read-once rule's null rates before and after, and its cost in positions).
 - The owner's decision of 2026-12-09 on item 21 (b): a second is read once in the rule, by the
   first event in registry order (review round 12, protocol lens K1 and behaviour lens I1).

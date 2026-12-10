@@ -334,7 +334,7 @@ def read_once_tiles(
     The geometry §9.2's period floors, §6.8.6's period arm and §6.8.7's period reading are sized
     on (amendment draft [D-7], point 7): :func:`read_once_positions`' kept positions of
     :func:`event_tiles`. The tiles left are each read once; two may still partly overlap, and each
-    is drawn on its own (a departure, stated in ``docs/phase3_diagnostics.md`` 2026-12-09, second
+    is drawn on its own (a departure, stated in ``docs/phase3_diagnostics.md`` 2026-12-09, third
     entry).
 
     Raises
