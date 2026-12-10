@@ -1498,7 +1498,8 @@ commitments:
       BUILT 2026-11-30 from amendment 2026-11-30 (third entry), on main at f17f364, which merged
       period_floors.admitted_calendar (2b06c73), whose events it reads. NOT YET RUN. The
       production pieces are reused, not copied: the floors' event_tiles, injection_profile,
-      draw_seconds and tile_readings for the draw and the §5.1 feature; period_rule.block_sums,
+      draw_seconds and tile_features (tile_readings' features without the floors' triples; ledger
+      row 29) for the draw and the §5.1 feature; period_rule.block_sums,
       BlockSums.at_c and run_period_test for the rule; controls.period_gate.period_gate, what
       phase3.gate.period_gate_on_archive composes on the archive, for the gate. The driver filters
       the pinned calendar through period_floors.admitted_calendar (464 of 465 events, #223 left,
@@ -2303,8 +2304,8 @@ commitments:
       - gcpsig.acquisition.phase1_run.span_days
       - gcpsig.acquisition.phase1_run.fetch_span
       - gcpsig.acquisition.phase1_run.completeness_report
-      - gcpsig.acquisition.phase1_run.KNOWN_ABSENT_DAYS
-      - gcpsig.acquisition.phase1_run.KNOWN_UNDERSIZED_DAYS
+      - gcpsig.acquisition.phase1_run.read_days_not_held
+      - gcpsig.acquisition.days_not_held.load_days_not_held
       - gcpsig.acquisition.phase1_run.clean_span
       - gcpsig.acquisition.phase1_run.read_lock_state
       - gcpsig.acquisition.phase1_run.require_contact
@@ -2348,10 +2349,11 @@ commitments:
       directory's manifest, a fetched day with the sha256 and size of the file the server sent.
       completeness_report says which days of the span are missing and why (not requested, absent,
       failed), against the 31 days the server did not serve on 2026-11-07 and 2014-01-01's 46-byte
-      file (KNOWN_ABSENT_DAYS, KNOWN_UNDERSIZED_DAYS, pinned to docs/phase1_diagnostics.md
-      2026-11-07 as written). clean: the tuning set, or the whole span, from exactly the manifest's
-      files for it, each checked against its sha256, into a new, empty directory; a day unrequested,
-      failed, or absent other than as a measured gap stops it. THE CONTACT ORDER IS ENFORCED
+      file (docs/archive_days_not_held.csv, s1-archive-days-not-held, its first 32 rows pinned to
+      docs/phase1_diagnostics.md 2026-11-07 as written). clean: the tuning set, or the whole span,
+      from exactly the manifest's files for it, each checked against its sha256, into a new, empty
+      directory; a day unrequested, or absent or failed other than as the record lists it, stops
+      it. THE CONTACT ORDER IS ENFORCED
       (require_contact, read_lock_state): the tuning set's files after R (read from the
       pre-registration's header, the step's commit containing it, src/ and the driver R's); the main
       set's after K (the commit first adding configs/registered.yaml, descending from R), the main
@@ -2483,23 +2485,41 @@ commitments:
       the cleaned archive's, which leaves out the trials §4.2's error list removes. A first count of
       zero is reported as a stream that may have been cleaned upstream; a second count of zero as
       the retention rule and the §8 out-of-bound arm having had nothing to act on.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.acquisition.clean.CleanReport.out_of_bound_retained_trials
+      - gcpsig.acquisition.clean.YearSummary.out_of_bound_retained_trials
+      - gcpsig.acquisition.clean.CleanReport.out_of_bound_trials
+      - gcpsig.acquisition.phase1_run.out_of_bound_reading
+      - gcpsig.acquisition.phase1_run.out_of_bound_disclosure
+      - gcpsig.acquisition.phase1_run.clean_span
+    exercised_by:
+      - tests/acquisition/test_clean.py
+      - tests/acquisition/test_phase1_run.py
+      - tests/acquisition/test_phase1_run_driver.py
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
+      - scripts/study1_phase1_run.py
     note: >
-      FILED 2026-12-08 with the amendment (round 11, Fable K6; the owner's C3 of 2026-12-07). Not
-      built: clean._build_day_table counts oob before the error list's mask, and
-      phase1_run.clean_span writes out_of_bound_disclosure from that one count. The second count is
-      the flagged trials that still hold a value (out_of_bound and not rotten), one line from the
-      cleaned table's two flags.
+      FILED 2026-12-08 with the amendment (round 11, Fable K6; the owner's C3 of 2026-12-07).
+      BUILT 2026-12-10 (branch s1-phase1-entries, 2e7e8668). clean._build_day_table counts
+      out_of_bound_retained (out of bound and not rotten) beside the stream's count, per day, per
+      year (YearSummary, the year's metadata) and in total (CleanReport). clean_span's record
+      carries both counts, out_of_bound_reading's typed fields (served, retained,
+      stream_may_be_cleaned_upstream on the first, nothing_to_act_on on the second) and
+      out_of_bound_disclosure's words; reproduce's inputs carry both counts. controls.synthetic's
+      sidecar writes the retained count equal to the served one, since no error list runs there.
+      Test: TestTheTwoOutOfBoundCounts (an egg listed for one day: 6 served, 4 retained; without
+      the list, 6 and 6), and the clean record's wiring through the driver with the two counts set
+      apart.
 
   - id: s1-archive-days-not-held
     study: 1
     source: >
       docs/pre_registration.md §4.1 ("Each request has one of three outcomes"; "The days the
-      cleaned archive does not hold are listed in one data file outside the code"), as amended by
-      docs/amendments.md 2026-12-08 (first entry)
+      cleaned archive does not hold are listed in one data file outside the code"; "A listed day
+      passes when the server answers as the file records"), as amended by docs/amendments.md
+      2026-12-08 (first entry) and 2026-12-10 (ninth entry)
     statement: >
       Each day's request is fetched (a file that reads to its end), absent (HTTP 404) or failed
       (anything else, a served file that does not read to its end among them), and a failed day is
@@ -2508,17 +2528,54 @@ commitments:
       on 2026-11-07 and 2014-01-01 at 46 bytes; the completeness report and the cleaning's record
       cite it by SHA-256. A day absent or failed that the file does not list stops Phase 1 for its
       span until a later request fetches it or an amendment adds it to the file; no code change
-      adds one.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+      adds one. A listed day passes when the server answers as the file records: a 404 for a day
+      listed absent, and for a day listed unreadable a body refused for its content, of the size
+      the file records where it records one. Any other answer on a listed day is a failed request:
+      it is asked for again, and if it persists it stops Phase 1 for that span until an amendment
+      records in the file what the server now does.
+    status: implemented
+    symbols:
+      - gcpsig.acquisition.days_not_held.load_days_not_held
+      - gcpsig.acquisition.days_not_held.parse_days_not_held
+      - gcpsig.acquisition.days_not_held.DaysNotHeld
+      - gcpsig.acquisition.days_not_held.DayNotHeld.body_bytes
+      - gcpsig.acquisition.days_not_held.DaysNotHeldError
+      - gcpsig.acquisition.days_not_held.DAYS_NOT_HELD_PATH
+      - gcpsig.acquisition.phase1_run.DAYS_NOT_HELD_PATH
+      - gcpsig.acquisition.phase1_run.read_days_not_held
+      - gcpsig.acquisition.phase1_run.completeness_report
+      - gcpsig.acquisition.phase1_run.clean_span
+      - gcpsig.acquisition.phase1_run._missing_why
+    exercised_by:
+      - tests/acquisition/test_days_not_held.py
+      - tests/acquisition/test_phase1_run.py
+      - tests/acquisition/test_phase1_run_driver.py
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
+      - scripts/study1_phase1_run.py
     note: >
       FILED 2026-12-08 with the amendment (round 11, Opus K3 and the protocol half of Opus I3; the
-      owner's B2 and C2 of 2026-12-07). Not built: the record is
-      gcpsig.acquisition.phase1_run.KNOWN_ABSENT_DAYS and KNOWN_UNDERSIZED_DAYS, constants in src/,
-      read by _missing_why; a 404 on any other day returns passable False with no route but a code
-      change, which contact_failures refuses after R. The truncated-gzip half (a served file that
+      owner's B2 and C2 of 2026-12-07).
+      AMENDED 2026-12-10 (ninth entry; the owner's question 7 (a) of set I): the builder's reading
+      below, a listed day passing only on the answer the file records, is the text's.
+      BUILT 2026-12-10 (branch s1-phase1-entries, 2e7e8668). days_not_held reads
+      docs/archive_days_not_held.csv (day,outcome,seen,evidence; a file of another form is refused
+      whole, DaysNotHeldError) and cites it by the SHA-256 of its bytes. phase1_run reads it at call
+      time through DAYS_NOT_HELD_PATH, in completeness_report (each missing row's `listed`;
+      `listed_days_served`; `days_not_held`, the citation), so in clean_span's record, and in
+      reproduce, which passes it to check 2 and names it in the verdict's inputs. A listed day
+      passes the cleaning only as the server did what the file records: absent, a 404; unreadable,
+      a body refused for its content (download.BODY_FAILURES), of the size the evidence gives where
+      it reads `<N> bytes`. Anything else on a listed day, a timeout among them, is a failed day and
+      stops the span: round 11's F-S-D = F-I1 rule for 2014-01-01, now read from the file for every
+      listed day (the builder's reading of 'it is asked for again'). An unlisted absent or failed
+      day stops the span. KNOWN_ABSENT_DAYS and KNOWN_UNDERSIZED_DAYS are no longer constants:
+      phase1_run's module __getattr__ reads them from the file at each access, kept because the
+      measured script docs/drafts/study1_phase1_check2_records.py imports them
+      (docs/phase1_diagnostics.md 2026-12-07, second entry); they give the same 31 and 1 days.
+      KNOWN_UNDERSIZED_BYTES is gone. Mutation-checked at the call sites (_missing_why ignoring the
+      record, the outcome, the size; reproduce reading another record).
+      The truncated-gzip half (a served file that
       does not read to its end recorded as failed, not fetched) is built: round 11's fixer added
       download._is_complete_gzip and FAILURE_INCOMPLETE_GZIP (merged 2c0b1333), and this entry's
       statement relies on it.
@@ -3618,6 +3675,7 @@ commitments:
     status: implemented
     symbols:
       - gcpsig.paths.transforms.lift_to_path
+      - gcpsig.paths.transforms.lift_to_paths
       - gcpsig.paths.window.Window.network_path
       - gcpsig.paths.features.subpath_expected_signature
       - gcpsig.controls.runners.power_sweep._synthetic_network_path
@@ -3625,11 +3683,15 @@ commitments:
       - tests/paths/test_window.py
       - tests/paths/test_features.py
       - tests/controls/runners/test_power_sweep.py
+      - tests/paths/test_subpath_batched.py
     wired_into:
       - src/gcpsig/paths/window.py
       - src/gcpsig/paths/features.py
       - src/gcpsig/controls/runners/power_sweep.py
     note: >
+      2026-12-10 (the compute cut's lever 1, ledger row 28): the one implementation is now
+      gcpsig.paths.transforms.lift_to_paths, and lift_to_path routes through it;
+      subpath_expected_signature calls lift_to_paths directly.
       2026-12-06 (the owner's decision, unused-code census, option (i)): Window.per_egg_paths is
       removed, with the signature-Gram builder it fed (network.matrix.build_kernel_matrices);
       neither had a caller in src/ or scripts/. Three of the four consumers this entry was
@@ -10266,8 +10328,9 @@ commitments:
     study: 1
     source: >
       docs/pre_registration.md §11, check 1 ("A table row and a registry event agree on title";
-      "Every accepted event must be read by a row or named"), as amended by docs/amendments.md
-      2026-12-08 (fifth entry)
+      "Every accepted event must be read by a row or named"; "A row of GCP's 500 that the
+      correspondence reads as no accepted event fails the check"), as amended by
+      docs/amendments.md 2026-12-08 (fifth entry) and 2026-12-10 (eighth entry)
     statement: >
       Check 1 reads every pair of the correspondence by a rule on title and date. Titles agree when
       a word is shared or a word of four letters or more begins a longer one (words: runs of three
@@ -10276,18 +10339,54 @@ commitments:
       while an accepted event unread by a row it agrees with on both agrees with the row on both. A
       table-only row fails if such an unread event agrees with it on both, and an event without a
       published value fails if any row agrees with it on both. Every accepted event is read or
-      named.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+      named. A row of GCP's 500 that the correspondence reads as no accepted event fails the check:
+      a number the registry holds no row for, unless the correspondence names the row as having
+      none, and an event the Include column rejects, which the correspondence has no kind to name.
+    status: implemented
+    symbols:
+      - gcpsig.acquisition.reproduction.same_event_reading
+      - gcpsig.acquisition.reproduction.SameEventReading
+      - gcpsig.acquisition.reproduction.SameEventFailure
+      - gcpsig.acquisition.reproduction.SameEventFailureKind
+      - gcpsig.acquisition.reproduction.SameEventFailureKind.NO_ACCEPTED_EVENT
+      - gcpsig.acquisition.reproduction.title_words
+      - gcpsig.acquisition.reproduction.agree_on_title
+      - gcpsig.acquisition.reproduction.agree_on_date
+      - gcpsig.acquisition.reproduction.SAME_EVENT_MIN_WORD
+      - gcpsig.acquisition.reproduction.SAME_EVENT_PREFIX
+      - gcpsig.acquisition.reproduction.SAME_EVENT_SLACK_DAYS
+      - gcpsig.acquisition.reproduction.PublishedRow
+      - gcpsig.acquisition.reproduction.PublishedResults.rows
+      - gcpsig.acquisition.reproduction.parse_published_results_html
+      - gcpsig.acquisition.reproduction.check_published_record
+    exercised_by:
+      - tests/acquisition/test_reproduction.py
+      - tests/acquisition/test_phase1_run.py
+      - tests/acquisition/test_phase1_run_driver.py
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
     note: >
       FILED 2026-12-08 with the amendment (round 11: Opus C1 = K2; the owner's B4 of 2026-12-07).
-      Not built: check_published_record's named_as_found checks only the accepted-without-value
-      class, and a renumbering is never compared with either page. The reference reading is the
-      Rule class of docs/drafts/study1_phase1_check2_records.py, measured in
-      docs/phase1_diagnostics.md 2026-12-07 (third entry). The production table reader must keep
-      each row's Description and Timeframe for it.
+      AMENDED 2026-12-10 (eighth entry; the owner's question 6 (a) of set I): the builder's
+      reading beyond the text, below, is the text's, a row read as an event the Include column
+      rejects included. NO_ACCEPTED_EVENT is that failure; tests/acquisition/test_reproduction.py's
+      test_an_unstarred_row_read_as_no_accepted_event_fails exercises it.
+      BUILT 2026-12-10 (branch s1-phase1-entries, 2e7e8668). The table reader requires a
+      Description and a Timeframe column once each and keeps each row's title (trailing ' *' cut),
+      star (on the number or the title's end), and first and last eight-digit dates; a row whose
+      timeframe gives no date is unreadable, its value not read. same_event_reading is the draft's
+      Rule.judge: unstarred rows, with or without a value; a row read as renumbered.get(n, n) unless
+      named table-only; claimed = events read by a row they agree with on both. One reading beyond
+      the text, from the measured script: an unstarred row read as a number no accepted event holds
+      fails (NO_ACCEPTED_EVENT), the clause that flags row 508 number for number in the amendment's
+      own claim; it fails a row read as a rejected event too, as the script does, a case that does
+      not arise on the pinned pages since the rule passes the committed correspondence there.
+      check_published_record's passed needs no failure; the report carries the rule's settings,
+      the two pair counts and each failure; the verdict and check-1 readers re-derive passed from
+      it. Until this build a value on a number the registry does not hold passed check 1 unnamed.
+      Mutation-checked: the failures dropped from passed, the rival clause, starred rows read.
+      The reference reading is the Rule class of docs/drafts/study1_phase1_check2_records.py,
+      measured in docs/phase1_diagnostics.md 2026-12-07 (third entry).
 
   - id: s1-phase1-check2-eligibility-floor
     study: 1
@@ -10306,17 +10405,48 @@ commitments:
       no window, no row in its windows, every trial value removed, or no Recipe #2 window as long as
       a block. At least ceil(0.95 x the events (i) and (ii) leave) are compared, counted when check 2
       runs, or the check fails: 445 and 423 on the pinned snapshots.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.acquisition.reproduction.LeaveOutReason
+      - gcpsig.acquisition.reproduction.LeftOutEvent
+      - gcpsig.acquisition.reproduction.recipe_not_implemented
+      - gcpsig.acquisition.reproduction.COMPUTED_RESOLUTION
+      - gcpsig.acquisition.reproduction.pipeline_floor
+      - gcpsig.acquisition.reproduction.PIPELINE_FLOOR_PERCENT
+      - gcpsig.acquisition.reproduction.check_pipeline_against_published
+      - gcpsig.acquisition.reproduction.PipelineCheck.n_eligible
+      - gcpsig.acquisition.reproduction.PipelineCheck.floor
+      - gcpsig.acquisition.reproduction.PipelineCheck.within_band
+      - gcpsig.acquisition.reproduction.PipelineCheck.days_not_held_sha256
+      - gcpsig.acquisition.phase1_run.reproduce
+      - gcpsig.acquisition.phase1_run.phase1_verdict_failures
+    exercised_by:
+      - tests/acquisition/test_reproduction.py
+      - tests/acquisition/test_phase1_run.py
+      - tests/acquisition/test_phase1_run_driver.py
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
+      - scripts/study1_phase1_run.py
     note: >
       FILED 2026-12-08 with the amendment (round 11: Fable C2, C3, C4, I2 and K3; the owner's A1-A4
-      of 2026-12-07). Not built. check_pipeline_against_published leaves out only an unrouted
-      recipe, a day not held and an evaluation with no statistic, and sets no floor. So 28 events
-      are compared on another statistic than GCP's, #250 enters with Recipe #1's sign, and one
-      computed event can pass. The count and the band at it are docs/phase1_diagnostics.md
-      2026-12-07 (second entry). A reference reading of the leave-outs from the pinned snapshots is part A of
+      of 2026-12-07).
+      BUILT 2026-12-10 (branch s1-phase1-entries, 2e7e8668). check_pipeline_against_published reads
+      the three reasons in order: (i) recipe_not_implemented, from the Recipe and Resolution cells
+      (unrouted; 'sig avg' in the casefolded cell; RECIPE_1_5; Resolution, stripped, not
+      COMPUTED_RESOLUTION's '1-sec' / '15-min'), as part A of the draft reads them; (ii) a day of
+      the window in the literal union of the three sets the text names: not held by the cleaned
+      archive, listed by §4.1's record (days_not_held, a required argument, read by reproduce when
+      check 2 runs), or in BAD_DAYS_REMOVED, so a listed day the archive later holds still leaves
+      its events out; (iii) evaluate_event's reason. passed = a compared event, the composites
+      within 0.05, and compared >= pipeline_floor(compared + (iii)), ceil(95 n / 100) in integers
+      (445 -> 423). PipelineCheck and the report carry within_band, n_eligible, floor_percent,
+      floor and the record's sha256; each left_out entry carries reason_class (check 1's
+      table-only rows none). phase1_verdict_failures re-derives n_eligible and floor from the
+      listed events, within_band from the composites, passed from all three, and refuses a check 2
+      that read another record of the days not held than the inputs cite. Mutation-checked: floor
+      dropped from passed; each of the three sets of (ii); reason (i) narrowed to unrouted
+      recipes; the reader's floor, n_eligible, within_band and record checks.
+      A reference reading of the leave-outs from the pinned snapshots is part A of
       docs/drafts/study1_phase1_check2_records.py.
 
   - id: s1-high-null-event-exclusion
@@ -10441,16 +10571,19 @@ commitments:
       Sum[z]/Sqrt[900] per 15-minute block per egg, df = blocks x regs;
       docs/phase1_acquisition_spec.md §9; docs/pre_registration.md §11, check 2 ("The two agree
       on a complete block"; "Both formulas' values for every event are reported"), as amended
-      by docs/amendments.md 2026-12-04 (second entry)
+      by docs/amendments.md 2026-12-04 (second entry) and 2026-12-08 (fourth entry)
     statement: >
       For check 2's Recipe #2 events the pipeline computes each egg's 15-minute block statistic
       two ways, the recipe's W = Sum[z]/Sqrt[900] with an unmeasured second counted as z = 0,
       and W = Sum[z]/Sqrt[k] over the block's k measured seconds; blocks are consecutive
-      900-second intervals of the window's clock time, and a block in which an egg measured no
-      second has no cell for that egg. The comparison uses, for all these events, the formula
-      whose per-event values lie closer to GCP's published ones, by the smaller sum of absolute
-      differences, and the recipe's where the two sums differ by less than 0.0005 for each event
-      on which the formulas disagree; both formulas' values for every event are reported.
+      900-second intervals of the window's clock time, and each formula takes its own source's df:
+      the recipe's df = blocks x regs, a block in which such an egg measured no second being a cell
+      whose W is 0 and which counts one df, and Eq. 4.1's one for each block of one egg that holds
+      a measured second, a block in which an egg measured no second adding nothing to its
+      chi-square or df. The comparison uses, for all these events, the formula whose per-event
+      values lie closer to GCP's published ones, by the smaller sum of absolute differences, and
+      Eq. 4.1's where the two sums differ by less than 0.0005 for each event on which the formulas
+      disagree; both formulas' values for every event are reported.
     status: implemented
     symbols:
       - gcpsig.acquisition.reproduction.choose_recipe_2_formula
@@ -10468,9 +10601,8 @@ commitments:
       AMENDED 2026-12-08 (fourth entry): each formula takes its own source's df, the recipe's
       blocks x the eggs with a measured second in the event's windows, and Eq. 4.1's one for each
       block and egg with a measured second; the second formula is cited as Bancel and Nelson 2008,
-      Eq. 4.1; the tie goes to it. Those three are s1-recipe2-df-and-formula-source's, which is
-      absent. Until it is built, both formulas take the code's one df, the cells with a measured
-      second, and the tie goes to the recipe's formula.
+      Eq. 4.1; the tie goes to it. Those three are s1-recipe2-df-and-formula-source's, built
+      2026-12-10.
 
 
       FILED 2026-09-09, `acquisition/` chunk 1, agent 3 (E3 lens). THREE FINDINGS, ONE ROOT:
@@ -10552,18 +10684,37 @@ commitments:
       the two formulas' sums of absolute differences from GCP's published values differ by less
       than 0.0005 for each event on which they disagree, an event with an empty cell among them,
       the comparison uses Eq. 4.1's formula.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.acquisition.validate.Recipe2Chi2
+      - gcpsig.acquisition.validate.evaluate_event
+      - gcpsig.acquisition.validate.EventEvaluation.recipe_2_corrected_df
+      - gcpsig.acquisition.reproduction.choose_recipe_2_formula
+      - gcpsig.acquisition.reproduction.Recipe2Event.recipe_df
+      - gcpsig.acquisition.reproduction.Recipe2Event.corrected_df
+      - gcpsig.acquisition.reproduction.RECIPE_2_TIE_PER_EVENT
+    exercised_by:
+      - tests/acquisition/test_validate.py
+      - tests/acquisition/test_reproduction.py
+    wired_into:
+      - src/gcpsig/acquisition/reproduction.py
     note: >
       FILED 2026-12-08 with the amendment (round 11: Opus F1 and K5, Fable C1; the owner's A5, C5
-      and C6 of 2026-12-07, and the df and the tie of 2026-12-08). Not built:
-      validate._recipe_2_chi2_both returns one df for both formulas, the cells with a measured
-      second (int((measured > 0).sum())), which is Eq. 4.1's df and not the recipe's; the code
-      cites recipe.html alone; and reproduction.choose_recipe_2_formula gives a tie to the
-      recipe's formula. choose_recipe_2_formula's formulas_differ compares the two Z, so it
-      counts an event with an empty cell once the dfs differ, with no change of its own.
+      and C6 of 2026-12-07, and the df and the tie of 2026-12-08).
+      BUILT 2026-12-10 (branch s1-phase1-entries, 2e7e8668). validate._recipe_2_chi2_both returns
+      Recipe2Chi2(recipe, recipe_df, corrected, corrected_df): the recipe's df = blocks x regs, Eq.
+      4.1's the cells with k >= 1. evaluate_event passes regs as the window array's eggs, those with
+      a measured second anywhere in the event's windows, the trailing part-blocks included;
+      _load_recipe_2_array keeps every window's clock-time blocks, a window with no row or every
+      value removed among them, so its blocks enter the recipe's df. An event whose recipe df is
+      positive and Eq. 4.1's zero (measured seconds only in cut part-blocks) is excluded, check 2's
+      reason (iii). choose_recipe_2_formula takes the recipe's formula only when its sum is smaller
+      by the tie or more; equal sums go to Eq. 4.1 (the enum value stays 'corrected'). B&N 2008 is
+      cited in validate's and reproduction's docstrings and in docs/phase1_acquisition_spec.md §9.
+      Tests reproduce the amendment's figures on round 11's array (chi2 40.7491; Z -0.712 at df
+      48, -0.284 at df 44; -0.201 at df 48, -0.097 at df 47; -0.2005 / -0.2006). Mutation-checked:
+      recipe df as cells, Eq. 4.1 on the recipe's df, regs from the dropped array, windows with no
+      row skipped, the tie to the recipe.
 
   - id: s1-phase1-window-coverage-disclosure
     study: 1
@@ -11955,7 +12106,8 @@ commitments:
       seed under the window placement (tested against simulate_replicate and _run_replicate); the
       period rule's draws descend from the replicate seed's fifth child (ReplicateDraws.seed_seq's
       extension point). The period side reuses the floors' event_tiles, admitted_calendar,
-      draw_seconds and tile_readings, and production's block_sums, BlockSums.at_c, run_period_test,
+      draw_seconds and tile_features (tile_readings' features without the floors' triples; ledger
+      row 29), and production's block_sums, BlockSums.at_c, run_period_test,
       pair_p and combined_p; run_set is not called (it hard-wires Test C and Phase 5 and draws no
       central window). locate_central puts §5.3's window in the block of the registered window it
       is centred in, checked on the calendar the pinned snapshot builds: 464 events read (#223
