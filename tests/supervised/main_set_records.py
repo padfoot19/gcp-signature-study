@@ -1140,6 +1140,7 @@ def period_battery_evaluation(
                 event_metric_means=(0.0, 0.0, 0.0),
                 shadow_metric_means=(0.0, 0.0, 0.0),
                 n_permutations=n_permutations,
+                silent_counts=kw.get("silent_counts"),
             ),
         )
         record = be.evaluate_period(

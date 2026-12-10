@@ -214,7 +214,8 @@ def test_the_central_record_keeps_each_interval_its_reporting_names_through_eval
     """Round 8, K3 and K4, where every figure is read: the driver's world leaves its strata and
     §6.9.2 under K's minimums, so the values are held here. Oracles: §6.9.1's and §6.9.3's
     Reporting (each stratum's bootstrap interval) and §6.9.2's (β with its HC3 95% interval at α
-    and at the fallback's α/4, robustness across 50, 100 and 200 km, the units left out), each
+    and at the fallback's α/4, robustness across 50, 100 and 200 km, the units left out, and the
+    scatter of Δ against log-population with its fitted line), each
     from production's test run apart on contrasts and Δ built from the windows themselves
     (``family_contrasts``, ``category_contrasts``, ``egg_site_effects``), not from the streamed
     battery data. Twelve eggs, each at its own site, the population rising with the egg's number
@@ -292,6 +293,20 @@ def test_the_central_record_keeps_each_interval_its_reporting_names_through_eval
     assert record["population_excluded"] == {
         why: [list(u) if isinstance(u, tuple) else u for u in units]
         for why, units in at_alpha.excluded_eggs.items()
+    }
+    # §6.9.2's 'scatter of Δ_egg against log-population with fitted line' (review round 9's fixer,
+    # 2026-12-10): each unit's regressor is the one given at 100 km and its Δ the one taken from
+    # the windows apart; a line fitted to the record's points by numpy.polyfit, not the test's
+    # estimator, is the slope and fitted line the record keeps.
+    scatter = record["population_scatter"]
+    units = [tuple(u) for u in scatter["units"]]
+    assert units == list(at_alpha.contributing_eggs) and len(units) >= 10
+    assert scatter["log_population"] == [log_population[100.0][u] for u in units]
+    assert scatter["delta"] == pytest.approx([effects[u].delta for u in units], rel=1e-9)
+    beta, intercept = np.polyfit(scatter["log_population"], scatter["delta"], 1)
+    assert scatter["fitted_line"] == {
+        "beta": pytest.approx(beta, rel=1e-9),
+        "intercept": pytest.approx(intercept, rel=1e-9),
     }
     contrasts, exclusions = df.family_contrasts(
         events, baselines, lambda egg, when: FAMILY[egg], tau=3, depth=5

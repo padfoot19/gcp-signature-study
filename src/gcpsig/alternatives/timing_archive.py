@@ -51,6 +51,10 @@ References
 ----------
 - ``docs/pre_registration.md`` §6.9.4, §9.4 (per-test power), §7.7 (rule 1),
   §7.4 (Outcome 10).
+- Amendment 2026-12-09, [D-10] (decided that night; ``docs/drafts/amendments_2026-12-09_D.md``,
+  branch ``s1-amend-drafts-final``): §6.9.4's Reporting adds the share of eggs silent through a
+  window (:class:`SilentCounts`). [D-3], decided as drafted the same day: the period route's
+  rate-ratio bootstrap resamples blocks (:func:`out_of_bound_rate_ratio`, ``paired``).
 """
 
 from __future__ import annotations
@@ -364,6 +368,73 @@ def inject_event_correlated_missingness(
 
 
 @dataclass(frozen=True)
+class SilentCounts:
+    """§6.9.4's share of eggs silent through a window, on each arm: its two counts.
+
+    §6.9.4, Reporting (amendment 2026-12-09, [D-10]): "An egg is silent through a window when it
+    is on the window's roster, as item 1 counts the roster, and delivers no trial in it: no second
+    of the window holds a non-null trial of it. … The share is pooled: the number of (window,
+    roster egg) pairs in which the egg is silent, over the number of (window, roster egg) pairs.
+    Its denominator is therefore the sum of the windows' roster sizes. It is reported with both
+    counts for the baselines, and beside it the same for the events. … It decides nothing."
+
+    ``*_silent`` counts the silent pairs and ``*_roster`` the pairs, each summed over an arm's
+    windows (:func:`silent_eggs`): on the central route the event and baseline windows §6.9.4
+    reads, on the period route the event schedules' and the shadow schedules' kept tiles, each
+    tile a window counted once, unweighted (``baseline_*`` is the shadows').
+    """
+
+    event_silent: int
+    event_roster: int
+    baseline_silent: int
+    baseline_roster: int
+
+    def report(self) -> dict[str, Any]:
+        """Return the share as §6.9.4 reports it: each arm's two counts and their ratio.
+
+        The share is ``None`` on an arm with no roster egg (no window), where it has no
+        denominator.
+        """
+
+        def arm(silent: int, roster: int) -> dict[str, Any]:
+            return {
+                "silent": silent,
+                "roster": roster,
+                "share": silent / roster if roster else None,
+            }
+
+        return {
+            "event": arm(self.event_silent, self.event_roster),
+            "baseline": arm(self.baseline_silent, self.baseline_roster),
+        }
+
+
+def silent_eggs(window: ArtefactWindow) -> tuple[int, int]:
+    """Return how many of a window's roster eggs are silent through it, and its roster's size.
+
+    An egg on the roster (``roster_width``, every egg present in the cleaned archive for the span,
+    as §6.9.4 item 1 counts it) is silent where no second of the window holds a non-null trial of
+    it: it is off the delivering axis, or on it with every cell masked, as an egg the error list
+    masks through the whole window is (§6.9.4, Reporting, amendment 2026-12-09, [D-10]).
+    """
+    delivering = int(np.asarray(window.valid_mask).any(axis=0).sum())
+    return window.roster_width - delivering, window.roster_width
+
+
+def silent_counts(
+    event_windows: Sequence[ArtefactWindow], baseline_windows: Sequence[ArtefactWindow]
+) -> SilentCounts:
+    """Return §6.9.4's silent-egg counts pooled over each arm's windows (:class:`SilentCounts`)."""
+
+    def pooled(windows: Sequence[ArtefactWindow]) -> tuple[int, int]:
+        counts = [silent_eggs(w) for w in windows]
+        return sum(k for k, _ in counts), sum(n for _, n in counts)
+
+    (e_silent, e_roster), (b_silent, b_roster) = pooled(event_windows), pooled(baseline_windows)
+    return SilentCounts(e_silent, e_roster, b_silent, b_roster)
+
+
+@dataclass(frozen=True)
 class TimingArchiveResult:
     """Output of :func:`run_timing_archive_test`.
 
@@ -391,6 +462,9 @@ class TimingArchiveResult:
         Length-3 raw (unstandardised) coordinate means, for interpretation.
     out_of_bound_diagnostic
         The rare-event Poisson diagnostic (counts, rates, rate ratio, CI).
+    silent_counts
+        The share of eggs silent through a window, each arm's two counts (:class:`SilentCounts`;
+        amendment 2026-12-09, [D-10]). Reported; it decides nothing.
     n_event_windows, n_baseline_windows, alpha, B
         Echo of the run.
     criterion, config_echo
@@ -415,6 +489,7 @@ class TimingArchiveResult:
     B: int
     criterion: Mapping[str, Any]
     config_echo: Mapping[str, Any]
+    silent_counts: SilentCounts
 
 
 # ---------------------------------------------------------------------------
@@ -580,6 +655,7 @@ def run_timing_archive_test(
         B=int(B),
         criterion=criterion,
         config_echo=config_echo,
+        silent_counts=silent_counts(event_windows, baseline_windows),
     )
 
 
@@ -626,21 +702,36 @@ def _out_of_bound_diagnostic(
 def out_of_bound_rate_ratio(
     event_units: Sequence[tuple[int, int]],
     baseline_units: Sequence[tuple[int, int]],
+    *,
+    paired: bool = False,
 ) -> dict[str, Any]:
     """Return §6.9.4's out-of-bound rate ratio, from each unit's count and exposure.
 
     Each unit is ``(out-of-bound count, non-null trials)``: a window on the central route
-    (:func:`out_of_bound_diagnostic`), and on the period route an event's kept tiles on one of
-    its block's schedules (:meth:`gcpsig.alternatives.period_battery.PeriodAccumulator.
-    out_of_bound_diagnostic`). The ratio and the Poisson interval read the arms' totals; the
-    bootstrap interval resamples the units, so a fault that persists across a unit's seconds stays
-    whole in every replicate.
+    (:func:`out_of_bound_diagnostic`), each arm's units resampled on their own. On the period
+    route ``paired`` is true and the units are blocks (:meth:`gcpsig.alternatives.period_battery.
+    PeriodAccumulator.out_of_bound_diagnostic`): ``event_units[b]`` is block ``b``'s event
+    schedule's kept tiles and ``baseline_units[b]`` its five shadow schedules' kept tiles
+    together, and each bootstrap replicate draws one set of blocks for both arms, a block's six
+    schedules together (§6.9.4, Reporting; amendment 2026-12-09, [D-3], decided as drafted). The
+    ratio and the Poisson interval read the arms' totals; the bootstrap interval resamples the
+    units, so a fault that persists across a unit's seconds stays whole in every replicate.
+
+    Raises
+    ------
+    ValueError
+        If ``paired`` and the arms do not hold one unit a block each.
 
     Out-of-bound flags are sparse; the count ratio (over non-null exposure) is
     more interpretable than the per-window rate. CI by the log method
     ``exp(log RR ± 1.96 √(1/k_e + 1/k_b))``, on the Haldane–Anscombe counts; ``None`` throughout
     where an arm has no exposure.
     """
+    if paired and len(event_units) != len(baseline_units):
+        raise ValueError(
+            f"a block bootstrap reads one unit a block on each arm: {len(event_units)} event "
+            f"units, {len(baseline_units)} baseline units"
+        )
     k_e = sum(k for k, _ in event_units)
     n_e = sum(n for _, n in event_units)
     k_b = sum(k for k, _ in baseline_units)
@@ -671,7 +762,7 @@ def out_of_bound_rate_ratio(
     else:
         ci_low = ci_high = None
 
-    boot_low, boot_high = _unit_bootstrap_rate_ratio_ci(event_units, baseline_units)
+    boot_low, boot_high = _unit_bootstrap_rate_ratio_ci(event_units, baseline_units, paired=paired)
 
     return {
         "event_out_of_bound_count": k_e,
@@ -683,13 +774,24 @@ def out_of_bound_rate_ratio(
         "rate_ratio": rate_ratio,
         "rate_ratio_ci95": [ci_low, ci_high],
         "rate_ratio_ci95_window_bootstrap": [boot_low, boot_high],
-        "method": (
-            "Haldane-Anscombe rate ratio; Poisson log CI (assumes independent counts) "
-            "reported alongside a window-level bootstrap CI (robust to within-window "
-            "clustering). The GAP between the two intervals measures overdispersion, which "
-            "§6.9.4 calls informative in its own right."
-        ),
+        "method": _BLOCK_METHOD if paired else _WINDOW_METHOD,
     }
+
+
+_WINDOW_METHOD: Final[str] = (
+    "Haldane-Anscombe rate ratio; Poisson log CI (assumes independent counts) "
+    "reported alongside a window-level bootstrap CI (robust to within-window "
+    "clustering). The GAP between the two intervals measures overdispersion, which "
+    "§6.9.4 calls informative in its own right."
+)
+#: The period route's: its bootstrap resamples blocks, a block's six schedules together
+#: (amendment 2026-12-09, [D-3]).
+_BLOCK_METHOD: Final[str] = (
+    "Haldane-Anscombe rate ratio; Poisson log CI (assumes independent counts) "
+    "reported alongside a block bootstrap CI, each replicate resampling the blocks with a "
+    "block's six schedules together (robust to clustering within a block). The GAP between the "
+    "two intervals measures overdispersion, which §6.9.4 calls informative in its own right."
+)
 
 
 def _window_bootstrap_rate_ratio_ci(
@@ -738,12 +840,14 @@ def _unit_bootstrap_rate_ratio_ci(
     *,
     n_boot: int = 2000,
     seed: int | None = None,
+    paired: bool = False,
 ) -> tuple[float | None, float | None]:
     """Percentile CI for the out-of-bound rate ratio, resampling units, each ``(count, exposure)``.
 
     The interval :func:`_window_bootstrap_rate_ratio_ci` describes, on units given by their
-    counts: a window on the central route, an event's kept tiles on one schedule on the period
-    route (:func:`out_of_bound_rate_ratio`). ``(None, None)`` where an arm has no unit.
+    counts: a window on the central route, each arm resampled on its own; a block on the period
+    route, ``paired``, where one draw of blocks serves both arms (:func:`out_of_bound_rate_ratio`).
+    ``(None, None)`` where an arm has no unit.
     """
     if not event_units or not baseline_units:
         return None, None
@@ -761,7 +865,8 @@ def _unit_bootstrap_rate_ratio_ci(
     ratios = np.empty(n_boot, dtype=np.float64)
     for b in range(n_boot):
         i = rng.integers(0, len(k_ev), size=len(k_ev))
-        j = rng.integers(0, len(k_bl), size=len(k_bl))
+        # A block's event schedule and its five shadows are drawn together ([D-3]).
+        j = i if paired else rng.integers(0, len(k_bl), size=len(k_bl))
         # Haldane-Anscombe on the resampled totals too, so a replicate with no baseline
         # flags contributes a finite ratio rather than dropping out and biasing the tail.
         e_num, e_den = k_ev[i].sum() + 0.5, max(int(n_ev[i].sum()), 1)

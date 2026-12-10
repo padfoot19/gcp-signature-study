@@ -16,6 +16,7 @@ from gcpsig.alternatives.timing_archive import (
     METRIC_NAMES,
     STANDARDISED,
     ArtefactWindow,
+    SilentCounts,
     TimingArchiveResult,
     _child_seeds,
     _out_of_bound_diagnostic,
@@ -25,6 +26,8 @@ from gcpsig.alternatives.timing_archive import (
     from_window,
     inject_event_correlated_missingness,
     run_timing_archive_test,
+    silent_counts,
+    silent_eggs,
 )
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd.permutation import ProtocolViolationError
@@ -602,7 +605,69 @@ class TestOutOfBoundDiagnostic:
         assert diag["event_exposure"] == 7
 
 
-class TestStandardisePooled:
+class TestTheShareOfEggsSilentThroughAWindow:
+    """§6.9.4, Reporting (amendment 2026-12-09, [D-10]): "An egg is silent through a window when
+    it is on the window's roster, as item 1 counts the roster, and delivers no trial in it: no
+    second of the window holds a non-null trial of it. An egg the error list masks through the
+    whole window is silent, as its masked cells are missing in item 1. The share is pooled: the
+    number of (window, roster egg) pairs in which the egg is silent, over the number of (window,
+    roster egg) pairs." Oracle: those sentences, counted by hand on windows built here."""
+
+    @staticmethod
+    def _window(
+        n_eggs: int, roster: int, masked: Sequence[int] = (), gap: int | None = None
+    ) -> ArtefactWindow:
+        """``n_eggs`` on the delivering axis of a ``roster``-egg roster, the eggs ``masked``
+        null through every second, egg ``gap`` null through all seconds but one."""
+        vm = np.ones((60, n_eggs), dtype=bool)
+        for j in masked:
+            vm[:, j] = False
+        if gap is not None:
+            vm[1:, gap] = False
+        return ArtefactWindow(valid_mask=vm, out_of_bound=np.zeros_like(vm), roster_width=roster)
+
+    def test_an_egg_off_the_axis_or_masked_throughout_is_silent_and_one_trial_is_not(
+        self,
+    ) -> None:
+        # 2 roster eggs off the delivering axis, 1 masked through the window, 1 with one trial.
+        assert silent_eggs(self._window(10, 12, masked=(3,), gap=5)) == (3, 12)
+        assert silent_eggs(self._window(12, 12)) == (0, 12)
+
+    def test_the_share_is_pooled_over_window_and_roster_egg_pairs(self) -> None:
+        events = [self._window(10, 12), self._window(12, 12, masked=(0,)), self._window(6, 6)]
+        baselines = [self._window(9, 10), self._window(20, 20)]
+        counts = silent_counts(events, baselines)
+        assert counts == SilentCounts(3, 30, 1, 30)
+        # Pooled, not the mean of each window's share: (2/12 + 1/12 + 0/6)/3 = 1/12, not 1/10.
+        assert counts.report() == {
+            "event": {"silent": 3, "roster": 30, "share": 0.1},
+            "baseline": {"silent": 1, "roster": 30, "share": 1 / 30},
+        }
+        assert SilentCounts(0, 0, 0, 5).report()["event"] == {
+            "silent": 0,
+            "roster": 0,
+            "share": None,
+        }
+
+    def test_the_result_carries_each_arm_s_counts(self) -> None:
+        """Through :func:`run_timing_archive_test`, the test's producer: two event windows
+        lose their first egg off the delivering axis, their roster of six kept, so the events hold
+        2 silent pairs of 6 × 6 and the baselines none of 8 × 6."""
+        ev = _null_windows(6, seed0=100)
+        bl = _null_windows(8, seed0=500)
+        wider = [
+            ArtefactWindow(
+                valid_mask=w.valid_mask[:, 1:],
+                out_of_bound=w.out_of_bound[:, 1:],
+                roster_width=w.roster_width,
+            )
+            for w in ev[:2]
+        ]
+        result = run_timing_archive_test(
+            [*wider, *ev[2:]], bl, B=99, seed=3, exploratory_reason=_SUB_FLOOR
+        )
+        assert result.silent_counts == SilentCounts(2, 36, 0, 48)
+
     def test_pooled_sample_has_zero_mean_and_unit_variance(self) -> None:
         # The defining property of the transform the module documents as a
         # recorded judgment call ("coordinate-standardised on the pooled sample

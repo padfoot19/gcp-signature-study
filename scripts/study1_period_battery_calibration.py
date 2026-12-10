@@ -523,6 +523,7 @@ def unread_record(
         "population_interval": {str(level): None for level in be.LEVELS},
         "population_robustness": {},
         "population_excluded": {},
+        "population_scatter": None,
         "timing_archive": cal.UNREAD,
         "timing_p": None,
         "timing_report": None,

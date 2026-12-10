@@ -413,6 +413,8 @@ class TestTheLevelsAtTheCallSite:
                 radius_km=100.0,
                 robustness={},
                 excluded_eggs={},
+                regressor=(),
+                delta=(),
             )
 
         def timing(*a: Any, n_permutations: int, **kw: Any) -> Any:
@@ -425,6 +427,7 @@ class TestTheLevelsAtTheCallSite:
                 event_metric_means=(0.0, 0.0, 0.0),
                 shadow_metric_means=(0.0, 0.0, 0.0),
                 n_permutations=n_permutations,
+                silent_counts=kw.get("silent_counts"),
             )
 
         geometry = _geometry()
