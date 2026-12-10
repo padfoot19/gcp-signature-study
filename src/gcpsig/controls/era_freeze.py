@@ -18,12 +18,22 @@ pseudo-events are drawn. This module is that construction, read from metadata al
 3. **The merge plan** (:func:`merge_plan`). D2's merge rule (:func:`gcpsig.controls.runners.
    era_check.merge_small_epochs`), its baseline floors read from those placements: an epoch is
    tested alone when every one of its 200 sets has at least two matched baselines and 45 distinct
-   labelings. The rule may ask about a merged epoch the placements do not yet hold; the freeze then
-   names it (:func:`pending_groups`) and its placements are drawn next.
+   labelings. Before its placements are drawn, each epoch's events' possible placements are
+   enumerated (:func:`group_shifts`, the placement's own tests for each event alone, its §4.5
+   baseline among them), and an epoch where some event has none is too small to test and merges
+   without a placement, as one with fewer than two events does; its placements, which no draw can
+   make, are never owed. An epoch one of whose seeded placements cannot be drawn
+   (:func:`group_placement_record`) is too small to test too, its events placeable alone but not
+   all together, or not in the draw's order. Both are the owner's decision of 2026-12-10 on round
+   7's I1 and set F's joint case (option C), amendment draft [F-1]. The rule may ask about a
+   merged epoch the enumerations and placements do not yet hold; the freeze then names it
+   (:func:`pending_groups`), and its enumeration and placements are made next.
 4. **The freeze record** (:func:`freeze_record`), written with its inputs' hashes: the fetch
    manifest and each header file, the error list, E's file, the registry, the cleaned archive's
-   parquet, and each placement group's records. It is committed (:data:`FREEZE_REL`) before Phase 1
-   computes any statistic of a trial value and before any window feature is built.
+   parquet, and each placement group's records; and each merge the rule made, with why (and, for
+   an epoch with an event that has no placement, which events). It is committed
+   (:data:`FREEZE_REL`) before Phase 1 computes any statistic of a trial value and before any
+   window feature is built.
 
 Then, from the committed freeze, each replicate's features are built (:func:`epoch_replicate`)
 and scored by Test A (:func:`gcpsig.controls.runners.era_check.epoch_replicate_p`), and the
@@ -48,6 +58,9 @@ References
   2026-12-05 (second entry), 2026-12-06 (fourth entry) and 2026-12-08 (seventh entry).
 - ``docs/amendments.md`` 2026-10-01 (fourth, fifth and seventh entries), 2026-11-29 (tenth entry),
   2026-12-06 (fourth entry: the era match reaches Phase 5).
+- The owner's decision of 2026-12-10 on round 7's I1 and set F's joint case (option C), amendment
+  draft [F-1]: an epoch where some event has no possible placement, or one of whose seeded
+  placements cannot be drawn, merges as too small to test.
 - ``docs/phase3_diagnostics.md`` 2026-11-14: §4.5's match, about 50 s a window on the archive.
 """
 
@@ -83,15 +96,20 @@ from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners.era_check import (
     ERA_CHECK_ID,
     ERA_CHECK_REPLICATE_FLOOR,
+    MERGE_REASONS,
     MIN_EPOCH_EVENTS,
+    NO_PLACEMENT,
+    NOT_DRAWN,
     EpochReplicate,
     EraCheckResult,
     MergedEpoch,
+    MergeStep,
     clean_adoption_rate,
     era_check_verdict,
-    merge_small_epochs,
+    merge_with_reasons,
 )
 from gcpsig.eventset.epochs import (
+    ERA_EPOCH_COUNT,
     MERGED_SEPARATOR,
     WINDOW_EPOCH_RULE,
     DayRoster,
@@ -99,6 +117,7 @@ from gcpsig.eventset.epochs import (
     RosterEpochs,
     cut_epochs,
     day_span,
+    epoch_labels,
 )
 from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.eventset.matching import MatchedWindow
@@ -111,8 +130,10 @@ from gcpsig.supervised.phase3.run import HEADLINE_DEPTH, HEADLINE_T
 #: commit chain lets a run's commit add to the commit its Phase-1 artefacts were made at
 #: (:func:`gcpsig.audit.post_lock_freeze.commit_chain_failures`, which holds the path).
 FREEZE_REL: Final[str] = ERA_FREEZE_REL
-#: The freeze record's form.
-FREEZE_SCHEMA: Final[int] = 1
+#: The freeze record's form: 2 since 2026-12-10, when it gained ``merges``, each merge the rule
+#: made and why (the owner's decision of 2026-12-10 on round 7's I1 and set F's joint case
+#: (option C), amendment draft [F-1]).
+FREEZE_SCHEMA: Final[int] = 2
 #: Pseudo-event sets an epoch is tested on: §6.8.1/§6.8.2's floor, which D2 applies per epoch.
 PLACEMENTS_PER_EPOCH: Final[int] = ERA_CHECK_REPLICATE_FLOOR
 #: The placements' seed stream, apart from every other that starts at ``RNG_SEED`` (§6.8.2's lock-in
@@ -364,6 +385,71 @@ def draw_group_placement(
     )
 
 
+def group_shifts(
+    registry: EventRegistry,
+    planned: Sequence[PlannedWindow],
+    calendar: RosterEpochs,
+    members: Sequence[str],
+    *,
+    index: ArchiveIndex,
+    pool: tuple[date, date],
+) -> list[tuple[int, int, int | None]]:
+    """Return each registered event of a group with its shifts and its first placement within it.
+
+    An event's shifts are the whole-day shifts within the group's span that
+    :func:`draw_group_placement`'s rules accept for it alone, short of the baseline: its schedule
+    inside the span, its registered windows clear of every parsed event's, its T-window admitted on
+    ``index`` (:func:`gcpsig.controls.runners.shuffled_event.admissible_shifts`, which shares the
+    draw's own predicate). Its first placement is the first of them at which its T-window, the
+    event placed alone, has a §4.5 baseline in ``pool``, the whole main set, as the draw matches it
+    (:func:`gcpsig.controls.runners.shuffled_event.first_placement`); ``None`` where none has. They
+    are enumerated, not drawn, so an event with no placement is known to have none from metadata
+    alone (the owner's decision of 2026-12-10 on round 7's I1 and set F's joint case (option C),
+    amendment draft [F-1]). The events are :func:`group_events`', in the plan's registry order.
+    """
+    first, last = group_span(calendar, members)
+    out: list[tuple[int, int, int | None]] = []
+    for window in group_events(planned, calendar, members):
+        shifts = se.admissible_shifts(
+            registry, window, index=index, first_day=first, last_day=last, tau=SUBPATH_TAU_HEADLINE
+        )
+        placement = se.first_placement(
+            registry,
+            window,
+            index=index,
+            first_day=first,
+            last_day=last,
+            pool_first_day=pool[0],
+            pool_last_day=pool[1],
+            tau=SUBPATH_TAU_HEADLINE,
+        )
+        out.append((window.event_id, len(shifts), placement))
+    return out
+
+
+def shifts_record(
+    members: Sequence[str], shifts: Sequence[tuple[int, int, int | None]]
+) -> dict[str, Any]:
+    """Return a group's enumeration (:func:`group_shifts`) as its record holds it."""
+    return {
+        "replicate": 0,
+        "group": group_label(members),
+        "events": [
+            {
+                "event_id": int(e),
+                "shifts": int(n),
+                "first_placement": None if first is None else int(first),
+            }
+            for e, n, first in shifts
+        ],
+    }
+
+
+def events_without_a_place(record: Mapping[str, Any]) -> list[int]:
+    """Return the events of an enumeration's record (:func:`shifts_record`) with no placement."""
+    return [int(e["event_id"]) for e in record["events"] if e["first_placement"] is None]
+
+
 def _jsonable(value: Any) -> Any:
     if isinstance(value, datetime):
         return value.isoformat()
@@ -394,6 +480,43 @@ def placement_record(
         "phase5": [_jsonable(asdict(m)) for m in placement.phase5],
         "redraws": dict(placement.redraws),
     }
+
+
+def not_drawn_record(members: Sequence[str], replicate: int, why: str) -> dict[str, Any]:
+    """Return the record of a group's seeded placement that could not be drawn, and why."""
+    return {"replicate": int(replicate), "group": group_label(members), "not_drawn": why}
+
+
+def is_not_drawn(record: Mapping[str, Any]) -> bool:
+    """Whether a placement's record is of one that could not be drawn (:func:`not_drawn_record`)."""
+    return "not_drawn" in record
+
+
+def group_placement_record(
+    registry: EventRegistry,
+    planned: Sequence[PlannedWindow],
+    calendar: RosterEpochs,
+    members: Sequence[str],
+    *,
+    index: ArchiveIndex,
+    pool: tuple[date, date],
+    replicate: int,
+) -> dict[str, Any]:
+    """Draw a group's seeded placement (:func:`draw_group_placement`) and return its record.
+
+    Where the draw gives up (:class:`gcpsig.controls.runners.shuffled_event.
+    PlacementNotDrawnError`), the record says so (:func:`not_drawn_record`). The seed is fixed, so
+    the same draw gives up again: the group is too small to test (the owner's decision of
+    2026-12-10 on round 7's I1 and set F's joint case (option C), amendment draft [F-1]). Any other
+    error is raised.
+    """
+    try:
+        placement = draw_group_placement(
+            registry, planned, calendar, members, index=index, pool=pool, replicate=replicate
+        )
+    except se.PlacementNotDrawnError as gave_up:
+        return not_drawn_record(members, replicate, str(gave_up))
+    return placement_record(members, replicate, placement)
 
 
 def _matched(doc: Mapping[str, Any]) -> MatchedWindow:
@@ -448,54 +571,116 @@ def group_digest(record_bytes: Sequence[bytes]) -> str:
 
 # ------------------------------------------------------------------------------------ the merge
 
-#: For a group of consecutive epochs, the fewest matched baselines among its placements, or
-#: ``None`` where the group's placements are not all drawn.
+#: For a group of consecutive epochs, the fewest matched baselines among its placements drawn, or
+#: ``None`` where the group's placements are not all recorded; one that could not be drawn
+#: (:func:`not_drawn_record`) is recorded, and holds no baseline to count.
 Placed = Callable[[tuple[str, ...]], int | None]
+#: For a group of consecutive epochs, whether every registered event of it has a possible placement
+#: within it (:func:`group_shifts`), or ``None`` where its enumeration is not yet made.
+Placeable = Callable[[tuple[str, ...]], bool | None]
+#: For a group of consecutive epochs whose placements are all recorded, the first replicate that
+#: could not be drawn (:func:`not_drawn_record`), or ``None`` where every one was drawn.
+Undrawn = Callable[[tuple[str, ...]], int | None]
 
 
-def merge_plan(event_counts: Sequence[tuple[str, int]], placed: Placed) -> tuple[MergedEpoch, ...]:
-    """Apply D2's merge rule with each group's baseline floor read from its placements.
+def merge_decision(
+    event_counts: Sequence[tuple[str, int]],
+    placed: Placed,
+    placeable: Placeable,
+    undrawn: Undrawn,
+) -> tuple[tuple[MergedEpoch, ...], tuple[MergeStep, ...]]:
+    """Apply D2's merge rule from each group's enumeration and placements; return each merge too.
+
+    A group is asked first whether each of its events has a possible placement (``placeable``),
+    then, once its placements are all recorded (``placed``), whether every one was drawn
+    (``undrawn``), and only then for their baseline floor. A group where some event has no
+    placement merges as too small to test and is never owed a placement; one with a seeded
+    placement that could not be drawn merges too (the owner's decision of 2026-12-10 on round 7's
+    I1 and set F's joint case (option C), amendment draft [F-1]).
 
     Raises
     ------
     PendingGroupsError
-        Naming the groups whose placements the rule needs next (:func:`pending_groups`).
+        Naming the groups whose enumeration or placements the rule needs next
+        (:func:`pending_groups`).
     ValueError, TypeError
-        As :func:`gcpsig.controls.runners.era_check.merge_small_epochs` refuses.
+        As :func:`gcpsig.controls.runners.era_check.merge_with_reasons` refuses.
     """
+
+    def owed(members: tuple[str, ...]) -> PendingGroupsError:
+        return PendingGroupsError(_pending(event_counts, placed, placeable, members))
+
+    def can_place(members: tuple[str, ...]) -> bool:
+        value = placeable(members)
+        if value is None:
+            raise owed(members)
+        return value
 
     def smallest(members: tuple[str, ...]) -> int:
         value = placed(members)
         if value is None:
-            raise PendingGroupsError(_pending(event_counts, placed, members))
+            raise owed(members)
         return value
 
-    return merge_small_epochs(event_counts, smallest_baselines=smallest)
+    def every_one_drawn(members: tuple[str, ...]) -> bool:
+        smallest(members)  # the placements are all recorded, or they are owed
+        return undrawn(members) is None
+
+    return merge_with_reasons(
+        event_counts, smallest_baselines=smallest, placeable=can_place, drawn=every_one_drawn
+    )
+
+
+def merge_plan(
+    event_counts: Sequence[tuple[str, int]],
+    placed: Placed,
+    placeable: Placeable,
+    undrawn: Undrawn,
+) -> tuple[MergedEpoch, ...]:
+    """Apply D2's merge rule from each group's enumeration and placements (:func:`merge_decision`).
+
+    Raises
+    ------
+    PendingGroupsError, ValueError, TypeError
+        As :func:`merge_decision` raises.
+    """
+    plan, _ = merge_decision(event_counts, placed, placeable, undrawn)
+    return plan
 
 
 def _pending(
-    event_counts: Sequence[tuple[str, int]], placed: Placed, first: tuple[str, ...]
+    event_counts: Sequence[tuple[str, int]],
+    placed: Placed,
+    placeable: Placeable,
+    first: tuple[str, ...],
 ) -> tuple[tuple[str, ...], ...]:
-    """Return the group the rule asked about first and, if one epoch, every unplaced one alone.
+    """Return the group the rule asked about first and, if one epoch, every lone one owed.
 
     The rule asks about every epoch alone before any merge unless an earlier one merges first, so
-    drawing each lone epoch's placements together costs nothing unless a merge then takes it: the
-    placements of an epoch merged before it is asked about are drawn and unused.
+    making each lone epoch's enumeration and placements together costs nothing unless a merge then
+    takes it: the placements of an epoch merged before it is asked about are drawn and unused. A
+    lone epoch is owed its enumeration until it is made, and then its placements unless the
+    enumeration found an event with none.
     """
     if len(first) > 1:
         return (first,)
     lone = tuple(
-        (label,) for label, n in event_counts if n >= MIN_EPOCH_EVENTS and placed((label,)) is None
+        (label,)
+        for label, n in event_counts
+        if n >= MIN_EPOCH_EVENTS and placeable((label,)) is not False and placed((label,)) is None
     )
     return lone if first in lone else (first, *lone)
 
 
 def pending_groups(
-    event_counts: Sequence[tuple[str, int]], placed: Placed
+    event_counts: Sequence[tuple[str, int]],
+    placed: Placed,
+    placeable: Placeable,
+    undrawn: Undrawn,
 ) -> tuple[tuple[str, ...], ...]:
-    """Return the groups whose placements the merge rule needs next; empty once it is decided."""
+    """Return the groups whose enumeration or placements the rule needs next; empty once decided."""
     try:
-        merge_plan(event_counts, placed)
+        merge_decision(event_counts, placed, placeable, undrawn)
     except PendingGroupsError as owed:
         return owed.groups
     return ()
@@ -514,17 +699,51 @@ def freeze_record(
     calendar: RosterEpochs,
     event_counts: Mapping[str, int],
     plan: Sequence[MergedEpoch],
+    merges: Sequence[MergeStep],
+    without_a_place: Mapping[str, Sequence[int]],
+    not_drawn: Mapping[str, int],
     smallest: Mapping[str, int],
     placements: Mapping[str, Mapping[str, Any]],
     inputs: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Return the freeze: the epochs, the merge plan and their inputs' hashes (§7.8-D2).
 
-    ``rosters`` is ``rosters.json``'s record (:meth:`HeaderRosters.as_record`); ``placements`` maps
-    each plan epoch's label to its records' count, commit and digest (:func:`group_digest`);
-    ``inputs`` the other inputs' hashes (E's file, the registry, the cleaned archive's parquet).
+    ``rosters`` is ``rosters.json``'s record (:meth:`HeaderRosters.as_record`); ``merges`` each
+    merge the rule made, in order (:func:`merge_decision`), ``without_a_place`` the events with
+    no placement of each group that merged for that (:func:`events_without_a_place`), by label, and
+    ``not_drawn`` the first seeded placement that could not be drawn of each group that merged for
+    that, by label;
+    ``placements`` maps each plan epoch's label to its records' count, commit and digest
+    (:func:`group_digest`); ``inputs`` the other inputs' hashes (E's file, the registry, the
+    cleaned archive's parquet).
+
+    Raises
+    ------
+    ValueError
+        If a merge for an event with no placement names none, or one for a placement that could
+        not be drawn names no replicate.
     """
     merged = calendar.merged([m.members for m in plan])
+    steps = []
+    for step in merges:
+        doc = step.as_record()
+        if step.reason == NO_PLACEMENT:
+            events = list(without_a_place.get(group_label(step.members), ()))
+            if not events:
+                raise ValueError(
+                    f"{group_label(step.members)} merged for an event with no placement, and "
+                    "names none"
+                )
+            doc["events_without_a_place"] = events
+        if step.reason == NOT_DRAWN:
+            replicate = not_drawn.get(group_label(step.members))
+            if replicate is None:
+                raise ValueError(
+                    f"{group_label(step.members)} merged for a placement that could not be drawn, "
+                    "and names no replicate"
+                )
+            doc["replicate_not_drawn"] = int(replicate)
+        steps.append(doc)
     return {
         "what": (
             "§7.8-D2's era freeze (amendment 2026-12-05, second entry): the main set's header "
@@ -554,6 +773,7 @@ def freeze_record(
             }
             for m in plan
         ],
+        "merges": steps,
         "merged_epochs": merged.as_record(),
         "merged_epoch_count": len(plan),
         "placements": {label: dict(v) for label, v in placements.items()},
@@ -602,22 +822,66 @@ def read_freeze(data: bytes) -> Freeze:
     Raises
     ------
     ValueError
-        If it is not a freeze of this form, its merged epochs are not its plan's members merged,
-        or a plan epoch has no placement digest.
+        If it is not a freeze of this form, its epochs are not the E it names, its merged epochs
+        are not its plan's members merged,
+        its merges, made in order on its epochs, do not give its plan, a merge's reason is not the
+        rule's, or a plan epoch has no placement digest.
     """
     doc = json.loads(data.decode("utf-8"))
     if not isinstance(doc, dict) or doc.get("schema") != FREEZE_SCHEMA:
         raise ValueError("not an era freeze of this form")
-    for key in ("kind", "git_commit", "epochs", "plan", "merged_epochs", "placements", "inputs"):
+    for key in (
+        "kind",
+        "git_commit",
+        "epoch_count",
+        "epochs",
+        "plan",
+        "merges",
+        "merged_epochs",
+        "placements",
+        "inputs",
+    ):
         if key not in doc:
             raise ValueError(f"the freeze has no {key!r}")
     freeze = Freeze(doc=doc, sha256=hashlib.sha256(data).hexdigest())
+    e = doc["epoch_count"]
+    if isinstance(e, bool) or not isinstance(e, int) or e < 1:
+        raise ValueError(f"the freeze's E is {e!r}, not a count of epochs")
+    if freeze.calendar.labels != epoch_labels(e):
+        raise ValueError(f"the freeze's epochs are not the {e} its E names")
     if freeze.calendar.merged([m.members for m in freeze.plan]) != freeze.merged:
         raise ValueError("the freeze's merged epochs are not its plan's members merged")
+    if _replayed(freeze.calendar.labels, doc["merges"]) != [m.members for m in freeze.plan]:
+        raise ValueError("the freeze's merges, made in order, do not give its plan")
     missing = [m.label for m in freeze.plan if m.label not in doc["placements"]]
     if missing:
         raise ValueError(f"the freeze has no placement digest for {missing}")
     return freeze
+
+
+def _replayed(labels: Sequence[str], merges: Sequence[Mapping[str, Any]]) -> list[tuple[str, ...]]:
+    """Return the epochs a freeze's merges give, made in order on its epochs.
+
+    Raises
+    ------
+    ValueError
+        If a merge's reason is not the rule's, or it does not join an epoch then held into the
+        neighbour the rule names: the preceding one, the first epoch's the following one.
+    """
+    groups: list[tuple[str, ...]] = [(label,) for label in labels]
+    for step in merges:
+        if step.get("reason") not in MERGE_REASONS:
+            raise ValueError(f"a merge's reason, {step.get('reason')!r}, is not the rule's")
+        members, into = tuple(step["members"]), tuple(step["into"])
+        if members not in groups:
+            raise ValueError(f"the merge of {list(members)} names no epoch then held")
+        i = groups.index(members)
+        target = i + 1 if i == 0 else i - 1
+        if target >= len(groups) or groups[target] != into:
+            raise ValueError(f"{list(members)} merges into its neighbour, not into {list(into)}")
+        lo, hi = sorted((i, target))
+        groups[lo : hi + 1] = [groups[lo] + groups[hi]]
+    return groups
 
 
 def committed_freeze(repo: Path) -> bytes:
@@ -816,7 +1080,8 @@ def admit_era_verdict(
     (``scripts/study1_battery_run.py``), each of which exits 3 on this error. The verdict must be
     the registered check's (:func:`era_verdict_failures`, so a dry run's is refused), composed at
     ``git_head`` on the freeze HEAD commits, at K's c (``c_phi``), on a freeze cut at K's E
-    (``epoch_count``), and the archive the run reads must be the cleaned archive the freeze read
+    (``epoch_count``) and at :data:`~gcpsig.eventset.epochs.ERA_EPOCH_COUNT`, E being ten by rule
+    (amendment 2026-12-08, seventh entry; review round 7's E guard), and the archive the run reads must be the cleaned archive the freeze read
     its index from, by its parquet files' sha256s. When it adopts the era-augmented match, the run
     matches within the freeze's merged epochs: Phase 3's every §4.5 match, and Phase 5's, its
     exact active-egg-set preference and its ±2 fallback both drawn from the event's epoch, and the
@@ -852,6 +1117,11 @@ def admit_era_verdict(
     if freeze.doc.get("epoch_count") != epoch_count:
         failures.append(
             f"the freeze is cut at E = {freeze.doc.get('epoch_count')}, K's is {epoch_count}"
+        )
+    if freeze.doc.get("epoch_count") != ERA_EPOCH_COUNT:
+        failures.append(
+            f"the freeze is cut at E = {freeze.doc.get('epoch_count')}, not at "
+            f"{ERA_EPOCH_COUNT}: E is ten by rule (amendment 2026-12-08, seventh entry)"
         )
     if isinstance(envelope, dict):
         echo = ((envelope.get("result") or {}).get("check") or {}).get("config_echo") or {}

@@ -261,7 +261,7 @@ def _document() -> dict[str, Any]:
         },
         "geometry": {"n_cal": 30, "m_events": 467},
         "day_of_year": {"fixed_date_unit": 1.5745e-2},
-        "era_check": {"epoch_count": 5},
+        "era_check": {"epoch_count": 10},
     }
 
 

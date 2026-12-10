@@ -15,8 +15,9 @@ statistic of a trial value). This is its command line. The construction is
 Steps
 -----
 - ``plan --raw DIR --processed DIR --registry FILE --out OUT --real``: the run's E and c (K's
-  ``configs/registered.yaml``, or ``--registered FILE``), the registry (a real run's must be the
-  pinned snapshot), the fetch's raw directory and the cleaned archive's directory, written once
+  ``configs/registered.yaml``, or ``--registered FILE``; a real run refuses any E but
+  :data:`~gcpsig.eventset.epochs.ERA_EPOCH_COUNT`, ten by rule), the registry (a real run's must
+  be the pinned snapshot), the fetch's raw directory and the cleaned archive's directory, written once
   to ``OUT/plan.json``. It reads no archive file. ``--synthetic-stand-in`` plans a dry run on a
   synthetic archive in production's format instead, which takes ``--epochs`` and may take
   ``--c-phi``, a narrower span (``--first``, ``--last``), and fewer replicates or permutations
@@ -25,16 +26,25 @@ Steps
 - ``cut --out OUT``: every main-set day's header roster, read from the fetch (nine lines a file,
   no trial value), each file checked against the fetch manifest's sha256 first; the cut at E;
   each epoch's registered events. Writes ``rosters.json`` and ``cut.json`` once.
-- ``place --task K --tasks N --workers W --out OUT``: the placements the merge rule needs next
-  (:func:`gcpsig.controls.era_freeze.pending_groups`), 200 a group, each §6.8.2's placement within
-  the group's span, matched by §4.5 on the whole main set, on the cleaned archive's valid-cell
-  index. Resumable; ``--pilot M`` draws only M of this task's, for a timing pilot. When it reports
-  nothing pending, run ``merge``; when ``merge`` exits 4, run ``place`` again.
-- ``merge --out OUT``: D2's merge rule on the placements' baseline floors; the freeze written once
-  to ``OUT/freeze.json`` with its inputs' hashes. Exits 4 while placements are owed. **Then commit
-  it** as ``configs/era_freeze.json`` (:data:`gcpsig.controls.era_freeze.FREEZE_REL`), before
-  Phase 1 computes any statistic of a trial value (§11's reproduction included) and before any
-  window feature is built.
+- ``place --task K --tasks N --workers W --out OUT``: what the merge rule needs next
+  (:func:`gcpsig.controls.era_freeze.pending_groups`). First each owed group's enumeration: every
+  event's possible placements within the group, its §4.5 baseline among the tests
+  (:func:`gcpsig.controls.era_freeze.group_shifts`), written once to ``OUT/shifts/<group>`` by
+  whichever task makes it first, and checked equal by any other. A group where some event has none
+  merges as too small to test and is owed no placement. Then the others' placements, 200 a group,
+  each §6.8.2's placement within the group's span, matched by §4.5 on the whole main set, on the
+  cleaned archive's valid-cell index; a placement whose draw gives up is recorded as not drawn
+  (:func:`gcpsig.controls.era_freeze.group_placement_record`), and its group merges as too small
+  to test (both the owner's decision of 2026-12-10 on round 7's I1 and set F's joint case
+  (option C), amendment draft [F-1]). Resumable; ``--pilot M`` draws only M
+  of this task's placements, for a timing pilot. When it reports nothing pending, run ``merge``;
+  when ``merge`` exits 4, run ``place`` again.
+- ``merge --out OUT``: D2's merge rule on the enumerations and the placements' baseline floors;
+  the freeze written once to ``OUT/freeze.json`` with its inputs' hashes and each merge the rule
+  made, with why. Exits 4 while enumerations or placements are owed. **Then commit it** as
+  ``configs/era_freeze.json`` (:data:`gcpsig.controls.era_freeze.FREEZE_REL`), before Phase 1
+  computes any statistic of a trial value (§11's reproduction included) and before any window
+  feature is built.
 - ``run --task K --tasks N --workers W --out OUT``: each epoch's 200 replicates, the placements'
   features built and scored by Test A at B = 10,000. A real run refuses unless HEAD commits the
   freeze byte for byte as ``OUT/freeze.json``, every placement group is the one the freeze names
@@ -98,6 +108,9 @@ References
 - ``docs/pre_registration.md`` §7.8-D2, §9.5 (retired), §10; ``docs/amendments.md`` 2026-12-05
   (second entry), 2026-10-01 (second, fourth, fifth and seventh entries), 2026-11-29 (tenth
   entry), 2026-12-08 (seventh entry).
+- The owner's decision of 2026-12-10 on round 7's I1 and set F's joint case (option C), amendment
+  draft [F-1]: an epoch where some event has no possible placement, or one of whose seeded
+  placements cannot be drawn, merges as too small to test.
 """
 
 from __future__ import annotations
@@ -138,12 +151,14 @@ from gcpsig.controls.runners._verdict import (
 )
 from gcpsig.controls.runners.era_check import (
     ERA_CHECK_ID,
+    NO_PLACEMENT,
+    NOT_DRAWN,
     check_epoch_replicate,
     epoch_replicate_p,
     era_check_verdict,
     pool_era_shares,
 )
-from gcpsig.eventset.epochs import ERA_EPOCH_COUNTS, EpochCut, RosterEpochs
+from gcpsig.eventset.epochs import ERA_EPOCH_COUNT, ERA_EPOCH_COUNTS, EpochCut, RosterEpochs
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError, require_prereg_permutations
@@ -156,6 +171,7 @@ CUT_FILE = "cut.json"
 FREEZE_FILE = "freeze.json"
 VERDICT_FILE = "era_check.json"
 PLACEMENTS = "placements"
+SHIFTS = "shifts"
 REPLICATES = "replicates"
 #: A dry run's c when none is given: the pre-registration's provisional value.
 PROVISIONAL_C = 0.5
@@ -281,6 +297,13 @@ def cmd_plan(args: argparse.Namespace) -> int:
         path = Path(args.registered).resolve()
         values = load_registered(path)
         epochs, c_phi = values.era_check.epoch_count, values.c_phi
+        if epochs != ERA_EPOCH_COUNT:
+            # E is ten by rule (amendment 2026-12-08, seventh entry); a file holding another is not
+            # K's, and a check cut at it would be admitted by consumers reading the same file.
+            raise ValueError(
+                f"{path} holds E = {epochs}: a real era check is cut at E = {ERA_EPOCH_COUNT}, ten "
+                "by rule (amendment 2026-12-08, seventh entry); only a dry run takes another"
+            )
         registered = {"path": str(path), "sha256": _sha256(path)}
         first, last = MAIN_SET
     else:
@@ -391,18 +414,92 @@ def _placement_dir(label: str) -> str:
     return f"{PLACEMENTS}/{label}"
 
 
-def _placed(out: Path, commit: str, replicates: int) -> ef.Placed:
-    """Return the fewest matched baselines of a group's placements at ``commit``, or ``None``."""
+def _draws(out: Path, commit: str, replicates: int) -> tuple[ef.Placed, ef.Undrawn]:
+    """Return a group's placements at ``commit`` as the merge rule reads them.
+
+    The fewest matched baselines among the placements drawn, ``None`` until every replicate is
+    recorded (:data:`gcpsig.controls.era_freeze.Placed`); and the first replicate that could not
+    be drawn, ``None`` where every one was (:data:`gcpsig.controls.era_freeze.Undrawn`). The first
+    is the lowest replicate, read once all are recorded, so it does not depend on which task drew
+    which.
+    """
 
     @cache
-    def placed(members: tuple[str, ...]) -> int | None:
+    def read(members: tuple[str, ...]) -> tuple[int, int | None] | None:
         directory = _placement_dir(ef.group_label(members))
         if store.recorded_by_commit(out, directory, replicates).get(commit, 0) < replicates:
             return None
         records = store.read_records(out, directory, replicates, commit)
-        return min(ef.set_baselines(r) for r in records)
+        drawn = [r for r in records if not ef.is_not_drawn(r)]
+        undrawn = [int(r["replicate"]) for r in records if ef.is_not_drawn(r)]
+        return min((ef.set_baselines(r) for r in drawn), default=0), min(undrawn, default=None)
 
-    return placed
+    def placed(members: tuple[str, ...]) -> int | None:
+        held = read(members)
+        return None if held is None else held[0]
+
+    def first_undrawn(members: tuple[str, ...]) -> int | None:
+        held = read(members)
+        return None if held is None else held[1]
+
+    return placed, first_undrawn
+
+
+def _shifts_dir(label: str) -> str:
+    return f"{SHIFTS}/{label}"
+
+
+def _placeable(
+    out: Path, commit: str, read: dict[tuple[str, ...], dict[str, Any]] | None = None
+) -> ef.Placeable:
+    """Return whether every event of a group has a placement, by its enumeration at ``commit``.
+
+    ``None`` where the group's enumeration is not recorded (:func:`gcpsig.controls.era_freeze.
+    group_shifts`, written by ``place``). Each record read is kept in ``read``, by group.
+    """
+
+    def placeable(members: tuple[str, ...]) -> bool | None:
+        record = _shifts(out, commit, members)
+        if record is None:
+            return None
+        if read is not None:
+            read[members] = record
+        return not ef.events_without_a_place(record)
+
+    return placeable
+
+
+def _shifts(out: Path, commit: str, members: tuple[str, ...]) -> dict[str, Any] | None:
+    """Return a group's recorded enumeration at ``commit``, or ``None``."""
+    directory = _shifts_dir(ef.group_label(members))
+    if not store.recorded(out, directory, 0, commit):
+        return None
+    (record,) = store.read_records(out, directory, 1, commit)
+    if record.get("group") != ef.group_label(members):
+        raise ValueError(f"{directory} records the enumeration of {record.get('group')!r}")
+    return record
+
+
+def _write_shifts(
+    out: Path, record: dict[str, Any], *, commit: str, contact: dict[str, Any] | None
+) -> None:
+    """Write a group's enumeration once; another task's, written first, must be the same."""
+    directory = _shifts_dir(record["group"])
+    try:
+        store.write_record(
+            out,
+            directory,
+            record,
+            commit=commit,
+            contact=contact,
+            unmoved=lambda: unmoved(commit, Path(__file__)),
+        )
+    except FileExistsError:
+        (held,) = store.read_records(out, directory, 1, commit)
+        if held != record:
+            raise ValueError(
+                f"{directory} holds another enumeration than this task's: it is not deterministic"
+            ) from None
 
 
 _WORKER: dict[str, Any] = {}
@@ -411,7 +508,7 @@ _WORKER: dict[str, Any] = {}
 def _place_one(unit: tuple[tuple[str, ...], int]) -> dict[str, Any]:
     members, replicate = unit
     w = _WORKER
-    placement = ef.draw_group_placement(
+    return ef.group_placement_record(
         w["registry"],
         w["planned"],
         w["calendar"],
@@ -420,7 +517,6 @@ def _place_one(unit: tuple[tuple[str, ...], int]) -> dict[str, Any]:
         pool=w["pool"],
         replicate=replicate,
     )
-    return ef.placement_record(members, replicate, placement)
 
 
 def _pool_map(fn: Any, units: Sequence[Any], workers: int, write: Any) -> None:
@@ -436,7 +532,7 @@ def _pool_map(fn: Any, units: Sequence[Any], workers: int, write: Any) -> None:
 
 
 def cmd_place(args: argparse.Namespace) -> int:
-    """Draw this task's share of the placements the merge rule needs next."""
+    """Make the enumerations the merge rule needs next, and this task's share of its placements."""
     commit = _start()
     out = Path(args.out)
     plan = _plan(out)
@@ -444,11 +540,46 @@ def cmd_place(args: argparse.Namespace) -> int:
         raise ValueError(f"--task {args.task} is outside 0 .. {args.tasks - 1}")
     _, calendar, counts = _cut(out)
     replicates = int(plan["replicates"])
-    pending = ef.pending_groups(counts, _placed(out, commit, replicates))
+    placeable = _placeable(out, commit)
+    placed, undrawn = _draws(out, commit, replicates)
+    pending = ef.pending_groups(counts, placed, placeable, undrawn)
     if not pending:
         print("no placement is owed: the merge plan is decided; run merge")
         return 0
-    units = [(g, r) for g in pending for r in range(replicates)]
+    first, last = _span(plan)
+
+    @cache
+    def archive() -> tuple[dict[str, Any] | None, EventRegistry, list[PlannedWindow], Any]:
+        """Read the run's admission, the cleaning's check, the registry and the index, once."""
+        contact = _contact(plan)
+        if plan["kind"] == REAL:
+            read_clean_record(Path(plan["processed"]), span="archive", git_head=commit)
+        registry, planned = _registry(plan)
+        return contact, registry, planned, build_archive_index(plan["processed"], first, last)
+
+    # Each owed group's enumeration first: a group where some event has no placement merges as too
+    # small to test and is owed none (the owner's decision of 2026-12-10 on round 7's I1 and set
+    # F's joint case (option C), draft [F-1]). Every task makes the same enumeration, so the
+    # partition below is every task's.
+    known: dict[tuple[str, ...], bool] = {}
+    for group in pending:
+        held = placeable(group)
+        if held is None:
+            contact, registry, planned, index = archive()
+            shifts = ef.group_shifts(
+                registry, planned, calendar, group, index=index, pool=(first, last)
+            )
+            record = ef.shifts_record(group, shifts)
+            _write_shifts(out, record, commit=commit, contact=contact)
+            held = not ef.events_without_a_place(record)
+            least = min((n for _, n, _ in shifts), default=0)
+            print(
+                f"{ef.group_label(group)}: {len(shifts)} events, the fewest placements {least}"
+                + ("" if held else f"; no placement for {ef.events_without_a_place(record)}")
+            )
+        known[group] = held
+    drawn = [g for g in pending if known[g]]
+    units = [(g, r) for g in drawn for r in range(replicates)]
     mine = [u for k, u in enumerate(units) if k % args.tasks == args.task]
     todo = [
         (g, r)
@@ -457,21 +588,13 @@ def cmd_place(args: argparse.Namespace) -> int:
     ]
     if args.pilot is not None:
         todo = todo[: args.pilot]
-    owed = [ef.group_label(g) for g in pending]
+    owed = [ef.group_label(g) for g in drawn]
     print(f"owed {owed}; task {args.task} of {args.tasks}: {len(todo)} placements to draw")
     if not todo:
         return 0
-    contact = _contact(plan)
-    first, last = _span(plan)
-    if plan["kind"] == REAL:
-        read_clean_record(Path(plan["processed"]), span="archive", git_head=commit)
-    registry, planned = _registry(plan)
+    contact, registry, planned, index = archive()
     _WORKER.update(
-        registry=registry,
-        planned=planned,
-        calendar=calendar,
-        pool=(first, last),
-        index=build_archive_index(plan["processed"], first, last),
+        registry=registry, planned=planned, calendar=calendar, pool=(first, last), index=index
     )
     started = time.monotonic()
 
@@ -485,7 +608,8 @@ def cmd_place(args: argparse.Namespace) -> int:
             unmoved=lambda: unmoved(commit, Path(__file__)),
         )
         elapsed = time.monotonic() - started
-        print(f"{record['group']} {record['replicate']}: drawn at {elapsed:.0f} s", flush=True)
+        how = "not drawn" if ef.is_not_drawn(record) else "drawn"
+        print(f"{record['group']} {record['replicate']}: {how} at {elapsed:.0f} s", flush=True)
 
     _pool_map(_place_one, todo, args.workers, write)
     return 0
@@ -507,17 +631,34 @@ def cmd_merge(args: argparse.Namespace) -> int:
     plan = _plan(out)
     cut_doc, calendar, counts = _cut(out)
     replicates = int(plan["replicates"])
-    placed = _placed(out, commit, replicates)
+    placed, undrawn = _draws(out, commit, replicates)
+    enumerations: dict[tuple[str, ...], dict[str, Any]] = {}
     try:
-        merged = ef.merge_plan(counts, placed)
+        merged, steps = ef.merge_decision(
+            counts, placed, _placeable(out, commit, enumerations), undrawn
+        )
     except ef.PendingGroupsError as owed:
         print(
-            f"placements owed for {[ef.group_label(g) for g in owed.groups]}: run place again",
+            f"enumerations or placements owed for {[ef.group_label(g) for g in owed.groups]}: "
+            "run place again",
             file=sys.stderr,
         )
         return PENDING
     contact = _contact(plan)
     smallest = {m.label: placed(m.members) for m in merged}
+    # Which events had no placement, for each merge made for that (amendment draft [F-1]): the
+    # rule read the group's enumeration to make it.
+    without_a_place = {
+        ef.group_label(step.members): ef.events_without_a_place(enumerations[step.members])
+        for step in steps
+        if step.reason == NO_PLACEMENT
+    }
+    # The first replicate that could not be drawn, for each merge made for that (draft [F-1]).
+    not_drawn = {
+        ef.group_label(step.members): undrawn(step.members)
+        for step in steps
+        if step.reason == NOT_DRAWN
+    }
     processed = Path(plan["processed"])
     clean: dict[str, Any] | None = None
     if plan["kind"] == REAL:
@@ -533,6 +674,9 @@ def cmd_merge(args: argparse.Namespace) -> int:
         calendar=calendar,
         event_counts=dict(counts),
         plan=merged,
+        merges=steps,
+        without_a_place=without_a_place,
+        not_drawn={k: int(v) for k, v in not_drawn.items() if v is not None},
         smallest={k: int(v) for k, v in smallest.items() if v is not None},
         placements={
             m.label: {
@@ -553,8 +697,10 @@ def cmd_merge(args: argparse.Namespace) -> int:
     write_exclusive(out / FREEZE_FILE, ef.freeze_bytes(freeze))
     print(
         f"froze {len(merged)} epochs from {calendar.labels}: "
-        f"{[(m.label, m.n_events) for m in merged]}. Commit {out / FREEZE_FILE} as "
-        f"{ef.FREEZE_REL}, byte for byte, before Phase 1 computes any statistic"
+        f"{[(m.label, m.n_events) for m in merged]}, merging "
+        f"{[(ef.group_label(s.members), s.reason, ef.group_label(s.into)) for s in steps]}. "
+        f"Commit {out / FREEZE_FILE} as {ef.FREEZE_REL}, byte for byte, before Phase 1 computes "
+        "any statistic"
     )
     return 0
 
