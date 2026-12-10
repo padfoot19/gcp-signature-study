@@ -41,7 +41,7 @@ HOLD_REFUSED = 3
 STEPS = ("prepare", "record")
 #: The freeze's merged epochs when the verdict adopts the era match, by hand from er.PLAN.
 MERGED = RosterEpochs(
-    labels=("e00", "e01+e02"),
+    labels=("e00", er.REST),
     starts=(date(2000, 1, 1), date(2005, 1, 1)),
     last_day=date(2015, 12, 31),
 )
@@ -97,7 +97,7 @@ class Run:
 
 @pytest.fixture
 def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Run:
-    """K's values at E = 3 and c = 0.5, a releasing Phase-1 verdict, the freeze HEAD commits."""
+    """K's values at E = 10 and c = 0.5, a releasing Phase-1 verdict, the freeze HEAD commits."""
     document = _document()
     document["era_check"] = {"epoch_count": er.EPOCH_COUNT}
     seen: dict[str, Any] = {}
@@ -207,6 +207,7 @@ class TestAnInvalidVerdictHoldsTheRun:
             "archive",
             "c",
             "E",
+            "E-not-ten",
             "decision",
         ],
     )
@@ -239,7 +240,16 @@ class TestAnInvalidVerdictHoldsTheRun:
             era = run.verdict("c.json", c_phi=1.0)
         elif cell == "E":
             document = _document()
-            document["era_check"] = {"epoch_count": er.EPOCH_COUNT + 1}
+            document["era_check"] = {"epoch_count": er.EPOCH_COUNT - 1}
+            run.registered = _written(document, run.tmp)
+        elif cell == "E-not-ten":
+            # The freeze and the run's file agree, at E = 9: E is ten by rule (amendment
+            # 2026-12-08, seventh entry; review round 7's E guard).
+            nine = er.freeze_bytes(**er.cut_at(9))
+            monkeypatch.setattr(drv, "committed_freeze", lambda _repo: nine)
+            era = run.verdict("nine.json", freeze=nine)
+            document = _document()
+            document["era_check"] = {"epoch_count": 9}
             run.registered = _written(document, run.tmp)
         elif cell == "decision":
             import json

@@ -565,10 +565,37 @@ class TestThePlan:
         )
         assert code(world.plan(kind="--real")) == 0
         plan = world.doc(drv.PLAN_FILE)
-        assert (plan["epochs"], plan["c_phi"]) == (5, 0.5)  # _document()'s E and c
+        assert (plan["epochs"], plan["c_phi"]) == (10, 0.5)  # _document()'s E and c
         assert (plan["replicates"], plan["n_permutations"]) == (200, 10_000)
         assert (plan["first"], plan["last"]) == ("2000-01-01", "2015-12-31")
         assert plan["registered"]["sha256"] == hashlib.sha256(registered.read_bytes()).hexdigest()
+
+    @pytest.mark.parametrize("e", [9, 1])
+    def test_a_real_plan_refuses_an_e_that_is_not_ten(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, e: int
+    ) -> None:
+        """Review round 7's E guard: E is ten by rule (amendment 2026-12-08, seventh entry), so a
+        real plan refuses a registered file holding another E on §7.8-D2's grid, and writes nothing
+        (each consumer's hold compares the freeze with its own file's E, so a check and its
+        consumers run on one such file would otherwise be admitted together). Mirrors: the same
+        file at E = 10 plans, and a dry run keeps the grid."""
+        monkeypatch.setattr(
+            drv, "REGISTRY_SNAPSHOT_SHA256", hashlib.sha256(world.registry.read_bytes()).hexdigest()
+        )
+
+        def real(epochs: int) -> list[str]:
+            document = _document()
+            document["era_check"] = {"epoch_count": epochs}
+            return [*world.plan(kind="--real"), "--registered", str(_written(document, world.tmp))]
+
+        assert code(real(e)) == REFUSED
+        assert not (world.out / drv.PLAN_FILE).exists()
+        assert code(real(10)) == 0
+        assert world.doc(drv.PLAN_FILE)["epochs"] == 10
+        (world.out / drv.PLAN_FILE).unlink()
+        argv = world.plan()
+        argv[argv.index("--epochs") + 1] = str(e)
+        assert code(argv) == 0 and world.doc(drv.PLAN_FILE)["epochs"] == e
 
     @staticmethod
     def _real_ready(world: World, monkeypatch: pytest.MonkeyPatch) -> Path:

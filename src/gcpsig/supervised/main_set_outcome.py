@@ -258,6 +258,7 @@ from gcpsig.controls.phase4_run import (
 )
 from gcpsig.controls.runners._verdict import git_blob_sha
 from gcpsig.controls.runners.era_check import clean_adoption_rate
+from gcpsig.eventset.epochs import MERGED_SEPARATOR, epoch_labels
 from gcpsig.eventset.plan import LOCKED_DURATIONS
 from gcpsig.mmd.bootstrap import interval_above_zero
 from gcpsig.network.lagged import (
@@ -722,6 +723,36 @@ def era_named_failures(named: object, what: str) -> list[str]:
     if not (isinstance(merged, list) and merged):
         failures.append(f"{what}'s era decision names its merged epochs as {merged!r:.80}")
     return failures
+
+
+def era_cut_failures(named: object, epoch_count: int) -> list[str]:
+    """Why the era decision's freeze is not cut at K's E; empty when it is (or not read here).
+
+    §7.8-D2 cuts the main set into E roster epochs, E from K (``era_check.epoch_count``, ten by
+    rule: amendment 2026-12-08, seventh entry), and each run's hold compares the freeze it read
+    with its own ``--registered`` file's E (:func:`gcpsig.controls.era_freeze.admit_era_verdict`),
+    which need not be K's. The record names the freeze by sha256 and its merged epochs
+    (``merged_epochs``), each labelled by the roster epochs it joins
+    (:data:`~gcpsig.eventset.epochs.MERGED_SEPARATOR`), and those are ``e00`` ... for E epochs
+    (:func:`~gcpsig.eventset.epochs.epoch_labels`), so the freeze's E is read from the record the
+    composer already ties every §4.5 match to (review round 7's E guard). A record whose form
+    :func:`era_named_failures` refuses is left to it.
+    """
+    if not isinstance(named, dict):
+        return []
+    merged = named.get("merged_epochs")
+    if not (isinstance(merged, list) and merged):
+        return []
+    labels = [row.get("label") if isinstance(row, dict) else None for row in merged]
+    if not all(isinstance(label, str) for label in labels):
+        return [f"the era decision names its merged epochs by no labels: {labels!r:.80}"]
+    members = [m for label in labels for m in str(label).split(MERGED_SEPARATOR)]
+    if members != list(epoch_labels(epoch_count)):
+        return [
+            f"the era decision's freeze is cut into {members!r:.80}, not K's E = {epoch_count} "
+            f"epochs ({', '.join(epoch_labels(epoch_count)[:2])}, ...)"
+        ]
+    return []
 
 
 def era_tie_failures(phase3: object, other: object, what: str) -> list[str]:
@@ -7006,6 +7037,12 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     )
     if era:
         raise OutcomeInputError("phase5", era)
+    # ... on a freeze cut at K's E: each run's hold compared it with its own --registered file's.
+    cut = era_cut_failures(
+        inputs.phase3.document.get("era_check"), inputs.registered.era_check.epoch_count
+    )
+    if cut:
+        raise OutcomeInputError("phase3", cut)
     supplementaries = _supplementaries_of(inputs, phase3, phase5)
     battery = _battery_of(inputs, phase3, phase5)
     day_of_year = (

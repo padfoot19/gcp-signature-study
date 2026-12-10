@@ -104,6 +104,7 @@ from gcpsig.controls.runners.era_check import (
     merge_with_reasons,
 )
 from gcpsig.eventset.epochs import (
+    ERA_EPOCH_COUNT,
     MERGED_SEPARATOR,
     WINDOW_EPOCH_RULE,
     DayRoster,
@@ -111,6 +112,7 @@ from gcpsig.eventset.epochs import (
     RosterEpochs,
     cut_epochs,
     day_span,
+    epoch_labels,
 )
 from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.eventset.matching import MatchedWindow
@@ -730,7 +732,8 @@ def read_freeze(data: bytes) -> Freeze:
     Raises
     ------
     ValueError
-        If it is not a freeze of this form, its merged epochs are not its plan's members merged,
+        If it is not a freeze of this form, its epochs are not the E it names, its merged epochs
+        are not its plan's members merged,
         its merges, made in order on its epochs, do not give its plan, a merge's reason is not the
         rule's, or a plan epoch has no placement digest.
     """
@@ -740,6 +743,7 @@ def read_freeze(data: bytes) -> Freeze:
     for key in (
         "kind",
         "git_commit",
+        "epoch_count",
         "epochs",
         "plan",
         "merges",
@@ -750,6 +754,11 @@ def read_freeze(data: bytes) -> Freeze:
         if key not in doc:
             raise ValueError(f"the freeze has no {key!r}")
     freeze = Freeze(doc=doc, sha256=hashlib.sha256(data).hexdigest())
+    e = doc["epoch_count"]
+    if isinstance(e, bool) or not isinstance(e, int) or e < 1:
+        raise ValueError(f"the freeze's E is {e!r}, not a count of epochs")
+    if freeze.calendar.labels != epoch_labels(e):
+        raise ValueError(f"the freeze's epochs are not the {e} its E names")
     if freeze.calendar.merged([m.members for m in freeze.plan]) != freeze.merged:
         raise ValueError("the freeze's merged epochs are not its plan's members merged")
     if _replayed(freeze.calendar.labels, doc["merges"]) != [m.members for m in freeze.plan]:
@@ -981,7 +990,8 @@ def admit_era_verdict(
     (``scripts/study1_battery_run.py``), each of which exits 3 on this error. The verdict must be
     the registered check's (:func:`era_verdict_failures`, so a dry run's is refused), composed at
     ``git_head`` on the freeze HEAD commits, at K's c (``c_phi``), on a freeze cut at K's E
-    (``epoch_count``), and the archive the run reads must be the cleaned archive the freeze read
+    (``epoch_count``) and at :data:`~gcpsig.eventset.epochs.ERA_EPOCH_COUNT`, E being ten by rule
+    (amendment 2026-12-08, seventh entry; review round 7's E guard), and the archive the run reads must be the cleaned archive the freeze read
     its index from, by its parquet files' sha256s. When it adopts the era-augmented match, the run
     matches within the freeze's merged epochs: Phase 3's every §4.5 match, and Phase 5's, its
     exact active-egg-set preference and its ±2 fallback both drawn from the event's epoch, and the
@@ -1017,6 +1027,11 @@ def admit_era_verdict(
     if freeze.doc.get("epoch_count") != epoch_count:
         failures.append(
             f"the freeze is cut at E = {freeze.doc.get('epoch_count')}, K's is {epoch_count}"
+        )
+    if freeze.doc.get("epoch_count") != ERA_EPOCH_COUNT:
+        failures.append(
+            f"the freeze is cut at E = {freeze.doc.get('epoch_count')}, not at "
+            f"{ERA_EPOCH_COUNT}: E is ten by rule (amendment 2026-12-08, seventh entry)"
         )
     if isinstance(envelope, dict):
         echo = ((envelope.get("result") or {}).get("check") or {}).get("config_echo") or {}

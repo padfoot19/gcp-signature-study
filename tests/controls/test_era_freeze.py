@@ -305,6 +305,10 @@ class TestTheFreezeRecord:
             lambda d: d["placements"].pop("e00"),
             lambda d: d.update(merged_epochs=er.CALENDAR.as_record()),
             lambda d: d.pop("merges"),
+            lambda d: d.pop("epoch_count"),
+            lambda d: d.update(epoch_count=9),
+            lambda d: d.update(epoch_count=True),
+            lambda d: d.update(epoch_count="10"),
             lambda d: d.update(merges=[]),
             lambda d: d["merges"][0].update(reason="a reason of its own"),
             lambda d: d["merges"][0].update(into=["e00"]),
@@ -316,6 +320,10 @@ class TestTheFreezeRecord:
             "no-placement-digest",
             "merged-not-the-plan-s",
             "no-merges",
+            "no-e",
+            "e-not-its-epochs-count",
+            "e-a-bool",
+            "e-a-string",
             "merges-not-giving-the-plan",
             "a-reason-not-the-rule-s",
             "into-not-its-neighbour",
@@ -330,12 +338,19 @@ class TestTheFreezeRecord:
         """Each merge the rule made, in order, with its reason, as :func:`ef.merge_decision`
         returns it (the owner's decision of 2026-12-10 on round 7's I1, amendment draft [F-1]: the
         freeze records why each epoch merged)."""
-        assert ef.read_freeze(er.freeze_bytes()).doc["merges"] == [
-            {"members": ["e02"], "reason": TOO_FEW_BASELINES, "into": ["e01"]}
+        merges = ef.read_freeze(er.freeze_bytes()).doc["merges"]
+        assert merges[:2] == [
+            {"members": ["e02"], "reason": TOO_FEW_BASELINES, "into": ["e01"]},
+            {"members": ["e03"], "reason": TOO_FEW_EVENTS, "into": ["e01", "e02"]},
         ]
+        assert len(merges) == 8 and merges[-1]["into"] == [f"e0{k}" for k in range(1, 9)]
+        # By hand on a cut of three epochs.
+        three = er.cut_at(3)["calendar"]
         plan = (MergedEpoch(("e00", "e01"), 8), MergedEpoch(("e02",), 3))
         steps = (MergeStep(("e01",), NO_PLACEMENT, ("e00",)),)
-        doc = er.freeze_doc(plan=plan, merges=steps, without_a_place={"e01": [3, 4]})
+        doc = er.freeze_doc(
+            calendar=three, plan=plan, merges=steps, without_a_place={"e01": [3, 4]}
+        )
         freeze = ef.read_freeze(ef.freeze_bytes(doc))
         assert freeze.doc["merges"] == [
             {
@@ -348,7 +363,7 @@ class TestTheFreezeRecord:
         assert [m.label for m in freeze.plan] == ["e00+e01", "e02"]
         # A merge for an event with no placement that names none is not written.
         with pytest.raises(ValueError):
-            er.freeze_doc(plan=plan, merges=steps)
+            er.freeze_doc(calendar=three, plan=plan, merges=steps)
         # Nor does a chain of merges the rule would not make read, though it gives the plan: e01
         # into the following epoch, where the rule merges it into the preceding one.
         whole = (MergedEpoch(("e00", "e01", "e02"), 11),)
@@ -357,14 +372,17 @@ class TestTheFreezeRecord:
             MergeStep(("e00",), TOO_FEW_EVENTS, ("e01", "e02")),
         )
         with pytest.raises(ValueError):
-            ef.read_freeze(ef.freeze_bytes(er.freeze_doc(plan=whole, merges=wrong)))
+            ef.read_freeze(ef.freeze_bytes(er.freeze_doc(calendar=three, plan=whole, merges=wrong)))
         # The mirror: e01 into e00, then the first epoch, e00+e01, into the following one, reads.
         right = (
             MergeStep(("e01",), TOO_FEW_EVENTS, ("e00",)),
             MergeStep(("e00", "e01"), TOO_FEW_EVENTS, ("e02",)),
         )
         assert (
-            ef.read_freeze(ef.freeze_bytes(er.freeze_doc(plan=whole, merges=right))).plan == whole
+            ef.read_freeze(
+                ef.freeze_bytes(er.freeze_doc(calendar=three, plan=whole, merges=right))
+            ).plan
+            == whole
         )
 
 
@@ -397,7 +415,7 @@ class TestTheVerdictIsReDerived:
     def test_failing_epochs_that_are_not_the_p_values(self, tmp_path: Path) -> None:
         data = er.freeze_bytes()
         env = _envelope(tmp_path, data, failing=("e00",))
-        env["result"]["check"]["failing_epochs"] = ["e01+e02"]
+        env["result"]["check"]["failing_epochs"] = [er.REST]
         self._fails(env, data)
 
     def test_a_dry_run_s(self, tmp_path: Path) -> None:
@@ -472,7 +490,7 @@ class TestAdmission:
         decision = self._admit(tmp_path, path, data)
         assert decision.adopted is True
         assert decision.epochs == RosterEpochs(
-            labels=("e00", "e01+e02"),
+            labels=("e00", er.REST),
             starts=(date(2000, 1, 1), date(2005, 1, 1)),
             last_day=date(2015, 12, 31),
         )
@@ -488,6 +506,7 @@ class TestAdmission:
             "archive",
             "c",
             "E",
+            "E-not-ten",
             "unreadable-freeze",
             "not-json",
         ],
@@ -513,7 +532,15 @@ class TestAdmission:
         elif cell == "c":
             kw["c_phi"] = 1.0
         elif cell == "E":
-            kw["epoch_count"] = er.EPOCH_COUNT + 1
+            kw["epoch_count"] = er.EPOCH_COUNT - 1
+        elif cell == "E-not-ten":
+            # The freeze and the caller's K agree, at E = 9: E is ten by rule (amendment
+            # 2026-12-08, seventh entry; review round 7's E guard).
+            kw["freeze_bytes_committed"] = er.freeze_bytes(**er.cut_at(9))
+            path = er.write_era_verdict(
+                tmp_path / "w.json", kw["freeze_bytes_committed"], git_commit=HEAD
+            )
+            kw["epoch_count"] = 9
         elif cell == "unreadable-freeze":
             kw["freeze_bytes_committed"] = b"{not json"
         elif cell == "not-json":
@@ -533,7 +560,7 @@ class TestERateIsReportedAndDecidesNothing:
     """The verdict carries E′ and a clean archive's adoption probability at it, the pair §7.8-D2
     reports (amendment 2026-12-08, seventh entry), and the rate decides nothing: the decision the
     era hold releases a run on is the same whatever rate the verdict carries, or none. Oracle: the
-    amendment's formula 1 − (1 − 0.0924)^E′, written out here; this freeze is cut at E = 3 and
+    amendment's formula 1 − (1 − 0.0924)^E′, written out here; this freeze is cut at E = 10 and
     merged to E′ = 2, so a rate at E is told from the rate at E′."""
 
     def _admit(self, tmp_path: Path, path: Path, data: bytes) -> ef.EraDecision:
@@ -549,7 +576,7 @@ class TestERateIsReportedAndDecidesNothing:
     def test_the_verdict_carries_e_prime_and_its_rate(self, tmp_path: Path) -> None:
         data = er.freeze_bytes()
         result = _envelope(tmp_path, data)["result"]
-        assert er.EPOCH_COUNT == 3 and len(er.PLAN) == 2
+        assert er.EPOCH_COUNT == 10 and len(er.PLAN) == 2
         assert result["merged_epoch_count"] == 2
         assert result["clean_adoption_rate"] == pytest.approx(1 - (1 - 0.0924) ** 2, rel=1e-12)
 

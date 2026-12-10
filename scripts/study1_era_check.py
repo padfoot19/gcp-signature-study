@@ -15,8 +15,9 @@ statistic of a trial value). This is its command line. The construction is
 Steps
 -----
 - ``plan --raw DIR --processed DIR --registry FILE --out OUT --real``: the run's E and c (K's
-  ``configs/registered.yaml``, or ``--registered FILE``), the registry (a real run's must be the
-  pinned snapshot), the fetch's raw directory and the cleaned archive's directory, written once
+  ``configs/registered.yaml``, or ``--registered FILE``; a real run refuses any E but
+  :data:`~gcpsig.eventset.epochs.ERA_EPOCH_COUNT`, ten by rule), the registry (a real run's must
+  be the pinned snapshot), the fetch's raw directory and the cleaned archive's directory, written once
   to ``OUT/plan.json``. It reads no archive file. ``--synthetic-stand-in`` plans a dry run on a
   synthetic archive in production's format instead, which takes ``--epochs`` and may take
   ``--c-phi``, a narrower span (``--first``, ``--last``), and fewer replicates or permutations
@@ -152,7 +153,7 @@ from gcpsig.controls.runners.era_check import (
     era_check_verdict,
     pool_era_shares,
 )
-from gcpsig.eventset.epochs import ERA_EPOCH_COUNTS, EpochCut, RosterEpochs
+from gcpsig.eventset.epochs import ERA_EPOCH_COUNT, ERA_EPOCH_COUNTS, EpochCut, RosterEpochs
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError, require_prereg_permutations
@@ -291,6 +292,13 @@ def cmd_plan(args: argparse.Namespace) -> int:
         path = Path(args.registered).resolve()
         values = load_registered(path)
         epochs, c_phi = values.era_check.epoch_count, values.c_phi
+        if epochs != ERA_EPOCH_COUNT:
+            # E is ten by rule (amendment 2026-12-08, seventh entry); a file holding another is not
+            # K's, and a check cut at it would be admitted by consumers reading the same file.
+            raise ValueError(
+                f"{path} holds E = {epochs}: a real era check is cut at E = {ERA_EPOCH_COUNT}, ten "
+                "by rule (amendment 2026-12-08, seventh entry); only a dry run takes another"
+            )
         registered = {"path": str(path), "sha256": _sha256(path)}
         first, last = MAIN_SET
     else:

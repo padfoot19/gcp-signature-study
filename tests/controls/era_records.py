@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -23,23 +24,57 @@ from gcpsig.controls.runners.era_check import (
     ERA_CHECK_ID,
     ERA_CHECK_REPLICATE_FLOOR,
     TOO_FEW_BASELINES,
+    TOO_FEW_EVENTS,
     MergedEpoch,
     MergeStep,
     era_check_verdict,
 )
-from gcpsig.eventset.epochs import TIE_RULE, EpochCut, RosterEpochs
+from gcpsig.eventset.epochs import ERA_EPOCH_COUNT, TIE_RULE, EpochCut, RosterEpochs, epoch_labels
 from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells
 from gcpsig.mmd.permutation import B_PREREG
 
-CALENDAR = RosterEpochs(
-    labels=("e00", "e01", "e02"),
-    starts=(date(2000, 1, 1), date(2005, 1, 1), date(2010, 1, 1)),
-    last_day=date(2015, 12, 31),
+#: The cut's epochs' first days, one an epoch (:func:`cut_at` takes the first ``n``).
+STARTS = (
+    date(2000, 1, 1),
+    date(2005, 1, 1),
+    date(2010, 1, 1),
+    date(2011, 1, 1),
+    date(2012, 1, 1),
+    date(2013, 1, 1),
+    date(2014, 1, 1),
+    date(2015, 1, 1),
+    date(2015, 5, 1),
+    date(2015, 9, 1),
 )
-PLAN = (MergedEpoch(("e00",), 5), MergedEpoch(("e01", "e02"), 6))
-#: The merge that gives :data:`PLAN`: e02's sets short of two baselines, so it joins e01.
-MERGES = (MergeStep(("e02",), TOO_FEW_BASELINES, ("e01",)),)
-EPOCH_COUNT = 3
+LAST_DAY = date(2015, 12, 31)
+
+
+def cut_at(n: int, starts: Sequence[date] = STARTS, last_day: date = LAST_DAY) -> dict[str, Any]:
+    """A freeze's ``calendar``, ``plan`` and ``merges`` at E = ``n`` (at least 3).
+
+    e00 is tested alone and every later epoch joins e01: e02's sets are short of two baselines, so
+    it merges into e01, and each epoch after it holds no event and merges into the one before, in
+    turn, as :func:`gcpsig.controls.runners.era_check.merge_with_reasons` makes them.
+    """
+    labels = epoch_labels(n)
+    calendar = RosterEpochs(labels=labels, starts=tuple(starts[:n]), last_day=last_day)
+    plan = (MergedEpoch(labels[:1], 5), MergedEpoch(labels[1:], 6))
+    merges = tuple(
+        MergeStep((labels[k],), TOO_FEW_BASELINES if k == 2 else TOO_FEW_EVENTS, labels[1:k])
+        for k in range(2, n)
+    )
+    return {"calendar": calendar, "plan": plan, "merges": merges}
+
+
+#: E, ten by rule (amendment 2026-12-08, seventh entry): the freeze every real reader admits.
+EPOCH_COUNT = ERA_EPOCH_COUNT
+_CUT = cut_at(EPOCH_COUNT)
+CALENDAR: RosterEpochs = _CUT["calendar"]
+PLAN: tuple[MergedEpoch, ...] = _CUT["plan"]
+#: The merges that give :data:`PLAN`, in order.
+MERGES: tuple[MergeStep, ...] = _CUT["merges"]
+#: The merged epoch every epoch after e00 joins: ``e01+e02+...+e09``.
+REST = PLAN[1].label
 FROZEN_AT = "f" * 40
 
 
@@ -69,7 +104,10 @@ def freeze_doc(
         rosters={"rosters_sha256": "0" * 64, "inputs": {"fetch_manifest_sha256": "1" * 64}},
         cut=cut,
         calendar=calendar,
-        event_counts={"e00": 5, "e01": 3, "e02": 3},
+        event_counts={
+            label: 5 if k == 0 else 3 if k in (1, 2) else 0
+            for k, label in enumerate(calendar.labels)
+        },
         plan=plan,
         merges=merges,
         without_a_place=dict(without_a_place or {}),

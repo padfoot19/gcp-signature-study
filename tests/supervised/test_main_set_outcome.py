@@ -147,6 +147,7 @@ from gcpsig.supervised.phase3.run import (
 )
 from gcpsig.supervised.supplementaries_run import SupplementariesRun
 from tests.acquisition.phase1_days import AFTER_K, phase1_envelope
+from tests.controls import era_records as er
 from tests.controls import test_phase4_arms as p4arms
 from tests.controls.test_phase4_run_driver import Setup, _run_all, drv, setup  # noqa: F401
 from tests.network.test_phase5_not_run import _Seam
@@ -8669,7 +8670,7 @@ class TestTheEraDecision:
         # And E′, the freeze's epoch count after the merge, with a clean archive's probability of
         # adopting the era match at it (amendment 2026-12-08, seventh entry): oracle, the
         # amendment's 1 − (1 − 0.0924)^E′, at the record's two merged epochs; its freeze is cut
-        # at E = 3, so a rate at E is told from it.
+        # at E = 10, so a rate at E is told from it.
         assert len(world.era["merged_epochs"]) == 2
         assert report["era_check"] == {
             "adopted": bool(failing),
@@ -8683,6 +8684,47 @@ class TestTheEraDecision:
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
         assert written["era_check"] == report["era_check"]
+
+    def test_a_decision_on_a_freeze_not_cut_at_k_s_e_is_refused(self, world: World) -> None:
+        """Review round 7's E guard: each run's hold compares the freeze with its own --registered
+        file's E, so runs made together on one file that is not K's are each admitted. The
+        composer reads the freeze's E from the record every §4.5 match is tied to: its merged
+        epochs' labels join the roster epochs ``e00`` .... Oracle, by hand: merged epochs joining
+        e00 .. e08 are a freeze cut at E = 9, refused beside K's E = 10, through the composer and
+        the driver; the mirror, beside a K holding 9 the same records compose, so the check reads
+        K's value, not a constant."""
+        cut = er.cut_at(9)
+        nine = cut["calendar"].merged([m.members for m in cut["plan"]]).as_record()
+        assert [row["label"] for row in nine] == ["e00", "+".join(f"e0{k}" for k in range(1, 9))]
+        era = {**world.era, "merged_epochs": nine}
+        assert mso.era_named_failures(era, "the record") == []
+        for name in ("phase3", "phase5"):
+            world.edit(name, lambda d: d.update(era_check=era))
+        assert world.registered.era_check.epoch_count == 10
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase3"
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+        e = dataclasses.replace(world.registered.era_check, epoch_count=9)
+        world.registered = dataclasses.replace(world.registered, era_check=e)
+        assert mso.compose_outcome_report(world.inputs())["era_check"]["merged_epoch_count"] == 2
+
+    def test_the_freeze_s_e_is_read_from_the_merged_labels(self) -> None:
+        """:func:`mso.era_cut_failures` by hand: the members of the labels, in order, are the
+        cut's epochs; a record whose form :func:`mso.era_named_failures` refuses is left to it."""
+
+        def merged(*labels: str) -> dict[str, Any]:
+            return {"merged_epochs": [{"label": label} for label in labels]}
+
+        assert mso.era_cut_failures(merged("e00", "e01+e02"), 3) == []
+        assert mso.era_cut_failures(merged("e00+e01", "e02"), 3) == []
+        assert mso.era_cut_failures(merged("e00", "e01"), 3)
+        assert mso.era_cut_failures(merged("e00", "e01+e02+e03"), 3)
+        assert mso.era_cut_failures(merged("e01", "e00+e02"), 3)  # not in order
+        assert mso.era_cut_failures({"merged_epochs": [{"first_day": "2000-01-01"}]}, 3)
+        assert mso.era_cut_failures(None, 3) == []
+        assert mso.era_cut_failures({"merged_epochs": []}, 3) == []
 
     @pytest.mark.parametrize("rate", [0.0, 1.0], ids=["rate_0", "rate_1"])
     @pytest.mark.parametrize("failing", [(), ("e00",)], ids=["not_adopted", "adopted"])
