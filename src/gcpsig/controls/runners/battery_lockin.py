@@ -42,12 +42,15 @@ driver that turns owed runs into their plans is ``scripts/study1_battery_lockin.
   is locked. Still above the target, the verdict says so, and the lock-in gate refuses it until an
   amendment resolves it (amendment 2026-11-29, ninth entry).
 - *The unthinned geometry.* Every rate the gate read is read again on the unthinned rosters
-  (:data:`UNTHINNED_GEOMETRY`), at the same step, level, minimums and replicate count, on each
-  reading's twin (:data:`UNTHINNED_READINGS`), and reported beside the gate's
-  (:func:`unthinned_report`): "The unthinned rosters … are run on the same replicates and reported
-  beside it" (§9.4, Geometry). They decide nothing, and the verdict waits for them as it waits for
-  any run owed. Until 2026-12-10 the lock gathered no unthinned row on the central reading and the
-  period reading drew none (review round 9, K6).
+  (:data:`UNTHINNED_GEOMETRY`), at the same step, level and minimums, on each reading's twin
+  (:data:`UNTHINNED_READINGS`), and reported beside the gate's (:func:`unthinned_report`): "The
+  unthinned rosters, an upper bound since the file's end dates are mostly absent, are run on the
+  same replicates, every power cell's 400 and each null's first 250, none of them running a second
+  stage, and reported beside it, each null's rate with its count and its exact one-sided 99% upper
+  bound" (§9.4, Geometry; amendment 2026-12-10, fifth entry). They decide nothing, and the verdict
+  waits for them as it waits for any run owed. Until 2026-12-10 the lock gathered no unthinned row
+  on the central reading and the period reading drew none (review round 9, K6), and until the
+  fifth entry each unthinned null ran to the count the gate's two stages stopped it at.
 
 **A record** is a replicate's row as either harness writes it: ``levels[str(level)][test]`` holds
 each primary test's verdict at each level, ``minimums`` the minimums it ran at, and ``replicate``
@@ -112,6 +115,8 @@ from gcpsig.alternatives.event_category import (
     UNCLASSIFIABLE,
 )
 from gcpsig.config import RNG_SEED
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_POLYNOMIAL, feature_form_echo
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised.outcome import BaseOutcome
 
@@ -177,11 +182,18 @@ NULL_CELLS: Final[tuple[str, ...]] = (
 
 #: The gate geometry §9.4 reads (amendment 2026-11-21, second entry); the unthinned one is reported.
 GATE_GEOMETRY: Final[str] = "main_thinned"
-#: §9.4, Geometry: "The unthinned rosters, an upper bound since the file's end dates are mostly
-#: absent, are run on the same replicates and reported beside it." The central plan's unthinned
-#: geometry, which the central harness draws beside the gate's on every task and the period
-#: harness on a design of its own (review round 9, K6).
+#: §9.4, Geometry (amendment 2026-12-10, fifth entry): "The unthinned rosters, an upper bound
+#: since the file's end dates are mostly absent, are run on the same replicates, every power cell's
+#: 400 and each null's first 250, none of them running a second stage, and reported beside it, each
+#: null's rate with its count and its exact one-sided 99% upper bound." The central plan's unthinned
+#: geometry, which the central harness draws beside the gate's, each null to
+#: :data:`UNTHINNED_NULL_REPLICATES` only, and the period harness on a design of its own (review
+#: round 9, K6).
 UNTHINNED_GEOMETRY: Final[str] = "main_upper"
+#: Each unthinned null's replicates: the gate's first stage, and no second (amendment 2026-12-10,
+#: fifth entry). A verdict reporting an unthinned null over more is refused
+#: (:func:`unthinned_null_failures`).
+UNTHINNED_NULL_REPLICATES: Final[int] = NULL_STAGES[0]
 #: Each reading's unthinned twin: the name its unthinned rows are filed under in :data:`Records`
 #: and its sizing in :data:`Sizing`. :func:`decide` reads none of them.
 UNTHINNED_READINGS: Final[dict[str, str]] = {r: f"{r}_unthinned" for r in READINGS}
@@ -224,7 +236,20 @@ def lock_seed(reading: str) -> int:
 #: verdict's ``config_echo`` to them (``aggregator.PREREGISTERED_DEFAULTS``; §11). A battery
 #: re-planned at other seeds passed every check until 2026-12-08 (review round 4, K1): the gate
 #: audited every other lock-in verdict's seed and not this one's.
-REGISTERED_ECHO: Final[dict[str, Any]] = {"seeds": {r: lock_seed(r) for r in LOCK_STREAMS}}
+#: The form both harnesses compute the §5.1 feature in at the lock (amendment 2026-12-10, sixth
+#: entry): the exact polynomial form, since their trials are drawn in memory. The driver writes it
+#: into the lock's central plan and period designs (``scripts/study1_battery_lockin.py``). A
+#: harness whose check against iisignature fails computes it through iisignature, and this is
+#: where that is set.
+FEATURE_FORM: Final[str] = FEATURE_FORM_POLYNOMIAL
+
+REGISTERED_ECHO: Final[dict[str, Any]] = {
+    "seeds": {r: lock_seed(r) for r in LOCK_STREAMS},
+    # The form both harnesses compute the §5.1 feature in and the map's digest, as every replicate
+    # states them (amendment 2026-12-10, sixth entry; :func:`records_feature_form`): a verdict
+    # whose replicates state none, or another, is refused by the gate's config audit.
+    **feature_form_echo(FEATURE_FORM, tau=SUBPATH_TAU_HEADLINE),
+}
 
 
 def _level(level: float) -> str:
@@ -732,16 +757,21 @@ def unthinned_report(
 ) -> tuple[tuple[Owed, ...], dict[str, Any] | None]:
     """Return the runs the unthinned report still owes, or the report once none is.
 
-    §9.4, Geometry: "The unthinned rosters, an upper bound since the file's end dates are mostly
-    absent, are run on the same replicates and reported beside it." Each rate ``verdict`` read on
-    a reading is read again on its twin's rows (:data:`UNTHINNED_READINGS`): every power step's
-    cells at the step's minimums and level over :data:`POWER_REPLICATES` replicates, and each null
-    of each joint read (at α, and under the fallback where it was adopted) at that read's minimums,
-    level and demoted tests over the replicates the gate read it at, with §6.9.4's own rejections
-    on the six missing-data nulls. A reading's unthinned rate is the largest of its seven, and the
-    battery's the largest of the three readings', as the gate's are. A step the composition
-    demoted read no cell, and has none here. Nothing here decides: the gate's verdict is
-    :func:`decide`'s alone (review round 9, K6).
+    §9.4, Geometry (amendment 2026-12-10, fifth entry): "The unthinned rosters, an upper bound
+    since the file's end dates are mostly absent, are run on the same replicates, every power
+    cell's 400 and each null's first 250, none of them running a second stage, and reported beside
+    it, each null's rate with its count and its exact one-sided 99% upper bound." Each rate
+    ``verdict`` read on a reading is read again on its twin's rows (:data:`UNTHINNED_READINGS`):
+    every power step's cells at the step's minimums and level over :data:`POWER_REPLICATES`
+    replicates, and each null of each joint read (at α, and under the fallback where it was
+    adopted) at that read's minimums, level and demoted tests over its first
+    :data:`UNTHINNED_NULL_REPLICATES` replicates, whatever count the gate's two stages stopped the
+    gate's null at, with its count, its exact one-sided 99% upper bound (:func:`upper_bound`) and
+    §6.9.4's own rejections on the six missing-data nulls. A reading's unthinned rate is the largest
+    of its seven, and the battery's the largest of the three readings', as the gate's are. A step
+    the composition demoted read no cell, and has none here. Nothing here decides: the gate's
+    verdict is :func:`decide`'s alone (review round 9, K6). Until the fifth entry each unthinned null
+    was read over the replicates the gate read it at, to 2,000 and beyond.
 
     Raises
     ------
@@ -781,8 +811,10 @@ def unthinned_report(
         by_reading: dict[str, Any] = {}
         for reading, nulls in joint["nulls"].items():
             read_nulls: dict[str, Any] = {}
-            for cell, gate in nulls.items():
-                n = int(gate["n"])
+            for cell in nulls:
+                # Each null's first 250, none running a second stage (amendment 2026-12-10, fifth
+                # entry): not the count the gate's two stages stopped the gate's null at.
+                n = UNTHINNED_NULL_REPLICATES
                 twin = UNTHINNED_READINGS[reading]
                 rows = records.get(twin, {}).get(minimums_key(minimums), {}).get(cell, ())
                 checked = checked_rows(rows, minimums, f"{twin} {cell}")
@@ -795,6 +827,8 @@ def unthinned_report(
                     "count": k,
                     "n": n,
                     "rate": k / n,
+                    # The exact one-sided 99% upper bound (amendment 2026-12-10, fifth entry).
+                    "upper_bound": upper_bound(k, n),
                     "timing_unread": sum(bool(r.get("timing_unread")) for r in head),
                 }
                 if cell != "null":
@@ -817,6 +851,65 @@ def unthinned_report(
             joint["by_reading"] = rates
             joint["rate"] = max(rates.values())
     return (), {"geometry": UNTHINNED_GEOMETRY, "power": power, **joints}
+
+
+def unthinned_null_failures(unthinned: Any) -> list[str]:
+    """Return each unthinned null a verdict reports over more than its first 250; ``[]`` if none.
+
+    §9.4, Geometry (amendment 2026-12-10, fifth entry): each null's first 250, "none of them running
+    a second stage". The lock-in gate reads it on the verdict it is given and on the one the deposit
+    recomposes to (:func:`verdict_failures`), so a report over more replicates is refused whether
+    the verdict was written so or this code came to read it so.
+    """
+    if not isinstance(unthinned, Mapping):
+        return ["it reports no unthinned rosters"]
+    failures: list[str] = []
+    for key in ("joint_at_alpha", "joint_under_fallback"):
+        joint = unthinned.get(key)
+        if joint is None:
+            continue
+        nulls = joint.get("nulls") if isinstance(joint, Mapping) else None
+        if not isinstance(nulls, Mapping):
+            failures.append(f"its unthinned {key} reports no nulls")
+            continue
+        for reading, cells in nulls.items():
+            for cell, entry in cells.items() if isinstance(cells, Mapping) else ():
+                n = entry.get("n") if isinstance(entry, Mapping) else None
+                if type(n) is not int or n != UNTHINNED_NULL_REPLICATES:
+                    failures.append(
+                        f"its unthinned {key} reads {reading} {cell} over {n!r} replicates, not "
+                        f"the first {UNTHINNED_NULL_REPLICATES} (§9.4; amendment 2026-12-10, "
+                        "fifth entry)"
+                    )
+    return failures
+
+
+def records_feature_form(records: Records) -> dict[str, Any]:
+    """Return the ``feature_form`` and ``feature_digest`` every replicate of ``records`` states.
+
+    Every row both harnesses write at the lock states the form its §5.1 features were computed in
+    and the map's digest (amendment 2026-12-10, sixth entry); a row written before states neither,
+    and reads as ``None``. The verdict echoes them (:func:`compose_verdict`), and the lock-in gate's
+    config audit holds them to :data:`REGISTERED_ECHO`.
+
+    Raises
+    ------
+    ValueError
+        If the rows state more than one form or digest: one verdict is read in one form.
+    """
+    stated = {
+        (row.get("feature_form"), row.get("feature_digest"))
+        for keys in records.values()
+        for cells in keys.values()
+        for rows in cells.values()
+        for row in rows
+    }
+    if len(stated) > 1:
+        raise ValueError(
+            f"the replicates state more than one feature form: {sorted(map(repr, stated))}"
+        )
+    form, digest = next(iter(stated), (None, None))
+    return {"feature_form": form, "feature_digest": digest}
 
 
 def unthinned_sizing(sizing: Sizing) -> dict[str, dict[str, dict[str, Any]]]:
@@ -872,7 +965,8 @@ def rule_constants() -> dict[str, Any]:
     stage's passing count, κ's floor, the tests and their minimums, one ladder step, the minimums
     the ladder starts from, the readings, the seven nulls, the families and categories whose cells
     are read, the gate geometry and the category its composition leaves out, and the unthinned
-    geometry and the readings its rows are filed under. A verdict echoing
+    geometry, the readings its rows are filed under and each of its nulls' replicates. A verdict
+    echoing
     others was not made by this code, and the lock-in gate refuses it (:func:`verdict_failures`).
     """
     constants: dict[str, Any] = _plain(
@@ -899,6 +993,8 @@ def rule_constants() -> dict[str, Any]:
             "gate_geometry": GATE_GEOMETRY,
             "unthinned_geometry": UNTHINNED_GEOMETRY,
             "unthinned_readings": UNTHINNED_READINGS,
+            # Each unthinned null's replicates (amendment 2026-12-10, fifth entry).
+            "unthinned_null_replicates": UNTHINNED_NULL_REPLICATES,
             "unclassifiable": UNCLASSIFIABLE,
         }
     )
@@ -1146,7 +1242,7 @@ def compose_verdict(
         sizing=table,
         unreachable=unreachable,
         records_commit=records_commit(records, sizing),
-        config_echo=verdict_echo(lock),
+        config_echo={**verdict_echo(lock), **records_feature_form(records)},
         rules=rule_constants(),
         deposit={
             "records_sha256": deposit["records_sha256"],
@@ -1271,6 +1367,21 @@ def verdict_failures(
         failures.append(
             f"its lock's central plan draws at seed {drawn!r}, not the registered {central} (§11)"
         )
+    # The sizing was drawn under the plan, which states the form its features were computed in;
+    # the rows state theirs, held by the config audit (amendment 2026-12-10, sixth entry).
+    form = plan.get("feature_form") if isinstance(plan, Mapping) else None
+    if form != REGISTERED_ECHO["feature_form"]:
+        failures.append(
+            f"its lock's central plan computes the feature in {form!r}, not the registered "
+            f"{REGISTERED_ECHO['feature_form']!r} (amendment 2026-12-10, sixth entry)"
+        )
+    # Each unthinned null over its first 250 only, on the verdict given and on the deposit's
+    # (amendment 2026-12-10, fifth entry).
+    failures.extend(unthinned_null_failures(result.get("unthinned")))
+    failures.extend(
+        f"{f} (as its deposit recomposes)"
+        for f in unthinned_null_failures(recomposed.get("unthinned"))
+    )
     # The replicates were drawn by the harnesses in processes of their own; the verdict is tied to
     # R by the composing process's imports, which name the harness scripts, so the replicates must
     # have been drawn at the commit it was composed at (review round 10, I2).

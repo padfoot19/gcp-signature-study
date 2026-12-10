@@ -84,6 +84,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     CURVE_REPLICATE_FLOOR,
     DEFAULT_CHUNK_SIZE,
     DEFAULT_DEPTH,
+    DEFAULT_FEATURE_FORM,
     DEFAULT_M_EVENTS,
     DEFAULT_N_BASELINE_PER_EVENT,
     DEFAULT_N_CAL,
@@ -110,6 +111,13 @@ from gcpsig.network.period import phase5_central_alone
 from gcpsig.network.phase5 import _standardise_pooled
 from gcpsig.network.phase5_run import zone_of_carrying
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, phi_weight
+from gcpsig.paths.polynomial_feature import (
+    FEATURE_FORM_FIELDS,
+    FEATURE_FORM_IISIGNATURE,
+    FEATURE_FORMS,
+    feature_form_echo,
+    require_feature_form,
+)
 from gcpsig.supervised.combination import Zone, combined_verdict, zone_of
 from gcpsig.supervised.level_locus import LEVEL_LOCUS_C, LevelLocus, classify_level_locus
 from gcpsig.supervised.outcome import (
@@ -171,7 +179,9 @@ PIECES: Final[tuple[str, ...]] = (
 )
 #: A null record's fields, and a generator record's (:func:`routing_replicate`).
 NULL_RECORD_KEYS: Final[frozenset[str]] = frozenset(
-    {"arm", "replicate", "rho", "c_phi", "test_c_fold_aucs"}
+    # The form the replicate's §5.1 features were computed in and the map's digest (amendment
+    # 2026-12-10, sixth entry), the controls' own, so the draws and Test A's p stay theirs.
+    {"arm", "replicate", "rho", "c_phi", "test_c_fold_aucs", "feature_form", "feature_digest"}
 )
 GENERATOR_RECORD_KEYS: Final[frozenset[str]] = NULL_RECORD_KEYS | {
     "test_a_p",
@@ -208,6 +218,7 @@ def arm_specs(
     T_seconds: int = DEFAULT_T_SECONDS,  # noqa: N803
     n_eggs: int = DEFAULT_N_CAL,
     B: int = B_PREREG,  # noqa: N803
+    feature_form: str = DEFAULT_FEATURE_FORM,
 ) -> list[_ReplicateSpec]:
     """Return an arm's replicate specs, built as its control builds them.
 
@@ -215,8 +226,11 @@ def arm_specs(
     Type-I arm's, at c = 1 as that run seeds it; Test C reads raw features, so its c is moot.
     ``seed`` is the master seed, ``RNG_SEED`` when left out, as the lock-in run leaves it; the
     pre-R pilot passes :data:`MEASUREMENT_SEED`. ``n_replicates`` defaults to the control's own
-    count.
+    count. ``feature_form`` is the form the controls compute the §5.1 feature in
+    (``event_set_calibration.DEFAULT_FEATURE_FORM``; amendment 2026-12-10, sixth entry), so the
+    draws and Test A's p are the ones they counted; it moves no draw.
     """
+    require_feature_form(feature_form)
     rho_w, iii_point = _rho_w_point(n_eggs, T_seconds)
     common: dict[str, Any] = {
         "master_seed": int(RNG_SEED if seed is None else seed),
@@ -228,6 +242,7 @@ def arm_specs(
         "B": B,
         "chunk_size": DEFAULT_CHUNK_SIZE,
         "sub_window_tau": SUBPATH_TAU_HEADLINE,
+        "feature_form": feature_form,
     }
     table: dict[str, tuple[int, float, float, int, Any, bool]] = {
         "ii": (_ARM_CURVE, rho_w, c_phi, CURVE_REPLICATE_FLOOR, EVENT_SET_INJECTION, True),
@@ -290,6 +305,7 @@ def routing_replicate(
         "rho": spec.rho,
         "c_phi": spec.c_phi,
         "test_c_fold_aucs": [float(a) for a in folds],
+        **feature_form_echo(spec.feature_form, tau=spec.sub_window_tau),
     }
     if label == NULL_LABEL:
         return record
@@ -417,6 +433,10 @@ def record_failures(record: object) -> list[str]:
         return [f"{where}: not an arm the routing runs"]
     expected = NULL_RECORD_KEYS if arm == NULL_LABEL else GENERATOR_RECORD_KEYS
     fields = set(record) - {MEASUREMENT_SEED_KEY}
+    if MEASUREMENT_SEED_KEY in record and not fields & set(FEATURE_FORM_FIELDS):
+        # The pre-R pilot's records were written before amendment 2026-12-10 (sixth entry) and
+        # state no form: their features went through iisignature. A lock-in record states it.
+        expected = expected - set(FEATURE_FORM_FIELDS)
     if fields != expected:
         return [f"{where}: fields {sorted(fields ^ expected)} differ from a {arm} record's"]
     failures: list[str] = []
@@ -428,6 +448,13 @@ def record_failures(record: object) -> list[str]:
         failures.append(f"{where}: its replicate is not a count")
     if not (_number(record["rho"]) and _number(record["c_phi"])):
         failures.append(f"{where}: its rho or c is not a number")
+    form = record.get("feature_form", FEATURE_FORM_IISIGNATURE)
+    if (
+        form not in FEATURE_FORMS
+        or record.get("feature_digest")
+        != (feature_form_echo(form, tau=SUBPATH_TAU_HEADLINE)["feature_digest"])
+    ):
+        failures.append(f"{where}: its feature form and digest are not a form and its digest")
     aucs = record["test_c_fold_aucs"]
     if not (
         isinstance(aucs, list)

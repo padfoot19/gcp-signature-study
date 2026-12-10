@@ -146,7 +146,15 @@ from gcpsig.controls.runners.power_sweep import (
     _windows_from_trial_sums,
 )
 from gcpsig.mmd.permutation import B_PREREG, require_prereg_permutations
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.polynomial_feature import (
+    FEATURE_FORM_FIELDS,
+    FEATURE_FORM_IISIGNATURE,
+    FEATURE_FORM_POLYNOMIAL,
+    feature_form_echo,
+    require_feature_form,
+    stack_features,
+)
 from gcpsig.paths.signature import LOCKED_PHI_C_GRID
 from gcpsig.paths.window import centred_registered_window, centred_window_start
 from gcpsig.supervised import period_rule as pr
@@ -209,7 +217,17 @@ RECORD_FIELDS: Final[tuple[str, ...]] = (
     "statistic_flip",
     "p_decision",
     "carrier",
+    # The form the replicate's §5.1 features were computed in and the map's digest (amendment
+    # 2026-12-10, sixth entry); the composition refuses a record not in the plan's form.
+    "feature_form",
+    "feature_digest",
 )
+
+#: The form this harness computes the §5.1 feature of its windows and tiles in (amendment
+#: 2026-12-10, sixth entry): the exact polynomial form, since its trials are drawn in memory. A
+#: harness whose check against iisignature fails computes it through iisignature, and this is where
+#: that is set.
+DEFAULT_FEATURE_FORM: Final[str] = FEATURE_FORM_POLYNOMIAL
 
 
 def point(name: str) -> Point:
@@ -266,6 +284,8 @@ class ReadingPlan:
     n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT
     n_permutations: int = B_PREREG
     seed: int = RNG_SEED
+    #: The form every replicate computes the §5.1 feature in (amendment 2026-12-10, sixth entry).
+    feature_form: str = DEFAULT_FEATURE_FORM
 
     def __post_init__(self) -> None:
         """Refuse a plan no replicate could read, before a thousand core-hours read it.
@@ -275,8 +295,9 @@ class ReadingPlan:
         ValueError
             If c is off the locked grid, ρ* is not in (0, 1), there are fewer than two eggs, two
             events a rule or one baseline an event, the period rule reads more events than the
-            calendar holds, or a count is below one.
+            calendar holds, a count is below one, or the feature form is not one of the two.
         """
+        require_feature_form(self.feature_form)
         if self.c_phi not in LOCKED_PHI_C_GRID:
             raise ValueError(f"c_phi must be on the locked grid; got {self.c_phi}")
         if (
@@ -325,6 +346,9 @@ REGISTERED_ECHO: Final[dict[str, Any]] = {
     "sub_window_tau": int(TAU),
     "injection": EVENT_SET_INJECTION,
     "xi0": float(GCP_ANCHOR_XI0),
+    # The form and the map's digest every replicate's features were computed in (amendment
+    # 2026-12-10, sixth entry): a verdict without them, or at another digest, is refused.
+    **feature_form_echo(DEFAULT_FEATURE_FORM, tau=TAU),
 }
 
 
@@ -341,6 +365,7 @@ def plan_echo(plan: ReadingPlan) -> dict[str, Any]:
         "sub_window_tau": int(TAU),
         "injection": EVENT_SET_INJECTION,
         "xi0": float(GCP_ANCHOR_XI0),
+        **feature_form_echo(plan.feature_form, tau=TAU),
     }
 
 
@@ -364,6 +389,9 @@ def plan_of(echo: Mapping[str, Any]) -> ReadingPlan:
         n_baseline_per_event=echo["n_baseline_per_event"],
         n_permutations=echo["n_permutations"],
         seed=echo["seed"],
+        # An echo written before amendment 2026-12-10 (sixth entry) states no form; its features
+        # went through iisignature. Its recomposition then states one, and does not match.
+        feature_form=echo.get("feature_form", FEATURE_FORM_IISIGNATURE),
     )
 
 
@@ -523,6 +551,7 @@ def replicate_spec(
         with_phase5=False,
         sub_window_tau=int(TAU),
         injection=EVENT_SET_INJECTION,
+        feature_form=plan.feature_form,
     )
 
 
@@ -599,17 +628,23 @@ def central_trials(
     return out
 
 
-def window_features(trials: F32, *, chunk_size: int = DEFAULT_CHUNK_SIZE) -> F64:
+def window_features(
+    trials: F32,
+    *,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    feature_form: str = FEATURE_FORM_IISIGNATURE,
+) -> F64:
     """Return the §5.1 feature of each ``(900, N)`` window, ``(M, D)``, as the engine computes it.
 
     The engine's bridge: :func:`~gcpsig.controls.runners.power_sweep._windows_from_trial_sums` and
-    :func:`gcpsig.paths.features.stack_window_features` at τ_s* and L = 5, a chunk at a time.
+    :func:`gcpsig.paths.polynomial_feature.stack_features` at τ_s* and L = 5 in ``feature_form``,
+    a chunk at a time.
     """
     rows = []
     for first in range(0, trials.shape[0], chunk_size):
         chunk = np.ascontiguousarray(trials[first : first + chunk_size].transpose(1, 0, 2))
         windows = _windows_from_trial_sums(chunk)
-        rows.append(stack_window_features(windows, tau=TAU, depth=DEFAULT_DEPTH))
+        rows.append(stack_features(windows, tau=TAU, depth=DEFAULT_DEPTH, form=feature_form))
     return np.asarray(np.concatenate(rows), dtype=np.float64)
 
 
@@ -648,6 +683,8 @@ def event_block(
     rho: float,
     n_eggs: int,
     seed: np.random.SeedSequence,
+    *,
+    feature_form: str = FEATURE_FORM_IISIGNATURE,
 ) -> pr.BlockSums:
     """Return one admitted event's block sums at c = 1: its schedule and its five shadows.
 
@@ -662,7 +699,7 @@ def event_block(
         If the period rule leaves the event.
     """
     features = [
-        pf.tile_features(trials, depth=DEPTH, tau=TAU)
+        pf.tile_features(trials, depth=DEPTH, tau=TAU, feature_form=feature_form)
         for trials in block_schedules(layout, central, placement, rho, n_eggs, seed)
     ]
     return pr.block_sums([np.stack(features)], pr.feature_groups(DEPTH))
@@ -742,8 +779,9 @@ def central_reading(
         chunk_size=spec.chunk_size,
         with_triples=False,
         sub_window_tau=spec.sub_window_tau,
+        feature_form=spec.feature_form,
     )
-    features = window_features(trials, chunk_size=spec.chunk_size)
+    features = window_features(trials, chunk_size=spec.chunk_size, feature_form=spec.feature_form)
     outcome = replicate_outcome(
         spec,
         ReplicateDraws(
@@ -809,6 +847,7 @@ def run_replicate(
                 spec.rho,
                 spec.n_eggs,
                 event_seed,
+                feature_form=spec.feature_form,
             )
         )
     period = pr.run_period_test(
@@ -832,6 +871,7 @@ def run_replicate(
         "statistic_flip": float(period.statistic_flip),
         "p_decision": float(p_decision),
         "carrier": carrier,
+        **feature_form_echo(spec.feature_form, tau=TAU),
     }
 
 
@@ -859,7 +899,9 @@ def decision_of(record: Mapping[str, Any]) -> tuple[float, str, float, str]:
 def record_failures(record: Mapping[str, Any]) -> list[str]:
     """Return every way a record is not what its own three p give; empty if none."""
     where = f"{record.get('point')!r} replicate {record.get('replicate')!r}"
-    missing = [f for f in RECORD_FIELDS if f not in record]
+    # A record written before amendment 2026-12-10 (sixth entry), a dated pilot's, states no
+    # form, and reads here; the composition refuses one not in the plan's form.
+    missing = [f for f in RECORD_FIELDS if f not in record and f not in FEATURE_FORM_FIELDS]
     if missing:
         return [f"{where}: no {missing}"]
     if record["point"] not in _POINT or type(record["replicate"]) is not int:
@@ -1019,11 +1061,16 @@ def compose_period_reading(records: Records, *, plan: ReadingPlan) -> PeriodRead
                 f"{p.name}: replicates are not 0 to {plan.n_replicates - 1}, once each"
             )
         failures: list[str] = []
+        form = feature_form_echo(plan.feature_form, tau=TAU)
         for row in rows:
             if row.get("point") != p.name:
                 failures.append(f"{p.name}: replicate {row['replicate']} is another point's")
             else:
                 failures.extend(record_failures(row))
+                if {key: row.get(key) for key in form} != form:
+                    failures.append(
+                        f"{p.name}: replicate {row['replicate']} is not in the plan's feature form"
+                    )
         if failures:
             raise ValueError(f"records that do not read: {failures[:5]}")
         composed[p.name] = rows

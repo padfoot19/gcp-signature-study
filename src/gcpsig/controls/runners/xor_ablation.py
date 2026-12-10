@@ -140,12 +140,24 @@ from gcpsig.controls.synthetic import (
     TrialSumGenerator,
 )
 from gcpsig.mmd.permutation import B_PREREG
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.polynomial_feature import (
+    FEATURE_FORM_IISIGNATURE,
+    FEATURE_FORM_POLYNOMIAL,
+    feature_form_echo,
+    require_feature_form,
+    stack_features,
+)
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.supervised.test_b import run_test_b, run_test_b_on_features
 
 #: Verdict identifier per ``docs/pre_registration.md`` §6.8.4.
 CONTROL_ID: Final[str] = "§6.8.4"
+
+#: The form this harness computes the §5.1 feature in (amendment 2026-12-10, sixth entry): the
+#: exact polynomial form, since its substrates are drawn in memory. A harness whose check against
+#: iisignature fails computes it through iisignature, and this is where that is set.
+DEFAULT_FEATURE_FORM: Final[str] = FEATURE_FORM_POLYNOMIAL
 
 #: Default rejection-rate threshold for each substrate's directional
 #: claim. Symmetric with :data:`gcpsig.controls.runners.power_sweep.DEFAULT_TARGET_POWER`.
@@ -285,8 +297,14 @@ def run_xor_ablation(
     rejection_rate_threshold: float = DEFAULT_REJECTION_RATE_THRESHOLD,
     seed: int | None = None,
     sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
+    feature_form: str = DEFAULT_FEATURE_FORM,
 ) -> XorAblationResult:
     """Run the §6.8.4 XOR-ablation control.
+
+    ``feature_form`` is the form the §5.1 sub-path feature is computed in
+    (:func:`gcpsig.paths.polynomial_feature.stack_features`; amendment 2026-12-10, sixth entry),
+    echoed with the map's digest. It moves no draw, and the whole-window construction
+    (``sub_window_tau=None``) goes through iisignature whatever it asks.
 
     Parameters
     ----------
@@ -335,6 +353,7 @@ def run_xor_ablation(
         (``marginal_bias_p_offset`` outside [−0.5, 0.5], ``ar_rho`` outside (−1, 1)) — all before
         any Test B runs.
     """
+    require_feature_form(feature_form)
     if not np.isfinite(c_phi) or c_phi <= 0:
         # §6.8.4 names no c because its verdict is invariant to finite c > 0, where φ_n = cⁿ only
         # rescales each level. A non-finite c made every level's p-value the floor, and the
@@ -381,6 +400,7 @@ def run_xor_ablation(
         master_seed=master_seed,
         control_salt=control_salt,
         sub_window_tau=sub_window_tau,
+        feature_form=feature_form,
     )
     tc_rate, tc_level_1_rate = _run_substrate(
         substrate_index=_SUBSTRATE_INDEX_TEMPORAL_CORR,
@@ -399,6 +419,7 @@ def run_xor_ablation(
         master_seed=master_seed,
         control_salt=control_salt,
         sub_window_tau=sub_window_tau,
+        feature_form=feature_form,
     )
 
     mb_passed, tc_passed, overall, reasons = _xor_verdict(
@@ -427,6 +448,9 @@ def run_xor_ablation(
             if sub_window_tau is None
             else f"sub-path expected signature (tau_s={sub_window_tau}s; amendment 2026-07-11)"
         ),
+        # The form the sub-path feature was computed in and the map's digest (amendment
+        # 2026-12-10, sixth entry): the gate refuses a verdict without them or at another digest.
+        **feature_form_echo(feature_form, tau=sub_window_tau),
     }
     criterion: dict[str, Any] = {
         "name": f"{CONTROL_ID} XOR-ablation directional check",
@@ -592,6 +616,7 @@ def _run_substrate(
     master_seed: int,
     control_salt: int,
     sub_window_tau: int | None,
+    feature_form: str = FEATURE_FORM_IISIGNATURE,
 ) -> tuple[float, float]:
     """Run ``n_simulations`` Test B invocations on one substrate.
 
@@ -661,6 +686,7 @@ def _run_substrate(
                     seed_seq=event_seq,
                     tau=sub_window_tau,
                     depth=depth,
+                    feature_form=feature_form,
                 ),
                 _generate_substrate_features(
                     generator=baseline_generator,
@@ -670,6 +696,7 @@ def _run_substrate(
                     seed_seq=baseline_seq,
                     tau=sub_window_tau,
                     depth=depth,
+                    feature_form=feature_form,
                 ),
                 depth=depth,
                 T_seconds=T_seconds,
@@ -734,8 +761,9 @@ def _generate_substrate_features(
     seed_seq: np.random.SeedSequence,
     tau: int,
     depth: int,
+    feature_form: str = FEATURE_FORM_IISIGNATURE,
 ) -> npt.NDArray[np.float64]:
-    """Draw ``n_paths`` raw (c = 1) §5.1 sub-path expected-signature features.
+    """Draw ``n_paths`` raw (c = 1) §5.1 sub-path expected-signature features, in ``feature_form``.
 
     The sub-path counterpart of :func:`_generate_substrate_paths`: the same generator draw,
     wrapped as Windows and read through :func:`gcpsig.paths.features.stack_window_features`,
@@ -747,7 +775,9 @@ def _generate_substrate_features(
     flat_seed = int(seed_seq.generate_state(1, dtype=np.uint32)[0])
     trial_sums = generator.generate(n_seconds=T_seconds, n_eggs=flat_eggs, seed=flat_seed)
     reshaped = trial_sums.reshape(T_seconds, n_paths, n_eggs_per_window)
-    return stack_window_features(_windows_from_trial_sums(reshaped), tau=tau, depth=depth)
+    return stack_features(
+        _windows_from_trial_sums(reshaped), tau=tau, depth=depth, form=feature_form
+    )
 
 
 def _seed_for_substrate_sim(

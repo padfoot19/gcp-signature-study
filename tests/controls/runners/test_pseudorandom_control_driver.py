@@ -43,12 +43,29 @@ from gcpsig.controls.runners.null_stream import PSEUDORANDOM_CONTROL_ID
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.phase5 import NULL_DRAWS
 from tests.acquisition.phase1_days import clean_tuning_span, day_bytes
+from tests.conftest import PolynomialPin
 from tests.controls.runners import null_records
-from tests.controls.runners.test_aggregator import config_path, verdict_dir
+from tests.controls.runners.test_aggregator import build_verdict_dir, config_path
 from tests.controls.runners.test_pseudorandom_substrate import raw
 from tests.controls.runners.test_shuffled_event_study_driver import _event
 
-__all__ = ["config_path", "raw", "verdict_dir"]  # the gate's and the substrate's fixtures
+# A run that reads trial values from a file computes the §5.1 feature through iisignature
+# (amendment 2026-12-10, sixth entry): this module's runs, its module fixtures included, are held
+# to it (``tests/conftest.py``, ``iisignature_only``). The gate's all-pass directory is built with
+# the pin suspended (:func:`verdict_dir`, below): its in-memory calibrations compute in the
+# polynomial form, as at the lock.
+pytestmark = pytest.mark.usefixtures("iisignature_only")
+
+
+@pytest.fixture
+def verdict_dir(tmp_path: Path, iisignature_only: PolynomialPin) -> Path:
+    """The aggregator suite's all-pass directory (``build_verdict_dir``), built with the pin
+    suspended for that build alone; this module's run, in the test body, is held."""
+    with iisignature_only.suspended():
+        return build_verdict_dir(tmp_path)
+
+
+__all__ = ["config_path", "raw"]  # the gate's and the substrate's fixtures
 
 _SCRIPT = Path(__file__).parents[3] / "scripts" / "study1_pseudorandom_control.py"
 COMMIT = "a" * 40

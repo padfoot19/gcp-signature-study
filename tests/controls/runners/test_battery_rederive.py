@@ -40,6 +40,7 @@ from gcpsig.controls.runners.aggregator import (
 )
 from gcpsig.controls.runners.battery_lockin import CONTROL_ID as BATTERY_ID
 from gcpsig.controls.runners.mask_family_validation import CONTROL_ID as MASK_ID
+from gcpsig.paths.polynomial_feature import POLYNOMIAL_FEATURE_DIGEST
 from tests.controls.runners import battery_records as br
 from tests.controls.runners import mask_family_records
 from tests.controls.runners import test_aggregator as _aggregator_suite
@@ -451,8 +452,13 @@ class TestTheSeedsAreTheRegisteredOnes:
         """The gate's seeds and the ``plan`` step's are typed in two places (the driver is the
         battery producer's file); both are the stated construction. They are the harnesses'
         seeds, not the readings': one period seed draws both halves (amendment 2026-12-09, first
-        entry)."""
-        assert bl.REGISTERED_ECHO == {"seeds": REGISTERED_SEEDS}
+        entry). Beside them the echo holds the form both harnesses compute the §5.1 feature in and
+        the map's digest (amendment 2026-12-10, sixth entry, typed from its text)."""
+        assert bl.REGISTERED_ECHO == {
+            "seeds": REGISTERED_SEEDS,
+            "feature_form": "polynomial",
+            "feature_digest": POLYNOMIAL_FEATURE_DIGEST,
+        }
         assert {r: bl.lock_seed(r) for r in bl.LOCK_STREAMS} == REGISTERED_SEEDS
         driver = br.driver()
         assert {r: driver.lock_seed(r) for r in driver.STREAMS} == REGISTERED_SEEDS

@@ -82,6 +82,7 @@ from gcpsig.controls.phase4_scan_run import write_exclusive
 from gcpsig.controls.runners import generator_routing as gr
 from gcpsig.controls.runners._verdict import cost_of, read_verdict_envelope
 from gcpsig.controls.runners.event_set_calibration import CONTROL_ID, _run_replicate
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_IISIGNATURE
 
 #: The arms in task order, the null first: compose needs it before any generator.
 ARMS: tuple[str, ...] = (gr.NULL_LABEL, *gr.GENERATOR_LABELS)
@@ -140,8 +141,9 @@ def run_failures(docs: Sequence[tuple[str, Any]]) -> list[str]:
 
     The composer's own record audit, which ``compose`` refuses on and ``audit`` reports: each
     record through :func:`~gcpsig.controls.runners.generator_routing.record_failures`, a commit in
-    each provenance, and the records one run's, at one commit, one c across the generator arms and
-    one seed. The null arm's c is its own, 1, whatever c §9.1 selects
+    each provenance, and the records one run's, at one commit, one c across the generator arms, one
+    seed and one feature form (amendment 2026-12-10, sixth entry; a pilot record that states none
+    went through iisignature). The null arm's c is its own, 1, whatever c §9.1 selects
     (:data:`~gcpsig.controls.runners.generator_routing.NULL_C_PHI`, which ``record_failures``
     checks), so it is not compared with the generators'. Until 2026-12-05 the c check read the
     null records too, and would have refused every lock-in run at a selected c other than 1.
@@ -152,6 +154,7 @@ def run_failures(docs: Sequence[tuple[str, Any]]) -> list[str]:
     commits: set[Any] = set()
     cs: set[Any] = set()
     seeds: set[Any] = set()
+    forms: set[Any] = set()
     for name, doc in docs:
         record = doc.get("record") if isinstance(doc, dict) else None
         provenance = doc.get("provenance") if isinstance(doc, dict) else None
@@ -164,6 +167,7 @@ def run_failures(docs: Sequence[tuple[str, Any]]) -> list[str]:
             if record.get("arm") in gr.GENERATOR_LABELS:
                 cs.add(record.get("c_phi"))
             seeds.add(_seed_of(record))
+            forms.add(record.get("feature_form", FEATURE_FORM_IISIGNATURE))
     if len(commits) > 1:
         failures.append(f"the records name {len(commits)} commits: {sorted(commits)}")
     if len(cs) > 1:
@@ -171,6 +175,9 @@ def run_failures(docs: Sequence[tuple[str, Any]]) -> list[str]:
     if len(seeds) > 1:
         named = sorted("RNG_SEED" if s is None else repr(s) for s in seeds)
         failures.append(f"the records were drawn at {len(seeds)} seeds: {named}")
+    if len(forms) > 1:
+        # One run computes its features in one form (amendment 2026-12-10, sixth entry).
+        failures.append(f"the records were computed in {len(forms)} feature forms: {sorted(forms)}")
     return failures
 
 
@@ -184,7 +191,8 @@ def compose(records_dir: Path, zones_path: Path) -> dict[str, Any]:
     include a measurement record, and a pilot's records alone are refused as well as a pilot's
     record among the lock-in run's. The pre-R pilot reads no routing (design notes 2026-12-05,
     sixth entry), so no composition at a measurement seed is ever wanted. The audit's own seed
-    check names a mix as two seeds first.
+    check names a mix as two seeds first. It refuses records in a feature form other than the
+    controls' (``generator_routing.DEFAULT_FEATURE_FORM``).
 
     Raises
     ------
@@ -200,6 +208,13 @@ def compose(records_dir: Path, zones_path: Path) -> dict[str, Any]:
     measured = sorted(name for name, doc in docs if _seed_of(doc["record"]) is not None)
     if measured:
         raise ValueError(f"a measurement's records are not the lock-in run's: {measured}")
+    # The routing reads the controls' own draws and Test A's p, so its records are in the
+    # controls' form (amendment 2026-12-10, sixth entry).
+    other = sorted(
+        name for name, doc in docs if doc["record"]["feature_form"] != gr.DEFAULT_FEATURE_FORM
+    )
+    if other:
+        raise ValueError(f"records not in the lock-in's feature form: {other}")
     by_arm: dict[str, list[dict[str, Any]]] = {label: [] for label in ARMS}
     for _, doc in docs:
         by_arm[doc["record"]["arm"]].append(doc["record"])

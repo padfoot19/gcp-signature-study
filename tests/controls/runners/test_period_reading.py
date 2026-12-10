@@ -421,7 +421,8 @@ class TestOneDraw:
         own = next(schedules)
         np.testing.assert_array_equal(own[1], central.trials[i])
         np.testing.assert_array_equal(
-            pf.tile_readings(own, depth=5, tau=3)[0][1], esc.simulate_replicate(spec).X[i]
+            pf.tile_readings(own, depth=5, tau=3, feature_form=plan.feature_form)[0][1],
+            esc.simulate_replicate(spec).X[i],
         )
         assert _integral(own[0]) and _integral(own[2])
         assert not _integral(own[1])

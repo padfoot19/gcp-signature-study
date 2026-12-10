@@ -48,6 +48,11 @@ from gcpsig.mmd import linear_mmd_squared
 from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError
 from gcpsig.paths.features import N_CHANNELS, phi_weight
 
+# A run that reads trial values from a file computes the §5.1 feature through iisignature
+# (amendment 2026-12-10, sixth entry): this module's runs, its module fixtures included, are held
+# to it (``tests/conftest.py``, ``iisignature_only``).
+pytestmark = pytest.mark.usefixtures("iisignature_only")
+
 _RNG = np.random.default_rng(20260718)
 
 

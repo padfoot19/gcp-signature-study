@@ -46,6 +46,7 @@ from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.controls.runners import battery_lockin as bl
 from gcpsig.controls.runners import mask_family_validation as mv
 from gcpsig.controls.runners._verdict import VERDICT_SCHEMA_VERSION
+from gcpsig.paths.polynomial_feature import feature_form_echo
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from tests.controls.runners import floors_records
 
@@ -103,6 +104,9 @@ def row(
         "replicate": r,
         "commit": COMMIT,
         "minimums": dict(minimums),
+        # The form both harnesses compute the feature in at the lock, as every row states it
+        # (amendment 2026-12-10, sixth entry).
+        **feature_form_echo(bl.FEATURE_FORM, tau=3),
         "levels": {
             str(bl.LEVEL): {t: "consistent" if t in alpha else "not_supported" for t in TESTS},
             str(bl.FALLBACK_LEVEL): {
@@ -314,6 +318,8 @@ def central_plan(event_list: list[dict[str, Any]]) -> dict[str, Any]:
         "block": 10,
         "geometries": [{**thinned, "name": "main_upper"}, thinned],
         "sizing": "headline",
+        # The lock writes its form into the central plan (amendment 2026-12-10, sixth entry).
+        "feature_form": bl.FEATURE_FORM,
     }
 
 

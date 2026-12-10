@@ -19,6 +19,11 @@ import pytest
 from gcpsig.acquisition.registry import EventRecord, EventRegistry
 from gcpsig.eventset.plan import PlannedWindow
 
+# A run that reads trial values from a file computes the §5.1 feature through iisignature
+# (amendment 2026-12-10, sixth entry): this module's runs, its module fixtures included, are held
+# to it (``tests/conftest.py``, ``iisignature_only``).
+pytestmark = pytest.mark.usefixtures("iisignature_only")
+
 _PATH = Path(__file__).parents[3] / "scripts" / "study1_shuffled_event_mechanism.py"
 
 

@@ -45,6 +45,7 @@ from gcpsig.controls.runners._verdict import read_verdict_envelope, write_verdic
 from gcpsig.controls.runners.genuineness_validation import TWO_STAGE, TwoStageCount
 from gcpsig.mmd.permutation import ProtocolViolationError
 from gcpsig.paths.features import subpath_expected_signature
+from gcpsig.paths.polynomial_feature import POLYNOMIAL_FEATURE_DIGEST
 from gcpsig.supervised import period_rule as pr
 from tests.controls.runners import floors_records
 from tests.controls.runners import period_arm_records as par
@@ -102,7 +103,9 @@ def replicates() -> dict[str, dict[str, Any]]:
 class TestTheRegisteredRead:
     def test_the_echo_is_the_amendment_s(self) -> None:
         """Oracle: §6.8.6's period arm and Appendix A's row, by hand: generator (ii) at 2ρ_w, a
-        0.1-SD shift on one egg, B = 10,000, the count, L = 5 and τ_s = 3, the cut of a third."""
+        0.1-SD shift on one egg, B = 10,000, the count, L = 5 and τ_s = 3, the cut of a third; and
+        amendment 2026-12-10 (sixth entry): its trials are drawn in memory, so the polynomial form
+        at the map's digest."""
         assert gv.REGISTERED_ECHO == {
             "seed": RNG_SEED,
             "stream": 6_861,
@@ -120,6 +123,8 @@ class TestTheRegisteredRead:
             "depth": 5,
             "sub_window_tau": 3,
             "attenuation_cut": 1.0 / 3.0,
+            "feature_form": "polynomial",
+            "feature_digest": POLYNOMIAL_FEATURE_DIGEST,
         }
         assert aggregator.PREREGISTERED_DEFAULTS[gv.CONTROL_ID] == gv.REGISTERED_ECHO
 

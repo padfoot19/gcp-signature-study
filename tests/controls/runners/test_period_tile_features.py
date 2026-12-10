@@ -34,6 +34,7 @@ from gcpsig.controls.runners import period_reading as reading
 from gcpsig.controls.runners.power_sweep import _windows_from_trial_sums
 from gcpsig.network.phase5 import registered_triple
 from gcpsig.paths.features import stack_window_features
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_IISIGNATURE
 
 F64 = npt.NDArray[np.float64]
 
@@ -93,7 +94,10 @@ def before(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[], Any]], tup
     def run(entry: Callable[[], Any]) -> tuple[Any, int]:
         calls = 0
 
-        def tile_readings_first(trials: Any, *, depth: int, tau: int) -> F64:
+        def tile_readings_first(trials: Any, *, depth: int, tau: int, feature_form: str) -> F64:
+            # The arms pass their form since amendment 2026-12-10 (sixth entry); called at their
+            # default it is iisignature, the form the oracle computes.
+            assert feature_form == FEATURE_FORM_IISIGNATURE
             nonlocal calls
             calls += 1
             return _before(trials, depth=depth, tau=tau)[0]

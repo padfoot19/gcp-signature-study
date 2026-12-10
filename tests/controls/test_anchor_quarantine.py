@@ -209,6 +209,10 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_period_rule.py",  # rho_window_equivalent and xi_0: its injections are multiples of them
         "study1_period_tree.py",  # rho_window_equivalent: stage 2 injects its multiples, as stage 1 does
         "study1_period_tree_pointers.py",  # Z0 and rho_window_equivalent: its windows are drawn at them
+        # Amendment 2026-12-10 ([G-2])'s check: the in-memory harnesses' replicates in both forms
+        # of the §5.1 feature, through the drivers listed here, at bracket_grid's points and the
+        # drivers' anchor-derived magnitudes; synthetic draws only, it reads no archive file.
+        "study1_polynomial_feature_check.py",
         "study1_phase4_build_conformance.py",
         # Phase 5's period reading against period-wide generator (v), a design measurement
         # (2026-12-04): its magnitudes are multiples of rho_w(N, S_e); it reads no archive file.

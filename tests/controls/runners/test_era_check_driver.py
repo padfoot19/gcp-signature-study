@@ -55,6 +55,11 @@ from tests.acquisition.phase1_days import AFTER_K, AFTER_R, DRAFT, HEAD
 from tests.controls import era_records as er
 from tests.test_registered import _document, _written
 
+# A run that reads trial values from a file computes the §5.1 feature through iisignature
+# (amendment 2026-12-10, sixth entry): this module's runs, its module fixtures included, are held
+# to it (``tests/conftest.py``, ``iisignature_only``).
+pytestmark = pytest.mark.usefixtures("iisignature_only")
+
 _ROOT = Path(__file__).resolve().parents[3]
 _SCRIPT = _ROOT / "scripts" / "study1_era_check.py"
 ORDER_REFUSED, PENDING, REFUSED = 3, 4, 1

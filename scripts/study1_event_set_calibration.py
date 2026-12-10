@@ -123,6 +123,7 @@ from gcpsig.controls.runners.event_set_calibration import (
 from gcpsig.controls.runners.power_sweep import DEFAULT_C_GRID
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_FIELDS
 
 
 def _jsonable(obj: Any) -> Any:
@@ -531,6 +532,16 @@ def _stage_write_verdicts(out: Path, args: argparse.Namespace) -> None:
         "n_workers": config["workers"],
         "chunk_size": config.get("chunk_size", DEFAULT_CHUNK_SIZE),
         "sub_window_tau": config["sub_window_tau"],
+        # The form pass 1's features were computed in and the map's digest, as the orchestrator
+        # echoes them (amendment 2026-12-10, sixth entry). Every stage ran at one commit
+        # (``stages_commit``) and the driver takes no form, so each computed in the engine's one
+        # default, and each stage's own echo states it for the gate. A pass 1 from before the
+        # amendment states none, and nor does the verdict, which the gate refuses.
+        **{
+            key: pass1_doc["result"]["config_echo"][key]
+            for key in FEATURE_FORM_FIELDS
+            if key in pass1_doc["result"]["config_echo"]
+        },
         "grid": pass1_doc["result"]["config_echo"]["grid"],
         # The grid the selection ran on, where there is one: pass 1 never reads --c-grid, and its
         # process's flag was echoed, so a selection on the registered grid was refused for a flag

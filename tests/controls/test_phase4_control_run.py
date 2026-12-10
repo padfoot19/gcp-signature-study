@@ -78,6 +78,11 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     type_i_arm,
 )
 
+# A run that reads trial values from a file computes the §5.1 feature through iisignature
+# (amendment 2026-12-10, sixth entry): this module's runs, its module fixtures included, are held
+# to it (``tests/conftest.py``, ``iisignature_only``).
+pytestmark = pytest.mark.usefixtures("iisignature_only")
+
 UTC = timezone.utc
 GRID = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 150)
 EVENTS = tuple(

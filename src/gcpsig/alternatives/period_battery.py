@@ -89,7 +89,8 @@ from gcpsig.alternatives.timing_archive import (
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.network.period import standardised_blocks
-from gcpsig.paths.features import NoCompleteSubpathError, window_feature
+from gcpsig.paths.features import NoCompleteSubpathError
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_IISIGNATURE, window_feature_in
 from gcpsig.paths.signature import truncated_signature_dim
 from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised import period_rule as pr
@@ -426,17 +427,21 @@ def read_tile(
     min_eggs: int = MIN_FAMILY_EGGS,
     network: bool = True,
     battery: bool = True,
+    feature_form: str = FEATURE_FORM_IISIGNATURE,
 ) -> TileReading:
     """Read one tile for the battery: what :class:`PeriodAccumulator` aggregates.
 
     Each family's eggs are those ``family_of`` puts in it at the tile's start
     (:func:`gcpsig.alternatives.device_family.restrict_to_family`). ``network`` reads the all-egg
     feature, which decides whether the position is kept; ``battery`` reads ⟨z²⟩ and the metrics.
+    The features are computed in ``feature_form`` (amendment 2026-12-10, sixth entry), routed per
+    caller: the archive's readings keep the default, iisignature, and §9.4's in-memory
+    calibration passes the polynomial form.
     """
     net: F64 | None = None
     if network:
         try:
-            net = window_feature(window, tau=tau, depth=depth)
+            net = window_feature_in(window, tau=tau, depth=depth, form=feature_form)
         except NoCompleteSubpathError:
             net = None
     features: dict[str, F64] = {}
@@ -447,7 +452,9 @@ def read_tile(
             failed[family] = "minimum"
             continue
         try:
-            features[family] = window_feature(restricted, tau=tau, depth=depth)
+            features[family] = window_feature_in(
+                restricted, tau=tau, depth=depth, form=feature_form
+            )
         except NoCompleteSubpathError:
             failed[family] = "subpath"
     # §6.9.2's squares at the tile's own start, by the builder the central route shares.

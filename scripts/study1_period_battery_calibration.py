@@ -143,6 +143,11 @@ from gcpsig.controls.phase4_control_run import (
 )
 from gcpsig.controls.phase4_scan_run import write_exclusive
 from gcpsig.eventset.index import WindowCells
+from gcpsig.paths.polynomial_feature import (
+    FEATURE_FORM_IISIGNATURE,
+    feature_form_echo,
+    require_feature_form,
+)
 from gcpsig.paths.window import Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised import period_rule as pr
@@ -256,13 +261,28 @@ def slot(cell: cal.Cell) -> int:
 #: from. A design run's design holds the constants above, so it runs as it ran; §9.4's lock-in
 #: design (``scripts/study1_battery_lockin.py``) holds the locked values and ``RNG_SEED``.
 RUN: dict[str, float] = {"c_phi": C_PHI, "keep_floor": KEEP_FLOOR, "seed": SEED}
+#: The form the tiles' §5.1 feature is computed in (amendment 2026-12-10, sixth entry), set from
+#: the design by :func:`configure`. A design run's design states none and reads through
+#: iisignature, as it ran; §9.4's lock-in design states the polynomial form
+#: (``battery_lockin.FEATURE_FORM``), and every record it writes states the form and the map's
+#: digest (:func:`run_task`).
+FEATURE: dict[str, str] = {"form": FEATURE_FORM_IISIGNATURE}
 
 
 def configure(design: Mapping[str, Any]) -> None:
-    """Set :data:`RUN` from ``design``'s ``c_phi``, floors and ``seed``.
+    """Set :data:`RUN` from ``design``'s ``c_phi``, floors and ``seed``, and :data:`FEATURE`.
 
-    ``flip_floor`` is set where the design names it, and cleared where it does not.
+    ``flip_floor`` is set where the design names it, and cleared where it does not; the feature
+    form is the design's, iisignature where it names none.
+
+    Raises
+    ------
+    ValueError
+        If the design's ``feature_form`` is not one of the two.
     """
+    FEATURE["form"] = require_feature_form(
+        str(design.get("feature_form", FEATURE_FORM_IISIGNATURE))
+    )
     RUN["c_phi"] = float(design["c_phi"])
     RUN["keep_floor"] = float(design["keep_floor"])
     if design.get("flip_floor") is None:
@@ -333,9 +353,10 @@ def period_geometry(
     """Return the central plan's geometry ``name`` restricted to the calendar's events.
 
     The gating geometry, :data:`GEOMETRY`, by default. §9.4's lock-in reads its unthinned rosters
-    too, ``main_upper``, "run on the same replicates and reported beside it" (§9.4, Geometry):
-    the same design at the same seed on that geometry (``scripts/study1_battery_lockin.py``;
-    review round 9, K6).
+    too, ``main_upper``, "run on the same replicates, every power cell's 400 and each null's first
+    250, none of them running a second stage, and reported beside it" (§9.4, Geometry, as amended
+    2026-12-10, fifth entry): the same design at the same seed on that geometry
+    (``scripts/study1_battery_lockin.py``; review round 9, K6).
 
     Raises
     ------
@@ -434,6 +455,7 @@ def _reader(
             families=families,
             battery=battery,
             min_eggs=min_eggs,
+            feature_form=FEATURE["form"],
         )
 
     return read
@@ -948,8 +970,13 @@ def design_record(
     minimums: Mapping[str, int] | None = None,
     cells: Sequence[str] | None = None,
     background: cal.Background | None = None,
+    feature_form: str | None = None,
 ) -> dict[str, Any]:
     """Return what every record is computed under, as JSON reads it.
+
+    ``feature_form`` is the form the tiles' §5.1 feature is computed in (amendment 2026-12-10,
+    sixth entry), which §9.4's lock-in design names; a design without it is a design run's, read
+    through iisignature, and carries no such key.
 
     ``flip_floor`` is the sign-flipping half's floor at the design's c (amendment 2026-12-09, first
     entry): a design naming it reads both halves (``halves``, :data:`HALVES`), each sized to its own
@@ -988,6 +1015,8 @@ def design_record(
         record["minimums"] = dict(minimums)
     if background is not None:
         record["background"] = background.to_json()
+    if feature_form is not None:
+        record["feature_form"] = require_feature_form(feature_form)
     normalised: dict[str, Any] = json.loads(json.dumps(record))
     return normalised
 
@@ -1035,6 +1064,7 @@ def read_design(design: Mapping[str, Any]) -> PeriodGeometry:
             minimums=design.get("minimums"),
             cells=design["cells"],
             background=background_of(design),
+            feature_form=design.get("feature_form"),
         )
         cells_of(design["cells"])
     except (KeyError, TypeError, ValueError) as malformed:
@@ -1136,7 +1166,11 @@ def run_task(
         body = {"cells": by_half[HALF]} if one else {"halves": by_half}
     # The background the record was drawn under, which its design names too; a design run's
     # record carries no such key, as those runs wrote it.
-    drawn_under = {} if background is None else {"background": background.to_json()}
+    drawn_under: dict[str, Any] = {} if background is None else {"background": background.to_json()}
+    if "feature_form" in design:
+        # The form the record's tile features were computed in and the map's digest (amendment
+        # 2026-12-10, sixth entry); a design run's record carries neither, as those runs wrote it.
+        drawn_under |= feature_form_echo(FEATURE["form"], tau=TAU)
     return {
         "task": task.as_json(),
         "design_sha256": design_digest(design),

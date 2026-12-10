@@ -205,6 +205,9 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "calendar": str(calendar),
         "calendar_sha256": hashlib.sha256(calendar.read_bytes()).hexdigest(),
         "basis": basis,
+        # The form every set computes its tiles' §5.1 feature in (amendment 2026-12-10, sixth
+        # entry), fixed with the plan so every task of the run reads the same one.
+        "feature_form": pf.DEFAULT_FEATURE_FORM,
     }
     with open(out / PLAN_FILE, "x", encoding="utf-8") as handle:
         json.dump(plan, handle, indent=2)
@@ -241,6 +244,7 @@ def _one(spec: pf.RunSpec, replicate: int) -> dict[str, Any]:
         c_phi=float(plan["c_phi"]),
         n_eggs=int(plan["n_eggs"]),
         seed=spec.seed(replicate),
+        feature_form=str(plan["feature_form"]),
     )
     return {"replicate": replicate, **record}
 

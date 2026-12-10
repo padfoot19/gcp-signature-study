@@ -24,6 +24,7 @@ from typing import Any
 
 from gcpsig.controls.runners import genuineness_validation_period as gv
 from gcpsig.controls.runners._verdict import VERDICT_SCHEMA_VERSION
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_FIELDS, feature_form_echo
 from tests.controls.runners import floors_records
 
 #: The main set's sixteen calendar years, 2000–2015.
@@ -87,6 +88,8 @@ def record(
         "triggering_subset": trigger,
         "subsets": rows,
         "held": held,
+        # The plan's form (amendment 2026-12-10, sixth entry).
+        **feature_form_echo(plan.feature_form, tau=gv.TAU),
     }
 
 
@@ -191,7 +194,12 @@ def pilot_rows(
             "seed": plan.seed,
             "task": k,
             "provenance": {**PILOT_PROVENANCE, "wall_s": wall_s[k]},
-            "record": record(half, r, held.get(k, True), plan=plan, years=years),
+            # The pilot ran on 2026-12-03, before records stated a form.
+            "record": {
+                key: value
+                for key, value in record(half, r, held.get(k, True), plan=plan, years=years).items()
+                if key not in FEATURE_FORM_FIELDS
+            },
         }
         for k, (half, r) in enumerate(gv.MEASUREMENT_TASKS)
     ]

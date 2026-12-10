@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import json
 import sys
 from collections.abc import Iterable, Mapping
 from fractions import Fraction
@@ -26,6 +27,7 @@ import pytest
 
 from gcpsig.alternatives import event_category as ec
 from gcpsig.controls.runners import battery_lockin as bl
+from gcpsig.paths.polynomial_feature import POLYNOMIAL_FEATURE_DIGEST
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 
 _SCRIPTS = Path(__file__).parents[3] / "scripts"
@@ -390,7 +392,13 @@ class TestTheProcedure:
         assert bl.READINGS == ("central", "period_keep", "period_flip")
         assert bl.PERIOD_READINGS == {"keep": "period_keep", "flip": "period_flip"}
         # The harness streams stay two: both halves are drawn by the period harness, on one seed.
-        assert bl.REGISTERED_ECHO == {"seeds": {r: bl.lock_seed(r) for r in ("central", "period")}}
+        # Its features are the polynomial form's, at the map's digest (amendment 2026-12-10, sixth
+        # entry).
+        assert bl.REGISTERED_ECHO == {
+            "seeds": {r: bl.lock_seed(r) for r in ("central", "period")},
+            "feature_form": "polynomial",
+            "feature_digest": POLYNOMIAL_FEATURE_DIGEST,
+        }
 
     def test_power_is_read_on_every_reading_and_every_cell(self) -> None:
         """Amendment 2026-12-09 (first entry): "a test is below 80% if it is on any reading": §6.9.3
@@ -669,3 +677,129 @@ class TestTheFallbackLadderStartsWhereTheTestStands:
         assert v is not None and v["fallback_adopted"] is True
         under = [s for s in v["power"]["population_density"] if s["level"] == bl.FALLBACK_LEVEL]
         assert under and under[0]["minimums"] == raised
+
+
+def _with_twins(
+    records: dict[str, Any], minimums: Mapping[str, int], nulls: Mapping[str, list[Any]]
+) -> dict[str, Any]:
+    """``records`` with each reading's unthinned twin: every power cell at 360 of 400, and each
+    null its gate row's twin unless ``nulls`` gives its rows, by cell, on every twin."""
+    key = bl.minimums_key(minimums)
+    out = dict(records)
+    for twin in bl.UNTHINNED_READINGS.values():
+        cells = {**_all_power(minimums)[key]}
+        for cell in bl.NULL_CELLS:
+            cells[cell] = nulls.get(cell, _null(0, minimums))
+        out[twin] = {key: cells}
+    return out
+
+
+class TestTheUnthinnedNulls:
+    """§9.4, Geometry (amendment 2026-12-10, fifth entry): "every power cell's 400 and each null's
+    first 250, none of them running a second stage, and reported beside it, each null's rate with
+    its count and its exact one-sided 99% upper bound".
+
+    Oracle: the amendment's text, and for the bound SciPy's exact binomial interval, whose two-sided
+    98% upper end is the one-sided 99% bound, computed by another route than ``upper_bound``'s
+    beta quantile."""
+
+    @staticmethod
+    def _run_on() -> tuple[dict[str, Any], dict[str, Any]]:
+        """A verdict whose sign-flipping half's outage null ran on to 2,000 (15 of its first 250)."""
+        records = _passing()
+        records["period_flip"][bl.minimums_key(P)]["missing_null_outage~r0.2"] = _null(
+            150, P, n=2_000
+        )
+        verdict = _decide(records).verdict
+        assert verdict is not None
+        gate = verdict["joint_at_alpha"]["nulls"]["period_flip"]["missing_null_outage~r0.2"]
+        assert gate["n"] == 2_000
+        return records, verdict
+
+    def test_a_null_the_gate_ran_on_is_read_over_its_first_250_only(self) -> None:
+        """The twin's 2,000 rows assert in 3 of the first 250 and in every one after: read over
+        2,000 the rate would be 1,753/2,000; over the first 250 it is 3/250."""
+        records, verdict = self._run_on()
+        rows = [
+            _row(r, P, ["timing_archive"] if r < 3 or r >= 250 else [], fallback=[])
+            for r in range(2_000)
+        ]
+        owed, report = bl.unthinned_report(
+            _with_twins(records, P, {"missing_null_outage~r0.2": rows}), verdict
+        )
+        assert owed == () and report is not None
+        entry = report["joint_at_alpha"]["nulls"]["period_flip"]["missing_null_outage~r0.2"]
+        assert (entry["count"], entry["n"], entry["rate"]) == (3, 250, 3 / 250)
+        assert report["joint_at_alpha"]["by_reading"]["period_flip"] == 3 / 250
+
+    @pytest.mark.parametrize("k", [0, 3, 14, 250])
+    def test_each_null_carries_its_count_and_its_exact_one_sided_99_bound(self, k: int) -> None:
+        from scipy.stats import binomtest
+
+        records = _passing()
+        verdict = _decide(records).verdict
+        assert verdict is not None
+        _, report = bl.unthinned_report(_with_twins(records, P, {"null": _null(k, P)}), verdict)
+        assert report is not None
+        expected = 1.0 if k == 250 else binomtest(k, 250).proportion_ci(0.98, "exact").high
+        for reading in bl.READINGS:
+            entry = report["joint_at_alpha"]["nulls"][reading]["null"]
+            assert (entry["count"], entry["n"]) == (k, 250)
+            assert entry["upper_bound"] == pytest.approx(expected, rel=1e-9)
+
+    def test_a_twin_short_of_250_owes_250_not_the_gate_s_2000(self) -> None:
+        records, verdict = self._run_on()
+        owed, report = bl.unthinned_report(
+            _with_twins(records, P, {"missing_null_outage~r0.2": _null(0, P, n=200)}), verdict
+        )
+        assert report is None
+        assert {(o.reading, o.kind, o.cells, o.replicates) for o in owed} == {
+            (twin, "null", ("missing_null_outage~r0.2",), 250)
+            for twin in bl.UNTHINNED_READINGS.values()
+        }
+
+    def test_a_report_over_more_than_250_is_named_and_one_at_250_is_not(self) -> None:
+        records = _passing()
+        verdict = _decide(records).verdict
+        assert verdict is not None
+        _, report = bl.unthinned_report(_with_twins(records, P, {}), verdict)
+        assert report is not None
+        assert bl.unthinned_null_failures(report) == []
+        for n in (2_000, 251, 249, 250.0, None):
+            edited = json.loads(json.dumps(report))
+            edited["joint_at_alpha"]["nulls"]["central"]["null"]["n"] = n
+            assert len(bl.unthinned_null_failures(edited)) == 1, n
+        assert bl.unthinned_null_failures(None) != []
+
+
+class TestTheRecordsFeatureForm:
+    """Amendment 2026-12-10, sixth entry: every record states the form and the map's digest, and
+    one verdict is read in one form. Oracle: the rows' own fields, by hand."""
+
+    @staticmethod
+    def _records(*stated: dict[str, Any]) -> dict[str, Any]:
+        rows = [{**_row(i, P), **s} for i, s in enumerate(stated)]
+        return {"central": {bl.minimums_key(P): {"null": rows[:1], "population": rows[1:]}}}
+
+    def test_one_form_is_echoed(self) -> None:
+        poly = {"feature_form": "polynomial", "feature_digest": POLYNOMIAL_FEATURE_DIGEST}
+        assert bl.records_feature_form(self._records(poly, poly, poly)) == poly
+
+    def test_rows_stating_none_read_as_none(self) -> None:
+        assert bl.records_feature_form(self._records({}, {})) == {
+            "feature_form": None,
+            "feature_digest": None,
+        }
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            {"feature_form": "iisignature", "feature_digest": None},
+            {"feature_form": "polynomial", "feature_digest": "0" * 64},
+            {},
+        ],
+    )
+    def test_two_forms_are_refused(self, other: dict[str, Any]) -> None:
+        poly = {"feature_form": "polynomial", "feature_digest": POLYNOMIAL_FEATURE_DIGEST}
+        with pytest.raises(ValueError):
+            bl.records_feature_form(self._records(poly, other))

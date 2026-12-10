@@ -76,7 +76,12 @@ from gcpsig.alternatives.stratified import (
     run_stratified_test,
     stratum_mmd2,
 )
-from gcpsig.paths.features import NoCompleteSubpathError, stack_window_features, window_feature
+from gcpsig.paths.features import NoCompleteSubpathError
+from gcpsig.paths.polynomial_feature import (
+    FEATURE_FORM_IISIGNATURE,
+    stack_features,
+    window_feature_in,
+)
 from gcpsig.paths.window import Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised import period_rule as pr
@@ -166,10 +171,17 @@ def new_battery_data() -> BatteryData:
     )
 
 
-def has_subpath(window: Window, *, tau: int, depth: int) -> bool:
-    """Whether a window has a complete sub-path, so §5.1 gives it a feature."""
+def has_subpath(
+    window: Window, *, tau: int, depth: int, feature_form: str = FEATURE_FORM_IISIGNATURE
+) -> bool:
+    """Whether a window has a complete sub-path, so §5.1 gives it a feature.
+
+    The answer is the same in either ``feature_form``, which both keep the same complete sub-paths;
+    the form only sets what the feature the check computes costs (amendment 2026-12-10, sixth
+    entry).
+    """
     try:
-        window_feature(window, tau=tau, depth=depth)
+        window_feature_in(window, tau=tau, depth=depth, form=feature_form)
     except NoCompleteSubpathError:
         return False
     return True
@@ -186,8 +198,14 @@ def add_event(
     depth: int,
     min_family_eggs: int = df.MIN_FAMILY_EGGS,
     views: frozenset[str] = ALL_VIEWS,
+    feature_form: str = FEATURE_FORM_IISIGNATURE,
 ) -> None:
     """Gather one event's window and its baselines into ``data``, the ``views`` named.
+
+    The network's and the families' §5.1 features are computed in ``feature_form``
+    (:mod:`gcpsig.paths.polynomial_feature`; amendment 2026-12-10, sixth entry), routed per caller:
+    the archive's run (:mod:`gcpsig.alternatives.battery_run`) keeps the default, iisignature, and
+    §9.4's in-memory calibration passes the polynomial form.
 
     Each window's §6.9.2 squares carry its own start
     (:func:`gcpsig.alternatives.population_density.window_squares`), as §6.9.1's families are read
@@ -199,7 +217,7 @@ def add_event(
     data.event_ids.append(event_id)
     data.baseline_owners.extend([event_id] * len(baselines))
     if "network" in views:
-        features = stack_window_features(windows, tau=tau, depth=depth)
+        features = stack_features(windows, tau=tau, depth=depth, form=feature_form)
         data.network_events.append(features[0])
         data.network_baselines.extend(list(features[1:]))
     if "families" in views:
@@ -210,6 +228,7 @@ def add_event(
             tau=tau,
             depth=depth,
             min_eggs=min_family_eggs,
+            feature_form=feature_form,
         )
         for family, left in exclusions.items():
             counts = data.family_exclusions[family]
