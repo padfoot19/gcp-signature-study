@@ -82,6 +82,9 @@ from gcpsig.controls.phase4_scan_run import write_exclusive
 from gcpsig.controls.runners import generator_routing as gr
 from gcpsig.controls.runners._verdict import cost_of, read_verdict_envelope
 from gcpsig.controls.runners.event_set_calibration import CONTROL_ID, _run_replicate
+from gcpsig.controls.runners.event_set_calibration import (
+    DEFAULT_FEATURE_FORM as CONTROLS_FEATURE_FORM,
+)
 from gcpsig.paths.polynomial_feature import FEATURE_FORM_IISIGNATURE
 
 #: The arms in task order, the null first: compose needs it before any generator.
@@ -192,7 +195,7 @@ def compose(records_dir: Path, zones_path: Path) -> dict[str, Any]:
     record among the lock-in run's. The pre-R pilot reads no routing (design notes 2026-12-05,
     sixth entry), so no composition at a measurement seed is ever wanted. The audit's own seed
     check names a mix as two seeds first. It refuses records in a feature form other than the
-    controls' (``generator_routing.DEFAULT_FEATURE_FORM``).
+    controls' (``event_set_calibration.DEFAULT_FEATURE_FORM``).
 
     Raises
     ------
@@ -211,7 +214,7 @@ def compose(records_dir: Path, zones_path: Path) -> dict[str, Any]:
     # The routing reads the controls' own draws and Test A's p, so its records are in the
     # controls' form (amendment 2026-12-10, sixth entry).
     other = sorted(
-        name for name, doc in docs if doc["record"]["feature_form"] != gr.DEFAULT_FEATURE_FORM
+        name for name, doc in docs if doc["record"]["feature_form"] != CONTROLS_FEATURE_FORM
     )
     if other:
         raise ValueError(f"records not in the lock-in's feature form: {other}")

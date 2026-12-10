@@ -380,7 +380,7 @@ def run_directional_cells(r: int, form: str, inputs: Inputs) -> dict[str, Any]:
 def run_xor_ablation(r: int, form: str, inputs: Inputs) -> dict[str, Any]:
     """§6.8.4's run at its registered geometry, 20 simulations a substrate, each Test B's p kept."""
     level_ps: list[list[float]] = []
-    test_b = xa.run_test_b_on_features
+    test_b = vars(xa)["run_test_b_on_features"]
 
     def spy(*args: Any, **kwargs: Any) -> Any:
         result = test_b(*args, **kwargs)
@@ -535,9 +535,9 @@ def _feature_comparison() -> Iterator[FeatureComparison]:
     """
     comparison = FeatureComparison()
     stack, one, series = (
-        poly.stack_window_features,
-        poly.window_feature,
-        poly.subpath_expected_signature,
+        vars(poly)["stack_window_features"],
+        vars(poly)["window_feature"],
+        vars(poly)["subpath_expected_signature"],
     )
 
     def windows_fold(windows: Sequence[Any], reference: F64, depth: int) -> None:

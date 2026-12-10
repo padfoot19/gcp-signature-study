@@ -24,6 +24,7 @@ from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.runners import event_set_calibration as esc
 from gcpsig.controls.runners.event_set_calibration import run_bracket_curve, wilson_ci
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_IISIGNATURE
 from gcpsig.supervised.combination import Zone
 from gcpsig.supervised.test_c import run_test_c_on_features
 
@@ -152,10 +153,13 @@ class TestTheDraws:
         assert {(s.master_seed, s.arm, s.c_phi) for s in specs} == {(SEED, esc._ARM_CURVE, 0.5)}
 
     def test_test_a_reproduces_run_bracket_curve(self, tiny_block: dict[str, Any]) -> None:
-        """Oracle: the runner the main set's curve was measured with, at this seed and geometry."""
+        """Oracle: the runner the main set's curve was measured with, at this seed and geometry,
+        and in its form: through iisignature, as every curve measured before amendment 2026-12-10
+        (sixth entry) was, and as this dated measurement's driver still computes."""
         curve = run_bracket_curve(
             c_phi=driver.C_PHI,
             grid=(0.1,),
+            feature_form=FEATURE_FORM_IISIGNATURE,
             n_replicates=12,
             m_events=TINY.m_events,
             n_baseline_per_event=TINY.n_baseline_per_event,

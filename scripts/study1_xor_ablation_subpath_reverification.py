@@ -106,7 +106,7 @@ def _one_sim(args: tuple[_Cell, int]) -> list[bool]:
     tb_seed = int(tb_seq.generate_state(1, dtype=np.uint32)[0])
     ev_gen = _event_generator(cell)
     null = BinomialNullGenerator()
-    common = {
+    common: dict[str, Any] = {
         "n_paths": cell.n_paths,
         "T_seconds": cell.T_seconds,
         "n_eggs_per_window": cell.n_eggs,
