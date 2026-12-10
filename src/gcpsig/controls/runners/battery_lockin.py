@@ -33,9 +33,11 @@ driver that turns owed runs into their plans is ``scripts/study1_battery_lockin.
   surviving tests lock (amendment 2026-12-04); 250 first, and at least 2,000 for a null whose exact
   one-sided 99% upper bound at 250 is not below 0.10 (amendment 2026-11-26, third entry). A
   reading's rate is the largest of its seven; the battery's, the largest of the three readings'
-  (amendment 2026-12-09, first entry). On each of the
-  six missing-data nulls §6.9.4's own rejection rate is reported beside it
-  (:func:`timing_rejections`; amendment 2026-11-22, second entry).
+  (amendment 2026-12-09, first entry). On each of the seven nulls §6.9.4's own rejection rate is
+  reported beside it (:func:`timing_rejections`; amendment 2026-11-22, second entry, and amendment
+  2026-12-09, tenth entry, "on each of the seven"). Since the tenth entry the plain null carries
+  the battery's background, so §6.9.4 runs on it too; until 2026-12-11 its rate was reported on
+  the six missing-data nulls alone (delta round, PA-K1).
 - *The fallback.* Adopted if that rate exceeds :data:`JOINT_FP_TARGET`. Then each surviving test of
   §6.9.1–§6.9.4 is read at :data:`FALLBACK_LEVEL`, a test below the target climbing on from the
   minimums it holds, and the rate re-estimated at that level on the tests that remain; that rate
@@ -78,6 +80,8 @@ References
   entry), 2026-11-30 (second entry), 2026-12-04.
 - Review round 10 (2026-12-09): §6.9.4's own rate on the six (K2), each mechanism's sizing (K4),
   the replicates' commit (I2), κ compared exactly (I4).
+- The delta round (2026-12-11, PA-K1): §6.9.4's own rate on the plain null too, the seven of the
+  tenth entry; the owner's decision that the code follows the text, with no protocol edit.
 - Amendment 2026-12-09, first entry (the period rule's two halves, each a reading) and its eleventh
 entry (the outage
   arm's central top), decided 2026-12-09 (``docs/drafts/amendments_2026-12-09_D.md``, branch
@@ -466,13 +470,15 @@ def null_rate(
 
 
 def timing_rejections(rows: Sequence[Mapping[str, Any]], level: float) -> dict[str, Any]:
-    """Return §6.9.4's own rejections on a missing-data null's rows read at ``level``: its count, n, rate.
+    """Return §6.9.4's own rejections on a null's rows read at ``level``: its count, n, rate.
 
-    §9.4 (amendment 2026-11-22, second entry): "§6.9.4's own rejection rate on the six is
-    reported". A null's false-positive rate counts the replicates in which §7.7's rules name a
-    mechanism, and §6.9.4 can reject with no rule naming one; this counts every replicate in which
-    §6.9.4 itself reads ``consistent``, whether or not it is demoted. Until 2026-12-09 nothing at
-    lock computed it (review round 10, K2).
+    §9.4 (amendment 2026-12-09, tenth entry): "§6.9.4's own rejection rate on each of the seven is
+    reported"; it read "on the six" (amendment 2026-11-22, second entry) while the plain null
+    carried no missing data. A null's false-positive rate counts the replicates in which §7.7's
+    rules name a mechanism, and §6.9.4 can reject with no rule naming one; this counts every
+    replicate in which §6.9.4 itself reads ``consistent``, whether or not it is demoted. Until
+    2026-12-09 nothing at lock computed it (review round 10, K2), and until 2026-12-11 the plain
+    null's was not reported (delta round, PA-K1).
     """
     k = sum(_consistent(r, "timing_archive", level) for r in rows)
     n = len(rows)
@@ -592,9 +598,10 @@ def _joint(
             if not read["complete"]:
                 ledger.owed.append(Owed(reading, "null", (cell,), dict(minimums), read["needs"]))
                 complete = False
-            elif cell != "null":
-                # The six missing-data nulls: §6.9.4's own rate, on the replicates the null's
-                # rate is read at (§9.4).
+            else:
+                # Each of the seven nulls: §6.9.4's own rate, on the replicates the null's rate is
+                # read at (§9.4; amendment 2026-12-09, tenth entry). The plain null's too: it
+                # carries the background, so §6.9.4 runs there (delta round, PA-K1).
                 read["timing_archive"] = timing_rejections(checked[: read["n"]], level)
             nulls[cell] = read
         by_reading[reading] = nulls
@@ -617,7 +624,7 @@ class BatteryLockinResult:
 
     ``power`` holds every step each test was read at; ``joint_at_alpha`` and
     ``joint_under_fallback`` each null's rate, count, bound, stage and first stage on every
-    reading, and on each missing-data null §6.9.4's own rejections (:func:`timing_rejections`).
+    reading, and on each of the seven nulls §6.9.4's own rejections (:func:`timing_rejections`).
     ``unthinned`` is the same rates on the unthinned rosters, reported beside them and deciding
     nothing, with each mechanism's unthinned sizing (:func:`unthinned_report`,
     :func:`unthinned_sizing`). ``kappa`` is §6.9.3's final κ as a float, ``kappa_exact`` the
@@ -767,7 +774,7 @@ def unthinned_report(
     adopted) at that read's minimums, level and demoted tests over its first
     :data:`UNTHINNED_NULL_REPLICATES` replicates, whatever count the gate's two stages stopped the
     gate's null at, with its count, its exact one-sided 99% upper bound (:func:`upper_bound`) and
-    §6.9.4's own rejections on the six missing-data nulls. A reading's unthinned rate is the largest
+    §6.9.4's own rejections on each of the seven nulls. A reading's unthinned rate is the largest
     of its seven, and the battery's the largest of the three readings', as the gate's are. A step
     the composition demoted read no cell, and has none here. Nothing here decides: the gate's
     verdict is :func:`decide`'s alone (review round 9, K6). Until the fifth entry each unthinned null
@@ -831,8 +838,9 @@ def unthinned_report(
                     "upper_bound": upper_bound(k, n),
                     "timing_unread": sum(bool(r.get("timing_unread")) for r in head),
                 }
-                if cell != "null":
-                    entry["timing_archive"] = timing_rejections(head, level)
+                # §6.9.4's own rate on each of the seven, the plain null's included (amendment
+                # 2026-12-09, tenth entry; delta round, PA-K1).
+                entry["timing_archive"] = timing_rejections(head, level)
                 read_nulls[cell] = entry
             by_reading[reading] = read_nulls
         joints[key] = {
