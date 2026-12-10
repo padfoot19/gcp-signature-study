@@ -65,16 +65,16 @@ from gcpsig.controls.phase4_fields import ControlGrid, production_keep_mask, sco
 from gcpsig.controls.phase4_knn_archives import (
     BLOCKS_PER_WINDOW,
     CHUNK_DAYS,
+    DEPTH,
     SUBPATHS_PER_BLOCK,
     SUBPATHS_PER_WINDOW,
     TAU,
-    feature_span,
     knn_scores,
-    monomial_exponents,
     whitener,
 )
 from gcpsig.controls.phase4_scan_run import write_exclusive
 from gcpsig.controls.runners.event_set_calibration import wilson_ci
+from gcpsig.paths.polynomial_feature import feature_span, monomial_exponents
 
 SEED: Final[int] = 2026111301
 N_ARCHIVES: Final[int] = 3
@@ -180,7 +180,7 @@ def masked_block_sums(x: F64, reported: npt.NDArray[np.bool_]) -> tuple[F64, I64
     weight = complete.astype(np.float64)
     cols = [
         (pa[i] * pb[j] * pc[k] * weight).reshape(-1, SUBPATHS_PER_BLOCK).sum(axis=1)
-        for (i, j, k) in monomial_exponents()[1:]
+        for (i, j, k) in monomial_exponents(DEPTH)[1:]
     ]
     counts = complete.reshape(-1, SUBPATHS_PER_BLOCK).sum(axis=1).astype(np.int64)
     return np.stack(cols, axis=1), counts

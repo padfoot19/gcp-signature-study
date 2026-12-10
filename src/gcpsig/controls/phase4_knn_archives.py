@@ -12,6 +12,9 @@ The score is the production score, not a surrogate:
   steps, spanning 44 dimensions (``docs/phase4_diagnostics.md`` 2026-09-18). A window's feature is
   ``coef₀ + z·V₄₄``, with ``z`` the window's summed monomials times ``P = U·S`` over 300 sub-paths,
   from the thin SVD of the 55 non-constant rows of the monomial → feature map (:func:`feature_span`).
+  The map and its monomials live in :mod:`gcpsig.paths.polynomial_feature` since 2026-12-10, which
+  the synthetic calibrations' polynomial form shares (amendment 2026-12-10, [G-2]); the fit is
+  unchanged, byte for byte (``tests/paths/test_polynomial_feature.py``).
 - **The distance.** ``F ↦ z`` is an isometry of the span, so the production variance norm — squared
   distances whitened by the centred corpus's singular values — is reproduced exactly in ``z``, and
   the kNN-Mean over k = 50 runs there in batches (:func:`knn_scores`). A test checks it against
@@ -35,7 +38,6 @@ References
 
 from __future__ import annotations
 
-import itertools
 import math
 import os
 from collections.abc import Mapping, Sequence
@@ -73,7 +75,12 @@ from gcpsig.controls.phase4_fields import (
     realise_structure,
     score_frame,
 )
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.polynomial_feature import (
+    SPAN_RANK,
+    feature_span,
+    monomial_exponents,
+)
 
 F64 = npt.NDArray[np.float64]
 I64 = npt.NDArray[np.int64]
@@ -83,10 +90,6 @@ DEPTH: Final[int] = _SCAN_SIGNATURE_DEPTH
 SUBPATHS_PER_BLOCK: Final[int] = STRIDE_SECONDS // TAU
 SUBPATHS_PER_WINDOW: Final[int] = WINDOW_SECONDS // TAU
 BLOCKS_PER_WINDOW: Final[int] = WINDOW_SECONDS // STRIDE_SECONDS
-#: Dimension of the §5.1 feature's span over 3-s sub-paths at depth 5.
-SPAN_RANK: Final[int] = 44
-#: The fitting points of the monomial map: the adoption measurement's seed.
-_MAP_SEED: Final[tuple[int, int]] = (2026091901, 999_999)
 #: Days simulated at a time.
 CHUNK_DAYS: Final[int] = 14
 #: Queries per kNN batch and windows per scoring chunk.
@@ -113,67 +116,6 @@ KNN_STREAMS: Final[dict[str, int]] = {
 RESPONSE_STREAMS: Final[dict[str, int]] = {"variance": 60, "mean": 61, "lag": 62}
 
 
-def monomial_exponents() -> list[tuple[int, ...]]:
-    """Exponents of the monomials of degree ≤ :data:`DEPTH` in a sub-path's three steps, 56 in all."""
-    exps = {e for d in range(DEPTH + 1) for e in itertools.product(range(d + 1), repeat=TAU)}
-    return sorted((e for e in exps if sum(e) <= DEPTH), key=lambda e: (sum(e), e))
-
-
-@dataclass(frozen=True, eq=False)
-class FeatureSpan:
-    """The exact monomial → §5.1 feature map and its 44-dimensional span.
-
-    Attributes
-    ----------
-    coef
-        ``(56, feature_dim)``: a sub-path's feature is ``monomials · coef``.
-    projection
-        ``(55, 44)``: ``U·S`` of the non-constant rows' thin SVD, taking summed monomials to span
-        coordinates.
-    basis
-        ``(44, feature_dim)``: ``V`` of that SVD, so a window's feature is
-        ``coef[0] + z · basis``.
-    """
-
-    coef: F64
-    projection: F64
-    basis: F64
-
-
-_SPAN: list[FeatureSpan] = []
-
-
-def feature_span() -> FeatureSpan:
-    """Fit (once) the exact polynomial map from a sub-path's monomials to its §5.1 feature.
-
-    Raises
-    ------
-    RuntimeError
-        If the span's rank is not :data:`SPAN_RANK` — the feature would not be what production
-        computes.
-    """
-    if _SPAN:
-        return _SPAN[0]
-    exps = monomial_exponents()
-    rng = np.random.default_rng(np.random.SeedSequence(list(_MAP_SEED)))
-    x = rng.uniform(-1.5, 1.5, size=(500, TAU))
-    feats = np.vstack([subpath_expected_signature(r, tau=TAU, depth=DEPTH) for r in x])
-    design = np.stack([np.prod(x ** np.asarray(e), axis=1) for e in exps], axis=1)
-    coef, *_ = np.linalg.lstsq(design, feats, rcond=None)
-    u, s, vt = np.linalg.svd(coef[1:], full_matrices=False)
-    rank = int(np.sum(s > s[0] * 1e-9))
-    if rank != SPAN_RANK:
-        raise RuntimeError(f"the feature span has rank {rank}, not {SPAN_RANK}")
-    _SPAN.append(
-        FeatureSpan(
-            coef=coef,
-            projection=u[:, :SPAN_RANK] * s[:SPAN_RANK],
-            basis=vt[:SPAN_RANK],
-        )
-    )
-    return _SPAN[0]
-
-
 def monomial_block_sums(x: F64) -> F64:
     """Per-300-s block sums of the 55 non-constant monomials of each 3-s sub-path, ``(blocks, 55)``.
 
@@ -191,7 +133,7 @@ def monomial_block_sums(x: F64) -> F64:
         p += [p[2] * p[1], p[2] * p[2], p[2] * p[2] * p[1]]
         powers.append(p)
     pa, pb, pc = powers
-    cols = [pa[i] * pb[j] * pc[k] for (i, j, k) in monomial_exponents()[1:]]
+    cols = [pa[i] * pb[j] * pc[k] for (i, j, k) in monomial_exponents(DEPTH)[1:]]
     return np.stack([col.reshape(-1, SUBPATHS_PER_BLOCK).sum(axis=1) for col in cols], axis=1)
 
 

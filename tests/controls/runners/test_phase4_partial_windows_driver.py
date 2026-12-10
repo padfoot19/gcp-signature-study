@@ -19,9 +19,10 @@ from types import ModuleType
 import numpy as np
 import pytest
 
-from gcpsig.controls.phase4_knn_archives import feature_span, monomial_block_sums
+from gcpsig.controls.phase4_knn_archives import monomial_block_sums
 from gcpsig.controls.synthetic import BinomialNullGenerator
 from gcpsig.paths.features import window_feature
+from gcpsig.paths.polynomial_feature import feature_span
 from gcpsig.paths.window import Window
 
 _PATH = Path(__file__).parents[3] / "scripts" / "study1_phase4_partial_windows.py"
