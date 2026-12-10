@@ -15214,3 +15214,101 @@ The other measurements below that read the period rule are re-run where the lock
 **Measurements affected:** none. No recorded measurement holds a Phase 5 with neither reading run: until amendment 2026-12-07 (second entry) such a run raised, and no measurement since has drawn one. §6.9.9's validation reads Phase 5's central reading on synthetic sets in which it runs, and the battery's archive run has not run.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-10.
+
+## 2026-12-10 (third entry) — §7.8-D2: an epoch whose pseudo-event sets cannot all be placed is too small to test, and merges by the existing rule; read first event by event, by the placement's own tests over every shift the epoch allows, then from the epoch's 200 sets at their fixed seeds, any one of which §6.8.2's placement gives up on
+
+**Status of analysis at time of amendment:** none on the archive. The era check's freeze has not run, and no main-set header roster has been read.
+- **Found by:** the review of round 7 (2026-12-10), its behaviour lens, finding I1, confirmed by the round's adjudicator by re-running it.
+  - The least-disagreement cut can isolate a short epoch. The lens's reproduction, on a synthetic main set of six months, cut out a one-day epoch holding two registered events.
+  - §7.8-D2 calls an epoch too small to test in three cases: fewer than 2 registered events, a pseudo-event set with fewer than 2 matched baselines, or one with fewer than 45 distinct labelings. The one-day epoch has two events, and the other two cases are read from its pseudo-event sets, which cannot be drawn.
+  - Its events admit no placement. A one-day epoch allows only the zero shift, and an event moved by zero days overlaps its own registered window, which §6.8.2's placement refuses.
+  - So, in the reproduction, the placement raised after 10,000 draws, and the merge rule asked for the epoch's placements on every pass and never merged it. On a real run no freeze could be written, and everything the era check holds would stay held: Phases 3 and 5, §7.8's supplementaries and §6.9's battery.
+  - The lens named two more shapes that end the same way: an epoch shorter than an event's registered schedule, and a short epoch whose other days all fail admission.
+  - Drafting this entry found two more, where every event can be placed alone: two events whose only places coincide, and an earlier event taking the only place a later one has, which the placement's draw in registry order cannot undo. Both were reproduced on synthetic epochs.
+- **Decided:** by the owner on 2026-12-10, in two steps.
+  - On the finding: "Merge it". The decision, as asked and answered: "Add a fourth 'too small' case: an epoch where some event of the epoch has no possible placement within it. It merges into the preceding epoch (the first into the following one) under the existing rule, re-applied until every epoch can be tested. Decided from metadata at the freeze, like the rest."
+  - On this entry's first draft, the same day: for events that can each be placed alone but whose set cannot be drawn, the entry "also merges an epoch where any of its 200 seeded placements cannot be drawn, alongside the each-event-alone case"; and the §4.5 baseline test stays within "no possible placement".
+  - The entry reads "no possible placement" by the tests on which the placement D2 applies (§6.8.2) draws an event again, each read with the event placed alone. It reads "cannot be drawn" as what that placement does when it fails, giving up after the 10,000 draws it is built with, and "seeded" as the check's fixed seeds.
+
+**Sections affected:**
+- `pre_registration.md` §7.8-D2: after the sentence on the 45-labelings case, sentences adding the case and its two readings.
+- `pre_registration.md` Appendix A: the "§7.8-D2 era check" row's merge clause, which now also states the placement's limit of 10,000 draws.
+- **Cascade into `proposal_v2.tex` §4,** the roster paragraph: its list of what makes an epoch too small to test gains both readings. The PDF is rebuilt in the same commit.
+- Unchanged: `pre_registration.md` §6.8.2's placement rule, which the case reads and which names no draw limit; D2 names the built one for its own case. `pre_registration.md` §10's era bullet and the Lock-in clause name no merge case.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. In §7.8-D2, after "… the owner's decision on review finding F1).", add:
+   > An epoch is also too small to test where **its pseudo-event sets cannot all be placed**, which is read in two ways, the first before the second. **First, some registered event of the epoch has no possible placement within it**: no whole-day shift keeps the event's whole schedule, its registered windows and its T-window, inside the epoch's span with none of its windows overlapping a real registered window, its own among them, its T-window admitted (§4.2, §5.1), and at least one §4.5 baseline for that T-window in the whole main set. These are the tests on which §6.8.2's placement draws an event again, each read with the event placed alone, no other pseudo-event beside it, over every shift the span allows, so no draw decides it. A one-day epoch is the plainest case: its only shift is zero, and that overlaps the event's own window. **Second, any of the epoch's 200 pseudo-event sets cannot be drawn.** Each set is drawn from a fixed seed of its own, set by the epoch and the replicate, and a set cannot be drawn where §6.8.2's placement gives up on it: an event drawn again 10,000 times without finding a place, or the set's §4.5 baselines drawn 10,000 times without one for every event. This reaches events that can each be placed alone but not together, or not in the order the placement draws them, or whose baselines an earlier pseudo-event of the set takes. Both readings read only the metadata the placement reads, the registry's windows and the cleaned archive's valid-cell index, and a merged epoch is read again by both, its sets drawn at seeds of its own. *(Amendment 2026-12-10, third entry: the three cases above let through an epoch whose pseudo-event sets cannot be drawn; the merge rule then never merged it, and the freeze was never written.)*
+2. Appendix A's "§7.8-D2 era check" row adds the case, both readings and the draw limit, to its merge clause.
+3. `proposal_v2.tex` §4's "An epoch too small to test --- fewer than two registered events" gains, after its first case, "a registered event that no whole-day shift places within the epoch, a pseudo-event set that the placement gives up on at its fixed seed".
+
+**Why.**
+- **An epoch whose sets cannot be placed cannot be tested,** and "too small" names exactly that: the rule exists so that every epoch the check reads gives a verdict (amendment 2026-10-01, fourth entry). Merging gives the epoch's events the neighbouring days to move into.
+- **The first reading: the placement's own tests, the event alone, every shift.** An event the placement could not keep alone cannot be kept beside other events either, so the reading is certain wherever it fires, and every set of such an epoch fails the second reading too. Going through every shift decides it exactly and draws nothing, where the second reading would reach the same epoch only through sets that each fail 10,000 draws. It is read first, and the freeze records which reading merged an epoch.
+- **The second reading: the sets the check would test.** Events that can each be placed alone can still fail together, by coinciding, by the order of the draw, or by an earlier pseudo-event taking a later one's baselines. The second reading draws the very sets the check would test, so an epoch passes only if each of them can be drawn.
+- **Fixed seeds.** The sets are drawn at fixed seeds, so the reading is re-derivable from the freeze's inputs, and it reads no trial value. It is a draw: an epoch whose sets fail only rarely merges or not according to its seeds. The 10,000 is the limit the placement is built with, now stated.
+- **No new read.** The registry's windows and the valid-cell index are what the placement already reads, and the index is read for null-ness alone (amendment 2026-10-01, fifth entry).
+- **It is decided now because it cannot be known now.** At E = 10 it is improbable: the cut minimises roster disagreement, so isolating a short span saves little against a long-run turnover, and on the draft egg-host snapshot the ten epochs held 17 to 147 events (amendment 2026-12-08, seventh entry). Whether a real epoch triggers it is known only once the header rosters are read after K.
+
+**Chosen over:**
+- **Leaving D2 silent.** The code then fails closed. The freeze waits, and Phases 3 and 5, the supplementaries and the battery wait with it, until a decision taken after K, once the header rosters have been read.
+- **For events placeable alone but not together, the owner chose among three:**
+  - the first reading alone, under which such an epoch holds the freeze until a decision after K;
+  - a search for a joint placement over the events' admissible shifts, which is exact but reaches only events that admit no placement together, not those the order of the draw separates, nor the baselines;
+  - and this entry's second reading.
+- **A placement that draws the whole set again when one event finds no place.** It would reach the order of the draw too, but it changes how D2 applies §6.8.2's placement.
+
+**What it does not settle.**
+- **Whether a real epoch triggers either reading.** That needs the main set's header rosters and the archive's index, read only after K.
+- **The main set as one epoch.** If every epoch merged into one and it still could not be tested, the rule has no neighbour left, and the code refuses, as it already does for the three cases. This entry adds no rule there.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-12-05 (second entry) — **unaffected**. It applied the merge rule to every-instant epochs on the event-count case alone, and says so: the baseline cases need the valid-cell index, which it did not read, and it drew no placement. Both readings need the index, and the second needs placements, so its counts stand as what they claim to be, the event-count merge's. Its reading, that a clean archive would adopt (ii) with probability about 0.998, led to a choice that E = 10 has since replaced.
+- `docs/phase6_diagnostics.md` 2026-12-07 — **unaffected**. The day's first entry is §9.5's pilot. Its place step drew every placement its merge rule asked for at E = 10 on its synthetic coverage, 2,000 sets, and exited 0. A set the placement gives up on raises, and the step exits 1 on it, so none of its sets failed: the second reading would merge none of its epochs, and the first, which makes every set of its epoch fail, none either. Its ten merged epochs and its costs stand. Its sets came from the pilot's own streams, not the check's seeds, and what it records is of those draws. The day's second and third entries draw no era-check placement: the sizing probe matches the 468 events at their own dates, and the engine comparison scores fixed features.
+- No other recorded measurement ran the merge rule or drew an era-check placement. The real freeze has not run: its driver refuses a real step before R and K.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-10.
+
+## 2026-12-10 (fourth entry) — §7.8-D2: three stale statements corrected; the harness status names the epoch freeze and its driver, built on 2026-12-06, and what production calls; the clean adoption rate at ten epochs reads 0.62, as its formula gives; amendment 2026-12-08 (seventh entry)'s example epoch counts are at 468 events, and its reading holds at 467; no rule changes
+
+**Status of analysis at time of amendment:** none on the archive.
+- **Found by:** the review of round 7 (2026-12-10), its protocol lens, items 1–3 of its log of findings with no stake (E5 · none). The round's adjudicator logged them for a clean-up draft.
+- **Decided:** by the owner on 2026-12-10, on reading this entry's draft: all three corrections accepted. Item 2 is accepted over the owner's decision of 2026-10-01 to leave the figure (finding L3), since the exact formula now stands in the same paragraph. They correct text, and no rule changes.
+
+**Sections affected:**
+- `pre_registration.md` §7.8-D2: the harness-status sentences (item 1) and the multiplicity sentence's rate (item 2).
+- Appendix A is unchanged: its two era rows state neither.
+- **No cascade into `proposal_v2.tex`:** §4's "so even a clean archive may adopt the augmented match" carries no number, and the roster paragraph names no harness.
+- Item 3 changes no section. Amendment 2026-12-08 (seventh entry) is not edited, so this entry records the correction.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**1. The harness status.**
+- D2's harness-status paragraph says that the epoch freeze and the driver that composes the check's replicates are "not yet built (2026-12-05)".
+- Both were built on 2026-12-06, in commit `0d4b7bab`, merged in `64b05cff`: `gcpsig.controls.era_freeze`, the driver `scripts/study1_era_check.py`, and its job `scripts/hpc/lockin/study1_era_check.pbs`.
+- Amendment 2026-12-08 (seventh entry) rewrote D2 and left the sentence. Registered at R as written, D2 would say that the driver R contains is unbuilt.
+- The same paragraph calls `run_era_check` "the check's verdict runner". No production step calls it. The driver's `run` step scores each replicate with `epoch_replicate_p`, after `check_epoch_replicate`, and its `compose` step applies the rule with `era_check_verdict`. `run_era_check` applies the same two to replicates held in memory, and only the tests call it.
+- "The real measurement remains archive-gated" is stated as what holds the run: a real step that reads the archive refuses before R and K.
+
+**2. The clean adoption rate at ten epochs.**
+- D2 states the rate twice. Its multiplicity sentence reads "about 1 − 0.91^E for E epochs (0.38 at 5, 0.61 at 10)". Its disclosure, added by amendment 2026-12-08 (seventh entry), reads 1 − (1 − 0.0924)^E′, which the outcome report computes as 0.6207 at ten.
+- 0.61 is not a measurement. It is 1 − 0.91^10 = 0.6106: the rate rounded to 0.09 before the power is taken. The measured per-epoch failure is 0.0924, and the table D2 cites gives 0.384 at five epochs and 0.621 at ten (`docs/phase6_diagnostics.md` 2026-10-01, third entry).
+- The owner left this figure as written on 2026-10-01, as a rounding-level slip that nothing reads (finding L3, amendment 2026-10-01, seventh entry). Since then the exact formula has joined the same paragraph, and the report prints its value at E′. The sentence now states the measured rate and the formula D2's disclosure uses, and 0.62 at ten.
+
+**3. Amendment 2026-12-08 (seventh entry)'s example counts.**
+- That entry gives the ten epochs on the draft egg-host snapshot as holding 147, 20, 73, 34, 40, 47, 34, 35, 21 and 17 events, citing `docs/drafts/s9_5_design_note.md` §3. They sum to 468, the size of the planned set before amendment 2026-12-08 (sixteenth entry) had #116's window read through #115's. The planned set is now 467 (§4.2).
+- #116 is dated 2002-09-11, inside the first of those epochs, which therefore holds 146 at 467.
+- The entry's reading, that the merge rule merges none, holds at 467. Every epoch holds 17 or more events. Each pseudo-event is drawn again until it has a §4.5 baseline, so a set has at least as many baselines as events, and C(34, 17) labelings or more. The case of amendment 2026-12-10, third entry needs the archive's index, and was not read on the snapshot.
+- The counts are illustrative, on a draft snapshot whose cuts are an artefact of its thinning. D2 and `proposal_v2.tex` do not repeat them, and nothing reads them.
+
+**The change.**
+1. In §7.8-D2's harness-status paragraph, the two sentences from "**The check's verdict runner**" to "the real measurement remains archive-gated." become:
+   > **The check as it runs** (built 2026-12-06): the epoch freeze (`gcpsig.controls.era_freeze`) cuts the epochs, draws their placements by the §6.8.2 construction and the §4.5 match, and decides the merge; the driver (`scripts/study1_era_check.py`, with its job) runs those steps, scores each replicate's Test A p (`epoch_replicate_p`) and composes the verdict by the committed rule (`era_check_verdict`) — per epoch, both conjuncts, the 200-replicate floor, and (ii) adopted when any epoch fails. Both are tested on synthetic stand-ins. The real run has not run: a real step that reads the archive refuses before R and K (the Lock-in clause). `run_era_check` (built 2026-10-01) applies the same rule to replicates held in memory; the tests call it, and no production step does. *(Amendment 2026-12-10, fourth entry: this read "The check's verdict runner (`run_era_check`, built 2026-10-01) applies the committed rule …", and said the epoch freeze and the driver that composes the replicates were "not yet built (2026-12-05)"; both were built on 2026-12-06, and production composes the verdict without `run_era_check`.)*
+2. In §7.8-D2's multiplicity sentence, "about 0.09" becomes "0.0924", "about 1 − 0.91^E" becomes "1 − (1 − 0.0924)^E", and "0.61 at 10" becomes "0.62 at 10", with a history note.
+3. No text changes for item 3; the paragraph above records it.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-01 (third entry) — **basis**. The measured per-epoch failure of 0.0924 and its table, 0.384 at five epochs and 0.621 at ten, which item 2's figures now read. Nothing is re-run.
+- Items 1 and 3 change no figure that a measurement records.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-10.
