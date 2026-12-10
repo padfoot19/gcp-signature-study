@@ -1,6 +1,7 @@
 #!/bin/bash
 # ===========================================================================
-# The §6.8.5 control's production run (NUS Atlas, PBS Pro array, two stages)
+# The §6.8.5 control's production run (NUS Vanda's free queue, PBS Pro array, two stages; the runs
+# recorded below ran on Atlas)
 #
 # WHY: item 4 of 2026-09-26 — the control gating Phase 4 runs at its registered sizes on the main
 # set (2000-01-01, 5,479 days) and the 2026-09-26 main-set calendar (docs/phase4_diagnostics.md
@@ -37,6 +38,16 @@
 # ~6.3 MB each and ~44 GB for 7,000 (amendment 2026-10-10, second entry). Other tasks ignore it.
 # WALLTIME: 48 h. The first run's kNN tasks took 8.3-23.0 h of a 24 h limit; a walltime kill loses
 # the whole task.
+# COST: charged 0. The owed re-run goes to Vanda's free queue (`-q auto_free`, no `-P`; the owner's
+# decision of 2026-12-10), which charges no project, so its core-hours (the 2026-10-10 run's stage 1
+# took 10,906, docs/phase4_diagnostics.md 2026-10-16; expect about a tenth more) draw on no
+# allocation. What the free queue costs is waiting: its nodes are shared, and a task may queue
+# (scripts/hpc/gate/vanda_gate.sh, 2026-12-09). The runs recorded below were charged to Atlas's
+# gcp_gdelt_probe on its parallel queue.
+# ENVIRONMENT: on Vanda the clone's own .venv, built from the lock by `uv sync --frozen` (CAL_VENV's
+# default since the move); the Atlas runs below passed their micromamba env as CAL_VENV, with
+# EXTRA_PYTHONPATH. Vanda's free-queue nodes have no git on PATH: the module puts one there before
+# the first git call.
 #
 # RE-RUN of 2026-10-10 (the amended §6.6 and the re-registered calendar; amendment 2026-10-10, both
 # entries), at PRECOMMIT_SHA="2c84993" (the pin below is the 2026-10-21 re-run's: at it the Type-I
@@ -76,8 +87,7 @@
 #   qsub -J 0-5 -v STAGE=2,$V "$J"                                    # stage 2, light arms
 #   qsub -J 6-7 -l select=1:ncpus=12:mem=192gb -v STAGE=2,$V "$J"     # all_1 and ToD-matched
 # ===========================================================================
-#PBS -P gcp_gdelt_probe
-#PBS -q parallel
+#PBS -q auto_free
 #PBS -l select=1:ncpus=20:mem=48gb
 #PBS -l walltime=48:00:00
 #PBS -j oe
@@ -88,8 +98,10 @@ set -euo pipefail
 : "${STAGE:?STAGE not set (1 or 2)}"
 IDX="${PBS_ARRAY_INDEX:-${INDEX:-}}"
 : "${IDX:?neither an array subjob nor INDEX set}"
+module load git/2.45.1-GCCcore-13.3.0
+command -v git > /dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
 WORKERS="${WORKERS:-${NCPUS:-20}}"
-CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+CAL_VENV="${CAL_VENV:-$REPO/.venv}"
 PRECOMMIT_SHA="14e3bac"
 SCRIPT=scripts/study1_phase4_control_run.py
 export OMP_NUM_THREADS=1
