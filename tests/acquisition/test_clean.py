@@ -370,6 +370,10 @@ def test_clean_archive_integration_with_sample_fixture(
         # Same null count test_parse pins from a text-level scan.
         "null_trials": 28_650,
         "out_of_bound_trials": int(df["out_of_bound"].sum()),
+        # §4.1's second count (amendment 2026-12-08, second entry): what the archive retains, the
+        # flagged trials still holding a value. No listed period touches the day, so it is the
+        # first (and both are 0 here: the fixture's sums span 66..132).
+        "out_of_bound_retained_trials": int((df["out_of_bound"] & df["trial_sum"].notna()).sum()),
         # The real day carries nothing outside 0-200 and is not a leap-second date (amendment
         # 2026-10-08, sixth entry): genuine archive bytes, so neither rule had anything to do.
         "out_of_support": [],
@@ -702,6 +706,75 @@ def test_out_of_bound_counter_is_accumulated_not_subtracted(tmp_path: Path) -> N
     assert report.years[0].out_of_bound_trials == 4
     sidecar = json.loads((out_dir / "2001.metadata.json").read_text())
     assert sidecar["out_of_bound_trials"] == 4
+    # No error list ran, so the archive retains all four (§4.1's second count).
+    assert report.out_of_bound_retained_trials == 4
+    assert sidecar["out_of_bound_retained_trials"] == 4
+
+
+class TestTheTwoOutOfBoundCounts:
+    """§4.1 (amendment 2026-12-08, second entry): "Two counts of out-of-bound trials are reported:
+    those in the stream as served, and those the cleaned archive retains, which leaves out the
+    trials §4.2's error list removes."
+
+    Oracle: trials counted by hand on two eggs over two days, one egg listed for the first day.
+    Egg 7 (listed on day 1) serves 54, 100, 146 then 150, 99, 50; egg 8 (never listed) serves
+    55, 145, 100 then 100, 100, 100. Out of bound (``>= 145`` or ``<= 55``): egg 7 has 2 on day 1
+    and 2 on day 2, egg 8 has 2 on day 1, so the stream holds 6. The error list removes egg 7's
+    day 1, so the archive retains 4: egg 7's 2 on day 2 and egg 8's 2.
+    """
+
+    def _archive(self, tmp_path: Path) -> Path:
+        raw_dir = tmp_path / "raw"
+        raw_dir.mkdir()
+        _write_day(
+            raw_dir,
+            day=date(2001, 1, 1),
+            start_unix=978_307_200,
+            egg_ids=(7, 8),
+            rows=[["54", "55"], ["100", "145"], ["146", "100"]],
+        )
+        _write_day(
+            raw_dir,
+            day=date(2001, 1, 2),
+            start_unix=978_393_600,
+            egg_ids=(7, 8),
+            rows=[["150", "100"], ["99", "100"], ["50", "100"]],
+        )
+        return raw_dir
+
+    def _spec(self, tmp_path: Path) -> Path:
+        spec = tmp_path / "rotten.json"
+        spec.write_text(
+            json.dumps(
+                [
+                    {
+                        "egg_id": 7,
+                        "start_utc": "2001-01-01T00:00:00",
+                        "end_utc": "2001-01-02T00:00:00",
+                        "reason": "synthetic",
+                    }
+                ]
+            )
+        )
+        return spec
+
+    def test_the_error_list_removes_its_trials_from_the_second_count_only(
+        self, tmp_path: Path
+    ) -> None:
+        raw_dir = self._archive(tmp_path)
+        report = clean_archive(raw_dir, tmp_path / "out", rotten_egg_spec=self._spec(tmp_path))
+        assert (report.out_of_bound_trials, report.out_of_bound_retained_trials) == (6, 4)
+        sidecar = json.loads((tmp_path / "out" / "2001.metadata.json").read_text())
+        assert (sidecar["out_of_bound_trials"], sidecar["out_of_bound_retained_trials"]) == (6, 4)
+        df = _read_year(tmp_path / "out", 2001)
+        # The counts are the column's: flagged and still holding a value, against flagged at all.
+        assert int((df["out_of_bound"] & df["trial_sum"].notna()).sum()) == 4
+        assert int(df["out_of_bound"].sum()) == 6
+
+    def test_without_an_error_list_the_two_counts_are_one(self, tmp_path: Path) -> None:
+        raw_dir = self._archive(tmp_path)
+        report = clean_archive(raw_dir, tmp_path / "out")
+        assert (report.out_of_bound_trials, report.out_of_bound_retained_trials) == (6, 6)
 
 
 def test_year_with_every_day_removed_writes_neither_parquet_nor_sidecar(
@@ -1160,6 +1233,7 @@ class TestSidecarSpecMatchesTheDataclass:
             total_egg_seconds=0,
             null_trials=0,
             out_of_bound_trials=0,
+            out_of_bound_retained_trials=0,
             rotten_egg_seconds=0,
             out_of_support=(),
             leap_seconds_dropped=0,

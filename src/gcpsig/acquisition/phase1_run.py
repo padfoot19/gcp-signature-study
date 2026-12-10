@@ -78,8 +78,9 @@ Steps
    manifest (:data:`FETCH_MANIFEST`), a fetched day with its sha256 and size, a failed one with
    why it failed and the size of a body refused (since 2026-12-07). The completeness
    report (:func:`completeness_report`) says which days of the span are missing and why: absent (a
-   404) or failed, and whether the day is one of those GCP's server did not serve on 2026-11-07
-   (:data:`KNOWN_ABSENT_DAYS`, :data:`KNOWN_UNDERSIZED_DAYS`).
+   404) or failed, and whether §4.1's record of the days not held lists the day, read from
+   ``docs/archive_days_not_held.csv`` when the report is made and cited by its sha256
+   (:func:`read_days_not_held`; amendment 2026-12-08, first entry).
 2. :func:`clean_span` — the tuning set, or the whole §4.1 span, cleaned by
    :func:`~gcpsig.acquisition.clean.clean_archive` (§4.2, GCP's error list) into a new, empty
    directory, from exactly the manifest's files for the span, each checked against its recorded
@@ -210,6 +211,13 @@ from gcpsig.acquisition.day_of_year import (
     calendar_profile,
     new_year_departure,
 )
+from gcpsig.acquisition.days_not_held import (
+    ABSENT,
+    UNREADABLE,
+    DaysNotHeld,
+    load_days_not_held,
+)
+from gcpsig.acquisition.days_not_held import DAYS_NOT_HELD_PATH as _RECORD_PATH
 from gcpsig.acquisition.download import (
     BODY_FAILURES,
     DEFAULT_RATE_LIMIT_BPS,
@@ -220,10 +228,15 @@ from gcpsig.acquisition.registry import EventRecord, EventRegistry, load_event_r
 from gcpsig.acquisition.reproduction import (
     DEFAULT_CORRESPONDENCE_PATH,
     PIPELINE_BAND,
+    PIPELINE_FLOOR_PERCENT,
     PUBLISHED_EVENT_COUNT,
     PUBLISHED_RECORD_BAND,
     PUBLISHED_TOTAL_Z,
+    SAME_EVENT_MIN_WORD,
+    SAME_EVENT_PREFIX,
+    SAME_EVENT_SLACK_DAYS,
     Composition,
+    LeaveOutReason,
     Phase1Reproduction,
     PublishedCorrespondence,
     PublishedResults,
@@ -232,6 +245,7 @@ from gcpsig.acquisition.reproduction import (
     check_published_record,
     load_published_correspondence,
     load_published_results,
+    pipeline_floor,
     published_record_report,
     reproduce_published_result,
     reproduction_report,
@@ -308,27 +322,55 @@ DAY_OF_YEAR_DECIDES: Final[str] = (
     "unconditional; this is a label-free Phase-1 profile reported alongside it."
 )
 
-#: The days of §4.1's span GCP's server did not serve on 2026-11-07: a HEAD of every day its
-#: listings omit answered 404 (``docs/phase1_diagnostics.md`` 2026-11-07, "Study 1's missing
-#: days"; 31 of the span's 6,362). A fetch that finds one absent finds the gap that was measured.
-#: OWED (amendment 2026-12-08, first entry): the days the cleaned archive does not hold are listed
-#: in ``docs/archive_days_not_held.csv``, which this and :data:`KNOWN_UNDERSIZED_DAYS` move into
-#: with ``s1-archive-days-not-held``'s build; the file and this set hold the same 32 days.
-KNOWN_ABSENT_DAYS: Final[frozenset[date]] = frozenset(
-    [date(1998, 8, d) for d in range(1, 5)]
-    + [date(2005, 9, 28), date(2008, 7, 19), date(2008, 12, 29), date(2010, 5, 1)]
-    + [date(2011, 8, d) for d in range(20, 24)]
-    + [date(2012, 8, 12)]
-    + [date(2015, 12, d) for d in range(14, 32)]
-)
-#: Days served on 2026-11-07 with a body too small to hold a day: ``basketdata-2014-01-01.csv.gz``
-#: at 46 bytes, which the fetch refuses as a body (below the size floor, or not a gzip stream: the
-#: entry records the size, not the bytes), so it lands among the failed days (the same entry).
-KNOWN_UNDERSIZED_DAYS: Final[frozenset[date]] = frozenset({date(2014, 1, 1)})
-#: The size of the body GCP's server sent for 2014-01-01 on 2026-11-07
-#: (``docs/phase1_diagnostics.md`` 2026-11-07). A failure of that day passes the cleaning only as
-#: this body refused, not as a timeout or a status (review round 11, F-S-D = F-I1).
-KNOWN_UNDERSIZED_BYTES: Final[int] = 46
+#: §4.1's record of the days the cleaned archive does not hold, ``docs/archive_days_not_held.csv``
+#: (amendment 2026-12-08, first entry): one data file outside ``src/`` and ``configs/``, to which a
+#: day is added only by amendment, read when a step runs (:func:`read_days_not_held`), never at
+#: import. It starts with the 31 days of the span the server did not serve on 2026-11-07 and
+#: 2014-01-01, served that day at 46 bytes (``docs/phase1_diagnostics.md`` 2026-11-07). Until that
+#: entry the record was two constants here, ``KNOWN_ABSENT_DAYS`` and ``KNOWN_UNDERSIZED_DAYS``,
+#: which the Lock-in clause holds to R, so a day lost from the server after registration would
+#: have stopped Phase 1 with no route but a new registration (round 11, Opus K3). The two names
+#: still read, from the file (:func:`__getattr__`).
+DAYS_NOT_HELD_PATH: Final[Path] = _RECORD_PATH
+
+
+def read_days_not_held() -> DaysNotHeld:
+    """Read §4.1's record of the days not held from :data:`DAYS_NOT_HELD_PATH`, now.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the file does not exist.
+    gcpsig.acquisition.days_not_held.DaysNotHeldError
+        If it is not of the record's form.
+    """
+    return load_days_not_held(DAYS_NOT_HELD_PATH)
+
+
+#: The names the record had as constants, and the outcome each reads from the file.
+_RECORD_NAMES: Final[dict[str, str]] = {
+    "KNOWN_ABSENT_DAYS": ABSENT,
+    "KNOWN_UNDERSIZED_DAYS": UNREADABLE,
+}
+
+
+def __getattr__(name: str) -> frozenset[date]:
+    """Read ``KNOWN_ABSENT_DAYS`` and ``KNOWN_UNDERSIZED_DAYS`` from §4.1's record, at each access.
+
+    The constants they were held the record in ``src/`` until amendment 2026-12-08 (first entry)
+    moved it to ``docs/archive_days_not_held.csv``. The names are kept because a dated measurement
+    imports them: ``docs/drafts/study1_phase1_check2_records.py``, part A, whose output is recorded
+    in ``docs/phase1_diagnostics.md`` 2026-12-07 (second entry), reads its days not held as
+    ``KNOWN_ABSENT_DAYS | KNOWN_UNDERSIZED_DAYS | BAD_DAYS_REMOVED``. Each is the record's days of
+    one outcome, ``absent`` and ``unreadable``, so the measurement re-derives from the file as it
+    did from the constants, which held the same 32 days. No code of the pipeline reads them.
+    """
+    outcome = _RECORD_NAMES.get(name)
+    if outcome is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    record = read_days_not_held()
+    return frozenset(day for day, row in record.days.items() if row.outcome == outcome)
+
 
 #: The registry snapshot the analysis reads, ``pred_formal.html`` as saved on 2026-09-26: the
 #: snapshot the Phase-4 calendar was built from and §11's check 1 was run on
@@ -853,21 +895,40 @@ def _write_json_replacing(path: Path, doc: Mapping[str, Any]) -> None:
     staged.replace(path)
 
 
-def _missing_why(day: date, rec: DayRecord | None) -> tuple[str, str, bool]:
-    """Return a missing day's status, why it is missing, and whether a cleaning may pass it."""
+def _missing_why(day: date, rec: DayRecord | None, record: DaysNotHeld) -> tuple[str, str, bool]:
+    """Return a missing day's status, why it is missing, and whether a cleaning may pass it.
+
+    §4.1 (amendment 2026-12-08, first entry): "A day absent or failed that the file does not list
+    stops Phase 1 for that span." A day ``record`` lists passes when the server did what the
+    record says it did: ``absent``, a 404; ``unreadable``, a body refused for its content (a
+    reason in :data:`~gcpsig.acquisition.download.BODY_FAILURES`), of the size the record's
+    evidence gives where it gives one (2014-01-01's ``46 bytes``). Anything else on a listed day,
+    a request that did not complete among them, is a failed day, which "is asked for again". That
+    is round 11's rule for 2014-01-01 (F-S-D = F-I1), which passed it only as the 46-byte body
+    refused, not as a timeout or a status, now read from the record for every listed day.
+    """
     if rec is None:
         return "not_requested", "not requested yet", False
+    listed = record.days.get(day)
+    seen = (
+        ""
+        if listed is None
+        else f"; §4.1's record lists it as {listed.outcome} ({listed.evidence}, seen {listed.seen})"
+    )
     if rec.status == "absent":
-        if day in KNOWN_ABSENT_DAYS:
+        if listed is not None and listed.outcome == ABSENT:
+            return "absent", f"the server answered 404{seen}", True
+        if listed is not None:
             return (
                 "absent",
-                "the server answered 404; one of the days it did not serve on 2026-11-07",
-                True,
+                f"the server answered 404{seen}: ask again, and if it stays absent, an amendment "
+                "records what the server now does",
+                False,
             )
         return (
             "absent",
-            "the server answered 404, and it served this day on 2026-11-07: ask again, and if it "
-            "stays absent, a change in the archive to record",
+            "the server answered 404 and §4.1's record does not list the day: ask again, and if "
+            "it stays absent, an amendment adds it to the record before the span is cleaned",
             False,
         )
     how = (
@@ -875,24 +936,20 @@ def _missing_why(day: date, rec: DayRecord | None) -> tuple[str, str, bool]:
         if rec.reason is None
         else f"as {rec.reason}" + (f", a {rec.body_bytes}-byte body" if rec.body_bytes else "")
     )
-    if day in KNOWN_UNDERSIZED_DAYS:
-        if rec.reason in BODY_FAILURES and rec.body_bytes == KNOWN_UNDERSIZED_BYTES:
-            return (
-                "failed",
-                f"the request failed {how}: the {KNOWN_UNDERSIZED_BYTES}-byte body this day was "
-                "served at on 2026-11-07",
-                True,
-            )
+    if listed is not None and listed.outcome == UNREADABLE:
+        size = listed.body_bytes
+        if rec.reason in BODY_FAILURES and (size is None or rec.body_bytes == size):
+            return "failed", f"the request failed {how}{seen}", True
         return (
             "failed",
-            f"the request failed {how}, not as the {KNOWN_UNDERSIZED_BYTES}-byte body this day "
-            "was served at on 2026-11-07: ask again",
+            f"the request failed {how}, not as the record lists the day{seen}: ask again",
             False,
         )
     return (
         "failed",
         f"the request failed {how} (an exhausted retry, a client error other than 404, or a body "
-        "that is not a complete gzip stream above the size floor): ask again",
+        f"that is not a complete gzip stream above the size floor){seen}: ask again"
+        + ("" if listed is not None else ", and if it stays unreadable, an amendment adds it"),
         False,
     )
 
@@ -901,20 +958,27 @@ def completeness_report(raw_dir: Path, span: str = "archive") -> dict[str, Any]:
     """Report a span's fetch against its days: which are held, which are missing, and why.
 
     A missing day is ``not_requested``, ``absent`` (the server answered 404) or ``failed``, each
-    with the reason, and ``passable`` when it is a day the server did not hold on 2026-11-07
-    (:data:`KNOWN_ABSENT_DAYS`, :data:`KNOWN_UNDERSIZED_DAYS`), which the cleaning accepts as the
-    archive's own gap: an absent day by its 404, and 2014-01-01 only by its failure, a body of
-    :data:`KNOWN_UNDERSIZED_BYTES` refused for its content. Reads the manifest and nothing else.
+    with the reason, ``listed`` when §4.1's record of the days not held lists it
+    (:func:`read_days_not_held`, read now), and ``passable`` when the server did what the record
+    says it did (:func:`_missing_why`), which the cleaning accepts as the archive's own gap. The
+    report cites the record by its sha256 (``days_not_held``), and names the listed days the
+    server now serves, which are fetched and cleaned like any other (``listed_days_served``;
+    §4.1: "that it was is reported"). Reads the manifest and the record and nothing else.
 
     Raises
     ------
     ValueError
-        If ``span`` is not one of :data:`SPANS`, or the manifest is malformed.
+        If ``span`` is not one of :data:`SPANS`, the manifest is malformed, or the record is not
+        of its form (:class:`~gcpsig.acquisition.days_not_held.DaysNotHeldError`).
+    FileNotFoundError
+        If the record's file does not exist.
     """
     days = span_days(span)
     manifest = read_manifest(Path(raw_dir))
+    record = read_days_not_held()
+    listed = record.listed()
     missing: list[dict[str, Any]] = []
-    served_gaps: list[str] = []
+    served: list[str] = []
     counts = {"fetched": 0, "absent": 0, "failed": 0, "not_requested": 0}
     total_bytes = 0
     for day in days:
@@ -922,17 +986,17 @@ def completeness_report(raw_dir: Path, span: str = "archive") -> dict[str, Any]:
         if rec is not None and rec.status == "fetched":
             counts["fetched"] += 1
             total_bytes += rec.size or 0
-            if day in KNOWN_ABSENT_DAYS | KNOWN_UNDERSIZED_DAYS:
-                served_gaps.append(day.isoformat())
+            if day in listed:
+                served.append(day.isoformat())
             continue
-        status, why, passable = _missing_why(day, rec)
+        status, why, passable = _missing_why(day, rec, record)
         counts[status] += 1
         missing.append(
             {
                 "day": day.isoformat(),
                 "status": status,
                 "why": why,
-                "known_2026_11_07": day in KNOWN_ABSENT_DAYS | KNOWN_UNDERSIZED_DAYS,
+                "listed": day in listed,
                 "passable": passable,
             }
         )
@@ -947,7 +1011,8 @@ def completeness_report(raw_dir: Path, span: str = "archive") -> dict[str, Any]:
         "complete": counts["fetched"] == len(days),
         "cleanable": all(m["passable"] for m in missing),
         "missing": missing,
-        "known_gaps_now_served": served_gaps,
+        "listed_days_served": served,
+        "days_not_held": record.citation(),
     }
 
 
@@ -1046,6 +1111,59 @@ def _parquet_digests(directory: Path) -> dict[str, str]:
     return {p.name: _sha256(p) for p in sorted(Path(directory).glob("*.parquet"))}
 
 
+def out_of_bound_reading(served: int, retained: int) -> dict[str, Any]:
+    """§4.1's two counts of out-of-bound trials over the span, and what each reads when zero.
+
+    §4.1 (amendment 2026-12-08, second entry): "Two counts of out-of-bound trials over the
+    analysed span are therefore reported: those in the stream as served, and those the cleaned
+    archive retains, which leaves out the trials §4.2's error list removes. If the first is zero,
+    the stream may have been cleaned upstream. If the second is zero, the retention rule and the
+    §8 out-of-bound arm are reported as having had nothing to act on." The two readings are typed
+    fields, so a reader branches on them and not on :func:`out_of_bound_disclosure`'s words.
+    Until that entry one count was reported, taken before the error list, and "nothing to act on"
+    was read on it.
+
+    Parameters
+    ----------
+    served
+        The out-of-bound trials in the stream as served, over the days cleaned
+        (:attr:`~gcpsig.acquisition.clean.CleanReport.out_of_bound_trials`).
+    retained
+        Those the cleaned archive retains, the error list's left out
+        (:attr:`~gcpsig.acquisition.clean.CleanReport.out_of_bound_retained_trials`).
+
+    Raises
+    ------
+    ValueError
+        If either count is negative, or more are retained than were served.
+    """
+    if served < 0 or retained < 0 or retained > served:
+        raise ValueError(f"{retained} retained of {served} out-of-bound trials served")
+    return {
+        "served": served,
+        "retained": retained,
+        "stream_may_be_cleaned_upstream": served == 0,
+        "nothing_to_act_on": retained == 0,
+    }
+
+
+def out_of_bound_disclosure(served: int, retained: int) -> str:
+    """§4.1's two counts in words, with what a zero reads as (:func:`out_of_bound_reading`)."""
+    reading = out_of_bound_reading(served, retained)
+    parts = [
+        f"§4.1: {served} out-of-bound trials in the stream as served, {retained} retained by the "
+        "cleaned archive after §4.2's error list"
+    ]
+    if reading["stream_may_be_cleaned_upstream"]:
+        parts.append("the first is zero, so the stream may have been cleaned upstream")
+    if reading["nothing_to_act_on"]:
+        parts.append(
+            "the second is zero, so the retention rule and §8's out-of-bound arm had nothing to "
+            "act on"
+        )
+    return "; ".join(parts)
+
+
 def clean_span(
     raw_dir: Path,
     out_dir: Path,
@@ -1070,10 +1188,11 @@ def clean_span(
     analysis's is, and waits for K and the main-set clone as it does.
 
     The record (:data:`CLEAN_RECORD`) carries the span, the arm and its list's path and sha256, the
-    commits, each cleaned file's sha256,
-    the days the archive did not hold, the cleaning's counts (§4.1 reports the out-of-bound trials
-    over the analysed span, and the leap seconds dropped), each year's sidecar, the main-set clone
-    the cleaning waited for, and the sha256 of every parquet file written. It is written last, and
+    commits, each cleaned file's sha256, the days the archive did not hold with §4.1's record of
+    them cited by its sha256 and the listed days the server served (amendment 2026-12-08, first
+    entry), the cleaning's counts (§4.1's two counts of out-of-bound trials, :func:`out_of_bound_
+    disclosure`, and the leap seconds dropped), each year's sidecar, the main-set clone the
+    cleaning waited for, and the sha256 of every parquet file written. It is written last, and
     once.
 
     Parameters
@@ -1166,6 +1285,11 @@ def clean_span(
         "fetch_manifest_sha256": _sha256(raw / FETCH_MANIFEST),
         "raw_sha256": {day.isoformat(): rec.sha256 for day, rec in fetched.items()},
         "missing_days": report["missing"],
+        # §4.1: "The fetch's completeness report and the cleaning's record cite the file by its
+        # SHA-256", and "A listed day the server serves later is fetched and cleaned like any
+        # other, and that it was is reported" (amendment 2026-12-08, first entry).
+        "days_not_held": report["days_not_held"],
+        "listed_days_served": report["listed_days_served"],
         "counts": {
             "days_processed": cleaned.days_processed,
             "days_removed": cleaned.days_removed,
@@ -1174,16 +1298,17 @@ def clean_span(
             "total_egg_seconds": cleaned.total_egg_seconds,
             "null_trials": cleaned.null_trials,
             "out_of_bound_trials": cleaned.out_of_bound_trials,
+            "out_of_bound_retained_trials": cleaned.out_of_bound_retained_trials,
             "rotten_egg_seconds": cleaned.rotten_egg_seconds,
             "out_of_support_trials": cleaned.out_of_support_trials,
             "leap_seconds_dropped": cleaned.leap_seconds_dropped,
             "unsynchronised_egg_seconds": cleaned.unsynchronised_egg_seconds,
         },
-        "out_of_bound_disclosure": (
-            "§4.1: no out-of-bound trial over the span, so the stream may have been cleaned "
-            "upstream, and the retention rule and §8's out-of-bound arm had nothing to act on"
-            if cleaned.out_of_bound_trials == 0
-            else f"§4.1: {cleaned.out_of_bound_trials} out-of-bound trials over the span"
+        "out_of_bound": out_of_bound_reading(
+            cleaned.out_of_bound_trials, cleaned.out_of_bound_retained_trials
+        ),
+        "out_of_bound_disclosure": out_of_bound_disclosure(
+            cleaned.out_of_bound_trials, cleaned.out_of_bound_retained_trials
         ),
         "years": [summary.to_metadata_dict() for summary in cleaned.years],
         "parquet_sha256": _parquet_digests(out),
@@ -1342,7 +1467,7 @@ def window_coverage(
     """
     pipeline = reproduction.pipeline
     compared = {c.event_id for c in pipeline.compared} if pipeline is not None else set()
-    left_out = dict(pipeline.left_out) if pipeline is not None else {}
+    left_out = {e.event_id: e.why for e in pipeline.left_out} if pipeline is not None else {}
     windows = [(event.id, start, end) for event in events for start, end in event.windows]
     present = window_seconds_present(processed_dir, [(s, e) for _, s, e in windows])
     registered: dict[int, int] = {}
@@ -1417,19 +1542,22 @@ def _disclosures(events: Sequence[EventRecord], reproduction: Phase1Reproduction
     return {
         "s1-recipe2-coverage-bias": {
             "status": (
-                "decided: amendment 2026-12-04 (second entry). Check 2 computes Recipe #2 on "
-                "clock-time blocks by both formulas and GCP's published values choose one; the "
-                "pipeline report's recipe_2 block gives both and the choice"
+                "decided: amendments 2026-12-04 (second entry) and 2026-12-08 (fourth entry). "
+                "Check 2 computes Recipe #2 on clock-time blocks by both formulas, each on its "
+                "own source's df, and GCP's published values choose one, a tie going to Bancel "
+                "and Nelson 2008's Eq. 4.1; the pipeline report's recipe_2 block gives both, "
+                "their dfs and the choice"
             ),
             "compared_recipe_2_events": recipe_2,
             "formulas_differ": differ,
             "what_it_touches": (
                 "the pipeline Z of the events in formulas_differ: the recipe's formula divides "
-                "each block's sum by the nominal √900 and the corrected one by √k over its k "
-                "measured seconds, so the two differ on an event one of whose blocks holds an "
-                "absent second or a null trial, whether or not its window is fully covered by "
-                "row; on the other compared Recipe #2 events they agree and the choice moves "
-                "nothing"
+                "each block's sum by the nominal √900 on blocks x regs df, and Eq. 4.1's by √k "
+                "over its k measured seconds on one df for each cell holding one, so the two "
+                "differ on an event one of whose blocks holds an absent second or a null trial, "
+                "whether or not its window is fully covered by row, and through their dfs alone "
+                "where an egg measured no second in a block; on the other compared Recipe #2 "
+                "events they agree and the choice moves nothing"
             ),
         },
         "s1-hedged-include-verdict": {
@@ -1623,7 +1751,12 @@ def reproduce(
     if verdict.exists():
         raise FileExistsError(f"{verdict} is written already; a verdict is written once")
     registry: EventRegistry = snapshots.registry
-    reproduction = reproduce_published_result(archive, registry, published, correspondence)
+    # §11, check 2: "The count is taken when check 2 runs, from §4.1's record of the days not
+    # held" (amendment 2026-12-08, third entry).
+    days_not_held = read_days_not_held()
+    reproduction = reproduce_published_result(
+        archive, registry, published, correspondence, days_not_held=days_not_held
+    )
     by_id = {event.id: event for event in registry.events if event.include_status != "rejected"}
     events = [by_id[i] for i in reproduction.published_record.event_ids]
     coverage = window_coverage(archive, events, reproduction)
@@ -1645,6 +1778,9 @@ def reproduce(
             # against the main set (:func:`phase1_hold_failures`).
             "span": {"first_day": clean_record["first_day"], "last_day": clean_record["last_day"]},
             "out_of_bound_trials": clean_record["counts"]["out_of_bound_trials"],
+            "out_of_bound_retained_trials": clean_record["counts"]["out_of_bound_retained_trials"],
+            # The record check 2's second reason read, as it stood when the check ran.
+            "days_not_held": days_not_held.citation(),
             "lock_state": state.as_record(),
         },
     )
@@ -1758,8 +1894,9 @@ def _published_record_failures(record: Mapping[str, Any]) -> list[str]:
 
     Re-derived as :func:`gcpsig.acquisition.reproduction.check_published_record` derives it: the
     count is the 500 published values, a composition returns 7.310 within 0.002 (ΣZ/√n first),
-    and the accepted events with no published value are the correspondence's (review round 11,
-    O-S4 = O-I2).
+    the accepted events with no published value are the correspondence's (review round 11,
+    O-S4 = O-I2), and the same-event rule, read at §11's settings, found no failure (amendment
+    2026-12-08, fifth entry).
     """
     count, expected = record.get("count"), record.get("expected_count")
     if type(count) is not int or expected != PUBLISHED_EVENT_COUNT:
@@ -1795,7 +1932,21 @@ def _published_record_failures(record: Mapping[str, Any]) -> list[str]:
         type(i) is int for i in [*without, *named]
     ):
         return [*failures, "check 1 does not list its events without a value against the names"]
-    derived = count == expected and composition is not None and set(without) == set(named)
+    same_event = record.get("same_event")
+    rule = same_event.get("rule") if isinstance(same_event, dict) else None
+    same_event_failures = same_event.get("failures") if isinstance(same_event, dict) else None
+    if rule != {
+        "min_word": SAME_EVENT_MIN_WORD,
+        "prefix": SAME_EVENT_PREFIX,
+        "slack_days": SAME_EVENT_SLACK_DAYS,
+    } or not isinstance(same_event_failures, list):
+        return [*failures, "check 1 does not record the same-event rule at §11's settings"]
+    derived = (
+        count == expected
+        and composition is not None
+        and set(without) == set(named)
+        and not same_event_failures
+    )
     if record.get("passed") is not derived:
         failures.append(
             f"check 1 reads passed={record.get('passed')!r}; its figures give {derived}"
@@ -1803,13 +1954,22 @@ def _published_record_failures(record: Mapping[str, Any]) -> list[str]:
     return failures
 
 
+#: The reason classes a left-out registry event may carry (§11, check 2's three reasons).
+_LEFT_OUT_CLASSES: Final[frozenset[str]] = frozenset(reason.value for reason in LeaveOutReason)
+
+
 def _pipeline_failures(pipeline: Mapping[str, Any]) -> list[str]:
     """Return how check 2's ``passed`` disagrees with the figures stored beside it; empty if not.
 
-    Its compared events are objects with whole registry numbers and its omissions a list; it
-    passes only on a compared event at least and the two composites within its band, 0.05, as
+    Its compared events are objects with whole registry numbers and its omissions a list, each
+    registry event's with one of §11's three reason classes and each of check 1's table-only
+    events with none; it passes only on a compared event at least, the two composites within its
+    band, 0.05, and at least :data:`~gcpsig.acquisition.reproduction.PIPELINE_FLOOR_PERCENT`% of
+    the events the first two reasons leave compared, rounded up, as
     :func:`gcpsig.acquisition.reproduction.check_pipeline_against_published` reads them (review
-    round 11, O-S4 = O-I2).
+    round 11, O-S4 = O-I2; the floor, amendment 2026-12-08, third entry). The floor's count is
+    re-derived from the events listed: the compared ones and those left out for no usable
+    statistic.
     """
     failures: list[str] = []
     compared, left_out = pipeline.get("compared"), pipeline.get("left_out")
@@ -1817,22 +1977,45 @@ def _pipeline_failures(pipeline: Mapping[str, Any]) -> list[str]:
         isinstance(c, dict) and type(c.get("event_id")) is int for c in compared
     ):
         failures.append("check 2's compared events are not a list of events by number")
-    if not isinstance(left_out, list):
-        failures.append("check 2's events left out are not a list")
-    if failures or not isinstance(compared, list):
+    if not isinstance(left_out, list) or not all(
+        isinstance(e, dict)
+        and (
+            (type(e.get("event_id")) is int and e.get("reason_class") in _LEFT_OUT_CLASSES)
+            or (e.get("event_id") is None and e.get("reason_class") is None)
+        )
+        for e in left_out
+    ):
+        failures.append(
+            "check 2's events left out are not a list of registry events each with one of the "
+            "three reasons, and table rows with none"
+        )
+    if failures or not isinstance(compared, list) or not isinstance(left_out, list):
         return failures
     if pipeline.get("band") != PIPELINE_BAND:
         failures.append(f"check 2 was not read against its band, {PIPELINE_BAND}")
+    if pipeline.get("floor_percent") != PIPELINE_FLOOR_PERCENT:
+        failures.append(f"check 2 was not read against its floor, {PIPELINE_FLOOR_PERCENT}%")
+    n_eligible = len(compared) + sum(
+        e["reason_class"] == LeaveOutReason.NO_USABLE_STATISTIC.value for e in left_out
+    )
+    floor = pipeline_floor(n_eligible)
+    if pipeline.get("n_eligible") != n_eligible or pipeline.get("floor") != floor:
+        failures.append(
+            f"check 2 reads {pipeline.get('floor')!r} of {pipeline.get('n_eligible')!r} events; "
+            f"its events give {floor} of {n_eligible}"
+        )
     within = _within(
         _composite(pipeline.get("pipeline_composite")),
         _composite(pipeline.get("published_composite")),
         PIPELINE_BAND,
     )
-    derived = bool(compared) and within
+    if pipeline.get("within_band") is not within:
+        failures.append(f"check 2 reads within_band={pipeline.get('within_band')!r}, not {within}")
+    derived = bool(compared) and within and len(compared) >= floor
     if pipeline.get("passed") is not derived:
         failures.append(
-            f"check 2 reads passed={pipeline.get('passed')!r} on {len(compared)} compared events; "
-            f"its composites give {derived}"
+            f"check 2 reads passed={pipeline.get('passed')!r} on {len(compared)} compared events "
+            f"of a floor of {floor}; its figures give {derived}"
         )
     return failures
 
@@ -1894,6 +2077,14 @@ def phase1_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
     failures.extend(_rounding_excess_failures(result.get("disclosures"), record))
     if pipeline is not None:
         failures.extend(_pipeline_failures(pipeline))
+        # Check 2's second reason read §4.1's record of the days not held as it stood when the
+        # check ran; the verdict names that record, and its check 2 must have read the same one.
+        cited = inputs.get("days_not_held")
+        sha = cited.get("sha256") if isinstance(cited, dict) else None
+        if not isinstance(sha, str) or pipeline.get("days_not_held_sha256") != sha:
+            failures.append(
+                "its check 2 did not read the record of the days not held its inputs name"
+            )
     derived = (
         record.get("passed") is True and pipeline is not None and pipeline.get("passed") is True
     )
@@ -2548,15 +2739,13 @@ __all__ = [
     "CLEAN_SPANS",
     "CONTROL_ID",
     "CORRESPONDENCE_PATH",
+    "DAYS_NOT_HELD_PATH",
     "DAY_OF_YEAR_CONTROL_ID",
     "DAY_OF_YEAR_DECIDES",
     "DAY_OF_YEAR_FILE",
     "FETCH_COMPLETENESS",
     "FETCH_MANIFEST",
     "FETCH_SPANS",
-    "KNOWN_ABSENT_DAYS",
-    "KNOWN_UNDERSIZED_BYTES",
-    "KNOWN_UNDERSIZED_DAYS",
     "REGISTRY_SNAPSHOT_SHA256",
     "RELEASED_CLEANING_KEYS",
     "ROUNDING_EXCESS_DISCLOSURE",
@@ -2579,9 +2768,12 @@ __all__ = [
     "day_of_year_diagnostic",
     "departure_record",
     "fetch_span",
+    "out_of_bound_disclosure",
+    "out_of_bound_reading",
     "phase1_hold_failures",
     "phase1_verdict_failures",
     "read_clean_record",
+    "read_days_not_held",
     "read_lock_state",
     "read_manifest",
     "read_phase1_verdict",

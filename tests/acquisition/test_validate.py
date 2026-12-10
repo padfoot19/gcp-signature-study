@@ -49,6 +49,7 @@ from gcpsig.acquisition._gcp_format import (
     TRIAL_THEORETICAL_VARIANCE,
 )
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
+from gcpsig.acquisition.days_not_held import load_days_not_held
 from gcpsig.acquisition.registry import ParseError
 from gcpsig.acquisition.reproduction import DEFAULT_CORRESPONDENCE_PATH
 from gcpsig.acquisition.validate import (
@@ -894,7 +895,13 @@ def test_section_11_reproduction_on_the_full_archive() -> None:
         Path("data/references/gcp_results_2026-11-13/results.html"),
         expected_sha256=correspondence.snapshot_sha256,
     )
-    result = reproduce_published_result(Path("data/processed"), registry, published, correspondence)
+    result = reproduce_published_result(
+        Path("data/processed"),
+        registry,
+        published,
+        correspondence,
+        days_not_held=load_days_not_held(),
+    )
     assert result.reproduced, reproduction_report(result)
 
 
@@ -2069,46 +2076,109 @@ class TestCompositeZIsNeverInfinite:
         )
 
 
-class TestRecipe2BothFormulas:
-    """§11's two Recipe #2 formulas (amendment 2026-12-04, second entry).
+def _z_of(chi2: float, df: int) -> float:
+    """One event's Z from a raw χ² on ``df``, the route check 2 reads (recipe steps 6 and 7)."""
+    return composite_z([chi2_to_equivalent_chi2_600(chi2, df)])
 
-    Oracles: the closed forms of each formula on constant trial values, and ``E[W²] = 1`` for
-    ``Σz/√k`` over ``k`` independent standard normal scores.
+
+class TestRecipe2BothFormulas:
+    """§11's two Recipe #2 formulas, each on its own source's df (amendments 2026-12-04, second
+    entry, and 2026-12-08, fourth entry).
+
+    Oracles: the closed forms of each formula on constant trial values; ``E[W²] = 1`` for
+    ``Σz/√k`` over ``k`` independent standard normal scores; the dfs counted by hand from the
+    amendment's rule (the recipe's ``blocks × regs``, Eq. 4.1's cells with ``k ≥ 1``); and the
+    amendment's own figures on round 11's synthetic array.
     """
 
     def test_the_formulas_agree_to_the_bit_on_complete_blocks(self) -> None:
-        """On a complete block ``k = 900``, so the two are the same arithmetic."""
+        """On a complete block ``k = 900``, so the two are the same arithmetic and both dfs are
+        the 3 × 4 cells."""
         rng = np.random.default_rng(3)
         trial_sums = rng.binomial(200, 0.5, size=(2700, 4)).astype(np.float64)
-        recipe, corrected, df = _recipe_2_chi2_both(trial_sums)
-        assert recipe == corrected
-        assert df == 3 * 4
-        assert (recipe, df) == _recipe_2_chi2(trial_sums)
+        both = _recipe_2_chi2_both(trial_sums)
+        assert both.recipe == both.corrected
+        assert both.recipe_df == both.corrected_df == 3 * 4
+        assert (both.recipe, both.recipe_df) == _recipe_2_chi2(trial_sums)
 
     def test_each_formula_matches_its_closed_form_on_a_partial_block(self) -> None:
         """450 measured seconds of z = √2 in one block: Σz = 450√2.
 
-        The recipe's W² = (450√2)²/900 = 450; the corrected W² = (450√2)²/450 = 900.
+        The recipe's W² = (450√2)²/900 = 450; Eq. 4.1's W² = (450√2)²/450 = 900. One cell with
+        a measured second: one df under each.
         """
         trial_sums = np.full((900, 1), np.nan)
         trial_sums[:450, 0] = THEORETICAL_MEAN + 10.0  # z = 10/√50 = √2
-        recipe, corrected, df = _recipe_2_chi2_both(trial_sums)
-        assert recipe == pytest.approx(450.0, rel=1e-12)
-        assert corrected == pytest.approx(900.0, rel=1e-12)
-        assert df == 1
+        both = _recipe_2_chi2_both(trial_sums)
+        assert both.recipe == pytest.approx(450.0, rel=1e-12)
+        assert both.corrected == pytest.approx(900.0, rel=1e-12)
+        assert (both.recipe_df, both.corrected_df) == (1, 1)
+
+    def test_an_empty_cell_counts_in_the_recipes_df_and_not_in_eq_41s(self) -> None:
+        """Two blocks, two eggs; egg 2 measures nothing in block 2 and z = √2 in block 1.
+
+        By hand: egg 1 is 900 seconds at the mean in each block (W = 0); egg 2's block 1 has
+        W² = (900√2)²/900 = 1,800 under both. Its block 2 is the recipe's empty cell, W = 0 and
+        one df: the recipe's df is 2 blocks × 2 regs = 4, Eq. 4.1's the 3 cells holding a second.
+        """
+        trial_sums = np.full((1800, 2), THEORETICAL_MEAN)
+        trial_sums[:900, 1] = THEORETICAL_MEAN + 10.0
+        trial_sums[900:, 1] = np.nan
+        both = _recipe_2_chi2_both(trial_sums)
+        assert both.recipe == both.corrected == pytest.approx(1800.0, rel=1e-12)
+        assert (both.recipe_df, both.corrected_df) == (4, 3)
+
+    def test_an_egg_with_no_measured_second_is_not_a_reg(self) -> None:
+        """``recipe.html``'s regs are the eggs that measured a second: an all-NaN column adds no
+        df to either formula, so an all-NaN window still has none (``TestRecipe2CountsData
+        NotShape``)."""
+        trial_sums = np.full((1800, 3), THEORETICAL_MEAN)
+        trial_sums[:, 2] = np.nan
+        both = _recipe_2_chi2_both(trial_sums)
+        assert (both.recipe_df, both.corrected_df) == (4, 4)
+
+    def test_round_11s_dark_hour_reads_as_the_amendment_records(self) -> None:
+        """Amendment 2026-12-08 (fourth entry): on "the finder's synthetic array (three hours,
+        four eggs, seed 7 ...), one egg dark for the last hour gives χ² 40.7491 under both
+        formulas. The recipe's formula reads Z −0.712 at df 48, and Eq. 4.1's reads −0.284 at
+        df 44." The array is the finder's (``.review-wip/R11/review_conformance.md``, F1)."""
+        x = np.random.default_rng(7).binomial(200, 0.5, size=(10800, 4)).astype(float)
+        x[7200:10800, 3] = np.nan
+        both = _recipe_2_chi2_both(x)
+        assert both.recipe == both.corrected
+        assert round(both.recipe, 4) == 40.7491
+        assert (both.recipe_df, both.corrected_df) == (48, 44)
+        assert round(_z_of(both.recipe, both.recipe_df), 3) == -0.712
+        assert round(_z_of(both.corrected, both.corrected_df), 3) == -0.284
+
+    def test_round_11s_one_dark_egg_block_reads_as_the_amendment_records(self) -> None:
+        """The same entry: "One egg-block at k = 0 gives −0.201 at df 48 and −0.097 at df 47",
+        and under the recipe "an egg-block going from 1 measured second to 0 moves Z by about
+        1e-4 (−0.2005 to −0.2006)"."""
+        base = np.random.default_rng(7).binomial(200, 0.5, size=(10800, 4)).astype(float)
+        k0 = base.copy()
+        k0[9900:10800, 3] = np.nan
+        k1 = k0.copy()
+        k1[10799, 3] = base[10799, 3]
+        zero, one = _recipe_2_chi2_both(k0), _recipe_2_chi2_both(k1)
+        assert (zero.recipe_df, zero.corrected_df) == (48, 47)
+        assert round(_z_of(zero.recipe, zero.recipe_df), 3) == -0.201
+        assert round(_z_of(zero.corrected, zero.corrected_df), 3) == -0.097
+        assert round(_z_of(one.recipe, one.recipe_df), 4) == -0.2005
+        assert round(_z_of(zero.recipe, zero.recipe_df), 4) == -0.2006
 
     def test_the_corrected_formula_is_flat_in_coverage(self) -> None:
-        """The recipe's tracks coverage (χ²/df ≈ k/900); the corrected one stays at 1."""
+        """The recipe's tracks coverage (χ²/df ≈ k/900); Eq. 4.1's stays at 1."""
         rng = np.random.default_rng(12)
         for coverage in (0.5, 0.1):
             recipe_ratio, corrected_ratio = [], []
             for _ in range(300):
                 z = rng.normal(size=(900, 1)) * THEORETICAL_STD + THEORETICAL_MEAN
                 z[rng.random(900) > coverage, :] = np.nan
-                recipe, corrected, df = _recipe_2_chi2_both(z)
-                if df:
-                    recipe_ratio.append(recipe / df)
-                    corrected_ratio.append(corrected / df)
+                both = _recipe_2_chi2_both(z)
+                if both.recipe_df:
+                    recipe_ratio.append(both.recipe / both.recipe_df)
+                    corrected_ratio.append(both.corrected / both.corrected_df)
             assert float(np.mean(corrected_ratio)) == pytest.approx(1.0, abs=0.15)
             assert float(np.mean(recipe_ratio)) == pytest.approx(coverage, abs=0.1)
 
@@ -2149,6 +2219,7 @@ class TestRecipe2ClockTimeBlocks:
         evaluation = evaluate_event(self._event(1800), tmp_path)
         assert evaluation.kind is RecipeKind.RECIPE_2
         assert evaluation.df_raw == 2
+        assert evaluation.recipe_2_corrected_df == 2
         assert evaluation.chi2_raw == pytest.approx(2 * (100**2 + 800**2) / 900, rel=1e-12)
         assert evaluation.recipe_2_corrected_chi2_600 == pytest.approx(
             chi2_to_equivalent_chi2_600(2.0 * 900, 2), rel=1e-12
@@ -2164,6 +2235,85 @@ class TestRecipe2ClockTimeBlocks:
         assert evaluation.df_raw == 1
         assert evaluation.chi2_raw == pytest.approx(2 * 900**2 / 900, rel=1e-12)
         assert evaluation.dropped_seconds == 100
+
+    def _egg_rows(
+        self, egg: int, seconds: Iterable[int], trial: float = 110.0, *, oob: bool = False
+    ) -> list[dict[str, object]]:
+        return [{**row, "egg_id": egg, "out_of_bound": oob} for row in self._rows(seconds, trial)]
+
+    def _windows_event(self, *windows: tuple[int, int]) -> EventRecord:
+        """A Recipe #2 event over ``[first, last]`` seconds from :attr:`base`, each window."""
+        return _make_event(
+            33,
+            recipe="Sum Variance",
+            windows=[
+                (self.base + pd.Timedelta(seconds=a), self.base + pd.Timedelta(seconds=b))
+                for a, b in windows
+            ],
+        )
+
+    def test_each_formula_takes_its_own_df_through_evaluate_event(self, tmp_path: Path) -> None:
+        """Amendment 2026-12-08 (fourth entry), at the call site. Two eggs over 1,800 seconds,
+        every trial 100.5, so z = 0.5/√50; egg 2 measures only block 1.
+
+        By hand: three cells hold 900 seconds, each W² = 900 z² = 4.5, so χ² = 13.5 under both;
+        egg 2's block 2 is the recipe's empty cell. The recipe's df is 2 blocks × 2 regs = 4,
+        Eq. 4.1's the 3 cells holding a second, and each χ² goes to 600 df on its own. The value
+        is near the mean so that neither p underflows: at z = √2 both χ² saturate the 600-df
+        conversion and the two dfs give one value (``docs/testing_instructions.md``, saturated
+        fixtures).
+        """
+        rows = self._egg_rows(1, range(1800), 100.5) + self._egg_rows(2, range(900), 100.5)
+        _write_synthetic_year_parquet(tmp_path, 2010, rows)
+        evaluation = evaluate_event(self._windows_event((0, 1799)), tmp_path)
+        assert (evaluation.df_raw, evaluation.recipe_2_corrected_df) == (4, 3)
+        assert evaluation.chi2_raw == pytest.approx(13.5, rel=1e-6)
+        by_recipe, by_eq41 = (chi2_to_equivalent_chi2_600(13.5, df) for df in (4, 3))
+        assert abs(by_recipe - by_eq41) > 1.0  # the two dfs are told apart at this χ²
+        assert evaluation.chi2_600_equivalent == pytest.approx(by_recipe, rel=1e-6)
+        assert evaluation.recipe_2_corrected_chi2_600 == pytest.approx(by_eq41, rel=1e-6)
+
+    def test_an_egg_measured_only_in_a_dropped_part_block_is_a_reg(self, tmp_path: Path) -> None:
+        """ "the eggs are those that measured at least one second in the event's windows": egg 2
+        measures seconds 950–999 of a 1,000-second window, in the 100 seconds cut from its end.
+        It is a reg, so the one whole block's recipe df is 1 × 2; Eq. 4.1 has one cell with a
+        second."""
+        rows = self._egg_rows(1, range(1000)) + self._egg_rows(2, range(950, 1000))
+        _write_synthetic_year_parquet(tmp_path, 2010, rows)
+        evaluation = evaluate_event(self._windows_event((0, 999)), tmp_path)
+        assert (evaluation.df_raw, evaluation.recipe_2_corrected_df) == (2, 1)
+        assert evaluation.dropped_seconds == 100
+
+    @pytest.mark.parametrize("second_window", ["values_removed", "no_row"])
+    def test_a_window_no_egg_measured_keeps_its_blocks_in_the_recipes_df(
+        self, tmp_path: Path, second_window: str
+    ) -> None:
+        """Two 900-second windows; egg 1 measures every second of the first, z = √2. In the
+        second every value is removed (out of bound, which check 2 removes), or the archive holds
+        no row. Either way its block is the recipe's empty cell: W = 0 and one df. By hand the
+        recipe's df is 2 blocks × 1 reg = 2 and Eq. 4.1's is 1, and χ² is 1,800 under both. Until
+        2026-12-08 the second window was left out, block and all."""
+        rows = self._egg_rows(1, range(900))
+        if second_window == "values_removed":
+            rows += self._egg_rows(1, range(3600, 4500), 150.0, oob=True)
+        _write_synthetic_year_parquet(tmp_path, 2010, rows)
+        evaluation = evaluate_event(self._windows_event((0, 899), (3600, 4499)), tmp_path)
+        assert (evaluation.df_raw, evaluation.recipe_2_corrected_df) == (2, 1)
+        assert evaluation.chi2_raw == pytest.approx(1800.0, rel=1e-12)
+        assert evaluation.recipe_2_corrected_chi2_600 == pytest.approx(
+            chi2_to_equivalent_chi2_600(1800.0, 1), rel=1e-12
+        )
+
+    def test_measured_seconds_only_in_dropped_part_blocks_give_no_statistic(
+        self, tmp_path: Path
+    ) -> None:
+        """Every measured second lies in the 100 seconds cut from the window's end: the recipe
+        would read χ² = 0 on one df, and Eq. 4.1 has no Z_B. §11's reason (iii): the windows give
+        the computation nothing to work on."""
+        _write_synthetic_year_parquet(tmp_path, 2010, self._egg_rows(1, range(950, 1000)))
+        evaluation = evaluate_event(self._windows_event((0, 999)), tmp_path)
+        assert evaluation.chi2_600_equivalent is None
+        assert evaluation.excluded_reason is not None
 
     def test_a_row_off_the_whole_second_grid_is_refused(self, tmp_path: Path) -> None:
         rows = self._rows(range(900))

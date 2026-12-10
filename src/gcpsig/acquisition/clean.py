@@ -101,7 +101,15 @@ class YearSummary:
     total_seconds: int
     total_egg_seconds: int
     null_trials: int
+    #: Out-of-bound trials in the stream as served: every in-support trial sum ``>= 145`` or
+    #: ``<= 55``, on a listed egg or not. §4.1's first count (amendment 2026-12-08, second entry),
+    #: read for whether the stream was cleaned upstream.
     out_of_bound_trials: int
+    #: Out-of-bound trials the cleaned archive retains: those §4.2's error list does not remove
+    #: (``out_of_bound`` and not ``rotten``, so still holding their value). §4.1's second count,
+    #: read for whether the retention rule and §8's out-of-bound arm had anything to act on
+    #: (amendment 2026-12-08, second entry).
+    out_of_bound_retained_trials: int
     rotten_egg_seconds: int
     active_eggs: tuple[int, ...]
     #: Trial sums outside the Binomial(200, ½) support 0-200, nulled and counted per §4.2 as
@@ -144,6 +152,7 @@ class YearSummary:
             "total_egg_seconds": self.total_egg_seconds,
             "null_trials": self.null_trials,
             "out_of_bound_trials": self.out_of_bound_trials,
+            "out_of_bound_retained_trials": self.out_of_bound_retained_trials,
             "out_of_support": [list(entry) for entry in self.out_of_support],
             "leap_seconds_dropped": self.leap_seconds_dropped,
             "rotten_egg_seconds": self.rotten_egg_seconds,
@@ -166,7 +175,10 @@ class CleanReport:
     total_seconds: int
     total_egg_seconds: int
     null_trials: int
+    #: §4.1's two counts of out-of-bound trials (:class:`YearSummary`): the stream's as served, and
+    #: the cleaned archive's after §4.2's error list.
     out_of_bound_trials: int
+    out_of_bound_retained_trials: int
     rotten_egg_seconds: int
     out_of_support_trials: int
     leap_seconds_dropped: int
@@ -441,6 +453,7 @@ def _process_year(
     total_egg_seconds = 0
     null_trials = 0
     out_of_bound_trials = 0
+    out_of_bound_retained_trials = 0
     rotten_egg_seconds = 0
     leap_seconds_dropped = 0
     unsynchronised_egg_seconds = 0
@@ -465,6 +478,7 @@ def _process_year(
             total_egg_seconds += day_counts["egg_seconds"]
             null_trials += day_counts["null_trials"]
             out_of_bound_trials += day_counts["out_of_bound"]
+            out_of_bound_retained_trials += day_counts["out_of_bound_retained"]
             rotten_egg_seconds += day_counts["rotten"]
             unsynchronised_egg_seconds += day_counts["unsynchronised"]
             leap_seconds_dropped += raw.leap_seconds_dropped
@@ -513,6 +527,7 @@ def _process_year(
         total_egg_seconds=total_egg_seconds,
         null_trials=null_trials,
         out_of_bound_trials=out_of_bound_trials,
+        out_of_bound_retained_trials=out_of_bound_retained_trials,
         rotten_egg_seconds=rotten_egg_seconds,
         out_of_support=tuple(out_of_support),
         leap_seconds_dropped=leap_seconds_dropped,
@@ -653,7 +668,12 @@ def _build_day_table(
     counts = {
         "egg_seconds": int(sums_flat.size),
         "null_trials": int(np.isnan(masked_sums).sum()),
+        # §4.1's two counts (amendment 2026-12-08, second entry): the stream's as served, and the
+        # trials the cleaned archive retains once §4.2's error list has removed its own, which
+        # still hold their value. Until then only the first was counted, and an out-of-bound
+        # trial on a listed egg was reported as one the retention rule and §8's arm could act on.
         "out_of_bound": int(oob.sum()),
+        "out_of_bound_retained": int((oob & ~rotten).sum()),
         "rotten": int(rotten.sum()),
         "unsynchronised": int(
             (np.isin(egg_repeat, sorted(UNSYNCHRONISED_EGGS)) & ~np.isnan(masked_sums)).sum()
@@ -673,6 +693,7 @@ def _aggregate_report(out_dir: Path, years: list[YearSummary]) -> CleanReport:
         total_egg_seconds=sum(y.total_egg_seconds for y in years),
         null_trials=sum(y.null_trials for y in years),
         out_of_bound_trials=sum(y.out_of_bound_trials for y in years),
+        out_of_bound_retained_trials=sum(y.out_of_bound_retained_trials for y in years),
         rotten_egg_seconds=sum(y.rotten_egg_seconds for y in years),
         out_of_support_trials=sum(n for y in years for _, _, n in y.out_of_support),
         leap_seconds_dropped=sum(y.leap_seconds_dropped for y in years),

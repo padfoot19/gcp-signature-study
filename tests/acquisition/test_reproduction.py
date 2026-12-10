@@ -19,9 +19,12 @@ import hashlib
 import inspect
 import json
 import math
+from collections.abc import Iterable
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
+from fractions import Fraction
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
@@ -32,19 +35,27 @@ from scipy import optimize, stats
 
 from gcpsig.acquisition import phase1_run, reproduction
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
+from gcpsig.acquisition.days_not_held import DaysNotHeld, parse_days_not_held
 from gcpsig.acquisition.registry import EventRecord, EventRegistry, IncludeStatus, ParseError
 from gcpsig.acquisition.reproduction import (
     NO_DIFFERENCES,
     PIPELINE_BAND,
+    PIPELINE_FLOOR_PERCENT,
     PUBLISHED_EVENT_COUNT,
     PUBLISHED_RECORD_BAND,
     PUBLISHED_TOTAL_Z,
+    SAME_EVENT_MIN_WORD,
+    SAME_EVENT_PREFIX,
+    SAME_EVENT_SLACK_DAYS,
     Composition,
+    LeaveOutReason,
     Phase1Reproduction,
     PublishedCorrespondence,
     PublishedResults,
+    PublishedRow,
     Recipe2Event,
     Recipe2Formula,
+    SameEventFailureKind,
     archive_days_held,
     check_pipeline_against_published,
     check_published_record,
@@ -54,8 +65,11 @@ from gcpsig.acquisition.reproduction import (
     event_days,
     load_published_results,
     parse_published_results_html,
+    pipeline_floor,
+    recipe_not_implemented,
     reproduce_published_result,
     reproduction_report,
+    same_event_reading,
     stouffer_composite,
     z_to_equivalent_chi2_600,
 )
@@ -74,6 +88,9 @@ UNSUPPORTED_RECIPE = "Device Variance"
 #: identity holds to 7.5e-14 on the grid (``docs/phase1_diagnostics.md`` 2026-12-07), where it
 #: was off by up to 0.08 before; ten times the measured worst.
 IDENTITY_TOLERANCE = 1e-12
+#: §4.1's record of the days not held, listing none: check 2's second reason then reads the
+#: cleaned archive and GCP's four removed days alone.
+NO_DAYS_NOT_HELD: DaysNotHeld = parse_days_not_held(b"day,outcome,seen,evidence\n")
 
 
 # ---------------------------------------------------------------------------
@@ -87,16 +104,18 @@ def _event(
     recipe: str = RECIPE_1,
     windows: tuple[tuple[datetime, datetime], ...] | None = None,
     include_status: IncludeStatus = "accepted",
+    resolution: str = "1-sec",
+    description: str | None = None,
 ) -> EventRecord:
     if windows is None:
-        start = datetime(2001, 1, 1, tzinfo=UTC) + timedelta(days=event_id)
+        start = _default_day(event_id)
         windows = ((start, start + timedelta(seconds=59)),)
     return EventRecord(
         id=event_id,
         asterisk=False,
-        description=f"synthetic-{event_id}",
+        description=f"synthetic-{event_id}" if description is None else description,
         windows=windows,
-        resolution="1-sec",
+        resolution=resolution,
         recipe=recipe,
         statistic="Chisquare 600 df weight",
         include_status=include_status,
@@ -106,8 +125,38 @@ def _event(
     )
 
 
-def _published(z_by_event: dict[int, float]) -> PublishedResults:
-    return PublishedResults(z_by_event=dict(z_by_event), events_without_z=(), unreadable_rows=())
+def _default_day(event_id: int) -> datetime:
+    """The start of :func:`_event`'s default window: one day a number, from 2001-01-01."""
+    return datetime(2001, 1, 1, tzinfo=UTC) + timedelta(days=event_id)
+
+
+def _published_row(number: int, *, event: EventRecord | None = None) -> PublishedRow:
+    """A table row that is ``event`` by title and date, or :func:`_event`'s default event
+    ``number`` with none (check 1's same-event rule, amendment 2026-12-08, fifth entry)."""
+    if event is None or not event.windows:
+        day = _default_day(number).date()
+        return PublishedRow(number, f"synthetic-{number}", False, day, day)
+    first = min(a for a, _ in event.windows).astimezone(UTC).date()
+    last = max(b for _, b in event.windows).astimezone(UTC).date()
+    return PublishedRow(number, event.description, False, first, last)
+
+
+def _rows(numbers: Iterable[int], registry: EventRegistry | None = None) -> dict[int, PublishedRow]:
+    events = {} if registry is None else {e.id: e for e in registry.events}
+    return {n: _published_row(n, event=events.get(n)) for n in numbers}
+
+
+def _published(
+    z_by_event: dict[int, float], registry: EventRegistry | None = None
+) -> PublishedResults:
+    """A table whose every row is its own number's event by title and date: ``registry``'s
+    where it holds the number, :func:`_event`'s default otherwise."""
+    return PublishedResults(
+        z_by_event=dict(z_by_event),
+        events_without_z=(),
+        unreadable_rows=(),
+        rows=_rows(z_by_event, registry),
+    )
 
 
 def _stouffer_by_definition(values: np.ndarray) -> float:
@@ -198,6 +247,8 @@ class TestTheCutsArePinned:
         """``reproduce_stouffer_z`` takes ``target_z`` and ``tolerance``; these take neither, so
         §11's cuts cannot be moved at a call site."""
         allowed = {"processed_dir", "registry", "published", "record", "correspondence"}
+        # §4.1's record of the days not held is a record, read when check 2 runs, not a cut.
+        allowed |= {"days_not_held"}
         assert set(inspect.signature(function).parameters) <= allowed  # type: ignore[arg-type]
 
     def test_the_first_check_has_no_archive_argument(self) -> None:
@@ -403,21 +454,43 @@ class TestThePublishedRecordCheck:
         assert check.composition is Composition.STOUFFER
         assert len(check.event_ids) == n
 
-    def test_a_rejected_events_published_value_is_not_composed(self) -> None:
-        """§11: "Over the events the registry's Include column does not reject"."""
+    @staticmethod
+    def _with_900_and_901(*, starred: bool) -> tuple[PublishedResults, EventRegistry]:
         values = _with_stouffer(_draws(seed=1), PUBLISHED_TOTAL_Z)
         published, registry, _ = _record_inputs(values)
+        table = _published(dict(published.z_by_event) | {900: 25.0, 901: -25.0})
+        rows = dict(table.rows) | {n: replace(table.rows[n], starred=starred) for n in (900, 901)}
         rejected = _event(900, include_status="rejected")
-        check = check_published_record(
-            _published(dict(published.z_by_event) | {900: 25.0, 901: -25.0}),
-            EventRegistry(events=(*registry.events, rejected)),
-            NO_DIFFERENCES,
-        )
+        return replace(table, rows=rows), EventRegistry(events=(*registry.events, rejected))
+
+    def test_a_rejected_events_published_value_is_not_composed(self) -> None:
+        """§11: "Over the events the registry's Include column does not reject". Rows 900 and
+        901 are starred, outside GCP's 500, so the same-event rule does not read them."""
+        table, registry = self._with_900_and_901(starred=True)
+        check = check_published_record(table, registry, NO_DIFFERENCES)
         assert check.passed
         assert check.composites[Composition.STOUFFER] == pytest.approx(PUBLISHED_TOTAL_Z, abs=1e-9)
         # 900 is rejected by the registry and 901 is not in it at all.
         assert check.published_not_accepted == (900, 901)
         assert 900 not in check.event_ids
+
+    def test_an_unstarred_row_read_as_no_accepted_event_fails(self) -> None:
+        """Amendment 2026-12-08 (fifth entry): "read number for number it flags exactly the five
+        rows the correspondence names, 344 to 347 and 508", 508 being a published event the
+        registry holds no row for: "A difference it does not name fails the check"
+        (``docs/phase1_diagnostics.md`` 2026-12-07, third entry, B2: "508 (no registry
+        event)"). A row read as an event the Include column rejects is read alike, as the
+        rule's measurement reads it (``docs/drafts/study1_phase1_check2_records.py``, part B).
+        The values are composed as before; only the rule fails."""
+        table, registry = self._with_900_and_901(starred=False)
+        check = check_published_record(table, registry, NO_DIFFERENCES)
+        assert check.composites[Composition.STOUFFER] == pytest.approx(PUBLISHED_TOTAL_Z, abs=1e-9)
+        assert check.count_matches and check.composition is Composition.STOUFFER
+        assert check.same_event.failures == (
+            reproduction.SameEventFailure(SameEventFailureKind.NO_ACCEPTED_EVENT, 900, 900),
+            reproduction.SameEventFailure(SameEventFailureKind.NO_ACCEPTED_EVENT, 901, 901),
+        )
+        assert not check.passed
 
     def test_an_accepted_event_with_no_published_value_fails_the_check(self) -> None:
         """The owner's reading (2026-11-13, lock-in reminder 22): every accepted event must carry
@@ -497,6 +570,7 @@ class TestThePublishedRecordCheck:
             events_without_z=(),
             unreadable_rows=((7, "x", "the event cell is not a number"),),
             sha256="ab" * 32,
+            rows=_rows([1]),
         )
         registry = EventRegistry(
             events=(_event(1),), parse_errors=(ParseError(row_index=3, raw_num="12", message="m"),)
@@ -514,10 +588,12 @@ class TestThePublishedRecordCheck:
 _SNAPSHOT = "ab" * 32
 
 
-def _pinned(z_by_event: dict[int, float], sha256: str | None = _SNAPSHOT) -> PublishedResults:
-    return PublishedResults(
-        z_by_event=dict(z_by_event), events_without_z=(), unreadable_rows=(), sha256=sha256
-    )
+def _pinned(
+    z_by_event: dict[int, float],
+    sha256: str | None = _SNAPSHOT,
+    registry: EventRegistry | None = None,
+) -> PublishedResults:
+    return replace(_published(z_by_event, registry), sha256=sha256)
 
 
 class TestTheCorrespondence:
@@ -730,10 +806,67 @@ class TestTheResultsTableReader:
         assert list(results.z_by_event.values()) == [0.1]
 
     def test_the_columns_are_found_by_name_not_by_position(self) -> None:
-        header = ("Z-score", "Description", "Event")
-        rows = "<tr><td>2.500</td><td>d</td><td>41</td></tr>"
+        header = ("Z-score", "Timeframe", "Description", "Event")
+        rows = "<tr><td>2.500</td><td>20090302</td><td>d</td><td>41</td></tr>"
         results = parse_published_results_html(_page(_table(rows, header=header)))
         assert dict(results.z_by_event) == {41: 2.5}
+        assert results.rows[41] == PublishedRow(41, "d", False, date(2009, 3, 2), date(2009, 3, 2))
+
+    def test_each_rows_title_and_timeframe_are_read_for_the_same_event_rule(self) -> None:
+        """Amendment 2026-12-08 (fifth entry): the rule reads the table's "timeframe" and title.
+        A timeframe's first and last eight-digit dates are its first and last day; a row with
+        no value is a row too."""
+        cells = ("9", "Earth Day 2004", "20040422 00:00 - 20040423 23:59", "x", "30", "1-sec")
+        row = "<tr>" + "".join(f"<td>{c}</td>" for c in (*cells, "", "")) + "</tr>"
+        results = parse_published_results_html(_page(_table(_row("1", "0.5"), row)))
+        assert results.events_without_z == (9,)
+        assert results.rows[9] == PublishedRow(
+            9, "Earth Day 2004", False, date(2004, 4, 22), date(2004, 4, 23)
+        )
+        assert results.rows[1].first_day == results.rows[1].last_day == date(2001, 1, 1)
+
+    @pytest.mark.parametrize(
+        ("event_cell", "description", "starred"),
+        [
+            ("12*", "an event", True),
+            ("12", "an event*", True),
+            ("12", "an event *", True),
+            ("12", "an event", False),
+            ("~12", "an event", False),
+        ],
+    )
+    def test_a_row_is_starred_by_an_asterisk_on_its_number_or_its_description(
+        self, event_cell: str, description: str, starred: bool
+    ) -> None:
+        """GCP marks the events outside its formal series with an asterisk, on the number or at
+        the end of the description; the same-event rule reads the unstarred rows. The title is
+        read without it."""
+        cells = (event_cell, description, "20010101", "x", "30", "1-sec", "0.25", "0.5")
+        row = "<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>"
+        published = parse_published_results_html(_page(_table(row))).rows[12]
+        assert published.starred is starred
+        assert published.title == "an event"
+
+    @pytest.mark.parametrize("timeframe", ["", "sometime in 2001", "20011301"])
+    def test_a_row_whose_timeframe_gives_no_date_is_not_read(self, timeframe: str) -> None:
+        """Without a date the rule cannot read the row, so its value is not read either."""
+        cells = ("3", "an event", timeframe, "x", "30", "1-sec", "0.25", "0.5")
+        row = "<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>"
+        results = parse_published_results_html(_page(_table(_row("1", "0.5"), row)))
+        assert dict(results.z_by_event) == {1: 0.5}
+        assert 3 not in results.rows
+        assert [number for _, number, _ in results.unreadable_rows] == ["3"]
+
+    def test_a_row_whose_value_is_not_read_has_no_row_either(self) -> None:
+        results = parse_published_results_html(_page(_table(_row("4", "n/a"))))
+        assert results.rows == {} and results.z_by_event == {}
+
+    @pytest.mark.parametrize("missing", ["Description", "Timeframe"])
+    def test_a_table_without_a_title_or_timeframe_column_is_refused(self, missing: str) -> None:
+        header = tuple(name for name in _HEADER if name != missing)
+        row = "<tr>" + "<td>1</td>" * len(header) + "</tr>"
+        with pytest.raises(ValueError):
+            parse_published_results_html(_page(_table(row, header=header)))
 
     @pytest.mark.parametrize("header_tag", ["th", "td"])
     def test_a_header_in_either_kind_of_cell_is_found(self, header_tag: str) -> None:
@@ -984,6 +1117,7 @@ def _second_check(
     published: dict[int, float],
     *extra: EventRecord,
     composition: Composition = Composition.STOUFFER,
+    days_not_held: DaysNotHeld = NO_DAYS_NOT_HELD,
 ) -> reproduction.PipelineCheck:
     """Check 2 on ``archive`` with ``composition`` named.
 
@@ -991,11 +1125,18 @@ def _second_check(
     two things from check 1's result, the composition and the events, and the first is set here.
     """
     registry = archive.registry(*extra)
-    table = _published(published)
+    table = _published(published, registry)
     record = replace(
         check_published_record(table, registry, NO_DIFFERENCES), composition=composition
     )
-    return check_pipeline_against_published(archive.dir, registry, table, record)
+    return check_pipeline_against_published(
+        archive.dir, registry, table, record, days_not_held=days_not_held
+    )
+
+
+def _reasons(check: reproduction.PipelineCheck) -> list[tuple[int, LeaveOutReason]]:
+    """Each event left out, with its reason's class (§11, check 2's (i) to (iii))."""
+    return [(e.event_id, e.reason) for e in check.left_out]
 
 
 class TestThePipelineCheck:
@@ -1016,7 +1157,9 @@ class TestThePipelineCheck:
             check_published_record(table, registry, correspondence),
             composition=Composition.STOUFFER,
         )
-        check = check_pipeline_against_published(archive.dir, registry, table, record)
+        check = check_pipeline_against_published(
+            archive.dir, registry, table, record, days_not_held=NO_DAYS_NOT_HELD
+        )
         published = {c.event_id: c.published_z for c in check.compared}
         assert published[4] == archive.hand_z[4] + 0.25
         assert {c.event_id: c.difference for c in check.compared}[4] == pytest.approx(-0.25)
@@ -1043,7 +1186,9 @@ class TestThePipelineCheck:
             check_published_record(table, registry, correspondence),
             composition=Composition.STOUFFER,
         )
-        check = check_pipeline_against_published(archive.dir, registry, table, record)
+        check = check_pipeline_against_published(
+            archive.dir, registry, table, record, days_not_held=NO_DAYS_NOT_HELD
+        )
         assert record.count == 5 and record.event_ids == (1, 2, 3, 4)
         assert [c.event_id for c in check.compared] == [1, 2, 3, 4]
         assert check.left_out == ()
@@ -1057,7 +1202,12 @@ class TestThePipelineCheck:
         pipeline = report["pipeline"]
         assert isinstance(pipeline, dict)
         assert pipeline["left_out"] == [
-            {"event_id": None, "table_number": 4, "reason": reproduction.NO_REGISTRY_ROW}
+            {
+                "event_id": None,
+                "table_number": 4,
+                "reason_class": None,
+                "reason": reproduction.NO_REGISTRY_ROW,
+            }
         ]
         coverage = phase1_run.window_coverage(
             archive.dir, archive.events, Phase1Reproduction(published_record=record, pipeline=check)
@@ -1137,7 +1287,7 @@ class TestThePipelineCheck:
         archive = _Archive(tmp_path)
         other = _event(9, recipe=UNSUPPORTED_RECIPE, windows=archive.events[0].windows)
         check = _second_check(archive, dict(archive.hand_z) | {9: 4.0}, other)
-        assert check.left_out == ((9, f"recipe not implemented: {UNSUPPORTED_RECIPE!r}"),)
+        assert _reasons(check) == [(9, LeaveOutReason.RECIPE_NOT_IMPLEMENTED)]
         assert [c.event_id for c in check.compared] == [1, 2, 3, 4]
         assert check.passed, "the event left out does not enter either composite"
 
@@ -1147,7 +1297,8 @@ class TestThePipelineCheck:
         absent = _DAY + timedelta(days=30)
         other = _event(9, windows=((absent, absent + timedelta(seconds=59)),))
         check = _second_check(archive, dict(archive.hand_z) | {9: 4.0}, other)
-        assert check.left_out == ((9, "the archive holds no data for 2003-07-10"),)
+        assert _reasons(check) == [(9, LeaveOutReason.DAY_NOT_HELD)]
+        assert "2003-07-10" in check.left_out[0].why
 
     def test_a_window_reaching_into_a_day_not_held_is_left_out_whole(self, tmp_path: Path) -> None:
         """The first day has data, so the event has a statistic; without this rule it would be
@@ -1156,19 +1307,22 @@ class TestThePipelineCheck:
         start = archive.events[0].windows[0][0]
         long = _event(9, windows=((start, start + timedelta(days=2)),))
         check = _second_check(archive, dict(archive.hand_z) | {9: 0.0}, long)
-        assert check.left_out == ((9, "the archive holds no data for 2003-06-11, 2003-06-12"),)
+        assert _reasons(check) == [(9, LeaveOutReason.DAY_NOT_HELD)]
+        assert "2003-06-11, 2003-06-12" in check.left_out[0].why
 
     def test_an_event_in_a_year_with_no_file_is_left_out(self, tmp_path: Path) -> None:
         archive = _Archive(tmp_path)
         start = datetime(2007, 3, 1, tzinfo=UTC)
         other = _event(9, windows=((start, start + timedelta(seconds=59)),))
         check = _second_check(archive, dict(archive.hand_z) | {9: 0.0}, other)
-        assert check.left_out == ((9, "the archive holds no data for 2007-03-01"),)
+        assert _reasons(check) == [(9, LeaveOutReason.DAY_NOT_HELD)]
+        assert "2007-03-01" in check.left_out[0].why
 
     def test_an_event_without_windows_is_left_out(self, tmp_path: Path) -> None:
+        """§11 (iii): "It has no window"."""
         archive = _Archive(tmp_path)
         check = _second_check(archive, dict(archive.hand_z) | {9: 0.0}, _event(9, windows=()))
-        assert check.left_out == ((9, "event has no time windows"),)
+        assert _reasons(check) == [(9, LeaveOutReason.NO_USABLE_STATISTIC)]
 
     def test_an_event_whose_trials_are_all_masked_is_left_out_with_that_reason(
         self, tmp_path: Path
@@ -1179,15 +1333,18 @@ class TestThePipelineCheck:
         _write_year(tmp_path, 2003, rows)
         event = _event(1, windows=((start, start + timedelta(seconds=29)),))
         registry = EventRegistry(events=(event,))
-        table = _published({1: 0.5})
+        table = _published({1: 0.5}, registry)
         record = replace(
             check_published_record(table, registry, NO_DIFFERENCES),
             composition=Composition.STOUFFER,
         )
-        check = check_pipeline_against_published(tmp_path, registry, table, record)
-        assert [event_id for event_id, _ in check.left_out] == [1]
-        assert "carry no usable trial value" in check.left_out[0][1]
+        check = check_pipeline_against_published(
+            tmp_path, registry, table, record, days_not_held=NO_DAYS_NOT_HELD
+        )
+        assert _reasons(check) == [(1, LeaveOutReason.NO_USABLE_STATISTIC)]
         assert check.compared == () and not check.passed
+        # One event the first two reasons leave: the floor is one, and none was compared.
+        assert (check.n_eligible, check.floor) == (1, 1)
         assert math.isnan(check.pipeline_composite)
 
     def test_the_recipe_is_read_before_the_days(self, tmp_path: Path) -> None:
@@ -1197,7 +1354,7 @@ class TestThePipelineCheck:
             9, recipe=UNSUPPORTED_RECIPE, windows=((absent, absent + timedelta(seconds=9)),)
         )
         check = _second_check(archive, dict(archive.hand_z) | {9: 0.0}, other)
-        assert check.left_out == ((9, f"recipe not implemented: {UNSUPPORTED_RECIPE!r}"),)
+        assert _reasons(check) == [(9, LeaveOutReason.RECIPE_NOT_IMPLEMENTED)]
 
     def test_out_of_bound_trials_are_removed_as_gcp_removes_them(self, tmp_path: Path) -> None:
         """§11's reproduction follows GCP's procedure, which nulls a trial 45 or more from the
@@ -1209,12 +1366,15 @@ class TestThePipelineCheck:
         rows[0]["out_of_bound"] = True
         _write_year(tmp_path, 2003, rows)
         event = _event(1, windows=((start, start + timedelta(seconds=39)),))
-        registry, table = EventRegistry(events=(event,)), _published({1: 0.0})
+        registry = EventRegistry(events=(event,))
+        table = _published({1: 0.0}, registry)
         record = replace(
             check_published_record(table, registry, NO_DIFFERENCES),
             composition=Composition.STOUFFER,
         )
-        check = check_pipeline_against_published(tmp_path, registry, table, record)
+        check = check_pipeline_against_published(
+            tmp_path, registry, table, record, days_not_held=NO_DAYS_NOT_HELD
+        )
         removed = values.copy()
         removed[0, 0] = np.nan
         z = (removed - 100.0) / math.sqrt(50.0)
@@ -1231,7 +1391,9 @@ class TestThePipelineCheck:
         record = check_published_record(table, registry, NO_DIFFERENCES)
         assert record.composition is None
         with pytest.raises(ValueError):
-            check_pipeline_against_published(archive.dir, registry, table, record)
+            check_pipeline_against_published(
+                archive.dir, registry, table, record, days_not_held=NO_DAYS_NOT_HELD
+            )
 
     def test_a_record_from_another_registry_or_table_is_refused(self, tmp_path: Path) -> None:
         archive = _Archive(tmp_path)
@@ -1242,9 +1404,17 @@ class TestThePipelineCheck:
         )
         fewer = EventRegistry(events=tuple(archive.events[:3]))
         with pytest.raises(ValueError):
-            check_pipeline_against_published(archive.dir, fewer, table, record)
+            check_pipeline_against_published(
+                archive.dir, fewer, table, record, days_not_held=NO_DAYS_NOT_HELD
+            )
         with pytest.raises(ValueError):
-            check_pipeline_against_published(archive.dir, registry, _published({1: 0.0}), record)
+            check_pipeline_against_published(
+                archive.dir,
+                registry,
+                _published({1: 0.0}),
+                record,
+                days_not_held=NO_DAYS_NOT_HELD,
+            )
 
 
 class TestTheDaysAnEventTouches:
@@ -1341,7 +1511,8 @@ def _full_scenario(
     shortfall = total * math.sqrt(500) - sum(published.values()) - float(rest.sum())
     rest = rest + shortfall / rest.size
     published |= dict(zip(range(5, 501), rest.tolist(), strict=True))
-    return archive, archive.registry(*others), _published(published)
+    registry = archive.registry(*others)
+    return archive, registry, _published(published, registry)
 
 
 class TestBothChecks:
@@ -1349,21 +1520,28 @@ class TestBothChecks:
 
     def test_reproduced_when_both_pass(self, tmp_path: Path) -> None:
         archive, registry, table = _full_scenario(tmp_path)
-        result = reproduce_published_result(archive.dir, registry, table, NO_DIFFERENCES)
+        result = reproduce_published_result(
+            archive.dir, registry, table, NO_DIFFERENCES, days_not_held=NO_DAYS_NOT_HELD
+        )
         assert result.published_record.passed
         assert result.pipeline is not None and result.pipeline.passed
         assert result.reproduced
         assert [c.event_id for c in result.pipeline.compared] == [1, 2, 3, 4]
         assert len(result.pipeline.left_out) == 496
-        reasons = dict(result.pipeline.left_out)
-        assert reasons[5].startswith("the archive holds no data for ")
-        assert reasons[500] == f"recipe not implemented: {UNSUPPORTED_RECIPE!r}"
+        reasons = dict(_reasons(result.pipeline))
+        assert set(reasons) == set(range(5, 501))
+        assert {reasons[i] for i in range(5, 491)} == {LeaveOutReason.DAY_NOT_HELD}
+        assert {reasons[i] for i in range(491, 501)} == {LeaveOutReason.RECIPE_NOT_IMPLEMENTED}
+        # The first two reasons leave four events, all compared: the floor is four.
+        assert (result.pipeline.n_eligible, result.pipeline.floor) == (4, 4)
 
     def test_not_reproduced_when_the_pipeline_misses_the_published_composite(
         self, tmp_path: Path
     ) -> None:
         archive, registry, table = _full_scenario(tmp_path, pipeline_offset=0.05)
-        result = reproduce_published_result(archive.dir, registry, table, NO_DIFFERENCES)
+        result = reproduce_published_result(
+            archive.dir, registry, table, NO_DIFFERENCES, days_not_held=NO_DAYS_NOT_HELD
+        )
         assert result.published_record.passed
         assert result.pipeline is not None and not result.pipeline.passed
         assert not result.reproduced
@@ -1374,7 +1552,9 @@ class TestBothChecks:
         """The pipeline matches every event it computes and the record still fails: no
         composition is named, so the second check is not computed at all."""
         archive, registry, table = _full_scenario(tmp_path, total=PUBLISHED_TOTAL_Z + 0.2)
-        result = reproduce_published_result(archive.dir, registry, table, NO_DIFFERENCES)
+        result = reproduce_published_result(
+            archive.dir, registry, table, NO_DIFFERENCES, days_not_held=NO_DAYS_NOT_HELD
+        )
         assert not result.published_record.passed
         assert result.pipeline is None
         assert not result.reproduced
@@ -1393,8 +1573,9 @@ class TestBothChecks:
         result = reproduce_published_result(
             archive.dir,
             fewer,
-            _published({i: v for i, v in values.items() if i != 500} | {499: moved}),
+            _published({i: v for i, v in values.items() if i != 500} | {499: moved}, fewer),
             NO_DIFFERENCES,
+            days_not_held=NO_DAYS_NOT_HELD,
         )
         assert result.published_record.returns_total[Composition.STOUFFER]
         assert not result.published_record.count_matches
@@ -1405,7 +1586,9 @@ class TestBothChecks:
         """Why §11 was amended: a band on 7.31 itself is read against the events the pipeline can
         compute, four here, and fails a pipeline with no error."""
         archive, registry, table = _full_scenario(tmp_path)
-        assert reproduce_published_result(archive.dir, registry, table, NO_DIFFERENCES).reproduced
+        assert reproduce_published_result(
+            archive.dir, registry, table, NO_DIFFERENCES, days_not_held=NO_DAYS_NOT_HELD
+        ).reproduced
         old = reproduce_stouffer_z(processed_dir=archive.dir, registry=registry)
         assert not old.tolerance_passed
 
@@ -1415,7 +1598,9 @@ class TestTheReport:
 
     def test_the_report_is_plain_data_and_carries_both_checks(self, tmp_path: Path) -> None:
         archive, registry, table = _full_scenario(tmp_path)
-        result = reproduce_published_result(archive.dir, registry, table, NO_DIFFERENCES)
+        result = reproduce_published_result(
+            archive.dir, registry, table, NO_DIFFERENCES, days_not_held=NO_DAYS_NOT_HELD
+        )
         report = json.loads(json.dumps(reproduction_report(result)))
         assert report["reproduced"] is True
         record = report["published_record"]
@@ -1432,17 +1617,31 @@ class TestTheReport:
         assert len(pipeline["left_out"]) == 496
         assert pipeline["left_out"][-1] == {
             "event_id": 500,
+            "reason_class": "recipe_not_implemented",
             "reason": f"recipe not implemented: {UNSUPPORTED_RECIPE!r}",
+        }
+        assert pipeline["within_band"] is True
+        assert (pipeline["n_eligible"], pipeline["floor_percent"], pipeline["floor"]) == (4, 95, 4)
+        assert pipeline["days_not_held_sha256"] == NO_DAYS_NOT_HELD.sha256
+        assert record["same_event"] == {
+            "rule": {"min_word": 3, "prefix": 4, "slack_days": 1},
+            "pairs_on_both": 500,
+            "pairs_on_one": 0,
+            "failures": [],
         }
 
     def test_a_failing_result_reports_the_same_fields(self, tmp_path: Path) -> None:
         archive, registry, table = _full_scenario(tmp_path)
         passing = reproduction_report(
-            reproduce_published_result(archive.dir, registry, table, NO_DIFFERENCES)
+            reproduce_published_result(
+                archive.dir, registry, table, NO_DIFFERENCES, days_not_held=NO_DAYS_NOT_HELD
+            )
         )
         _, registry_b, table_b = _full_scenario(tmp_path, pipeline_offset=0.05)
         failing = reproduction_report(
-            reproduce_published_result(archive.dir, registry_b, table_b, NO_DIFFERENCES)
+            reproduce_published_result(
+                archive.dir, registry_b, table_b, NO_DIFFERENCES, days_not_held=NO_DAYS_NOT_HELD
+            )
         )
         assert failing["reproduced"] is False
         assert passing.keys() == failing.keys()
@@ -1485,25 +1684,37 @@ def _r2(event_id: int, published: float, recipe: float, corrected: float) -> Rec
 class TestChooseRecipe2Formula:
     """§11: "the formula whose per-event values lie closer to GCP's published ones, by the smaller
     sum of absolute differences; where the two sums differ by less than the published values'
-    rounding, 0.0005 for each event on which the formulas disagree, it uses the recipe's"."""
+    rounding, 0.0005 for each event on which the formulas disagree, it uses Eq. 4.1's"
+    (amendment 2026-12-08, fourth entry; until then the tie went to the recipe's)."""
 
     def test_the_corrected_formula_wins_when_closer_by_more_than_the_tie(self) -> None:
         choice = choose_recipe_2_formula([_r2(1, 0.0, 1.0, 1.0 - 0.0006)])
         assert choice.formula is Recipe2Formula.CORRECTED
         assert choice.tie == pytest.approx(0.0005)
 
-    def test_closer_by_less_than_the_tie_is_a_tie_and_takes_the_recipes(self) -> None:
+    def test_the_recipes_closer_by_less_than_the_tie_is_a_tie_and_goes_to_eq_41(self) -> None:
+        """Published 0: the recipe's 0.9996 is 0.0004 closer than Eq. 4.1's 1.0, less than the
+        one event's 0.0005."""
+        choice = choose_recipe_2_formula([_r2(1, 0.0, 1.0 - 0.0004, 1.0)])
+        assert choice.recipe_sum < choice.corrected_sum
+        assert choice.formula is Recipe2Formula.CORRECTED
+
+    def test_eq_41_closer_by_less_than_the_tie_is_eq_41s_too(self) -> None:
         choice = choose_recipe_2_formula([_r2(1, 0.0, 1.0, 1.0 - 0.0004)])
+        assert choice.formula is Recipe2Formula.CORRECTED
+
+    @pytest.mark.parametrize("closer_by", [0.0006, 0.4])
+    def test_the_recipes_formula_wins_when_closer_by_the_tie_or_more(
+        self, closer_by: float
+    ) -> None:
+        choice = choose_recipe_2_formula([_r2(1, 0.0, 1.0 - closer_by, 1.0)])
         assert choice.formula is Recipe2Formula.RECIPE
 
-    def test_the_recipes_formula_wins_when_it_is_closer(self) -> None:
-        choice = choose_recipe_2_formula([_r2(1, 0.0, 0.1, 0.5)])
-        assert choice.formula is Recipe2Formula.RECIPE
-
-    def test_formulas_that_agree_everywhere_take_the_recipes_with_no_tie(self) -> None:
-        """Complete data: the formulas agree to the bit, so nothing distinguishes them."""
+    def test_formulas_that_agree_everywhere_take_eq_41s_with_no_tie(self) -> None:
+        """Complete data: the formulas agree to the bit, so nothing distinguishes them and the
+        sums are equal, which the tie gives to Eq. 4.1's; the composite is the same either way."""
         choice = choose_recipe_2_formula([_r2(1, 0.3, 0.2, 0.2), _r2(2, -0.1, 0.4, 0.4)])
-        assert choice.formula is Recipe2Formula.RECIPE
+        assert choice.formula is Recipe2Formula.CORRECTED
         assert choice.tie == 0.0
         assert choice.recipe_sum == choice.corrected_sum == pytest.approx(0.1 + 0.5)
 
@@ -1526,13 +1737,19 @@ class TestChooseRecipe2Formula:
 
 
 def _recipe_2_z_by_hand(values: np.ndarray, *, corrected: bool) -> float:
-    """Recipe #2 from ``recipe.html`` step 5, written out on a clock-time array (``NaN`` where a
-    second is unmeasured): each egg's 900-second block W = Σz/√900, or Σz/√k over its k measured
-    seconds; χ² = ΣW² over the cells with a measured second, df their count; the event's Z the
-    normal score of that χ²'s p."""
+    """Recipe #2 written out on a clock-time array (``NaN`` where a second is unmeasured).
+
+    The recipe's (``recipe.html`` step 5): each egg's 900-second block W = Σz/√900, an empty
+    block W = 0; χ² = ΣW² on df = blocks × regs, the regs being the eggs that measured a second.
+    Bancel and Nelson 2008's Eq. 4.1: W = Σz/√k over the block's k measured seconds, on one df
+    for each block of one egg with k ≥ 1 (their Eq. 4.2). The event's Z is the normal score of
+    that χ²'s p (amendment 2026-12-08, fourth entry).
+    """
     z = (values - 100.0) / math.sqrt(50.0)
-    chi2, df = 0.0, 0
-    for block in range(values.shape[0] // 900):
+    n_blocks = values.shape[0] // 900
+    regs = int((~np.isnan(z)).any(axis=0).sum())
+    chi2, cells = 0.0, 0
+    for block in range(n_blocks):
         for egg in range(values.shape[1]):
             cell = z[block * 900 : (block + 1) * 900, egg]
             measured = cell[~np.isnan(cell)]
@@ -1540,15 +1757,18 @@ def _recipe_2_z_by_hand(values: np.ndarray, *, corrected: bool) -> float:
                 continue
             w = measured.sum() / math.sqrt(measured.size if corrected else 900)
             chi2 += w * w
-            df += 1
+            cells += 1
+    df = cells if corrected else n_blocks * regs
     return float(stats.norm.isf(stats.chi2.sf(chi2, df)))
 
 
 class _ArchiveWithRecipe2(_Archive):
     """``_Archive``'s four Recipe #1 events, and one Recipe #2 event of 1,800 seconds with gaps.
 
-    Egg 1 has no row for seconds 100–999; egg 28 lacks 30% of its seconds at random. The two
-    formulas then give different Z, which is what lets a published value choose between them.
+    Egg 1 has no row for seconds 0–999, so its first block is empty: a cell of the recipe's
+    df = 2 blocks × 2 regs = 4 and none of Eq. 4.1's 3. Egg 28 lacks 30% of its seconds at
+    random. The two formulas then give different Z, which is what lets a published value choose
+    between them.
     """
 
     R2_ID = 5
@@ -1558,7 +1778,7 @@ class _ArchiveWithRecipe2(_Archive):
         rng = np.random.default_rng(29)
         start = _DAY + timedelta(days=10, hours=5)
         values = rng.binomial(200, 0.5, size=(1800, 2)).astype(np.float64)
-        values[100:1000, 0] = np.nan
+        values[0:1000, 0] = np.nan
         values[rng.random(1800) < 0.3, 1] = np.nan
         self.r2_values = values
         rows = [
@@ -1570,6 +1790,7 @@ class _ArchiveWithRecipe2(_Archive):
             self.R2_ID,
             recipe="Sum Variance",
             windows=((start, start + timedelta(seconds=1799)),),
+            resolution="15-min",
         )
         self.events.append(event)
         self.recipe_z = _recipe_2_z_by_hand(values, corrected=False)
@@ -1628,12 +1849,14 @@ class TestCheck2ReadsRecipe2BothWays:
         archive = _ArchiveWithRecipe2(tmp_path)
         published = dict(archive.hand_z) | {archive.R2_ID: archive.recipe_z}
         registry = archive.registry()
-        table = _published(published)
+        table = _published(published, registry)
         record = replace(
             check_published_record(table, registry, NO_DIFFERENCES),
             composition=Composition.STOUFFER,
         )
-        check = check_pipeline_against_published(archive.dir, registry, table, record)
+        check = check_pipeline_against_published(
+            archive.dir, registry, table, record, days_not_held=NO_DAYS_NOT_HELD
+        )
         report = reproduction_report(Phase1Reproduction(published_record=record, pipeline=check))
         pipeline = report["pipeline"]
         assert isinstance(pipeline, dict)
@@ -1645,4 +1868,472 @@ class TestCheck2ReadsRecipe2BothWays:
         assert event["recipe_z"] == pytest.approx(archive.recipe_z, abs=1e-9)
         assert event["corrected_z"] == pytest.approx(archive.corrected_z, abs=1e-9)
         assert event["published_z"] == archive.recipe_z
+        assert (event["recipe_df"], event["corrected_df"]) == (4, 3)
         json.dumps(report, allow_nan=False)
+
+
+# ---------------------------------------------------------------------------
+# Check 1's same-event rule (amendment 2026-12-08, fifth entry)
+# ---------------------------------------------------------------------------
+
+
+def _on(event_id: int, day: date, description: str) -> EventRecord:
+    """An accepted event of one hour at noon UTC on ``day``."""
+    start = datetime(day.year, day.month, day.day, 12, tzinfo=UTC)
+    return _event(event_id, windows=((start, start + timedelta(hours=1)),), description=description)
+
+
+class TestTheSameEventRule:
+    """§11, check 1, as amended 2026-12-08 (fifth entry), quoted in each test.
+
+    Oracle: the rule's text, applied by hand to rows and events written here. The scene is the
+    pinned pages' renumbering in small, with the titles the amendment quotes for row 345 and
+    registry 346 ("Internat Peace Day" against "International Day of Peace"); the other titles
+    and every date are invented.
+    """
+
+    EVENTS = (
+        _on(344, date(2010, 9, 11), "Earthdance 2010"),
+        _on(345, date(2010, 9, 20), "Astrological Moment III.1"),
+        _on(346, date(2010, 9, 21), "International Day of Peace"),
+        _on(347, date(2010, 10, 16), "Harvest Festival"),
+    )
+    ROWS = (
+        PublishedRow(344, "Astrological Moment III", False, date(2010, 9, 20), date(2010, 9, 20)),
+        PublishedRow(345, "Internat Peace Day", False, date(2010, 9, 21), date(2010, 9, 21)),
+        PublishedRow(346, "Harvest Festival", False, date(2010, 10, 16), date(2010, 10, 16)),
+        PublishedRow(347, "Chilean Miners Rescued", False, date(2010, 10, 13), date(2010, 10, 13)),
+        PublishedRow(508, "Internat Peace Day 2015", False, date(2015, 9, 21), date(2015, 9, 21)),
+    )
+
+    def _table(self, *extra: PublishedRow) -> PublishedResults:
+        rows = {row.number: row for row in (*self.ROWS, *extra)}
+        return PublishedResults(
+            z_by_event=dict.fromkeys(rows, 0.5),
+            events_without_z=(),
+            unreadable_rows=(),
+            sha256=_SNAPSHOT,
+            rows=rows,
+        )
+
+    def _read(
+        self,
+        *extra: PublishedRow,
+        renumbered: dict[int, int] | None = None,
+        table_only: set[int] | frozenset[int] = frozenset(),
+        without_value: set[int] | frozenset[int] = frozenset(),
+    ) -> reproduction.SameEventReading:
+        table = self._table(*extra)
+        correspondence = _correspondence(
+            table, renumbered=renumbered, table_only=table_only, without_value=without_value
+        )
+        return same_event_reading(table, {e.id: e for e in self.EVENTS}, correspondence)
+
+    #: The committed correspondence's shape: the table's 344 to 346 are the registry's 345 to
+    #: 347, its 347 and 508 have no registry row, and the registry's 344 has no value.
+    PINNED: ClassVar[dict[str, object]] = {
+        "renumbered": {344: 345, 345: 346, 346: 347},
+        "table_only": {347, 508},
+        "without_value": {344},
+    }
+
+    def test_the_rule_passes_the_correspondence_that_names_every_difference(self) -> None:
+        reading = self._read(**self.PINNED)  # type: ignore[arg-type]
+        assert reading.failures == ()
+        assert (reading.pairs_on_both, reading.pairs_on_one) == (3, 0)
+
+    def test_number_for_number_it_flags_exactly_the_rows_named(self) -> None:
+        """The amendment: "read number for number it flags exactly the five rows the
+        correspondence names"; on the pinned pages, B2: "rows 344, 346 and 347 (neither); 345
+        (one only, while unclaimed 346 agrees on both); 508 (no registry event)". By hand: row
+        345 agrees with registry 345 on date only (21 September against 20), and registry 346,
+        read by row 346 with which it agrees on neither, agrees with row 345 on both."""
+        kinds = SameEventFailureKind
+        assert self._read().failures == (
+            reproduction.SameEventFailure(kinds.NEITHER, 344, 344),
+            reproduction.SameEventFailure(kinds.RIVAL, 345, 345, (346,)),
+            reproduction.SameEventFailure(kinds.NEITHER, 346, 346),
+            reproduction.SameEventFailure(kinds.NEITHER, 347, 347),
+            reproduction.SameEventFailure(kinds.NO_ACCEPTED_EVENT, 508, 508),
+        )
+
+    def test_row_345_read_as_its_own_number_fails_by_the_rival_clause(self) -> None:
+        """The amendment: "The rival clause is what catches row 345 ... Either one passes
+        everything through the correspondence, but misses row 345 number for number". Name the
+        other rows' differences and read 345 as its own number: the row fails by the rival
+        clause alone, and registry 346 is then read by no row."""
+        reading = self._read(
+            renumbered={344: 345, 346: 347}, table_only={347, 508}, without_value={344}
+        )
+        assert reading.failures == (
+            reproduction.SameEventFailure(SameEventFailureKind.RIVAL, 345, 345, (346,)),
+            reproduction.SameEventFailure(SameEventFailureKind.UNREAD, None, 346),
+        )
+
+    def test_a_rival_read_by_a_row_it_agrees_with_on_both_does_not_fail_a_one_only_pair(
+        self,
+    ) -> None:
+        """ "... and is not itself read by a row it agrees with on both": a second row read as
+        registry 346, agreeing with it on both, claims it."""
+        twin = PublishedRow(900, "Day of Peace", False, date(2010, 9, 21), date(2010, 9, 21))
+        reading = self._read(
+            twin,
+            renumbered={344: 345, 346: 347, 900: 346},
+            table_only={347, 508},
+            without_value={344},
+        )
+        assert reading.failures == ()
+        assert (reading.pairs_on_both, reading.pairs_on_one) == (3, 1)
+
+    def test_each_renumbering_left_out_fails(self) -> None:
+        """B5: "the pinned one less" each renumbering fails."""
+        for left_out in (344, 345, 346):
+            renumbered = {k: v for k, v in {344: 345, 345: 346, 346: 347}.items() if k != left_out}
+            reading = self._read(renumbered=renumbered, table_only={347, 508}, without_value={344})
+            assert reading.failures, left_out
+
+    def test_a_row_named_as_having_no_registry_row_fails_on_an_unread_event(self) -> None:
+        """ "A row named as having no registry row fails when such an unread event agrees with
+        it on both." Row 345 named so, registry 346 named as having no value: both clauses that
+        read 346 against row 345 fail."""
+        reading = self._read(
+            renumbered={344: 345, 346: 347},
+            table_only={345, 347, 508},
+            without_value={344, 346},
+        )
+        assert reading.failures == (
+            reproduction.SameEventFailure(SameEventFailureKind.TABLE_ONLY_RIVAL, 345, None, (346,)),
+            reproduction.SameEventFailure(
+                SameEventFailureKind.NAMED_WITHOUT_VALUE_HAS_ROW, None, 346, (345,)
+            ),
+        )
+
+    def test_an_event_named_as_having_no_value_fails_when_a_row_agrees_on_both(self) -> None:
+        """ "An event named as having no published value fails when any row agrees with it on
+        both.\""""
+        reading = self._read(
+            renumbered={344: 345, 345: 346, 346: 347},
+            table_only={347, 508},
+            without_value={344, 346},
+        )
+        assert reading.failures == (
+            reproduction.SameEventFailure(
+                SameEventFailureKind.NAMED_WITHOUT_VALUE_HAS_ROW, None, 346, (345,)
+            ),
+        )
+
+    def test_every_accepted_event_must_be_read_or_named(self) -> None:
+        """ "Every accepted event must be read by a row or named.\""""
+        reading = self._read(renumbered={344: 345, 345: 346, 346: 347}, table_only={347, 508})
+        assert reading.failures == (
+            reproduction.SameEventFailure(SameEventFailureKind.UNREAD, None, 344),
+        )
+
+    @pytest.mark.parametrize("starred", [True, False])
+    def test_a_starred_row_is_not_read(self, starred: bool) -> None:
+        """§11: "GCP's 500 are the table's rows without an asterisk"; the rule reads those.
+        Row 600, alike to registry 347 and with no registry row of its own, fails only
+        unstarred."""
+        extra = PublishedRow(
+            600, "Harvest Festival", starred, date(2010, 10, 16), date(2010, 10, 16)
+        )
+        reading = self._read(extra, **self.PINNED)  # type: ignore[arg-type]
+        expected = (
+            ()
+            if starred
+            else (reproduction.SameEventFailure(SameEventFailureKind.NO_ACCEPTED_EVENT, 600, 600),)
+        )
+        assert reading.failures == expected
+
+    def test_a_row_without_a_value_is_read(self) -> None:
+        """A row the table gives no value for is one of its rows too, and is read."""
+        table = PublishedResults(
+            z_by_event={},
+            events_without_z=(9,),
+            unreadable_rows=(),
+            rows={9: PublishedRow(9, "Solar Eclipse", False, date(2006, 3, 29), date(2006, 3, 29))},
+        )
+        accepted = {9: _on(9, date(2001, 1, 1), "Winter Solstice")}
+        reading = same_event_reading(table, accepted, NO_DIFFERENCES)
+        assert reading.failures == (
+            reproduction.SameEventFailure(SameEventFailureKind.NEITHER, 9, 9),
+        )
+
+    def test_a_value_without_a_row_cannot_be_read(self) -> None:
+        table = PublishedResults(z_by_event={1: 0.5}, events_without_z=(), unreadable_rows=())
+        with pytest.raises(ValueError):
+            same_event_reading(table, {1: _event(1)}, NO_DIFFERENCES)
+
+    def test_a_row_the_correspondence_names_without_a_row_cannot_be_read(self) -> None:
+        table = self._table()
+        rows = {n: r for n, r in table.rows.items() if n != 508}
+        z = {n: v for n, v in table.z_by_event.items() if n != 508}
+        thin = replace(table, rows=rows, z_by_event=z)
+        correspondence = _correspondence(thin, table_only={508})
+        with pytest.raises(ValueError):
+            same_event_reading(thin, {e.id: e for e in self.EVENTS}, correspondence)
+
+
+class TestAgreement:
+    """The rule's two agreements, by the text: "a word being a run of three or more letters, with
+    case and apostrophes ignored"; "a word of four letters or more begins a longer word of the
+    other"; "read as UTC days, come within one day of each other"."""
+
+    @pytest.mark.parametrize(
+        ("text", "words"),
+        [
+            ("Internat Peace Day", {"internat", "peace", "day"}),
+            ("Astrological Moment III.1", {"astrological", "moment", "iii"}),
+            ("William & Catherine's Wedding", {"william", "catherines", "wedding"}),
+            ("UN 9/11 Day", {"day"}),
+            ("New Year\u2019s Eve", {"new", "years", "eve"}),
+        ],
+    )
+    def test_a_title_is_its_runs_of_three_letters_or_more(self, text: str, words: set[str]) -> None:
+        assert reproduction.title_words(text) == words
+
+    @pytest.mark.parametrize(
+        ("row_title", "event_title", "agree"),
+        [
+            ("Internat Peace Day", "International Day of Peace", True),  # equal words
+            ("Internat Moment", "International Solstice", True),  # 8 letters begin 13
+            ("Int Moment", "International Solstice", False),  # a word of three begins none
+            ("Peac Rally", "Peace March", True),  # four letters begin a longer word
+            ("Pea Rally", "Peace March", False),  # three do not
+            ("Earthdance", "Earth Day", True),  # the event's word begins the row's
+            ("Royal Wedding", "William & Catherine", False),
+        ],
+    )
+    def test_titles_agree_on_a_shared_word_or_a_prefix_of_four(
+        self, row_title: str, event_title: str, agree: bool
+    ) -> None:
+        row = PublishedRow(1, row_title, False, date(2001, 1, 1), date(2001, 1, 1))
+        event = _on(1, date(2001, 1, 1), event_title)
+        assert reproduction.agree_on_title(row, event) is agree
+
+    @pytest.mark.parametrize(
+        ("offset", "agree"), [(-2, False), (-1, True), (0, True), (1, True), (2, False)]
+    )
+    def test_dates_agree_within_one_day(self, offset: int, agree: bool) -> None:
+        day = date(2010, 9, 20) + timedelta(days=offset)
+        row = PublishedRow(1, "x", False, day, day)
+        assert reproduction.agree_on_date(row, _on(1, date(2010, 9, 20), "x")) is agree
+
+    def test_a_timeframe_of_several_days_agrees_with_a_window_inside_it(self) -> None:
+        row = PublishedRow(1, "x", False, date(2010, 9, 1), date(2010, 9, 30))
+        assert reproduction.agree_on_date(row, _on(1, date(2010, 9, 20), "x"))
+
+    def test_the_windows_are_read_as_utc_days(self) -> None:
+        """22:00 at UTC−5 on 20 September is 03:00 UTC on the 21st: a row dated the 22nd is
+        one UTC day away, and two local days."""
+        local = timezone(timedelta(hours=-5))
+        start = datetime(2010, 9, 20, 22, tzinfo=local)
+        event = _event(1, windows=((start, start + timedelta(hours=1)),))
+        row = PublishedRow(1, "x", False, date(2010, 9, 22), date(2010, 9, 22))
+        assert reproduction.agree_on_date(row, event)
+
+    def test_an_event_without_a_window_agrees_with_no_date(self) -> None:
+        row = PublishedRow(1, "x", False, date(2001, 1, 2), date(2001, 1, 2))
+        assert not reproduction.agree_on_date(row, _event(1, windows=()))
+
+    def test_the_rules_settings_are_the_amendments(self) -> None:
+        assert (SAME_EVENT_MIN_WORD, SAME_EVENT_PREFIX, SAME_EVENT_SLACK_DAYS) == (3, 4, 1)
+
+
+def _letters(i: int) -> str:
+    """A four-letter word of its own for each ``i`` below 26³: no two share a word or a prefix."""
+    a, rest = divmod(i, 26 * 26)
+    b, c = divmod(rest, 26)
+    return "q" + "".join(chr(ord("a") + d) for d in (a, b, c))
+
+
+class TestCheck1ReadsTheSameEventRule:
+    """Through ``check_published_record``: the amendment's finding, "A correspondence naming none
+    of the three passed, and so did one swapping rows 400 and 401", on 500 events of distinct
+    titles three days apart."""
+
+    @staticmethod
+    def _inputs() -> tuple[PublishedResults, EventRegistry]:
+        values = _with_stouffer(_draws(seed=1), PUBLISHED_TOTAL_Z)
+        events = tuple(
+            _on(i, date(2001, 1, 1) + timedelta(days=3 * i), _letters(i)) for i in range(1, 501)
+        )
+        registry = EventRegistry(events=events)
+        table = _pinned(dict(zip(range(1, 501), values.tolist(), strict=True)), registry=registry)
+        return table, registry
+
+    def test_the_pages_read_number_for_number_pass(self) -> None:
+        table, registry = self._inputs()
+        check = check_published_record(table, registry, _correspondence(table))
+        assert check.passed and check.same_event.failures == ()
+        assert check.same_event.pairs_on_both == 500
+
+    def test_a_correspondence_swapping_two_rows_fails(self) -> None:
+        table, registry = self._inputs()
+        swapped = _correspondence(table, renumbered={400: 401, 401: 400})
+        check = check_published_record(table, registry, swapped)
+        # The swap moves no value out of the composite: every other condition holds.
+        assert check.count_matches and check.composition is Composition.STOUFFER
+        assert {(f.kind, f.row) for f in check.same_event.failures} == {
+            (SameEventFailureKind.NEITHER, 400),
+            (SameEventFailureKind.NEITHER, 401),
+        }
+        assert not check.passed
+        report = reproduction_report(Phase1Reproduction(published_record=check, pipeline=None))
+        published_record = report["published_record"]
+        assert isinstance(published_record, dict)
+        same_event = published_record["same_event"]
+        assert isinstance(same_event, dict)
+        assert same_event["failures"] == [
+            {"kind": "neither", "row": 400, "event": 401, "others": []},
+            {"kind": "neither", "row": 401, "event": 400, "others": []},
+        ]
+
+
+# ---------------------------------------------------------------------------
+# Check 2's three reasons and its floor (amendment 2026-12-08, third entry)
+# ---------------------------------------------------------------------------
+
+
+class TestCheck2sThreeReasons:
+    """§11, check 2: "An event is left out, with its reason, for one of three reasons, each read
+    from the registry's labels or the archive's coverage and none from a value"."""
+
+    @pytest.mark.parametrize(
+        ("recipe", "resolution", "left_out"),
+        [
+            (UNSUPPORTED_RECIPE, "1-sec", True),  # "a recipe the pipeline does not implement"
+            ("Sig Avg Stouffer Z Meanshift", "1-sec", True),  # "contains 'Sig Avg'"
+            ("Stouffer Z Sig Avg 10 15-min Epochs", "1-sec", True),
+            ("stouffer z SIG AVG 10 15-min epochs", "1-sec", True),
+            ("Negative Stouffer Z", "1-sec", True),
+            (RECIPE_1, "1-min", True),  # "not the block its recipe is computed at"
+            (RECIPE_1, "15-min", True),
+            ("Sum Variance", "1-sec", True),
+            ("Sum Variance", "1-hour", True),
+            (RECIPE_1, "1-sec", False),
+            ("Stouffer Z", "1-sec", False),
+            ("Sum Variance", "15-min", False),
+            ("Sum Variance (Sum block Z²)", "15-min", False),
+        ],
+    )
+    def test_reason_i_is_read_from_the_recipe_and_resolution_cells(
+        self, recipe: str, resolution: str, left_out: bool
+    ) -> None:
+        event = _event(1, recipe=recipe, resolution=resolution)
+        assert (recipe_not_implemented(event) is not None) is left_out
+
+    @pytest.mark.parametrize(
+        ("recipe", "resolution"),
+        [
+            ("Sig Avg Stouffer Z Meanshift", "1-sec"),
+            ("Negative Stouffer Z", "1-sec"),
+            (RECIPE_1, "1-min"),
+        ],
+    )
+    def test_reason_i_leaves_out_an_event_the_archive_could_compute(
+        self, tmp_path: Path, recipe: str, resolution: str
+    ) -> None:
+        """Each label routes to a recipe the pipeline computes, and the event's window is one
+        the archive holds: until 2026-12-08 it was compared, on a statistic GCP did not compute
+        it by."""
+        archive = _Archive(tmp_path)
+        other = _event(9, recipe=recipe, resolution=resolution, windows=archive.events[0].windows)
+        check = _second_check(archive, dict(archive.hand_z) | {9: 4.0}, other)
+        assert _reasons(check) == [(9, LeaveOutReason.RECIPE_NOT_IMPLEMENTED)]
+        assert [c.event_id for c in check.compared] == [1, 2, 3, 4]
+
+    def test_reason_ii_reads_the_record_of_the_days_not_held(self, tmp_path: Path) -> None:
+        """ "a day of its window is one the cleaned archive does not hold, one §4.1 records as
+        not held or ...": a day the record lists is not held, though the archive has rows for
+        it."""
+        archive = _Archive(tmp_path)
+        day = archive.events[3].windows[0][0].date()
+        assert day in archive_days_held(tmp_path, [day.year])
+        record = parse_days_not_held(
+            f"day,outcome,seen,evidence\n{day.isoformat()},absent,2026-11-07,HTTP 404\n".encode()
+        )
+        check = _second_check(archive, dict(archive.hand_z), days_not_held=record)
+        assert _reasons(check) == [(4, LeaveOutReason.DAY_NOT_HELD)]
+        assert day.isoformat() in check.left_out[0].why
+        assert check.days_not_held_sha256 == record.sha256
+        assert (check.n_eligible, check.floor) == (3, 3)
+
+    def test_reason_ii_reads_the_four_days_gcps_procedure_removes(self, tmp_path: Path) -> None:
+        """ "... or one of the four days GCP's procedure removes (1998-08-05 to 1998-08-08)": the
+        archive holds rows for 1998-08-06 here, and the event is still left out."""
+        start = datetime(1998, 8, 6, 12, tzinfo=UTC)
+        values = np.random.default_rng(5).binomial(200, 0.5, size=(40, 3)).astype(np.float64)
+        _write_year(tmp_path, 1998, _trial_rows(start, values))
+        archive = _Archive(tmp_path)
+        other = _event(9, windows=((start, start + timedelta(seconds=39)),))
+        assert date(1998, 8, 6) in archive_days_held(tmp_path, [1998])
+        check = _second_check(archive, dict(archive.hand_z) | {9: 0.0}, other)
+        assert _reasons(check) == [(9, LeaveOutReason.DAY_NOT_HELD)]
+        assert "1998-08-06" in check.left_out[0].why
+
+    def test_reason_ii_is_read_before_reason_iii(self, tmp_path: Path) -> None:
+        """An event on a listed day whose values are all removed is left out for the day, and
+        so outside the floor's count."""
+        start = _DAY + timedelta(days=20)
+        archive = _Archive(tmp_path)
+        _write_year(tmp_path, 2003, archive.rows + _trial_rows(start, np.full((30, 3), np.nan)))
+        other = _event(9, windows=((start, start + timedelta(seconds=29)),))
+        record = parse_days_not_held(
+            f"day,outcome,seen,evidence\n{start.date()},unreadable,2026-11-07,46 bytes\n".encode()
+        )
+        check = _second_check(archive, dict(archive.hand_z) | {9: 0.0}, other, days_not_held=record)
+        assert _reasons(check) == [(9, LeaveOutReason.DAY_NOT_HELD)]
+        assert check.n_eligible == 4
+
+
+class TestCheck2sFloor:
+    """§11, check 2: "At least 95% of the events the first two reasons leave, rounded up, must be
+    compared, so that the third cannot hollow out the check: 423 of 445 on the snapshot ... fewer
+    fails the check"."""
+
+    def test_the_floor_is_95_percent_rounded_up(self) -> None:
+        """Oracle: the ceiling in exact rationals, and the snapshot's 423 of 445."""
+        assert PIPELINE_FLOOR_PERCENT == 95
+        assert pipeline_floor(445) == 423
+        for n in range(1001):
+            assert pipeline_floor(n) == math.ceil(Fraction(95, 100) * n), n
+
+    def test_a_negative_count_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            pipeline_floor(-1)
+
+    @staticmethod
+    def _archive_with_masked(tmp_path: Path, n_computed: int, n_masked: int) -> _Archive:
+        """``n_computed`` events the pipeline computes and ``n_masked`` on held days whose every
+        value is removed, reason (iii)."""
+        archive = _Archive(tmp_path, n_events=n_computed)
+        rows = list(archive.rows)
+        for k in range(n_masked):
+            start = _DAY + timedelta(days=40 + k)
+            rows += _trial_rows(start, np.full((30, 3), np.nan))
+            archive.events.append(
+                _event(100 + k, windows=((start, start + timedelta(seconds=29)),))
+            )
+        _write_year(tmp_path, 2003, rows)
+        return archive
+
+    @pytest.mark.parametrize(
+        ("n_computed", "n_masked", "floor", "passes"),
+        [
+            (4, 0, 4, True),
+            (19, 1, 19, True),  # 20 eligible: 19 is 95%
+            (19, 2, 20, False),  # 21 eligible: ⌈19.95⌉ = 20
+            (10, 1, 11, False),  # 11 eligible: ⌈10.45⌉ = 11, where rounding to nearest gives 10
+        ],
+    )
+    def test_fewer_compared_than_the_floor_fails_within_the_band(
+        self, tmp_path: Path, n_computed: int, n_masked: int, floor: int, passes: bool
+    ) -> None:
+        archive = self._archive_with_masked(tmp_path, n_computed, n_masked)
+        published = dict(archive.hand_z) | {100 + k: 0.0 for k in range(n_masked)}
+        check = _second_check(archive, published)
+        assert len(check.compared) == n_computed
+        assert (check.n_eligible, check.floor) == (n_computed + n_masked, floor)
+        assert check.within_band and check.difference == pytest.approx(0.0, abs=1e-9)
+        assert check.passed is passes

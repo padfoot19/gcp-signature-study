@@ -304,6 +304,7 @@ The cleaning module records summary metadata per year in a sidecar file `data/pr
   "total_egg_seconds": 47823600,
   "null_trials": 1234567,
   "out_of_bound_trials": 89,
+  "out_of_bound_retained_trials": 89,
   "out_of_support": [],
   "leap_seconds_dropped": 1,
   "rotten_egg_seconds": 0,
@@ -340,6 +341,15 @@ The cleaning module records summary metadata per year in a sidecar file `data/pr
 > left 0-200, which no Binomial(200, ½) draw produces: those values are nulled, as corrupt bytes,
 > and the out-of-bound retention applies to in-range values only. `leap_seconds_dropped` counts
 > the UTC leap-second records the parser dropped; 1998 contains one, on 1998-12-31.
+>
+> **`out_of_bound_retained_trials`** (added 2026-12-10, amendment 2026-12-08 second entry). §4.1
+> reports two counts of out-of-bound trials: `out_of_bound_trials`, those in the stream as served
+> (every in-support value `>= 145` or `<= 55`, on any egg), and `out_of_bound_retained_trials`,
+> those the cleaned archive retains, which leaves out the trials §4.2's error list removes (a
+> `rotten` trial keeps its `out_of_bound` flag and loses its value). If the first is zero the
+> stream may have been cleaned upstream; if the second is zero the retention rule and §8's
+> out-of-bound arm had nothing to act on. In the example both are 89, as on any year no listed
+> period touches.
 
 ## 8. Configuration (read from `configs/registered.yaml`)
 
@@ -417,6 +427,18 @@ validation:
 > less than 0.0005 for each event on which the formulas disagree
 > (`reproduction.choose_recipe_2_formula`). Both formulas are reported. Every registered
 > Recipe #2 event lies on the tuning set, 1998–1999.
+>
+> *Amended 2026-12-08 (fourth entry; code 2026-12-10).* Each formula's χ² takes its own source's
+> degrees of freedom (`validate._recipe_2_chi2_both`). The recipe's has `df = blocks × regs`, the
+> regs being the eggs that measured at least one second in the event's windows, so a block in
+> which such an egg measured nothing is a cell with W = 0 and one degree of freedom; a window no
+> egg measured keeps its blocks in that count. The second formula is Bancel and Nelson's
+> (2008, p. 9, Eq. 4.1, `Z_B = Σz/√N` over a block's N terms), on their B degrees of freedom
+> (Eq. 4.2), one for each block of one egg holding a measured second. Until this amendment both
+> took the second df. The tie now goes to Eq. 4.1's formula, not the recipe's; its enum value
+> stays `"corrected"`, so records read alike. An event whose windows hold a measured second only
+> in the part-block cut from a window's end, where the recipe would read χ² = 0 on one df and
+> Eq. 4.1 has no `Z_B`, gives no usable statistic, check 2's reason (iii).
 
 
 For each event in the registry where `accepted == True` and `start_utc / end_utc / analysis_recipe` are present:

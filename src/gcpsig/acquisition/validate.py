@@ -25,10 +25,14 @@ Implements the analysis recipes documented at
   block said "is applied" until 2026-09-09.
 - **Recipe #2** ("15-minute resolution", ~34 events under *Sum Variance
   (Sum block Z²)*) — per-egg, per-15-min block ``W = Sum[z]/Sqrt[900]``,
-  ``chi² = Sum[W²]``. The recipe page gives ``df = (number of blocks) ×
-  (number of regs)``; this module counts only the (block, egg) cells carrying
-  at least one measured second, because counting the shape made an all-NaN
-  window score identically to perfect data (fixed 2026-09-09).
+  ``chi² = Sum[W²]``, on the recipe page's ``df = (number of blocks) ×
+  (number of regs)``, the regs being the eggs that measured at least one second
+  in the event's windows, so an all-NaN window has no reg and no df (until
+  2026-09-09 the shape was counted, and an all-NaN window scored identically to
+  perfect data). Beside it §11's check 2 computes Bancel and Nelson 2008's
+  Eq. 4.1, ``W = Σz/√k`` over a block's ``k`` measured seconds, on one df for
+  each (block, egg) cell holding a measured second (their Eq. 4.2), each formula
+  on its own source's df (amendment 2026-12-08, fourth entry).
 
 Recipe #3 (Device Variance, ~20 events) is deferred — it requires
 permutation testing per event and is not on the critical path for the
@@ -48,6 +52,9 @@ References
   chi²-600 route adds them (+4.190) — the sign-blindness the XOR-cancellation critique turns
   on. The spec's stale sentences were annotated 2026-09-08; the code is unchanged.
 - ``https://global-mind.org/recipe.html`` — recipes #1, #1.5, #2, #3.
+- Bancel, P. A., & Nelson, R. D. (2008). The GCP event experiment: design, analytical methods,
+  results. *Journal of Scientific Exploration*, 22(3), 309–333; p. 9, Eq. 4.1–4.2 (the project's
+  copy, sha256 ``ea0df31a…``). Recipe #2's second formula and its degrees of freedom.
 - ``docs/phase1_diagnostics.md`` (recipe routing table, theoretical-var
   confirmation, Recipe #1.5 sign-invariance note).
 """
@@ -62,7 +69,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from enum import Enum
 from pathlib import Path
-from typing import Final
+from typing import Final, NamedTuple
 
 import numpy as np
 import numpy.typing as npt
@@ -377,32 +384,58 @@ def _recipe_1_chi2(
 def _recipe_2_chi2(trial_sums: npt.NDArray[np.floating]) -> tuple[float, int]:
     """Recipe #2 chi² by the recipe's own formula, ``W = Σz/√900``, and its df.
 
-    The first and third values of :func:`_recipe_2_chi2_both`, kept for the callers that read
-    the recipe's formula alone (the acquisition spec's 2004 waypoint,
-    :func:`reproduce_stouffer_z`). §11's check 2 reads both formulas.
+    :attr:`Recipe2Chi2.recipe` and :attr:`Recipe2Chi2.recipe_df` of :func:`_recipe_2_chi2_both`,
+    kept for the callers that read the recipe's formula alone (the acquisition spec's 2004
+    waypoint, :func:`reproduce_stouffer_z`). §11's check 2 reads both formulas.
     """
-    chi2, _, df = _recipe_2_chi2_both(trial_sums)
-    return chi2, df
+    both = _recipe_2_chi2_both(trial_sums)
+    return both.recipe, both.recipe_df
+
+
+class Recipe2Chi2(NamedTuple):
+    """Recipe #2's χ² by each of §11's two formulas, each on its own source's df."""
+
+    #: ``Σ W²`` with ``W = Σz/√900`` over every (block, egg) cell, an unmeasured second as 0.
+    recipe: float
+    #: ``recipe.html`` step 5's ``blocks × regs``: one for each block and each egg that measured
+    #: at least one second in the event's windows, an empty cell (W = 0) counting one.
+    recipe_df: int
+    #: ``Σ Z_B²`` with ``Z_B = Σz/√k`` over each cell's ``k ≥ 1`` measured seconds (Bancel and
+    #: Nelson 2008, Eq. 4.1); an empty cell has no ``Z_B``.
+    corrected: float
+    #: Their Eq. 4.2's B: one for each cell holding a ``Z_B``, that is with ``k ≥ 1``.
+    corrected_df: int
 
 
 def _recipe_2_chi2_both(
-    trial_sums: npt.NDArray[np.floating],
-) -> tuple[float, float, int]:
+    trial_sums: npt.NDArray[np.floating], *, eggs: int | None = None
+) -> Recipe2Chi2:
     """Recipe #2 chi² under both of §11's formulas, over 15-minute (900-second) per-egg blocks.
 
     ``recipe.html`` step 5 scores each egg's block as ``W = Sum[z]/Sqrt[900]`` and defines it
-    for complete data only. Amendment 2026-12-04 (second entry) has check 2 compute it two ways
-    and let GCP's published values choose
-    (:func:`gcpsig.acquisition.reproduction.choose_recipe_2_formula`):
+    for complete data only. §11's check 2 computes it two ways and lets GCP's published values
+    choose (:func:`gcpsig.acquisition.reproduction.choose_recipe_2_formula`), each formula on its
+    own source's degrees of freedom (amendment 2026-12-08, fourth entry):
 
-    - **the recipe's**: ``W = Σz/√900``, an unmeasured second counted as ``z = 0``. A block with
-      ``k`` measured seconds then has ``E[W²] = k/900``, so the statistic tracks coverage as well
-      as deviation, and the direction is deflationary (``docs/phase1_diagnostics.md``
-      2026-09-09);
-    - **the corrected**: ``W = Σz/√k`` over the block's ``k`` measured seconds.
+    - **the recipe's**: ``W = Σz/√900``, an unmeasured second counted as ``z = 0``, on
+      ``df = blocks × regs``, one for each block and each egg that measured at least one second
+      in the event's windows. A cell in which such an egg measured no second has ``W = 0`` and
+      counts one degree of freedom. A block with ``k`` measured seconds has ``E[W²] = k/900``, so
+      the statistic tracks coverage as well as deviation, and the direction is deflationary
+      (``docs/phase1_diagnostics.md`` 2026-09-09);
+    - **Bancel and Nelson 2008's Eq. 4.1** (the "corrected" formula, as this code has named it
+      since 2026-12-04): ``Z_B = Σz/√k`` over the cell's ``k`` measured seconds, on their
+      Eq. 4.2's B degrees of freedom, one for each cell holding a ``Z_B``, that is with
+      ``k ≥ 1``. A cell with none adds nothing to χ² or df.
 
-    On a complete block ``k = 900`` and the two are the same arithmetic, so they agree to the
-    bit.
+    On a complete block ``k = 900``, so the two χ² are the same arithmetic and agree to the bit;
+    they agree in df too when every egg measured a second in every block. An empty cell leaves
+    the χ² equal and the dfs not (the amendment's "through their dfs alone").
+
+    Until 2026-12-08 both formulas took Eq. 4.1's df, the cells holding a measured second
+    (amendment 2026-12-04, second entry, decision 1), which took a dark egg-block out of the
+    recipe's ``blocks × regs``: on round 11's synthetic case an egg-block going from 1 measured
+    second to 0 moved the recipe's Z by +0.104.
 
     Parameters
     ----------
@@ -412,44 +445,50 @@ def _recipe_2_chi2_both(
         cut into blocks by position, which is clock time only on such an array. Trailing rows
         that do not fill a block are dropped; :func:`_load_recipe_2_array` cuts each window to
         whole blocks first and reports what it dropped.
+    eggs
+        The regs: the number of eggs that measured at least one second in the event's windows.
+        :func:`_load_recipe_2_array`'s columns are exactly those eggs, a part-block it dropped
+        included, so :func:`evaluate_event` passes its column count. ``None`` counts the columns
+        of ``trial_sums`` holding a finite value, so an all-NaN array has no reg and no df.
 
     Returns
     -------
-    (chi² by the recipe's formula, chi² by the corrected formula, df)
-        Each chi² is ``Sum[W²]`` over (block × egg) cells, and df is the number of those cells
-        **carrying at least one measured second** — not ``n_blocks × n_eggs``, which counts the
-        shape (until 2026-09-09 an all-NaN window returned ``(0.0, n_blocks × n_eggs)``,
-        byte-identical to perfect data sitting exactly at the mean, and ``evaluate_event``'s
-        ``if df == 0`` guard could not fire).
-
-    **OWED** (amendment 2026-12-08, fourth entry): each formula takes its own source's degrees of
-    freedom, the recipe's ``n_blocks × n_eggs`` over the eggs with a measured second and Eq. 4.1's
-    the cells carrying one, as here. This returns the one df until
-    ``s1-recipe2-df-and-formula-source`` is built.
+    Recipe2Chi2
 
     References
     ----------
     - GCP, ``https://global-mind.org/recipe.html``, step 5 (Recipe #2, "Sum Variance").
+    - Bancel, P. A., & Nelson, R. D. (2008). The GCP event experiment: design, analytical
+      methods, results. *Journal of Scientific Exploration*, 22(3), 309–333; p. 9, Eq. 4.1
+      ("N is the number of terms in the sum") and Eq. 4.2 ("chi-squared with B degrees of
+      freedom"): "The normalization of Z_B by N in Eq. 4.1 removes complications from trial
+      vacancies (nulls) when summing over a block."
     - ``docs/amendments.md`` 2026-12-04 (second entry), 2026-12-08 (fourth entry);
-      ``docs/pre_registration.md`` §11.
+      ``docs/pre_registration.md`` §11, Appendix A ("Phase-1 reproduction, Recipe #2's
+      formula").
     """
     z = (trial_sums.astype(np.float64) - THEORETICAL_MEAN) / THEORETICAL_STD
-    n_seconds, n_eggs = z.shape
+    n_seconds, n_columns = z.shape
+    regs = int(np.isfinite(z).any(axis=0).sum()) if eggs is None else eggs
+    if not 0 <= regs <= n_columns:
+        raise ValueError(f"{regs} regs for an array of {n_columns} eggs")
     n_blocks = n_seconds // RECIPE_2_BLOCK_SECONDS
-    if n_blocks == 0 or n_eggs == 0:
-        return 0.0, 0.0, 0
+    if n_blocks == 0 or n_columns == 0:
+        return Recipe2Chi2(recipe=0.0, recipe_df=0, corrected=0.0, corrected_df=0)
     z_block = z[: n_blocks * RECIPE_2_BLOCK_SECONDS].reshape(
-        n_blocks, RECIPE_2_BLOCK_SECONDS, n_eggs
+        n_blocks, RECIPE_2_BLOCK_SECONDS, n_columns
     )
     block_sum = np.nan_to_num(z_block, nan=0.0).sum(axis=1)  # (n_blocks, n_eggs)
     measured = np.isfinite(z_block).sum(axis=1)  # k, per (block, egg) cell
     w_recipe = block_sum / math.sqrt(float(RECIPE_2_BLOCK_SECONDS))
     with np.errstate(invalid="ignore", divide="ignore"):
         w_corrected = np.where(measured > 0, block_sum / np.sqrt(measured.astype(np.float64)), 0.0)
-    chi2_recipe = float((w_recipe * w_recipe).sum())
-    chi2_corrected = float((w_corrected * w_corrected).sum())
-    df = int((measured > 0).sum())
-    return chi2_recipe, chi2_corrected, df
+    return Recipe2Chi2(
+        recipe=float((w_recipe * w_recipe).sum()),
+        recipe_df=n_blocks * regs,
+        corrected=float((w_corrected * w_corrected).sum()),
+        corrected_df=int((measured > 0).sum()),
+    )
 
 
 def chi2_to_equivalent_chi2_600(chi2: float, df: int) -> float:
@@ -614,10 +653,14 @@ class EventEvaluation:
     df_raw: int | None
     chi2_600_equivalent: float | None
     excluded_reason: str | None = None
-    #: Recipe #2 only: the χ² on 600 df by the corrected formula, ``W = Σz/√k``
-    #: (amendment 2026-12-04, second entry). ``chi2_600_equivalent`` is the recipe's own,
-    #: ``W = Σz/√900``. ``None`` for every other recipe and wherever ``chi2_600_equivalent`` is.
+    #: Recipe #2 only: the χ² on 600 df by Bancel and Nelson 2008's Eq. 4.1, ``W = Σz/√k``, on
+    #: its own df, :attr:`recipe_2_corrected_df` (amendments 2026-12-04, second entry, and
+    #: 2026-12-08, fourth entry). ``chi2_600_equivalent`` is the recipe's own, ``W = Σz/√900``,
+    #: on :attr:`df_raw`. ``None`` for every other recipe and wherever ``chi2_600_equivalent`` is.
     recipe_2_corrected_chi2_600: float | None = None
+    #: Recipe #2 only: Eq. 4.1's df, the (block, egg) cells holding a measured second; ``None``
+    #: wherever :attr:`recipe_2_corrected_chi2_600` is. :attr:`df_raw` is the recipe's.
+    recipe_2_corrected_df: int | None = None
     #: Recipe #2 only: the seconds dropped from the ends of windows that are not a whole number
     #: of 900-second blocks. No registered Recipe #2 window has any.
     dropped_seconds: int = 0
@@ -671,10 +714,29 @@ def evaluate_event(
         )
 
     corrected: float | None = None
+    corrected_df: int | None = None
     if kind in {RecipeKind.RECIPE_1, RecipeKind.RECIPE_1_5}:
         chi2, df = _recipe_1_chi2(arr)
     elif kind is RecipeKind.RECIPE_2:
-        chi2, corrected, df = _recipe_2_chi2_both(arr)
+        # Each formula on its own source's df (amendment 2026-12-08, fourth entry). The loader's
+        # columns are the eggs that measured a second in the event's windows: the regs.
+        both = _recipe_2_chi2_both(arr, eggs=arr.shape[1])
+        chi2, df = both.recipe, both.recipe_df
+        corrected, corrected_df = both.corrected, both.corrected_df
+        if df > 0 and corrected_df == 0:
+            # Every measured second lies in a part-block the loader dropped: the recipe's
+            # blocks are all empty cells and Eq. 4.1 has no Z_B at all, so the windows give the
+            # computation nothing to work on (§11, check 2, reason (iii)).
+            return EventEvaluation(
+                kind=kind,
+                chi2_raw=None,
+                df_raw=None,
+                chi2_600_equivalent=None,
+                excluded_reason=(
+                    "no measured second in any whole Recipe #2 block of the event window(s)"
+                ),
+                dropped_seconds=dropped,
+            )
     else:  # pragma: no cover - exhaustive above
         raise AssertionError(f"unhandled supported RecipeKind {kind!r}")
 
@@ -708,8 +770,11 @@ def evaluate_event(
         df_raw=df,
         chi2_600_equivalent=chi2_600,
         recipe_2_corrected_chi2_600=(
-            None if corrected is None else chi2_to_equivalent_chi2_600(corrected, df)
+            None
+            if corrected is None or corrected_df is None
+            else chi2_to_equivalent_chi2_600(corrected, corrected_df)
         ),
+        recipe_2_corrected_df=corrected_df,
         dropped_seconds=dropped,
     )
 
@@ -822,12 +887,18 @@ def _load_recipe_2_array(
     the archive lacks is a row of ``NaN``, and a trailing interval shorter than a block is
     dropped. Windows are then concatenated, each a whole number of blocks, so no block spans two.
 
+    The columns are the eggs that measured at least one second in the event's windows, which
+    the recipe's ``df = blocks × regs`` counts, and every window's blocks are rows, a window in
+    which none of them measured a second (no row in the archive, or every value removed)
+    included: its cells are the recipe's empty cells, ``W = 0`` and one df each (amendment
+    2026-12-08, fourth entry). Until then such a window was left out, and its blocks with it.
+
     Returns
     -------
     (array, window_seconds, dropped)
-        ``array`` is ``(n_seconds, n_eggs)``, ``n_seconds`` a multiple of 900. ``window_seconds``
-        counts every second of the windows that hold any row, and ``dropped`` the seconds cut
-        from their ends.
+        ``array`` is ``(n_seconds, n_eggs)``, ``n_seconds`` a multiple of 900; with no egg
+        measured in any window it has no column. ``window_seconds`` counts every second of the
+        windows, and ``dropped`` the seconds cut from their ends.
     """
     per_window: list[tuple[npt.NDArray[np.float64], list[int]]] = []
     window_seconds = dropped = 0
@@ -835,13 +906,34 @@ def _load_recipe_2_array(
         arr, eggs = _load_window_array(
             processed_dir, start, end, exclude_out_of_bound=exclude_out_of_bound, clock_grid=True
         )
+        seconds = _clock_seconds(start, end)
         if arr.shape[0] == 0:
-            continue
-        whole = (arr.shape[0] // RECIPE_2_BLOCK_SECONDS) * RECIPE_2_BLOCK_SECONDS
-        window_seconds += arr.shape[0]
-        dropped += arr.shape[0] - whole
+            # No row of the archive in the window: every second of it is unmeasured.
+            arr, eggs = np.empty((seconds, 0), dtype=np.float64), []
+        if arr.shape[0] != seconds:  # pragma: no cover -- the clock grid is the window's
+            raise AssertionError(f"a window of {seconds} s loaded as {arr.shape[0]} rows")
+        whole = (seconds // RECIPE_2_BLOCK_SECONDS) * RECIPE_2_BLOCK_SECONDS
+        window_seconds += seconds
+        dropped += seconds - whole
         per_window.append((arr[:whole], eggs))
-    return _align_egg_columns(per_window), window_seconds, dropped
+    eggs_measured = sorted({egg for _, eggs in per_window for egg in eggs})
+    column = {egg: index for index, egg in enumerate(eggs_measured)}
+    blocks: list[npt.NDArray[np.float64]] = []
+    for arr, eggs in per_window:
+        block = np.full((arr.shape[0], len(eggs_measured)), np.nan, dtype=np.float64)
+        for source, egg in enumerate(eggs):
+            block[:, column[egg]] = arr[:, source]
+        blocks.append(block)
+    if not blocks:
+        return np.empty((0, 0), dtype=np.float64), window_seconds, dropped
+    return np.concatenate(blocks, axis=0), window_seconds, dropped
+
+
+def _clock_seconds(start: datetime, end: datetime) -> int:
+    """Return the whole seconds of ``[start, end]``: the rows :func:`_load_window_array`'s grid holds."""
+    first = _ensure_utc_timestamp(start).ceil("s")
+    last = _ensure_utc_timestamp(end).floor("s")
+    return max(0, int((last - first).total_seconds()) + 1)
 
 
 def _load_window_array(

@@ -906,6 +906,7 @@ class TestPseudoArchiveEmitter:
             total_egg_seconds=0,
             null_trials=0,
             out_of_bound_trials=0,
+            out_of_bound_retained_trials=0,
             rotten_egg_seconds=0,
             out_of_support=(),
             leap_seconds_dropped=0,
@@ -954,6 +955,8 @@ class TestPseudoArchiveEmitter:
         # Counter in metadata matches
         meta = json.loads(report.years[0].metadata_path.read_text())
         assert meta["out_of_bound_trials"] == int(expected_oob.sum())
+        # §4.1's second count: the emitter removes no trial by an error list, so it retains them all.
+        assert meta["out_of_bound_retained_trials"] == int(expected_oob.sum())
 
     def test_emit_multi_year_one_parquet_per_year(self, tmp_path: Path) -> None:
         emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2))

@@ -1255,6 +1255,10 @@ class PseudoArchiveEmitter:
             "total_egg_seconds": total_egg_seconds,
             "null_trials": 0,
             "out_of_bound_trials": out_of_bound_trials,
+            # §4.1's second count (amendment 2026-12-08, second entry): no trial is removed by an
+            # error list here (`rotten_egg_spec` is `None` below), so the archive retains every
+            # out-of-bound trial the stream holds and the two counts are one.
+            "out_of_bound_retained_trials": out_of_bound_trials,
             # Every trial sum was checked to be in 0-200 above, and the emitter writes no
             # leap second (§4.2 / §4.1 as amended 2026-10-08, sixth entry). *(This said "the
             # generator draws Binomial(200, ½)" until 2026-10-30, untrue of five generators: K7.)*
