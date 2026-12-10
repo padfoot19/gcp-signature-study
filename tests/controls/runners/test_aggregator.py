@@ -6879,7 +6879,8 @@ class TestGenuinenessPeriodArmRow:
             "a-record-dropped",
             "read-at-another-c",
             "read-at-other-floors",
-            "on-another-calendar",
+            "on-another-registry",
+            "on-the-calendar",
             "223-read",
             "a-subset-the-cap-excludes-hidden",
         ],
@@ -6888,7 +6889,9 @@ class TestGenuinenessPeriodArmRow:
         self, verdict_dir: Path, config_path: Path, edit: str
     ) -> None:
         """Unreadable demotes as missing does. Oracle: the records, re-read; and the floors, c, N,
-        calendar and events of the period floors' and event-set verdicts."""
+        registry and events of the period floors' and event-set verdicts. An arm read on the
+        calendar's events, which the floors no longer read (amendment 2026-12-08, twenty-ninth
+        entry), is an arm on another event set."""
         envelope = period_arm_records.envelope()
         result = envelope["result"]
         if edit == "a-record-s-hold-flipped":
@@ -6903,8 +6906,11 @@ class TestGenuinenessPeriodArmRow:
             result["config_echo"]["c_phi"] = 1.0
         elif edit == "read-at-other-floors":
             result["config_echo"]["floor_keep"] = 1.0e-3
-        elif edit == "on-another-calendar":
-            result["config_echo"]["calendar_sha256"] = "1" * 64
+        elif edit == "on-another-registry":
+            result["config_echo"]["registry_sha256"] = "1" * 64
+        elif edit == "on-the-calendar":
+            result["config_echo"]["registry_sha256"] = None
+            result["config_echo"]["calendar_sha256"] = "0" * 64
         elif edit == "a-subset-the-cap-excludes-hidden":
             # The fixture's years hold 29 of 464 events each, nothing over the cap; a disclosure
             # that is not what its years give does not read (the owner's decision of 2026-12-03).
@@ -7578,7 +7584,10 @@ class TestPeriodReading:
             lambda d: d["result"]["config_echo"].update(c_phi=1.0),
             lambda d: d["result"]["config_echo"].update(rho_star=3.0e-4),
             lambda d: d["result"]["config_echo"].update(m_events=450),
-            lambda d: d["result"]["config_echo"].update(calendar_sha256="1" * 64),
+            lambda d: d["result"]["config_echo"].update(registry_sha256="1" * 64),
+            lambda d: d["result"]["config_echo"].update(
+                registry_sha256=None, calendar_sha256="0" * 64
+            ),
             lambda d: d["result"]["config_echo"].update(seed=1),
             lambda d: d["result"]["config_echo"].update(arms={"window": 1, "field": 2}),
         ],
@@ -7589,7 +7598,8 @@ class TestPeriodReading:
             "c",
             "rho_star",
             "m",
-            "calendar",
+            "registry",
+            "the_calendar",
             "seed",
             "arms",
         ],

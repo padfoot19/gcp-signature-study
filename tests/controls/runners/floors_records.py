@@ -92,7 +92,7 @@ def _composed(fail: bool, c_phi: float, n_eggs: int) -> str:
         c_phi=c_phi,
         n_eggs=n_eggs,
         m_events=464,
-        calendar_sha256="0" * 64,
+        registry_sha256="0" * 64,
         left={223: pf.FEWER_THAN_FIVE_WEEKS},
     )
     return json.dumps(envelope_of(verdict))

@@ -12,14 +12,16 @@ event-set calibration has selected c and before K; it reads no archive file.
 
 Steps
 -----
-- ``plan --event-set-verdict FILE --calendar FILE --out DIR``: the run's c (the event-set
-  verdict's §9.1 selection) and N (its ``config_echo.n_eggs``), and the pinned main-set calendar,
-  written once to ``DIR/plan.json``. The sets read the calendar's events the period rule reads,
-  at the positions it keeps, each tile once (:func:`gcpsig.controls.runners.period_floors.
-  read_once_tiles`, amendment 2026-12-09, seventh entry); the plan records the events it leaves to
-  the central rule, on the registered calendar #223 for its weeks and 50 by the read-once pass, 414
-  read. ``--provisional`` in place of the verdict plans a dry run at c = 0.5 and N = 30, whose
-  verdict the gate refuses unless the event-set verdict selects them.
+- ``plan --event-set-verdict FILE --registry FILE --out DIR``: the run's c (the event-set
+  verdict's §9.1 selection) and N (its ``config_echo.n_eggs``), and the pinned registry snapshot,
+  written once to ``DIR/plan.json``. The sets read the main-set events the archive's period rule
+  reads, at the positions it keeps, each tile once, through the archive's own code with every day
+  held (:func:`gcpsig.controls.runners.period_floors.registry_read_once_tiles`; amendment
+  2026-12-08, twenty-ninth entry, and 2026-12-09, seventh entry); the plan records the events it
+  leaves to the central rule, on the pinned snapshot #223 for its weeks and 52 by the read-once
+  pass, 414 of the 467 read. ``--provisional`` in place of the verdict plans a dry run at c = 0.5
+  and N = 30, whose verdict the gate refuses unless the event-set verdict selects them. The plan
+  read Phase 4's calendar (``--calendar``) until that entry was built.
 - ``due --out DIR``: the runs now due by the rule, from the records so far.
 - ``run --name NAME --out DIR`` (or ``--index K``, the K-th run due): one due run's sets not yet recorded at this commit, each appended
   as it finishes to ``DIR/<NAME>.jsonl`` as ``{"git_commit", "plan_sha256", "record"}``.
@@ -43,7 +45,7 @@ The job is ``scripts/hpc/lockin/study1_period_floors.pbs``, pinned at R.
 
 Usage::
 
-    python scripts/study1_period_floors.py plan --event-set-verdict V --calendar C --out DIR
+    python scripts/study1_period_floors.py plan --event-set-verdict V --registry R --out DIR
     python scripts/study1_period_floors.py due --out DIR
     python scripts/study1_period_floors.py run --name search_spread_+0 --workers 36 --out DIR
     python scripts/study1_period_floors.py compose --out DIR
@@ -129,19 +131,34 @@ def _plan_doc(out: Path) -> tuple[dict[str, Any], str]:
 def _admitted(path: Path) -> tuple[tuple[pf.EventTiles, ...], dict[int, str]]:
     """Return the pinned calendar's events the period rule reads, at its kept tiles, and who leaves.
 
-    :func:`~gcpsig.controls.runners.period_floors.read_once_tiles`: the geometry the floors are
-    sized on (amendment 2026-12-09, seventh entry; draft [D-7], point 7).
+    :func:`~gcpsig.controls.runners.period_floors.read_once_tiles`: the geometry the floors were
+    sized on before amendment 2026-12-08 (twenty-ninth entry), which the [G-2] check
+    (``scripts/study1_polynomial_feature_check.py``) still reads, as its pilots did. The run reads
+    :func:`registry_events`.
     """
     calendar = load_main_set_calendar(path)
     _events_again, rejected = load_calendar(path)
     return pf.read_once_tiles(calendar, rejected=rejected)
 
 
+def registry_events(path: Path) -> tuple[tuple[pf.EventTiles, ...], dict[int, str], str]:
+    """Return the events the archive's period rule reads, at its kept tiles, who leaves, and why.
+
+    The pinned registry snapshot (:func:`~gcpsig.controls.runners.period_floors.
+    load_pinned_registry`) read through the archive's code, every day held (:func:`~gcpsig.controls.
+    runners.period_floors.registry_read_once_tiles`): the geometry the floors are drawn on
+    (amendment 2026-12-08, twenty-ninth entry; amendment 2026-12-09, seventh entry).
+    """
+    registry, sha = pf.load_pinned_registry(path)
+    events, left = pf.registry_read_once_tiles(registry)
+    return events, left, sha
+
+
 def _events(plan: dict[str, Any]) -> tuple[pf.EventTiles, ...]:
-    path = Path(plan["calendar"])
-    if hashlib.sha256(path.read_bytes()).hexdigest() != plan["calendar_sha256"]:
-        raise ValueError(f"{path} is not the calendar the plan was written on")
-    events, left = _admitted(path)
+    path = Path(plan["registry"])
+    if hashlib.sha256(path.read_bytes()).hexdigest() != plan["registry_sha256"]:
+        raise ValueError(f"{path} is not the registry the plan was written on")
+    events, left, _sha = registry_events(path)
     if len(events) != plan["m_events"] or {str(k): v for k, v in left.items()} != plan["left"]:
         raise ValueError(f"{path} no longer gives the plan's events")
     return events
@@ -179,11 +196,11 @@ def completed_runs(out: Path, commit: str, plan_sha: str) -> dict[str, list[dict
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
-    """Fix the run's c, N and calendar, once."""
+    """Fix the run's c, N and events, once."""
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    calendar = Path(args.calendar).resolve()
-    events, left = _admitted(calendar)
+    registry = Path(args.registry).resolve()
+    events, left, registry_sha = registry_events(registry)
     if args.provisional:
         c_phi, n_eggs, basis = PROVISIONAL_C, DEFAULT_N_CAL, "provisional (a dry run)"
     else:
@@ -202,8 +219,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "n_eggs": n_eggs,
         "m_events": len(events),
         "left": {str(event_id): why for event_id, why in sorted(left.items())},
-        "calendar": str(calendar),
-        "calendar_sha256": hashlib.sha256(calendar.read_bytes()).hexdigest(),
+        "registry": str(registry),
+        "registry_sha256": registry_sha,
         "basis": basis,
         # The form every set computes its tiles' §5.1 feature in (amendment 2026-12-10, sixth
         # entry), fixed with the plan so every task of the run reads the same one.
@@ -308,7 +325,7 @@ def cmd_compose(args: argparse.Namespace) -> int:
         c_phi=float(plan["c_phi"]),
         n_eggs=int(plan["n_eggs"]),
         m_events=int(plan["m_events"]),
-        calendar_sha256=str(plan["calendar_sha256"]),
+        registry_sha256=str(plan["registry_sha256"]),
         left={int(k): str(v) for k, v in plan["left"].items()},
     )
     unmoved(commit, Path(__file__))
@@ -346,7 +363,7 @@ def _parser() -> argparse.ArgumentParser:
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--event-set-verdict")
     source.add_argument("--provisional", action="store_true")
-    p.add_argument("--calendar", required=True)
+    p.add_argument("--registry", required=True)
     p.add_argument("--out", required=True)
     p.set_defaults(fn=cmd_plan)
     d = sub.add_parser("due")

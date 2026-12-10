@@ -1,15 +1,22 @@
 r"""§9.2's period floors at lock: each reading's 80%-power point found, and its medians read there.
 
 Implements amendment 2026-11-30 (first entry). Each period reading of §5.3 has its own floor, the
-median of its statistic at its own 80%-power point, on synthetic sets on the main set's calendar
-read through the rule's tiles and shadows, at the locked c and N_cal:
+median of its statistic at its own 80%-power point, on synthetic sets on the main-set events the
+archive's period rule reads, read through the rule's tiles and shadows, at the locked c and N_cal:
 
-**OWED** (amendment 2026-12-08, twenty-ninth entry). §9.2 now reads "on synthetic sets on the
-main-set events the archive's period rule reads, the windows Test A reads at T = 900 s (§6.8.7's
-M), read through the rule's tiles and shadows as §5.3 builds them"; it read "on the main set's
-calendar", Phase 4's 465 accepted events. This module still builds its sets from the calendar
-(:func:`admitted_calendar`), and moves to the event plan's main-set events at T = 900 s with that
-entry's fixer.
+**The events** (amendment 2026-12-08, twenty-ninth entry): "§9.2's period floors are drawn on the
+main-set events the archive's period rule reads, which are the 467 windows above, through the
+rule's tiles and shadows as §5.3 builds them". They are read through the archive's own code
+(:func:`registry_geometry`): the event plan's main-set windows at T = 900 s
+(:func:`gcpsig.supervised.phase3.period.headline_period_event_ids`), then their schedules, shadow
+weeks and read-once pass (:func:`gcpsig.supervised.phase3.period.schedule_geometry`), every day
+taken as held. On the pinned registry snapshot that is 414 of the 467 events and 17,958 tile
+positions: #223 left for want of five admissible weeks and 52 by the read-once pass, which takes
+5,359 of the 466 blocks' 23,317 positions (``docs/amendments.md`` 2026-12-08, twenty-ninth entry,
+and 2026-12-09, seventh entry; ``docs/phase3_diagnostics.md`` 2026-12-09, second and third
+entries). Until
+that entry was built the sets read "the main set's calendar", Phase 4's 465 accepted events
+(:func:`read_once_tiles`, still read by the dated measurements made on it).
 
 - **The search.** Each injection runs at :data:`GRID_POINTS` multiples log-spaced from half to twice
   its provisional point (:data:`PROVISIONAL_POINTS`), :data:`SEARCH_SETS` sets a multiple. The gate
@@ -29,9 +36,9 @@ entry's fixer.
   at the same spacing are searched on the side it falls short of. A second failure fails the
   producer, and lock-in is refused under §10.
 
-**A set.** Every event of the calendar the period rule reads, at the positions it keeps
-(:func:`read_once_tiles`): an event with fewer than five admissible shadow weeks is read by the
-central rule alone (amendment 2026-11-25, item 2; on the registered calendar #223), and each tile
+**A set.** Every event the period rule reads, at the positions it keeps
+(:func:`registry_read_once_tiles`): an event with fewer than five admissible shadow weeks is read by
+the central rule alone (amendment 2026-11-25, item 2; on the pinned registry #223), and each tile
 is read once, a position holding a tile an earlier kept position reads taken out of its block and
 a block left with none leaving the rule (amendment 2026-12-09, seventh entry, whose draft's point 7
 sizes the floors on this geometry); its tiles are cut by production's rule (:func:`event_tiles`,
@@ -68,6 +75,7 @@ References
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import statistics
@@ -75,6 +83,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
 from itertools import pairwise
+from pathlib import Path
 from typing import Any, Final, Literal
 
 import numpy as np
@@ -85,7 +94,9 @@ from gcpsig.acquisition._gcp_format import (
     TRIAL_THEORETICAL_MEAN,
     TRIAL_THEORETICAL_VARIANCE,
 )
-from gcpsig.anomaly.enrichment import EventWindow
+from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
+from gcpsig.acquisition.registry import EventRegistry, load_event_registry
+from gcpsig.anomaly.enrichment import EventWindow, from_event_registry
 from gcpsig.config import MAIN_SET, RNG_SEED
 from gcpsig.controls.anchor import GCP_ANCHOR_Z0, rho_window_equivalent
 from gcpsig.controls.calibration_utils import MEDIAN_RELATIVE_SE, median_relative_se
@@ -104,7 +115,14 @@ from gcpsig.paths.polynomial_feature import (
     stack_features,
 )
 from gcpsig.supervised import period_rule as pr
-from gcpsig.supervised.phase3.period import PERIOD_DEPTH, PeriodBlocks, period_test_c_contrast
+from gcpsig.supervised.phase3.period import (
+    PERIOD_DEPTH,
+    PeriodBlocks,
+    ScheduleGeometry,
+    headline_period_event_ids,
+    period_test_c_contrast,
+    schedule_geometry,
+)
 from gcpsig.supervised.phase3.run import groups_for_test_c
 from gcpsig.supervised.test_c import run_test_c_on_features
 
@@ -150,7 +168,9 @@ _TRIAL_STD: Final[float] = math.sqrt(TRIAL_THEORETICAL_VARIANCE)
 
 
 # ---------------------------------------------------------------------------
-# The calendar's tiles
+# The calendar's tiles: the geometry before amendment 2026-12-08 (twenty-ninth entry), read now
+# by the dated measurements made on it, their pilots and the [G-2] check; the lock-in runs read the
+# archive's events (below)
 # ---------------------------------------------------------------------------
 
 
@@ -253,20 +273,26 @@ def event_tiles(calendar: Sequence[EventWindow]) -> tuple[EventTiles, ...]:
     ValueError
         If the calendar is empty.
     """
-    out = []
-    for event_id, given in _by_event(calendar).items():
-        windows = sorted(given, key=lambda w: (w.start, w.end))
-        starts = _schedule(windows)
-        registered = np.zeros((len(starts), TILE), dtype=np.bool_)
-        for t, start in enumerate(starts):
-            for w in windows:
-                lo = max(0, round((w.start - start).total_seconds()))
-                hi = min(TILE, round((w.end - start).total_seconds()))
-                if lo < hi:
-                    registered[t, lo:hi] = True
-        seconds = sum(round((w.end - w.start).total_seconds()) for w in windows)
-        out.append(EventTiles(event_id, seconds, starts, registered))
-    return tuple(out)
+    return tuple(
+        _tiles_of(event_id, given, _schedule(given))
+        for event_id, given in _by_event(calendar).items()
+    )
+
+
+def _tiles_of(
+    event_id: int, windows: Sequence[EventWindow], starts: Sequence[datetime]
+) -> EventTiles:
+    """Return an event's tiles at ``starts``, each second marked where a window registers it."""
+    ordered = sorted(windows, key=lambda w: (w.start, w.end))
+    registered = np.zeros((len(starts), TILE), dtype=np.bool_)
+    for t, start in enumerate(starts):
+        for w in ordered:
+            lo = max(0, round((w.start - start).total_seconds()))
+            hi = min(TILE, round((w.end - start).total_seconds()))
+            if lo < hi:
+                registered[t, lo:hi] = True
+    seconds = sum(round((w.end - w.start).total_seconds()) for w in ordered)
+    return EventTiles(event_id, seconds, tuple(starts), registered)
 
 
 def read_once_positions(
@@ -343,8 +369,10 @@ def read_once_tiles(
 ) -> tuple[tuple[EventTiles, ...], dict[int, str]]:
     """Return the tiles the period rule reads on the calendar, in event order, and who it leaves.
 
-    The geometry §9.2's period floors, §6.8.6's period arm and §6.8.7's period reading are sized
-    on (amendment 2026-12-09, seventh entry; draft [D-7], point 7): :func:`read_once_positions`'
+    The geometry §9.2's period floors, §6.8.6's period arm and §6.8.7's period reading were sized
+    on before amendment 2026-12-08 (twenty-ninth entry) moved them to the archive's events
+    (:func:`registry_read_once_tiles`), and the dated measurements made on it still read
+    (amendment 2026-12-09, seventh entry; draft [D-7], point 7): :func:`read_once_positions`'
     kept positions of :func:`event_tiles`. The tiles left are each read once; two may still partly
     overlap, and each is drawn on its own (a departure, stated in ``docs/phase3_diagnostics.md``
     2026-12-09, third entry).
@@ -357,6 +385,127 @@ def read_once_tiles(
     kept, left = read_once_positions(calendar, rejected=rejected)
     reads = [w for w in calendar if w.event_id in kept]
     tiles = tuple(kept_tiles(t, kept[t.event_id]) for t in event_tiles(reads)) if reads else ()
+    return tiles, left
+
+
+# ---------------------------------------------------------------------------
+# The archive's events: amendment 2026-12-08, twenty-ninth entry
+# ---------------------------------------------------------------------------
+
+
+def load_pinned_registry(path: Path) -> tuple[EventRegistry, str]:
+    """Read the pinned registry snapshot and return it with its sha256, refusing any other file.
+
+    The events the period rule reads are "every event of the 2026-09-26 snapshot that §4.3 places
+    in the main set" (amendment 2026-12-08, twenty-ninth entry), so the file is held to the
+    snapshot's pin (:data:`gcpsig.acquisition.phase1_run.REGISTRY_SNAPSHOT_SHA256`), and read with
+    the override table at the run's commit (:func:`gcpsig.acquisition.registry.
+    load_event_registry`), as Phase 3's driver reads it.
+
+    Raises
+    ------
+    ValueError
+        If the file's sha256 is not the pinned snapshot's.
+    """
+    sha = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    if sha != REGISTRY_SNAPSHOT_SHA256:
+        raise ValueError(f"registry sha256 {sha} is not the pinned {REGISTRY_SNAPSHOT_SHA256}")
+    return load_event_registry(path), sha
+
+
+def registry_geometry(registry: EventRegistry) -> ScheduleGeometry:
+    """Return the archive's period geometry on the main set, read on the schedules, every day held.
+
+    Amendment 2026-12-08 (twenty-ninth entry): the floors, §6.8.6's period arm and §6.8.7's period
+    reading read "the main-set events the archive's period rule reads ... through the rule's tiles
+    and shadows as §5.3 builds them", and the count it states is "on the pinned registry, every day
+    taken as held". So this is the archive's own code with every day held: the event plan's
+    main-set windows at the headline T (:func:`gcpsig.supervised.phase3.period.
+    headline_period_event_ids`, which reads a window two events register identically once), then
+    :func:`gcpsig.supervised.phase3.period.schedule_geometry` over the main set's span. A
+    synthetic tile passes §4.2's bar and the sub-path, so the positions it keeps are the positions
+    the sets read; on the archive a day not held can only remove a week.
+    """
+    first_day, last_day = MAIN_SET
+    return schedule_geometry(
+        registry,
+        headline_period_event_ids(registry, sample_set="main"),
+        held_days=_EveryDay(),
+        first_day=first_day,
+        last_day=last_day,
+        sample_set="main",
+    )
+
+
+def registry_windows(
+    registry: EventRegistry, event_ids: Sequence[int]
+) -> dict[int, list[EventWindow]]:
+    """Return each event's registered windows, end exclusive, in the order of ``event_ids``.
+
+    The registry's own adapter (:func:`gcpsig.anomaly.enrichment.from_event_registry`, every
+    event whatever its Include column says, as §4.3's main set reads them).
+
+    Raises
+    ------
+    KeyError
+        If an event has no window in ``registry``.
+    """
+    by_event: dict[int, list[EventWindow]] = {}
+    for window in from_event_registry(registry, include_excluded=True):
+        by_event.setdefault(window.event_id, []).append(window)
+    return {event_id: by_event[event_id] for event_id in event_ids}
+
+
+def registry_read_once_positions(
+    geometry: ScheduleGeometry,
+) -> tuple[dict[int, npt.NDArray[np.bool_]], dict[int, str]]:
+    """Return each event's positions the period rule keeps, and those it leaves, from ``geometry``.
+
+    :func:`read_once_positions` on the archive's geometry (:func:`registry_geometry`): each block
+    the read-once pass keeps a position of, in registry order, with its kept positions over its
+    whole schedule; and each event the rule leaves, with production's reason, a block with no
+    position in the span as ``"no_kept_position"`` (production's data rules leave it so).
+    """
+    kept = {b.event_id: b.read for b in geometry.blocks if b.read.any()}
+    left = {int(k): str(v) for k, v in geometry.left.items()}
+    left.update({b.event_id: NO_KEPT_POSITION for b in geometry.blocks if not b.read.any()})
+    return kept, dict(sorted(left.items()))
+
+
+def registry_event_tiles(
+    registry: EventRegistry, geometry: ScheduleGeometry
+) -> tuple[EventTiles, ...]:
+    """Return the tiles of every block of ``geometry``, every position, in registry order.
+
+    Each block's tiles are the archive's own schedule (:attr:`gcpsig.supervised.phase3.period.
+    ScheduledBlock.schedules`' first), marked where the event's registered windows hold each second
+    (:func:`registry_windows`).
+    """
+    windows = registry_windows(registry, [b.event_id for b in geometry.blocks])
+    return tuple(
+        _tiles_of(b.event_id, windows[b.event_id], b.schedules[0]) for b in geometry.blocks
+    )
+
+
+def registry_read_once_tiles(
+    registry: EventRegistry,
+) -> tuple[tuple[EventTiles, ...], dict[int, str]]:
+    """Return the tiles the period rule reads on the main set, in registry order, and who it leaves.
+
+    The geometry §9.2's period floors, §6.8.6's period arm and §6.8.7's period reading are drawn
+    on (amendment 2026-12-08, twenty-ninth entry): :func:`registry_geometry`'s kept positions
+    (:func:`registry_read_once_positions`) of its blocks' tiles (:func:`registry_event_tiles`).
+    On the pinned registry snapshot, 414 events and 17,958 tiles, #223 and 52 others left. The
+    tiles left are each read once; two may still partly overlap, and each is drawn on its own (a
+    departure, stated in ``docs/phase3_diagnostics.md`` 2026-12-09, third entry).
+    """
+    geometry = registry_geometry(registry)
+    kept, left = registry_read_once_positions(geometry)
+    tiles = tuple(
+        kept_tiles(t, kept[t.event_id])
+        for t in registry_event_tiles(registry, geometry)
+        if t.event_id in kept
+    )
     return tiles, left
 
 
@@ -851,8 +1000,8 @@ def _injection_result(injection: str, runs: Runs) -> InjectionResult:
 
 
 #: The echo of a lock-in run at the registered construction; the gate audits a verdict's echo
-#: against it (``aggregator.PREREGISTERED_DEFAULTS``). The c, N and calendar are the run's own and
-#: are checked against the event-set verdict and the pinned calendar instead.
+#: against it (``aggregator.PREREGISTERED_DEFAULTS``). The c, N and events are the run's own and
+#: are checked against the event-set verdict and the pinned registry snapshot instead.
 REGISTERED_ECHO: Final[dict[str, Any]] = {
     "seed": int(RNG_SEED),
     "stream": PERIOD_FLOORS_STREAM,
@@ -892,13 +1041,16 @@ def compose_period_floors(
     c_phi: float,
     n_eggs: int,
     m_events: int,
-    calendar_sha256: str,
+    registry_sha256: str,
     left: Mapping[int, str],
 ) -> PeriodFloorsVerdict:
     """Compose the verdict from every run's records, refusing while a run is still due.
 
-    ``m_events`` is the events the sets read, and ``left`` those of the calendar the period rule
-    leaves to the central rule, with why (:func:`read_once_tiles`); both are echoed.
+    ``m_events`` is the events the sets read, ``registry_sha256`` the registry snapshot they were
+    read from, and ``left`` the events the period rule leaves to the central rule, with why
+    (:func:`registry_read_once_tiles`, amendment 2026-12-08, twenty-ninth entry); all are echoed.
+    The echo said ``calendar_sha256`` until that entry was built, when the sets read Phase 4's
+    calendar.
 
     Raises
     ------
@@ -925,7 +1077,7 @@ def compose_period_floors(
         "c_phi": float(c_phi),
         "n_eggs": int(n_eggs),
         "m_events": int(m_events),
-        "calendar_sha256": calendar_sha256,
+        "registry_sha256": registry_sha256,
         "left": {str(event_id): str(why) for event_id, why in sorted(left.items())},
     }
     return PeriodFloorsVerdict(
@@ -1024,7 +1176,7 @@ def period_floors_verdict_failures(
             c_phi=float(echo["c_phi"]),
             n_eggs=int(echo["n_eggs"]),
             m_events=int(echo["m_events"]),
-            calendar_sha256=str(echo["calendar_sha256"]),
+            registry_sha256=str(echo["registry_sha256"]),
             left={int(k): str(v) for k, v in dict(echo["left"]).items()},
         )
     except (KeyError, ValueError, TypeError) as unreadable:

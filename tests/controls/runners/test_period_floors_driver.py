@@ -25,6 +25,7 @@ import pytest
 from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.controls.runners import period_floors as pf
 from gcpsig.controls.runners._verdict import read_verdict_envelope
+from tests.controls.runners.period_registry import plant, registry_of
 
 _SCRIPT = Path(__file__).parents[3] / "scripts" / "study1_period_floors.py"
 COMMIT = "a" * 40
@@ -67,12 +68,11 @@ def _planted(events: Any, injection: str, multiple: float, **kw: Any) -> dict[st
 @pytest.fixture
 def driver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     module = _driver()
-    monkeypatch.setattr(module, "load_main_set_calendar", lambda path: _calendar())
-    monkeypatch.setattr(module, "load_calendar", lambda path: (_calendar(), []))
+    plant(monkeypatch, lambda: registry_of(_calendar()))
     monkeypatch.setattr(module, "start_state", lambda driver: COMMIT)
     monkeypatch.setattr(module, "unmoved", lambda commit, driver: None)
     monkeypatch.setattr(pf, "run_set", _planted)
-    (tmp_path / "calendar.csv").write_text("a planted calendar", encoding="utf-8")
+    (tmp_path / "registry.json").write_text("a planted registry", encoding="utf-8")
     return module
 
 
@@ -86,8 +86,8 @@ def _plan_sha(out: Path) -> str:
 
 
 def test_the_rule_runs_to_a_verdict_the_gate_reads(driver: ModuleType, tmp_path: Path) -> None:
-    out, cal = str(tmp_path / "run"), str(tmp_path / "calendar.csv")
-    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", out) == 0
+    out, cal = str(tmp_path / "run"), str(tmp_path / "registry.json")
+    assert _main(driver, "plan", "--provisional", "--registry", cal, "--out", out) == 0
     for _ in range(6):
         due = pf.next_runs(driver.completed_runs(Path(out), COMMIT, _plan_sha(Path(out))))
         if not due:
@@ -107,16 +107,16 @@ def test_the_rule_runs_to_a_verdict_the_gate_reads(driver: ModuleType, tmp_path:
 
 
 def test_a_run_that_is_not_due_is_refused(driver: ModuleType, tmp_path: Path) -> None:
-    out, cal = str(tmp_path / "run"), str(tmp_path / "calendar.csv")
-    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", out) == 0
+    out, cal = str(tmp_path / "run"), str(tmp_path / "registry.json")
+    assert _main(driver, "plan", "--provisional", "--registry", cal, "--out", out) == 0
     assert _main(driver, "run", "--name", "final_spread_+0", "--out", out) == 1
-    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", out) == 1
+    assert _main(driver, "plan", "--provisional", "--registry", cal, "--out", out) == 1
 
 
 def test_records_of_another_commit_are_refused(driver: ModuleType, tmp_path: Path) -> None:
     """The line names this plan, so the commit is the one thing that differs."""
-    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
-    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    out, cal = tmp_path / "run", str(tmp_path / "registry.json")
+    assert _main(driver, "plan", "--provisional", "--registry", cal, "--out", str(out)) == 0
     line = {"git_commit": "b" * 40, "plan_sha256": _plan_sha(out), "record": {"replicate": 0}}
     (out / "search_spread_+0.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
     assert _main(driver, "due", "--out", str(out)) == 1
@@ -132,9 +132,9 @@ def test_a_plan_on_the_event_set_verdict_takes_its_c_and_n(
         "result": {"selection": {"selected_c": 1.5}, "config_echo": {"n_eggs": 40}},
     }
     monkeypatch.setattr(driver, "read_verdict_envelope", lambda path: envelope)
-    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
+    out, cal = tmp_path / "run", str(tmp_path / "registry.json")
     assert (
-        _main(driver, "plan", "--event-set-verdict", "v.json", "--calendar", cal, "--out", str(out))
+        _main(driver, "plan", "--event-set-verdict", "v.json", "--registry", cal, "--out", str(out))
         == 0
     )
     plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
@@ -148,7 +148,7 @@ def test_a_plan_on_the_event_set_verdict_takes_its_c_and_n(
             "plan",
             "--event-set-verdict",
             "v",
-            "--calendar",
+            "--registry",
             cal,
             "--out",
             str(tmp_path / "r2"),
@@ -160,8 +160,8 @@ def test_a_plan_on_the_event_set_verdict_takes_its_c_and_n(
 def test_an_index_runs_the_k_th_run_due_and_one_outside_is_refused(
     driver: ModuleType, tmp_path: Path
 ) -> None:
-    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
-    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    out, cal = tmp_path / "run", str(tmp_path / "registry.json")
+    assert _main(driver, "plan", "--provisional", "--registry", cal, "--out", str(out)) == 0
     due = pf.next_runs({})
     assert _main(driver, "run", "--index", "3", "--out", str(out)) == 0
     assert [p.stem for p in out.glob("*.jsonl")] == [due[3].name]
@@ -182,10 +182,9 @@ def test_the_plan_records_the_event_the_rule_leaves_and_the_sets_read_without_it
     driver: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Oracle: the rule leaves #223's shape (``test_period_floors.TestTheAdmittedCalendar``)."""
-    monkeypatch.setattr(driver, "load_main_set_calendar", lambda path: _with_223())
-    monkeypatch.setattr(driver, "load_calendar", lambda path: (_with_223(), []))
-    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
-    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    plant(monkeypatch, lambda: registry_of(_with_223()))
+    out, cal = tmp_path / "run", str(tmp_path / "registry.json")
+    assert _main(driver, "plan", "--provisional", "--registry", cal, "--out", str(out)) == 0
     plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
     assert plan["m_events"] == 1 and plan["left"] == {"223": pf.FEWER_THAN_FIVE_WEEKS}
     assert [e.event_id for e in driver._events(plan)] == [1]
@@ -198,15 +197,14 @@ def _two() -> list[EventWindow]:
 
 
 @pytest.mark.parametrize("later", [_with_223, _two], ids=["one-more-left", "one-more-kept"])
-def test_a_calendar_that_no_longer_gives_the_plans_events_is_refused(
+def test_a_registry_that_no_longer_gives_the_plans_events_is_refused(
     driver: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, later: Any
 ) -> None:
     """Either half of the plan's record moving refuses: the events left, or the events kept."""
-    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
-    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    out, cal = tmp_path / "run", str(tmp_path / "registry.json")
+    assert _main(driver, "plan", "--provisional", "--registry", cal, "--out", str(out)) == 0
     plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
-    monkeypatch.setattr(driver, "load_main_set_calendar", lambda path: later())
-    monkeypatch.setattr(driver, "load_calendar", lambda path: (later(), []))
+    plant(monkeypatch, lambda: registry_of(later()))
     with pytest.raises(ValueError):
         driver._events(plan)
 
@@ -235,7 +233,7 @@ def _re_plan_at(
     real = driver.read_verdict_envelope
     (out / "plan.json").unlink()
     monkeypatch.setattr(driver, "read_verdict_envelope", lambda path: envelope)
-    argv = ("plan", "--event-set-verdict", "v.json", "--calendar", cal, "--out", str(out))
+    argv = ("plan", "--event-set-verdict", "v.json", "--registry", cal, "--out", str(out))
     assert _main(driver, *argv) == 0
     monkeypatch.setattr(driver, "read_verdict_envelope", real)  # compose reads its verdict back
     assert json.loads((out / "plan.json").read_text(encoding="utf-8"))["c_phi"] == c_phi
@@ -253,8 +251,8 @@ def _lines(path: Path) -> list[dict[str, Any]]:
 
 def test_each_line_names_the_plan_file_by_its_sha256(driver: ModuleType, tmp_path: Path) -> None:
     """Oracle: the plan file's bytes, hashed here."""
-    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
-    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    out, cal = tmp_path / "run", str(tmp_path / "registry.json")
+    assert _main(driver, "plan", "--provisional", "--registry", cal, "--out", str(out)) == 0
     assert _main(driver, "run", "--name", "search_spread_+0", "--sets", "3", "--out", str(out)) == 0
     lines = _lines(out / "search_spread_+0.jsonl")
     assert len(lines) == 3
@@ -269,8 +267,8 @@ def test_a_pilot_re_planned_at_another_c_does_not_resume_on_its_sets(
     Without the check, ``run`` reads the pilot's three sets as recorded and draws the other 197
     at c = 1.0 beside them, and ``due`` reads the file as the run's.
     """
-    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
-    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    out, cal = tmp_path / "run", str(tmp_path / "registry.json")
+    assert _main(driver, "plan", "--provisional", "--registry", cal, "--out", str(out)) == 0
     assert _main(driver, "run", "--name", "search_spread_+0", "--sets", "3", "--out", str(out)) == 0
     _re_plan_at(driver, out, cal, monkeypatch, c_phi=1.0)
     assert _main(driver, "run", "--name", "search_spread_+0", "--out", str(out)) == 1
@@ -289,8 +287,8 @@ def test_a_re_plan_at_another_c_does_not_compose_the_earlier_plans_sets(
     The mirror case: the same plan made again, byte for byte, is the same plan, and its sets
     compose to a verdict the gate reads, so the check refuses another plan and not a re-plan.
     """
-    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
-    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    out, cal = tmp_path / "run", str(tmp_path / "registry.json")
+    assert _main(driver, "plan", "--provisional", "--registry", cal, "--out", str(out)) == 0
     for _ in range(40):
         due = _due(driver, out, capsys)
         if not due:
@@ -303,7 +301,7 @@ def test_a_re_plan_at_another_c_does_not_compose_the_earlier_plans_sets(
     assert _main(driver, "compose", "--out", str(out)) == 1
     assert not (out / driver.VERDICT_FILE).exists()
     (out / "plan.json").unlink()
-    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    assert _main(driver, "plan", "--provisional", "--registry", cal, "--out", str(out)) == 0
     assert _plan_sha(out) == first
     assert _main(driver, "compose", "--out", str(out)) == 0
     envelope = read_verdict_envelope(out / driver.VERDICT_FILE)
@@ -331,10 +329,9 @@ def test_the_plan_and_its_sets_read_each_tile_once(
     """Amendment 2026-12-09, seventh entry (draft [D-7], point 7): the floors are sized on the
     read-once geometry. The plan leaves event 3, whose tiles event 1 reads, and the sets read event
     2's last two tiles alone."""
-    monkeypatch.setattr(driver, "load_main_set_calendar", lambda path: _sharing())
-    monkeypatch.setattr(driver, "load_calendar", lambda path: (_sharing(), []))
-    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
-    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    plant(monkeypatch, lambda: registry_of(_sharing()))
+    out, cal = tmp_path / "run", str(tmp_path / "registry.json")
+    assert _main(driver, "plan", "--provisional", "--registry", cal, "--out", str(out)) == 0
     plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
     assert plan["m_events"] == 2 and plan["left"] == {"3": pf.TILES_READ_ONCE}
     events = driver._events(plan)

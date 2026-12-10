@@ -7,8 +7,10 @@
 #   (amendment 2026-11-30, first entry).
 # WHAT: scripts/study1_period_floors.py (gcpsig.controls.runners.period_floors), one step per
 #   submission, chosen by STEP:
-#   STEP=plan (one job, light): c and N from the event-set verdict (EVENT_SET_VERDICT), the pinned
-#     main-set calendar (CALENDAR), written once to OUTDIR/plan.json.
+#   STEP=plan (one job, light): c and N from the event-set verdict (EVENT_SET_VERDICT), and the
+#     main-set events the archive's period rule reads, from the pinned registry snapshot (REGISTRY;
+#     amendment 2026-12-08, twenty-ninth entry: 414 of the 467, #223 and 52 others left), written
+#     once to OUTDIR/plan.json. It read Phase 4's calendar (CALENDAR) until that entry was built.
 #   STEP=run (array, one due run a subjob): the K-th run due by the rule; 200 sets a search or
 #     extension run, 400 a final run, each drawn on RNG_SEED and stream 9_201 and read through
 #     production's period readings at B = 10,000, appended to OUTDIR/<run>.jsonl as it finishes; a
@@ -18,19 +20,24 @@
 #     as the gate reads it. It goes into the verdict directory K is composed from.
 # ORDER: after the registration commit R and the event-set calibration, before K. It reads no
 #   archive file.
-# COST: scaled from the design run at this geometry (docs/phase3_diagnostics.md 2026-11-23, third
-#   entry: 184 Vanda core-hours for 200 sets, each set both injections beside ONE draw of five
-#   shadows, seven schedules; so about 0.13 a schedule). A set here is one injection beside five
-#   shadows of its own null, six schedules: about 0.79 core-hours a set. The search, 2,800 sets,
-#   about 2,200; the finals, 800 sets, about 630: about 2,850 in all. A refinement adds a final run
-#   (400 sets, about 320) or, with no crossing, two more multiples and a final run (800 sets, about
-#   630) for each injection that needs one: at most about 4,100. Corrected 2026-11-30 from 0.46 a
-#   set and 1,700 to 1,900, which read the design run's sets as this run's; the 37 s a set behind
-#   that figure was a ten-event test calendar, where Test C dominated. At the main calendar the
-#   features do.
-# MEMORY: a set holds its tiles' features, about 3 GB a worker at the 23,235 tiles of the 464
-#   events the period rule admits (#223 leaves it, amendment 2026-11-25, item 2)
-#   (the design run peaked at 2.79 GB a set); 160 GB for 36 workers.
+# COST: scaled from the design run (docs/phase3_diagnostics.md 2026-11-23, third entry: 184 Vanda
+#   core-hours for 200 sets on the calendar's 23,235 tiles, each set both injections beside ONE
+#   draw of five shadows, seven schedules; so about 0.13 a schedule). A set here is one injection
+#   beside five shadows of its own null, six schedules: about 0.79 core-hours a set at those
+#   tiles. The sets now read 17,958 (the read-once pass, amendment 2026-12-09, seventh entry, on
+#   the archive's events, amendment 2026-12-08, twenty-ninth entry), and the features dominate
+#   (below), so scaled linearly in tiles, x 17,958 / 23,235: about 0.61 core-hours a set. The
+#   search, 2,800 sets, about 1,710; the finals, 800 sets, about 490: about 2,200 in all. A
+#   refinement adds a final run (400 sets, about 245) or, with no crossing, two more multiples and
+#   a final run (800 sets, about 490) for each injection that needs one: at most about 3,170.
+#   Rescaled 2026-12-11 from 0.79 a set, 2,200 + 630 = 2,850 and at most 4,100, at 23,235 tiles.
+#   Corrected 2026-11-30 from 0.46 a set and 1,700 to 1,900, which read the design run's sets as
+#   this run's; the 37 s a set behind that figure was a ten-event test calendar, where Test C
+#   dominated. At the main set the features do.
+# MEMORY: a set holds its tiles' features: about 3 GB a worker at the calendar's 23,235 tiles of
+#   464 events (the design run peaked at 2.79 GB a set), so about 2.3 GB at the 17,958 kept tiles
+#   of the 414 events the period rule reads (#223 leaves it, amendment 2026-11-25, item 2, and 52
+#   others by the read-once pass); 160 GB for 36 workers, kept.
 # WALLTIME: 48 h, over-requested; a walltime kill loses nothing recorded, and a resubmitted subjob
 #   resumes.
 #
@@ -40,7 +47,7 @@
 # SUBMIT (after R, from a clone pinned at R)
 #   J=$HOME/gcpsig-floors/scripts/hpc/lockin/study1_period_floors.pbs
 #   OUT=$HOME/s1_period_floors && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
-#   V=REPO=$HOME/gcpsig-floors,OUTDIR=$OUT,CALENDAR=<calendar>,EVENT_SET_VERDICT=<verdict>
+#   V=REPO=$HOME/gcpsig-floors,OUTDIR=$OUT,REGISTRY=<registry snapshot>,EVENT_SET_VERDICT=<verdict>
 #   qsub -l select=1:ncpus=1:mem=8gb -l walltime=01:00:00 -v STEP=plan,$V "$J"
 #   qsub -J 0-13 -v STEP=run,$V "$J"
 #   ... then the runs `due` names, as an array of their count ...
@@ -92,9 +99,9 @@ if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__f
 fi
 case "$STEP" in
   plan)
-    : "${CALENDAR:?CALENDAR not set}"
+    : "${REGISTRY:?REGISTRY not set}"
     : "${EVENT_SET_VERDICT:?EVENT_SET_VERDICT not set}"
-    "$PY" "$SCRIPT" plan --event-set-verdict "$EVENT_SET_VERDICT" --calendar "$CALENDAR" \
+    "$PY" "$SCRIPT" plan --event-set-verdict "$EVENT_SET_VERDICT" --registry "$REGISTRY" \
       --out "$OUTDIR" 2>&1 | tee -a "$LOG"
     ;;
   run)

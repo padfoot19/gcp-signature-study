@@ -7,9 +7,11 @@
 #   either verdict missing, demotes Outcomes 1, 4, 6, 7 and 12.
 # WHAT: scripts/study1_genuineness_validation_period.py
 #   (gcpsig.controls.runners.genuineness_validation_period), one step per submission, by STEP:
-#   STEP=plan (one light job): the floors, c, N, events and calendar, from the period floors'
-#     verdict (PERIOD_FLOORS_VERDICT), checked against the event-set verdict (EVENT_SET_VERDICT) and
-#     the pinned main-set calendar (CALENDAR); written once to OUTDIR/plan.json.
+#   STEP=plan (one light job): the floors, c, N, events and registry snapshot, from the period
+#     floors' verdict (PERIOD_FLOORS_VERDICT), checked against the event-set verdict
+#     (EVENT_SET_VERDICT) and the pinned registry snapshot (REGISTRY; amendment 2026-12-08,
+#     twenty-ninth entry); written once to OUTDIR/plan.json. It read the main-set calendar
+#     (CALENDAR) until that entry was built.
 #   STEP=run (one task a core, PBS_ARRAY_INDEX = the task): one replicate, its record written once
 #     to OUTDIR/records/. Task k is replicate k mod 1900 of half (uniform, carrier)[k // 1900]: the
 #     first stage is tasks 0-199 and 1900-2099. Run packed (pack_parallel.pbs, below), never as a
@@ -19,32 +21,41 @@
 #     the verdict directory K is composed from (scripts/study1_lock_k.py).
 #   STEP=status (one light job): each half's records, its first stage, and the tasks due.
 # ORDER: after the registration commit R and §9.2's period floors' verdict (it reads their floors,
-#   c, N and events: the 464 the period rule admits, #223 left), before K. It reads no archive file.
+#   c, N and events: the 414 of the 467 main-set events the archive's period rule reads, #223 and
+#   52 others left), before K. It reads no archive file.
 # THE COUNT: 200 replicates a half; a half passes at 197 or more, fails at 181 or fewer, and
 #   otherwise runs on to 1,900 (`due` then lists its replicates 200-1899) and passes at 1,805.
-# COST (not timed on Atlas; the pilot times it): a replicate draws each event's tiles and its five
-#   shadows' (6 x 23,235 tiles) and computes their sec. 5.1 features 31 times, once with every egg
-#   and once without each of the thirty: 4.32 million tile features. Measured on the workstation
-#   (2026-11-30, one core, the production calls on a planted 892-tile and a 96-tile event): 13.9-
-#   14.4 ms a tile feature, so about 17 core-hours a replicate; the registry's scoping read about 13
-#   on Vanda. Budget at 13-20 a replicate:
-#   - pilot: 4 replicates, 52-80 core-hours of work on a 12-core pack (12 x 20 h reserved = 240);
-#   - stage 1: 400 replicates (396 after the pilot), 5,200-8,000 core-hours; on 4 packs of 20
-#     cores each pack runs its 99 tasks in 5 rounds of 13-20 h, the fifth 19 of 20: about 65-100 h.
+# COST (not timed on Atlas; the pilot times it): a replicate draws each event's kept tiles and its
+#   five shadows' (6 x 17,958 tiles) and computes their sec. 5.1 features 31 times, once with every
+#   egg and once without each of the thirty: 3.34 million tile features. Measured on the
+#   workstation (2026-11-30, one core, the production calls on a planted 892-tile and a 96-tile
+#   event): 13.9-14.4 ms a tile feature, so about 12.9-13.4 core-hours a replicate; the registry's
+#   scoping read about 13 on Vanda at 23,235 tiles, about 10 at 17,958. Budget at 10-15.5 a
+#   replicate. Rescaled 2026-12-11 by 17,958 / 23,235, the kept tiles of the read-once pass
+#   (amendment 2026-12-09, seventh entry) on the archive's events (amendment 2026-12-08,
+#   twenty-ninth entry), from 6 x 23,235 tiles, 4.32 million features, about 17 core-hours and a
+#   budget of 13-20; every figure below that scales with it was rescaled with it:
+#   - pilot: 4 replicates, 40-62 core-hours of work on a 12-core pack (12 x 15.5 h reserved = 186;
+#     was 52-80 and 240);
+#   - stage 1: 400 replicates (396 after the pilot), 4,000-6,200 core-hours (was 5,200-8,000); on 4
+#     packs of 20 cores each pack runs its 99 tasks in 5 rounds of 10-15.5 h, the fifth 19 of 20:
+#     about 50-77 h (was 65-100).
 #     Until 2026-12-10 the packs were 24 cores (Atlas's 96-core cap over 4), whose fifth round ran
 #     3 tasks on 24 cores: 17.5% of each pack's reservation idle, about 1,320 core-hours over the
 #     4 packs at the pilot's 15.7 h a replicate (about 60 at 20), for the same 5 rounds and wall
 #     time. 20 is the largest pack that fills 5 rounds and keeps 4 packs under the cap (80
 #     cores); a pack is 99 processes of one task each, so its size changes no record;
-#   - stage 2, only for a half between the cuts: 1,700 replicates, 22,100-34,000 core-hours, about
-#     10-15 days at 96 cores; both halves 44,200-68,000. Its packs are 24 cores (the cap): a half's
+#   - stage 2, only for a half between the cuts: 1,700 replicates, 17,100-26,300 core-hours, about
+#     7.5-11.5 days at 96 cores; both halves 34,200-52,600 (was 22,100-34,000, 10-15 days and
+#     44,200-68,000). Its packs are 24 cores (the cap): a half's
 #     1,700 deal 425 a pack, 18 rounds, and both halves' 3,400 deal 850, 36, each within 2% of full;
 #     20 would fill them no better (3.4% and 1.2% idle) and add a fifth to the wall time.
-#   At Atlas's $0.01 a core-hour: stage 1 about $52-80, a half's stage 2 about $220-340.
+#   At Atlas's $0.01 a core-hour: stage 1 about $40-62, a half's stage 2 about $170-265 (was $52-80
+#   and $220-340).
 # MEMORY: measured 1.33 GB peak for the largest event's step (#51's 892 tiles, six schedules held,
 #   one variant's features at a time; same date and machine). A task also accumulates 31 variants'
-#   block sums over 464 events, about 0.95 GB by its end, when the events left are small: about
-#   1.5 GB a task at most. With the usual half again, 2.5 GB a task: a 12-core pack 32gb, a 24-core
+#   block sums over 414 events, about 0.85 GB by its end (0.95 over the calendar's 464), when the
+#   events left are small: about 1.5 GB a task at most. With the usual half again, 2.5 GB a task: a 12-core pack 32gb, a 24-core
 #   pack 64gb. The pilot's `/usr/bin/time -v` lines (Maximum resident set size, in each task's log)
 #   set stage 1's request at measured + ~50% if they read above this.
 #   MEASURED by the pre-R pilot on Atlas (docs/phase6_diagnostics.md 2026-12-05): 2.23 GiB a task,
@@ -52,6 +63,10 @@
 #   13-20 budget: stage 1 about 6,220 core-hours of work, about 79 h a pack, 6,280 core-hours
 #   reserved at 20 cores a pack (7,540 at 24). A 20-core pack holds 20 x 2.23 = 44.6 GiB at most,
 #   so its 64gb keeps about 43% (a 24-core pack's 53.5 GiB kept 12%); a stage-2 pack is 24 again.
+#   The pilot read the calendar's 23,235 tiles; scaled linearly in tiles to the 17,958 the run
+#   reads (2026-12-11, not measured): about 12.1 h a replicate, stage 1 about 4,800 core-hours of
+#   work, about 61 h a pack, 4,850 core-hours reserved at 20 cores a pack. Its memory is not
+#   scaled down: the request stands on the measured 2.23 GiB.
 # WALLTIME: a task cannot be split; 48 h covers one at twice the estimate. A pack: 240 h for 5
 #   rounds. A walltime kill loses only the tasks running, and a resubmitted pack skips the rest.
 #
@@ -66,7 +81,7 @@
 #   PY() { (cd $R && PYTHONPATH=$R/src:$HOME/p4ctl-extra $HOME/gcpsig-mm/bin/python "$@"); }
 #   1. plan:
 #   qsub -q serial -l select=1:ncpus=1:mem=4gb -l walltime=01:00:00 \
-#        -v STEP=plan,$V,CALENDAR=<calendar>,PERIOD_FLOORS_VERDICT=<v>,EVENT_SET_VERDICT=<v> "$J"
+#        -v STEP=plan,$V,REGISTRY=<registry snapshot>,PERIOD_FLOORS_VERDICT=<v>,EVENT_SET_VERDICT=<v> "$J"
 #   2. pilot, 2 replicates a half (tasks 0 1 1900 1901, the first stage's own, kept by it):
 #   PY $S packs --out $OUT --packs 1 --pilot > $OUT/packs_pilot.txt
 #   PK=$HOME/hpc-packers/<sha>   # pack_parallel.{sh,pbs} copied from the clone at R
@@ -134,11 +149,11 @@ if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__f
 fi
 case "$STEP" in
   plan)
-    : "${CALENDAR:?CALENDAR not set}"
+    : "${REGISTRY:?REGISTRY not set}"
     : "${PERIOD_FLOORS_VERDICT:?PERIOD_FLOORS_VERDICT not set}"
     : "${EVENT_SET_VERDICT:?EVENT_SET_VERDICT not set}"
     "$PY" "$SCRIPT" plan --period-floors-verdict "$PERIOD_FLOORS_VERDICT" \
-      --event-set-verdict "$EVENT_SET_VERDICT" --calendar "$CALENDAR" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+      --event-set-verdict "$EVENT_SET_VERDICT" --registry "$REGISTRY" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
     ;;
   run)
     : "${PBS_ARRAY_INDEX:?the run step is one task: PBS_ARRAY_INDEX is its index (pack_parallel sets it)}"

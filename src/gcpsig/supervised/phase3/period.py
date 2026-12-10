@@ -8,7 +8,10 @@ places, which this module holds; the statistic itself is :mod:`gcpsig.supervised
   archive index) and no earlier block reads a second of (:func:`gcpsig.supervised.period_rule.
   read_once`), and each schedule's sums over its kept tiles' unweighted §5.1 features at
   τ_s\* = 3 and L = 5. An event with fewer than five admissible weeks, or with no position left,
-  leaves the rule, and the reason is kept; the pairs of events sharing tiles are kept too.
+  leaves the rule, and the reason is kept; the pairs of events sharing tiles are kept too. Its
+  first part, which reads no cell, is :func:`schedule_geometry`, and the events it is given at the
+  headline are :func:`headline_period_event_ids`': the lock-in's synthetic period runs read both
+  (amendment 2026-12-08, twenty-ninth entry).
 - :func:`period_reading` runs the rule at the selected c, and :func:`period_locus_result` reads
   §7.6's locus on one row a schedule at c = 0.5, through Test B's own entry point.
 - :func:`period_arm_blocks` reads the blocks on one of §8's out-of-bound and error-list arms:
@@ -183,6 +186,80 @@ def _blocks_read_once(
     return planned, once, left
 
 
+@dataclass(frozen=True, eq=False)
+class ScheduledBlock:
+    """One block read on its schedules alone, before any cell: who, which weeks, which positions."""
+
+    event_id: int
+    #: The event's five shadow weeks, nearest first.
+    weeks: tuple[int, ...]
+    #: The event's schedule, then each shadow's, in week order: every tile's start.
+    schedules: tuple[tuple[datetime, ...], ...]
+    #: The positions the read-once pass keeps (:func:`gcpsig.supervised.period_rule.read_once`):
+    #: in the span, and no tile read at a position already kept.
+    read: npt.NDArray[np.bool_]
+
+
+@dataclass(frozen=True, eq=False)
+class ScheduleGeometry:
+    """The rule's blocks on the schedules alone: §5.3's shadow weeks and the read-once pass."""
+
+    #: The events the geometry was built for, in the order given (registry order).
+    event_ids: tuple[int, ...]
+    #: Each block still in the rule after the pass, in registry order; one with no position in the
+    #: span is here too, with no position read, and leaves at the data rules.
+    blocks: tuple[ScheduledBlock, ...]
+    #: The pass itself: what it took out, and the partial overlaps of the tiles it kept.
+    once: pr.ReadOnce
+    #: The events that left before any cell is read: ``"fewer_than_five_weeks"``, or
+    #: ``"tiles_read_once"`` where every position in the span holds a tile already read.
+    left: dict[int, LeftReason]
+
+
+def schedule_geometry(
+    registry: EventRegistry,
+    event_ids: Sequence[int],
+    *,
+    held_days: Container[date],
+    first_day: date,
+    last_day: date,
+    sample_set: str = "main",
+) -> ScheduleGeometry:
+    """Return the rule's blocks for ``event_ids`` read on the schedules alone (§5.3, item 2).
+
+    The part of :func:`prepare_period_blocks` that reads no cell: each event's schedule and its
+    five shadow weeks on ``held_days``, then amendment 2026-12-09 (seventh entry)'s read-once pass
+    (:func:`_blocks_read_once`), and the events either leaves. §4.2's bar and the sub-path then
+    read only the positions a block's :attr:`ScheduledBlock.read` holds. A synthetic calibration
+    whose every tile passes both reads this geometry as the archive's, every day held (amendment
+    2026-12-08, twenty-ninth entry: §9.2's period floors, §6.8.6's period arm and §6.8.7's period
+    reading, through :func:`gcpsig.controls.runners.period_floors.registry_geometry`).
+
+    Raises
+    ------
+    KeyError
+        If an event is not in ``registry``.
+    """
+    planned, once, left = _blocks_read_once(
+        registry,
+        event_ids,
+        held_days=held_days,
+        first_day=first_day,
+        last_day=last_day,
+        sample_set=sample_set,
+    )
+    blocks: list[ScheduledBlock] = []
+    for (event_id, weeks, schedules), read in zip(planned, once.kept, strict=True):
+        in_span = pr.positions_in_span(schedules, first_day, last_day)
+        if in_span.any() and not read.any():
+            left[event_id] = "tiles_read_once"
+            continue
+        blocks.append(ScheduledBlock(event_id, weeks, tuple(tuple(s) for s in schedules), read))
+    return ScheduleGeometry(
+        event_ids=tuple(int(e) for e in event_ids), blocks=tuple(blocks), once=once, left=left
+    )
+
+
 def _passes(cells: WindowCells | None, tau: int) -> bool:
     return cells is not None and pr.tile_passes(cells, tau=tau)
 
@@ -323,7 +400,7 @@ def prepare_period_blocks(
         If no event keeps a position, or a tile the index admits has no feature on the archive.
     """
     directory = None if processed_dir is None else Path(processed_dir)
-    planned, once, left = _blocks_read_once(
+    geometry = schedule_geometry(
         registry,
         event_ids,
         held_days=index.days,
@@ -331,6 +408,7 @@ def prepare_period_blocks(
         last_day=last_day,
         sample_set=sample_set,
     )
+    once, left = geometry.once, dict(geometry.left)
     ids: list[int] = []
     weeks_of: list[tuple[int, ...]] = []
     starts_of: list[tuple[datetime, ...]] = []
@@ -339,11 +417,8 @@ def prepare_period_blocks(
     squares: list[npt.NDArray[np.float64]] = []
     netvars: list[npt.NDArray[np.float64]] = []
     tiles: list[int] = []
-    for (event_id, weeks, schedules), read in zip(planned, once.kept, strict=True):
-        in_span = pr.positions_in_span(schedules, first_day, last_day)
-        if in_span.any() and not read.any():
-            left[event_id] = "tiles_read_once"
-            continue
+    for block in geometry.blocks:
+        event_id, weeks, schedules, read = block.event_id, block.weeks, block.schedules, block.read
         # §4.2's bar and §5.1's sub-path, on the positions the pass keeps: a position it keeps can
         # still leave here, as before (amendment 2026-12-09, seventh entry).
         keep = np.asarray(
@@ -391,6 +466,23 @@ def prepare_period_blocks(
     )
 
 
+def headline_period_event_ids(
+    registry: EventRegistry, *, sample_set: str = "main"
+) -> tuple[int, ...]:
+    """Return the events the rule's blocks are built for: a set's planned windows at the headline T.
+
+    The event plan's windows of the set at T = 900 s (:func:`gcpsig.eventset.plan.
+    plan_event_windows`), in registry order: every event §4.3 places in the set, whatever GCP's
+    Include column says, and a window two events register identically read once (amendment
+    2026-12-08, sixteenth entry). On the pinned registry's main set they are 467, §6.8.7's M. The
+    one definition :func:`headline_period_blocks` builds the archive's blocks for, and the
+    lock-in's synthetic period geometry reads (amendment 2026-12-08, twenty-ninth entry;
+    :func:`gcpsig.controls.runners.period_floors.registry_read_once_positions`).
+    """
+    plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
+    return tuple(w.event_id for w in plan.of(sample_set, HEADLINE_T))  # type: ignore[arg-type]
+
+
 def headline_period_blocks(
     processed_dir: Path | str,
     registry: EventRegistry,
@@ -405,13 +497,13 @@ def headline_period_blocks(
     The one definition of the blocks the headline reads: Phase 3's driver
     (:func:`gcpsig.supervised.phase3.driver.prepare_phase3`) and Phase 5's job
     (``scripts/study1_phase5_run.py``) both call it, so Test A's and Phase 5's period readings
-    read the same tiles and shadows (§5.3, §6.7; amendment 2026-11-25).
+    read the same tiles and shadows (§5.3, §6.7; amendment 2026-11-25). The events are
+    :func:`headline_period_event_ids`'.
     """
-    plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
     return prepare_period_blocks(
         processed_dir,
         registry,
-        [w.event_id for w in plan.of(sample_set, HEADLINE_T)],  # type: ignore[arg-type]
+        headline_period_event_ids(registry, sample_set=sample_set),
         index=index,
         first_day=first_day,
         last_day=last_day,

@@ -110,7 +110,7 @@ def plan(*, rho_star: float = 4.11e-4, **changes: Any) -> reading.ReadingPlan:
         rho_star=rho_star,
         m_events=467,
         period_events=464,
-        calendar_sha256="0" * 64,
+        registry_sha256="0" * 64,
         left={"223": "fewer_than_five_weeks"},
     )
     return replace(base, **changes)

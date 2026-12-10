@@ -6,12 +6,11 @@ statistic; this validates it where a rejection §5.3's second window rule carrie
 carrying half's statistic against that half's own §9.2 floor, subsets as sets of events, an egg
 removed from every tile of every schedule (§6.8.6, "A rejection the period rule carries").
 
-**The geometry** is the period floors' (§9.2): the main calendar, the events the rule reads, five
-shadow schedules, N_cal and the locked c. **OWED** (amendment 2026-12-08, twenty-ninth entry):
-§6.8.6 now reads "§9.2: the main-set events the archive's period rule reads, five shadow
-schedules, N_cal and the locked c"; this module still reads the calendar, as
-:mod:`gcpsig.controls.runners.period_floors` does, until that entry's fixer moves both. Each
-replicate draws every event's tiles and its five
+**The geometry** is the period floors' (§9.2, as amendment 2026-12-08, twenty-ninth entry, reads
+it): "the main-set events the archive's period rule reads, five shadow schedules, N_cal and the
+locked c", read through the archive's code (:func:`~gcpsig.controls.runners.period_floors.
+registry_read_once_tiles`). Until that entry was built it was the main calendar's; the dated pilot
+still reads the calendar. Each replicate draws every event's tiles and its five
 shadows' as :mod:`gcpsig.controls.runners.period_floors` draws a set (:func:`~gcpsig.controls.
 runners.period_floors.event_tiles`, :func:`~gcpsig.controls.runners.period_floors.draw_seconds`,
 :func:`~gcpsig.controls.runners.period_floors.tile_features`), and reads them through production's
@@ -35,12 +34,12 @@ at B = 10,000, with no combination against the central rule: the half with the s
 sign-keeping half on a tie, its statistic against its own floor.
 
 **What the gate reads beside the statistic**, as production builds it on the archive: each event's
-calendar year, the year its central 900-s window starts (:func:`event_years`); each event's mean
-active eggs over its kept tiles, N here, so the count tertiles take the events in order; and each
-egg's measured share of the kept event tiles' valid cells, 1/N where every egg reports in every
-second (amendment 2026-11-26). The §6.9.4 metrics of a synthetic tile all tie, which would leave
-the sliver empty, so as in the central arm they are drawn independently of the effect, uniform on
-the replicate's own stream, as a uniform effect's are of them.
+calendar year, the year its central 900-s window starts (:func:`registry_event_years`); each
+event's mean active eggs over its kept tiles, N here, so the count tertiles take the events in
+order; and each egg's measured share of the kept event tiles' valid cells, 1/N where every egg
+reports in every second (amendment 2026-11-26). The §6.9.4 metrics of a synthetic tile all tie,
+which would leave the sliver empty, so as in the central arm they are drawn independently of the
+effect, uniform on the replicate's own stream, as a uniform effect's are of them.
 
 **The count** is the two-stage count both arms read
 (:func:`~gcpsig.controls.runners.genuineness_validation.read_half`): 200 replicates a half, passing
@@ -80,17 +79,19 @@ each is read:
   synthetic tiles have every second and every egg, so no position fails §4.2's null bar or §5.1's
   complete sub-path.
 - The events are the ones the period rule reads, as the floors read them: the caller passes the
-  tiles :func:`~gcpsig.controls.runners.period_floors.read_once_tiles` keeps (on the registered
-  calendar 414 of 465, 17,958 tiles; #223 has fewer than five admissible weeks, and the read-once
-  pass empties 50). The verdict records their count, the calendar's digest and what is left, and
-  the gate reads all three against the floors' verdict, so the arm and the floors cannot read two
-  event sets.
-- The years are the calendar's own, and a year holding more than 10% of the events can never
-  trigger: on the registered calendar 2011 holds 43 of the 414, 0.104 (47 of 464, 0.101, before
+  tiles :func:`~gcpsig.controls.runners.period_floors.registry_read_once_tiles` keeps (on the
+  pinned registry snapshot 414 of the 467, 17,958 tiles; #223 has fewer than five admissible
+  weeks, and the read-once pass empties 52). The verdict records their count, the registry's
+  digest and what is left, and the gate reads all three against the floors' verdict, so the arm
+  and the floors cannot read two event sets. (On the calendar, read before amendment 2026-12-08,
+  twenty-ninth entry, and by the dated pilot: 414 of 465, the read-once pass emptying 50.)
+- The years are production's (:func:`registry_event_years`, the year each event's central 900-s
+  window starts), and a year holding more than 10% of the events can never trigger: on the pinned
+  registry 2011 holds 43 of the 414, 0.104, as on the calendar (47 of 464, 0.101, before
   amendment 2026-12-09, seventh entry), so its removal is run and
   reported in every replicate and cannot trigger, as in production's gate on the archive. The
   owner chose on 2026-12-03 to disclose this, not change it: the verdict lists each subset the
-  cap excludes, computed from the calendar (:func:`cap_excluded`), and the gate's audit reads the
+  cap excludes, computed from the years (:func:`cap_excluded`), and the gate's audit reads the
   list again from the verdict's years.
 
 References
@@ -115,6 +116,7 @@ from typing import Any, Final
 import numpy as np
 import numpy.typing as npt
 
+from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.genuineness import (
@@ -152,6 +154,7 @@ from gcpsig.paths.polynomial_feature import (
 from gcpsig.paths.signature import LOCKED_PHI_C_GRID
 from gcpsig.paths.window import centred_window_start
 from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised.phase3.gate import period_event_years
 from gcpsig.supervised.phase3.period import PERIOD_DEPTH
 from gcpsig.supervised.phase3.run import HEADLINE_T
 
@@ -203,7 +206,7 @@ DEFAULT_FEATURE_FORM: Final[str] = FEATURE_FORM_POLYNOMIAL
 
 @dataclass(frozen=True, kw_only=True)
 class PeriodValidationPlan:
-    """What a run reads at: the floors, c, N and calendar §9 sets, and the registered rest.
+    """What a run reads at: the floors, c, N and events §9 sets, and the registered rest.
 
     Parameters
     ----------
@@ -212,11 +215,17 @@ class PeriodValidationPlan:
         records them.
     c_phi, n_eggs
         The locked c and N_cal, as the period floors' verdict read them.
-    m_events, calendar_sha256, left
-        The events the rule reads, the calendar's digest, and the calendar's events the rule
-        leaves to the central rule with why (on the registered calendar #223, fewer than five
-        admissible weeks, and 50 the read-once pass empties), as the period floors' verdict
-        records them (:func:`~gcpsig.controls.runners.period_floors.read_once_tiles`).
+    m_events, registry_sha256, left
+        The events the rule reads, the registry snapshot's digest they were read from, and the
+        events the rule leaves to the central rule with why (on the pinned snapshot #223, fewer
+        than five admissible weeks, and 52 the read-once pass empties), as the period floors'
+        verdict records them (:func:`~gcpsig.controls.runners.period_floors.
+        registry_read_once_tiles`; amendment 2026-12-08, twenty-ninth entry).
+    calendar_sha256
+        In place of ``registry_sha256``, the calendar's digest, for a plan on the calendar's
+        events (:func:`~gcpsig.controls.runners.period_floors.read_once_tiles`): the dated pilot's
+        and the [G-2] check's, made on the geometry before that entry. A plan states one of the
+        two.
     """
 
     floor_keep: float
@@ -224,7 +233,8 @@ class PeriodValidationPlan:
     c_phi: float
     n_eggs: int
     m_events: int
-    calendar_sha256: str
+    registry_sha256: str | None = None
+    calendar_sha256: str | None = None
     left: dict[str, str] = field(default_factory=dict)
     uniform_multiple: float = UNIFORM_RHO_MULTIPLE
     carrier_delta_sigma: float = CARRIER_DELTA_SIGMA
@@ -241,10 +251,13 @@ class PeriodValidationPlan:
         ------
         ValueError
             If a floor is not positive and finite, ``c_phi`` is off the locked grid, there are
-            fewer than three events or two eggs, a magnitude is negative, or the feature form is
-            not one of the two.
+            fewer than three events or two eggs, a magnitude is negative, the feature form is
+            not one of the two, or the plan does not state exactly one of a registry's and a
+            calendar's digest.
         """
         require_feature_form(self.feature_form)
+        if (self.registry_sha256 is None) == (self.calendar_sha256 is None):
+            raise ValueError("a plan states the registry's digest or the calendar's, one of them")
         for name in ("floor_keep", "floor_flip"):
             value = getattr(self, name)
             if not (isinstance(value, float) and math.isfinite(value) and value > 0.0):
@@ -274,7 +287,7 @@ class PeriodValidationPlan:
 
 
 #: The echo every lock-in run makes at the registered construction; the gate audits a verdict's
-#: echo against it (``aggregator.PREREGISTERED_DEFAULTS``). The floors, c, N and calendar are the
+#: echo against it (``aggregator.PREREGISTERED_DEFAULTS``). The floors, c, N and events are the
 #: run's own and are read against the period floors' and event-set verdicts instead.
 REGISTERED_ECHO: Final[dict[str, Any]] = {
     "seed": int(RNG_SEED),
@@ -323,7 +336,10 @@ def plan_of(echo: Mapping[str, Any]) -> PeriodValidationPlan:
         c_phi=echo["c_phi"],
         n_eggs=echo["n_eggs"],
         m_events=echo["m_events"],
-        calendar_sha256=echo["calendar_sha256"],
+        # An echo written before amendment 2026-12-08 (twenty-ninth entry) was built states the
+        # calendar's digest alone.
+        registry_sha256=echo.get("registry_sha256"),
+        calendar_sha256=echo.get("calendar_sha256"),
         left={str(k): str(v) for k, v in dict(echo["left"]).items()},
         uniform_multiple=echo["uniform_multiple"],
         carrier_delta_sigma=echo["carrier_delta_sigma"],
@@ -337,8 +353,26 @@ def plan_of(echo: Mapping[str, Any]) -> PeriodValidationPlan:
 
 
 # ---------------------------------------------------------------------------
-# The calendar's years
+# The events' years
 # ---------------------------------------------------------------------------
+
+
+def registry_event_years(
+    registry: EventRegistry, events: Sequence[pf.EventTiles]
+) -> tuple[int, ...]:
+    """Return each event's calendar year as production's period gate reads it, in event order.
+
+    Production's own (:func:`gcpsig.supervised.phase3.gate.period_event_years`, which
+    :func:`~gcpsig.supervised.phase3.gate.period_gate_on_archive` reads): the year the event's
+    central 900-s window starts, on its registered windows (§5.3). The years of the events the
+    floors read (amendment 2026-12-08, twenty-ninth entry).
+
+    Raises
+    ------
+    KeyError
+        If an event is not in ``registry``.
+    """
+    return tuple(int(y) for y in period_event_years(registry, [t.event_id for t in events]))
 
 
 def event_years(
@@ -347,9 +381,10 @@ def event_years(
     """Return each event's calendar year as production's period gate reads it, in event order.
 
     The year the event's central 900-s window starts (§5.3;
-    :func:`gcpsig.supervised.phase3.gate.period_gate_on_archive`). A calendar window's end is
-    exclusive and the registry's inclusive, as :func:`~gcpsig.controls.runners.period_floors.
-    event_tiles` reads it.
+    :func:`gcpsig.supervised.phase3.gate.period_gate_on_archive`), on the calendar's windows: the
+    dated pilot's and the [G-2] check's, where the run reads :func:`registry_event_years`. A
+    calendar window's end is exclusive and the registry's inclusive, as :func:`~gcpsig.controls.
+    runners.period_floors.event_tiles` reads it.
 
     Raises
     ------
@@ -375,10 +410,11 @@ def cap_excluded(
     the events, as production's period gate reads it (:func:`gcpsig.controls.period_gate.
     period_gate`), and an egg's is 1/N, every egg reporting in every second of a synthetic tile.
     A year or an egg over ``share_cap`` is run and reported in every replicate and can never
-    trigger (:func:`gcpsig.controls.genuineness.excluded_by_share_cap`). On the registered calendar
-    it is 2011 alone: 43 of 414 events, 0.104 (47 of 464, 0.101, before amendment 2026-12-09
-    (seventh entry)'s read-once pass). The sliver is not listed: its share depends on each
-    replicate's §6.9.4 draw, and is at most a tenth of a tertile, ⌊138/10⌋ = 13 of 414 events there
+    trigger (:func:`gcpsig.controls.genuineness.excluded_by_share_cap`). On the pinned registry, as
+    on the registered calendar, it is 2011 alone: 43 of 414 events, 0.104 (47 of 464, 0.101, on
+    the calendar before amendment 2026-12-09 (seventh entry)'s read-once pass). The sliver is not
+    listed: its share depends on each replicate's §6.9.4 draw, and is at most a tenth of a
+    tertile, ⌊138/10⌋ = 13 of 414 events there
     (⌊155/10⌋ = 15 of 464 before amendment 2026-12-09 (seventh entry); the owner's decision of
     2026-12-08, item 21 (a); 16 under the rounding it replaced).
 
@@ -637,7 +673,7 @@ def holds(half: str, report: GenuinenessReport) -> bool:
 def gate_of(record: Mapping[str, Any], *, n_eggs: int, years: Sequence[int]) -> GenuinenessReport:
     """Return the gate's report recomposed from a record's subsets, as production's gate reads them.
 
-    The roster is checked against the plan's eggs and the calendar's years, not the record's own.
+    The roster is checked against the plan's eggs and the events' years, not the record's own.
 
     Raises
     ------
@@ -664,7 +700,7 @@ def record_failures(
 
     The pair and its carrying half are re-read from the halves' p (§5.3, item 5); ES_full is the
     carrying half's statistic and the floor that half's; the gate is recomposed from the record's
-    subsets on the plan's eggs and the calendar's years, and its verdict, its triggering subset and
+    subsets on the plan's eggs and the events' years, and its verdict, its triggering subset and
     whether the replicate held are read again.
     """
     where = f"{record.get('half')!r} replicate {record.get('replicate')!r}"
@@ -773,7 +809,7 @@ class PeriodHalfResult:
 
 @dataclass(frozen=True)
 class PeriodValidationResult:
-    """The verdict's result: the echo, the calendar's years, every record, and each half's reading."""
+    """The verdict's result: the echo, the events' years, every record, and each half's reading."""
 
     config_echo: dict[str, Any]
     #: Each event's calendar year, in event order: the temporal axis every replicate's gate read.
@@ -784,8 +820,8 @@ class PeriodValidationResult:
     passed: bool
     #: Each half's first stage, ``(held, of)``, which decided whether it ran on.
     first_stage: dict[str, tuple[int, int]] = field(default_factory=dict)
-    #: Each subset whose share the calendar fixes over the 10% cap, so that it can never trigger
-    #: (:func:`cap_excluded`): on the registered calendar the year 2011. A disclosure (the owner's
+    #: Each subset whose share the events fix over the 10% cap, so that it can never trigger
+    #: (:func:`cap_excluded`): on the pinned registry the year 2011. A disclosure (the owner's
     #: decision of 2026-12-03), read again by the gate's audit from :attr:`event_years`.
     cap_excluded: list[dict[str, Any]] = field(default_factory=list)
 
@@ -869,15 +905,17 @@ def period_validation_verdict_failures(
     m_events: int | None,
     calendar_sha256: str | None,
     left: Mapping[str, Any] | None = None,
+    registry_sha256: str | None = None,
 ) -> list[str]:
     """Return every way ``envelope`` is not a verdict :func:`compose_period_validation` wrote.
 
     Its control id is :data:`CONTROL_ID`. Its c and N are the event-set verdict's (``c_phi``,
     ``n_eggs``); its floors the period floors' verdict's ``period_keep`` and ``period_flip``
-    (``floors``), and its event count, calendar digest and the events the rule leaves that
-    verdict's too (``m_events``, ``calendar_sha256``, ``left``), so the arm and the floors read one
-    event set; each is ``None`` where its verdict is absent or holds none, which the gate refuses
-    elsewhere. Every record is
+    (``floors``), and its event count, registry digest (or calendar digest, for floors drawn on
+    the calendar before amendment 2026-12-08, twenty-ninth entry) and the events the rule leaves
+    that verdict's too (``m_events``, ``registry_sha256``, ``calendar_sha256``, ``left``), so the
+    arm and the floors read one event set; each is ``None`` where its verdict is absent or holds
+    none, which the gate refuses elsewhere. Every record is
     read again (:func:`record_failures`) and the halves, the readings and ``passed`` recomposed
     from them by the two-stage count, and the cap's disclosure from the verdict's years
     (:func:`cap_excluded`); a stored value that is not what the records give fails.
@@ -914,6 +952,8 @@ def period_validation_verdict_failures(
             failures.append(f"it read floors {read}, not the period floors' {want}")
     if m_events is not None and plan.m_events != m_events:
         failures.append(f"it read {plan.m_events} events, not the period floors' {m_events}")
+    if registry_sha256 is not None and plan.registry_sha256 != registry_sha256:
+        failures.append("its registry is not the period floors'")
     if calendar_sha256 is not None and plan.calendar_sha256 != calendar_sha256:
         failures.append("its calendar is not the period floors'")
     if left is not None and plan.left != {str(k): str(v) for k, v in dict(left).items()}:

@@ -316,7 +316,7 @@ def _compose(runs: Any) -> pf.PeriodFloorsVerdict:
         c_phi=0.5,
         n_eggs=30,
         m_events=464,
-        calendar_sha256="ab",
+        registry_sha256="ab",
         left={223: pf.FEWER_THAN_FIVE_WEEKS},
     )
 
