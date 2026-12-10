@@ -383,7 +383,7 @@ Four quantities in this protocol are not fixed a priori but \emph{calibrated}, a
 
 \begin{itemize}[leftmargin=*,itemsep=2pt]
 \item \textbf{Python 3.11+} as primary language.
-\item \textbf{iisignature} --- \textbf{primary.} All signature computation for the locked test goes through it: a mature CPU C extension, stable across versions. The pre-registered statistic is the \emph{truncated} signature MMD, so a truncated-signature backend is what the specification calls for.
+\item \textbf{iisignature} --- \textbf{primary.} All signature computation for the locked test on any run that reads trial values from a file, the archive's above all, goes through it: a mature CPU C extension, stable across versions. The synthetic calibrations whose trials are drawn in memory compute the same feature through its exact polynomial form, checked against iisignature before they run (amendment 2026-12-10, sixth entry). The pre-registered statistic is the \emph{truncated} signature MMD, so a truncated-signature backend is what the specification calls for.
 \item \textbf{NumPy / SciPy} --- MMD computation, permutation tests, and kernel matrices on the finite-dimensional feature vectors.
 \item \textbf{scikit-learn} --- logistic regression, nested cross-validation, and RBF utilities for Test C.
 \item \textbf{pandas / pyarrow} --- data layer; parquet for the processed archive.

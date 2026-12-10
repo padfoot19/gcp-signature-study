@@ -15312,3 +15312,93 @@ The other measurements below that read the period rule are re-run where the lock
 - Items 1 and 3 change no figure that a measurement records.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-10.
+
+## 2026-12-10 (fifth entry) — §9.4: the unthinned rosters run every power cell's 400 replicates and each null's first 250, none of them running a second stage, and each null's rate is reported with its count and its exact one-sided 99% upper bound; what they read still decides nothing
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read, and §9's calibration has not run.
+- **Found by:** the owner's question of 2026-12-10, how to cut the Vanda request for the lock-in runs without drastically affecting the study, and the orchestrator's costing in answer to it.
+  - §9.4's Geometry paragraph runs the unthinned rosters "on the same replicates" as the gate, and reports them beside it (amendment 2026-11-21, second entry: reported, not gated). The lock-in driver (`controls.runners.battery_lockin`, round 9's K6) reads that as every power cell at 400 and each null to the count the gate's two stages stopped it at.
+  - In the period design run, four of the seven nulls ran on to 2,000, at 20, 19, 20 and 24 of 250. A shared replicate cost 3.2 h and a missing-data null's 1.59 h (`docs/alternatives_diagnostics.md` 2026-11-28).
+  - At the gate's counts the unthinned rosters cost about 16,000–19,000 core-hours expected, and about 27,000 if every null runs on. That is priced at the thinned rosters' cost a replicate. An unthinned roster holds a median of 109 eggs against 64 (`docs/alternatives_diagnostics.md` 2026-11-21), and its cost a replicate is not measured, so it may cost up to about 1.7 times as much.
+- **Decided:** by the owner on 2026-12-10, accepting the orchestrator's lever 7: "I accept lever 8, along with levers 1 to 7."
+
+**Sections affected:**
+- `pre_registration.md` §9.4, the paragraph "Geometry": its sentence on the unthinned rosters.
+- `pre_registration.md` Appendix A, the row "Battery calibration geometry".
+- **No cascade into `proposal_v2.tex`:** it does not name the battery's unthinned rosters or their counts.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. §9.4's sentence on the unthinned rosters names their counts:
+   > The unthinned rosters, an upper bound since the file's end dates are mostly absent, are run on the same replicates, every power cell's 400 and each null's first 250, none of them running a second stage, and reported beside it, each null's rate with its count and its exact one-sided 99% upper bound.
+2. Appendix A's row "Battery calibration geometry" says the same of the unthinned rosters.
+
+**Why.**
+- **Nothing the unthinned rosters read decides anything.** They bound what the thinning costs in power.
+- **A null's second stage exists to resolve its rate against the 0.10 target the gate reads.** The unthinned rates have no target.
+- **At 250 a rate is still reported with its exact bound.** At the design run's 20 of 250 that is 0.080, with a one-sided 99% upper bound of 0.129. That is the disclosure's precision. The gate's own rates keep both stages.
+- **Cost:** at the thinned rosters' prices, every power cell's 400 replicates on both halves costs about 2,560 core-hours, and the six missing-data nulls' first 250 about 2,385. That is about 4,900–8,400 core-hours across ×1 to ×1.7 for the larger rosters, against 16,000–19,000 expected. These figures are before the byte-identical speed-ups of 2026-12-10 (`docs/optimization_ledger.md`) and before amendment 2026-12-10 (sixth entry).
+
+**Chosen over:**
+- keeping the second stage, about 11,000–19,000 core-hours more;
+- running no unthinned rosters at the lock-in, which would report no upper bound at all;
+- fewer power replicates.
+
+**What it does not settle.**
+- **The unthinned rosters' cost a replicate is not measured.** The saving is priced at the thinned rosters' cost and at up to 1.7 times it.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-21 — **basis**. The geometries, unthinned rosters at a median of 109 eggs against the thinned rosters' 64, that price the unthinned rosters here. Its measurements are design measurements and are not touched.
+- `docs/alternatives_diagnostics.md` 2026-11-28 — **basis**. The period design run's stage one: the four nulls that ran on and the costs a replicate that this entry's price reads. Its rates are the thinned gate's, which this entry does not touch.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-10.
+
+## 2026-12-10 (sixth entry) — §5.1: every synthetic calibration whose trials the project's generators draw in memory computes the §5.1 feature at τ_s* = 3 through its exact polynomial form, checked against iisignature before any lock-in run reads it; every run that reads trial values from a file (the archive's, the tuning set's, a clone's, or a synthetic archive written to files) computes it through iisignature
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read, and §9's calibration has not run.
+- **Found by:** the costing of amendment 2026-12-10 (fifth entry).
+  - The §5.1 feature of a 900-s window or tile costs about 13.75 ms through iisignature, which is 300 sub-path signatures. Most of the cost of the lock-in's synthetic calibrations is this one feature, and most of all in the period rule's tiles: §9.4's period readings, §6.8.6's period arm, §6.8.7's period reading and §9.2's period floors, roughly 30,000–40,000 of the lock-in's core-hours.
+  - Each coordinate of the §5.1 feature at τ_s\* = 3 is an exact polynomial of degree ≤ L in the sub-path's three one-second steps (§6.6's disclosure, amendment 2026-09-18, fourth entry; `docs/phase4_diagnostics.md` 2026-09-18). §6.8.5's kNN archives already compute it so (`controls.phase4_knn_archives.feature_span`).
+  - A window's or a tile's feature is then a fixed map applied to the mean of its complete sub-paths' monomials: 56 of them at L = 5, of degree ≤ 5 in three variables.
+  - In ℝ the two forms are equal. In float64 they differ by rounding, estimated at about 10⁻¹³ relative and not yet measured.
+- **Decided:** by the owner on 2026-12-10.
+  - The lever: "Lever 8 seems reasonable as the difference is only ~1e-13 relative. I accept lever 8, along with levers 1 to 7."
+  - Its scope, asked as "tiles only" or every τ_s\* = 3 feature in every synthetic calibration, §9.1 included, with the archive still on iisignature: the owner chose the second, "All synthetic features".
+  - The check's size: 20 replicates a harness.
+  - The text: "Apply as drafted".
+
+**Sections affected:**
+- `pre_registration.md` §5.1: a paragraph after the feature's "Why", before Phase 5's per-egg object.
+- `pre_registration.md` Appendix A: a row after "Sub-path scale — robustness".
+- `proposal_v2.tex` §6.1 (Software Stack), the iisignature item: its sentence "All signature computation for the locked test goes through it" is qualified, so that it holds on every run that reads a file.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. §5.1 gains a paragraph:
+   > **How the feature is computed in the synthetic calibrations.** Every run that reads trial values from a file computes the §5.1 feature through iisignature, as the main set's analysis does. That covers the archive, the tuning set's files, §6.8.1's clone, and a synthetic archive written to files and read back (§6.8.5's fidelity scans and scan-recall replicate). Every synthetic calibration whose trials the project's generators draw in memory computes the feature at τ_s\* = 3 through its exact polynomial form, among them §9.1 and §9.2's event-set calibration, §9.4's battery, §6.8.6's two arms and §6.8.7's replication. The form is a fixed map applied to the mean of the monomials of degree ≤ L in the three one-second steps, over the same complete sub-paths a run through iisignature keeps. A feature at any other τ_s goes through iisignature.
+   >
+   > Before any lock-in run reads the polynomial form, it is fixed, its rank checked and its digest recorded. Every record those runs write states the form and the digest. The form is checked against iisignature through each harness's own entry point, on 20 replicates computed both ways. Every verdict a record states must be equal. The largest relative difference in any feature coordinate, and in any statistic a verdict reads, is recorded with the check in `docs/*_diagnostics.md`. A harness whose check fails computes the feature through iisignature.
+2. Appendix A gains a row after "Sub-path scale — robustness", "Feature arithmetic in the synthetic calibrations": every in-memory synthetic calibration's §5.1 feature at τ_s\* = 3 through its exact polynomial form, the map's digest stated in each record, checked against iisignature on 20 replicates a harness with every verdict equal; every run that reads a file through iisignature.
+3. `proposal_v2.tex` §6.1's iisignature item says that all signature computation for the locked test **on any run that reads a file** goes through it, and that the synthetic calibrations whose trials are drawn in memory compute the same feature through its exact polynomial form, checked against iisignature before they run.
+
+**Why.**
+- **The calibrations estimate rates and select values:** false positives, power, a gate's survival, §9.1's c and §9.2's threshold. A rate or a selection does not move with a difference at 10⁻¹³ unless a statistic sits that close to its cut. The check records how close they come.
+- **Cost:** a tile or window goes from about 16.5 ms (feature, binomial draw and the rest) to about 3 ms, and the draw becomes the largest part. On the lock-in's period tiles that saves roughly 20,000 core-hours beyond the byte-identical batching of the same day (`docs/optimization_ledger.md`), which needs no amendment. The central windows of §9.1, §9.2, §9.4 and §6.8.6–§6.8.7 save perhaps 2,000–4,000 more.
+- **Runs that read a file stay on iisignature.** The archive runs' numbers are the study's results, and the null controls on files (§6.8.1, §6.8.2) and §6.8.5's file-borne scans exist to exercise the production path end to end.
+
+**Chosen over:**
+- iisignature throughout, with the batching alone taking about a third off these runs;
+- the polynomial form on the period rule's tiles only, which keeps §9.1's selection of c and the threshold on the archive's own arithmetic, for a few thousand core-hours. The owner chose every synthetic feature.
+- The owner refused any GPU use the same day.
+
+**What it does not settle.**
+- **The size of the difference is estimated, not measured.** The check measures it.
+- **A verdict or a selection whose statistic sits within the difference of its cut could read differently under the two forms.** That includes §9.1's choice of c and §9.2's threshold. The check compares verdicts on 20 replicates a harness, not on every replicate the lock-in draws. That is the risk the owner accepted.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-09-18 — **basis**. The §5.1 feature at τ_s\* = 3 as exact polynomials spanning 44 of its 1,364 dimensions, which this entry's form rests on.
+- `docs/phase6_diagnostics.md` 2026-12-05 — **unmeasured**. The pre-R pilots of §6.8.6's period arm and §6.8.7's period reading. Their cost a task, 15.7 h and 37 min through iisignature, does not hold under this entry; their records' reading is not touched. The check's timings measure the new cost.
+- `docs/alternatives_diagnostics.md` 2026-11-28 — **unaffected**. The period battery's stage one, through iisignature. Its rates are of the same feature to within the check's difference, and the lock-in runs the battery afresh.
+- Every other dated measurement of these harnesses was made through iisignature and stands as a measurement of the same feature. None is re-run.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-10.
