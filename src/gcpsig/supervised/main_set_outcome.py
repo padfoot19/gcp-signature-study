@@ -478,7 +478,7 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: draft [E-1]), ``test_a_grid.rates`` states the M §6.1's rates were drawn at, 450
 #: (``measured_at.m_events``), beside K's (``locked.m_events``); its flag ``at_the_locked_values``
 #: compares the two values §6.1's re-measurement reads, c and N_cal, and no M. Within 23 as well
-#: (review round 3, K2's rename; [E-1]'s code note, its wording not yet confirmed by the owner),
+#: (review round 3, K2's rename; [E-1]'s code note, the draft the owner read on 2026-12-10),
 #: that flag is named ``at_the_locked_c_and_n_cal``, which is what it compares.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
