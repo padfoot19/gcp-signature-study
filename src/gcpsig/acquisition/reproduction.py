@@ -192,9 +192,11 @@ _EVENT_HEADER: Final[str] = "event"
 #: The header cell of its Z-score column, case-folded. The summary table's total is headed
 #: "Stouffer Z", which this does not match.
 _Z_HEADER: Final[str] = "z-score"
-#: The header cells of the two columns check 1's same-event rule reads, case-folded: each row's
-#: title and its timeframe (amendment 2026-12-08, fifth entry).
+#: The header cell of the column holding each row's title, case-folded: one of the two columns
+#: check 1's same-event rule reads (amendment 2026-12-08, fifth entry).
 _DESCRIPTION_HEADER: Final[str] = "description"
+#: The header cell of the column holding each row's timeframe, case-folded: the other column the
+#: same-event rule reads, for the row's first and last dates.
 _TIMEFRAME_HEADER: Final[str] = "timeframe"
 #: A date in a Timeframe cell, ``YYYYMMDD``; the first and the last are the row's days.
 _TIMEFRAME_DATE_RE: Final[re.Pattern[str]] = re.compile(r"\d{8}")
