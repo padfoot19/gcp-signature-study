@@ -17,9 +17,12 @@
 #     written once to OUTDIR/plan.json. It reads no archive file.
 #   STEP=cut (one job, light): every main-set day's header roster, nine lines a file, each file
 #     checked against the fetch manifest's sha256 first; the least-disagreement cut at E.
-#   STEP=place (array): the placements the merge rule needs next, 200 a group, task K of TASKS, on
-#     the cleaned archive's valid-cell index. Resumable. Then STEP=merge; while merge exits 4, place
-#     again (each round places the group the rule asks about next).
+#   STEP=place (array): what the merge rule needs next, on the cleaned archive's valid-cell index:
+#     first each owed group's enumeration, every event's possible placements within it (a group
+#     where some event has none merges as too small to test and is owed no placement: the owner's
+#     decision of 2026-12-10 on round 7's I1, amendment draft [F-1]), then the others' placements,
+#     200 a group, task K of TASKS. Resumable. Then STEP=merge; while merge exits 4, place again
+#     (each round places the group the rule asks about next).
 #   STEP=merge (one job, light): the freeze, OUTDIR/freeze.json, written once with its inputs'
 #     hashes. THEN COMMIT IT as configs/era_freeze.json (byte for byte), before Phase 1 computes any
 #     statistic of a trial value and before any window feature is built, and re-pin this clone.

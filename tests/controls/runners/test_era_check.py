@@ -16,7 +16,10 @@ afterwards, so the check was split on 2026-12-06 into :func:`epoch_replicate_p` 
   ``linear_mmd_squared`` (a spy, and the one module besides the engine's that names it);
 - **NumPy's own spawn:** a replicate's seed is the ``r``-th child that ``SeedSequence.spawn`` gives
   the epoch's sequence, so it does not depend on how many replicates the epoch has;
-- **the pins the driver relies on**, each against the constant it must equal.
+- **the pins the driver relies on**, each against the constant it must equal;
+- **the merge rule's words, worked by hand** for why each merge is made (:func:`merge_with_reasons`):
+  §7.8-D2's three counts and the owner's fourth case of 2026-12-10 (round 7's I1, amendment draft
+  [F-1]), an epoch where some event has no possible placement, asked in that order.
 """
 
 from __future__ import annotations
@@ -138,6 +141,103 @@ class TestThePins:
             "ERA_CHECK_REPLICATE_FLOOR",
         ):
             assert getattr(era_uniformity, name) is getattr(ec, name)
+
+
+class TestTheMergeReasons:
+    """Why each merge is made (:func:`ec.merge_with_reasons`), worked by hand: an epoch with fewer
+    than two events, with an event that has no possible placement (the owner's decision of
+    2026-12-10 on round 7's I1, amendment draft [F-1]), with a set short of two baselines, or of 45
+    labelings, joins the preceding epoch; the rule asks in that order and stops at the first."""
+
+    COUNTS = (("a", 5), ("b", 3), ("c", 4))
+
+    @staticmethod
+    def _steps(counts: object, **kw: object) -> tuple[ec.MergeStep, ...]:
+        _, steps = ec.merge_with_reasons(counts, **kw)  # type: ignore[arg-type]
+        return steps
+
+    def test_each_reason_by_hand(self) -> None:
+        b = ("b",)
+        assert self._steps((("a", 5), ("b", 1), ("c", 4))) == (
+            ec.MergeStep(b, ec.TOO_FEW_EVENTS, ("a",)),
+        )
+        assert self._steps(self.COUNTS, placeable=lambda m: m != b) == (
+            ec.MergeStep(b, ec.NO_PLACEMENT, ("a",)),
+        )
+        assert self._steps(self.COUNTS, smallest_baselines=lambda m: 1 if m == b else 30) == (
+            ec.MergeStep(b, ec.TOO_FEW_BASELINES, ("a",)),
+        )
+        # Two events against seven baselines: C(9, 2) = 36 labelings, short of 45; eight give 45.
+        counts = (("a", 5), ("b", 2), ("c", 4))
+        assert self._steps(counts, smallest_baselines=lambda m: 7 if m == b else 30) == (
+            ec.MergeStep(b, ec.TOO_FEW_LABELINGS, ("a",)),
+        )
+        assert self._steps(counts, smallest_baselines=lambda m: 8 if m == b else 30) == ()
+        # The plan is merge_small_epochs', whatever the reason.
+        plan, _ = ec.merge_with_reasons(self.COUNTS, placeable=lambda m: m != b)
+        assert plan == ec.merge_small_epochs(self.COUNTS, placeable=lambda m: m != b)
+        assert plan == (ec.MergedEpoch(("a", "b"), 8), ec.MergedEpoch(("c",), 4))
+
+    def test_the_first_epoch_joins_the_following_and_chains_are_recorded_in_order(self) -> None:
+        """Only a group holding c can be placed: a joins b, the following epoch, and a+b, still the
+        first and still unplaceable, joins c; both merges are recorded, in the order made."""
+        plan, steps = ec.merge_with_reasons(
+            (("a", 3), ("b", 0), ("c", 4)), placeable=lambda m: "c" in m
+        )
+        assert steps == (
+            ec.MergeStep(("a",), ec.NO_PLACEMENT, ("b",)),
+            ec.MergeStep(("a", "b"), ec.NO_PLACEMENT, ("c",)),
+        )
+        assert plan == (ec.MergedEpoch(("a", "b", "c"), 7),)
+
+    def test_it_asks_in_order_and_stops_at_the_first(self) -> None:
+        """An epoch of one event is never asked whether it can be placed; one that cannot be is
+        never asked for its baselines: it has no pseudo-event set to count them on."""
+        asked: dict[str, list[tuple[str, ...]]] = {"placeable": [], "baselines": []}
+
+        def placeable(m: tuple[str, ...]) -> bool:
+            asked["placeable"].append(m)
+            return m != ("c",)
+
+        def baselines(m: tuple[str, ...]) -> int:
+            asked["baselines"].append(m)
+            return 30
+
+        ec.merge_with_reasons(
+            (("a", 5), ("b", 1), ("c", 3), ("d", 4)),
+            placeable=placeable,
+            smallest_baselines=baselines,
+        )
+        assert ("b",) not in asked["placeable"] and ("c",) in asked["placeable"]
+        assert ("c",) not in asked["baselines"] and ("a",) in asked["baselines"]
+
+    @pytest.mark.parametrize("answer", [1, None, "yes"], ids=["an-int", "none", "a-string"])
+    def test_a_placeable_answer_that_is_not_a_bool_is_refused(self, answer: object) -> None:
+        with pytest.raises(TypeError):
+            ec.merge_with_reasons(self.COUNTS, placeable=lambda m: answer)  # type: ignore[arg-type,return-value]
+
+    def test_every_epoch_without_a_placement_is_refused_merged_into_one(self) -> None:
+        with pytest.raises(ValueError):
+            ec.merge_with_reasons(self.COUNTS, placeable=lambda m: False)
+        # The mirror: placeable once merged whole, it is one epoch.
+        assert ec.merge_small_epochs(self.COUNTS, placeable=lambda m: len(m) == 3) == (
+            ec.MergedEpoch(("a", "b", "c"), 12),
+        )
+
+    def test_a_step_s_record(self) -> None:
+        step = ec.MergeStep(("b", "c"), ec.NO_PLACEMENT, ("a",))
+        assert step.as_record() == {
+            "members": ["b", "c"],
+            "reason": "an_event_with_no_placement",
+            "into": ["a"],
+        }
+        assert ec.MERGE_REASONS == (
+            ec.TOO_FEW_EVENTS,
+            ec.NO_PLACEMENT,
+            ec.TOO_FEW_BASELINES,
+            ec.TOO_FEW_LABELINGS,
+        )
+        assert len(set(ec.MERGE_REASONS)) == 4
 
 
 class TestTheAudit:

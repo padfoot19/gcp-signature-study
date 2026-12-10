@@ -108,6 +108,16 @@ class Placement:
         return tuple(e.event_id for e in self.events if e.weeks is None)
 
 
+def _shift_bounds(
+    windows: Windows, t_window: PlannedWindow, first_day: date, last_day: date
+) -> tuple[int, int]:
+    """Return the least and greatest shifts keeping the schedule inside the span, unchecked."""
+    t_end = t_window.t_start + timedelta(seconds=t_window.duration_seconds - 1)
+    first = min([s for s, _ in windows] + [t_window.t_start]).astimezone(UTC).date()
+    last = max([e for _, e in windows] + [t_end]).astimezone(UTC).date()
+    return (first_day - first).days, (last_day - last).days
+
+
 def shift_range(
     windows: Windows, t_window: PlannedWindow, first_day: date, last_day: date
 ) -> tuple[int, int]:
@@ -120,10 +130,7 @@ def shift_range(
     ValueError
         If no shift keeps the schedule inside the span.
     """
-    t_end = t_window.t_start + timedelta(seconds=t_window.duration_seconds - 1)
-    first = min([s for s, _ in windows] + [t_window.t_start]).astimezone(UTC).date()
-    last = max([e for _, e in windows] + [t_end]).astimezone(UTC).date()
-    low, high = (first_day - first).days, (last_day - last).days
+    low, high = _shift_bounds(windows, t_window, first_day, last_day)
     if low > high:
         raise ValueError(f"event {t_window.event_id}'s schedule is longer than the span")
     return low, high
@@ -144,6 +151,72 @@ def _overlaps(occupancy: Occupancy, windows: Windows) -> bool:
 def _intervals(windows: Sequence[Windows]) -> list[tuple[int, int]]:
     """Return registered windows as half-open second intervals, as ``registered_occupancy`` does."""
     return [(_seconds(s), _seconds(e) + 1) for event in windows for s, e in event]
+
+
+def _refusal(
+    moved: Windows,
+    moved_t: PlannedWindow,
+    *,
+    real: Occupancy,
+    busy: Occupancy | None,
+    index: ArchiveIndex,
+    tau: int,
+) -> str | None:
+    """Return the cause a shifted event is drawn again for, or ``None`` where it has a place.
+
+    The module's rules, in the order a draw reads them (:data:`REDRAW_CAUSES`' first three): its
+    registered windows share a second with a real registered window (``real``) or with another
+    event of the placement (``busy``; ``None`` for an event placed alone), or its T-window is not
+    admitted (§4.2's bar, §5.1's complete sub-path at ``tau``). :func:`draw_placement` and
+    :func:`admissible_shifts` both read it, so the shifts the second counts are the ones the first
+    accepts.
+    """
+    if _overlaps(real, moved):
+        return "registered"
+    if busy is not None and _overlaps(busy, moved):
+        return "placement"
+    if not admit_windows([moved_t], index, tau=tau).formal:
+        return "admission"
+    return None
+
+
+def admissible_shifts(
+    registry: EventRegistry,
+    window: PlannedWindow,
+    *,
+    index: ArchiveIndex,
+    first_day: date,
+    last_day: date,
+    tau: int,
+) -> tuple[int, ...]:
+    """Return every whole-day shift a placement may give one event placed alone, in order.
+
+    The shifts :func:`draw_placement` draws among (:func:`shift_range`, empty where the event's
+    schedule is longer than the span) that its rules accept for the event on its own
+    (:func:`_refusal` with no other event of the placement): its registered windows clear of every
+    parsed event's in ``registry``, its own included, and its T-window admitted on ``index``. It is
+    enumerated, not drawn, so an event with none is known to have none, not merely missed.
+
+    It leaves out the two rules that read the rest of the placement, which a draw meets only in
+    the draw: another placed event's windows, and a §4.5 baseline in each draw. An event this
+    counts placeable can still fail there.
+
+    Raises
+    ------
+    KeyError
+        If the event is not in ``registry``.
+    ValueError
+        If ``tau`` is below 2, or a moved T-window reads outside the index's span.
+    """
+    windows = tuple({e.id: e for e in registry.events}[window.event_id].windows)
+    real = Occupancy(_intervals([tuple(e.windows) for e in registry.events]))
+    low, high = _shift_bounds(windows, window, first_day, last_day)
+    shifts = []
+    for days in range(low, high + 1):
+        moved, moved_t = _shifted(windows, window, days)
+        if _refusal(moved, moved_t, real=real, busy=None, index=index, tau=tau) is None:
+            shifts.append(days)
+    return tuple(shifts)
 
 
 def draw_placement(
@@ -199,14 +272,10 @@ def draw_placement(
         for _ in range(MAX_DRAWS):
             days = int(rng.integers(low, high + 1))
             moved, moved_t = _shifted(windows, t_window, days)
-            if _overlaps(real, moved):
-                redraws["registered"] += 1
-            elif _overlaps(busy, moved):
-                redraws["placement"] += 1
-            elif not admit_windows([moved_t], index, tau=tau).formal:
-                redraws["admission"] += 1
-            else:
+            cause = _refusal(moved, moved_t, real=real, busy=busy, index=index, tau=tau)
+            if cause is None:
                 return moved, moved_t, days
+            redraws[cause] += 1
         raise ValueError(f"event {t_window.event_id} was drawn {MAX_DRAWS} times without a place")
 
     for k in range(len(planned)):

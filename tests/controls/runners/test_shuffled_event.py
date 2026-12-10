@@ -236,6 +236,45 @@ class TestShiftRange:
         low, high = se.shift_range(tuple(e.windows), planned[0], FIRST, LAST)
         assert (FIRST - date(1999, 3, 3)).days == low and (LAST - date(1999, 3, 3)).days == high
 
+    def test_the_enumeration_lists_the_range_s_shifts_its_rules_accept(
+        self, index: ArchiveIndex
+    ) -> None:
+        """:func:`se.admissible_shifts` for event 1 over the 12 days 1999-03-01 to 03-12: the range
+        is −2 .. 9 (twelve shifts), and the one refused is 0, its own registered window. An event
+        whose hour straddles midnight cannot fit a one-day span at any shift: the enumeration lists
+        none, where :func:`se.shift_range` refuses."""
+        registry, planned = _setup()
+        span = (date(1999, 3, 1), date(1999, 3, 12))
+        shifts = se.admissible_shifts(
+            registry, planned[0], index=index, first_day=span[0], last_day=span[1], tau=3
+        )
+        assert shifts == (-2, -1, *range(1, 10))
+        assert se.shift_range(tuple(registry.events[0].windows), planned[0], *span) == (-2, 9)
+        start = _at(date(1999, 3, 3), 23, 30)
+        straddle = _event(5, [(start, start + timedelta(hours=1, seconds=-1))])
+        t_window = replace(planned[0], event_id=5, t_start=start + timedelta(seconds=1350))
+        registry = EventRegistry(events=(*registry.events, straddle))
+        one_day = (date(1999, 3, 4), date(1999, 3, 4))
+        with pytest.raises(ValueError):
+            se.shift_range(tuple(straddle.windows), t_window, *one_day)
+        kw: dict[str, Any] = {"index": index, "tau": 3}
+        assert (
+            se.admissible_shifts(
+                registry, t_window, first_day=one_day[0], last_day=one_day[0], **kw
+            )
+            == ()
+        )
+        # The mirror: two days hold it, at shift 0 (its own window, refused) and nowhere else;
+        # three days hold it at shift 1 as well.
+        two = (date(1999, 3, 3), date(1999, 3, 4))
+        assert (
+            se.admissible_shifts(registry, t_window, first_day=two[0], last_day=two[1], **kw) == ()
+        )
+        three = (date(1999, 3, 3), date(1999, 3, 5))
+        assert se.admissible_shifts(
+            registry, t_window, first_day=three[0], last_day=three[1], **kw
+        ) == (1,)
+
     def test_an_event_near_the_span_end_reads_the_central_rule_only(self) -> None:
         """An index of three weeks holds no five admissible shadow weeks for any event."""
         short = _index(first=date(1999, 6, 1), last=date(1999, 6, 21))

@@ -13,6 +13,8 @@ epoch failing adopts the era-augmented §4.5 match before the headline run.
   p-values: :func:`run_era_check` is exactly the second applied to the first.
 * :func:`era_check_seed` — the one derivation of a replicate's permutation seed, from the master
   seed and the epoch's label, so a replicate's p does not depend on which task scored it.
+* :func:`merge_small_epochs` — D2's merge rule, an epoch too small to test joining its neighbour;
+  :func:`merge_with_reasons` also returns why each merge was made, which the era freeze records.
 * :func:`pool_era_shares` — the per-event era audit D2 commits to on ragged real pools.
 * :func:`clean_adoption_rate` — a clean archive's probability of adopting the era-augmented match
   at the freeze's epoch count after the merge, E′, which the write-up reports beside E′
@@ -29,6 +31,8 @@ References
   seventh entries) and 2026-12-05 (second entry); §4.5 (10 matched baselines per event).
 - ``docs/pre_registration.md`` §7.8-D2 as amended 2026-12-08 (seventh entry): E′ is reported with
   a clean archive's adoption probability at it, 1 − (1 − 0.0924)^E′.
+- The owner's decision of 2026-12-10 on round 7's I1, amendment draft [F-1]: an epoch where some
+  registered event has no possible placement within it is too small to test, and merges.
 - ``docs/phase6_diagnostics.md`` 2026-10-01 (third and fourth entries).
 - Kolmogorov (1933), Smirnov (1948): the one-sample K–S test.
 """
@@ -159,21 +163,77 @@ class MergedEpoch:
         return MERGED_SEPARATOR.join(self.members)
 
 
+#: Why the merge rule finds an epoch too small to test, in the order it asks (§7.8-D2): fewer
+#: than :data:`MIN_EPOCH_EVENTS` registered events; an event of it with no possible placement
+#: within it; a pseudo-event set with fewer than :data:`MIN_SET_BASELINES` matched baselines; a
+#: set with fewer than :data:`MIN_PERMUTATION_GROUP` distinct labelings. The second is the owner's
+#: decision of 2026-12-10 on round 7's I1, amendment draft [F-1].
+TOO_FEW_EVENTS: Final[str] = "fewer_than_two_events"
+NO_PLACEMENT: Final[str] = "an_event_with_no_placement"
+TOO_FEW_BASELINES: Final[str] = "fewer_than_two_baselines"
+TOO_FEW_LABELINGS: Final[str] = "fewer_than_45_labelings"
+MERGE_REASONS: Final[tuple[str, ...]] = (
+    TOO_FEW_EVENTS,
+    NO_PLACEMENT,
+    TOO_FEW_BASELINES,
+    TOO_FEW_LABELINGS,
+)
+
+
+@dataclass(frozen=True)
+class MergeStep:
+    """One application of the merge rule: an epoch too small to test, why, and what it joined.
+
+    ``members`` is the too-small epoch (a roster epoch, or ones merged before), ``reason`` one of
+    :data:`MERGE_REASONS`, and ``into`` the neighbour it merged into: the preceding epoch, or for
+    the first the following one.
+    """
+
+    members: tuple[str, ...]
+    reason: str
+    into: tuple[str, ...]
+
+    def as_record(self) -> dict[str, Any]:
+        """Return the step as the era freeze records it."""
+        return {"members": list(self.members), "reason": self.reason, "into": list(self.into)}
+
+
 def merge_small_epochs(
     event_counts: Sequence[tuple[str, int]],
     *,
     smallest_baselines: Callable[[tuple[str, ...]], int] | None = None,
+    placeable: Callable[[tuple[str, ...]], bool] | None = None,
 ) -> tuple[MergedEpoch, ...]:
     """§7.8-D2's merge rule: an epoch too small to test joins its neighbour.
 
+    The epochs it returns; :func:`merge_with_reasons` returns them with why each merge was made.
+    """
+    plan, _ = merge_with_reasons(
+        event_counts, smallest_baselines=smallest_baselines, placeable=placeable
+    )
+    return plan
+
+
+def merge_with_reasons(
+    event_counts: Sequence[tuple[str, int]],
+    *,
+    smallest_baselines: Callable[[tuple[str, ...]], int] | None = None,
+    placeable: Callable[[tuple[str, ...]], bool] | None = None,
+) -> tuple[tuple[MergedEpoch, ...], tuple[MergeStep, ...]]:
+    """§7.8-D2's merge rule, with each merge it makes and why.
+
     An epoch is too small when it has fewer than :data:`MIN_EPOCH_EVENTS` registered events
-    (amendment 2026-10-01, fourth entry; review finding I6), or when one of its pseudo-event sets
-    has fewer than :data:`MIN_SET_BASELINES` matched baselines (seventh entry; finding L5) or
-    fewer than :data:`MIN_PERMUTATION_GROUP` distinct labelings (fifth entry; finding F1). A
-    too-small epoch merges into the preceding epoch, the first epoch into the following one, and
-    the rule is re-applied to the merged epochs until every epoch can be tested. It is applied
-    from metadata alone, before any value is read, and each pseudo-event set then has its
-    (merged) epoch's registered event count.
+    (amendment 2026-10-01, fourth entry; review finding I6), when one of its registered events has
+    no possible placement within it (the owner's decision of 2026-12-10 on round 7's I1, amendment
+    draft [F-1]), or when one of its pseudo-event sets has fewer than :data:`MIN_SET_BASELINES`
+    matched baselines (seventh entry; finding L5) or fewer than :data:`MIN_PERMUTATION_GROUP`
+    distinct labelings (fifth entry; finding F1). A too-small epoch merges into the preceding
+    epoch, the first epoch into the following one, and the rule is re-applied to the merged epochs
+    until every epoch can be tested. It is applied from metadata alone, before any value is read,
+    and each pseudo-event set then has its (merged) epoch's registered event count.
+
+    The rule asks in that order and stops at the first that holds, so an epoch with no placement
+    is never asked for its baselines: it has no pseudo-event set to count them on.
 
     Parameters
     ----------
@@ -182,12 +242,16 @@ def merge_small_epochs(
     smallest_baselines
         For a candidate epoch (its member labels), the fewest §4.5-matched baselines among its
         pseudo-event sets. The producer computes it from metadata: the sets' dates and the match
-        criteria read no value. ``None`` applies the event-count rule alone.
+        criteria read no value. ``None`` applies the event-count rule alone, and ``placeable``.
+    placeable
+        For a candidate epoch, whether every one of its registered events has a possible placement
+        within it, enumerated from metadata
+        (:func:`gcpsig.controls.runners.shuffled_event.admissible_shifts`). ``None`` asks nothing.
 
     Returns
     -------
-    tuple of MergedEpoch
-        The epochs the check tests, in chronological order.
+    tuple of MergedEpoch, tuple of MergeStep
+        The epochs the check tests, in chronological order; and each merge, in the order made.
 
     Raises
     ------
@@ -196,7 +260,8 @@ def merge_small_epochs(
         label could equal another epoch's; review, chunk 5, seams S2), a count or a baseline count
         is negative, or the epochs merged into one still cannot be tested.
     TypeError
-        If a label is not a string, or a count or a baseline count not an integer.
+        If a label is not a string, a count or a baseline count not an integer, or ``placeable``
+        returns anything but a bool.
     """
     if not event_counts:
         raise ValueError("event_counts is empty: there is no epoch to merge")
@@ -213,35 +278,50 @@ def merge_small_epochs(
     if len(set(labels)) != len(labels):
         raise ValueError(f"epoch labels repeat: {labels}")
 
-    def testable(members: list[str], n_events: int) -> bool:
+    def too_small(members: list[str], n_events: int) -> str | None:
+        """Return why the epoch cannot be tested, or ``None`` where it can."""
         if n_events < MIN_EPOCH_EVENTS:
-            return False
+            return TOO_FEW_EVENTS
+        if placeable is not None:
+            ok = placeable(tuple(members))
+            if not isinstance(ok, bool):
+                raise TypeError(f"placeable{tuple(members)} must be a bool; got {ok!r}")
+            if not ok:
+                return NO_PLACEMENT
         if smallest_baselines is None:
-            return True
+            return None
         n_b = smallest_baselines(tuple(members))
         if isinstance(n_b, bool) or not isinstance(n_b, (int, np.integer)):
             raise TypeError(f"smallest_baselines{tuple(members)} must be an integer; got {n_b!r}")
         if n_b < 0:
             raise ValueError(f"smallest_baselines{tuple(members)} is negative, {n_b}")
         if n_b < MIN_SET_BASELINES:
-            return False
-        return permutation_group_size(n_events, int(n_b)) >= MIN_PERMUTATION_GROUP
+            return TOO_FEW_BASELINES
+        if permutation_group_size(n_events, int(n_b)) < MIN_PERMUTATION_GROUP:
+            return TOO_FEW_LABELINGS
+        return None
 
     groups: list[tuple[list[str], int]] = [([label], int(count)) for label, count in event_counts]
+    steps: list[MergeStep] = []
     while True:
-        small = next((i for i, (m, n) in enumerate(groups) if not testable(m, n)), None)
-        if small is None:
+        found = next(
+            ((i, why) for i, (m, n) in enumerate(groups) if (why := too_small(m, n)) is not None),
+            None,
+        )
+        if found is None:
             break
+        small, reason = found
         if len(groups) == 1:
             members, n = groups[0]
             raise ValueError(
                 f"the epochs merged into one ({'+'.join(members)}, {n} events) still cannot be "
-                "tested"
+                f"tested ({reason})"
             )
         target = small + 1 if small == 0 else small - 1
+        steps.append(MergeStep(tuple(groups[small][0]), reason, tuple(groups[target][0])))
         lo, hi = sorted((small, target))
         groups[lo : hi + 1] = [(groups[lo][0] + groups[hi][0], groups[lo][1] + groups[hi][1])]
-    return tuple(MergedEpoch(members=tuple(m), n_events=n) for m, n in groups)
+    return tuple(MergedEpoch(members=tuple(m), n_events=n) for m, n in groups), tuple(steps)
 
 
 @dataclass(frozen=True, eq=False)

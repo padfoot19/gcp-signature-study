@@ -22,7 +22,9 @@ from gcpsig.controls.runners._verdict import write_verdict
 from gcpsig.controls.runners.era_check import (
     ERA_CHECK_ID,
     ERA_CHECK_REPLICATE_FLOOR,
+    TOO_FEW_BASELINES,
     MergedEpoch,
+    MergeStep,
     era_check_verdict,
 )
 from gcpsig.eventset.epochs import TIE_RULE, EpochCut, RosterEpochs
@@ -35,6 +37,8 @@ CALENDAR = RosterEpochs(
     last_day=date(2015, 12, 31),
 )
 PLAN = (MergedEpoch(("e00",), 5), MergedEpoch(("e01", "e02"), 6))
+#: The merge that gives :data:`PLAN`: e02's sets short of two baselines, so it joins e01.
+MERGES = (MergeStep(("e02",), TOO_FEW_BASELINES, ("e01",)),)
 EPOCH_COUNT = 3
 FROZEN_AT = "f" * 40
 
@@ -45,6 +49,8 @@ def freeze_doc(
     parquet: Mapping[str, str] | None = None,
     plan: Sequence[MergedEpoch] = PLAN,
     calendar: RosterEpochs = CALENDAR,
+    merges: Sequence[MergeStep] = MERGES,
+    without_a_place: Mapping[str, Sequence[int]] | None = None,
 ) -> dict[str, object]:
     """A freeze record of ``plan`` over ``calendar``, its inputs' hashes stood in."""
     cut = EpochCut(
@@ -65,6 +71,8 @@ def freeze_doc(
         calendar=calendar,
         event_counts={"e00": 5, "e01": 3, "e02": 3},
         plan=plan,
+        merges=merges,
+        without_a_place=dict(without_a_place or {}),
         smallest={m.label: 30 for m in plan},
         placements={
             m.label: {"replicates": 200, "git_commit": FROZEN_AT, "sha256": "2" * 64} for m in plan

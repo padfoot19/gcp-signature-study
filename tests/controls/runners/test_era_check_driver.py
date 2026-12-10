@@ -28,6 +28,7 @@ import importlib.util
 import json
 import os
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -44,6 +45,7 @@ from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.acquisition.phase1_run import FETCH_MANIFEST
 from gcpsig.acquisition.registry import EventRecord, EventRegistry
 from gcpsig.controls import era_freeze as ef
+from gcpsig.controls.runners import era_check as ec
 from gcpsig.controls.runners import null_control_records as store
 from gcpsig.controls.runners.era_check import EpochReplicate
 from gcpsig.paths.features import N_CHANNELS
@@ -100,13 +102,24 @@ def _header_file(day: date, eggs: tuple[int, ...]) -> bytes:
     return gzip.compress(("\n".join(lines) + "\n").encode(), mtime=0)
 
 
-def write_fetch(raw: Path, first: date, last: date, split: date) -> None:
-    """A fetch of every day in the span, its manifest recording each file's sha256."""
+def write_fetch(
+    raw: Path,
+    first: date,
+    last: date,
+    split: date,
+    roster_of: Callable[[date], tuple[int, ...]] | None = None,
+) -> None:
+    """A fetch of every day in the span, its manifest recording each file's sha256.
+
+    Each day's header lists ``roster_of(day)``; by default :data:`ROSTER_A` before ``split`` and
+    :data:`ROSTER_B` from it.
+    """
     raw.mkdir(parents=True, exist_ok=True)
     lines = []
     day = first
     while day <= last:
-        data = _header_file(day, ROSTER_A if day < split else ROSTER_B)
+        eggs = roster_of(day) if roster_of else (ROSTER_A if day < split else ROSTER_B)
+        data = _header_file(day, eggs)
         (raw / f"basketdata-{day.isoformat()}.csv.gz").write_bytes(data)
         lines.append(
             json.dumps(
@@ -295,6 +308,127 @@ class TestADryRunEndToEnd:
         assert code(two.step("place", "--task", "0", "--tasks", "2")) == 0
         assert code(two.step("merge")) == 0
         assert (one.out / drv.FREEZE_FILE).read_bytes() == (two.out / drv.FREEZE_FILE).read_bytes()
+
+
+#: The day the cut isolates in :class:`TestAnEpochWithAnEventWithNoPlacement`: its header lists
+#: three eggs more than every other day's.
+SHORT_DAY = date(2001, 3, 10)
+
+
+def _short_epoch_registry() -> EventRegistry:
+    """Two one-hour events in each of three stretches, two of them on :data:`SHORT_DAY`."""
+    starts = [
+        datetime(2001, 1, 20, 3, tzinfo=UTC),
+        datetime(2001, 2, 7, 11, tzinfo=UTC),
+        datetime(SHORT_DAY.year, SHORT_DAY.month, SHORT_DAY.day, 3, tzinfo=UTC),
+        datetime(SHORT_DAY.year, SHORT_DAY.month, SHORT_DAY.day, 15, tzinfo=UTC),
+        datetime(2001, 4, 22, 1, tzinfo=UTC),
+        datetime(2001, 5, 9, 14, tzinfo=UTC),
+    ]
+    return EventRegistry(events=tuple(er._event(i + 1, s) for i, s in enumerate(starts)))
+
+
+class TestAnEpochWithAnEventWithNoPlacement:
+    """Round 7's I1, through ``main``: the behaviour lens's reproduction made a test. The header
+    lists three more eggs on 2001-03-10 alone, so the cut at E = 3 isolates that day as e01, which
+    holds two one-hour events. A one-day epoch has one whole-day shift, 0, and it leaves each event
+    on its own registered window, so no placement of e01 exists. Before the owner's decision of
+    2026-12-10 (amendment draft [F-1]) the merge rule asked for e01's placements, ``place`` refused
+    on every draw and ``merge`` named e01 owed for good: no freeze could be written. Oracle: that
+    decision's words, an epoch where some event has no possible placement merges into the
+    preceding one as too small to test, decided from metadata; the counts by hand (e00 is 68 days,
+    and each of its events' own day is refused)."""
+
+    @pytest.fixture
+    def short(self, world: World, monkeypatch: pytest.MonkeyPatch) -> World:
+        import shutil
+
+        shutil.rmtree(world.raw)
+        extra = (*ROSTER_A, 906, 907, 908)
+        write_fetch(
+            world.raw,
+            er.SMALL_FIRST,
+            er.SMALL_LAST,
+            SPLIT,
+            roster_of=lambda day: extra if day == SHORT_DAY else ROSTER_A,
+        )
+        monkeypatch.setattr(drv, "load_event_registry", lambda _path: _short_epoch_registry())
+        argv = world.plan()
+        argv[argv.index("--epochs") + 1] = "3"
+        assert code(argv) == 0
+        assert code(world.step("cut")) == 0
+        cut = world.doc(drv.CUT_FILE)
+        assert [(e["label"], e["first_day"], e["last_day"]) for e in cut["epochs"]] == [
+            ("e00", "2001-01-01", "2001-03-09"),
+            ("e01", "2001-03-10", "2001-03-10"),
+            ("e02", "2001-03-11", "2001-06-30"),
+        ]
+        assert cut["event_counts"] == {"e00": 2, "e01": 2, "e02": 2}
+        return world
+
+    def test_it_merges_into_the_preceding_epoch_and_the_freeze_is_written(
+        self, short: World
+    ) -> None:
+        rounds = []
+        for _ in range(3):  # each group the rule asks about, enumerated and placed in turn
+            rounds.append((code(short.step("place")), code(short.step("merge"))))
+            if rounds[-1][1] == 0:
+                break
+        assert rounds == [(0, PENDING), (0, 0)]  # e00, e01, e02 alone; then e00+e01
+        freeze = ef.read_freeze((short.out / drv.FREEZE_FILE).read_bytes())
+        assert [m.members for m in freeze.plan] == [("e00", "e01"), ("e02",)]
+        assert [m.n_events for m in freeze.plan] == [4, 2]
+        assert freeze.doc["merges"] == [
+            {
+                "members": ["e01"],
+                "reason": ec.NO_PLACEMENT,
+                "into": ["e00"],
+                "events_without_a_place": [3, 4],
+            }
+        ]
+        # e01 was enumerated, found no placement for either event, and never owed a placement.
+        (shifts,) = store.read_records(short.out, "shifts/e01", 1, HEAD)
+        assert shifts["events"] == [{"event_id": 3, "shifts": 0}, {"event_id": 4, "shifts": 0}]
+        (alone,) = store.read_records(short.out, "shifts/e00", 1, HEAD)
+        assert alone["events"] == [{"event_id": 1, "shifts": 67}, {"event_id": 2, "shifts": 67}]
+        assert not (short.out / "placements" / "e01").exists()
+        assert sorted(p.name for p in (short.out / "placements").iterdir()) == [
+            "e00",
+            "e00+e01",
+            "e02",
+        ]
+        # The verdict composes on it: the merged epoch is one the check tests.
+        assert code(short.step("run")) == 0
+        assert code(short.step("compose")) == 0
+        result = short.doc(drv.VERDICT_FILE)["result"]
+        assert [v["epoch"] for v in result["check"]["epochs"]] == ["e00+e01", "e02"]
+
+    def test_an_enumeration_gone_is_owed_again(self, short: World) -> None:
+        """The rule reads e01's enumeration to merge it, and the freeze names its events with no
+        placement from it; with the record gone the rule asks for it again: merge exits 4 and
+        writes nothing."""
+        assert code(short.step("place")) == 0 and code(short.step("merge")) == PENDING
+        assert code(short.step("place")) == 0
+        (short.out / "shifts" / "e01" / "000.json").unlink()
+        assert code(short.step("merge")) == PENDING
+        assert not (short.out / drv.FREEZE_FILE).exists()
+
+    def test_an_enumeration_filed_under_another_group_is_refused(self, short: World) -> None:
+        assert code(short.step("place")) == 0
+        e00 = short.out / "shifts" / "e00" / "000.json"
+        (short.out / "shifts" / "e01" / "000.json").write_bytes(e00.read_bytes())
+        assert code(short.step("merge")) == REFUSED
+        assert not (short.out / drv.FREEZE_FILE).exists()
+
+    def test_another_task_s_enumeration_must_be_this_one_s(self, short: World) -> None:
+        """Every task makes the same enumeration and the first written stands: a second writer
+        finding one checks it is the same, and refuses another."""
+        record = {"replicate": 0, "group": "e00", "events": [{"event_id": 1, "shifts": 67}]}
+        drv._write_shifts(short.out, record, commit=HEAD, contact=None)
+        drv._write_shifts(short.out, record, commit=HEAD, contact=None)  # the same: let through
+        other = {**record, "events": [{"event_id": 1, "shifts": 66}]}
+        with pytest.raises(ValueError):
+            drv._write_shifts(short.out, other, commit=HEAD, contact=None)
 
 
 class TestTheRunScoresByTheEraCheckSEngine:

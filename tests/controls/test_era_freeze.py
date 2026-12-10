@@ -5,6 +5,10 @@ Oracles:
 - **the merge rule itself:** :func:`merge_plan` with every group's baseline floor known is
   :func:`gcpsig.controls.runners.era_check.merge_small_epochs` on the same table, and the groups it
   reports owed are the ones that rule asks about, in its order, worked by hand here;
+- **the owner's decision of 2026-12-10 on round 7's I1** (amendment draft [F-1]): an epoch where
+  some event has no possible placement within it merges as too small to test, decided from the
+  enumeration and never by a draw, and is owed no placement; the enumeration's counts are worked by
+  hand from the fixture's dates (a one-day epoch's only shift, 0, overlaps the event's own window);
 - **the freeze's own content:** a record read back is the record written, and a record whose merged
   epochs are not its plan's, or that misses a placement digest, is refused;
 - **the decision's re-derivation:** a verdict whose decision is not the one its own p-values give,
@@ -19,15 +23,25 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+import gcpsig.controls.runners.shuffled_event as se
+from gcpsig.acquisition.registry import EventRecord, EventRegistry
 from gcpsig.controls import era_freeze as ef
-from gcpsig.controls.runners.era_check import MergedEpoch, merge_small_epochs
+from gcpsig.controls.runners.era_check import (
+    NO_PLACEMENT,
+    TOO_FEW_BASELINES,
+    TOO_FEW_EVENTS,
+    MergedEpoch,
+    MergeStep,
+    merge_small_epochs,
+)
 from gcpsig.eventset.epochs import RosterEpochs
+from gcpsig.eventset.index import ArchiveIndex
 from tests.controls import era_records as er
 
 HEAD = "c" * 40
@@ -38,41 +52,234 @@ def _placed(table: dict[tuple[str, ...], int]) -> ef.Placed:
     return table.get
 
 
+def _every(_members: tuple[str, ...]) -> bool:
+    """Every group's events each have a placement: the merge rule's three counts alone."""
+    return True
+
+
 class TestTheMergePlan:
     def test_with_every_floor_known_it_is_the_merge_rule(self) -> None:
         table = {("e00",): 30, ("e02",): 1, ("e00", "e01"): 40, ("e00", "e01", "e02"): 60}
         want = merge_small_epochs(COUNTS, smallest_baselines=lambda g: table[g])
-        assert ef.merge_plan(COUNTS, _placed(table)) == want
+        assert ef.merge_plan(COUNTS, _placed(table), _every) == want
         assert want == (MergedEpoch(("e00", "e01", "e02"), 10),)
-        assert ef.pending_groups(COUNTS, _placed(table)) == ()
+        assert ef.pending_groups(COUNTS, _placed(table), _every) == ()
 
     def test_first_every_lone_epoch_the_rule_will_ask_about(self) -> None:
         """e01 has one event, so the rule merges it without asking; e00 and e02 are asked."""
-        assert ef.pending_groups(COUNTS, _placed({})) == (("e00",), ("e02",))
+        assert ef.pending_groups(COUNTS, _placed({}), _every) == (("e00",), ("e02",))
 
     def test_then_the_merged_group_the_rule_asks_about_next(self) -> None:
         """e00 passes; e01 is too small and joins e00; the rule asks about e00+e01 next."""
         table: dict[tuple[str, ...], int] = {("e00",): 30, ("e02",): 30}
-        assert ef.pending_groups(COUNTS, _placed(table)) == (("e00", "e01"),)
+        assert ef.pending_groups(COUNTS, _placed(table), _every) == (("e00", "e01"),)
         with pytest.raises(ef.PendingGroupsError) as owed:
-            ef.merge_plan(COUNTS, _placed(table))
+            ef.merge_plan(COUNTS, _placed(table), _every)
         assert owed.value.groups == (("e00", "e01"),)
 
     def test_a_merged_group_is_owed_alone_while_a_lone_epoch_waits(self) -> None:
         """e00 placed and passing, e01 joins it before e02 is reached: the rule's next question
         is e00+e01, and only that group is owed; e02 is asked after it."""
-        assert ef.pending_groups(COUNTS, _placed({("e00",): 30})) == (("e00", "e01"),)
+        assert ef.pending_groups(COUNTS, _placed({("e00",): 30}), _every) == (("e00", "e01"),)
         then = {("e00",): 30, ("e00", "e01"): 40}
-        assert ef.pending_groups(COUNTS, _placed(then)) == (("e02",),)
+        assert ef.pending_groups(COUNTS, _placed(then), _every) == (("e02",),)
 
     def test_a_lone_epoch_already_placed_is_not_owed_again(self) -> None:
         counts = [("e00", 5), ("e01", 4), ("e02", 4)]
-        assert ef.pending_groups(counts, _placed({("e01",): 30})) == (("e00",), ("e02",))
+        assert ef.pending_groups(counts, _placed({("e01",): 30}), _every) == (("e00",), ("e02",))
 
     def test_a_floor_too_small_to_test_merges(self) -> None:
         """e02's sets have one matched baseline: below two, it joins e00+e01."""
         table = {("e00",): 30, ("e02",): 1, ("e00", "e01"): 40}
-        assert ef.pending_groups(COUNTS, _placed(table)) == (("e00", "e01", "e02"),)
+        assert ef.pending_groups(COUNTS, _placed(table), _every) == (("e00", "e01", "e02"),)
+
+
+class TestAnEpochWithAnEventWithNoPlacement:
+    """The owner's decision of 2026-12-10 on round 7's I1, amendment draft [F-1]: an epoch where
+    some event has no possible placement within it is too small to test. It merges into the
+    preceding epoch (the first into the following one) under the existing rule, re-applied, and is
+    decided from the enumeration, so its placements are never asked for. Oracle: the rule's words,
+    worked by hand on three epochs, e01 holding two events and no placement for one of them."""
+
+    COUNTS = (("e00", 5), ("e01", 2), ("e02", 4))
+
+    def test_it_merges_into_the_preceding_epoch_and_no_placement_is_asked(self) -> None:
+        placeable = {("e00",): True, ("e01",): False, ("e02",): True, ("e00", "e01"): True}
+        placed = {("e00",): 30, ("e02",): 30, ("e00", "e01"): 40}
+        asked: list[tuple[str, ...]] = []
+
+        def counted(members: tuple[str, ...]) -> int | None:
+            asked.append(members)
+            return placed.get(members)
+
+        plan, steps = ef.merge_decision(self.COUNTS, counted, placeable.get)
+        assert plan == (MergedEpoch(("e00", "e01"), 7), MergedEpoch(("e02",), 4))
+        assert steps == (MergeStep(("e01",), NO_PLACEMENT, ("e00",)),)
+        assert ("e01",) not in asked and ("e00", "e01") in asked
+        assert ef.merge_plan(self.COUNTS, placed.get, placeable.get) == plan
+        # The mirror: e01 placeable, its own floor read, and nothing merges.
+        placeable[("e01",)], placed[("e01",)] = True, 30
+        assert ef.merge_decision(self.COUNTS, placed.get, placeable.get) == (
+            tuple(MergedEpoch((label,), n) for label, n in self.COUNTS),
+            (),
+        )
+
+    def test_the_first_epoch_merges_into_the_following_one(self) -> None:
+        placeable = {("e00",): False, ("e00", "e01"): True, ("e02",): True}
+        placed = {("e00", "e01"): 40, ("e02",): 30}
+        plan, steps = ef.merge_decision(self.COUNTS, placed.get, placeable.get)
+        assert plan == (MergedEpoch(("e00", "e01"), 7), MergedEpoch(("e02",), 4))
+        assert steps == (MergeStep(("e00",), NO_PLACEMENT, ("e01",)),)
+
+    def test_the_enumeration_is_owed_first_and_the_placements_only_where_it_finds_them(
+        self,
+    ) -> None:
+        def none(_members: tuple[str, ...]) -> bool | None:
+            return None
+
+        assert ef.pending_groups(self.COUNTS, _placed({}), none) == (
+            ("e00",),
+            ("e01",),
+            ("e02",),
+        )
+        with pytest.raises(ef.PendingGroupsError):
+            ef.merge_plan(self.COUNTS, _placed({}), none)
+        placeable: dict[tuple[str, ...], bool] = {("e00",): True, ("e01",): False, ("e02",): True}
+        # e01's enumeration found an event with no placement: no placement of it is owed.
+        assert ef.pending_groups(self.COUNTS, _placed({}), placeable.get) == (("e00",), ("e02",))
+        placed: dict[tuple[str, ...], int] = {("e00",): 30, ("e02",): 30}
+        assert ef.pending_groups(self.COUNTS, _placed(placed), placeable.get) == (("e00", "e01"),)
+        placeable[("e00", "e01")] = True
+        assert ef.pending_groups(self.COUNTS, _placed(placed), placeable.get) == (("e00", "e01"),)
+        placed[("e00", "e01")] = 40
+        assert ef.pending_groups(self.COUNTS, _placed(placed), placeable.get) == ()
+
+
+def _hour(day: date, hour: int, n: int, *, days: tuple[int, ...] = (0,)) -> EventRecord:
+    """Event ``n``: one hour from ``hour`` o'clock UTC, on ``day`` and each day ``days`` after."""
+    start = datetime(day.year, day.month, day.day, hour, tzinfo=UTC)
+    return dataclasses.replace(
+        er._event(n, start),
+        windows=tuple(
+            (start + timedelta(days=k), start + timedelta(days=k, hours=1, seconds=-1))
+            for k in days
+        ),
+    )
+
+
+class TestTheEnumeration:
+    """:func:`ef.group_shifts`: each event's possible placements within a group, the placement's
+    own rules for it alone (amendment draft [F-1]: decided by enumeration, not by a draw). Oracle:
+    counts worked by hand from the dates, each case isolating one rule."""
+
+    @staticmethod
+    def _shifts(
+        registry: EventRegistry, cal: RosterEpochs, members: tuple[str, ...], index: ArchiveIndex
+    ) -> list[tuple[int, int]]:
+        return ef.group_shifts(registry, ef.main_set_plan(registry), cal, members, index=index)
+
+    def test_a_one_day_epoch_has_none_its_own_window_refuses_its_only_shift(self) -> None:
+        """e01 is 2001-01-20 alone: the one whole-day shift, 0, leaves event 1 on its own registered
+        window. Merged with the 19 days before it, every shift but 0 places it: 19."""
+        registry = EventRegistry(events=(_hour(date(2001, 1, 20), 3, 1),))
+        cal = RosterEpochs(
+            labels=("e00", "e01", "e02"),
+            starts=(er.SMALL_FIRST, date(2001, 1, 20), date(2001, 1, 21)),
+            last_day=er.SMALL_LAST,
+        )
+        index = er.full_index()
+        assert self._shifts(registry, cal, ("e01",), index) == [(1, 0)]
+        assert self._shifts(registry, cal, ("e00", "e01"), index) == [(1, 19)]
+
+    def test_another_event_s_window_refuses_the_shift_onto_it(self) -> None:
+        """Events 1 and 2 at 03:00 on 01-10 and 01-12; the group is those three days. Each has one
+        shift onto 01-11: the other two days hold its own window and the other's."""
+        registry = EventRegistry(
+            events=(_hour(date(2001, 1, 10), 3, 1), _hour(date(2001, 1, 12), 3, 2))
+        )
+        cal = RosterEpochs(
+            labels=("e00", "e01", "e02"),
+            starts=(er.SMALL_FIRST, date(2001, 1, 10), date(2001, 1, 13)),
+            last_day=er.SMALL_LAST,
+        )
+        assert self._shifts(registry, cal, ("e01",), er.full_index()) == [(1, 1), (2, 1)]
+
+    def test_a_day_the_archive_does_not_admit_refuses_the_shift_onto_it(self) -> None:
+        """The same 20 days as the first case, the index holding no cell before 01-15: the five
+        days from 01-15 to 01-19 are left, so five shifts (0 is the event's own window)."""
+        registry = EventRegistry(events=(_hour(date(2001, 1, 20), 3, 1),))
+        cal = RosterEpochs(
+            labels=("e00", "e01"),
+            starts=(er.SMALL_FIRST, date(2001, 1, 21)),
+            last_day=er.SMALL_LAST,
+        )
+        full = er.full_index()
+        ragged = ArchiveIndex(
+            first_day=full.first_day,
+            last_day=full.last_day,
+            days={d: c for d, c in full.days.items() if d >= date(2001, 1, 15)},
+        )
+        assert self._shifts(registry, cal, ("e00",), full) == [(1, 19)]
+        assert self._shifts(registry, cal, ("e00",), ragged) == [(1, 5)]
+
+    def test_a_schedule_longer_than_the_group_has_none(self) -> None:
+        """Event 1's schedule is two windows two days apart, three days in all; a two-day group
+        cannot hold it at any shift, and is counted as none, not refused. Three days hold it at
+        one shift, 0, its own windows: none either; four days hold it at one other."""
+        registry = EventRegistry(events=(_hour(date(2001, 1, 10), 3, 1, days=(0, 2)),))
+
+        def cal(last: date) -> RosterEpochs:
+            return RosterEpochs(
+                labels=("e00", "e01", "e02"),
+                starts=(er.SMALL_FIRST, date(2001, 1, 10), last + timedelta(days=1)),
+                last_day=er.SMALL_LAST,
+            )
+
+        index = er.full_index()
+        assert self._shifts(registry, cal(date(2001, 1, 11)), ("e01",), index) == [(1, 0)]
+        assert self._shifts(registry, cal(date(2001, 1, 12)), ("e01",), index) == [(1, 0)]
+        assert self._shifts(registry, cal(date(2001, 1, 13)), ("e01",), index) == [(1, 1)]
+
+    def test_every_shift_a_placement_draws_is_one_it_counts(self) -> None:
+        """The enumeration reads the draw's own rules: on the ragged index, every event's drawn
+        shift over 20 replicates is among the shifts :func:`se.admissible_shifts` lists for it."""
+        registry = er.small_registry()
+        planned = ef.main_set_plan(registry)
+        cal = RosterEpochs(labels=("e00",), starts=(er.SMALL_FIRST,), last_day=er.SMALL_LAST)
+        full = er.full_index()
+        ragged = ArchiveIndex(
+            first_day=full.first_day,
+            last_day=full.last_day,
+            days={d: c for d, c in full.days.items() if (d - full.first_day).days % 3},
+        )
+        allowed = {
+            w.event_id: set(
+                se.admissible_shifts(
+                    registry,
+                    w,
+                    index=ragged,
+                    first_day=er.SMALL_FIRST,
+                    last_day=er.SMALL_LAST,
+                    tau=3,
+                )
+            )
+            for w in planned
+        }
+        refused = 0
+        for r in range(20):
+            placement = ef.draw_group_placement(
+                registry,
+                planned,
+                cal,
+                ("e00",),
+                index=ragged,
+                pool=(er.SMALL_FIRST, er.SMALL_LAST),
+                replicate=r,
+            )
+            for e in placement.events:
+                assert e.days in allowed[e.event_id]
+            refused += placement.redraws["admission"]
+        assert refused > 0  # the ragged days were drawn, and refused, so the rule was exercised
 
 
 class TestTheFreezeRecord:
@@ -93,16 +300,72 @@ class TestTheFreezeRecord:
     @pytest.mark.parametrize(
         "change",
         [
-            lambda d: d.update(schema=2),
+            lambda d: d.update(schema=1),
             lambda d: d.pop("plan"),
             lambda d: d["placements"].pop("e00"),
             lambda d: d.update(merged_epochs=er.CALENDAR.as_record()),
+            lambda d: d.pop("merges"),
+            lambda d: d.update(merges=[]),
+            lambda d: d["merges"][0].update(reason="a reason of its own"),
+            lambda d: d["merges"][0].update(into=["e00"]),
+            lambda d: d["merges"][0].update(members=["e03"]),
         ],
-        ids=["schema", "no-plan", "no-placement-digest", "merged-not-the-plan-s"],
+        ids=[
+            "schema",
+            "no-plan",
+            "no-placement-digest",
+            "merged-not-the-plan-s",
+            "no-merges",
+            "merges-not-giving-the-plan",
+            "a-reason-not-the-rule-s",
+            "into-not-its-neighbour",
+            "an-epoch-not-held",
+        ],
     )
     def test_a_record_that_is_not_whole_is_refused(self, change: Any) -> None:
         with pytest.raises(ValueError):
             ef.read_freeze(self._tampered(change))
+
+    def test_it_records_each_merge_and_why(self) -> None:
+        """Each merge the rule made, in order, with its reason, as :func:`ef.merge_decision`
+        returns it (the owner's decision of 2026-12-10 on round 7's I1, amendment draft [F-1]: the
+        freeze records why each epoch merged)."""
+        assert ef.read_freeze(er.freeze_bytes()).doc["merges"] == [
+            {"members": ["e02"], "reason": TOO_FEW_BASELINES, "into": ["e01"]}
+        ]
+        plan = (MergedEpoch(("e00", "e01"), 8), MergedEpoch(("e02",), 3))
+        steps = (MergeStep(("e01",), NO_PLACEMENT, ("e00",)),)
+        doc = er.freeze_doc(plan=plan, merges=steps, without_a_place={"e01": [3, 4]})
+        freeze = ef.read_freeze(ef.freeze_bytes(doc))
+        assert freeze.doc["merges"] == [
+            {
+                "members": ["e01"],
+                "reason": NO_PLACEMENT,
+                "into": ["e00"],
+                "events_without_a_place": [3, 4],
+            }
+        ]
+        assert [m.label for m in freeze.plan] == ["e00+e01", "e02"]
+        # A merge for an event with no placement that names none is not written.
+        with pytest.raises(ValueError):
+            er.freeze_doc(plan=plan, merges=steps)
+        # Nor does a chain of merges the rule would not make read, though it gives the plan: e01
+        # into the following epoch, where the rule merges it into the preceding one.
+        whole = (MergedEpoch(("e00", "e01", "e02"), 11),)
+        wrong = (
+            MergeStep(("e01",), TOO_FEW_EVENTS, ("e02",)),
+            MergeStep(("e00",), TOO_FEW_EVENTS, ("e01", "e02")),
+        )
+        with pytest.raises(ValueError):
+            ef.read_freeze(ef.freeze_bytes(er.freeze_doc(plan=whole, merges=wrong)))
+        # The mirror: e01 into e00, then the first epoch, e00+e01, into the following one, reads.
+        right = (
+            MergeStep(("e01",), TOO_FEW_EVENTS, ("e00",)),
+            MergeStep(("e00", "e01"), TOO_FEW_EVENTS, ("e02",)),
+        )
+        assert (
+            ef.read_freeze(ef.freeze_bytes(er.freeze_doc(plan=whole, merges=right))).plan == whole
+        )
 
 
 def _envelope(tmp_path: Path, data: bytes, **kw: Any) -> dict[str, Any]:
