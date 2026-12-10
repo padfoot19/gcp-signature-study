@@ -10,8 +10,11 @@ while neither control's §4.5 match takes an epoch; this holds the code to it.
 
 Oracle: the call sites, enumerated from the source (``ast``): every call of ``match_contrast`` or
 ``match_window`` in the two controls' modules and their drivers passes no ``epochs``. Positive
-controls: the enumeration finds the three call sites the controls have, and on Phase 3's driver,
-whose matches take the era epochs, it finds the keyword passed, so it can see one.
+controls: the enumeration finds the four call sites the modules have, and on Phase 3's driver,
+whose matches take the era epochs, it finds the keyword passed, so it can see one. The fourth,
+:func:`gcpsig.controls.runners.shuffled_event.first_placement`, is §7.8-D2's enumeration of an
+event's placement alone (the owner's decision of 2026-12-10 on round 7's I1 and set F's joint case
+(option C), amendment draft [F-1]): it matches as the placement's own draw does, with no epoch.
 """
 
 from __future__ import annotations
@@ -48,11 +51,13 @@ def _passes_epochs(call: ast.Call) -> bool:
     return any(k.arg == "epochs" or k.arg is None for k in call.keywords)
 
 
-def test_the_controls_have_their_three_match_calls() -> None:
+def test_the_controls_have_their_four_match_calls() -> None:
+    """The placement's draw and :func:`~gcpsig.controls.runners.shuffled_event.first_placement`
+    in ``shuffled_event.py``; two in ``pseudorandom_substrate.py``."""
     counts = {path.name: len(_match_calls(path)) for path in CONTROLS}
     assert counts == {
         "pseudorandom_substrate.py": 2,
-        "shuffled_event.py": 1,
+        "shuffled_event.py": 2,
         "study1_pseudorandom_control.py": 0,
         "study1_shuffled_event_control.py": 0,
     }
