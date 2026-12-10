@@ -36,6 +36,7 @@ The production runner, unchanged: :func:`run_xor_ablation` at its registered def
 N = 30 eggs, 20 + 20 windows, T = 900 s, L = 5, τ_s = 3 s, B = 10,000, α = 0.05 per level
 unadjusted, and n = 400 simulations per substrate (``DEFAULT_N_SIMULATIONS``), at each grid point
 k = 0 … 48 of both grids.
+Its §5.1 feature is pinned to iisignature, the form this measurement was made in (s1-measure-pins).
 Each call runs one magnitude of each substrate. The two substrates draw independent streams (the
 runner salts each), so pairing (i)'s k-th point with (ii)'s costs nothing.
 
@@ -101,6 +102,7 @@ from gcpsig.controls.runners.xor_ablation import (
     MAGNITUDE_GRID_TOP_P_OFFSET,
     run_xor_ablation,
 )
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_IISIGNATURE
 
 #: The rule's target rate (§6.8 item 4; amendment 2026-09-26, fifth entry).
 EDGE_RATE = 0.90
@@ -139,7 +141,15 @@ def smallest_reaching(points: list[tuple[float, float]], target: float) -> float
 def _run_point(args: tuple[int, float, float, int, str]) -> dict[str, Any]:
     k, p_offset, rho, seed, out = args
     t0 = time.perf_counter()
-    result = run_xor_ablation(c_phi=C_PHI, marginal_bias_p_offset=p_offset, ar_rho=rho, seed=seed)
+    # The form this measurement computed in; the runner's default is the polynomial form since
+    # amendment 2026-12-10 (sixth entry).
+    result = run_xor_ablation(
+        c_phi=C_PHI,
+        marginal_bias_p_offset=p_offset,
+        ar_rho=rho,
+        seed=seed,
+        feature_form=FEATURE_FORM_IISIGNATURE,
+    )
     record = {
         "k": k,
         "marginal_bias_p_offset": p_offset,

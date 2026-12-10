@@ -1,0 +1,306 @@
+#!/bin/bash
+# ===========================================================================
+# A mutation campaign as ONE job on NUS Vanda's free queue: the coverage-map shards side by side,
+# then the merge, the harness self-check and the selection baseline, then the mutant shards side
+# by side.
+#
+# WHY: the owner decided on 2026-12-10 that the end-of-review mutation campaign (the 33 verdict
+# slots' deciding functions) runs on Vanda's free queue. Every other job file in this directory is
+# an Atlas job. This is campaign_parallel.pbs moved to Vanda, with the three stage files it packed
+# folded in (the ctlrest campaign's, campaigns/ctlrest/{covmap,merge,mut}_ctlrest.pbs): the job
+# packs ITSELF through scripts/hpc/pack_parallel.sh, one task a shard, so every task runs this
+# file's lines at the commit the job checks, and a campaign writes no stage files of its own. The
+# stages, each as the ctlrest campaign ran it:
+#   covmap  N_COVMAP shards of every test file under coverage (scripts/mutation/covmap.py), with
+#           --timeout 14400: cr3's first run lost three shards at the default 3,600 s.
+#   merge   the map merged; the mutants list split round-robin into N_MUT shards; the selection
+#           union written; the harness self-check run on the campaign's OWN mutants list, so a
+#           list naming a driver checks the driver path too (README, "A campaign that mutates
+#           driver scripts"); then the selection baseline, every test file any mutant can select,
+#           unmutated, in a copy of the clone without .git, as each shard's copy is (README: two
+#           Phase-1 tests read the checkout's git state). A failure stops the job, so no kill is
+#           manufactured.
+#   mut     N_MUT shards of scripts/mutation/run_slice.py, every mutant against its full covering
+#           set (GCPSIG_MAX_COVERING_TESTS=0), --timeout 7200 as cr2-cr6 and ctlrest. Each shard
+#           first runs one selection unmutated and refuses to start if it fails.
+#
+# RESUMING: the walltime is cpu_parallel's cap, and the campaign may need more (COST), so a job
+# that stops is resubmitted unchanged and goes on where it stopped. A covmap shard resumes file by
+# file (covmap.py skips a test file it has measured), and the stage is skipped once
+# $OUTDIR/covmap.done is written; the merge is skipped once $OUTDIR/merge.done is. A mutant shard
+# drops a partial last record (a kill mid-write), checks that every record it keeps names the
+# mutant at its place in the shard, and restarts at the first mutant without one (--start). The
+# first run writes $OUTDIR/layout.txt (the commit, the mutants list's sha256, the shard counts),
+# and a run whose layout differs is refused, so two campaigns never share an output directory.
+# Two jobs must not run on one OUTDIR at once: their shards would share a --workdir, and
+# run_slice's lock refuses the second.
+#
+# CORES: 32. auto_free routes to cpu_parallel, where this user may run two jobs and 160 cores
+# (resources_max.ncpus 160, max_run 2; read 2026-12-11), so 32 fits beside one 128-core job.
+# Another count is `qsub -l select=1:ncpus=<n>:mem=<4n>gb`. N_COVMAP and N_MUT (default 32, one
+# shard a core) do not follow it: they are fixed for the life of an OUTDIR (layout.txt), since
+# they cut each shard's test files and mutants.
+# MEMORY: 128 GB, 4 GB a core. The ctlrest campaign (Atlas 1031066) ran 16 one-core tasks in
+# 64 GB, after 32 GB ran cr5's mutants out of memory, and peaked at 22 GB.
+# WALLTIME: 168 h, cpu_parallel's maximum (resources_max.walltime; read 2026-12-11).
+# COST: charged 0. The owner's decision of 2026-12-10 puts the campaign on Vanda's free queue
+# (`-q auto_free`, no `-P`), which charges no project. Its priced range is about 6,000-15,000
+# core-hours (the re-priced compute estimate of 2026-12-10, scaled from three rounds' whole-surface
+# campaigns at 2,432, 2,016 and 1,696). At 32 cores that is about 188-469 hours of wall-clock,
+# 7.8-19.5 days: more than one 168 h job even at the low end, so two to three submissions. The
+# free queue's price is waiting: its nodes are shared, and a job may queue.
+# ENVIRONMENT: the clone's own .venv (VENV's default), built from the lock with the dev extra (the
+# campaign runs pytest). Vanda's free-queue nodes have no git on PATH: the module puts one there
+# before the first git call, and the packed tasks inherit it.
+#
+# SUBMIT (the clone at the campaign's commit; the list from scripts/mutation/generate.py):
+#   R=$HOME/gcpsig-mut-<name>; OUT=/scratch/e1353371/mutation_<name>
+#   mkdir -p "$OUT" && cd "$OUT" && qsub -N mut_<name> \
+#     -v REPO=$R,COMMIT=<full sha>,MUTANTS=$OUT/mutants.jsonl,OUTDIR=$OUT \
+#     $R/scripts/hpc/mutation/campaign_vanda.pbs
+# A resubmission is the same command. Without OUTDIR the output goes to
+# /scratch/$USER/mutation_<clone directory name>.
+# ===========================================================================
+#PBS -q auto_free
+#PBS -l select=1:ncpus=32:mem=128gb
+#PBS -l walltime=168:00:00
+#PBS -j oe
+#PBS -N mutcampaign
+
+set -uo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${COMMIT:?COMMIT not set: the full sha the clone must be at}"
+: "${MUTANTS:?MUTANTS not set: the campaign mutants list, one JSON mutant a line}"
+VENV="${VENV:-$REPO/.venv}"
+OUTDIR="${OUTDIR:-/scratch/$USER/mutation_$(basename "$REPO")}"
+N_COVMAP="${N_COVMAP:-32}"
+N_MUT="${N_MUT:-32}"
+export REPO COMMIT MUTANTS VENV OUTDIR N_COVMAP N_MUT
+SELF="$REPO/scripts/hpc/mutation/campaign_vanda.pbs"
+PACKER="$REPO/scripts/hpc/pack_parallel.sh"
+PY="$VENV/bin/python"
+export PYTHONPATH="$REPO/src" PYTHONDONTWRITEBYTECODE=1 PY_COLORS=0 GCPSIG_MAX_COVERING_TESTS=0
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+
+timed() {  # /usr/bin/time where the node has it
+  if [ -x /usr/bin/time ]; then /usr/bin/time -f "wall %e s peak %M kB" "$@"; else "$@"; fi
+}
+
+# The clone is at COMMIT and imports its own gcpsig. Run by the job and by every task, so a clone
+# that moves while the job runs stops the tasks after it.
+check_clone() {
+  command -v git > /dev/null || { echo "FATAL: no git on this node"; return 3; }
+  local head
+  head=$(git -C "$REPO" rev-parse HEAD) || { echo "FATAL: $REPO is not a git clone"; return 3; }
+  [ "$head" = "$COMMIT" ] || { echo "FATAL: HEAD is $head, not $COMMIT"; return 3; }
+  # A separator, so a src2/ does not pass, and sys.exit, which python -O does not strip.
+  "$PY" - "$REPO/src" <<'PY' || { echo "FATAL: gcpsig does not resolve to $REPO/src"; return 3; }
+import os
+import sys
+
+import gcpsig
+
+p = os.path.realpath(gcpsig.__file__)
+print("gcpsig from", p)
+sys.exit(0 if p.startswith(os.path.realpath(sys.argv[1]) + os.sep) else 1)
+PY
+}
+
+covmap_task() {
+  local i=$PBS_ARRAY_INDEX s="$OUTDIR/w/c$PBS_ARRAY_INDEX" rc
+  echo "covmap shard $i of $N_COVMAP on $(hostname), $(date -Is)"
+  check_clone || return 3
+  rm -rf "$s"
+  mkdir -p "$s/tmp" "$OUTDIR/cov"
+  export TMPDIR="$s/tmp"
+  cd "$REPO" || return 1
+  timed "$PY" scripts/mutation/covmap.py --repo "$REPO" --out "$OUTDIR/cov" \
+    --shard "$i" --of "$N_COVMAP" --timeout 14400
+  rc=$?
+  echo "covmap exit=$rc"
+  rm -rf "$s"
+  return $rc
+}
+
+mut_task() {
+  local i=$PBS_ARRAY_INDEX s="$OUTDIR/w/m$PBS_ARRAY_INDEX" rc start total
+  local shard="$OUTDIR/shards/shard_$PBS_ARRAY_INDEX.jsonl"
+  local res="$OUTDIR/results/shard_$PBS_ARRAY_INDEX.jsonl"
+  echo "mutant shard $i of $N_MUT on $(hostname), $(date -Is)"
+  check_clone || return 3
+  [ -s "$shard" ] || { echo "FATAL: no shard file $shard"; return 1; }
+  rm -rf "$s"
+  mkdir -p "$s/tmp" "$OUTDIR/results"
+  export TMPDIR="$s/tmp"
+  # The records kept, in shard order: a partial last line is dropped, and a record that is not
+  # the shard's mutant at its place stops the shard (it is not this shard's run).
+  "$PY" - "$shard" "$res" > "$s/start" <<'PY' || { echo "FATAL: $res cannot be resumed"; return 1; }
+import json
+import os
+import sys
+
+shard, res = sys.argv[1:3]
+with open(shard, encoding="utf-8") as fh:
+    mids = [json.loads(line)["mid"] for line in fh]
+if not os.path.exists(res):
+    print(0)
+    sys.exit(0)
+with open(res, encoding="utf-8") as fh:
+    lines = fh.read().split("\n")
+tail = lines.pop()
+for k, line in enumerate(lines):
+    mid = json.loads(line).get("mid")
+    if k >= len(mids) or mid != mids[k]:
+        sys.exit(f"record {k} of {res} is {mid!r}, not the shard's mutant {k}")
+if tail:
+    with open(res + ".tmp", "w", encoding="utf-8") as fh:
+        fh.write("".join(line + "\n" for line in lines))
+    os.replace(res + ".tmp", res)
+    print(f"dropped a partial last record of {len(tail)} bytes", file=sys.stderr)
+print(len(lines))
+PY
+  start=$(cat "$s/start")
+  total=$(wc -l < "$shard")
+  if [ "$start" -ge "$total" ]; then
+    echo "shard $i: all $total mutants recorded"
+    rm -rf "$s"
+    return 0
+  fi
+  echo "shard $i: $start of $total recorded; starting at $start"
+  cd "$REPO" || return 1
+  timed "$PY" scripts/mutation/run_slice.py --repo "$REPO" --mutants "$shard" \
+    --covmap "$OUTDIR/cov/covmap.json" --out "$res" --start "$start" --timeout 7200 \
+    --workdir "$s/work"
+  rc=$?
+  echo "run_slice exit=$rc"
+  rm -rf "$s"
+  return $rc
+}
+
+merge_stage() {
+  local s="$OUTDIR/w/merge" rc
+  local -a selected
+  rm -rf "$s"
+  mkdir -p "$s/tmp" "$OUTDIR/shards" "$OUTDIR/results"
+  export TMPDIR="$s/tmp"
+  cd "$REPO" || return 1
+  "$PY" scripts/mutation/covmap.py --repo "$REPO" --out "$OUTDIR/cov" --merge || return 1
+  "$PY" - "$OUTDIR" "$MUTANTS" "$REPO" "$N_MUT" <<'PY' || return 1
+import collections
+import json
+import pathlib
+import sys
+
+out, mutants, repo = map(pathlib.Path, sys.argv[1:4])
+n = int(sys.argv[4])
+sys.path.insert(0, str(repo / "scripts" / "mutation"))
+import run_slice
+
+lines = mutants.read_text(encoding="utf-8").splitlines()
+if not lines or not all(line.strip() for line in lines):
+    sys.exit(f"{mutants}: empty, or a blank line (run_slice reads every line as a mutant)")
+if len(lines) < n:
+    sys.exit(f"{len(lines)} mutants for {n} shards: give N_MUT <= {len(lines)}")
+cov = json.loads((out / "cov" / "covmap.json").read_text(encoding="utf-8"))
+sizes: collections.Counter[int] = collections.Counter()
+union: set[str] = set()
+for line in lines:
+    tests = run_slice.select_tests(json.loads(line), cov, repo)
+    union.update(tests)
+    sizes[len(tests)] += 1
+if not union:
+    sys.exit("no mutant selects a test")
+(out / "baseline_tests.txt").write_text("".join(t + "\n" for t in sorted(union)), encoding="utf-8")
+print("mutants", len(lines), "| selection sizes", dict(sorted(sizes.items())), "| union", len(union))
+buckets: list[list[str]] = [[] for _ in range(n)]
+for i, line in enumerate(lines):
+    buckets[i % n].append(line)
+for k, bucket in enumerate(buckets):
+    text = "".join(line + "\n" for line in bucket)
+    (out / "shards" / f"shard_{k}.jsonl").write_text(text, encoding="utf-8")
+print("shards", n, "sizes", sorted({len(b) for b in buckets}))
+PY
+  echo "=== harness self-check, on the campaign's own mutants list"
+  "$PY" scripts/mutation/run_slice.py --repo "$REPO" --mutants "$MUTANTS" \
+    --covmap "$OUTDIR/cov/covmap.json" --out /dev/null --selfcheck --timeout 7200 \
+    --workdir "$s/selfcheck" || return 1
+  "$PY" - "$REPO" "$s/copy" <<'PY' || return 1
+import shutil
+import sys
+
+sys.path.insert(0, sys.argv[1] + "/scripts/mutation")
+import run_slice
+
+shutil.copytree(sys.argv[1], sys.argv[2], ignore=run_slice.COPY_IGNORE)
+PY
+  mapfile -t selected < "$OUTDIR/baseline_tests.txt"
+  echo "=== selection baseline (${#selected[@]} paths), unmutated, in a copy without .git"
+  (cd "$s/copy" && export PYTHONPATH="$s/copy/src" \
+    && timed "$PY" -m pytest -q -p no:cacheprovider -rf -m "not network" "${selected[@]}") 2>&1 \
+    | tail -30
+  rc=${PIPESTATUS[0]}
+  echo "baseline pytest exit=$rc"
+  rm -rf "$s"
+  return "$rc"
+}
+
+# --- a packed task: pack_parallel.sh runs this file once per index with the stage set ---
+case "${_CAMPAIGN_TASK:-}" in
+  covmap) covmap_task; exit $? ;;
+  mut) mut_task; exit $? ;;
+  "") ;;
+  *) echo "FATAL: unknown _CAMPAIGN_TASK=${_CAMPAIGN_TASK}"; exit 2 ;;
+esac
+
+# --- the job ---
+module load git/2.45.1-GCCcore-13.3.0
+command -v git > /dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "FATAL: COMMIT must be a full sha, not $COMMIT"; exit 2; }
+[[ "$N_COVMAP" =~ ^[1-9][0-9]*$ && "$N_MUT" =~ ^[1-9][0-9]*$ ]] \
+  || { echo "FATAL: N_COVMAP and N_MUT must be positive integers"; exit 2; }
+[ -r "$SELF" ] && [ -r "$PACKER" ] || { echo "FATAL: $SELF or $PACKER missing"; exit 2; }
+[ -s "$MUTANTS" ] || { echo "FATAL: no mutants list at $MUTANTS"; exit 2; }
+check_clone || exit 3
+# run_slice copies the working tree, not HEAD, and covmap measures every test file it finds: a
+# change to a tracked file, or an untracked file, under src/, scripts/ or tests/ would be measured.
+if ! git -C "$REPO" diff --quiet HEAD -- src scripts tests pyproject.toml \
+   || [ -n "$(git -C "$REPO" status --porcelain --untracked-files=all -- src scripts tests)" ]; then
+  echo "FATAL: the clone differs from $COMMIT under src/, scripts/ or tests/"; exit 3
+fi
+mkdir -p "$OUTDIR"
+layout=$(printf 'commit=%s\nmutants_sha256=%s\nn_covmap=%s\nn_mut=%s\n' "$COMMIT" \
+  "$(sha256sum "$MUTANTS" | cut -d' ' -f1)" "$N_COVMAP" "$N_MUT")
+if [ -e "$OUTDIR/layout.txt" ]; then
+  [ "$(cat "$OUTDIR/layout.txt")" = "$layout" ] \
+    || { echo "FATAL: $OUTDIR holds another campaign's layout:"; cat "$OUTDIR/layout.txt"; exit 3; }
+else
+  echo "$layout" > "$OUTDIR/layout.txt"
+fi
+LOGS="$OUTDIR/logs/${PBS_JOBID:-nojob}"
+mkdir -p "$LOGS"
+echo "campaign: covmap x$N_COVMAP -> merge -> mutants x$N_MUT, ${NCPUS:-1} cores, $(date -Is)"
+echo "  clone $REPO at $COMMIT; output $OUTDIR; logs $LOGS"
+
+if [ -e "$OUTDIR/covmap.done" ]; then
+  echo "campaign: coverage map already measured"
+else
+  _CAMPAIGN_TASK=covmap bash "$PACKER" "$SELF" "$LOGS/covmap" $(seq 0 $((N_COVMAP - 1))) \
+    || { echo "campaign: the coverage-map stage failed; resubmit to resume"; exit 1; }
+  date -Is > "$OUTDIR/covmap.done"
+fi
+
+if [ -e "$OUTDIR/merge.done" ]; then
+  echo "campaign: merge, self-check and selection baseline already passed"
+else
+  merge_stage > "$LOGS/merge.out" 2>&1 \
+    || { echo "campaign: merge, self-check or selection baseline failed; stopping"
+         tail -30 "$LOGS/merge.out"; exit 1; }
+  date -Is > "$OUTDIR/merge.done"
+fi
+
+_CAMPAIGN_TASK=mut bash "$PACKER" "$SELF" "$LOGS/mut" $(seq 0 $((N_MUT - 1)))
+rc=$?
+recorded=$(cat "$OUTDIR"/results/shard_*.jsonl 2> /dev/null | wc -l)
+echo "campaign: mutant stage exit=$rc; $recorded of $(wc -l < "$MUTANTS") mutants recorded, $(date -Is)"
+[ "$rc" -eq 0 ] || echo "campaign: a mutant shard failed or stopped; resubmit to resume"
+exit "$rc"

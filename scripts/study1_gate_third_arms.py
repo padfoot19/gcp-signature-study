@@ -23,6 +23,7 @@ The seed is this measurement's own, fixed here before any replicate. **This is n
 verdict.** That is written by ``scripts/study1_genuineness_validation.py`` from §9's event-set
 verdict, on the control's own streams under the project's seed. No event-set verdict exists
 before §9, and those streams are not drawn here.
+Its §5.1 feature is pinned to iisignature, the form this measurement was made in (s1-measure-pins).
 
 **Readings.** Each row is read two ways:
 
@@ -100,6 +101,7 @@ from gcpsig.controls.runners.genuineness_validation import (
     ValidationPlan,
     validation_replicate,
 )
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_IISIGNATURE
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -119,8 +121,12 @@ PASS_COUNT: Final[int] = 190
 #: §9.2's provisional threshold and c, as the 2026-10-30 run read them.
 FLOOR: Final[float] = sliver.FLOOR
 C_PHI: Final[float] = sliver.C_PHI
-#: The registered plan, at the provisional floor and c and under this measurement's seed.
-PLAN: Final[ValidationPlan] = ValidationPlan(es_floor=FLOOR, c_phi=C_PHI, seed=SEED)
+#: The registered plan, at the provisional floor and c and under this measurement's seed, in the
+#: feature form the 2026-11-19 run computed in: iisignature, which the plan's default no longer is
+#: since amendment 2026-12-10 (sixth entry).
+PLAN: Final[ValidationPlan] = ValidationPlan(
+    es_floor=FLOOR, c_phi=C_PHI, seed=SEED, feature_form=FEATURE_FORM_IISIGNATURE
+)
 
 READINGS: Final[tuple[str, ...]] = ("third", "floor")
 EVEN_MAX: Final[float] = 0.05

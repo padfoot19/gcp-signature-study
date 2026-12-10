@@ -26,6 +26,7 @@ scripts' 8, 11 and 21. *(Corrected 2026-10-23: this said "arms 1-7", true at ``2
 
 The expected answer under "the marginal is invisible" is the Type-I rate, 0.05; the recorded
 Type-I at ρ = 0 is the comparison. Nothing here reads real GCP data or enters a verdict.
+Its §5.1 feature is pinned to iisignature, the form this measurement was made in (s1-measure-pins).
 
 Usage::
 
@@ -51,6 +52,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     run_bracket_curve,
 )
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_IISIGNATURE
 
 #: Effectively zero correlation, routed through generator (ii): ``magnitude == 0.0`` would route to
 #: the binomial null instead (``power_sweep._generate_window_trial_sums``).
@@ -92,6 +94,9 @@ def main() -> int:
             n_workers=args.workers,
             arm=SPLICE_ARM,
             sub_window_tau=SUBPATH_TAU_HEADLINE,
+            # The form this measurement computed in; the runner's default is the polynomial form
+            # since amendment 2026-12-10 (sixth entry).
+            feature_form=FEATURE_FORM_IISIGNATURE,
             injection="inter_egg_correlation",
         )
         (point,) = result.points
