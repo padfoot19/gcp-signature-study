@@ -1367,6 +1367,92 @@ The per-event codes stay in the two sealed files and are not tabulated here unti
 
 **What it moves.** §9.4 and §10 decide it: κ < 0.6, so the rubric is sharpened and both raters recode the tuning events once before lock. If κ is still below 0.6 after that, §6.9.3 is demoted to exploratory, and Outcome 9 routes per §7.7 / §10. §10 records the contingency in `docs/amendments.md`, together with the sharpening, which the owner decides. B's round 2 runs under the same recorded prompt with the sharpened rubric (`docs/auxiliary/event_category_model_rater.md`) and is sealed before A submits round 2.
 
+## 2026-12-10 — §6.9.3's inter-rater κ on the 42 tuning events, round 2 (final): 0.494, 29 of 42 alike, still below §9.4's 0.6; §10 demotes §6.9.3 to exploratory
+
+**Status of analysis at time of measurement:** none on the archive. Both codings read registry metadata only (rubric §2). This is the one recode §9.4 and §10 allow (amendment 2026-12-07, first entry); its κ is the final κ.
+
+**What was read.**
+- **Rater B, the model:**
+  - `/home/prayas/gcpsig-sealed/event_coding/rater_b_tuning_round2.json`, sha256 `7fc11dc54176ab1520c3a82cf19c7612625aeb94dc887c450db9564fa0bfedc8`;
+  - sealed in commit `ae293acc` (2026-12-06 16:29 UTC), and the file's hash still matches;
+  - it names model `claude-opus-5-5`, stage tuning, round 2, and the rubric's sha256 as it read it, `da296b45…`, which is the committed rubric's;
+  - every code's rule agrees with its category;
+  - it stayed unopened until rater A had submitted round 2.
+- **Rater A, the owner:**
+  - submitted round 2 on the coding page at 2026-12-10 14:34:11 UTC, about 3 days 22 hours after B's seal, under the rubric at `da296b45…`, from blank codes and without B's round-1 codes;
+  - frozen at 14:35:43 UTC, read-only, at `/home/prayas/gcpsig-sealed/event_coding/rater_a_tuning_round2.json`, sha256 `c739046825b3fd26d79a77f02457099afabb07b3b84b39b9b6cac76e08d52b23`;
+  - the frozen file holds the page's `submitted` document's `tuning2` field, version 2. The same document's round-1 field equals the frozen round-1 file, code for code.
+- **The same 42 event ids** for both raters. κ was computed by `gcpsig.alternatives.event_category.tuning_kappa`, exact, and by the battery runner's `kappa_entry`, at integration `d2ac413d`. The same code reproduces round 1's κ from its two frozen files (421/1177 = 0.358).
+
+**Result.** κ = 38/77 = **0.494**: 29 of 42 events coded alike (p_o = 0.690). Round 1 read 0.358 with 24 alike. κ is below 3/5, compared exactly as the lock compares it (`battery_lockin.KAPPA_FLOOR_EXACT`).
+
+| A \ B | broadcast_synchronous | diffuse_onset | scheduled_low_broadcast | unclassifiable | A's total |
+|---|---|---|---|---|---|
+| broadcast_synchronous | 1 | 1 | 5 | 0 | 7 |
+| diffuse_onset | 0 | 19 | 1 | 1 | 21 |
+| scheduled_low_broadcast | 4 | 1 | 9 | 0 | 14 |
+| unclassifiable | 0 | 0 | 0 | 0 | 0 |
+| B's total | 5 | 21 | 15 | 1 | 42 |
+
+Reconciled by §6.9.3's rule, a disagreement to `unclassifiable`, the 42 read 19 diffuse_onset, 9 scheduled_low_broadcast, 1 broadcast_synchronous and 13 unclassifiable.
+
+**Where the 13 disagreements sit.** Each turns on how a rater read one of the four rules the owner sharpened on 2026-12-07. They are classed from B's one-line justifications and A's codes and notes:
+1. **Rolling New Year windows, 4** (events 17, 42, 43, 44). The windows span every time zone's midnight. B coded `broadcast_synchronous`, citing rule 1's rolling-observance clause: each zone's midnight watched live en masse, the audience read across the zones together. A coded `scheduled_low_broadcast`. The two raters swapped between rounds: A coded these `broadcast_synchronous` in round 1 and B `scheduled_low_broadcast`. The three Christmas Eve windows (14 to 16), each at one zone's evening, are coded `scheduled_low_broadcast` by both.
+2. **A scheduled event, and whether its live audience spanned many countries, 5** (6, 11, 13, 22, 27). A coded `broadcast_synchronous`; A's notes on two of them (6, 13) cite broadcasts and front pages across Europe, Asia and elsewhere. B coded `scheduled_low_broadcast`: for the three US events (6, 13, 22), a live audience mainly in one country, failing rule 1(b); for the other two, an anticipated date or a commemoration with no mass live broadcast. So the two read "many countries at once" differently: A counted news coverage abroad, B asked for a simultaneous live audience abroad.
+3. **Whether the moment was scheduled, 3** (24, 28, 29). For a record at a set market close (24), B read the close as the scheduled moment (`scheduled_low_broadcast`), A coded `diffuse_onset`. For two war-end announcements on one day (28, 29), B found no pre-announced time (`diffuse_onset`), A coded `scheduled_low_broadcast` and `broadcast_synchronous`.
+4. **No world event identified, 1** (10). B found no event matching the title within a day of the window (`unclassifiable`), A coded `diffuse_onset`.
+
+Round 1's classes did not carry over unchanged. The sporting moment (5) and the planned meditation (37) are now coded alike, and B's eight round-1 `unclassifiable` codes all became categories but one (10). The rolling and audience boundaries still split: on the rolling one the two raters read the new clause in opposite ways.
+
+**Per event, both rounds.** Tabulated now that round 2 is submitted; the codes are in the four frozen files. DO = diffuse_onset, BS = broadcast_synchronous, SL = scheduled_low_broadcast, UN = unclassifiable.
+
+| id | registry title | r1 A | r1 B | r2 A | r2 B |
+|---|---|---|---|---|---|
+| 1 | Embassy | DO | DO | DO | DO |
+| 2 | Omagh | DO | DO | DO | DO |
+| 3 | Bomb Afghanistan | DO | DO | DO | DO |
+| 4 | Swissair 111 Crash | DO | DO | DO | DO |
+| 5 | McGwire Record | UN | SL | SL | SL |
+| 6 | Clinton Grand Jury | BS | UN | BS | SL |
+| 7 | Casitas Collapse | DO | DO | DO | DO |
+| 8 | Casitas Flood | DO | DO | DO | DO |
+| 9 | Global Vigil JT | SL | SL | SL | SL |
+| 10 | 11th Hour Iraq | DO | UN | DO | UN |
+| 11 | World Peace UN | DO | UN | BS | SL |
+| 12 | Iraq Bombing | DO | DO | DO | DO |
+| 13 | Vote Impeachment | DO | UN | BS | SL |
+| 14 | Christmas Eve UTC | BS | SL | SL | SL |
+| 15 | Christmas Eve EST | BS | SL | SL | SL |
+| 16 | Christmas Eve PST | BS | SL | SL | SL |
+| 17 | New Year Mean 1998-1999 | BS | SL | SL | BS |
+| 18 | New Year 1999 Times Sq | BS | BS | BS | BS |
+| 21 | Earthquake Columbia | DO | DO | DO | DO |
+| 22 | Clinton Acquittal | DO | UN | BS | SL |
+| 23 | Bomb Yugoslavia | DO | DO | DO | DO |
+| 24 | Dow Tops 10000 | DO | SL | DO | SL |
+| 25 | Pray for Peace | SL | SL | SL | SL |
+| 26 | Littleton School | DO | DO | DO | DO |
+| 27 | Autonomy PLO | BS | UN | BS | SL |
+| 28 | Peace at Last | DO | UN | SL | DO |
+| 29 | War Ends Milosevic | DO | UN | BS | DO |
+| 30 | JFK Jr Crash | DO | DO | DO | DO |
+| 31 | JFK Jr Crash | DO | DO | DO | DO |
+| 32 | India Train Crash | DO | DO | DO | DO |
+| 33 | Solar Eclipse | SL | SL | SL | SL |
+| 34 | Turkey Quake 30-min | DO | DO | DO | DO |
+| 35 | Turkey Quake 4-hr | DO | DO | DO | DO |
+| 36 | Japan Nuclear Accident | DO | DO | DO | DO |
+| 37 | Billion Person Medit | DO | SL | SL | SL |
+| 38 | Typhoon India I | DO | DO | DO | DO |
+| 39 | Typhoon India II | DO | DO | DO | DO |
+| 40 | Earthquake Turkey II | DO | DO | DO | DO |
+| 41 | Full Moon Solstice | SL | SL | SL | SL |
+| 42 | New Year Mean 1999-2000 | BS | SL | SL | BS |
+| 43 | New Year Var 99-00 | BS | SL | SL | BS |
+| 44 | New Year Hi - Lo | BS | SL | SL | BS |
+
+**What it moves.** §9.4 and §10 decide it, with no choice left: the rubric was sharpened and the events recoded once, and κ remains below 0.6, so **§6.9.3 is demoted to exploratory**, and Outcome 9 routes per §7.7 / §10. §10 allows no second recode, so the rubric stays at `da296b45…`, and this κ is the one reported. The demotion takes effect at K by the path built for it. The battery's lock-in verdict reads the final κ from the two raters' frozen sheets and demotes §6.9.3 (`battery_lockin`, `KAPPA_FLOOR_EXACT`). §9.4's joint false-positive rate is then read over the tests still primary. The K step records the demotion in `lock_in_demotions.json`, and `gcpsig.supervised.demotion_drafts` drafts its `docs/amendments.md` entry for the owner to commit. The main set is still coded under this rubric (amendment 2026-12-07): §6.9.3 is reported as exploratory, its categories still locked, and a disagreement still reads `unclassifiable`. The sheets the lock reads must carry round 2's tuning codes, since their κ is the one §10 reads; the sheet builder is still owed (registry `s1-event-category-model-rater`).
+
 ## 2026-12-08 — The central battery's network stratum against Test A's statistic: bit-identical on one machine; across OpenBLAS kernels and thread counts at most 2.2 ε of the estimator's terms, which sets the tie's tolerance at 1e-12 of them
 
 **Status of analysis at time of measurement:** none on the archive. Every window is synthetic.
