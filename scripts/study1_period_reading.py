@@ -28,11 +28,11 @@ Steps
   the other two (the period geometry, not decided; ``reading.ReadingPlan.m_events``). The period
   rule reads the calendar's events it
   admits, at the positions it keeps, each tile once (:func:`gcpsig.controls.runners.period_floors.
-  read_once_positions`, as the period floors' driver reads them; amendment draft [D-7]); the plan
-  records the events it leaves to the central rule, on the registered calendar #223 for its weeks
-  and 50 by the read-once pass. ``--provisional`` in place of the verdict plans a dry run at c = 0.5, N = 30 and
-  the recorded ρ* = 4.11e-4, which the gate reads as not this run's unless the event-set verdict
-  selects them.
+  read_once_positions`, as the period floors' driver reads them; amendment 2026-12-09, seventh
+  entry); the plan records the events it leaves to the central rule, on the registered calendar #223
+  for its weeks and 50 by the read-once pass. ``--provisional`` in place of the verdict plans a dry
+  run at c = 0.5, N = 30 and the recorded ρ* = 4.11e-4, which the gate reads as not this run's
+  unless the event-set verdict selects them.
 - ``due --out DIR``: the tasks now due, from the records so far.
 - ``packs --out DIR --packs N``: the due tasks dealt into N lines, a pack file for
   ``pack_parallel.pbs``; ``--pilot`` deals only the pilot's, the first two replicates of each point.
@@ -147,7 +147,7 @@ def layouts_of(path: Path) -> tuple[tuple[reading.EventLayout, ...], dict[str, s
     The calendar loader refuses any file but the pinned one; the events the period rule reads, and
     their positions, are :func:`~gcpsig.controls.runners.period_floors.read_once_positions`', its
     registered time the calendar's events and those its calendar step rejected, each tile read
-    once (amendment draft [D-7]).
+    once (amendment 2026-12-09, seventh entry).
     """
     calendar = load_main_set_calendar(path)
     _events, rejected = load_calendar(path)

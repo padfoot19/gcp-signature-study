@@ -75,7 +75,8 @@ no pass rate; the pilot gates nothing.
   and the floors' push uses; the central arm adds 0.1 to the carrier's z on a binomial null. The
   two have the same mean shift; the binomial's variance is smaller by a part in 2·10⁴. The owner
   kept this construction on 2026-12-03.
-- An event's tiles are those the read-once pass keeps (amendment draft [D-7]), and each is read:
+- An event's tiles are those the read-once pass keeps (amendment 2026-12-09, seventh entry), and
+each is read:
   synthetic tiles have every second and every egg, so no position fails §4.2's null bar or §5.1's
   complete sub-path.
 - The events are the ones the period rule reads, as the floors read them: the caller passes the
@@ -86,7 +87,7 @@ no pass rate; the pilot gates nothing.
   event sets.
 - The years are the calendar's own, and a year holding more than 10% of the events can never
   trigger: on the registered calendar 2011 holds 43 of the 414, 0.104 (47 of 464, 0.101, before
-  [D-7]), so its removal is run and
+  amendment 2026-12-09, seventh entry), so its removal is run and
   reported in every replicate and cannot trigger, as in production's gate on the archive. The
   owner chose on 2026-12-03 to disclose this, not change it: the verdict lists each subset the
   cap excludes, computed from the calendar (:func:`cap_excluded`), and the gate's audit reads the
@@ -348,11 +349,11 @@ def cap_excluded(
     period_gate`), and an egg's is 1/N, every egg reporting in every second of a synthetic tile.
     A year or an egg over ``share_cap`` is run and reported in every replicate and can never
     trigger (:func:`gcpsig.controls.genuineness.excluded_by_share_cap`). On the registered calendar
-    it is 2011 alone: 43 of 414 events, 0.104 (47 of 464, 0.101, before amendment draft [D-7]'s
-    read-once pass). The sliver is not listed: its share depends on each replicate's §6.9.4 draw,
-    and is at most a tenth of a tertile, ⌊138/10⌋ = 13 of 414 events there (⌊155/10⌋ = 15 of 464
-    before [D-7]; the owner's decision of 2026-12-08, item 21 (a); 16 under the rounding it
-    replaced).
+    it is 2011 alone: 43 of 414 events, 0.104 (47 of 464, 0.101, before amendment 2026-12-09
+    (seventh entry)'s read-once pass). The sliver is not listed: its share depends on each
+    replicate's §6.9.4 draw, and is at most a tenth of a tertile, ⌊138/10⌋ = 13 of 414 events there
+    (⌊155/10⌋ = 15 of 464 before amendment 2026-12-09 (seventh entry); the owner's decision of
+    2026-12-08, item 21 (a); 16 under the rounding it replaced).
 
     Each entry is ``{"family", "name", "events", "of", "share"}``, years in calendar order and then
     eggs; ``events`` and ``of`` are the year's events and the events, or 1 and N for an egg.

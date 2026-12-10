@@ -690,12 +690,12 @@ def test_the_record_carries_the_gates_per_axis_report(ran: dict[str, Any]) -> No
 def test_the_record_discloses_the_windows_its_events_share(ran: dict[str, Any]) -> None:
     """§4.2 (the owner's decision of 2026-12-08, item 25 (a)): the record carries the prepared
     run's read-once events and partial overlaps; and the period rule's tiles read once (amendment
-    draft [D-7]). Oracles: this registry's events, each on its own day or hours apart, so none
-    registers another's window and none overlaps another. And the shadow weeks of Mondays 5 and 19
-    March, worked by hand from §5.3's nearest five free weeks, the earlier first. 5 March takes -1,
-    +1, -2, -3 and +3 (26 Feb, 12 Mar, 19 Feb, 12 Feb, 26 Mar; +2 is event 8's day). 19 March
-    takes -1, +1, +2, -3 and +3 (12 Mar, 26 Mar, 2 Apr, 26 Feb, 9 Apr; -2 is event 1's). Both are
-    at 12:00, so at each of the eight positions three of event 8's shadow tiles are event 1's
+    2026-12-09, seventh entry). Oracles: this registry's events, each on its own day or hours apart,
+    so none registers another's window and none overlaps another. And the shadow weeks of Mondays 5
+    and 19 March, worked by hand from §5.3's nearest five free weeks, the earlier first. 5 March
+    takes -1, +1, -2, -3 and +3 (26 Feb, 12 Mar, 19 Feb, 12 Feb, 26 Mar; +2 is event 8's day). 19
+    March takes -1, +1, +2, -3 and +3 (12 Mar, 26 Mar, 2 Apr, 26 Feb, 9 Apr; -2 is event 1's). Both
+    are at 12:00, so at each of the eight positions three of event 8's shadow tiles are event 1's
     (26 Feb, 12 Mar, 26 Mar), and no event tile: each position of event 8's is taken out, read
     first by event 1. No other two events share a weekday at one hour, so no kept tiles overlap."""
     assert ran["body"]["window_sharing"] == ran["prepared"].window_sharing
@@ -725,8 +725,8 @@ def test_the_record_lists_each_event_short_of_ten_baselines_by_its_registry_id(
 ) -> None:
     """§4.5's shortfall, listed: an event drawn fewer than ten baselines is named in the record by
     its registry id, with the number drawn, reported and deciding nothing (round 1, commitments
-    K3; the owner's decision of 2026-12-08, item 2(a), amendment draft [A-2]). Until 2026-12-09 the
-    record carried the count alone.
+    K3; the owner's decision of 2026-12-08, item 2(a), amendment 2026-12-08, ninth entry). Until
+    2026-12-09 the record carried the count alone.
 
     First, the module run's record, written by ``write_phase3_record``: each T's exclusion report
     is prepare's, list and all. Every event of this fixture draws ten at every T (measured
@@ -832,10 +832,11 @@ def _no_baseline(report: dict[str, Any]) -> list[tuple[int, int, int | None]]:
 def test_a_null_stratum_window_no_candidate_matches_is_reported_unmatched(
     setting: dict[str, Any],
 ) -> None:
-    """§4.2's stratum, contrasted at the headline T only (amendment draft [A-3]): a window over the
-    bar that no candidate matches leaves the stratum's contrast and is reported, by registry id,
-    under §4.5's ``no_matched_baseline`` at the T and τ_s it was matched at, as the headline's
-    unmatched windows are (round 12, I2). Until 2026-12-09 it left with no reason recorded.
+    """§4.2's stratum, contrasted at the headline T only (amendment 2026-12-08, tenth entry): a
+    window over the bar that no candidate matches leaves the stratum's contrast and is reported, by
+    registry id, under §4.5's ``no_matched_baseline`` at the T and τ_s it was matched at, as the
+    headline's unmatched windows are (round 12, I2). Until 2026-12-09 it left with no reason
+    recorded.
 
     Oracle: the sparse event's central 900 s are half null (:data:`SPARSE_SECONDS`), so its
     coverage is about 0.5 where every other window of its weekday and season sits near 0.98:
@@ -1162,7 +1163,8 @@ def ran_marginal(setting: dict[str, Any], ran: dict[str, Any]) -> dict[str, Any]
 @pytest.fixture(scope="module")
 def ran_other_carrier(setting: dict[str, Any], ran: dict[str, Any]) -> dict[str, Any]:
     """``ran_marginal`` with the carrying rule forced to the one the run's own reading did not
-    pick, so between them S is read through the driver under both rules ([A-1])."""
+    pick, so between them S is read through the driver under both rules (amendment 2026-12-08,
+    eighth entry)."""
     import gcpsig.supervised.phase3.driver as driver_module
     from gcpsig.supervised.phase3.run import read_two_rules as real
 
@@ -1190,9 +1192,10 @@ def ran_other_carrier(setting: dict[str, Any], ran: dict[str, Any]) -> dict[str,
 class TestTheSignedShiftThroughTheDriver:
     """§7.4 (Outcome 1's direction disclosure, and Outcome 8's note (iii); amendment 2026-07-19):
     whenever Test A rejects, the signed aggregate shift S is reported. It is read on the windows of
-    the rule carrying Test A (amendment draft [A-1], the owner's decision of 2026-12-08, item 1
-    (a)): the headline echo's windows at T = 900 s, with both one-sided p's from one stream of B
-    permutations; or the period rule's schedules, one row each, with its block permutations.
+    the rule carrying Test A (amendment 2026-12-08, eighth entry, the owner's decision of
+    2026-12-08, item 1 (a)): the headline echo's windows at T = 900 s, with both one-sided p's from
+    one stream of B permutations; or the period rule's schedules, one row each, with its block
+    permutations.
 
     Oracle: that statement, through ``signed_shift`` and ``period_signed_shift``. The protocol
     fixes the inputs: the echo rows of the headline contrast and T, or the period rule's blocks and

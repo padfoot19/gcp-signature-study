@@ -350,7 +350,8 @@ def _fake_scan(chunk: ScanChunk) -> ScanResult:
         {
             "window_start": starts[2:],
             "score": rng.standard_normal(len(starts) - 2),
-            # §4.2's bar, as the scan carries it (amendment draft [B-6]); no window over it here.
+            # §4.2's bar, as the scan carries it (amendment 2026-12-08, twenty-seventh entry); no
+            # window over it here.
             "over_null_bar": np.zeros(len(starts) - 2, dtype=bool),
         }
     )
@@ -1689,11 +1690,11 @@ _CLONE_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
 def test_a_real_run_whose_scan_carried_no_null_bar_is_refused(
     setup: Setup, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """§4.2's null-trial bar in Phase 4 (amendment draft [B-6], the owner's decision of
-    2026-12-09, item 6 (a)): the real run's composition refuses chunks whose scores carry no
-    ``over_null_bar`` column, and writes no verdict. Mirror: the same run with the substituted
-    scan's column composes (``_run_all_real_after``, in ``TestTheRealRunIsComposedAfterTheClone``
-    and above)."""
+    """§4.2's null-trial bar in Phase 4 (amendment 2026-12-08, twenty-seventh entry, the owner's
+    decision of 2026-12-09, item 6 (a)): the real run's composition refuses chunks whose scores
+    carry no ``over_null_bar`` column, and writes no verdict. Mirror: the same run with the
+    substituted scan's column composes (``_run_all_real_after``, in
+    ``TestTheRealRunIsComposedAfterTheClone`` and above)."""
     _run_clone(setup)
 
     def without_bar(chunk: ScanChunk) -> ScanResult:

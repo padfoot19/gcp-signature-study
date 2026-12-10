@@ -1327,8 +1327,8 @@ class TestTheGuardsBeforeTheArchive:
     def test_a_phase5_record_naming_no_carrier_reaches_the_archive(
         self, held: Any, world: dict[str, Any], tmp_path: Path
     ) -> None:
-        """Amendment draft [E-2] (round 3, I1): a Phase 5 with neither reading run names no
-        carrier, and the battery runs beside it. The mirror of the refusal above."""
+        """Amendment 2026-12-10, second entry (round 3, I1): a Phase 5 with neither reading run
+        names no carrier, and the battery runs beside it. The mirror of the refusal above."""
         doc = json.loads(world["phase5"]["central"].read_text(encoding="utf-8"))
         doc["primary"]["reading"]["carrier"] = None
         other = tmp_path / "phase5_record.json"
@@ -1693,11 +1693,11 @@ class TestTheGuardsAfterTheArchive:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Amendment draft [E-2] (the owner's decision of 2026-12-10 on round 3's I1): beside a
-        Phase 5 with neither reading run, whose record names no carrier, §6.9.9 has no windows and
-        its entry reads "no reading: Phase 5 has no carrying reading", recorded as a failed
-        egg-host file's is; §6.9.1–§6.9.4 read nothing of Phase 5 and run as usual. Oracle: the
-        end-to-end period run, whose Phase-5 record is this one with its carrier named: every
+        """Amendment 2026-12-10, second entry (the owner's decision of 2026-12-10 on round 3's I1):
+        beside a Phase 5 with neither reading run, whose record names no carrier, §6.9.9 has no
+        windows and its entry reads "no reading: Phase 5 has no carrying reading", recorded as a
+        failed egg-host file's is; §6.9.1–§6.9.4 read nothing of Phase 5 and run as usual. Oracle:
+        the end-to-end period run, whose Phase-5 record is this one with its carrier named: every
         primary entry and the evaluation are that run's, and §6.9.9's entry is the no-reading
         entry typed by hand. No excess is built: ``mask_family_excesses`` reads only a rule's
         windows. Until 2026-12-10 the run refused such a record and wrote nothing."""

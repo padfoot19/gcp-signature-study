@@ -6,8 +6,8 @@ Oracles:
   the unbiased linear MMD² of the resampled event rows against the fixed baselines
   (``linear_mmd_squared``), with the rows drawn by ``default_rng(seed).integers(0, n, size=n)``
   in turn, less the sample's ``tr(Σ̂)/n`` at divisor n − 1 (``np.cov``), one constant (the owner's
-  decision of 2026-12-08, item 6(a), amendment draft [A-6]). Until 2026-12-09 it was less the
-  resampled rows' own trace at divisor n.
+  decision of 2026-12-08, item 6(a), amendment 2026-12-08, thirteenth entry). Until 2026-12-09 it
+  was less the resampled rows' own trace at divisor n.
 - **Efron's bias correction, by enumeration** (Efron & Tibshirani 1993, ch. 10: the bootstrap's
   bias is E*[θ̂*] − θ̂). Every one of the nⁿ resamples is formed and its unbiased MMD² averaged, so
   the bootstrap mean is exact, with no Monte Carlo error; the module's replicates must then have

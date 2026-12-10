@@ -149,10 +149,10 @@ B_SPECTRAL: Final[int] = 10_000
 #: (``inputs.kappa.tuning_set.read_once``, item 3 (a)), and a period-carried evaluation reports
 #: §6.9.4's out-of-bound rate ratio on the rule's kept tiles (``timing_report``,
 #: :func:`period_timing_report`, item 18 (a)); 7 since the same day (the owner's decision on item
-#: 21 (b) and amendment draft [D-7]; review round 12's K1 and I1), when ``window_sharing`` gained
-#: ``period_tiles``: each position the period rule's read-once pass took out, with the blocks that
-#: read its tiles first, and each pair of blocks whose kept tiles partly overlap, with the seconds
-#: they share (:func:`main_window_sharing`).
+#: 21 (b) and amendment 2026-12-09, seventh entry; review round 12's K1 and I1), when
+#: ``window_sharing`` gained ``period_tiles``: each position the period rule's read-once pass took
+#: out, with the blocks that read its tiles first, and each pair of blocks whose kept tiles partly
+#: overlap, with the seconds they share (:func:`main_window_sharing`).
 #: 8 since the same day (round 9, K2, built as version 7 on its own branch and renumbered at the
 #: merge): a period-carried evaluation keeps what §6.9.1-§6.9.4's Reporting names, as a central one
 #: does (each stratum's MMD², interval and events and each pair's Δ, §6.9.1's exclusions by family
@@ -160,11 +160,11 @@ B_SPECTRAL: Final[int] = 10_000
 #: joint and per-metric results in ``timing_report``) and says why it has no depth facets
 #: (``depth_facets``); and §6.9.4's entry states the joint statistic as its ``statistic`` on either
 #: reading, where it had stated the p (:func:`timing_statistic`).
-#: 9 since 2026-12-10 (review round 3, I1; the owner's decision that day, amendment draft [E-2]):
-#: a Phase-5 record with neither reading run is read, ``phase5_record.carrier`` is then ``None``,
-#: and §6.9.9's entry reads ``demoted`` with :data:`NO_PHASE5_READING` and no window read, as a
-#: failed egg-host file's does; §6.9.1–§6.9.4 run as usual. Until then such a record was refused,
-#: and no record was written.
+#: 9 since 2026-12-10 (review round 3, I1; the owner's decision that day, amendment 2026-12-10,
+#: second entry): a Phase-5 record with neither reading run is read, ``phase5_record.carrier`` is
+#: then ``None``, and §6.9.9's entry reads ``demoted`` with :data:`NO_PHASE5_READING` and no window
+#: read, as a failed egg-host file's does; §6.9.1–§6.9.4 run as usual. Until then such a record was
+#: refused, and no record was written.
 RECORD_FILE: Final[str] = "battery_record.json"
 SCHEMA_VERSION: Final[int] = 9
 #: What the evaluation records that answers the calibration's question, a strong confirmation at α,
@@ -196,8 +196,8 @@ UNDEFINED_READING: Final[str] = (
 #: this reason and no window read. It decides nothing: §6.9.9 is engaged only for a base Outcome
 #: 8, which a Phase 5 with neither reading run cannot give (amendment 2026-12-08, twenty-first
 #: entry, item 5). §6.9.1–§6.9.4 read nothing of Phase 5 and run as usual. The owner's decision of
-#: 2026-12-10 on review round 3's I1, drafted as amendment [E-2] (§6.9.9's "No reading" bullet),
-#: whose text this is.
+#: 2026-12-10 on review round 3's I1, amendment 2026-12-10, second entry (§6.9.9's "No reading"
+#: bullet), whose text this is.
 NO_PHASE5_READING: Final[str] = "no reading: Phase 5 has no carrying reading"
 #: The run's seeds, each drawn from the root seed on its own stream: the stratified tests' paired
 #: bootstrap, §6.9.4's permutations, §6.9.9's permutations and bootstrap, and the bootstraps of
@@ -650,10 +650,11 @@ def mask_demotion_reason(
 
     K demoted it, a failed egg-host file left it unrun (``auxiliary``, :func:`mask_auxiliary`),
     Phase 5 has no carrying reading (``phase5_carrier`` ``None``, :data:`NO_PHASE5_READING`;
-    amendment draft [E-2]), or its statistic was undefined on the windows it read (``undefined``:
-    no event held a read pair of one class, :data:`UNDEFINED_READING`); every reason that applies.
-    A test that read no window has no statistic, defined or not. :func:`mask_family_entry` writes
-    it; the main-set outcome composer re-derives it from the record's own inputs.
+    amendment 2026-12-10, second entry), or its statistic was undefined on the windows it read
+    (``undefined``: no event held a read pair of one class, :data:`UNDEFINED_READING`); every reason
+    that applies. A test that read no window has no statistic, defined or not.
+    :func:`mask_family_entry` writes it; the main-set outcome composer re-derives it from the
+    record's own inputs.
     """
     reasons = [] if MASK_SECTION in surviving_tests else [K_DEMOTED]
     if auxiliary is not None:
@@ -860,7 +861,8 @@ def main_window_sharing(registry: EventRegistry, period: PeriodBlocks) -> dict[s
     window_sharing`). Its period readings read ``period``, Phase 3's blocks, each tile read once
     by the first block in registry order: ``period_tiles`` states the positions taken out, each
     with the blocks that read its tiles first, and the partial overlaps of the kept tiles
-    (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`; amendment draft [D-7]).
+    (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`; amendment 2026-12-09,
+    seventh entry).
     """
     plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
     return {
@@ -943,8 +945,8 @@ def phase5_record_failures(
     ``None``, where neither of Phase 5's readings ran (amendment 2026-12-07, second entry): §6.9.9
     then has no reading (:data:`NO_PHASE5_READING`) and §6.9.1–§6.9.4, which read nothing of
     Phase 5, run as usual (the owner's decision of 2026-12-10 on review round 3's I1, amendment
-    draft [E-2]). A record with no ``carrier`` field, or any other value, is refused. The
-    events are held to Phase 5's matches and blocks once the driver rebuilds them
+    2026-12-10, second entry). A record with no ``carrier`` field, or any other value, is refused.
+    The events are held to Phase 5's matches and blocks once the driver rebuilds them
     (:func:`gcpsig.supervised.supplementaries_run.refuse_other_period_events`,
     :func:`~gcpsig.supervised.supplementaries_run.refuse_other_events`). Until 2026-12-08 this
     was a copy of those checks without the events (round 8, C4, R2). Until 2026-12-10 it refused
@@ -1057,7 +1059,7 @@ def mask_family_entry(
     test is not run, since no egg is read in a family, and the entry reads ``demoted``. Where
     Phase 5 has no carrying reading (``phase5_carrier`` ``None``: neither of its readings ran),
     §6.9.9 has no windows, and its entry is that same entry, with :data:`NO_PHASE5_READING` for its
-    reason (amendment draft [E-2]). Every reason that applies is given.
+    reason (amendment 2026-12-10, second entry). Every reason that applies is given.
 
     ``pairs_left_out`` is the number of pairs the windows left out for an egg of zero variance
     (§6.9.9, amendment 2026-12-06, eighth entry; :class:`gcpsig.alternatives.mask_family.PairExcesses`),

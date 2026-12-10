@@ -328,8 +328,9 @@ def _sharing() -> list[EventWindow]:
 def test_the_plan_and_its_sets_read_each_tile_once(
     driver: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Amendment draft [D-7], point 7: the floors are sized on the read-once geometry. The plan
-    leaves event 3, whose tiles event 1 reads, and the sets read event 2's last two tiles alone."""
+    """Amendment 2026-12-09, seventh entry (draft [D-7], point 7): the floors are sized on the
+    read-once geometry. The plan leaves event 3, whose tiles event 1 reads, and the sets read event
+    2's last two tiles alone."""
     monkeypatch.setattr(driver, "load_main_set_calendar", lambda path: _sharing())
     monkeypatch.setattr(driver, "load_calendar", lambda path: (_sharing(), []))
     out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")

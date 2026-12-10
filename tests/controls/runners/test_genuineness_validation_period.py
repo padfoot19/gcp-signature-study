@@ -905,7 +905,7 @@ class TestTheCapsDisclosure:
     of 2026-12-03). Oracles: the cap by hand on typed calendars; the gate's own rows on a replicate
     (production's ``period_gate`` through ``excluded_by_share_cap``); and on the registered
     calendar, the registry's count of 2026-11-30, "2011 holds 47 of the 464 events, 0.101", as
-    amendment draft [D-7]'s read-once pass leaves it: 43 of 414, 0.104
+    amendment 2026-12-09 (seventh entry)'s read-once pass leaves it: 43 of 414, 0.104
     (``docs/phase3_diagnostics.md`` 2026-12-09, third entry)."""
 
     def test_a_year_over_the_cap_is_listed_and_one_at_it_is_not(self) -> None:
@@ -968,7 +968,8 @@ class TestTheCapsDisclosure:
 
     def test_on_the_registered_calendar_it_is_2011(self, registered_calendar: Path) -> None:
         """Counted on the calendar the run reads, by the geometry its driver reads
-        (``read_once_tiles``, amendment draft [D-7]; ``docs/testing_instructions.md`` §2.8)."""
+        (``read_once_tiles``, amendment 2026-12-09, seventh entry; ``docs/testing_instructions.md``
+        §2.8)."""
         from gcpsig.controls.runners.phase4_enrichment_control import (
             load_calendar,
             load_main_set_calendar,

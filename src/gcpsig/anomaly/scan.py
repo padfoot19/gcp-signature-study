@@ -61,8 +61,8 @@ Decisions locked in chunk 3
   (``docs/phase4_diagnostics.md`` 2026-11-13 and 2026-11-27). The two are counted apart.
 - Each scored window carries whether it is over §4.2's null-trial bar, read on its own
   (second × delivering egg) cells (:func:`gcpsig.paths.window.exceeds_null_bar`), in the
-  scores' ``over_null_bar`` column (amendment draft [B-6], decided by the owner on 2026-12-09,
-  item 6 (a)). It reads no label and changes no score: the window is ranked and
+  scores' ``over_null_bar`` column (amendment 2026-12-08, twenty-seventh entry, decided by the owner
+  on 2026-12-09, item 6 (a)). It reads no label and changes no score: the window is ranked and
   de-seasonalised as any other, and only an event's sum leaves it out
   (:func:`gcpsig.anomaly.enrichment.aggregate_enrichment`), at the event's own times and at
   every shift alike, because every scored window carries it.
@@ -87,7 +87,7 @@ References
   fraction; item 1, the scored window); §5.1 (path construction); Appendix A rows
   "Anomaly scan window", "Anomaly scan stride", "Anomaly scan k-NN", "Phase-4 scored window";
   §4.2's null-trial bar, which governs Phases 3-5, read in Phase 4 on each scored window
-  (amendment draft [B-6], ``docs/drafts/amendments_2026-12-08_B.md`` on branch
+  (amendment 2026-12-08, twenty-seventh entry, ``docs/drafts/amendments_2026-12-08_B.md`` on branch
   ``s1-amend-drafts-b``; the owner's decision of 2026-12-09, item 6 (a)).
 - ``docs/phase4_diagnostics.md`` chunk-3 entry; 2026-11-13 and 2026-11-27, the partial-window
   measurement behind the scored-window rule.
@@ -151,8 +151,8 @@ STRIDE_SECONDS: Final[int] = 300
 HOLDOUT_FRACTION: Final[float] = 0.10
 
 #: The scores' column holding whether each scored window is over §4.2's null-trial bar on its own
-#: cells (amendment draft [B-6]); :func:`gcpsig.anomaly.enrichment.build_aggregate_score_field`
-#: reads it by this name.
+#: cells (amendment 2026-12-08, twenty-seventh entry);
+#: :func:`gcpsig.anomaly.enrichment.build_aggregate_score_field` reads it by this name.
 NULL_BAR_COLUMN: Final[str] = "over_null_bar"
 
 #: Truncation depth for signatures consumed by the variance norm.
@@ -269,8 +269,8 @@ class ScanResult:
         :class:`pandas.DataFrame` with three columns:
         ``window_start`` (UTC-aware ``datetime64[ns, UTC]``),
         ``score`` (``float64``) and :data:`NULL_BAR_COLUMN` (``bool``: the window is over
-        §4.2's null-trial bar on its own cells, amendment draft [B-6]). Rows are in ascending
-        window order. ``+∞`` scores are allowed (chunk-2's out-of-subspace
+        §4.2's null-trial bar on its own cells, amendment 2026-12-08, twenty-seventh entry). Rows
+        are in ascending window order. ``+∞`` scores are allowed (chunk-2's out-of-subspace
         saturation propagates here); ``NaN`` is not produced.
     n_skipped_windows
         Number of scoring-set windows skipped because they had no feature: zero
@@ -470,8 +470,8 @@ def run_scan(
 
     No intermediate ``(n_windows, signature_dim)`` matrix is ever
     materialised. Each scored window's row carries whether it is over §4.2's null-trial bar on
-    its own cells (:data:`NULL_BAR_COLUMN`, amendment draft [B-6]), which leaves its score as it
-    is. Holdout windows are skipped entirely. Windows with no feature — zero
+    its own cells (:data:`NULL_BAR_COLUMN`, amendment 2026-12-08, twenty-seventh entry), which
+    leaves its score as it is. Holdout windows are skipped entirely. Windows with no feature — zero
     active eggs (no surviving egg has any non-null reading in the window), or every
     3-second sub-window holding a second no egg reports (amendment 2026-11-11, fourth
     entry) — are skipped and counted in :attr:`ScanResult.n_skipped_windows`. Windows with
@@ -579,7 +579,7 @@ class ScoredWindow:
     over_null_bar
         Whether more than 30% of the window's (second × delivering egg) cells are null
         (:func:`gcpsig.paths.window.exceeds_null_bar`). It changes nothing in the scan: an
-        event's sum does not read such a window (amendment draft [B-6]).
+        event's sum does not read such a window (amendment 2026-12-08, twenty-seventh entry).
     """
 
     feature: npt.NDArray[np.float64]
@@ -602,7 +602,8 @@ def _signature_for_window(
     """Return :func:`_scored_window`'s feature for one window, or why §6.6 leaves it unscored.
 
     The feature alone, without §4.2's bar: the form the scan read before the bar was carried
-    (amendment draft [B-6]), kept for the tests that hold the scan to its earlier self.
+    (amendment 2026-12-08, twenty-seventh entry), kept for the tests that hold the scan to its
+    earlier self.
     """
     scored = _scored_window(archive_path, t_start, window_seconds)
     return scored if isinstance(scored, Unscored) else scored.feature
@@ -631,9 +632,9 @@ def _scored_window(
     sub-windows tile the window, so a scored window has an egg reporting in every second.
 
     A scored window carries whether it is over §4.2's null-trial bar, read on the same window's
-    cells (:func:`gcpsig.paths.window.exceeds_null_bar`; amendment draft [B-6]). Every second
-    reported is not every cell: two of four eggs silent for most of the window leave it scored and
-    over the bar (review round 13, K1).
+    cells (:func:`gcpsig.paths.window.exceeds_null_bar`; amendment 2026-12-08, twenty-seventh
+    entry). Every second reported is not every cell: two of four eggs silent for most of the window
+    leave it scored and over the bar (review round 13, K1).
 
     Notes
     -----

@@ -14,8 +14,9 @@ archive *as* their ``features`` return the same, so the seam reads a callable ex
 the archive.
 
 Since 2026-12-09 each scored window also carries whether it is over §4.2's null-trial bar
-(amendment draft [B-6]), in a third column of the scan's scores. The pre-seam scan had two; they
-are compared as before, and the third is ``tests/anomaly/test_scan_null_bar.py``'s.
+(amendment 2026-12-08, twenty-seventh entry), in a third column of the scan's scores. The pre-seam
+scan had two; they are compared as before, and the third is
+``tests/anomaly/test_scan_null_bar.py``'s.
 """
 
 from __future__ import annotations

@@ -21,9 +21,10 @@ Steps
   against the event-set verdict's c and N and against the pinned calendar; written once to
   ``DIR/plan.json``. The events are the calendar's the period rule reads, at the positions it
   keeps (:func:`gcpsig.controls.runners.period_floors.read_once_tiles`, as the floors' driver
-  reads them; amendment draft [D-7]): on the registered calendar 414 of 465, #223 and the 50 the
-  read-once pass empties left to the central rule. ``--provisional`` in place of the two verdicts plans a dry run at §9.2's
-  provisional floors, c = 0.5 and N = 30, whose verdict the gate refuses.
+  reads them; amendment 2026-12-09, seventh entry): on the registered calendar 414 of 465, #223 and
+  the 50 the read-once pass empties left to the central rule. ``--provisional`` in place of the two
+  verdicts plans a dry run at §9.2's provisional floors, c = 0.5 and N = 30, whose verdict the gate
+  refuses.
 - ``due --out DIR``: the tasks now due by the count, from the records so far.
 - ``packs --out DIR --packs N``: the due tasks dealt into N lines, a pack file for
   ``pack_parallel.pbs``; ``--pilot`` deals only the pilot's, the first two replicates of each half.
@@ -142,8 +143,8 @@ def admitted(path: Path) -> tuple[tuple[pf.EventTiles, ...], tuple[int, ...], di
 
     The events come tiled at the positions the rule keeps, with their years; the rule is
     :func:`~gcpsig.controls.runners.period_floors.read_once_tiles`, as the period floors' driver
-    reads it (amendment draft [D-7]). On the registered calendar #223 leaves for its weeks, and 50
-    events the read-once pass empties.
+    reads it (amendment 2026-12-09, seventh entry). On the registered calendar #223 leaves for its
+    weeks, and 50 events the read-once pass empties.
     """
     calendar = load_main_set_calendar(path)
     _events_again, rejected = load_calendar(path)

@@ -12,11 +12,11 @@ second and third entries), and the reading §6.1 makes of it beside the central 
    the event, the earlier first at equal distance; an event with fewer leaves the rule
    (:func:`shadow_weeks`). A tile of the event or of any shadow that fails §4.2's null bar or has
    no complete sub-path takes its position out of the whole block (:func:`kept_positions`).
-   **A tile is read once** (:func:`read_once`, amendment draft [D-7]): on the schedules alone,
-   before the bar and the sub-path, the blocks in registry order and their positions in time
-   order, a position one of whose tiles starts at the same second as a tile at a position already
-   kept, an earlier block's or its own, is taken out of the whole block, so no two blocks read one
-   tile; a tile that only partly overlaps one already read is kept, and disclosed.
+   **A tile is read once** (:func:`read_once`, amendment 2026-12-09, seventh entry): on the
+   schedules alone, before the bar and the sub-path, the blocks in registry order and their
+   positions in time order, a position one of whose tiles starts at the same second as a tile at a
+   position already kept, an earlier block's or its own, is taken out of the whole block, so no two
+   blocks read one tile; a tile that only partly overlaps one already read is kept, and disclosed.
 3. **The statistic.** The unbiased linear MMD² of the φ-weighted §5.1 feature between the event
    tiles and the shadow tiles, each tile weighted by 1/√(its event's tiles)
    (:func:`group_statistics`), split exactly into a sign-keeping and a sign-flipping half by
@@ -50,9 +50,11 @@ References
   2026-11-23 (second entry: the halves), 2026-11-25 (the tree under this reading) and its second
   entry (the shadow weeks on the calendar); 2026-12-09, third entry (:func:`read_once`'s null
   rates before and after, and its cost in positions).
-- Amendment draft [D-7] (``docs/drafts/amendments_2026-12-09_D.md``), the owner's decisions of
+- Amendment 2026-12-09, seventh entry (``docs/drafts/amendments_2026-12-09_D.md``), the owner's
+decisions of
   2026-12-09 on item 21 (b) and on its mechanism (review round 12, protocol lens K1 and behaviour
-  lens I1), extending [A-9]'s read-once rule (§4.2) to the rule's tiles: :func:`read_once`.
+  lens I1), extending amendment 2026-12-08 (sixteenth entry)'s read-once rule (§4.2) to the rule's
+  tiles: :func:`read_once`.
 - Westfall, P. H. and Young, S. S. (1993). *Resampling-Based Multiple Testing*. Wiley (Test B's
   single-step max-statistic, read here over the rule's levels).
 """
@@ -260,11 +262,11 @@ def positions_in_span(
 class TakenOut:
     """A position the read-once pass takes out of its block, with the blocks that read it first.
 
-    Amendment draft [D-7] (§5.3, item 2): "The record lists each position taken out with the block
-    that read its tile first". ``read_by`` holds every block whose kept position holds a tile
-    identical to one of this position's, in registry order: the one block in nearly every case,
-    two where the position's tiles were read first by two; ``event`` itself where an earlier
-    position of its own block reads it.
+    Amendment 2026-12-09, seventh entry (§5.3, item 2): "The record lists each position taken out
+    with the block that read its tile first". ``read_by`` holds every block whose kept position
+    holds a tile identical to one of this position's, in registry order: the one block in nearly
+    every case, two where the position's tiles were read first by two; ``event`` itself where an
+    earlier position of its own block reads it.
     """
 
     #: The block's event, and the position taken out of it (the event's tile there at ``start``).
@@ -294,8 +296,8 @@ class TakenOut:
 class TileOverlap:
     """Two blocks whose kept tiles partly overlap: each tile kept, and the pair disclosed.
 
-    Amendment draft [D-7]: "A tile that only partly overlaps one already read is kept", and the
-    record lists "each pair of blocks whose kept tiles share seconds, with how many".
+    Amendment 2026-12-09, seventh entry: "A tile that only partly overlaps one already read is
+    kept", and the record lists "each pair of blocks whose kept tiles share seconds, with how many".
     """
 
     #: The later block in registry order, and the earlier; one block twice where two of its own
@@ -333,14 +335,14 @@ def read_once(
     schedules: Sequence[Sequence[Sequence[datetime]]],
     in_set: Sequence[npt.NDArray[np.bool_]],
 ) -> ReadOnce:
-    """Return what the read-once pass keeps of each block (§5.3, item 2, as amended by [D-7]).
+    """Return what the read-once pass keeps of each block (§5.3, item 2, as amended by amendment 2026-12-09, seventh entry).
 
-    Amendment draft [D-7], decided by the owner on 2026-12-09: "The blocks are taken in registry
-    order, and a block's positions in time order. A position takes its position out of the whole
-    block, as a failing tile does, when any of its six tiles holds the same 900 seconds as a tile
-    at a position already kept, an earlier block's or an earlier one of its own block. So no two
-    blocks read one tile. A tile that only partly overlaps one already read is kept. This is read
-    on the schedules alone, before §4.2's bar and the sub-path admission, so it reads no trial
+    Amendment 2026-12-09, seventh entry, decided by the owner on 2026-12-09: "The blocks are taken
+    in registry order, and a block's positions in time order. A position takes its position out of
+    the whole block, as a failing tile does, when any of its six tiles holds the same 900 seconds as
+    a tile at a position already kept, an earlier block's or an earlier one of its own block. So no
+    two blocks read one tile. A tile that only partly overlaps one already read is kept. This is
+    read on the schedules alone, before §4.2's bar and the sub-path admission, so it reads no trial
     value."
 
     So two tiles are one when they start at the same second, a tile being 900 seconds. Registry
@@ -379,9 +381,10 @@ def read_once(
 
     References
     ----------
-    - Amendment draft [D-7] (``docs/drafts/amendments_2026-12-09_D.md``; the owner's decisions of
-      2026-12-09 on item 21 (b) and on its mechanism); [A-9] (§4.2), whose read-once rule for a
-      window it extends to the tiles.
+    - Amendment 2026-12-09, seventh entry (``docs/drafts/amendments_2026-12-09_D.md``; the owner's
+    decisions of
+      2026-12-09 on item 21 (b) and on its mechanism); amendment 2026-12-08 (sixteenth entry)
+      (§4.2), whose read-once rule for a window it extends to the tiles.
     - ``docs/phase3_diagnostics.md`` 2026-12-09 (second entry): its count on the pinned registry;
       (third entry): the rule as built reproducing that count, and the null rates under it.
     """

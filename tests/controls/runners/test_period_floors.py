@@ -529,16 +529,16 @@ class TestTheAdmittedCalendar:
 
 class TestTheReadOnceTiles:
     """The geometry the floors, §6.8.6's period arm and §6.8.7's period reading are sized on
-    (amendment draft [D-7], point 7): :func:`read_once_tiles`.
+    (amendment 2026-12-09, seventh entry; draft [D-7], point 7): :func:`read_once_tiles`.
 
-    Oracles, worked by hand from [D-7]'s text. Three events on Monday 1 March 2010 and no other
-    registered time near, so each takes weeks (−1, 1, −2, 2, −3) and a tile of one is a tile of
-    another exactly where their own tiles start at one second. Event 1, 10:00 for an hour: tiles
-    10:00, 10:15, 10:30, 10:45. Event 2, 10:30 for an hour: 10:30, 10:45, 11:00, 11:15, its first
-    two event 1's last two in all six schedules. Event 3, 10:00 for half an hour: 10:00 and 10:15,
-    both event 1's. Event 4, 10:05 for 900 s: one tile overlapping event 1's first by 600 s, kept.
-    Event 5 on the main set's last day, 23:50 for 600 s: its one tile, centred, runs 23:47:30 to
-    00:02:29, past the set, so no position lies in it.
+    Oracles, worked by hand from amendment 2026-12-09 (seventh entry)'s text. Three events on Monday
+    1 March 2010 and no other registered time near, so each takes weeks (−1, 1, −2, 2, −3) and a
+    tile of one is a tile of another exactly where their own tiles start at one second. Event 1,
+    10:00 for an hour: tiles 10:00, 10:15, 10:30, 10:45. Event 2, 10:30 for an hour: 10:30, 10:45,
+    11:00, 11:15, its first two event 1's last two in all six schedules. Event 3, 10:00 for half an
+    hour: 10:00 and 10:15, both event 1's. Event 4, 10:05 for 900 s: one tile overlapping event 1's
+    first by 600 s, kept. Event 5 on the main set's last day, 23:50 for 600 s: its one tile,
+    centred, runs 23:47:30 to 00:02:29, past the set, so no position lies in it.
     """
 
     def _calendar(self) -> list[EventWindow]:

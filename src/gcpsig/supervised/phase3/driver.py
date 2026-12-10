@@ -128,7 +128,7 @@ class PreparedPhase3:
     #: under rule ``identical_window``. ``period_tiles``: what the period rule's read-once pass took
     #: out, each position with the blocks that read its tiles first, and the pairs of blocks whose
     #: kept tiles partly overlap (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.
-    #: sharing_record`; amendment draft [D-7]).
+    #: sharing_record`; amendment 2026-12-09, seventh entry).
     window_sharing: dict[str, Any]
     #: Each headline window's active-egg count: §4.5 criterion 3's, the eggs with a valid trial
     #: in the window (``Window.egg_ids``), which §8's strata and §6.8.6's count tertiles read.
@@ -281,8 +281,9 @@ def prepare_phase3(
                 ),
                 tau=TAU_RUNG,
             )
-            # §4.2's stratum is contrasted at the headline T only (amendment draft [A-3]); a window
-            # no candidate matches leaves it and is reported, as the headline's are (§4.5).
+            # §4.2's stratum is contrasted at the headline T only (amendment 2026-12-08, tenth
+            # entry); a window no candidate matches leaves it and is reported, as the headline's are
+            # (§4.5).
             if admitted.null_stratum:
                 stratum = _with_baselines(
                     _matched(
@@ -445,7 +446,8 @@ def _gate_block(gate: GenuinenessReport, rule: str) -> dict[str, object]:
         ],
         # Each subset of a triggering family whose share keeps it from triggering, disclosed (the
         # owner's decision of 2026-12-03): on a period-carried rejection on the registered
-        # calendar, the year 2011, 43 of 414 events under amendment draft [D-7] (47 of 464 before).
+        # calendar, the year 2011, 43 of 414 events under amendment 2026-12-09, seventh entry (47 of
+        # 464 before).
         "cap_excluded": [
             {
                 "family": subset.family.value,
@@ -614,7 +616,7 @@ def run_phase3(
     )
     shift = None
     if zone_a in TEST_A_REJECTING_ZONES:
-        # §7.4's S on the carrying reading's windows (amendment draft [A-1]).
+        # §7.4's S on the carrying reading's windows (amendment 2026-12-08, eighth entry).
         shift = asdict(carrying_signed_shift(reading.carrier, headline, prepared.period, config))
     # §8's arms re-run both window rules as the headline reads them, so they are set beside the
     # headline's decision p's: Test A's combination, the carrying rule's Test B (the zone's own

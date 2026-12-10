@@ -16,9 +16,9 @@ driver that turns owed runs into their plans is ``scripts/study1_battery_lockin.
 - *Power.* A primary test (§6.9.1–§6.9.4) reaches the target at a level when every one of its power
   cells reads ``consistent`` in at least :data:`POWER_TARGET` of its :data:`POWER_REPLICATES`
   replicates, on every reading (amendment 2026-11-30, second entry): the central window's and each
-  half of the period rule's, each sized on its own (:data:`READINGS`; amendment draft [D-1],
-  decided 2026-12-09). §6.9.1's cells are one a family, §6.9.3's one a category (amendment
-  2026-12-04), §6.9.2's the population cell, §6.9.4's its two arms, which must both clear.
+  half of the period rule's, each sized on its own (:data:`READINGS`; amendment 2026-12-09, first
+  entry). §6.9.1's cells are one a family, §6.9.3's one a category (amendment 2026-12-04), §6.9.2's
+  the population cell, §6.9.4's its two arms, which must both clear.
 - *The ladder.* A test below the target on any reading has all of its minimums raised one step at
   once (:data:`LADDER_STEP`) and its cells re-read at them on every reading; the first step at which
   every reading reaches the target locks its minimums. It is demoted at the first step at which, on
@@ -33,7 +33,7 @@ driver that turns owed runs into their plans is ``scripts/study1_battery_lockin.
   surviving tests lock (amendment 2026-12-04); 250 first, and at least 2,000 for a null whose exact
   one-sided 99% upper bound at 250 is not below 0.10 (amendment 2026-11-26, third entry). A
   reading's rate is the largest of its seven; the battery's, the largest of the three readings'
-  (amendment draft [D-1]). On each of the
+  (amendment 2026-12-09, first entry). On each of the
   six missing-data nulls §6.9.4's own rejection rate is reported beside it
   (:func:`timing_rejections`; amendment 2026-11-22, second entry).
 - *The fallback.* Adopted if that rate exceeds :data:`JOINT_FP_TARGET`. Then each surviving test of
@@ -68,7 +68,8 @@ References
   entry), 2026-11-30 (second entry), 2026-12-04.
 - Review round 10 (2026-12-09): §6.9.4's own rate on the six (K2), each mechanism's sizing (K4),
   the replicates' commit (I2), κ compared exactly (I4).
-- Amendment drafts [D-1] (the period rule's two halves, each a reading) and [D-11] (the outage
+- Amendment 2026-12-09, first entry (the period rule's two halves, each a reading) and its eleventh
+entry (the outage
   arm's central top), decided 2026-12-09 (``docs/drafts/amendments_2026-12-09_D.md``, branch
   ``s1-amend-drafts-final``).
 - The deposit: agent 15's audit of 2026-12-06 (what the verdict did not record), and the owner's
@@ -110,8 +111,8 @@ from gcpsig.supervised.outcome import BaseOutcome
 #: The verdict's control id, which the lock-in gate knows and K's writer reads the battery keys from.
 CONTROL_ID: Final[str] = "§9.4 battery (lock-in)"
 #: The period rule's two halves as readings: each is sized, powered and null-checked on its own
-#: statistic, since the archive run reads the half that carries (amendment draft [D-1], decided
-#: 2026-12-09; until then the period reading was the sign-keeping half's alone).
+#: statistic, since the archive run reads the half that carries (amendment 2026-12-09, first entry;
+#: until then the period reading was the sign-keeping half's alone).
 PERIOD_READINGS: Final[dict[str, str]] = {"keep": "period_keep", "flip": "period_flip"}
 #: Test A's three readings, each of which §9.4 measures power and the joint rate on.
 READINGS: Final[tuple[str, ...]] = ("central", *PERIOD_READINGS.values())
@@ -861,7 +862,7 @@ def mechanism_cells() -> tuple[str, ...]:
 
 
 #: The one mechanism whose search range's top is computed at lock-in, on the reading it is computed
-#: for: §6.9.4's outage arm on the central reading (amendment draft [D-11], decided 2026-12-09).
+#: for: §6.9.4's outage arm on the central reading (amendment 2026-12-09, eleventh entry).
 OUTAGE_TOP_SIZING: Final[tuple[str, str]] = ("central", "missing_outage")
 
 
@@ -898,7 +899,7 @@ def sizing_read(sizing: Sizing) -> tuple[dict[str, dict[str, dict[str, Any]]], l
     Each mechanism's sizing is read on each reading; each unreachable one gets the statement §9.4
     has the record make. The outage arm's central sizing states the top its range was computed
     to, the background's median and each rung's two medians (:data:`OUTAGE_TOP_SIZING`; amendment
-    draft [D-11]).
+    2026-12-09, eleventh entry).
 
     §9.4: "A mechanism that cannot bring it there within its search range (Appendix A) is recorded
     as unreachable: its power is measured at the range's upper bound, and the record states that

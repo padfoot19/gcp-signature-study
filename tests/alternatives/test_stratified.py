@@ -4,7 +4,8 @@ Oracles, by part:
 
 - **A replicate**: the resampled rows laid out one by one, duplicates and all, and production's
   unbiased linear MMD² taken on them; the tie correction, one constant from the stratum's own rows
-  (the owner's decision of 2026-12-08, item 6(a), amendment draft [A-6]), typed here.
+  (the owner's decision of 2026-12-08, item 6(a), amendment 2026-12-08, thirteenth entry), typed
+  here.
 - **The tie correction**: Efron's bias correction, E*[θ̂*] − θ̂ (Efron & Tibshirani 1993, ch. 10),
   by enumerating every resample of a six-event set and feeding all 6⁶ of them to the bootstrap in
   place of its draws, so the bootstrap mean is exact and carries no Monte Carlo error.
@@ -68,9 +69,10 @@ def _rows(
 
 
 def _tie_constant(stratum: st.StratumContrast, *, matched: bool) -> float:
-    """[A-6]'s constant from the stratum's φ-weighted rows: the event arm's ``tr(Σ̂)/n`` at divisor
-    n − 1 (``np.cov``); with ``matched``, each event's baseline sum about its rows' share of the
-    baseline mean, over M(M − 1), less twice its covariance with the event's row over nM."""
+    """Amendment 2026-12-08 (thirteenth entry)'s constant from the stratum's φ-weighted rows: the
+    event arm's ``tr(Σ̂)/n`` at divisor n − 1 (``np.cov``); with ``matched``, each event's baseline
+    sum about its rows' share of the baseline mean, over M(M − 1), less twice its covariance with
+    the event's row over nM."""
     x = phi_weight(stratum.events, c=C, depth=DEPTH)
     n = int(x.shape[0])
     shift = float(np.trace(np.cov(x, rowvar=False, ddof=1))) / n
@@ -191,7 +193,7 @@ def _bootstrap_means(
 
 class TestTheTieCorrectionByEnumeration:
     """Efron's bias correction removes the shift resampling adds, exactly where the arm sizes are
-    fixed (round 1's conformance F1, round 8's F2; amendment draft [A-6])."""
+    fixed (round 1's conformance F1, round 8's F2; amendment 2026-12-08, thirteenth entry)."""
 
     def test_the_matched_reading_is_exact_where_every_event_carries_its_baselines(
         self, monkeypatch: pytest.MonkeyPatch

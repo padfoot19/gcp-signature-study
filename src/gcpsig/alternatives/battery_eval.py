@@ -558,7 +558,7 @@ def evaluate_period(
     """Run the period battery and §7.7's rules on one set's accumulated blocks; its record.
 
     The stratified tests read ``half``: the carrying half on the archive; in §9.4's calibration,
-    each half in turn, each sized to its own floor (amendment draft [D-1], decided 2026-12-09;
+    each half in turn, each sized to its own floor (amendment 2026-12-09, first entry;
     until then the sign-keeping half alone).
     ``levels`` records each primary test's verdict at each of :data:`LEVELS` (amendment 2026-11-30,
     second entry). ``population_slope``, ``population_residual`` and ``attributable_fraction`` are

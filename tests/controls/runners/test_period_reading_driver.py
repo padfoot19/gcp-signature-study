@@ -684,10 +684,10 @@ class TestTheReadOnceGeometry:
     def test_the_plan_reads_the_floors_read_once_positions(
         self, run: Run, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Amendment draft [D-7], point 7: §6.8.7's period reading is sized on the read-once
-        geometry, as the floors are. Event 4, 10:00 for half an hour on event 1's day, holds two of
-        event 1's tiles in all six schedules (both take weeks (−1, 1, −2, 2, −3), by hand), so the
-        period rule leaves it and the central rule still reads it."""
+        """Amendment 2026-12-09, seventh entry (draft [D-7], point 7): §6.8.7's period reading is
+        sized on the read-once geometry, as the floors are. Event 4, 10:00 for half an hour on event
+        1's day, holds two of event 1's tiles in all six schedules (both take weeks (−1, 1, −2, 2,
+        −3), by hand), so the period rule leaves it and the central rule still reads it."""
         calendar = [*_calendar(), _w(4, "2010-03-01 10:00:00", 1_800)]
         monkeypatch.setattr(run.driver, "load_main_set_calendar", lambda path: calendar)
         monkeypatch.setattr(run.driver, "load_calendar", lambda path: (calendar, []))

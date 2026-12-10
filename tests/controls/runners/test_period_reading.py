@@ -145,8 +145,9 @@ class TestThePlan:
         assert reading.CONTROL_ID == "§6.8.7 period reading (event-set)"
         echo = reading.REGISTERED_ECHO
         # The central rule's M, the calibration's: 467 since the owner's decision of 2026-12-08
-        # (item 20 (a), drafted as [B-8]: "§6.8.7's period reading ... reads its central rule at
-        # the new M and its period rule on the calendar as before"); 465 until then.
+        # (item 20 (a), amendment 2026-12-08, twenty-ninth entry: "§6.8.7's period reading ... reads
+        # its central rule at the new M and its period rule on the calendar as before"); 465 until
+        # then.
         assert (echo["m_events"], echo["n_baseline_per_event"], echo["n_permutations"]) == (
             467,
             10,
@@ -309,8 +310,8 @@ class TestTheRegisteredCalendar:
     Counted when this was written (2026-11-30) and typed here: 465 events, #223 left, 23,235
     tiles; 425 of the 464 windows lie across two tiles; 11 hold seconds outside registered time;
     event 96's registered windows overlap, so two blocks cover its window's start. Since amendment
-    draft [D-7] reads each tile once (``docs/phase3_diagnostics.md`` 2026-12-09, third entry),
-    counted again on 2026-12-09 through :func:`~gcpsig.controls.runners.period_reading.
+    2026-12-09, seventh entry reads each tile once (``docs/phase3_diagnostics.md`` 2026-12-09, third
+    entry), counted again on 2026-12-09 through :func:`~gcpsig.controls.runners.period_reading.
     event_layouts`: the rule reads 414 events, 17,958 of their 20,633 tiles kept; 50 more leave,
     their every position's tile read by an earlier block; 375 of the 414 windows lie across two
     tiles.
@@ -327,12 +328,12 @@ class TestTheRegisteredCalendar:
 
     def test_the_calendar_holds_465_of_m_s_467_events(self, layouts: Any) -> None:
         """Oracle: the calendar counted itself, 465 accepted events, #223 left by the period rule;
-        and §6.8.7 as the owner decided on 2026-12-08 (item 20 (a), drafted as [B-8]), "M = 467,
-        the main-set windows Test A reads", two more than the calendar holds (#66 and #81, which
-        GCP's Include column rejects). Until the owner decides how the central rule reads those two
-        beside the period rule's geometry, a run's layouts (these) and its M differ, and the
-        driver refuses its plan. *(It read "M = 465, the main-set calendar's accepted events", and
-        this asserted the two equal, until then.)*"""
+        and §6.8.7 as the owner decided on 2026-12-08 (item 20 (a), amendment 2026-12-08,
+        twenty-ninth entry), "M = 467, the main-set windows Test A reads", two more than the
+        calendar holds (#66 and #81, which GCP's Include column rejects). Until the owner decides
+        how the central rule reads those two beside the period rule's geometry, a run's layouts
+        (these) and its M differ, and the driver refuses its plan. *(It read "M = 465, the main-set
+        calendar's accepted events", and this asserted the two equal, until then.)*"""
         rows, shared, _calendar_windows = layouts
         left = dict(shared)  # the fixture is the class's
         assert len(rows) == 465
@@ -785,11 +786,11 @@ class TestTheDatedPilot:
 
 
 class TestTheReadOnceTiles:
-    """Amendment draft [D-7], point 7: the reading's period rule is sized on the read-once
-    geometry. By hand: event 1, 10:00 for 45 min, tiles 10:00, 10:15, 10:30; event 6, 10:15 for 45
-    min on the same day, tiles 10:15, 10:30, 10:45, its first two event 1's in all six schedules
-    (both take weeks (−1, 1, −2, 2, −3)). Event 6's §5.3 window is its middle tile, which is taken
-    out: the central rule reads it whole, the period rule none of it."""
+    """Amendment 2026-12-09, seventh entry (draft [D-7], point 7): the reading's period rule is
+    sized on the read-once geometry. By hand: event 1, 10:00 for 45 min, tiles 10:00, 10:15, 10:30;
+    event 6, 10:15 for 45 min on the same day, tiles 10:15, 10:30, 10:45, its first two event 1's in
+    all six schedules (both take weeks (−1, 1, −2, 2, −3)). Event 6's §5.3 window is its middle
+    tile, which is taken out: the central rule reads it whole, the period rule none of it."""
 
     def _layouts(self) -> tuple[reading.EventLayout, ...]:
         calendar = [_w(1, "2010-03-01 10:00:00", 2_700), _w(6, "2010-03-01 10:15:00", 2_700)]

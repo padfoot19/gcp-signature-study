@@ -163,13 +163,13 @@ def test_each_events_weeks_are_its_five_nearest_admissible(setting: dict[str, An
     assert setting["blocks"].weeks == ((-1, 1, -2, 2, -3),) * 3
 
 
-#: Amendment draft [D-7] (the owner's decisions of 2026-12-09, item 21 (b)): two events added to
-#: :data:`EVENTS` whose tiles are tiles of blocks read before them. Event 9 is event 1's quarter
-#: hour five weeks on and a quarter hour more, so its first position's week −3 shadow (19 March
-#: 12:00) is event 1's week +2 shadow, and its second's (12:15) starts where that one ends, sharing
-#: no second. Event 10 registers event 2's second quarter hour, so its one tile is that tile, in
-#: every schedule. Neither moves another event's weeks: event 9 sits at event 1's week +5 and event
-#: 10 inside event 2's registered time.
+#: Amendment 2026-12-09, seventh entry (the owner's decisions of 2026-12-09, item 21 (b)): two
+#: events added to :data:`EVENTS` whose tiles are tiles of blocks read before them. Event 9 is event
+#: 1's quarter hour five weeks on and a quarter hour more, so its first position's week −3 shadow
+#: (19 March 12:00) is event 1's week +2 shadow, and its second's (12:15) starts where that one
+#: ends, sharing no second. Event 10 registers event 2's second quarter hour, so its one tile is
+#: that tile, in every schedule. Neither moves another event's weeks: event 9 sits at event 1's week
+#: +5 and event 10 inside event 2's registered time.
 SHARING = (
     _event(9, [(_t(2007, 4, 9, 12), 1_800)]),
     _event(10, [(_t(2007, 3, 7, 9, 15), 900)]),
@@ -233,15 +233,15 @@ def test_a_tile_two_events_share_is_read_by_the_first_in_registry_order(
     }
 
 
-#: [D-7]'s order and its partial overlaps, through the entry point. Event 11 registers 11 April
-#: 09:00, event 2's first quarter hour five weeks on. Its week −1 (4 April) is the missing day, so
-#: its weeks are (1, −2, 2, −3, 3), and its week −3 shadow (21 March 09:00) is event 2's week +2
-#: shadow, at event 2's first position, the one §4.2's bar drops (its week −1 shadow is
-#: :data:`SPARSE`). Event 12 registers 5 March 12:05, five minutes after event 1's tile, so each of
-#: its six tiles overlaps event 1's by 600 s. Event 13 registers 20 March 10:00: its week +2 shadow
-#: (3 April 10:00) is event 6's week −5 shadow (event 6 takes −1 to −5, its later weeks past the
-#: index), at event 6's one position, whose own tile lies past the set. None moves another event's
-#: weeks.
+#: Amendment 2026-12-09 (seventh entry)'s order and its partial overlaps, through the entry point.
+#: Event 11 registers 11 April 09:00, event 2's first quarter hour five weeks on. Its week −1 (4
+#: April) is the missing day, so its weeks are (1, −2, 2, −3, 3), and its week −3 shadow (21 March
+#: 09:00) is event 2's week +2 shadow, at event 2's first position, the one §4.2's bar drops (its
+#: week −1 shadow is :data:`SPARSE`). Event 12 registers 5 March 12:05, five minutes after event 1's
+#: tile, so each of its six tiles overlaps event 1's by 600 s. Event 13 registers 20 March 10:00:
+#: its week +2 shadow (3 April 10:00) is event 6's week −5 shadow (event 6 takes −1 to −5, its later
+#: weeks past the index), at event 6's one position, whose own tile lies past the set. None moves
+#: another event's weeks.
 ORDERED = (
     _event(11, [(_t(2007, 4, 11, 9), 900)]),
     _event(12, [(_t(2007, 3, 5, 12, 5), 900)]),
@@ -265,10 +265,11 @@ def ordered(setting: dict[str, Any]) -> pp.PeriodBlocks:
 def test_a_position_the_bar_later_drops_still_reads_its_tiles_first(
     setting: dict[str, Any], ordered: pp.PeriodBlocks
 ) -> None:
-    """[D-7]: "read on the schedules alone, before §4.2's bar and the sub-path admission ... A
-    position it keeps can still leave at the bar or the admission". Event 2's first position is
-    kept by the pass and dropped by the bar, as without event 11; it read the 21 March tile first,
-    so event 11, whose own tiles all pass the bar, leaves with its one position."""
+    """Amendment 2026-12-09 (seventh entry): "read on the schedules alone, before §4.2's bar and the
+    sub-path admission ... A position it keeps can still leave at the bar or the admission". Event
+    2's first position is kept by the pass and dropped by the bar, as without event 11; it read the
+    21 March tile first, so event 11, whose own tiles all pass the bar, leaves with its one
+    position."""
     by_id = dict(zip(ordered.event_ids, ordered.kept, strict=True))
     assert by_id[2].tolist() == [False, True]
     assert 11 not in by_id and ordered.left[11] == "tiles_read_once"
@@ -288,8 +289,8 @@ def test_a_position_the_bar_later_drops_still_reads_its_tiles_first(
 
 
 def test_a_position_outside_the_set_reads_no_tile_first(ordered: pp.PeriodBlocks) -> None:
-    """The pass reads the positions whose every tile lies in the set (amendment draft [D-7]'s
-    count: "A position is kept where every schedule's tile lies in its set"). Event 6's one
+    """The pass reads the positions whose every tile lies in the set (amendment 2026-12-09 (seventh
+    entry)'s count: "A position is kept where every schedule's tile lies in its set"). Event 6's one
     position lies past the index, so it reads no tile: event 13, later in registry order, keeps
     the position whose shadow is event 6's, and event 6 leaves with no kept position."""
     by_id = dict(zip(ordered.event_ids, ordered.kept, strict=True))
@@ -301,9 +302,9 @@ def test_a_position_outside_the_set_reads_no_tile_first(ordered: pp.PeriodBlocks
 def test_a_tile_that_partly_overlaps_one_read_is_kept_and_disclosed(
     ordered: pp.PeriodBlocks,
 ) -> None:
-    """[D-7]: "A tile that only partly overlaps one already read is kept", and the record lists
-    "each pair of blocks whose kept tiles share seconds, with how many": event 12's six tiles each
-    share 600 s with event 1's, 6 · 600 = 3,600 by hand."""
+    """Amendment 2026-12-09 (seventh entry): "A tile that only partly overlaps one already read is
+    kept", and the record lists "each pair of blocks whose kept tiles share seconds, with how many":
+    event 12's six tiles each share 600 s with event 1's, 6 · 600 = 3,600 by hand."""
     by_id = dict(zip(ordered.event_ids, ordered.kept, strict=True))
     assert by_id[12].tolist() == [True] and by_id[1].tolist() == [True]
     assert ordered.sharing_record()["partial_overlaps"] == [
@@ -489,9 +490,9 @@ def test_test_d_reads_the_pair_under_each_of_the_twelve(setting: dict[str, Any])
     # By hand, three positions of three blocks stand unmoved. Half an hour later event 1's week −1
     # shadow tile lands on event 7 and its block leaves. A quarter or half an hour later event 2's
     # first shadow tile clears the sparse quarter hour, but that position is one the unperturbed
-    # reading dropped, so it stays out and the block keeps its one position (amendment draft
-    # [A-5], the owner's decision of 2026-12-08, item 5(a)). Until then these read (2, 3) and
-    # (3, 4): the dropped position came back.
+    # reading dropped, so it stays out and the block keeps its one position (amendment 2026-12-08,
+    # twelfth entry, the owner's decision of 2026-12-08, item 5(a)). Until then these read (2, 3)
+    # and (3, 4): the dropped position came back.
     assert (out["start+1800s"].n_blocks, out["start+1800s"].n_positions) == (2, 2)
     assert (out["start+900s"].n_blocks, out["start+900s"].n_positions) == (3, 3)
     # Halved about its centre, event 2's first shadow tile stays inside the sparse quarter hour.
@@ -546,9 +547,9 @@ def test_a_position_the_unperturbed_reading_dropped_is_moved_under_no_perturbati
 ) -> None:
     """Round 1's measured case (invariants I1), through Test D's entry point.
 
-    §6.4 under two rules, the owner's decision of 2026-12-08, item 5(a) (amendment draft [A-5]):
-    each perturbation moves only the positions the unperturbed reading keeps, as the central
-    rule's perturbations read only the events its unperturbed contrast holds.
+    §6.4 under two rules, the owner's decision of 2026-12-08, item 5(a) (amendment 2026-12-08,
+    twelfth entry): each perturbation moves only the positions the unperturbed reading keeps, as the
+    central rule's perturbations read only the events its unperturbed contrast holds.
 
     Oracles: the shape is shown live first, by §4.2's bar and §5.1's sub-path read on the index
     (``period_rule.tile_passes``): event 2's first position fails unperturbed, at its week −1

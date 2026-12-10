@@ -1,4 +1,5 @@
-"""§9.4's central harness under the owner's decision of 2026-12-09, option 1, and amendment draft [D-4].
+"""§9.4's central harness under the owner's decision of 2026-12-09, option 1, and amendment
+2026-12-09, fourth entry.
 
 Every window carries a background of missingness, each event's baselines are matched by §4.5's
 data criteria, and every window is admitted as the archive run admits it
@@ -215,7 +216,8 @@ class TestTheDesignRunsReproduce:
         assert new.windows["events_full"] == new.windows["events"] == 4
 
     def test_the_per_cell_arm_over_the_null_bar_is_where_the_design_runs_differ(self) -> None:
-        # [D-4]: §4.2's bar takes an event window over 30% null out; the old draw kept it.
+        # Amendment 2026-12-09 (fourth entry): §4.2's bar takes an event window over 30% null out;
+        # the old draw kept it.
         g = _geometry(4)
         cell = bc.Cell("missing_cell")
         new = bc.simulate(g, 1, cell, 0.5, 3, t_seconds=SECONDS)
@@ -792,8 +794,8 @@ def test_the_matching_share_is_each_power_replicate_s_own() -> None:
         assert got["events_full_share_mean"] == pytest.approx(
             np.mean([w["events_full"] / w["events"] for w in drawn])
         )
-    # One replicate from ``first``, as the lock-in's ladder tasks read them ([D-11]): replicate 2's
-    # own draw, the third of the three above.
+    # One replicate from ``first``, as the lock-in's ladder tasks read them (amendment 2026-12-09,
+    # eleventh entry): replicate 2's own draw, the third of the three above.
     one = bc.matching_shares(plan, NAME, cell, [0.4], 1, first=2)
     assert one["first"] == 2 and one["by_magnitude"]["0.4"]["windows"] == [
         bc.simulate(g, 0, cell, 0.4, 2, views=frozenset(), model=model).windows

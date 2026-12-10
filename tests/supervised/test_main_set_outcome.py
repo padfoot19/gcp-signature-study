@@ -1362,9 +1362,9 @@ _SIGNED_SHIFT_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "an_extra_field": lambda d: d["signed_shift"].update(alpha=0.05),
     "a_field_missing": lambda d: d["signed_shift"].pop("n_baselines"),
     "not_a_block": lambda d: d.update(signed_shift=[d["signed_shift"]["statistic"]]),
-    # Amendment draft [A-1]: S is read on the carrying rule's windows. The record's carrier is the
-    # central rule, so S read on the period rule's tiles is a rule that does not carry Test A,
-    # which the parse reads and only the carrier's check sees.
+    # Amendment 2026-12-08, eighth entry: S is read on the carrying rule's windows. The record's
+    # carrier is the central rule, so S read on the period rule's tiles is a rule that does not
+    # carry Test A, which the parse reads and only the carrier's check sees.
     "s_on_the_rule_not_carrying_test_a": lambda d: d["signed_shift"].update(rule="period"),
     "a_rule_off_the_two": lambda d: d["signed_shift"].update(rule="both"),
     "no_rule_as_before_a_1": lambda d: d["signed_shift"].pop("rule"),
@@ -1530,9 +1530,10 @@ class TestTheSignedShift:
     def test_a_period_carrier_states_s_on_the_period_rule(
         self, world: World, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """[A-1]: where the period rule carries Test A, S is read on its tiles and states the rule;
-        the record reads with no failure, and S's block on the central rule beside that carrier is
-        the one failure (the mirror of ``s_on_the_rule_not_carrying_test_a``)."""
+        """Amendment 2026-12-08 (eighth entry): where the period rule carries Test A, S is read on
+        its tiles and states the rule; the record reads with no failure, and S's block on the
+        central rule beside that carrier is the one failure (the mirror of
+        ``s_on_the_rule_not_carrying_test_a``)."""
         block = recs.signed_shift_block("excess", B=_REGISTERED_B, rule="period")
         _rejecting(world, monkeypatch, carrier="period", signed_shift=block)
         config = Phase3Config.from_registered(world.registered)
@@ -1844,13 +1845,13 @@ class TestTheGridReading:
     def test_rates_beside_another_m_alone_stand_and_state_both(
         self, world: World, monkeypatch: pytest.MonkeyPatch, m_events: int
     ) -> None:
-        """The owner's decision of 2026-12-10 on round 3's K2 (amendment draft [E-1]): §6.1's rates
-        stand at M = 450, the event count they were drawn at, and the report states that M beside
-        K's; a change of M alone does not measure them again, so the flag, which compares the two
-        values §6.1's re-measurement reads, still reads true. Oracle: the decision, at K's c = 0.5
-        and N_cal = 30 with M = 450, at §6.8.7's 467 and one off 450. Until 2026-12-10 the report
-        stated no M and its flag, then ``at_the_locked_values``, read true beside any (the
-        protocol lens's probe ``k_grid.py``)."""
+        """The owner's decision of 2026-12-10 on round 3's K2 (amendment 2026-12-10, first entry):
+        §6.1's rates stand at M = 450, the event count they were drawn at, and the report states
+        that M beside K's; a change of M alone does not measure them again, so the flag, which
+        compares the two values §6.1's re-measurement reads, still reads true. Oracle: the decision,
+        at K's c = 0.5 and N_cal = 30 with M = 450, at §6.8.7's 467 and one off 450. Until
+        2026-12-10 the report stated no M and its flag, then ``at_the_locked_values``, read true
+        beside any (the protocol lens's probe ``k_grid.py``)."""
         registered = world.registered
         assert (registered.c_phi, registered.geometry.n_cal) == (0.5, 30)
         geometry = dataclasses.replace(registered.geometry, m_events=m_events)
@@ -1882,9 +1883,9 @@ class TestTheGridReading:
             assert note.removesuffix(".") in section, note
         assert "The rates are at §9's provisional c = 0.5 and N = 30 eggs." in section
         assert (mso.GRID_RATES_C, mso.GRID_RATES_N_CAL, mso.GRID_RATES_SETS) == (0.5, 30, 400)
-        # The M they were drawn at (amendment draft [E-1]), as the run's design fixed it before any
-        # replicate (``docs/phase3_diagnostics.md`` 2026-11-17). §6.1's sentence stating it is not
-        # asserted here until that amendment is applied.
+        # The M they were drawn at (amendment 2026-12-10, first entry), as the run's design fixed it
+        # before any replicate (``docs/phase3_diagnostics.md`` 2026-11-17). §6.1's sentence stating
+        # it is not asserted here until that amendment is applied.
         design = " ".join(
             (_ROOT / "scripts" / "study1_robustness_grid.py").read_text(encoding="utf-8").split()
         )
@@ -8995,11 +8996,11 @@ class TestAPhase5ReadingNotRun:
         monkeypatch: pytest.MonkeyPatch,
         phase5_no_reading: dict[str, Any],
     ) -> None:
-        """Amendment draft [E-2] (the owner's decision of 2026-12-10 on round 3's I1): beside a
-        Phase 5 with neither reading run, §6.9.9 has no reading, recorded as a failed auxiliary
-        dataset's entry is, and §6.9.1–§6.9.4, which read nothing of Phase 5, are read as usual.
-        §7.7 engages those four alone for a base Outcome 12 (rule 4 and its framework paragraph),
-        the one base outcome the battery attributes that stays reachable here (amendment
+        """Amendment 2026-12-10, second entry (the owner's decision of 2026-12-10 on round 3's I1):
+        beside a Phase 5 with neither reading run, §6.9.9 has no reading, recorded as a failed
+        auxiliary dataset's entry is, and §6.9.1–§6.9.4, which read nothing of Phase 5, are read as
+        usual. §7.7 engages those four alone for a base Outcome 12 (rule 4 and its framework
+        paragraph), the one base outcome the battery attributes that stays reachable here (amendment
         2026-12-08, twenty-first entry, item 5). Oracle: the control, the same world with its own
         Phase 5, both readings run: the attribution is the control's on the quiet evaluation,
         rule 4. Until 2026-12-10 a battery record beside such a Phase 5 could not be written, and
@@ -9041,10 +9042,11 @@ class TestAPhase5ReadingNotRun:
         is the control's, a test run, beside a Phase 5 with no carrier; ``no_reading_beside_a_
         carrier``: the no-reading entry beside a Phase 5 that carried; both refused by the
         demotion audit, which re-derives §6.9.9's reasons from the record's Phase-5 carrier
-        ([E-2]). ``a_carrier_beside_no_reading``: the record names the control's carrier and holds
-        the control's entry, consistent with each other, beside a Phase 5 with no carrier: only the
-        tie to Phase 5's own record refuses it (:func:`gcpsig.supervised.main_set_outcome.
-        battery_tie_failures`). The unchanged records are read by the test above."""
+        (amendment 2026-12-10, second entry). ``a_carrier_beside_no_reading``: the record names the
+        control's carrier and holds the control's entry, consistent with each other, beside a Phase
+        5 with no carrier: only the tie to Phase 5's own record refuses it
+        (:func:`gcpsig.supervised.main_set_outcome. battery_tie_failures`). The unchanged records
+        are read by the test above."""
         _base_12(world, monkeypatch)
         ran = _battery(world, monkeypatch)["mask_family"]
         assert "result" in ran

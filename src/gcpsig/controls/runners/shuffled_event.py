@@ -332,8 +332,9 @@ class ShuffledReplicate:
     redraws: dict[str, int]
     #: What the placement's period-rule read-once pass took out, each position with the blocks
     #: that read its tiles first, and the pairs of blocks whose kept tiles partly overlap
-    #: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`; amendment draft
-    #: [D-7]). Empty in a record written before it, which read every shared tile in both blocks.
+    #: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`; amendment 2026-12-09,
+    #: seventh entry). Empty in a record written before it, which read every shared tile in both
+    #: blocks.
     period_tiles: Mapping[str, Sequence[Mapping[str, Any]]] = field(default_factory=dict)
 
 

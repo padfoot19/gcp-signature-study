@@ -258,7 +258,7 @@ class TestANullsAssertion:
         for cell, magnitude in (
             (cal.Cell("null"), 0.0),
             (cal.Cell("family", "Orion"), 0.6),
-            # Under §4.2's null bar: since amendment draft [D-4] (decided 2026-12-09) an event window
+            # Under §4.2's null bar: since amendment 2026-12-09 (fourth entry) an event window
             # more than 30% null leaves the contrast, so at 0.5 every event left and none was named.
             (cal.Cell("missing_cell"), 0.2),
         ):
@@ -385,16 +385,16 @@ class TestTheProcedure:
         assert v is not None and "§6.9.9" not in v["surviving_tests"]
 
     def test_the_readings_are_the_central_window_s_and_each_period_half_s(self) -> None:
-        """Amendment draft [D-1]: "Each test's power is measured on each of Test A's three
-        readings, the central window's and the period rule's two halves"."""
+        """Amendment 2026-12-09, first entry: "Each test's power is measured on each of Test A's
+        three readings, the central window's and the period rule's two halves"."""
         assert bl.READINGS == ("central", "period_keep", "period_flip")
         assert bl.PERIOD_READINGS == {"keep": "period_keep", "flip": "period_flip"}
         # The harness streams stay two: both halves are drawn by the period harness, on one seed.
         assert bl.REGISTERED_ECHO == {"seeds": {r: bl.lock_seed(r) for r in ("central", "period")}}
 
     def test_power_is_read_on_every_reading_and_every_cell(self) -> None:
-        """[D-1]: "a test is below 80% if it is on any reading": §6.9.3 short on the sign-flipping
-        half alone climbs, and the step is re-read on every reading."""
+        """Amendment 2026-12-09 (first entry): "a test is below 80% if it is on any reading": §6.9.3
+        short on the sign-flipping half alone climbs, and the step is re-read on every reading."""
         records = _passing()
         cell = bl.power_cells("event_category", FAMILIES, CATEGORIES)[2]
         records["period_flip"][bl.minimums_key(P)][cell] = _cell("event_category", 319, P)
@@ -441,8 +441,9 @@ class TestTheProcedure:
 
     @pytest.mark.parametrize("reading", ["central", "period_keep", "period_flip"])
     def test_section_6_9_4_has_no_ladder(self, reading: str) -> None:
-        """[D-1]: §6.9.4, with no minimums, "is demoted as a whole" when either arm is below 80%
-        on any reading: the outage arm short on one reading alone demotes it for every reading."""
+        """Amendment 2026-12-09 (first entry): §6.9.4, with no minimums, "is demoted as a whole"
+        when either arm is below 80% on any reading: the outage arm short on one reading alone
+        demotes it for every reading."""
         records = _passing()
         records[reading][bl.minimums_key(P)]["missing_outage"] = _cell("timing_archive", 100, P)
         v = _decide(records).verdict
@@ -466,7 +467,8 @@ class TestTheProcedure:
         assert v is not None
         nulls = v["joint_at_alpha"]["nulls"]["period_flip"]["missing_null_outage~r0.2"]
         assert (nulls["count"], nulls["n"]) == (150, 2_000)
-        # [D-1]: the battery's rate is the largest of the three readings', here the flip half's.
+        # Amendment 2026-12-09 (first entry): the battery's rate is the largest of the three
+        # readings', here the flip half's.
         assert v["joint_at_alpha"]["by_reading"] == {
             "central": pytest.approx(5 / 250),
             "period_keep": pytest.approx(5 / 250),

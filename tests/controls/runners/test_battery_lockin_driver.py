@@ -347,10 +347,10 @@ class TestTheCoding:
     def test_the_lock_reads_kappa_over_the_tuning_windows_each_read_once(self) -> None:
         """The owner's decision of 2026-12-09, item 3 (a), through the lock's own reader of the
         pinned snapshot: §9.4's κ reads 41 tuning events, #44's window read once, through #43.
-        Oracle: [A-9]'s count of the snapshot's metadata (42 events, 41 distinct windows). Two
-        raters who agree on every event but the copy, #44, read κ = 1 by hand (every reading
-        agrees, and more than one category is used, so p_o = 1 > p_e); read over the copy too, as
-        before the decision, they would read below 1."""
+        Oracle: amendment 2026-12-08 (sixteenth entry)'s count of the snapshot's metadata (42
+        events, 41 distinct windows). Two raters who agree on every event but the copy, #44, read κ
+        = 1 by hand (every reading agrees, and more than one category is used, so p_o = 1 > p_e);
+        read over the copy too, as before the decision, they would read below 1."""
         tuning = d.tuning_event_ids(_SNAPSHOT)
         assert len(tuning) == 41 and 43 in tuning and 44 not in tuning
         a, b, _ = ec.CATEGORIES
@@ -437,7 +437,7 @@ class TestTheStepPlans:
             2e-6,
             d.lock_seed("period"),
         )
-        # Amendment draft [D-1]: both halves, each sized to its own floor, the lock's.
+        # Amendment 2026-12-09, first entry: both halves, each sized to its own floor, the lock's.
         assert design["halves"] == ["keep", "flip"] and design["flip_floor"] == 3e-6
         assert "half" not in design
         assert design["null_replicates"] == 2_000 and design["power_replicates"] == 400
@@ -471,10 +471,10 @@ class TestTheStepPlans:
     def test_both_halves_runs_are_one_design_s_and_the_nulls_are_drawn_once(
         self, tmp_path: Path, geometry: Any
     ) -> None:
-        """Amendment draft [D-1]: each half's power cells in its own shared tasks; the plain null
-        in the sign-keeping half's, read on both; each missing null's task read on both. So the
-        sign-flipping half owing its plain null to 2,000 runs the sign-keeping half's shared tasks
-        on, and its power owes its own to 400; a missing null owed by one half runs once."""
+        """Amendment 2026-12-09, first entry: each half's power cells in its own shared tasks; the
+        plain null in the sign-keeping half's, read on both; each missing null's task read on both.
+        So the sign-flipping half owing its plain null to 2,000 runs the sign-keeping half's shared
+        tasks on, and its power owes its own to 400; a missing null owed by one half runs once."""
         lock = _lock(tmp_path)
         owed = [
             bl.Owed("period_keep", "power", ("population",), P, 400),
@@ -496,10 +496,10 @@ class TestTheStepPlans:
     def test_a_plain_null_owed_alone_runs_no_sign_flipping_task(
         self, tmp_path: Path, geometry: Any
     ) -> None:
-        """Amendment draft [D-1]: the plain null is drawn in the sign-keeping half's shared tasks
-        alone. So its second stage, owed on the sign-flipping half with no power cell owed, runs
-        those tasks to 2,000 and no sign-flipping task, which would draw power cells nothing
-        owes."""
+        """Amendment 2026-12-09, first entry: the plain null is drawn in the sign-keeping half's
+        shared tasks alone. So its second stage, owed on the sign-flipping half with no power cell
+        owed, runs those tasks to 2,000 and no sign-flipping task, which would draw power cells
+        nothing owes."""
         lock = _lock(tmp_path)
         owed = [bl.Owed("period_flip", "null", ("null",), P, 2_000)]
         chosen = self._chosen(tmp_path, lock, owed)
@@ -551,7 +551,7 @@ class TestGathering:
                 "design_sha256": period.design_digest(design),
                 "sized_sha256": period.design_digest(sized),
                 "background": design["background"],
-                # One draw read on both halves (amendment draft [D-1]).
+                # One draw read on both halves (amendment 2026-12-09, first entry).
                 "halves": {
                     "keep": {cell: {"minimums": P, "v": r}},
                     "flip": {cell: {"minimums": P, "v": 10 + r}},
@@ -571,7 +571,7 @@ class TestGathering:
 
     def test_each_half_s_sizing_is_its_own_reading_s(self, tmp_path: Path, geometry: Any) -> None:
         """``sizing_of``, the compose step's reader: each half's cells in the two-half sizing are
-        that half's reading's (amendment draft [D-1])."""
+        that half's reading's (amendment 2026-12-09, first entry)."""
         lock = _lock(tmp_path)
         design = d.period_step_design(lock, P, geometry)
         statuses = {("period_flip", "population"): "unreachable"}
@@ -673,9 +673,9 @@ def _period_sized(
     commit: str | None = None,
     statuses: dict[tuple[str, str], str] | None = None,
 ) -> dict[str, Any]:
-    """A two-half period sizing as the harness's ``size`` step writes it (amendment draft [D-1]):
-    each half's power cells at 0.1 on the sign-keeping half and 0.15 on the sign-flipping half,
-    ``statuses`` giving a (reading, cell) another status."""
+    """A two-half period sizing as the harness's ``size`` step writes it (amendment 2026-12-09,
+    first entry): each half's power cells at 0.1 on the sign-keeping half and 0.15 on the
+    sign-flipping half, ``statuses`` giving a (reading, cell) another status."""
     power = period.cells_of(design["cells"])["power"]
     halves = {
         half: {
@@ -711,7 +711,8 @@ class TestSizingOwed:
         lock = _lock(tmp_path)
         top = _write_top(tmp_path)
         first = d.sizing_owed(tmp_path, lock, _SCRIPT.parent)
-        # The central sizing's plan is the lock plan stating the outage arm's top ([D-11]).
+        # The central sizing's plan is the lock plan stating the outage arm's top (amendment
+        # 2026-12-09, eleventh entry).
         base_plan = json.loads((tmp_path / "runs" / "base" / "plan.json").read_text("utf-8"))
         assert base_plan == {**lock["plan"], "outage_top": top["top"]}
         power = [
@@ -767,10 +768,10 @@ def _write_shares(tmp_path: Path, lock: dict[str, Any], level: float, full: int,
 
 
 class TestTheOutageArmsCentralTop:
-    """Amendment draft [D-11], through ``sizing_owed``, the ``owed`` step's sizing. Oracle: the
-    decided rule (the ladder read upward from 0.00025, a rung holding at 99% of the background's
-    median share, the top the rung before the first that fails), and the central harness's own
-    ``matching`` record for the file the ladder reads."""
+    """Amendment 2026-12-09, eleventh entry, through ``sizing_owed``, the ``owed`` step's sizing.
+    Oracle: the decided rule (the ladder read upward from 0.00025, a rung holding at 99% of the
+    background's median share, the top the rung before the first that fails), and the central
+    harness's own ``matching`` record for the file the ladder reads."""
 
     def _owed(self, tmp_path: Path, lock: dict[str, Any]) -> list[str]:
         owed: list[str] = d.sizing_owed(tmp_path, lock, _SCRIPT.parent)
@@ -941,7 +942,7 @@ def _write_every_record(
     claimed for the lock as ``lock.json`` holds it (``period_commit`` and ``central_commit`` set
     either harness's commit, and ``statuses`` a (reading, cell)'s sizing status). The period
     records are both halves', as the harness writes them for the lock's two-half design (amendment
-    draft [D-1])."""
+    2026-12-09, first entry)."""
     d.runs_held(tmp_path, (tmp_path / d.LOCK_FILE).read_bytes(), claim=True)
     key = bl.minimums_key(P)
     central = tmp_path / "runs" / "central" / key / "records"
@@ -963,7 +964,7 @@ def _write_every_record(
             (central / name).write_text(json.dumps(rows), encoding="utf-8")
     sized_dir = tmp_path / "runs" / "central" / "sized"
     sized_dir.mkdir(parents=True)
-    # The outage arm's central top, and its sizing within it ([D-11]).
+    # The outage arm's central top, and its sizing within it (amendment 2026-12-09, eleventh entry).
     top = _write_top(tmp_path, commit=central_commit)["top"]
     for cell in bl.mechanism_cells():
         status = (statuses or {}).get(("central", cell), "sized")
@@ -1570,10 +1571,10 @@ class TestARealLockIsHeldToItsInputs:
     def test_a_window_of_fewer_than_five_eggs_is_refused(
         self, real: dict[str, Any], eggs: int
     ) -> None:
-        """Amendment draft [D-5]: "A real plan with a central event window of fewer than five eggs
-        is refused, so a change to criterion 5 or to the geometry cannot leave the range stale."
-        One event's window in both geometries holds ``eggs`` of the eggs its year keeps, so the
-        thinning draw and every other check stand; at five it locks."""
+        """Amendment 2026-12-09, fifth entry: "A real plan with a central event window of fewer than
+        five eggs is refused, so a change to criterion 5 or to the geometry cannot leave the range
+        stale." One event's window in both geometries holds ``eggs`` of the eggs its year keeps, so
+        the thinning draw and every other check stand; at five it locks."""
         self.manifest(real)
         central = self.build(real)
         g = {x["name"]: x for x in central["geometries"]}

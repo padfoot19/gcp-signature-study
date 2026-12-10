@@ -757,11 +757,11 @@ def already_short(
 
 class TestAnArmAtAWindowAlreadyShort:
     """§8 refuses an arm's Phase-5 run at a window or tile "the removal leaves" with fewer than two
-    eggs. The owner's decision of 2026-12-08 (item 27 (a), drafted as amendment [A-11]; review
-    round 14's K4) reads it so: only one the arm's own removal made short refuses the arm, and one
-    already short in the primary reading is left out of the arm's contrast, as the primary leaves
-    it out. Before it, the out-of-bound arm, which removed nothing, was refused at such a window.
-    The arms decide nothing, and the primary reading is the one it was.
+    eggs. The owner's decision of 2026-12-08 (item 27 (a), amendment 2026-12-08, eighteenth entry;
+    review round 14's K4) reads it so: only one the arm's own removal made short refuses the arm,
+    and one already short in the primary reading is left out of the arm's contrast, as the primary
+    leaves it out. Before it, the out-of-bound arm, which removed nothing, was refused at such a
+    window. The arms decide nothing, and the primary reading is the one it was.
     """
 
     def test_each_arm_leaves_it_out_as_the_primary_does_and_reads_as_the_primary_reads(
@@ -1086,11 +1086,11 @@ def _altered_at(source: run.WindowSource, changes: dict[datetime, Change]) -> ru
 
 class TestTheNumberLeftOutCountsWhatIsKept:
     """§6.7: an egg whose series in a window has zero variance is left out of its matrices, "and
-    the number left out is reported". The owner's decision of 2026-12-08 (item 28 (a), drafted as
-    amendment [A-12]; review round 14's I2): it is counted over the windows and tiles the reading
-    keeps in its contrast, as the central reading counted. The period reading had counted every
-    tile it read, those it left out and those at a position one took out included, so on
-    identical inputs the record read 0 eggs left out on the central reading and 6 on the period
+    the number left out is reported". The owner's decision of 2026-12-08 (item 28 (a), amendment
+    2026-12-08, nineteenth entry; review round 14's I2): it is counted over the windows and tiles
+    the reading keeps in its contrast, as the central reading counted. The period reading had
+    counted every tile it read, those it left out and those at a position one took out included, so
+    on identical inputs the record read 0 eggs left out on the central reading and 6 on the period
     reading. Neither count enters a p or a zone.
 
     The world: the plain archive, where every egg varies, each block one position of six tiles,

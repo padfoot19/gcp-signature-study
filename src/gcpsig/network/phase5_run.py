@@ -47,8 +47,8 @@ References
 - ``docs/amendments.md`` 2026-11-25; 2026-11-26 (second entry); 2026-11-27; 2026-11-29 (sixth
   entry); 2026-12-06 (fourth, sixth and eighth entries); 2026-12-07 (second entry).
 - The owner's decisions of 2026-12-08 on items 27 (a) and 28 (a)
-  (``.review-wip/owner_batch_R1_R8.md``; review round 14's K4 and I2), drafted as amendments
-  [A-11] and [A-12].
+  (``.review-wip/owner_batch_R1_R8.md``; review round 14's K4 and I2), applied as amendment
+  2026-12-08, eighteenth and nineteenth entries.
 """
 
 from __future__ import annotations
@@ -146,10 +146,10 @@ STREAMS: Final[dict[str, int]] = {"matching": MATCH_STREAM, "run": RUN_STREAM}
 #: event gained ``by_draw_order``, the capacities its causes read (``pool_capacity`` and without
 #: each criterion, ``exact_pool_capacity``), and the record the count ``short_by_draw_order``; a
 #: version-6 record's two causes compared candidates with ten. 8 since the same day (the owner's
-#: decision on item 21 (b) and amendment draft [D-7]; review round 12's K1 and I1), when
-#: ``window_sharing`` gained ``period_tiles``: each position the period rule's read-once pass took
-#: out, with the blocks that read its tiles first, and each pair of blocks whose kept tiles partly
-#: overlap, with the seconds they share
+#: decision on item 21 (b) and amendment 2026-12-09, seventh entry; review round 12's K1 and I1),
+#: when ``window_sharing`` gained ``period_tiles``: each position the period rule's read-once pass
+#: took out, with the blocks that read its tiles first, and each pair of blocks whose kept tiles
+#: partly overlap, with the seconds they share
 #: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`).
 RECORD_SCHEMA_VERSION: Final[int] = 8
 
@@ -207,7 +207,8 @@ class PreparedPhase5:
     #: partly overlap (:meth:`gcpsig.eventset.plan.EventWindowPlan.window_sharing`; §4.2, the
     #: owner's decision of 2026-12-08, item 25 (a)); and ``period_tiles``, what the period rule's
     #: read-once pass took out and the partial overlaps of its kept tiles
-    #: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`; amendment draft [D-7]).
+    #: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`; amendment 2026-12-09,
+    #: seventh entry).
     window_sharing: dict[str, Any]
 
 
@@ -352,8 +353,8 @@ class Phase5ArmRefusedError(ValueError):
     that had two or more in the primary reading, so the arm's removal made it short, as Phase 3's
     :class:`gcpsig.supervised.phase3.features.ArmLeftNoSubpathError` is. One already short in the
     primary reading does not refuse the arm: the arm leaves it out, as the primary does (the
-    owner's decision of 2026-12-08, item 27 (a), drafted as amendment [A-11]; review round 14's
-    K4 found the out-of-bound arm, which removed nothing, refused at such a window).
+    owner's decision of 2026-12-08, item 27 (a), amendment 2026-12-08, eighteenth entry; review
+    round 14's K4 found the out-of-bound arm, which removed nothing, refused at such a window).
 
     A removal leaves a window short in two ways, and the refusal names each. It can take an egg
     off the window's active eggs (``removed``): the error-list arm's cleaning nulls an egg
@@ -708,10 +709,10 @@ def read_arm(
 def _arm_rule(primary_window_of: WindowSource) -> ShortWindowRule:
     """Return §8's rule for a window or tile an arm leaves with fewer than two Phase-5 eggs.
 
-    The owner's decision of 2026-12-08 (item 27 (a), drafted as amendment [A-11]): only a window or
-    tile the arm's removal made short refuses the arm's Phase-5 run; one with fewer than two
-    Phase-5 eggs in the primary reading is left out of the arm's contrast, as the primary reading
-    leaves it out (§6.7). The primary reading's window at the same start and length is read
+    The owner's decision of 2026-12-08 (item 27 (a), amendment 2026-12-08, eighteenth entry): only a
+    window or tile the arm's removal made short refuses the arm's Phase-5 run; one with fewer than
+    two Phase-5 eggs in the primary reading is left out of the arm's contrast, as the primary
+    reading leaves it out (§6.7). The primary reading's window at the same start and length is read
     through ``primary_window_of`` and judged by :func:`gcpsig.network.phase5.left_short`, the test
     the primary reading leaves a window out by. The rule is asked only of a window the arm leaves
     short, so the primary's windows are read again only there.
@@ -1071,7 +1072,7 @@ def phase5_record(run: Phase5Run, prepared: PreparedPhase5) -> dict[str, Any]:
     reason where it is recorded not run, the block then holding only what was kept and left out
     (amendment 2026-12-07, second entry). ``window_sharing`` states the windows read once and those
     that partly overlap (§4.2, the owner's decision of 2026-12-08, item 25 (a)), and the period
-    rule's read-once pass on its tiles (``period_tiles``; amendment draft [D-7]).
+    rule's read-once pass on its tiles (``period_tiles``; amendment 2026-12-09, seventh entry).
     """
     return {
         "schema_version": RECORD_SCHEMA_VERSION,

@@ -114,11 +114,11 @@ ATTENUATION_CUT: Final[float] = 1.0 / 3.0
 
 #: Tertiles on the network-composition and instrumental axes; the §6.9.4 metrics a window's
 #: integrity reads; and the sliver's divisor: the sliver is ⌊tertile/10⌋ windows of the flagged
-#: tertile (§6.8.6; the owner's decision of 2026-12-08 on item 21 (a), round 5's K2, drafted as
-#: amendment [B-9]). It was ``max(1, round(tertile × 0.1))``, Python's round half to even: 16 at the
-#: 155- and 156-window tertiles of 464 to 468 windows, past §6.8.6's "at most 15 of 450"; the floor
-#: is 15 at every size from 450 to 468, and 0 below a 10-window tertile, an empty sliver, which
-#: cannot trigger.
+#: tertile (§6.8.6; the owner's decision of 2026-12-08 on item 21 (a), round 5's K2, amendment
+#: 2026-12-08, thirtieth entry). It was ``max(1, round(tertile × 0.1))``, Python's round half to
+#: even: 16 at the 155- and 156-window tertiles of 464 to 468 windows, past §6.8.6's "at most 15 of
+#: 450"; the floor is 15 at every size from 450 to 468, and 0 below a 10-window tertile, an empty
+#: sliver, which cannot trigger.
 N_TERTILES: Final[int] = 3
 N_INTEGRITY_METRICS: Final[int] = 3
 SLIVER_DIVISOR: Final[int] = 10
@@ -525,10 +525,11 @@ def excluded_by_share_cap(
     Each is pre-named, run and reported, but holds more than ``share_cap`` of the evidence, so its
     removal can never trigger the gate (:meth:`SubsetResult.is_admissible`). A disclosure, not a
     decision: on the registered calendar the period rule's year 2011 holds 43 of its 414 events,
-    0.104, since amendment draft [D-7] reads each tile once (47 of 464, 0.101, before), so 2011
-    cannot trigger the gate on a period-carried rejection (the owner's decision of 2026-12-03 to
-    disclose it, not change it; ``docs/phase3_diagnostics.md`` 2026-12-09, third entry). An empty sliver, share 0, is not listed: it holds
-    nothing, and the cap is not what keeps it out.
+    0.104, since amendment 2026-12-09, seventh entry reads each tile once (47 of 464, 0.101,
+    before), so 2011 cannot trigger the gate on a period-carried rejection (the owner's decision of
+    2026-12-03 to disclose it, not change it; ``docs/phase3_diagnostics.md`` 2026-12-09, third
+    entry). An empty sliver, share 0, is not listed: it holds nothing, and the cap is not what keeps
+    it out.
     """
     return tuple(
         s for s in subsets if s.family in TRIGGERING_FAMILIES and s.event_window_share > share_cap

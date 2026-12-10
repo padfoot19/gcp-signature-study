@@ -33,8 +33,8 @@ entry's fixer.
 (:func:`read_once_tiles`): an event with fewer than five admissible shadow weeks is read by the
 central rule alone (amendment 2026-11-25, item 2; on the registered calendar #223), and each tile
 is read once, a position holding a tile an earlier kept position reads taken out of its block and
-a block left with none leaving the rule (amendment draft [D-7], whose point 7 sizes the floors on
-this geometry); its tiles are cut by production's rule (:func:`event_tiles`,
+a block left with none leaving the rule (amendment 2026-12-09, seventh entry, whose draft's point 7
+sizes the floors on this geometry); its tiles are cut by production's rule (:func:`event_tiles`,
 :func:`gcpsig.supervised.period_rule.schedule_tile_starts`), with five shadow schedules of the same
 tiles. Each tile's ``(900, N)`` trial sums are drawn, its §5.1 feature computed by production
 (:func:`gcpsig.paths.features.stack_window_features`) and its registered M_b triple
@@ -157,9 +157,9 @@ class EventTiles:
 #: Why an event leaves the period rule before any archive is read: production's reasons
 #: (:data:`gcpsig.supervised.phase3.period.LeftReason`). Fewer than five admissible weeks
 #: (:func:`admitted_calendar`); every position in the set holding a tile an earlier kept position
-#: reads (amendment draft [D-7], :func:`read_once_positions`); no position whose every tile lies in
-#: the set. Production's other cause of the third, §4.2's bar or the sub-path failing every
-#: position, needs the archive, and a synthetic tile always passes.
+#: reads (amendment 2026-12-09, seventh entry, :func:`read_once_positions`); no position whose every
+#: tile lies in the set. Production's other cause of the third, §4.2's bar or the sub-path failing
+#: every position, needs the archive, and a synthetic tile always passes.
 FEWER_THAN_FIVE_WEEKS: Final[str] = "fewer_than_five_weeks"
 TILES_READ_ONCE: Final[str] = "tiles_read_once"
 NO_KEPT_POSITION: Final[str] = "no_kept_position"
@@ -217,7 +217,7 @@ def admitted_calendar(
     28 missing days counted, #223 the one left, by its own windows).
 
     This is the first step only: the tiles the rule reads are :func:`read_once_tiles`', which reads
-    each tile once after it (amendment draft [D-7]).
+    each tile once after it (amendment 2026-12-09, seventh entry).
 
     Raises
     ------
@@ -263,12 +263,12 @@ def read_once_positions(
     """Return each event's positions the period rule keeps on the calendar, and those it leaves.
 
     Production's geometry (:func:`gcpsig.supervised.phase3.period.prepare_period_blocks`): the
-    events with five shadow weeks (:func:`admitted_calendar`), then amendment draft [D-7]'s pass on
-    their schedules alone, the main set's span (:func:`gcpsig.supervised.period_rule.
-    positions_in_span`), registry order and time order, each tile read once
-    (:func:`gcpsig.supervised.period_rule.read_once`). A synthetic tile passes §4.2's bar and the
-    sub-path, so the positions the pass keeps are the positions read. An event left with no
-    position leaves with production's reason.
+    events with five shadow weeks (:func:`admitted_calendar`), then amendment 2026-12-09 (seventh
+    entry)'s pass on their schedules alone, the main set's span
+    (:func:`gcpsig.supervised.period_rule. positions_in_span`), registry order and time order, each
+    tile read once (:func:`gcpsig.supervised.period_rule.read_once`). A synthetic tile passes §4.2's
+    bar and the sub-path, so the positions the pass keeps are the positions read. An event left with
+    no position leaves with production's reason.
 
     Returns
     -------
@@ -332,10 +332,10 @@ def read_once_tiles(
     """Return the tiles the period rule reads on the calendar, in event order, and who it leaves.
 
     The geometry §9.2's period floors, §6.8.6's period arm and §6.8.7's period reading are sized
-    on (amendment draft [D-7], point 7): :func:`read_once_positions`' kept positions of
-    :func:`event_tiles`. The tiles left are each read once; two may still partly overlap, and each
-    is drawn on its own (a departure, stated in ``docs/phase3_diagnostics.md`` 2026-12-09, third
-    entry).
+    on (amendment 2026-12-09, seventh entry; draft [D-7], point 7): :func:`read_once_positions`'
+    kept positions of :func:`event_tiles`. The tiles left are each read once; two may still partly
+    overlap, and each is drawn on its own (a departure, stated in ``docs/phase3_diagnostics.md``
+    2026-12-09, third entry).
 
     Raises
     ------

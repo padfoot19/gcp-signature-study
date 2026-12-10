@@ -760,8 +760,8 @@ class TestTheDemotionReasons:
         ) == (f"{br.K_DEMOTED}; {egghosts}")
 
     def test_section_6_9_9_has_no_reading_beside_a_phase5_with_no_carrier(self) -> None:
-        """Amendment draft [E-2] (the owner's decision of 2026-12-10 on round 3's I1): beside a
-        Phase 5 with neither reading run, §6.9.9's entry reads "no reading: Phase 5 has no
+        """Amendment 2026-12-10, second entry (the owner's decision of 2026-12-10 on round 3's I1):
+        beside a Phase 5 with neither reading run, §6.9.9's entry reads "no reading: Phase 5 has no
         carrying reading", recorded as a failed auxiliary dataset's entry is, every reason that
         applies given. Oracle: that sentence, and §10's every-reason rule as the egg-host case
         reads it above. Mirror: each rule's carrier gives no such reason."""
@@ -1153,8 +1153,8 @@ class TestSection699sEntry:
     def test_a_phase5_with_no_carrier_reads_no_reading_and_is_not_run(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Amendment draft [E-2]: beside a Phase 5 with neither reading run, §6.9.9 has no
-        windows, no test is run, and the entry is the one a failed egg-host file gives (above),
+        """Amendment 2026-12-10, second entry: beside a Phase 5 with neither reading run, §6.9.9 has
+        no windows, no test is run, and the entry is the one a failed egg-host file gives (above),
         its reason "no reading: Phase 5 has no carrying reading". Oracle: that entry's shape, typed
         here by hand."""
 
@@ -1268,11 +1268,11 @@ class TestThePhase5RecordIsThisRuns:
         assert len(failures) == 1 and "carr" in failures[0]
 
     def test_a_phase5_with_neither_reading_run_is_read_with_no_carrier(self, tmp_path: Any) -> None:
-        """Amendment draft [E-2] (the owner's decision of 2026-12-10 on round 3's I1): beside a
-        Phase 5 with neither reading run, whose record names no carrier (amendment 2026-12-07,
-        second entry), §6.9.9 has no reading and §6.9.1–§6.9.4 run as usual, so the battery reads
-        the record, as the supplementaries do. Oracle: the supplementaries' checks and reader on
-        the same file, which read ``None`` as no carrier."""
+        """Amendment 2026-12-10, second entry (the owner's decision of 2026-12-10 on round 3's I1):
+        beside a Phase 5 with neither reading run, whose record names no carrier (amendment
+        2026-12-07, second entry), §6.9.9 has no reading and §6.9.1–§6.9.4 run as usual, so the
+        battery reads the record, as the supplementaries do. Oracle: the supplementaries' checks and
+        reader on the same file, which read ``None`` as no carrier."""
         doc = _phase5_doc(primary={"reading": {"carrier": None}})
         assert _failures(doc) == []
         path = tmp_path / "phase5_record.json"

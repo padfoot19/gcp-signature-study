@@ -1,12 +1,12 @@
 """A window two events register identically is read once: through each analysis's own entry point.
 
-§4.2 as the owner decided on 2026-12-08 (item 25 (a), drafted as amendment [A-9]): "A window two
-events register identically is read once, in Phase 3 (Test A, and Tests B to D, which read its
-event set), in the null controls of §6.8.1 and §6.8.2, in Phase 5 and in the §6.9 battery. The first
-event in registry order keeps the window, and the other is reported by id and read nowhere. Windows
-that only partly overlap are each kept, and the overlaps are disclosed." The planner
-(:func:`gcpsig.eventset.plan.plan_event_windows`) is the one place it is done; its own tests are
-``test_plan.py``'s. Here each analysis that reads the main set is driven through its own entry
+§4.2 as the owner decided on 2026-12-08 (item 25 (a), amendment 2026-12-08, sixteenth entry): "A
+window two events register identically is read once, in Phase 3 (Test A, and Tests B to D, which
+read its event set), in the null controls of §6.8.1 and §6.8.2, in Phase 5 and in the §6.9 battery.
+The first event in registry order keeps the window, and the other is reported by id and read
+nowhere. Windows that only partly overlap are each kept, and the overlaps are disclosed." The
+planner (:func:`gcpsig.eventset.plan.plan_event_windows`) is the one place it is done; its own tests
+are ``test_plan.py``'s. Here each analysis that reads the main set is driven through its own entry
 point on a registry where event 3 registers event 1's window and event 4 overlaps event 2 by half
 an hour, and what each reads and records is checked. The null controls' drivers and the replicate
 are driven in their own test files (``tests/controls/runners/test_pseudorandom_control_driver.py``,
@@ -21,11 +21,11 @@ windows (03:22:30 and 03:52:30) none. The positive control in every case is even
 apart, which is read. Phase 3 and Phase 5 run their real admission and §4.5 match on an index built
 here; only the reads of trial values, which the decision does not reach, are stood in.
 
-The period rule's tiles are read once too (amendment draft [D-7], the owner's decisions of
-2026-12-09 on item 21 (b)): a position holding a tile a block earlier in registry order already
-reads is taken out, and each such position is disclosed beside the windows. Events 2 and 4 are an
-hour each, half an hour apart, on one Thursday: by hand their 900-s tiles start 03:00–03:45 and
-03:30–04:15, both take weeks (−1, 1, −2, 2, −3), so event 4's first two positions hold event 2's
+The period rule's tiles are read once too (amendment 2026-12-09, seventh entry, the owner's
+decisions of 2026-12-09 on item 21 (b)): a position holding a tile a block earlier in registry order
+already reads is taken out, and each such position is disclosed beside the windows. Events 2 and 4
+are an hour each, half an hour apart, on one Thursday: by hand their 900-s tiles start 03:00–03:45
+and 03:30–04:15, both take weeks (−1, 1, −2, 2, −3), so event 4's first two positions hold event 2's
 last two tiles in all six schedules (:data:`PERIOD_TILES`), and no kept tiles partly overlap.
 :func:`test_the_period_rule_reads_a_tile_two_events_share_once` builds the real blocks on synthetic
 windows; the records' tests hand the analyses blocks that state it.
@@ -291,8 +291,9 @@ class TestSection94sKappaReadsEachWindowOnce:
 
     Oracles: the decision's text (event 3 registers event 1's window, so κ reads events 1 and 2);
     Cohen's κ by hand from its integer form, (n·agreements − Σ n₁n₂) / (n² − Σ n₁n₂); and on the
-    pinned registry the [A-9] draft's count of its metadata, 41 distinct tuning windows of 42
-    events, #44 read through #43. Mirror: event 3 registered apart is read.
+    pinned registry the count of its metadata in draft [A-9] (amendment 2026-12-08, sixteenth
+    entry), 41 distinct tuning windows of 42 events, #44 read through #43. Mirror: event 3
+    registered apart is read.
     """
 
     def test_section_9_4_s_kappa_reads_the_copy_s_window_once_through_the_first(self) -> None:

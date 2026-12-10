@@ -1,13 +1,13 @@
 """§6.8.7's M is the main set Test A reads: the typed constant, held to the planner.
 
-The owner's decision of 2026-12-08 on item 20 (a) (drafted as amendment [B-8]): "§6.8.7's M becomes
-467, the main-set windows Test A reads at the headline T = 900 s: every event of the 2026-09-26
-snapshot that §4.3 places in the main set, whatever its Include column says; a window two events
-register identically read once." ``DEFAULT_M_EVENTS`` is typed, so the lock-in gate can audit a
-verdict's M without reading a file; this holds it to the windows Test A's own entry point plans
-(``prepare_phase3`` reads ``plan_event_windows(registry).of("main", T)``) on the pinned snapshot,
-so a change to the planner or to the snapshot that moves Test A's set moves this test, not the
-constant silently. The oracle is the planner on the snapshot, not the constant; the typed 467 is
+The owner's decision of 2026-12-08 on item 20 (a) (amendment 2026-12-08, twenty-ninth entry):
+"§6.8.7's M becomes 467, the main-set windows Test A reads at the headline T = 900 s: every event of
+the 2026-09-26 snapshot that §4.3 places in the main set, whatever its Include column says; a window
+two events register identically read once." ``DEFAULT_M_EVENTS`` is typed, so the lock-in gate can
+audit a verdict's M without reading a file; this holds it to the windows Test A's own entry point
+plans (``prepare_phase3`` reads ``plan_event_windows(registry).of("main", T)``) on the pinned
+snapshot, so a change to the planner or to the snapshot that moves Test A's set moves this test, not
+the constant silently. The oracle is the planner on the snapshot, not the constant; the typed 467 is
 the decision's, checked against it.
 """
 

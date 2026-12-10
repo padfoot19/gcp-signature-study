@@ -391,11 +391,11 @@ class TestTheLockInReaderIsTheStudy:
     def test_the_reader_states_the_tiles_its_blocks_read_once(
         self, index: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Amendment draft [D-7]: the replicate names each position its blocks' read-once pass
-        took out and each partial overlap of their kept tiles, as the blocks state them. The blocks
-        are the real builder's, handed on with one of each stated, so what is checked is that the
-        replicate carries its blocks' own record (the record itself is ``read_once``'s, tested in
-        ``tests/supervised/test_period_rule.py``)."""
+        """Amendment 2026-12-09, seventh entry: the replicate names each position its blocks'
+        read-once pass took out and each partial overlap of their kept tiles, as the blocks state
+        them. The blocks are the real builder's, handed on with one of each stated, so what is
+        checked is that the replicate carries its blocks' own record (the record itself is
+        ``read_once``'s, tested in ``tests/supervised/test_period_rule.py``)."""
         from dataclasses import replace
         from datetime import UTC, datetime
 

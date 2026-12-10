@@ -50,7 +50,7 @@ def _write_day(directory: Path, day: date, rng: np.random.Generator) -> None:
 def _event(i: int, day: date, hour: int | None = None) -> EventRecord:
     """Event ``i`` on ``day`` for half an hour, at hour ``i − 1`` unless given: the fixture's events
     are a week apart, and at one clock time their shadow tiles would be one another's, which the
-    period rule reads once (amendment draft [D-7])."""
+    period rule reads once (amendment 2026-12-09, seventh entry)."""
     start = datetime(day.year, day.month, day.day, i - 1 if hour is None else hour, tzinfo=UTC)
     return EventRecord(
         id=i,
@@ -107,12 +107,13 @@ class TestAReplicate:
     def test_a_window_two_events_register_is_read_once(
         self, raw: dict[str, Any], tmp_path: Path
     ) -> None:
-        """§4.2 as the owner decided on 2026-12-08 (item 25 (a), drafted as [A-9]): "A window two
-        events register identically is read once ... in the null controls of §6.8.1 and §6.8.2".
-        Event 4 registers event 1's window, so each of the replicate's readings, Test A's central
-        contrast, its period rule's blocks and Phase 5's contrast, reads three events, as on the
-        fixture's own three (the mirror, :meth:`test_its_combinations_are_the_period_rules`). Until
-        then each read four, one window twice."""
+        """§4.2 as the owner decided on 2026-12-08 (item 25 (a), amendment 2026-12-08, sixteenth
+        entry): "A window two events register identically is read once ... in the null controls of
+        §6.8.1 and §6.8.2". Event 4 registers event 1's window, so each of the replicate's readings,
+        Test A's central contrast, its period rule's blocks and Phase 5's contrast, reads three
+        events, as on the fixture's own three (the mirror,
+        :meth:`test_its_combinations_are_the_period_rules`). Until then each read four, one window
+        twice."""
         from dataclasses import replace
 
         events = raw["registry"].events
@@ -124,12 +125,13 @@ class TestAReplicate:
     def test_a_tile_two_events_share_is_read_once_and_disclosed(
         self, raw: dict[str, Any], tmp_path: Path
     ) -> None:
-        """Amendment draft [D-7] in §6.8.1's replicate. Event 4 is event 1's half hour a week later,
-        so by hand its weeks are (1, −2, 2, −3, 3) (week −1 is event 1's registered time) and event
-        1's (−1, −2, 2, −3, 3) (week 1 is event 4's): at each of its two positions its +1, −2, +2
-        and −3 shadow tiles are event 1's +2, −1, +3 and −2. Event 1, first in registry order,
-        reads them; event 4's two positions are taken out, it leaves the rule, and the replicate
-        names each position. Its central window is its own, so Test A reads four events."""
+        """Amendment 2026-12-09, seventh entry in §6.8.1's replicate. Event 4 is event 1's half hour
+        a week later, so by hand its weeks are (1, −2, 2, −3, 3) (week −1 is event 1's registered
+        time) and event 1's (−1, −2, 2, −3, 3) (week 1 is event 4's): at each of its two positions
+        its +1, −2, +2 and −3 shadow tiles are event 1's +2, −1, +3 and −2. Event 1, first in
+        registry order, reads them; event 4's two positions are taken out, it leaves the rule, and
+        the replicate names each position. Its central window is its own, so Test A reads four
+        events."""
         events = raw["registry"].events
         later = _event(4, EVENT_DAYS[1], hour=0)
         r = _replicate({**raw, "registry": EventRegistry(events=(*events, later))}, tmp_path, 0)

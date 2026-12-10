@@ -30,10 +30,10 @@ extension point, which leaves the first four untouched).
   baseline and Test A's p are the engine's at the same seed, byte for byte.
 - *The period rule* reads the events it admits at the positions it keeps (§5.3 item 2, as the
   period floors read them: :func:`~gcpsig.controls.runners.period_floors.read_once_positions`,
-  each tile read once, amendment draft [D-7]; on the registered calendar 414 of 465, #223 left for
-  its weeks and 50 by the read-once pass, 17,958 of 23,235 tiles kept), through their tiles and
-  five shadow schedules (:func:`~gcpsig.controls.runners.period_floors.event_tiles`, read at the
-  kept positions, :func:`block_schedules`). Each event's central window is cut
+  each tile read once, amendment 2026-12-09, seventh entry; on the registered calendar 414 of 465,
+  #223 left for its weeks and 50 by the read-once pass, 17,958 of 23,235 tiles kept), through their
+  tiles and five shadow schedules (:func:`~gcpsig.controls.runners.period_floors.event_tiles`, read
+  at the kept positions, :func:`block_schedules`). Each event's central window is cut
   into its tile block at its §5.3 offset (:func:`locate_central`); the block's other seconds and
   every shadow are drawn from the binomial null (:func:`~gcpsig.controls.runners.period_floors.
   draw_seconds`), except that under the field placement the event's other registered seconds carry
@@ -70,9 +70,10 @@ registered time only, the central window's seconds outside it included.
   That is about 4% of the fourth-moment effect ξ₀ itself makes, 6(N − 1)ξ₀: 3.3 × 10⁻⁴ against
   7.4 × 10⁻³ at N = 30, 0.045. Disclosed, not changed: the owner's decision of 2026-12-03.
 - A second two tiles share where they partly overlap (registered windows that overlap: on the
-  registered calendar event 96; and kept tiles of two events, which [D-7] keeps and discloses) is
-  drawn once a tile, as the floors draw it, and §5.3's window goes into the block of the
-  registered window it is centred in (:func:`locate_central`). Two identical tiles are read once.
+  registered calendar event 96; and kept tiles of two events, which amendment 2026-12-09 (seventh
+  entry) keeps and discloses) is drawn once a tile, as the floors draw it, and §5.3's window goes
+  into the block of the registered window it is centred in (:func:`locate_central`). Two identical
+  tiles are read once.
 - Synthetic tiles have every second and every egg, so no position fails §4.2's null bar or §5.1's
   complete sub-path, and every position the read-once pass keeps is read (as in the floors).
 
@@ -240,16 +241,16 @@ class ReadingPlan:
     m_events
         The central rule's M, the calibration's (``event_set_calibration.DEFAULT_M_EVENTS``): 467,
         the main set Test A reads, since the owner's decision of 2026-12-08 (item 20 (a), drafted
-        as [B-8]). It was the calendar's 465 events, which the layouts a run reads still are
-        (:func:`event_layouts`): how the central rule reads the two events the calendar does
-        not hold (#66 and #81, which GCP's Include column rejects), and the period rule's left
-        event (#223) beside them, waits on the owner's decision on the period geometry, so until
-        then a run's layouts and this M differ and the run is refused.
+        as amendment 2026-12-08 (twenty-ninth entry)). It was the calendar's 465 events, which the
+        layouts a run reads still are (:func:`event_layouts`): how the central rule reads the two
+        events the calendar does not hold (#66 and #81, which GCP's Include column rejects), and the
+        period rule's left event (#223) beside them, waits on the owner's decision on the period
+        geometry, so until then a run's layouts and this M differ and the run is refused.
     period_events, left
         The events the period rule reads and those it leaves to the central rule, with why
         (:func:`~gcpsig.controls.runners.period_floors.read_once_positions`): 414, and #223 for
-        its weeks with 50 left by the read-once pass (amendment draft [D-7]), on the registered
-        calendar.
+        its weeks with 50 left by the read-once pass (amendment 2026-12-09, seventh entry), on the
+        registered calendar.
     calendar_sha256
         The calendar file's digest.
     """
@@ -378,9 +379,9 @@ class EventLayout:
     ``central_registered`` marks which of the 900 seconds of §5.3's window lie in a registered
     window. ``tiles`` is ``None`` for an event the period rule leaves; otherwise it is the event's
     whole schedule, ``central_first`` the second of its tiles, laid end to end, at which §5.3's
-    window starts, and ``kept`` the positions the rule reads, each tile read once (amendment draft
-    [D-7]; :func:`~gcpsig.controls.runners.period_floors.read_once_positions`). A replicate draws
-    the whole schedule, cuts §5.3's window in, and reads the kept positions
+    window starts, and ``kept`` the positions the rule reads, each tile read once (amendment
+    2026-12-09, seventh entry; :func:`~gcpsig.controls.runners.period_floors.read_once_positions`).
+    A replicate draws the whole schedule, cuts §5.3's window in, and reads the kept positions
     (:func:`block_schedules`), so a kept tile's seconds do not depend on which others are kept.
     """
 
@@ -456,7 +457,7 @@ def event_layouts(
 
     The events the rule reads, and their positions, are the period floors' (:func:`~gcpsig.
     controls.runners.period_floors.read_once_positions`, which reads ``rejected``'s windows as
-    registered time, then each tile once, amendment draft [D-7]), tiled by
+    registered time, then each tile once, amendment 2026-12-09, seventh entry), tiled by
     :func:`~gcpsig.controls.runners.period_floors.event_tiles`.
 
     Raises
@@ -681,8 +682,9 @@ def block_schedules(
     The event's is :func:`event_seconds` with §5.3's window ``central`` cut in at the layout's
     offset; each shadow is the binomial null; each schedule draws on its own child of ``seed``.
     Each is drawn over the whole schedule and yields the layout's kept positions alone, those the
-    rule reads (amendment draft [D-7]): where a tile §5.3's window lies in is taken out, the rule
-    reads the window's seconds in the kept tiles only, and the central rule reads it whole.
+    rule reads (amendment 2026-12-09, seventh entry): where a tile §5.3's window lies in is taken
+    out, the rule reads the window's seconds in the kept tiles only, and the central rule reads it
+    whole.
 
     Raises
     ------

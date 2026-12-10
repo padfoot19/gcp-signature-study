@@ -274,9 +274,9 @@ class PeriodTiles:
     #: The tiles the reading kept in its contrast that left out an egg whose series has zero
     #: variance, and the eggs they left out in all: §6.7's number left out (amendment 2026-12-06,
     #: sixth entry), counted over the tiles the reading keeps, as the central reading counts over
-    #: the windows it keeps (the owner's decision of 2026-12-08, item 28 (a), drafted as amendment
-    #: [A-12]). A tile left out, and every tile at a position or in a block it took out, is not
-    #: counted: it is reported left out (``tiles_left_out``, ``positions_left_out``).
+    #: the windows it keeps (the owner's decision of 2026-12-08, item 28 (a), amendment 2026-12-08,
+    #: nineteenth entry). A tile left out, and every tile at a position or in a block it took out,
+    #: is not counted: it is reported left out (``tiles_left_out``, ``positions_left_out``).
     tiles_with_eggs_left_out: int = 0
     eggs_left_out: int = 0
 

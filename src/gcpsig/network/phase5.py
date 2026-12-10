@@ -106,7 +106,7 @@ SHORT_WINDOWS: Final[tuple[str, ...]] = ("leave_out", "refuse")
 #: what the reading does with that one (:data:`ShortWindows`). §8's arms read one: an arm refuses
 #: only a window or tile its own removal made short, and leaves out one already short in the
 #: primary reading, as the primary reading leaves it out (the owner's decision of 2026-12-08, item
-#: 27 (a), drafted as amendment [A-11]; :func:`gcpsig.network.phase5_run.read_arm`).
+#: 27 (a), amendment 2026-12-08, eighteenth entry; :func:`gcpsig.network.phase5_run.read_arm`).
 ShortWindowRule = Callable[[Window], ShortWindows]
 
 
