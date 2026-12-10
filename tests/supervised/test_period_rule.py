@@ -556,17 +556,18 @@ def test_the_tuning_sets_controls_admit_its_own_tiles_and_no_main_set_tile() -> 
 
 
 # ---------------------------------------------------------------------------------------------
-# A tile is read once (amendment draft [D-7]; the owner's decisions of 2026-12-09, item 21 (b))
+# A tile is read once (amendment 2026-12-09, seventh entry; the owner's decisions of 2026-12-09,
+# item 21 (b))
 # ---------------------------------------------------------------------------------------------
 #
-# Oracle: [D-7]'s text. "The blocks are taken in registry order, and a block's positions in time
-# order. A position takes its position out of the whole block, as a failing tile does, when any of
-# its six tiles holds the same 900 seconds as a tile at a position already kept, an earlier
-# block's or an earlier one of its own block. ... A tile that only partly overlaps one already
-# read is kept. This is read on the schedules alone, before §4.2's bar and the sub-path
-# admission." "The record lists each position taken out with the block that read its tile first,
-# and each pair of blocks whose kept tiles share seconds, with how many." Two tiles hold the same
-# 900 seconds exactly when they start at the same second; [t, t + 900) and [u, u + 900) share
+# Oracle: amendment 2026-12-09 (seventh entry)'s text. "The blocks are taken in registry order, and
+# a block's positions in time order. A position takes its position out of the whole block, as a
+# failing tile does, when any of its six tiles holds the same 900 seconds as a tile at a position
+# already kept, an earlier block's or an earlier one of its own block. ... A tile that only partly
+# overlaps one already read is kept. This is read on the schedules alone, before §4.2's bar and the
+# sub-path admission." "The record lists each position taken out with the block that read its tile
+# first, and each pair of blocks whose kept tiles share seconds, with how many." Two tiles hold the
+# same 900 seconds exactly when they start at the same second; [t, t + 900) and [u, u + 900) share
 # 900 − |t − u| seconds when |t − u| < 900, worked by hand.
 
 #: Shadow weeks every hand-built block takes, unless it says otherwise.
@@ -623,10 +624,11 @@ def test_an_hour_apart_the_later_registration_keeps_the_tiles_the_first_does_not
 def test_only_the_same_900_seconds_take_a_position_out_and_a_partial_overlap_is_disclosed(
     offset: int, same: bool
 ) -> None:
-    """[D-7]: "Two tiles are one when they hold the same 900 seconds. A partial overlap is kept and
-    disclosed". Event 2's tile sits ``offset`` seconds from event 1's, on the event schedule (all
-    six of its tiles, the weeks alike) and on a shadow alone (event 2 five weeks on, so its week −3
-    shadow is event 1's week +2 moved by ``offset``, and nothing else meets)."""
+    """Amendment 2026-12-09 (seventh entry): "Two tiles are one when they hold the same 900 seconds.
+    A partial overlap is kept and disclosed". Event 2's tile sits ``offset`` seconds from event 1's,
+    on the event schedule (all six of its tiles, the weeks alike) and on a shadow alone (event 2
+    five weeks on, so its week −3 shadow is event 1's week +2 moved by ``offset``, and nothing else
+    meets)."""
     a = _quarters("2006-05-10T08:00:00", 1)
     shared = 900 - abs(offset) if abs(offset) < 900 else 0
     for b, tiles_meeting, event_tile in (

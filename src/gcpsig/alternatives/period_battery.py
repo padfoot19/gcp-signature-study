@@ -401,8 +401,8 @@ class TileReading:
     which §6.9.4's rate ratio reads (:func:`gcpsig.alternatives.timing_archive.
     out_of_bound_counts`), and ``silent`` its roster eggs silent through it and its roster's size,
     which §6.9.4's silent share reads (:func:`gcpsig.alternatives.timing_archive.silent_eggs`;
-    amendment 2026-12-09, [D-10]), each ``None`` where not read. ``eq=False`` because it carries
-    arrays.
+    amendment 2026-12-09, tenth entry), each ``None`` where not read. ``eq=False`` because it
+    carries arrays.
     """
 
     start: datetime
@@ -573,7 +573,7 @@ class PeriodAccumulator:
             )
         if all(r.silent is not None for p in kept for r in p):
             # Each schedule's silent roster eggs and roster eggs over the kept positions, every
-            # tile a window counted once (§6.9.4's silent share, amendment 2026-12-09, [D-10]).
+            # tile a window counted once (§6.9.4's silent share, amendment 2026-12-09, tenth entry).
             self._silent.append(
                 np.asarray([[r.silent for r in p] for p in kept], dtype=np.int64).sum(axis=0)
             )
@@ -649,8 +649,8 @@ class PeriodAccumulator:
     def silent_counts(self) -> SilentCounts | None:
         """Return §6.9.4's silent-egg counts on the kept tiles, event schedules against shadows.
 
-        §6.9.4, Reporting (amendment 2026-12-09, [D-10]): "Where the period rule carries they are
-        the shadow schedules' kept tiles and the event schedules' kept tiles, each tile a window
+        §6.9.4, Reporting (amendment 2026-12-09, tenth entry): "Where the period rule carries they
+        are the shadow schedules' kept tiles and the event schedules' kept tiles, each tile a window
         with its own roster and every tile counted once, unweighted." ``None`` where a kept
         block's tiles carry no counts: read without the battery, or built by hand without them.
         """
@@ -673,8 +673,8 @@ class PeriodAccumulator:
         Poisson interval read the arms' totals, every kept tile's count and non-null trials,
         unweighted, as the central route sums its windows'. The bootstrap resamples blocks, a
         block's six schedules together (``paired``): §6.9.4's Reporting, as amended 2026-12-09
-        ([D-3], decided as drafted), since a block is the period rule's exchangeable unit, the one
-        its block null moves, and a fault persists across seconds, so across adjacent tiles; a
+        (third entry, decided as drafted), since a block is the period rule's exchangeable unit, the
+        one its block null moves, and a fault persists across seconds, so across adjacent tiles; a
         tile alone would split it between replicates, the clustering the interval exists to carry
         (§6.9.4, Reporting, as amended 2026-09-07). Until 2026-12-10 each schedule was its own
         unit, the event's and each shadow's resampled apart (review round 9's fixer, found in its
@@ -814,8 +814,8 @@ class PeriodTimingResult:
     #: The level the joint p was read at (§7.7's fallback reads α/4).
     alpha: float = TIMING_ALPHA
     #: The share of eggs silent through a window on the event and shadow schedules' kept tiles,
-    #: unweighted (:meth:`PeriodAccumulator.silent_counts`; amendment 2026-12-09, [D-10]), as the
-    #: caller read them; ``None`` where it read none. Reported; it decides nothing.
+    #: unweighted (:meth:`PeriodAccumulator.silent_counts`; amendment 2026-12-09, tenth entry), as
+    #: the caller read them; ``None`` where it read none. Reported; it decides nothing.
     silent_counts: SilentCounts | None = None
 
 

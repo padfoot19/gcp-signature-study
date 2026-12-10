@@ -30,7 +30,7 @@ References
 ----------
 - ``docs/pre_registration.md`` §5.3, §6.4, §7.6.
 - ``docs/amendments.md`` 2026-11-25 and its second and third entries; 2026-11-26, second entry.
-- ``docs/phase3_diagnostics.md`` 2026-11-25 and its second and third entries; 2026-12-09, second
+- ``docs/phase3_diagnostics.md`` 2026-11-25 and its second and third entries; 2026-12-09, third
   entry (the read-once rule's null rates before and after, and its cost in positions).
 - The owner's decision of 2026-12-09 on item 21 (b): a second is read once in the rule, by the
   first event in registry order (review round 12, protocol lens K1 and behaviour lens I1).
@@ -93,7 +93,8 @@ class PeriodBlocks:
     #: schedule's tile admits.
     left: dict[int, LeftReason] = field(default_factory=dict)
     #: The positions the read-once pass took out, each with the blocks that read its tiles first
-    #: (:class:`gcpsig.supervised.period_rule.TakenOut`; amendment draft [D-7]), in the pass's order.
+    #: (:class:`gcpsig.supervised.period_rule.TakenOut`; amendment 2026-12-09, seventh entry), in
+    #: the pass's order.
     taken_out: tuple[pr.TakenOut, ...] = ()
     #: The pairs of blocks whose kept tiles partly overlap, with the seconds they share
     #: (:class:`gcpsig.supervised.period_rule.TileOverlap`).
@@ -108,11 +109,12 @@ class PeriodBlocks:
     def sharing_record(self) -> dict[str, list[dict[str, Any]]]:
         """Return what the read-once pass took out and kept twice, as a record states it.
 
-        [A-9]'s disclosure of the central windows (``window_sharing``'s ``read_once`` and
-        ``partial_overlaps``, :meth:`gcpsig.eventset.plan.EventWindowPlan.window_sharing`) for the
-        period rule's tiles, amendment draft [D-7]: "The record lists each position taken out with
-        the block that read its tile first, and each pair of blocks whose kept tiles share seconds,
-        with how many."
+        Amendment 2026-12-08 (sixteenth entry)'s disclosure of the central windows
+        (``window_sharing``'s ``read_once`` and ``partial_overlaps``,
+        :meth:`gcpsig.eventset.plan.EventWindowPlan.window_sharing`) for the period rule's tiles,
+        amendment 2026-12-09, seventh entry: "The record lists each position taken out with the
+        block that read its tile first, and each pair of blocks whose kept tiles share seconds, with
+        how many."
         """
         return {
             "read_once": [t.record() for t in self.taken_out],
@@ -155,9 +157,10 @@ def _blocks_read_once(
 ]:
     """Return each block's weeks and schedules, the read-once pass over them, and who left before it.
 
-    §5.3's shadow weeks, then amendment draft [D-7]'s pass on the schedules alone, before any cell
-    is read: the positions in the span (:func:`gcpsig.supervised.period_rule.positions_in_span`)
-    taken in registry order, then time order (:func:`gcpsig.supervised.period_rule.read_once`).
+    §5.3's shadow weeks, then amendment 2026-12-09 (seventh entry)'s pass on the schedules alone,
+    before any cell is read: the positions in the span
+    (:func:`gcpsig.supervised.period_rule.positions_in_span`) taken in registry order, then time
+    order (:func:`gcpsig.supervised.period_rule.read_once`).
     """
     by_id = {e.id: e for e in registry.events}
     occupancy = registered_occupancy(registry)
@@ -300,10 +303,10 @@ def prepare_period_blocks(
     ``processed_dir``, a calibration's synthetic archive
     (:data:`gcpsig.supervised.phase3.features.WindowSource`); production leaves it out.
 
-    **A tile is read once** (amendment draft [D-7], §5.3 item 2): after the shadow weeks and
-    before any cell is read, the blocks in registry order and their positions in time order, a
-    position in the span one of whose six tiles starts at the same second as a tile at a position
-    already kept, an earlier block's or its own, is taken out of the whole block
+    **A tile is read once** (amendment 2026-12-09, seventh entry, §5.3 item 2): after the shadow
+    weeks and before any cell is read, the blocks in registry order and their positions in time
+    order, a position in the span one of whose six tiles starts at the same second as a tile at a
+    position already kept, an earlier block's or its own, is taken out of the whole block
     (:func:`gcpsig.supervised.period_rule.read_once`). It reads the schedules alone, so whether a
     position is kept does not depend on the data; §4.2's bar and the sub-path then read only the
     positions it keeps. A block it leaves with no position leaves the rule as
@@ -342,7 +345,7 @@ def prepare_period_blocks(
             left[event_id] = "tiles_read_once"
             continue
         # §4.2's bar and §5.1's sub-path, on the positions the pass keeps: a position it keeps can
-        # still leave here, as before ([D-7]).
+        # still leave here, as before (amendment 2026-12-09, seventh entry).
         keep = np.asarray(
             [
                 bool(read[i])
@@ -617,7 +620,8 @@ def period_test_d(
     tiles passed: on a synthetic archive three of the four deciding perturbations read four
     positions where the reading they perturb kept three, and at +60 s the pair's p was 0.498
     against 0.896 confined (round 1, invariants I1). The owner's decision of 2026-12-08, item 5(a);
-    its amendment is drafted as [A-5] (``docs/drafts/amendments_2026-12-08_A.md``).
+    its amendment is 2026-12-08's twelfth entry (drafted in
+    ``docs/drafts/amendments_2026-12-08_A.md``).
 
     Raises
     ------
@@ -635,7 +639,8 @@ def period_test_d(
         for starts, weeks, kept in zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True):
             schedules = [starts, *(pr.moved(starts, k) for k in weeks)]
             spans = [[moved_span(t, label) for t in s] for s in schedules]
-            # A position the unperturbed reading dropped is not moved (amendment draft [A-5]).
+            # A position the unperturbed reading dropped is not moved (amendment 2026-12-08, twelfth
+            # entry).
             keep = np.asarray(
                 [
                     bool(kept[i])

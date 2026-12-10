@@ -109,7 +109,7 @@ not sized: the test is underpowered there by construction, and that is recorded.
    it can exceed what production's draw has left by the few baselines earlier events in the same
    band took.
 7. **Admission and a short match, as production has them.** Every window is admitted as the
-   archive run admits it before any test reads it (amendment draft [D-4], decided 2026-12-09):
+   archive run admits it before any test reads it (amendment 2026-12-09, fourth entry):
    an event window over §4.2's 30% null bar, or with no complete sub-path, takes its event out
    (``eventset.admission``; ``admit_windows`` sends the first to §4.2's separate stratum, which
    the battery does not read, ``battery_run.headline_events`` reading Test A's matches only), and
@@ -198,12 +198,13 @@ References
   no interval).
 - The owner's decision of 2026-12-09, option 1: background missingness in every window and §4.5's
   matching in the harness, for power and nulls alike, measured in the lock-in run (model choices
-  4 to 7); and amendment draft [D-4] of the same day (question 19 (a)): every window admitted as
+  4 to 7); and amendment 2026-12-09, fourth entry (question 19 (a)): every window admitted as
   the archive run admits it, §4.2's null bar included (``docs/drafts/amendments_2026-12-09_D.md``,
   branch ``s1-amend-drafts-final``).
 - ``docs/alternatives_diagnostics.md`` 2026-12-09: the pool's derivation, the byte-identity of the
   design runs' model, and the price.
-- Amendment drafts [D-5] (the per-cell arm's range, (0, 0.08]) and [D-11] (the outage arm's
+- Amendment 2026-12-09, fifth entry (the per-cell arm's range, (0, 0.08]) and its eleventh entry
+(the outage arm's
   central top, computed at lock-in from this harness's matching: :func:`read_outage_ladder`),
   decided 2026-12-09 (``docs/drafts/amendments_2026-12-09_D.md``, branch ``s1-amend-drafts-final``).
 """
@@ -803,7 +804,7 @@ def admission_refusal(window: Window) -> adm.AdmissionRule | None:
     §4.2's null bar, then §5.1's complete sub-path at τ, read on the window's cells by production's
     own predicates (:func:`gcpsig.eventset.admission.exceeds_null_bar`,
     :func:`~gcpsig.eventset.admission.has_complete_subpath`), as ``admit_windows`` reads an event's
-    window (amendment draft [D-4], decided 2026-12-09).
+    window (amendment 2026-12-09, fourth entry).
     """
     cells = window_cells(window)
     if adm.exceeds_null_bar(cells):
@@ -844,7 +845,7 @@ REFUSALS: Final[tuple[str, ...]] = (
 def candidate_refusal(target: MatchTarget, cells: WindowCells) -> str | None:
     """Return the first reason a candidate is not one of the event's baselines, or ``None``.
 
-    §4.2's null bar first, as [D-4] admits a baseline (amendment draft, decided 2026-12-09); then
+    §4.2's null bar first, as amendment 2026-12-09 (fourth entry) admits a baseline; then
     §4.5's data criteria in :func:`gcpsig.eventset.matching.match_window`'s order, each by its
     predicate there: criterion 3 (active eggs within ±2), a complete τ-second sub-path, criterion 5
     (coverage within a tenth, exactly) and criterion 6 (the complete-sub-path shares within a
@@ -1004,7 +1005,7 @@ def simulate(
     the pool (:func:`_matched_baselines`).
 
     Every window is admitted as the archive run admits it before any test reads it (amendment
-    draft [D-4], decided 2026-12-09): an event window over §4.2's null bar or with no complete
+    2026-12-09, fourth entry): an event window over §4.2's null bar or with no complete
     sub-path takes its event out (:func:`admission_refusal`), and a baseline so refused is no
     baseline. An event left no baseline has nothing to be contrasted with and leaves too (§4.5,
     step 5); one short of ten keeps the baselines it has (§4.5).
@@ -1368,7 +1369,7 @@ def timing_unread(data: be.BatteryData) -> bool:
     """Whether §6.9.4 cannot be computed on a replicate: fewer than two windows on a side.
 
     The admission and the matching can leave an event set that small, as the per-cell arm over
-    §4.2's bar does (amendment draft [D-4], decided 2026-12-09). The archive run's test refuses such
+    §4.2's bar does (amendment 2026-12-09, fourth entry). The archive run's test refuses such
     a set, and with no window at all production's artefact-free reading would call it not
     supported, a verdict on nothing.
     """
@@ -1407,8 +1408,8 @@ def mark_unread(record: dict[str, Any]) -> dict[str, Any]:
 #: (``matching.COVERAGE_TOLERANCE``, a difference of exactly 0.10 matching). At 0.10 about half the
 #: windows would exceed it; at 0.08 a window of :data:`COVERAGE_MIN_EGGS` eggs or more does so with
 #: probability below :data:`TAIL_STANDARD` (the exact binomial tail, 7.6 × 10⁻⁷ at 4,500 cells),
-#: and the doubling from 0.01 meets it at its fourth point (amendment draft [D-5], decided
-#: 2026-12-09; the range was (0, 0.95]).
+#: and the doubling from 0.01 meets it at its fourth point (amendment 2026-12-09, fifth entry; the
+#: range was (0, 0.95]).
 MAGNITUDE_RANGE: Final[dict[str, tuple[float, float, float]]] = {
     "family": (0.0, 0.01, 4.0),
     "population": (0.0, 0.002, 1.0),
@@ -1416,18 +1417,19 @@ MAGNITUDE_RANGE: Final[dict[str, tuple[float, float, float]]] = {
     "missing_cell": (0.0, 0.01, 0.08),
 }
 #: The per-window tail the per-cell arm's top holds a window to: below 10⁻⁶ of exceeding criterion
-#: 5's bound (amendment draft [D-5]).
+#: 5's bound (amendment 2026-12-09, fifth entry).
 TAIL_STANDARD: Final[float] = 1e-6
 #: The fewest eggs a central event window may hold for that tail to hold at the per-cell arm's top:
 #: five eggs, 4,500 cells. A real lock refuses a plan with a smaller window
 #: (``scripts/study1_battery_lockin.py``, ``geometry_failures``), so a change to criterion 5 or to
-#: the geometry cannot leave the range stale (amendment draft [D-5]).
+#: the geometry cannot leave the range stale (amendment 2026-12-09, fifth entry).
 COVERAGE_MIN_EGGS: Final[int] = 5
 
 #: §6.9.4's outage arm on the central reading is searched within (0, top], its top computed in the
-#: lock-in run from this harness's own matching at the battery's background (amendment draft
-#: [D-11], decided 2026-12-09, in place of [D-5]'s 0.00025): the ladder 0.00025 × 2ᵏ, k = 0 … 11,
-#: read upward from [D-5]'s top (:func:`read_outage_ladder`).
+#: lock-in run from this harness's own matching at the battery's background (amendment 2026-12-09,
+#: eleventh entry, in place of amendment 2026-12-09 (fifth entry)'s 0.00025): the ladder 0.00025 ×
+#: 2ᵏ, k = 0 … 11, read upward from amendment 2026-12-09 (fifth entry)'s top
+#: (:func:`read_outage_ladder`).
 OUTAGE_LADDER: Final[tuple[float, ...]] = tuple(0.00025 * 2**k for k in range(12))
 #: A rung holds while the median full-set share is at least this share of the background's own.
 OUTAGE_HOLD_SHARE: Final[float] = 0.99
@@ -1449,7 +1451,7 @@ def full_share(windows: Mapping[str, Any]) -> float:
 def read_outage_ladder(
     background: Sequence[float], rungs: Mapping[float, Sequence[float]]
 ) -> dict[str, Any]:
-    """Read [D-11]'s ladder upward, and return the outage arm's central top or the rung owed next.
+    """Read amendment 2026-12-09 (eleventh entry)'s ladder upward, and return the outage arm's central top or the rung owed next.
 
     ``background`` is each replicate's full-set share (:func:`full_share`) at the background alone,
     and ``rungs`` the same at each rung read so far, on the same replicates' draws. A rung holds
@@ -1464,7 +1466,7 @@ def read_outage_ladder(
 
     References
     ----------
-    Amendment draft [D-11] (``docs/drafts/amendments_2026-12-09_D.md``, branch
+    Amendment 2026-12-09, eleventh entry (``docs/drafts/amendments_2026-12-09_D.md``, branch
     ``s1-amend-drafts-final``), decided by the owner on 2026-12-09: (b3) in the evening, "nearly
     all" as the relative 99% rule at night.
     """
@@ -2534,9 +2536,10 @@ def matching_shares(
     − 1, the same draws at every magnitude), drawn under the plan's model with no view, so no
     feature is computed: what it records is each replicate's ``windows`` (:class:`ReplicateData`),
     and at each magnitude the mean share of events that kept ten matched baselines
-    (:func:`full_share`). It is what the outage arm's central top is read from (amendment draft
-    [D-11]: the lock-in run reads each replicate's share at the background alone, magnitude 0, and
-    at each rung, and :func:`read_outage_ladder` reads them); no top is set here.
+    (:func:`full_share`). It is what the outage arm's central top is read from (amendment
+    2026-12-09, eleventh entry: the lock-in run reads each replicate's share at the background
+    alone, magnitude 0, and at each rung, and :func:`read_outage_ladder` reads them); no top is set
+    here.
 
     Raises
     ------

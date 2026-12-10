@@ -76,7 +76,8 @@ def _silenced(
 ) -> Window:
     """``window`` with its last ``off`` eggs taken off the delivering axis, the eggs ``masked``
     null through every second, and the eggs ``roster`` added to its roster delivering nothing:
-    each such egg silent through the window (§6.9.4, Reporting, amendment 2026-12-09, [D-10])."""
+    each such egg silent through the window (§6.9.4, Reporting, amendment 2026-12-09, tenth
+    entry)."""
     keep = len(window.egg_ids) - off
     valid = window.valid_mask[:, :keep].copy()
     for egg in masked:
@@ -227,10 +228,10 @@ def test_an_artefact_free_set_s_section_6_9_4_report_says_why_and_keeps_the_rati
 
 
 def test_the_central_route_reports_the_share_of_eggs_silent_through_a_window() -> None:
-    """§6.9.4, Reporting (amendment 2026-12-09, [D-10]), on the central reading's windows, through
-    :func:`br.run_primary`. Oracle, by hand: event 0 has eggs 11 and 12 off the delivering axis
-    and event 1 egg 3 null through every second, 3 silent of 6 × 12 roster pairs; one baseline of
-    event 2 carries egg 99 on its roster delivering nothing, 1 of 12 × 12 + 1. The windows miss
+    """§6.9.4, Reporting (amendment 2026-12-09, tenth entry), on the central reading's windows,
+    through :func:`br.run_primary`. Oracle, by hand: event 0 has eggs 11 and 12 off the delivering
+    axis and event 1 egg 3 null through every second, 3 silent of 6 × 12 roster pairs; one baseline
+    of event 2 carries egg 99 on its roster delivering nothing, 1 of 12 × 12 + 1. The windows miss
     trials, so the test runs and the share is read from its result."""
     data = be.new_battery_data()
     for k in range(6):
@@ -417,10 +418,10 @@ class TestThePeriodRouteSection694Report:
         """Only the first shadow week, -2, is flagged, 10 times in each block: the arms' totals
         are the first test's (ratio 5), and every block's five shadows together hold the same 10,
         so a bootstrap over blocks reads the ratio itself in every replicate (amendment
-        2026-12-09, [D-3]: "resamples blocks, a block's six schedules together"). Over schedules,
-        one shadow in five holds the flags, and the interval spreads. Oracle: the central route's
-        function on the units counted by hand, each schedule 2 × 900 × 12 = 21,600 trials; the
-        per-schedule reading, which spreads, and which this must not be."""
+        2026-12-09, third entry: "resamples blocks, a block's six schedules together"). Over
+        schedules, one shadow in five holds the flags, and the interval spreads. Oracle: the central
+        route's function on the units counted by hand, each schedule 2 × 900 × 12 = 21,600 trials;
+        the per-schedule reading, which spreads, and which this must not be."""
         acc, inputs = _period_world(monkeypatch, tmp_path, shadow_flags={-2: 10})
         diagnostic = br.run_primary("period", central=None, period=acc, **inputs)["timing_report"][
             "out_of_bound_diagnostic"
@@ -477,8 +478,8 @@ class TestThePeriodRouteSection694Report:
     def test_the_share_of_eggs_silent_is_read_on_the_kept_tiles_each_counted_once(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
     ) -> None:
-        """§6.9.4, Reporting (amendment 2026-12-09, [D-10]): "Where the period rule carries they
-        are the shadow schedules' kept tiles and the event schedules' kept tiles, each tile a
+        """§6.9.4, Reporting (amendment 2026-12-09, tenth entry): "Where the period rule carries
+        they are the shadow schedules' kept tiles and the event schedules' kept tiles, each tile a
         window with its own roster and every tile counted once, unweighted." Oracle, by hand:
         block 0's first event tile has 2 eggs silent and each block's week −1 shadow its second
         kept tile 1, so 2 of 3 × 2 × 12 = 72 event pairs and 3 of 3 × 5 × 2 × 12 = 360 shadow
@@ -925,8 +926,8 @@ class TestTheDemotionReasons:
         ) == (f"{br.K_DEMOTED}; {egghosts}")
 
     def test_section_6_9_9_has_no_reading_beside_a_phase5_with_no_carrier(self) -> None:
-        """Amendment draft [E-2] (the owner's decision of 2026-12-10 on round 3's I1): beside a
-        Phase 5 with neither reading run, §6.9.9's entry reads "no reading: Phase 5 has no
+        """Amendment 2026-12-10, second entry (the owner's decision of 2026-12-10 on round 3's I1):
+        beside a Phase 5 with neither reading run, §6.9.9's entry reads "no reading: Phase 5 has no
         carrying reading", recorded as a failed auxiliary dataset's entry is, every reason that
         applies given. Oracle: that sentence, and §10's every-reason rule as the egg-host case
         reads it above. Mirror: each rule's carrier gives no such reason."""
@@ -1318,8 +1319,8 @@ class TestSection699sEntry:
     def test_a_phase5_with_no_carrier_reads_no_reading_and_is_not_run(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Amendment draft [E-2]: beside a Phase 5 with neither reading run, §6.9.9 has no
-        windows, no test is run, and the entry is the one a failed egg-host file gives (above),
+        """Amendment 2026-12-10, second entry: beside a Phase 5 with neither reading run, §6.9.9 has
+        no windows, no test is run, and the entry is the one a failed egg-host file gives (above),
         its reason "no reading: Phase 5 has no carrying reading". Oracle: that entry's shape, typed
         here by hand."""
 
@@ -1433,11 +1434,11 @@ class TestThePhase5RecordIsThisRuns:
         assert len(failures) == 1 and "carr" in failures[0]
 
     def test_a_phase5_with_neither_reading_run_is_read_with_no_carrier(self, tmp_path: Any) -> None:
-        """Amendment draft [E-2] (the owner's decision of 2026-12-10 on round 3's I1): beside a
-        Phase 5 with neither reading run, whose record names no carrier (amendment 2026-12-07,
-        second entry), §6.9.9 has no reading and §6.9.1–§6.9.4 run as usual, so the battery reads
-        the record, as the supplementaries do. Oracle: the supplementaries' checks and reader on
-        the same file, which read ``None`` as no carrier."""
+        """Amendment 2026-12-10, second entry (the owner's decision of 2026-12-10 on round 3's I1):
+        beside a Phase 5 with neither reading run, whose record names no carrier (amendment
+        2026-12-07, second entry), §6.9.9 has no reading and §6.9.1–§6.9.4 run as usual, so the
+        battery reads the record, as the supplementaries do. Oracle: the supplementaries' checks and
+        reader on the same file, which read ``None`` as no carrier."""
         doc = _phase5_doc(primary={"reading": {"carrier": None}})
         assert _failures(doc) == []
         path = tmp_path / "phase5_record.json"

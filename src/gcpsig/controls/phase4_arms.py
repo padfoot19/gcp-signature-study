@@ -348,8 +348,8 @@ class ArmWindowFeatures:
     1. the primary analysis's window is built from ``primary_archive`` and read for §6.6's scored
        window as the primary run reads it: no complete sub-path, :attr:`Unscored.NO_FEATURE`; some
        and not all, :attr:`Unscored.PARTIAL`; and for §4.2's null-trial bar, which §8 reads on the
-       primary analysis's cells (amendment draft [B-6]: in Phase 4, on each scored window), so the
-       arm leaves out of an event's sum exactly the windows the primary does;
+       primary analysis's cells (amendment 2026-12-08, twenty-seventh entry: in Phase 4, on each
+       scored window), so the arm leaves out of an event's sum exactly the windows the primary does;
     2. otherwise the arm's window: the out-of-bound arm's is the primary's with its out-of-bound
        trials removed, the error-list arm's is built from ``arm_archive``, Phase 1's error-list
        cleaning;

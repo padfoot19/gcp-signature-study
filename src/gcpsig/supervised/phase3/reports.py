@@ -17,9 +17,9 @@ pair of the lead and lag value channels, ``S^(S_lead, S_lag) − S^(S_lag, S_lea
 parenthetical named until amendment 2026-11-28 (fourth entry), is ``(Σ_t z_net(t))² / 2``, the
 squared total increment, not the variance.
 
-S is read on the windows of the reading that carries Test A (amendment draft [A-1], the owner's
-decision of 2026-12-08 on item 1 (a), confirmed 2026-12-09; :func:`carrying_signed_shift`): the
-echo's, where the central rule carries; where the period rule carries, its tiles, one row a
+S is read on the windows of the reading that carries Test A (amendment 2026-12-08, eighth entry, the
+owner's decision of 2026-12-08 on item 1 (a), confirmed 2026-12-09; :func:`carrying_signed_shift`):
+the echo's, where the central rule carries; where the period rule carries, its tiles, one row a
 schedule, each schedule's mean tile netvar, with both p's from the rule's own block permutations
 (:func:`period_signed_shift`). Until then S read the central windows whichever rule carried. A
 tile's netvar is the mean of z_net(t)² over the seconds some egg reports (:func:`reported_netvar`;
@@ -165,9 +165,9 @@ def reported_netvar(z_net: npt.NDArray[np.float64], reported: npt.NDArray[np.boo
 class SignedShift:
     """§7.4's signed aggregate shift S, its two one-sided p-values and the direction read.
 
-    ``rule`` is the window rule whose windows S read, the one carrying Test A (amendment draft
-    [A-1], the owner's decision of 2026-12-08, item 1 (a)): ``"central"``, the echo's windows and
-    baselines; ``"period"``, the rule's schedules, one row each, ``n_events`` the blocks and
+    ``rule`` is the window rule whose windows S read, the one carrying Test A (amendment 2026-12-08,
+    eighth entry, the owner's decision of 2026-12-08, item 1 (a)): ``"central"``, the echo's windows
+    and baselines; ``"period"``, the rule's schedules, one row each, ``n_events`` the blocks and
     ``n_baselines`` their shadows (:func:`period_signed_shift`).
     """
 
@@ -235,12 +235,12 @@ def period_signed_shift(
 ) -> SignedShift:
     """Return S on the period rule's tiles, with both one-sided p's from its block permutations.
 
-    Amendment draft [A-1] (the owner's decision of 2026-12-08, item 1 (a), confirmed 2026-12-09):
-    where the period rule carries Test A, S is read "as §7.6 reads that rule: one row a schedule,
-    each schedule's mean tile netvar, the event schedules against their shadow schedules, with S's
-    two one-sided p-values from the period rule's own block permutations". S is the mean of the
-    event schedules' rows less the mean of the shadow schedules' rows; each permutation picks, in
-    every block at once, which of its six schedules is the event
+    Amendment 2026-12-08, eighth entry (the owner's decision of 2026-12-08, item 1 (a), confirmed
+    2026-12-09): where the period rule carries Test A, S is read "as §7.6 reads that rule: one row a
+    schedule, each schedule's mean tile netvar, the event schedules against their shadow schedules,
+    with S's two one-sided p-values from the period rule's own block permutations". S is the mean of
+    the event schedules' rows less the mean of the shadow schedules' rows; each permutation picks,
+    in every block at once, which of its six schedules is the event
     (:func:`gcpsig.supervised.period_rule.draw_choices`), from S's own stream ``seed``.
 
     **A tile's netvar is the mean of z_net(t)² over the seconds some egg reports** (amendment
@@ -295,7 +295,7 @@ def carrying_signed_shift(
     period: PeriodBlocks,
     config: Phase3Config,
 ) -> SignedShift:
-    """Return S on the windows of the reading that carries Test A (amendment draft [A-1]).
+    """Return S on the windows of the reading that carries Test A (amendment 2026-12-08, eighth entry).
 
     ``"central"``: the headline contrast's echo windows at T = 900 s (:func:`signed_shift`);
     ``"period"``: the period rule's schedules, its kept tiles' netvars
@@ -696,9 +696,9 @@ def exclusion_report(
     the same rule, ``no_matched_baseline``, by registry id, beside the ``null_fraction`` exclusion
     that put it in the stratum. Until 2026-12-09 they left the stratum with no reason recorded, so
     a stratum every event of which went unmatched read as ``{"events": []}`` (round 12, I2; §4.5,
-    amendment draft [A-3]). A reader tells the two apart by ``null_stratum_events``: §4.2's bar
-    reads every τ_s alike, so an event in the stratum at a T is a formal window at no τ_s there.
-    The counts are §5.3's sub-duration count
+    amendment 2026-12-08, tenth entry). A reader tells the two apart by ``null_stratum_events``:
+    §4.2's bar reads every τ_s alike, so an event in the stratum at a T is a formal window at no τ_s
+    there. The counts are §5.3's sub-duration count
     (windows longer than their registered window), §4.5's short matches, and those short because
     of criterion 5 or of criterion 6 (amendment 2026-11-28), and by the draw's order.
 
@@ -706,8 +706,8 @@ def exclusion_report(
     registry id, with the number drawn, in the plan's registry order: reported, deciding nothing.
     Until 2026-12-09 the record carried only the count, so it could not say which events §4.5's
     shortfall rule had touched (round 1, commitments K3; the owner's decision of 2026-12-08, item
-    2(a), amendment draft [A-2]). Phase 5's record lists its own match's (``baseline_shortfall``,
-    :func:`gcpsig.network.phase5_run.baseline_shortfall`).
+    2(a), amendment 2026-12-08, ninth entry). Phase 5's record lists its own match's
+    (``baseline_shortfall``, :func:`gcpsig.network.phase5_run.baseline_shortfall`).
 
     Beside each listed event are its causes, read from the pool's capacities, the most
     non-overlapping baselines that fit (:class:`gcpsig.eventset.matching.MatchedWindow`; the

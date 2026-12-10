@@ -9,9 +9,9 @@ turns the scan's scores into de-seasonalised normal scores without reading any e
 registered window; ``central``: the central window of the registered window holding the event's
 median registered second, §5.3), each rule's p and their single-step min-p. A scored window over
 §4.2's null-trial bar on its own cells, which the scan records beside its score, is not read for
-an event, at the event's own times or at any shift, as an unscored window is not (amendment draft
-[B-6], decided by the owner on 2026-12-09, item 6 (a)). Verified against a
-brute-force transcription of §6.6 (``tests/anomaly/test_enrichment_aggregate.py``) and, on the
+an event, at the event's own times or at any shift, as an unscored window is not (amendment
+2026-12-08, twenty-seventh entry, decided by the owner on 2026-12-09, item 6 (a)). Verified against
+a brute-force transcription of §6.6 (``tests/anomaly/test_enrichment_aggregate.py``) and, on the
 measured replicates, against the construction the measurements ran (``docs/phase4_diagnostics.md``
 2026-10-09). It is composed into
 :func:`gcpsig.controls.runners.phase4_anomaly_scan.run_phase4_anomaly_scan`, which has no production
@@ -46,8 +46,8 @@ References
 - ``docs/pre_registration.md`` §6.6 (as amended 2026-09-25, fifth entry, and 2026-10-10); §5.3 (as
   amended 2026-10-08, seventh entry); Appendix A rows "Phase-4 statistic", "Phase-4 null" and
   "Enrichment p-threshold"; §4.2's null-trial bar on each scored window a rule sums (amendment
-  draft [B-6], ``docs/drafts/amendments_2026-12-08_B.md`` on branch ``s1-amend-drafts-b``; the
-  owner's decision of 2026-12-09, item 6 (a)).
+  2026-12-08, twenty-seventh entry, ``docs/drafts/amendments_2026-12-08_B.md`` on branch
+  ``s1-amend-drafts-b``; the owner's decision of 2026-12-09, item 6 (a)).
 - ``docs/phase4_diagnostics.md`` 2026-09-20 (the aggregate route's power), 2026-10-07 (second
   entry: weekday structure inflates the whole-day-shift null), 2026-10-08 (both entries: the
   combined design and the weekday remedies measured) and 2026-10-09 (min-p against max-T).
@@ -384,11 +384,11 @@ class AggregateScoreField:
         ``present.sum()``.
     over_null_bar
         Whether each grid position is a scored window over §4.2's null-trial bar on its own cells,
-        read from the scan's :data:`~gcpsig.anomaly.scan.NULL_BAR_COLUMN` (amendment draft [B-6]);
-        ``False`` where absent. ``None`` where the scores carried no such reading: fields built
-        from scores with no per-egg cells (the §6.8.5 control's score-level and kNN archives,
-        :func:`aggregate_field_from_ranks`), which read every scored window. A Phase-4 verdict is
-        composed only from a field that carries it
+        read from the scan's :data:`~gcpsig.anomaly.scan.NULL_BAR_COLUMN` (amendment 2026-12-08,
+        twenty-seventh entry); ``False`` where absent. ``None`` where the scores carried no such
+        reading: fields built from scores with no per-egg cells (the §6.8.5 control's score-level
+        and kNN archives, :func:`aggregate_field_from_ranks`), which read every scored window. A
+        Phase-4 verdict is composed only from a field that carries it
         (:func:`gcpsig.controls.runners.phase4_anomaly_scan.require_null_bar`).
     """
 
@@ -443,12 +443,13 @@ class AggregateRule:
         ``T`` at every shift in the combined null, in shift order.
     null_bar_event_ids
         Events with a scored window under this rule at their own times, every one over §4.2's
-        null-trial bar: dropped by the bar, in ``event_id`` order (amendment draft [B-6]).
+        null-trial bar: dropped by the bar, in ``event_id`` order (amendment 2026-12-08,
+        twenty-seventh entry).
     null_bar_windows
         Each scored window over the bar this rule would sum for an event at its own times, as
         ``(event_id, window start in ISO 8601)``, by event and then time: windows left out, the
-        event kept if another is read (amendment draft [B-6]). Empty where the field carries no
-        reading of the bar.
+        event kept if another is read (amendment 2026-12-08, twenty-seventh entry). Empty where the
+        field carries no reading of the bar.
     """
 
     statistic: float
@@ -600,7 +601,8 @@ def build_aggregate_score_field(
         (UTC-aware) and ``score``; a ranked frame from :func:`gcpsig.anomaly.run_rank` also serves.
         Every ``window_start`` must lie on the grid. Its boolean
         :data:`~gcpsig.anomaly.scan.NULL_BAR_COLUMN`, where present, becomes the field's
-        :attr:`AggregateScoreField.over_null_bar` (amendment draft [B-6]); it changes no score.
+        :attr:`AggregateScoreField.over_null_bar` (amendment 2026-12-08, twenty-seventh entry); it
+        changes no score.
     start_date, end_date
         The scan's span: UTC-aware, ``start_date`` a UTC midnight, and at least two whole days.
 
@@ -1008,7 +1010,7 @@ def aggregate_enrichment(
     cells (:attr:`AggregateScoreField.over_null_bar`) is not read for the event, as an unscored
     window is not, at every position alike, so the null stays exact; the events and windows it
     leaves out at the events' own times are reported by rule (:attr:`AggregateRule.null_bar_event_ids`,
-    :attr:`AggregateRule.null_bar_windows`; amendment draft [B-6]).
+    :attr:`AggregateRule.null_bar_windows`; amendment 2026-12-08, twenty-seventh entry).
 
     Parameters
     ----------
@@ -1197,16 +1199,16 @@ def read_identical_windows_once(
 ) -> tuple[tuple[EventWindow, ...], tuple[ReadOnceEvent, ...]]:
     """Read a window two events register identically once, by the first in registry order.
 
-    §4.2's read-once rule (the owner's decision of 2026-12-08, item 25 (a), drafted as amendment
-    [A-9]), as :func:`gcpsig.eventset.plan.plan_event_windows` applies it to the plan Phases 3 and
-    5, the null controls and the battery read: of two events whose registered windows are the same,
-    the first in registry order (ascending id) keeps them and the other is reported and read
-    nowhere. Phase 4 reads its calendar, not that plan, and the owner's decision of 2026-12-09
-    (item 2 (a)) puts its arm with the Include column ignored, §6.6's sensitivity arm (iii), under
-    the rule too: on the registered calendar #116 registers the whole UTC day of 2002-09-11 that
-    #115 registers, and the arm, which restores the rejected events, would read that day twice.
-    Each event's registration is the set of its intervals, compared exactly; windows that only
-    partly overlap are each kept.
+    §4.2's read-once rule (the owner's decision of 2026-12-08, item 25 (a), amendment 2026-12-08,
+    sixteenth entry), as :func:`gcpsig.eventset.plan.plan_event_windows` applies it to the plan
+    Phases 3 and 5, the null controls and the battery read: of two events whose registered windows
+    are the same, the first in registry order (ascending id) keeps them and the other is reported
+    and read nowhere. Phase 4 reads its calendar, not that plan, and the owner's decision of
+    2026-12-09 (item 2 (a)) puts its arm with the Include column ignored, §6.6's sensitivity arm
+    (iii), under the rule too: on the registered calendar #116 registers the whole UTC day of
+    2002-09-11 that #115 registers, and the arm, which restores the rejected events, would read that
+    day twice. Each event's registration is the set of its intervals, compared exactly; windows that
+    only partly overlap are each kept.
 
     Parameters
     ----------
@@ -1221,7 +1223,8 @@ def read_identical_windows_once(
 
     References
     ----------
-    - ``docs/pre_registration.md`` §4.2 and §6.6, sensitivity arm (iii); amendment drafts [A-9]
+    - ``docs/pre_registration.md`` §4.2 and §6.6, sensitivity arm (iii); amendment 2026-12-08,
+    sixteenth entry
       (``s1-amend-drafts-a``) and the owner's decisions of 2026-12-08 (item 25 (a)) and 2026-12-09
       (item 2 (a)).
     """

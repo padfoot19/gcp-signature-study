@@ -216,7 +216,7 @@ def _long_scores(
     """Every window of the 400-day grid scored, iid normal, ``delta`` added where ``planted`` sits.
 
     The windows starting at ``over_null_bar`` are over §4.2's null-trial bar, as the scan's
-    ``over_null_bar`` column records it (amendment draft [B-6]); no other is.
+    ``over_null_bar`` column records it (amendment 2026-12-08, twenty-seventh entry); no other is.
 
     The seed is chosen so the arms carrying no effect sit mid-range — p = 0.64 for the headline and
     0.41 for the Peace-Day arm when the effect is in the New-Year events — rather than beside the
@@ -522,12 +522,12 @@ def _overlapping(event: EventWindow) -> list[pd.Timestamp]:
 
 
 class TestTheNullTrialBar:
-    """§4.2's null-trial bar in Phase 4 (amendment draft [B-6], the owner's decision of 2026-12-09,
-    item 6 (a)), through the runner: the scan's ``over_null_bar`` column reaches every arm's event
-    sums and the verdict, and a field without it is refused. That the sums read it as §6.6 and
-    [B-6] say, at the events' own times and at every shift, is
-    ``tests/anomaly/test_enrichment_aggregate.py``'s ``TestTheNullTrialBar``, against a brute-force
-    transcription."""
+    """§4.2's null-trial bar in Phase 4 (amendment 2026-12-08, twenty-seventh entry, the owner's
+    decision of 2026-12-09, item 6 (a)), through the runner: the scan's ``over_null_bar`` column
+    reaches every arm's event sums and the verdict, and a field without it is refused. That the sums
+    read it as §6.6 and amendment 2026-12-08 (twenty-seventh entry) say, at the events' own times
+    and at every shift, is ``tests/anomaly/test_enrichment_aggregate.py``'s ``TestTheNullTrialBar``,
+    against a brute-force transcription."""
 
     _CALENDAR = _ORDINARY + _PEACE_DAY + _NEW_YEAR
 
@@ -628,8 +628,8 @@ class TestTheNullTrialBar:
 
 
 class TestRoundThirteenK1:
-    """Review round 13's K1, through the real scan and the runner (amendment draft [B-6], the
-    owner's decision of 2026-12-09, item 6 (a)).
+    """Review round 13's K1, through the real scan and the runner (amendment 2026-12-08,
+    twenty-seventh entry, the owner's decision of 2026-12-09, item 6 (a)).
 
     The synthetic archive's four eggs, with two kinds of damage. Oracle: each window's null
     fraction counted by hand over its (second × delivering egg) cells, §4.2's definition.
@@ -641,7 +641,8 @@ class TestRoundThirteenK1:
       (2 × 200 null, 0.11) and 00:55 (2 × 500, 0.28) are under the bar, and in 01:05 and 01:10 eggs
       3 and 4 deliver nothing, so their cells are not counted and the windows are 0 null. ``full``
       keeps the event and leaves out 01:00. K1 predicted ``n_events 0`` under both rules; under the
-      reading [B-6] takes, read on each window, ``full`` keeps it.
+      reading amendment 2026-12-08 (twenty-seventh entry) takes, read on each window, ``full`` keeps
+      it.
     - **Sparse delivery** (event 2, 06:00 to 07:00 on 3 March): from 05:50 to 07:10 eggs 3 and 4
       report only on each fifth minute's first second, so every window overlapping the event holds
       three of their 900 seconds: 2 × 897 of 3,600 cells null, 0.50, every one over the bar. Both

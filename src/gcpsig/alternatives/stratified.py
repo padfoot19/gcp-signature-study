@@ -28,7 +28,8 @@ resample serves every stratum, which is what pairs the differences. The interval
   matched arm read baselines as independent rows, so with an event's baselines sharing a
   component (intra-class correlation 0.3) about a fifth of the shift stayed, at every stratum size
   (round 1's conformance F1; round 8's conformance F2). The owner's decision of 2026-12-08, item
-  6(a); its amendment is drafted as [A-6] (``docs/drafts/amendments_2026-12-08_A.md``).
+  6(a); its amendment is 2026-12-08's thirteenth entry (drafted in
+  ``docs/drafts/amendments_2026-12-08_A.md``).
 
 The default is the text as written. On a scratch model of the feature the four readings differ
 little: with no effect anywhere the verdict read ``consistent`` in at most 1.3% of sets under any
@@ -43,8 +44,8 @@ baselines through each event's baseline sum, so 5,000 replicates are a handful o
 References
 ----------
 - ``docs/pre_registration.md`` §6.9.1, §6.9.3 (the statistic and its decision rule), §6.9.5 and
-  ``docs/amendments.md`` 2026-09-07 (the tie correction), §9.4 (the provisional minimums); the
-  amendment draft [A-6] of 2026-12-08 (the correction a constant, the matched arm's at the
+  ``docs/amendments.md`` 2026-09-07 (the tie correction), §9.4 (the provisional minimums);
+  2026-12-08 (thirteenth entry: the correction a constant, the matched arm's at the
   event-cluster level).
 - Gretton, Borgwardt, Rasch, Schölkopf & Smola (2012), *A kernel two-sample test*, JMLR 13: the
   unbiased MMD² estimator.

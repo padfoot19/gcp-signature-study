@@ -888,8 +888,9 @@ class TestTheLockInDrivesTask:
     def test_the_sizing_lines_size_each_cell_to_its_root_at_the_lock_s_floor(
         self, tmp_path: Path, lock: dict[str, Any], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Amendment draft [D-1]: each half sized on its own statistic against its own floor, from
-        one sizing draw; the fake rows put each half's root apart and at its own floor."""
+        """Amendment 2026-12-09, first entry: each half sized on its own statistic against its own
+        floor, from one sizing draw; the fake rows put each half's root apart and at its own
+        floor."""
         sized = self._size(tmp_path, lock, monkeypatch)
         design = json.loads((tmp_path / "runs" / "base" / "design.json").read_text("utf-8"))
         assert sized["commit"] == _HEAD
@@ -940,8 +941,9 @@ class TestTheLockInDrivesTask:
         ]
         key_dir = tmp_path / "runs" / "period" / bl.minimums_key(p)
         design = json.loads((key_dir / "design.json").read_text("utf-8"))
-        # The real table (amendment draft [D-1]): 2,000 of the sign-keeping half's shared
-        # replicates, 400 of the sign-flipping half's, then 2,000 of each of the six missing nulls.
+        # The real table (amendment 2026-12-09, first entry): 2,000 of the sign-keeping half's
+        # shared replicates, 400 of the sign-flipping half's, then 2,000 of each of the six missing
+        # nulls.
         assert (design["power_replicates"], design["null_replicates"]) == (400, 2_000)
         nulls = [n for n in bl.NULL_CELLS if n != "null"]
         assert len(driver.tasks(design, "main")) == 2_400 + 2_000 * len(nulls) == 14_400
@@ -1016,7 +1018,8 @@ class TestTheLockInDrivesTask:
 
 
 # ---------------------------------------------------------------------------
-# The background and the admission (the owner's decision of 2026-12-09, option 1; [D-4])
+# The background and the admission (the owner's decision of 2026-12-09, option 1; amendment
+# 2026-12-09 (fourth entry))
 # ---------------------------------------------------------------------------
 
 
@@ -1046,7 +1049,8 @@ def _old_tile_window(spec: Any, cell: Any, magnitude: float, x100: Any, seq: Any
 
 
 def _sixty_five() -> Any:
-    """[D-4]'s [V] probe's event: 65 eggs, the thinned geometry's cap, the families in turn."""
+    """Amendment 2026-12-09 (fourth entry)'s [V] probe's event: 65 eggs, the thinned geometry's cap,
+    the families in turn."""
     eggs = tuple(range(1001, 1066))
     families = tuple(("PEAR_portable", "Mindsong", "Orion")[i % 3] for i in range(65))
     spec = cal.EventSpec(
@@ -1080,11 +1084,11 @@ class TestTheBackgroundAndTheAdmission:
         np.testing.assert_array_equal(new.trial_sums, old.trial_sums)
 
     def test_the_built_admission_keeps_what_production_s_tile_rule_keeps(self) -> None:
-        """Oracle: [D-4]'s [V] measurement (2026-12-09) of production's ``period_rule.tile_passes``
-        on one 65-egg event of the thinned geometry, 20 tiles a row at ``SeedSequence([7, rep])``:
-        the per-cell arm at 0.20, 0.30, 0.35 and 0.95 keeps 1.00, 0.55, 0.00 and 0.00 of them, the
-        outage arm at 0.95 keeps 0.95. Each tile here goes through the harness's own reading and
-        :func:`kept_block`, every schedule holding it."""
+        """Oracle: amendment 2026-12-09 (fourth entry)'s [V] measurement (2026-12-09) of
+        production's ``period_rule.tile_passes`` on one 65-egg event of the thinned geometry, 20
+        tiles a row at ``SeedSequence([7, rep])``: the per-cell arm at 0.20, 0.30, 0.35 and 0.95
+        keeps 1.00, 0.55, 0.00 and 0.00 of them, the outage arm at 0.95 keeps 0.95. Each tile here
+        goes through the harness's own reading and :func:`kept_block`, every schedule holding it."""
         from gcpsig.supervised import period_rule as pr
 
         spec, geometry = _sixty_five()
@@ -1113,8 +1117,9 @@ class TestTheBackgroundAndTheAdmission:
         assert keeps("missing_outage", 0.95) == 0.95
 
     def test_the_per_cell_arm_over_the_bar_leaves_every_block(self) -> None:
-        # [D-4]: an event tile over §4.2's 30% bar takes its position out of every schedule;
-        # until 2026-12-09 the accumulator kept it, read on the network feature alone.
+        # Amendment 2026-12-09 (fourth entry): an event tile over §4.2's 30% bar takes its position
+        # out of every schedule; until 2026-12-09 the accumulator kept it, read on the network
+        # feature alone.
         geometry = _geometry()
         magnitudes = {c.name: 0.05 for c in driver.POWER_CELLS} | {"missing_cell": 0.4}
         out = driver.run_shared(geometry, magnitudes, 0)["keep"]
@@ -1215,7 +1220,8 @@ class TestTheBackgroundAndTheAdmission:
         assert all("positions_left_out" in r for r in doc["cells"].values())
 
 
-# --- amendment draft [D-1]: the period rule's two halves, each on its own statistic ------------
+# --- amendment 2026-12-09, first entry: the period rule's two halves, each on its own statistic
+# ------------
 
 
 def _two_half_design(**counts: int) -> dict[str, Any]:
@@ -1255,7 +1261,7 @@ def _row(verdict: str) -> dict[str, Any]:
 
 
 class TestEachHalfIsReadOnItsOwnStatistic:
-    """Amendment draft [D-1] (decided 2026-12-09): where the period rule carries, the archive run
+    """Amendment 2026-12-09 (first entry): where the period rule carries, the archive run
     reads the battery on the half that carries, so "each half is calibrated on its own statistic,
     its injections sized to its own floor", and "The nulls are drawn once and read on both
     halves." Oracles: the decided text, read through ``run_task``, the step the lock-in's task

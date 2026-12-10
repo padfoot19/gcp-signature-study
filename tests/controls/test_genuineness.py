@@ -530,10 +530,10 @@ class TestIntegritySubsets:
     def test_the_sliver_is_the_floor_of_a_tenth_of_the_tertile(
         self, windows: int, tertile: int
     ) -> None:
-        """Oracle: §6.8.6 as the owner decided on 2026-12-08 (item 21 (a), drafted as [B-9]):
-        "The sliver is ⌊tertile/10⌋ windows: 15 at every size from 450 to 468 windows, so 'at
-        most 15' holds." The tertiles are ``np.array_split``'s, 150, 155 and 156 windows worst
-        first; Python's ``round`` gave 16 at 155.5 and 15.6, past "at most 15"."""
+        """Oracle: §6.8.6 as the owner decided on 2026-12-08 (item 21 (a), amendment 2026-12-08,
+        thirtieth entry): "The sliver is ⌊tertile/10⌋ windows: 15 at every size from 450 to 468
+        windows, so 'at most 15' holds." The tertiles are ``np.array_split``'s, 150, 155 and 156
+        windows worst first; Python's ``round`` gave 16 at 155.5 and 15.6, past "at most 15"."""
         metrics = np.random.default_rng(windows).random((windows, 3))
         tertiles, sliver = integrity_subsets(metrics)
         assert tertiles[0].size == tertile

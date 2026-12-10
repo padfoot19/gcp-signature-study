@@ -549,13 +549,13 @@ _EVENT_SET_RUN: Final[dict[str, Any]] = {
     "n_eggs": int(N_CAL),
     "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
     # M = 467, the main-set windows Test A reads (the owner's decision of 2026-12-08, item 20 (a);
-    # drafted as amendment [B-8]): 465, Phase 4's calendar of accepted events, from 2026-11-30
-    # (third entry), and the nominal 450 "until Phase 1 fixes it" before that, so a verdict
-    # recorded at 450 or 465 is refused here and the calibration runs at 467 before lock. It reaches
-    # every row built on this one: the event-set verdict, the set-level §6.8(v) control, generators
-    # (iii) and (iv), and §6.8.6's central arm. N_baseline = 10 is registered (§4.5, Appendix A).
-    # Neither was audited, and a calibration at M = 1 was accepted (review finding I4; amendment
-    # 2026-09-25, eighth entry, the owner's decision on M).
+    # amendment 2026-12-08, twenty-ninth entry): 465, Phase 4's calendar of accepted events, from
+    # 2026-11-30 (third entry), and the nominal 450 "until Phase 1 fixes it" before that, so a
+    # verdict recorded at 450 or 465 is refused here and the calibration runs at 467 before lock. It
+    # reaches every row built on this one: the event-set verdict, the set-level §6.8(v) control,
+    # generators (iii) and (iv), and §6.8.6's central arm. N_baseline = 10 is registered (§4.5,
+    # Appendix A). Neither was audited, and a calibration at M = 1 was accepted (review finding I4;
+    # amendment 2026-09-25, eighth entry, the owner's decision on M).
     "m_events": int(DEFAULT_M_EVENTS),
     "n_baseline_per_event": int(DEFAULT_N_BASELINE_PER_EVENT),
     "alpha": float(DEFAULT_ALPHA_REJECTION),
@@ -2700,11 +2700,11 @@ def _battery_reference_failures(
     the one K takes from this directory, exactly, as §6.8.6's validation is held to the threshold
     and c (:func:`_genuineness_validation_failure`): ``effect_threshold``, ``c_phi`` and
     ``geometry.n_cal`` from the event-set verdict, and ``floors.period_keep`` and, since amendment
-    draft [D-1] sized the sign-flipping half too, ``floors.period_flip`` from the period floors'.
-    Until 2026-12-08 the gate read none of them and K's writer only (c, N): a battery planned before
-    either verdict was re-made locked four values sized at the old reference (review round 4, I1). A
-    reference its verdict does not record is that verdict's own failure, and its comparison is
-    skipped.
+    2026-12-09, first entry sized the sign-flipping half too, ``floors.period_flip`` from the period
+    floors'. Until 2026-12-08 the gate read none of them and K's writer only (c, N): a battery
+    planned before either verdict was re-made locked four values sized at the old reference (review
+    round 4, I1). A reference its verdict does not record is that verdict's own failure, and its
+    comparison is skipped.
     """
     result = battery.get("result")
     echo = result.get("config_echo") if isinstance(result, Mapping) else None
@@ -2727,7 +2727,7 @@ def _battery_reference_failures(
     floors = floors_result.get("floors") if isinstance(floors_result, Mapping) else None
     if isinstance(floors, Mapping):
         registered["keep_floor"] = floors.get("period_keep")
-        # Each period half is sized to its own floor (amendment draft [D-1]).
+        # Each period half is sized to its own floor (amendment 2026-12-09, first entry).
         registered["flip_floor"] = floors.get("period_flip")
     return [
         f"it was sized at {name} {echo.get(name)!r}, not the {value!r} K registers (§9.4)"

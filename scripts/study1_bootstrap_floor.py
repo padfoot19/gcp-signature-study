@@ -7,10 +7,10 @@ on null coverage from above at n = 4 / 8 / 20: 27.7 / 16.0 / 7.0% uncorrected an
 2.0% corrected, against a nominal 2.5%. Those corrected rates were read under the per-replicate
 correction, each replicate less its own rows' trace at divisor n. The owner's decision of
 2026-12-08, item 6(a), replaced it by one constant from the sample (Efron's bias correction,
-amendment draft [A-6]), and [A-6]'s item 3 owes the floor a re-measurement under it. The 2026-09-07
-harness, its replicate count and its seed were never recorded. This one is, here and in the dated
-entry its run is read into. It measures; it moves no cut. Whether the floor moves is the owner's
-decision, as an amendment of its own.
+amendment 2026-12-08, thirteenth entry), and [A-6]'s item 3 owes the floor a re-measurement under
+it. The 2026-09-07 harness, its replicate count and its seed were never recorded. This one is, here
+and in the dated entry its run is read into. It measures; it moves no cut. Whether the floor moves
+is the owner's decision, as an amendment of its own.
 
 What it measures
 ----------------

@@ -447,14 +447,14 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: names (adopted, and its failing epochs) and, where §7.8-D2's era match was adopted, that the
 #: §6.8.1 and §6.8.2 null controls calibrated the unrestricted match (:func:`era_check_report`;
 #: §10, the §7.8-D2 bullet, amendment 2026-12-06, fourth entry).
-#: 20 since 2026-12-09 (the owner's decision on item 1 (a), drafted as amendment [A-1]):
+#: 20 since 2026-12-09 (the owner's decision on item 1 (a), amendment 2026-12-08, eighth entry):
 #: ``signed_shift_reading`` states S's ``rule``, the window rule whose windows S was read on, the
 #: one carrying Test A, which the Phase-3 record's ``signed_shift`` now carries and the report holds
 #: to the record's carrier (:func:`signed_shift_failures`); under the period rule S is read on its
 #: tiles, ``n_events`` its blocks and ``n_baselines`` their shadow schedules. The same day (item
 #: 21 (b)) the Phase-5 record's version 8 and the battery record's version 7 are read, whose
-#: ``window_sharing`` gained the period rule's ``period_tiles`` (amendment draft [D-7]); the report
-#: reads no field of it.
+#: ``window_sharing`` gained the period rule's ``period_tiles`` (amendment 2026-12-09, seventh
+#: entry); the report reads no field of it.
 #: 21 since 2026-12-09 (the owner's decision on review round 2's K1, §10's two bullets read
 #: apart, built 2026-12-08 as version 19 on its own branch and renumbered at the merge): a primary
 #: test a failed auxiliary dataset demoted reads ``no_reading`` in ``battery_attribution.engaged``
@@ -469,18 +469,19 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: makes the result (``outcome_13_reading.reported_anomaly``: the disagreement, and roster
 #: composition and seasonal period named as the unmatched covariates), which it had stated, inside
 #: reading (a)'s text, under that reading alone. Within 23 as well
-#: (review round 3, I1; the owner's decision of 2026-12-10, amendment draft [E-2]), the battery
-#: record's version 9 is read: beside a Phase 5 with neither reading run its Phase-5 carrier is
-#: ``None`` (``battery_attribution.reading.phase5``), §6.9.9's entry reads no reading
+#: (review round 3, I1; the owner's decision of 2026-12-10, amendment 2026-12-10, second entry), the
+#: battery record's version 9 is read: beside a Phase 5 with neither reading run its Phase-5 carrier
+#: is ``None`` (``battery_attribution.reading.phase5``), §6.9.9's entry reads no reading
 #: (:data:`gcpsig.alternatives.battery_run.NO_PHASE5_READING`), named among the tests the run left
 #: out, and §7.7's attribution of a base Outcome 12, the one base outcome the battery attributes
 #: that stays reachable there, is read from §6.9.1–§6.9.4 as usual, where the report had been
 #: refused. Within 23 as well (review round 3, K2; the owner's decision of 2026-12-10, amendment
-#: draft [E-1]), ``test_a_grid.rates`` states the M §6.1's rates were drawn at, 450
+#: 2026-12-10, first entry), ``test_a_grid.rates`` states the M §6.1's rates were drawn at, 450
 #: (``measured_at.m_events``), beside K's (``locked.m_events``); its flag ``at_the_locked_values``
 #: compares the two values §6.1's re-measurement reads, c and N_cal, and no M. Within 23 as well
-#: (review round 3, K2's rename; [E-1]'s code note, the draft the owner read on 2026-12-10),
-#: that flag is named ``at_the_locked_c_and_n_cal``, which is what it compares.
+#: (review round 3, K2's rename; the code note of draft [E-1], amendment 2026-12-10, first entry,
+#: which the owner read on 2026-12-10), that flag is named ``at_the_locked_c_and_n_cal``, which is
+#: what it compares.
 #: 24 since 2026-12-10 (review round 7, K1): ``era_check`` gains ``disclosure``, §7.8-D2's
 #: statement that the check's power against an era imbalance that does inflate Test A is
 #: unmeasured (:data:`ERA_CHECK_POWER_UNMEASURED`), in every report. It decides nothing.
@@ -1423,7 +1424,7 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
 SIGNED_SHIFT_FIELDS: Final[frozenset[str]] = frozenset(f.name for f in fields(SignedShift))
 #: The three directions §7.4 reads S as.
 SIGNED_SHIFT_DIRECTIONS: Final[dict[str, Direction]] = {d: d for d in get_args(Direction)}
-#: The window rules S is read on: the one carrying Test A (amendment draft [A-1]).
+#: The window rules S is read on: the one carrying Test A (amendment 2026-12-08, eighth entry).
 SIGNED_SHIFT_RULES: Final[dict[str, Rule]] = {r: r for r in get_args(Rule)}
 
 
@@ -1467,7 +1468,7 @@ def signed_shift_failures(reading: Phase3RecordReading, *, config: Phase3Config)
 
     The driver computes S exactly when Test A rejects (``phase3.driver.run_phase3``, on
     :data:`~gcpsig.supervised.phase3.run.TEST_A_REJECTING_ZONES`), on the windows of the rule
-    carrying Test A (amendment draft [A-1]; :func:`~gcpsig.supervised.phase3.reports.
+    carrying Test A (amendment 2026-12-08, eighth entry; :func:`~gcpsig.supervised.phase3.reports.
     carrying_signed_shift`), so its ``rule`` is the record's carrier, from ``config.B``
     permutations, and reads its direction by
     :func:`~gcpsig.supervised.phase3.reports.shift_direction`. The report states S's numbers and
@@ -1496,7 +1497,8 @@ def signed_shift_failures(reading: Phase3RecordReading, *, config: Phase3Config)
             f"{config.B}"
         )
     if shift.rule != reading.carrier:
-        # Amendment draft [A-1]: S is read on the windows of the reading that carries Test A.
+        # Amendment 2026-12-08, eighth entry: S is read on the windows of the reading that carries
+        # Test A.
         failures.append(
             f"the signed shift is read on the {shift.rule} rule's windows, where the {reading.carrier} "
             "rule carries Test A: §7.4 reads S on the carrying reading's windows"
@@ -3799,7 +3801,8 @@ class BatteryRecordReading:
     phase3_record_sha256: str
     #: The Phase-5 record whose carrying reading §6.9.9 read, by sha256, and that reading:
     #: ``None`` where neither of Phase 5's readings ran, and §6.9.9 had no reading
-    #: (:data:`gcpsig.alternatives.battery_run.NO_PHASE5_READING`, amendment draft [E-2]).
+    #: (:data:`gcpsig.alternatives.battery_run.NO_PHASE5_READING`, amendment 2026-12-10, second
+    #: entry).
     phase5_record_sha256: str
     phase5_carrier: str | None
     #: §6.9.1–§6.9.4's entries, by the name :class:`~gcpsig.alternatives.attribution.
@@ -3967,9 +3970,9 @@ def _parse_battery(doc: Mapping[str, Any]) -> BatteryRecordReading:
         if not isinstance(sha, str) or not _SHA256.fullmatch(sha):
             raise ValueError(f"the {name} record read is named by no sha256: {sha!r}")
     # None where neither of Phase 5's readings ran: §6.9.9 has no reading, and §6.9.1–§6.9.4 are
-    # read as usual (the owner's decision of 2026-12-10 on round 3's I1, amendment draft [E-2]).
-    # Its entry is held to it by _demotion_failures, and the carrier to Phase 5's own record by
-    # battery_tie_failures.
+    # read as usual (the owner's decision of 2026-12-10 on round 3's I1, amendment 2026-12-10,
+    # second entry). Its entry is held to it by _demotion_failures, and the carrier to Phase 5's own
+    # record by battery_tie_failures.
     if phase5["carrier"] not in (None, "central", "period"):
         raise ValueError(
             f"the Phase-5 record's carrier {phase5['carrier']!r} is neither rule nor none"
@@ -4104,8 +4107,8 @@ def battery_record_failures(doc: Mapping[str, Any], *, registered: RegisteredVal
       :func:`~gcpsig.alternatives.battery_run.mask_demotion_reason`) re-derived from what the
       record holds: K's surviving tests (§9.4) and the auxiliary datasets it records failed (§10),
       and for §6.9.9 its Phase-5 carrier, none where neither of Phase 5's readings ran
-      (amendment draft [E-2]). Rule 4 leaves a demoted test out, so a demotion with no recorded
-      cause could steer the attribution;
+      (amendment 2026-12-10, second entry). Rule 4 leaves a demoted test out, so a demotion with no
+      recorded cause could steer the attribution;
     - §6.9.2's **residual block**, where §6.9.2 carries a verdict, is its evaluation's, its β̂ the
       slope its entry states, and its numbers finite where its reading is estimable
       (:func:`residual_record_failures`): a substantial residual routes an Outcome-9 attribution to
@@ -4171,7 +4174,8 @@ def _demotion_failures(reading: BatteryRecordReading, surviving_tests: Sequence[
     The record's failed datasets are read, and refused where they cannot be, by
     :func:`_parse_battery` (:func:`_auxiliary_failures`). §6.9.9's reasons are re-derived from
     them and from the record's Phase-5 carrier too: a record that ran §6.9.9 beside a Phase 5 with
-    no carrier, or wrote "no reading" beside one that carried, is refused (amendment draft [E-2]).
+    no carrier, or wrote "no reading" beside one that carried, is refused (amendment 2026-12-10,
+    second entry).
     """
     failed = reading.auxiliary_failures
     demoted = aux.demotions(failed)
@@ -4345,7 +4349,7 @@ def battery_tie_failures(
       (§6.9.9, "The magnitude statistic"), the record's carrier being that record's. Where neither
       of Phase 5's readings ran nothing carries (``phase5_carrier`` ``None``; amendment
       2026-12-07, second entry): the battery record then names no carrier either, its §6.9.9
-      having no reading (amendment draft [E-2]; its entry is held to that by
+      having no reading (amendment 2026-12-10, second entry; its entry is held to that by
       :func:`battery_record_failures`), and §6.9.1–§6.9.4 are read as usual. A record that names
       a carrier beside a Phase 5 not run is refused, and so is one that names none beside a Phase
       5 that carried. Until 2026-12-10 the record's reader refused a carrier ``None`` before this
@@ -5873,7 +5877,7 @@ GRID_RATES_N_CAL: Final[int] = 30
 #: (``docs/phase3_diagnostics.md`` 2026-11-17, both entries, and 2026-11-19): §6.8.7's nominal M
 #: when they were drawn. They stand at it, the report stating it beside K's M, and a change of M
 #: alone does not measure them again; another c or N_cal does, at §9.2's geometry as it then stands
-#: (the owner's decision of 2026-12-10 on round 3's K2, amendment draft [E-1]).
+#: (the owner's decision of 2026-12-10 on round 3's K2, amendment 2026-12-10, first entry).
 GRID_RATES_M_EVENTS: Final[int] = 450
 #: §6.1's table of rates (amendment 2026-11-19, third entry; ``docs/phase3_diagnostics.md``
 #: 2026-11-17, and 2026-11-19 for the counts by window), printed with the table.
@@ -5987,8 +5991,9 @@ def grid_reading(phase3: Phase3RecordReading, registered: RegisteredValues) -> d
     when §9 locks another c or an amendment changes N_cal, and ``at_the_locked_c_and_n_cal``
     compares those two alone: a change of M alone measures nothing again, and K's M is stated
     beside 450 and not compared (the owner's decision of 2026-12-10 on round 3's K2, amendment
-    draft [E-1]). Until then the report stated no M, and the flag was ``at_the_locked_values``,
-    a name that claimed more than it compared once M is stated beside it ([E-1]'s code note).
+    2026-12-10, first entry). Until then the report stated no M, and the flag was
+    ``at_the_locked_values``, a name that claimed more than it compared once M is stated beside it
+    (the code note of draft [E-1], amendment 2026-12-10, first entry).
     """
     headline_cell = phase3.grid[(HEADLINE_T, HEADLINE_DEPTH, HEADLINE_KERNEL)]
     headline_rejects = headline_cell.p_value < GRID_READING_ALPHA
@@ -6053,7 +6058,8 @@ def grid_reading(phase3: Phase3RecordReading, registered: RegisteredValues) -> d
                 "m_events": GRID_RATES_M_EVENTS,
             },
             "locked": locked,
-            # §6.1's trigger reads c and N_cal; M is stated beside them and not compared ([E-1]).
+            # §6.1's trigger reads c and N_cal; M is stated beside them and not compared (amendment
+            # 2026-12-10, first entry).
             "at_the_locked_c_and_n_cal": (locked["c_phi"], locked["n_cal"])
             == (GRID_RATES_C, GRID_RATES_N_CAL),
             "rows": [asdict(row) for row in GRID_RATES],

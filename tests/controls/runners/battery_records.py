@@ -21,7 +21,7 @@ surviving. Its rate is the central reading's plain null, 156 of 2,000: its first
 hold more than 14 that §7.7's rules name a mechanism on, so the two-stage rule runs it on to
 2,000 (amendment 2026-11-26, third entry); every other null names none in 250. Every power cell
 reads consistent in 360 of 400 replicates on every reading, the central and each period half
-(amendment draft [D-1]), at or above 320, 80%.
+(amendment 2026-12-09, first entry), at or above 320, 80%.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ C_PHI, N_CAL = 0.5, 30
 #: battery's echo to (review round 4, I1). They were 4e-4 and 2e-6, which neither verdict gave.
 THRESHOLD = 2.5866e-4
 KEEP_FLOOR: float = floors_records.passing_envelope()["result"]["floors"]["period_keep"]
-#: The sign-flipping half's floor, which its cells are sized to (amendment draft [D-1]).
+#: The sign-flipping half's floor, which its cells are sized to (amendment 2026-12-09, first entry).
 FLIP_FLOOR: float = floors_records.passing_envelope()["result"]["floors"]["period_flip"]
 VERDICT_FILE = "battery.json"
 VALIDATION_FILE = "mask_family_validation.json"
@@ -254,9 +254,9 @@ def coding(
 
 
 def outage_top(commit: str = COMMIT, top: float = 0.004) -> dict[str, Any]:
-    """The outage arm's central top as the lock-in driver writes it (amendment draft [D-11]):
-    the ladder read to ``top``, every rung up to it holding and the next failing, on shares drawn at
-    ``commit``."""
+    """The outage arm's central top as the lock-in driver writes it (amendment 2026-12-09, eleventh
+    entry): the ladder read to ``top``, every rung up to it holding and the next failing, on shares
+    drawn at ``commit``."""
     ladder = [0.00025 * 2**k for k in range(12)]
     stop = ladder.index(top) + 1
     rungs = [
@@ -286,7 +286,7 @@ def sizing(
     """Each mechanism's sizing on every reading and its unthinned twin as the harnesses write it:
     sized at magnitude 1.0, drawn at ``commit``; ``statuses`` gives a (reading, cell) another
     status. The outage arm's central sizing is at its range's top, which it carries
-    (:func:`outage_top`, [D-11])."""
+    (:func:`outage_top`, amendment 2026-12-09, eleventh entry)."""
     out: dict[str, dict[str, dict[str, Any]]] = {
         reading: {
             cell: {
@@ -458,8 +458,9 @@ def spec_records(spec: str) -> tuple[Records, Fraction, tuple[int, int, int] | N
       demotes it on the composition. The null at 0.078.
     - ``§6.9.3``: the all-pass records at a final κ of 0.55, below 0.6 (§10).
     - ``§6.9.4``: §6.9.4's outage arm at 100 of 400 on the sign-flipping half's reading alone,
-      which no minimum can raise: §6.9.4 is demoted as a whole, for every reading (amendment draft
-      [D-1]); left out of §7.7's rules, it no longer names a mechanism on the nulls.
+      which no minimum can raise: §6.9.4 is demoted as a whole, for every reading (amendment
+      2026-12-09, first entry); left out of §7.7's rules, it no longer names a mechanism on the
+      nulls.
     - ``raised``: §6.9.1's Orion cell at 300 of 400 on the central reading; one step up
       (:data:`R1`, which the geometry's 8 eggs a family in 120 events hold), every family cell
       reads 340 of 400 (85%) on every reading. The nulls are read at R1, each naming a mechanism
@@ -470,7 +471,7 @@ def spec_records(spec: str) -> tuple[Records, Fraction, tuple[int, int, int] | N
       null at 0.078.
     - ``two_stage``: the central plain null names a mechanism in 14 of 250; the sign-flipping
       half's cell-missingness null at 0.05 in 15 of its first 250 and 150 of 2,000, so the joint
-      rate is the largest of the three readings', that half's (amendment draft [D-1]).
+      rate is the largest of the three readings', that half's (amendment 2026-12-09, first entry).
     - ``fallback``: the central plain null names one in 300 of 2,000 at α, 0.15; at 0.0125 every
       cell keeps its power but §6.9.3's on the sign-flipping half's reading (200 of 400), which
       one step up (:data:`R3`; the categories hold 40 events each) reads 340 of 400 on every

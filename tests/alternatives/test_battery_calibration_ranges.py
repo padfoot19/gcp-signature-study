@@ -1,12 +1,12 @@
-"""§9.4's search ranges for §6.9.4's two arms on the central reading (amendment drafts [D-5] and
-[D-11], decided 2026-12-09).
+"""§9.4's search ranges for §6.9.4's two arms on the central reading (amendment 2026-12-09, fifth
+and eleventh entries).
 
 Oracles: §4.5's criterion 5 as the matcher reads it (``matching.COVERAGE_TOLERANCE``, a tenth,
-compared exactly), the exact binomial tail (scipy), and [D-11]'s rule as its decided text states it:
-the ladder 0.00025 × 2ᵏ, k = 0…11, read upward, a rung holding when the median over replicates of
-the share of event windows keeping ten baselines is at least 99% of the same median at the
-background alone, the top the rung before the first that fails (0.00025 if the first fails, 0.512 if
-none does), and the range (0, top] searched from an eighth of the top.
+compared exactly), the exact binomial tail (scipy), and amendment 2026-12-09 (eleventh entry)'s rule
+as its decided text states it: the ladder 0.00025 × 2ᵏ, k = 0…11, read upward, a rung holding when
+the median over replicates of the share of event windows keeping ten baselines is at least 99% of
+the same median at the background alone, the top the rung before the first that fails (0.00025 if
+the first fails, 0.512 if none does), and the range (0, top] searched from an eighth of the top.
 """
 
 from __future__ import annotations
@@ -64,7 +64,8 @@ def _exceeds(eggs: int, rate: float) -> float:
 
 
 class TestThePerCellArmsCentralTop:
-    """[D-5]: (0, 0.08], below criterion 5's tenth against a complete baseline."""
+    """Amendment 2026-12-09 (fifth entry): (0, 0.08], below criterion 5's tenth against a complete
+    baseline."""
 
     def test_its_top_keeps_every_window_of_five_eggs_or_more_within_the_tenth(self) -> None:
         low, _, top = bc.MAGNITUDE_RANGE["missing_cell"]
@@ -104,8 +105,8 @@ class TestThePerCellArmsCentralTop:
 
 
 class TestThePerCellArmsPeriodTop:
-    """[D-5]: the period reading's per-cell grid ends at §4.2's bar, beyond which the archive run
-    admits no tile of the arm; its outage grid stands."""
+    """Amendment 2026-12-09 (fifth entry): the period reading's per-cell grid ends at §4.2's bar,
+    beyond which the archive run admits no tile of the arm; its outage grid stands."""
 
     def test_its_grid_ends_at_the_null_fraction_bar(self) -> None:
         period = _period()
@@ -117,7 +118,8 @@ class TestThePerCellArmsPeriodTop:
 
 
 # ---------------------------------------------------------------------------
-# [D-11]: the outage arm's central top, computed from the harness's matching
+# Amendment 2026-12-09 (eleventh entry): the outage arm's central top, computed from the harness's
+# matching
 # ---------------------------------------------------------------------------
 
 
@@ -191,10 +193,10 @@ class TestTheOutageLadder:
 
 
 class TestTheOutageArmsRangeIsThePlans:
-    """[D-11]: "``MAGNITUDE_RANGE["missing_outage"]``: no longer a constant. It becomes
-    ``(0.0, top / 8, top)``, read from the computed top, so ``size`` reads top/8, top/4, top/2 and
-    top, and reports ``unreachable`` at the top"; through ``size_cell``, the ``size`` step's call,
-    under the plan ``configure`` read."""
+    """Amendment 2026-12-09 (eleventh entry): "``MAGNITUDE_RANGE["missing_outage"]``: no longer a
+    constant. It becomes ``(0.0, top / 8, top)``, read from the computed top, so ``size`` reads
+    top/8, top/4, top/2 and top, and reports ``unreachable`` at the top"; through ``size_cell``, the
+    ``size`` step's call, under the plan ``configure`` read."""
 
     @pytest.fixture(autouse=True)
     def _restore(self) -> Any:

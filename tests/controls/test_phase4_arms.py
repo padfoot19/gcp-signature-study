@@ -1189,9 +1189,9 @@ class TestTheCompose:
         )
 
     def test_an_arm_field_without_the_null_bars_reading_is_refused(self, arms_setup: Arms) -> None:
-        """§8's arms read §4.2's bar as the headline does (amendment draft [B-6]): an arm's
-        composition refuses a field that carries no reading of it. Mirror: the same field with its
-        reading composes (above)."""
+        """§8's arms read §4.2's bar as the headline does (amendment 2026-12-08, twenty-seventh
+        entry): an arm's composition refuses a field that carries no reading of it. Mirror: the same
+        field with its reading composes (above)."""
         fit_doc = json.loads(run_dir(arms_setup.s.out).joinpath(FIT_RECORD).read_text())
         plan = run.plan_from_record(fit_doc)
         field_ = load_replicate_field(
@@ -1747,9 +1747,9 @@ class TestTheArmsWindowFeatures:
     @pytest.mark.parametrize("arm", SECTION_8_ARMS)
     def test_the_null_bar_is_read_on_the_primarys_cells(self, tmp_path: Path, arm: str) -> None:
         """§8: "§4.2's bar [...] read on the primary analysis's cells"; in Phase 4 on each scored
-        window (amendment draft [B-6]). Oracle: the cells counted by hand. Three eggs; two of them
-        lose seconds 1 to 600 of window 0, in the arm's trials (out of bound, or masked by the
-        error list) or in the primary's.
+        window (amendment 2026-12-08, twenty-seventh entry). Oracle: the cells counted by hand.
+        Three eggs; two of them lose seconds 1 to 600 of window 0, in the arm's trials (out of
+        bound, or masked by the error list) or in the primary's.
 
         - Removed in the arm: the arm's own window is 1,200 of 2,700 cells null, 0.44, over the
           bar; the primary's has none null. The arm reads the primary's: not over.

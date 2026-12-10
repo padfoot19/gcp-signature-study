@@ -20,7 +20,8 @@ Oracles, named per ``docs/testing_instructions.md`` §1:
 - **Linear algebra** for the de-seasonalisation: least squares removes a signal lying in the span of
   its design exactly.
 - **The protocol's own date lists** for the event arms (29 Dec - 4 Jan; 20-22 Sep).
-- **§4.2's null-trial bar in Phase 4, read literally** (amendment draft [B-6], the owner's decision
+- **§4.2's null-trial bar in Phase 4, read literally** (amendment 2026-12-08, twenty-seventh entry,
+the owner's decision
   of 2026-12-09, item 6 (a)): ``_reference`` given the grid positions over the bar reads each such
   window for no event, at the events' own times and at every shift, as an unscored window, and
   lists what it left out at the events' own times.
@@ -138,9 +139,10 @@ def _reference(
 
     ``over_bar`` holds the grid positions of scored windows over §4.2's null-trial bar: "A window
     over the bar is not read for the event under that rule, as an unscored window is not, and an
-    event left with none is dropped there for that rule" (amendment draft [B-6]). Each rule also
-    gives ``bar_ids``, the events it dropped at their own times with a scored window left, and
-    ``bar_windows``, ``(event, position)`` for each own-time scored window over the bar."""
+    event left with none is dropped there for that rule" (amendment 2026-12-08, twenty-seventh
+    entry). Each rule also gives ``bar_ids``, the events it dropped at their own times with a scored
+    window left, and ``bar_windows``, ``(event, position)`` for each own-time scored window over the
+    bar."""
     n_grid = n_days * WINDOWS_PER_DAY
     n_weeks = -(-n_days // 7)
     n_circle = n_weeks * 7 * WINDOWS_PER_DAY
@@ -353,10 +355,11 @@ def _with_bar(scores: pd.DataFrame, over: set[int]) -> pd.DataFrame:
 
 
 class TestTheNullTrialBar:
-    """§4.2's null-trial bar in Phase 4 (amendment draft [B-6], the owner's decision of 2026-12-09,
-    item 6 (a)): a scored window over the bar on its own cells is not read for an event under a
-    rule, at the event's own times or where a shift puts it, and an event left with none is dropped
-    there for that rule. Oracle: ``_reference`` with the windows over the bar."""
+    """§4.2's null-trial bar in Phase 4 (amendment 2026-12-08, twenty-seventh entry, the owner's
+    decision of 2026-12-09, item 6 (a)): a scored window over the bar on its own cells is not read
+    for an event under a rule, at the event's own times or where a shift puts it, and an event left
+    with none is dropped there for that rule. Oracle: ``_reference`` with the windows over the
+    bar."""
 
     N_DAYS = 400
 

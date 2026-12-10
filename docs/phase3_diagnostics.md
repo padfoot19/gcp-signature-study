@@ -2940,7 +2940,57 @@ So the criterion's point reading at n = 6 to 8 sits within the run's resolution 
 - **m = 10n throughout.** A stratum whose events carry fewer baselines was not read.
 - **The 2026-09-07 geometry.** It cannot be recovered, so its numbers are compared by shape only.
 
-## 2026-12-09 (second entry) — the period rule reads a tile once, as decided (amendment draft [D-7]): the geometry reproduces the drafted count exactly (5,359 of the main set's 23,317 positions and 52 of its 466 blocks; 109 of the tuning set's 608 and #43's block), and on the review lens's own null simulation P(p ≤ 0.05) reads 0.0505, 0.0465 and 0.0620 against 0.0805, 0.0645 and 0.0920 before; that harness cannot see the partial overlaps the rule keeps, and an exact linear model of them reads no excess at 0.05 (0.0509 against 0.0513 drawn independently, on 20,000 tuning replicates) but a null slightly liberal in its body (the pair p's mean 0.011 and 0.022 low, t ≈ −3.2), the near-duplicates carrying little of it on the main set; a variant measured first, built to another reading of the decision, is kept below, labelled
+## 2026-12-09 (second entry) — the period rule read once, counted on the pinned registry: 52 of the main set's 466 blocks and one of the tuning set's 40 are left with no position, 5,359 of 23,317 positions go, and three quarters of those go for shadow tiles alone
+
+**Status of analysis at time of measurement:** none on the archive. Registry metadata only: the pinned snapshot's events, no trial value, no archive file. **This entry counts; it moves no registered value.** The owner decided on 2026-12-09 (question 21, option (b)) that the period rule reads shared tiles once. This counts what the rule drafted for it costs (amendment draft [D-7]), before the text is applied.
+
+**What was run.**
+- **The script:** `docs/drafts/study1_period_read_once_count.py`, on the workstation, with `src/` at `25f71c00` first on `PYTHONPATH`.
+- **The registry:** `data/registry/pred_formal_2026-09-26.html`, sha256 `ee5479c1…`.
+- **The output:** md5 `1fd2e240…`.
+- **What it reads.** The event plan's events at T = 900 s, a window two events register identically read once (amendment draft [A-9]). For each, its schedule and its five shadow weeks, as production builds them (`supervised.period_rule`).
+- **Which positions.** A position is kept where every schedule's tile lies in its set. Every day of the set is taken as held. Production reads the archive's list of days held, which can only take a block out before this rule reads it.
+
+**The rule counted.** The blocks are taken in registry order, and a block's positions in time order. A position leaves its block when any of its six tiles starts at the same second as a tile at a position already kept, an earlier block's or an earlier one of its own block.
+
+| set | events | blocks | positions | taken out | for a shared event tile | for shared shadow tiles only | blocks left with none |
+|---|---|---|---|---|---|---|---|
+| tuning | 41 | 40 | 608 | 109 | 69 | 40 | 1: #43 |
+| main | 467 | 466 | 23,317 | 5,359 | 1,326 | 4,033 | 52 |
+
+After the rule, no tile is read twice in either set.
+
+**Which blocks lose most.** On the main set:
+- #84 loses 357 of its 431 positions;
+- #79 loses 228 of 802;
+- #51 loses 220 of 892;
+- #348 loses 112 of 288;
+- the shorter event of each of the fourteen New-Year pairs registered from 31 December 09:30, 27 and 26 hours long (108 and 104 tiles), loses all of its 104: #65, #98, #126, #163, #191, #232, #257, #284, #318, #357, #405, #439, #474 and #495.
+
+The seven blocks of 200 positions or more lose 1,021 positions, all for shadow tiles alone. Of the 52 blocks left with none, 16 are New-Year registrations (the fourteen above, #66 and #358); the other 36 are short registrations of 4 to 96 positions.
+
+**The 52 blocks left with none:** #56, 65, 66, 75, 81, 83, 95, 98, 100, 126, 130, 163, 172, 185, 191, 198, 232, 251, 257, 265, 273, 284, 289, 299, 309, 318, 331, 339, 341, 349, 350, 352, 357, 358, 363, 395, 396, 405, 414, 427, 433, 434, 439, 460, 468, 474, 477, 481, 493, 495, 497 and 504.
+
+**The mechanism counted beside it.** A shadow week whose moved schedule holds a tile already read is not admissible, and the block takes its next admissible week. A block left with fewer than five free weeks within six either side leaves the rule. Then positions whose tiles were already read leave, as above.
+
+| set | blocks lost | for want of five free weeks | left with no position | positions kept |
+|---|---|---|---|---|
+| tuning | 3: #17, #42, #43 | 3 | 0 | 373 of 384 |
+| main | 44 | 37 | 7 | 16,788 of 17,428 |
+
+Under the drafted rule the main set keeps 17,958 positions.
+
+### What it establishes
+- **The drafted rule reads every tile once.** It costs 11% of the main set's period blocks and 23% of its positions.
+- **Three quarters of the positions go for shadow tiles alone,** 4,033 of 5,359: a tile another block reads as a shadow, or as its event tile.
+- **Substituting free weeks does not save the blocks.** It loses 44 and keeps fewer positions.
+
+### What it does not establish
+- The period reading's power under the rule.
+- Its null rate under the rule. §6.8.1's arm is re-measured under it in the lock-in run (amendment draft [D-7]).
+- The counts on the archive's held days.
+
+## 2026-12-09 (third entry) — the period rule reads a tile once, as decided (amendment draft [D-7]): the geometry reproduces the drafted count exactly (5,359 of the main set's 23,317 positions and 52 of its 466 blocks; 109 of the tuning set's 608 and #43's block), and on the review lens's own null simulation P(p ≤ 0.05) reads 0.0505, 0.0465 and 0.0620 against 0.0805, 0.0645 and 0.0920 before; that harness cannot see the partial overlaps the rule keeps, and an exact linear model of them reads no excess at 0.05 (0.0509 against 0.0513 drawn independently, on 20,000 tuning replicates) but a null slightly liberal in its body (the pair p's mean 0.011 and 0.022 low, t ≈ −3.2), the near-duplicates carrying little of it on the main set; a variant measured first, built to another reading of the decision, is kept below, labelled
 
 **Status of analysis at time of measurement:** none on the archive. The pinned registry's event metadata was read for the geometry (`data/registry/pred_formal_2026-09-26.html`, with `configs/event_window_overrides.json`); no trial value, no archive file. Synthetic features only. **This entry measures a construction the owner decided; it moves no cut.**
 

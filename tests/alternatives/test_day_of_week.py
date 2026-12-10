@@ -238,9 +238,10 @@ class TestBootstrapCI:
                 * ``MMD²(k) = 100·k(k−1) / (10·9)`` — only extreme-extreme pairs contribute and the
                   estimator excludes ``i = j``, so ``MMD²(0) = MMD²(1) = 0`` and ``MMD²(3) = 20/3``.
                 * ``shift = tr(Σ̂)/n = 1``, one constant from the sample (Σ̂ at divisor n − 1; the
-                  owner's decision of 2026-12-08, item 6(a), amendment draft [A-6]): the sample's
-                  mean is ``[1, 0]``, its nine zeros lie 1 from it and the extreme 9, so the
-                  squared deviations sum to ``9 + 81 = 90``, ``10`` at divisor 9, ``1`` after ``/n``.
+                  owner's decision of 2026-12-08, item 6(a), amendment 2026-12-08, thirteenth
+                  entry): the sample's mean is ``[1, 0]``, its nine zeros lie 1 from it and the
+                  extreme 9, so the squared deviations sum to ``9 + 81 = 90``, ``10`` at divisor 9,
+                  ``1`` after ``/n``.
 
                 Every resample is less the same 1, so the statistic is monotone in ``k`` with
                 ``k = 0`` and ``k = 1`` tied at ``−1``. With ``k ~ Binomial(10, 1/10)`` the
@@ -500,9 +501,9 @@ class TestBootstrapCiLevel:
 
         # The reference mirrors the *corrected* statistic (amendment 2026-09-07): each
         # replicate is MMD² minus one constant, the sample's tr(Σ̂)/n at divisor n − 1 (amendment
-        # draft [A-6]; until 2026-12-09 each replicate's own rows' trace at divisor n). Written
-        # out here rather than imported, so this stays an independent computation of the level
-        # — a reference that called the helper would be checking it against itself.
+        # 2026-12-08, thirteenth entry; until 2026-12-09 each replicate's own rows' trace at divisor
+        # n). Written out here rather than imported, so this stays an independent computation of the
+        # level — a reference that called the helper would be checking it against itself.
         reference_rng = np.random.default_rng(seed)
         n_ev = events.shape[0]
         shift = float(np.trace(np.cov(events, rowvar=False, ddof=1))) / n_ev
@@ -773,7 +774,8 @@ class TestBootstrapCalibration:
         )
         assert naive > point, "the naive bootstrap must be biased UPWARD; mechanism changed"
         # The sample's trace at divisor n − 1, the constant the correction subtracts (amendment
-        # draft [A-6]); a Monte Carlo mean over 500 resamples, so the tolerance is loose.
+        # 2026-12-08, thirteenth entry); a Monte Carlo mean over 500 resamples, so the tolerance is
+        # loose.
         trace = float(np.trace(np.cov(events, rowvar=False, ddof=1))) / 12
         assert naive - point == pytest.approx(trace, rel=0.25), (
             "the shift must be tr(Σ̂)/n — the quantity the correction subtracts"

@@ -15,8 +15,8 @@ Steps
 -----
 - ``plan``: the locked c, §9.2's threshold and N_cal (the event-set verdict), each period half's
   floor at that c and N_cal (the period-floors verdict; the sign-flipping half's since amendment
-  draft [D-1]), §6.9.9's validation verdict, read through its auditing reader and on this
-  battery's plan (:func:`mask_family_read`), and
+  2026-12-09, first entry), §6.9.9's validation verdict, read through its auditing reader and on
+  this battery's plan (:func:`mask_family_read`), and
   the battery geometry: the central harness's own plan (its ``plan`` step at :func:`lock_seed`'s
   central seed; a real run's read from the egg-host locked file the auxiliary manifest pins,
   :func:`gcpsig.controls.runners.e_calibration.egghosts_failures`), its events' categories from
@@ -33,15 +33,15 @@ Steps
 - ``owed``: :func:`decide` over every record gathered so far, in a ``DIR/runs/`` this lock claims
   (:func:`runs_held`: a re-planned battery runs in a fresh directory). Sizing is owed first, on each
   of the three readings, once (the period rule's two halves on one design and one draw, amendment
-  draft [D-1]; the outage arm's central top before the central sizing, [D-11]): a cell is sized on
-  the headline statistic, which reads no minimum, so every ladder step reuses it. Each owed run
-  becomes a central plan or a period design, both halves' runs one design's, under
-  ``DIR/runs/<central|period>/<minimums>/`` and its tasks lines of ``DIR/owed.txt``, one harness
-  command a line; a task already recorded is skipped by its harness, so a null's second stage
-  re-issues its table and runs only what is new. The unthinned rosters are run on the same
-  replicates and reported beside the gate's (§9.4, Geometry; review round 9, K6): the central
-  harness draws them beside the gate geometry in every task of its plan, and the period rule's
-  on a design of their own (:data:`PERIOD_UNTHINNED`), sized on their own, under
+  2026-12-09, first entry; the outage arm's central top before the central sizing, amendment
+  2026-12-09, eleventh entry): a cell is sized on the headline statistic, which reads no minimum, so
+  every ladder step reuses it. Each owed run becomes a central plan or a period design, both halves'
+  runs one design's, under ``DIR/runs/<central|period>/<minimums>/`` and its tasks lines of
+  ``DIR/owed.txt``, one harness command a line; a task already recorded is skipped by its harness,
+  so a null's second stage re-issues its table and runs only what is new. The unthinned rosters are
+  run on the same replicates and reported beside the gate's (§9.4, Geometry; review round 9, K6):
+  the central harness draws them beside the gate geometry in every task of its plan, and the period
+  rule's on a design of their own (:data:`PERIOD_UNTHINNED`), sized on their own, under
   ``DIR/runs/period_unthinned/``; once :func:`decide` gives its verdict, the unthinned rows of
   every rate it read are owed.
 - ``compose``: once nothing is owed, the verdict, written once to ``DIR/battery.json`` under
@@ -172,7 +172,7 @@ def lock_values(event_set: Mapping[str, Any], floors: Mapping[str, Any]) -> dict
         raise ValueError(
             f"the period floors ran at ({echo['c_phi']}, {echo['n_eggs']}), not ({c}, {n_cal})"
         )
-    # Each period half is sized to its own floor (amendment draft [D-1]).
+    # Each period half is sized to its own floor (amendment 2026-12-09, first entry).
     return {
         "c_phi": c,
         "threshold": threshold,
@@ -246,7 +246,7 @@ def geometry_failures(
     - every event window of either geometry holds at least
       :data:`study1_battery_calibration.COVERAGE_MIN_EGGS` eggs, the size at which §6.9.4's
       per-cell arm's top, 0.08, keeps a window within criterion 5's tenth but with probability
-      below 10⁻⁶ (amendment draft [D-5], decided 2026-12-09).
+      below 10⁻⁶ (amendment 2026-12-09, fifth entry).
 
     Until 2026-12-09 a real lock held the plan to its seed and its egg-host file only, and took a
     plan thinned to any size, or not at all (review round 10, K3). §9.5's check of the 65
@@ -551,9 +551,9 @@ def gather(
 
     Central rows are the gate geometry's, each drawn at the lock's c and naming the commit its
     harness drew it at; a period row is filed under its half's reading
-    (:data:`gcpsig.controls.runners.battery_lockin.PERIOD_READINGS`, amendment draft [D-1]) and
-    given its task's replicate and its records' one commit (``read_records``), which was read and
-    dropped until 2026-12-09 (review round 10, I2). The
+    (:data:`gcpsig.controls.runners.battery_lockin.PERIOD_READINGS`, amendment 2026-12-09, first
+    entry) and given its task's replicate and its records' one commit (``read_records``), which was
+    read and dropped until 2026-12-09 (review round 10, I2). The
     verdict holds them all to one commit (:func:`gcpsig.controls.runners.battery_lockin.
     records_commit`). The unthinned rosters' rows, the central harness's
     :data:`UNTHINNED_GEOMETRY` rows and the period rule's under ``DIR/runs/period_unthinned/``, are
@@ -616,8 +616,8 @@ def gather(
                     f"{key_dir}: tasks {under[:5]} were not drawn under the lock's background "
                     f"{model.get('background')}"
                 )
-            # Each half's rows are a reading of their own (amendment draft [D-1]); the unthinned
-            # rosters' each half's twin (review round 9, K6).
+            # Each half's rows are a reading of their own (amendment 2026-12-09, first entry); the
+            # unthinned rosters' each half's twin (review round 9, K6).
             by_reading: dict[str, dict[str, list[dict[str, Any]]]] = {}
             for doc in docs:
                 r = int(doc["task"]["replicate"])
@@ -719,10 +719,10 @@ def sizing_of(out: Path, lock: Mapping[str, Any]) -> dict[str, dict[str, dict[st
 
     Central: the gate geometry's sizing file of each power cell (``runs/central/sized/``), which
     names its own commit, the outage arm's with the top its range was computed to
-    (``runs/outage_top/top.json``, amendment draft [D-11]). Period: each half's cells in the
-    period sizing (``runs/period/sized.json``), each with the sizing's commit, under the half's
-    reading (amendment draft [D-1]). The unthinned rosters' alike, each reading's under its twin
-    (:data:`gcpsig.controls.runners.battery_lockin.UNTHINNED_READINGS`): the central
+    (``runs/outage_top/top.json``, amendment 2026-12-09, eleventh entry). Period: each half's cells
+    in the period sizing (``runs/period/sized.json``), each with the sizing's commit, under the
+    half's reading (amendment 2026-12-09, first entry). The unthinned rosters' alike, each reading's
+    under its twin (:data:`gcpsig.controls.runners.battery_lockin.UNTHINNED_READINGS`): the central
     :data:`UNTHINNED_GEOMETRY` files and ``runs/period_unthinned/sized.json`` (review round 9, K6).
     A file not yet written gives nothing, and the verdict is then refused.
 
@@ -742,7 +742,8 @@ def sizing_of(out: Path, lock: Mapping[str, Any]) -> dict[str, dict[str, dict[st
                 row = json.loads(path.read_text(encoding="utf-8"))
                 sizing[reading][cell] = {k: row.get(k) for k in ("status", "magnitude", "commit")}
                 if reading == "central" and cell == OUTAGE_CELL and top_path.exists():
-                    # The search range's top the arm was sized within (amendment draft [D-11]).
+                    # The search range's top the arm was sized within (amendment 2026-12-09,
+                    # eleventh entry).
                     sizing[reading][cell]["outage_top"] = json.loads(
                         top_path.read_text(encoding="utf-8")
                     )
@@ -800,10 +801,10 @@ def record_sources(out: Path) -> list[dict[str, str]]:
 
     The central records of every minimums, the plans that drew them, the base plan the central
     sizing read and the sizing files (named since 2026-12-09, review round 10, I1 and K4), and the
-    outage arm's top with the plan and shares it was read from (amendment draft [D-11]); the
-    period records, each minimums' period design, the base design and the period sizing, on the
-    gate geometry and on the unthinned rosters (:data:`PERIOD_RUNS`; review round 9, K6); and the
-    runs directory's claim (:func:`runs_held`).
+    outage arm's top with the plan and shares it was read from (amendment 2026-12-09, eleventh
+    entry); the period records, each minimums' period design, the base design and the period sizing,
+    on the gate geometry and on the unthinned rosters (:data:`PERIOD_RUNS`; review round 9, K6); and
+    the runs directory's claim (:func:`runs_held`).
     """
     runs = out / "runs"
     paths = [
@@ -907,7 +908,7 @@ def period_step_design(
     The design is the same at every stage, so its records' digest never changes; a stage owes a
     prefix of its task table. Its tiles carry the lock plan's background
     (:func:`model_failure`: a lock's plan always states one). It names both halves' floors, so it
-    reads both halves, each sized to its own floor (amendment draft [D-1]).
+    reads both halves, each sized to its own floor (amendment 2026-12-09, first entry).
     """
     names = list(lock["plan"]["cells"])
     model = cal.plan_model(lock["plan"])
@@ -956,7 +957,8 @@ def cmd_owed(args: argparse.Namespace) -> int:
 
 
 #: The outage arm's central top's directory under ``DIR/runs/``: the plan its shares are drawn on,
-#: one share file a level and replicate, and the top once the ladder stops (amendment draft [D-11]).
+#: one share file a level and replicate, and the top once the ladder stops (amendment 2026-12-09,
+#: eleventh entry).
 OUTAGE_DIR = "outage_top"
 #: The cell whose central top the ladder computes.
 OUTAGE_CELL = "missing_outage"
@@ -1007,7 +1009,7 @@ def outage_top_owed(
 ) -> tuple[list[str], dict[str, Any] | None]:
     """Return the share commands the outage arm's central top still owes, or the top once read.
 
-    Amendment draft [D-11] (decided 2026-12-09): the outage arm's central search range is
+    Amendment 2026-12-09 (eleventh entry): the outage arm's central search range is
     (0, top], the top computed here, on synthetic data, before the central sizing and before any
     main-set file is read. Each replicate of :data:`study1_battery_calibration.
     OUTAGE_LADDER_REPLICATES` is drawn at the background alone (magnitude 0) and at each rung, on
@@ -1156,7 +1158,7 @@ def _run_commands(
     # The central harness draws the unthinned rosters beside the gate's in every task of a plan,
     # so a run owed on either is a central plan; the period rule's unthinned runs are their own
     # design's (review round 9, K6). Both period halves' runs at a minimums are one design's
-    # (amendment draft [D-1]).
+    # (amendment 2026-12-09, first entry).
     harness_of = {
         "central": "central",
         twin["central"]: "central",

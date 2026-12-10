@@ -389,7 +389,7 @@ TEST_A_REJECTS: tuple[str, ...] = ("clean_rejection", "marginal")
 def signed_shift_block(direction: str, *, B: int, rule: str = "central") -> dict[str, Any]:
     """§7.4's signed shift S in ``direction``, as the driver records it (``asdict`` of
     ``SignedShift``) from ``B`` permutations, read on ``rule``'s windows: the carrier's
-    (amendment draft [A-1]).
+    (amendment 2026-12-08, eighth entry).
 
     Each direction is §7.4's rule on its own numbers, typed here: deficit, S < 0 with its p under
     0.05; excess, S > 0 with its p under 0.05; indeterminate, neither p small. Each p is a count of
@@ -1315,9 +1315,9 @@ def write_battery_record(
     The primary entries are ``evaluation``'s (:func:`battery_evaluation`'s quiet one by default) at
     K's levels, K's demotions and ``auxiliary_failures``' applied by the record's rule. §6.9.9's
     entry is its writer's on a test returning ``mask`` (``None``: its statistic undefined), or its
-    no-reading entry where the Phase-5 record names no carrier (amendment draft [E-2]). The
-    carrying readings are the Phase-3 and Phase-5 records' at ``phase3`` and ``phase5``, named by
-    sha256, as the driver reads them; the fields the driver adds are set as a real run sets them.
+    no-reading entry where the Phase-5 record names no carrier (amendment 2026-12-10, second entry).
+    The carrying readings are the Phase-3 and Phase-5 records' at ``phase3`` and ``phase5``, named
+    by sha256, as the driver reads them; the fields the driver adds are set as a real run sets them.
     §6.9.5's and §6.9.6's entries are ``exploratory`` (:func:`battery_exploratory`'s by default).
     """
     failures = dict(auxiliary_failures or {})
@@ -1341,7 +1341,8 @@ def write_battery_record(
             seed=1,
             exploratory_reason=None,
             auxiliary=br.mask_auxiliary(failures),
-            # Phase 5's carrier, as the driver hands it: None where neither reading ran ([E-2]).
+            # Phase 5's carrier, as the driver hands it: None where neither reading ran (amendment
+            # 2026-12-10, second entry).
             phase5_carrier=doc5["primary"]["reading"]["carrier"],
         )
     body = {

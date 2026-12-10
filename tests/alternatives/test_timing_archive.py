@@ -606,8 +606,8 @@ class TestOutOfBoundDiagnostic:
 
 
 class TestTheShareOfEggsSilentThroughAWindow:
-    """§6.9.4, Reporting (amendment 2026-12-09, [D-10]): "An egg is silent through a window when
-    it is on the window's roster, as item 1 counts the roster, and delivers no trial in it: no
+    """§6.9.4, Reporting (amendment 2026-12-09, tenth entry): "An egg is silent through a window
+    when it is on the window's roster, as item 1 counts the roster, and delivers no trial in it: no
     second of the window holds a non-null trial of it. An egg the error list masks through the
     whole window is silent, as its masked cells are missing in item 1. The share is pooled: the
     number of (window, roster egg) pairs in which the egg is silent, over the number of (window,

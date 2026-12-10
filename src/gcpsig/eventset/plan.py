@@ -15,9 +15,9 @@ steps 1 and 2). It reads the registry alone, no archive, and plans every event's
 3. **Its set** (§4.3, amendment 2026-11-14). The set its centred T-window reads. A window
    reading two sets, or a day in none, is excluded at that T and reported.
 4. **A window two events register identically is read once** (§4.2; the owner's decision of
-   2026-12-08 on round 5's finding I1, item 25 (a), drafted as amendment [A-9]). Of two events
-   whose registered windows are the same, the first in registry order keeps the window and the
-   other is reported (:attr:`EventWindowPlan.read_once`, and an exclusion of rule
+   2026-12-08 on round 5's finding I1, item 25 (a), amendment 2026-12-08, sixteenth entry). Of two
+   events whose registered windows are the same, the first in registry order keeps the window and
+   the other is reported (:attr:`EventWindowPlan.read_once`, and an exclusion of rule
    ``identical_window``) and read nowhere: a duplicated row biases the unbiased MMD² upward under
    the null. Windows that only partly overlap are each kept, and every pair of a set's T-windows
    sharing seconds at a T is disclosed (:attr:`EventWindowPlan.overlaps`). On the pinned registry
@@ -41,7 +41,8 @@ References
 - ``docs/amendments.md`` 2026-11-14; registry entries ``s1-event-set-membership``,
   ``s1-unspecified-event-exclusion``, ``s1-t-window-midpoint-placement``.
 - The owner's decision of 2026-12-08 on item 25 (a) (``.review-wip/owner_batch_R1_R8.md``; review
-  round 5, behaviour lens, finding I1), drafted as amendment [A-9]: the read-once rule (4).
+  round 5, behaviour lens, finding I1), amendment 2026-12-08, sixteenth entry: the read-once rule
+  (4).
 """
 
 from __future__ import annotations

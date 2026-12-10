@@ -14,7 +14,8 @@ one number, so the replicates' bootstrap mean is the sample's MMD² exactly. Unt
 replicate was taken less its own rows' trace at divisor n, which removes only (n − 1)²/n² of the
 shift and leaves (2n − 1)/n² of it, upward: 0.44 of it at n = 4, 0.004 at n = 465 (round 1's
 conformance finding F1, confirmed by enumerating every resample). The owner's decision of
-2026-12-08, item 6(a); its amendment is drafted as [A-6] (``docs/drafts/amendments_2026-12-08_A.md``).
+2026-12-08, item 6(a); its amendment is 2026-12-08's thirteenth entry (drafted in
+``docs/drafts/amendments_2026-12-08_A.md``).
 
 §6.9.5's convention (amendment 2026-09-07), which §7.1 names for the MMD² tests' p ≥ 0.20 input
 (Tests A and B since amendment 2026-11-14, second entry, read one-sided at 10,000 resamples). It
@@ -24,7 +25,7 @@ needed the same interval; one implementation now serves both.
 References
 ----------
 - ``docs/pre_registration.md`` §6.9.5, §7.1; ``docs/amendments.md`` 2026-09-07 and 2026-11-14
-  (second entry); the amendment draft [A-6] of 2026-12-08 (the constant correction).
+  (second entry); amendment 2026-12-08, thirteenth entry (the constant correction).
 - Efron & Tibshirani (1993), *An Introduction to the Bootstrap*, ch. 10: the bootstrap estimate of
   bias, E*[θ̂*] − θ̂, and the bias-corrected estimate it gives.
 """
@@ -46,7 +47,8 @@ from gcpsig.mmd.statistic import _off_diagonal_sum
 #: reports its point estimate and an *underpowered* note instead. The seven-way scheme §6.9.5
 #: permits is exactly where strata this small arise. That measurement read the per-replicate
 #: correction this module made until 2026-12-09; the floor stands until it is re-measured under
-#: the constant one, and any change to it is an amendment of its own (draft [A-6], item 3).
+#: the constant one, and any change to it is an amendment of its own (amendment 2026-12-08,
+#: thirteenth entry, item 3).
 MIN_N_FOR_CI: Final[int] = 8
 
 

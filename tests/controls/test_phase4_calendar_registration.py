@@ -104,10 +104,10 @@ def test_2015_and_the_dates_of_2026_11_13_are_in_it(calendar: Path) -> None:
 def test_arm_iii_reads_116_once_through_115(calendar: Path) -> None:
     """§6.6's arm (iii), the Include column ignored, restores #116, which registers the whole UTC
     day of 2002-09-11 that #115 registers. §4.2's read-once rule (the owner's decision of
-    2026-12-09, item 2 (a); amendment draft [A-9]) reads it once, by #115; nothing else on the
-    calendar is read once. Oracle: [A-9]'s count on the pinned registry's metadata, and the
-    accepted events, which hold no identical pair: the headline, which reads the Include column,
-    reads no duplicate."""
+    2026-12-09, item 2 (a); amendment 2026-12-08, sixteenth entry) reads it once, by #115; nothing
+    else on the calendar is read once. Oracle: amendment 2026-12-08 (sixteenth entry)'s count on the
+    pinned registry's metadata, and the accepted events, which hold no identical pair: the headline,
+    which reads the Include column, reads no duplicate."""
     from gcpsig.anomaly.enrichment import ReadOnceEvent, read_identical_windows_once
 
     events, rejected = _sizing().load_calendar(calendar)

@@ -203,8 +203,9 @@ def _period_blocks(
 
 
 class TestTheSignedShiftOnThePeriodRule:
-    """[A-1] (the owner's decision of 2026-12-08, item 1 (a)): S read on the period rule's tiles,
-    one row a schedule, each its mean tile netvar, with the rule's block permutations."""
+    """Amendment 2026-12-08 (eighth entry) (the owner's decision of 2026-12-08, item 1 (a)): S read
+    on the period rule's tiles, one row a schedule, each its mean tile netvar, with the rule's block
+    permutations."""
 
     def test_a_tiles_netvar_is_the_mean_z_squared_over_the_seconds_some_egg_reports(self) -> None:
         """Amendment 2026-12-08, eighth entry (decided as drafted, 2026-12-09): "its netvar the
@@ -652,9 +653,9 @@ def test_the_exclusion_report_counts_what_it_names() -> None:
         "no_matched_baseline",
     )
     assert (report["sub_duration_count"], report["short_matches"]) == (1, 7)
-    # Each short event by its registry id, with what it drew (amendment draft [A-2]) and why, read
-    # from the capacities (item 20 (a)); event 1 drew ten, and event 4, which drew none, is
-    # excluded above, not short.
+    # Each short event by its registry id, with what it drew (amendment 2026-12-08, ninth entry) and
+    # why, read from the capacities (item 20 (a)); event 1 drew ten, and event 4, which drew none,
+    # is excluded above, not short.
 
     def entry(
         event: int, drawn: int, c5: bool, c6: bool, order: bool, caps: tuple[int, ...]

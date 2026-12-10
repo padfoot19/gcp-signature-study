@@ -23,8 +23,8 @@ Pipeline (executed by :func:`run_phase4_anomaly_scan`)
    registry order (§4.2's read-once rule; the owner's decision of 2026-12-09, item 2 (a)), and the
    events read through another are reported (``include_ignored_read_once``). In every arm a scored
    window over §4.2's null-trial bar on its own cells is not read for an event, at its own times
-   or at any shift (amendment draft [B-6]; the owner's decision of 2026-12-09, item 6 (a)); the
-   field must carry the scan's reading of it (:func:`require_null_bar`).
+   or at any shift (amendment 2026-12-08, twenty-seventh entry; the owner's decision of 2026-12-09,
+   item 6 (a)); the field must carry the scan's reading of it (:func:`require_null_bar`).
 5. **Pack the result.** The verdict zone is the headline arm's: ``"enriched"`` when its p is below
    :data:`~gcpsig.anomaly.enrichment.AGGREGATE_P_THRESHOLD`, ``"not_enriched"`` otherwise. The three
    sensitivity arms are reported and decide nothing.
@@ -379,11 +379,11 @@ def require_null_bar(score_field: AggregateScoreField) -> None:
 
     §4.2's bar governs Phases 3-5. In Phase 4 it is read on each scored window a rule sums for an
     event, at the event's own times and at every whole-week shift, on that window's own cells
-    (amendment draft [B-6], decided by the owner on 2026-12-09, item 6 (a)). The scan records it
-    beside each score (:data:`~gcpsig.anomaly.scan.NULL_BAR_COLUMN`); a field built from scores
-    without it (:attr:`~gcpsig.anomaly.enrichment.AggregateScoreField.over_null_bar` ``None``)
-    would read every scored window, so no Phase-4 verdict, dry, clone, real or §8 arm, is composed
-    from one.
+    (amendment 2026-12-08, twenty-seventh entry, decided by the owner on 2026-12-09, item 6 (a)).
+    The scan records it beside each score (:data:`~gcpsig.anomaly.scan.NULL_BAR_COLUMN`); a field
+    built from scores without it
+    (:attr:`~gcpsig.anomaly.enrichment.AggregateScoreField.over_null_bar` ``None``) would read every
+    scored window, so no Phase-4 verdict, dry, clone, real or §8 arm, is composed from one.
 
     Raises
     ------

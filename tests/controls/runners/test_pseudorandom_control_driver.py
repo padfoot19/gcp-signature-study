@@ -166,10 +166,10 @@ def _contact_seen(out: Path) -> bool:
 
 
 class TestAWindowTwoEventsRegisterIsReadOnce:
-    """§4.2 as the owner decided on 2026-12-08 (item 25 (a), drafted as [A-9]): "A window two
-    events register identically is read once ... in the null controls of §6.8.1 and §6.8.2 ... The
-    first event in registry order keeps the window, and the other is reported by id and read
-    nowhere." Through the driver's plan: the events it counts and what it states, which the
+    """§4.2 as the owner decided on 2026-12-08 (item 25 (a), amendment 2026-12-08, sixteenth entry):
+    "A window two events register identically is read once ... in the null controls of §6.8.1 and
+    §6.8.2 ... The first event in registry order keeps the window, and the other is reported by id
+    and read nowhere." Through the driver's plan: the events it counts and what it states, which the
     verdict's echo carries (:meth:`TestTheRealRun.test_its_verdict_in_the_gates_directory_permits_
     lock_in` reads the echo); the replicate's own read is ``test_pseudorandom_substrate.py``'s.
     Oracle: that text; event 4 registers event 1's window. The mirror: the fixture's registry."""

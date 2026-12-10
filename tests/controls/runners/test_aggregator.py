@@ -469,8 +469,9 @@ _EVENT_SET_ECHO: dict[str, Any] = {
     "seed": RNG_SEED,
     "sub_window_tau": 3,
     # M = 467, the main-set windows Test A reads, typed from §6.8.7 as the owner decided on
-    # 2026-12-08 (item 20 (a), drafted as [B-8]); the calendar's 465 from amendment 2026-11-30
-    # (third entry) and the nominal 450 before, both of which the gate now refuses (TestExactM).
+    # 2026-12-08 (item 20 (a), amendment 2026-12-08, twenty-ninth entry); the calendar's 465 from
+    # amendment 2026-11-30 (third entry) and the nominal 450 before, both of which the gate now
+    # refuses (TestExactM).
     "m_events": 467,
     "n_baseline_per_event": 10,
 }
@@ -7344,8 +7345,8 @@ class TestThePeriodFloorsVerdict:
 
 
 # ---------------------------------------------------------------------------
-# §6.8.7's M = 467 (the owner's decision of 2026-12-08, item 20 (a), drafted as [B-8];
-# s1-calibration-exact-m-rerun)
+# §6.8.7's M = 467 (the owner's decision of 2026-12-08, item 20 (a), amendment 2026-12-08,
+# twenty-ninth entry; s1-calibration-exact-m-rerun)
 # ---------------------------------------------------------------------------
 
 
@@ -7368,13 +7369,13 @@ class TestExactM:
     """The gate refuses a §6.8.7-scale verdict at the nominal 450 or the calendar's 465 and admits
     one at 467.
 
-    Oracle: §6.8.7 as the owner decided on 2026-12-08 (item 20 (a), drafted as [B-8]), "The
-    lock-in gate refuses a calibration verdict at any M but 467", typed here; and Appendix A's row
-    "Calibration egg count / event count", 30 / 467. (465, Phase 4's calendar of accepted events,
-    from amendment 2026-11-30, third entry, to 2026-12-08.) The recorded 450 and 465 verdicts are
-    refused by design: the protocol requires the re-run at 467 before lock. Each file is one the
-    all-pass directory holds at 467, which ``TestAllPass`` admits; here every M it records moves,
-    through ``aggregate_verdicts``.
+    Oracle: §6.8.7 as the owner decided on 2026-12-08 (item 20 (a), amendment 2026-12-08,
+    twenty-ninth entry), "The lock-in gate refuses a calibration verdict at any M but 467", typed
+    here; and Appendix A's row "Calibration egg count / event count", 30 / 467. (465, Phase 4's
+    calendar of accepted events, from amendment 2026-11-30, third entry, to 2026-12-08.) The
+    recorded 450 and 465 verdicts are refused by design: the protocol requires the re-run at 467
+    before lock. Each file is one the all-pass directory holds at 467, which ``TestAllPass`` admits;
+    here every M it records moves, through ``aggregate_verdicts``.
     """
 
     #: The all-pass directory's §6.8.7-scale verdicts, with their control ids.
@@ -7446,8 +7447,8 @@ class TestExactM:
     ) -> None:
         """Each verdict is composed by the runner from records drawn at its geometry, so it reads
         as itself: only the config audit tells 465 from 467. Oracle: §6.8.7 as the owner decided on
-        2026-12-08 (item 20 (a), drafted as [B-8]), "The lock-in gate refuses a calibration verdict
-        at any M but 467, or at any N_baseline but 10", typed here."""
+        2026-12-08 (item 20 (a), amendment 2026-12-08, twenty-ninth entry), "The lock-in gate
+        refuses a calibration verdict at any M but 467, or at any N_baseline but 10", typed here."""
         from tests.controls.runners import cells_records
 
         records = cells_records.records(n_event=n_event, n_baseline=n_baseline)

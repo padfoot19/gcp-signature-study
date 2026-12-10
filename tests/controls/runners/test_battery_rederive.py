@@ -450,7 +450,8 @@ class TestTheSeedsAreTheRegisteredOnes:
     def test_the_registered_seeds_are_the_driver_s(self) -> None:
         """The gate's seeds and the ``plan`` step's are typed in two places (the driver is the
         battery producer's file); both are the stated construction. They are the harnesses'
-        seeds, not the readings': one period seed draws both halves (amendment draft [D-1])."""
+        seeds, not the readings': one period seed draws both halves (amendment 2026-12-09, first
+        entry)."""
         assert bl.REGISTERED_ECHO == {"seeds": REGISTERED_SEEDS}
         assert {r: bl.lock_seed(r) for r in bl.LOCK_STREAMS} == REGISTERED_SEEDS
         driver = br.driver()
@@ -506,7 +507,7 @@ class TestTheSeedsAreTheRegisteredOnes:
 OFF_REFERENCE: dict[str, dict[str, Any]] = {
     "threshold": {"threshold": 4e-4},
     "keep_floor": {"keep_floor": 2e-6},
-    # Each period half is sized to its own floor (amendment draft [D-1]).
+    # Each period half is sized to its own floor (amendment 2026-12-09, first entry).
     "flip_floor": {"flip_floor": 2e-6},
     "c_phi": {"c_phi": 1.0},
     "n_cal": {"n_cal": 31},
@@ -670,8 +671,9 @@ class TestTheVerdictStatesWhatSection94Records:
     def test_the_outage_arm_s_central_top_is_stated_beside_its_sizing(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
-        """Amendment draft [D-11]: "The lock record carries the top and each rung's two medians,
-        beside the sizing." Composed, the gate permits it; the top edited by hand is refused."""
+        """Amendment 2026-12-09, eleventh entry: "The lock record carries the top and each rung's
+        two medians, beside the sizing." Composed, the gate permits it; the top edited by hand is
+        refused."""
         doc = _install_passing(verdict_dir)
         stated = doc["result"]["sizing"]["central"]["missing_outage"]
         top = br.outage_top()

@@ -325,7 +325,7 @@ class MatchedWindow:
         """Fewer than ten baselines: the record lists the event by its registry id.
 
         Reported and deciding nothing (the owner's decision of 2026-12-08, item 2(a), amendment
-        draft [A-2]).
+        2026-12-08, ninth entry).
         """
         return len(self.baselines) < N_BASELINE
 
