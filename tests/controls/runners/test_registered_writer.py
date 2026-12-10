@@ -590,6 +590,7 @@ class TestTheBatteryProducer:
         [
             ("threshold", 4e-4, "effect_threshold"),
             ("keep_floor", 2e-6, "floors.period_keep"),
+            ("flip_floor", 2e-6, "floors.period_flip"),
         ],
     )
     def test_a_verdict_sized_at_another_reference_is_refused(
@@ -607,6 +608,7 @@ class TestTheBatteryProducer:
         reference = {
             "effect_threshold": event_set["threshold"]["median_mmd"],
             "floors.period_keep": floors["floors"]["period_keep"],
+            "floors.period_flip": floors["floors"]["period_flip"],
         }
         assert self._battery_problems(verdict_dir) == set()
         echo = json.loads((verdict_dir / "battery.json").read_text())["result"]["config_echo"]

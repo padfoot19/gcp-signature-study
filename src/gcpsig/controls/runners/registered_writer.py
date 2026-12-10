@@ -532,14 +532,16 @@ def _battery(key: str) -> Callable[[Verdicts], Any]:
 def _battery_reference(verdicts: Verdicts) -> dict[str, Any]:
     """Return the §9.2 reference K registers, which §9.4 sizes the battery to.
 
-    By the battery echo's names: ``threshold``, ``effect_threshold``'s value, and ``keep_floor``,
-    ``floors.period_keep``'s; each ``None`` where its own key cannot be composed, which that key
-    is refused for.
+    By the battery echo's names: ``threshold``, ``effect_threshold``'s value, ``keep_floor``,
+    ``floors.period_keep``'s, and ``flip_floor``, ``floors.period_flip``'s (amendment draft [D-1]);
+    each ``None`` where its own key cannot be composed, which that key is refused for.
     """
     values: dict[str, Any] = {}
     for name, producer in (
         ("threshold", PRODUCERS["effect_threshold"]),
         ("keep_floor", PRODUCERS["floors.period_keep"]),
+        # Each period half is sized to its own floor (amendment draft [D-1]).
+        ("flip_floor", PRODUCERS["floors.period_flip"]),
     ):
         try:
             values[name] = producer(verdicts)

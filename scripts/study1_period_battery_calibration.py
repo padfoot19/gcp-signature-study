@@ -23,8 +23,9 @@ generator (ii) in one category's events; §6.9.4's two missingness arms. A cell 
 events' tiles only. The battery runs through production's period readings
 (``gcpsig.alternatives.period_battery``): §6.9.1 and §6.9.3 by the paired bootstrap over blocks,
 §6.9.2 by §6.9.2's own regression, §6.9.4 under the block null at B = 10,000; then §7.7's rules
-on the four verdicts for a base Outcome 1. The stratified tests read the sign-keeping half, the
-half the sign-free injections carry and the half they are sized on.
+on the four verdicts for a base Outcome 1. The stratified tests read the design's half: a design
+run's the sign-keeping half, the half the sign-free injections carry and the half they are sized
+on; §9.4's lock-in design's each half in turn (*The halves*, below).
 
 **Shared shadows.** The five shadow schedules are pure null in every power cell and in the plain
 null, so one replicate draws them once and every such cell reads them beside its own event tiles.
@@ -35,12 +36,12 @@ shared shadows' and its masks its own.
 
 **Sizing** (§9.4, amendment 2026-11-22, first entry, read on the period rule: the owner's decision
 of 2026-11-26). Each power cell's magnitude is the one at which the median, over
-:data:`SIZING_REPLICATES` replicates, of the all-egg sign-keeping statistic equals the half's floor
-:data:`KEEP_FLOOR`. Each sizing replicate evaluates every cell at the :data:`GRID_POINTS` points
-of its range (:data:`GRID_RANGE`, log-spaced) on one draw of its tiles, the event draws the same
-at every magnitude, and the magnitude is read off the medians by log-log interpolation between the
-bracketing points. A cell whose median stays below the floor at the top of its range is
-unreachable, and its power is measured there (§9.4).
+:data:`SIZING_REPLICATES` replicates, of the all-egg statistic on the half read equals that half's
+floor (a design run's :data:`KEEP_FLOOR`, on the sign-keeping half). Each sizing replicate evaluates
+every cell at the :data:`GRID_POINTS` points of its range (:data:`GRID_RANGE`, log-spaced) on one
+draw of its tiles, the event draws the same at every magnitude, and the magnitude is read off the
+medians by log-log interpolation between the bracketing points. A cell whose median stays below the
+floor at the top of its range is unreachable, and its power is measured there (§9.4).
 
 **The lines, fixed here before any replicate.**
 
@@ -57,8 +58,18 @@ missing-data nulls; the underpowered rates; each cell's median sign-keeping stat
 floor, the sizing's own check; the sizing medians at every grid point.
 
 **Model choices, stated.** The central calibration's (its docstring's 1 to 4), and: a tile carries
-its event's start; the sign-keeping half is the half read; the provisional floor at c = 0.5 and
-N = 30 stands for the period reading's threshold.
+its event's start; a design run reads the sign-keeping half; the provisional floor at c = 0.5
+and N = 30 stands for the period reading's threshold.
+
+*The halves* (amendment draft [D-1], decided 2026-12-09). Where the period rule carries, the
+archive run reads the battery on the half that carries, so §9.4 calibrates each half on its own
+statistic. A design naming the sign-flipping half's floor (``flip_floor``: §9.4's lock-in
+design) reads both halves (:data:`HALVES`, :func:`halves_of`). One sizing draw serves both, each
+half's statistic read on it and sized against its own floor. Each half's power cells are drawn
+at its own magnitudes, in a shared task of their own on the same seeds and shadows. Every null is
+drawn once and read on both halves: the plain null in the sign-keeping half's shared task, each
+missing-data null in its own. A design naming no such floor reads the sign-keeping half alone,
+its records as they were, so the design runs reproduce.
 
 *The background* (the central calibration's model choice 4; the owner's decision of 2026-12-09,
 option 1). Every tile, the event's and each shadow's, in every cell and in the sizing, carries
@@ -91,9 +102,9 @@ References
 - ``docs/pre_registration.md`` §6.9, §6.9.1–§6.9.4, §7.7, §9.4.
 - ``docs/amendments.md`` 2026-11-26, second and third entries; 2026-11-22, first and second.
 - ``scripts/study1_battery_calibration.py``, the central reading's calibration.
-- The owner's decision of 2026-12-09, option 1 (the background), and amendment draft [D-4] of the
-  same day (the admission; ``docs/drafts/amendments_2026-12-09_D.md``, branch
-  ``s1-amend-drafts-final``).
+- The owner's decision of 2026-12-09, option 1 (the background), and amendment drafts [D-4] (the
+  admission) and [D-1] (the halves) of the same day (``docs/drafts/amendments_2026-12-09_D.md``,
+  branch ``s1-amend-drafts-final``).
 """
 
 from __future__ import annotations
@@ -146,19 +157,27 @@ DEPTH: Final[int] = 5
 #: The sign-keeping half's provisional floor (``docs/phase3_diagnostics.md`` 2026-11-23, third
 #: entry), the period reading's §9.2 threshold; and the half read.
 KEEP_FLOOR: Final[float] = 4.528e-6
+#: The half a design run reads, and a design naming no sign-flipping floor: the sign-keeping half.
 HALF: Final[pr.Half] = "keep"
+#: The halves a design naming both floors reads, in this order: the first's shared tasks draw the
+#: plain null, which every half reads (amendment draft [D-1]).
+HALVES: Final[tuple[pr.Half, pr.Half]] = ("keep", "flip")
 #: B_bs (Appendix A), read where the central harness and the archive run read it.
 N_BOOT: Final[int] = cal.N_BOOT
 B_TIMING: Final[int] = 10_000
 SIZING_REPLICATES: Final[int] = 100
 SIZING_BASE: Final[int] = 1_000_000
 GRID_POINTS: Final[int] = 12
-#: Each kind's sizing range, log-spaced: the central calibration's upper bounds.
+#: Each kind's sizing range, log-spaced: the central calibration's upper bounds, but §6.9.4's
+#: per-cell arm's, which ends at §4.2's bar: beyond 0.30 of its cells null the archive run admits no
+#: tile of the arm (``gcpsig.paths.window.NULL_FRACTION_BAR``; amendment draft [D-5], decided
+#: 2026-12-09; the range ended at 0.95). The outage arm's stands: a silent egg delivers no cell, so
+#: it never moves a tile toward the bar, and this reading matches no baseline.
 GRID_RANGE: Final[Mapping[str, tuple[float, float]]] = {
     "family": (1e-3, 4.0),
     "population": (2e-4, 1.0),
     "category": (1e-6, 0.5),
-    "missing_cell": (1e-3, 0.95),
+    "missing_cell": (1e-3, 0.30),
     "missing_outage": (5e-3, 0.95),
 }
 POWER_REPLICATES: Final[int] = 250
@@ -231,19 +250,60 @@ def slot(cell: cal.Cell) -> int:
 
 
 #: The values a step reads, set from the design it runs under when it starts (:func:`configure`):
-#: the calibration's c, the sign-keeping half's floor the cells are sized to, and the seed every
-#: draw is spread from. A design run's design holds the constants above, so it runs as it ran;
-#: §9.4's lock-in design (``scripts/study1_battery_lockin.py``) holds the locked values and
-#: ``RNG_SEED``.
+#: the calibration's c, the floor each half read is sized to (``keep_floor``, and ``flip_floor``
+#: where the design names it, amendment draft [D-1]), and the seed every draw is spread from. A
+#: design run's design holds the constants above, so it runs as it ran; §9.4's lock-in design
+#: (``scripts/study1_battery_lockin.py``) holds the locked values and ``RNG_SEED``.
 RUN: dict[str, float] = {"c_phi": C_PHI, "keep_floor": KEEP_FLOOR, "seed": SEED}
 
 
 def configure(design: Mapping[str, Any]) -> None:
-    """Set :data:`RUN` from ``design``'s ``c_phi``, ``keep_floor`` and ``seed``."""
+    """Set :data:`RUN` from ``design``'s ``c_phi``, floors and ``seed``.
+
+    ``flip_floor`` is set where the design names it, and cleared where it does not.
+    """
     RUN["c_phi"] = float(design["c_phi"])
     RUN["keep_floor"] = float(design["keep_floor"])
+    if design.get("flip_floor") is None:
+        RUN.pop("flip_floor", None)
+    else:
+        RUN["flip_floor"] = float(design["flip_floor"])
     RUN["seed"] = int(design["seed"])
     CELLS.update(cells_of(design["cells"]))
+
+
+def halves_of(design: Mapping[str, Any]) -> tuple[pr.Half, ...]:
+    """Return the halves a design reads: :data:`HALVES` if it names them, else :data:`HALF`."""
+    return HALVES if "halves" in design else (HALF,)
+
+
+def cast_half(half: str) -> pr.Half:
+    """Return ``half`` as a half of the period rule.
+
+    Raises
+    ------
+    ValueError
+        If it is neither.
+    """
+    if half == "keep":
+        return "keep"
+    if half == "flip":
+        return "flip"
+    raise ValueError(f"a half is 'keep' or 'flip'; got {half!r}")
+
+
+def floor_of(half: pr.Half) -> float:
+    """Return the floor ``half``'s cells are sized to, from :data:`RUN`.
+
+    Raises
+    ------
+    ValueError
+        If the design run under names no floor for ``half``.
+    """
+    floor = RUN.get(f"{half}_floor")
+    if floor is None:
+        raise ValueError(f"the design names no floor for the {half} half")
+    return float(floor)
 
 
 def _seed(*parts: int) -> np.random.SeedSequence:
@@ -388,14 +448,16 @@ def evaluate(
     geometry: PeriodGeometry,
     seed_parts: Sequence[int],
     *,
+    half: pr.Half = HALF,
     minimums: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
-    """Run the period battery and §7.7's rules on one cell's accumulated replicate.
+    """Run the period battery and §7.7's rules on one cell's accumulated replicate, on ``half``.
 
     The battery is the shared one (:func:`gcpsig.alternatives.battery_eval.evaluate_period`), so
-    §9.4 calibrates the battery the archive runs. ``minimums`` are §9.4's, the provisional ones
-    unless a ladder step raises them (registered.yaml's names; ``eggs_per_family_per_event``
-    reaches the tiles' reading, :func:`_reader`).
+    §9.4 calibrates the battery the archive runs, on the half it reads (amendment draft [D-1]).
+    ``minimums`` are §9.4's, the provisional ones unless a ladder step raises them
+    (registered.yaml's names; ``eggs_per_family_per_event`` reaches the tiles' reading,
+    :func:`_reader`).
 
     A replicate the admission leaves fewer than :data:`cal.TIMING_MIN_WINDOWS` blocks is not given
     to the battery, whose §6.9.4 refuses it (``period_battery.run_period_timing_test``): it is
@@ -410,7 +472,7 @@ def evaluate(
         c_phi=RUN["c_phi"],
         boot_seed=int(_seed(*seed_parts, 1).generate_state(1)[0]),
         timing_seed=int(_seed(*seed_parts, 2).generate_state(1)[0]),
-        half=HALF,
+        half=half,
         depth=DEPTH,
         n_boot=N_BOOT,
         b_timing=B_TIMING,
@@ -489,22 +551,28 @@ def run_shared(
     magnitudes: Mapping[str, float],
     replicate: int,
     *,
+    half: pr.Half = HALF,
+    null_halves: Sequence[pr.Half] = (HALF,),
     minimums: Mapping[str, int] | None = None,
     background: cal.Background | None = None,
-) -> dict[str, Any]:
+) -> dict[str, dict[str, Any]]:
     """Run one replicate of the power cells and the plain null, on one draw of shadows.
 
-    ``minimums`` are a ladder step's (amendment 2026-11-30, second entry), the provisional ones
-    unless given. ``background`` is the design's (:func:`background_of`): every tile, the event's
-    and the shadows', carries it, and a design run's ``None`` carries none. Each block keeps the
-    positions the archive run would (:func:`kept_block`); under a background, each cell's record
-    counts the positions taken out (``positions_left_out``).
+    Returns each half's records by cell: the power cells, drawn at ``magnitudes``, read on
+    ``half``; the plain null, drawn where ``null_halves`` names a half, read on each of them from
+    the one draw (amendment draft [D-1]). Every half's power cells draw the same seeds and shadows,
+    so the halves' cells are paired as a replicate's cells are. ``minimums`` are a ladder step's
+    (amendment 2026-11-30, second entry), the provisional ones unless given. ``background`` is the
+    design's (:func:`background_of`): every tile, the event's and the shadows', carries it, and a
+    design run's ``None`` carries none. Each block keeps the positions the archive run would
+    (:func:`kept_block`); under a background, each cell's record counts the positions taken out
+    (``positions_left_out``).
     """
     world = cal.NO_BACKGROUND if background is None else background
     mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     read = _reader(geometry, battery=True, min_eggs=mins["eggs_per_family_per_event"])
     site_of = geometry.geometry.site_of()
-    cells = (*CELLS["power"], cal.Cell("null"))
+    cells = (*CELLS["power"], *((cal.Cell("null"),) if null_halves else ()))
     accs = {c.name: pb.PeriodAccumulator(site_of=site_of) for c in cells}
     left_out = dict.fromkeys((c.name for c in cells), 0)
     null = cal.Cell("null")
@@ -541,14 +609,15 @@ def run_shared(
             kept, out = kept_block([[events[i], *shadows[i]] for i in range(n)])
             left_out[cell.name] += out
             accs[cell.name].add_block(spec.event_id, kept)
-    return {
-        c.name: _with_left_out(
-            evaluate(accs[c.name], geometry, (slot(c), replicate), minimums=mins),
-            left_out[c.name],
-            background,
-        )
-        for c in cells
-    }
+    by_half: dict[str, dict[str, Any]] = {}
+    for c in cells:
+        for h in null_halves if c.kind == "null" else (half,):
+            by_half.setdefault(h, {})[c.name] = _with_left_out(
+                evaluate(accs[c.name], geometry, (slot(c), replicate), half=h, minimums=mins),
+                left_out[c.name],
+                background,
+            )
+    return by_half
 
 
 def _with_left_out(
@@ -563,13 +632,16 @@ def run_missing(
     cell: cal.Cell,
     replicate: int,
     *,
+    halves: Sequence[pr.Half] = (HALF,),
     minimums: Mapping[str, int] | None = None,
     background: cal.Background | None = None,
-) -> dict[str, Any]:
+) -> dict[str, dict[str, Any]]:
     """Run one replicate of a missing-data null: its arm at its rate on every tile alike.
 
-    The shadows' trials and backgrounds are the shared shadows' draws, and their arm's masks the
-    cell's own. Each block keeps the positions the archive run would (:func:`kept_block`).
+    Returns each half's record by cell: the null is drawn once and read on each of ``halves``
+    (amendment draft [D-1]). The shadows' trials and backgrounds are the shared shadows' draws, and
+    their arm's masks the cell's own. Each block keeps the positions the archive run would
+    (:func:`kept_block`).
     """
     world = cal.NO_BACKGROUND if background is None else background
     mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
@@ -606,8 +678,16 @@ def run_missing(
         kept, out = kept_block(positions)
         left_out += out
         acc.add_block(spec.event_id, kept)
-    record = evaluate(acc, geometry, (slot(cell), replicate), minimums=mins)
-    return {cell.name: _with_left_out(record, left_out, background)}
+    return {
+        h: {
+            cell.name: _with_left_out(
+                evaluate(acc, geometry, (slot(cell), replicate), half=h, minimums=mins),
+                left_out,
+                background,
+            )
+        }
+        for h in halves
+    }
 
 
 def grid(kind: str) -> list[float]:
@@ -617,13 +697,18 @@ def grid(kind: str) -> list[float]:
 
 
 def run_sizing(
-    geometry: PeriodGeometry, replicate: int, *, background: cal.Background | None = None
-) -> dict[str, list[float | None]]:
-    """Return each power cell's all-egg sign-keeping statistic at every point of its grid.
+    geometry: PeriodGeometry,
+    replicate: int,
+    *,
+    halves: Sequence[pr.Half] = (HALF,),
+    background: cal.Background | None = None,
+) -> dict[str, dict[str, list[float | None]]]:
+    """Return, on each of ``halves``, each power cell's all-egg statistic at each grid point.
 
-    One draw of every tile serves every point (the event draws do not depend on the magnitude)
-    and every cell (the shadows are shared). Every tile carries the design's background, and each
-    block keeps the positions the archive run would (:func:`kept_block`), as the power cells'.
+    One draw of every tile serves every point (the event draws do not depend on the magnitude),
+    every cell (the shadows are shared) and every half (amendment draft [D-1]). Every tile carries
+    the design's background, and each block keeps the positions the archive run would
+    (:func:`kept_block`), as the power cells'.
     """
     world = cal.NO_BACKGROUND if background is None else background
     read = _reader(geometry, battery=False)
@@ -661,34 +746,35 @@ def run_sizing(
                 ]
                 kept, _ = kept_block([[events[i], *shadows[i]] for i in range(n)])
                 accs[(cell.name, g)].add_block(spec.event_id, kept)
-    out: dict[str, list[float | None]] = {}
+    out: dict[str, dict[str, list[float | None]]] = {h: {} for h in halves}
     for cell in CELLS["power"]:
-        values: list[float | None] = []
+        values: dict[str, list[float | None]] = {h: [] for h in halves}
         for g in range(GRID_POINTS):
             acc = accs[(cell.name, g)]
-            network = acc.network(RUN["c_phi"])
-            values.append(
-                pb.period_stratum_statistic(
-                    pb.PeriodStratum("network", tuple(range(len(acc.event_ids))), network),
-                    HALF,
-                    depth=DEPTH,
-                )
+            stratum = pb.PeriodStratum(
+                "network", tuple(range(len(acc.event_ids))), acc.network(RUN["c_phi"])
             )
-        out[cell.name] = values
+            for h in halves:
+                values[h].append(pb.period_stratum_statistic(stratum, h, depth=DEPTH))
+        for h in halves:
+            out[h][cell.name] = values[h]
     return out
 
 
 # --- sizing ------------------------------------------------------------------------------------
 
 
-def size_from_medians(points: Sequence[float], medians: Sequence[float | None]) -> dict[str, Any]:
-    """Return the magnitude at which the medians reach the floor, by interpolation.
+def size_from_medians(
+    points: Sequence[float], medians: Sequence[float | None], *, half: pr.Half = HALF
+) -> dict[str, Any]:
+    """Return the magnitude at which the medians reach ``half``'s floor, by interpolation.
 
     Log-log between the bracketing points where both medians are positive, linear otherwise. A
     cell whose medians stay below the floor is unreachable, and its magnitude is the range's top;
-    one already at the floor at the bottom takes the bottom.
+    one already at the floor at the bottom takes the bottom. The floor is the half's own
+    (:func:`floor_of`; amendment draft [D-1]).
     """
-    floor = RUN["keep_floor"]
+    floor = floor_of(half)
     med = [-math.inf if v is None else float(v) for v in medians]
     if med[-1] < floor:
         return {"magnitude": points[-1], "status": "unreachable", "bracket": None}
@@ -706,19 +792,43 @@ def size_from_medians(points: Sequence[float], medians: Sequence[float | None]) 
     return {"magnitude": m, "status": "sized", "bracket": [lo, hi, a, b]}
 
 
-def compose_sizing(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Return each power cell's sized magnitude from the sizing records' medians."""
+def sizing_values(record: Mapping[str, Any], half: pr.Half = HALF) -> Mapping[str, Any]:
+    """Return a sizing record's statistics on ``half``, by cell.
+
+    A two-half design's record holds each half's (``values_by_half``); a one-half design's, the
+    sign-keeping half's alone (``values``).
+
+    Raises
+    ------
+    ValueError
+        If a one-half record is asked for another half.
+    """
+    if "values_by_half" in record:
+        by_half: Mapping[str, Any] = record["values_by_half"][half]
+        return by_half
+    if half != HALF:
+        raise ValueError(f"a one-half sizing record holds no {half} statistic")
+    values: Mapping[str, Any] = record["values"]
+    return values
+
+
+def compose_sizing(records: Sequence[Mapping[str, Any]], *, half: pr.Half = HALF) -> dict[str, Any]:
+    """Return each power cell's sized magnitude on ``half`` from the sizing records' medians."""
     out: dict[str, Any] = {}
     for cell in CELLS["power"]:
         points = grid(cell.kind)
-        columns = list(zip(*(r["values"][cell.name] for r in records), strict=True))
+        columns = list(zip(*(sizing_values(r, half)[cell.name] for r in records), strict=True))
         medians = [
             float(statistics.median(v for v in col if v is not None))
             if any(v is not None for v in col)
             else None
             for col in columns
         ]
-        out[cell.name] = {**size_from_medians(points, medians), "grid": points, "medians": medians}
+        out[cell.name] = {
+            **size_from_medians(points, medians, half=half),
+            "grid": points,
+            "medians": medians,
+        }
     return out
 
 
@@ -727,26 +837,50 @@ def compose_sizing(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class Task:
-    """One task: a sizing replicate, a replicate of the shared cells, or of one missing null."""
+    """One task: a sizing replicate, a replicate of the shared cells, or of one missing null.
+
+    ``half`` is a two-half design's shared task's: the half its power cells are drawn and read
+    on (amendment draft [D-1]); every other task's is ``None``.
+    """
 
     part: str
     replicate: int
     cell: str | None = None
+    half: str | None = None
 
     @property
     def name(self) -> str:
         """The record's file stem."""
         tail = "" if self.cell is None else "_" + self.cell.replace(":", "-").replace("~", "-")
-        return f"{self.part}_r{self.replicate:04d}{tail}"
+        half = "" if self.half is None else f"_{self.half}"
+        return f"{self.part}_r{self.replicate:04d}{tail}{half}"
+
+    def as_json(self) -> dict[str, Any]:
+        """Return the task as its record states it; one with no half states none, as before."""
+        out = asdict(self)
+        if self.half is None:
+            del out["half"]
+        return out
 
 
 def tasks(design: Mapping[str, Any], part: str) -> list[Task]:
-    """Return a part's task table: sizing, or the shared replicates then each missing null's."""
+    """Return a part's task table: sizing, or the shared replicates then each missing null's.
+
+    A two-half design's shared replicates are each half's (amendment draft [D-1]): the first
+    half's to the larger of the power and null counts, since they draw the plain null every half
+    reads, then the second's to the power count.
+    """
     if part == "size":
         return [Task("size", r) for r in range(int(design["sizing_replicates"]))]
     if part == "main":
         n_power, n_null = int(design["power_replicates"]), int(design["null_replicates"])
-        shared = [Task("shared", r) for r in range(max(n_power, n_null))]
+        halves = halves_of(design)
+        if len(halves) == 1:
+            shared = [Task("shared", r) for r in range(max(n_power, n_null))]
+        else:
+            first, *rest = halves
+            shared = [Task("shared", r, half=first) for r in range(max(n_power, n_null))]
+            shared += [Task("shared", r, half=h) for h in rest for r in range(n_power)]
         missing = [
             Task("missing", r, c.name)
             for c in CELLS["null"]
@@ -768,11 +902,16 @@ def design_record(
     seed: int = SEED,
     c_phi: float = C_PHI,
     keep_floor: float = KEEP_FLOOR,
+    flip_floor: float | None = None,
     minimums: Mapping[str, int] | None = None,
     cells: Sequence[str] | None = None,
     background: cal.Background | None = None,
 ) -> dict[str, Any]:
     """Return what every record is computed under, as JSON reads it.
+
+    ``flip_floor`` is the sign-flipping half's floor at the design's c (amendment draft [D-1]):
+    a design naming it reads both halves (``halves``, :data:`HALVES`), each sized to its own
+    floor; one without it reads the sign-keeping half alone (``half``), as the design runs did.
 
     ``seed``, ``c_phi`` and ``keep_floor`` are the design run's constants unless §9.4's lock-in
     design names the locked values (``scripts/study1_battery_lockin.py``). ``minimums`` are a
@@ -792,7 +931,7 @@ def design_record(
         "tau": TAU,
         "depth": DEPTH,
         "keep_floor": keep_floor,
-        "half": HALF,
+        **({"half": HALF} if flip_floor is None else {"flip_floor": flip_floor, "halves": HALVES}),
         "n_boot": N_BOOT,
         "b_timing": B_TIMING,
         "grid_points": GRID_POINTS,
@@ -850,6 +989,7 @@ def read_design(design: Mapping[str, Any]) -> PeriodGeometry:
             seed=int(design["seed"]),
             c_phi=float(design["c_phi"]),
             keep_floor=float(design["keep_floor"]),
+            flip_floor=None if design.get("flip_floor") is None else float(design["flip_floor"]),
             minimums=design.get("minimums"),
             cells=design["cells"],
             background=background_of(design),
@@ -862,18 +1002,39 @@ def read_design(design: Mapping[str, Any]) -> PeriodGeometry:
     return geometry
 
 
-def sized_magnitudes(sized: Mapping[str, Any]) -> dict[str, float]:
-    """Return each power cell's magnitude from a sizing composition.
+def sized_cells(sized: Mapping[str, Any], half: pr.Half = HALF) -> Mapping[str, Any]:
+    """Return a sizing composition's cells on ``half``.
+
+    A two-half design's sizing holds each half's (``halves[half]["cells"]``, amendment draft
+    [D-1]); a one-half design's, the sign-keeping half's (``cells``).
 
     Raises
     ------
     ValueError
-        If a power cell has no magnitude.
+        If the sizing holds no cells on ``half``.
     """
-    missing = [c.name for c in CELLS["power"] if c.name not in sized.get("cells", {})]
+    if "halves" in sized:
+        cells = (sized["halves"].get(half) or {}).get("cells")
+    else:
+        cells = sized.get("cells") if half == HALF else None
+    if not isinstance(cells, Mapping):
+        raise ValueError(f"the sizing holds no cells on the {half} half")
+    return cells
+
+
+def sized_magnitudes(sized: Mapping[str, Any], half: pr.Half = HALF) -> dict[str, float]:
+    """Return each power cell's magnitude on ``half`` from a sizing composition.
+
+    Raises
+    ------
+    ValueError
+        If the sizing holds no cells on ``half``, or a power cell has no magnitude.
+    """
+    cells = sized_cells(sized, half)
+    missing = [c.name for c in CELLS["power"] if c.name not in cells]
     if missing:
         raise ValueError(f"the sizing lacks {missing}")
-    return {c.name: float(sized["cells"][c.name]["magnitude"]) for c in CELLS["power"]}
+    return {c.name: float(cells[c.name]["magnitude"]) for c in CELLS["power"]}
 
 
 def run_task(
@@ -897,35 +1058,45 @@ def run_task(
     started = datetime.now(timezone.utc)
     clock = time.perf_counter()
     background = background_of(design)
+    halves = halves_of(design)
+    # A one-half design's records hold its half's alone, as the design runs wrote them; a two-half
+    # design's hold each half's (amendment draft [D-1]).
+    one = len(halves) == 1
     if task.part == "size":
-        body: dict[str, Any] = {
-            "values": run_sizing(geometry, task.replicate, background=background)
-        }
+        values = run_sizing(geometry, task.replicate, halves=halves, background=background)
+        body: dict[str, Any] = {"values": values[HALF]} if one else {"values_by_half": values}
         sized_sha = None
     else:
         if sized is None:
             raise ValueError("a main task reads the sizing's magnitudes")
-        magnitudes = sized_magnitudes(sized)
         sized_sha = design_digest(sized)
         minimums = design.get("minimums")
         if task.part == "shared":
-            body = {
-                "cells": run_shared(
-                    geometry, magnitudes, task.replicate, minimums=minimums, background=background
-                )
-            }
+            half = HALF if task.half is None else cast_half(task.half)
+            by_half = run_shared(
+                geometry,
+                sized_magnitudes(sized, half),
+                task.replicate,
+                half=half,
+                null_halves=halves if half == halves[0] else (),
+                minimums=minimums,
+                background=background,
+            )
         else:
-            cell = cal.Cell.parse(str(task.cell))
-            body = {
-                "cells": run_missing(
-                    geometry, cell, task.replicate, minimums=minimums, background=background
-                )
-            }
+            by_half = run_missing(
+                geometry,
+                cal.Cell.parse(str(task.cell)),
+                task.replicate,
+                halves=halves,
+                minimums=minimums,
+                background=background,
+            )
+        body = {"cells": by_half[HALF]} if one else {"halves": by_half}
     # The background the record was drawn under, which its design names too; a design run's
     # record carries no such key, as those runs wrote it.
     drawn_under = {} if background is None else {"background": background.to_json()}
     return {
-        "task": asdict(task),
+        "task": task.as_json(),
         "design_sha256": design_digest(design),
         "sized_sha256": sized_sha,
         **drawn_under,
@@ -973,7 +1144,7 @@ def read_records(
     commits = set()
     for t in table:
         doc = json.loads((records / f"{t.name}.json").read_text(encoding="utf-8"))
-        if doc.get("task") != asdict(t) or doc.get("design_sha256") != digest:
+        if doc.get("task") != t.as_json() or doc.get("design_sha256") != digest:
             raise ValueError(f"{t.name} ran under another task or design")
         if part == "main" and doc.get("sized_sha256") != sized_sha:
             raise ValueError(f"{t.name} ran under another sizing")
@@ -989,15 +1160,24 @@ def _rate(count: int, n: int) -> dict[str, Any]:
 
 
 def compose(
-    records: Sequence[Mapping[str, Any]], design: Mapping[str, Any], sized: Mapping[str, Any]
+    records: Sequence[Mapping[str, Any]],
+    design: Mapping[str, Any],
+    sized: Mapping[str, Any],
+    *,
+    half: pr.Half = HALF,
 ) -> dict[str, Any]:
-    """Compose the main records into every cell's rates and the two lines."""
+    """Compose the main records into every cell's rates and the two lines, on ``half``.
+
+    A two-half design's records hold each half's rows (amendment draft [D-1]); a one-half
+    design's, the sign-keeping half's.
+    """
     n_power, n_null = int(design["power_replicates"]), int(design["null_replicates"])
     every = (*CELLS["power"], *CELLS["null"])
     rows: dict[str, list[Mapping[str, Any]]] = {c.name: [] for c in every}
     for doc in records:
         r = int(doc["task"]["replicate"])
-        for name, row in doc["cells"].items():
+        held = (doc["halves"].get(half) or {}) if "halves" in doc else doc["cells"]
+        for name, row in held.items():
             cell = cal.Cell.parse(name)
             limit = n_null if cell in CELLS["null"] else n_power
             if r < limit:
@@ -1025,6 +1205,7 @@ def compose(
             # Replicates §6.9.4 could not read (unread_record), each no rejection and no false
             # positive; a cell with none carries no key, as before 2026-12-09.
             cells[cell.name]["timing_unread"] = _rate(unread, n)
+    sizing = sized_cells(sized, half)
     power = {}
     for cell in CELLS["power"]:
         test = OWN_TEST[cell.kind]
@@ -1033,7 +1214,7 @@ def compose(
             "test": test,
             "rate": rate,
             "held": rate is not None and rate >= POWER_TARGET,
-            "sizing": sized["cells"][cell.name]["status"],
+            "sizing": sizing[cell.name]["status"],
         }
     nulls = {}
     for cell in CELLS["null"]:
@@ -1057,7 +1238,7 @@ def compose(
             "held": finished and joint <= JOINT_FP_TARGET,
         },
         "cells": cells,
-        "sizing": sized["cells"],
+        "sizing": sizing,
     }
 
 
@@ -1148,10 +1329,23 @@ def main() -> int:
             docs, commit = read_records(args.records, design, "size", None)
         except ValueError as refused:
             sys.exit(f"refused: {refused}")
-        sizing = compose_sizing(docs)
-        out = {"commit": commit, "design_sha256": design_digest(design), "cells": sizing}
+        halves = halves_of(design)
+        # Each half sized to its own floor on the one draw (amendment draft [D-1]); a one-half
+        # design's sizing is written as the design runs wrote it.
+        by_half = {h: compose_sizing(docs, half=h) for h in halves}
+        stamp = {"commit": commit, "design_sha256": design_digest(design)}
+        out = (
+            {**stamp, "cells": by_half[HALF]}
+            if len(halves) == 1
+            else {**stamp, "halves": {h: {"cells": by_half[h]} for h in halves}}
+        )
         write_exclusive(args.out, json.dumps(out, indent=2).encode("utf-8"))
-        print({k: (v["status"], v["magnitude"]) for k, v in sizing.items()})
+        print(
+            {
+                h: {k: (v["status"], v["magnitude"]) for k, v in c.items()}
+                for h, c in by_half.items()
+            }
+        )
         return 0
     if args.step == "compose":
         if args.out.exists():
@@ -1161,13 +1355,22 @@ def main() -> int:
             docs, commit = read_records(args.records, design, "main", sized)
         except ValueError as refused:
             sys.exit(f"refused: {refused}")
-        doc = {
-            "commit": commit,
-            "design_sha256": design_digest(design),
-            **compose(docs, design, sized),
-        }
-        write_exclusive(args.out, json.dumps(doc, indent=2).encode("utf-8"))
-        print(json.dumps({"power": doc["power"], "joint": doc["joint_false_positive"]}, indent=1))
+        halves = halves_of(design)
+        stamp = {"commit": commit, "design_sha256": design_digest(design)}
+        by_half = {h: compose(docs, design, sized, half=h) for h in halves}
+        written: dict[str, Any] = (
+            {**stamp, **by_half[HALF]} if len(halves) == 1 else {**stamp, "halves": by_half}
+        )
+        write_exclusive(args.out, json.dumps(written, indent=2).encode("utf-8"))
+        print(
+            json.dumps(
+                {
+                    h: {"power": v["power"], "joint": v["joint_false_positive"]}
+                    for h, v in by_half.items()
+                },
+                indent=1,
+            )
+        )
         return 0
 
     table = tasks(design, args.part)

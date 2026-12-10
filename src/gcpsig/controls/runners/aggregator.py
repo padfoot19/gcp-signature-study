@@ -2752,11 +2752,12 @@ def _battery_reference_failures(
     (:func:`~gcpsig.controls.runners.battery_lockin.verdict_echo`). Each echoed value is held to
     the one K takes from this directory, exactly, as §6.8.6's validation is held to the threshold
     and c (:func:`_genuineness_validation_failure`): ``effect_threshold``, ``c_phi`` and
-    ``geometry.n_cal`` from the event-set verdict, and ``floors.period_keep`` from the period
-    floors'. Until 2026-12-08 the gate read none of them and K's writer only (c, N): a battery
-    planned before either verdict was re-made locked four values sized at the old reference
-    (review round 4, I1). A reference its verdict does not record is that verdict's own failure,
-    and its comparison is skipped.
+    ``geometry.n_cal`` from the event-set verdict, and ``floors.period_keep`` and, since amendment
+    draft [D-1] sized the sign-flipping half too, ``floors.period_flip`` from the period floors'.
+    Until 2026-12-08 the gate read none of them and K's writer only (c, N): a battery planned before
+    either verdict was re-made locked four values sized at the old reference (review round 4, I1). A
+    reference its verdict does not record is that verdict's own failure, and its comparison is
+    skipped.
     """
     result = battery.get("result")
     echo = result.get("config_echo") if isinstance(result, Mapping) else None
@@ -2779,6 +2780,8 @@ def _battery_reference_failures(
     floors = floors_result.get("floors") if isinstance(floors_result, Mapping) else None
     if isinstance(floors, Mapping):
         registered["keep_floor"] = floors.get("period_keep")
+        # Each period half is sized to its own floor (amendment draft [D-1]).
+        registered["flip_floor"] = floors.get("period_flip")
     return [
         f"it was sized at {name} {echo.get(name)!r}, not the {value!r} K registers (§9.4)"
         for name, value in registered.items()
