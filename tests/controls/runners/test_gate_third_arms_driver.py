@@ -74,7 +74,8 @@ TINY = ValidationPlan(
 
 def test_part_v_is_the_registered_plan_under_a_seed_of_its_own() -> None:
     """Oracle: §6.8.6's gate-validation and Appendix A's row, by hand; the 2026-08-24 threshold
-    and c. Only the seed is not the control's, so its streams are not the ones drawn."""
+    and c. Only the seed is not the control's, so its streams are not the ones drawn, and the
+    feature form, which is the one the 2026-11-19 run computed in (s1-measure-pins)."""
     plan = asdict(driver.PLAN)
     # The run's own size and line, 200 an arm holding in 190, the registered read on 2026-11-19;
     # the plan echoes the two-stage count it was given since amendment 2026-11-30 (third entry).
@@ -101,13 +102,15 @@ def test_part_v_is_the_registered_plan_under_a_seed_of_its_own() -> None:
         "sub_window_tau": 3,
         "n_years": 16,
         "seed": 2026111901,
-        # The form the registered plan computes the §5.1 feature in (amendment 2026-12-10, sixth
-        # entry): the polynomial one. The 2026-11-19 run computed through iisignature.
-        "feature_form": "polynomial",
+        # The 2026-11-19 run computed the §5.1 feature through iisignature, and the measurement is
+        # pinned to it; the registered plan's form is the polynomial one since amendment
+        # 2026-12-10 (sixth entry).
+        "feature_form": "iisignature",
     }
     assert driver.SEED != RNG_SEED
     registered = asdict(ValidationPlan(es_floor=2.5866e-4, c_phi=0.5))
-    assert {k for k in plan if plan[k] != registered[k]} == {"seed"}
+    assert registered["feature_form"] == "polynomial"
+    assert {k for k in plan if plan[k] != registered[k]} == {"seed", "feature_form"}
 
 
 def test_the_arms_the_lines_are_drawn_on() -> None:

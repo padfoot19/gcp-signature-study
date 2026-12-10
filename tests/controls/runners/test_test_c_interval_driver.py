@@ -24,6 +24,7 @@ from sklearn.metrics import roc_auc_score
 
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners.event_set_calibration import run_test_c_auc_floor
+from gcpsig.paths.polynomial_feature import FEATURE_FORM_IISIGNATURE
 from gcpsig.supervised.test_c import _summary_ci, nested_cv_out_of_fold
 
 _PATH = Path(__file__).parents[3] / "scripts" / "study1_test_c_interval.py"
@@ -50,7 +51,11 @@ T_CRIT_4_DF = 2.776445
 class TestTheReplicateIsTestC:
     @pytest.mark.parametrize("arm", ["effect", "null"])
     def test_it_draws_and_scores_as_the_floor_stage_does(self, arm: str) -> None:
-        """Oracle: ``run_test_c_auc_floor`` at the same seed and slot. Its AUC is the fold mean."""
+        """Oracle: ``run_test_c_auc_floor`` at the same seed and slot. Its AUC is the fold mean.
+
+        In the driver's form: through iisignature, as the measurement was made and as its draws
+        (``_simulate_group``'s default) still compute; the floor stage's own default is the
+        polynomial form since amendment 2026-12-10 (sixth entry) (s1-measure-pins)."""
         row = tc.run_replicate(
             tc.replicate_spec(arm, 0, geometry=TINY, seed=RNG_SEED), geometry=TINY
         )
@@ -66,6 +71,7 @@ class TestTheReplicateIsTestC:
             seed=RNG_SEED,
             chunk_size=TINY.chunk_size,
             sub_window_tau=TINY.sub_window_tau,
+            feature_form=FEATURE_FORM_IISIGNATURE,
         )
         assert float(np.mean(row["fold_aucs"])) == floor.aucs[0]
         assert len(row["fold_aucs"]) == TINY.n_outer_folds
