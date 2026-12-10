@@ -1379,6 +1379,11 @@ commitments:
       other eggs against a third of the effect, as the gate reads the carrier. The control's
       recorded counts over ten seeds are the same under both readings (docs/phase6_diagnostics.md
       2026-11-19, third entry).
+      2026-12-10 (amendment 2026-12-10, sixth entry; builder B, phase 2, a3438327, merged into
+      integration 740f67b6): computes the τ_s* = 3 feature in
+      genuineness_validation.DEFAULT_FEATURE_FORM, the polynomial form
+      (s1-synthetic-calibration-polynomial-feature); its records state feature_form and
+      feature_digest, which the gate holds.
   - id: s1-genuineness-gate-validation-verdict
     study: 1
     source: >
@@ -1578,6 +1583,11 @@ commitments:
       first 200 among them, so a half's second stage draws replicates 200 to 1,899 (as built:
       TwoStageCount.second = 1,900). That clarification belongs in §6.8.6's text at its next
       amendment.
+      2026-12-10 (amendment 2026-12-10, sixth entry; builder B, phase 2, a3438327, merged into
+      integration 740f67b6): computes the τ_s* = 3 feature in
+      genuineness_validation_period.DEFAULT_FEATURE_FORM, the polynomial form
+      (s1-synthetic-calibration-polynomial-feature); its records state feature_form and
+      feature_digest, which the gate holds.
   - id: s1-genuineness-gate-subset-roster
     study: 1
     source: >
@@ -3158,6 +3168,17 @@ commitments:
       they are bit-exact for a power-of-two factor, and otherwise an exact level-1 lattice tie
       (about 1.3 per Test B at the registered geometry) can move a p-value by one count. An
       out-of-range ar_rho is refused before substrate (i)'s Test-B loop (L5).
+      2026-12-10 (amendment 2026-12-10, sixth entry; builder B, phase 2, a3438327, merged into
+      integration 740f67b6): computes the τ_s* = 3 feature in xor_ablation.DEFAULT_FEATURE_FORM, the
+      polynomial form (s1-synthetic-calibration-polynomial-feature); its records state feature_form
+      and feature_digest, which the gate holds.
+      2026-12-11 (s1-measure-pins, eb89946e; merged into integration 6e78e4fc):
+      scripts/study1_xor_edge.py, the detection-edge measurement on the magnitude grid
+      (docs/phase6_diagnostics.md 2026-09-28, fourth entry, and 2026-10-01;
+      s1-xor-ablation-magnitudes), passes feature_form=FEATURE_FORM_IISIGNATURE, the form its
+      recorded run computed in; scripts/study1_xor_verdict.py, the production verdict, stays at
+      run_xor_ablation's polynomial default, as the gate's echo (aggregator.PREREGISTERED_DEFAULTS)
+      requires.
 
   - id: s1-xor-ablation-magnitudes
     study: 1
@@ -3642,9 +3663,21 @@ commitments:
       - gcpsig.paths.polynomial_feature.polynomial_map
       - gcpsig.paths.polynomial_feature.POLYNOMIAL_FEATURE_DIGEST
       - gcpsig.paths.polynomial_feature.MAP_RANKS
+      - gcpsig.paths.polynomial_feature.stack_features
+      - gcpsig.paths.polynomial_feature.window_feature_in
+      - gcpsig.paths.polynomial_feature.series_features
+      - gcpsig.paths.polynomial_feature.effective_feature_form
+      - gcpsig.paths.polynomial_feature.feature_form_echo
+      - gcpsig.paths.polynomial_feature.FEATURE_FORM_FIELDS
+      - gcpsig.paths.polynomial_feature.require_feature_form
     exercised_by:
       - tests/paths/test_polynomial_feature.py
       - tests/controls/test_phase4_knn_archives.py
+      - tests/paths/test_polynomial_feature_bridges.py
+      - tests/paths/test_iisignature_only_pin.py
+      - tests/controls/runners/test_polynomial_feature_harnesses.py
+      - tests/controls/runners/test_polynomial_feature_check_driver.py
+      - tests/controls/runners/test_measurement_feature_pins.py
     wired_into: []
     note: >
       FILED 2026-12-10 with amendment 2026-12-10 (sixth entry), applied after its text. Built:
@@ -3654,12 +3687,66 @@ commitments:
       (67d2b0fe…); Phase 4's span moved there byte for byte (docs/optimization_ledger.md row 27,
       accepted-risk). Measured at the merge: on 120 binomial windows (N = 10/30/65, with and without
       gaps) it agrees with iisignature to 1.5–1.7e-15 level-scale relative at L = 4, 5, 6. UNWIRED:
-      no harness routes through it. It is implemented only when all of these exist: its routing in
-      every in-memory synthetic harness the lock-in runs, the records' feature_form and digest
+      at phase 1 no harness routed through it (routed at phase 2, below). It is implemented only
+      when all of these exist: its routing in every in-memory synthetic harness the lock-in runs,
+      the records' feature_form and digest
       field, the lock-in gate's refusal of a record without them or with another digest, and the
       20-replicate check through each harness's entry point, recorded in a dated diagnostics entry.
-      The notes naming the form on the harness entries are owed with that routing (builder B, phase
-      2).
+      The notes naming the form on the harness entries were owed with that routing (builder B, phase
+      2); filed 2026-12-11.
+      2026-12-10 (builder B, phase 2; a3438327, merged into integration 740f67b6): ROUTED. Each
+      lock-in entry point defaults to its module's DEFAULT_FEATURE_FORM, the polynomial form. Each
+      engine function the file-reading runs share defaults to iisignature, so the form is chosen per
+      caller, never globally. Any τ_s ≠ 3 and tau=None go through iisignature
+      (effective_feature_form). Every record states feature_form and feature_digest
+      (feature_form_echo). The gate refuses a record that states neither, another form or another
+      digest: aggregator.PREREGISTERED_DEFAULTS' rows for the event set and its stages, §6.8(v),
+      generators (i)/(iii)/(iv), §6.8.6's two arms, §6.8.4, §10's cells, §9.2's floors and §9.4's
+      battery; battery_lockin.verdict_failures (the lock's central plan) and records_feature_form;
+      period_floors.records_feature_form; and the routing driver's record audit, run audit and
+      compose. A dated pilot record without the fields still reads in its pilot summary, which gates
+      nothing. The file-reading runs' 17 test modules take tests/conftest.py's iisignature_only
+      fixture, and seven call-site mutants each routing one of them through the form are killed. Two
+      of those modules (§6.8.1's and §6.8.2's control drivers) also build the gate's all-pass
+      directory and build it with the pin suspended for that build alone (PolynomialPin.suspended).
+      §6.8.3's routing reads event_set_calibration.DEFAULT_FEATURE_FORM, so flipping the event-set
+      engine's form flips the routing's with it. Local smoke at the registered geometry (six
+      harnesses, one replicate each, both forms): every non-float leaf equal; the worst float a
+      near-zero level MMD² 5.5e-17 apart (2.8e-10 relative). The check's run is OWED: the
+      20-replicate check (scripts/hpc/calibration/study1_polynomial_feature_check_vanda.pbs;
+      docs/phase2_diagnostics.md 2026-12-10, third entry) is Vanda job 1734633, resubmitted from
+      builder B's 1734614 at 32 cores. The status stays implemented_unwired until it is read, and
+      becomes implemented when every harness reads equal; a harness that fails flips its
+      DEFAULT_FEATURE_FORM to iisignature, and this note names it. To wire on the check's reading:
+      src/gcpsig/controls/runners/event_set_calibration.py,
+      src/gcpsig/controls/runners/genuineness_validation.py,
+      src/gcpsig/controls/runners/genuineness_validation_period.py,
+      src/gcpsig/controls/runners/period_reading.py, src/gcpsig/controls/runners/period_floors.py,
+      src/gcpsig/controls/runners/generator_routing.py,
+      src/gcpsig/controls/runners/directional_cells_trigger.py,
+      src/gcpsig/controls/runners/level_locus_verification.py,
+      src/gcpsig/controls/runners/xor_ablation.py, src/gcpsig/alternatives/battery_eval.py,
+      src/gcpsig/alternatives/device_family.py, src/gcpsig/alternatives/period_battery.py,
+      src/gcpsig/controls/runners/aggregator.py, src/gcpsig/controls/runners/battery_lockin.py (each
+      names one of this entry's symbols at 8aa9e1b8, as the gate's composition check asks).
+      2026-12-11 (s1-measure-pins, eb89946e; merged into integration 6e78e4fc): the dated
+      measurement drivers are pinned to iisignature. Of the twelve builder B listed,
+      study1_gate_third_arms (Part V's ValidationPlan), study1_splice_visibility (run_bracket_curve)
+      and study1_xor_edge (run_xor_ablation) pass feature_form=FEATURE_FORM_IISIGNATURE; eight reach
+      no entry point; study1_xor_verdict is §6.8.4's lock-in driver and stays in the polynomial
+      form. test_measurement_feature_pins reads the entry points from src/ (DEFAULT_FEATURE_FORM
+      defaults; the fourteen of 740f67b6 at least), holds every call of the twelve drivers and of
+      the drivers they import, and holds the scripts that reach an entry point unpinned to the named
+      lock-in drivers (ten, the 20-replicate check's driver among them); its power is shown on
+      study1_xor_verdict's real call. Each pinned driver's own call runs under iisignature_only.
+      Mutants: each of the three pins removed, and one pin spelled as a string literal; all four
+      killed. The three pilot subcommands, §6.8.6's and §6.8.7's measure-plan
+      (docs/phase6_diagnostics.md 2026-12-05) and the routing's --measurement-seed (2026-12-06),
+      stay unpinned, in the lock-in run's form, as recorded in
+      tests/controls/runners/test_measurement_feature_pins.py at 8aa9e1b8: both measurements are
+      already unmeasured (2026-12-05 under amendments 2026-12-10, sixth entry, and 2026-12-08,
+      twenty-ninth entry; 2026-12-06 under the twenty-ninth), so no re-derivation is owed, and a new
+      pilot is a new dated measurement.
 
   - id: s1-path-lift-single-implementation
     study: 1
@@ -4783,6 +4870,10 @@ commitments:
       2026-11-29 (s1-registered-values): registered.yaml's keys floors.period_keep, period_flip,
       period_test_c_auc and period_phase5 hold them, read by Phase3Config and Phase 5's config;
       the writer refuses while this producer is absent, naming this entry.
+      2026-12-10 (amendment 2026-12-10, sixth entry; builder B, phase 2, a3438327, merged into
+      integration 740f67b6): computes the τ_s* = 3 feature in period_floors.DEFAULT_FEATURE_FORM,
+      the polynomial form (s1-synthetic-calibration-polynomial-feature); its records state
+      feature_form and feature_digest, which the gate holds.
 
   - id: s1-period-rule-tiles-read-once
     study: 1
@@ -4986,6 +5077,11 @@ commitments:
       RBF is stated as not owed, amendment 2026-12-09, third entry;
       s1-battery-timing-period-reporting). Owed before a main-set file is read: §9.4's calibration
       of the period readings.
+      2026-12-10 (amendment 2026-12-10, sixth entry; builder B, phase 2, a3438327, merged into
+      integration 740f67b6): computes the τ_s* = 3 feature in battery_lockin.FEATURE_FORM, written
+      into the lock's plan and period designs, the polynomial form
+      (s1-synthetic-calibration-polynomial-feature); its records state feature_form and
+      feature_digest, which the gate holds.
 
   - id: s1-test-b-fwer-fallback
     study: 1
@@ -5170,6 +5266,11 @@ commitments:
       the gate's audit row and the test fixtures (tests/controls/runners/cells_records.py) read
       465 / 4,650, and the gate refuses a cells verdict at 450 or 4,500 through aggregate_verdicts.
       The cost above was priced at 450; at 465 it is about 3% more.
+      2026-12-10 (amendment 2026-12-10, sixth entry; builder B, phase 2, a3438327, merged into
+      integration 740f67b6): computes the τ_s* = 3 feature in
+      directional_cells_trigger.DEFAULT_FEATURE_FORM, the polynomial form
+      (s1-synthetic-calibration-polynomial-feature); its records state feature_form and
+      feature_digest, which the gate holds.
 
   - id: s1-test-b-zone-p
     study: 1
@@ -7144,13 +7245,15 @@ commitments:
   - id: s1-battery-device-family
     study: 1
     source: 'docs/pre_registration.md §6.9.1 (device-family stratification; primary), with the §9.4
-      single-family power gate and the §10 demotion contingency.
+      single-family power gate and the §10 demotion contingency, amended by docs/amendments.md
+      2026-12-08 (twenty-third entry).
 
       '
     statement: 'per-family Test A MMD^2 at the locked §6.1 parameters, events with < 4 active eggs of
       the family excluded; pairwise family differences with 95% CIs from a paired bootstrap over events
       (B_bs = 5,000); consistent iff some CI excludes zero with both families at >= 30 contributing
-      events; underpowered below that.
+      events; underpowered below that, or where a family at the minimum has a resample leaving one
+      of its arms with fewer than two rows (amendment 2026-12-08, twenty-third entry).
 
       '
     status: implemented
@@ -7163,6 +7266,8 @@ commitments:
     - gcpsig.alternatives.egghosts.parse_markers
     - gcpsig.alternatives.egghosts.build_periods
     - gcpsig.alternatives.egghosts.family_of
+    - gcpsig.alternatives.stratified.compose_stratified
+    - gcpsig.alternatives.period_battery.short_block_resamples
     exercised_by:
     - tests/alternatives/test_device_family.py
     - tests/alternatives/test_stratified.py
@@ -7170,10 +7275,21 @@ commitments:
     - tests/alternatives/test_battery_run_driver.py
     - tests/alternatives/test_battery_eval.py
     - tests/alternatives/test_battery_run.py
+    - tests/alternatives/test_period_battery.py
     wired_into:
     - src/gcpsig/alternatives/battery_eval.py
     - scripts/study1_battery_run.py
-    note: '2026-12-09 (review round 9, K2, merged f97399c7): the period record keeps §6.9.1''s MMD²,
+    note: '2026-12-10 (amendment 2026-12-08, twenty-third entry, built on branch s1-b2-facets, b34d673b;
+      merged into integration fbac38c1): a family at the minimum whose paired bootstrap cannot be
+      read, some resample leaving it an arm with fewer than two rows, is read as one under the
+      minimum on either window rule, per pair (the owner''s question 10): its pairs carry Δ with no
+      interval and status underpowered, its own interval is withheld, and the evaluation names it
+      with its count of short resamples (device_family_unreadable). The short resamples are counted
+      from the draws (stratified._short_resamples; period_battery.short_block_resamples, distinct
+      blocks), not inferred from a NaN, so a replicate not finite for any other reason is still
+      refused. Until this build compose_stratified raised and the run wrote no record (R8 I3).
+
+      2026-12-09 (review round 9, K2, merged f97399c7): the period record keeps §6.9.1''s MMD²,
       intervals, pairs and events, and its exclusions on tiles, as the central record does; the
       entries state the MMD² on both routes.
 
@@ -7309,12 +7425,16 @@ commitments:
   - id: s1-battery-event-category
     study: 1
     source: 'docs/pre_registration.md §6.9.3 (event-category stratification; primary), with the §9.4
-      category-concentrated power gate and inter-rater kappa >= 0.6 gate, and the §10 demotion contingency.
+      category-concentrated power gate and inter-rater kappa >= 0.6 gate, and the §10 demotion contingency,
+      amended by docs/amendments.md 2026-12-08 (twenty-third entry).
 
       '
     statement: 'per-category Test A MMD^2 for categories with >= 30 events, pairwise differences with
-      95% CIs from the same paired bootstrap as §6.9.1; categories double-coded by two independent raters
-      with disagreements defaulting to `unclassifiable`, frozen in data/auxiliary/event_category_locked.csv,
+      95% CIs from the same paired bootstrap as §6.9.1; a category at the minimum whose bootstrap
+      cannot be read, a resample leaving one of its arms with fewer than two rows, is read as one under
+      the minimum (amendment 2026-12-08, twenty-third entry); categories double-coded by two
+      independent raters with disagreements defaulting to `unclassifiable`, frozen in
+      data/auxiliary/event_category_locked.csv,
       Cohen''s kappa reported.
 
       '
@@ -7327,6 +7447,7 @@ commitments:
     - gcpsig.alternatives.event_category.coding_sheet_rows
     - gcpsig.alternatives.event_category.read_coding_sheet
     - gcpsig.alternatives.stratified.run_stratified_test
+    - gcpsig.alternatives.stratified.compose_stratified
     exercised_by:
     - tests/alternatives/test_event_category.py
     - tests/alternatives/test_stratified.py
@@ -7335,7 +7456,11 @@ commitments:
     wired_into:
     - src/gcpsig/alternatives/battery_run.py
     - scripts/study1_battery_run.py
-    note: '2026-12-09 (review round 9, K2, merged f97399c7): the period record keeps §6.9.3''s MMD²,
+    note: '2026-12-10 (amendment 2026-12-08, twenty-third entry, built on branch s1-b2-facets, b34d673b;
+      merged into integration fbac38c1): as s1-battery-device-family''s note of the same date, for a
+      category (event_category_unreadable).
+
+      2026-12-09 (review round 9, K2, merged f97399c7): the period record keeps §6.9.3''s MMD²,
       intervals, pairs and events, as the central record does; the entries state the MMD² on both
       routes.
 
@@ -7345,8 +7470,8 @@ commitments:
 
       2026-12-08 (review round 8, K1, K4): the archive run''s paired bootstrap draws B_bs = 5,000
       (battery_run.B_BS), as §6.9.1''s, not 10,000; the central record now keeps each category''s
-      bootstrap interval (event_category_mmd2_interval). The depth facet is not built
-      (s1-battery-depth-facets).
+      bootstrap interval (event_category_mmd2_interval). The depth facets are built
+      (s1-battery-depth-facets, 2026-12-10).
 
       2026-12-06 (the owner''s decision, unused-code census, option (i)): write_event_category_verdict is removed: the battery runner records §6.9.3 in its own record, and nothing called the writer.
 
@@ -7391,11 +7516,45 @@ commitments:
       rule is read at L = 5 alone (amendment 2026-12-08, twenty-eighth entry).
 
       '
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
-    note: 'Found by review round 8 (commitments lens, K4) at 2c0b1333; entered 2026-12-08 by its fixer.
+    status: implemented
+    symbols:
+    - gcpsig.alternatives.battery_eval.depth_facets
+    - gcpsig.alternatives.battery_eval.at_depth
+    - gcpsig.alternatives.battery_eval.stratum_reporting
+    - gcpsig.alternatives.battery_eval.FACET_DEPTHS
+    - gcpsig.alternatives.battery_eval.FACET_COMPUTED_DEPTH
+    - gcpsig.alternatives.battery_eval.FACET_VIEWS
+    - gcpsig.alternatives.battery_eval.CENTRAL_DEPTH_FACETS
+    - gcpsig.alternatives.battery_eval.PERIOD_DEPTH_FACETS
+    - gcpsig.alternatives.battery_run.central_facet_data
+    - gcpsig.alternatives.battery_run.facet_tie_failure
+    - gcpsig.alternatives.battery_run.run_primary
+    exercised_by:
+    - tests/alternatives/test_battery_run.py
+    - tests/alternatives/test_battery_run_driver.py
+    wired_into:
+    - src/gcpsig/alternatives/battery_run.py
+    - scripts/study1_battery_run.py
+    note: 'BUILT 2026-12-10 (branch s1-b2-facets, b34d673b; merged into integration fbac38c1): a central
+      record''s `depth_facets` holds, at L = 4 and L = 6, each family''s and each category''s MMD²
+      with its 95% bootstrap interval, and the strata whose bootstrap cannot be read; no verdict,
+      pair or status. The facets read the central windows'' network and family features computed at
+      L = 6 (battery_run.central_facet_data, apart from the verdict''s L = 5 data, so the verdict''s
+      computation is unchanged), L = 4 as their leading levels (battery_eval.at_depth), on the
+      verdict''s reading of the paired bootstrap (matched, uncorrected) at its seed, B_bs and
+      minimums, so the three depths'' intervals come from the same resamples. run_primary refuses a
+      central run without them, facets whose events, baselines, family rows or exclusions are not
+      the verdict''s (facet_tie_failure), rows not at L = 6, and facets beside the period rule,
+      whose record keeps PERIOD_DEPTH_FACETS (§5.3; the owner''s item 17 (a)). Tested against the
+      stratified test run apart on contrasts built at L = 4 and L = 6 (not truncated); the verdict
+      held value for value while the facets move (test_the_verdict_is_held_while_the_facets_vary).
+      Measured cost on a synthetic run (900-s windows, 36 eggs in three families, ten baselines an
+      event; laptop under load 6–13 from other agents): the L = 6 features take 0.15–0.19 s a window
+      against 0.04–0.05 s for the verdict''s L = 5 data, and the two facet depths'' bootstraps
+      4.2–4.5 s at 40 and 80 events; at the main set''s 467 events, about 5,140 windows, ≈13–16 min
+      on one core, well under 1 core-h. SCHEMA_VERSION 10 → 11.
+
+      Found by review round 8 (commitments lens, K4) at 2c0b1333; entered 2026-12-08 by its fixer.
       DECIDED 2026-12-08 (amendment 2026-12-08, twenty-eighth entry); not built: the archive run evaluates §6.9.1 and §6.9.3 at
       HEADLINE_DEPTH alone (battery_run.run_primary), so no L = 4 or L = 6 value exists to facet.
       The fixer was told to build the facets only where the text says which depth decides and that
@@ -9293,6 +9452,11 @@ commitments:
       that the re-run's records hold each test's p and effect size for every replicate, then
       price the read before it runs. It includes how often a true effect lands in the §7.5 cell
       of decision 1.
+      2026-12-10 (amendment 2026-12-10, sixth entry; builder B, phase 2, a3438327, merged into
+      integration 740f67b6): computes the τ_s* = 3 feature in
+      event_set_calibration.DEFAULT_FEATURE_FORM, the polynomial form
+      (s1-synthetic-calibration-polynomial-feature); its records state feature_form and
+      feature_digest, which the gate holds.
 
   - id: s1-direction-of-shift-disclosure
     study: 1
@@ -10138,8 +10302,9 @@ commitments:
       check's passed from its figures. Its checks are a tuple (PUBLISHED_CHECKS), so the
       renumbering check of round 11's B4, still in amendment drafting, is one more entry; B4 is
       not built. NOT YET RUN on the pages: running it is the step the protocol names before R. (c)
-      below is closed: K's lock record (schema version 3) carries published_snapshot_sha256, the
-      correspondence's pin (phase1_run.published_snapshot_pin), beside registry_snapshot_sha256,
+      below is closed: K's lock record (schema version 3, 4 since 2026-12-10) carries
+      published_snapshot_sha256, the correspondence's pin (phase1_run.published_snapshot_pin),
+      beside registry_snapshot_sha256,
       and check_lock_record reports a record naming another page, which the lock-in gate refuses.
       WIRED 2026-11-29, NOT RUN, AND HELD: gcpsig.acquisition.phase1_run.reproduce composes both
       checks (reproduce_published_result) on the pinned snapshots, loading the results page with
@@ -10298,35 +10463,93 @@ commitments:
       re-run one the files the fix changes among its imported modules, its driver and R's files
       under configs/. The route's code is part of R and is tested on synthetic repositories before
       registration.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.audit.post_lock_freeze.registration_chain
+      - gcpsig.audit.post_lock_freeze.registration_commit
+      - gcpsig.audit.post_lock_freeze.committed_registration_chain
+      - gcpsig.audit.post_lock_freeze.calibration_commit
+      - gcpsig.audit.post_lock_freeze.calibration_in_force
+      - gcpsig.audit.post_lock_freeze.fix_failures
+      - gcpsig.audit.post_lock_freeze.declared_fix_files
+      - gcpsig.audit.post_lock_freeze.fix_changed_paths
+      - gcpsig.audit.post_lock_freeze.FIX_FIELD
+      - gcpsig.audit.post_lock_freeze.check_freeze
+      - gcpsig.audit.amendments.entries_from_text
+      - gcpsig.acquisition.phase1_run.read_lock_state
+      - gcpsig.acquisition.phase1_run.contact_failures
+      - gcpsig.controls.runners.aggregator.carry_over_reading
+      - gcpsig.controls.runners.aggregator.carry_over_record_failures
+      - gcpsig.controls.runners.aggregator.aggregate_verdicts
+      - gcpsig.controls.runners.lock_record.CarryOver
+      - gcpsig.controls.runners.lock_record.with_carry_over
+      - gcpsig.controls.runners.lock_record.lock_record_from_text
+      - gcpsig.controls.runners.lock_record.LOCK_RECORD_SCHEMA_VERSION
+    exercised_by:
+      - tests/audit/test_rprime_route.py
+      - tests/controls/runners/test_carry_over.py
+      - tests/audit/test_configs_held_to_k.py
+      - tests/controls/runners/test_lock_record.py
+      - tests/audit/test_post_lock_freeze.py
+      - tests/acquisition/test_phase1_run.py
+    wired_into:
+      - src/gcpsig/audit/post_lock_freeze.py
+      - src/gcpsig/acquisition/phase1_run.py
+      - src/gcpsig/controls/runners/aggregator.py
+      - scripts/study1_lock_k.py
+      - scripts/study1_outcome.py
     note: >
       FILED 2026-12-08 with the amendment (round 11, Opus K1; the owner's B1 (a) of 2026-12-07 and
       the carry-over of 2026-12-08; the configs/ clause is the drafter's, confirmed by the
-      owner on 2026-12-09). Not built, and three checks refuse the route as it stands:
+      owner on 2026-12-09). Until 2026-12-10 three checks refused the route:
       phase1_run.contact_failures holds every Phase-1 step's src/ and driver to R, and since round
       11's C1 (configs_failures) configs/ to K once K is in the step's history;
       post_lock_freeze.calibration_commit takes K as the first commit that added
       configs/registered.yaml, so a K′ is never read as K; and _verdict.import_tie_failures
-      requires each imported blob to be R's. post_lock_freeze.registration_commit reads one R from
-      the header (its first match). The carry-over itself needs no new check:
-      aggregator._audit_import_tie read against R′'s blobs passes a verdict exactly when its
+      requires each imported blob to be R's. post_lock_freeze.registration_commit read one R from
+      the header (its first match; its last since 2026-12-10). The carry-over itself needs no new
+      check: aggregator._audit_import_tie read against R′'s blobs passes a verdict exactly when its
       manifest's files are unchanged.
       BUILDER STOPPED 2026-12-10 (s1-phase1-entries, 2e7e8668): the decided text could not be
       built without choosing how the header records R and R′, what R′ descends from and how K′ is
       found, what "the fix alone, which is machine-checked" is checked against, and where the
       carried-over / re-run report and the configs/ clause are enforced. SPECIFIED 2026-12-10 by
       amendment 2026-12-10 (seventh entry), the owner's options (a1), (b3), (c1), (d1) and (e)
-      stated; its readings are in the statement. OWED BEFORE R, and not built: the header chain
-      (registration_commit's last match, a registration chain), K′'s search from the registration
-      commit in force, the declared-file-list fix check, and the lock-in gate's carry-over reading,
-      configs/ refusal and lock-record report, tested on synthetic repositories (a full R → K →
-      failure → R′ → K′ history). Built only when check 2 fails, the route's code would be in R′'s
-      diff, which would then not be the fix alone. reproduction.py's module docstring says the
-      route lives in the Lock-in clause's guards and is not built; that stays true until the
-      route's builder lands.
+      stated; its readings are in the statement. BUILT 2026-12-10 (branch s1-rprime-route, 43a75609
+      and 9c50b28f; merged into integration b1ecf43e). registration_chain reads every registration
+      commit the header records; registration_commit and committed_registration return the last, the
+      one in force. calibration_in_force reads K′ as the first commit of registration..HEAD that
+      adds configs/registered.yaml when two or more are recorded. With R alone it reads K exactly as
+      before, the unbounded first add, so a K at or before R is still read and refused (review round
+      11, O-I4). fix_failures holds each later registration commit to the one before it: it must
+      descend from it; the header must name its entry beside its hash; the log as that commit holds
+      it must have exactly one entry of that name, with a 'Files the fix changes' field; and the
+      paths outside docs/ that differ (renames as two) must be exactly the paths listed.
+      check_freeze reads the frozen regions against the first R, adds fix_failures, and runs the K
+      checks from the commit in force. read_lock_state with contact_failures,
+      scripts/study1_outcome.py and the eight post-K job files read R′ and K′ through the chain.
+      aggregator.carry_over_reading is the gate's reading (LockInVerdict.carry_over). It refuses: a
+      verdict neither named by K's record nor re-run at or after R′; a named one whose tie against
+      R′ fails; every named one when the fix changes a file R holds under configs/; a registration
+      other than the one in force; and a fix that fails fix_failures. K′'s lock record (schema 4:
+      previous_registration_commit, carried_over, changed_files) states the reading, and the gate
+      refuses a record stating another. Two readings go beyond the text, each stated in the code.
+      First, the field's layout (the bold marker to the paragraph's end or the next bold label,
+      every backticked token a path) and the entry's name beside the hash ('amendment DATE[, WORD
+      entry]') are forms the documents already use; the text fixes neither. Second, with R alone K
+      is read unbounded: the text's 'first commit after it' would, with one R, stop reading a K made
+      at or before R, which every reader refuses today. Tested on scratch repositories built along R
+      → H1 → K → F → R′ → H2 → K′, each guard through its entry point. Every call site was mutated
+      and each mutation fails a test: 16 audit-side, 15 gate-side and 16 job-file mutations. The
+      header reader and the entry-name reader are exercised on the real documents. The field reader
+      cannot be until a real R′ entry exists. The eight post-K job files
+      (scripts/hpc/phase1/study1_phase1_run.pbs, scripts/hpc/lockin/study1_era_check.pbs,
+      scripts/hpc/phase3/study1_phase3_run.pbs, scripts/hpc/phase4/study1_phase4_run.pbs,
+      scripts/hpc/phase4/study1_phase4_arms.pbs, scripts/hpc/phase5/study1_phase5_run.pbs,
+      scripts/hpc/battery/study1_battery_run.pbs,
+      scripts/hpc/supplementaries/study1_supplementaries_run.pbs) each read K′ in shell by
+      post_lock_freeze.calibration_in_force's rule, which each names; they are listed here rather
+      than under wired_into, which the gate holds to Python files.
 
   - id: s1-published-record-same-event
     study: 1
@@ -11168,6 +11391,11 @@ commitments:
       n = 2,000). The same amendment names the paired SE of the difference for the tie band:
       run_c_selection passes each replicate's per-c decisions, and the legacy sweep, whose c
       cells use independent seeds, keeps the independent band.
+      2026-12-10 (amendment 2026-12-10, sixth entry; builder B, phase 2, a3438327, merged into
+      integration 740f67b6): computes the τ_s* = 3 feature in
+      event_set_calibration.DEFAULT_FEATURE_FORM, the polynomial form
+      (s1-synthetic-calibration-polynomial-feature); its records state feature_form and
+      feature_digest, which the gate holds.
 
   - id: s1-phi-selection-power-se-reporting
     study: 1
@@ -11225,6 +11453,11 @@ commitments:
       (chunk 2 round 1): a finite positive median, at the selected c and the final curve's rho*,
       with a median relative SE <= 5% (rounds 3-4). It read the legacy power_sweep's
       effect_size_threshold_for_clean_rejection until then.
+      2026-12-10 (amendment 2026-12-10, sixth entry; builder B, phase 2, a3438327, merged into
+      integration 740f67b6): computes the τ_s* = 3 feature in
+      event_set_calibration.DEFAULT_FEATURE_FORM, the polynomial form
+      (s1-synthetic-calibration-polynomial-feature); its records state feature_form and
+      feature_digest, which the gate holds.
 
 
   - id: s1-synthetic-injection-monotone-each-generator
@@ -11484,6 +11717,11 @@ commitments:
       scripts/hpc/lockin/study1_generator_battery.pbs, one generator a job, pinned at R. It runs
       (iii)'s first run and (iv)'s re-run at M = 465 (s1-calibration-exact-m-rerun), and generator
       (i), which joined the same battery that day (s1-synthetic-injection-monotone-each-generator).
+      2026-12-10 (amendment 2026-12-10, sixth entry; builder B, phase 2, a3438327, merged into
+      integration 740f67b6): computes the τ_s* = 3 feature in
+      event_set_calibration.DEFAULT_FEATURE_FORM, the polynomial form
+      (s1-synthetic-calibration-polynomial-feature); its records state feature_form and
+      feature_digest, which the gate holds.
 
   - id: s1-generator-iv-d2-calibration
     study: 1
@@ -11601,6 +11839,8 @@ commitments:
       - gcpsig.controls.runners.lock_record.load_lock_record
       - gcpsig.controls.runners.lock_record.check_lock_record
       - gcpsig.controls.runners.aggregator.aggregate_verdicts
+      - gcpsig.controls.runners.lock_record.with_carry_over
+      - gcpsig.controls.runners.lock_record.lock_record_from_text
     exercised_by:
       - tests/controls/runners/test_lock_record.py
       - tests/controls/runners/test_aggregator.py
@@ -11609,6 +11849,10 @@ commitments:
       - scripts/study1_lock_k.py
       - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-12-10 (amendment 2026-12-10, seventh entry; branch s1-rprime-route, 9c50b28f, merged into
+      integration b1ecf43e): schema version 4. It adds previous_registration_commit (null in K's own
+      record) and, for each verdict, carried_over and changed_files, which K′'s record fills from
+      the gate's carry-over reading (s1-phase1-post-r-code-fix-route).
       2026-12-08 (review round 11, B3): the record also fixes GCP's results page,
       published_snapshot_sha256, the committed correspondence's pin, for §11's check 1 ("the
       snapshot of the table it reads is fixed by its sha256 in the lock record"); schema version 3,
@@ -12153,6 +12397,10 @@ commitments:
       none at the second; the Gaussian's fourth moment of the network z exceeds the binomial's by
       1/(100N), about 4% of the fourth-moment effect xi0 itself makes, 6(N - 1)xi0 (3.3e-4 against
       7.4e-3 at N = 30: 0.045).
+      2026-12-10 (amendment 2026-12-10, sixth entry; builder B, phase 2, a3438327, merged into
+      integration 740f67b6): computes the τ_s* = 3 feature in period_reading.DEFAULT_FEATURE_FORM,
+      the polynomial form (s1-synthetic-calibration-polynomial-feature); its records state
+      feature_form and feature_digest, which the gate holds.
 
   - id: s1-gcp-scale-anchor-bracket
     study: 1
@@ -12607,18 +12855,26 @@ commitments:
       - gcpsig.audit.post_lock_freeze.calibration_commit
       - gcpsig.acquisition.phase1_run.read_lock_state
       - gcpsig.acquisition.phase1_run.contact_failures
+      - gcpsig.audit.post_lock_freeze.calibration_in_force
+      - gcpsig.audit.post_lock_freeze.fix_failures
     exercised_by:
       - tests/audit/test_post_lock_freeze.py
       - tests/acquisition/test_phase1_run_driver.py
       - tests/controls/runners/test_lock_k_driver.py
       - tests/supervised/test_main_set_outcome.py
       - tests/audit/test_configs_held_to_k.py
+      - tests/audit/test_rprime_route.py
     wired_into:
       - src/gcpsig/audit/post_lock_freeze.py
       - src/gcpsig/acquisition/phase1_run.py
       - scripts/study1_lock_k.py
       - scripts/study1_outcome.py
     note: >
+      2026-12-10 (amendment 2026-12-10, seventh entry; branch s1-rprime-route, 43a75609, merged into
+      integration b1ecf43e): registration_commit and committed_registration return the header's last
+      registration commit, the one in force. check_freeze reads the frozen regions against the first
+      R, runs the K checks from the commit in force, and adds fix_failures
+      (s1-phase1-post-r-code-fix-route).
       2026-12-08 (review round 11, wave 2's cut-list lead): scripts/study1_lock_k.py and
       scripts/study1_outcome.py read R from the working tree's pre-registration (--prereg, by
       default REPO/docs/pre_registration.md), the pattern F-I3 closed in read_lock_state
@@ -12811,6 +13067,10 @@ commitments:
       - gcpsig.controls.runners.battery_lockin.unthinned_sizing
       - gcpsig.controls.runners.battery_lockin.UNTHINNED_GEOMETRY
       - gcpsig.controls.runners.battery_lockin.UNTHINNED_READINGS
+      - gcpsig.controls.runners.battery_lockin.UNTHINNED_NULL_REPLICATES
+      - gcpsig.controls.runners.battery_lockin.unthinned_null_failures
+      - gcpsig.controls.runners.battery_lockin.records_feature_form
+      - gcpsig.controls.runners.battery_lockin.FEATURE_FORM
     exercised_by:
       - tests/controls/runners/test_battery_lockin.py
       - tests/controls/runners/test_battery_lockin_driver.py
@@ -12826,16 +13086,16 @@ commitments:
       - src/gcpsig/controls/runners/registered_writer.py
       - src/gcpsig/controls/runners/aggregator.py
     note: >
-      2026-12-10 (amendment 2026-12-10, fifth entry, applied; OWED): §9.4's unthinned rosters run
-      every power cell's 400 replicates and each null's first 250, none running a second stage, each
-      null reported with its count and its exact one-sided 99% upper bound. The code is builder B's
-      (after the text): today the lock-in driver runs each unthinned null to the count the gate's
-      two stages stopped it at (battery_lockin.unthinned_report), and the quotation of §9.4 in
-      battery_lockin's comments is the superseded sentence. Owed: the twin at 250 with no second
-      stage, the composer's count and Clopper–Pearson bound, and the lock-in gate's refusal of an
-      unthinned null record above 250; the symbol that fixes it is added when it is built. The
-      statement above still holds of the code: run on the same replicates, reported beside the gate,
-      deciding nothing.
+      2026-12-10 (amendment 2026-12-10, fifth entry; builder B, phase 2, a3438327, merged into
+      integration 740f67b6): each unthinned null is read over its first UNTHINNED_NULL_REPLICATES =
+      250, with no second stage. It is reported with its count, rate and exact one-sided 99% upper
+      bound (upper_bound; unthinned_report). The lock-in driver draws the unthinned geometry's nulls
+      to 250 (scripts/study1_battery_lockin.py, central_step_plans), and the period rule's unthinned
+      design has null_replicates 250. verdict_failures refuses an unthinned null read over any other
+      count, on the verdict given and on the one its deposit recomposes to
+      (unthinned_null_failures); a mutant of either call site is killed. battery_lockin's quotations
+      of §9.4 are the amended sentence. The statement above still holds of the code: run on the same
+      replicates, reported beside the gate, deciding nothing.
       2026-12-10 (review round 9, K6; merged into integration 8ed661db, battery record schema 10):
       §9.4's unthinned rosters (geometry main_upper, battery_lockin.UNTHINNED_GEOMETRY) are run on
       the same replicates and reported beside the gate: the central harness draws them beside the
@@ -12949,6 +13209,10 @@ commitments:
       (e_calibration.egghosts_failures, §9.5's rule until its retirement; the reader stays in
       e_calibration for §9.4's lock-in). The coding's half of the seam (the raters'
       sheets the lock reads carry no hash check) is not closed.
+      2026-12-10 (amendment 2026-12-10, sixth entry; builder B, phase 2, a3438327, merged into
+      integration 740f67b6): computes the τ_s* = 3 feature in battery_lockin.FEATURE_FORM, the
+      polynomial form (s1-synthetic-calibration-polynomial-feature); its records state feature_form
+      and feature_digest, which the gate holds.
 
   - id: s1-structural-blinding
     study: 1
