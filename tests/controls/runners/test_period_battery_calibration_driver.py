@@ -202,7 +202,7 @@ class TestOneReplicate:
     def test_the_shared_replicate_holds_every_cell_and_its_null_is_the_primitives(self) -> None:
         geometry = _geometry()
         magnitudes = {c.name: 0.05 for c in driver.POWER_CELLS}
-        out = driver.run_shared(geometry, magnitudes, 0)
+        out = driver.run_shared(geometry, magnitudes, 0)["keep"]
         assert set(out) == {c.name for c in driver.POWER_CELLS} | {"null"}
         assert out["null"] == _independent_null(geometry, 0)
         assert out["null"]["blocks"] == 6
@@ -210,7 +210,7 @@ class TestOneReplicate:
 
     def test_a_missing_arm_can_leave_positions_and_reads_its_metrics(self) -> None:
         geometry = _geometry()
-        out = driver.run_missing(geometry, cal.Cell("missing_null_outage", rate=0.2), 0)
+        out = driver.run_missing(geometry, cal.Cell("missing_null_outage", rate=0.2), 0)["keep"]
         row = out["missing_null_outage~r0.2"]
         assert row["blocks"] + row["events_left"] == 6
         assert 0.0 < row["timing_p"] <= 1.0
@@ -380,7 +380,7 @@ class TestTheLevelsAndMinimums:
         }
         out = driver.run_missing(
             geometry, cal.Cell("missing_null_outage", rate=0.2), 0, minimums=raised
-        )
+        )["keep"]
         row = out["missing_null_outage~r0.2"]
         assert seen == [5] and row["minimums"] == raised
         # Six blocks at most, so every family is under a minimum of 7 events, at both levels.
@@ -608,7 +608,9 @@ class TestADesignNamesItsCells:
         driver.configure(design)
         assert set(cal.EXTRA_CATEGORY_CELLS) <= set(driver.CELLS["power"])
         assert driver.CELLS["null"] == driver.NULL_CELLS
-        out = driver.run_shared(_geometry(), {c.name: 0.05 for c in driver.CELLS["power"]}, 0)
+        out = driver.run_shared(_geometry(), {c.name: 0.05 for c in driver.CELLS["power"]}, 0)[
+            "keep"
+        ]
         assert {c.name for c in cal.EXTRA_CATEGORY_CELLS} <= set(out)
 
     def test_a_lock_design_sizes_and_composes_its_extra_categories(self) -> None:
@@ -620,7 +622,7 @@ class TestADesignNamesItsCells:
         )
         driver.configure(design)
         extras = {c.name for c in cal.EXTRA_CATEGORY_CELLS}
-        record = driver.run_sizing(_geometry(), 0)
+        record = driver.run_sizing(_geometry(), 0)["keep"]
         assert extras <= set(record)
         sized = {"cells": driver.compose_sizing([{"values": record}])}  # as main writes it
         assert extras <= set(sized["cells"])
@@ -729,14 +731,18 @@ def _lockin() -> ModuleType:
     return lt
 
 
-def _m_star() -> dict[str, float]:
+def _m_star(offset: float = 0.23) -> dict[str, float]:
     """Each power cell's true crossing: a distinct point inside its grid, on no grid point."""
     power = [c for c in driver.SLOTTED_CELLS if c not in driver.NULL_CELLS]
     out: dict[str, float] = {}
     for k, cell in enumerate(power):
         lo, hi = driver.GRID_RANGE[cell.kind]
-        out[cell.name] = lo * (hi / lo) ** (0.23 + 0.5 * (k + 0.5) / len(power))
+        out[cell.name] = lo * (hi / lo) ** (offset + 0.5 * (k + 0.5) / len(power))
     return out
+
+
+#: Each half's crossings sit apart, so a half sized at the other's floor or crossing is wrong.
+_OFFSET = {"keep": 0.23, "flip": 0.19}
 
 
 class TestTheLockInDrivesTask:
@@ -764,16 +770,22 @@ class TestTheLockInDrivesTask:
         monkeypatch.setattr(lt.d, "_period_geometry", lambda lock: geometry)
         monkeypatch.setattr(driver, "start_state", lambda path: _HEAD)
         monkeypatch.setattr(driver, "unmoved", lambda commit, path: None)
-        floor = float(lt.VALUES["keep_floor"])
-        m_star = _m_star()
+        floors = {h: float(lt.VALUES[f"{h}_floor"]) for h in driver.HALVES}
+        m_star = {h: _m_star(_OFFSET[h]) for h in driver.HALVES}
 
         def sizing(
-            geometry: Any, replicate: int, *, background: Any = None
-        ) -> dict[str, list[float | None]]:
+            geometry: Any, replicate: int, *, halves: Any = ("keep",), background: Any = None
+        ) -> dict[str, dict[str, list[float | None]]]:
             spread = 1.0 + (replicate - 49.5) * 2.0**-10  # the median over 0-99 is exactly 1
             return {
-                c.name: [floor * (g / m_star[c.name]) ** 2 * spread for g in driver.grid(c.kind)]
-                for c in driver.CELLS["power"]
+                h: {
+                    c.name: [
+                        floors[h] * (g / m_star[h][c.name]) ** 2 * spread
+                        for g in driver.grid(c.kind)
+                    ]
+                    for c in driver.CELLS["power"]
+                }
+                for h in halves
             }
 
         def shared(
@@ -781,21 +793,33 @@ class TestTheLockInDrivesTask:
             magnitudes: dict[str, float],
             replicate: int,
             *,
+            half: str = "keep",
+            null_halves: Any = ("keep",),
             minimums: dict[str, int] | None = None,
             background: Any = None,
         ) -> dict[str, Any]:
-            cells = (*driver.CELLS["power"], cal.Cell("null"))
-            return {c.name: {"echo": replicate, "m": magnitudes.get(c.name)} for c in cells}
+            out: dict[str, Any] = {
+                half: {
+                    c.name: {"echo": replicate, "m": magnitudes[c.name], "half": half}
+                    for c in driver.CELLS["power"]
+                }
+            }
+            for h in null_halves:
+                out.setdefault(h, {})["null"] = {"echo": replicate, "half": h}
+            return out
 
         def missing(
             geometry: Any,
             cell: Any,
             replicate: int,
             *,
+            halves: Any = ("keep",),
             minimums: dict[str, int] | None = None,
             background: Any = None,
         ) -> dict[str, Any]:
-            return {cell.name: {"echo": replicate, "rate": cell.rate}}
+            return {
+                h: {cell.name: {"echo": replicate, "rate": cell.rate, "half": h}} for h in halves
+            }
 
         monkeypatch.setattr(driver, "run_sizing", sizing)
         monkeypatch.setattr(driver, "run_shared", shared)
@@ -836,18 +860,22 @@ class TestTheLockInDrivesTask:
     def test_the_sizing_lines_size_each_cell_to_its_root_at_the_lock_s_floor(
         self, tmp_path: Path, lock: dict[str, Any], monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """Amendment draft [D-1]: each half sized on its own statistic against its own floor, from
+        one sizing draw; the fake rows put each half's root apart and at its own floor."""
         sized = self._size(tmp_path, lock, monkeypatch)
         design = json.loads((tmp_path / "runs" / "base" / "design.json").read_text("utf-8"))
         assert sized["commit"] == _HEAD
         assert sized["design_sha256"] == driver.design_digest(design)
+        assert set(sized) == {"commit", "design_sha256", "halves"}
         power = driver.cells_of(lock["plan"]["cells"])["power"]
         assert set(cal.EXTRA_CATEGORY_CELLS) <= set(power)
-        assert set(sized["cells"]) == {c.name for c in power}
-        m_star = _m_star()
-        for cell in power:
-            got = sized["cells"][cell.name]
-            assert got["status"] == "sized"
-            assert got["magnitude"] == pytest.approx(m_star[cell.name], rel=1e-9)
+        for half in driver.HALVES:
+            cells = sized["halves"][half]["cells"]
+            assert set(cells) == {c.name for c in power}
+            m_star = _m_star(_OFFSET[half])
+            for cell in power:
+                assert cells[cell.name]["status"] == "sized"
+                assert cells[cell.name]["magnitude"] == pytest.approx(m_star[cell.name], rel=1e-9)
 
     def test_the_main_lines_land_where_the_lock_in_reads_them(
         self, tmp_path: Path, lock: dict[str, Any], monkeypatch: pytest.MonkeyPatch
@@ -859,8 +887,9 @@ class TestTheLockInDrivesTask:
         power = [c.name for c in driver.cells_of(lock["plan"]["cells"])["power"]]
         p = dict(PROVISIONAL_MINIMUMS)
         owed = [
-            bl.Owed("period", "power", tuple(power), p, 3),
-            bl.Owed("period", "null", bl.NULL_CELLS, p, 3),
+            bl.Owed(reading, kind, cells, p, 3)
+            for reading in bl.PERIOD_READINGS.values()
+            for kind, cells in (("power", tuple(power)), ("null", bl.NULL_CELLS))
         ]
         _fresh(monkeypatch, lt.d.period)
         lines = [
@@ -870,27 +899,32 @@ class TestTheLockInDrivesTask:
         ]
         key_dir = tmp_path / "runs" / "period" / bl.minimums_key(p)
         design = json.loads((key_dir / "design.json").read_text("utf-8"))
-        # The real table: 2,000 shared replicates, then 2,000 of each of the six missing nulls.
+        # The real table (amendment draft [D-1]): 2,000 of the sign-keeping half's shared
+        # replicates, 400 of the sign-flipping half's, then 2,000 of each of the six missing nulls.
         assert (design["power_replicates"], design["null_replicates"]) == (400, 2_000)
         nulls = [n for n in bl.NULL_CELLS if n != "null"]
-        assert len(driver.tasks(design, "main")) == 2_000 + 2_000 * len(nulls) == 14_000
+        assert len(driver.tasks(design, "main")) == 2_400 + 2_000 * len(nulls) == 14_400
         indices = sorted(int(line.split("--index ")[1].split()[0]) for line in lines)
-        strided = [2_000 * (1 + k) + r for k in range(len(nulls)) for r in range(3)]
-        assert indices == [0, 1, 2, *strided]
+        strided = [2_400 + 2_000 * k + r for k in range(len(nulls)) for r in range(3)]
+        assert indices == [0, 1, 2, 2_000, 2_001, 2_002, *strided]
         for line in lines:
             assert self._run(line, monkeypatch) == 0
         _fresh(monkeypatch, lt.d.period)
-        got = lt.d.gather(tmp_path, lock)["period"][bl.minimums_key(p)]
-        assert set(got) == {*power, *bl.NULL_CELLS}
-        for name in (*power, "null"):
-            assert [(r["replicate"], r["echo"]) for r in got[name]] == [(0, 0), (1, 1), (2, 2)]
-        for name in power:
-            assert {r["m"] for r in got[name]} == {sized["cells"][name]["magnitude"]}
-        for name in nulls:
-            rate = float(name.split("~r")[1])
-            assert [(r["replicate"], r["echo"], r["rate"]) for r in got[name]] == [
-                (r, r, rate) for r in range(3)
-            ]
+        gathered = lt.d.gather(tmp_path, lock)
+        assert set(gathered) == {"period_keep", "period_flip"}
+        for half, reading in bl.PERIOD_READINGS.items():
+            got = gathered[reading][bl.minimums_key(p)]
+            assert set(got) == {*power, *bl.NULL_CELLS}
+            for name in (*power, *bl.NULL_CELLS):
+                assert [(r["replicate"], r["echo"], r["half"]) for r in got[name]] == [
+                    (r, r, half) for r in range(3)
+                ]
+            # Each half's cells drawn at its own sized magnitude.
+            for name in power:
+                want = sized["halves"][half]["cells"][name]["magnitude"]
+                assert {r["m"] for r in got[name]} == {want}
+            for name in nulls:
+                assert {r["rate"] for r in got[name]} == {float(name.split("~r")[1])}
 
     def test_a_task_outside_the_table_or_under_two_commits_is_refused_and_writes_nothing(
         self, tmp_path: Path, lock: dict[str, Any], monkeypatch: pytest.MonkeyPatch
@@ -1042,7 +1076,7 @@ class TestTheBackgroundAndTheAdmission:
         # until 2026-12-09 the accumulator kept it, read on the network feature alone.
         geometry = _geometry()
         magnitudes = {c.name: 0.05 for c in driver.POWER_CELLS} | {"missing_cell": 0.4}
-        out = driver.run_shared(geometry, magnitudes, 0)
+        out = driver.run_shared(geometry, magnitudes, 0)["keep"]
         record = out["missing_cell"]
         assert record["blocks"] == 0 and record["events_left"] == 6
         assert "positions_left_out" not in record
@@ -1076,7 +1110,7 @@ class TestTheBackgroundAndTheAdmission:
     def test_a_cell_of_unread_replicates_reads_no_power_and_says_how_many(self) -> None:
         geometry = _geometry()
         magnitudes = {c.name: 0.05 for c in driver.POWER_CELLS} | {"missing_cell": 0.4}
-        rows = driver.run_shared(geometry, magnitudes, 0)
+        rows = driver.run_shared(geometry, magnitudes, 0)["keep"]
         design = {"power_replicates": 2, "null_replicates": 2}
         sized = {"cells": {c.name: {"status": "sized"} for c in driver.POWER_CELLS}}
         # Each replicate's power rows as run_shared wrote them, and its null cells read as the
@@ -1096,8 +1130,10 @@ class TestTheBackgroundAndTheAdmission:
     ) -> None:
         geometry = _geometry()
         magnitudes = {c.name: 0.05 for c in driver.POWER_CELLS}
-        bare = driver.run_shared(geometry, magnitudes, 0)
-        none = driver.run_shared(geometry, magnitudes, 0, background=cal.Background(0.0, 0.0))
+        bare = driver.run_shared(geometry, magnitudes, 0)["keep"]
+        none = driver.run_shared(geometry, magnitudes, 0, background=cal.Background(0.0, 0.0))[
+            "keep"
+        ]
         # A stated background of nothing draws the design run's tiles, and counts nothing out.
         assert {
             c: {k: v for k, v in r.items() if k != "positions_left_out"} for c, r in none.items()
@@ -1105,11 +1141,15 @@ class TestTheBackgroundAndTheAdmission:
         assert {r["positions_left_out"] for r in none.values()} == {0}
         # A background over the bar on every tile takes every position out, the shadows' too:
         # the null cell's event tiles carry none of an arm, so only the background can.
-        heavy = driver.run_shared(geometry, magnitudes, 0, background=cal.Background(0.4, 0.0))
+        heavy = driver.run_shared(geometry, magnitudes, 0, background=cal.Background(0.4, 0.0))[
+            "keep"
+        ]
         assert heavy["null"]["blocks"] == 0
         assert heavy["null"]["positions_left_out"] == sum(geometry.tiles)
         # A light one reaches §6.9.4, which reads the null's missing trials.
-        light = driver.run_shared(geometry, magnitudes, 0, background=cal.Background(0.02, 0.0))
+        light = driver.run_shared(geometry, magnitudes, 0, background=cal.Background(0.02, 0.0))[
+            "keep"
+        ]
         assert light["null"]["blocks"] == 6 and light["null"]["positions_left_out"] == 0
         assert light["null"]["timing_p"] != bare["null"]["timing_p"]
 
@@ -1132,3 +1172,226 @@ class TestTheBackgroundAndTheAdmission:
         doc = driver.run_task(missing, design, sized)
         assert doc["background"] == {"cell": 0.01, "outage": 0.02}
         assert all("positions_left_out" in r for r in doc["cells"].values())
+
+
+# --- amendment draft [D-1]: the period rule's two halves, each on its own statistic ------------
+
+
+def _two_half_design(**counts: int) -> dict[str, Any]:
+    """A design naming both halves' floors, as §9.4's lock-in writes it."""
+    design: dict[str, Any] = driver.design_record(
+        _geometry(),
+        central_sha256="x" * 64,
+        calendar_sha256=None,
+        keep_floor=2e-6,
+        flip_floor=3e-6,
+        **counts,
+    )
+    return design
+
+
+def _two_half_sized() -> dict[str, Any]:
+    """A two-half sizing as the ``size`` step writes it: 0.05 on the sign-keeping half, 0.07 on
+    the sign-flipping half."""
+    return {
+        "halves": {
+            h: {"cells": {c.name: {"magnitude": m, "status": "sized"} for c in driver.POWER_CELLS}}
+            for h, m in (("keep", 0.05), ("flip", 0.07))
+        }
+    }
+
+
+def _row(verdict: str) -> dict[str, Any]:
+    """A period record's row, every test at ``verdict`` and no mechanism named."""
+    return {
+        "blocks": 6,
+        "events_left": 0,
+        "network_keep": 1e-6,
+        **dict.fromkeys(driver.TESTS, verdict),
+        "timing_p": 0.5,
+        "attribution": {"rule": None, "outcome": None, "mechanism": None},
+    }
+
+
+class TestEachHalfIsReadOnItsOwnStatistic:
+    """Amendment draft [D-1] (decided 2026-12-09): where the period rule carries, the archive run
+    reads the battery on the half that carries, so "each half is calibrated on its own statistic,
+    its injections sized to its own floor", and "The nulls are drawn once and read on both
+    halves." Oracles: the decided text, read through ``run_task``, the step the lock-in's task
+    lines run. The battery is spied on at its one call (``evaluate``), so which half each record
+    reads and on which accumulator is seen directly, and ``tile_window`` at the draw, so each
+    cell's magnitude is seen. A design naming no sign-flipping floor is a design run's, its records
+    as they were."""
+
+    @pytest.fixture
+    def spied(self, monkeypatch: pytest.MonkeyPatch) -> dict[str, list[Any]]:
+        seen: dict[str, list[Any]] = {"evaluate": [], "draw": []}
+        real_tile = driver.tile_window
+
+        def evaluate(
+            acc: Any,
+            geometry: Any,
+            seed_parts: Any,
+            *,
+            half: str = "keep",
+            minimums: Any = None,
+        ) -> dict[str, Any]:
+            seen["evaluate"].append((half, id(acc), tuple(seed_parts)))
+            return {"half": half, "acc": id(acc)}
+
+        def tile(spec: Any, cell: Any, m: float, *args: Any, **kwargs: Any) -> Any:
+            seen["draw"].append((cell.name, m))
+            return real_tile(spec, cell, m, *args, **kwargs)
+
+        monkeypatch.setattr(driver, "evaluate", evaluate)
+        monkeypatch.setattr(driver, "tile_window", tile)
+        return seen
+
+    def test_a_design_naming_the_flip_floor_reads_both_halves(self) -> None:
+        one: dict[str, Any] = driver.design_record(
+            _geometry(), central_sha256="x" * 64, calendar_sha256=None
+        )
+        assert one["half"] == "keep" and "halves" not in one and "flip_floor" not in one
+        two = _two_half_design()
+        assert two["halves"] == ["keep", "flip"] and two["flip_floor"] == 3e-6
+        assert "half" not in two
+        driver.read_design(two)
+        assert driver.halves_of(one) == ("keep",) and driver.halves_of(two) == ("keep", "flip")
+        # A design whose halves are not its floors' is not this code's.
+        for edited in ({**two, "flip_floor": None}, {**one, "halves": ["keep", "flip"]}):
+            with pytest.raises(ValueError):
+                driver.read_design(edited)
+        driver.configure(two)
+        assert driver.RUN["flip_floor"] == 3e-6
+        driver.configure(one)
+        assert "flip_floor" not in driver.RUN
+
+    def test_the_table_runs_each_half_s_shared_tasks_and_each_null_once(self) -> None:
+        table = driver.tasks(_two_half_design(power_replicates=3, null_replicates=5), "main")
+        shared = [(t.half, t.replicate) for t in table if t.part == "shared"]
+        assert shared == [("keep", r) for r in range(5)] + [("flip", r) for r in range(3)]
+        missing = [t for t in table if t.part == "missing"]
+        assert {t.half for t in missing} == {None} and len(missing) == 5 * 6
+        assert len({t.name for t in table}) == len(table)
+        # A one-half design's tasks are named and recorded as the design runs' were.
+        assert driver.Task("shared", 7).name == "shared_r0007"
+        assert driver.Task("shared", 7).as_json() == {
+            "part": "shared",
+            "replicate": 7,
+            "cell": None,
+        }
+        assert driver.Task("shared", 7, half="flip").name == "shared_r0007_flip"
+
+    def test_the_sign_keeping_half_s_task_reads_the_plain_null_on_both_halves(
+        self, spied: dict[str, list[Any]]
+    ) -> None:
+        design = _two_half_design()
+        driver.configure(design)
+        record = driver.run_task(driver.Task("shared", 0, half="keep"), design, _two_half_sized())
+        halves = record["halves"]
+        power = {c.name for c in driver.POWER_CELLS}
+        assert set(halves) == {"keep", "flip"} and "cells" not in record
+        assert set(halves["keep"]) == power | {"null"} and set(halves["flip"]) == {"null"}
+        assert {r["half"] for r in halves["keep"].values()} == {"keep"}
+        # One draw, read on both halves: the flip half's null is the keep half's accumulator.
+        assert halves["flip"]["null"] == {"half": "flip", "acc": halves["keep"]["null"]["acc"]}
+        assert {m for name, m in spied["draw"] if name in power} == {0.05}
+        assert record["task"] == {"part": "shared", "replicate": 0, "cell": None, "half": "keep"}
+
+    def test_the_sign_flipping_half_s_task_draws_its_own_magnitudes_and_no_null(
+        self, spied: dict[str, list[Any]]
+    ) -> None:
+        design = _two_half_design()
+        driver.configure(design)
+        record = driver.run_task(driver.Task("shared", 0, half="flip"), design, _two_half_sized())
+        power = {c.name for c in driver.POWER_CELLS}
+        assert set(record["halves"]) == {"flip"} and set(record["halves"]["flip"]) == power
+        assert {r["half"] for r in record["halves"]["flip"].values()} == {"flip"}
+        assert {m for name, m in spied["draw"] if name in power} == {0.07}
+        null_slot = (driver.slot(cal.Cell("null")), 0)
+        assert null_slot not in {parts for _, _, parts in spied["evaluate"]}
+
+    def test_a_missing_null_is_drawn_once_and_read_on_both_halves(
+        self, spied: dict[str, list[Any]]
+    ) -> None:
+        design = _two_half_design()
+        driver.configure(design)
+        cell = "missing_null_outage~r0.2"
+        record = driver.run_task(driver.Task("missing", 0, cell), design, _two_half_sized())
+        halves = record["halves"]
+        assert set(halves) == {"keep", "flip"}
+        assert halves["keep"][cell]["acc"] == halves["flip"][cell]["acc"]
+        assert [h for h, _, _ in spied["evaluate"]] == ["keep", "flip"]
+
+    def test_a_one_half_design_s_records_are_the_design_runs(
+        self, spied: dict[str, list[Any]]
+    ) -> None:
+        design = driver.design_record(_geometry(), central_sha256="x" * 64, calendar_sha256=None)
+        sized = {"cells": _two_half_sized()["halves"]["keep"]["cells"]}
+        record = driver.run_task(driver.Task("shared", 0), design, sized)
+        assert "halves" not in record
+        assert set(record["cells"]) == {c.name for c in driver.POWER_CELLS} | {"null"}
+        assert record["task"] == {"part": "shared", "replicate": 0, "cell": None}
+        assert {h for h, _, _ in spied["evaluate"]} == {"keep"}
+
+    def test_the_battery_is_run_on_the_half_it_is_given(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[str] = []
+
+        def battery(acc: Any, **kwargs: Any) -> dict[str, Any]:
+            seen.append(kwargs["half"])
+            return {}
+
+        class Blocks:
+            def timing_vectors(self) -> list[int]:
+                return [0, 1]
+
+        monkeypatch.setattr(driver.be, "evaluate_period", battery)
+        for half in ("keep", "flip"):
+            driver.evaluate(Blocks(), _geometry(), (0, 0), half=half)
+        assert seen == ["keep", "flip"]
+
+    def test_one_sizing_draw_serves_both_halves(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        seen: list[tuple[str, int]] = []
+        real = pb.period_stratum_statistic
+
+        def statistic(stratum: Any, half: Any, *, depth: int) -> float | None:
+            seen.append((half, id(stratum)))
+            return real(stratum, half, depth=depth)
+
+        monkeypatch.setattr(driver.pb, "period_stratum_statistic", statistic)
+        design = _two_half_design()
+        driver.configure(design)
+        record = driver.run_task(driver.Task("size", 0), design, None)
+        by_half = record["values_by_half"]
+        assert set(by_half) == {"keep", "flip"} and "values" not in record
+        # Every (cell, grid point) read on both halves, from the one stratum of the one draw.
+        assert [h for h, _ in seen] == ["keep", "flip"] * (len(seen) // 2)
+        assert all(seen[i][1] == seen[i + 1][1] for i in range(0, len(seen), 2))
+        assert len(seen) == 2 * len(driver.POWER_CELLS) * driver.GRID_POINTS
+        assert by_half["keep"] != by_half["flip"]
+
+    def test_compose_reads_the_half_it_is_asked_for(self) -> None:
+        design = _two_half_design(power_replicates=2, null_replicates=2)
+        driver.configure(design)
+        sized = _two_half_sized()
+        power = [c.name for c in driver.POWER_CELLS]
+        docs = []
+        for t in driver.tasks(design, "main"):
+            halves: dict[str, Any]
+            if t.half == "flip":  # every power cell detected on the flip half only
+                halves = {"flip": {n: _row("consistent") for n in power}}
+            elif t.half == "keep":
+                null = {"null": _row("not_supported")}
+                halves = {"keep": {**{n: _row("not_supported") for n in power}, **null}}
+                halves["flip"] = null
+            else:
+                halves = {h: {str(t.cell): _row("not_supported")} for h in driver.HALVES}
+            docs.append({"task": t.as_json(), "halves": halves})
+        keep = driver.compose(docs, design, sized, half="keep")
+        flip = driver.compose(docs, design, sized, half="flip")
+        assert {v["rate"] for v in keep["power"].values()} == {0.0}
+        assert {v["rate"] for v in flip["power"].values()} == {1.0}
+        assert flip["cells"]["null"]["replicates"] == 2
+        assert flip["sizing"] == sized["halves"]["flip"]["cells"]

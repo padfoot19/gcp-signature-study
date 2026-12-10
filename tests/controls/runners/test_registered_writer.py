@@ -9,20 +9,19 @@ Oracles, by part:
   module; ξ₀ = 4.26×10⁻⁵ and ρ_w(30, 900 s) = 0.334/(29·√450) as Appendix A states them.
 - **What is not built**: nothing, since 2026-12-07. §7.6's directional cells' Test B readings
   left this list on 2026-11-29, §9.2's period floors on 2026-11-30, §9.4's battery on 2026-12-05
-  and §9.5's E (``s1-era-epoch-count-calibration``, unbuilt from 2026-12-06) on 2026-12-07: each is
-  read from its lock-in verdict in the directory, and a missing or failing one is named as such.
-- **§9.5's E** (``TestTheEpochCountProducer``): the E the planted real verdict's checks select,
-  worked out by hand from §9.5's rule in ``e_calibration_records``'s docstring (3, of a tie at 3
-  and 7); its tie to R is the lock-in gate's rule, on this repository's HEAD as R with the
-  verdict's manifest naming HEAD's blobs (``test_aggregator``'s import-tie helpers). Each refusal
-  changes one thing of that verdict, and the unchanged verdict composing is each one's control.
+  and §9.5's E (``s1-era-epoch-count-calibration``, unbuilt from 2026-12-06) on 2026-12-07: each
+  verdict-read value is read from its lock-in verdict in the directory, and a missing or failing
+  one is named as such.
+- **The era check's E** (``TestTheEpochCountProducer``): ten, by the rule of amendment 2026-12-08
+  (seventh entry), which retired §9.5's calibration of E, and the top of the grid {1, …, 10};
+  composed with no §9.5 verdict in the directory, and unmoved by a stale one that selects 3.
 - **Test B's control**: §10's paired reading (amendment 2026-11-14, third entry) with the exact
   one-sided McNemar p computed by hand, 2⁻ᵏ for k discordant replicates all on Bonferroni's side,
   on each side of 0.05 (k = 5 fires at 1/32, k = 4 does not at 1/16), on the curve and on a cell.
 
-**Standing in for E.** E's producer ties §9.5's verdict to R by git, which the stand-in R of
-most tests here cannot be, so the ``built`` fixture stands E in at the verdict's own selected E,
-through the mapping the gate and the writer both read. The tests of E's producer run it for real.
+**Standing in.** The ``built`` fixture stands in each unbuilt producer, through the mapping the
+gate and the writer both read; there is none since §9.5's retirement (from 2026-12-07 it stood E
+in, since E's producer then tied §9.5's verdict to R by git, which the stand-in R here cannot be).
 """
 
 from __future__ import annotations
@@ -37,7 +36,6 @@ from typing import Any
 import pytest
 
 from gcpsig.config import RNG_SEED
-from gcpsig.controls.runners import e_calibration as ec
 from gcpsig.controls.runners.directional_cells_trigger import CONTROL_ID as CELLS_ID
 from gcpsig.controls.runners.e_calibration import E_CALIBRATION_ID
 from gcpsig.controls.runners.period_floors import CONTROL_ID as PERIOD_FLOORS_CONTROL_ID
@@ -47,16 +45,16 @@ from gcpsig.controls.runners.registered_writer import (
     compose_registered,
     compose_registered_from,
 )
+from gcpsig.eventset.epochs import ERA_EPOCH_COUNTS
 from gcpsig.registered import (
     REGISTERED_KEYS,
     RegisteredValues,
     load_registered,
     write_registered,
 )
-from tests.controls.runners import e_calibration_records
 from tests.controls.runners import test_aggregator as _aggregator_suite
 from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
-from tests.controls.runners.test_aggregator import stand_in_unbuilt_producers
+from tests.controls.runners.test_aggregator import STAND_INS, stand_in_unbuilt_producers
 
 verdict_dir = _aggregator_suite.verdict_dir
 
@@ -135,8 +133,8 @@ class TestTheWriterOnTheAllPassDirectory:
     def test_the_all_pass_directory_composes_its_battery_keys_the_verdict_s(
         self, verdict_dir: Path, built: None
     ) -> None:
-        """The battery's four keys are its lock-in verdict's fields (``battery_records``); E is
-        stood in (``built``), its producer tested in ``TestTheEpochCountProducer``."""
+        """The battery's four keys are its lock-in verdict's fields (``battery_records``); E's
+        producer is tested in ``TestTheEpochCountProducer``."""
         values = compose_registered(verdict_dir, registration=R)
         battery = _verdicts(verdict_dir)[BATTERY_ID]["result"]
         assert values.battery.fallback_adopted is battery["fallback_adopted"]
@@ -148,11 +146,13 @@ class TestTheWriterOnTheAllPassDirectory:
         """§9.5's calibration of E was the last producer not built (2026-12-06 to 2026-12-07)."""
         assert {k.key for k in REGISTERED_KEYS if "not built" in k.producer} == set()
 
-    def test_at_a_stand_in_r_only_e_is_refused(self, verdict_dir: Path) -> None:
-        """Without a stand-in, at an R that is no commit, E's producer cannot tie §9.5's verdict to
-        it and refuses, naming the verdict; no other key reads R, and none fails on the all-pass
+    def test_at_a_stand_in_r_nothing_is_refused(self, verdict_dir: Path) -> None:
+        """Without a stand-in, at an R that is no commit, every producer composes: none reads R
+        since §9.5's retirement (amendment 2026-12-08, seventh entry; until then E's producer
+        could not tie §9.5's verdict to such an R and refused), and none fails on the all-pass
         directory."""
-        assert _problems(verdict_dir) == {("era_check.epoch_count", "failing", E_CALIBRATION_ID)}
+        assert STAND_INS == {}
+        assert _problems(verdict_dir) == set()
 
     def test_test_b_names_the_cells_even_when_the_curve_reads(
         self, verdict_dir: Path, built: None
@@ -590,6 +590,7 @@ class TestTheBatteryProducer:
         [
             ("threshold", 4e-4, "effect_threshold"),
             ("keep_floor", 2e-6, "floors.period_keep"),
+            ("flip_floor", 2e-6, "floors.period_flip"),
         ],
     )
     def test_a_verdict_sized_at_another_reference_is_refused(
@@ -607,6 +608,7 @@ class TestTheBatteryProducer:
         reference = {
             "effect_threshold": event_set["threshold"]["median_mmd"],
             "floors.period_keep": floors["floors"]["period_keep"],
+            "floors.period_flip": floors["floors"]["period_flip"],
         }
         assert self._battery_problems(verdict_dir) == set()
         echo = json.loads((verdict_dir / "battery.json").read_text())["result"]["config_echo"]
@@ -656,269 +658,46 @@ class TestTheBatteryProducer:
         assert self._battery_problems(verdict_dir) == {(k, "failing") for k in BATTERY_KEYS}
 
 
-# ------------------------------------------------------------------------------------- §9.5's E
+# ------------------------------------------------------------------------------- the era check's E
 
 E_KEY = "era_check.epoch_count"
 
 
-@pytest.fixture
-def tied_r(verdict_dir: Path) -> str:
-    """The all-pass directory tied to this repository's HEAD, which stands for R."""
-    head, manifest = _aggregator_suite._tied_manifest()
-    _aggregator_suite._tie_every_verdict(verdict_dir, manifest)
-    return head
-
-
-def _sizing_read_at(doc: dict[str, Any], replicates: int, *, echoed: bool = False) -> None:
-    """§9.5's sizing read at ``replicates`` a read, each read's rejections scaled with it, so
-    every rate is what it was (``echoed``: the echo says so too)."""
-    result = doc["result"]
-    for read in result["sizing"]["path"]:
-        scale, rest = divmod(replicates * read[1], read[2])
-        assert rest == 0, read  # the premise: the rate is unchanged
-        read[1], read[2] = scale, replicates
-    if echoed:
-        result["config_echo"]["sizing_replicates"] = replicates
-
-
-def _rewrite_e(directory: Path, change: Any) -> None:
-    """Change §9.5's verdict in place, keeping the manifest the directory was tied with."""
-    path = directory / e_calibration_records.FILE
-    doc = json.loads(path.read_text())
-    change(doc)
-    path.write_text(json.dumps(doc))
+def _stale_section_9_5_verdict(directory: Path, selected: int) -> None:
+    """A §9.5 real run's verdict selecting ``selected``, left in ``directory``."""
+    envelope = _aggregator_suite._envelope(
+        E_CALIBRATION_ID, {"kind": "real", "selection": {"selected": selected}}
+    )
+    (directory / "e_calibration.json").write_text(json.dumps(envelope))
 
 
 class TestTheEpochCountProducer:
-    """K's writer reads E from §9.5's real verdict alone, tied to R by the gate's own rule
-    (2026-12-07), through ``compose_registered``, the write path K's step calls."""
+    """K's writer composes E from the constant since §9.5's retirement (amendment 2026-12-08,
+    seventh entry: "E is ten, fixed by rule"), through ``compose_registered``, the write path K's
+    step calls, with nothing stood in. From 2026-12-07 it read E from §9.5's real verdict, tied to
+    R. Oracle: the amendment's ten, which is the top of the era check's grid {1, …, 10}."""
 
-    def test_the_real_run_s_verdict_registers_the_e_its_checks_select(
-        self, verdict_dir: Path, tied_r: str
-    ) -> None:
-        """No stand-in: every producer real, and E the hand-worked selection, 3."""
-        assert _problems(verdict_dir, tied_r) == set()
-        values = compose_registered(verdict_dir, registration=tied_r)
-        assert values.era_check.epoch_count == e_calibration_records.SELECTED == 3
+    def test_e_is_ten_with_no_section_9_5_verdict(self, verdict_dir: Path) -> None:
+        assert STAND_INS == {}
+        assert E_CALIBRATION_ID not in _verdicts(verdict_dir)
+        values = compose_registered(verdict_dir, registration=R)
+        assert values.era_check.epoch_count == 10
+        assert max(ERA_EPOCH_COUNTS) == 10
 
-    @pytest.mark.parametrize("kind", ["pilot", "synthetic_stand_in"])
-    def test_a_pilot_s_or_a_stand_in_s_result_is_refused(
-        self, verdict_dir: Path, tied_r: str, kind: str
-    ) -> None:
-        """The result's kind alone relabelled: its echo still reads as a real run's, so the kind is
-        the one guard that can refuse it."""
-        _rewrite_e(verdict_dir, lambda d: d["result"].update(kind=kind))
-        assert _problems(verdict_dir, tied_r) == {(E_KEY, "failing", E_CALIBRATION_ID)}
+    def test_a_stale_section_9_5_verdict_does_not_move_e(self, verdict_dir: Path) -> None:
+        """The writer reads no §9.5 verdict: one selecting 3 leaves E at ten (the gate refuses its
+        unknown id: ``test_aggregator.py``'s ``TestSection95IsRetired``)."""
+        _stale_section_9_5_verdict(verdict_dir, 3)
+        assert E_CALIBRATION_ID in _verdicts(verdict_dir)
+        assert compose_registered(verdict_dir, registration=R).era_check.epoch_count == 10
 
-    @pytest.mark.parametrize(
-        "change",
-        [
-            lambda d: d["result"]["config_echo"].update(kind="pilot"),
-            lambda d: d["result"]["config_echo"].update(seed=2026120621),
-            lambda d: d["result"]["config_echo"].update(n_permutations=1_000),
-            lambda d: d["result"]["config_echo"].update(a_max=8.0),
-            lambda d: d["result"]["config_echo"].update(sizing_engine="production"),
-            # The pilot's 4 sizing replicates a read, echoed (2026-12-07).
-            lambda d: d["result"]["config_echo"].update(sizing_replicates=4),
-            # 4,000 replicates at every read of the path, the echo still 400, each read's
-            # rejections scaled with it: every rate, and so the bisection's state and the sizing
-            # record, is what it was, and only the path's count against the echo refuses it.
-            lambda d: _sizing_read_at(d, 4_000),
-            # 4,000 echoed and read alike, the path agreeing with its echo: only the registered
-            # count (REGISTERED_ECHO) refuses it.
-            lambda d: _sizing_read_at(d, 4_000, echoed=True),
-            # Another egg-host file than the one the manifest pins, and the draft snapshot.
-            lambda d: d["result"]["config_echo"]["egghosts"].update(sha256="5" * 64),
-            lambda d: d["result"]["config_echo"].update(
-                egghosts={
-                    "egghosts_snapshot": "/s.html",
-                    "snapshot_sha256": "6" * 64,
-                    "mapping_sha256": "7" * 64,
-                    "draft": True,
-                }
-            ),
-        ],
-        ids=[
-            "the pilot's kind",
-            "the pilot's seed",
-            "B = 1,000",
-            "a wider bracket",
-            "engine",
-            "4 sizing replicates echoed",
-            "4,000 sizing replicates read",
-            "4,000 echoed and read",
-            "another egg-host file",
-            "the draft snapshot",
-        ],
-    )
-    def test_a_result_off_the_registered_construction_is_refused(
-        self, verdict_dir: Path, tied_r: str, change: Any
-    ) -> None:
-        _rewrite_e(verdict_dir, change)
-        assert _problems(verdict_dir, tied_r) == {(E_KEY, "failing", E_CALIBRATION_ID)}
-
-    def test_while_the_manifest_pins_no_egg_host_file_e_is_refused(
-        self, verdict_dir: Path, tied_r: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        """The repository's state until the owner's mapping review is done (2026-12-07): the
-        unchanged verdict is not read, with a type of its own (``EggHostsNotLockedError``), and K's
-        writer refuses E as failing and composes nothing. Mirror: the same directory with the
-        manifest pinning the verdict's file registers E
-        (``test_the_real_run_s_verdict_registers_the_e_its_checks_select``)."""
-        e_calibration_records.lock_egghosts(monkeypatch, tmp_path, None)
-        assert _problems(verdict_dir, tied_r) == {(E_KEY, "failing", E_CALIBRATION_ID)}
-        with pytest.raises(RegisteredCompositionError):
-            compose_registered(verdict_dir, registration=tied_r)
-        envelope = json.loads((verdict_dir / e_calibration_records.FILE).read_text())
-        with pytest.raises(ec.EggHostsNotLockedError):
-            ec.selected_epoch_count(envelope, c_phi=e_calibration_records.C_PHI)
-
-    def _write_e(self, verdict_dir: Path, adopting: Any, selection: Any) -> None:
-        """The verdict on ``adopting``'s checks, under the directory's import manifest."""
-        manifest = json.loads((verdict_dir / e_calibration_records.FILE).read_text())
-        doc = e_calibration_records.envelope(adopting=adopting, selection=selection)
-        doc["import_manifest"] = manifest["import_manifest"]
-        e_calibration_records.write(verdict_dir, doc)
-
-    def test_no_e_separating_the_archives_is_undecided_and_no_e_is_picked(
-        self, verdict_dir: Path, tied_r: str
-    ) -> None:
-        """§9.5 (amendment 2026-12-07, third entry): the largest difference 0, so no E is
-        selected and the decision goes back to the owner. The verdict reads, records the cause, and
-        the writer refuses with its own kind and composes no file."""
-        self._write_e(
-            verdict_dir, e_calibration_records.ADOPTING_NONE, e_calibration_records.SELECTION_NONE
-        )
-        assert _problems(verdict_dir, tied_r) == {(E_KEY, "undecided", E_CALIBRATION_ID)}
-        with pytest.raises(RegisteredCompositionError):
-            compose_registered(verdict_dir, registration=tied_r)
-        envelope = json.loads((verdict_dir / e_calibration_records.FILE).read_text())
-        assert envelope["result"]["no_selection"] == ec.NO_SELECTION_NO_SEPARATION
-        with pytest.raises(ec.EpochCountUndecidedError) as undecided:
-            ec.selected_epoch_count(envelope, c_phi=e_calibration_records.C_PHI)
-        assert undecided.value.cause == ec.NO_SELECTION_NO_SEPARATION == "no_e_separates"
-
-    def test_the_smallest_positive_difference_the_rates_allow_selects_its_e(
-        self, verdict_dir: Path, tied_r: str
-    ) -> None:
-        """The positive control at the boundary: four checks an archive move the rates in
-        quarters, so 1/4 is the smallest difference above zero; it is the maximum, at E = 6 alone,
-        and 6 is registered."""
-        self._write_e(
-            verdict_dir,
-            e_calibration_records.ADOPTING_SMALLEST,
-            e_calibration_records.SELECTION_SMALLEST,
-        )
-        assert _problems(verdict_dir, tied_r) == set()
-        values = compose_registered(verdict_dir, registration=tied_r)
-        assert values.era_check.epoch_count == 6
-
-    @pytest.mark.parametrize(
-        "change",
-        [
-            # A verdict that reads no separation, recorded as out of reach or as selecting.
-            lambda r: r.update(no_selection=ec.NO_SELECTION_OUT_OF_REACH),
-            lambda r: r.update(no_selection=None),
-            lambda r: r.pop("no_selection"),
-        ],
-        ids=["out of reach", "none", "absent"],
-    )
-    def test_a_cause_that_is_not_its_read_s_is_refused(
-        self, verdict_dir: Path, tied_r: str, change: Any
-    ) -> None:
-        self._write_e(
-            verdict_dir, e_calibration_records.ADOPTING_NONE, e_calibration_records.SELECTION_NONE
-        )
-        _rewrite_e(verdict_dir, lambda d: change(d["result"]))
-        assert _problems(verdict_dir, tied_r) == {(E_KEY, "failing", E_CALIBRATION_ID)}
-
-    @pytest.mark.parametrize(
-        "change",
-        [
-            lambda m: m["files"].update({"src/gcpsig/supervised/test_b.py": "0" * 40}),
-            lambda m: m.update(clean=False),
-            lambda m: m.update(files={}),
-            # Review round 4, K3: a driver outside the repository, or untracked in it.
-            lambda m: m.update(driver=None),
-            lambda m: m["files"].pop(m["driver"]),
-            lambda m: m["files"].update({m["driver"]: "0" * 40}),
-        ],
-        ids=[
-            "a module at another blob",
-            "a dirty tree",
-            "no manifest",
-            "no driver",
-            "a driver unhashed",
-            "a driver at another blob",
-        ],
-    )
-    def test_a_result_not_composed_by_r_s_code_is_refused(
-        self, verdict_dir: Path, tied_r: str, change: Any
-    ) -> None:
-        """The commit check, the gate's import tie, on E's verdict alone: the other verdicts stay
-        tied to R, and nothing but E is refused."""
-        _rewrite_e(verdict_dir, lambda d: change(d["import_manifest"]))
-        assert _problems(verdict_dir, tied_r) == {(E_KEY, "failing", E_CALIBRATION_ID)}
-
-    def test_against_an_r_that_is_not_a_commit_it_is_refused(
-        self, verdict_dir: Path, tied_r: str
-    ) -> None:
-        assert _problems(verdict_dir, "f" * 40) == {(E_KEY, "failing", E_CALIBRATION_ID)}
-
-    def test_an_out_of_reach_plant_is_undecided_and_no_e_is_picked(
-        self, verdict_dir: Path, tied_r: str
-    ) -> None:
-        """Q6's outcome: the verdict reads, selects no E, and goes back to the owner. The writer
-        refuses with its own kind, and composes no file."""
-        manifest = json.loads((verdict_dir / e_calibration_records.FILE).read_text())
-        out_of_reach = e_calibration_records.envelope(reachable=False)
-        out_of_reach["import_manifest"] = manifest["import_manifest"]
-        e_calibration_records.write(verdict_dir, out_of_reach)
-        assert _problems(verdict_dir, tied_r) == {(E_KEY, "undecided", E_CALIBRATION_ID)}
-        with pytest.raises(RegisteredCompositionError):
-            compose_registered(verdict_dir, registration=tied_r)
-        # The cause the verdict records, and the one the reader raises with.
-        assert out_of_reach["result"]["no_selection"] == ec.NO_SELECTION_OUT_OF_REACH
-
-    def test_without_the_verdict_e_is_missing(self, verdict_dir: Path, tied_r: str) -> None:
-        (verdict_dir / e_calibration_records.FILE).unlink()
-        assert _problems(verdict_dir, tied_r) == {(E_KEY, "missing", E_CALIBRATION_ID)}
-
-    @pytest.mark.parametrize(
-        "change",
-        [
-            # Run at c = 1 throughout, its own plan's c: the selected c is 0.5.
-            lambda r: (r.update(c_phi=1.0), r["config_echo"].update(c_phi=1.0)),
-            # The other tied E, which the rule does not select.
-            lambda r: r["selection"].update(selected=7),
-            # One planted adoption fewer at E = 3: the rates no longer the checks'.
-            lambda r: r["rates"]["3"]["planted"].update(k=3),
-            # K had been written when the plan was made.
-            lambda r: r["config_echo"]["lock_state"].update(calibration_commit="b" * 40),
-            # compose ran with no R recorded.
-            lambda r: r["lock_state"].update(registration_commit=None),
-            # The sizing's path off its bisection.
-            lambda r: r["sizing"].update(sized=2.5),
-        ],
-        ids=["another c", "another E", "rates", "after K", "before R", "sizing"],
-    )
-    def test_a_result_that_does_not_read_is_refused(
-        self, verdict_dir: Path, tied_r: str, change: Any
-    ) -> None:
-        _rewrite_e(verdict_dir, lambda d: change(d["result"]))
-        assert _problems(verdict_dir, tied_r) == {(E_KEY, "failing", E_CALIBRATION_ID)}
-
-    def test_check_registered_reads_e_at_the_record_s_r(
-        self, verdict_dir: Path, tied_r: str
-    ) -> None:
-        """After K the gate passes the record's R: E is read against it, and a file holding
-        another E is the one mismatch."""
+    def test_check_registered_holds_a_file_to_ten(self, verdict_dir: Path) -> None:
+        """After K the gate composes the values again: a file holding another E is the one
+        mismatch, at any R."""
         verdicts = _verdicts(verdict_dir)
-        values = compose_registered_from(verdicts, registration=tied_r)
-        assert check_registered(values, verdicts, record_registration=tied_r) == []
+        values = compose_registered_from(verdicts, registration=R)
+        assert check_registered(values, verdicts, record_registration=R) == []
         other = dataclasses.replace(
             values, era_check=dataclasses.replace(values.era_check, epoch_count=7)
         )
-        assert [m.key for m in check_registered(other, verdicts, record_registration=tied_r)] == [
-            E_KEY
-        ]
+        assert [m.key for m in check_registered(other, verdicts, record_registration=R)] == [E_KEY]

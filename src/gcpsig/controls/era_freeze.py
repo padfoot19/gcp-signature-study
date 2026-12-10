@@ -7,7 +7,8 @@ pseudo-events are drawn. This module is that construction, read from metadata al
    main-set day's roster is the eggs its daily file's type-12 header lists, less §4.2's removals
    (:mod:`gcpsig.acquisition.header_roster`). A day with no file has none and counts nothing. The
    days are cut into E epochs at least disagreement (:func:`gcpsig.eventset.epochs.cut_epochs`), E
-   read from ``configs/registered.yaml`` (§9.5).
+   read from ``configs/registered.yaml``: ten, by §7.8-D2's rule (amendment 2026-12-08, seventh
+   entry; it was §9.5's, which that entry retires).
 2. **The placements** (:func:`draw_group_placement`). Each candidate epoch's 200 pseudo-event
    sets are §6.8.2's construction (:func:`gcpsig.controls.runners.shuffled_event.draw_placement`):
    each of the epoch's registered events moved by whole days within the epoch's span, matched by
@@ -43,8 +44,8 @@ redrawn until admitted. OPEN for the owner (Phase 3's admitted set is the altern
 
 References
 ----------
-- ``docs/pre_registration.md`` §4.5, §6.7, §6.8.2, §7.8-D2, §9.5, §10, as amended 2026-12-05
-  (second entry) and 2026-12-06 (fourth entry).
+- ``docs/pre_registration.md`` §4.5, §6.7, §6.8.2, §7.8-D2, §9.5 (retired), §10, as amended
+  2026-12-05 (second entry), 2026-12-06 (fourth entry) and 2026-12-08 (seventh entry).
 - ``docs/amendments.md`` 2026-10-01 (fourth, fifth and seventh entries), 2026-11-29 (tenth entry),
   2026-12-06 (fourth entry: the era match reaches Phase 5).
 - ``docs/phase3_diagnostics.md`` 2026-11-14: §4.5's match, about 50 s a window on the archive.
@@ -56,7 +57,7 @@ import hashlib
 import json
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -86,6 +87,7 @@ from gcpsig.controls.runners.era_check import (
     EpochReplicate,
     EraCheckResult,
     MergedEpoch,
+    clean_adoption_rate,
     era_check_verdict,
     merge_small_epochs,
 )
@@ -341,9 +343,9 @@ def draw_group_placement(
     baseline in either draw is drawn again (amendment 2026-12-05, second entry).
 
     ``rng`` is the draw's stream; ``None``, the era check's, is :func:`placement_seed`'s for the
-    group and ``replicate``. §9.5's calibration draws the same placement on synthetic coverage
-    from streams of its own (:mod:`gcpsig.controls.runners.e_calibration`), so it never reads the
-    real check's.
+    group and ``replicate``. §9.5's calibration drew the same placement on synthetic coverage
+    from streams of its own, so it never read the real check's; it is retired (amendment
+    2026-12-08, seventh entry).
     """
     first, last = group_span(calendar, members)
     if rng is None:
@@ -696,6 +698,14 @@ class EraCheckRun:
     ``audit`` is D2's per-event era audit, by epoch: the mean, least and greatest share of a
     pseudo-event's matched baselines that share its (merged) epoch, over every replicate. It is
     reported, and decides nothing.
+
+    ``merged_epoch_count`` is E′, the freeze's epoch count after the merge, and
+    ``clean_adoption_rate`` a clean archive's probability of adopting the era-augmented match at
+    it, 1 − (1 − 0.0924)^E′ (:func:`gcpsig.controls.runners.era_check.clean_adoption_rate`),
+    computed from E′ here and never passed in, so the record cannot carry a rate for another
+    count. The write-up reports the pair (amendment 2026-12-08, seventh entry). The rate is
+    reported, and decides nothing: :func:`era_verdict_failures` and :func:`admit_era_verdict` read
+    no field of it.
     """
 
     kind: str
@@ -703,6 +713,13 @@ class EraCheckRun:
     check: EraCheckResult
     audit: dict[str, Any]
     merged_epoch_count: int
+    clean_adoption_rate: float = field(init=False)
+
+    def __post_init__(self) -> None:
+        """Set the clean adoption rate at E′ (amendment 2026-12-08, seventh entry)."""
+        object.__setattr__(
+            self, "clean_adoption_rate", clean_adoption_rate(self.merged_epoch_count)
+        )
 
 
 def audit_summary(shares_by_epoch: Mapping[str, Sequence[float]]) -> dict[str, Any]:

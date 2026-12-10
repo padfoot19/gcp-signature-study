@@ -24,7 +24,9 @@ three) — five call sites in `src/`. The §6.7 Phase-5 verdict layer
 (`network/phase5.py`) called it until 2026-12-04 (`ce776284`) and now
 calls :func:`gram_permutation_test`, which makes this engine's draws on
 a pooled Gram built once (five call sites). §7.8-D2's era check and
-§9.5's calibration of E call :func:`linear_sum_permutation_test` (below).
+§9.5's sizing reach probe call :func:`linear_sum_permutation_test` (below;
+§9.5's calibration of E called it too until its retirement, amendment
+2026-12-08, seventh entry).
 Until round 1 (C5) this paragraph still named Phase 5 and ten call sites.
 
 **Who does not, though this docstring used to say they did.** Test B
@@ -36,8 +38,9 @@ because `event_set_calibration` declares this engine "infeasible" at
 its scale and computes the identical statistics through sufficient
 sums. Two of the three named consumers were wrong.
 
-§7.8-D2's era check, in the real check and in §9.5's calibration of E,
-scores Test A through :func:`linear_sum_permutation_test` (the owner's
+§7.8-D2's era check, in the real check (and in §9.5's calibration of E
+until §9.5 was retired), scores Test A through
+:func:`linear_sum_permutation_test` (the owner's
 decision of 2026-12-06): this engine's draws and observed statistic, its
 statistic formed from sums, and a guard band that hands every draw near
 the observed statistic back to :func:`~gcpsig.mmd.statistic.linear_mmd_squared`
@@ -521,14 +524,14 @@ def linear_sum_permutation_test(
     (``‖t‖² − q`` for each group's off-diagonal sum, ``⟨t_x, t_y⟩`` for the cross sum). O(n·d)
     a draw for the gathered group, against O((n + m)²·d).
 
-    **Its callers are §7.8-D2's era check and §9.5's sizing.** The era check
-    (:func:`gcpsig.controls.runners.era_check.epoch_replicate_p`), in the real check and in §9.5's
-    calibration of E alike, by the owner's decision of 2026-12-06
-    (``docs/preregistration_design_notes.md`` 2026-12-06, fifth entry, item 3); and §9.5's sizing
-    of its plant in the real run (:func:`gcpsig.controls.runners.e_calibration.sizing_p` with
-    ``engine="sum"``), by the owner's decision of the same night (ninth entry, item 1, Q12; the
-    pilot's sizing keeps production's engine). Test A's headline, Test B and every other caller
-    keep their own engines.
+    **Its callers are §7.8-D2's era check and §9.5's sizing reach probe.** The era check
+    (:func:`gcpsig.controls.runners.era_check.epoch_replicate_p`), in the real check, by the owner's
+    decision of 2026-12-06 (``docs/preregistration_design_notes.md`` 2026-12-06, fifth entry, item
+    3); and the probe's sizing (:func:`gcpsig.controls.runners.e_calibration.sizing_p` with
+    ``engine="sum"``), the engine the owner chose that night for §9.5's sizing in the real run
+    (ninth entry, item 1, Q12; the pilot's sizing kept production's engine). §9.5's calibration of
+    E, which called it through both, is retired (amendment 2026-12-08, seventh entry). Test A's
+    headline, Test B and every other caller keep their own engines.
 
     **The guard band, and why the p is production's.** The sum form and the Gram form round
     differently, so a draw's two values differ in their last places. That moves a p only where a

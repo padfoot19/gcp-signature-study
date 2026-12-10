@@ -505,7 +505,9 @@ def read_plan_periods(
     the snapshot's and the mapping's sha256 and marked ``draft``. A real lock reads the locked file
     (§9.4: "every egg with a period open at its start in the egg-host locked file"); a draft is a
     design run's or a pilot's. Shared by §9.4's harness and §9.5's
-    (``scripts/study1_battery_calibration.py``, ``scripts/study1_e_calibration.py``; round 8, S3).
+    (``scripts/study1_battery_calibration.py``, ``scripts/study1_e_calibration.py``; round 8, S3);
+    §9.5's driver reads a draft only since §9.5's retirement (amendment 2026-12-08, seventh entry),
+    for its sizing reach probe.
 
     Raises
     ------

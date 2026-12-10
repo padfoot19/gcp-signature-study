@@ -184,7 +184,8 @@ Usage::
     compose  --plan plan_followup.json --sized sized/ --records records/ --base-records base/
              --out followup.json
     matching --plan plan.json --geometry g --cell c --magnitudes m1 m2 … --replicates n
-             --out matching.json             (each magnitude's events kept with ten baselines)
+             [--first r] --out matching.json (each magnitude's events kept with ten baselines;
+                                              the lock-in's outage ladder, one replicate a file)
 
 References
 ----------
@@ -202,6 +203,9 @@ References
   branch ``s1-amend-drafts-final``).
 - ``docs/alternatives_diagnostics.md`` 2026-12-09: the pool's derivation, the byte-identity of the
   design runs' model, and the price.
+- Amendment drafts [D-5] (the per-cell arm's range, (0, 0.08]) and [D-11] (the outage arm's
+  central top, computed at lock-in from this harness's matching: :func:`read_outage_ladder`),
+  decided 2026-12-09 (``docs/drafts/amendments_2026-12-09_D.md``, branch ``s1-amend-drafts-final``).
 """
 
 from __future__ import annotations
@@ -290,10 +294,23 @@ RUN: dict[str, float] = {"c_phi": C_PHI, "threshold": THRESHOLD, "seed": SEED}
 
 
 def configure(plan: Mapping[str, Any]) -> None:
-    """Set :data:`RUN` from ``plan``'s ``c_phi``, ``threshold`` and ``seed``, or the constants."""
+    """Set :data:`RUN` from ``plan``'s ``c_phi``, ``threshold`` and ``seed``, or the constants.
+
+    The plan's ``outage_top``, the outage arm's central top the lock-in run computed, is set too
+    (``OUTAGE``); a plan stating none leaves none.
+
+    Raises
+    ------
+    ValueError
+        If the plan's ``outage_top`` is not a rung of :data:`OUTAGE_LADDER`.
+    """
     RUN["c_phi"] = float(plan.get("c_phi", C_PHI))
     RUN["threshold"] = float(plan.get("threshold", THRESHOLD))
     RUN["seed"] = int(plan.get("seed", SEED))
+    top = plan.get("outage_top")
+    if top is not None and top not in OUTAGE_LADDER:
+        raise ValueError(f"the plan's outage_top {top!r} is not a rung of {OUTAGE_LADDER}")
+    OUTAGE["top"] = None if top is None else float(top)
 
 
 SIZING_REPLICATES: Final[int] = 100
@@ -1382,14 +1399,112 @@ def mark_unread(record: dict[str, Any]) -> dict[str, Any]:
 # Sizing
 # ---------------------------------------------------------------------------
 
-#: Each kind's magnitude: its lower bound, its first guess, and its upper bound.
+#: Each kind's magnitude: its lower bound, its first guess, and its upper bound. §6.9.4's outage
+#: arm has no constant range: its top is computed at lock-in (:func:`magnitude_range`).
+#:
+#: §6.9.4's per-cell arm stops at 0.08, below the bound §4.5's criterion 5 sets against a complete
+#: baseline: an event window matches one only while it is missing at most a tenth of its cells
+#: (``matching.COVERAGE_TOLERANCE``, a difference of exactly 0.10 matching). At 0.10 about half the
+#: windows would exceed it; at 0.08 a window of :data:`COVERAGE_MIN_EGGS` eggs or more does so with
+#: probability below :data:`TAIL_STANDARD` (the exact binomial tail, 7.6 × 10⁻⁷ at 4,500 cells),
+#: and the doubling from 0.01 meets it at its fourth point (amendment draft [D-5], decided
+#: 2026-12-09; the range was (0, 0.95]).
 MAGNITUDE_RANGE: Final[dict[str, tuple[float, float, float]]] = {
     "family": (0.0, 0.01, 4.0),
     "population": (0.0, 0.002, 1.0),
     "category": (0.0, RHO_STAR, 0.5),
-    "missing_cell": (0.0, 0.01, 0.95),
-    "missing_outage": (0.0, 0.05, 0.95),
+    "missing_cell": (0.0, 0.01, 0.08),
 }
+#: The per-window tail the per-cell arm's top holds a window to: below 10⁻⁶ of exceeding criterion
+#: 5's bound (amendment draft [D-5]).
+TAIL_STANDARD: Final[float] = 1e-6
+#: The fewest eggs a central event window may hold for that tail to hold at the per-cell arm's top:
+#: five eggs, 4,500 cells. A real lock refuses a plan with a smaller window
+#: (``scripts/study1_battery_lockin.py``, ``geometry_failures``), so a change to criterion 5 or to
+#: the geometry cannot leave the range stale (amendment draft [D-5]).
+COVERAGE_MIN_EGGS: Final[int] = 5
+
+#: §6.9.4's outage arm on the central reading is searched within (0, top], its top computed in the
+#: lock-in run from this harness's own matching at the battery's background (amendment draft
+#: [D-11], decided 2026-12-09, in place of [D-5]'s 0.00025): the ladder 0.00025 × 2ᵏ, k = 0 … 11,
+#: read upward from [D-5]'s top (:func:`read_outage_ladder`).
+OUTAGE_LADDER: Final[tuple[float, ...]] = tuple(0.00025 * 2**k for k in range(12))
+#: A rung holds while the median full-set share is at least this share of the background's own.
+OUTAGE_HOLD_SHARE: Final[float] = 0.99
+#: The replicates each rung and the background alone are read on, the same draws at every rung.
+OUTAGE_LADDER_REPLICATES: Final[int] = 100
+#: The sizing search's first guess is the top over this: its doubling reads the top at its fourth
+#: point, as the per-cell arm's reads 0.08 from 0.01.
+OUTAGE_GUESS_DIVISOR: Final[int] = 8
+#: The outage arm's top the plan states (``outage_top``), set from the plan by :func:`configure`;
+#: ``None`` for a plan that states none, which cannot size the arm (:func:`magnitude_range`).
+OUTAGE: dict[str, float | None] = {"top": None}
+
+
+def full_share(windows: Mapping[str, Any]) -> float:
+    """Return a replicate's share of its event windows that kept a full set of ten baselines."""
+    return float(windows["events_full"]) / float(windows["events"])
+
+
+def read_outage_ladder(
+    background: Sequence[float], rungs: Mapping[float, Sequence[float]]
+) -> dict[str, Any]:
+    """Read [D-11]'s ladder upward, and return the outage arm's central top or the rung owed next.
+
+    ``background`` is each replicate's full-set share (:func:`full_share`) at the background alone,
+    and ``rungs`` the same at each rung read so far, on the same replicates' draws. A rung holds
+    when its median is at least :data:`OUTAGE_HOLD_SHARE` of the background's median. Read upward
+    from :data:`OUTAGE_LADDER`'s first rung, the ladder stops at the first rung that does not hold,
+    and the top is the rung before it: the first rung if the first fails, the last if none does. A
+    share that rises again above a failing rung does not lift the top past it.
+
+    Returns ``top`` (``None`` while a rung below the stop is unread), ``next`` (the first unread
+    rung, while the ladder has not stopped), the background's median, and each rung read, with its
+    median, the background's median and whether it holds.
+
+    References
+    ----------
+    Amendment draft [D-11] (``docs/drafts/amendments_2026-12-09_D.md``, branch
+    ``s1-amend-drafts-final``), decided by the owner on 2026-12-09: (b3) in the evening, "nearly
+    all" as the relative 99% rule at night.
+    """
+    floor = float(statistics.median(background))
+    read: list[dict[str, Any]] = []
+    for k, rung in enumerate(OUTAGE_LADDER):
+        if rung not in rungs:
+            return {"top": None, "next": rung, "background_median": floor, "rungs": read}
+        median = float(statistics.median(rungs[rung]))
+        holds = median >= OUTAGE_HOLD_SHARE * floor
+        read.append(
+            {"magnitude": rung, "median": median, "background_median": floor, "holds": holds}
+        )
+        if not holds:
+            top = OUTAGE_LADDER[k - 1] if k else OUTAGE_LADDER[0]
+            return {"top": top, "next": None, "background_median": floor, "rungs": read}
+    return {"top": OUTAGE_LADDER[-1], "next": None, "background_median": floor, "rungs": read}
+
+
+def magnitude_range(kind: str) -> tuple[float, float, float]:
+    """Return a kind's lower bound, first guess and upper bound.
+
+    §6.9.4's outage arm reads ``(0, top / 8, top)``, its top the plan's ``outage_top``, which the
+    lock-in run computes (:func:`read_outage_ladder`); every other kind reads
+    :data:`MAGNITUDE_RANGE`.
+
+    Raises
+    ------
+    ValueError
+        If the outage arm is sized under a plan that states no top.
+    """
+    if kind == "missing_outage":
+        top = OUTAGE["top"]
+        if top is None:
+            raise ValueError(
+                "§6.9.4's outage arm is searched within (0, top], its top computed at lock-in "
+                "(amendment draft [D-11]): this plan states no outage_top"
+            )
+        return (0.0, top / OUTAGE_GUESS_DIVISOR, top)
+    return MAGNITUDE_RANGE[kind]
 
 
 def size(
@@ -1409,7 +1524,7 @@ def size(
     """
     if threshold is None:
         threshold = RUN["threshold"]
-    low, guess, high = MAGNITUDE_RANGE[kind]
+    low, guess, high = magnitude_range(kind)
     path: list[tuple[float, float | None]] = []
 
     def at(m: float) -> float | None:
@@ -2309,6 +2424,7 @@ def main() -> None:
     mt.add_argument("--cell", required=True)
     mt.add_argument("--magnitudes", type=float, nargs="+", required=True)
     mt.add_argument("--replicates", type=int, required=True)
+    mt.add_argument("--first", type=int, default=0)
     mt.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "plan":
@@ -2338,10 +2454,16 @@ def main() -> None:
         start = _cpu_seconds()
         shares, head = _drawn(
             lambda: matching_shares(
-                plan, args.geometry, Cell.parse(args.cell), args.magnitudes, args.replicates
+                plan,
+                args.geometry,
+                Cell.parse(args.cell),
+                args.magnitudes,
+                args.replicates,
+                first=args.first,
             )
         )
         shares |= {"commit": head, "cpu_seconds": _cpu_seconds() - start}
+        args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(shares, indent=1) + "\n", encoding="utf-8")
         return
     if args.command == "size":
@@ -2403,16 +2525,18 @@ def matching_shares(
     cell: Cell,
     magnitudes: Sequence[float],
     replicates: int,
+    *,
+    first: int = 0,
 ) -> dict[str, Any]:
     """Return, at each magnitude and replicate, how a cell's events were admitted and matched.
 
-    Each replicate is the power task's own (replicate numbers 0 to ``replicates`` − 1, the same
-    draws at every magnitude), drawn under the plan's model with no view, so no feature is
-    computed: what it records is each replicate's ``windows`` (:class:`ReplicateData`), and at
-    each magnitude the mean share of events that kept ten matched baselines. It is what an arm's
-    search top is read from (the owner's decision of 2026-12-09 on b3: the largest rate at which
-    the harness's own matching keeps nearly all events, at the gating background); the rule that
-    reads it is the lock-in run's, and no top is set here.
+    Each replicate is the power task's own (replicate numbers ``first`` to ``first + replicates``
+    − 1, the same draws at every magnitude), drawn under the plan's model with no view, so no
+    feature is computed: what it records is each replicate's ``windows`` (:class:`ReplicateData`),
+    and at each magnitude the mean share of events that kept ten matched baselines
+    (:func:`full_share`). It is what the outage arm's central top is read from (amendment draft
+    [D-11]: the lock-in run reads each replicate's share at the background alone, magnitude 0, and
+    at each rung, and :func:`read_outage_ladder` reads them); no top is set here.
 
     Raises
     ------
@@ -2430,17 +2554,16 @@ def matching_shares(
     for m in magnitudes:
         windows = [
             simulate(geometry, slot, cell, m, r, views=frozenset(), model=model).windows
-            for r in range(replicates)
+            for r in range(first, first + replicates)
         ]
         by_magnitude[repr(float(m))] = {
-            "events_full_share_mean": float(
-                statistics.fmean(w["events_full"] / w["events"] for w in windows)
-            ),
+            "events_full_share_mean": float(statistics.fmean(full_share(w) for w in windows)),
             "windows": windows,
         }
     return {
         "geometry": geometry_name,
         "cell": cell.name,
+        "first": first,
         "replicates": replicates,
         **record_entries(model),
         "by_magnitude": by_magnitude,

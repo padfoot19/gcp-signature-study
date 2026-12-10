@@ -266,6 +266,65 @@ class TestAdmission:
         assert self._admit(tmp_path, path, data).adopted is False
 
 
+class TestERateIsReportedAndDecidesNothing:
+    """The verdict carries E′ and a clean archive's adoption probability at it, the pair §7.8-D2
+    reports (amendment 2026-12-08, seventh entry), and the rate decides nothing: the decision the
+    era hold releases a run on is the same whatever rate the verdict carries, or none. Oracle: the
+    amendment's formula 1 − (1 − 0.0924)^E′, written out here; this freeze is cut at E = 3 and
+    merged to E′ = 2, so a rate at E is told from the rate at E′."""
+
+    def _admit(self, tmp_path: Path, path: Path, data: bytes) -> ef.EraDecision:
+        return ef.admit_era_verdict(
+            path,
+            freeze_bytes_committed=data,
+            git_head=HEAD,
+            processed_dir=tmp_path / "processed",
+            c_phi=0.5,
+            epoch_count=er.EPOCH_COUNT,
+        )
+
+    def test_the_verdict_carries_e_prime_and_its_rate(self, tmp_path: Path) -> None:
+        data = er.freeze_bytes()
+        result = _envelope(tmp_path, data)["result"]
+        assert er.EPOCH_COUNT == 3 and len(er.PLAN) == 2
+        assert result["merged_epoch_count"] == 2
+        assert result["clean_adoption_rate"] == pytest.approx(1 - (1 - 0.0924) ** 2, rel=1e-12)
+
+    def test_the_rate_is_derived_never_passed(self) -> None:
+        """A run cannot record a rate for another count: the field is not an argument."""
+        with pytest.raises(TypeError):
+            ef.EraCheckRun(  # type: ignore[call-arg]
+                kind=ef.REAL,
+                freeze_sha256="0" * 64,
+                check=None,  # type: ignore[arg-type]
+                audit={},
+                merged_epoch_count=2,
+                clean_adoption_rate=0.5,
+            )
+
+    @pytest.mark.parametrize("rate", [0.0, 0.5, 1.0, "not a rate", "absent"])
+    @pytest.mark.parametrize("failing", [(), ("e00",)], ids=["not_adopted", "adopted"])
+    def test_the_decision_is_the_same_whatever_rate_it_carries(
+        self, tmp_path: Path, failing: tuple[str, ...], rate: object
+    ) -> None:
+        data = er.freeze_bytes()
+        path = er.write_era_verdict(tmp_path / "v.json", data, git_commit=HEAD, failing=failing)
+        before = self._admit(tmp_path, path, data)
+        envelope = json.loads(path.read_text())
+        if rate == "absent":
+            del envelope["result"]["clean_adoption_rate"]
+        else:
+            envelope["result"]["clean_adoption_rate"] = rate
+        path.write_text(json.dumps(envelope))
+        assert ef.era_verdict_failures(envelope, ef.read_freeze(data)) == []
+        after = self._admit(tmp_path, path, data)
+        assert after.adopted is before.adopted is bool(failing)
+        assert after.epochs == before.epochs
+        unchanged = [k for k in before.record if k != "sha256"]
+        assert {k: after.record[k] for k in unchanged} == {k: before.record[k] for k in unchanged}
+        assert after.record["sha256"] != before.record["sha256"]  # the file did change
+
+
 class TestOneDecisionForPhases3And5:
     """:func:`era_record_failures`, the composer's check that Phase 3's and Phase 5's records took
     one era decision (amendment 2026-12-06, fourth entry; the composer's half is

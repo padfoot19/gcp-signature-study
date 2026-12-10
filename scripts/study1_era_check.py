@@ -41,7 +41,10 @@ Steps
   by digest, and the archive is the one whose index the freeze read, by its parquet's sha256s.
 - ``compose --out OUT``: the verdict, written once to ``OUT/era_check.json`` and read back as its
   readers read it (:func:`gcpsig.controls.era_freeze.era_verdict_failures`); a real run's that
-  does not read back exits 1.
+  does not read back exits 1. The verdict carries E′, the freeze's epoch count after the merge
+  (``merged_epoch_count``), and a clean archive's adoption probability at it,
+  1 − (1 − 0.0924)^E′ (``clean_adoption_rate``), the pair the write-up reports (amendment
+  2026-12-08, seventh entry); the rate decides nothing and no reader reads it.
 - ``status --out OUT``: what is recorded.
 
 **Who reads the verdict.** Four real runs, each through ``--era-verdict`` and one admission
@@ -92,8 +95,9 @@ Usage::
 
 References
 ----------
-- ``docs/pre_registration.md`` §7.8-D2, §9.5, §10; ``docs/amendments.md`` 2026-12-05 (second
-  entry), 2026-10-01 (second, fourth, fifth and seventh entries), 2026-11-29 (tenth entry).
+- ``docs/pre_registration.md`` §7.8-D2, §9.5 (retired), §10; ``docs/amendments.md`` 2026-12-05
+  (second entry), 2026-10-01 (second, fourth, fifth and seventh entries), 2026-11-29 (tenth
+  entry), 2026-12-08 (seventh entry).
 """
 
 from __future__ import annotations
@@ -287,7 +291,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         first = date.fromisoformat(args.first) if args.first else MAIN_SET[0]
         last = date.fromisoformat(args.last) if args.last else MAIN_SET[1]
     if epochs not in ERA_EPOCH_COUNTS:
-        raise ValueError(f"E = {epochs} is not on §9.5's grid {list(ERA_EPOCH_COUNTS)}")
+        raise ValueError(f"E = {epochs} is not on §7.8-D2's grid {list(ERA_EPOCH_COUNTS)}")
     if not MAIN_SET[0] <= first <= last <= MAIN_SET[1]:
         raise ValueError(f"the span {first} .. {last} is not inside the main set {MAIN_SET}")
     replicates = ef.PLACEMENTS_PER_EPOCH if args.replicates is None else int(args.replicates)
@@ -716,6 +720,12 @@ def cmd_compose(args: argparse.Namespace) -> int:
         f"wrote {path}: {'every epoch passes' if check.passed else 'FAILS in ' + str(check.failing_epochs)}"
         f"; the era-augmented match is {'ADOPTED' if check.adopt_era_augmented_match else 'not adopted'}"
         f" ({plan['kind']})"
+    )
+    # Reported beside E′, deciding nothing (amendment 2026-12-08, seventh entry).
+    print(
+        f"E' = {result.merged_epoch_count} epochs after the merge; a clean archive adopts the "
+        f"era-augmented match there with probability {result.clean_adoption_rate:.3f} "
+        "(1 - (1 - 0.0924)^E', the analytic rate)"
     )
     return 0
 

@@ -257,6 +257,7 @@ from gcpsig.controls.phase4_run import (
     read_phase4_verdict,
 )
 from gcpsig.controls.runners._verdict import git_blob_sha
+from gcpsig.controls.runners.era_check import clean_adoption_rate
 from gcpsig.eventset.plan import LOCKED_DURATIONS
 from gcpsig.mmd.bootstrap import interval_above_zero
 from gcpsig.network.lagged import (
@@ -458,25 +459,30 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: test a failed auxiliary dataset demoted reads ``no_reading`` in ``battery_attribution.engaged``
 #: and ``descriptive``, where it read ``demoted``, and is named in the attribution's new
 #: ``no_reading``, not its ``demoted``; no signature naming it is asserted.
-#: 22 since 2026-12-10 (review round 3, K1): Outcome 13's reading states, in every reading, the
-#: reported anomaly §7.4 makes the result (``outcome_13_reading.reported_anomaly``: the
-#: disagreement, and roster composition and seasonal period named as the unmatched covariates),
-#: which it had stated, inside reading (a)'s text, under that reading alone. Within 22 as well
+#: 22 since 2026-12-10 (amendment 2026-12-08, seventh entry: §9.5 retired, E ten by rule):
+#: ``era_check`` gains ``merged_epoch_count``, E′, the freeze's epoch count after the merge, and
+#: ``clean_adoption_rate``, a clean archive's probability of adopting the era-augmented match at
+#: E′, 1 − (1 − 0.0924)^E′ (:func:`era_check_report`). Both are reported; neither decides.
+#: 23 since 2026-12-10 (review round 3, K1; built as 22 on its own branch and renumbered at the
+#: merge after C7's 22): Outcome 13's reading states, in every reading, the reported anomaly §7.4
+#: makes the result (``outcome_13_reading.reported_anomaly``: the disagreement, and roster
+#: composition and seasonal period named as the unmatched covariates), which it had stated, inside
+#: reading (a)'s text, under that reading alone. Within 23 as well
 #: (review round 3, I1; the owner's decision of 2026-12-10, amendment draft [E-2]), the battery
 #: record's version 9 is read: beside a Phase 5 with neither reading run its Phase-5 carrier is
 #: ``None`` (``battery_attribution.reading.phase5``), §6.9.9's entry reads no reading
 #: (:data:`gcpsig.alternatives.battery_run.NO_PHASE5_READING`), named among the tests the run left
 #: out, and §7.7's attribution of a base Outcome 12, the one base outcome the battery attributes
 #: that stays reachable there, is read from §6.9.1–§6.9.4 as usual, where the report had been
-#: refused. Within 22 as well (review round 3, K2; the owner's decision of 2026-12-10, amendment
+#: refused. Within 23 as well (review round 3, K2; the owner's decision of 2026-12-10, amendment
 #: draft [E-1]), ``test_a_grid.rates`` states the M §6.1's rates were drawn at, 450
 #: (``measured_at.m_events``), beside K's (``locked.m_events``); its flag ``at_the_locked_values``
-#: compares the two values §6.1's re-measurement reads, c and N_cal, and no M. Within 22 as well
+#: compares the two values §6.1's re-measurement reads, c and N_cal, and no M. Within 23 as well
 #: (review round 3, K2's rename; [E-1]'s code note, its wording not yet confirmed by the owner),
 #: that flag is named ``at_the_locked_c_and_n_cal``, which is what it compares.
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 22
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 23
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -5763,12 +5769,22 @@ def era_check_report(era_check: Mapping[str, Any]) -> dict[str, Any]:
     the unrestricted match (:data:`NULL_CONTROLS_UNRESTRICTED_MATCH`; §10, amendment 2026-12-06,
     fourth entry), and it is ``None`` where it was not, every §4.5 match then being the controls'.
     Until 2026-12-08 the report stated neither (review round 5, K3).
+
+    ``merged_epoch_count`` is E′, the number of the record's ``merged_epochs``, the epochs the
+    check tested, and ``clean_adoption_rate`` a clean archive's probability of adopting the match
+    at E′, 1 − (1 − 0.0924)^E′ (:func:`gcpsig.controls.runners.era_check.clean_adoption_rate`):
+    the pair §7.8-D2 reports since E became ten by rule (amendment 2026-12-08, seventh entry). The
+    rate is computed here from E′, not read, and it is reported only: ``adopted`` and
+    ``null_controls`` are the record's decision whatever it is.
     """
     adopted = bool(era_check["adopted"])
+    merged_epoch_count = len(era_check["merged_epochs"])
     return {
         "adopted": adopted,
         "failing_epochs": list(era_check["failing_epochs"]),
         "null_controls": NULL_CONTROLS_UNRESTRICTED_MATCH if adopted else None,
+        "merged_epoch_count": merged_epoch_count,
+        "clean_adoption_rate": clean_adoption_rate(merged_epoch_count),
     }
 
 

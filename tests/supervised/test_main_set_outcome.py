@@ -4296,7 +4296,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["arms_nonlinear_reading"] == before
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 22
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 23
         assert written["phase5"]["nonlinear_reading"] == _nonlinear_stated(ps, text, halves)
 
     def test_an_arm_reads_its_own_p_s_not_the_primary_s(self, world: World) -> None:
@@ -4389,7 +4389,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["zone"] == before["phase5"]["zone"]
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 22
+        assert written["schema_version"] == 23
         assert written["phase5"]["nonlinear_reading"] == phase5["nonlinear_reading"]
         assert written["phase5"]["arms_nonlinear_reading"] == phase5["arms_nonlinear_reading"]
 
@@ -4613,7 +4613,7 @@ class TestSection67sPerSummaryTests:
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
         assert written["phase5"]["summary_tests"] == stated
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 22
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 23
 
     def test_they_decide_nothing(self, world: World) -> None:
         """Every per-summary p of every arm moved to an end of its range: the stated p's move (the
@@ -5550,7 +5550,7 @@ class TestThePhase4Arms:
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 22
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 23
         assert written["day_of_year"]["status"] == "not_run"
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
@@ -7356,7 +7356,7 @@ class TestTheResidualAndTheFraction:
         _with_residual(world, monkeypatch, _BLOCKS["substantial_negative"]())
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 22
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 23
         battery = written["battery_attribution"]
         assert battery["attribution"]["outcome"] is None
         assert battery["attribution"]["section_7_5"] == SECTION_7_5_RESIDUAL
@@ -8666,16 +8666,54 @@ class TestTheEraDecision:
         # §10's §7.8-D2 bullet (amendment 2026-12-06, fourth entry): "The report states that they
         # [the §6.8.1 and §6.8.2 controls] calibrated the unrestricted match", where the era match
         # was adopted; where it was not, every match is the controls' and nothing is stated.
+        # And E′, the freeze's epoch count after the merge, with a clean archive's probability of
+        # adopting the era match at it (amendment 2026-12-08, seventh entry): oracle, the
+        # amendment's 1 − (1 − 0.0924)^E′, at the record's two merged epochs; its freeze is cut
+        # at E = 3, so a rate at E is told from it.
+        assert len(world.era["merged_epochs"]) == 2
         assert report["era_check"] == {
             "adopted": bool(failing),
             "failing_epochs": list(failing),
             "null_controls": mso.NULL_CONTROLS_UNRESTRICTED_MATCH if failing else None,
+            "merged_epoch_count": 2,
+            "clean_adoption_rate": pytest.approx(1 - (1 - 0.0924) ** 2, rel=1e-12),
         }
         assert "calibrated the unrestricted §4.5 match" in mso.NULL_CONTROLS_UNRESTRICTED_MATCH
         # Through the driver: the report it writes states it too.
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
         assert written["era_check"] == report["era_check"]
+
+    @pytest.mark.parametrize("rate", [0.0, 1.0], ids=["rate_0", "rate_1"])
+    @pytest.mark.parametrize("failing", [(), ("e00",)], ids=["not_adopted", "adopted"])
+    def test_the_clean_adoption_rate_decides_nothing(
+        self,
+        world: World,
+        supplementaries: SupplementariesRun,
+        monkeypatch: pytest.MonkeyPatch,
+        failing: tuple[str, ...],
+        rate: float,
+    ) -> None:
+        """The rate is reported beside E′ and decides nothing (amendment 2026-12-08, seventh
+        entry): with the records fixed and the rate moved to either end, the report differs in
+        that one field and nowhere else, through the composer and through the driver."""
+        world.era = recs.era_decision(world.tmp / "era_decided", failing=failing)
+        for name in ("phase3", "phase5"):
+            world.edit(name, lambda d: d.update(era_check=world.era))
+        _every_era_record(world, supplementaries, monkeypatch)
+        before = mso.compose_outcome_report(world.inputs())
+        monkeypatch.setattr(mso, "clean_adoption_rate", lambda merged_epoch_count: rate)
+        after = mso.compose_outcome_report(world.inputs())
+        assert after["era_check"]["clean_adoption_rate"] == rate
+        stated = before["era_check"]["clean_adoption_rate"]
+        assert after["era_check"]["clean_adoption_rate"] != stated
+        after["era_check"]["clean_adoption_rate"] = stated
+        assert after == before
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["era_check"]["clean_adoption_rate"] == rate
+        assert written["outcome"] == before["outcome"]
+        assert written["era_check"]["adopted"] is bool(failing)
 
     @pytest.mark.parametrize("named", ["absent", "none"])
     @pytest.mark.parametrize("name", _ERA_RECORDS)

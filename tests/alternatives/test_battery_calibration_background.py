@@ -792,6 +792,12 @@ def test_the_matching_share_is_each_power_replicate_s_own() -> None:
         assert got["events_full_share_mean"] == pytest.approx(
             np.mean([w["events_full"] / w["events"] for w in drawn])
         )
+    # One replicate from ``first``, as the lock-in's ladder tasks read them ([D-11]): replicate 2's
+    # own draw, the third of the three above.
+    one = bc.matching_shares(plan, NAME, cell, [0.4], 1, first=2)
+    assert one["first"] == 2 and one["by_magnitude"]["0.4"]["windows"] == [
+        bc.simulate(g, 0, cell, 0.4, 2, views=frozenset(), model=model).windows
+    ]
     # A design run's plan matches no baseline, so it has no share to read.
     with pytest.raises(ValueError):
         bc.matching_shares({"geometries": plan["geometries"], "cells": []}, NAME, cell, [0.1], 1)

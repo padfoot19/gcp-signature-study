@@ -159,8 +159,10 @@ _CALIBRATION_SCRIPTS = frozenset(
         # §10's Test B trigger: §7.6's directional cells at lock-in, the verification's pushes,
         # whose GCP-scale sizes are multiples of Z0; it reads no archive file.
         "study1_directional_cells_trigger.py",
-        # §9.5's calibration of E: through study1_battery_lockin and study1_battery_calibration, for
-        # §9.4's thinning draw and its lock-in seed; on synthetic archives, it reads no archive file.
+        # §9.5's sizing reach probe, the one step of §9.5's driver kept after its retirement
+        # (amendment 2026-12-08, seventh entry): through study1_battery_lockin and
+        # study1_battery_calibration, for §9.4's thinning draw and its lock-in seed; on synthetic
+        # archives, it reads no archive file.
         "study1_e_calibration.py",
         # The era check's two engine changes, before against after (2026-12-06; docs/
         # optimization_ledger.md rows 25 and 26): through e_calibration's synthetic archives; it

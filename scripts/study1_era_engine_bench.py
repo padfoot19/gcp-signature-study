@@ -7,7 +7,9 @@ without the whole-window echo (lever ii) and scores Test A by sufficient sums (l
 (i) is measured against Test A's p-values at production geometry before any §9.5 replicate
 (``docs/preregistration_design_notes.md`` 2026-12-06, fifth entry, item 3). This runs on synthetic
 data only. It is not a §9.5 replicate: it draws no §9.5 placement, reads no P(adopt) and selects
-nothing.
+nothing. *(§9.5 is retired since, amendment 2026-12-08, seventh entry: no §9.5 replicate runs.
+The levers serve the era check's real run; this bench's parts are dated measurements, re-derived
+at the commits they ran.)*
 
 **Before and after.** "After" is the tree this runs from. "Before" is
 ``gcpsig.supervised.phase3.features``, ``gcpsig.controls.era_freeze`` and
@@ -66,7 +68,12 @@ reads it:
   pinned registry snapshot and the egg-host snapshot under the draft mapping (the pilot's inputs;
   the real run's locked egg-host file does not exist yet): the 468 parsed main-set events at their
   registered windows, §9.4's thinned rosters and the coverage index. :func:`_init_sizing` refuses
-  a plan that is not §9.5's, not of the whole main set, or not on the pinned registry;
+  a plan that is not §9.5's, not of the whole main set, or not on the pinned registry. *(§9.5 is
+  retired, and the driver's stand-in kind with it (amendment 2026-12-08, seventh entry). Part C
+  ran as Vanda job 1710654 from a clone at ``1476fe38`` and is re-derived there
+  (``docs/phase6_diagnostics.md`` 2026-12-07, third entry). From a later commit the driver writes
+  only the sizing reach probe's plan, which holds the same events, coverage and span and is read
+  here the same way.)*
 - **the match** is the size step's own (``study1_e_calibration.sizing_match``): every event against
   its §4.5 baselines on the coverage index, on the replicate's sizing match stream;
 - **the trials** are §9.5's archive at the replicate's sizing trial key and a magnitude on the
@@ -593,7 +600,7 @@ def _init_sizing(plan_path: str) -> None:
     path = Path(plan_path)
     if path.name != drv.PLAN_FILE:
         raise SystemExit(f"FATAL: {path} is not a plan file ({drv.PLAN_FILE})")
-    plan = drv._plan(path.parent)  # refused unless it is §9.5's
+    plan = drv._plan(path.parent)  # refused unless it is §9.5's (the probe's, since §9.5 retired)
     if drv._span(plan) != MAIN_SET or plan["registry_sha256"] != REGISTRY_SNAPSHOT_SHA256:
         raise SystemExit("FATAL: part C reads a plan of the whole main set on the pinned registry")
     registry, planned = drv._registry(plan)  # its sha256 checked against the plan's

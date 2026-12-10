@@ -1,7 +1,8 @@
 #!/bin/bash
 # ===========================================================================
-# §9.4's battery at lock: its power on both readings, the ladder, the seven nulls and the fallback,
-# to the verdict K's writer reads the four battery keys from (NUS Vanda, PBS Pro)
+# §9.4's battery at lock: its power on three readings, the central window's and each half of the
+# period rule's (amendment draft [D-1]), the ladder, the seven nulls and the fallback, to the
+# verdict K's writer reads the four battery keys from (NUS Vanda, PBS Pro)
 #
 # WHY: docs/commitment_registry.yaml, s1-battery-power-calibration and s1-battery-joint-fp-fallback.
 #   Amendment 2026-11-30 (second entry) and 2026-12-04 fix the procedure; it is adaptive, so the
@@ -21,15 +22,19 @@
 #     composed from, battery_deposit/ beside battery.json: the lock-in gate re-derives the verdict from
 #     the deposit and refuses it without (gcpsig.controls.runners.battery_lockin.verdict_failures).
 # THE LOOP: plan; then owed, run, owed, run ... until owed writes an empty file; then compose. The
-#   rounds: sizing on both readings; power at 400 a cell on both readings at the provisional minimums
-#   and the nulls' first 250; any ladder step's cells; any null's second stage to 2,000; under the
-#   fallback, its ladder and its re-estimate.
+#   rounds: the outage arm's central top, the background and one ladder rung a round, 100 replicates
+#   each (amendment draft [D-11]), beside the period sizing, both halves on one draw; then the
+#   central sizing; power at 400 a cell on every reading at the provisional minimums and the nulls'
+#   first 250; any ladder step's cells; any null's second stage to 2,000; under the fallback, its
+#   ladder and its re-estimate.
 # ORDER: after R, the event-set calibration, the period floors and §6.9.9's validation, before K. It
 #   reads no archive file: every trial is drawn.
 # COST: the design runs' records size it: the period reading's power cells about 1,300 core-hours at
-#   400, its nulls' first stage about 2,400, a null's second stage about 2,800 each; the central reading
-#   about 1,000 to 2,000. With every period null at 2,000, about 15,000 to 20,000 core-hours. A pilot
-#   (STEP=run with PILOT=N lines) sizes the round before it is submitted in full.
+#   400 a half, about 2,600 for both (amendment draft [D-1]; each null is drawn once and read on both
+#   halves), its nulls' first stage about 2,400, a null's second stage about 2,800 each; the central
+#   reading about 1,000 to 2,000; the outage arm's central top about 10 (amendment draft [D-11]).
+#   With every period null at 2,000, about 16,300 to 21,300 core-hours. A pilot (STEP=run with
+#   PILOT=N lines) sizes the round before it is submitted in full.
 # WALLTIME: 24 h, over-requested; a killed run loses nothing recorded, and a resubmitted one resumes.
 #
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30 lesson).

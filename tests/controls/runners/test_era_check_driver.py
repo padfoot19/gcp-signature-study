@@ -277,6 +277,10 @@ class TestADryRunEndToEnd:
         assert all(len(v["p_values"]) == 3 for v in result["check"]["epochs"])
         assert result["check"]["registered"] is False  # three replicates at B = 99
         assert set(result["audit"]) == {"e00", "e01"}
+        # E′ and a clean archive's adoption probability at it, the pair §7.8-D2 reports (amendment
+        # 2026-12-08, seventh entry); oracle: the amendment's 1 − (1 − 0.0924)^E′, at E′ = 2.
+        assert result["merged_epoch_count"] == 2
+        assert result["clean_adoption_rate"] == pytest.approx(1 - (1 - 0.0924) ** 2, rel=1e-12)
         assert ef.era_verdict_failures(envelope, freeze)  # every reader refuses a dry run's
 
     def test_the_freeze_is_the_same_whichever_tasks_draw_it(
