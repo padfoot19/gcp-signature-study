@@ -102,9 +102,12 @@ MEASUREMENT_DRIVERS = (
 #: The drivers that call an entry point in the polynomial form on purpose: lock-in runs of an
 #: in-memory calibration (amendment 2026-12-10, sixth entry), each with why it is one. Three carry
 #: a pilot of what the lock-in run costs, left in the lock-in run's form: §6.8.6's and §6.8.7's
-#: ``measure-plan`` (``docs/phase6_diagnostics.md`` 2026-12-05, which the amendment marks
-#: unmeasured: their costs do not hold under it) and the routing's ``--measurement-seed``
-#: (2026-12-06, which it does not name). Pinning them is the owner's call.
+#: ``measure-plan`` (``docs/phase6_diagnostics.md`` 2026-12-05) and the routing's
+#: ``--measurement-seed`` (2026-12-06). They stay unpinned (orchestrator, 2026-12-11): both
+#: measurements are already unmeasured, 2026-12-05 by amendment 2026-12-10, sixth entry and by
+#: 2026-12-08, twenty-ninth entry, and 2026-12-06 by the twenty-ninth, whose period and M moves
+#: change their geometry as well. So no re-derivation of either is owed, and a new pilot is a new
+#: dated measurement in the lock-in run's form.
 LOCK_IN_DRIVERS: dict[str, str] = {
     "scripts/study1_event_set_calibration.py": "§9.1 and §9.2's event-set calibration (named)",
     "scripts/study1_genuineness_validation.py": "§6.8.6's central arm (named: its two arms)",
