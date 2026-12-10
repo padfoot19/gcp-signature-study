@@ -24,10 +24,24 @@ correspondence's pin, which §11's checks already refuse any other results page 
 reports a record naming another. Schema version 3 added the field (review round 11, B3 = F-K1,
 2026-12-08); no version-2 record was ever written either.
 
+It states the carry-over (the Lock-in clause, "How R′ is made, recorded and checked"; amendment
+2026-12-10, seventh entry, clarifying amendment 2026-12-08, sixth entry). After a new registration
+commit R′, "K′'s lock record states for each verdict whether it carried over, and for each re-run
+one the files the fix changes among its imported modules, its driver and R's files under configs/".
+The record names the registration commit before the one it is tied to
+(``previous_registration_commit``, ``null`` in K's own record, made from R), and each verdict
+whether it carried over (``carried_over``) and the files the fix changed under it
+(``changed_files``). In K's record every verdict ran at R, so none carried over and none lists a
+file. The values are the lock-in gate's reading
+(:func:`gcpsig.controls.runners.aggregator.carry_over_reading`), and the gate refuses a record that
+states another. Schema version 4 added the three fields (2026-12-10); no version-3 record was ever
+written either.
+
 The file's form::
 
-    schema_version: 3
+    schema_version: 4
     registration_commit: <R, 40 hexadecimal characters>
+    previous_registration_commit: <the registration commit before R, or null>
     registry_snapshot_sha256: <64 hexadecimal characters>
     published_snapshot_sha256: <64 hexadecimal characters>
     verdicts:
@@ -36,6 +50,8 @@ The file's form::
       sha256: <64 hexadecimal characters>
       size: <bytes>
       commit: <the verdict's git_commit>
+      carried_over: <true or false>
+      changed_files: [<path>, ...]
 
 Entries are sorted by path, and the same directory always writes the same bytes.
 
@@ -48,13 +64,17 @@ References
   registry snapshot; the registry entry ``s1-registry-representation-independence``.
 - ``docs/pre_registration.md`` §11, check 1, and ``docs/amendments.md`` 2026-11-10 (seventh
   entry), for the results page; the registry entry ``s1-phase1-reproduction-tolerance``.
+- ``docs/pre_registration.md``, the Lock-in clause ("How R′ is made, recorded and checked"), and
+  ``docs/amendments.md`` 2026-12-08 (sixth entry) and amendment 2026-12-10, seventh entry, for the
+  carry-over; the registry entry ``s1-phase1-post-r-code-fix-route``.
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass, field
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -63,8 +83,10 @@ import yaml
 from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256, published_snapshot_pin
 from gcpsig.controls.runners._verdict import read_verdict_directory
 
-#: The record's schema version; a record declaring another is refused.
-LOCK_RECORD_SCHEMA_VERSION: Final[int] = 3
+#: The record's schema version; a record declaring another is refused. 4 since 2026-12-10, when the
+#: carry-over fields were added (amendment 2026-12-10, seventh entry); 3 since 2026-12-08; 2 since
+#: 2026-12-05.
+LOCK_RECORD_SCHEMA_VERSION: Final[int] = 4
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -83,6 +105,32 @@ class VerdictFileEntry:
     size: int
     #: The commit the verdict records it ran at (its ``git_commit``).
     commit: str
+    #: The verdict carried over from the registration commit before this record's (amendment
+    #: 2026-12-10, seventh entry): K's record named its file by SHA-256 and the gate read its import
+    #: tie against this record's registration commit. ``False`` for a verdict that ran at it, every
+    #: verdict of K's own record.
+    carried_over: bool = False
+    #: For a verdict that did not carry over, the files the fix changed among its imported modules,
+    #: its driver and the earlier registration commit's files under ``configs/``, sorted; empty in
+    #: K's own record, where no fix was made.
+    changed_files: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CarryOver:
+    """The carry-over the lock-in gate read at a registration commit after the first.
+
+    Amendment 2026-12-10, seventh entry. ``carried`` and ``changed`` are keyed by verdict file name,
+    as the record's entries are; a file not in ``carried`` did not carry over.
+    """
+
+    #: The registration commit before the one in force, in full.
+    previous_registration: str
+    #: By verdict file name: whether it carried over.
+    carried: Mapping[str, bool]
+    #: By verdict file name, for each verdict that did not carry over: the files the fix changed
+    #: under it (:attr:`VerdictFileEntry.changed_files`).
+    changed: Mapping[str, tuple[str, ...]]
 
 
 @dataclass(frozen=True)
@@ -97,6 +145,10 @@ class CalibrationLockRecord:
     #: SHA-256 of the results-page snapshot §11's check 1 reads (§11): the committed
     #: correspondence's pin, read when the record is made.
     published_snapshot_sha256: str = field(default_factory=published_snapshot_pin)
+    #: The registration commit before :attr:`registration_commit`, whose calibration commit's record
+    #: the carried-over verdicts are named in; ``None`` in K's own record (amendment 2026-12-10,
+    #: seventh entry).
+    previous_registration_commit: str | None = None
 
 
 def _file_entry(path: Path, envelope: dict[str, Any]) -> VerdictFileEntry:
@@ -110,12 +162,16 @@ def _file_entry(path: Path, envelope: dict[str, Any]) -> VerdictFileEntry:
     )
 
 
-def build_lock_record(verdict_dir: Path, *, registration: str) -> CalibrationLockRecord:
+def build_lock_record(
+    verdict_dir: Path, *, registration: str, carry_over: CarryOver | None = None
+) -> CalibrationLockRecord:
     """Return the record of every verdict file in ``verdict_dir``, tied to ``registration``.
 
     The directory is read as the lock-in gate reads it
-    (:func:`gcpsig.controls.runners._verdict.read_verdict_directory`), so the record names the
-    files the gate read.
+    (:func:`gcpsig.controls.runners._verdict.read_verdict_directory`), so the record names the files
+    the gate read. ``carry_over`` is the gate's carry-over reading at a registration commit after
+    the first (:func:`gcpsig.controls.runners.aggregator.carry_over_reading`; amendment 2026-12-10,
+    seventh entry); ``None`` at the first, where every verdict ran at R.
 
     Raises
     ------
@@ -123,19 +179,52 @@ def build_lock_record(verdict_dir: Path, *, registration: str) -> CalibrationLoc
         If ``verdict_dir`` is not a directory.
     ValueError
         If ``registration`` is not a full 40-character commit hash, the directory holds no verdict
-        file, it is not a verdict directory (:func:`read_verdict_directory`), or the committed
-        correspondence pins no results page (:func:`published_snapshot_pin`).
+        file, it is not a verdict directory (:func:`read_verdict_directory`), the committed
+        correspondence pins no results page (:func:`published_snapshot_pin`), or ``carry_over``'s
+        earlier registration commit is not a full commit hash.
     """
     if not _COMMIT.fullmatch(registration):
         raise ValueError(f"registration {registration!r} is not a full 40-character commit hash")
     read = read_verdict_directory(Path(verdict_dir))
     if not read:
         raise ValueError(f"{verdict_dir} holds no verdict file to record")
-    return CalibrationLockRecord(
+    record = CalibrationLockRecord(
         registration_commit=registration,
         verdicts=tuple(_file_entry(path, envelope) for path, envelope in read),
         registry_snapshot_sha256=REGISTRY_SNAPSHOT_SHA256,
         published_snapshot_sha256=published_snapshot_pin(),
+    )
+    return record if carry_over is None else with_carry_over(record, carry_over)
+
+
+def with_carry_over(record: CalibrationLockRecord, carry_over: CarryOver) -> CalibrationLockRecord:
+    """Return ``record`` stating ``carry_over``: K′'s record after a new registration commit R′.
+
+    Each entry carries over as ``carry_over.carried`` says by its file name, and one that does not
+    lists ``carry_over.changed``'s files for it, sorted (amendment 2026-12-10, seventh entry). The K
+    step applies it to the record it builds when the gate reads a carry-over; K's own record has
+    none.
+
+    Raises
+    ------
+    ValueError
+        If ``carry_over``'s earlier registration commit is not a full 40-character commit hash.
+    """
+    if not _COMMIT.fullmatch(carry_over.previous_registration):
+        raise ValueError(
+            f"the earlier registration {carry_over.previous_registration!r} is not a full "
+            "40-character commit hash"
+        )
+    entries = tuple(
+        replace(
+            entry,
+            carried_over=bool(carry_over.carried.get(entry.path, False)),
+            changed_files=tuple(sorted(set(carry_over.changed.get(entry.path, ())))),
+        )
+        for entry in record.verdicts
+    )
+    return replace(
+        record, verdicts=entries, previous_registration_commit=carry_over.previous_registration
     )
 
 
@@ -144,6 +233,7 @@ def lock_record_text(record: CalibrationLockRecord) -> str:
     document = {
         "schema_version": LOCK_RECORD_SCHEMA_VERSION,
         "registration_commit": record.registration_commit,
+        "previous_registration_commit": record.previous_registration_commit,
         "registry_snapshot_sha256": record.registry_snapshot_sha256,
         "published_snapshot_sha256": record.published_snapshot_sha256,
         "verdicts": [
@@ -153,6 +243,8 @@ def lock_record_text(record: CalibrationLockRecord) -> str:
                 "sha256": entry.sha256,
                 "size": entry.size,
                 "commit": entry.commit,
+                "carried_over": entry.carried_over,
+                "changed_files": list(entry.changed_files),
             }
             for entry in record.verdicts
         ],
@@ -178,27 +270,54 @@ def write_lock_record(record: CalibrationLockRecord, path: Path) -> None:
 
 def _field(entry: dict[str, Any], key: str, kind: type, where: str) -> Any:
     value = entry.get(key)
-    if isinstance(value, bool) or not isinstance(value, kind):
+    if (isinstance(value, bool) and kind is not bool) or not isinstance(value, kind):
         raise ValueError(f"{where}: '{key}' {value!r} is not a {kind.__name__}")
     return value
 
 
+def _changed_files(entry: dict[str, Any], where: str) -> tuple[str, ...]:
+    value = entry.get("changed_files")
+    if not isinstance(value, list) or not all(isinstance(p, str) and p for p in value):
+        raise ValueError(f"{where}: 'changed_files' {value!r} is not a list of paths")
+    if value != sorted(set(value)):
+        raise ValueError(f"{where}: 'changed_files' {value!r} is not sorted and distinct")
+    return tuple(value)
+
+
 def load_lock_record(path: Path) -> CalibrationLockRecord:
-    """Read a calibration lock record and validate its shape.
+    """Read a calibration lock record and validate its shape (:func:`lock_record_from_text`).
 
     Raises
     ------
     FileNotFoundError
         If ``path`` does not exist.
     ValueError
+        As :func:`lock_record_from_text` raises.
+    """
+    source = Path(path)
+    return lock_record_from_text(source.read_text(encoding="utf-8"), source=str(source))
+
+
+def lock_record_from_text(text: str, *, source: str = "the record") -> CalibrationLockRecord:
+    """Read a calibration lock record's text and validate its shape.
+
+    The lock-in gate reads K's record as K commits it (``git show K:…``) to read the carry-over at a
+    later registration commit (amendment 2026-12-10, seventh entry); :func:`load_lock_record` reads
+    a file. ``source`` names it in a refusal.
+
+    Raises
+    ------
+    ValueError
         If the schema version is not :data:`LOCK_RECORD_SCHEMA_VERSION`, the registration commit
         is not a full commit hash, the registry or results-page snapshot's SHA-256 is not 64
         lowercase hexadecimal characters, there are no verdicts, an entry lacks a field or has one of the
         wrong type, a SHA-256 is not 64 lowercase hexadecimal characters, a size is negative, a
-        path is not a bare file name, or two entries name one path or one control.
+        path is not a bare file name, or two entries name one path or one control; or the earlier
+        registration commit is neither ``null`` nor a full commit hash, a ``changed_files`` is not a
+        list of paths, or, where it is ``null`` (K's own record), an entry carried over or lists a
+        file, or an entry that carried over lists one.
     """
-    source = Path(path)
-    raw = yaml.safe_load(source.read_text(encoding="utf-8"))
+    raw = yaml.safe_load(text)
     if not isinstance(raw, dict):
         raise ValueError(f"{source}: the record is not a mapping")
     version = raw.get("schema_version")
@@ -219,6 +338,13 @@ def load_lock_record(path: Path) -> CalibrationLockRecord:
         raise ValueError(
             f"{source}: published_snapshot_sha256 {published!r} is not a lowercase SHA-256"
         )
+    if "previous_registration_commit" not in raw:
+        raise ValueError(f"{source}: the record has no previous_registration_commit")
+    previous = raw["previous_registration_commit"]
+    if previous is not None and (not isinstance(previous, str) or not _COMMIT.fullmatch(previous)):
+        raise ValueError(
+            f"{source}: previous_registration_commit {previous!r} is neither null nor a commit hash"
+        )
     entries_raw = raw.get("verdicts")
     if not isinstance(entries_raw, list) or not entries_raw:
         raise ValueError(f"{source}: 'verdicts' must be a non-empty list")
@@ -236,6 +362,15 @@ def load_lock_record(path: Path) -> CalibrationLockRecord:
         size = _field(entry, "size", int, where)
         if size < 0:
             raise ValueError(f"{where}: size {size} is negative")
+        carried = _field(entry, "carried_over", bool, where)
+        changed = _changed_files(entry, where)
+        if previous is None and (carried or changed):
+            raise ValueError(
+                f"{where}: K's own record (no earlier registration commit) carries nothing over "
+                "and lists no file a fix changed"
+            )
+        if carried and changed:
+            raise ValueError(f"{where}: a verdict that carried over lists files a fix changed")
         entries.append(
             VerdictFileEntry(
                 path=name,
@@ -243,6 +378,8 @@ def load_lock_record(path: Path) -> CalibrationLockRecord:
                 sha256=sha256,
                 size=size,
                 commit=_field(entry, "commit", str, where),
+                carried_over=carried,
+                changed_files=changed,
             )
         )
     for key in ("path", "control_id"):
@@ -254,6 +391,7 @@ def load_lock_record(path: Path) -> CalibrationLockRecord:
         verdicts=tuple(sorted(entries, key=lambda e: e.path)),
         registry_snapshot_sha256=snapshot,
         published_snapshot_sha256=published,
+        previous_registration_commit=previous,
     )
 
 

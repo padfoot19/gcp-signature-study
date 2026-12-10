@@ -41,7 +41,12 @@ Steps
    ``BLOCKING`` finding refuses the step, and nothing is written.
 4. **K.** Permitted, the two files are copied into place, neither replacing a file, and what the
    owner commits as K is printed: the two paths and their SHA-256s, the gate's warnings, and the
-   commands, which add and commit those two paths and nothing else.
+   commands, which add and commit those two paths and nothing else. At a new registration commit R′
+   (the Lock-in clause, "How R′ is made, recorded and checked"; amendment 2026-12-10, seventh entry)
+   this step makes K′ as it made K: R is the registration commit in force, the record states the
+   carry-over the gate read (:func:`gcpsig.controls.runners.aggregator.carry_over_reading`), which
+   verdicts carried over and, for each re-run one, the files the fix changed under it, and the step
+   prints it.
 5. **The gate's demotions.** Beside them, and outside K, the gate's four fields the outcome
    assembly reads (``lock_in_permitted``, ``reachable_outcomes``, ``unreachable_outcomes``,
    ``demoted_by``), and the primary battery tests it demotes (``demoted_tests``,
@@ -99,16 +104,26 @@ from gcpsig.audit.post_lock_freeze import (
     REGISTERED_REL,
     committed_registration,
 )
-from gcpsig.controls.runners._verdict import driver_repository_mismatch, start_state, unmoved
+from gcpsig.controls.runners._verdict import (
+    driver_repository_mismatch,
+    read_verdict_directory,
+    start_state,
+    unmoved,
+)
 from gcpsig.controls.runners.aggregator import (
     SEVERITY_BLOCKING,
     SEVERITY_REFUSAL,
     SEVERITY_WARNING,
     LockInVerdict,
     aggregate_verdicts,
+    carry_over_reading,
 )
 from gcpsig.controls.runners.battery_lockin import DEPOSIT_DIR
-from gcpsig.controls.runners.lock_record import build_lock_record, write_lock_record
+from gcpsig.controls.runners.lock_record import (
+    build_lock_record,
+    with_carry_over,
+    write_lock_record,
+)
 from gcpsig.controls.runners.registered_writer import (
     RegisteredCompositionError,
     compose_registered,
@@ -367,7 +382,13 @@ def stage_k(
             ],
         )
     values = compose_registered(verdict_dir, registration=registration)
+    # After a new registration commit R′, the record states the carry-over the gate reads (amendment
+    # 2026-12-10, seventh entry); the gate below refuses a record that states another. None with R
+    # alone.
+    carry_over, _ = carry_over_reading(read_verdict_directory(verdict_dir), registration)
     record = build_lock_record(verdict_dir, registration=registration)
+    if carry_over is not None:
+        record = with_carry_over(record, carry_over)
     with tempfile.TemporaryDirectory(prefix="k-stage-") as scratch:
         staged = [Path(scratch) / name for name in names]
         write_registered(values, staged[0])
@@ -451,6 +472,19 @@ def k_instructions(staged: StagedK, repo: Path, registration: str, verdict_dir: 
             for shown, path in zip(paths, (staged.registered, staged.record), strict=True)
         ),
     ]
+    carry_over = staged.verdict.carry_over
+    if carry_over is not None:
+        lines.append(
+            "The carry-over the gate read, from the earlier registration commit "
+            f"{carry_over.previous_registration[:12]} to {registration[:12]} (the Lock-in clause; "
+            "the record states it):"
+        )
+        for name in sorted(carry_over.carried):
+            if carry_over.carried[name]:
+                lines.append(f"  {name}: carried over")
+            else:
+                files = list(carry_over.changed.get(name, ()))
+                lines.append(f"  {name}: re-run; the files the fix changed under it: {files}")
     warnings = [w for w in staged.verdict.lock_in_failure_reasons if w.startswith(SEVERITY_WARNING)]
     if warnings:
         lines.append("The gate's warnings, which do not block lock-in; reckon with each:")

@@ -31,6 +31,7 @@ from gcpsig.controls.runners.aggregator import aggregate_verdicts
 from gcpsig.controls.runners.lock_record import (
     LOCK_RECORD_SCHEMA_VERSION,
     CalibrationLockRecord,
+    CarryOver,
     VerdictFileEntry,
     build_lock_record,
     check_lock_record,
@@ -128,19 +129,49 @@ class TestTheFile:
         write_lock_record(record, path)
         assert load_lock_record(path) == record
 
+    def test_a_record_with_a_carry_over_round_trips(self, tmp_path: Path) -> None:
+        """K′'s record (amendment 2026-12-10, seventh entry): the carry-over given is the one
+        written and read back, each file's state by its name, the files sorted."""
+        carry_over = CarryOver(
+            previous_registration="c" * 40,
+            carried={"a_first.json": True, "b_second.json": False},
+            changed={"b_second.json": ("src/gcpsig/z.py", "configs/rotten.txt")},
+        )
+        record = build_lock_record(_verdicts(tmp_path), registration=R, carry_over=carry_over)
+        assert record.previous_registration_commit == "c" * 40
+        assert [(e.path, e.carried_over, e.changed_files) for e in record.verdicts] == [
+            ("a_first.json", True, ()),
+            ("b_second.json", False, ("configs/rotten.txt", "src/gcpsig/z.py")),
+        ]
+        path = tmp_path / "record.yaml"
+        write_lock_record(record, path)
+        assert load_lock_record(path) == record
+
+    def test_a_carry_over_from_a_short_commit_is_refused(self, tmp_path: Path) -> None:
+        carry_over = CarryOver(previous_registration="c" * 12, carried={}, changed={})
+        with pytest.raises(ValueError):
+            build_lock_record(_verdicts(tmp_path), registration=R, carry_over=carry_over)
+
     def test_the_text_has_the_documented_form(self, tmp_path: Path) -> None:
         record = build_lock_record(_verdicts(tmp_path), registration=R)
         document = yaml.safe_load(lock_record_text(record))
         assert list(document) == [
             "schema_version",
             "registration_commit",
+            "previous_registration_commit",
             "registry_snapshot_sha256",
             "published_snapshot_sha256",
             "verdicts",
         ]
-        assert document["schema_version"] == LOCK_RECORD_SCHEMA_VERSION == 3
+        assert document["schema_version"] == LOCK_RECORD_SCHEMA_VERSION == 4
         assert [list(e) for e in document["verdicts"]] == [
-            ["path", "control_id", "sha256", "size", "commit"]
+            ["path", "control_id", "sha256", "size", "commit", "carried_over", "changed_files"]
+        ] * 2
+        # K's own record (amendment 2026-12-10, seventh entry): no earlier registration commit,
+        # nothing carried over, no file a fix changed.
+        assert document["previous_registration_commit"] is None
+        assert [(e["carried_over"], e["changed_files"]) for e in document["verdicts"]] == [
+            (False, [])
         ] * 2
 
     def test_a_commit_of_digits_alone_stays_a_string(self, tmp_path: Path) -> None:
@@ -173,10 +204,13 @@ def _document(**changes: Any) -> dict[str, Any]:
         "sha256": "b" * 64,
         "size": 10,
         "commit": COMMIT_ONE,
+        "carried_over": False,
+        "changed_files": [],
     }
     document: dict[str, Any] = {
-        "schema_version": 3,
+        "schema_version": 4,
         "registration_commit": R,
+        "previous_registration_commit": None,
         "registry_snapshot_sha256": SNAPSHOT,
         "published_snapshot_sha256": RESULTS_SNAPSHOT,
         "verdicts": [entry, {**entry, "path": "b.json", "control_id": "§6.8.2"}],
@@ -197,8 +231,33 @@ class TestAMalformedRecordIsRefused:
         [
             {"schema_version": 1},
             {"schema_version": 2},
-            {"schema_version": 4},
+            {"schema_version": 3},
+            {"schema_version": 5},
             {"schema_version": True},
+            {"previous_registration_commit": "abc1234"},
+            {"previous_registration_commit": 1},
+            {"entry": {"carried_over": None}},
+            {"entry": {"carried_over": 1}},
+            {"entry": {"changed_files": None}},
+            {"entry": {"changed_files": "src/gcpsig/a.py"}},
+            {"entry": {"changed_files": [""]}},
+            # K's own record (no earlier registration commit) carries nothing over and lists no
+            # file a fix changed (amendment 2026-12-10, seventh entry).
+            {"entry": {"carried_over": True}},
+            {"entry": {"changed_files": ["src/gcpsig/a.py"]}},
+            # After R′: a verdict that carried over lists no file; the files are sorted, distinct.
+            {
+                "previous_registration_commit": "c" * 40,
+                "entry": {"carried_over": True, "changed_files": ["src/gcpsig/a.py"]},
+            },
+            {
+                "previous_registration_commit": "c" * 40,
+                "entry": {"changed_files": ["src/gcpsig/b.py", "src/gcpsig/a.py"]},
+            },
+            {
+                "previous_registration_commit": "c" * 40,
+                "entry": {"changed_files": ["src/gcpsig/a.py", "src/gcpsig/a.py"]},
+            },
             {"registry_snapshot_sha256": None},
             {"registry_snapshot_sha256": "E" * 64},
             {"registry_snapshot_sha256": "e" * 63},
@@ -226,6 +285,37 @@ class TestAMalformedRecordIsRefused:
         path.write_text(yaml.safe_dump(_document(**changes)))
         with pytest.raises(ValueError):
             load_lock_record(path)
+
+    def test_a_record_without_the_earlier_registration_field_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        """Schema 4 states it, ``null`` in K's own record: a record that leaves it out is not one."""
+        document = _document()
+        del document["previous_registration_commit"]
+        path = tmp_path / "r.yaml"
+        path.write_text(yaml.safe_dump(document))
+        with pytest.raises(ValueError):
+            load_lock_record(path)
+
+    def test_a_record_after_r_prime_loads(self, tmp_path: Path) -> None:
+        """The mirror of the carry-over defects: K′'s record, one verdict carried over and one
+        re-run with the files the fix changed under it, loads as written."""
+        document = _document(
+            previous_registration_commit="c" * 40,
+            entry={"carried_over": True},
+        )
+        document["verdicts"][1] = {
+            **document["verdicts"][1],
+            "changed_files": ["configs/rotten.txt", "src/gcpsig/a.py"],
+        }
+        path = tmp_path / "r.yaml"
+        path.write_text(yaml.safe_dump(document))
+        loaded = load_lock_record(path)
+        assert loaded.previous_registration_commit == "c" * 40
+        assert [(e.carried_over, e.changed_files) for e in loaded.verdicts] == [
+            (True, ()),
+            (False, ("configs/rotten.txt", "src/gcpsig/a.py")),
+        ]
 
     @pytest.mark.parametrize("text", ["- a list\n", "just text\n"])
     def test_a_record_that_is_not_a_mapping(self, tmp_path: Path, text: str) -> None:
