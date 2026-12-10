@@ -12871,6 +12871,29 @@ commitments:
       archive before then. The amendment log's status field records which analyses an amendment
       postdates.
 
+  - id: s1-post-lock-freeze-per-change
+    study: 1
+    source: >
+      docs/pre_registration.md §Lock-in clause ("The freeze is machine-checked"), as amended by
+      docs/amendments.md 2026-12-11 (first entry)
+    statement: >
+      After R each commit that changes Appendix A, §7's decision rules or §4.3's splits, and after
+      K each commit that changes configs/registered.yaml, needs its own amendment entry dated after
+      the lock and naming what it changes, added to the amendment log in that commit or a later
+      one; so does a change not yet committed. Each change is matched to the earliest unused entry
+      naming its part or the file and added in its commit or later, read from git; each part and
+      the file keep their own list, so an entry naming two parts answers one change to each; no
+      entry answers for two changes of one part. R′'s own entry answers no change after K′.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-12-11 at set J's apply (the owner's decision of 2026-12-11, [J-1b], "Apply both
+      amendments as worded"). Absent until built: check_freeze still accepts any difference once any
+      entry dated after the lock names the part or the file (s1-post-lock-freeze). The build is
+      owed in check_freeze, with tests on scratch repositories.
+
   - id: s1-post-lock-freeze
     study: 1
     source: >
@@ -13548,6 +13571,25 @@ commitments:
       FILED 2026-12-10 at amendment set D's apply, from the fourth entry's registry field, with the
       fifth entry's ranges. Absent because nothing has run: the harnesses apply the admission and
       the ranges (s1-battery-power-calibration), and the lock-in run makes the re-measurement.
+
+  - id: s1-battery-period-cell-top-recut
+    study: 1
+    source: >
+      docs/pre_registration.md §9.4 (the §6.9.4 bullet) and Appendix A ("Battery injection sizing"),
+      as amended by docs/amendments.md 2026-12-11 (second entry)
+    statement: >
+      On the period reading §6.9.4's per-cell arm is searched within (0, 0.29/0.99], about 0.2929:
+      §4.2's bar read on a tile's whole null share, the arm and the battery's 1% cell background
+      together, (0.30 − b_cell)/(1 − b_cell). A design run without background keeps 0.30.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-12-11 at set J's apply (the owner's decision of 2026-12-11, "Re-cut to 0.293";
+      docs/alternatives_diagnostics.md 2026-12-11 the basis). Absent until built:
+      scripts/study1_period_battery_calibration.py's GRID_RANGE still ends the per-cell arm at 0.30
+      whatever the background.
 
   - id: s1-battery-background-matching
     study: 1

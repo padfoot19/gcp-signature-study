@@ -15531,3 +15531,90 @@ The other measurements below that read the period rule are re-run where the lock
 - `docs/phase1_diagnostics.md` 2026-11-07 — **basis**. It found the 31 days the server did not serve and the 46-byte file for 2014-01-01, which the record starts with and this rule compares against.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-10.
+
+## 2026-12-11 (first entry) — the Lock-in clause: after the lock, each commit that changes a frozen part (Appendix A, §7's decision rules, §4.3's splits) or `configs/registered.yaml` needs its own amendment entry naming it, added to the log in that commit or a later one; no entry answers for two changes
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read, R has not been made, and §9's calibration has not run.
+- **Found by:** the R′ route's builder (branch `s1-rprime-route`, merged as `b1ecf43e`), building amendment 2026-12-10 (seventh entry).
+  - **The text.** "after K a change to `configs/registered.yaml`, needs an amendment entry dated after the lock that names it" (the Lock-in clause, "The freeze is machine-checked").
+  - **What the freeze check does.** `audit.post_lock_freeze.check_freeze` accepts any difference between the file at HEAD and at K once *any* entry dated after the lock names the file. It reads the three frozen parts the same way.
+  - **The consequence.** One entry discharges every later change: an entry of 2027 naming the file would also accept a change of 2028 that no entry records. The R′ route's own entry names `configs/registered.yaml` (2026-12-10, seventh entry), so after K′ every later change would pass.
+  - **What still holds.** The steps' own guard is untouched. Every step after K refuses while a path under `configs/` differs from K's, until an amendment changes the guard.
+- **Decided:** by the owner on 2026-12-11.
+  - The rule: "each change gets its own entry, which may come after it".
+  - The scope: the frozen parts too, not `configs/registered.yaml` alone ([J-1b] of `docs/drafts/amendments_set_J.md`).
+  - The wording as drafted, with the reading for one commit that changes two parts added after the scope was chosen: "Apply both amendments as worded".
+
+**Sections affected:**
+- `pre_registration.md`, the Lock-in clause, "The freeze is machine-checked": its second sentence.
+- **No cascade into `proposal_v2.tex`:** it states no rule for how the freeze check reads an amendment entry.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** The sentence "After R, a change to Appendix A, to §7's decision rules or to §4.3's splits, and after K a change to `configs/registered.yaml`, needs an amendment entry dated after the lock that names it." becomes:
+
+> After R, each commit that changes Appendix A, §7's decision rules or §4.3's splits, and after K each commit that changes `configs/registered.yaml`, needs its own amendment entry dated after the lock and naming what it changes, added to the amendment log in that commit or a later one; so does a change to any of them not yet committed. The check fails until it is. No entry answers for two changes.
+
+**How it is read.**
+- **The changes.** A part's changes are the commits after R that change its text. The file's are the commits after the calibration commit in force that change it. Both are taken in commit order. A difference in the working tree, not yet committed, counts as one more change.
+- **Matching.** Each change is matched to the earliest entry not yet used that names the part or the file and was added to the log in the change's commit or a later one. The check fails on any change left unmatched. Whether an entry was added in a commit is read from git, not from the entry's date.
+- **One entry, several changes.** A single entry added after several changes answers for one of them only.
+- **One commit, several parts.** Each frozen part and the file keep their own list of changes. An entry naming two parts answers one change to each. So one amendment that changes §7's decision rules and Appendix A in one commit needs one entry, as today.
+- **R′.** Under the R′ route (2026-12-10, seventh entry), R′'s own entry is added in R′'s commit, before K′. So it answers no change to `registered.yaml` after K′.
+
+**Why.** "an amendment entry ... that names it" says what one change needs. Read as any entry for every later change, it lets one recorded amendment carry unrecorded ones. That is the analytical flexibility the freeze exists to rule out.
+
+**Chosen over:**
+- each change's entry in the same commit as the change;
+- leaving the check as it is and recording the limit;
+- the rule for `configs/registered.yaml` alone, leaving the frozen parts on the old reading.
+
+**Measurements affected:** none. No dated measurement reads the freeze check.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-11.
+
+## 2026-12-11 (second entry) — §9.4: the period reading's per-cell arm is searched within (0, 0.29/0.99], about 0.2929, the most §4.2's bar admits once the battery's 1% cell background is counted, in place of (0, 0.30]; a search range re-cut
+
+**Status of analysis at time of amendment:** none on the archive. The battery's lock-in run has not run, and no main-set file has been read.
+- **Found by:** the delta round (2026-12-11), its behaviour lens on the battery's half, finding I1. The orchestrator re-ran its probes at `63929742` [M]. The measurement is recorded in `docs/alternatives_diagnostics.md` 2026-12-11.
+  - **Why 0.30 was chosen.** Amendment 2026-12-09 (fifth entry) capped the period reading's per-cell arm at 0.30 because "§4.2's bar takes out a tile with more than 30% of its cells null, so 0.30 is the largest per-cell rate the bar admits". At that rate, it says, "the archive run keeps about half its tiles".
+  - **What the background added.** Amendment 2026-12-09 (tenth entry), the same evening, put a 1% cell background on every window of the battery, the period halves included (b_cell = 0.01). It said "The fifth entry's per-cell ranges stand".
+  - **The two together.** A tile's cells are then null with probability 1 − (1 − m)(1 − b_cell). At m = 0.30 that is 0.307, above the bar. The archive run's admission (`period_rule.tile_passes`, through `kept_block`) keeps almost no tile of the arm:
+
+    | | tiles kept, at 37 / 50 / 65 eggs | blocks of 43 tiles keeping any |
+    |---|---|---|
+    | 0.30, no background (the fifth entry's case) | 0.53 / 0.50 / 0.53 | 60 of 60 |
+    | 0.30, the 1% background | 0.003 / 0 / 0 | 1 of 60 |
+    | 0.29/0.99, the 1% background | 0.56 / 0.51 / 0.55 | — |
+
+  - **Why it moves a number.** The arm is unreachable within its range (`docs/alternatives_diagnostics.md` 2026-11-27), so §9.4 measures its power at the range's top: at 0.30, on about 0.04% of tile positions. If that power falls below 80%, §6.9.4 is demoted as a whole and Outcome 10 loses its sole trigger. Whether it would fall that far was not measured.
+  - **The central reading is not affected.** Its top, 0.08, sits below criterion 5's bound, and criterion 5 reads the difference between an event window and its baseline. The background sits in both.
+- **Decided:** by the owner on 2026-12-11: "Re-cut to 0.293", then the wording as drafted: "Apply both amendments as worded". A search range is a cut, so the re-cut is recorded apart from the measurement that exposed it, as the eleventh entry of 2026-12-09 re-cut the outage arm's central top under the same background.
+
+**The mechanism, diagnosed before the number moved.**
+- Neither the margin nor the fifth entry's reason changed. What changed is that the arm now composes with a background, and §4.2's bar is an absolute share of the tile's cells.
+- Counting both, the largest rate the bar admits is m* = (0.30 − b_cell)/(1 − b_cell) = 0.29/0.99 ≈ 0.29293. At m* a tile's expected null share is exactly 0.30, and about half the tiles are kept, as the fifth entry intended at 0.30.
+
+**Sections affected:**
+- `pre_registration.md` §9.4, the §6.9.4 bullet: the sentence "On the period reading, which matches no baseline, the range ends at §4.2's bar, (0, 0.30]: beyond it the archive run admits no tile of the arm (the Geometry paragraph above)."
+- Appendix A, the row "Battery injection sizing": its "(0, 0.30] on the period reading", and the row's history note.
+- **No cascade into `proposal_v2.tex`:** it states no search range for the battery's missing-data arms.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+- In §9.4 the sentence becomes:
+
+  > On the period reading, which matches no baseline, the range ends at §4.2's bar, read on a tile's whole null share, the arm and the battery's 1% cell background together: (0, 0.29/0.99], about 0.2929, where 1 − (1 − m)(0.99) reaches 0.30. Beyond it the archive run admits almost no tile of the arm (the Geometry paragraph above).
+
+- In Appendix A, "Battery injection sizing": "(0, 0.30] on the period reading" becomes "(0, 0.29/0.99], about 0.2929, on the period reading". The row's history note adds "the per-cell arm's period top 0.30 until 2026-12-11, second entry".
+- **The code.** `scripts/study1_period_battery_calibration.py`'s per-cell top is read on the tile's whole null share, (0.30 − b_cell)/(1 − b_cell), from the run's own background, so the two cannot drift apart. A design run without background keeps 0.30, as recorded. The grid is log-spaced from 0.001, so its points move with the top. Nothing has run on them.
+
+**Chosen over:** keeping (0, 0.30] and disclosing that the arm is read on about 0.04% of tile positions.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-12-11 — **basis**. It records the probe above.
+- `docs/alternatives_diagnostics.md` 2026-12-09 — **unaffected**.
+  - Its admission table ("per-cell, 0.30: 0.55") was measured without the background, where it still holds.
+  - Its smokes at the background (0.01, 0.01) ran the arms below the new top.
+- `docs/alternatives_diagnostics.md` 2026-11-27 — **unaffected**. It found the arm unreachable up to 0.95 without the background, so it is unreachable below 0.2929 as well. The lock-in run measures it again under the background.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-11.
