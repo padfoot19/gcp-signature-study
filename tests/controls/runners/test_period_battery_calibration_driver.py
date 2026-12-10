@@ -770,7 +770,22 @@ class TestTheLockInDrivesTask:
     def lock(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         lt = _lockin()
         geometry = _geometry()
-        monkeypatch.setattr(lt.d, "_period_geometry", lambda lock: geometry)
+        # The gate geometry's, and the unthinned rosters' under their own name, which the lock-in
+        # sizes and draws on a design of their own (review round 9, K6).
+        by_name = {
+            lt.d.GATE_GEOMETRY: geometry,
+            lt.d.UNTHINNED_GEOMETRY: driver.PeriodGeometry(
+                cal.Geometry(
+                    lt.d.UNTHINNED_GEOMETRY,
+                    geometry.geometry.events,
+                    geometry.geometry.log_population,
+                ),
+                geometry.tiles,
+            ),
+        }
+        monkeypatch.setattr(
+            lt.d, "_period_geometry", lambda lock, name=lt.d.GATE_GEOMETRY: by_name[name]
+        )
         monkeypatch.setattr(driver, "start_state", lambda path: _HEAD)
         monkeypatch.setattr(driver, "unmoved", lambda commit, path: None)
         floors = {h: float(lt.VALUES[f"{h}_floor"]) for h in driver.HALVES}
@@ -846,14 +861,24 @@ class TestTheLockInDrivesTask:
     def _size(
         self, out: Path, lock: dict[str, Any], monkeypatch: pytest.MonkeyPatch
     ) -> dict[str, Any]:
+        # The gate design's sizing tasks, then the unthinned rosters' on their own design (review
+        # round 9, K6), each table the lock's.
+        base = out / "runs" / "base"
         first = self._owed(out, lock, monkeypatch)
-        assert len(first) == driver.SIZING_REPLICATES
+        assert len(first) == 2 * driver.SIZING_REPLICATES
         assert all(" task " in line and "--part size" in line for line in first)
+        plans = [line.split("--plan ")[1].split()[0] for line in first]
+        assert (
+            plans
+            == [str(base / "design.json")] * driver.SIZING_REPLICATES
+            + [str(base / "design_unthinned.json")] * driver.SIZING_REPLICATES
+        )
         for line in first:
             assert self._run(line, monkeypatch) == 0
         second = self._owed(out, lock, monkeypatch)
-        assert len(second) == 1 and " size --plan " in second[0]
-        assert self._run(second[0], monkeypatch) == 0
+        assert len(second) == 2 and all(" size --plan " in line for line in second)
+        for line in second:
+            assert self._run(line, monkeypatch) == 0
         assert self._owed(out, lock, monkeypatch) == []
         sized: dict[str, Any] = json.loads(
             (out / "runs" / "period" / "sized.json").read_text(encoding="utf-8")
@@ -870,6 +895,19 @@ class TestTheLockInDrivesTask:
         assert sized["commit"] == _HEAD
         assert sized["design_sha256"] == driver.design_digest(design)
         assert set(sized) == {"commit", "design_sha256", "halves"}
+        # The unthinned rosters' sizing is its own design's; the fake rows' law does not read the
+        # geometry, so its roots are the gate's (review round 9, K6).
+        lt = _lockin()
+        upper_design = json.loads(
+            (tmp_path / "runs" / "base" / "design_unthinned.json").read_text("utf-8")
+        )
+        upper = json.loads(
+            (tmp_path / "runs" / lt.d.PERIOD_UNTHINNED / "sized.json").read_text("utf-8")
+        )
+        assert upper_design["geometry"]["name"] == lt.d.UNTHINNED_GEOMETRY
+        assert upper["design_sha256"] == driver.design_digest(upper_design)
+        assert upper["design_sha256"] != sized["design_sha256"]
+        assert upper["halves"] == sized["halves"] and upper["commit"] == _HEAD
         power = driver.cells_of(lock["plan"]["cells"])["power"]
         assert set(cal.EXTRA_CATEGORY_CELLS) <= set(power)
         for half in driver.HALVES:
