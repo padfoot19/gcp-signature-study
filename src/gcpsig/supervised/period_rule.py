@@ -382,8 +382,8 @@ def read_once(
     - Amendment draft [D-7] (``docs/drafts/amendments_2026-12-09_D.md``; the owner's decisions of
       2026-12-09 on item 21 (b) and on its mechanism); [A-9] (§4.2), whose read-once rule for a
       window it extends to the tiles.
-    - ``docs/phase3_diagnostics.md`` 2026-12-09 (second entry): its count on the pinned registry,
-      and the null rates under it.
+    - ``docs/phase3_diagnostics.md`` 2026-12-09 (second entry): its count on the pinned registry;
+      (third entry): the rule as built reproducing that count, and the null rates under it.
     """
     if not len(event_ids) == len(schedules) == len(in_set):
         raise ValueError(

@@ -13975,7 +13975,7 @@ In §9.4, the coding-reliability κ "is computed on the tuning-set events" read 
 - Partial overlaps, kept and disclosed: in the main set, #210 and #211 share 120 s at T = 300 s and 720 s at T = 900 s, and at T = 3600 s eighteen pairs overlap besides #115 and #116. In the tuning set, at T = 3600 s, #42 shares 1,800 s with each of #43 and #44.
 
 **What it does not settle:**
-- **The partial overlaps' effect** on the central windows, which was not measured. The period rule's tiles are amendment 2026-12-09, [D-7].
+- **The partial overlaps' effect** on the central windows, which was not measured. The period rule's tiles are amendment 2026-12-09, seventh entry.
 - **How Phase 4's arm (iii) reads #116 once** is this text's reading: its registered input stays the three events the Include column rejects, and the arm reads them with the accepted events, an identical window read once. The other reading would re-register the input as #66 and #81 alone, at a new digest. The owner decided this text's reading as drafted later on 2026-12-09.
 
 §6.8.7's main-set size is amendment 2026-12-08, twenty-ninth entry: 467.
@@ -14033,7 +14033,7 @@ In §9.4, the coding-reliability κ "is computed on the tuning-set events" read 
 
 **Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
 - **Found by:** the review of round 14 (2026-12-08), its protocol lens, finding K4. §8 refuses an arm's Phase-5 run for a window or tile "the removal leaves with fewer than two eggs". §6.7 says flatly "In an arm it refuses the arm's Phase-5 run (§8)." The code refuses an arm for every short window, one already short before anything was removed included. On a test world the out-of-bound arm, which removed nothing, was refused for such a window, and its refusal named no egg left out.
-- **Decided:** by the owner on 2026-12-08, the recommended option of two. On 2026-12-09 the owner tightened the text to a window or tile "short in the primary reading and still short in the arm" (question 23 (a)), which is what the build reads: an arm can give a window short in the primary reading two Phase-5 eggs, as when it nulls seconds of an egg stuck at one value (amendment 2026-12-09, [D-9]), and such a window is read in the arm.
+- **Decided:** by the owner on 2026-12-08, the recommended option of two. On 2026-12-09 the owner tightened the text to a window or tile "short in the primary reading and still short in the arm" (question 23 (a)), which is what the build reads: an arm can give a window short in the primary reading two Phase-5 eggs, as when it nulls seconds of an egg stuck at one value (amendment 2026-12-09, ninth entry), and such a window is read in the arm.
 
 **Sections affected:**
 - `pre_registration.md` §8, the Phase-5 paragraph; §6.7, item 1, the sentence on an arm.
@@ -14396,13 +14396,13 @@ The reading taken is the one Phase 3's period rule already makes on its tiles (�
 
 It reads no RNG data and so is fixed now. The lock-in gate refuses a calibration verdict at any M but 467. Every verdict drawn at §6.8.7's geometry reads it: §9.1's selection, §9.2's curve, threshold and ρ\*, §6.8.3's gate, §6.8.6's central validation arm ("at §9.2's geometry"), §6.8.7's period reading, the generator routing and §7.6's lock check.
 
-The period side reads the same events. §9.2's period floors are drawn on the main-set events the archive's period rule reads, which are the 467 windows above, through the rule's tiles and shadows as §5.3 builds them. §6.8.6's period arm reads the floors' geometry, and §6.8.7's period reading reads one event set for both rules. On the pinned registry, every day taken as held, the rule admits 466 of the 467, #223 alone lacking five admissible shadow weeks as on the calendar. The set is stated by rule, not by count, so a later change to §5.3's blocks, such as amendment 2026-12-09, [D-7], reaches it without a further entry.
+The period side reads the same events. §9.2's period floors are drawn on the main-set events the archive's period rule reads, which are the 467 windows above, through the rule's tiles and shadows as §5.3 builds them. §6.8.6's period arm reads the floors' geometry, and §6.8.7's period reading reads one event set for both rules. On the pinned registry, every day taken as held, the rule admits 466 of the 467, #223 alone lacking five admissible shadow weeks as on the calendar. The set is stated by rule, not by count, so a later change to §5.3's blocks, such as amendment 2026-12-09, seventh entry, reaches it without a further entry.
 
 **Why.** The calibration exists to set Test A's threshold at Test A's own size, and each period floor at the period rule's own geometry. §9 has not run, so nothing real is re-run for it.
 
 **Chosen over:** keeping 465 and saying the calibration is sized on Phase 4's calendar, accepting the offset; moving §6.8.7's M alone, so that §6.8.7's period reading carried two event sets, 467 for its central rule and the calendar's 464 for its period rule.
 
-**What it costs, priced.** No run is added. The floors, §6.8.6's period arm and §6.8.7's period reading are measured at lock in any case (amendment 2026-11-30, first and third entries; amendment 2026-12-08, thirty-second entry). On the new set the period rule reads 466 blocks and 23,317 tile positions, against the calendar's 464 and 23,235, so each run costs what it was priced at to within half a percent. Under amendment 2026-12-09, [D-7], it reads fewer. The design measurements listed unmeasured below are not repeated by the calibration.
+**What it costs, priced.** No run is added. The floors, §6.8.6's period arm and §6.8.7's period reading are measured at lock in any case (amendment 2026-11-30, first and third entries; amendment 2026-12-08, thirty-second entry). On the new set the period rule reads 466 blocks and 23,317 tile positions, against the calendar's 464 and 23,235, so each run costs what it was priced at to within half a percent. Under amendment 2026-12-09, seventh entry, it reads fewer. The design measurements listed unmeasured below are not repeated by the calibration.
 
 **What it does not settle.** Which listed measurements are re-run. The calibration re-runs what it measures at the new M and the new period set: the replication, the floors and the verdicts drawn at their geometry. The design measurements listed below were taken at 465 or on the calendar's blocks and are not repeated by it. They stay unmeasured.
 
@@ -14530,7 +14530,7 @@ The period side reads the same events. §9.2's period floors are drawn on the ma
 
 **Sections affected:**
 - `pre_registration.md` §9.2, "How each point is found", its refinement sentences; Appendix A, the row "Period readings' floors".
-- `pre_registration.md` §6.9.9, its "The point" bullet, whose validation point is "found by §9.2's period-floor rule", the extension included. Its text is unchanged here: the extension it borrows is the same two multiples, and §6.9.9's validation reads its own 400 sets at the crossing with no refinement run, so the refinement this entry spends never reaches it. What a §6.9.9 search with no crossing does is amendment 2026-12-09, [D-2].
+- `pre_registration.md` §6.9.9, its "The point" bullet, whose validation point is "found by §9.2's period-floor rule", the extension included. Its text is unchanged here: the extension it borrows is the same two multiples, and §6.9.9's validation reads its own 400 sets at the crossing with no refinement run, so the refinement this entry spends never reaches it. What a §6.9.9 search with no crossing does is amendment 2026-12-09, second entry.
 - **No cascade into `proposal_v2.tex`:** its §5.3 does not describe the period readings' floors.
 - `proposal_study2.tex` is not affected; this is Study 1.
 
@@ -14550,3 +14550,580 @@ The period side reads the same events. §9.2's period floors are drawn on the ma
 **Measurements affected:** none. The producer has not run, and no recorded measurement read the refinement.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-08.
+
+## 2026-12-09 — §6.9 and §9.4: the battery is calibrated on each half of the period rule, each sized, powered and null-checked on its own half's statistic, since the archive run reads the half that carries; the sign-flipping half's calibration is made in the lock-in run
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 9 (2026-12-09), its protocol lens, finding K1, confirmed by the round's adjudicator by re-running it.
+  - Where the period rule carries Test A, the archive run reads §6.9.1 and §6.9.3 on the half that carries the rule's pair, sign-keeping or sign-flipping (`scripts/study1_battery_run.py`).
+  - §9.4's period calibration sizes, powers and null-checks the sign-keeping half alone (`scripts/study1_period_battery_calibration.py`, `HALF = "keep"`). No amendment states that.
+  - On one synthetic accumulator of 60 blocks, read on the sign-keeping half, §6.9.1 reads not supported, and §7.7's rule 4 gives Outcome 1. Read on the sign-flipping half, it reads consistent, and rule 3 gives Outcome 7.
+  - So a rejection the sign-flipping half carries meets a §6.9.1 and a §6.9.3 never calibrated on the statistic they read.
+- **Decided:** by the owner on 2026-12-09, the recommended option of three: calibrate both halves, power and nulls, each reading sized on its own half, priced before it runs. Later on 2026-12-09 the owner read this entry and decided that the calibration is made in the lock-in run, and that "below 80%" with three readings reads as drafted below.
+
+**Sections affected:**
+- `pre_registration.md` §6.9, its paragraph on which reading the battery stratifies; §9.4, its power sentence, its joint false-positive sentence and its ladder; Appendix A, the rows "Battery power target", "Joint false-positive target" and "Battery minimums ladder".
+- **Cascade into `proposal_v2.tex` §5.3**, its battery item, which reads the battery's power "on both of Test A's readings", the larger of the two readings' false-positive rates, and minimums raised "until both readings reach 80%". The PDF is rebuilt in the same commit, and its reading copy refreshed.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. In §6.9, after "§9.4's power calibration and the battery's joint false-positive rate are measured for each reading.", add:
+   > The period rule's two halves are two readings for this purpose. Where the period rule carries, the battery reads the half that carries (§5.3, item 5), so each half is calibrated on its own statistic, its injections sized to its own floor (§9.2). *(Amendment 2026-12-09, first entry: the calibration sized, powered and null-checked the sign-keeping half alone, so a rejection the sign-flipping half carried met a battery never calibrated on the statistic it reads.)*
+2. In §9.4, power is measured on three readings: the central window's, and each half of the period rule's. Each injection is sized on the reading it is measured on, a half's on that half's statistic against that half's floor. A test is below 80% if it is on any reading after the ladder.
+3. In §9.4, the joint false-positive rate is the largest of the three readings' rates, and under the fallback it is re-estimated on every reading.
+4. In §9.4's ladder, a test below 80% on any reading climbs, each step is re-measured on every reading, and the first step at which every reading reaches 80% locks.
+5. The three Appendix A rows and the proposal's §5.3 say the same.
+
+**Why.** The calibration exists to certify the statistic the archive run reads. Where the sign-flipping half carries, that statistic is the sign-flipping half's, and a battery sized and null-checked on the other half can give the opposite verdict on the same data.
+
+**Chosen over:**
+- keeping the calibration on the sign-keeping half and disclosing that a battery reading carried by the sign-flipping half is uncalibrated;
+- reading the battery on the sign-keeping half whichever half carries, which would read a half that did not make the rejection.
+
+**What it does not settle.**
+- **"Below 80%" with three readings, decided as drafted.** The first decision fixed that each half is calibrated and sized on its own. It did not say what a test powered on one half and not the other is. This text reads it as a test below 80% on any reading, by analogy with amendments 2026-11-26 (second entry) and 2026-11-30 (second entry), which made the central and period readings each binding. Such a test is then demoted for every reading. The owner decided this reading as drafted later on 2026-12-09.
+- **Whether the sign-flipping half's cells reach 80%.** Its provisional floor is higher than the sign-keeping half's (7.403×10⁻⁶ against 4.528×10⁻⁶, `docs/phase3_diagnostics.md` 2026-11-23 (third entry)), and on the sign-keeping half §6.9.2 already read 0.768 at stage one. The lock-in run measures it, and a cell short of 80% then climbs the ladder or demotes its test by the rules above.
+
+**When it is measured, and what it adds.** The sign-flipping half's calibration is made in the lock-in run, before any main-set file is read, and is not run now. The lock-in run measures the period calibration again at the locked c in any case, so the sign-flipping half's sizing, power cells and nulls are drawn there beside the sign-keeping half's. Priced from the sign-keeping half's recorded run (`docs/alternatives_diagnostics.md` 2026-11-28):
+- **Power cells and the plain null:** 400 shared replicates at about 3.2 core-hours each, about 1,280 core-hours. The power cells are at 400 replicates since amendment 2026-11-30 (second entry).
+- **The six missing-data nulls:** drawn once and read on both halves. A null carries no injection, so they add nothing.
+- **A sizing stage** of 100 replicates. Its cost is not recorded and is taken from a two-replicate pilot before submission.
+- **Added to the lock-in run:** about 1,300 core-hours.
+- **Stage two:** a null runs on to 2,000 replicates where its exact upper bound at 250 is not below 0.10 (amendment 2026-11-26, third entry). The draws are shared, so a null that runs on for the sign-flipping half alone adds about 2,780 core-hours, and four would add about 11,100.
+
+**What follows from the result,** by the rules above, with nothing decided afresh:
+- A test below 80% on the sign-flipping half after the ladder is below 80%, and §9.4 demotes it for every reading (§10).
+- §6.9.4 has no minimums, so it has no ladder to climb, and it is demoted as a whole. §9.4 reads that "a test is below 80% if it is on any reading after the ladder below" (as this entry amends it, from "on either reading"), and that "A primary test below 80% power on its injection is demoted to exploratory (§10)". Its two arms "must both clear the gate" (§9.4's §6.9.4 bullet). So §6.9.4 below 80% in either arm on any reading is demoted for every reading, and Outcome 10, which §6.9.4 alone triggers (§7.7, rule 1), cannot be asserted.
+- The joint false-positive rate is the largest of the three readings'. Above 0.10 it adopts §7.7's fallback, as §9.4 says.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **basis**. The sign-flipping half's provisional floor, which that half's sizing reads at c = 0.5.
+- `docs/alternatives_diagnostics.md` 2026-11-27 — **unaffected** by this entry. Its sizing is the sign-keeping half's, which this entry keeps as that half's. The sign-flipping half's has not been measured, and the lock-in run measures it.
+- `docs/alternatives_diagnostics.md` 2026-11-28 — **unaffected** by this entry. Stage one's power and nulls are the sign-keeping half's reading. The sign-flipping half's have not been measured, and the lock-in run measures them. It is the price's basis.
+- `docs/alternatives_diagnostics.md` 2026-11-28 (second entry) — **unaffected**. §6.9.2's power on the sign-keeping half, diagnosed there.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-09.
+
+## 2026-12-09 (second entry) — §6.9.9: a validation point search that finds no crossing, the extension included, demotes §6.9.9 to exploratory (§10) as a power shortfall does, and lock-in goes ahead; §9.2's refusal of lock-in governs the period floors, not this validation
+
+**Status of analysis at time of amendment:** none on the archive. §6.9.9's validation has not run at lock.
+- **Found by:** the review of round 9 (2026-12-09), its protocol lens, finding K4, confirmed by the round's adjudicator by re-running it.
+  - §6.9.9's validation point is "found by §9.2's period-floor rule", and when that rule's search finds no crossing after its extension, §9.2 refuses lock-in.
+  - §6.9.9's own Calibration paragraph sends "a power shortfall" to a §10 demotion.
+  - The build demotes: when the search and its extension never cross 0.80, `mask_family_validation.compose_validation` returns a verdict that did not pass, "the validation cannot be read (§10)", and the lock-in gate demotes §6.9.9.
+  - So two sentences of §6.9.9 gave two answers, and the text was silent on which governs.
+- **Decided:** by the owner on 2026-12-09, the recommended option of two: demote, as built, and amend §6.9.9 to say so.
+
+**Sections affected:**
+- `pre_registration.md` §6.9.9, its Calibration paragraph's sentence on a power shortfall and its "The point" bullet.
+- **No cascade into `proposal_v2.tex`:** its §7.5 demotes a battery primary test that fails its power calibration, which is this case, and names no point search.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+- In §6.9.9's Calibration paragraph, "A power shortfall is a §10 contingency (…)" becomes "A power shortfall, or a point search that finds no crossing (below), is a §10 contingency (…), and lock-in goes ahead".
+- "The point" bullet gains:
+  > Where the extended grid holds no crossing either, there is no point and the validation cannot be read: §6.9.9 is demoted (§10) as for a power shortfall, and lock-in goes ahead. §9.2's refusal of lock-in when a floor's search fails governs the period floors, which every later step reads, not this validation, which §6.9.9 alone reads. *(Amendment 2026-12-09, second entry: the bullet borrowed §9.2's search and was silent on its failure, where §9.2 refuses lock-in.)*
+
+**Why.** §6.9.9 is one test of the battery, engaged by a base Outcome 8 alone. A validation that cannot be read is a test without calibrated power, which §6.9.9 already sends to a §10 demotion. Refusing lock-in on it would let an auxiliary validation stop every confirmatory analysis.
+
+**Chosen over:** refusing lock-in when the search finds no crossing, as §9.2 does for a period floor.
+
+**What it does not settle:** nothing measured. §6.9.9's validation reads its own 400 sets at the crossing with no refinement run, so the one refinement of amendment 2026-12-08, thirty-third entry, is §9.2's floors' and does not reach it.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-12-04 — **unaffected**. The design measurement of §6.9.9's provisional point found a crossing, 8.74 × ρ_w, and read no case without one.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-09.
+
+## 2026-12-09 (third entry) — §6.9.4's Reporting on the period route: the joint statistic is linear only, so no RBF result is computed or owed there; the out-of-bound rate ratio is reported over the event and shadow tiles
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 9 (2026-12-09), its protocol lens, finding K3, confirmed by the round's adjudicator by reading the code.
+  - §6.9.4's Reporting asks for "linear- and RBF-kernel results" and the out-of-bound rate ratio.
+  - Where the period rule carries, §6.9.4 reads the tiles' 3-vectors under the block null (§6.9), and `alternatives.period_battery.PeriodTimingResult` holds neither result. The module says the period route's RBF and rate ratio are not built.
+  - §6.7 says of its own period reading that "It is linear where the central joint test is RBF, since an RBF over a set's tiles, about 140,000 of them, has no block-sum form". §6.9.4 says nothing of its period route.
+- **Decided:** by the owner on 2026-12-09, the recommended option of three: the RBF companion is not owed on the block null, and the rate ratio is built and reported. Later on 2026-12-09 the owner read this entry and decided the bootstrap's unit as drafted below.
+
+**Sections affected:**
+- `pre_registration.md` §6.9.4, its Reporting paragraph.
+- **No cascade into `proposal_v2.tex`:** its §5.1 battery paragraph names the timing/archive-integrity test's three metrics and states none of its reporting.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §6.9.4's Reporting, after "linear- and RBF-kernel results.", add:
+> Where the period rule carries (§6.9), the joint statistic is linear only: an RBF over a set's tiles has no block-sum form, as §6.7 says of its own period reading, so no RBF result is computed or owed there. The out-of-bound rate ratio below is reported on that route too. Its counts are taken over the event schedules' kept tiles against the shadow schedules' kept tiles, and its bootstrap interval resamples blocks, a block's six schedules together. *(Amendment 2026-12-09, third entry: the clause named both results, and the period route had neither.)*
+
+**Why.** The RBF companion is a robustness check whose permutation null has no form on the block statistic, and §6.7 already reads its own period reading so. The rate ratio is descriptive and cheap: a count over the tiles the reading already holds.
+
+**Chosen over:** building both, an RBF on the block null at about 140,000 tiles a set; building neither, and amending the clause to the central route.
+
+**How the bootstrap resamples, decided as drafted.** The first decision did not say how the rate ratio's bootstrap resamples. This text resamples blocks, the period rule's exchangeable unit, since out-of-bound faults persist across seconds and so across adjacent tiles. The clause's "window-level", read literally, would resample tiles. The owner decided blocks, as drafted, later on 2026-12-09.
+
+**Measurements affected:** none. No recorded measurement read §6.9.4's RBF result or its rate ratio on the period route.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-09.
+
+## 2026-12-09 (fourth entry) — §9.4: every window and tile the battery's calibration draws is admitted as the archive run admits it, §4.2's null bar included, before any test reads it; §6.9.4's per-cell arm is re-measured so in the lock-in run
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 9 (2026-12-09), its behaviour lens, finding I1, confirmed by the round's adjudicator by re-running it against the frozen checkout.
+  - The period calibration hands every event tile it draws to the battery's accumulator. That keeps a position on the complete-sub-path half of §5.3's admission alone.
+  - The archive run's admission (`period_rule.tile_passes`) also applies §4.2's 30% null bar. The central harness skips the bar too.
+  - **The [V] measurement:** one 65-egg event of the thinned geometry, 20 tiles a row, each tile scored by both admissions:
+
+    | arm, cells or eggs missing | calibration keeps | archive run keeps |
+    |---|---|---|
+    | per-cell, 0.20 | 1.00 | 1.00 |
+    | per-cell, 0.30 | 1.00 | 0.55 |
+    | per-cell, 0.35 | 1.00 | 0.00 |
+    | per-cell, 0.95 | 1.00 | 0.00 |
+    | outage, 0.95 | 0.95 | 0.95 |
+
+    The outage arm agrees, since a silenced egg is not an active egg and never counts against the bar.
+  - §9.4 found the per-cell arm unreachable and measured its power at its range's top, 0.95: 1.000 on the central reading (`docs/alternatives_diagnostics.md` 2026-11-21), and 1.000 on the period reading (`docs/alternatives_diagnostics.md` 2026-11-28).
+  - At 0.95 the archive run admits no window or tile of that arm. So the gate certified §6.9.4's power on an injection the archive run can never read.
+- **Decided:** by the owner on 2026-12-09, the recommended option of two. The calibration's windows and tiles go through the archive run's full admission, and the arm's power is re-measured there, priced before it runs. The range change the same decision makes is recorded apart (the fifth entry), as a cut. Later on 2026-12-09 the owner read this entry and decided that the re-measurement is made in the lock-in run. The owner closed the coverage point found while drafting this entry (below) the same day ("let's proceed with option 3"), by the fifth entry's cap on the central reading.
+
+**Sections affected:**
+- `pre_registration.md` §9.4, its Geometry paragraph.
+- **No cascade into `proposal_v2.tex`:** its §5.3 states the battery's power line and how each injection is sized, and says nothing of how the calibration admits a window.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §9.4's Geometry paragraph, after "Every trial is drawn from the binomial null, as in §6.8.7, and no archive file is read.", add:
+> Every window and tile drawn is admitted as the archive run admits it before any test reads it. One over §4.2's null bar, or with no complete sub-path (§5.1), is left out as the archive run leaves it out: an event window takes its event out of the battery's contrast, as §4.2's null-trial stratum takes it out of the headline, and a tile takes its position out of the block (§5.3, item 2). *(Amendment 2026-12-09, fourth entry: the calibration applied the sub-path admission and not the null bar, so it measured §6.9.4's per-cell arm at 95% of cells missing, where the archive run admits no window or tile.)*
+
+**When it is measured, and what it adds.** §6.9.4's per-cell arm is re-sized and its power re-measured under this admission in the lock-in run, before any main-set file is read. It is not run now. It is measured:
+- within the range the fifth entry sets;
+- on every reading: the central, and both period halves under the first entry.
+
+The lock-in run sizes every mechanism and measures every power cell at the locked c in any case, and the arm is one of the cells each shared replicate draws (`docs/alternatives_diagnostics.md` 2026-11-28: 3.2 core-hours a shared task, every power cell and the plain null). So this entry adds no run to it. The central reading's and the sign-keeping half's cells are in the lock-in run's own price, and the sign-flipping half's in the first entry's. *(The first draft priced the arm as a run of its own, at about 640 core-hours a period half.)*
+
+**What follows from the result,** by §9.4's rule, with nothing decided afresh. If the per-cell arm reads below 80% on any reading, §9.4 demotes §6.9.4 to exploratory (§10), since §6.9.4 has no minimums for the ladder to raise. §6.9.4 is the sole trigger for Outcome 10 ("XOR channel probed"), so Outcome 10 then cannot be asserted. An event-correlated archive-handling artefact would be reported by the exploratory test, not named as an outcome.
+
+**Why.** The gate exists to certify the power of the test the archive run will read, on injections the archive run can see. A window the archive run excludes contributes nothing to its §6.9.4, and the calibration should give it nothing either.
+
+**Chosen over:** keeping the measurement as recorded, and disclosing that the archive run cannot see the per-cell arm above about 0.30.
+
+**The coverage point, found and closed.** Drafting this entry found a third condition of the archive run's central reading that the harness does not model. That reading reads Test A's headline matches, each event's baselines matched on coverage within ±0.10 (§4.5, criterion 5). The central harness draws complete baselines and matches none. An event window missing more than a tenth of its cells therefore finds no complete baseline in the archive run, and leaves the contrast. The owner closed this on 2026-12-09 ("let's proceed with option 3") by capping the central reading's per-cell search below that bound (the fifth entry). The period reading is unaffected: it reads shadow schedules, not §4.5's matched baselines.
+
+**What it does not settle.**
+- **The outage arm.** It is unaffected by the bar, and its recorded power stands for this entry.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-21 — **unmeasured**, for the per-cell arm's sizing and power on the central reading; the lock-in run measures it under this admission. Its other cells mask nothing, and the admission changes none of their windows.
+- `docs/alternatives_diagnostics.md` 2026-11-22 — **unaffected**. The six missing-data nulls mask events and baselines alike at 0.01, 0.05 and 0.20. At a per-cell rate of 0.20, a window or tile of a few thousand cells or more exceeds a null fraction of 0.30 with negligible probability, so the admission removes none. An outage null's silenced eggs are not active.
+- `docs/alternatives_diagnostics.md` 2026-11-22 (second entry) — **unaffected**, on the same ground: its seven nulls mask at 0.01 to 0.20, and its re-sized cells mask nothing.
+- `docs/alternatives_diagnostics.md` 2026-11-22 (third entry) — **unaffected**. The outage null at 0.01.
+- `docs/alternatives_diagnostics.md` 2026-11-27 — **unmeasured**, for the per-cell arm's sizing on the period reading; the lock-in run measures it under this admission.
+- `docs/alternatives_diagnostics.md` 2026-11-28 — **unmeasured**, for the per-cell arm's power on the period reading; the lock-in run measures it under this admission. Its other cells and its nulls are unaffected, as above. Its shared-task cost is the basis for "adds no run".
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-09.
+
+## 2026-12-09 (fifth entry) — §9.4: §6.9.4's two missingness arms are sized and measured only where the archive run still reads their windows; on the central reading the per-cell arm within (0, 0.08] and the outage arm within (0, 0.00025], below the bounds §4.5's coverage and active-egg criteria set against a complete baseline; on the period reading the per-cell arm within (0, 0.30], the most §4.2's bar admits, and the outage arm within (0, 0.95]; search ranges moved, recorded apart from the harness change that exposed them
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 9 (2026-12-09), its behaviour lens, finding I1, the same finding as amendment 2026-12-09, fourth entry. Under the fourth entry the archive run admits a window or tile of the per-cell arm only up to about 0.30 of its cells missing. At 0.30 it keeps about 0.55 of the arm's tiles, and at 0.35 none. A range reaching 0.95 sizes the arm, and measures its power where unreachable, at rates the archive run can never read.
+- **Found by** drafter D, the same day, drafting the fourth entry: on the central reading a tighter bound binds first. That reading contrasts each event with §4.5's matched baselines. Criterion 5 matches coverage within ±0.10, compared exactly from integer cell counts, so a difference of exactly 0.10 passes (`eventset/matching.py`, `_coverage_matches`: `abs(a - b) <= COVERAGE_TOLERANCE`, with `COVERAGE_TOLERANCE = Fraction(1, 10)`; round 12, I5). The central harness's baselines are complete, coverage 1, so an event window matches only while it is missing at most a tenth of its cells. Criteria 3 and 6 do not bind first. The arm silences no egg, and a second with any egg reported counts as reported for criterion 6's sub-paths.
+- **Found by** drafter D, the same day, drafting the cap above: the outage arm meets criterion 3 on the central reading. The harness silences each egg of an event window independently with probability m (`scripts/study1_battery_calibration.py`, `draw_missing`, line 708), and a silent egg is not an active egg. Criterion 3 matches active-egg counts within ±2 (`eventset/matching.py`: `ACTIVE_EGG_TOLERANCE = 2`, line 99; a candidate is refused at line 461 when `abs(len(cells.active_egg_ids) - n_target) > ACTIVE_EGG_TOLERANCE`). The harness's baselines keep the full roster, so an event window with three or more silent eggs finds no baseline. The range reached 0.95, where a window of 65 eggs has about 62 silent. The coordinator confirmed the finding from the code [V].
+- **Decided:** by the owner on 2026-12-09, with the fourth entry: the arm's range is capped at 0.30. A search range is a cut, and moving a cut is a separate dated act from changing the measurement that exercised it, so the change is recorded here, apart from the fourth entry. Later on 2026-12-09 the owner read this entry and decided the cap as drafted: inclusive, at 0.30. Later still the same day the owner closed the fourth entry's coverage point with a cap on the central reading ("let's proceed with option 3"): the central search stops below the bound criterion 5 sets, and the period reading keeps (0, 0.30], inclusive. The owner then read option 3 and decided, later still on 2026-12-09: "keep the 0.08 cap and treat the outage arm the same". The owner confirmed the 0.08 cap knowing its consequence: a per-cell shortfall on the central reading alone demotes §6.9.4 as a whole, on every reading, and Outcome 10 then has no trigger (§9.4, §10, §7.7 rule 1). The outage arm's cap is drafted on the per-cell arm's principle. Three things in it are the drafter's choices and not yet the owner's: the tail standard, the roster it is judged on, and the search's first guess (below).
+
+**Sections affected:**
+- `pre_registration.md` §9.4, its §6.9.4 bullet; Appendix A, the row "Battery injection sizing".
+- **No cascade into `proposal_v2.tex`:** its §5.3 names no search range.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+- Appendix A's search ranges, "§6.9.4's arms (0, 0.95]", become "§6.9.4's per-cell arm (0, 0.08] on the central reading and (0, 0.30] on the period reading, its outage arm (0, 0.00025] on the central reading and (0, 0.95] on the period reading".
+- §9.4's §6.9.4 bullet gains:
+  > The per-cell arm's search range ends where the archive run still reads the arm's windows. On the central reading, an event window matches a complete baseline under §4.5's criterion 5 only while it is missing at most a tenth of its cells, a difference of exactly 0.10 matching. The harness's baselines are complete, so the range is (0, 0.08]. A rate of 0.10 would leave about half the windows above the bound. At 0.08 a window of five eggs or more, at least 4,500 cells, is missing more than a tenth of its cells with probability below 10⁻⁶ (the exact binomial tail). On the period reading, which matches no baseline, the range ends at §4.2's bar, (0, 0.30]: beyond it the archive run admits no tile of the arm (the Geometry paragraph above). The outage arm's search range ends the same way. On the central reading, an event window matches a full-roster baseline under §4.5's criterion 3 only while at most two of its eggs are silent, since a silent egg is not an active egg, and the harness's baselines keep the full roster. That bound is a count, not a share, so it binds hardest on the largest roster the gates read, 65 eggs (the Geometry paragraph above), and the range is (0, 0.00025]. At 0.00025 a window of 65 eggs has three or more silent eggs with probability below 10⁻⁶ (the exact binomial tail, 6.8 × 10⁻⁷). On the period reading the outage arm's range stays (0, 0.95]: that reading matches no baseline, and a silent egg delivers no cell, so it never counts against §4.2's bar. *(Amendment 2026-12-09, fifth entry: the range was (0, 0.95] for both arms on both readings.)*
+
+**Why these bounds.**
+- **The central reading's bound is 0.10, inclusive.** A complete baseline has coverage 1, and criterion 5 passes |Δ| ≤ 1/10 exactly, so a window missing at most a tenth of its cells matches.
+- **Its range's top is 0.08, strictly below that bound.** The arm removes each cell with probability m, so at m = 0.10 a window's realised share straddles 0.10. About half the windows then exceed it (exact binomial tail: 0.49 at 4,500 cells, 0.50 at 58,500), and the archive run would drop them. A gate measured there would certify power at a magnitude where the archive run loses half its contrast.
+  - At 0.08 the tail is below 10⁻⁶ for any window of five eggs or more: 7.6×10⁻⁷ at 4,500 cells, 6×10⁻³⁹ at 37 eggs, the smallest roster in the design runs' main-set geometry.
+  - 0.08 is also the fourth point of the sizing search's doubling from its first guess of 0.01, so the search meets the top exactly.
+  - The search's top is the magnitude at which §9.4 measures power when the arm is unreachable.
+- **The period reading's bound is 0.30, inclusive.** §4.2's bar takes out a tile with more than 30% of its cells null, so 0.30 is the largest per-cell rate the bar admits. The period reading matches no baseline, so criterion 5 does not reach it.
+- **The outage arm's central bound is two silent eggs, inclusive.** Criterion 3 refuses a baseline whose active-egg count differs by more than 2. The harness's baselines are on the full roster, so an event window with s silent eggs differs from each of them by s. Its silent eggs do not touch criterion 5: they are not active eggs, so they do not lower a window's coverage, which criterion 5 reads as valid cells over the active eggs' cells.
+- **No rate keeps every roster within that bound as 0.08 does for the per-cell arm.** The per-cell bound is a share of thousands of cells, so its tail falls as the window grows. The outage bound is a count on a roster of at most 65 eggs, so its tail, P(Bin(n, m) ≥ 3), rises with n, and the largest roster binds.
+  - **The roster: 65 eggs.** The Geometry paragraph thins each year's roster to at most 65 eggs, and the gates read that geometry. In the design runs' plan (`results/study1_battery_calibration_2026-11-20/plan.json`, synthetic) every year's network is 65 eggs, and the main-set rosters run from 37 to 65.
+  - **The tail: below 10⁻⁶ a window, the per-cell arm's standard.** At 65 eggs the tail reaches 10⁻⁶ at m = 0.000285. The top, 0.00025, gives 6.8 × 10⁻⁷ at 65 eggs and 1.2 × 10⁻⁷ at 37. Nothing in the protocol or the code fixes this standard, and here it costs more than it did for the per-cell arm: the rate it allows moves tenfold with the tail, to about 0.003 at 10⁻³ and 0.0068 at 10⁻².
+  - **The unthinned rosters,** which §9.4 reports beside the gate, reach 138 eggs. There the tail at 0.00025 is 6.5 × 10⁻⁶. They decide no gate.
+  - **The search meets the top exactly.** 0.00025 is the fourth point of a doubling from a first guess of 3.125 × 10⁻⁵, as 0.08 is from 0.01. The first guess was 0.05, already 200 times the top.
+- **The period reading's outage range stands.** That reading matches no baseline, so criterion 3 does not reach it. A silent egg delivers no cell, so it is not among the (second × delivering egg) cells §4.2's bar counts, and it never moves a tile toward the bar.
+
+**What this may cost, said plainly.** If an arm is unreachable within its range, §9.4 measures its power at the range's top. On the central reading that is 0.08 for the per-cell arm and 0.00025 for the outage arm. On the period reading it is 0.30 for the per-cell arm, where the archive run keeps about half its tiles, and 0.95 for the outage arm. If that power is below 80% in either arm on any reading, §6.9.4 is demoted as a whole (§9.4, §10), and Outcome 10 loses its sole trigger.
+- **The outage arm's central top is a light injection.** At 0.00025 a window of 65 eggs has a silent egg with probability 0.016, about 7.5 of a set's 468 event windows.
+- **Whether §6.9.4 detects it at 80% is not known.** The harness's baselines carry no missing data, so §6.9.4's three coordinates are zero on every one of them: missing-trial rate, out-of-bound rate and churn (`alternatives/timing_archive.py`, `data_handling_feature`). An event window with one silent egg of 65 reads a missing-trial rate of 1/65 against all of them. Read ideally, the permutation test's most extreme arrangement puts every touched window among the events. Two touched windows among 468 events and 4,680 baselines then already give p of about 0.008, and a set holds fewer than two with probability about 0.004. That reading is not a measurement. The same holds of the per-cell arm at 0.08, which touches every window. Amendment 2026-12-09, tenth entry, gives the baselines missing data of their own, and this reading then no longer applies. Amendment 2026-12-09, eleventh entry, then re-derives the outage arm's central top under that model.
+- **This is stated before it is measured.** The measurements are made in the lock-in run with the fourth entry's, before any main-set file is read, and the demotion follows by §9.4's rule, with nothing decided afresh.
+
+**Chosen over:**
+- keeping (0, 0.95] and disclosing that the archive run cannot see the arm above about 0.30;
+- keeping (0, 0.30] on the central reading and disclosing that the archive run's central reading sees the arm only to about 0.10. The owner accepted this first and withdrew it the same day;
+- ending the central range at 0.10 itself, where about half the windows would not match;
+- keeping the outage arm's (0, 0.95] on the central reading, and disclosing that the archive run would match no baseline for nearly every window sized there;
+- a looser tail for the outage arm: 10⁻³, with a top of about 0.003, or 10⁻², with a top of about 0.0068. On 468 windows of 65 eggs the archive run would then drop at most about 0.5 or 4.7 a set, and 18% or 36% of windows would carry a silent egg. Not drafted: the per-cell arm's standard is kept, as "treat the outage arm the same" reads;
+- **a fixed count of silent eggs on the central reading,** one or two in every event window, which criterion 3 always matches. It is likely materially better for power: it touches every event window, where the rate at its top touches about 1.6% of them. It is also all of an outage the archive run's central reading can see, since an event with three or more eggs silent is matched only to baselines with as few active eggs, or to none. Against it: the arm's magnitude becomes a count, which the sizing search cannot bisect, and one silent egg is a larger share of 37 eggs than of 65. Not drafted: the owner decided to treat the outage arm as the per-cell arm, a rate with a cap. It remains the owner's to take instead.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-21 — **unmeasured**. The central reading's sizing searched (0, 0.95] for each arm, found both unreachable, and measured their power at 0.95, on both the tuning and the main-set geometries. The lock-in run measures the per-cell arm within (0, 0.08] and the outage arm within (0, 0.00025].
+- `docs/alternatives_diagnostics.md` 2026-11-27 — **unmeasured**. The period reading's per-cell sizing searched (0, 0.95] the same way. The lock-in run measures it within (0, 0.30]. Its outage sizing is unaffected: that range stands.
+- `docs/alternatives_diagnostics.md` 2026-11-28 — **unmeasured**, for the period reading's per-cell power at 0.95. The lock-in run measures it within (0, 0.30]. Its outage power is unaffected, and nothing else in it reads the range.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-09, except the outage arm's tail, roster and first guess, which are drafted and not yet read by the owner.
+
+## 2026-12-09 (sixth entry) — §4.5: an event is short of ten baselines because of criterion 5 or 6 when the most of its candidates that fit together is nine or fewer with the criterion and ten or more without it; a third count, short by the draw's order, is reported beside them; and the draw's matches, not "the maximum available", are used
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the decisions fixer of 2026-12-09 (item 2 (a), branch `s1-r1-decisions`), confirmed by the orchestrator by enumeration. The fixer stopped short of building §4.5's cause counts, as briefed, because no counterfactual had been chosen.
+  - **How the record counts today.** It counts an event short "because of criterion 5" when it is short and its pool without criterion 5 holds at least ten candidates (`MatchedWindow.short_because_of_coverage`), and likewise for criterion 6.
+  - **How the draw works.** It shuffles the pool, starts a minute apart within ±1 h less the time already taken. It takes candidates greedily, skipping any that shares a second with one taken, until it has ten.
+  - **So the count is wrong both ways.**
+    - A day's ±1 h band at T = 900 s holds 121 candidates and room for at most nine windows that share no second, and the draw reaches five to eight. A pool of 121 that criterion 5 removed nothing from is counted short "because of" both criteria.
+    - With 123 candidates at most eleven fit, and the draw reaches ten in 5.7% of shuffles; with 125, in 98%.
+  - **§4.5's "the maximum available are used" is wrong the same way.** The draw stops at a set no further candidate can join, not at the largest.
+- **Decided:** by the owner on 2026-12-09, the recommended option of three: a deterministic capacity, with "short by the draw's order" a third reported cause. Record only: the counts decide nothing. Later on 2026-12-09 the owner read this entry and decided the three readings below as drafted: the corrected sentence, Phase 5's exact-set reading, and events counted under none.
+
+**Sections affected:**
+- `pre_registration.md` §4.5, the tolerance paragraph's cause counts and the N_baseline paragraph's sentence on fewer than ten matches.
+- **Cascade into `proposal_v2.tex` §5.1**, its Baseline matching sentence "If fewer than ten matches exist the maximum available are used", which the second change corrects. The PDF is rebuilt in the same commit, and its reading copy refreshed.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. After "The number short of 10 because of criterion 6 specifically is reported beside it *(amendment 2026-11-28)*.", add:
+   > **What "because of" a criterion means (amendment 2026-12-09, sixth entry).** Candidates fit together when no two share a second, and for windows of one length the earliest-ending-first pass over them finds the most that fit.
+   > - An event is short because of criterion 5 when, of the candidates free when it is matched, at most nine fit together with every criterion applied, and at least ten fit with criterion 5 alone lifted. Criterion 6 likewise.
+   > - An event whose candidates fit ten with every criterion applied, but whose draw found fewer, is **short by the draw's order**. That number is reported beside the other two.
+   > - In Phase 5, whose draw reads only the exact active-egg-set candidates where any exist (§6.7), each count reads the candidates the draw would read, the preference applied with and without the criterion.
+   > - An event can count under both criteria. One short whichever criterion is lifted counts under none, so the three need not sum to the events short.
+   > - The counts decide nothing.
+   >
+   > *(The record compared the number of candidates with ten, which counts a band of 121 overlapping candidates that fit nine windows as short because of both criteria.)*
+2. In the N_baseline paragraph, "If fewer than 10 matches exist, the maximum available are used" becomes "If the draw finds fewer than 10 matches, those it finds are used". The proposal's twin is corrected to the same.
+
+**Why.** A capacity answers the question the count was written for: whether the criterion, and not the clock, left the event short. It is exact for windows of one length, and it reads the same on every run. A replay of the random draw is arbitrary once the pool's length changes.
+
+**Chosen over:**
+- replaying the draw from a copy of its random state;
+- counting an event "because of" a criterion only if every draw would reach ten without it.
+
+**Three readings beyond the first decision, decided as drafted.**
+- **"The maximum available are used."** The first decision did not name this sentence. It is corrected here because it sits beside the counts this entry defines and says the opposite of the third.
+- **Phase 5's exact-set reading.** Each count reads the candidates Phase 5's draw would read. An event short only because the exact set is thin counts under none of the three.
+- **Events counted under none.** The three counts need not sum to the events short.
+
+The owner decided all three as drafted later on 2026-12-09.
+
+**Measurements affected:** none. No recorded measurement read the cause counts.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-09.
+
+## 2026-12-09 (seventh entry) — §5.3: the period rule reads a tile once, by the first block in registry order; a position whose tile another block, or an earlier position of its own, already reads leaves its block, as a failing tile's does; what was read once is disclosed, and §6.8.1's arm is re-measured under it in the lock-in run
+
+**Status of analysis at time of amendment:** none on the archive. The registry's event metadata was read; no trial value.
+- **Found by:** the review of round 12 (2026-12-09), its protocol lens, finding K1, and its behaviour lens, finding I1, each confirmed by the round's adjudicator.
+  - **The gap.** Amendment 2026-12-08, sixteenth entry, reads a window two events register identically once and discloses partial overlaps of the central T-windows. §5.3's period rule tiles every registered second, and nothing stops two blocks reading one tile.
+  - **The count.** On the pinned registry's metadata, every day taken as held, 20,040 of the main set's 139,902 tile rows repeat a tile another row reads: shadow tiles across blocks 17,874, event tiles across blocks 1,484, and shadow tiles within one block 682. In the tuning set it is 528 of 3,648 rows.
+  - **Where it comes from.** Six New-Year pairs registered from the same instant, 27 and 26 hours long (#64/#65, #97/#98, #125/#126, #162/#163, #190/#191 and #231/#232), share 104 tiles in all six schedules. At the tuning set's end, #42 and #43 are cut to byte-identical blocks of 58 tiles.
+  - **The bias, on synthetic nulls** through production's block statistic at B = 999, with the tiles read as production reads them, against every row drawn on its own:
+    - the tuning set's pair, sign-keeping and sign-flipping p fell at or below 0.05 in 0.0645, 0.0630 and 0.0635 of 2,000 replicates, against 0.0480, 0.0510 and 0.0440;
+    - §6.8.1's Test-A arm failed 0.194 of 4,000 arms of 200, against 0.036;
+    - on the main set, a simpler feature gave a pair rejection rate of 0.092 against 0.057 over 1,000.
+  - **The adjudicator's re-run,** at 1,000 replicates, read 0.081, 0.082 and 0.067 against 0.061, 0.061 and 0.046.
+  - **What §6.8.1 discloses did not see it.** Its 0.097 was measured with each event's tiles drawn independently (`docs/phase6_diagnostics.md` 2026-11-27 (second entry)).
+- **Decided:** by the owner on 2026-12-09, option (b) of three, which became the recommendation once round 12's behaviour lens had measured the bias:
+  - shared tiles are read once in the period rule too, by the first event in registry order, as amendment 2026-12-08 (sixteenth entry) reads a window;
+  - what was read once is disclosed;
+  - §6.8.1's arm is re-measured under the rule, priced first.
+
+  Later on 2026-12-09 the owner read this entry and decided the mechanism as drafted below, and that §6.8.1's re-measurement is made in the lock-in run.
+
+**Sections affected:**
+- `pre_registration.md` §5.3, item 2. Through it, §6.3's and §6.7's period readings, §6.9's period reading and the §6.8.1 and §6.8.2 arms read §5.3's blocks; their text is unchanged.
+- **No cascade into `proposal_v2.tex`:** its §5.1 describes Test A's windows and names no tile, shadow schedule or block.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §5.3, item 2, after "and a block left with no position leaves the rule.", add:
+> **A tile is read once** *(amendment 2026-12-09, seventh entry)*. The blocks are taken in registry order, and a block's positions in time order. A position takes its position out of the whole block, as a failing tile does, when any of its six tiles holds the same 900 seconds as a tile at a position already kept, an earlier block's or an earlier one of its own block. So no two blocks read one tile. A tile that only partly overlaps one already read is kept.
+>
+> This is read on the schedules alone, before §4.2's bar and the sub-path admission, so it reads no trial value. A position it keeps can still leave at the bar or the admission, as before.
+>
+> The record lists each position taken out with the block that read its tile first, and each pair of blocks whose kept tiles share seconds, with how many. *(On the pinned registry, every day taken as held, it takes out 5,359 of the main set's 23,317 positions and 109 of the tuning set's 608. 52 main-set blocks and one tuning block, #43's, are left with none and leave the rule (`docs/phase3_diagnostics.md` 2026-12-09 (second entry)). Until then 20,040 of the main set's 139,902 tile rows repeated a tile another row read, and the tuning set's null p-values ran high: 0.0645 of the period rule's pair p at or below 0.05 against 0.0480 with every row drawn on its own (review round 12).)*
+
+**Why.**
+- **A shared tile is two rows of one observation.** This is the mechanism amendment 2026-12-08 (sixteenth entry) names for a window: it biases the unbiased MMD² upward under the null.
+- **Here it was measured at a verdict's scale.** The bias reaches §6.8.1's Test-A arm, a control that refuses lock-in.
+- **Taking the position out is the rule §5.3 already has.** A tile it cannot read leaves with its position, so every schedule of a block keeps the same positions and the block null stands.
+
+**Chosen over:**
+- disclosing the sharing and measuring its bias before choosing a remedy (option (a)). Round 12's behaviour lens made that measurement, and it showed a verdict-level effect;
+- keeping the period rule as built and disclosing only, saying the rule reads registered time, not events.
+
+**What is given up, stated.**
+- **52 of the main set's 466 blocks leave the period rule.** The events they hold are still read by the central rule.
+- **5,359 of its 23,317 positions go.** Of these, 4,033 go for shadow tiles alone. The seven blocks of 200 positions or more lose 1,021, all of them so: #84 loses 357 of 431 positions.
+- **The alternative does not save the blocks.** It was counted on the same metadata: a shadow week holding a tile already read is made inadmissible, and the block takes its next admissible week. That loses 44 blocks, 37 of them for want of five free weeks within six either side. It keeps 16,788 positions against this rule's 17,958.
+- **The period reading's power under the rule is not measured.** It is measured where §9.2's floors are measured, at lock, on this geometry.
+
+**What it does not settle.**
+- **The mechanism, decided as drafted.** Taking out the position, the order of the pass, one tile meaning the same 900 seconds, and the pass read on the schedules before the data rules are this text's reading of "read once". The first decision fixed that shared tiles are read once. The second, later on 2026-12-09, fixed how, as written here.
+- **The held days.** The count takes every day as held. The archive run reads its list of days held, which can only take a block out before this rule reads it.
+- **Two registrations whose central windows coincide** are read twice by the central rule, and disclosed as a partial overlap. None exists on the pinned registry, and amendment 2026-12-08 (sixteenth entry) does not reach the case. It is left undrafted by the owner's decision.
+
+**When it is measured, and what it adds.** §6.8.1's arms, Test A's and Phase 5's, on one pool as before, are measured under the rule in the lock-in run, before any main-set file is read. They are not run now. §6.8.1 runs on the pseudorandom clone after registration and before any main-set run, and it reads §5.3's blocks through the one shared pass this entry's code adds (below). So its run at lock is the re-measurement, and this entry adds no run. Its price is §6.8.1's own at lock:
+- **The Test-A streams:** `docs/phase6_diagnostics.md` 2026-11-27, whose driver its job file prices at about 7.5 core-minutes a replicate, so about 250 core-hours for 2,000 replicates.
+- **The Phase-5 stream:** `docs/phase6_diagnostics.md` 2026-11-28 (third entry). It adds the standardised construction, which costs more a replicate.
+- Each is priced from a two-replicate pilot before submission.
+
+The other measurements below that read the period rule are re-run where the lock-in run makes them anyway (§9.2's floors, §6.8.6's period arm, §6.8.7's period reading, the battery). The rest stay unmeasured.
+
+**What follows from the result,** by §10's table, with nothing decided afresh:
+- A failing Test-A arm blocks lock-in (Phase 3). No main-set analysis runs until an amendment resolves it.
+- A failing Phase-5 arm demotes Outcomes 1, 4, 6 and 8.
+- The false-block rate §6.8.1 discloses is re-read under the rule there.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-12-09 (second entry) — **basis**. The count above, and the alternative's.
+- `docs/phase3_diagnostics.md` 2026-12-09 (third entry) — **basis**. The period build's measurement of the rule as decided: its null rates under the rule on the review lens's harness, that harness's limit (it cannot see the partial overlaps the rule keeps), and the exact linear model that reads them.
+- `docs/phase3_diagnostics.md` 2026-11-20 — **unmeasured**. Both rules on synthetic sets on the calendar, every block read whole.
+- `docs/phase3_diagnostics.md` 2026-11-21 — **unmeasured**. The period readings' floors, on blocks read whole.
+- `docs/phase3_diagnostics.md` 2026-11-22 — **unmeasured**. Stage 2b's tree, the same.
+- `docs/phase3_diagnostics.md` 2026-11-23 (second entry) — **unmeasured**. Test A by sign parity under both rules, the same.
+- `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **unmeasured**. The parity tree's floors, §9.2's provisional values.
+- `docs/phase3_diagnostics.md` 2026-11-25 — **unmeasured**. The tree with the period rule read by its halves.
+- `docs/phase3_diagnostics.md` 2026-11-25 (second entry) — **unaffected**. It counts admissible shadow weeks, which this rule does not change.
+- `docs/phase3_diagnostics.md` 2026-11-25 (third entry) — **unmeasured**. Its count of positions under Test D's perturbations is taken on blocks read whole.
+- `docs/phase3_diagnostics.md` 2026-12-05 — **unmeasured**. §7.8-A1's price, nearly all of it the period tiles, whose count falls by about a quarter.
+- `docs/phase5_diagnostics.md` 2026-11-26 (second entry) — **unmeasured**. The smoke's period reading.
+- `docs/phase5_diagnostics.md` 2026-11-27 — **unmeasured**. The period reading on the calendar's blocks.
+- `docs/phase5_diagnostics.md` 2026-11-27 (second entry) — **unmeasured**. A price on the calendar's 23,291 tiles.
+- `docs/phase5_diagnostics.md` 2026-12-05 — **unmeasured**. Phase 5's period reading against generator (v), on blocks read whole.
+- `docs/phase6_diagnostics.md` 2026-11-27 — **unmeasured**. §6.8.1's arm, its period halves on each event's own draw of its tiles. The lock-in run measures it under this rule.
+- `docs/phase6_diagnostics.md` 2026-11-27 (second entry) — **unmeasured**. The 0.097 §6.8.1 discloses, on the same ground, and re-read at lock.
+- `docs/phase6_diagnostics.md` 2026-11-28 (third entry) — **unmeasured**. The Phase-5 arm, its period reading on the same geometry; the lock-in run measures it under this rule.
+- `docs/phase6_diagnostics.md` 2026-11-29 — **unmeasured**, for its period halves and Phase 5's period stream. §6.8.2's study placed shifted events whose tiles this rule now reads once.
+- `docs/phase6_diagnostics.md` 2026-12-05 — **unmeasured**. The pilots of §6.8.6's period arm and §6.8.7's period reading.
+- `docs/phase6_diagnostics.md` 2026-12-08 — **unmeasured**, for its period cells.
+- `docs/alternatives_diagnostics.md` 2026-11-27 — **unmeasured**. The battery's period sizing, on blocks read whole.
+- `docs/alternatives_diagnostics.md` 2026-11-28 — **unmeasured**. The battery's period stage one, the same.
+- `docs/alternatives_diagnostics.md` 2026-11-28 (second entry) — **unmeasured**. §6.9.2 on the period windows, the same.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-09.
+
+## 2026-12-09 (eighth entry) — §9.4: the battery's lock requires each rater's frozen sheet to code both stages, the tuning set's events and the main set's, and refuses sheets that leave one uncoded; the random thirds serve the design runs only
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the review of round 10 (2026-12-09), its fixer, on the behaviour lens's finding I3.
+  - **The build.** `scripts/study1_battery_lockin.lock_plan` refuses sheets that leave uncoded any event the lock's geometry reads. Until then an uncoded event was calibrated as `unclassifiable`, so sheets holding the tuning stage alone demoted §6.9.3 on the geometry's composition.
+  - **Why the fixer read it so,** from three sources:
+    - §11: "each locked auxiliary dataset is captured at registration, hashed, and frozen";
+    - the manifest's one entry per rater, written once when its file is frozen, before R;
+    - amendment 2026-12-07: the main set is coded under the rubric after round 2.
+  - **The question.** The owner was asked whether the refusal is the reading intended.
+- **Decided:** by the owner on 2026-12-09, the recommended option of two: keep the refusal, and say it in §9.4.
+
+**Sections affected:**
+- `pre_registration.md` §9.4, its paragraph on event-category coding reliability.
+- **No cascade into `proposal_v2.tex`:** its §5.3 names κ and its 0.6 floor, and no rater sheet.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** At the end of §9.4's coding-reliability paragraph, add:
+> The battery's lock requires each rater's frozen sheet to code both stages, the tuning set's events and the main set's, and refuses sheets that leave uncoded any event its geometry reads, so the random thirds of the Geometry paragraph serve the design runs only. *(Amendment 2026-12-09, eighth entry: the text did not say whether the lock could read a sheet holding the tuning stage alone.)*
+
+**Why.** Each rater's sheet is frozen once, before R, so both stages are coded before the lock reads them. A lock that read random thirds for the main stage would size §6.9.3 on categories the archive run never reads.
+
+**Chosen over:** letting the lock accept a tuning-only sheet and demote §6.9.3, as the archive run does with an incomplete coding.
+
+**What it does not settle:** the two code paths still treat an incomplete coding differently. The archive run demotes §6.9.3, and the lock refuses. The lock comes first, so the archive run cannot meet an incomplete coding through the lock.
+
+**Measurements affected:** none. No recorded measurement read the lock's treatment of a sheet.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-09.
+
+## 2026-12-09 (ninth entry) — §6.7: an egg that holds one value through a window has zero variance and is left out as the other cases are; the test is exact, every value of the series equal, not a computed variance of zero
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the build of the owner's items 27 (a) and 28 (a) (2026-12-09), confirmed by the orchestrator by re-running it.
+  - **The text's list is incomplete.** §6.7 lists the zero-variance cases as "an egg with no measured second, … or one whose measured seconds all sit at the expectation". An egg stuck at one other value through a window, every second measured, also has zero variance, and the list leaves it out.
+  - **The code decides by rounding.** `network.phase5.zero_variance_series` tests `var == 0.0` on the float64 z-scores. Of eggs stuck at each value from 80 to 120 through a 900-s window, 13 read as zero variance: 86 to 88, 93, 94, 97, 100, 103, 106, 107, and 112 to 114.
+  - **What the other 28 do.** They stay in as Phase-5 eggs, with variance about 10⁻³⁰ and correlations about 10⁻¹⁶ with the other eggs. Each adds a row of near-zeros to M_b and one to N.
+  - So one physical condition was handled two ways, by rounding.
+- **Decided:** by the owner on 2026-12-09, the recommended option of three, with amendment 2026-12-08 (eighteenth entry) tightened in the same decision.
+
+**Sections affected:**
+- `pre_registration.md` §6.7, item 1.
+- **No cascade into `proposal_v2.tex`:** its §5.1 describes Phase 5's correlation matrix and states no rule for an egg with zero variance.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §6.7, item 1, "That is an egg with no measured second, which §8's out-of-bound arm can leave, or one whose measured seconds all sit at the expectation." becomes:
+> That is an egg with no measured second, which §8's out-of-bound arm can leave, one whose measured seconds all sit at the expectation, or one that holds one value throughout; the test is exact, every value of the window's series equal, not a computed variance of zero. *(Amendment 2026-12-09, ninth entry: the list left out an egg stuck at a value other than the expectation, and the code read zero variance from a floating-point variance, so 28 of the 41 stuck values from 80 to 120 stayed in.)*
+
+**Why.** A stuck egg carries no correlation whatever value it is stuck at. An exact test treats every stuck value alike. It is a superset of the computed test, so `correlation_matrix` never meets a zero variance it would refuse.
+
+**Chosen over:**
+- keeping the code, and saying the list holds "a series whose computed variance is exactly zero", with a stuck egg disclosed as read either way;
+- building amendment 2026-12-08 (eighteenth entry) to its letter, each arm taking the primary reading's set of left-out windows.
+
+**What it does not settle.** An arm can now leave a window with two Phase-5 eggs where the primary reading left it short. An egg stuck at 107 is flat. Once an arm nulls some of its seconds, which are imputed at the expectation, it has variance. Amendment 2026-12-08, eighteenth entry, as tightened on 2026-12-09, reads such a window in the arm.
+
+**Measurements affected:** none. No recorded measurement drew an egg stuck at one value. The binomial null draws none. A silenced egg's series sits at the expectation throughout, and the computed variance and the exact test read that alike.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-09.
+
+## 2026-12-09 (tenth entry) — §9.4: every window the battery's calibration draws, event and baseline alike, in every cell and null and on every reading, carries a background of missing data, each cell missing and each egg silent with probability 0.01, and each event's baselines are kept from its pool as the archive run's matching keeps them, so §6.9.4 is calibrated against baselines with gaps of their own and on the pairs the archive run would make; the joint false-positive rate's first null carries the background and the six add their arm to it; §6.9.4 reports the share of eggs silent through a window
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** drafter D, 2026-12-09, while drafting the outage arm's cap (amendment 2026-12-09, fifth entry). The coordinator confirmed it from the code [V].
+  - **The baselines carry no missing data.** The harness's fourth model choice (`scripts/study1_battery_calibration.py`, its docstring's "Model choices, stated", item 4; recorded in `docs/alternatives_diagnostics.md` 2026-11-21) is "Null windows carry no missingness; real ones do." Outside §6.9.4's arms, every window's three coordinates are therefore zero: missing-trial rate, out-of-bound rate and churn (`alternatives/timing_archive.py`, `data_handling_feature`). This holds in every power cell.
+  - **So an arm that touches an event window separates it from every baseline,** however lightly. At the fifth entry's outage top, 0.00025, about 1.6% of 65-egg windows carry a silent egg, about 7.5 of 468. Against clean baselines that may read as detected. The archive run's baselines have gaps of their own, so the gate can certify a power the archive run does not have.
+  - **The harness applies none of §4.5's matching.** Its missing-data nulls silence eggs in an event and its baselines independently. On 65 eggs an event and one of its baselines then differ by more than criterion 3's two active eggs in 3% of pairs at 0.01, 31% at 0.05 and 58% at 0.20 (exact, two independent binomials). The archive run would not pair them.
+  - **The plain null carries no missing data,** so §6.9.4 cannot fire on it. It does fire on the six missing-data nulls, which amendment 2026-11-22 (second entry) added to the joint false-positive rate for that reason.
+- **Decided:** by the owner on 2026-12-09, in three steps.
+  - **Option 1, in the evening:** "yes, go with option 1". The harness models missingness in the baselines and applies §4.5's matching, for the power cells and the nulls alike, and the measurement is folded into the lock-in run.
+  - **The background, later the same evening: one level, 1% in each arm** (b_cell = b_outage = 0.01), in every window of the whole battery in the lock-in run, the period halves included. In the owner's words: "I don't even believe outage is even as large as 5%. I mean if the data is that bad no amount of analysis will help." And: "yes, go with 1% for both arms". The level is the owner's judgment, not a measured rate. With it the owner chose to re-derive the outage arm's central top under this model, a re-cut recorded apart (amendment 2026-12-09, eleventh entry). The fifth entry's per-cell ranges stand.
+  - **At night, the points those decisions left, each as drafted:**
+    - the joint false-positive rate's first null carries the background;
+    - the six missing-data nulls add their arm to the background, rather than replace it;
+    - §6.9.4's Reporting adds the share of eggs silent through each baseline window, beside the event windows', on both routes. It is reported and decides nothing, and it makes the 1% judgment checkable afterwards, apart from missing cells.
+  - **The pool and the short event are the build's** (branch `s1-d23-background`, `docs/alternatives_diagnostics.md` 2026-12-09), each production's own. An event's pool is the most disjoint §4.5 candidate windows free of registered windows: `matching.capacity` of `matching.candidate_starts` under criteria 1, 2 and 4, free of `matching.registered_occupancy`. That is 1,708 to 1,845 windows an event on the main set, median 1,787, and 72 to 231 on the tuning set. An event left short keeps the baselines it has, and one with none leaves the contrast, as production does (`eventset/matching.py`, its module docstring's "The draw"; `supervised/phase3/driver.py`, `_with_baselines`).
+
+**Sections affected:**
+- `pre_registration.md` §9.4: its Geometry paragraph; its joint false-positive paragraph, the seven nulls and the nulls §6.9.4's own rejection rate is reported on; its §6.9.4 bullet, the per-cell sentences amendment 2026-12-09, fifth entry, added.
+- `pre_registration.md` §6.9.4: its Reporting paragraph and its Calibration paragraph.
+- Appendix A, the rows "Battery calibration geometry" and "Joint false-positive target". No row lists §6.9.4's reported items, so the silent share adds none. "Timing/archive metrics" lists the feature's three coordinates, and the share is not a coordinate.
+- **Cascade into `proposal_v2.tex` §5.3**, its battery item, whose joint false-positive clause names a null without missing data. The PDF is rebuilt with `latexmk -pdf` in the commit that applies this, and its reading copy refreshed; this draft builds nothing.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+- §9.4's Geometry paragraph gains, after the admission sentences:
+  > **What a window carries, and how its baselines are matched (amendment 2026-12-09, tenth entry).** Every window the calibration draws, event and baseline alike, in every sizing, power cell and null and on every reading, the period halves included, carries one background of missing data, drawn independently for each window: each cell is missing with probability 0.01, and each egg is silent through the whole window with probability 0.01. A silent egg stays on the roster, as §6.9.4 counts it. §6.9.4's arms add to the background, drawn independently of it, in the event windows alone; a missing-data null's arm adds to it alike in events and baselines (below). Each event's pool is the most disjoint candidate windows that §4.5's criteria 1, 2 and 4 give it and that hold no registered window's seconds, counted on the registry's metadata by the archive run's matcher. Its candidates are drawn on its roster, each carrying its own background, and read one at a time until ten are kept or the pool is read through. A candidate is kept where the archive run's matching keeps it, in its order: §4.2's null bar (above), §4.5's criterion 3, the complete-sub-path rule, criterion 5 and criterion 6. Criteria 1, 2 and 4 hold by construction, because a candidate carries its event's start and roster. An event left with fewer than ten keeps those it has, and one left with none leaves the contrast, as in the archive run. On the period reading every shadow tile carries the same background and is admitted as the archive run admits it (above). The gate is read at this background alone. A plan that states no background and no pool is read as the model before this amendment and draws what that model drew, byte for byte, except where the admission of amendment 2026-12-09 (fourth entry) leaves a window out; a matched plan at background zero draws the same wherever no candidate is refused. So the recorded runs stand as the old model's readings. *(Amendment 2026-12-09, tenth entry: outside §6.9.4's arms the harness's windows carried no missing data, and its baselines were not matched. So §6.9.4's power was measured against baselines whose three coordinates were all zero, and its missing-data nulls paired windows §4.5's criterion 3 would refuse. The background's 1% in each arm is the owner's judgment, not a measured rate. The archive's own rates are read only by the archive run, whose §6.9.4 Reporting gives its baselines' mean missing-trial rate and churn, and their share of eggs silent through a window, beside its events'.)*
+- §9.4's joint false-positive paragraph: "one without missing data, and six with §6.9.4's two arms, per-cell missingness and whole-egg outage, applied alike to events and baselines at each of the rates 0.01, 0.05 and 0.20, so that nothing is event-correlated" becomes:
+  > one carrying the Geometry paragraph's background alone, and six with §6.9.4's two arms, per-cell missingness and whole-egg outage, added to the background alike in events and baselines at each of the rates 0.01, 0.05 and 0.20, so that nothing is event-correlated. In all seven each event's baselines are matched as the Geometry paragraph matches them, so each null reads only the pairs the archive run would make *(amendment 2026-12-09, tenth entry: the first null was "one without missing data", the six carried their arm alone, and no null's baselines were matched)*.
+
+  And "§6.9.4's own rejection rate on the six is reported" becomes "§6.9.4's own rejection rate on each of the seven is reported".
+- §6.9.4's Reporting gains, after its sentences on the period route:
+  > **The share of eggs silent through a window** is reported beside the means *(amendment 2026-12-09, tenth entry)*. An egg is silent through a window when it is on the window's roster, as item 1 counts the roster, and delivers no trial in it: no second of the window holds a non-null trial of it. An egg the error list masks through the whole window is silent, as its masked cells are missing in item 1. The share is pooled: the number of (window, roster egg) pairs in which the egg is silent, over the number of (window, roster egg) pairs. Its denominator is therefore the sum of the windows' roster sizes. It is reported with both counts for the baselines, and beside it the same for the events. On the central reading these are the baseline windows and the event windows §6.9.4 reads. Where the period rule carries they are the shadow schedules' kept tiles and the event schedules' kept tiles, each tile a window with its own roster and every tile counted once, unweighted. The share is read against the 0.01 at which §9.4's calibration silences each egg of every window, so that judgment can be checked apart from missing cells. It decides nothing.
+- §6.9.4's Calibration: the null data the injection goes into "carries §9.4's background of missing data in every window, and its baselines are matched as §9.4's Geometry paragraph matches them (amendment 2026-12-09, tenth entry)".
+- §9.4's §6.9.4 bullet, the fifth entry's per-cell sentences: the range stands. The sentence that rests it on the harness's complete baselines is restated, and one sentence says why it stands under the background (below). The outage arm's central sentences are the eleventh entry's.
+- Appendix A: "Battery calibration geometry" gains the background, the pool and the matching; "Joint false-positive target" gains the background in the first null, the six added to it, and the matching.
+- The proposal's §5.3, in its battery item: the joint false-positive rate is "the largest over seven nulls, one at the background of missing data every window of the battery's calibration carries, 1\% of cells and 1\% of eggs (amendment 2026-12-09), and six adding per-cell or whole-egg missingness to it alike in events and baselines (amendment 2026-11-22)".
+
+**Why.**
+- **The gate should certify the power the archive run has.** The archive's baselines miss cells and lose eggs. Against baselines that miss nothing, any event window an arm touches stands apart, so the gate could certify §6.9.4 on an injection the archive run could not see.
+- **The nulls should pair windows the archive run would pair.** Criterion 3 refuses a baseline whose active-egg count differs by more than two. A null that reads pairs the archive run refuses measures a level on a contrast that never occurs.
+- **One level, 1% in each arm, is the owner's judgment.** The archive's own rates cannot be read before registration, since that is contact with the archive, and no source that holds no trial value gives both.
+- **The three rates the nulls use were never derived either.** Amendment 2026-11-22 (second entry) needed rates to stand for the archive's and wrote: "The archive's own missing-data rates are read only after lock-in, so three rates stand for them." Nothing in the record derives 0.01, 0.05 or 0.20. The gate's background is a judgment of the same kind, and is disclosed as one.
+- **The silent share makes that judgment checkable.** §6.9.4's existing means merge the two kinds of missing data: the missing-trial rate counts a missing cell and a silent egg alike. The share counts the one kind the outage arm draws, on the archive's own baselines, and reads it against the gate's 0.01.
+
+**What is given up, stated.**
+- **The archive's rates are read only by the archive run.** If they are higher than 1%, §6.9.4's certified power is optimistic: the archive's baselines then vary more than the gate's, and an arm's contrast is harder to see against them. It is optimistic by much less than under the clean baselines this entry replaces, against which any window an arm touched stood apart.
+- **The archive run's own figures show the gap, and decide nothing.** §6.9.4's Reporting already gives "per-metric p-values and event-vs-baseline means", so the archive's baselines' mean missing-trial rate and churn are reported. A window at the background misses about 1 − 0.99 × 0.99 ≈ 0.0199 of its roster cells. The silent share added here reads the whole-egg part against 0.01 directly.
+
+**The joint false-positive rate's nulls.** The decision keeps the seven of amendment 2026-11-22 (second entry): the plain null, and the six missing-data nulls at 0.01, 0.05 and 0.20, now matched. The owner decided the two points it left on 2026-12-09, at night, as drafted.
+- **The first null carries the background.** On one world, every window the battery draws carries it, and the plain null is the battery's null at the background alone. Its text, "one without missing data", becomes "one carrying the Geometry paragraph's background alone".
+- **The six add their arm to the background,** alike in events and baselines, rather than replace it. The background is in every window of the whole battery, and the six nulls' windows are among them. Their rates stay 0.01, 0.05 and 0.20. In the arm's own kind of missing data a window then misses 1 − 0.99(1 − r): 0.0199, 0.0595 and 0.208, and the other kind stays at 0.01. The other reading, each null its arm alone at its rate as recorded, would have kept the six exactly as they ran, each with one kind of missing data at zero, a world the gate does not assume.
+- **What this does to the rule.**
+  - No null of the seven is free of missing data, so §6.9.4 can fire on all seven. Its own rejection rate is reported on each of the seven, where it was reported on the six.
+  - The rule is otherwise unchanged: "the joint false-positive rate is the largest of the seven, each at the count it stopped at and reported with that count and its bound, **target ≤ 0.10**". And: "If the measured rate exceeds 0.10, the §7.7 Bonferroni fallback (α/4 = 0.0125 per primary test for a base Outcome 1, 4, 6 or 12; a base Outcome 8 engages §6.9.9 alone, which needs none; amendment 2026-11-20, second entry) is adopted, per-test power is re-measured at 0.0125 (above), and the joint FP is re-estimated under the fallback on the primary tests that remain; the adopted scheme, the surviving tests and their calibrated joint FP are locked."
+  - §9.4's note on amendment 2026-11-22's change, which ends "on a null whose windows carry no missing data, where §6.9.4 cannot fire", describes the text before that change. It stays.
+  - The proposal's §5.3 names the first null as without missing data, and is amended with it.
+  - The recorded plain null, 0.0205, stands as the old model's reading: read with no background, the harness draws what it drew.
+- **What the recorded rate held.** The rate recorded on 2026-11-22 (second entry) already held §6.9.4 on six of its seven nulls. The largest, 0.0775, is the outage null at 0.01, where §6.9.4 rejected 0.0645 (`docs/alternatives_diagnostics.md` 2026-11-22 (second entry)). Only the plain null, at 0.0205, and every power cell left §6.9.4 out by construction. Under the new model the rate may rise or fall. A rate above 0.10 adopts the fallback as quoted.
+
+**What the build measured** (`docs/alternatives_diagnostics.md` 2026-12-09, at `3d565c79`; synthetic, no trial value read).
+- **Byte-identity, as the binding text states it.** Read with no background and no pool, every run recorded under the old harnesses reproduces bit for bit, except where the fourth entry's bar bites (the per-cell arm above 0.30). Matched at background zero, the same holds wherever no candidate is refused. Two kinds of cell differ there, as matching makes them:
+  - the outage nulls at 0.05 and 0.20, whose arm masks events and candidates independently, so that criterion 3 refuses some candidates and a different ten is read;
+  - the arms at 0.95, where every event is out.
+- **The pool** refuses no event the archive would match: no main-set event's pool falls below 1,708 disjoint windows.
+- **At the gating background** every event of a whole central null replicate kept a full ten, criterion 3 refusing 308 of 4,978 candidates read.
+
+**What it costs, and when.** The measurement is made in the lock-in run, before any main-set file is read, and nothing runs now.
+- **The background adds no run.** The lock-in run already runs the battery once, and now runs it at the background.
+- **A central replicate costs about 6 to 7% more,** measured. Candidates are read only until ten are kept, so matching reads few more windows than it keeps (4,978 for 4,670 baselines in the null). Most of the rise is §6.9.4 now running in the null, where the old harness's artefact-free short cut skipped it. Against the central lock-in budget of 1,000 to 2,000 core-hours, that is about 70 to 140 core-hours.
+- **The period reading shows no overhead the measurement resolves.**
+- **The nulls are the seven already priced.**
+
+**What follows from the result,** by the rules as written, with nothing decided afresh:
+- A test below 80% at the background, on any reading, after the ladder, is demoted (§9.4, §10). §6.9.4 is demoted as a whole if either arm falls short, and Outcome 10 then cannot be asserted.
+- A joint false-positive rate above 0.10 adopts §7.7's fallback, as quoted above.
+- The silent share decides nothing.
+
+**Chosen over:**
+- **Option 2, disclose only.** Keep the harness's clean, unmatched baselines, and disclose that the gate may overstate §6.9.4's power and that its nulls pair windows criterion 3 refuses. This was not chosen: the disclosed figure would be one the archive run cannot have.
+- **Option 3, demote §6.9.4 now.** Demote §6.9.4 to exploratory before anything is measured, on the ground that the harness cannot certify it. This was not chosen: it would leave Outcome 10 without a trigger by decision rather than by measurement.
+- **For the background:**
+  - **The six-level grid,** each of §6.9.4's arms alone at 0.01, 0.05 and 0.20, a test below 80% at any of them below 80% (drafted first). About 18,800 core-hours for the power cells, about 15,700 more than one level, before sizing and ladder steps. A background's power cells cost about 3,100 core-hours: about 580 on the central reading (nine cells, 400 replicates, two geometries, at about 0.08 core-hours a cell-replicate, `docs/alternatives_diagnostics.md` 2026-11-22 (third entry)), and 1,280 for each period half (400 shared replicates at 3.2 core-hours, 2026-11-28). Its 20% level reads data too poor for any test. On the 20% outage null the joint rate fell to 0.005, "because silencing leaves §6.9.1 and §6.9.2 underpowered and rule 1 cannot fire" (`docs/alternatives_diagnostics.md` 2026-11-22, citing the 2026-11-21 entry's finding). A test demoted there would be demoted for data the owner judges beyond any analysis.
+  - **A single 5% level.** The owner does not believe outage is as large as 5%.
+  - **Gating §6.9.4 alone at several levels,** the other tests at one. It would read §6.9.4 at rates the owner judges unrealistic, and read the battery's tests in different worlds.
+  - **One level from a source that holds no trial value.** None in reach gives both rates. GCP's error list (`configs/rotten_eggs_source.txt`) bounds one cause of whole-egg loss, excluded periods, and gives no per-cell rate. The egg-host table gives rosters, not active counts. GCP's eggs-reporting record is not in the repository, and fetching it before registration would read, in aggregate, the data-handling quantity §6.9.4 tests on the main set's own days.
+  - **One level measured on the tuning set,** after registration and before K. The protocol does not license this read. §4.3's tuning row lists "§9.4's coding-reliability check on the **tuning set**'s events", and §9's preamble says "The tuning set's archive files are read by the null controls of §6.8.1 and §6.8.2". The proposal's §5.3 says "no calibrated value is fitted to archive data". The tuning span is also 1998–1999, a network of 10 to 37 eggs.
+- **For the silent share, leaving it out,** with the missing-trial rate and churn as the only check. They merge a missing cell and a silent egg, so the 1% judgment on whole-egg outage could not be read apart.
+
+**What it does not settle.**
+- **Criteria 1, 2 and 4** hold by construction, so the harness's matching does not exercise them. Criterion 6 and the complete-sub-path rule are applied, and tests exercise them, but no candidate in the build's runs was refused on either.
+- **The fifth entry's per-cell range is not re-derived.** Under matching its reason, a window the archive run would refuse, is held by the matching itself, as it is for the outage arm. The owner kept it. At 0.08 the arm touches every window, so its power at the top is not in the doubt the outage arm's was.
+- **§6.9.9's self-contained validation** (`docs/alternatives_diagnostics.md` 2026-12-04) runs its own runner, which this entry does not change. Whether that runner should carry the background too is not decided.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-21 — **unmeasured**. The central battery's sizing, power cells and plain null, at both geometries, drawn against baselines with no missing data and unmatched (its fourth model choice). Its numbers stand as the old model's: read with no background, the harness reproduces them byte for byte. The lock-in run measures them under the new model.
+- `docs/alternatives_diagnostics.md` 2026-11-22 — **unmeasured**. The follow-up's curve cells, and its six missing-data nulls, whose pairs were not matched and which carried no background beneath their arm. Its finding at 20% outage is cited above, as the old model's.
+- `docs/alternatives_diagnostics.md` 2026-11-22 (second entry) — **unmeasured**. The re-sized cells' power, and the joint false-positive rate, 0.0775 at most over the seven nulls.
+- `docs/alternatives_diagnostics.md` 2026-11-22 (third entry) — **unmeasured**. The outage nulls on fresh seeds, unmatched. Its cost is the six-level grid's central price basis.
+- `docs/alternatives_diagnostics.md` 2026-11-27 — **unmeasured**. The period reading's sizing, on shadow tiles without a background.
+- `docs/alternatives_diagnostics.md` 2026-11-28 — **unmeasured**. The period reading's power cells and nulls. Its plain null holds no missing data. Its cost is the six-level grid's period price basis.
+- `docs/alternatives_diagnostics.md` 2026-11-28 (second entry) — **unmeasured**. §6.9.2's lower power on the period windows, diagnosed on the old model.
+- `docs/alternatives_diagnostics.md` 2026-12-04 — **unaffected**. §6.9.9's validation runs its own runner (`scripts/study1_mask_family_validation.py`), which this entry does not change.
+- `docs/alternatives_diagnostics.md` 2026-12-09 — **basis**. The build's measurement: byte-identity as stated, the pools, the price, and the smokes at the gating background.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-09: option 1 and the background in the evening; the first null's background, the six nulls' arms added to it and the silent share at night.
+
+## 2026-12-09 (eleventh entry) — §9.4: §6.9.4's outage arm is searched on the central reading up to a top the lock-in run computes on synthetic data, the highest rate on a doubling ladder from 0.00025 at which the harness's own matching, at the battery's background, still keeps a full set of baselines for nearly all the event windows it keeps at the background alone; in place of 0.00025; a search range re-cut
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** drafter D, 2026-12-09, drafting amendment 2026-12-09, tenth entry. The fifth entry's top, 0.00025, was derived against the harness's full-roster baselines: an event window with three or more silent eggs matched none of them, and 0.00025 kept that below 10⁻⁶ a window on 65 eggs. Under the tenth entry the baselines carry a background with silent eggs of their own, and the harness applies criterion 3 itself. The derivation's premise is gone.
+  - **Under the background the per-window standard has no top.** At the background alone, an event window and one baseline on 65 eggs differ by more than two active eggs with probability 0.032 (exact, two independent binomials at 0.01; the outage null's figure at 0.01 in the tenth entry). No rate keeps refusals below 10⁻⁶ a window.
+  - **At 0.00025 the arm is nearly invisible.** A window of 65 eggs has a silent egg of the arm's with probability 0.016. The coordinator's estimate puts the arm's power at the 1% background near 0.11 at 0.00025, and 80% near 0.0015. It is an approximation, not a measurement: a one-coordinate z-test, 468 events against 4,680 baselines, matching ignored [A]. If the arm is unreachable, §9.4 reads its power at the top. Below 80%, §6.9.4 is demoted as a whole, and Outcome 10 has no trigger.
+- **Decided:** by the owner on 2026-12-09, in the evening, with the tenth entry's background: (b3), re-derive the outage arm's central top under the new model, as a dated re-cut. The top is the largest outage rate at which the harness's own §4.5 matching still keeps nearly all events at the 1% background. It is computed in the lock-in run, on synthetic data only, before any main-set file is read. The fifth entry's per-cell ranges stand, (0, 0.08] on the central reading and (0, 0.30] on the period reading, and the outage arm's period range stays (0, 0.95].
+  - **At night the owner decided "nearly all" as drafted:** the relative 99% rule below, with its ladder.
+
+**Sections affected:**
+- `pre_registration.md` §9.4, its §6.9.4 bullet: the three sentences on the outage arm's central range, which amendment 2026-12-09, fifth entry, added.
+- Appendix A, the row "Battery injection sizing".
+- **No cascade into `proposal_v2.tex`:** its §5.3 names no search range.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+- §9.4's §6.9.4 bullet: The fifth entry's three sentences on the outage arm's central range become:
+  > On the central reading the matching bounds it: §4.5's criterion 3 keeps a baseline only while its active-egg count is within two of the event window's, and a silent egg is not an active egg. The baselines carry the Geometry paragraph's background, silent eggs of their own among it, so the range's top is computed: in the lock-in run, on the gating geometry's synthetic plan, before any main-set file is read. At each rung of the ladder 0.00025 × 2ᵏ, k = 0, 1, …, 11, the harness draws the plan's event windows at the background with the arm added at the rung's rate, and matches their baselines as the Geometry paragraph does. A rung holds when, over 100 replicates, the median share of event windows whose matching keeps ten baselines is at least 99% of the same median at the background alone, both read on the same replicates' draws. Read upward from 0.00025, the ladder stops at the first rung that does not hold, and the top is the rung before it: 0.00025 if the first fails, 0.512 if none does. The range is (0, top]. Each rung's shares are recorded with the top, and the unthinned geometry, reported beside the gate, reads the same top. *(Amendment 2026-12-09, eleventh entry: the range was (0, 0.00025]. Against full-roster baselines an event window matched only while at most two of its eggs were silent, and at 0.00025 a window of 65 eggs had three or more with probability below 10⁻⁶.)*
+- Appendix A, "Battery injection sizing": "its outage arm (0, 0.00025] on the central reading" becomes "its outage arm (0, top] on the central reading, the top computed at lock-in from the harness's matching at the battery's background (§9.4),".
+- **The sizing search's first guess** for the outage arm is an eighth of the top. Its doubling then reads the top at its fourth point, as the per-cell arm's reads 0.08 from 0.01, and its clamp at the top lands on it in any case.
+
+**"Nearly all": 99% of the background's own share,** decided by the owner on 2026-12-09, at night, as drafted.
+- **The number.** A rung holds when the median share of event windows that keep ten matched baselines is at least 99% of that median at the background alone, over 100 replicates on the same draws. The coordinator's example was the absolute form, ≥ 99% of event windows.
+- **Relative, not absolute.** The background alone can cost events their baselines, by an amount that turns on the pool, not on the arm. On a simplified model (exact binomials, criterion 3 alone, candidates independent, one roster of 65 eggs; [A], computed by the drafter), the background alone keeps about 0.954 of events with 11 candidates and 0.985 with 20, where an absolute 99% would have no top at all. On the main set's measured pools, 1,708 to 1,845 windows, the background alone kept every event in the build's indicative replicate (below), so there the two forms nearly coincide. Read against the background, the rule measures what the arm takes, which is the question, whatever the pool.
+- **Why it differs from the per-cell arm's standard,** below 10⁻⁶ a window:
+  - That standard sits on a share of thousands of cells, sharply concentrated, so it cost almost nothing: the tail falls from 0.49 at 0.10 to below 10⁻⁶ at 0.08. On a count of at most 65 eggs it cost nearly the whole arm, and under the background it has no top at all (above).
+  - It guarded fidelity: a harness that reads a window the archive run would refuse. Under the tenth entry the harness refuses what the archive run refuses, so the matching holds fidelity. What is left to guard is power: a top where the arm's own events lose their baselines reads its power where it has little to read. A share of the events measures that directly, and a small drop costs contrast, not fidelity, since the archive run drops the same events.
+  - The per-cell arm's standard and range are unchanged. At 0.08 that arm touches every window.
+- **The ladder: 0.00025 × 2ᵏ.** It starts at the fifth entry's top, so 0.00025 is the floor, and it doubles as the sizing search does. It is read upward and stops at the first rung that fails, so a share that is not monotone in the rate cannot lift the top past a failure. A finer ladder would put the top nearer the crossing; the doubling leaves it at most a factor of two below, on the conservative side.
+- **Disclosed.** The number was proposed with the coordinator's power estimate in view, and the relative form gives a top at least as high as the absolute form wherever the background alone costs an event. No power was read in choosing it, and the top is computed from the matching alone, before any power is read.
+
+**What the build measured, indicative only** (`docs/alternatives_diagnostics.md` 2026-12-09, `matching_shares`, one replicate of the main set's thinned geometry at the gating background, draw only). The share of event windows keeping a full ten was 1.000 at an arm of 0.00025 and of 0.005, then 0.998, 0.985, 0.959, 0.857 and 0.009 at 0.01, 0.02, 0.03, 0.05 and 0.20. On that one replicate the rule's top would land near 0.008 to 0.016, two or three rungs below the start of the old search, 0.05, and above the coordinator's [A] estimate of about 0.0015 for 80% power. It is one replicate and not a measurement of the top. The lock-in run reads the top on its own 100.
+
+**What it costs, and when.** The top is computed in the lock-in run, before the sizing, on synthetic data, before any main-set file is read. It draws matching and trials, with no signature: about 40 to 70 seconds a replicate at rates below 0.03 and 157 seconds at 0.05 (`docs/alternatives_diagnostics.md` 2026-12-09). The background alone and about eight rungs, 100 replicates each, cost about 10 core-hours. The sizing then reads four magnitudes, as before.
+
+**What follows from the result,** by the rules as written, with nothing decided afresh: the arm is sized within (0, top]. If it is unreachable there, its power is read at the top. Below 80% on any reading after the ladder, §6.9.4 is demoted as a whole (§9.4, §10), and Outcome 10 cannot be asserted.
+
+**Chosen over:**
+- **Keeping 0.00025.** It rests on full-roster baselines that the tenth entry replaces, and leaves the arm touching about 1.6% of windows.
+- **The absolute form,** ≥ 99% of event windows keeping ten. It turns on the pool, and on a short one it has no top (above).
+- **The per-window standard, below 10⁻⁶,** carried over from the per-cell arm. Under the background it has no top.
+- **95% or 99.9%.** On the simplified model each moves the top a rung or two. 99% is "nearly all".
+- **A top read from the arm's power.** That would set the cut from the outcome it gates.
+
+**What it does not settle.** The unthinned geometry, reported beside the gate, reads the gating geometry's top. Its rosters reach 138 eggs, where the share falls faster. It decides no gate.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-21 — **unmeasured**. The central reading's outage sizing searched (0, 0.95] and found the arm unreachable at both geometries, measuring its power at 0.95. The lock-in run sizes it within (0, top]. No other recorded measurement searched the outage arm's central range.
+- `docs/alternatives_diagnostics.md` 2026-12-09 — **basis**. The build's indicative shares across the arm's rates, and the cost a rung.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-09: (b3) in the evening, and "nearly all" as drafted, its relative 99% rule and its ladder, at night.

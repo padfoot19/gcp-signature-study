@@ -66,7 +66,7 @@ event's schedule (:func:`study1_period_rule.schedules`), each shadow drawn on it
 it stood before [D-7]'s read-once pass, and the rates recorded above were measured on that.
 Nothing here feeds §9.2's floors, §6.8.6's period arm or §6.8.7's period reading, so it is kept
 as measured. The period halves' null rates under each geometry, and this arm's reading of them on
-the tuning set, are measured in ``docs/phase3_diagnostics.md`` 2026-12-09 (second entry), on a
+the tuning set, are measured in ``docs/phase3_diagnostics.md`` 2026-12-09 (third entry), on a
 harness of its own.
 
 References
