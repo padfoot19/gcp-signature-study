@@ -10,7 +10,10 @@ the archive (:mod:`gcpsig.alternatives.battery_run`): Test A's carrying reading 
 §6.9.1–§6.9.4 read on them at K's minimums, each at α and, under §7.7's fallback, at α/4; and
 §6.9.9, the coordinate a base Outcome 8 is attributed by, on Phase 5's carrying reading, its
 windows rebuilt through Phase 5's own prepare. Beside them, descriptive and deciding nothing,
-§6.9.5's day-of-week stratification and §6.9.6's band-share comparison on Test A's headline windows.
+§6.9.5's day-of-week stratification and §6.9.6's band-share comparison on Test A's headline windows,
+and where the central rule carries, §6.9.1's and §6.9.3's strata at L = 4 and L = 6 on the same
+windows (:func:`gcpsig.alternatives.battery_run.central_facet_data`; amendment 2026-12-08,
+twenty-eighth entry).
 The main-set outcome composer applies §7.7's overlay from the record.
 
 It runs after K and after Phase 3's ``record`` step, from a clone pinned at the registration
@@ -343,9 +346,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Test A's headline windows, read once: the central rule's battery reads them, and §6.9.5 and
     # §6.9.6 read them whichever rule carried.
     headline = br.headline_events(args.processed, prepared)
-    central = period = None
+    central = period = facets = None
     if carrying.carrier == "central":
         central = br.central_battery_data(headline, family_of, min_family_eggs=min_eggs)
+        # §6.9.1's and §6.9.3's depth facets, the same windows at L = 6, deciding nothing
+        # (amendment 2026-12-08, twenty-eighth entry); the period rule is read at L = 5 alone.
+        facets = br.central_facet_data(headline, family_of, min_family_eggs=min_eggs)
         event_ids: Sequence[int] = central.event_ids
     else:
         if tuple(prepared.period.event_ids) != tuple(carrying.period_event_ids):
@@ -411,6 +417,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         minimums=asdict(battery.minimums),
         seeds=seeds,
         half=carrying.carrying_half,
+        facets=facets,
     )
     # The battery stratifies the contrast Test A decided on, so its network stratum's statistic is
     # the Phase-3 record's on the carrying rule, or the record is not written: the central rule's

@@ -14,14 +14,18 @@ writes the record the main-set outcome composer applies §7.7's overlay from.
   archive, §4.2's unsynchronised eggs read as absent), read once.
   :func:`central_battery_data` hands them to the evaluation, and :func:`network_tie_failure`
   holds their contrast to the one Test A decided on, by its statistic in the Phase-3 record.
+  :func:`central_facet_data` reads the same windows at L = 6 for §6.9.1's and §6.9.3's depth
+  facets, which decide nothing (amendment 2026-12-08, twenty-eighth entry).
 - :func:`period_accumulator`: the period rule's kept tiles and their five shadow schedules, from
   the same prepare's blocks, each tile so built and read by
   :func:`gcpsig.alternatives.period_battery.read_tile`.
 - :func:`run_primary`: the carrying reading's battery, §6.9.4 decided by production's
   :func:`gcpsig.alternatives.timing_archive.run_timing_archive_test` on the central reading (the
   calibration decides on the shortcut that equals its ``joint_linear_p``), with what its Reporting
-  names (:func:`timing_report`); on the period reading, its out-of-bound rate ratio on the kept
-  tiles beside it (:func:`period_timing_report`; the owner's decision of 2026-12-09, item 18 (a)).
+  names (:func:`timing_report`) and §6.9.1's and §6.9.3's depth facets at L = 4 and L = 6
+  (:func:`gcpsig.alternatives.battery_eval.depth_facets`); on the period reading, read at L = 5
+  alone (§5.3), its out-of-bound rate ratio on the kept tiles beside it
+  (:func:`period_timing_report`; the owner's decision of 2026-12-09, item 18 (a)).
 - :func:`primary_entries`: each primary test in the record's agreed form: its verdict at each level
   the composer may read (α, and α/4 where the fallback is adopted), its statistic, and apart, the
   reason it is underpowered or demoted. The base outcome, and so the level, is the composer's
@@ -57,7 +61,9 @@ References
 - ``docs/pre_registration.md`` §6.9.1–§6.9.6, §6.9.9, §7.7, §9.4, §10, §5.3 (the carrying
   reading).
 - ``docs/amendments.md`` 2026-11-26 (second entry: the battery stratifies the carrying reading),
-  2026-11-30 (second entry), 2026-12-04, 2026-12-06 (fifth entry: §7.7's residual and fraction).
+  2026-11-30 (second entry), 2026-12-04, 2026-12-06 (fifth entry: §7.7's residual and fraction),
+  2026-12-08 (twenty-third entry: a stratum whose bootstrap cannot be read; twenty-eighth entry:
+  the depth facets).
 """
 
 from __future__ import annotations
@@ -172,8 +178,16 @@ B_SPECTRAL: Final[int] = 10_000
 #: the fitted line (``population_scatter``); and the period reading's out-of-bound rate ratio is
 #: bootstrapped over blocks, a block's six schedules drawn together, where each schedule had been
 #: a unit of its own (:data:`PERIOD_OUT_OF_BOUND_UNITS`; amendment 2026-12-09, third entry).
+#: 11 since the same day (amendment 2026-12-08, twenty-third and twenty-eighth entries): §6.9.1's
+#: and §6.9.3's evaluation names each stratum at the minimum whose paired bootstrap cannot be read,
+#: a resample having left it an arm of fewer than two rows, which it reads as one under the minimum
+#: on either reading (``device_family_unreadable``, ``event_category_unreadable``; until then the
+#: run raised and wrote no record); and a central evaluation carries each stratum's MMD² with its
+#: bootstrap interval at L = 4 and L = 6 beside the verdict's L = 5, deciding nothing
+#: (``depth_facets``, :func:`gcpsig.alternatives.battery_eval.depth_facets`), where a
+#: period-carried one states why it has none.
 RECORD_FILE: Final[str] = "battery_record.json"
-SCHEMA_VERSION: Final[int] = 10
+SCHEMA_VERSION: Final[int] = 11
 #: What the evaluation records that answers the calibration's question, a strong confirmation at α,
 #: and not the archive's: §7.7's rules, and the fraction read under them. The base outcome, and so
 #: the attribution and whether the fraction is estimable, is the composer's.
@@ -281,6 +295,60 @@ def central_battery_data(
             min_family_eggs=min_family_eggs,
         )
     return data
+
+
+def central_facet_data(
+    events: Sequence[HeadlineEvent],
+    family_of: FamilyOf,
+    *,
+    min_family_eggs: int,
+) -> be.BatteryData:
+    """Return the central reading's depth-facet data: :func:`central_battery_data`'s windows, L = 6.
+
+    Each headline event's window and matched baselines, already read (:func:`headline_events`),
+    their network and family features at :data:`gcpsig.alternatives.battery_eval.
+    FACET_COMPUTED_DEPTH` (:data:`gcpsig.alternatives.battery_eval.FACET_VIEWS`), from which
+    :func:`gcpsig.alternatives.battery_eval.depth_facets` reads §6.9.1's and §6.9.3's strata at
+    L = 4 and L = 6 (amendment 2026-12-08, twenty-eighth entry). Apart from the verdict's data, so
+    the L = 5 reading is computed as it always was and no facet reaches it.
+    """
+    data = be.new_battery_data()
+    for event in events:
+        be.add_event(
+            data,
+            event.event_id,
+            event.window,
+            list(event.baselines),
+            family_of,
+            tau=SUBPATH_TAU_HEADLINE,
+            depth=be.FACET_COMPUTED_DEPTH,
+            min_family_eggs=min_family_eggs,
+            views=be.FACET_VIEWS,
+        )
+    return data
+
+
+def facet_tie_failure(central: be.BatteryData, facets: be.BatteryData) -> str | None:
+    """Return why the depth facets' data is not the central battery's windows, or ``None``.
+
+    The facets stratify the contrast the verdict stratifies, at other depths, so their data must
+    hold the same events and baselines in the same order, the same family rows and the same
+    exclusions (:func:`central_facet_data` beside :func:`central_battery_data`).
+    """
+    if (facets.event_ids, facets.baseline_owners) != (central.event_ids, central.baseline_owners):
+        return "the depth facets' events or baselines are not the central battery's"
+    if (len(facets.network_events), len(facets.network_baselines)) != (
+        len(central.network_events),
+        len(central.network_baselines),
+    ):
+        return "the depth facets' network rows are not the central battery's"
+    for family in FAMILIES:
+        held, want = facets.families[family], central.families[family]
+        if (held["ids"], held["own"]) != (want["ids"], want["own"]):
+            return f"the depth facets' {family} rows are not the central battery's"
+    if facets.family_exclusions != central.family_exclusions:
+        return "the depth facets' family exclusions are not the central battery's"
+    return None
 
 
 #: How far the central battery's network MMD² may sit from the Phase-3 record's statistic, in units
@@ -554,17 +622,32 @@ def run_primary(
     minimums: Mapping[str, int],
     seeds: Mapping[str, int],
     half: pr.Half,
+    facets: be.BatteryData | None = None,
 ) -> dict[str, Any]:
     """Return the carrying reading's battery record (:mod:`gcpsig.alternatives.battery_eval`).
+
+    ``facets`` is the central windows' data at L = 6 (:func:`central_facet_data`), from which a
+    central record's ``depth_facets`` are read (:func:`gcpsig.alternatives.battery_eval.
+    depth_facets`; amendment 2026-12-08, twenty-eighth entry): owed where the central rule
+    carries, refused where the period rule does, which is read at L = 5 alone (§5.3).
 
     Raises
     ------
     ValueError
-        If ``carrier`` is neither rule, or its reading's data was not given.
+        If ``carrier`` is neither rule, its reading's data was not given, the central reading's
+        depth facets were not given or are not its windows (:func:`facet_tie_failure`), or depth
+        facets were given beside the period rule.
     """
     if carrier == "central":
         if central is None:
             raise ValueError("the central reading carried, and its data was not given")
+        if facets is None:
+            raise ValueError(
+                "the central reading carried, and its depth facets' data was not given"
+            )
+        untied = facet_tie_failure(central, facets)
+        if untied is not None:
+            raise ValueError(untied)
         timing = production_timing_p(seeds["timing"])
         record = be.evaluate_central(
             central,
@@ -579,10 +662,25 @@ def run_primary(
             minimums=minimums,
         )
         record["timing_report"] = timing_report(timing, central)
+        # §6.9.1's and §6.9.3's strata at L = 4 and L = 6, beside the verdict's L = 5, deciding
+        # nothing (amendment 2026-12-08, twenty-eighth entry).
+        record["depth_facets"] = be.depth_facets(
+            facets,
+            coding=coding,
+            c_phi=c_phi,
+            boot_seed=seeds["boot"],
+            n_boot=B_BS,
+            minimums=minimums,
+        )
         return record
     if carrier == "period":
         if period is None:
             raise ValueError("the period rule carried, and its accumulated blocks were not given")
+        if facets is not None:
+            raise ValueError(
+                "the period rule carried, which is read at L = 5 alone (§5.3), and depth facets "
+                "were given"
+            )
         record = be.evaluate_period(
             period,
             coding=coding,

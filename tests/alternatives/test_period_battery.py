@@ -226,6 +226,59 @@ class TestTheStratifiedReading:
             pb.category_period_strata(ids[:-1], block, coding, ("x",))
 
 
+class TestAStratumWhoseBootstrapCannotBeRead:
+    """Amendment 2026-12-08, twenty-third entry, on the period rule's windows ("on either window
+    rule"): a period stratum's rows are its blocks, and a resample drawing fewer than two of them
+    leaves the carrying half's statistic undefined. Oracles: the distinct blocks each resample
+    draws, counted by hand on production's draws; the ``nan`` rows of :func:`pb.resampled_half`,
+    the rule's own reading of an undefined replicate; each stratum's statistic taken apart by
+    :func:`pb.period_stratum_statistic`."""
+
+    def test_the_short_resamples_are_the_ones_the_half_reads_nan(self) -> None:
+        block = _block()
+        counts = np.ones((5, 9))
+        counts[1] = 0.0
+        counts[1, 4] = 3.0  # one block, drawn three times
+        counts[2] = 0.0
+        counts[2, 4] = 1.0  # one block, once
+        counts[3] = 0.0  # none
+        counts[4] = 0.0
+        counts[4, 4] = counts[4, 7] = 1.0  # two blocks, once each
+        undefined = np.isnan(pb.resampled_half(block, "keep", counts, depth=DEPTH))
+        assert undefined.tolist() == [False, True, True, True, False]
+        assert pb.short_block_resamples(counts) == 3
+
+    def test_a_stratum_at_the_minimum_drawn_in_fewer_than_two_blocks_is_read_under_it(
+        self,
+    ) -> None:
+        block = _block(n_blocks=12, seed=4)
+        wide = pb.PeriodStratum("wide", tuple(range(10)), _rows(block, list(range(10))))
+        pair = pb.PeriodStratum("pair", (10, 11), _rows(block, [10, 11]))
+        result = pb.run_period_stratified_test(
+            [wide, pair],
+            12,
+            control_id="§6.9.1",
+            half="keep",
+            c_phi=0.5,
+            seed=9,
+            depth=DEPTH,
+            n_boot=300,
+            min_events=2,
+        )
+        counts = bootstrap_counts(12, 300, 9)
+        short = int(np.count_nonzero((counts[:, 10:] > 0).sum(axis=1) < 2))
+        assert 0 < short < 300
+        assert int(np.count_nonzero((counts[:, :10] > 0).sum(axis=1) < 2)) == 0
+        assert result.contributing_events == {"wide": 10, "pair": 2}
+        assert result.unreadable == {"pair": short}
+        (p,) = result.pairs
+        assert (p.status, p.interval, p.excludes_zero) == ("underpowered", None, None)
+        apart = {s.name: pb.period_stratum_statistic(s, "keep", depth=DEPTH) for s in (wide, pair)}
+        assert p.delta == pytest.approx(apart["wide"] - apart["pair"], rel=1e-12)  # type: ignore[operator]
+        assert result.mmd2_interval["wide"] is not None and result.mmd2_interval["pair"] is None
+        assert (result.verdict, result.rejected) == ("underpowered", False)
+
+
 def _vectors(n_blocks: int, seed: int, shift: float = 0.0) -> list[F64]:
     rng = np.random.default_rng(seed)
     out = []

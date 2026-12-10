@@ -67,9 +67,10 @@ from gcpsig.config import RNG_SEED
 from gcpsig.controls.era_freeze import EraDecision
 from gcpsig.controls.synthetic import PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
+from gcpsig.mmd.statistic import linear_mmd_squared
 from gcpsig.network import phase5_run as p5
 from gcpsig.network.inputs import central_windows
-from gcpsig.paths.features import stack_window_features
+from gcpsig.paths.features import phi_weight, stack_window_features
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.paths.window import Window, build_window
 from gcpsig.registered import load_registered
@@ -379,10 +380,15 @@ def e2e(world: dict[str, Any]) -> dict[str, Any]:
 
     eggs: list[int] = []
     central, period = br.central_battery_data, br.period_accumulator
+    facets = br.central_facet_data
 
     def central_seen(*a: Any, min_family_eggs: int) -> Any:
         eggs.append(min_family_eggs)
         return central(*a, min_family_eggs=min_family_eggs)
+
+    def facets_seen(*a: Any, min_family_eggs: int) -> Any:
+        eggs.append(min_family_eggs)
+        return facets(*a, min_family_eggs=min_family_eggs)
 
     def period_seen(*a: Any, min_family_eggs: int) -> Any:
         eggs.append(min_family_eggs)
@@ -405,6 +411,7 @@ def e2e(world: dict[str, Any]) -> dict[str, Any]:
         _setup(mp, module, world)
         mp.setattr(module, "prepare_phase3", prepare)
         mp.setattr(br, "central_battery_data", central_seen)
+        mp.setattr(br, "central_facet_data", facets_seen)
         mp.setattr(br, "period_accumulator", period_seen)
         mp.setattr(be, "run_stratified_test", spy("stratified", stratified.run_stratified_test))
         mp.setattr(
@@ -619,10 +626,70 @@ class TestWhatTheRunRead:
         # Some window misses a trial, so §6.9.4's p is computed and the comparison binds on it.
         assert central["asked"] == [1]
         assert doc["reading"]["carrier"] == "central"
-        # The run's own report of §6.9.4 beside it (round 8, K2), checked on its own below.
-        assert set(doc["evaluation"]) - set(central["want"]) == {"timing_report"}
-        evaluation = {k: v for k, v in doc["evaluation"].items() if k != "timing_report"}
+        # The run's own report of §6.9.4 beside it (round 8, K2), checked on its own below, and
+        # §6.9.1's and §6.9.3's depth facets (amendment 2026-12-08, twenty-eighth entry).
+        assert set(doc["evaluation"]) - set(central["want"]) == {"timing_report", "depth_facets"}
+        evaluation = {
+            k: v for k, v in doc["evaluation"].items() if k not in ("timing_report", "depth_facets")
+        }
         assert evaluation == _as_json(_unattributed(central["want"]))
+
+    def test_the_central_rule_s_depth_facets_read_its_matches_at_l4_and_l6(
+        self, e2e: dict[str, Any], central: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        """The driver's facets are the stratified test on the central rule's own windows at L = 4
+        and L = 6, at K's seed, c, B_bs and minimums (amendment 2026-12-08, twenty-eighth entry).
+        Oracles: the facets built apart from the run on its matches (:func:`be.add_event` at
+        L = 6, :func:`be.depth_facets`), for the wiring; and each family's MMD² from contrasts
+        built at that depth by :func:`df.family_contrasts`, not truncated, with production's
+        estimator, for the values. Their own values against the stratified test at each depth
+        are :class:`tests.alternatives.test_battery_run.TestTheDepthFacets`'s."""
+        facets = e2e["docs"]["central"]["evaluation"]["depth_facets"]
+        mins = central["minimums"]
+        data = be.new_battery_data()
+        for event_id, window in central["events"]:
+            own = [b for e, b in central["baselines"] if e == event_id]
+            be.add_event(
+                data,
+                event_id,
+                window,
+                own,
+                eh.family_of(world["periods"]),
+                tau=3,
+                depth=be.FACET_COMPUTED_DEPTH,
+                min_family_eggs=mins["eggs_per_family_per_event"],
+                views=be.FACET_VIEWS,
+            )
+        boot, _ = _seeds()
+        want = be.depth_facets(
+            data,
+            coding=world["coding"],
+            c_phi=central["c_phi"],
+            boot_seed=boot,
+            n_boot=5_000,
+            minimums=mins,
+        )
+        assert facets == _as_json(want)
+        assert facets["reads"] == be.CENTRAL_DEPTH_FACETS
+        for depth in be.FACET_DEPTHS:
+            contrasts, _ = df.family_contrasts(
+                central["events"],
+                central["baselines"],
+                eh.family_of(world["periods"]),
+                tau=3,
+                depth=depth,
+                min_eggs=mins["eggs_per_family_per_event"],
+            )
+            got = facets["depths"][str(depth)]["device_family_mmd2"]
+            for c in contrasts:
+                if min(c.events.shape[0], c.baselines.shape[0]) < 2:
+                    assert got[c.name] is None
+                    continue
+                apart = linear_mmd_squared(
+                    phi_weight(c.events, c=central["c_phi"], depth=depth),
+                    phi_weight(c.baselines, c=central["c_phi"], depth=depth),
+                )
+                assert got[c.name] == pytest.approx(apart, rel=1e-9)
 
 
 @pytest.fixture(scope="module")
@@ -986,15 +1053,18 @@ def _appendix_a(parameter: str) -> int:
 def test_each_bootstrap_draws_its_section_s_count_on_either_rule(e2e: dict[str, Any]) -> None:
     """Spied through the driver (round 8, K1). Oracle: Appendix A's "Paired bootstrap resamples",
     B_bs = 5,000, for §6.9.1's and §6.9.3's paired bootstrap at both levels, on either rule
-    (§6.9.1, §6.9.3; the run drew 10,000 until 2026-12-08); 10,000 for §6.9.5's and §6.9.6's, the
-    run's own, since neither section nor Appendix A locks a count."""
+    (§6.9.1, §6.9.3; the run drew 10,000 until 2026-12-08), and for the central rule's depth
+    facets at L = 4 and L = 6, which read the verdict's resamples (amendment 2026-12-08,
+    twenty-eighth entry); 10,000 for §6.9.5's and §6.9.6's, the run's own, since neither section
+    nor Appendix A locks a count."""
     b_bs = _appendix_a("Paired bootstrap resamples")
     assert b_bs == 5_000 == br.B_BS
     assert _appendix_a("Battery MMD permutations") == 10_000 == br.B_TIMING
     for carrier in ("period", "central"):
         boots = e2e["boots"][carrier]
-        # §6.9.1 and §6.9.3, each at α and α/4 (and the central rule's three reported readings).
-        assert len(boots["stratified"]) == (4 if carrier == "period" else 10)
+        # §6.9.1 and §6.9.3, each at α and α/4 (and the central rule's three reported readings,
+        # and its two facet depths).
+        assert len(boots["stratified"]) == (4 if carrier == "period" else 14)
         assert set(boots["stratified"]) == {b_bs}
         assert boots["day_of_week"] == [10_000, 10_000] and boots["spectral"] == [10_000]
 
@@ -1003,7 +1073,8 @@ def test_each_rule_reads_families_at_k_s_eggs_a_family_an_event(
     e2e: dict[str, Any], world: dict[str, Any]
 ) -> None:
     raised = _k(world)["battery"]["minimums"]["eggs_per_family_per_event"]
-    assert e2e["eggs"] == [raised, raised]
+    # The period run's accumulator; the central run's data and its depth facets' data.
+    assert e2e["eggs"] == [raised, raised, raised]
 
 
 class TestTheRecord:
@@ -1162,7 +1233,7 @@ class TestTheRecord:
             }
             assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
             assert set(doc["not_run"]) == {"§6.9.7", "§6.9.8"}
-            assert (doc["schema_version"], doc["control_id"]) == (10, br.CONTROL_ID)
+            assert (doc["schema_version"], doc["control_id"]) == (11, br.CONTROL_ID)
 
 
 # --------------------------------------------------------------------- guards before reading

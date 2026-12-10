@@ -546,6 +546,7 @@ def _unread_stratified(name: str) -> dict[str, Any]:
     return {
         f"{name}_mmd2": {},
         f"{name}_mmd2_interval": {},
+        f"{name}_unreadable": {},
         f"{name}_events": {},
         f"{name}_pairs": [],
     }

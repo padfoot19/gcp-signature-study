@@ -31,6 +31,17 @@ resample serves every stratum, which is what pairs the differences. The interval
   6(a); its amendment is 2026-12-08's thirteenth entry (drafted in
   ``docs/drafts/amendments_2026-12-08_A.md``).
 
+**A stratum whose bootstrap cannot be read** (amendment 2026-12-08, twenty-third entry). A
+resample can leave a stratum at the minimum an arm with fewer than two rows: a family whose
+family-qualified baselines sit in a few events, and a resample drawing none of them. The unbiased
+MMD² is undefined there, and §6.9.1 reads such a stratum as one under the minimum, on either window
+rule: its interval is withheld and each pair it is in is ``underpowered``, its Δ kept as a
+descriptive figure (:func:`compose_stratified`). The case is counted where the resamples are drawn,
+from the arms' row counts (:func:`_short_resamples`; the period rule's
+:func:`gcpsig.alternatives.period_battery.short_block_resamples`), never inferred from a
+replicate that is not finite, so a stratum whose bootstrap can be read is never so read. Until
+2026-12-10 :func:`compose_stratified` raised, and the battery run stopped with no record.
+
 The default is the text as written. On a scratch model of the feature the four readings differ
 little: with no effect anywhere the verdict read ``consistent`` in at most 1.3% of sets under any
 of them, and with one effect in every stratum in 4.0% to 7.5% uncorrected and 2.5% to 3.5%
@@ -46,7 +57,8 @@ References
 - ``docs/pre_registration.md`` §6.9.1, §6.9.3 (the statistic and its decision rule), §6.9.5 and
   ``docs/amendments.md`` 2026-09-07 (the tie correction), §9.4 (the provisional minimums);
   2026-12-08 (thirteenth entry: the correction a constant, the matched arm's at the
-  event-cluster level).
+  event-cluster level; twenty-third entry: a stratum whose bootstrap cannot be read is read as
+  one under the minimum).
 - Gretton, Borgwardt, Rasch, Schölkopf & Smola (2012), *A kernel two-sample test*, JMLR 13: the
   unbiased MMD² estimator.
 - Efron & Tibshirani (1993), *An Introduction to the Bootstrap*: the percentile interval; ch. 10,
@@ -163,6 +175,10 @@ class StratifiedResult:
     #: minimum.
     mmd2_interval: Mapping[str, tuple[float, float] | None]
     pairs: tuple[PairDifference, ...]
+    #: Each stratum at the minimum whose bootstrap cannot be read, with how many of the
+    #: ``n_boot`` resamples left it an arm of fewer than two rows: read as a stratum under the
+    #: minimum (amendment 2026-12-08, twenty-third entry). Empty where every such stratum is read.
+    unreadable: Mapping[str, int]
     min_events: int
     n_boot: int
     depth: int
@@ -304,6 +320,23 @@ def _replicates(
     return np.asarray(out, dtype=np.float64)
 
 
+def _short_resamples(sums: _Sums, counts: F64, *, baselines: BaselineResampling) -> int:
+    """Return how many rows of ``counts`` leave the stratum an arm with fewer than two rows.
+
+    The event arm holds ``counts @ present`` rows; the baseline arm ``counts @ count_y`` where its
+    baselines follow their events (``matched``), and every baseline row of the stratum where they
+    are held fixed. The unbiased estimator divides each arm's sum by n (n − 1)
+    (:func:`_replicates`), so where either is under two the replicate is undefined, and §6.9.1
+    reads the stratum as one under the minimum (amendment 2026-12-08, twenty-third entry).
+    """
+    n_x = counts @ sums.present
+    if baselines == "matched":
+        n_y = counts @ sums.count_y
+    else:
+        n_y = np.full(counts.shape[0], sums.count_y.sum())
+    return int(np.count_nonzero((n_x < 2.0) | (n_y < 2.0)))
+
+
 def bootstrap_counts(n_events: int, n_boot: int, seed: int) -> F64:
     """Return how often each event is drawn in each bootstrap resample of the event set.
 
@@ -383,6 +416,40 @@ def paired_bootstrap(
         If the event set repeats an event, ``n_boot`` is not positive, ``baselines`` is unknown,
         two strata share a name, or a stratum's rows do not fit the event set.
     """
+    replicates, _ = _paired_bootstrap(
+        strata,
+        event_ids,
+        depth=depth,
+        c_phi=c_phi,
+        n_boot=n_boot,
+        seed=seed,
+        baselines=baselines,
+        tie_corrected=tie_corrected,
+    )
+    return replicates
+
+
+def _paired_bootstrap(
+    strata: Sequence[StratumContrast],
+    event_ids: Sequence[int],
+    *,
+    depth: int,
+    c_phi: float,
+    n_boot: int,
+    seed: int,
+    baselines: BaselineResampling,
+    tie_corrected: bool,
+) -> tuple[dict[str, F64], dict[str, int]]:
+    """Return :func:`paired_bootstrap`'s replicates, and each stratum's short resamples.
+
+    The second is :func:`_short_resamples` on the same draws: how many left the stratum an arm of
+    fewer than two rows, which :func:`compose_stratified` reads.
+
+    Raises
+    ------
+    ValueError
+        As :func:`paired_bootstrap`.
+    """
     if len(set(event_ids)) != len(event_ids):
         raise ValueError("the event set repeats an event")
     if n_boot < 1:
@@ -393,15 +460,15 @@ def paired_bootstrap(
         raise ValueError("two strata share a name")
     position = {event: i for i, event in enumerate(event_ids)}
     counts = bootstrap_counts(len(event_ids), n_boot, seed)
-    return {
-        stratum.name: _replicates(
-            _sums(stratum, position, depth, c_phi),
-            counts,
-            baselines=baselines,
-            tie_corrected=tie_corrected,
+    replicates: dict[str, F64] = {}
+    short: dict[str, int] = {}
+    for stratum in strata:
+        sums = _sums(stratum, position, depth, c_phi)
+        replicates[stratum.name] = _replicates(
+            sums, counts, baselines=baselines, tie_corrected=tie_corrected
         )
-        for stratum in strata
-    }
+        short[stratum.name] = _short_resamples(sums, counts, baselines=baselines)
+    return replicates, short
 
 
 def decide(pairs: Sequence[PairDifference]) -> str:
@@ -434,17 +501,18 @@ def run_stratified_test(
 ) -> StratifiedResult:
     """Run the stratified statistic: each stratum's MMD², each pair's difference, and the verdict.
 
-    A pair with a stratum under ``min_events`` contributing events is ``underpowered`` and gets no
-    interval; its difference is reported where both MMD² exist. Any other pair is ``consistent``
-    where its interval excludes zero and ``not_supported`` where it contains it.
+    A pair with a stratum under ``min_events`` contributing events, or at it with a resample that
+    left it an arm of fewer than two rows (amendment 2026-12-08, twenty-third entry), is
+    ``underpowered`` and gets no interval; its difference is reported where both MMD² exist. Any
+    other pair is ``consistent`` where its interval excludes zero and ``not_supported`` where it
+    contains it.
 
     Raises
     ------
     ValueError
-        As :func:`paired_bootstrap`, or if a replicate of a stratum at the minimum has an arm
-        with fewer than two rows, so that its interval cannot be read.
+        As :func:`paired_bootstrap` and :func:`compose_stratified`.
     """
-    replicates = paired_bootstrap(
+    replicates, short = _paired_bootstrap(
         strata,
         event_ids,
         depth=depth,
@@ -459,6 +527,7 @@ def run_stratified_test(
         {s.name: len(s.event_ids) for s in strata},
         {s.name: stratum_mmd2(s, depth=depth, c_phi=c_phi) for s in strata},
         replicates,
+        short_resamples=short,
         control_id=control_id,
         min_events=min_events,
         n_boot=n_boot,
@@ -477,6 +546,7 @@ def compose_stratified(
     observed: Mapping[str, float | None],
     replicates: Mapping[str, F64],
     *,
+    short_resamples: Mapping[str, int],
     control_id: str,
     min_events: int,
     n_boot: int,
@@ -491,33 +561,57 @@ def compose_stratified(
 
     Shared by the central reading (:func:`run_stratified_test`) and the period rule's
     (:mod:`gcpsig.alternatives.period_battery`), whose replicates resample blocks. ``resampled``
-    names what the bootstrap draws, for the criterion.
+    names what the bootstrap draws, for the criterion. ``short_resamples`` gives, for each
+    stratum, how many of the resamples left it an arm with fewer than two rows, counted where
+    they were drawn (:func:`_short_resamples`; on the period rule's blocks,
+    :func:`gcpsig.alternatives.period_battery.short_block_resamples`).
+
+    A stratum at the minimum with any such resample has a bootstrap that cannot be read, and is
+    read as a stratum under the minimum, on either window rule (§6.9.1 and §6.9.3, amendment
+    2026-12-08, twenty-third entry; the owner's confirmation of 2026-12-09, question 10, per
+    pair, as the minimum reads): no interval of its own, and each pair it is in
+    ``underpowered``, its Δ kept. The result names it, with its count (``unreadable``). Until
+    2026-12-10 the pair's difference raised here, and nothing caught the raise.
 
     Raises
     ------
     ValueError
-        If a replicate of a stratum at the minimum has an arm with fewer than two rows.
+        If a stratum that is read has a replicate that is not finite though no resample left it
+        an arm of fewer than two rows: not the case the amendment reads, and not read as it.
     """
     percentiles = interval_percentiles(alpha)
+    unreadable = {
+        name: int(short_resamples[name])
+        for name in names
+        if contributing[name] >= min_events and short_resamples[name] > 0
+    }
+
+    def read(name: str) -> bool:
+        """Whether a stratum is read: at the minimum, and its bootstrap readable."""
+        return contributing[name] >= min_events and name not in unreadable
+
     own: dict[str, tuple[float, float] | None] = {}
     for name, draws in replicates.items():
-        if contributing[name] < min_events or not np.isfinite(draws).all():
+        if not read(name):
             own[name] = None
-        else:
-            own[name] = (
-                float(np.percentile(draws, percentiles[0])),
-                float(np.percentile(draws, percentiles[1])),
+            continue
+        if not np.isfinite(draws).all():
+            raise ValueError(
+                f"{name}'s replicates are not all finite, and no resample left it an arm of "
+                "fewer than two rows"
             )
+        own[name] = (
+            float(np.percentile(draws, percentiles[0])),
+            float(np.percentile(draws, percentiles[1])),
+        )
     pairs = []
     for a, b in combinations(list(names), 2):
         first, second = observed[a], observed[b]
         delta = None if first is None or second is None else first - second
-        if min(contributing[a], contributing[b]) < min_events:
+        if not (read(a) and read(b)):
             pairs.append(PairDifference(a, b, delta, None, None, UNDERPOWERED))
             continue
         difference = replicates[a] - replicates[b]
-        if not np.isfinite(difference).all():
-            raise ValueError(f"a resample left {a} or {b} with an arm of fewer than two rows")
         low, high = (float(np.percentile(difference, q)) for q in percentiles)
         excludes = low > 0.0 or high < 0.0
         pairs.append(
@@ -535,6 +629,7 @@ def compose_stratified(
         mmd2=dict(observed),
         mmd2_interval=own,
         pairs=tuple(pairs),
+        unreadable=unreadable,
         min_events=min_events,
         n_boot=n_boot,
         depth=depth,
@@ -548,7 +643,11 @@ def compose_stratified(
                 f"over {resampled}"
             ),
             "consistent": "some pair's interval excludes zero with both strata at the minimum",
-            "underpowered": "otherwise, some stratum under the minimum of contributing events",
+            "underpowered": (
+                "otherwise, some stratum under the minimum of contributing events, or at it with a "
+                "resample that left it an arm of fewer than two rows (amendment 2026-12-08, "
+                "twenty-third entry)"
+            ),
             "not_supported": "otherwise",
         },
     )

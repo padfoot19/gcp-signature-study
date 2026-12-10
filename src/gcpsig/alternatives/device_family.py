@@ -212,7 +212,8 @@ def run_device_family_test(
 
     ``consistent`` reads "consistent with instrumental confound", ``not_supported`` "not
     supported as instrumental confound", and ``underpowered`` that a family has fewer than
-    ``min_events`` contributing events.
+    ``min_events`` contributing events, or is read as having fewer because its bootstrap cannot be
+    read (amendment 2026-12-08, twenty-third entry; the result's ``unreadable``).
 
     Raises
     ------

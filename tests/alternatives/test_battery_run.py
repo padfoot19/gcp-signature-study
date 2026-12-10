@@ -38,6 +38,7 @@ import gcpsig.alternatives.period_battery as pb_
 import gcpsig.alternatives.timing_archive as ta
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.alternatives import stratified
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.alternatives.event_category import CATEGORIES
 from gcpsig.mmd.statistic import linear_mmd_squared
@@ -192,15 +193,18 @@ def test_an_artefact_free_set_s_section_6_9_4_report_says_why_and_keeps_the_rati
     both counts zero is Haldane–Anscombe's (½/n_e)/(½/n_b) = n_b/n_e, here 2, with twice the
     baseline seconds."""
     data = be.new_battery_data()
+    events = []
     for k in range(6):
         t = T0 + timedelta(days=k)
         baselines = [_synthetic(t + timedelta(hours=h), 60) for h in (1, 2)]
         be.add_event(data, k, _synthetic(t, 60), baselines, lambda e, w: FAMILY[e], tau=3, depth=5)
+        events.append(br.HeadlineEvent(k, t, _synthetic(t, 60), tuple(baselines)))
     units = {e: (e, 0.0, float(e)) for e in EGGS}
     record = br.run_primary(
         "central",
         central=data,
         period=None,
+        facets=br.central_facet_data(events, lambda e, w: FAMILY[e], min_family_eggs=4),
         coding={k: CATEGORIES[k % 3] for k in range(6)},
         site_of=lambda egg, when: units[egg],
         log_pop={r: {u: 1.0 + 0.1 * u[0] for u in units.values()} for r in (50.0, 100.0, 200.0)},
@@ -234,6 +238,7 @@ def test_the_central_route_reports_the_share_of_eggs_silent_through_a_window() -
     of event 2 carries egg 99 on its roster delivering nothing, 1 of 12 × 12 + 1. The windows miss
     trials, so the test runs and the share is read from its result."""
     data = be.new_battery_data()
+    events = []
     for k in range(6):
         t = T0 + timedelta(days=k)
         event = _synthetic(t, 60)
@@ -245,10 +250,12 @@ def test_the_central_route_reports_the_share_of_eggs_silent_through_a_window() -
         if k == 2:
             baselines[0] = _silenced(baselines[0], roster=(99,))
         be.add_event(data, k, event, baselines, lambda e, w: FAMILY.get(e, ""), tau=3, depth=5)
+        events.append(br.HeadlineEvent(k, t, event, tuple(baselines)))
     record = br.run_primary(
         "central",
         central=data,
         period=None,
+        facets=br.central_facet_data(events, lambda e, w: FAMILY.get(e, ""), min_family_eggs=4),
         coding={k: CATEGORIES[k % 3] for k in range(6)},
         site_of=lambda egg, when: None,
         log_pop={r: {} for r in (50.0, 100.0, 200.0)},
@@ -591,6 +598,342 @@ def test_run_primary_refuses_an_unknown_carrier_or_missing_data() -> None:
         br.run_primary("other", central=None, period=None, **common)
 
 
+# ----------------------------------------------------------------------------- [B-2], depth facets
+
+#: The central world's events: forty, each window at the headline τ_s with two baselines.
+_N_CENTRAL = 40
+#: K's minimums for the central world, the categories' lowered so their facets are read: forty
+#: events coded in turn put thirteen or fourteen in each.
+_CENTRAL_MINIMUMS = {**PROVISIONAL_MINIMUMS, "events_per_category": 10}
+
+
+def _family(egg: int, when: datetime) -> str:
+    return FAMILY[egg]
+
+
+def _central_events(*, thin_orion: bool = False, pear_shift: float = 0.0) -> list[br.HeadlineEvent]:
+    """Forty headline events of twelve eggs, four a family, each with two baselines.
+
+    ``thin_orion`` takes egg 12 off every baseline of events 2 to 39, so Orion keeps four eggs at
+    every event and at events 0 and 1's baselines alone: R8 I3's case, a family at the minimum of
+    events whose family-qualified baselines sit in two of them. ``pear_shift`` raises the PEAR
+    eggs' trial sums at every event window, an effect in that family's eggs at the events."""
+    out = []
+    for k in range(_N_CENTRAL):
+        t = T0 + timedelta(days=k)
+        event = _synthetic(t, 60)
+        if pear_shift:
+            sums = event.trial_sums.copy()
+            sums[:, :4] += np.float32(pear_shift)
+            event = Window(
+                t_start=event.t_start,
+                duration_seconds=event.duration_seconds,
+                egg_ids=event.egg_ids,
+                trial_sums=sums,
+                valid_mask=event.valid_mask,
+                out_of_bound=event.out_of_bound,
+                roster_egg_ids=event.roster_egg_ids,
+            )
+        baselines = [_synthetic(t + timedelta(hours=h), 60) for h in (1, 2)]
+        if thin_orion and k >= 2:
+            baselines = [_silenced(b, off=1) for b in baselines]
+        out.append(br.HeadlineEvent(k, t, event, tuple(baselines)))
+    return out
+
+
+def _central_inputs() -> dict[str, Any]:
+    return {
+        "coding": {k: CATEGORIES[k % 3] for k in range(_N_CENTRAL)},
+        "site_of": lambda egg, when: None,
+        "log_pop": {r: {} for r in (50.0, 100.0, 200.0)},
+        "c_phi": 0.5,
+        "minimums": _CENTRAL_MINIMUMS,
+        "seeds": {"boot": 1, "timing": 2},
+        "half": "keep",
+    }
+
+
+def _central_record(
+    events: list[br.HeadlineEvent], facet_events: list[br.HeadlineEvent] | None = None
+) -> dict[str, Any]:
+    """:func:`br.run_primary` on the central reading, its data and facets read as the driver
+    reads them (:func:`br.central_battery_data`, :func:`br.central_facet_data`); the facets from
+    ``facet_events`` where given."""
+    data = br.central_battery_data(events, _family, min_family_eggs=4)
+    facets = br.central_facet_data(facet_events or events, _family, min_family_eggs=4)
+    return br.run_primary("central", central=data, period=None, facets=facets, **_central_inputs())
+
+
+def _family_mmd2(
+    events: list[br.HeadlineEvent], depth: int
+) -> tuple[list[Any], dict[str, float | None]]:
+    """Each family's contrast at ``depth``, built apart by production's family builder at that
+    depth, and its MMD² by production's unbiased estimator on its φ-weighted rows."""
+    import gcpsig.alternatives.device_family as df
+
+    contrasts, _ = df.family_contrasts(
+        [(e.event_id, e.window) for e in events],
+        [(e.event_id, b) for e in events for b in e.baselines],
+        _family,
+        tau=3,
+        depth=depth,
+    )
+    mmd2: dict[str, float | None] = {}
+    for c in contrasts:
+        if min(c.events.shape[0], c.baselines.shape[0]) < 2:
+            mmd2[c.name] = None
+            continue
+        mmd2[c.name] = float(
+            linear_mmd_squared(
+                phi_weight(c.events, c=0.5, depth=depth),
+                phi_weight(c.baselines, c=0.5, depth=depth),
+            )
+        )
+    return contrasts, mmd2
+
+
+class TestAFamilyWhoseBootstrapCannotBeRead:
+    """Amendment 2026-12-08, twenty-third entry, through :func:`br.run_primary`, the archive run's
+    entry (§9.4's central harness reads the same ``evaluate_central``, its period harness the same
+    ``evaluate_period``): a family of at least thirty contributing events whose paired bootstrap
+    cannot be read is read as one under the minimum, on either window rule, and the run goes on
+    to write its record. Until 2026-12-10 the stratified test raised (R8 I3), and the run stopped
+    after unblinding with §6.9.2–§6.9.4 lost and no record.
+
+    Oracles: the short resamples counted by hand on production's draws at the run's boot seed and
+    B_bs, from the rows each family brings by construction; each Δ from production's estimator on
+    contrasts built apart."""
+
+    @pytest.fixture(scope="class")
+    def central(self) -> dict[str, Any]:
+        events = _central_events(thin_orion=True)
+        return {"events": events, "record": _central_record(events)}
+
+    def test_the_central_route_reads_orion_under_the_minimum_and_completes(
+        self, central: dict[str, Any]
+    ) -> None:
+        record, events = central["record"], central["events"]
+        counts = stratified.bootstrap_counts(_N_CENTRAL, br.B_BS, 1)
+        # Orion's event arm is forty rows in every resample; its baselines, two a draw of event
+        # 0 or 1, run short only where neither is drawn.
+        short = int(np.count_nonzero(counts[:, :2].sum(axis=1) == 0))
+        assert 0 < short < br.B_BS
+        assert record["device_family_events"]["Orion"] == _N_CENTRAL >= 30
+        assert record["device_family_unreadable"] == {"Orion": short}
+        assert record["device_family_mmd2_interval"]["Orion"] is None
+        assert record["device_family_mmd2_interval"]["Mindsong"] is not None
+        _, mmd2 = _family_mmd2(events, HEADLINE_DEPTH)
+        pairs = {(q[0], q[1]): q for q in record["device_family_pairs"]}
+        for first in ("PEAR_portable", "Mindsong"):
+            _, _, delta, interval, status = pairs[first, "Orion"]
+            assert (interval, status) == (None, "underpowered")
+            assert delta == pytest.approx(mmd2[first] - mmd2["Orion"], rel=1e-9)  # type: ignore[operator]
+        assert pairs["PEAR_portable", "Mindsong"][3] is not None
+        # Read at both levels, on both matched readings; held fixed, Orion's four baselines are in
+        # every replicate, its bootstrap is read, and no pair is under the minimum.
+        assert record["levels"]["0.05"]["device_family"] == "underpowered"
+        assert record["levels"]["0.0125"]["device_family"] == "underpowered"
+        assert record["device_family"]["matched_corrected"] == "underpowered"
+        assert record["device_family"]["fixed"] != "underpowered"
+        assert record["device_family"]["fixed_corrected"] != "underpowered"
+        # The rest of the battery ran, and the record's entries are written from it: §6.9.4's
+        # test runs, Orion's egg 12 missing from thirty-eight events' baselines.
+        assert record["population_density"] == "underpowered"
+        assert record["timing_report"]["run"] is True
+        assert record["levels"]["0.05"]["timing_archive"] in ("consistent", "not_supported")
+        entries = br.primary_entries(
+            record,
+            surviving_tests=list(br.SECTIONS.values()),
+            fallback_adopted=False,
+            minimums=_CENTRAL_MINIMUMS,
+            auxiliary={},
+        )
+        assert entries["device_family"]["verdicts"] == {"0.05": "underpowered"}
+        # The facets read the same resamples, so the same family is unread at L = 4 and L = 6.
+        for depth in ("4", "6"):
+            facet = record["depth_facets"]["depths"][depth]
+            assert facet["device_family_unreadable"] == {"Orion": short}
+            assert facet["device_family_mmd2_interval"]["Orion"] is None
+
+    def test_the_period_route_reads_a_family_in_two_blocks_under_the_minimum_and_completes(
+        self,
+    ) -> None:
+        """Orion fails its eggs' minimum at the event schedule of every position of blocks 2 to
+        11, so its stratum is blocks 0 and 1, at the world's minimum of two; a resample drawing
+        fewer than two of them leaves its statistic undefined."""
+        failures = {
+            (block, position, 0): ("Orion", "minimum")
+            for block in range(2, 12)
+            for position in range(2)
+        }
+        acc, inputs, _ = _k2_world(n_blocks=12, failures=failures)
+        record = br.run_primary("period", central=None, period=acc, **inputs)
+        counts = stratified.bootstrap_counts(12, br.B_BS, inputs["seeds"]["boot"])
+        short = int(np.count_nonzero((counts[:, :2] > 0).sum(axis=1) < 2))
+        assert 0 < short < br.B_BS
+        assert record["device_family_events"] == {
+            "PEAR_portable": 12,
+            "Mindsong": 12,
+            "Orion": 2,
+        }
+        assert _K2_MINIMUMS["events_per_family"] == 2
+        assert record["device_family_unreadable"] == {"Orion": short}
+        pairs = {(q[0], q[1]): q for q in record["device_family_pairs"]}
+        assert [pairs[f, "Orion"][3:] for f in ("PEAR_portable", "Mindsong")] == [
+            [None, "underpowered"],
+            [None, "underpowered"],
+        ]
+        assert pairs["PEAR_portable", "Mindsong"][3] is not None
+        assert record["levels"]["0.05"]["device_family"] == "underpowered"
+        assert record["levels"]["0.0125"]["device_family"] == "underpowered"
+        assert record["timing_report"]["run"] is True
+        assert record["depth_facets"] == be.PERIOD_DEPTH_FACETS
+
+
+class TestTheDepthFacets:
+    """Amendment 2026-12-08, twenty-eighth entry: §6.9.1's and §6.9.3's verdicts are read at
+    L = 5, and their strata's MMD² with bootstrap intervals are reported at L = 4 and L = 6 on the
+    central rule, deciding nothing; the period rule is read at L = 5 alone.
+
+    Oracles: each facet from production's stratified test run apart on contrasts built **at that
+    depth** (``family_contrasts`` and ``category_contrasts`` on features computed at L = 4 and
+    L = 6, not truncated), at the run's seed, B_bs and minimums; the record outside the facets
+    compared whole between two facet inputs."""
+
+    @pytest.fixture(scope="class")
+    def world(self) -> dict[str, Any]:
+        events = _central_events()
+        return {"events": events, "record": _central_record(events)}
+
+    @pytest.mark.parametrize("depth", [4, 6])
+    def test_each_facet_is_the_stratified_test_at_that_depth(
+        self, world: dict[str, Any], depth: int
+    ) -> None:
+        import gcpsig.alternatives.event_category as ec
+        from gcpsig.paths.features import stack_window_features
+
+        events, record = world["events"], world["record"]
+        facet = record["depth_facets"]["depths"][str(depth)]
+        ids = [e.event_id for e in events]
+        families, _ = _family_mmd2(events, depth)
+        by_family = stratified.run_stratified_test(
+            families, ids, control_id="x", depth=depth, c_phi=0.5, seed=1, n_boot=br.B_BS
+        )
+        features = stack_window_features(
+            [e.window for e in events] + [b for e in events for b in e.baselines],
+            tau=3,
+            depth=depth,
+        )
+        categories, _ = ec.category_contrasts(
+            ids,
+            [e.event_id for e in events for _ in e.baselines],
+            features[: len(ids)],
+            features[len(ids) :],
+            _central_inputs()["coding"],
+        )
+        by_category = stratified.run_stratified_test(
+            categories,
+            ids,
+            control_id="x",
+            depth=depth,
+            c_phi=0.5,
+            seed=1,
+            n_boot=br.B_BS,
+            min_events=10,
+        )
+        for name, want in (("device_family", by_family), ("event_category", by_category)):
+            assert facet[f"{name}_mmd2"] == pytest.approx(dict(want.mmd2), rel=1e-9)
+            assert facet[f"{name}_mmd2_interval"] == {
+                s: pytest.approx(list(ci), rel=1e-9)  # type: ignore[arg-type]
+                for s, ci in want.mmd2_interval.items()
+            }
+            assert all(ci is not None for ci in want.mmd2_interval.values())
+            assert facet[f"{name}_unreadable"] == {}
+        # A facet is not the verdict's L = 5 figures under another name.
+        assert facet["device_family_mmd2"] != record["device_family_mmd2"]
+
+    def test_the_facets_carry_no_verdict_and_say_so(self, world: dict[str, Any]) -> None:
+        facets = world["record"]["depth_facets"]
+        assert facets["reads"] == be.CENTRAL_DEPTH_FACETS
+        assert set(facets["depths"]) == {"4", "6"}
+        for facet in facets["depths"].values():
+            assert set(facet) == {
+                f"{name}_{part}"
+                for name in ("device_family", "event_category")
+                for part in ("mmd2", "mmd2_interval", "unreadable")
+            }
+
+    def test_the_verdict_is_held_while_the_facets_vary(self, world: dict[str, Any]) -> None:
+        """The same central windows, their facets read once from those windows and once from
+        windows whose PEAR eggs carry an effect at the events: every facet moves, the PEAR facet's
+        interval clears zero, and the record outside the facets is the same, value for value."""
+        events = world["events"]
+        quiet = world["record"]
+        loud = _central_record(events, facet_events=_central_events(pear_shift=6.0))
+        assert {k: v for k, v in loud.items() if k != "depth_facets"} == {
+            k: v for k, v in quiet.items() if k != "depth_facets"
+        }
+        for depth in ("4", "6"):
+            moved, still = (
+                loud["depth_facets"]["depths"][depth],
+                quiet["depth_facets"]["depths"][depth],
+            )
+            assert (
+                moved["device_family_mmd2"]["PEAR_portable"]
+                != still["device_family_mmd2"]["PEAR_portable"]
+            )
+            low, _ = moved["device_family_mmd2_interval"]["PEAR_portable"]
+            quiet_low, _ = still["device_family_mmd2_interval"]["PEAR_portable"]
+            assert low > 0.0 >= quiet_low
+        assert quiet["levels"]["0.05"]["device_family"] == loud["levels"]["0.05"]["device_family"]
+
+    def test_the_central_route_refuses_facets_missing_or_of_other_windows(self) -> None:
+        events = _central_events()
+        data = br.central_battery_data(events, _family, min_family_eggs=4)
+        inputs = _central_inputs()
+        with pytest.raises(ValueError):
+            br.run_primary("central", central=data, period=None, **inputs)
+        # One event fewer: the facets would stratify another contrast.
+        other = br.central_facet_data(events[1:], _family, min_family_eggs=4)
+        with pytest.raises(ValueError):
+            br.run_primary("central", central=data, period=None, facets=other, **inputs)
+        assert br.facet_tie_failure(data, other) is not None
+        assert (
+            br.facet_tie_failure(data, br.central_facet_data(events, _family, min_family_eggs=4))
+            is None
+        )
+
+    def test_features_not_at_l6_are_refused_before_a_stratum_is_built(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The verdict's own data handed as the facets' holds the same windows and rows at L = 5:
+        refused before any facet stratum is built (a spy on the strata's builder records each
+        call's depth), where without the check the error would come from a reshape, or not at all
+        for a row count that divides."""
+        events = _central_events()
+        data = br.central_battery_data(events, _family, min_family_eggs=4)
+        assert br.facet_tie_failure(data, data) is None
+        built: list[int] = []
+        real = be.family_strata
+
+        def spy(held: be.BatteryData, *, depth: int) -> Any:
+            built.append(depth)
+            return real(held, depth=depth)
+
+        monkeypatch.setattr(be, "family_strata", spy)
+        with pytest.raises(ValueError):
+            br.run_primary("central", central=data, period=None, facets=data, **_central_inputs())
+        # The verdict's own families were built, at L = 5; none at the facets' L = 6.
+        assert HEADLINE_DEPTH in built and be.FACET_COMPUTED_DEPTH not in built
+
+    def test_the_period_route_refuses_facets(self) -> None:
+        acc, inputs, _ = _k2_world()
+        events = _central_events()
+        facets = br.central_facet_data(events, _family, min_family_eggs=4)
+        with pytest.raises(ValueError):
+            br.run_primary("period", central=None, period=acc, facets=facets, **inputs)
+
+
 #: Round 9, K2's world: 60 blocks of two kept positions, under minimums the strata clear.
 _K2_BLOCKS = 60
 _K2_MINIMUMS = {
@@ -611,25 +954,29 @@ _K2_FAILURES = {
 }
 
 
-def _k2_world() -> tuple[pb_.PeriodAccumulator, dict[str, Any], np.ndarray]:
+def _k2_world(
+    n_blocks: int = _K2_BLOCKS,
+    failures: Mapping[tuple[int, int, int], tuple[str, str]] = _K2_FAILURES,
+) -> tuple[pb_.PeriodAccumulator, dict[str, Any], np.ndarray]:
     """The accumulator and :func:`br.run_primary`'s inputs for round 9's K2, and the metrics.
 
     Every tile's features, ⟨z²⟩, 3-vector and out-of-bound count are drawn, as the lens's
     reproduction drew them. Six
     units are sited at every tile; a seventh, egg 6, only at block 0's, so it reaches one event
-    and §6.9.2 leaves it out under ``events_per_egg``."""
+    and §6.9.2 leaves it out under ``events_per_egg``. ``n_blocks`` and the family ``failures``
+    planted are K2's unless given."""
     rng = np.random.default_rng(5)
     width = sum(4**n for n in range(1, PERIOD_DEPTH + 1))
     acc = pb_.PeriodAccumulator(families=FAMILIES, site_of=lambda egg, when: (egg, 0.0, 0.0))
-    metrics = rng.random((_K2_BLOCKS, 2, 6, 3))
-    for block in range(_K2_BLOCKS):
+    metrics = rng.random((n_blocks, 2, 6, 3))
+    for block in range(n_blocks):
         positions = []
         for position in range(2):
             readings = []
             for j in range(6):
                 failed = (
-                    dict([_K2_FAILURES[block, position, j]])
-                    if ((block, position, j) in _K2_FAILURES)
+                    dict([failures[block, position, j]])
+                    if ((block, position, j) in failures)
                     else {}
                 )
                 squares = {u: float(rng.standard_normal()) for u in range(6)}
@@ -650,7 +997,7 @@ def _k2_world() -> tuple[pb_.PeriodAccumulator, dict[str, Any], np.ndarray]:
             positions.append(readings)
         acc.add_block(block, positions)
     inputs: dict[str, Any] = {
-        "coding": {k: CATEGORIES[k % 3] for k in range(_K2_BLOCKS)},
+        "coding": {k: CATEGORIES[k % 3] for k in range(n_blocks)},
         "site_of": lambda egg, when: (egg, 0.0, 0.0),
         "log_pop": {
             r: {(u, 0.0, 0.0): math.log(1.0 + u * r) for u in range(7)}
