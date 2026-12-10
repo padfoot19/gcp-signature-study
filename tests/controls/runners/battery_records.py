@@ -286,7 +286,7 @@ def sizing(
     """Each mechanism's sizing on every reading and its unthinned twin as the harnesses write it:
     sized at magnitude 1.0, drawn at ``commit``; ``statuses`` gives a (reading, cell) another
     status. The outage arm's central sizing is at its range's top, which it carries
-    (:func:`outage_top`, [D-11])."""
+    (:func:`outage_top`, amendment 2026-12-09, eleventh entry)."""
     out: dict[str, dict[str, dict[str, Any]]] = {
         reading: {
             cell: {

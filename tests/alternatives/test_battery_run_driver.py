@@ -573,7 +573,7 @@ class TestWhatTheRunRead:
         by hand, the Haldane–Anscombe ratio ((k_e + ½)/n_e) / ((k_b + ½)/n_b) and its Poisson
         interval exp(log RR ± 1.96 √(1/(k_e + ½) + 1/(k_b + ½))) computed here, and the bootstrap
         the shared one over blocks, each block's event schedule against its five shadows together,
-        drawn together (amendment 2026-12-09, [D-3])."""
+        drawn together (amendment 2026-12-09, third entry)."""
         blocks = e2e["prepared"].period
         events: list[tuple[int, int]] = []
         shadows: list[tuple[int, int]] = []

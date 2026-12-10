@@ -365,8 +365,8 @@ def period_timing_reporting(timing: pb.PeriodTimingResult) -> dict[str, Any]:
     reading: a coordinate with no spread passes the standardisation unscaled, so a set of
     artefact-free tiles reads a statistic of zero and p = 1. ``silent_share`` is the share of eggs
     silent through a window on the event and shadow schedules' kept tiles, with both counts
-    (amendment 2026-12-09, [D-10]), ``None`` where the tiles were read without their rosters; it
-    decides nothing.
+    (amendment 2026-12-09, tenth entry), ``None`` where the tiles were read without their rosters;
+    it decides nothing.
     """
     return {
         "run": True,

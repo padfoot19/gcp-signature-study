@@ -707,9 +707,10 @@ def _period_sized(
     statuses: dict[tuple[str, str], str] | None = None,
     magnitudes: tuple[float, float] | None = None,
 ) -> dict[str, Any]:
-    """A two-half period sizing as the harness's ``size`` step writes it (amendment draft [D-1]):
-    each half's power cells at 0.1 on the sign-keeping half and 0.15 on the sign-flipping half
-    (``magnitudes`` in their place), ``statuses`` giving a (reading, cell) another status."""
+    """A two-half period sizing as the harness's ``size`` step writes it (amendment 2026-12-09,
+    first entry): each half's power cells at 0.1 on the sign-keeping half and 0.15 on the
+    sign-flipping half (``magnitudes`` in their place), ``statuses`` giving a (reading, cell)
+    another status."""
     power = period.cells_of(design["cells"])["power"]
     halves = {
         half: {
@@ -1000,12 +1001,12 @@ def _write_every_record(
     claimed for the lock as ``lock.json`` holds it (``period_commit`` and ``central_commit`` set
     either harness's commit, and ``statuses`` a (reading, cell)'s sizing status). The period
     records are both halves', as the harness writes them for the lock's two-half design (amendment
-    draft [D-1]). The unthinned rosters' alike, as the central harness draws them beside the gate
-    geometry and the period harness on their own design (review round 9, K6), each power cell's
-    own test consistent in ``unthinned`` of 400 and each sizing at magnitude 0.3 on the central
-    reading, 0.25 and 0.35 on the period halves, and each of their nulls asserting a mechanism
-    (§6.9.4 consistent) in its first ``unthinned_null`` replicates; ``unthinned_period`` false
-    leaves the period rule's unthinned runs undrawn and unsized."""
+    2026-12-09, first entry). The unthinned rosters' alike, as the central harness draws them beside
+    the gate geometry and the period harness on their own design (review round 9, K6), each power
+    cell's own test consistent in ``unthinned`` of 400 and each sizing at magnitude 0.3 on the
+    central reading, 0.25 and 0.35 on the period halves, and each of their nulls asserting a
+    mechanism (§6.9.4 consistent) in its first ``unthinned_null`` replicates; ``unthinned_period``
+    false leaves the period rule's unthinned runs undrawn and unsized."""
     d.runs_held(tmp_path, (tmp_path / d.LOCK_FILE).read_bytes(), claim=True)
     key = bl.minimums_key(P)
     central = tmp_path / "runs" / "central" / key / "records"

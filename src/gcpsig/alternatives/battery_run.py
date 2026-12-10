@@ -160,18 +160,18 @@ B_SPECTRAL: Final[int] = 10_000
 #: joint and per-metric results in ``timing_report``) and says why it has no depth facets
 #: (``depth_facets``); and §6.9.4's entry states the joint statistic as its ``statistic`` on either
 #: reading, where it had stated the p (:func:`timing_statistic`).
-#: 9 since 2026-12-10 (review round 3, I1; the owner's decision that day, amendment draft [E-2]):
-#: a Phase-5 record with neither reading run is read, ``phase5_record.carrier`` is then ``None``,
-#: and §6.9.9's entry reads ``demoted`` with :data:`NO_PHASE5_READING` and no window read, as a
-#: failed egg-host file's does; §6.9.1–§6.9.4 run as usual. Until then such a record was refused,
-#: and no record was written.
+#: 9 since 2026-12-10 (review round 3, I1; the owner's decision that day, amendment 2026-12-10,
+#: second entry): a Phase-5 record with neither reading run is read, ``phase5_record.carrier`` is
+#: then ``None``, and §6.9.9's entry reads ``demoted`` with :data:`NO_PHASE5_READING` and no window
+#: read, as a failed egg-host file's does; §6.9.1–§6.9.4 run as usual. Until then such a record was
+#: refused, and no record was written.
 #: 10 since the same day (round 9, phase 2; built as 9 on its own branch and renumbered at the
 #: merge): §6.9.4's ``timing_report`` states the share of eggs silent through the event windows
-#: and the baseline windows on either reading (``silent_share``, amendment 2026-12-09, [D-10]);
+#: and the baseline windows on either reading (``silent_share``, amendment 2026-12-09, tenth entry);
 #: §6.9.2's evaluation keeps the scatter its figure is drawn from, each unit's Δ and regressor and
 #: the fitted line (``population_scatter``); and the period reading's out-of-bound rate ratio is
 #: bootstrapped over blocks, a block's six schedules drawn together, where each schedule had been
-#: a unit of its own (:data:`PERIOD_OUT_OF_BOUND_UNITS`, [D-3]).
+#: a unit of its own (:data:`PERIOD_OUT_OF_BOUND_UNITS`; amendment 2026-12-09, third entry).
 RECORD_FILE: Final[str] = "battery_record.json"
 SCHEMA_VERSION: Final[int] = 10
 #: What the evaluation records that answers the calibration's question, a strong confirmation at α,
@@ -464,10 +464,10 @@ def timing_report(timing: ProductionTiming, data: be.BatteryData) -> dict[str, A
     metric's p, statistic and event and baseline means; the out-of-bound rate ratio with its
     Poisson and window-bootstrap intervals (§6.9.4, Reporting, as amended 2026-09-07); and the
     share of eggs silent through a window on each arm, with both its counts (``silent_share``,
-    :meth:`gcpsig.alternatives.timing_archive.SilentCounts.report`; amendment 2026-12-09, [D-10]),
-    which decides nothing. Where the evaluation ran no test (:data:`ARTEFACT_FREE`), the joint and
-    per-metric results are ``None`` beside the reason, and the ratio and the share are still
-    reported, the ratio's counts zero.
+    :meth:`gcpsig.alternatives.timing_archive.SilentCounts.report`; amendment 2026-12-09, tenth
+    entry), which decides nothing. Where the evaluation ran no test (:data:`ARTEFACT_FREE`), the
+    joint and per-metric results are ``None`` beside the reason, and the ratio and the share are
+    still reported, the ratio's counts zero.
     """
     result = timing.result
     if result is None:
@@ -527,7 +527,7 @@ def period_timing_report(period: pb.PeriodAccumulator) -> dict[str, Any]:
 
     The out-of-bound rate ratio with its Poisson and bootstrap intervals, on the period rule's
     kept tiles, event schedules against shadow schedules, the bootstrap resampling blocks, a
-    block's six schedules together (amendment 2026-12-09, [D-3];
+    block's six schedules together (amendment 2026-12-09, third entry;
     :meth:`gcpsig.alternatives.period_battery.PeriodAccumulator.out_of_bound_diagnostic`); and,
     stated, why it holds no RBF result (:data:`PERIOD_RBF_NOT_OWED`). :func:`run_primary` adds them
     to the evaluation's report of the joint and per-metric results
