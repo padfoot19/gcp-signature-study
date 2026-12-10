@@ -11,28 +11,30 @@ the task table, the composition and the gate's audit are
 clone pinned at R, after the event-set calibration has selected c and found ρ* and before K. It
 reads no archive file.
 
-A replicate costs about 0.7 to 0.8 core-hours (six schedules of 23,235 tiles' §5.1 features, and
-the engine's Test A at M = 465), so a task is one replicate on one core
+A replicate costs about 0.6 core-hours (six schedules of 17,958 kept tiles' §5.1 features, and
+the engine's Test A at M = 467; ``scripts/hpc/lockin/study1_period_reading.pbs``'s COST), so a task
+is one replicate on one core
 (``scripts/hpc/lockin/study1_period_reading.pbs``, packed into Atlas's parallel queue by
 ``scripts/hpc/pack_parallel.pbs``). Task k draws replicate ``k mod 800`` of point
 ``("window_xi0", "window_rho_star", "window_rho_w", "field_xi0")[k // 800]``.
 
 Steps
 -----
-- ``plan --event-set-verdict FILE --calendar FILE --out DIR``: the run's c (the event-set verdict's
+- ``plan --event-set-verdict FILE --registry FILE --out DIR``: the run's c (the event-set verdict's
   §9.1 selection), N (its ``config_echo.n_eggs``), ρ* (its ``rho_star_final``) and M (its
-  ``config_echo.m_events``, which must be the calendar's accepted events), and the pinned main-set
-  calendar, written once to ``DIR/plan.json``. Since the owner's decision of 2026-12-08 (item 20
-  (a)) the verdict's M is 467, the main set Test A reads, and the calendar holds 465 of those
-  events, so a plan on the verdict is refused until the owner decides how the central rule reads
-  the other two (the period geometry, not decided; ``reading.ReadingPlan.m_events``). The period
-  rule reads the calendar's events it
-  admits, at the positions it keeps, each tile once (:func:`gcpsig.controls.runners.period_floors.
-  read_once_positions`, as the period floors' driver reads them; amendment 2026-12-09, seventh
-  entry); the plan records the events it leaves to the central rule, on the registered calendar #223
-  for its weeks and 50 by the read-once pass. ``--provisional`` in place of the verdict plans a dry
-  run at c = 0.5, N = 30 and the recorded ρ* = 4.11e-4, which the gate reads as not this run's
-  unless the event-set verdict selects them.
+  ``config_echo.m_events``, which must be the events the run reads), and the pinned registry
+  snapshot, written once to ``DIR/plan.json``. Both rules read one event set (amendment
+  2026-12-08, twenty-ninth entry): the main-set windows Test A reads at T = 900 s, 467 on the
+  pinned snapshot, through the archive's code with every day held (:func:`gcpsig.controls.
+  runners.period_reading.registry_event_layouts`). The period rule reads those it admits, at the
+  positions it keeps, each tile once (:func:`gcpsig.controls.runners.period_floors.
+  registry_read_once_positions`, as the period floors' driver reads them; amendment 2026-12-09,
+  seventh entry); the plan records the events it leaves to the central rule, on the pinned
+  snapshot #223 for its weeks and 52 by the read-once pass. ``--provisional`` in place of the
+  verdict plans a dry run at c = 0.5, N = 30 and the recorded ρ* = 4.11e-4, which the gate reads
+  as not this run's unless the event-set verdict selects them. The plan read the main-set
+  calendar's 465 events (``--calendar``) until that entry was built, and was refused against the
+  verdict's M of 467; the dated pilot still reads the calendar.
 - ``due --out DIR``: the tasks now due, from the records so far.
 - ``packs --out DIR --packs N``: the due tasks dealt into N lines, a pack file for
   ``pack_parallel.pbs``; ``--pilot`` deals only the pilot's, the first two replicates of each point.
@@ -58,7 +60,9 @@ pilot's steps refuse a lock-in plan (``scripts/hpc/calibration/study1_period_rea
 
 - ``measure-plan --calendar FILE --out DIR``: c = 0.5, N = 30 and the recorded ρ* = 4.11e-4 (the
   dry run's) on the pinned calendar, at the pilot's seed; written once to ``DIR/plan.json`` under
-  the pilot's id.
+  the pilot's id. The pilot is a dated measurement on the calendar (``docs/phase6_diagnostics.md``
+  2026-12-05), which amendment 2026-12-08 (twenty-ninth entry) lists unmeasured and does not
+  repeat, so its steps read the calendar it was made on.
 - ``measure-packs --out DIR --packs N``: the pilot's tasks not yet recorded (eight in all), dealt
   into N lines.
 - ``measure-run --task K --out DIR``: pilot task K (``MEASUREMENT_TASKS[K]``), its record written
@@ -70,7 +74,7 @@ pilot's steps refuse a lock-in plan (``scripts/hpc/calibration/study1_period_rea
 
 Usage::
 
-    python scripts/study1_period_reading.py plan --event-set-verdict E --calendar C --out DIR
+    python scripts/study1_period_reading.py plan --event-set-verdict E --registry R --out DIR
     python scripts/study1_period_reading.py packs --out DIR --packs 4
     python scripts/study1_period_reading.py run --task 0 --out DIR
     python scripts/study1_period_reading.py compose --out DIR
@@ -97,6 +101,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from gcpsig.controls.runners import period_floors as pf
 from gcpsig.controls.runners import period_reading as reading
 from gcpsig.controls.runners._verdict import (
     read_verdict_envelope,
@@ -154,17 +159,43 @@ def layouts_of(path: Path) -> tuple[tuple[reading.EventLayout, ...], dict[str, s
     return reading.event_layouts(calendar, rejected=rejected)
 
 
+def registry_layouts_of(
+    path: Path,
+) -> tuple[tuple[reading.EventLayout, ...], dict[str, str], str]:
+    """Return the main-set events both rules read, those the period rule leaves, and the sha.
+
+    The pinned registry snapshot (:func:`~gcpsig.controls.runners.period_floors.
+    load_pinned_registry`) read through the archive's code, every day held (:func:`~gcpsig.controls.
+    runners.period_reading.registry_event_layouts`; amendment 2026-12-08, twenty-ninth entry): the
+    467 main-set windows Test A reads, 414 of them the period rule's.
+    """
+    registry, sha = pf.load_pinned_registry(path)
+    layouts, left = reading.registry_event_layouts(registry)
+    return layouts, left, sha
+
+
 def _layouts(doc: dict[str, Any]) -> tuple[reading.EventLayout, ...]:
-    """Return the events from the pinned calendar the plan names, refusing one that moved."""
-    path = Path(doc["calendar"])
+    """Return the events from the file the plan names, refusing one that moved.
+
+    A lock-in plan (:data:`~gcpsig.controls.runners.period_reading.CONTROL_ID`) names the pinned
+    registry snapshot (:func:`registry_layouts_of`), the pilot's the calendar it was measured on
+    (:func:`layouts_of`).
+    """
     echo = doc["echo"]
-    if hashlib.sha256(path.read_bytes()).hexdigest() != echo["calendar_sha256"]:
-        raise ValueError(f"{path} is not the calendar the plan was written on")
-    layouts, left = layouts_of(path)
+    if doc["control_id"] == reading.CONTROL_ID:
+        path = Path(doc["registry"])
+        if hashlib.sha256(path.read_bytes()).hexdigest() != echo["registry_sha256"]:
+            raise ValueError(f"{path} is not the registry the plan was written on")
+        layouts, left, _sha = registry_layouts_of(path)
+    else:
+        path = Path(doc["calendar"])
+        if hashlib.sha256(path.read_bytes()).hexdigest() != echo["calendar_sha256"]:
+            raise ValueError(f"{path} is not the calendar the plan was written on")
+        layouts, left = layouts_of(path)
     admitted = sum(layout.tiles is not None for layout in layouts)
     if (len(layouts), admitted, left) != (echo["m_events"], echo["period_events"], echo["left"]):
         raise ValueError(
-            f"the calendar gives {len(layouts)} events, {admitted} the period rule reads, {left} "
+            f"{path} gives {len(layouts)} events, {admitted} the period rule reads, {left} "
             f"left, not the plan's {echo['m_events']}, {echo['period_events']}, {echo['left']}"
         )
     return layouts
@@ -200,11 +231,11 @@ def load_records(out: Path, commit: str, plan_sha: str) -> dict[str, list[dict[s
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
-    """Fix the run's c, N, ρ*, events and calendar, once."""
+    """Fix the run's c, N, ρ* and events, once."""
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    calendar = Path(args.calendar).resolve()
-    layouts, left = layouts_of(calendar)
+    registry = Path(args.registry).resolve()
+    layouts, left, registry_sha = registry_layouts_of(registry)
     admitted = sum(layout.tiles is not None for layout in layouts)
     if args.provisional:
         c_phi, n_eggs, rho_star = PROVISIONAL["c_phi"], DEFAULT_N_CAL, PROVISIONAL["rho_star"]
@@ -224,7 +255,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         if int(result["config_echo"]["m_events"]) != len(layouts):
             raise ValueError(
                 f"the event-set verdict ran at M = {result['config_echo']['m_events']}, not the "
-                f"calendar's {len(layouts)} events"
+                f"{len(layouts)} events the run reads"
             )
         basis = f"the event-set verdict {Path(args.event_set_verdict).resolve()}"
     plan = reading.ReadingPlan(
@@ -233,13 +264,13 @@ def cmd_plan(args: argparse.Namespace) -> int:
         rho_star=rho_star,
         m_events=len(layouts),
         period_events=admitted,
-        calendar_sha256=hashlib.sha256(calendar.read_bytes()).hexdigest(),
+        registry_sha256=registry_sha,
         left=left,
     )
     doc = {
         "control_id": reading.CONTROL_ID,
         "echo": reading.plan_echo(plan),
-        "calendar": str(calendar),
+        "registry": str(registry),
         "basis": basis,
     }
     with open(out / PLAN_FILE, "x", encoding="utf-8") as handle:
@@ -327,6 +358,7 @@ def cmd_compose(args: argparse.Namespace) -> int:
         rho_star=plan.rho_star,
         m_events=plan.m_events,
         period_events=plan.period_events,
+        registry_sha256=plan.registry_sha256,
         calendar_sha256=plan.calendar_sha256,
         left=plan.left,
     )
@@ -533,7 +565,7 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("plan")
     p.add_argument("--event-set-verdict")
     p.add_argument("--provisional", action="store_true")
-    p.add_argument("--calendar", required=True)
+    p.add_argument("--registry", required=True)
     p.add_argument("--out", required=True)
     p.set_defaults(fn=cmd_plan)
     d = sub.add_parser("due")

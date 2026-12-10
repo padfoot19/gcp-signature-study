@@ -237,6 +237,23 @@ def _kept_event_spans(blocks: PeriodBlocks, b: int) -> list[Span]:
     ]
 
 
+def period_event_years(registry: EventRegistry, event_ids: Sequence[int]) -> list[int]:
+    """Return each event's calendar year as the period gate reads it, in the order given.
+
+    The year the event's central 900-s window starts (§5.3: :func:`gcpsig.paths.window.
+    centred_window_start` on its registered windows). :func:`period_gate_on_archive` reads it of
+    the blocks' events, and §6.8.6's period arm of the floors' (amendment 2026-12-08,
+    twenty-ninth entry).
+
+    Raises
+    ------
+    KeyError
+        If an event is not in ``registry``.
+    """
+    by_id = {e.id: e for e in registry.events}
+    return [centred_window_start(by_id[e].windows, HEADLINE_T).year for e in event_ids]
+
+
 def period_gate_on_archive(
     processed_dir: Path | str,
     registry: EventRegistry,
@@ -256,11 +273,10 @@ def period_gate_on_archive(
         As :func:`gcpsig.controls.period_gate.period_gate` refuses its inputs.
     """
     directory = Path(processed_dir)
-    by_id = {e.id: e for e in registry.events}
     n = len(blocks.event_ids)
     spans = [_kept_event_spans(blocks, b) for b in range(n)]
     every = [s for event in spans for s in event]
-    years = [centred_window_start(by_id[e].windows, HEADLINE_T).year for e in blocks.event_ids]
+    years = period_event_years(registry, blocks.event_ids)
     active = [mean_active_eggs(index, event) for event in spans]
     integrity = np.asarray([integrity_metrics(directory, event) for event in spans])
     without: dict[str, tuple[pr.BlockSums, float]] = {}

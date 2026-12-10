@@ -657,7 +657,8 @@ def _floors_context() -> dict[str, Any]:
         "n_eggs": 30,
         "floors": result["floors"],
         "m_events": result["config_echo"]["m_events"],
-        "calendar_sha256": result["config_echo"]["calendar_sha256"],
+        "registry_sha256": result["config_echo"]["registry_sha256"],
+        "calendar_sha256": result["config_echo"].get("calendar_sha256"),
         "left": result["config_echo"]["left"],
     }
 
@@ -688,7 +689,8 @@ class TestTheVerdict:
             {"n_eggs": 12},
             {"floors": {"period_keep": 1e-6, "period_flip": 1e-6}},
             {"m_events": 465},
-            {"calendar_sha256": "1" * 64},
+            {"registry_sha256": "1" * 64},
+            {"registry_sha256": None, "calendar_sha256": "1" * 64},
             {"left": {}},
         ],
         ids=[
@@ -696,11 +698,12 @@ class TestTheVerdict:
             "another-n",
             "other-floors",
             "other-events",
-            "other-calendar",
+            "other-registry",
+            "floors-on-a-calendar",
             "223-not-left",
         ],
     )
-    def test_a_verdict_read_at_another_floor_c_n_or_calendar_fails(
+    def test_a_verdict_read_at_another_floor_c_n_or_event_set_fails(
         self, context: dict[str, Any]
     ) -> None:
         assert gv.period_validation_verdict_failures(

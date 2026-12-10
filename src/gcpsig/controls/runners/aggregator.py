@@ -3183,8 +3183,8 @@ def _genuineness_period_failure(verdicts: Mapping[str, dict[str, Any]]) -> str |
     failing or unreadable verdict demotes. Its records are read again and recomposed by the
     two-stage count (:func:`~gcpsig.controls.runners.genuineness_validation_period.
     period_validation_verdict_failures`); its c and N are read against the event-set verdict's, and
-    its floors, event count, calendar and the events left to the central rule against the period
-    floors' verdict, the floors the gate reads on the archive. A verdict either of those lacks is that gate's own failure, and the
+    its floors, event count, registry snapshot (or calendar) and the events left to the central
+    rule against the period floors' verdict, the floors the gate reads on the archive. A verdict either of those lacks is that gate's own failure, and the
     comparison is skipped. Its echo is the config audit's.
     """
     envelope = verdicts.get(GENUINENESS_PERIOD_CONTROL_ID)
@@ -3199,13 +3199,16 @@ def _genuineness_period_failure(verdicts: Mapping[str, dict[str, Any]]) -> str |
         n_eggs = echo.get("n_eggs") if isinstance(echo, Mapping) else None
     floors_envelope = verdicts.get(PERIOD_FLOORS_CONTROL_ID)
     floors_result = floors_envelope.get("result") if isinstance(floors_envelope, Mapping) else None
-    floors = m_events = calendar = left = None
+    floors = m_events = registry = calendar = left = None
     if isinstance(floors_result, Mapping):
         floors_echo = floors_result.get("config_echo")
         raw_floors = floors_result.get("floors")
         floors = raw_floors if isinstance(raw_floors, Mapping) else None
         if isinstance(floors_echo, Mapping):
             m_events = floors_echo.get("m_events")
+            # The registry snapshot the floors' events were read from (amendment 2026-12-08,
+            # twenty-ninth entry); a verdict drawn on the calendar before it states the calendar's.
+            registry = floors_echo.get("registry_sha256")
             calendar = floors_echo.get("calendar_sha256")
             raw_left = floors_echo.get("left")
             left = raw_left if isinstance(raw_left, Mapping) else None
@@ -3215,6 +3218,7 @@ def _genuineness_period_failure(verdicts: Mapping[str, dict[str, Any]]) -> str |
         n_eggs=n_eggs,
         floors=floors,
         m_events=m_events,
+        registry_sha256=registry,
         calendar_sha256=calendar,
         left=left,
     )
@@ -4240,8 +4244,8 @@ def _warning_entries_for_period_reading(verdicts: Mapping[str, dict[str, Any]]) 
     (:func:`~gcpsig.controls.runners.period_reading.period_reading_verdict_failures`): every
     point's power re-derived from each replicate's central p and two halves' p by production's
     ``pair_p`` and ``combined_p``; its c, N, ρ* and M against the event-set verdict's selected c,
-    N_cal, final ρ* and M; its period events, calendar and the events left against the period
-    floors' verdict's; and its echo against the registered construction
+    N_cal, final ρ* and M; its period events, registry snapshot (or calendar) and the events left
+    against the period floors' verdict's; and its echo against the registered construction
     (:data:`~gcpsig.controls.runners.period_reading.REGISTERED_ECHO`). A comparison whose verdict
     is absent is skipped: that verdict's own gate reads its absence. Warning-only by the owner's
     decision of 2026-12-03, which kept it so (``s1-calibration-period-reading``).
@@ -4265,9 +4269,10 @@ def _warning_entries_for_period_reading(verdicts: Mapping[str, dict[str, Any]]) 
     floors = verdicts.get(PERIOD_FLOORS_CONTROL_ID)
     floors_result = floors.get("result") if isinstance(floors, Mapping) else None
     floors_echo = floors_result.get("config_echo") if isinstance(floors_result, Mapping) else None
-    period_events = calendar = left = None
+    period_events = registry = calendar = left = None
     if isinstance(floors_echo, Mapping):
-        period_events, calendar = floors_echo.get("m_events"), floors_echo.get("calendar_sha256")
+        period_events = floors_echo.get("m_events")
+        registry, calendar = floors_echo.get("registry_sha256"), floors_echo.get("calendar_sha256")
         raw_left = floors_echo.get("left")
         left = raw_left if isinstance(raw_left, Mapping) else None
     failures = period_reading_verdict_failures(
@@ -4277,6 +4282,7 @@ def _warning_entries_for_period_reading(verdicts: Mapping[str, dict[str, Any]]) 
         rho_star=rho_star,
         m_events=m_events,
         period_events=period_events,
+        registry_sha256=registry,
         calendar_sha256=calendar,
         left=left,
     )

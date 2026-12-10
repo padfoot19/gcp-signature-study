@@ -3,8 +3,11 @@
 The replicate itself (:func:`~gcpsig.controls.runners.genuineness_validation_period.run_replicate`)
 is tested in ``test_genuineness_validation_period.py``; here it is replaced at the call site by the
 planted records of ``period_arm_records``, so the driver's steps run the real task table, 3,800
-tasks at 200 and 1,900 a half, to a verdict. The calendar is a small one with #223's shape, read by
-the real :func:`~gcpsig.controls.runners.period_floors.admitted_calendar`, which leaves #223.
+tasks at 200 and 1,900 a half, to a verdict. The events are a small set with #223's shape, planted
+as the registry the lock-in steps read (``period_registry``) and as the calendar the dated pilot's
+steps read, and read by the real geometry (:func:`~gcpsig.controls.runners.period_floors.
+registry_read_once_tiles`; the pilot's :func:`~gcpsig.controls.runners.period_floors.
+read_once_tiles`), which leaves #223.
 Oracles: the amendment's counts, typed here; the gate's audit of the verdict written
 (:func:`~gcpsig.controls.runners.genuineness_validation_period.period_validation_verdict_failures`);
 and for the job, the arguments a stand-in interpreter is given.
@@ -37,6 +40,7 @@ from gcpsig.controls.runners.event_set_calibration import CONTROL_ID as EVENT_SE
 from tests._system_path import SYSTEM_PATH
 from tests.controls.runners import floors_records
 from tests.controls.runners import period_arm_records as par
+from tests.controls.runners.period_registry import plant, registry_of
 
 _ROOT = Path(__file__).resolve().parents[3]
 _SCRIPT = _ROOT / "scripts" / "study1_genuineness_validation_period.py"
@@ -83,6 +87,7 @@ class Run:
     driver: ModuleType
     out: Path
     calendar: Path
+    registry: Path
     drawn: list[tuple[str, int]]
     holds: Holds
 
@@ -102,14 +107,18 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Run:
     driver = _load()
     monkeypatch.setattr(driver, "load_main_set_calendar", lambda path: _calendar())
     monkeypatch.setattr(driver, "load_calendar", lambda path: (_calendar(), []))
+    plant(monkeypatch, lambda: registry_of(_calendar()))
     monkeypatch.setattr(driver, "start_state", lambda _driver: COMMIT)
     monkeypatch.setattr(driver, "unmoved", lambda _commit, _driver: None)
     calendar = tmp_path / "calendar.json"
     calendar.write_text("a planted calendar", encoding="utf-8")
+    registry = tmp_path / "registry.json"
+    registry.write_text("a planted registry", encoding="utf-8")
     state = Run(
         driver=driver,
         out=tmp_path / "out",
         calendar=calendar,
+        registry=registry,
         drawn=[],
         holds={"uniform": lambda r: True, "carrier": lambda r: True},
     )
@@ -126,7 +135,7 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Run:
 
 def _provisional(run: Run) -> None:
     assert (
-        run.main("plan", "--provisional", "--calendar", str(run.calendar), "--out", str(run.out))
+        run.main("plan", "--provisional", "--registry", str(run.registry), "--out", str(run.out))
         == 0
     )
 
@@ -174,7 +183,7 @@ class TestThePlan:
         _provisional(run)
         assert (
             run.main(
-                "plan", "--provisional", "--calendar", str(run.calendar), "--out", str(run.out)
+                "plan", "--provisional", "--registry", str(run.registry), "--out", str(run.out)
             )
             == 1
         )
@@ -184,7 +193,7 @@ class TestThePlan:
         floors = floors_records.passing_envelope()
         echo = floors["result"]["config_echo"]
         echo["m_events"], echo["left"] = 3, {"223": pf.FEWER_THAN_FIVE_WEEKS}
-        echo["calendar_sha256"] = hashlib.sha256(run.calendar.read_bytes()).hexdigest()
+        echo["registry_sha256"] = hashlib.sha256(run.registry.read_bytes()).hexdigest()
         for key, value in edit.items():
             if key == "passed":
                 floors["result"]["passed"] = value
@@ -207,7 +216,7 @@ class TestThePlan:
         self, run: Run, tmp_path: Path
     ) -> None:
         floors_path, event_set_path = self._verdicts(run, tmp_path)
-        argv = ["--calendar", str(run.calendar), "--out", str(run.out)]
+        argv = ["--registry", str(run.registry), "--out", str(run.out)]
         code = run.main(
             "plan",
             "--period-floors-verdict",
@@ -232,10 +241,19 @@ class TestThePlan:
             {"n_eggs": 12},
             {"m_events": 4},
             {"left": {}},
-            {"calendar_sha256": "0" * 64},
+            {"registry_sha256": "0" * 64},
+            {"registry_sha256": None, "calendar_sha256": "0" * 64},
             {"passed": False},
         ],
-        ids=["another-c", "another-n", "other-events", "223-kept", "other-calendar", "not-passed"],
+        ids=[
+            "another-c",
+            "another-n",
+            "other-events",
+            "223-kept",
+            "other-registry",
+            "floors-on-a-calendar",
+            "not-passed",
+        ],
     )
     def test_a_plan_the_verdicts_do_not_agree_on_is_refused(
         self, run: Run, tmp_path: Path, edit: dict[str, Any]
@@ -247,8 +265,8 @@ class TestThePlan:
             str(floors_path),
             "--event-set-verdict",
             str(event_set_path),
-            "--calendar",
-            str(run.calendar),
+            "--registry",
+            str(run.registry),
             "--out",
             str(run.out),
         )
@@ -258,7 +276,7 @@ class TestThePlan:
         self, run: Run, tmp_path: Path
     ) -> None:
         floors_path, _ = self._verdicts(run, tmp_path)
-        argv = ["--calendar", str(run.calendar), "--out", str(run.out)]
+        argv = ["--registry", str(run.registry), "--out", str(run.out)]
         assert run.main("plan", "--period-floors-verdict", str(floors_path), *argv) == 1
         assert (
             run.main("plan", "--provisional", "--period-floors-verdict", str(floors_path), *argv)
@@ -266,13 +284,12 @@ class TestThePlan:
         )
         assert run.main("plan", *argv) == 1
 
-    def test_a_calendar_that_no_longer_gives_the_plans_events_is_refused(
+    def test_a_registry_that_no_longer_gives_the_plans_events_is_refused(
         self, run: Run, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _provisional(run)
         kept = [w for w in _calendar() if w.event_id != 223]
-        monkeypatch.setattr(run.driver, "load_main_set_calendar", lambda path: kept)
-        monkeypatch.setattr(run.driver, "load_calendar", lambda path: (kept, []))
+        plant(monkeypatch, lambda: registry_of(kept))
         with pytest.raises(ValueError):
             run.driver._events(run.plan())
 
@@ -348,7 +365,8 @@ class TestTheRealTaskTable:
             "n_eggs": echo["n_eggs"],
             "floors": {"period_keep": echo["floor_keep"], "period_flip": echo["floor_flip"]},
             "m_events": 3,
-            "calendar_sha256": echo["calendar_sha256"],
+            "registry_sha256": echo["registry_sha256"],
+            "calendar_sha256": None,
             "left": {"223": pf.FEWER_THAN_FIVE_WEEKS},
         }
         assert gv.period_validation_verdict_failures(envelope, **context) == []
@@ -670,10 +688,10 @@ class TestTheJob:
         assert calls[0][1:] == ["run", "--task", "1901", "--out", str(pinned.tmp / "out")]
         assert "/usr/bin/time -v" in _job_code()
 
-    def test_the_plan_step_reads_both_verdicts_and_the_calendar(self, pinned: PinnedJob) -> None:
+    def test_the_plan_step_reads_both_verdicts_and_the_registry(self, pinned: PinnedJob) -> None:
         code, calls = pinned.run(
             STEP="plan",
-            CALENDAR="cal.json",
+            REGISTRY="reg.html",
             PERIOD_FLOORS_VERDICT="f.json",
             EVENT_SET_VERDICT="e.json",
         )
@@ -684,8 +702,8 @@ class TestTheJob:
             "f.json",
             "--event-set-verdict",
             "e.json",
-            "--calendar",
-            "cal.json",
+            "--registry",
+            "reg.html",
             "--out",
             str(pinned.tmp / "out"),
         ]
@@ -699,7 +717,7 @@ class TestTheJob:
         "env",
         [
             {"STEP": "run"},
-            {"STEP": "plan", "CALENDAR": "c"},
+            {"STEP": "plan", "REGISTRY": "r"},
             {"STEP": "fit", "PBS_ARRAY_INDEX": "0"},
             {"PBS_ARRAY_INDEX": "0"},
         ],
@@ -823,8 +841,7 @@ class TestTheReadOnceGeometry:
         weeks (−1, 1, −2, 2, −3), and so does event 4, by hand), so it leaves; the other events read
         as before."""
         calendar = [*_calendar(), _w(4, "2010-03-01 10:00:00", 1_800)]
-        monkeypatch.setattr(run.driver, "load_main_set_calendar", lambda path: calendar)
-        monkeypatch.setattr(run.driver, "load_calendar", lambda path: (calendar, []))
+        plant(monkeypatch, lambda: registry_of(calendar))
         _provisional(run)
         echo = run.plan()["echo"]
         assert echo["m_events"] == 3

@@ -10,8 +10,10 @@
 # WHAT: scripts/study1_period_reading.py (gcpsig.controls.runners.period_reading), one step per
 #   submission, by STEP:
 #   STEP=plan (one light job): c, N, rho* and M from the event-set verdict (EVENT_SET_VERDICT), the
-#     events from the pinned main-set calendar (CALENDAR: 465, the period rule's 464, #223 left);
-#     written once to OUTDIR/plan.json.
+#     events from the pinned registry snapshot (REGISTRY: the 467 main-set windows Test A reads,
+#     the period rule's 414, #223 and 52 others left; amendment 2026-12-08, twenty-ninth entry);
+#     written once to OUTDIR/plan.json. It read the main-set calendar (CALENDAR: 465, the period
+#     rule's 464) until that entry was built.
 #   STEP=run (one task a core, PBS_ARRAY_INDEX = the task): one replicate, its record written once
 #     to OUTDIR/records/. Task k is replicate k mod 800 of point
 #     (window_xi0, window_rho_star, window_rho_w, field_xi0)[k // 800]: 3,200 tasks. Run packed
@@ -22,27 +24,36 @@
 #   STEP=status (one light job): each point's records, and the tasks due.
 # ORDER: after the registration commit R and the event-set calibration's verdict (it reads its c,
 #   N, rho* and M), before K. It reads no archive file.
-# COST (not timed on Atlas; the pilot times it): a replicate draws each admitted event's tiles and
-#   its five shadows' (6 x 23,235 tiles) and computes their sec. 5.1 features once, then the
-#   engine's 465 event and 4,650 baseline windows and Test A, and both rules' permutations at
-#   B = 10,000. Measured on the workstation (2026-11-30, one core, 30 eggs, the production calls):
-#   15.9 ms a tile feature and 2.4 ms its draw, so about 0.7 core-hours of tiles a replicate,
-#   about 0.75 with the central rule; the period floors' set read 0.8 on Vanda. Budget at 0.7-0.8:
-#   - pilot: 8 replicates (2 a point), 6-7 core-hours of work on a 12-core pack (12 x 24 h
-#     reserved);
-#   - the run: 3,192 replicates, 2,240-2,560 core-hours; on 4 packs of 24 cores (Atlas's 96-core
-#     cap) each pack runs 798 tasks in 34 rounds of 0.7-0.8 h: about 24-27 h. At Atlas's $0.01 a
-#     core-hour, about $22-26. Atlas nodes have run the event-set engine 1-3x the workstation's
-#     time, so budget the allocation at up to about 7,700 core-hours, 3x.
+# COST (not timed on Atlas; the pilot times it): a replicate draws each read event's whole
+#   schedule and its five shadows' (6 x 20,633 tiles) and computes the sec. 5.1 features of the
+#   positions the rule keeps (6 x 17,958 tiles) once, then the engine's 467 event and 4,670
+#   baseline windows and Test A, and both rules' permutations at B = 10,000. Measured on the
+#   workstation (2026-11-30, one core, 30 eggs, the production calls): 15.9 ms a tile feature and
+#   2.4 ms its draw, so about 0.56 core-hours of tiles a replicate, about 0.6 with the central rule;
+#   the period floors' set read 0.8 on Vanda at 23,235 tiles, about 0.61 at 17,958. Budget at
+#   0.55-0.63. Rescaled 2026-12-11 from 6 x 23,235 tiles drawn and featured, about 0.7 core-hours
+#   of tiles a replicate and a budget of 0.7-0.8, at the calendar's 465 events, to the archive's
+#   events (amendment 2026-12-08, twenty-ninth entry) read once (amendment 2026-12-09, seventh
+#   entry): x 0.79, the tiles' cost at the new counts over the old; every figure below that scales
+#   with it was rescaled with it:
+#   - pilot: 8 replicates (2 a point), 4-5 core-hours of work on a 12-core pack (12 x 24 h
+#     reserved; was 6-7);
+#   - the run: 3,192 replicates, 1,760-2,010 core-hours (was 2,240-2,560); on 4 packs of 24 cores
+#     (Atlas's 96-core cap) each pack runs 798 tasks in 34 rounds of 0.55-0.63 h: about 19-21 h
+#     (was 24-27). At Atlas's $0.01 a core-hour, about $18-20 (was $22-26). Atlas nodes have run
+#     the event-set engine 1-3x the workstation's time, so budget the allocation at up to about
+#     6,000 core-hours, 3x (was 7,700).
 # MEMORY: per task, one event's six schedules at a time (#51's 892 tiles: 96 MB of trial sums a
 #   schedule, and the binomial draw's 0.4 GB of intermediates) beside the engine's baselines (its
-#   chunked draw, about 0.35 GB) and 464 events' block sums (30 MB): about 1.5 GB, sized at 3 GB a
+#   chunked draw, about 0.35 GB) and 414 events' block sums (27 MB): about 1.5 GB, sized at 3 GB a
 #   task. A 12-core pack 40gb, a 24-core pack 80gb. The pilot's `/usr/bin/time -v` lines (Maximum
 #   resident set size, in each task's log) set the run's request at measured + ~50% if they read
 #   above this.
 #   MEASURED by the pre-R pilot on Atlas (docs/phase6_diagnostics.md 2026-12-05): 0.73-0.88 GiB a
 #   task, below 3, so the request stands; 0.59-0.63 h a replicate, below the 0.7-0.8 budget: the
-#   run about 1,950 core-hours, about 21 h a 24-core pack.
+#   run about 1,950 core-hours, about 21 h a 24-core pack. The pilot read the calendar's 23,235
+#   tiles; scaled by the same 0.79 to the run's (2026-12-11, not measured): about 0.47-0.50 h a
+#   replicate, the run about 1,480-1,580 core-hours, about 16-17 h a 24-core pack.
 # WALLTIME: a task cannot be split; 24 h covers one many times over. A pack: 96 h for 34 rounds,
 #   over-requested. A walltime kill loses only the tasks running, and a resubmitted pack skips the
 #   rest.
@@ -58,7 +69,7 @@
 #   PY() { (cd $R && PYTHONPATH=$R/src:$HOME/p4ctl-extra $HOME/gcpsig-mm/bin/python "$@"); }
 #   1. plan:
 #   qsub -q serial -l select=1:ncpus=1:mem=4gb -l walltime=01:00:00 \
-#        -v STEP=plan,$V,CALENDAR=<calendar>,EVENT_SET_VERDICT=<v> "$J"
+#        -v STEP=plan,$V,REGISTRY=<registry snapshot>,EVENT_SET_VERDICT=<v> "$J"
 #   2. pilot, 2 replicates a point (tasks 0 1 800 801 1600 1601 2400 2401, the run's own, kept by
 #      it):
 #   PY $S packs --out $OUT --packs 1 --pilot > $OUT/packs_pilot.txt
@@ -126,9 +137,9 @@ if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__f
 fi
 case "$STEP" in
   plan)
-    : "${CALENDAR:?CALENDAR not set}"
+    : "${REGISTRY:?REGISTRY not set}"
     : "${EVENT_SET_VERDICT:?EVENT_SET_VERDICT not set}"
-    "$PY" "$SCRIPT" plan --event-set-verdict "$EVENT_SET_VERDICT" --calendar "$CALENDAR" \
+    "$PY" "$SCRIPT" plan --event-set-verdict "$EVENT_SET_VERDICT" --registry "$REGISTRY" \
       --out "$OUTDIR" 2>&1 | tee -a "$LOG"
     ;;
   run)

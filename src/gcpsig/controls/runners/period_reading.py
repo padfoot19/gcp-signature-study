@@ -29,16 +29,19 @@ extension point, which leaves the first four untouched).
   event_set_calibration.replicate_outcome`). Under the window placement every event window, every
   baseline and Test A's p are the engine's at the same seed, byte for byte.
 - *The period rule* reads the events it admits at the positions it keeps (§5.3 item 2, as the
-  period floors read them: :func:`~gcpsig.controls.runners.period_floors.read_once_positions`,
-  each tile read once, amendment 2026-12-09, seventh entry; on the registered calendar 414 of 465,
-  #223 left for its weeks and 50 by the read-once pass, 17,958 of 23,235 tiles kept), through their
-  tiles and five shadow schedules (:func:`~gcpsig.controls.runners.period_floors.event_tiles`, read
-  at the kept positions, :func:`block_schedules`). Each event's central window is cut
-  into its tile block at its §5.3 offset (:func:`locate_central`); the block's other seconds and
-  every shadow are drawn from the binomial null (:func:`~gcpsig.controls.runners.period_floors.
-  draw_seconds`), except that under the field placement the event's other registered seconds carry
-  generator (ii) at ξ₀. The features are the floors' (:func:`~gcpsig.controls.runners.
-  period_floors.tile_features`), and the rule is production's
+  period floors read them, through the archive's code with every day held: :func:`~gcpsig.
+  controls.runners.period_floors.registry_read_once_positions`, each tile read once, amendment
+  2026-12-09, seventh entry), of the same events the central rule reads (amendment 2026-12-08,
+  twenty-ninth entry: "§6.8.7's period reading reads one event set for both rules"). On the pinned
+  registry snapshot that is 414 of the 467, #223 left for its weeks and 52 by the read-once pass,
+  17,958 of their 20,633 tiles kept (:func:`registry_event_layouts`). It reads them through their
+  tiles and five shadow schedules (:func:`~gcpsig.controls.runners.period_floors.
+  registry_event_tiles`, read at the kept positions, :func:`block_schedules`). Each event's
+  central window is cut into its tile block at its §5.3 offset (:func:`locate_central`); the
+  block's other seconds and every shadow are drawn from the binomial null (:func:`~gcpsig.
+  controls.runners.period_floors.draw_seconds`), except that under the field placement the event's
+  other registered seconds carry generator (ii) at ξ₀. The features are the floors'
+  (:func:`~gcpsig.controls.runners.period_floors.tile_features`), and the rule is production's
   (:func:`gcpsig.supervised.period_rule.block_sums`, :meth:`~gcpsig.supervised.period_rule.
   BlockSums.at_c`, :func:`~gcpsig.supervised.period_rule.run_period_test`).
 - *The decision*: production's :func:`~gcpsig.supervised.period_rule.pair_p` and
@@ -54,10 +57,10 @@ rules saturate the decision p is 2/10,001 and the central rule carries it.
 
 **Under the field placement** §5.3's window holds the registered seconds generator (ii) gives at
 ξ₀, drawn exactly as the engine draws a window at ξ₀, and the binomial null at any second of it
-outside registered time (on the registered calendar 11 events, whose window holding the median
-second is shorter than 900 s). Where every second is registered the window is the engine's at ξ₀,
-bit for bit. The owner kept those seconds null on 2026-12-03: the field placement injects at
-registered time only, the central window's seconds outside it included.
+outside registered time (on the pinned registry, as on the calendar, 11 events, whose window
+holding the median second is shorter than 900 s). Where every second is registered the window is
+the engine's at ξ₀, bit for bit. The owner kept those seconds null on 2026-12-03: the field
+placement injects at registered time only, the central window's seconds outside it included.
 
 **Departures, stated.**
 
@@ -70,7 +73,7 @@ registered time only, the central window's seconds outside it included.
   That is about 4% of the fourth-moment effect ξ₀ itself makes, 6(N − 1)ξ₀: 3.3 × 10⁻⁴ against
   7.4 × 10⁻³ at N = 30, 0.045. Disclosed, not changed: the owner's decision of 2026-12-03.
 - A second two tiles share where they partly overlap (registered windows that overlap: on the
-  registered calendar event 96; and kept tiles of two events, which amendment 2026-12-09 (seventh
+  pinned registry event 96; and kept tiles of two events, which amendment 2026-12-09 (seventh
   entry) keeps and discloses) is drawn once a tile, as the floors draw it, and §5.3's window goes
   into the block of the registered window it is centred in (:func:`locate_central`). Two identical
   tiles are read once.
@@ -79,8 +82,8 @@ registered time only, the central window's seconds outside it included.
 
 **The task table.** One replicate a task: task k is replicate ``k mod N`` of point
 ``POINTS[k // N]``, N = :data:`N_REPLICATES` (:func:`task_of`). A replicate's cost is the floors'
-set (six schedules of 17,958 kept tiles' §5.1 features; each schedule drawn over its 23,235
-tiles) plus the engine's Test A at M = 465.
+set (six schedules of 17,958 kept tiles' §5.1 features; each schedule drawn over its 20,633
+tiles) plus the engine's Test A at M = 467.
 
 **The dated pilot** (the owner's decision of 2026-12-03; ``docs/preregistration_design_notes.md``
 2026-12-03). Before R, the same construction is run on a small task table, two replicates a point
@@ -94,10 +97,11 @@ verdicts. Two replicates a point learn no power; the pilot gates nothing.
 
 References
 ----------
-- ``docs/pre_registration.md`` §6.8.7 (the parameters sentence, M = 465; "The period rule in the
+- ``docs/pre_registration.md`` §6.8.7 (the parameters sentence, M = 467; "The period rule in the
   replication"), §5.3 (the second window rule, items 1–6), §6.1, §9.2 (the period readings'
   floors), Appendix A ("Calibration egg count / event count").
-- ``docs/amendments.md`` 2026-11-25 (item (e)); 2026-11-30 (third entry).
+- ``docs/amendments.md`` 2026-11-25 (item (e)); 2026-11-30 (third entry); 2026-12-08 (twenty-ninth
+  entry); 2026-12-09 (seventh entry).
 - ``docs/commitment_registry.yaml`` ``s1-calibration-period-reading``.
 - Wilson, E. B. (1927), the score interval (:func:`~gcpsig.controls.runners.event_set_calibration.
   wilson_ci`).
@@ -116,6 +120,7 @@ from typing import Any, Final, Literal
 import numpy as np
 import numpy.typing as npt
 
+from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import GCP_ANCHOR_XI0, rho_window_equivalent
@@ -250,7 +255,7 @@ def point(name: str) -> Point:
 
 @dataclass(frozen=True, kw_only=True)
 class ReadingPlan:
-    """What a run reads at: the c, N and ρ* §9 sets, the calendar, and the registered rest.
+    """What a run reads at: the c, N and ρ* §9 sets, the events, and the registered rest.
 
     Parameters
     ----------
@@ -258,19 +263,20 @@ class ReadingPlan:
         The event-set verdict's selected c, its N_cal (``config_echo.n_eggs``) and its final ρ*.
     m_events
         The central rule's M, the calibration's (``event_set_calibration.DEFAULT_M_EVENTS``): 467,
-        the main set Test A reads, since the owner's decision of 2026-12-08 (item 20 (a), drafted
-        as amendment 2026-12-08 (twenty-ninth entry)). It was the calendar's 465 events, which the
-        layouts a run reads still are (:func:`event_layouts`): how the central rule reads the two
-        events the calendar does not hold (#66 and #81, which GCP's Include column rejects), and the
-        period rule's left event (#223) beside them, waits on the owner's decision on the period
-        geometry, so until then a run's layouts and this M differ and the run is refused.
+        the main-set windows Test A reads (amendment 2026-12-08, twenty-ninth entry). A run's
+        layouts are the same 467 events (:func:`registry_event_layouts`): "§6.8.7's period reading
+        reads one event set for both rules". The calendar's layouts (:func:`event_layouts`), 465
+        events, are the dated pilot's and the [G-2] check's.
     period_events, left
         The events the period rule reads and those it leaves to the central rule, with why
-        (:func:`~gcpsig.controls.runners.period_floors.read_once_positions`): 414, and #223 for
-        its weeks with 50 left by the read-once pass (amendment 2026-12-09, seventh entry), on the
-        registered calendar.
+        (:func:`~gcpsig.controls.runners.period_floors.registry_read_once_positions`): on the
+        pinned registry snapshot 414, and #223 for its weeks with 52 left by the read-once pass
+        (amendment 2026-12-09, seventh entry).
+    registry_sha256
+        The registry snapshot's digest the events were read from.
     calendar_sha256
-        The calendar file's digest.
+        In place of ``registry_sha256``, the calendar file's digest, for a plan on the calendar's
+        events: the dated pilot's and the [G-2] check's. A plan states one of the two.
     """
 
     c_phi: float
@@ -278,7 +284,8 @@ class ReadingPlan:
     rho_star: float
     m_events: int
     period_events: int
-    calendar_sha256: str
+    registry_sha256: str | None = None
+    calendar_sha256: str | None = None
     left: dict[str, str] = field(default_factory=dict)
     n_replicates: int = N_REPLICATES
     n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT
@@ -295,9 +302,12 @@ class ReadingPlan:
         ValueError
             If c is off the locked grid, ρ* is not in (0, 1), there are fewer than two eggs, two
             events a rule or one baseline an event, the period rule reads more events than the
-            calendar holds, a count is below one, or the feature form is not one of the two.
+            central rule, a count is below one, the feature form is not one of the two, or the plan
+            does not state exactly one of a registry's and a calendar's digest.
         """
         require_feature_form(self.feature_form)
+        if (self.registry_sha256 is None) == (self.calendar_sha256 is None):
+            raise ValueError("a plan states the registry's digest or the calendar's, one of them")
         if self.c_phi not in LOCKED_PHI_C_GRID:
             raise ValueError(f"c_phi must be on the locked grid; got {self.c_phi}")
         if (
@@ -331,7 +341,7 @@ class ReadingPlan:
 
 
 #: The echo every lock-in run makes at the registered construction. The gate reads a verdict's echo
-#: against it, and its c, N, ρ*, M and calendar against the event-set and period floors' verdicts.
+#: against it, and its c, N, ρ*, M and events against the event-set and period floors' verdicts.
 REGISTERED_ECHO: Final[dict[str, Any]] = {
     "seed": int(RNG_SEED),
     "arms": dict(ARMS),
@@ -383,7 +393,10 @@ def plan_of(echo: Mapping[str, Any]) -> ReadingPlan:
         rho_star=echo["rho_star"],
         m_events=echo["m_events"],
         period_events=echo["period_events"],
-        calendar_sha256=echo["calendar_sha256"],
+        # An echo written before amendment 2026-12-08 (twenty-ninth entry) was built states the
+        # calendar's digest alone.
+        registry_sha256=echo.get("registry_sha256"),
+        calendar_sha256=echo.get("calendar_sha256"),
         left={str(k): str(v) for k, v in dict(echo["left"]).items()},
         n_replicates=echo["n_replicates"],
         n_baseline_per_event=echo["n_baseline_per_event"],
@@ -396,13 +409,13 @@ def plan_of(echo: Mapping[str, Any]) -> ReadingPlan:
 
 
 # ---------------------------------------------------------------------------
-# The calendar: where §5.3's window sits
+# The events: where §5.3's window sits
 # ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, eq=False)
 class EventLayout:
-    """One event of the calendar as both rules read it.
+    """One event as both rules read it.
 
     ``central_registered`` marks which of the 900 seconds of §5.3's window lie in a registered
     window. ``tiles`` is ``None`` for an event the period rule leaves; otherwise it is the event's
@@ -483,10 +496,12 @@ def event_layouts(
 ) -> tuple[tuple[EventLayout, ...], dict[str, str]]:
     """Return every event of the calendar in event order, and those the period rule leaves.
 
-    The events the rule reads, and their positions, are the period floors' (:func:`~gcpsig.
-    controls.runners.period_floors.read_once_positions`, which reads ``rejected``'s windows as
-    registered time, then each tile once, amendment 2026-12-09, seventh entry), tiled by
-    :func:`~gcpsig.controls.runners.period_floors.event_tiles`.
+    The events the rule reads, and their positions, are the period floors' on the calendar
+    (:func:`~gcpsig.controls.runners.period_floors.read_once_positions`, which reads ``rejected``'s
+    windows as registered time, then each tile once, amendment 2026-12-09, seventh entry), tiled by
+    :func:`~gcpsig.controls.runners.period_floors.event_tiles`. The geometry before amendment
+    2026-12-08 (twenty-ninth entry), read now by the dated pilot and the [G-2] check; the run reads
+    :func:`registry_event_layouts`.
 
     Raises
     ------
@@ -509,6 +524,48 @@ def event_layouts(
                 central_registered=central_registered(windows),
                 tiles=own,
                 central_first=None if own is None else locate_central(windows, own),
+                kept=positions.get(event_id),
+            )
+        )
+    return tuple(out), {str(k): str(v) for k, v in sorted(left.items())}
+
+
+def registry_event_layouts(
+    registry: EventRegistry,
+) -> tuple[tuple[EventLayout, ...], dict[str, str]]:
+    """Return every main-set event Test A reads, in registry order, and who the period rule leaves.
+
+    Amendment 2026-12-08 (twenty-ninth entry): "§6.8.7's period reading reads one event set for
+    both rules", the main-set windows Test A reads at T = 900 s, 467 on the pinned registry
+    snapshot. The events, their blocks and the positions the rule keeps are the archive's own
+    geometry, every day held (:func:`~gcpsig.controls.runners.period_floors.registry_geometry`,
+    :func:`~gcpsig.controls.runners.period_floors.registry_read_once_positions`), each block's tiles
+    its own schedule (:func:`~gcpsig.controls.runners.period_floors.registry_event_tiles`); each
+    event's §5.3 window is read on its registered windows (:func:`~gcpsig.controls.runners.
+    period_floors.registry_windows`), as :func:`event_layouts` reads the calendar's.
+
+    Raises
+    ------
+    ValueError
+        If an event's §5.3 window cannot be located in its tiles.
+    """
+    geometry = pf.registry_geometry(registry)
+    positions, left = pf.registry_read_once_positions(geometry)
+    tiles = {
+        t.event_id: t
+        for t in pf.registry_event_tiles(registry, geometry)
+        if t.event_id in positions
+    }
+    windows = pf.registry_windows(registry, geometry.event_ids)
+    out = []
+    for event_id in geometry.event_ids:
+        own = tiles.get(event_id)
+        out.append(
+            EventLayout(
+                event_id=event_id,
+                central_registered=central_registered(windows[event_id]),
+                tiles=own,
+                central_first=None if own is None else locate_central(windows[event_id], own),
                 kept=positions.get(event_id),
             )
         )
@@ -1093,18 +1150,20 @@ def period_reading_verdict_failures(
     period_events: int | None,
     calendar_sha256: str | None,
     left: Mapping[str, Any] | None,
+    registry_sha256: str | None = None,
 ) -> list[str]:
     """Return every way ``envelope`` is not a verdict :func:`compose_period_reading` wrote.
 
     Its control id is :data:`CONTROL_ID`. Its c, N, ρ* and M are the event-set verdict's
     (``c_phi``, ``n_eggs``, ``rho_star``, ``m_events``), and the events the period rule reads, the
-    calendar's digest and the events it leaves the period floors' verdict's (``period_events``,
-    ``calendar_sha256``, ``left``), so the reading, the central curve and the floors read one event
-    set; each is ``None`` where its verdict is absent or holds none, and is then not compared.
-    Every record is read again (:func:`record_failures`) and every point recomposed from them,
-    each replicate's decision from its three p by production's functions; a stored value that is not
-    what the records give fails. Empty if none. The echo against the registered construction is
-    the gate's (:data:`REGISTERED_ECHO`).
+    registry's digest (or the calendar's, for floors drawn on it before amendment 2026-12-08,
+    twenty-ninth entry) and the events it leaves the period floors' verdict's (``period_events``,
+    ``registry_sha256``, ``calendar_sha256``, ``left``), so the reading, the central curve and the
+    floors read one event set; each is ``None`` where its verdict is absent or holds none, and is
+    then not compared. Every record is read again (:func:`record_failures`) and every point
+    recomposed from them, each replicate's decision from its three p by production's functions; a
+    stored value that is not what the records give fails. Empty if none. The echo against the
+    registered construction is the gate's (:data:`REGISTERED_ECHO`).
     """
     if envelope.get("control_id") != CONTROL_ID:
         return [f"its control id is {envelope.get('control_id')!r}, not {CONTROL_ID!r}"]
@@ -1129,6 +1188,8 @@ def period_reading_verdict_failures(
     for key, read, want, whose in against:
         if want is not None and read != want:
             failures.append(f"it read {key} = {read!r}, not {whose} {want!r}")
+    if registry_sha256 is not None and plan.registry_sha256 != registry_sha256:
+        failures.append("its registry is not the period floors'")
     if calendar_sha256 is not None and plan.calendar_sha256 != calendar_sha256:
         failures.append("its calendar is not the period floors'")
     if left is not None and plan.left != {str(k): str(v) for k, v in dict(left).items()}:

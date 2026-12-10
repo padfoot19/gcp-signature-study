@@ -107,7 +107,7 @@ def _plan(**changes: Any) -> reading.ReadingPlan:
         rho_star=4.11e-4,
         m_events=len(layouts),
         period_events=sum(lay.tiles is not None for lay in layouts),
-        calendar_sha256="ab" * 32,
+        registry_sha256="ab" * 32,
         left=left,
         n_replicates=3,
         n_baseline_per_event=3,
@@ -642,7 +642,8 @@ def _cross(**changes: Any) -> dict[str, Any]:
         "rho_star": 4.11e-4,
         "m_events": 467,
         "period_events": 464,
-        "calendar_sha256": "0" * 64,
+        "registry_sha256": "0" * 64,
+        "calendar_sha256": None,
         "left": {"223": "fewer_than_five_weeks"},
     }
     return {**base, **changes}
@@ -658,7 +659,8 @@ class TestTheAudit:
             {"m_events": 450},
             {"m_events": 465},
             {"period_events": 465},
-            {"calendar_sha256": "1" * 64},
+            {"registry_sha256": "1" * 64},
+            {"registry_sha256": None, "calendar_sha256": "0" * 64},
             {"left": {}},
         ],
     )

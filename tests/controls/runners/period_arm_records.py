@@ -10,7 +10,7 @@ subsets by the verdict's audit, must give them. The carrying half is the sign-ke
 uniform half and the sign-flipping one for the carrier half, so both floors are read.
 
 The plan is read from a period floors' verdict (``floors_records``), so the arm's floors, c, N,
-event count and calendar are the floors'.
+event count and registry snapshot are the floors'.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ def plan_of_floors(floors_envelope: Mapping[str, Any]) -> gv.PeriodValidationPla
         c_phi=float(echo["c_phi"]),
         n_eggs=int(echo["n_eggs"]),
         m_events=int(echo["m_events"]),
-        calendar_sha256=str(echo["calendar_sha256"]),
+        registry_sha256=str(echo["registry_sha256"]),
         left={str(k): str(v) for k, v in echo["left"].items()},
     )
 
