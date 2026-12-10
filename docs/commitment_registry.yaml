@@ -4837,6 +4837,11 @@ commitments:
     wired_into:
       - src/gcpsig/alternatives/battery_eval.py
     note: >
+      2026-12-10 (review round 9, K6; merged into integration 8ed661db): the period harness reads a
+      named geometry (scripts/study1_period_battery_calibration.period_geometry(..., name), the
+      gating geometry by default), so the lock-in runs the unthinned rosters on the same design at
+      the same seed on main_upper, under runs/period_unthinned (scripts/study1_battery_lockin.py's
+      PERIOD_RUNS); it decides nothing (s1-battery-power-calibration).
       2026-12-10 (amendment 2026-12-09, first entry, applied): the period rule's two halves are two
       readings in §9.4's calibration, each sized, powered and null-checked on its own statistic. The
       calibration's code is built at 9dad19f7 and not yet run (s1-battery-period-flip-calibration);
@@ -7075,7 +7080,12 @@ commitments:
     wired_into:
     - src/gcpsig/alternatives/battery_eval.py
     - scripts/study1_battery_run.py
-    note: '2026-12-09 (amendment 2026-12-08, twenty-fifth entry, applied): HC3''s citation is corrected
+    note: '2026-12-10 (review round 9, phase 2; merged into integration 8ed661db, battery record
+      schema 10): §6.9.2''s evaluation keeps the scatter its figure is drawn from, each unit''s Δ
+      and regressor and the fitted line (battery_run.population_scatter;
+      PopulationDensityResult.regressor and .delta).
+
+      2026-12-09 (amendment 2026-12-08, twenty-fifth entry, applied): HC3''s citation is corrected
       to Long & Ervin (2000), who give the form the interval uses, e^2/(1 - h)^2, as Davidson &
       MacKinnon''s (1993) approximation to MacKinnon & White''s (1985) jackknife. The interval is
       unchanged; population_density''s and scripts/study1_beta_interval.py''s References cite it.
@@ -7254,6 +7264,10 @@ commitments:
     - gcpsig.alternatives.timing_archive.from_window
     - gcpsig.alternatives.timing_archive.ArtefactWindow
     - gcpsig.alternatives.timing_archive.inject_event_correlated_missingness
+    - gcpsig.alternatives.timing_archive.SilentCounts
+    - gcpsig.alternatives.timing_archive.silent_eggs
+    - gcpsig.alternatives.timing_archive.silent_counts
+    - gcpsig.alternatives.period_battery.PeriodAccumulator.silent_counts
     exercised_by:
     - tests/alternatives/test_timing_archive.py
     - tests/audit/test_permutation_floor_wiring.py
@@ -7261,7 +7275,18 @@ commitments:
     - tests/alternatives/test_battery_run.py
     wired_into:
     - src/gcpsig/alternatives/battery_run.py
-    note: '2026-12-10 (amendment 2026-12-09, third entry, applied): where the period rule carries,
+    note: '2026-12-10 (review round 9, phase 2; merged into integration 8ed661db, battery record
+      schema 10): the share of eggs silent through a window (amendment 2026-12-09, tenth entry) is
+      reported on both routes, timing_report and period_timing_report''s silent_share
+      (timing_archive.SilentCounts, silent_eggs, silent_counts;
+      period_battery.PeriodAccumulator.silent_counts): s1-timing-archive-silent-egg-share. The
+      period route''s out-of-bound rate ratio is bootstrapped over blocks, a block''s six schedules
+      together (amendment 2026-12-09, third entry; timing_archive.out_of_bound_rate_ratio with
+      paired=True, through PeriodAccumulator.out_of_bound_diagnostic;
+      battery_run.PERIOD_OUT_OF_BOUND_UNITS): s1-battery-timing-period-reporting. The 2026-12-10
+      note below, which calls both owed, predates the merge.
+
+      2026-12-10 (amendment 2026-12-09, third entry, applied): where the period rule carries,
       §6.9.4''s joint statistic is linear only, no RBF computed or owed, and the out-of-bound rate
       ratio is reported on that route too, over the event schedules'' kept tiles against the shadow
       schedules'' kept tiles, its bootstrap interval resampling blocks. The ratio is built (item 18
@@ -7344,11 +7369,28 @@ commitments:
       the event schedules' kept tiles against the shadow schedules' kept tiles, with its Poisson
       interval, a bootstrap interval that resamples blocks, a block's six schedules together, and
       Haldane–Anscombe where a count is zero.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.alternatives.battery_run.period_timing_report
+      - gcpsig.alternatives.battery_run.PERIOD_OUT_OF_BOUND_UNITS
+      - gcpsig.alternatives.battery_run.PERIOD_RBF_NOT_OWED
+      - gcpsig.alternatives.period_battery.PeriodAccumulator.out_of_bound_diagnostic
+      - gcpsig.alternatives.timing_archive.out_of_bound_rate_ratio
+    exercised_by:
+      - tests/alternatives/test_battery_run.py
+      - tests/alternatives/test_battery_run_driver.py
+      - tests/alternatives/test_timing_archive.py
+    wired_into:
+      - src/gcpsig/alternatives/battery_run.py
     note: >
+      RETIRED to implemented 2026-12-10, at the merge of integration 8ed661db (review round 9, phase
+      2; battery record schema 10): the period route's ratio is bootstrapped over blocks, a block's
+      event schedule and its five shadows drawn together (timing_archive.out_of_bound_rate_ratio
+      with paired=True, through PeriodAccumulator.out_of_bound_diagnostic; the record names the
+      unit, battery_run.PERIOD_OUT_OF_BOUND_UNITS), beside its Poisson interval and
+      Haldane–Anscombe, and the RBF is stated as not owed (PERIOD_RBF_NOT_OWED). Wired: the
+      battery's archive runner writes it in period_timing_report where the period rule carries. The
+      note below predates the merge.
       FILED 2026-12-10 at amendment set D's apply, absent as the third entry's registry field files
       it. What exists at this commit: the ratio on the kept tiles with its Poisson interval and
       Haldane–Anscombe (item 18 (a), 11a39af2: battery_run.period_timing_report, through
@@ -7373,11 +7415,31 @@ commitments:
       event schedules' kept tiles, each tile a window with its own roster, counted once, unweighted.
       It is read against the 0.01 at which §9.4's calibration silences each egg, and decides
       nothing.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.alternatives.timing_archive.SilentCounts
+      - gcpsig.alternatives.timing_archive.silent_eggs
+      - gcpsig.alternatives.timing_archive.silent_counts
+      - gcpsig.alternatives.period_battery.PeriodAccumulator.silent_counts
+      - gcpsig.alternatives.battery_run.timing_report
+      - gcpsig.alternatives.battery_run.period_timing_report
+    exercised_by:
+      - tests/alternatives/test_timing_archive.py
+      - tests/alternatives/test_battery_run.py
+    wired_into:
+      - src/gcpsig/alternatives/battery_run.py
+      - src/gcpsig/alternatives/battery_eval.py
     note: >
+      RETIRED to implemented 2026-12-10, at the merge of integration 8ed661db (review round 9, phase
+      2; battery record schema 10): an egg is silent through a window where it is on the roster and
+      no second holds a non-null trial of it (timing_archive.silent_eggs), the share pooled over
+      each arm's (window, roster egg) pairs with both counts (silent_counts, SilentCounts.report):
+      on the central route over the windows §6.9.4 reads (battery_eval's timing evaluation,
+      battery_run.timing_report), on the period route over the event and shadow schedules' kept
+      tiles, each tile counted once (PeriodAccumulator.silent_counts,
+      battery_run.period_timing_report). The record reports it as silent_share; it decides nothing.
+      The 0.01 it is read against is §9.4's background (s1-battery-power-calibration). The note
+      below predates the merge.
       FILED 2026-12-10 at amendment set D's apply, from the tenth entry's registry field. Absent:
       the share is built by review round 9's fixer, phase 2 (branch s1-r9-fixes), which is not
       merged; nothing on this branch computes it.
@@ -12429,7 +12491,9 @@ commitments:
       2026-12-09, eighth entry). Every window, event and baseline, carries a background of missing
       data, each cell missing and each egg silent with probability 0.01, the gate read at it, and
       each event's baselines are matched from its pool as the archive run matches them (amendment
-      2026-12-09, tenth entry).
+      2026-12-09, tenth entry). The unthinned rosters, an upper bound since the egg-host file's end
+      dates are mostly absent, are run on the same replicates and reported beside the gate; they
+      decide nothing (amendment 2026-11-21, second entry).
     status: implemented
     symbols:
       - gcpsig.controls.runners.battery_lockin.decide
@@ -12448,6 +12512,10 @@ commitments:
       - gcpsig.controls.runners.battery_lockin.READINGS
       - gcpsig.controls.runners.battery_lockin.OUTAGE_TOP_SIZING
       - gcpsig.controls.runners.battery_lockin.sizing_read
+      - gcpsig.controls.runners.battery_lockin.unthinned_report
+      - gcpsig.controls.runners.battery_lockin.unthinned_sizing
+      - gcpsig.controls.runners.battery_lockin.UNTHINNED_GEOMETRY
+      - gcpsig.controls.runners.battery_lockin.UNTHINNED_READINGS
     exercised_by:
       - tests/controls/runners/test_battery_lockin.py
       - tests/controls/runners/test_battery_lockin_driver.py
@@ -12463,6 +12531,15 @@ commitments:
       - src/gcpsig/controls/runners/registered_writer.py
       - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-12-10 (review round 9, K6; merged into integration 8ed661db, battery record schema 10):
+      §9.4's unthinned rosters (geometry main_upper, battery_lockin.UNTHINNED_GEOMETRY) are run on
+      the same replicates and reported beside the gate: the central harness draws them beside the
+      gate geometry in every task of its plan, and the period rule's run on a design of their own
+      (scripts/study1_battery_lockin.py, runs/period_unthinned). The lock gathers both harnesses'
+      main_upper rows under each reading's twin (UNTHINNED_READINGS), and once decide gives its
+      verdict the unthinned rows of every rate it read are owed; the verdict's field unthinned
+      carries their rates and sizing (unthinned_report, unthinned_sizing). It decides nothing. The
+      period lock's compute roughly doubles.
       2026-12-10 (amendment set D applied: amendment 2026-12-09, first, fourth, fifth, eighth, tenth
       and eleventh entries). BUILT on s1-d23-background (steps 1 and 2, merged b164866b and
       f7452722) and at 9dad19f7, NOT RUN. Each of the three readings is sized, powered and
