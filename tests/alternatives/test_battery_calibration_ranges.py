@@ -106,15 +106,35 @@ class TestThePerCellArmsCentralTop:
 
 class TestThePerCellArmsPeriodTop:
     """Amendment 2026-12-09 (fifth entry): the period reading's per-cell grid ends at §4.2's bar,
-    beyond which the archive run admits no tile of the arm; its outage grid stands."""
+    beyond which the archive run admits no tile of the arm; its outage grid stands. Amendment
+    2026-12-11 (second entry): the bar is read on a tile's whole null share, so under a cell
+    background b the top is (bar − b)/(1 − b); a design run, with none, keeps the bar. Oracle: the
+    decided text's figures, 0.30 and 0.29/0.99, and the identity 1 − (1 − top)(1 − b) = bar."""
 
-    def test_its_grid_ends_at_the_null_fraction_bar(self) -> None:
+    def test_without_a_background_its_grid_ends_at_the_null_fraction_bar(self) -> None:
         period = _period()
         assert period.GRID_RANGE["missing_cell"] == (1e-3, float(NULL_FRACTION_BAR))
-        points = period.grid("missing_cell")
+        assert period.grid_range(None) == period.GRID_RANGE
+        points = period.grid("missing_cell", None)
         assert points[0] == pytest.approx(1e-3) and points[-1] == pytest.approx(0.30)
         assert len(points) == period.GRID_POINTS
         assert period.GRID_RANGE["missing_outage"] == (5e-3, 0.95)
+
+    @pytest.mark.parametrize("outage", [0.0, 0.01, 0.02])
+    def test_under_the_lock_s_cell_background_it_ends_at_0_29_over_0_99(
+        self, outage: float
+    ) -> None:
+        period = _period()
+        background = bc.Background(0.01, outage)
+        top = period.grid("missing_cell", background)[-1]
+        assert top == pytest.approx(0.29 / 0.99, abs=1e-15)
+        assert 1.0 - (1.0 - top) * (1.0 - 0.01) == pytest.approx(0.30, abs=1e-15)
+        # Only the per-cell arm's top moves: the outage arm and every other kind keep their range.
+        moved = period.grid_range(background)
+        assert {k: v for k, v in moved.items() if k != "missing_cell"} == {
+            k: v for k, v in period.GRID_RANGE.items() if k != "missing_cell"
+        }
+        assert moved["missing_cell"][0] == period.GRID_RANGE["missing_cell"][0]
 
 
 # ---------------------------------------------------------------------------

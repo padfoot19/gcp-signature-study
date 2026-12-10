@@ -160,7 +160,7 @@ class TestSizing:
                 for c in driver.POWER_CELLS
             }
             records.append({"values": values})
-        sized = driver.compose_sizing(records)
+        sized = driver.compose_sizing(records, background=None)
         name = driver.POWER_CELLS[0].name
         assert sized[name]["medians"][0] == pytest.approx(driver.KEEP_FLOOR * 2 / 6)
 
@@ -632,7 +632,8 @@ class TestADesignNamesItsCells:
         extras = {c.name for c in cal.EXTRA_CATEGORY_CELLS}
         record = driver.run_sizing(_geometry(), 0)["keep"]
         assert extras <= set(record)
-        sized = {"cells": driver.compose_sizing([{"values": record}])}  # as main writes it
+        # As main writes it, under the design's background: none.
+        sized = {"cells": driver.compose_sizing([{"values": record}], background=None)}
         assert extras <= set(sized["cells"])
         assert extras <= set(driver.sized_magnitudes(sized))
         row = {
@@ -804,7 +805,9 @@ class TestTheLockInDrivesTask:
                 h: {
                     c.name: [
                         floors[h] * (g / m_star[h][c.name]) ** 2 * spread
-                        for g in driver.grid(c.kind)
+                        # The points run_sizing draws: the cell's grid under the design's
+                        # background (amendment 2026-12-11, second entry).
+                        for g in driver.grid(c.kind, background)
                     ]
                     for c in driver.CELLS["power"]
                 }
@@ -923,6 +926,32 @@ class TestTheLockInDrivesTask:
             for cell in power:
                 assert cells[cell.name]["status"] == "sized"
                 assert cells[cell.name]["magnitude"] == pytest.approx(m_star[cell.name], rel=1e-9)
+
+    def test_the_lock_s_per_cell_arm_is_sized_on_the_top_its_background_leaves(
+        self, tmp_path: Path, lock: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Amendment 2026-12-11, second entry: under the lock plan's 1% cell background the period
+        per-cell arm's range ends at (0.30 − 0.01)/0.99, where 1 − (1 − m)(0.99) reaches §4.2's
+        bar. Read where the lock's sizing writes it: each design's ``grid_range`` and the grid the
+        ``size`` step composed each half on. Oracle: the decided text's 0.29/0.99 and the identity."""
+        assert lock["plan"]["background"]["cell"] == 0.01
+        sized = self._size(tmp_path, lock, monkeypatch)
+        lt = _lockin()
+        for name, directory in (("design", "period"), ("design_unthinned", lt.d.PERIOD_UNTHINNED)):
+            design = json.loads((tmp_path / "runs" / "base" / f"{name}.json").read_text("utf-8"))
+            low, top = design["grid_range"]["missing_cell"]
+            assert low == 1e-3
+            assert top == pytest.approx(0.29 / 0.99, abs=1e-15)
+            assert 1.0 - (1.0 - top) * (1.0 - 0.01) == pytest.approx(0.30, abs=1e-15)
+            # The outage arm's period range stands.
+            assert design["grid_range"]["missing_outage"] == [5e-3, 0.95]
+            doc = json.loads((tmp_path / "runs" / directory / "sized.json").read_text("utf-8"))
+            for half in driver.HALVES:
+                points = doc["halves"][half]["cells"]["missing_cell"]["grid"]
+                assert len(points) == driver.GRID_POINTS
+                assert points[0] == pytest.approx(1e-3, rel=1e-12)
+                assert points[-1] == pytest.approx(0.29 / 0.99, abs=1e-15)
+        assert sized["halves"]["keep"]["cells"]["missing_cell"]["grid"][-1] < 0.2930
 
     def test_the_main_lines_land_where_the_lock_in_reads_them(
         self, tmp_path: Path, lock: dict[str, Any], monkeypatch: pytest.MonkeyPatch
