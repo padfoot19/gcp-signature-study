@@ -44,9 +44,12 @@ n=${#nodes[@]}
 read -r -a idx <<< "$(tr -s '[:space:]' ' ' < "$PACK_FILE")"
 total=${#idx[@]}
 [ "$total" -gt 0 ] || { echo "multinode: no indices in $PACK_FILE" >&2; exit 2; }
-if printf '%s\n' "${idx[@]}" | grep -qvE '^[0-9]+$'; then
-  echo "multinode: a non-integer index in $PACK_FILE" >&2; exit 2
-fi
+# A loop, not printf | grep -q: under pipefail, grep -q exits at the first bad index, printf
+# then dies on SIGPIPE, the pipeline returns 141, and the bad pack was accepted (full suite
+# 1734093, 2026-12-10).
+for i in "${idx[@]}"; do
+  [[ "$i" =~ ^[0-9]+$ ]] || { echo "multinode: a non-integer index in $PACK_FILE" >&2; exit 2; }
+done
 dups=$(printf '%s\n' "${idx[@]}" | sort -n | uniq -d | wc -l)
 [ "$dups" -eq 0 ] || { echo "multinode: $dups index(es) appear twice in $PACK_FILE" >&2; exit 2; }
 mkdir -p "$LOGDIR"
