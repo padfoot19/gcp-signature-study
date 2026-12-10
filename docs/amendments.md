@@ -15402,3 +15402,132 @@ The other measurements below that read the period rule are re-run where the lock
 - Every other dated measurement of these harnesses was made through iisignature and stands as a measurement of the same feature. None is re-run.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-10.
+
+## 2026-12-10 (seventh entry) — the Lock-in clause: R′ descends from the commit at which check 2 failed, and outside `docs/` its tree is R's with the fix applied, the files the fix changes listed in its entry and compared with that diff; the header records each registration commit in turn, the last in force; K′ is the first commit after it that adds `configs/registered.yaml`; the lock-in gate reads the carry-over and K′'s lock record reports it; the route is built and tested before R; no rule changes
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read, R has not been made, and check 2 has never run. The route this entry clarifies is not built.
+- **Found by:** the Phase 1 builder (branch `s1-phase1-entries`, 2026-12-10). It stopped on amendment 2026-12-08 (sixth entry), because that text cannot be built without choosing among readings. The orchestrator's brief of 2026-12-10 (set I) checked this against the code:
+  - **One R.** The code reads one R, the header's first match of `post_lock_freeze._HEADER_R` (`registration_commit`). Every guard that holds a step to R reads it through that function or through `committed_registration`.
+  - **One K.** The code reads K as the oldest commit that adds `configs/registered.yaml` (`calibration_commit`), and eight job files compute the same K in shell. Made on the line after K, a K′ would modify the file, not add it, and K would still be read.
+  - **No reference for "the fix alone".** Nothing names one: no declared file list, no fix commit, and no definition of code.
+  - **No home for the report or the `configs/` clause.** The text names none.
+  
+  Today the route fails closed: a header naming R then R′ reads R, and every step at R′ fails the check that its code is R's.
+- **Decided:** by the owner on 2026-12-10: the recommended options, questions 1–7 of the owner's read (`docs/drafts/owner_read_set_I.md`), "take the recommended options for 1–7". For this entry, questions 1–5: (a1), (b3), (c1), (d1), and (e) stated.
+
+**Sections affected:**
+- `pre_registration.md` the Lock-in clause: a new paragraph after "**A new registration commit R′, when §11's check 2 fails on the code**". The decided paragraph is unchanged.
+- **No cascade into `proposal_v2.tex`:** §5.1: "a failure traced to the pipeline's code is fixed in a new registration commit, filed on OSF with its diff and the failure". It states the route, not how the route is built.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** No rule changes. The paragraph makes the decided text buildable:
+1. **What R′ descends from.** R′ descends from the commit at which check 2 failed. Outside `docs/`, its tree is R's with the fix applied. What was added after R outside `docs/`, K's two files and §7.8-D2's era freeze among them, is not in it, so K′ adds them as K did. Its entry names `configs/registered.yaml`, which R′ removes, as the freeze paragraph requires of a change to that file after K.
+2. **The fix alone, machine-checked.** R′'s entry lists, under "Files the fix changes", every path the fix changes outside `docs/`. The paths outside `docs/` that differ between R and R′ must be exactly those.
+3. **How R′ is recorded and read.** R′'s hash is recorded at the top of this document after R's, in the same form, with its entry named beside it. The commit recorded last is the registration commit in force.
+4. **How K′ is found.** The calibration commit in force is the first commit after the registration commit in force that adds `configs/registered.yaml`. Until K′ is made, no step that the clause orders after K runs.
+5. **The first registration still binds the freeze.** A change since the first registration to Appendix A, to §7's decision rules or to §4.3's splits still needs an amendment entry naming it.
+6. **The carry-over, read by the lock-in gate.**
+   - A verdict file that K's lock record names by its SHA-256 carries over when the import tie, read against R′, passes for it and the fix changes no file of R's under `configs/`.
+   - A verdict written at R′ or after it is a re-run.
+   - Any other verdict is refused.
+   - K′'s lock record states, for each verdict, whether it carried over. For each re-run one it lists the files the fix changes among its imported modules, its driver and R's files under `configs/`.
+7. **When the route is built.** Its code, these checks and the gate's reading, is part of R and is tested on synthetic repositories before registration. If it were built only when check 2 fails, it would be in R′'s diff, which would then not be the fix alone.
+
+**Why.**
+- **Each reading keeps the decided text as written.**
+  - "R′ stands for R" becomes the last recorded commit.
+  - "K′, a calibration commit made from R′ as K was from R" becomes the first commit after R′ that adds the file. K′ is then checked by the same code that checks K: "K may differ from R in nothing but those two files".
+  - "The fix alone" gets a reference, the declared list.
+  - The report gets a home, the gate and the manifest filed on OSF.
+- **Descent from the failing commit keeps one line.** The lock-in run's records, K's manifest and the failure stay ancestors of R′, and nothing is force-moved.
+- **Removing what was added after R** is what lets K′ be made "as K was from R". It also lets the K step and its checks run unchanged.
+- **A declared list puts the claim on OSF where it can be checked.** A reader compares the files declared with the diff filed beside them, and a file changed without being declared fails.
+- **The gate already reads every verdict by the import tie.** Reading the carry-over there reports what was read, not what was planned.
+- **Built before R:** the Lock-in clause has R hold "all the analysis code", and a route built later would fail its own check.
+
+**Chosen over:**
+- **(a2) replacing R in the header by R′.** The first registration would leave the record the freeze check reads.
+- **(a3) a data file of registration commits.** §11 says the hash is at the top of this document.
+- **(b1) making R′ on a line without K.** `main` would have to move off K, and the lock-in record would be reachable only by a tag.
+- **(b2) keeping K's files at R′.** The registration commit would hold values calibrated at the code the fix replaces, and the K step and the fix check would each need an exception.
+- **(c2) a named fix commit.** The fix would have to be one commit, and the reader would learn what changed only by opening it.
+- **(c3) code as `src/`, `scripts/` and `configs/`, nothing declared.** It cannot tell a fix from a fix plus an unrelated change.
+- **(d2) a plan written at R′, or (d3) a report by hand.** Neither reports what the gate read.
+
+**What it does not settle.**
+- **The import tie sees only what a verdict's writing process imported.** The tuning-set controls import `phase1_run`, and through it the cleaning, the reproduction and Recipe #2's routing (`gcpsig.acquisition.phase1_run`'s imports of `clean`, `reproduction` and `validate`), so a fix there re-runs them. Nothing makes the same true for a driver written later. This is a limit of the decided rule, which this entry does not change.
+- **The check holds nothing under `docs/`.** That includes `docs/archive_days_not_held.csv`, which the cleaning reads. That file changes only by §4.1's own amendments, which need no R′.
+
+**In the same commit:**
+- **The protocol:** `pre_registration.md`, the Lock-in clause.
+- **The registry:** `s1-phase1-post-r-code-fix-route` gains this entry's readings in its statement and note. It stays `absent` until the route is built.
+- **Reading copies:** `pre_registration.md` and `amendments.md`, md5s checked.
+
+**Measurements affected:** none. No measurement has read the Lock-in clause's guards on a change of code after R.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-10.
+
+## 2026-12-10 (eighth entry) — §11, check 1: a row of GCP's 500 that the correspondence reads as no accepted event fails the check, whether the registry holds no row of that number or holds a row the Include column rejects
+
+**Status of analysis at time of amendment:** none on the archive. Check 1 reads GCP's published pages and no RNG data. On the pinned pages no row of the 500 is read as a rejected event, so nothing that has run changes.
+- **Found by:** the Phase 1 builder (branch `s1-phase1-entries`, `962150f8`, 2026-12-10), as its reading of the same-event rule (amendment 2026-12-08, fifth entry).
+  - The rule's sentences fail a row read as an accepted event. They say nothing of a row of the 500 read as an event the registry's Include column rejects.
+  - The builder fails such a row (`acquisition.reproduction.same_event_reading`), as the script the rule was measured with does: its `judge` fails any row whose number is not an accepted event (`docs/drafts/study1_phase1_check2_records.py`, part B; `docs/phase1_diagnostics.md` 2026-12-07, third entry).
+  - The code before the build passed a value on a rejected event and on an unregistered number, neither named, and its test asserted that pass. For the unregistered number, that was against amendment 2026-11-13 (fourth entry): "A difference it does not name fails the check".
+- **Decided:** by the owner on 2026-12-10: the recommended options, questions 1–7 of the owner's read (`docs/drafts/owner_read_set_I.md`), "take the recommended options for 1–7". For this entry, question 6: (a), the builder's reading as text.
+
+**Sections affected:**
+- `pre_registration.md` §11, check 1: a sentence after "Every accepted event must be read by a row or named."
+- **No cascade into `proposal_v2.tex`:** §5.1: "which names each way they are known to differ; any other difference fails the check". This entry reads that sentence and does not change it.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** A row of GCP's 500, the table's rows without an asterisk, that the correspondence reads as no accepted event fails check 1. That covers two cases:
+- a number the registry holds no row for, unless the correspondence names the row as having none;
+- an event the Include column rejects, a difference the correspondence has no kind to name.
+
+**Why.**
+- **A rejected event that GCP counts among its 500 is a difference in the event set.** The registry leaves it out and GCP composes it. The 2026-11-13 decision kept the analysed set the registry's because "An event registered and then never reported, or one reported without a registry row, is what a sceptic of post-hoc curation asks about, in both directions". A rejected event GCP counts is the same question, and it should not pass unremarked.
+- **The rule was measured in this reading.** The script of `docs/phase1_diagnostics.md` 2026-12-07 (third entry) fails it, so the figures cited in check 1, the committed correspondence passing and rows 344 to 347 and 508 flagged number for number, are this reading's.
+- **It does not arise on the pinned pages.** The thirteen starred rows are the registry's eleven rejected events with #19 and #20 (`docs/phase1_diagnostics.md` 2026-11-13).
+
+**Chosen over:**
+- **Reading only accepted events.** That would report such a row in the record and let the count and the composite decide. Both can pass with a rejected event's value in the 500, since GCP's total is over it.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-12-07 (third entry) — **unaffected**. Its script fails a row read as a rejected event, as this entry does, so its readings of the pinned pages are this rule's.
+- `docs/phase1_diagnostics.md` 2026-11-13 — **basis**. On the pinned pages the thirteen starred rows are the registry's eleven rejected events with #19 and #20, so no row of the 500 is read as a rejected event.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-10.
+
+## 2026-12-10 (ninth entry) — §4.1: a listed day passes only when the server answers as the record says it did, a 404 for a day listed absent and a body refused for its content, of the size the record gives where it gives one, for a day listed unreadable; any other answer on a listed day is a failed request, asked for again, and if it persists it stops Phase 1 for that span until an amendment records what the server now does
+
+**Status of analysis at time of amendment:** none on the archive. No archive file has been fetched for analysis since the record was made, and the rule is the one the code applied to its constants before the record existed.
+- **Found by:** the Phase 1 builder (branch `s1-phase1-entries`, `962150f8`, 2026-12-10), as its reading of amendment 2026-12-08 (first entry).
+  - §4.1 says a day absent or failed that the record does not list stops Phase 1. It says nothing of a listed day the server answers otherwise than the record says.
+  - The builder passes a listed day only on the answer recorded (`acquisition.phase1_run._missing_why`).
+  - The code before it applied the same rule to the two constants the record replaced: `KNOWN_ABSENT_DAYS` passed only on a 404, and 2014-01-01 only as a refused 46-byte body (round 11, F-S-D).
+- **Decided:** by the owner on 2026-12-10: the recommended options, questions 1–7 of the owner's read (`docs/drafts/owner_read_set_I.md`), "take the recommended options for 1–7". For this entry, question 7: (a), only on the recorded answer.
+
+**Sections affected:**
+- `pre_registration.md` §4.1: two sentences before "A listed day the server serves later is fetched and cleaned like any other, and that it was is reported."
+- **No cascade into `proposal_v2.tex`:** it gives the count of days without a file and not how a listed day is read.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. **A listed day passes when the server answers as the file records:**
+   - a 404 for a day listed absent;
+   - for a day listed unreadable, a body refused for its content, of the size the file records where it records one.
+2. **Any other answer on a listed day is a failed request.** It is asked for again. If it persists, it stops Phase 1 for that span until an amendment records in the file what the server now does.
+
+**Why.**
+- **This is the record's reason, applied to its own rows.** Amendment 2026-12-08 (first entry) rejected passing any 404 day, because "A day the server served on 2026-11-07 and does not serve now is a change in the archive. It is recorded, not passed silently". A listed day that now times out, or is served at another size or as a 404 when it was listed unreadable, is also a change in the archive.
+- **The record already holds what is compared.** Each row has the outcome and the evidence: `HTTP 404`, or `46 bytes` for 2014-01-01.
+- **It is the rule the code applied before the record existed,** to the days the record was transcribed from.
+
+**Chosen over:**
+- **Passing a listed day on any failure.** A listed day whose answer changed would then pass silently.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-11-07 — **basis**. It found the 31 days the server did not serve and the 46-byte file for 2014-01-01, which the record starts with and this rule compares against.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-10.

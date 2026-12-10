@@ -10204,7 +10204,8 @@ commitments:
     source: >
       docs/pre_registration.md §11, check 2 ("a failure traced to the pipeline's code is fixed in a
       new registration commit R′"), and the Lock-in clause ("A new registration commit R′, when
-      §11's check 2 fails on the code"), as amended by docs/amendments.md 2026-12-08 (sixth entry)
+      §11's check 2 fails on the code"; "How R′ is made, recorded and checked"), as amended by
+      docs/amendments.md 2026-12-08 (sixth entry) and 2026-12-10 (seventh entry)
     statement: >
       A check-2 failure traced to the pipeline's code is fixed in a new registration commit R′,
       whose code differs from R's by the fix alone (machine-checked), filed on OSF with its diff
@@ -10215,7 +10216,22 @@ commitments:
       other lock-in verdict is re-run at R′'s code, and which were carried over and which re-run is
       reported. K′'s hash and manifest are filed, and the steps after K run again from K′, the
       main-set clone's first, before check 2 is read again; K′'s registered values are reported
-      beside K's where they differ.
+      beside K's where they differ. Made buildable by amendment 2026-12-10 (seventh entry): R′
+      descends from the commit at which check 2 failed, and outside docs/ its tree is R's with the
+      fix applied, so what was added after R outside docs/ (K's two files, §7.8-D2's era freeze) is
+      not in it and K′ adds them as K did. R′'s entry lists, under "Files the fix changes", every
+      path the fix changes outside docs/, and the paths outside docs/ that differ between R and R′
+      must be exactly those. R′'s hash is recorded at the top of the pre-registration after R's, in
+      the same form, and the commit recorded last is the registration commit in force; the
+      calibration commit in force is the first commit after it that adds configs/registered.yaml.
+      A change since the first registration to Appendix A, §7's decision rules or §4.3's splits
+      still needs its entry. The lock-in gate reads the carry-over: a verdict file K's lock record
+      names by SHA-256 carries over when the import tie read against R′ passes for it and the fix
+      changes no file of R's under configs/; one written at R′ or after it is a re-run; any other is
+      refused. K′'s lock record states for each verdict whether it carried over, and for each
+      re-run one the files the fix changes among its imported modules, its driver and R's files
+      under configs/. The route's code is part of R and is tested on synthetic repositories before
+      registration.
     status: absent
     symbols: []
     exercised_by: []
@@ -10229,8 +10245,22 @@ commitments:
       post_lock_freeze.calibration_commit takes K as the first commit that added
       configs/registered.yaml, so a K′ is never read as K; and _verdict.import_tie_failures
       requires each imported blob to be R's. post_lock_freeze.registration_commit reads one R from
-      the header. The carry-over itself needs no new check: aggregator._audit_import_tie read
-      against R′'s blobs passes a verdict exactly when its manifest's files are unchanged.
+      the header (its first match). The carry-over itself needs no new check:
+      aggregator._audit_import_tie read against R′'s blobs passes a verdict exactly when its
+      manifest's files are unchanged.
+      BUILDER STOPPED 2026-12-10 (s1-phase1-entries, 2e7e8668): the decided text could not be
+      built without choosing how the header records R and R′, what R′ descends from and how K′ is
+      found, what "the fix alone, which is machine-checked" is checked against, and where the
+      carried-over / re-run report and the configs/ clause are enforced. SPECIFIED 2026-12-10 by
+      amendment 2026-12-10 (seventh entry), the owner's options (a1), (b3), (c1), (d1) and (e)
+      stated; its readings are in the statement. OWED BEFORE R, and not built: the header chain
+      (registration_commit's last match, a registration chain), K′'s search from the registration
+      commit in force, the declared-file-list fix check, and the lock-in gate's carry-over reading,
+      configs/ refusal and lock-record report, tested on synthetic repositories (a full R → K →
+      failure → R′ → K′ history). Built only when check 2 fails, the route's code would be in R′'s
+      diff, which would then not be the fix alone. reproduction.py's module docstring says the
+      route lives in the Lock-in clause's guards and is not built; that stays true until the
+      route's builder lands.
 
   - id: s1-published-record-same-event
     study: 1
