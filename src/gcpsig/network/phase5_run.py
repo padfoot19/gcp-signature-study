@@ -150,8 +150,14 @@ STREAMS: Final[dict[str, int]] = {"matching": MATCH_STREAM, "run": RUN_STREAM}
 #: when ``window_sharing`` gained ``period_tiles``: each position the period rule's read-once pass
 #: took out, with the blocks that read its tiles first, and each pair of blocks whose kept tiles
 #: partly overlap, with the seconds they share
-#: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`).
-RECORD_SCHEMA_VERSION: Final[int] = 8
+#: (:meth:`gcpsig.supervised.phase3.period.PeriodBlocks.sharing_record`). 9 since 2026-12-11 (the
+#: delta round's PB-K1, decided by the owner for §4.5's text as amended 2026-12-09, sixth entry,
+#: with no protocol edit), when ``baseline_shortfall`` read each cause on the candidates Phase 5's
+#: draw read and would read, the preference applied with and without the criterion, not on the ±2
+#: pool: each short event gained ``exact_pool_capacity_without_criterion_5`` and ``_6``, the
+#: exact-set capacities with each criterion lifted; a version-8 record's two causes read the ±2
+#: pool's capacities whatever the draw read, and its keys are all kept.
+RECORD_SCHEMA_VERSION: Final[int] = 9
 
 
 @dataclass(frozen=True)
@@ -1005,35 +1011,46 @@ def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
 def baseline_shortfall(prepared: PreparedPhase5) -> dict[str, Any]:
     """Return §4.5's shortfall report on Phase 5's own match, as the record carries it.
 
-    §4.5: "If fewer than 10 matches exist, the maximum available are used, and the event is listed
-    by its registry id in the record, reported and deciding nothing" (amendment 2026-12-08, ninth
-    entry; it read "the event is flagged in a sensitivity analysis stratum"), and the number of
-    events short of ten because of
-    criterion 5 specifically is reported, with the number short because of criterion 6 beside it
-    (amendment 2026-11-28). §6.7 makes Phase 5's own draw, preferring the exact active-egg set and
-    falling back to §4.5's ±2 count "with its shortfall flag" (:func:`prepare_phase5`). The counts
-    are Phase 3's (:func:`gcpsig.supervised.phase3.reports.exclusion_report`), over the matched
-    events, those with at least one baseline: an event with none is listed ``unmatched``.
+    §4.5: "If the draw finds fewer than 10 matches, those it finds are used ..., and the event is
+    listed by its registry id in the record, reported and deciding nothing" (amendment 2026-12-09,
+    sixth entry, where it read "If fewer than 10 matches exist, the maximum available are used";
+    amendment 2026-12-08, ninth entry, where it read "the event is flagged in a sensitivity
+    analysis stratum"), and the number of events short of ten because of criterion 5 specifically
+    is reported, with the number short because of criterion 6 beside it (amendment 2026-11-28).
+    §6.7 makes Phase 5's own draw, preferring the exact active-egg set and falling back to §4.5's
+    ±2 count "with its shortfall flag" (:func:`prepare_phase5`). The counts are Phase 3's
+    (:func:`gcpsig.supervised.phase3.reports.exclusion_report`), over the matched events, those
+    with at least one baseline: an event with none is listed ``unmatched``.
 
     ``events`` flags each event drawn fewer than ten baselines, in the order of the record's
     ``events``: its id, its count, its three causes as :class:`gcpsig.eventset.matching.MatchedWindow`
-    reads them (:func:`gcpsig.eventset.matching.short_causes`), and the pool sizes and capacities
-    they are read from. Since the owner's decision of 2026-12-09 (item 20 (a)) a cause is read from
-    the pool's capacity, the most non-overlapping baselines that fit: because of criterion c when
-    at most nine fit with it and ten or more without it, read on §4.5's ±2 pool; by the draw's
-    order when ten fit in the pool the draw read and the draw found fewer. Where the baselines were
-    drawn from the exact-set candidates (``exact_active_set`` true), the draw read
-    ``exact_pool_size`` candidates, ``exact_pool_capacity`` of them disjoint, and not that pool, so
-    the pool's sizes and capacities are kept beside it: the record carries what each cause was read
-    from. An exact-set draw short with ten fitting in the ±2 pool and fewer in the exact set has
-    none of the three causes: it is short because of the preference, which ``exact_active_set``
-    and ``exact_pool_capacity`` show.
+    reads them (:func:`gcpsig.eventset.matching.short_causes`), and the sizes and capacities they
+    are read from. A cause is read from capacities, the most non-overlapping baselines that fit
+    (the owner's decision of 2026-12-09, item 20 (a)), of the candidates Phase 5's draw read and
+    would read, the preference applied with and without the criterion (§4.5, amendment
+    2026-12-09, sixth entry):
+
+    - **because of criterion c** when at most nine fit among the candidates the draw read and ten
+      or more among those it would read with c alone lifted. Where the draw read the exact-set
+      candidates (``exact_active_set`` true), those are ``exact_pool_capacity`` and
+      ``exact_pool_capacity_without_criterion_c``. Where it fell back to the ±2 pool, they are
+      ``pool_capacity`` and, with c lifted, the exact set's capacity without c where any
+      exact-set candidate meets every other criterion (the preference would read those), the
+      pool's without c otherwise;
+    - **by the draw's order** when ten fit among the candidates the draw read and it found fewer.
+
+    The ±2 pool's sizes and capacities are kept beside the exact set's, so the record carries what
+    each cause was read from. An exact-set draw short only because the exact set is thin, however
+    much room the ±2 pool holds, counts under none of the three, as §4.5 says.
 
     References
     ----------
     - ``docs/pre_registration.md`` §4.5, §6.7.
-    - ``docs/amendments.md`` 2026-11-28 (criterion 6 and its count).
-    - The owner's decision of 2026-12-09, item 20 (a): the causes read from the capacities.
+    - ``docs/amendments.md`` 2026-11-28 (criterion 6 and its count); 2026-12-09, sixth entry (what
+      "because of" a criterion means, and Phase 5's reading of it).
+    - The owner's decision of 2026-12-09, item 20 (a): the causes read from the capacities; and of
+      2026-12-11 on the delta round's PB-K1: Phase 5's causes follow §4.5's text, which until then
+      the record had read on the ±2 pool.
     """
     short = [(w, m) for w, m in prepared.matched if m.short]
     return {
@@ -1045,6 +1062,8 @@ def baseline_shortfall(prepared: PreparedPhase5) -> dict[str, Any]:
                 "exact_active_set": m.exact_active_set,
                 "exact_pool_size": m.exact_pool_size,
                 "exact_pool_capacity": m.exact_pool_capacity,
+                "exact_pool_capacity_without_criterion_5": m.exact_pool_capacity_without_coverage,
+                "exact_pool_capacity_without_criterion_6": m.exact_pool_capacity_without_share,
                 "pool_size": m.pool_size,
                 "pool_size_without_criterion_5": m.pool_size_without_coverage,
                 "pool_size_without_criterion_6": m.pool_size_without_share,

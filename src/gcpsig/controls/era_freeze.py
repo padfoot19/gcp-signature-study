@@ -538,6 +538,10 @@ def _matched(doc: Mapping[str, Any]) -> MatchedWindow:
         pool_capacity_without_coverage=doc.get("pool_capacity_without_coverage"),
         pool_capacity_without_share=doc.get("pool_capacity_without_share"),
         exact_pool_capacity=doc.get("exact_pool_capacity"),
+        # The exact set's capacities with criterion 5, or 6, lifted (§4.5, amendment 2026-12-09,
+        # sixth entry; kept since 2026-12-11), read as the four above are.
+        exact_pool_capacity_without_coverage=doc.get("exact_pool_capacity_without_coverage"),
+        exact_pool_capacity_without_share=doc.get("exact_pool_capacity_without_share"),
     )
 
 

@@ -244,7 +244,7 @@ class TestRun:
         path = tmp_path / "phase5_record.json"
         run.write_phase5_record(run.phase5_record(result, prepared), path, config=config)
         doc = json.loads(path.read_text(encoding="utf-8"))
-        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 8
+        assert doc["schema_version"] == run.RECORD_SCHEMA_VERSION == 9
         # §4.2 (the owner's decision of 2026-12-08, item 25 (a)): its 900 s events, an hour or a
         # day apart, register no window twice and overlap none.
         assert doc["window_sharing"] == {
@@ -449,29 +449,43 @@ _STAND_IN = run.Phase5Run(
 class TestTheBaselineShortfall:
     """§4.5's shortfall report on Phase 5's own match (round 14's K3).
 
-    §4.5: "If fewer than 10 matches exist, the maximum available are used, and the event is listed
-    by its registry id in the record, reported and deciding nothing" (amendment 2026-12-08, ninth
-    entry; it read "flagged in a sensitivity analysis stratum"), and "The number of events whose
-    matched-baseline count
-    falls below 10 because of criterion 5 specifically is reported [...] The number short of 10
-    because of criterion 6 specifically is reported beside it (amendment 2026-11-28)". §6.7 makes
-    Phase 5's own draw, falling back to §4.5's ±2 count "with its shortfall flag".
+    §4.5: "If the draw finds fewer than 10 matches, those it finds are used [...], and the event is
+    listed by its registry id in the record, reported and deciding nothing" (amendment 2026-12-09,
+    sixth entry, where it read "If fewer than 10 matches exist, the maximum available are used";
+    amendment 2026-12-08, ninth entry, where it read "flagged in a sensitivity analysis
+    stratum"), and "The number of events whose matched-baseline count falls below 10 because of
+    criterion 5 specifically is reported [...] The number short of 10 because of criterion 6
+    specifically is reported beside it (amendment 2026-11-28)". "In Phase 5, whose draw reads only
+    the exact active-egg-set candidates where any exist (§6.7), each count reads the candidates the
+    draw would read, the preference applied with and without the criterion" (amendment
+    2026-12-09, sixth entry). §6.7 makes Phase 5's own draw, falling back to §4.5's ±2 count "with
+    its shortfall flag".
     """
 
     def test_each_event_short_of_ten_is_flagged_with_its_causes_and_counted(
         self, setup: dict[str, Any], tmp_path: Path
     ) -> None:
         """Oracle: §4.5's rule applied by hand to the capacities typed here, as ``MatchedWindow``
-        documents its causes since item 20 (a): short because of criterion c where at most nine
-        fit with it and ten or more without it, on the ±2 pool; by the draw's order where ten fit
-        in the pool the draw read, the exact set's where Phase 5's preference drew from it. Each
-        cause sits at its boundary: event 4's pool without criterion 6 and event 6's without
-        criterion 5 hold room for exactly ten (a cause), event 5's nine without either (neither)
-        and nine baselines (short), event 2's ten baselines (not short). Event 8's exact set holds
-        room for twelve (the draw's order); event 9's for six, though its ±2 pool holds fifteen: no
-        cause the protocol names. Every candidate count is 121, which the reading before item
-        20 (a) compared with ten and flagged under both criteria. The three counts differ, so none
-        can be written under another's name."""
+        documents its causes (the owner's decision of 2026-12-09, item 20 (a); amendment
+        2026-12-09, sixth entry, as decided for the code on 2026-12-11, the delta round's PB-K1).
+        Each cause reads the candidates the draw read and would read: short because of criterion
+        c where at most nine fit among them and ten or more with c alone lifted; by the draw's
+        order where ten fit among them and the draw found fewer. Where the draw read the exact set
+        (``exact_active_set`` true) those are the exact set's capacities; on the ±2 fallback, the
+        pool's, and with c lifted the exact set's without c where it holds a candidate.
+
+        Each cause sits at its boundary: event 4's pool without criterion 6 and event 6's exact set
+        without criterion 5 hold room for exactly ten (a cause), event 5's nine without either
+        (neither) and nine baselines (short), event 2's ten baselines (not short). Events 8 and 13
+        are the draw's order on the exact set, event 7 on the ±2 pool; event 9's exact set holds
+        room for six, though its ±2 pool holds fifteen: no cause the protocol names. The three
+        events the ±2 pool's reading gets wrong: event 10 (the exact set fits six, ten without
+        criterion 5, while the pool's 40 names nothing), event 11 (the pool fits nine and 90
+        without criterion 5, the exact set nine either way) and event 12 (on the fallback, the
+        preference without criterion 5 reads the exact set's four, not the pool's 30). Every
+        candidate count is 121, which the reading before item 20 (a) compared with ten and flagged
+        under both criteria. The three counts differ, so none can be written under another's
+        name."""
         from dataclasses import replace
 
         from gcpsig.eventset.matching import MatchedWindow
@@ -484,7 +498,7 @@ class TestTheBaselineShortfall:
             drawn: int,
             caps: tuple[int, int, int],
             exact: bool,
-            exact_capacity: int | None = None,
+            exact_caps: tuple[int, int, int],
         ) -> tuple[PlannedWindow, MatchedWindow]:
             start = t0 + timedelta(days=event)
             planned = PlannedWindow(event, 900, start, "main", False, False)
@@ -503,20 +517,27 @@ class TestTheBaselineShortfall:
                 pool_capacity=caps[0],
                 pool_capacity_without_coverage=caps[1],
                 pool_capacity_without_share=caps[2],
-                exact_pool_capacity=exact_capacity,
+                exact_pool_capacity=exact_caps[0],
+                exact_pool_capacity_without_coverage=exact_caps[1],
+                exact_pool_capacity_without_share=exact_caps[2],
             )
             return planned, match
 
+        none = (0, 0, 0)
         matched = (
-            pair(1, 3, (3, 40, 3), True, 3),  # short because of criterion 5 alone
-            pair(2, 10, (50, 50, 50), True, 50),  # ten: not short
-            pair(3, 4, (4, 4, 12), True, 4),  # short because of criterion 6 alone
-            pair(4, 2, (2, 11, 10), False),  # short because of both, on the ±2 fallback
-            pair(5, 9, (9, 9, 9), True, 9),  # short because of neither
-            pair(6, 1, (1, 10, 1), True, 1),  # short because of criterion 5 alone
-            pair(7, 6, (15, 15, 15), False),  # by the draw's order, on the ±2 pool
-            pair(8, 5, (15, 15, 15), True, 12),  # by the draw's order, on the exact set
-            pair(9, 4, (15, 15, 15), True, 6),  # the exact set holds room for six: no cause
+            pair(1, 3, (3, 40, 3), True, (3, 40, 3)),  # short because of criterion 5 alone
+            pair(2, 10, (50, 50, 50), True, (50, 50, 50)),  # ten: not short
+            pair(3, 4, (4, 4, 12), True, (4, 4, 12)),  # short because of criterion 6 alone
+            pair(4, 2, (2, 11, 10), False, none),  # short because of both, on the ±2 fallback
+            pair(5, 9, (9, 9, 9), True, (9, 9, 9)),  # short because of neither
+            pair(6, 1, (1, 10, 1), True, (1, 10, 1)),  # short because of criterion 5 alone
+            pair(7, 6, (15, 15, 15), False, none),  # by the draw's order, on the ±2 pool
+            pair(8, 5, (15, 15, 15), True, (12, 12, 12)),  # by the draw's order, on the exact set
+            pair(9, 4, (15, 15, 15), True, (6, 6, 6)),  # the exact set holds room for six: no cause
+            pair(10, 4, (40, 40, 40), True, (6, 10, 6)),  # criterion 5, on the exact set
+            pair(11, 4, (9, 90, 9), True, (9, 9, 9)),  # no cause: the exact set fits nine either way
+            pair(12, 2, (2, 30, 2), False, (0, 4, 0)),  # no cause: the preference reads four
+            pair(13, 7, (20, 20, 20), True, (10, 10, 10)),  # by the draw's order, on the exact set
         )  # fmt: skip
         prepared = replace(setup["prepared"], matched=matched)
         doc = _written_record(_STAND_IN, prepared, tmp_path / "phase5_record.json", setup["config"])
@@ -527,7 +548,7 @@ class TestTheBaselineShortfall:
             causes: tuple[bool, bool, bool],
             exact: bool,
             caps: tuple[int, int, int],
-            exact_capacity: int | None = None,
+            exact_caps: tuple[int, int, int],
         ) -> dict[str, Any]:
             return {
                 "event": event,
@@ -540,7 +561,9 @@ class TestTheBaselineShortfall:
                 "pool_capacity_without_criterion_6": caps[2],
                 "exact_active_set": exact,
                 "exact_pool_size": drawn if exact else 0,
-                "exact_pool_capacity": exact_capacity,
+                "exact_pool_capacity": exact_caps[0],
+                "exact_pool_capacity_without_criterion_5": exact_caps[1],
+                "exact_pool_capacity_without_criterion_6": exact_caps[2],
                 "pool_size": 121,
                 "pool_size_without_criterion_5": 121,
                 "pool_size_without_criterion_6": 121,
@@ -548,20 +571,74 @@ class TestTheBaselineShortfall:
 
         assert doc["baseline_shortfall"] == {
             "events": [
-                entry(1, 3, (True, False, False), True, (3, 40, 3), 3),
-                entry(3, 4, (False, True, False), True, (4, 4, 12), 4),
-                entry(4, 2, (True, True, False), False, (2, 11, 10)),
-                entry(5, 9, (False, False, False), True, (9, 9, 9), 9),
-                entry(6, 1, (True, False, False), True, (1, 10, 1), 1),
-                entry(7, 6, (False, False, True), False, (15, 15, 15)),
-                entry(8, 5, (False, False, True), True, (15, 15, 15), 12),
-                entry(9, 4, (False, False, False), True, (15, 15, 15), 6),
+                entry(1, 3, (True, False, False), True, (3, 40, 3), (3, 40, 3)),
+                entry(3, 4, (False, True, False), True, (4, 4, 12), (4, 4, 12)),
+                entry(4, 2, (True, True, False), False, (2, 11, 10), none),
+                entry(5, 9, (False, False, False), True, (9, 9, 9), (9, 9, 9)),
+                entry(6, 1, (True, False, False), True, (1, 10, 1), (1, 10, 1)),
+                entry(7, 6, (False, False, True), False, (15, 15, 15), none),
+                entry(8, 5, (False, False, True), True, (15, 15, 15), (12, 12, 12)),
+                entry(9, 4, (False, False, False), True, (15, 15, 15), (6, 6, 6)),
+                entry(10, 4, (True, False, False), True, (40, 40, 40), (6, 10, 6)),
+                entry(11, 4, (False, False, False), True, (9, 90, 9), (9, 9, 9)),
+                entry(12, 2, (False, False, False), False, (2, 30, 2), (0, 4, 0)),
+                entry(13, 7, (False, False, True), True, (20, 20, 20), (10, 10, 10)),
             ],
-            "short_matches": 8,
-            "short_because_of_criterion_5": 3,
+            "short_matches": 12,
+            "short_because_of_criterion_5": 4,
             "short_because_of_criterion_6": 2,
-            "short_by_draw_order": 2,
+            "short_by_draw_order": 3,
         }
+
+    def test_the_causes_read_the_candidates_phase_5_s_draw_read(
+        self, setup: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """Through the production chain: ``match_window(..., prefer_exact_active_set=True)`` on
+        the cause cases' archives (:data:`tests.eventset.test_matching.P5_CASES`), each match
+        written into the record by :func:`run.baseline_shortfall` (via :func:`run.phase5_record`
+        and :func:`run.write_phase5_record`) and read back.
+
+        Oracle: §4.5's Phase-5 sentence, read on each case by hand in ``test_matching.py``
+        (``TestPhase5CausesReadTheCandidatesTheDrawReads``): the exact set thin by criterion 5, and
+        by 6, counts under that criterion though the ±2 pool fits 81; the converse, a ±2 pool of
+        nine and 90 without criterion 5 over an exact set of nine either way, counts under none;
+        on the fallback, the preference without criterion 5 reads the exact set's nine and counts
+        none, and with no exact-set candidate either way reads the pool's 90 and counts criterion 5.
+        The ±2 pool's reading would count criterion 5 three times and criterion 6 never."""
+        from dataclasses import replace
+
+        from gcpsig.eventset.plan import PlannedWindow
+        from tests.eventset.test_matching import (
+            P5_CASES,
+            P5_START,
+            P5_T,
+            phase5_cause_index,
+            phase5_cause_match,
+        )
+
+        names = sorted(P5_CASES)
+        matched = tuple(
+            (
+                PlannedWindow(event, P5_T, P5_START, "main", False, False),
+                phase5_cause_match(name, phase5_cause_index(name)),
+            )
+            for event, name in enumerate(names, start=1)
+        )
+        prepared = replace(setup["prepared"], matched=matched)
+        doc = _written_record(_STAND_IN, prepared, tmp_path / "phase5_record.json", setup["config"])
+        shortfall = doc["baseline_shortfall"]
+        causes = ("because_of_criterion_5", "because_of_criterion_6", "by_draw_order")
+        assert [e["event"] for e in shortfall["events"]] == list(range(1, len(names) + 1))
+        for name, e in zip(names, shortfall["events"], strict=True):
+            on_exact, designed = P5_CASES[name][1]
+            assert e["exact_active_set"] is on_exact
+            assert tuple(e[c] for c in causes) == designed, name
+        assert (
+            shortfall["short_matches"],
+            shortfall["short_because_of_criterion_5"],
+            shortfall["short_because_of_criterion_6"],
+            shortfall["short_by_draw_order"],
+        ) == (5, 2, 1, 0)
 
     def test_phase_5_s_own_draw_short_of_ten_reaches_the_record(
         self, setup: dict[str, Any], tmp_path: Path
