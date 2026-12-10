@@ -72,12 +72,16 @@ T = 900
 
 FIRST, LAST = date(2010, 1, 4), date(2010, 2, 14)
 SPLIT = date(2010, 1, 25)
-#: The merged epochs: the era check's freeze below merges its last two into the second.
-EPOCHS = RosterEpochs(labels=("e00", "e01+e02"), starts=(FIRST, SPLIT), last_day=LAST)
-#: The freeze's calendar before the merge: three epochs, the last two merged by er.PLAN.
-CALENDAR = RosterEpochs(
-    labels=("e00", "e01", "e02"), starts=(FIRST, SPLIT, date(2010, 2, 8)), last_day=LAST
-)
+#: The merged epochs: the era check's freeze below merges every epoch after the first into the
+#: second.
+EPOCHS = RosterEpochs(labels=("e00", er.REST), starts=(FIRST, SPLIT), last_day=LAST)
+#: The freeze's calendar before the merge: E = 10 epochs, the last nine merged by er.PLAN, the
+#: eight after the second a day each from 2010-02-07.
+CALENDAR = er.cut_at(
+    er.EPOCH_COUNT,
+    starts=(FIRST, SPLIT, *(date(2010, 2, d) for d in range(7, 15))),
+    last_day=LAST,
+)["calendar"]
 ALL = (1, 2, 3, 4)
 TUESDAY = datetime(2010, 1, 12, 3, tzinfo=UTC)
 THURSDAY = datetime(2010, 1, 28, 3, tzinfo=UTC)
@@ -212,7 +216,7 @@ class TestTheMatch:
         m = adopted[THURSDAY]
         assert m.exact_active_set is True
         assert {_eggs_of(b) for b in m.baselines} == {ALL}
-        assert _epochs_of(m) == {"e01+e02"}
+        assert _epochs_of(m) == {er.REST}
         assert m.exact_pool_size is not None and m.pool_size > m.exact_pool_size > 0
         assert unadopted[THURSDAY].exact_active_set is True
         assert "e00" in _epochs_of(unadopted[THURSDAY])
@@ -225,7 +229,7 @@ class TestTheMatch:
         there."""
         m = adopted[WEDNESDAY]
         assert m.exact_active_set is False and m.exact_pool_size == 0
-        assert _epochs_of(m) == {"e01+e02"}
+        assert _epochs_of(m) == {er.REST}
         eggs = {_eggs_of(b) for b in m.baselines}
         assert eggs == {ALL[:3]} and abs(len(ALL[:3]) - len(ALL)) <= ACTIVE_EGG_TOLERANCE
         control = unadopted[WEDNESDAY]
@@ -299,7 +303,7 @@ class Run:
 
 @pytest.fixture
 def job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Run:
-    """K's values at E = 3 and c = 0.5, a releasing Phase-1 verdict, the freeze HEAD commits."""
+    """K's values at E = 10 and c = 0.5, a releasing Phase-1 verdict, the freeze HEAD commits."""
     document = _document()
     document["era_check"] = {"epoch_count": er.EPOCH_COUNT}
     data = er.freeze_bytes(calendar=CALENDAR)
@@ -411,6 +415,7 @@ class TestAnInvalidVerdictHoldsTheRun:
             "archive",
             "c",
             "E",
+            "E-not-ten",
             "decision",
         ],
     )
@@ -444,7 +449,16 @@ class TestAnInvalidVerdictHoldsTheRun:
             era = job.verdict("c.json", c_phi=1.0)
         elif cell == "E":
             document = _document()
-            document["era_check"] = {"epoch_count": er.EPOCH_COUNT + 1}
+            document["era_check"] = {"epoch_count": er.EPOCH_COUNT - 1}
+            job.registered = _written(document, job.tmp)
+        elif cell == "E-not-ten":
+            # The freeze and the run's file agree, at E = 9: E is ten by rule (amendment
+            # 2026-12-08, seventh entry; review round 7's E guard).
+            nine = er.freeze_bytes(**er.cut_at(9))
+            monkeypatch.setattr(drv, "committed_freeze", lambda _repo: nine)
+            era = job.verdict("nine.json", freeze=nine)
+            document = _document()
+            document["era_check"] = {"epoch_count": 9}
             job.registered = _written(document, job.tmp)
         elif cell == "decision":
             assert era is not None

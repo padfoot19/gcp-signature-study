@@ -142,7 +142,7 @@ class Job:
 
 @pytest.fixture(params=DRIVERS)
 def job(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Job:
-    """K's values at E = 3 and c = 0.5, a releasing Phase-1 verdict at HEAD, the freeze HEAD
+    """K's values at E = 10 and c = 0.5, a releasing Phase-1 verdict at HEAD, the freeze HEAD
     commits, the Phase-3 (and the battery's Phase-5) record's reading stood in, and the archive's
     first read raising :class:`_ReachedError`. The battery's locked datasets are stood in as failing
     their checks, so none is read (§10 demotes their readers; their reading has its own tests)."""
@@ -234,6 +234,7 @@ class TestAnInvalidVerdictHoldsTheRun:
             "archive",
             "c",
             "E",
+            "E-not-ten",
             "decision",
         ],
     )
@@ -267,7 +268,16 @@ class TestAnInvalidVerdictHoldsTheRun:
             era = job.verdict("c.json", c_phi=1.0)
         elif cell == "E":
             document = _document()
-            document["era_check"] = {"epoch_count": er.EPOCH_COUNT + 1}
+            document["era_check"] = {"epoch_count": er.EPOCH_COUNT - 1}
+            job.registered = _written(document, job.tmp)
+        elif cell == "E-not-ten":
+            # The freeze and the run's file agree, at E = 9: E is ten by rule (amendment
+            # 2026-12-08, seventh entry; review round 7's E guard).
+            nine = er.freeze_bytes(**er.cut_at(9))
+            monkeypatch.setattr(job.module, "committed_freeze", lambda _repo: nine)
+            era = job.verdict("nine.json", freeze=nine)
+            document = _document()
+            document["era_check"] = {"epoch_count": 9}
             job.registered = _written(document, job.tmp)
         elif cell == "decision":
             assert era is not None
