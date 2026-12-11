@@ -1,0 +1,153 @@
+#!/bin/bash
+# ===========================================================================
+# The period rule's null excess in the joint Outcome-1 run, tier B (NUS Vanda, PBS Pro): a dated
+# synthetic measurement, one task a replicate
+#
+# WHY: the joint Outcome-1 run's 400 pass (Vanda 1727944, composed by 1738399) read the period rule's
+#   Test A at 37 of 400 at 0.05 in its null cell, its p's not uniform, the first null read with shadows
+#   that events share and events that overlap. The owner chose to diagnose it on 2026-12-11. The design,
+#   fixed before any replicate, is docs/drafts/outcome1_null_period_diagnosis.md (Part 2, tier B). It
+#   moves no cut, floor, rule or protocol text, and reads no archive file: the joint run's plan and
+#   records and synthetic draws only.
+# WHAT: scripts/study1_outcome1_null_diag.py, one step per submission, by STEP:
+#   STEP=run (one task a replicate, PBS_ARRAY_INDEX = the replicate, 0-399): replicate k's null cell,
+#     the period rule's Test A and Test B in four arms (events and shadows each read from the joint
+#     run's archive or fresh), each on the joint run's own permutations. Arm AA is compared with the
+#     joint run's stored record (D1). Each record is written once to OUTDIR/records/ with its seed,
+#     commit, step seconds, wall time and peak memory. A recorded task exits 0 at once. Run packed
+#     (pack_multinode.pbs, below); `packs` deals the replicates not yet recorded.
+#   STEP=compose (one light job): the records read by the rule fixed in the driver (D1 and D2 first;
+#     R1-R3 and S1-S3 only if both hold) to OUTDIR/result.json; FIRST=K reads the first K only. D1 is
+#     the owner's of 2026-12-11 (the driver's D1_RULE): the p's exact everywhere, the statistic gated
+#     at 1e-12 only where both records name a Vanda IN node, reported elsewhere.
+# INPUTS, read-only: the joint run's plan (JOINT/plan.json, its digest f3c6c023..., pinned in the
+#   driver) and its Phase-3 records (JOINT/records/p3_r*.json). Nothing is written under JOINT.
+# SEED: 2026121141, fixed in code before any replicate (study1_outcome1_null_diag.SEED) and recorded in
+#   every record and the result; the joint run's permutation seeds are its own (2026120741).
+# COST, measured by the pilot (Vanda 1738649 and 1738775, 2026-12-11; the design note's Part 2 had
+#   priced 280-420 core-h from the joint run's step times): 2,000-2,490 s a replicate on one core,
+#   three to a node, so about 220-280 core-h for 400, on auto_free (nothing charged). The 400 pass
+#   is packed at about 3x that.
+# MEMORY, measured by the pilot: 1.12-1.13 GB a task (Maximum resident set size; the note had about
+#   4-5.5 GB); a pack is sized at measured +50%.
+#
+# PRECOMMIT_SHA is the commit holding the driver; the job refuses any other src/, driver or module it
+# imports, committed or in the working tree, and an untracked file under them. Run it from a clone
+# checked out at the commit that set it. Nothing is fetched at run time. It was ecf61967 for the
+# pilot and the 400 pass (run from a clone at 6dc50216, the commit their records name); 3feca81f, the D1
+# rule of 2026-12-11, changes compose's reading only, not a task's path, so compose runs from a
+# second clone at this file's commit and reads those records (it takes their one commit, and
+# records its own as compose_commit).
+# ENVIRONMENT: CAL_VENV (default ~/gcpsig-gates/.venv, built from the lock); gcpsig is imported from
+#   this clone either way (PYTHONPATH, then checked). On a free-queue node git comes from its module,
+#   which pack_shard.sh loads (LOAD_MODULES) and this file tries too.
+#
+# SUBMIT (on Vanda; a clone made from ~/gcpsig-gates and a git bundle, checked out at this file's commit)
+#   R=$HOME/gcpsig-o1diag-b
+#   S=$R/scripts/study1_outcome1_null_diag.py
+#   J=$R/scripts/hpc/calibration/study1_outcome1_null_diag.pbs
+#   JOINT=$HOME/s1_outcome1_joint          # read-only
+#   OUT=$HOME/s1_o1_null_diag && mkdir -p "$OUT/logs" && cd "$OUT/logs"
+#   PK=$OUT/packers/$(cd $R && git rev-parse --short HEAD)   # the three packers, copied from R
+#   mkdir -p $PK && cp $R/scripts/hpc/{pack_multinode.pbs,pack_shard.sh,pack_parallel.sh} $PK/
+#   PY() { (cd $R && PYTHONPATH=$R/src $HOME/gcpsig-gates/.venv/bin/python "$@"); }
+#   V="PACKER=$PK/pack_parallel.sh,SHARD=$PK/pack_shard.sh,TASK_SCRIPT=$J,LOAD_MODULES=git/2.45.1-GCCcore-13.3.0"
+#   V="$V,PASS_VARS=STEP REPO OUTDIR JOINT CAL_VENV,STEP=run,REPO=$R,OUTDIR=$OUT,JOINT=$JOINT"
+#   V="$V,CAL_VENV=$HOME/gcpsig-gates/.venv"
+#   1. the pilot, replicates 0-2 (one chunk of 3 cores):
+#   PY $S packs --plan $JOINT/plan.json --records $OUT/records --packs 1 --first 3 > $OUT/packs_pilot.txt
+#   qsub -q auto_free -l select=1:ncpus=3:mem=24gb -l place=free -l walltime=06:00:00 -N s1o1diagP \
+#        -v "$V,PACK_FILE=$OUT/packs_pilot.txt,LOGDIR=$OUT/packs_pilot,CHUNK_NCPUS=3" $PK/pack_multinode.pbs
+#   2. the 400 pass (the replicates the pilot did not record), sized from the pilot: the agent's report
+#      and the run's diagnostics entry give the chunks, cores, memory and walltime.
+#   3. compose, once all 400 are recorded, from a second clone at this file's commit (the 400 pass's
+#      clone is left as it ran):
+#   C=$HOME/gcpsig-o1diag-b-compose    # git clone -q --no-hardlinks $R $C; fetch a bundle; checkout
+#   qsub -q auto_free -l select=1:ncpus=1:mem=8gb -l walltime=02:00:00 -N s1o1diagC \
+#        -v STEP=compose,REPO=$C,OUTDIR=$OUT,JOINT=$JOINT,CAL_VENV=$HOME/gcpsig-gates/.venv \
+#        $C/scripts/hpc/calibration/study1_outcome1_null_diag.pbs
+#   Read: result.json (D1, D2, then R1-R3 and S1-S3, and the cost) and each task's /usr/bin/time -v
+#   lines in the pack logs. Record them in docs/phase6_diagnostics.md, dated, with the seed.
+# ===========================================================================
+#PBS -q auto_free
+#PBS -l select=1:ncpus=1:mem=8gb
+#PBS -l walltime=04:00:00
+#PBS -j oe
+#PBS -N s1o1diag
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${JOINT:?JOINT not set (the joint run directory, holding plan.json and records/)}"
+: "${STEP:?STEP not set (run or compose)}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-gates/.venv}"
+PRECOMMIT_SHA="3feca81f"
+SCRIPT=scripts/study1_outcome1_null_diag.py
+# The drivers it imports, transitively: the joint run's harness and the parity tree's, with the
+# tree's stage-2, period-rule, parity-rule and engine modules. Guarded with SCRIPT, as src/ is.
+DRIVERS=(
+  scripts/study1_outcome1_joint.py
+  scripts/study1_outcome1_joint_probe.py
+  scripts/study1_parity_tree.py
+  scripts/study1_period_tree.py
+  scripts/study1_period_rule.py
+  scripts/study1_parity_rule.py
+  scripts/study1_tree_power.py
+)
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/o1diag_${STEP}_$(printf %04d "${PBS_ARRAY_INDEX:-0}").log"
+cd "$REPO"
+# Vanda's free-queue nodes have no git on PATH; the module puts one there (pack_shard.sh has loaded
+# it for a packed task). Not piped: a pipe runs `module` in a subshell and loses its PATH. The
+# profile and the module run with nounset off: Vanda's module init reads a variable it never sets.
+if ! command -v git >/dev/null; then
+  set +u
+  { [ -f /etc/profile ] && source /etc/profile; } >/dev/null 2>&1 || true
+  module load git/2.45.1-GCCcore-13.3.0 >/dev/null 2>&1 || true
+  set -u
+fi
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+{
+  echo "=== period-rule null diagnosis, tier B (a dated measurement), step $STEP, task ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none} queue ${PBS_QUEUE:-?}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff` sees
+# only tracked paths.
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" "${DRIVERS[@]}" \
+   || ! git diff --quiet HEAD -- src "$SCRIPT" "${DRIVERS[@]}" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT" "${DRIVERS[@]}")" ]; then
+  echo "FATAL: src/, $SCRIPT or a module it imports differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  run)
+    : "${PBS_ARRAY_INDEX:?the run step is one task: PBS_ARRAY_INDEX is its replicate (pack_parallel sets it)}"
+    /usr/bin/time -v "$PY" "$SCRIPT" task --plan "$JOINT/plan.json" --joint-records "$JOINT/records" \
+      --index "$PBS_ARRAY_INDEX" --out "$OUTDIR/records" 2>&1 | tee -a "$LOG"
+    ;;
+  compose)
+    FIRST_ARGS=()
+    if [ -n "${FIRST:-}" ]; then FIRST_ARGS=(--first "$FIRST"); fi
+    "$PY" "$SCRIPT" compose --plan "$JOINT/plan.json" --joint-records "$JOINT/records" \
+      --records "$OUTDIR/records" --out "${RESULT:-$OUTDIR/result.json}" "${FIRST_ARGS[@]}" 2>&1 \
+      | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be run or compose; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"
