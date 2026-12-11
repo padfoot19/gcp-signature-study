@@ -1,0 +1,147 @@
+#!/bin/bash
+# ===========================================================================
+# Tier A of the period rule's null-excess diagnosis (NUS Vanda, PBS Pro): a dated synthetic
+# measurement, one task a replicate
+#
+# WHY: the joint Outcome-1 run's null cell read the period rule's Test A at 37 of 400 at 0.05 (Wilson
+#   [0.068, 0.125]). The suspected cause is seconds that schedules share, which block_statistics'
+#   own-norm correction does not see. Tier A reads the diagnosis's four arms (events and shadows each
+#   read from the archive or fresh) at the plan's real tile geometry, with a tile's feature replaced
+#   by a Gaussian model built from contributions of the seconds it covers. Design and reading rule:
+#   docs/drafts/outcome1_null_period_diagnosis.md, §3 (the owner's choice of 2026-12-11). It reads
+#   no archive file: the joint run's plan and synthetic draws only.
+# WHAT: scripts/study1_outcome1_null_sim.py, one step per submission, by STEP:
+#   STEP=covariance (one light job): the model's moments, measured once on 60,000 null tiles of the
+#     joint run's own generator through the tree's feature path (tau 3, L 5, 30 eggs), and 10,000
+#     tiles 1 s later; with the plan's sharing geometry, written once to OUTDIR/covariance.json and
+#     covariance.npz. The factor is refused unless it keeps every part's trace and effective rank.
+#   STEP=run (one task a core, PBS_ARRAY_INDEX = the replicate, 0-999): all four arms of one
+#     replicate, the tree's period_groups and period_reading at B = 10,000 on one permutation seed,
+#     written once to OUTDIR/records/rep_<k>.json with its seed, commit, wall time and peak memory.
+#     A recorded replicate exits 0 at once. Run packed (pack_multinode.pbs, below); `packs` deals
+#     the replicates not yet recorded.
+#   STEP=compose (one light job): the records read by the rule fixed in the driver, A1 first (arm
+#     AA's whole at 0.05 inside [0.068, 0.125], else failed and nothing more read), then R1-R3, to
+#     RESULT (default OUTDIR/result.json).
+# SEED: 2026121141 (study1_outcome1_null_sim.SEED), under tags 41001-41005, fixed in code before any
+#   replicate and recorded in every record and the result.
+# COST (the workstation, one thread, 2026-12-11; the pilot prices it on Vanda): a replicate 24.7 s
+#   of CPU (the two sources' features 7.3 s, each arm's 10,000 permutations 4.1-4.7 s), so 1,000
+#   replicates about 7-10 core-h; the covariance step about 0.3 core-h (about 15 ms a tile). All on
+#   auto_free, charged nothing.
+# MEMORY: a replicate 0.66 GB peak on the workstation (with a 500-tile moments step in the same
+#   process); the covariance step about 2 GB (a 1,000-tile chunk's egg noise, 1,364^2 sums). The
+#   pilot measures both (/usr/bin/time -v in each task's log); a chunk is sized at measured +50%.
+#
+# PRECOMMIT_SHA is the commit holding the driver; the job refuses any other src/, driver or module
+# it imports. Run it from a clone checked out at the commit that added this file. Nothing is fetched
+# at run time.
+#
+# SUBMIT (on Vanda; a clone made from ~/gcpsig-gates and a git bundle, checked out at this file's
+# commit; the gate clone's venv)
+#   R=$HOME/gcpsig-o1diag-a
+#   J=$R/scripts/hpc/calibration/study1_outcome1_null_sim.pbs
+#   OUT=$HOME/s1_o1_null_sim && mkdir -p "$OUT/logs" && cd "$OUT/logs"
+#   cp $HOME/s1_outcome1_joint/plan.json $OUT/plan.json && sha256sum $OUT/plan.json   # a81edbc1...
+#   PK=$OUT/packers/<sha>   # pack_multinode.pbs, pack_shard.sh, pack_parallel.sh copied from R
+#   V=REPO=$R,OUTDIR=$OUT,PLAN=$OUT/plan.json,CAL_VENV=$HOME/gcpsig-gates/.venv
+#   PY() { (cd $R && PYTHONPATH=$R/src $HOME/gcpsig-gates/.venv/bin/python "$@"); }
+#   1. the covariance:
+#   qsub -q auto_free -l select=1:ncpus=1:mem=6gb -l walltime=04:00:00 -N s1o1aCov \
+#        -v STEP=covariance,$V "$J"
+#   2. the pilot, replicates 0-3 (one 4-core chunk), after the covariance:
+#   PY scripts/study1_outcome1_null_sim.py packs --plan $OUT/plan.json --out $OUT --packs 1 \
+#      --first 4 > $OUT/packs_pilot.txt
+#   qsub -q auto_free -l select=1:ncpus=4:mem=8gb -l place=free -l walltime=04:00:00 -N s1o1aPilot \
+#        -W depend=afterok:<covariance job id> \
+#        -v "PACKER=$PK/pack_parallel.sh,SHARD=$PK/pack_shard.sh,TASK_SCRIPT=$J,PACK_FILE=$OUT/packs_pilot.txt,LOGDIR=$OUT/packs_pilot,CHUNK_NCPUS=4,LOAD_MODULES=git/2.45.1-GCCcore-13.3.0,PASS_VARS=STEP REPO OUTDIR PLAN CAL_VENV,STEP=run,$V" \
+#        "$PK/pack_multinode.pbs"
+#   3. the 1,000 pass (the replicates the pilot did not record): see the agent's report for the
+#      chunks, cores, memory and walltime the pilot sized.
+#   4. compose, once all 1,000 are recorded:
+#   qsub -q auto_free -l select=1:ncpus=1:mem=8gb -l walltime=02:00:00 -N s1o1aCompose \
+#        -v STEP=compose,$V "$J"
+#   Read: result.json (A1, then R1-R3 per arm) and each task's /usr/bin/time -v lines in the pack
+#   logs. Record them in docs/phase6_diagnostics.md, dated, with the seed.
+# ===========================================================================
+#PBS -q auto_free
+#PBS -l select=1:ncpus=1:mem=6gb
+#PBS -l walltime=04:00:00
+#PBS -j oe
+#PBS -N s1o1nullA
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${PLAN:?PLAN not set}"
+: "${STEP:?STEP not set (covariance, run or compose)}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-gates/.venv}"
+PRECOMMIT_SHA="ff44f74891d9a48564dfca0d90f9eee89dc6586d"
+SCRIPT=scripts/study1_outcome1_null_sim.py
+# The scripts it imports, transitively: the joint run's driver and probe, the parity tree and the
+# tree's stage-2, period-rule, parity-rule and engine modules. Guarded with SCRIPT, as src/ is.
+DRIVERS=(
+  scripts/study1_outcome1_joint.py
+  scripts/study1_outcome1_joint_probe.py
+  scripts/study1_parity_tree.py
+  scripts/study1_parity_rule.py
+  scripts/study1_period_tree.py
+  scripts/study1_period_rule.py
+  scripts/study1_tree_power.py
+)
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/o1nullA_${STEP}_$(printf %04d "${PBS_ARRAY_INDEX:-0}").log"
+cd "$REPO"
+# Vanda's compute nodes put git on PATH through the module, whose init reads a variable it never
+# sets (pack_shard.sh, 2026-12-09): the profile and `module` run with nounset off. Not piped: a pipe
+# runs `module` in a subshell and loses its PATH.
+set +u
+# shellcheck disable=SC1091
+[ -f /etc/profile ] && source /etc/profile > /dev/null 2>&1 || true
+module load git/2.45.1-GCCcore-13.3.0 > /dev/null 2>&1 || true
+set -u
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+{
+  echo "=== tier A of the period null-excess diagnosis (a dated measurement), step $STEP, task ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none} queue ${PBS_QUEUE:-?}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff` sees
+# only tracked paths.
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" "${DRIVERS[@]}" \
+   || ! git diff --quiet HEAD -- src "$SCRIPT" "${DRIVERS[@]}" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT" "${DRIVERS[@]}")" ]; then
+  echo "FATAL: src/, $SCRIPT or a module it imports differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  covariance)
+    /usr/bin/time -v "$PY" "$SCRIPT" covariance --plan "$PLAN" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  run)
+    : "${PBS_ARRAY_INDEX:?the run step is one task: PBS_ARRAY_INDEX is its replicate (pack_parallel sets it)}"
+    /usr/bin/time -v "$PY" "$SCRIPT" task --plan "$PLAN" --out "$OUTDIR" --index "$PBS_ARRAY_INDEX" \
+      2>&1 | tee -a "$LOG"
+    ;;
+  compose)
+    "$PY" "$SCRIPT" compose --plan "$PLAN" --out "$OUTDIR" --result "${RESULT:-$OUTDIR/result.json}" \
+      2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be covariance, run or compose; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"
