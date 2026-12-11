@@ -17,22 +17,27 @@
 #     commit, step seconds, wall time and peak memory. A recorded task exits 0 at once. Run packed
 #     (pack_multinode.pbs, below); `packs` deals the replicates not yet recorded.
 #   STEP=compose (one light job): the records read by the rule fixed in the driver (D1 and D2 first;
-#     R1-R3 and S1-S3 only if both hold) to OUTDIR/result.json; FIRST=K reads the first K only.
+#     R1-R3 and S1-S3 only if both hold) to OUTDIR/result.json; FIRST=K reads the first K only. D1 is
+#     the owner's of 2026-12-11 (the driver's D1_RULE): the p's exact everywhere, the statistic gated
+#     at 1e-12 only where both records name a Vanda IN node, reported elsewhere.
 # INPUTS, read-only: the joint run's plan (JOINT/plan.json, its digest f3c6c023..., pinned in the
 #   driver) and its Phase-3 records (JOINT/records/p3_r*.json). Nothing is written under JOINT.
 # SEED: 2026121141, fixed in code before any replicate (study1_outcome1_null_diag.SEED) and recorded in
 #   every record and the result; the joint run's permutation seeds are its own (2026120741).
-# COST (the design note's Part 2, from the joint run's step times): about 1.04 core-h a replicate at
-#   the stored speed, about 0.7 with the batched sub-path signatures this src/ carries; 280-420 core-h
-#   for 400, on auto_free (nothing charged). The 3-replicate pilot measures it; the 400 pass is
-#   sized from the pilot at about 3x its task time.
-# MEMORY: about 4-5.5 GB a task (the joint run's Phase-3 task peaked at 3.6 GB holding five cells);
-#   the pilot measures it (peak_rss_self_gb in each record, Maximum resident set size in each task's
-#   log), and a pack is sized at measured +50%.
+# COST, measured by the pilot (Vanda 1738649 and 1738775, 2026-12-11; the design note's Part 2 had
+#   priced 280-420 core-h from the joint run's step times): 2,000-2,490 s a replicate on one core,
+#   three to a node, so about 220-280 core-h for 400, on auto_free (nothing charged). The 400 pass
+#   is packed at about 3x that.
+# MEMORY, measured by the pilot: 1.12-1.13 GB a task (Maximum resident set size; the note had about
+#   4-5.5 GB); a pack is sized at measured +50%.
 #
 # PRECOMMIT_SHA is the commit holding the driver; the job refuses any other src/, driver or module it
 # imports, committed or in the working tree, and an untracked file under them. Run it from a clone
-# checked out at the commit that added this file. Nothing is fetched at run time.
+# checked out at the commit that set it. Nothing is fetched at run time. It was ecf61967 for the
+# pilot and the 400 pass (run from a clone at 6dc50216, the commit their records name); 3feca81f, the D1
+# rule of 2026-12-11, changes compose's reading only, not a task's path, so compose runs from a
+# second clone at this file's commit and reads those records (it takes their one commit, and
+# records its own as compose_commit).
 # ENVIRONMENT: CAL_VENV (default ~/gcpsig-gates/.venv, built from the lock); gcpsig is imported from
 #   this clone either way (PYTHONPATH, then checked). On a free-queue node git comes from its module,
 #   which pack_shard.sh loads (LOAD_MODULES) and this file tries too.
@@ -55,9 +60,12 @@
 #        -v "$V,PACK_FILE=$OUT/packs_pilot.txt,LOGDIR=$OUT/packs_pilot,CHUNK_NCPUS=3" $PK/pack_multinode.pbs
 #   2. the 400 pass (the replicates the pilot did not record), sized from the pilot: the agent's report
 #      and the run's diagnostics entry give the chunks, cores, memory and walltime.
-#   3. compose, once all 400 are recorded:
+#   3. compose, once all 400 are recorded, from a second clone at this file's commit (the 400 pass's
+#      clone is left as it ran):
+#   C=$HOME/gcpsig-o1diag-b-compose    # git clone -q --no-hardlinks $R $C; fetch a bundle; checkout
 #   qsub -q auto_free -l select=1:ncpus=1:mem=8gb -l walltime=02:00:00 -N s1o1diagC \
-#        -v STEP=compose,REPO=$R,OUTDIR=$OUT,JOINT=$JOINT,CAL_VENV=$HOME/gcpsig-gates/.venv "$J"
+#        -v STEP=compose,REPO=$C,OUTDIR=$OUT,JOINT=$JOINT,CAL_VENV=$HOME/gcpsig-gates/.venv \
+#        $C/scripts/hpc/calibration/study1_outcome1_null_diag.pbs
 #   Read: result.json (D1, D2, then R1-R3 and S1-S3, and the cost) and each task's /usr/bin/time -v
 #   lines in the pack logs. Record them in docs/phase6_diagnostics.md, dated, with the seed.
 # ===========================================================================
@@ -72,7 +80,7 @@ set -euo pipefail
 : "${JOINT:?JOINT not set (the joint run directory, holding plan.json and records/)}"
 : "${STEP:?STEP not set (run or compose)}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-gates/.venv}"
-PRECOMMIT_SHA="ecf61967"
+PRECOMMIT_SHA="3feca81f"
 SCRIPT=scripts/study1_outcome1_null_diag.py
 # The drivers it imports, transitively: the joint run's harness and the parity tree's, with the
 # tree's stage-2, period-rule, parity-rule and engine modules. Guarded with SCRIPT, as src/ is.
