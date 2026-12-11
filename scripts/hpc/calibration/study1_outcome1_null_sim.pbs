@@ -25,40 +25,48 @@
 #     RESULT (default OUTDIR/result.json).
 # SEED: 2026121141 (study1_outcome1_null_sim.SEED), under tags 41001-41005, fixed in code before any
 #   replicate and recorded in every record and the result.
-# COST (the workstation, one thread, 2026-12-11; the pilot prices it on Vanda): a replicate 24.7 s
-#   of CPU (the two sources' features 7.3 s, each arm's 10,000 permutations 4.1-4.7 s), so 1,000
-#   replicates about 7-10 core-h; the covariance step about 0.3 core-h (about 15 ms a tile). All on
-#   auto_free, charged nothing.
-# MEMORY: a replicate 0.66 GB peak on the workstation (with a 500-tile moments step in the same
-#   process); the covariance step about 2 GB (a 1,000-tile chunk's egg noise, 1,364^2 sums). The
-#   pilot measures both (/usr/bin/time -v in each task's log); a chunk is sized at measured +50%.
+# COST (measured on Vanda, 2026-12-11, IN-003): the pilot 1738701 ran replicates 0-7, four at a
+#   time: a replicate 20.0-22.0 s of user CPU and 22-27 s wall with start-up (the two sources'
+#   features 3.9-5.1 s, each arm's 10,000 permutations 3.9-4.1 s), so 1,000 replicates about
+#   7.5 core-h, well inside the note's 50, and REPLICATES stays 1,000. The covariance step 1738700:
+#   7.6 min wall, 440 s of CPU. All on auto_free, charged nothing.
+# MEMORY (the same jobs, /usr/bin/time -v): a replicate 0.65 GB peak (648,244 kB at most), so an
+#   8-core chunk holds 5.2 GB and asks 8 GB (measured +50%); the covariance step 1.47 GB
+#   (1,470,216 kB), which asked 6 GB.
 #
 # PRECOMMIT_SHA is the commit holding the driver; the job refuses any other src/, driver or module
-# it imports. Run it from a clone checked out at the commit that added this file. Nothing is fetched
-# at run time.
+# it imports. Nothing is fetched at run time. The run's clone stays at 36b0893d, where the
+# covariance and the pilot's eight records were made: compose refuses records that name more than
+# one commit, and the commit after it changes only this header.
 #
-# SUBMIT (on Vanda; a clone made from ~/gcpsig-gates and a git bundle, checked out at this file's
-# commit; the gate clone's venv)
+# SUBMIT (on Vanda; a clone made from ~/gcpsig-gates and a git bundle, checked out at 36b0893d; the
+# gate clone's venv)
 #   R=$HOME/gcpsig-o1diag-a
 #   J=$R/scripts/hpc/calibration/study1_outcome1_null_sim.pbs
 #   OUT=$HOME/s1_o1_null_sim && mkdir -p "$OUT/logs" && cd "$OUT/logs"
 #   P=$HOME/s1_outcome1_joint/plan.json   # the joint run's plan, read in place and never written;
 #                                         # file sha256 a81edbc1..., the driver's digest f3c6c023...
-#   PK=$OUT/packers/<sha>   # pack_multinode.pbs, pack_shard.sh, pack_parallel.sh copied from R
+#   PK=$OUT/packers/36b0893d   # pack_multinode.pbs, pack_shard.sh, pack_parallel.sh copied from R
 #   V=REPO=$R,OUTDIR=$OUT,PLAN=$P,CAL_VENV=$HOME/gcpsig-gates/.venv
 #   PY() { (cd $R && PYTHONPATH=$R/src $HOME/gcpsig-gates/.venv/bin/python "$@"); }
-#   1. the covariance:
+#   1. the covariance (submitted as 1738700):
 #   qsub -q auto_free -l select=1:ncpus=1:mem=6gb -l walltime=04:00:00 -N s1o1aCov \
 #        -v STEP=covariance,$V "$J"
-#   2. the pilot, replicates 0-3 (one 4-core chunk), after the covariance:
+#   2. the pilot, replicates 0-7 (one 4-core chunk), after the covariance (submitted as 1738701):
 #   PY scripts/study1_outcome1_null_sim.py packs --plan $P --out $OUT --packs 1 \
-#      --first 4 > $OUT/packs_pilot.txt
+#      --first 8 > $OUT/packs_pilot.txt
 #   qsub -q auto_free -l select=1:ncpus=4:mem=8gb -l place=free -l walltime=04:00:00 -N s1o1aPilot \
 #        -W depend=afterok:<covariance job id> \
 #        -v "PACKER=$PK/pack_parallel.sh,SHARD=$PK/pack_shard.sh,TASK_SCRIPT=$J,PACK_FILE=$OUT/packs_pilot.txt,LOGDIR=$OUT/packs_pilot,CHUNK_NCPUS=4,LOAD_MODULES=git/2.45.1-GCCcore-13.3.0,PASS_VARS=STEP REPO OUTDIR PLAN CAL_VENV,STEP=run,$V" \
 #        "$PK/pack_multinode.pbs"
-#   3. the 1,000 pass (the replicates the pilot did not record): see the agent's report for the
-#      chunks, cores, memory and walltime the pilot sized.
+#   3. the 1,000 pass: the 992 replicates the pilot did not record, in four 8-core chunks (31 waves
+#      of about 27 s, about 14 min; the walltime is 4x that):
+#   PY scripts/study1_outcome1_null_sim.py packs --plan $P --out $OUT --packs 1 > $OUT/packs_full.txt
+#   qsub -q auto_free -l select=4:ncpus=8:mem=8gb -l place=free -l walltime=01:00:00 -N s1o1aRun \
+#        -v "PACKER=$PK/pack_parallel.sh,SHARD=$PK/pack_shard.sh,TASK_SCRIPT=$J,PACK_FILE=$OUT/packs_full.txt,LOGDIR=$OUT/packs_full,CHUNK_NCPUS=8,LOAD_MODULES=git/2.45.1-GCCcore-13.3.0,PASS_VARS=STEP REPO OUTDIR PLAN CAL_VENV,STEP=run,$V" \
+#        "$PK/pack_multinode.pbs"
+#   A replicate the pass leaves unrecorded is dealt again by the same two lines (packs reads the
+#   records); none is run twice.
 #   4. compose, once all 1,000 are recorded:
 #   qsub -q auto_free -l select=1:ncpus=1:mem=8gb -l walltime=02:00:00 -N s1o1aCompose \
 #        -v STEP=compose,$V "$J"
