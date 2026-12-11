@@ -13,7 +13,10 @@ Oracles, by part:
   lower end at 0 from the chance (1 − k/n)ⁿ that a resample misses every differing replicate;
   Wilson's score interval computed here; KS on a uniform grid, D = 1/(2n).
 - **(f) D1** through ``compose``'s real entry point, on records constructed to miss by one ulp or by
-  a relative offset either side of the note's 10⁻¹².
+  a relative offset either side of the note's 10⁻¹², and, for where the statistic is gated, the
+  owner's rule of 2026-12-11 as relayed: gated only where both records' hosts match ``^IN-\\d+$``,
+  reported elsewhere, the p's and a missing statistic gated on every host. The reported offsets'
+  oracle is the planted factor, (1 + 2⁻³⁰), worked by hand.
 - **The job**: its text and a stand-in clone's runs, as the joint run's job is tested.
 """
 
@@ -352,21 +355,30 @@ def _arm(
     }
 
 
+#: The hosts a record pair names unless a test gives its own: (the joint run's, the diagnosis's),
+#: both Vanda IN nodes, so the statistic is gated.
+_IN_PAIR: tuple[object, object] = ("IN-004", "IN-003")
+
+
 def _write(
     tmp: Path,
     rows: Sequence[Mapping[str, Mapping[str, Any]]],
     *,
     stored: Mapping[int, Mapping[str, Any]] | None = None,
+    hosts: Mapping[int, tuple[object, object]] | None = None,
 ) -> tuple[dict[str, Any], Path, Path]:
     """Write each replicate's record and the joint run's stored record of it.
 
-    The stored reading is arm AA's unless ``stored`` gives replicate r's own.
+    The stored reading is arm AA's unless ``stored`` gives replicate r's own; the hosts are
+    :data:`_IN_PAIR` unless ``hosts`` gives replicate r's (stored, diagnosis) pair, ``None`` for a
+    record naming no host.
     """
     raw = _small_raw(len(rows))
     records, joint_records = tmp / "records", tmp / "joint"
     records.mkdir()
     joint_records.mkdir()
     for r, arms in enumerate(rows):
+        held_host, diag_host = (hosts or {}).get(r, _IN_PAIR)
         doc = {
             "measurement": "study1_outcome1_null_diag",
             "plan_sha256": joint.digest(raw),
@@ -377,7 +389,7 @@ def _write(
             "seconds": {"archive_shadows": 1.0, "test_AA": 0.5},
             "provenance": {
                 "git_head": "c0ffee",
-                "host": "h",
+                "host": diag_host,
                 "wall_s": 3.0,
                 "peak_rss_self_gb": 4.0,
             },
@@ -388,6 +400,7 @@ def _write(
             "kind": "p3",
             "plan_sha256": joint.digest(raw),
             "row": {"replicate": r, "cells": {"null": {"period": period}}},
+            "provenance": {"git_head": "d93510a1", "host": held_host},
         }
         (joint_records / f"p3_r{r:04d}.json").write_text(json.dumps(held))
     return raw, records, joint_records
@@ -595,7 +608,8 @@ def test_d1_refuses_a_replicate_whose_arm_aa_misses_its_stored_record(
         del stored["statistic"]["whole"]
     doc = _compose(tmp_path, rows, stored={1: stored})
     assert doc["status"] == "failed" and doc["failed"] == ["D1"]
-    assert doc["D"]["D1"]["n_failures"] == 1 and doc["D"]["D1"]["failures"][0].startswith("r1:")
+    assert doc["D"]["D1"]["n_failures"] == 1
+    assert doc["D"]["D1"]["failures"][0].startswith("r1 (IN/IN):")
     assert "R1" not in doc and "S1" not in doc
 
 
@@ -606,8 +620,146 @@ def test_d1_reads_the_statistic_to_one_in_a_trillion_and_the_rest_exactly(tmp_pa
     stored["statistic"]["whole"] *= 1 + 2.0**-45
     doc = _compose(tmp_path, rows, stored={2: stored})
     assert doc["status"] == "read"
-    assert 0.0 < doc["D"]["D1"]["largest_statistic_offset"] < 1e-12
-    assert doc["D"]["D1"]["checked"] == 3
+    assert 0.0 < doc["D"]["D1"]["by_host_class"]["IN/IN"]["largest_relative"] < 1e-12
+    assert doc["D"]["D1"]["checked"] == doc["D"]["D1"]["statistic_gated"] == 3
+
+
+#: The pilot's offset scale (3e-10 to 1.1e-8 relative against Atlas's records): 2⁻³⁰ ≈ 9.3e-10.
+_FAR = 2.0**-30
+
+
+def _off_in_even(rows: Sequence[Mapping[str, Mapping[str, Any]]], r: int) -> dict[str, Any]:
+    """Replicate r's arm AA as stored, its even statistic (1 + 2⁻³⁰) times arm AA's."""
+    stored: dict[str, Any] = json.loads(json.dumps(rows[r]["AA"]))
+    stored["statistic"]["even"] *= 1 + _FAR
+    return stored
+
+
+@pytest.mark.parametrize(
+    ("held_host", "diag_host", "gated"),
+    [
+        ("IN-004", "IN-003", True),
+        ("IN-10", "IN-020", True),
+        ("cnode-33-43-36", "IN-004", False),
+        ("CN-159", "IN-003", False),
+        ("IN-004", "CN-159", False),
+        ("IN-004", "cnode-33-43-36", False),
+        ("in-004", "IN-003", False),
+        ("IN-004x", "IN-003", False),
+        ("IN-004\n", "IN-003", False),
+        (None, "IN-003", False),
+        ("IN-004", None, False),
+    ],
+)
+def test_d1_gates_the_statistic_only_where_in_nodes_wrote_both_records(
+    tmp_path: Path, held_host: object, diag_host: object, gated: bool
+) -> None:
+    """Oracle: the owner's rule of 2026-12-11, as relayed: the statistic is gated at 10⁻¹² only
+    where both hosts match ``^IN-\\d+$`` as a whole name; any other pair, a CN or Atlas node on
+    either side or a record naming none, is reported. The offset is 2⁻³⁰ of the stored value,
+    outside 10⁻¹²; reported, it reads (1 + 2⁻³⁰) worked by hand."""
+    rows = _rows({a: [0.3, 0.02, 0.6] for a in diag.ARM_NAMES})
+    doc = _compose(
+        tmp_path, rows, stored={1: _off_in_even(rows, 1)}, hosts={1: (held_host, diag_host)}
+    )
+    d1 = doc["D"]["D1"]
+    assert d1["checked"] == 3 and d1["rule"] == diag.D1_RULE and d1["statistic_rtol"] == 1e-12
+    if gated:
+        assert doc["status"] == "failed" and doc["failed"] == ["D1"]
+        assert d1["failures"] == ["r1 (IN/IN): statistic.even"]
+        assert d1["statistic_gated"] == 3 and d1["reported"] == []
+        return
+    assert doc["status"] == "read" and d1["held"] and d1["failures"] == []
+    assert d1["statistic_gated"] == 2 and d1["statistic_reported"] == 1
+    (row,) = d1["reported"]
+    even = 0.25e-6  # _arm's even statistic
+    assert row["replicate"] == 1 and row["stored_host"] == held_host
+    assert row["diagnosis_host"] == diag_host
+    assert row["offsets"]["even"]["relative"] == pytest.approx(_FAR / (1 + _FAR), rel=1e-9)
+    assert row["offsets"]["even"]["absolute"] == pytest.approx(even * _FAR, rel=1e-6)
+    assert row["offsets"]["whole"] == {"relative": 0.0, "absolute": 0.0}
+    tally = d1["by_host_class"][row["host_class"]]
+    assert tally["gated"] is False and tally["count"] == 1
+    assert tally["largest_relative"] == row["offsets"]["even"]["relative"]
+    assert d1["by_host_class"]["IN/IN"] == {
+        "gated": True,
+        "count": 2,
+        "largest_relative": 0.0,
+        "largest_absolute": 0.0,
+    }
+
+
+def test_d1_reads_the_pilot_s_hosts_by_class(tmp_path: Path) -> None:
+    """The pilot's shape: Atlas wrote replicate 0's stored record, CN-159 replicate 1's, an IN node
+    replicate 2's, every diagnosis on an IN node, the first two off by 2⁻³⁰. Oracle: the rule,
+    by host-class pair: two reported, one gated, read."""
+    rows = _rows({a: [0.3, 0.02, 0.6] for a in diag.ARM_NAMES})
+    hosts = {0: ("cnode-33-43-36", "IN-004"), 1: ("CN-159", "IN-001"), 2: ("IN-010", "IN-003")}
+    stored = {0: _off_in_even(rows, 0), 1: _off_in_even(rows, 1)}
+    doc = _compose(tmp_path, rows, stored=stored, hosts=hosts)
+    d1 = doc["D"]["D1"]
+    assert doc["status"] == "read" and d1["held"]
+    assert {k: v["count"] for k, v in d1["by_host_class"].items()} == {
+        "CN/IN": 1,
+        "IN/IN": 1,
+        "cnode/IN": 1,
+    }
+    assert [r["replicate"] for r in d1["reported"]] == [0, 1]
+    assert (d1["statistic_gated"], d1["statistic_reported"]) == (1, 2)
+
+
+_HOST_PAIRS = [
+    ("IN-004", "IN-003"),
+    ("cnode-33-43-36", "IN-004"),
+    ("CN-159", "IN-003"),
+    ("IN-004", "CN-159"),
+    (None, None),
+]
+
+
+@pytest.mark.parametrize("hosts", _HOST_PAIRS)
+@pytest.mark.parametrize("field", ["whole", "even", "odd", "maxt", "test_b_p"])
+def test_d1_gates_every_p_exactly_on_every_host(
+    tmp_path: Path, hosts: tuple[object, object], field: str
+) -> None:
+    """Oracle: the rule's first clause, every p exact on every replicate: one ulp off fails."""
+    rows = _rows({a: [0.3, 0.02, 0.6] for a in diag.ARM_NAMES})
+    stored: dict[str, Any] = json.loads(json.dumps(rows[1]["AA"]))
+    if field == "test_b_p":
+        stored["test_b_p"] = _one_ulp(stored["test_b_p"])
+    else:
+        stored["p"][field] = _one_ulp(stored["p"][field])
+    doc = _compose(tmp_path, rows, stored={1: stored}, hosts={1: hosts})
+    name = field if field == "test_b_p" else f"p.{field}"
+    assert doc["status"] == "failed" and doc["failed"] == ["D1"]
+    assert doc["D"]["D1"]["failures"] == [f"r1 ({'/'.join(map(diag.host_class, hosts))}): {name}"]
+
+
+@pytest.mark.parametrize("hosts", _HOST_PAIRS)
+@pytest.mark.parametrize(("side", "fault"), [("stored", "del"), ("stored", "nan"), ("arm", "str")])
+def test_d1_fails_a_missing_statistic_on_every_host(
+    tmp_path: Path, hosts: tuple[object, object], side: str, fault: str
+) -> None:
+    """Oracle: the rule's last clause, a statistic missing or not a finite number fails anywhere.
+
+    A NaN stored or a string in the record are faults D2 does not see on the stored side.
+    """
+    rows = _rows({a: [0.3, 0.02, 0.6] for a in diag.ARM_NAMES})
+    stored: dict[str, Any] = json.loads(json.dumps(rows[1]["AA"]))
+    if fault == "del":
+        del stored["statistic"]["odd"]
+    elif fault == "nan":
+        stored["statistic"]["odd"] = math.nan
+    raw, records, joint_records = _write(tmp_path, rows, stored={1: stored}, hosts={1: hosts})
+    if side == "arm":
+        path = records / diag.record_name(1)
+        doc = json.loads(path.read_text())
+        doc["arms"]["AA"]["statistic"]["odd"] = "0.75e-6"
+        path.write_text(json.dumps(doc))
+    d1 = diag.check_d1(*diag.read_docs(records, raw)[:2], joint_records, raw)
+    assert not d1["held"]
+    assert d1["failures"] == [f"r1 ({'/'.join(map(diag.host_class, hosts))}): statistic.odd"]
+    assert diag.compose(records, joint_records, raw)["status"] == "failed"
 
 
 def test_d1_refuses_a_stored_record_of_another_plan_or_none(tmp_path: Path) -> None:

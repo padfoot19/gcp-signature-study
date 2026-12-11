@@ -38,9 +38,11 @@ and shares no second with any other schedule. The tree's own fresh draws (``Tree
 
 - *D, read first; a run failing one is reported as failed, not read.* D1: arm AA reproduces the
   stored record of every replicate (``row.cells.null.period``): the p's (:data:`P_PARTS`) and
-  ``test_b_p`` exactly, the statistic by part to a relative :data:`D1_RTOL`. D2: every replicate's
-  record holds all four arms, each with its p's, ``test_b_p``, the pair, the statistics and the
-  permutation summary.
+  ``test_b_p`` exactly, on every replicate; the statistic by part to a relative :data:`D1_RTOL`
+  where both records were written on Vanda's IN nodes, and reported, not gated, elsewhere
+  (:data:`D1_RULE`, the owner's decision of 2026-12-11, after the pilot and before any of the 400
+  was read). D2: every replicate's record holds all four arms, each with its p's, ``test_b_p``,
+  the pair, the statistics and the permutation summary.
 - *R, per arm.* R1: the rejection share at 0.05 and at 0.01 of Test A's whole, its pair reading
   (``parity.pair`` of even and odd) and Test B, each with its 95% Wilson interval; the KS distance
   of the whole's p's from uniform, with its p, and their mean. R2: the paired differences
@@ -89,6 +91,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -141,8 +144,24 @@ ARM_NAMES: Final[tuple[str, ...]] = tuple(a[0] for a in ARMS)
 P_PARTS: Final[tuple[str, ...]] = ("whole", "even", "odd", "maxt")
 #: The statistic's parts, as ``parity.read_parity`` names them.
 STAT_PARTS: Final[tuple[str, ...]] = ptree.PARTS
-#: D1's tolerance on the statistic, relative to the larger of the two.
+#: D1's tolerance on the statistic, relative to the larger of the two, where it is gated.
 D1_RTOL: Final[float] = 1e-12
+#: The hosts D1's statistic is gated between: Vanda's IN nodes, the whole host name. The pilot
+#: (Vanda 1738649, 1738775, 1738783 and 1738982, 2026-12-11) found the statistic byte-equal between
+#: IN nodes and 3e-10 to 1.1e-8 off against records Atlas wrote, all in the even half, whose
+#: coordinates carry a null mean so that its MMD² is a small difference of large kernel sums, and
+#: the CPU orders the sum. A CN node is not shown to sum as an IN node does, so it is read as foreign.
+STRICT_HOST: Final[re.Pattern[str]] = re.compile(r"IN-\d+")
+#: D1 as the owner decided it on 2026-12-11, after the pilot and before any of the 400 was read.
+D1_RULE: Final[str] = (
+    "Arm AA against the joint run's stored record of every replicate. The p's (whole, even, odd, "
+    "maxt) and test_b_p must equal it exactly on every replicate. Each part's statistic must be "
+    f"within a relative {D1_RTOL:g} of it where the stored record and the diagnosis record were "
+    "both written on Vanda IN nodes (each host matching ^IN-\\d+$); elsewhere the statistic is "
+    "reported, not gated: each replicate's host pair and each part's relative and absolute offset. "
+    "A statistic missing, or not a finite number, fails on any host. D1 holds when every "
+    "replicate read meets both rules."
+)
 #: R1's levels.
 LEVELS: Final[tuple[float, ...]] = (0.05, 0.01)
 #: The level the differences and the statements read the whole at.
@@ -613,15 +632,84 @@ def check_d2(docs: Mapping[int, Row], upto: int) -> dict[str, Any]:
     return {"failures": failures[:20], "n_failures": len(failures), "held": not failures}
 
 
+def host_class(host: object) -> str:
+    """Return the class of the host a record names.
+
+    ``IN`` (:data:`STRICT_HOST`, the whole name), ``CN``, ``cnode`` (Atlas), ``other``, or
+    ``unknown`` where the record names no host.
+    """
+    if not isinstance(host, str):
+        return "unknown"
+    if STRICT_HOST.fullmatch(host):
+        return "IN"
+    if re.fullmatch(r"CN-\d+", host):
+        return "CN"
+    return "cnode" if host.startswith("cnode-") else "other"
+
+
+def stored_host(joint_records: Path, rep: int) -> object:
+    """Return the host the joint run's record of replicate ``rep`` names, ``None`` if none.
+
+    Read after :func:`stored_period` has accepted the record.
+    """
+    path = joint_records / f"{joint.task_name('p3', rep)}.json"
+    provenance = json.loads(path.read_text(encoding="utf-8")).get("provenance")
+    return provenance.get("host") if isinstance(provenance, Mapping) else None
+
+
+def d1_reading(
+    arm: Row, stored: Row, *, strict: bool
+) -> tuple[list[str], dict[str, dict[str, float | None]]]:
+    """Return what D1 gates arm AA on against the stored reading, and each part's offsets.
+
+    The p's and ``test_b_p`` are gated always, by :func:`d1_misses`. The statistic is gated by it
+    too where ``strict``; elsewhere only a part missing or not finite on either side is. Each
+    part's offsets, relative (to the larger) and absolute, are ``None`` where it is not a number.
+    """
+    misses, _ = d1_misses(arm, stored)
+    arm_s, stored_s = _mapping(arm, "statistic"), _mapping(stored, "statistic")
+    offsets: dict[str, dict[str, float | None]] = {}
+    missing: list[str] = []
+    for part in STAT_PARTS:
+        a, b = arm_s.get(part), stored_s.get(part)
+        if (
+            isinstance(a, (int, float))
+            and isinstance(b, (int, float))
+            and _finite(a)
+            and _finite(b)
+        ):
+            offsets[part] = {"relative": _offset(a, b), "absolute": abs(a - b)}
+        else:
+            offsets[part] = {"relative": None, "absolute": None}
+            missing.append(f"statistic.{part}")
+    gated = [m for m in misses if not m.startswith("statistic.")]
+    gated += [m for m in misses if m.startswith("statistic.")] if strict else missing
+    return gated, offsets
+
+
+def _largest(offsets: Mapping[str, Mapping[str, float | None]], kind: str) -> float:
+    """Return the largest of the parts' ``kind`` offsets that are numbers, 0 if none is."""
+    return max((v for o in offsets.values() if (v := o[kind]) is not None), default=0.0)
+
+
 def check_d1(
     docs: Mapping[int, Row], upto: int, joint_records: Path, raw: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Return D1: arm AA of every replicate against the joint run's stored record, by :func:`d1_misses`."""
-    checked, failures, largest = 0, [], 0.0
+    """Return D1 (:data:`D1_RULE`): arm AA of every replicate against the joint run's stored record.
+
+    The statistic is gated (:func:`d1_reading`) only where both records' hosts are Vanda IN nodes
+    (:data:`STRICT_HOST`), the stored one as the joint run's provenance names it and the
+    diagnosis's as its own does. Every other replicate's host pair and offsets are reported, and
+    each host-class pair's count and largest offsets. The record's own ``d1`` field, the task's
+    strict check, is not read.
+    """
+    checked, failures = 0, []
+    reported: list[dict[str, Any]] = []
+    classes: dict[str, dict[str, Any]] = {}
     for r in range(upto):
         doc = docs.get(r)
         arms = doc.get("arms") if doc is not None else None
-        if not isinstance(arms, Mapping) or not isinstance(arms.get("AA"), Mapping):
+        if doc is None or not isinstance(arms, Mapping) or not isinstance(arms.get("AA"), Mapping):
             failures.append(f"r{r}: no arm AA")
             continue
         try:
@@ -630,16 +718,39 @@ def check_d1(
             failures.append(f"r{r}: {refused}")
             continue
         checked += 1
-        misses, offset = d1_misses(arms["AA"], stored)
-        largest = max(largest, offset)
-        if misses:
-            failures.append(f"r{r}: {', '.join(misses)}")
+        hosts = (stored_host(joint_records, r), _mapping(doc, "provenance").get("host"))
+        pair = "/".join(host_class(h) for h in hosts)
+        strict = pair == "IN/IN"
+        gated, offsets = d1_reading(arms["AA"], stored, strict=strict)
+        tally = classes.setdefault(
+            pair, {"gated": strict, "count": 0, "largest_relative": 0.0, "largest_absolute": 0.0}
+        )
+        tally["count"] += 1
+        for kind in ("relative", "absolute"):
+            tally[f"largest_{kind}"] = max(tally[f"largest_{kind}"], _largest(offsets, kind))
+        if not strict:
+            reported.append(
+                {
+                    "replicate": r,
+                    "stored_host": hosts[0],
+                    "diagnosis_host": hosts[1],
+                    "host_class": pair,
+                    "offsets": offsets,
+                }
+            )
+        if gated:
+            failures.append(f"r{r} ({pair}): {', '.join(gated)}")
+    n_strict = sum(t["count"] for t in classes.values() if t["gated"])
     return {
-        "checked": checked,
-        "failures": failures[:20],
-        "n_failures": len(failures),
+        "rule": D1_RULE,
         "statistic_rtol": D1_RTOL,
-        "largest_statistic_offset": largest,
+        "checked": checked,
+        "statistic_gated": n_strict,
+        "statistic_reported": checked - n_strict,
+        "by_host_class": dict(sorted(classes.items())),
+        "reported": reported,
+        "failures": failures,
+        "n_failures": len(failures),
         "held": checked == upto and not failures,
     }
 
