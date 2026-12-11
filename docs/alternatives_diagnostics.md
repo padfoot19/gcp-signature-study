@@ -1676,3 +1676,127 @@ The unread reading's call-site mutants were run the same day, after the correcti
 - **Real archive windows.** The features are synthetic, as in the central entry (2026-12-08). The bound is in the terms' scale, which real features carry with them.
 - **Features computed on another machine.** As in the central entry (2026-12-08), this is unmeasured.
 - **A divergence too small to see.** A divergence that moves the statistic by less than 1e-12 S would pass the tie. Nothing here argues that one exists. The smallest real one built here moved it 330 times further.
+
+## 2026-12-11 — §9.4's period reading: §6.9.4's per-cell arm at its range top, 0.30, under the battery's 1% cell background keeps 0.3% of tiles at most and 1 block of 60; at (0.30 − 0.01)/0.99 about half again
+
+**Why it was measured.** The delta round's behaviour lens on the battery's half (finding I1, 2026-12-11) asked whether the period per-cell arm's top, 0.30, still reads where amendment 2026-12-09 (fifth entry) placed it once the tenth entry's background is drawn on every tile. The fifth entry placed it at "the largest per-cell rate the bar admits", where "the archive run keeps about half its tiles".
+
+**Setting.**
+- **Code:** S0 = `63929742`. The probe draws tiles with the harness's own `tile_window` (`scripts/study1_period_battery_calibration.py`) and admits them with production's `period_rule.tile_passes` and `period_rule.kept_positions` (τ = 3), as `kept_block` does.
+- **Rosters:** 37, 50 and 65 eggs, all of family "other".
+- **Backgrounds:** none, the design runs', and (b_cell, b_outage) = (0.01, 0.01), the lock-in run's (amendment 2026-12-09, tenth entry).
+- **Seeds:** fixed in the probe before any replicate (amendment 2026-10-08). Single tiles use `SeedSequence([20261211, n_eggs, i])`, i < 300. Blocks use the harness's own `_seed(7, 0, k, i, 0)` for the event tile and `_seed(SHADOW_SLOT, 0, k, i, j)` for the five shadows.
+- **Blocks:** 60 blocks of 43 tiles, about the 17,958 tiles over 414 events of the registry geometry. Rosters run from 37 to 65 eggs across the blocks.
+- **Where it ran:** the laptop, on the orchestrator's re-run of the lens's probes. Its numbers equal the lens's to the digit.
+
+**Result 1, single tiles passing §4.2's bar and the sub-path rule (of 300):**
+
+| background, arm | 37 eggs | 50 eggs | 65 eggs |
+|---|---|---|---|
+| none, 0.30 | 160 (0.533) | 149 (0.497) | 159 (0.530) |
+| 1%, 0.30 | 1 (0.003) | 0 | 0 |
+| 1%, 0.2929 = (0.30 − 0.01)/0.99 | 168 (0.560) | 152 (0.507) | 164 (0.547) |
+
+**Result 2, blocks (60 blocks of 43 tiles, arm at 0.30):**
+
+| background | blocks keeping a position | positions kept |
+|---|---|---|
+| none | 60 of 60 | 1,318 of 2,580 (0.511) |
+| 1% | 1 of 60 | 1 of 2,580 (0.0004) |
+
+**Exact check.** Under the 1% background a tile's cell is null with probability q = 1 − (1 − 0.30)(0.99) = 0.307. A tile of n eggs passes the bar with P[Bin(900·n′, q) ≤ 0.30·900·n′], where n′ ≈ 0.99n eggs are active. That is 2.8 × 10⁻³ at 37 eggs, 6.4 × 10⁻⁴ at 50 and 1.3 × 10⁻⁴ at 65. A block of 43 tiles keeps any position with probability 0.11, 0.027 and 0.0057.
+
+**Reading.**
+- The bar is an absolute share of a tile's cells, and the arm now composes with the background. The largest arm rate the bar admits is therefore (0.30 − b_cell)/(1 − b_cell), not 0.30.
+- At that rate about half the tiles pass again, as the fifth entry intended.
+- The arm is unreachable within its range (2026-11-27), so §9.4 measures its power at the top. At 0.30 that measurement would read on a few hundredths of a percent of positions.
+
+**Caveats.**
+- The rosters are uniform: every egg is family "other" and no egg is silent beyond the background's outage draw. The registry geometry's rosters differ, and the bar reads cells, not eggs, so the shares move little.
+- Whether the arm's power at 0.30 would fall below 80% was not measured.
+- The central reading's top (0.08) is not exercised here. Criterion 5 reads a difference between event and baseline, and the background sits in both.
+
+**What it decided.** The owner re-cut the period top to 0.29/0.99 (amendment 2026-12-11, second entry), for which this entry is the basis.
+
+**The probes** (run from a checkout at S0, with its `scripts/` on `sys.path` and `PYTHONPATH=<checkout>/src:<checkout>`):
+
+```python
+"""Probe: the period reading's per-cell arm at its range top (0.30) under the lock's 1% background.
+
+PREDICTION (written before running):
+  no background, arm 0.30      -> P(tile passes) ~ 0.45-0.55 at 37/50/65 eggs (amendment 5th: "about 0.55")
+  background (0.01, 0.01), 0.30 -> P(tile passes) < 0.01 at every roster
+  background, arm 0.2929        -> P(tile passes) ~ 0.5   ((0.30-0.01)/0.99, the most the bar admits)
+"""
+import sys, datetime as dt
+R = "<checkout>"
+sys.path.insert(0, R + "/scripts")
+import numpy as np
+import study1_battery_calibration as cal
+import study1_period_battery_calibration as period
+from gcpsig.supervised import period_rule as pr
+
+print("GRID_RANGE missing_cell:", period.GRID_RANGE["missing_cell"])
+N = 300
+cell = cal.Cell("missing_cell")
+for n_eggs in (37, 50, 65):
+    spec = cal.EventSpec(event_id=1, t_start=dt.datetime(2005, 1, 1, tzinfo=dt.timezone.utc),
+                         eggs=tuple(range(1, n_eggs + 1)), families=("other",) * n_eggs,
+                         units=(None,) * n_eggs, category="x")
+    x100 = [0.0] * n_eggs
+    for label, bg, m in (("none", cal.NO_BACKGROUND, 0.30),
+                         ("lock 1%", cal.Background(0.01, 0.01), 0.30),
+                         ("lock 1%", cal.Background(0.01, 0.01), 0.2929)):
+        passes = 0
+        for i in range(N):
+            seq = np.random.SeedSequence([20261211, n_eggs, i])
+            w = period.tile_window(spec, cell, m, x100, seq, background=bg)
+            passes += pr.tile_passes(cal.window_cells(w), tau=period.TAU)
+        print(f"eggs={n_eggs:2d} background={label:7s} arm={m:.4f}: tiles passing §4.2+subpath {passes}/{N} = {passes/N:.3f}")
+```
+
+```python
+"""Probe 2: blocks the archive admission keeps for the period per-cell power cell at its range top.
+
+Mirrors run_shared's loop for the one cell (event tile: missing_cell at m; five shadows: null),
+each tile with the design's background, positions kept by production's pr.kept_positions.
+PREDICTION (before running): background None -> every block kept, ~50% of positions;
+lock background (0.01, 0.01) -> under 5% of blocks keep any position, under 0.5% of positions.
+"""
+import sys, datetime as dt
+R = "<checkout>"
+sys.path.insert(0, R + "/scripts")
+import numpy as np
+from scipy.stats import binom
+import study1_battery_calibration as cal
+import study1_period_battery_calibration as period
+from gcpsig.supervised import period_rule as pr
+
+N_EVENTS, TILES = 60, 43          # 17,958 tiles / 414 events ~ 43 a block on the registry geometry
+cell, null = cal.Cell("missing_cell"), cal.Cell("null")
+m = period.GRID_RANGE["missing_cell"][1]
+for label, bg in (("none (design runs)", cal.NO_BACKGROUND), ("lock 1% (tenth entry)", cal.Background(0.01, 0.01))):
+    blocks = positions = 0
+    for k in range(N_EVENTS):
+        n_eggs = 37 + (k * 28) // (N_EVENTS - 1)          # 37 .. 65, the main-set rosters' span
+        spec = cal.EventSpec(1000 + k, dt.datetime(2005, 1, 1, tzinfo=dt.timezone.utc),
+                             tuple(range(1, n_eggs + 1)), ("other",) * n_eggs, (None,) * n_eggs, "x")
+        x = [0.0] * n_eggs
+        sched = [[None] * TILES for _ in range(6)]
+        for i in range(TILES):
+            w = period.tile_window(spec, cell, m, x, period._seed(7, 0, k, i, 0), background=bg)
+            sched[0][i] = cal.window_cells(w)
+            for j in range(1, 6):
+                s = period.tile_window(spec, null, 0.0, x, period._seed(period.SHADOW_SLOT, 0, k, i, j), background=bg)
+                sched[j][i] = cal.window_cells(s)
+        keep = pr.kept_positions(sched, tau=period.TAU)
+        positions += int(keep.sum()); blocks += bool(keep.any())
+    print(f"background {label:22s} arm {m}: blocks keeping a position {blocks}/{N_EVENTS}; positions kept {positions}/{N_EVENTS*TILES} = {positions/(N_EVENTS*TILES):.4f}")
+
+# exact: P(tile passes the bar) under the lock background, by roster (outage bg thins active eggs ~1%)
+q = 1 - (1 - m) * (1 - 0.01)
+for n in (37, 50, 65):
+    cells = 900 * round(n * 0.99)
+    p = binom.cdf(int(0.30 * cells), cells, q)
+    print(f"exact: {n} eggs, cell rate {q:.4f}: P(tile passes) = {p:.2e}; P(block of {TILES} keeps any) = {1-(1-p)**TILES:.4f}")
+```

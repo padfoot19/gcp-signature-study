@@ -1,15 +1,24 @@
 """The post-lock freeze, machine-checked (the Lock-in clause, as amended 2026-11-13, third entry).
 
 After the registration commit R:
-- a change to Appendix A, to a §7 subsection (§7's decision rules) or to §4.3 (the sample splits)
-  of ``docs/pre_registration.md`` needs an amendment entry dated after the lock date that names it
-  in its "Sections affected" field;
+- each commit that changes Appendix A, a §7 subsection (§7's decision rules) or §4.3 (the sample
+  splits) of ``docs/pre_registration.md`` needs its own amendment entry dated after the lock date
+  that names the part in its "Sections affected" field, added to the log in that commit or a later
+  one; so does a change not yet committed (amendment 2026-12-11, first entry);
 - Study 1's code (``src/gcpsig/`` outside ``study2/``) and its configuration (``configs/``) may not
   change between R and the calibration commit K, except for K's own two files.
 
 After K, the calibration commit:
 - K changes nothing but ``configs/registered.yaml`` and the calibration lock record;
-- a later change to ``configs/registered.yaml`` needs a post-lock amendment that names it.
+- each later commit that changes ``configs/registered.yaml``, and a change to it not yet committed,
+  needs its own post-lock amendment entry that names it, added in that commit or a later one.
+
+**One entry for each change** (amendment 2026-12-11, first entry; :func:`check_freeze`). Each frozen
+part and the file keep their own list of changes, read in commit order along HEAD's first-parent
+line, and each change is matched to the earliest-added entry not yet used that names it and was
+added to the log in the change's commit or a later one (:func:`unanswered_changes`). Whether an
+entry was added in a commit is read from git, not from its date. Until that amendment one entry
+naming a part or the file answered for every later change to it.
 
 **Dormant before registration.** R is read from the pre-registration's header ("registration
 commit R" followed by a backticked hash) and the lock date from its ``**Date:**`` line. While the
@@ -47,10 +56,14 @@ References
   2026-12-08 (sixth entry) and amendment 2026-12-10, seventh entry; the registry entry
   ``s1-phase1-post-r-code-fix-route``.
 - ``docs/preregistration_design_notes.md`` 2026-12-06 (fourth entry), item 2: the commit chain.
+- ``docs/pre_registration.md``, the Lock-in clause ("The freeze is machine-checked"), as amended
+  by ``docs/amendments.md`` 2026-12-11 (first entry): one entry for each change; the registry
+  entry ``s1-post-lock-freeze-per-change``.
 """
 
 from __future__ import annotations
 
+import bisect
 import re
 import subprocess
 from collections.abc import Sequence
@@ -209,10 +222,16 @@ def _post_lock_entries(entries: list[AmendmentEntry], locked: str) -> list[Amend
     return [e for e in entries if (e.heading[:10] > locked)]
 
 
-def _git(args: list[str], repo: Path) -> str | None:
+def _git(args: list[str], repo: Path, stdin: str | None = None) -> str | None:
     try:
         result = subprocess.run(
-            ["git", *args], cwd=repo, capture_output=True, text=True, timeout=60, check=False
+            ["git", *args],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+            input=stdin,
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -459,21 +478,250 @@ def fix_failures(repo: Path, prereg_text: str) -> list[str]:
     return failures
 
 
+# ------------------------------------------------- one entry for each change (2026-12-11, first)
+
+#: Where a change not yet committed is placed, and named, in commit order: after every commit
+#: ("A difference in the working tree, not yet committed, counts as one more change").
+WORKING_TREE: Final[str] = "the working tree"
+
+
+def unanswered_changes(changes: Sequence[int], added: Sequence[int]) -> list[int]:
+    """Return the indices of ``changes`` that no entry answers, each entry answering one at most.
+
+    The matching of amendment 2026-12-11 (first entry), "How it is read": "Each change is matched
+    to the earliest entry not yet used that names the part or the file and was added to the log in
+    the change's commit or a later one. The check fails on any change left unmatched." ``changes``
+    holds the position in commit order of each change to one frozen part, or to
+    ``configs/registered.yaml``; ``added`` holds the position at which each entry naming it was
+    added to the log. An entry added at a change's position or after it may answer the change. The
+    changes are taken in order, and each takes the earliest-added entry still unused that may
+    answer it.
+
+    Greedy earliest-feasible matching answers as many changes as any assignment can, because the
+    sets of entries that may answer the changes are nested: an entry that may answer a change may
+    answer every earlier one. Take an assignment answering as many as possible, and e, the
+    earliest-added entry that may answer the first change. If e is unused there, give it to the
+    first change, freeing what that change held. If a later change holds it, give e to the first
+    change and the first change's entry, if it held one, to the later change: that entry was
+    added no earlier than e, which was added at or after the later change, so it may answer it.
+    Either way no fewer changes are answered and the first holds e, as greedy has it; what is left
+    is the same problem, one change and one entry shorter.
+    """
+    available = sorted(added)
+    left: list[int] = []
+    for index in sorted(range(len(changes)), key=changes.__getitem__):
+        at = bisect.bisect_left(available, changes[index])
+        if at == len(available):
+            left.append(index)
+        else:
+            del available[at]
+    return sorted(left)
+
+
+def _first_parent_line(repo: Path) -> list[str]:
+    """Return HEAD's first-parent line, oldest first.
+
+    Raises
+    ------
+    RuntimeError
+        If git cannot read it.
+    """
+    out = _git(["rev-list", "--first-parent", "--reverse", "HEAD"], repo)
+    if out is None:
+        raise RuntimeError(f"git cannot read HEAD's first-parent line in {repo}")
+    return out.split()
+
+
+def _line_after(repo: Path, base: str, line: Sequence[str]) -> list[str] | None:
+    """Return the commits of HEAD's first-parent ``line`` after ``base``, oldest first.
+
+    A commit is after ``base`` when it descends from it, so the commits returned are the end of
+    the line from the first commit holding ``base`` in its history: each is compared with the one
+    before it, its first parent, and the first with ``base``. Where ``base`` is on the line, as a
+    registration or calibration commit made on ``main`` is, these are ``git rev-list
+    --first-parent <base>..HEAD``, and the first commit's first parent is ``base``. Where ``base``
+    entered the line at a merge, from a side branch, that merge is read against ``base`` itself,
+    so what it brings to the registered text enters once, there, and the line's own commits
+    before it, which do not descend from ``base``, are not read. git's own ``--first-parent
+    --ancestry-path`` drops such a merge (measured on git 2.34.1), so the line and the commits
+    that descend from ``base`` are intersected here. ``None`` when HEAD does not descend from
+    ``base``: then no commit order runs from it to HEAD.
+    """
+    if not descends_from(repo, base, "HEAD"):
+        return None
+    out = _git(["rev-list", "--ancestry-path", f"{base}..HEAD"], repo)
+    if out is None:
+        return None
+    later = set(out.split())
+    return [commit for commit in line if commit in later]
+
+
+def _blob_ids(repo: Path, commits: Sequence[str], rel: str) -> list[str | None]:
+    """Return each commit's blob of ``rel``, ``None`` where the commit holds no file there.
+
+    Raises
+    ------
+    RuntimeError
+        If git cannot read them.
+    """
+    if not commits:
+        return []
+    query = "".join(f"{commit}:{rel}\n" for commit in commits)
+    out = _git(["cat-file", "--batch-check=%(objectname)"], repo, stdin=query)
+    lines = [] if out is None else out.splitlines()
+    if len(lines) != len(commits):
+        raise RuntimeError(f"git cannot read {rel} along HEAD's first-parent line in {repo}")
+    return [None if line.endswith(" missing") else line for line in lines]
+
+
+def _blob_text(repo: Path, blob: str | None) -> str:
+    """Return the text of ``blob``; empty for a file a commit does not hold.
+
+    Raises
+    ------
+    RuntimeError
+        If git cannot read it.
+    """
+    if blob is None:
+        return ""
+    text = _git(["cat-file", "blob", blob], repo)
+    if text is None:
+        raise RuntimeError(f"git cannot read the blob {blob} in {repo}")
+    return text
+
+
+def _where(commit: str | None) -> str:
+    return WORKING_TREE if commit is None else f"commit {commit[:12]}"
+
+
+def _part_changes(
+    repo: Path, r: str, after_r: Sequence[str], worktree_text: str
+) -> dict[str, list[str | None]]:
+    """Return each frozen part's changes after R in commit order, ``None`` the working tree's.
+
+    A commit changes a part when its text differs from the one before it on the line
+    (:func:`_line_after`); the working tree changes it when its text differs from HEAD's.
+    """
+    commits = [r, *after_r]
+    blobs = _blob_ids(repo, commits, PREREG_REL)
+    changes: dict[str, list[str | None]] = {}
+    before = frozen_regions(_blob_text(repo, blobs[0]))
+    for index in range(1, len(commits)):
+        if blobs[index] == blobs[index - 1]:
+            continue
+        after = frozen_regions(_blob_text(repo, blobs[index]))
+        for name in set(before) | set(after):
+            if before.get(name) != after.get(name):
+                changes.setdefault(name, []).append(commits[index])
+        before = after
+    now = frozen_regions(worktree_text)
+    for name in set(before) | set(now):
+        if before.get(name) != now.get(name):
+            changes.setdefault(name, []).append(None)
+    return changes
+
+
+def _file_changes(repo: Path, k: str, after_k: Sequence[str]) -> list[str | None]:
+    """Return the changes to ``configs/registered.yaml`` after K, ``None`` the working tree's."""
+    commits = [k, *after_k]
+    blobs = _blob_ids(repo, commits, REGISTERED_REL)
+    changes: list[str | None] = [
+        commits[index] for index in range(1, len(commits)) if blobs[index] != blobs[index - 1]
+    ]
+    registered = repo / REGISTERED_REL
+    current = registered.read_text(encoding="utf-8") if registered.exists() else None
+    at_head = None if blobs[-1] is None else _blob_text(repo, blobs[-1])
+    if current != at_head:
+        changes.append(None)
+    return changes
+
+
+def _added_at(
+    repo: Path,
+    r: str,
+    after_r: Sequence[str],
+    entries: Sequence[AmendmentEntry],
+    position: dict[str, int],
+    tree: int,
+) -> list[int]:
+    """Return the position in commit order at which each of ``entries`` was added to the log.
+
+    An entry is keyed by its header line (``AmendmentEntry.heading``, the ``## `` line's text), so
+    a later edit to its body does not move it. It is added at the first commit after R, on HEAD's
+    first-parent line, whose log holds that header; at ``tree``, after every commit, if only the
+    working tree's log holds it. An entry R's own log already holds was added at R or before it,
+    before every change after R, so it is placed at -1 and answers none: "added to the amendment
+    log in that commit [the change's] or a later one".
+    """
+    commits = [r, *after_r]
+    blobs = _blob_ids(repo, commits, AMENDMENTS_REL)
+    keys = {entry.heading for entry in entries}
+    added: dict[str, int] = {}
+    for index, commit in enumerate(commits):
+        if index and blobs[index] == blobs[index - 1]:
+            continue
+        held = {entry.heading for entry in entries_from_text(_blob_text(repo, blobs[index]))}
+        for key in (keys & held) - set(added):
+            added[key] = -1 if index == 0 else position[commit]
+    return [added.get(entry.heading, tree) for entry in entries]
+
+
+def _unanswered_failures(
+    name: str,
+    label: str,
+    changes: Sequence[str | None],
+    entries: Sequence[AmendmentEntry],
+    added: Sequence[int],
+    position: dict[str, int],
+    tree: int,
+    since: str,
+    locked: str,
+) -> list[str]:
+    """Return a failure for each of the part ``name``'s ``changes`` no entry naming it answers.
+
+    ``added`` is each of ``entries``' position in commit order (:func:`_added_at`); ``changes``
+    the commits, ``None`` for the working tree, placed by ``position`` and ``tree``.
+    """
+    naming = [added[i] for i, entry in enumerate(entries) if _named(entry, name)]
+    at = [tree if commit is None else position[commit] for commit in changes]
+    return [
+        f"{label} changed in {_where(changes[index])}, after {since}, with no amendment entry "
+        f"of its own dated after the lock ({locked}) naming it and added to {AMENDMENTS_REL} in "
+        "that commit or a later one"
+        for index in unanswered_changes(at, naming)
+    ]
+
+
 def check_freeze(repo: Path | None = None) -> list[str]:
     """Return every freeze failure in ``repo`` (default: this repository); ``[]`` before lock.
+
+    **One entry for each change** (the Lock-in clause, "The freeze is machine-checked", as amended
+    2026-12-11, first entry). A frozen part's changes are the commits after R, on HEAD's
+    first-parent line, whose text of the part differs from the commit's before it
+    (:func:`_line_after`): a change made on a side branch enters once, at its merge, with any entry
+    made on that branch. ``configs/registered.yaml``'s are the commits after the calibration commit
+    in force that change it. A difference in the working tree, not yet committed, is one more
+    change at the end of each list. The candidates are the entries of the working tree's log dated
+    after the lock, each added at the first commit whose log holds its header (:func:`_added_at`).
+    Each part and the file keep their own list, matched on their own
+    (:func:`unanswered_changes`): an entry naming two parts answers one change to each. Each
+    change left unmatched is one failure, naming its commit, or the working tree, and its part.
 
     With a later registration commit R′ recorded (amendment 2026-12-10, seventh entry), the frozen
     regions are still read against the first R ("A change since the first registration to Appendix
     A, to §7's decision rules or to §4.3's splits still needs an amendment entry naming it"), each
     later registration commit is held to its fix (:func:`fix_failures`), and the K checks read the
     calibration commit in force (:func:`calibration_in_force`) against the registration commit in
-    force.
+    force. R′'s own entry is added at R′, before K′, so it answers no change to
+    ``configs/registered.yaml`` after K′.
+
+    A HEAD that does not descend from R, or from K, has no commit order from it, and fails.
 
     Raises
     ------
     RuntimeError
-        If a registration commit is recorded but git cannot read it: the check cannot vouch for the
-        freeze.
+        If a registration commit is recorded but git cannot read it, or git cannot read the
+        history the changes are read along: the check cannot vouch for the freeze.
     """
     root = repo or _REPO_ROOT
     prereg_path = root / PREREG_REL
@@ -485,7 +733,8 @@ def check_freeze(repo: Path | None = None) -> list[str]:
     r, in_force = chain[0], chain[-1]
     failures: list[str] = []
     at_r = _git(["show", f"{r}:{PREREG_REL}"], root)
-    if at_r is None:
+    r_commit = resolve_commit(root, r)
+    if at_r is None or r_commit is None:
         raise RuntimeError(f"the registration commit {r} recorded in the header cannot be read")
     for later in chain[1:]:
         if _git(["rev-parse", "--verify", "--quiet", f"{later}^{{commit}}"], root) is None:
@@ -493,14 +742,32 @@ def check_freeze(repo: Path | None = None) -> list[str]:
                 f"the registration commit {later} recorded in the header cannot be read"
             )
     entries = _post_lock_entries(load_entries(root / AMENDMENTS_REL), locked)
-    then, now = frozen_regions(at_r), frozen_regions(prereg_text)
-    for name in sorted(set(then) | set(now)):
-        if then.get(name) == now.get(name):
-            continue
-        if not any(_named(e, name) for e in entries):
-            failures.append(
-                f"{name} of {PREREG_REL} changed after the registration commit {r[:12]} with no "
-                f"amendment dated after the lock ({locked}) naming it"
+    line = _first_parent_line(root)
+    position = {commit: index for index, commit in enumerate(line)}
+    tree = len(line)
+    after_r = _line_after(root, r_commit, line)
+    added: list[int] | None = None
+    if after_r is None:
+        failures.append(
+            f"HEAD does not descend from the registration commit {r[:12]}: the changes after it "
+            f"to {PREREG_REL}'s frozen parts have no commit order to be read in"
+        )
+    else:
+        added = _added_at(root, r_commit, after_r, entries, position, tree)
+        since_r = f"the registration commit {r[:12]}"
+        for name, changes in sorted(_part_changes(root, r_commit, after_r, prereg_text).items()):
+            failures.extend(
+                _unanswered_failures(
+                    name,
+                    f"{name} of {PREREG_REL}",
+                    changes,
+                    entries,
+                    added,
+                    position,
+                    tree,
+                    since_r,
+                    locked,
+                )
             )
 
     failures.extend(fix_failures(root, prereg_text))
@@ -523,12 +790,24 @@ def check_freeze(repo: Path | None = None) -> list[str]:
             f"Study 1's code or configuration changed between R {in_force[:12]} and K {k[:12]}: "
             f"{moved}"
         )
-    at_k = _git(["show", f"{k}:{REGISTERED_REL}"], root)
-    registered = root / REGISTERED_REL
-    current = registered.read_text(encoding="utf-8") if registered.exists() else None
-    if current != at_k and not any(_named(e, REGISTERED_REL) for e in entries):
+    after_k = _line_after(root, k, line)
+    if after_k is None:
         failures.append(
-            f"{REGISTERED_REL} changed after the calibration commit {k[:12]} with no amendment "
-            f"dated after the lock ({locked}) naming it"
+            f"HEAD does not descend from the calibration commit {k[:12]}: the changes after it to "
+            f"{REGISTERED_REL} have no commit order to be read in"
+        )
+    elif added is not None:  # without R's order the entries have no place, and it has failed
+        failures.extend(
+            _unanswered_failures(
+                REGISTERED_REL,
+                REGISTERED_REL,
+                _file_changes(root, k, after_k),
+                entries,
+                added,
+                position,
+                tree,
+                f"the calibration commit {k[:12]}",
+                locked,
+            )
         )
     return failures
