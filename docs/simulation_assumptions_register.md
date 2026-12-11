@@ -41,14 +41,14 @@ The world of §6.8.7's "synthetic main-set replication", of §9's calibration, a
 | S3 | The claimed size is ρ_w(N, 900 s) = Z₀ / ((N − 1)·√450) with Z₀ = 0.334: the whole per-event Z inside the analysed 15 minutes. At N = 30 it is 5.43×10⁻⁴, a 1.6% rise in the variance of the per-second network score. | Unknown. The GCP's measured correlation over whole registered periods is ξ₀ = 4.26×10⁻⁵, 12.7 times smaller at N = 30. | §6.8.7; §7.8-A4 | R08 (the bracket grid, ξ₀/3 to 3 ρ_w); R01–R04, R15, R21 (multiples). |
 | S4 | The effect is constant across the analysed window and absent outside it. | Unknown. Registered periods are hours long. | §7.8-A2, A3, A4 | R01, R03, R04 (spread and sustained shapes); R02, R03 (edges); R21 (bursts). |
 | S5 | Every event carries the same effect. | Unknown. | §7.8-A7, C1 | R20, at a small geometry, Test A only. R23, at size: the total in every second or every fourth event, and in one year's events. |
-| S6 | Baselines are fresh independent draws of the no-effect world, of the event windows' length and egg count, ten an event. Events and baselines are exchangeable by construction. | Stretches of the archive outside every registered window, no two sharing a second, matched on time of day, weekday, egg count ±2, season and coverage. Not matched on year or egg identity. | §4.5; §7.8-D2 | R22 (an era imbalance); R10 and, at size, R23 (data missing from one arm). |
+| S6 | Baselines are fresh independent draws of the no-effect world, of the event windows' length and egg count, ten an event. Events and baselines are exchangeable by construction. | Stretches of the archive outside every registered window, no two sharing a second, matched on time of day, weekday, egg count ±2, season and coverage. Not matched on year or egg identity. | §4.5; §7.8-D2 | R22 (an era imbalance); R10 and, at size, R23 (data missing from one arm). R37, at size: null baselines at whole-week shifts in the replicate's own archive, beside its events. |
 | S7 | Thirty eggs report in every window, the same thirty throughout. | A roster that grows, churns and differs between an event and its baselines. | §6.8.7 (N_cal = 30, "era-typical"); §7.8-D2 | R15 (N = 10 and 65, Test A only, at 17 events). R23 and R25 (N = 10 and 65 at size, one count throughout a set). |
 | S8 | Every egg reports every second. | Outages and missing trials. §5.1 reads complete sub-paths only and §4.5 matches coverage. | §4.5; §5.1 | R10. R23, at size, in the events only. R24, at size, one blank block in either arm. |
 | S9 | 450 events, 4,500 baselines, T = 900 s, τ_s = 3 s, L = 5, the linear kernel, B = 10,000. | 465 accepted events on the pinned registry; the calibration is re-run at the exact count before lock. | §6.8.7 | R04 (T, L, kernel); R09 (τ_s); R15 (17 events). |
 | S10 | c = 0.5, the effect floor 2.587×10⁻⁴, the AUC floor 0.540 and the Phase-5 floor 2.239×10⁻³: the provisional values of 2026-08-24, measured in this world. | Re-derived at lock, in this world again. | §9.1, §9.2 | R08 (c over its grid). No run has moved a floor. |
-| S11 | In an effect cell the events are Gaussian and the baselines integer counts. | Integer counts throughout. | `InterEggCorrelationGenerator`'s notes | R18: Tests A and Phase 5 do not see it; the Phase-4 scan does. |
+| S11 | In an effect cell the events are Gaussian and the baselines integer counts. | Integer counts throughout. | `InterEggCorrelationGenerator`'s notes | R18: Tests A and Phase 5 do not see it; the Phase-4 scan does. R37, at size: Gaussian throughout, events and baselines alike. |
 | S12 | Features come from production `stack_window_features`; the statistic from the engine. Acquisition, cleaning, window extraction and §4.5's matching are not run. | The whole pipeline. | — | — |
-| S13 | Phase 4 is not run. Its enrichment is taken present and absent. | Phase 4 scans the archive. | amendment 2026-11-14 (third entry) | — |
+| S13 | Phase 4 is not run. Its enrichment is taken present and absent. | Phase 4 scans the archive. | amendment 2026-11-14 (third entry) | R37: Phase 4 refitted exactly on each replicate's archive, beside Phases 3 and 5 on the same archive. |
 | S14 | Test C's p is the replicate's AUC against a pool of AUCs from no-effect replicates, not its own label permutation. | Test C's own label permutation, B = 10,000. | amendment 2026-11-14 (third entry) | R06's second tier (`docs/phase6_diagnostics.md` 2026-11-19, second entry): on each replicate's own permutations the interval matched the pooled stand-in's, width ratio 1.008. |
 | S15 | The gate's integrity metrics are independent uniform draws, so its sliver is 15 random windows. Its years are the calendar's. An egg leaves the events' network path and the baselines' features are kept. | Real metrics; re-matched baselines for each leave-out. | §6.8.6 | R05 (a sliver that tags the carrying windows, or half of them). R23 and R25 (an effect carried by one egg or one year, through production's gate; R25 at three egg counts). R26 (R05's rows read under the rule of a third; the validation's two arms through production's gate). |
 
@@ -63,7 +63,7 @@ The world of §6.6's design measurements and of §6.8.5's control.
 | P1 | At score level, a stationary score field with the overlap of the scan's shared seconds stands in for a scan. Neighbouring windows correlate at 2/3 and 1/3. | The real scan's kNN score reads 0.593 and 0.265, which §6.8.5 (a-iv) reports. | R17 (kNN archives beside the score-level arms) |
 | P2 | Structure the null must survive is modelled: era drift, seasonality peaking in December and in March, a New-Year feature, weekly and diurnal structure, and all together with bursts, each at once the GCP-scale excess. Twelve weekday arms were measured in the design. | Unknown. The records call the models "stress levels, not estimates". | R16, R17 |
 | P3 | A synthetic archive draws the per-second network z from the network-level law. Binomial discreteness at archive scale is not modelled. | Integer counts per egg. | — |
-| P4 | Events sit where the registered calendar puts them. | The same calendar. It was re-registered on 2026-11-15 with 465 events on 5,844 days, and the control is owed a re-run on it. | — |
+| P4 | Events sit where the registered calendar puts them. | The same calendar. It was re-registered on 2026-11-15 with 465 events on 5,844 days, and the control is owed a re-run on it. | R37: re-measured on the 465-event calendar, for power, not level. The control's level re-run is still owed. |
 | P5 | The recall plant is generator (ii) in integer form. Its central placement plants in the window the `central` rule reads. | Unknown. That placement "flatters `central` and the min-p" (`docs/phase4_diagnostics.md` 2026-10-16). | R16 (twelve placement cells) |
 | P6 | Windows left unscored for missing data are not modelled as the archive will have them. Two records: the mechanism alone, then its effect on §6.6 under four outage models. | "The real archive's outages, which nobody has measured" (`docs/phase4_diagnostics.md` 2026-11-13); "whose alignment with events is unknown until it is read" (2026-11-27). | R36 |
 
@@ -250,6 +250,23 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Limits the record states.* The real archive's outages; power under an effect; outage shapes beyond these episodes.
 - *Status.* Stage 1: the score rises steadily as the share falls. Stage 2: every floor holds under A and B. Coincident outages read as enrichment (C2 with no floor: mean T `full` +2.07, p < 0.01 in 0.34). Only floor 1 holds under every model, at about 0.8% of scored windows under A and B.
 
+**R37. The joint Outcome-1 run: Phases 3, 4 and 5 read on one archive a replicate.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-12-11. Design: `docs/drafts/outcome1_joint_reach_design.md`, whose reading rule was fixed before any replicate.
+- *Driver.* `scripts/study1_outcome1_joint.py`. Tasks ran `d93510a1`'s code and wrote their records at `49c97bac`; the compose ran `99dd34a6`'s driver. Pilot on Atlas (3 replicates); the 400 pass on Vanda (`1727944`), composed by `1738399`.
+- *Steers.* What Outcome 1's reach is when every phase reads the same archive. It supersedes lock-in reminder 34's products, and §6.6's stated power for the 465-event calendar (that sentence is the owner's to amend). Nothing amended.
+- *World.* S and P together, on the 465-event calendar at N = 30:
+  - one Gaussian network archive a replicate, with per-egg data derived from it by Matheron's rule;
+  - central baselines at whole-week shifts in the same archive;
+  - shadows at production's shadow weeks, shared between events where they fall together;
+  - Phase 4 refitted exactly on the archive.
+  
+  Cells: null; the window and spread shapes at the claim and at ρ* = 0.757×.
+- *Production code.* `assemble_base_outcome`; Phase 4's exact refit and `aggregate_enrichment`, with M3's shortcut beside them; §6.6's two rules. *Its own:* the archive and its derivation, the plants, the tree's stand-ins for Phase 5, Test C and the gate, and the provisional floors at c = 0.5.
+- *Varied.* The effect's shape and size.
+- *Not varied.* S1, S5, S7–S10, S14, S15; the structured background; N; an hour-long effect or a push.
+- *Limits the record states.* A synthetic Gaussian archive. R1 is conditional on §6.8.1, §6.8.2, §6.8.5, §9.1 and §7.7. The floors and c are provisional.
+- *Status.* V1–V4 hold. Outcome 1 is reached in 0.5375 (window) and 0.70 (spread) at the claim, 0.21 and 0.33 at ρ*, and 0 of 400 null replicates. The phases are positively dependent in every effect cell. An observation outside the reading rule: the null cell's period rule rejects 0.0925 at 0.05, in the first reading of it with shared shadows. It is under diagnosis (`docs/drafts/outcome1_null_period_diagnosis.md`), and nothing is amended.
+
 **R28. §9.4's battery calibration at the tuning set's geometry and the main set's.**
 - *Record.* `docs/alternatives_diagnostics.md` 2026-11-21; pilots 2026-11-20.
 - *Driver.* `scripts/study1_battery_calibration.py` (`c818bd8`; three tasks re-run at `00b4395`). Vanda, 24 cells at three geometries, 2,000 null and 500 power replicates each.
@@ -425,14 +442,14 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 | S3 its size | R01–R04, R08, R15, R21 | yes | yes |
 | S4 where it sits in time | R01–R04, R21 | yes | yes |
 | S5 every event alike | R20, R23 | yes | yes |
-| S6 exchangeable baselines | R10, R22, R23 | by missing seconds only | by missing seconds only |
+| S6 exchangeable baselines | R10, R22, R23, R37 | by missing seconds; and positioned in one archive (R37) | by missing seconds; and positioned in one archive (R37) |
 | S7 thirty eggs, one roster | R15, R23, R25 | the count; never the roster | the count; never the roster |
 | S8 complete data | R10, R23 | yes, in the events only | yes, in the events only |
 | S9 geometry | R04, R09, R15 | yes | no |
 | S10 c and the floors | R08 (c only) | yes | no |
-| S11 Gaussian events | R18 | yes | no |
+| S11 Gaussian events | R18, R37 | yes | yes (R37) |
 | S12 the calibration engine's path | one draw | — | no |
-| S13 Phase 4 not run | — | — | no |
+| S13 Phase 4 not run | R37 | yes | yes (R37) |
 | S14 Test C's pooled null | R06 (second tier) | yes, on 100 effect replicates | no |
 | S15 the gate's inputs | R05, R23, R25, R26 | partly | partly: carriers in one egg and one year, at three egg counts, and the validation's two arms |
 
@@ -445,7 +462,6 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - Devices that depart from the ideal, as a property of baselines at production size.
 - A baseline set drawn from other years than its events, in those runs.
 - The floors. Every zone and the gate read 2.587×10⁻⁴, and no run has asked what a floor ten percent higher or lower does to an outcome.
-- Phase 4 run on the same replicate as Phases 3 and 5.
 - An effect present in the baselines.
 - The archive run's own Test A path over a full run of replicates.
 

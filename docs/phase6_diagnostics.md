@@ -6146,3 +6146,105 @@ Nothing, by itself. Every rate is reported and none gates. Two go to the owner a
 - The period rule labels 3 of 800 fresh profiles, where §7.8-C2 says "never labelled" of the central run.
 
 Neither is a re-cut. Any change to a cut or a region would be a separate, dated amendment, made after the mechanism is diagnosed, and none is proposed here. Three documents still call these rates owed, and this entry edits none of them: the registry's four entries ("run owed"), §7.6's two "owed as a reported measurement" sentences, and amendment 2026-10-01 (third entry), whose measurement field reads the 2026-09-19 entry as `unmeasured`.
+
+## 2026-12-11 — the joint Outcome-1 run's 400 pass read: V1–V4 hold; Outcome 1 is reached in 0.5375 of replicates with the claimed effect in the central window (about half) and 0.70 with it spread (most), in 0.21 and 0.33 at ρ*, and in none of 400 null replicates; the phases are positively dependent in every cell; and in the null cell the period rule's Test A rejects 0.0925 at 0.05, which is under diagnosis
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic data only. The one input from outside the harness is the pinned 465-event calendar (`calendar.json`, sha256 `6fac79fc…`), which comes from the event registry, not from any RNG value. This is the dated measurement whose cells, cost and reading rule were fixed before any replicate in `docs/drafts/outcome1_joint_reach_design.md` (Part 4; V3 as Part 9.5 reads it). That note and its harness were merged into integration at `e47f735e`.
+
+**Why.** Outcome 1 needs Phase 3/5 and Phase 4 to reject on one event set. Until this run, their rates under a true effect had only been measured apart: R35 for Phase 3/5 with Phase 4 taken present, and `docs/phase4_diagnostics.md` 2026-10-09 for Phase 4. Lock-in reminder 34 multiplied them, giving ≈ 0.42 window and ≈ 0.62 spread. The owner chose the 400-replicate pass, with the exact Phase-4 refit and without the N = 10 and N = 65 cells, on 2026-12-07. On 2026-12-09 the owner chose to run it on Vanda as one multi-node job.
+
+**What ran.**
+- **Code.** Every record was written at `49c97bac`, whose `src/` and drivers are `d93510a1`'s (the job's pin by step). The compose ran `99dd34a6`'s driver from a clone of its own, at `257dcd85`, on Vanda (`~/gcpsig-o1joint-compose`). The result records `compose_dirty: false`.
+- **Seed:** 2026120741 (`study1_outcome1_joint.SEED`). It was fixed in code before any replicate and is recorded in every record and in the result.
+- **Jobs.**
+  - The pilot: replicates 0–2 on Atlas (Part 9.3).
+  - The 400 pass: Vanda `1727944`, the 794 Phase-3 and Phase-4 tasks the pilot did not record. One job of 8 × 16 cores × 72 GB, `place=free`, on `auto_free` with a 168-h limit, launched by `pack_multinode.pbs` at `8050923b`. It started 2026-12-09 19:51 SGT and exited 0 after 41 h 53 min, with every task exit 0.
+  - The compose: Vanda `1738399`, 1 core on `auto_free`, 2026-12-11 16:27–16:28 SGT, exit 0.
+- **Construction,** as Parts 1 and 3 fix it:
+  - one synthetic Gaussian archive a replicate, read by every phase, with the per-egg data derived from it by Matheron's rule;
+  - five cells paired by replicate, at N = 30 on the 465-event calendar: `null`; `window_1` and `spread_1` at the claim; `window_star` and `spread_star` at ρ* = 0.757×;
+  - Phase 4 as the exact refit, with M3's shortcut beside it;
+  - the provisional floors at c = 0.5.
+- **Output.** On Vanda, in `~/s1_outcome1_joint/`: the plan (`f3c6c023…`), records, logs and `result.json`. A copy of the result is kept outside the repository at `~/.claude/jobs/orchestrator/tmp/o1v3/result/result_400.json`, sha256 `2830bfa4b7e1f2fd3cb3109555e967fd799b92fed098ae6e3249f1457a0dc7cb`. It is copied into no repository path.
+
+**Validity, read first (Part 4, V).** All four hold.
+- **V1.** Every record holds every cell and step: 0 failures.
+- **V2.** The derived eggs sum to the archive's network z to 4.0 × 10⁻¹⁵ over 1.08 × 10¹² seconds read (tolerance 10⁻⁹).
+- **V3.** 15 recomputations (five cells × three replicates) match production's `aggregate_enrichment`. The p's, `significant` and `n_shifts` match exactly; the statistics match to a relative 1.3 × 10⁻¹⁵ (tolerance 10⁻¹²).
+- **V4.** The null cell's Outcome-1 count is 0 of 400. The limit is 1 at 400 replicates (`v4_limit`, 3 of 1,100 scaled down).
+
+**Result (R1–R4, S1–S2).** Every rate is of 400 replicates, with its 95% Wilson interval. R3's carrier column counts the rejections carried by the `full` rule, the `central` rule and both. Δ = R1 − R2·R3, with a paired bootstrap 95% interval (10,000 resamples).
+
+| cell | R1: Outcome 1 | S1 | R2: Phase 3/5 conjuncts | R3: Phase 4 at 0.01 (full / central / both) | R2·R3 | Δ | S2 |
+|---|---|---|---|---|---|---|---|
+| `null` | 0 [0, 0.0095] | fewer than half | 0 | 3, 0.0075 [0.0026, 0.0218] (2 / 1 / 0) | 0 | 0 | no dependence resolved |
+| `window_1` | 215, **0.5375** [0.489, 0.586] | about half | 323, 0.8075 [0.766, 0.843] | 240, 0.600 [0.551, 0.647] (4 / 230 / 6) | 0.4845 | +0.053 [0.033, 0.073] | positively dependent |
+| `spread_1` | 280, **0.700** [0.653, 0.743] | most | 349, 0.8725 [0.836, 0.902] | 312, 0.780 [0.737, 0.818] (304 / 3 / 5) | 0.6806 | +0.019 [0.004, 0.036] | positively dependent |
+| `window_star` | 85, 0.2125 [0.175, 0.255] | fewer than half | 161, 0.4025 [0.356, 0.451] | 136, 0.340 [0.295, 0.388] (5 / 131 / 0) | 0.1369 | +0.076 [0.053, 0.098] | positively dependent |
+| `spread_star` | 131, 0.3275 [0.283, 0.375] | fewer than half | 203, 0.5075 [0.459, 0.556] | 209, 0.5225 [0.474, 0.571] (203 / 3 / 3) | 0.2652 | +0.062 [0.038, 0.086] | positively dependent |
+
+**R5: the base outcomes, and Outcome 1's losses by the first conjunct that fails** (§7.4's order):
+
+| cell | none | O1 | O3 | O4 | O12 | §7.5 | undetermined | lost at: verdict / gate / locus / Phase 5 / Phase 4 |
+|---|---|---|---|---|---|---|---|---|
+| `null` | 395 | 0 | 2 | 0 | 3 | 0 | 0 | 397 / 0 / 3 / 0 / 0 |
+| `window_1` | 57 | 215 | 10 | 108 | 0 | 7 | 3 | 67 / 7 / 3 / 0 / 108 |
+| `spread_1` | 21 | 280 | 6 | 69 | 8 | 2 | 14 | 27 / 1 / 22 / 1 / 69 |
+| `window_star` | 203 | 85 | 25 | 76 | 4 | 7 | 0 | 228 / 6 / 4 / 1 / 76 |
+| `spread_star` | 134 | 131 | 15 | 72 | 12 | 14 | 22 | 149 / 0 / 34 / 14 / 72 |
+
+**R6, R7, S3.**
+- **R6.** M3's shortcut and the exact Phase 4 disagree in 0, 0, 0 and 1 of 400 replicates (`window_1`, `spread_1`, `window_star`, `spread_star`).
+- **R7, the null cell.** Phase 4 at 0.01 rejects 3 of 400 (0.0075 [0.0026, 0.0218]). The period reading's pair at 0.05 rejects 39 of 400 (0.0975 [0.072, 0.131]). Both are reported, as the rule says, and neither is read as §6.8.5 or as a calibration of the period rule.
+- **S3.** R2 against R35 at the claim. `window_1` reads 0.8075 against 0.8425, a difference of −0.035 (SE 0.027). `spread_1` reads 0.8725 against 0.8225, +0.050 (SE 0.025). Neither is beyond three standard errors, so nothing is flagged. The archive-keyed construction reproduces R35's Phase-3/5 rates.
+
+**Cost.**
+- **Per replicate.** Phase 3 averaged 9.16 h of process time (largest 18.2 h) and Phase 4 3.12 h (largest 4.47 h). That is 12.3 core-h a replicate, against the design's ≈ 11.5 (Part 5), 7% over.
+- **Phase 3 by step** (mean seconds a replicate, all five cells): the period gate 17,324; Test D 10,733; events 1,601; shadows 1,469; Test C 1,254; the central gate 433; the tests 134; central baselines 59.
+- **Memory.** Peak resident memory was 3.65 GB for Phase 3 and 2.16 GB for Phase 4.
+- **The job.** About 4,860 core-h of CPU time on `auto_free`, so nothing was charged.
+
+**Reading.**
+- **Part 7's findings by construction hold.**
+  - At the claimed size nothing zeroes Outcome 1: it is reached in about half the window replicates and in most of the spread ones.
+  - At ρ*, Outcome 1 sits well below one half (0.21 and 0.33), as Part 7.2 said the floors make it.
+- **The phases are positively dependent.** Outcome 1 is reached more often than the product of the two phases' rates, by 2–8 points in every effect cell. This is why lock-in reminder 34's products (≈ 0.42, ≈ 0.62) sit below the measured 0.5375 and 0.70.
+- **Where Outcome 1 is lost.**
+  - At the claim, Phase 4 loses the most: 108 window and 69 spread replicates meet every Phase-3/5 conjunct, fail enrichment at 0.01, and read Outcome 4.
+  - At ρ*, the §7.2 verdict loses the most.
+- **Phase 4's carrying rule follows the shape.** The `central` rule carries a window effect and the `full` rule a spread one, as §6.6's two rules were built to do.
+
+**An observation outside the reading rule: the period rule in the null cell.** R7 reports the period pair's null share. The figures below go further. They were read from the stored null-cell records by an orchestrator's script on 2026-12-11. The reading rule did not name them, so they are reported as an observation, not as a reading.
+
+| null cell, 400 replicates | p < 0.05 | 95% Wilson | p < 0.01 | KS against uniform, p |
+|---|---|---|---|---|
+| period rule, Test A whole | 37, 0.0925 | [0.068, 0.125] | 11, 0.0275 | 0.0008 |
+| period rule, even half | 33, 0.0825 | [0.059, 0.114] | | 0.082 |
+| period rule, odd half | 29, 0.0725 | [0.051, 0.102] | | 0.13 |
+| period rule, max-t | 39, 0.0975 | [0.072, 0.131] | | 0.0002 |
+| period rule, Test B | 41, 0.1025 | [0.077, 0.136] | | 0.0002 |
+| central rule, Test A | 17, 0.0425 | [0.027, 0.067] | 2, 0.005 | 0.34 |
+| central rule, Test B | 27, 0.0675 | [0.047, 0.096] | | 0.50 |
+
+- **What is new about this cell.** It is the first reading of the period rule with shadows two events share and with events that overlap (Part 1.3). 16.5 M of the 104.6 M shadow tile-seconds (19% of their union) are covered by two or more events' shadows, and 6.9% of registered seconds belong to two or more events. R35's tree drew every event's shadows independently.
+- **The halves.** Their p's are uncorrelated (Spearman 0.005).
+- **Verdicts.** Three of the 400 null replicates reached a positive §7.2 verdict, all lost at the locus (Outcome 12). R35 read the candidate's level on the tree's independent draws at 2 of 1,200. At these counts the two are not resolved apart.
+- **The suspected mechanism** comes from the estimator's form and is untested. `block_statistics` removes each tile's own squared norm once. Tiles that share seconds and sit on one side are not corrected, while the block permutation splits them. That would bias the observed statistic above its permutation null.
+- **The diagnosis.** The owner chose one on 2026-12-11, and its design is fixed before any replicate in `docs/drafts/outcome1_null_period_diagnosis.md` (`a3b2e476`). It is the null cell read again in four arms, events and shadows each shared or not, with a feature-free companion.
+- **What this observation is not.** It is not the period rule's level, whose registered checks are §6.8.1 and §6.8.2. No cut, rule or construction moves on it.
+
+**What it supersedes (Part 8).**
+- **§6.6's stated power.** The 0.748 (spread) and 0.525 (concentrated) of `docs/phase4_diagnostics.md` 2026-10-09 were measured on 409 events. For the 465-event calendar they are *superseded* by R3 at the claim: 0.78 spread and 0.60 window. The pre-registration's sentence is the owner's to amend, and it is not amended here.
+- **Lock-in reminder 34's products** are *superseded* by R1.
+- **R35** (`docs/phase3_diagnostics.md` 2026-11-25) stays the Phase-3 record, *unaffected*. Its use as an Outcome-1 rate, with Phase 4 taken present, is *superseded*. S3 flagged nothing, so R35 is not re-measured.
+- **This file's 2026-11-19 entry** (the gate read by share; Outcome 1 or 4 with Phase 4 taken present) is treated as R35 is.
+- **The register.** R37 records this run. S13 moves, S11 moves (the data are Gaussian throughout), S6 partly moves (null baselines positioned in the archive), and P4 is re-measured on the 465-event calendar for power, not level.
+
+**What it cannot tell (Part 6).**
+- It reads a synthetic Gaussian archive with ideal devices, one roster, no outages and no seasonal or burst structure.
+- It covers two shapes at two sizes, with the effect in every event.
+- R1 is read at the provisional floors and c = 0.5, so a different locked c re-owes it. R1 is Outcome 1's rate given that §6.8.1, §6.8.2 and §6.8.5 pass, that §9.1's gate passes, and that §7.7's battery attributes nothing.
+- The gate and Test C keep the tree's stand-ins (S14, S15).
+- It is not a test of the hypothesis.
+
+**Decides.** Nothing. Every rate is reported and none gates. The period rule's null figure goes to the owner as an observation under diagnosis.
