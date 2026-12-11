@@ -3995,7 +3995,9 @@ commitments:
       tau_s = 3 and 15 s; amendment 2026-11-28, s1-sixth-criterion-share) — with an event short of ten listed by registry id
       in the record, deciding nothing (amendment 2026-12-08, ninth entry); short because of
       criterion 5 or 6 read as a capacity, earliest-end greedy, with and without the criterion;
-      short by the draw's order reported beside them (amendment 2026-12-09, sixth entry); and zero
+      short by the draw's order reported beside them (amendment 2026-12-09, sixth entry); in Phase 5
+      each count reads the candidates the draw would read, the preference applied with and without
+      the criterion; and zero
       matches excluding the event from the headline contrast. The pool is the
       event's own §4.3 set: no baseline reads a day of another set (amendment 2026-11-11, second
       entry). On §8's out-of-bound arm the matching inputs read the primary analysis's cells
@@ -4018,6 +4020,7 @@ commitments:
       - gcpsig.supervised.phase3.reports.exclusion_report
       - gcpsig.network.phase5_run.baseline_shortfall
     exercised_by:
+      - tests/controls/test_era_freeze.py
       - tests/eventset/test_matching.py
       - tests/eventset/test_index.py
       - tests/eventset/test_index_unpack.py
@@ -4028,6 +4031,14 @@ commitments:
       - src/gcpsig/supervised/phase3/driver.py
       - src/gcpsig/network/phase5_run.py
     note: >
+      2026-12-11 (delta round PB-K1, the owner's decision that the code follows §4.5's text, no
+      protocol edit; s1-delta-fb 274c7a58, merged c3f632db): match_window keeps
+      exact_pool_capacity_without_coverage/_share under the preference; MatchedWindow's causes read
+      the exact set where the draw read it, and with criterion c lifted the exact set without c
+      where it holds a candidate, else the pool without c; network.phase5_run.baseline_shortfall
+      adds exact_pool_capacity_without_criterion_5/_6 (Phase-5 record schema 9). Drawn baselines
+      byte-identical (234 windows, 2,055 baselines). The 2026-12-10 note's 'BUILT' was inaccurate
+      for the Phase-5 clause until then: the record read the ±2 pool.
       2026-12-10 (amendment 2026-12-09, sixth entry, applied): BUILT before the apply (the owner's
       item 20 (a), 24f6b72b, merged with s1-d23-phase4 at 0fe13c8d). matching.capacity counts the
       most pairwise disjoint windows among a pool's starts (earliest-end greedy); the match reads
@@ -8927,6 +8938,9 @@ commitments:
     wired_into:
       - src/gcpsig/network/phase5_run.py
     note: >
+      2026-12-11: §4.5's three shortfall causes on Phase 5's match read the exact-set candidates the
+      preference reads, with and without each criterion (delta round PB-K1; s1-baseline-matching
+      carries it).
       2026-12-06 (amendment 2026-12-06, fourth entry): where §7.8-D2's era check adopts the era
       match, the exact-set match and its fallback are both drawn from the event's roster epoch
       (s1-era-augmented-matching, which carries the wiring and its tests).
@@ -12884,11 +12898,25 @@ commitments:
       naming its part or the file and added in its commit or later, read from git; each part and
       the file keep their own list, so an entry naming two parts answers one change to each; no
       entry answers for two changes of one part. R′'s own entry answers no change after K′.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.audit.post_lock_freeze.check_freeze
+      - gcpsig.audit.post_lock_freeze.unanswered_changes
+    exercised_by:
+      - tests/audit/test_post_lock_freeze_per_change.py
+      - tests/audit/test_post_lock_freeze.py
+      - tests/audit/test_rprime_route.py
+    wired_into:
+      - src/gcpsig/audit/post_lock_freeze.py
     note: >
+      BUILT 2026-12-11 (branch s1-freeze-per-change, c69443d8, merged 7847bad5). check_freeze reads
+      each part's changes as the first-parent commits after R that descend from R (the first read
+      against R itself) and the file's after the calibration commit in force, plus the working tree;
+      entries keyed by header line, added at the first such commit whose log holds it (an entry
+      already in R's own log answers no change after R); unanswered_changes matches greedily,
+      optimal as the feasible sets nest. A HEAD not descending from R or K fails. R′'s entry answers
+      no change after K′ (tested). Mutants: parts→any(_named) 13 failed, file→any(_named) 2, matcher
+      reusing entries 7; control 117 passed. Vanda full suite 1736404: 14,346 passed.
       FILED 2026-12-11 at set J's apply (the owner's decision of 2026-12-11, [J-1b], "Apply both
       amendments as worded"). Absent until built: check_freeze still accepts any difference once any
       entry dated after the lock names the part or the file (s1-post-lock-freeze). The build is
@@ -12929,6 +12957,9 @@ commitments:
       - scripts/study1_lock_k.py
       - scripts/study1_outcome.py
     note: >
+      2026-12-11 (amendment 2026-12-11, first entry; c69443d8): the freeze check reads one entry for
+      each change, per part and for the file (s1-post-lock-freeze-per-change); until then one entry
+      naming a part or the file answered every later change to it.
       2026-12-10 (amendment 2026-12-10, seventh entry; branch s1-rprime-route, 43a75609, merged into
       integration b1ecf43e): registration_commit and committed_registration return the header's last
       registration commit, the one in force. check_freeze reads the frozen regions against the first
@@ -13076,7 +13107,7 @@ commitments:
       docs/pre_registration.md §9.4 (per-test power, provisional-constant verification), as amended
       by docs/amendments.md 2026-10-08 (fifth entry) and 2026-11-21 (second entry: the main set's
       geometry, not the tuning set); §10 (the demotion contingency); §Appendix A ("Battery power
-      target")
+      target"); docs/amendments.md 2026-12-11 (second entry: the per-cell arm's period top)
     statement: >
       On synthetic data at the main set's geometry (every parsed main-set event at its headline
       window with ten baselines on its roster, rosters thinned year by year to at most 65 eggs;
@@ -13094,10 +13125,12 @@ commitments:
       until every reading reaches 80%, or demoted where it would read underpowered on the geometry's
       composition. Every window and tile drawn is admitted as the archive run admits it, §4.2's null
       bar included (amendment 2026-12-09, fourth entry). The search ranges: §6.9.4's per-cell arm
-      (0, 0.08] on the central reading and (0, 0.30] on the period reading, its outage arm (0, top]
+      (0, 0.08] on the central reading and (0, 0.29/0.99], about 0.2929, on the period reading
+      (§4.2's bar read on a tile's whole null share at the battery's 1% cell background), its
+      outage arm (0, top]
       on the central reading, the top computed at lock-in from the harness's matching at the
       battery's background, and (0, 0.95] on the period reading (amendment 2026-12-09, fifth and
-      eleventh entries). The lock requires each rater's frozen sheet to code both stages (amendment
+      eleventh entries; 2026-12-11, second entry). The lock requires each rater's frozen sheet to code both stages (amendment
       2026-12-09, eighth entry). Every window, event and baseline, carries a background of missing
       data, each cell missing and each egg silent with probability 0.01, the gate read at it, and
       each event's baselines are matched from its pool as the archive run matches them (amendment
@@ -13131,6 +13164,7 @@ commitments:
       - gcpsig.controls.runners.battery_lockin.records_feature_form
       - gcpsig.controls.runners.battery_lockin.FEATURE_FORM
     exercised_by:
+      - tests/controls/runners/test_period_battery_cell_top.py
       - tests/controls/runners/test_battery_lockin.py
       - tests/controls/runners/test_battery_lockin_driver.py
       - tests/controls/runners/test_registered_writer.py
@@ -13145,6 +13179,9 @@ commitments:
       - src/gcpsig/controls/runners/registered_writer.py
       - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-12-11 (amendment 2026-12-11, second entry; s1-period-cell-top cc125020): the period per-
+      cell arm's top is read from the design's background, (bar − b_cell)/(1 − b_cell), 0.29/0.99 at
+      the lock (s1-battery-period-cell-top-recut).
       2026-12-10 (amendment 2026-12-10, fifth entry; builder B, phase 2, a3438327, merged into
       integration 740f67b6): each unthinned null is read over its first UNTHINNED_NULL_REPLICATES =
       250, with no second stage. It is reported with its count, rate and exact one-sided 99% upper
@@ -13429,7 +13466,9 @@ commitments:
       §9.4 measures the joint false-positive rate of the primary battery and the §7.7 attribution
       rules on seven synthetic nulls, each over 250 resamples where its exact one-sided 99% upper
       bound lies below 0.10 there and at least 2,000 otherwise (amendment 2026-11-26, third
-      entry). If the measured rate exceeds 0.10, the
+      entry). §6.9.4's own rejection rate is reported beside each of the seven nulls' rates
+      (amendment 2026-12-09, tenth entry), at alpha and under the fallback, on every reading and in
+      the unthinned report. If the measured rate exceeds 0.10, the
       §7.7 Bonferroni fallback is adopted at §7.7's conditional divisor (alpha/4 = 0.0125 per
       primary test for a base Outcome 1, 4, 6 or 12; a base Outcome 8 engages §6.9.9 alone, which
       needs none), per-test power is re-checked at 0.0125, and a test below 80% there demoted,
@@ -13439,6 +13478,8 @@ commitments:
       under it on every reading, the largest locked.
     status: implemented
     symbols:
+      - gcpsig.controls.runners.battery_lockin.timing_rejections
+      - gcpsig.controls.runners.battery_lockin.unthinned_report
       - gcpsig.controls.runners.battery_lockin.decide
       - gcpsig.controls.runners.battery_lockin.null_rate
       - gcpsig.controls.runners.battery_lockin.asserted
@@ -13458,6 +13499,12 @@ commitments:
       - src/gcpsig/controls/runners/registered_writer.py
       - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-12-11 (delta round PA-K1; the owner's decision that the code follows the text, no
+      protocol edit; s1-delta-fa 431cc2af, merged ead2e7c5): until then the plain null's own §6.9.4
+      rate was not attached (cell != "null" in _joint and unthinned_report), so the verdict reported
+      six. Fixed. It decides nothing: the verdicts composed on ten synthetic sets equal S0's once
+      the plain null's new key is removed. Oracles in test_battery_rederive.py
+      (TestTheVerdictStatesWhatSection94Records).
       2026-12-10 (amendment 2026-12-09, first and tenth entries, applied): the rate is the largest
       of three readings', the central and each period half (battery_lockin.decide reads READINGS,
       built 9dad19f7, not run), and under the fallback it is re-estimated on every reading, the
@@ -13558,10 +13605,10 @@ commitments:
     source: >
       docs/pre_registration.md §9.4 and §6.9.4, as amended by docs/amendments.md 2026-12-09 (fourth
       entry: every window and tile admitted as the archive run admits it; fifth entry: the per-cell
-      arm's ranges)
+      arm's ranges) and 2026-12-11 (second entry: the per-cell arm's period top)
     statement: >
       §6.9.4's per-cell arm is re-sized and its power re-measured on every reading under the
-      admission, within (0, 0.08] on the central reading and (0, 0.30] on the period reading. It is
+      admission, within (0, 0.08] on the central reading and (0, 0.29/0.99], about 0.2929, on the period reading. It is
       made in the lock-in run, before any main-set file is read, and adds no run to it.
     status: absent
     symbols: []
@@ -13581,11 +13628,26 @@ commitments:
       On the period reading §6.9.4's per-cell arm is searched within (0, 0.29/0.99], about 0.2929:
       §4.2's bar read on a tile's whole null share, the arm and the battery's 1% cell background
       together, (0.30 − b_cell)/(1 − b_cell). A design run without background keeps 0.30.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.paths.window.NULL_FRACTION_BAR
+      - gcpsig.supervised.period_rule.kept_positions
+    exercised_by:
+      - tests/controls/runners/test_period_battery_cell_top.py
+      - tests/controls/runners/test_period_battery_calibration_driver.py
+      - tests/alternatives/test_battery_calibration_ranges.py
+    wired_into:
+      - scripts/study1_period_battery_calibration.py
     note: >
+      BUILT 2026-12-11 on s1-period-cell-top (cc125020), merged 29d8e822; NOT RUN.
+      cell_top(background) = (bar − b_cell)/(1 − b_cell) from the design's own background;
+      grid_range/grid read it in run_sizing, compose_sizing (background required,
+      background_of(design) in the size step) and design_record's grid_range. The lock-in driver's
+      period design carries the lock plan's background (period_step_design), so its grid and sizing
+      end the arm at 0.29/0.99. A design run without background is byte-identical to 5283a3c1. At
+      the top 166/300 tiles of 37 eggs pass period_rule.tile_passes; at 0.30, 1/300. A cell
+      background leaving no range above 0.001 is refused. The lock-in gate reads sizing status and
+      magnitude only and re-derives no grid. Mutants: 8, all exit 1; Vanda 1736421 3,309 passed.
       FILED 2026-12-11 at set J's apply (the owner's decision of 2026-12-11, "Re-cut to 0.293";
       docs/alternatives_diagnostics.md 2026-12-11 the basis). Absent until built:
       scripts/study1_period_battery_calibration.py's GRID_RANGE still ends the per-cell arm at 0.30
