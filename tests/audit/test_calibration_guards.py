@@ -251,6 +251,9 @@ _RUNS_AGAIN = frozenset(
         # The joint Outcome-1 run (the owner's choice of 2026-12-07), written to these rules from
         # the start.
         "study1_outcome1_joint.pbs",
+        # The diagnosis of the joint run's period-rule null excess, tier B (the owner's choice of
+        # 2026-12-11), written to these rules from the start.
+        "study1_outcome1_null_diag.pbs",
         "study1_period_reading_pilot.pbs",
         # §9.5's sizing reach probe (2026-12-07), a dated pre-R measurement, written to these rules
         # from the start.
