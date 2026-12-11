@@ -248,6 +248,9 @@ _RUNS_AGAIN = frozenset(
         # The §7.6 / §7.8-C2 follow-up measurement (design notes 2026-12-05, second entry),
         # written to these rules from the start.
         "study1_level_locus_followup.pbs",
+        # The joint Outcome-1 run (the owner's choice of 2026-12-07), written to these rules from
+        # the start.
+        "study1_outcome1_joint.pbs",
         "study1_period_reading_pilot.pbs",
         # §9.5's sizing reach probe (2026-12-07), a dated pre-R measurement, written to these rules
         # from the start.

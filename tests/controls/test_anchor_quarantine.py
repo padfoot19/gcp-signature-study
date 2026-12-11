@@ -231,6 +231,13 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_phase4_weekly_alignment.py",
         "study1_phase5_instrument_comparison.py",
         "study1_null_streams_size.py",  # through phase4_scan_run; a synthetic null, reads no anchor value
+        # The joint Outcome-1 run's sizing probe (2026-12-07, docs/drafts/
+        # outcome1_joint_reach_design.md): its plants are multiples of rho_w(N, 900) and
+        # rho_w(N, S_e), on a synthetic archive and the pinned calendar; it reads no archive file.
+        "study1_outcome1_joint_probe.py",
+        # The joint Outcome-1 run itself (2026-12-07): the probe's plants and the parity tree's
+        # set, on a synthetic archive and the pinned calendar; it reads no archive file.
+        "study1_outcome1_joint.py",
         "study1_shuffled_event_study.py",  # through phase4_scan_run; a synthetic null, reads no anchor value
         "study1_population_power_diagnosis.py",  # through phase4_scan_run; synthetic, reads no anchor value
         "study1_shuffled_event_mechanism.py",  # through phase4_scan_run; synthetic, reads no anchor value

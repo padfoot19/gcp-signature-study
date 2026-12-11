@@ -640,7 +640,7 @@ FLOW_MOVED: dict[int, tuple[float, tuple[float, float, float]]] = {
 
 
 def _flow_set(
-    monkeypatch: pytest.MonkeyPatch, plan: Any, family: str
+    monkeypatch: pytest.MonkeyPatch, plan: Any, family: str, source: Any = None
 ) -> tuple[dict[str, Any], dict[str, list[Any]]]:
     """Run a set with every test replaced by one reading its p-values from :data:`FLOW_P`.
 
@@ -699,6 +699,7 @@ def _flow_set(
     def stats(plan: Any, draw: Any, **kwargs: Any) -> Any:
         if kwargs.get("drop_egg") is not None:
             seen["dropped"].append(kwargs["drop_egg"])
+        seen.setdefault("stats_schedules", []).append(len(plan.schedules))
         return real_stats(plan, draw, **kwargs)
 
     def central_gate(x: Any, y: Any, sums: Any, **kwargs: Any) -> dict[str, Any]:
@@ -709,6 +710,7 @@ def _flow_set(
         plan: Any, events: Any, shadows: Any, without: Any, *, floors: Any, rng: Any
     ) -> Any:
         seen["period_gate"].append((len(without), dict(floors)))
+        seen.setdefault("period_gate_schedules", []).append(len(plan.schedules))
         return {part: {"floor": floor} for part, floor in floors.items()}
 
     monkeypatch.setattr(driver, "block_stream", stream)
@@ -732,7 +734,130 @@ def _flow_set(
         "locus_row",
         lambda *a: {"locus": "correlation", "level_2_share": 0.6, "level_5_share": 0.0},
     )
-    return driver.run_set(plan, family, 0), seen
+    return driver.run_set(plan, family, 0, source=source), seen
+
+
+class _Recording:
+    """The default source, recording every read it is asked for; its period rule on ``rows``."""
+
+    def __init__(self, plan: Any, family: str, s: int, rows: Any = None) -> None:
+        self.inner = driver.TreeSource(plan, family, s)
+        self.period_events = rows
+        self.events: list[tuple[int, int, int]] = []
+        self.shadows: list[tuple[int, int, int]] = []
+        self.asked: list[tuple[int, int]] = []
+
+    def index(self, name: str) -> int:
+        return int(self.inner.index(name))
+
+    def seq(self, *parts: int) -> Any:
+        return self.inner.seq(*parts)
+
+    def event(self, cell: int, e: int, k: int) -> Any:
+        self.events.append((cell, e, k))
+        return self.inner.event(cell, e, k)
+
+    def shadow(self, j: int, e: int, k: int) -> Any:
+        self.shadows.append((j, e, k))
+        return self.inner.shadow(j, e, k)
+
+    def baselines(self, offset: int, duration: int, seed_seq: Any, *, with_triples: bool) -> Any:
+        self.asked.append((offset, duration))
+        return self.inner.baselines(offset, duration, seed_seq, with_triples=with_triples)
+
+
+def test_the_seam_reads_every_draw_through_the_source_and_moves_the_baselines_it_asks_for(
+    monkeypatch: pytest.MonkeyPatch, plans: dict[str, Any]
+) -> None:
+    """A source passed in is read for every block and baseline, and the default is the same set.
+
+    Oracle: the set read with no source; the baselines a perturbation reads are asked for at its
+    own (offset, duration), production's ``test_d._perturbed_span`` through stage 2, once each.
+    """
+    plan = plans["plain"]
+    default, _ = _flow_set(monkeypatch, plan, "plain")
+    source = _Recording(plan, "plain", 0)
+    passed, _ = _flow_set(monkeypatch, plan, "plain", source)
+    assert passed["cells"] == default["cells"]
+    assert source.asked == [(0, 900), *stage2.perturbations().values()]
+    n = len(plan.schedules)
+    assert {e for _, e, _ in source.shadows} == set(range(n))
+    assert {e for _, e, _ in source.events} == set(range(n))
+
+
+def test_a_source_s_period_events_are_the_only_schedules_the_period_rule_reads(
+    monkeypatch: pytest.MonkeyPatch, plans: dict[str, Any]
+) -> None:
+    """With one schedule left out of the period rule, every period reading reads the others only.
+
+    Its events, shadows, moved schedules and leave-one-egg-out rosters hold one schedule fewer and
+    never read the one left out, which the central rule still reads, at its central block only.
+    """
+    plan = plans["plain"]
+    n, out = len(plan.schedules), 5
+    rows = tuple(e for e in range(n) if e != out)
+    source = _Recording(plan, "plain", 0, rows)
+    row, seen = _flow_set(monkeypatch, plan, "plain", source)
+    assert seen["stats_schedules"] and set(seen["stats_schedules"]) == {n - 1}
+    assert seen["period_gate_schedules"] and set(seen["period_gate_schedules"]) == {n - 1}
+    assert {e for _, e, _ in source.shadows} == set(rows)
+    central = plan.schedules[out].central_block
+    assert {k for _, e, k in source.events if e == out} == {central}
+    assert {e for _, e, _ in source.events} == set(range(n))
+    # Every cell's period reading, Test D and gate are still made.
+    assert row["cells"]["spread_1"]["gate"]["period"]
+    assert row["cells"]["spread_1"]["test_d"]["start-60s"]["period"] is not None
+
+
+#: The parity tree's set before the seam (``run_set`` at d17d4f41) on :func:`_seam_plans`' plans.
+_PRESEAM = _ROOT / "tests" / "fixtures" / "parity_tree_preseam_cells.json"
+
+
+def _same(a: Any, b: Any, path: str = "") -> list[str]:
+    """Return where two records differ: exactly, but a float to 1e-9 of its size."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        if set(a) != set(b):
+            return [f"{path}: keys {sorted(set(a) ^ set(b))}"]
+        return [d for k in a for d in _same(a[k], b[k], f"{path}/{k}")]
+    if isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            return [f"{path}: lengths {len(a)} and {len(b)}"]
+        return [
+            d
+            for i, (x, y) in enumerate(zip(a, b, strict=True))
+            for d in _same(x, y, f"{path}[{i}]")
+        ]
+    if isinstance(a, float) and isinstance(b, float) and not isinstance(a, bool):
+        return [] if math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-15) else [f"{path}: {a} != {b}"]
+    return [] if a == b else [f"{path}: {a!r} != {b!r}"]
+
+
+@pytest.mark.slow
+def test_the_default_source_draws_what_run_set_drew_before_the_seam(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``run_set`` with no source against its own output before the seam was cut.
+
+    Oracle: the fixture, written by ``run_set`` at d17d4f41 (the commit before the seam) on this
+    plan: :func:`_strong`'s cells, so Test D, the central gate and the locus run, one set a family,
+    B = 199, and Test C replaced by a fixed function of its two samples' first coordinate. On the
+    machine that wrote it the output after the cut was byte-identical. A stored R35 record (set
+    560, written on Vanda) was re-run through the cut driver too, outside the suite, since records
+    live under ``results/``; its result is in ``docs/drafts/outcome1_joint_reach_design.md``. Read
+    here exactly, but a float to 1e-9 of its size: another BLAS kernel may move a last bit.
+    """
+    _strong(monkeypatch)
+
+    def fake_c(x: F64, y: F64, **kwargs: Any) -> SimpleNamespace:
+        auc = 0.5 + 1e-3 * float(x[:, 0].sum() - y[:, 0].mean() * x.shape[0])
+        return SimpleNamespace(full_signature_auc=auc)
+
+    monkeypatch.setattr(driver, "run_test_c_on_features", fake_c)
+    plans = _plans(monkeypatch, tmp_path, "tree", {"plain": (1, 1), "structured": (1, 1)})
+    expected = json.loads(_PRESEAM.read_text(encoding="utf-8"))
+    for family in ("plain", "structured"):
+        cells = json.loads(json.dumps(driver.run_set(plans[family], family, 0)["cells"]))
+        assert not _same(cells, expected[family]), _same(cells, expected[family])[:10]
 
 
 def test_each_rejection_is_followed_by_test_d_and_the_gate_of_the_rule_that_carries_it(

@@ -1,0 +1,176 @@
+#!/bin/bash
+# ===========================================================================
+# The joint Outcome-1 run (NUS Atlas, PBS Pro): a dated synthetic measurement, one task a core
+#
+# WHY: Outcome 1 needs Phase 3 and Phase 4 to reject on one event set, and their rates under a true
+#   effect have only been measured apart. This run plants one effect in one synthetic archive a
+#   replicate and reads every phase on it. Design, cells, cost and reading rule:
+#   docs/drafts/outcome1_joint_reach_design.md; the owner chose its 400-replicate pass, with the
+#   exact Phase-4 refit and without the N = 10 / N = 65 cells, on Atlas (2026-12-07). It reads no
+#   archive file: the pinned 465-event calendar and synthetic draws only.
+# WHAT: scripts/study1_outcome1_joint.py, one step per submission, by STEP:
+#   STEP=plan (one light job): the plan on the pinned calendar (CALENDAR), written once to
+#     OUTDIR/plan.json: the cells, the tree's schedules, every block, shadow week and baseline
+#     week in the archive, each checked against production's tiles and §5.3's window.
+#   STEP=run (one task a core, PBS_ARRAY_INDEX = the task, 0-799): tasks 0-399 are replicate k's
+#     Phase 3/5, gate and locus (the parity tree's set read from the archive); tasks 400-799 are
+#     replicate k-400's Phase 4 (the null once, four planted cells exactly and by M3's shortcut).
+#     Each record is written once to OUTDIR/records/ with its seed, commit, wall time and peak
+#     memory; replicates 0-2's Phase-4 scores beside it, for V3. A recorded task exits 0 at once.
+#     Run packed (pack_parallel.pbs, below); `packs` deals the tasks not yet recorded, each pack's
+#     Phase-3 tasks first.
+#   STEP=compose (one light job): every record read by the reading rule fixed in the driver (V1-V4
+#     first; R1-R7 and S1-S3 only if they hold) to OUTDIR/result.json; FIRST=K reads the first K
+#     replicates only (the pilot).
+# SEED: 2026120741, fixed in code before any replicate (study1_outcome1_joint.SEED) and recorded in
+#   every record and the result.
+# COST (the design note's Part 5, from R35's records and the probe, in Vanda core-hours): Phase 3
+#   about 9.3 a replicate (five cells, two of them spread cells at about 3.2 each), Phase 4 about
+#   2.1-2.2; about 11.5 a replicate, about 4,600 for 400. Atlas's speed against Vanda is what the
+#   pilot measures; the 400 pass is sized from it.
+# MEMORY: Phase 3 measured 3.6 GB a set (R35), Phase 4 2.27 GB (the probe); the pilot measures the
+#   joint tasks (Maximum resident set size in each task's log), and a pack is sized at measured +50%.
+#
+# PRECOMMIT_SHA is the commit holding the harness; the job refuses any other src/ or driver. Run it
+# from a clone checked out at the commit that added this file, whose src/ and drivers are
+# PRECOMMIT_SHA's. Nothing is fetched at run time.
+#
+# THE PIN BY STEP (2026-12-09, the design note's Part 9.5). plan and run still refuse any src/,
+# driver or imported module other than PRECOMMIT_SHA's: every record is the pinned code's. compose
+# holds src/ and the six imported modules to PRECOMMIT_SHA too, and the driver alone to COMPOSE_SHA,
+# whose driver differs from PRECOMMIT_SHA's only in what compose does (V3 read as the design's rule
+# says: the p's, significant and n_shifts exactly, the statistics to relative 1e-12; and a check
+# that refuses records whose commit holds a src/ or driver other than PRECOMMIT_SHA's). So a clone
+# whose driver is COMPOSE_SHA's composes and runs no task, and one whose driver is PRECOMMIT_SHA's
+# runs tasks and does not compose. Compose from a clone of its own: the pass's clone stays at its
+# commit while any of its tasks can still run (a task whose HEAD moves is refused at its end check,
+# and a pack's next task by the guard below).
+#
+# SUBMIT (on Atlas; a clone made from a git bundle and checked out at this file's commit)
+#   R=$HOME/gcpsig-o1joint
+#   S=$R/scripts/study1_outcome1_joint.py
+#   J=$R/scripts/hpc/calibration/study1_outcome1_joint.pbs
+#   OUT=/hpctmp/$USER/s1_outcome1_joint && mkdir -p "$OUT/logs" && cd "$OUT/logs"
+#   CAL=$OUT/calendar.json   # a copy of the pinned calendar already on Atlas (pw_stage2's):
+#   cp /hpctmp/$USER/pw_stage2/calendar.json "$CAL" && sha256sum "$CAL"   # 6fac79fc6905ddc8...
+#   V=REPO=$R,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   PY() { (cd $R && PYTHONPATH=$R/src:$HOME/p4ctl-extra $HOME/gcpsig-mm/bin/python "$@"); }
+#   PK=$HOME/hpc-packers/<sha>   # pack_parallel.{sh,pbs} copied from the clone at its commit
+#   1. plan:
+#   qsub -P gcp_gdelt_probe -q serial -l select=1:ncpus=1:mem=4gb -l walltime=01:00:00 \
+#        -N s1o1plan -v STEP=plan,$V,CALENDAR=$CAL "$J"
+#   2. the pilot, replicates 0-2 (six tasks in one 12-core pack):
+#   PY $S packs --plan $OUT/plan.json --records $OUT/records --packs 1 --first 3 > $OUT/packs_pilot.txt
+#   qsub -P gcp_gdelt_probe -q parallel -l select=1:ncpus=12:mem=48gb -l walltime=48:00:00 \
+#        -N s1o1pilot \
+#        -v "PACKER=$PK/pack_parallel.sh,TASK_SCRIPT=$J,PACK_FILE=$OUT/packs_pilot.txt,LOGDIR=$OUT/packs_pilot,STEP=run,$V" \
+#        "$PK/pack_parallel.pbs"
+#   qsub -P gcp_gdelt_probe -q serial -l select=1:ncpus=1:mem=8gb -l walltime=02:00:00 \
+#        -N s1o1pilotC -W depend=afterany:<pilot job id> \
+#        -v STEP=compose,FIRST=3,RESULT=$OUT/pilot.json,$V "$J"
+#   3. the 400 pass (the tasks the pilot did not record), sized from the pilot: see the agent's
+#      report and the run's diagnostics entry for the packs, cores, memory and walltime.
+#   4. compose, once all 800 are recorded, from a clone of its own (RC) at this file's commit or a
+#      later one; R, the pass's clone, is never moved (THE PIN BY STEP, above). RC is cloned from R
+#      and given the later commits by a bundle based on R's commit, made on the workstation with
+#      `git bundle create o1v3.bundle 49c97bac..<branch>` and copied to $OUT (the login node's git
+#      is 1.8.3: no `git -C`):
+#   RC=$HOME/gcpsig-o1joint-compose
+#   git clone -q --no-hardlinks --no-checkout "$R" "$RC" && cd "$RC"
+#   git bundle verify "$OUT/o1v3.bundle" && git fetch -q "$OUT/o1v3.bundle" <branch>:<branch>
+#   git checkout -q <branch> && cd "$OUT/logs"
+#   ls "$OUT"/records/p3_r*.json | wc -l; ls "$OUT"/records/p4_r*.json | wc -l   # 400 and 400
+#   VC=REPO=$RC,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   qsub -P gcp_gdelt_probe -q serial -l select=1:ncpus=1:mem=8gb -l walltime=04:00:00 \
+#        -N s1o1compose -v STEP=compose,$VC "$RC/scripts/hpc/calibration/study1_outcome1_joint.pbs"
+#   Read: result.json (V1-V4, then R1-R7 and S1-S3 per cell, and each kind's cost) and each task's
+#   /usr/bin/time -v lines in the pack logs. Record them in docs/phase6_diagnostics.md, dated,
+#   with the seed.
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=4gb
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -N s1o1joint
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STEP:?STEP not set (plan, run or compose)}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="d93510a1"
+# The commit whose driver composes (above, THE PIN BY STEP); src/ and DRIVERS stay PRECOMMIT_SHA's.
+COMPOSE_SHA="99dd34a6"
+SCRIPT=scripts/study1_outcome1_joint.py
+# The drivers it imports, transitively: the probe's plants, the parity tree, and the tree's stage-2,
+# period-rule, parity-rule and engine modules. Guarded with SCRIPT, as src/ is.
+DRIVERS=(
+  scripts/study1_outcome1_joint_probe.py
+  scripts/study1_parity_tree.py
+  scripts/study1_period_tree.py
+  scripts/study1_period_rule.py
+  scripts/study1_parity_rule.py
+  scripts/study1_tree_power.py
+)
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+# EXTRA_PYTHONPATH: the pure-Python packages the micromamba env lacks, pinned to uv.lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/o1joint_${STEP}_$(printf %04d "${PBS_ARRAY_INDEX:-0}").log"
+cd "$REPO"
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+{
+  echo "=== joint Outcome-1 run (a dated measurement), step $STEP, task ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+# The driver's pin by step: compose reads with COMPOSE_SHA's driver, plan and run with PRECOMMIT_SHA's.
+case "$STEP" in
+  compose) SCRIPT_SHA="$COMPOSE_SHA" ;;
+  *) SCRIPT_SHA="$PRECOMMIT_SHA" ;;
+esac
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff` sees
+# only tracked paths. A SCRIPT_SHA not in the clone fails its diff, and is refused with it.
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "${DRIVERS[@]}" \
+   || ! git diff --quiet "$SCRIPT_SHA" HEAD -- "$SCRIPT" \
+   || ! git diff --quiet HEAD -- src "$SCRIPT" "${DRIVERS[@]}" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT" "${DRIVERS[@]}")" ]; then
+  echo "FATAL: src/ or a module differs from $PRECOMMIT_SHA, or $SCRIPT from $SCRIPT_SHA" \
+    | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  plan)
+    : "${CALENDAR:?CALENDAR not set}"
+    "$PY" "$SCRIPT" plan --calendar "$CALENDAR" --out "$OUTDIR/plan.json" 2>&1 | tee -a "$LOG"
+    ;;
+  run)
+    : "${PBS_ARRAY_INDEX:?the run step is one task: PBS_ARRAY_INDEX is its index (pack_parallel sets it)}"
+    /usr/bin/time -v "$PY" "$SCRIPT" task --plan "$OUTDIR/plan.json" --index "$PBS_ARRAY_INDEX" \
+      --out "$OUTDIR/records" 2>&1 | tee -a "$LOG"
+    ;;
+  compose)
+    FIRST_ARGS=()
+    if [ -n "${FIRST:-}" ]; then FIRST_ARGS=(--first "$FIRST"); fi
+    "$PY" "$SCRIPT" compose --plan "$OUTDIR/plan.json" --records "$OUTDIR/records" \
+      --out "${RESULT:-$OUTDIR/result.json}" "${FIRST_ARGS[@]}" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be plan, run or compose; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"
