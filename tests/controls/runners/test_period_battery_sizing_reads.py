@@ -10,6 +10,9 @@ read again at each until 2026-12-10. It is now read once and its reading reused
 **Oracle.** :func:`_reference_run_sizing`, ``run_sizing`` as it stood at ``8ed661db``, copied here:
 every tile drawn and read at every point. It calls only the driver's helpers this change leaves as
 they were (``tile_window``, ``_tile``, ``kept_block``, ``_reader``, ``grid``, ``_seed``, ``slot``).
+``grid`` has read the design's background since amendment 2026-12-11 (second entry), which moved
+the per-cell arm's top under a background; the reference passes it the background ``run_sizing``
+does, so both read the same points.
 
 **Through the entry point.** The driver's ``task --part size`` and ``size`` steps through ``main``,
 both ways (the reference at ``run_sizing``), every file compared: each record whole but its
@@ -144,7 +147,7 @@ def _reference_run_sizing(
             for i in range(n)
         ]
         for cell in driver.CELLS["power"]:
-            for g, m in enumerate(driver.grid(cell.kind)):
+            for g, m in enumerate(driver.grid(cell.kind, background)):
                 events = [
                     driver._tile(
                         read,
@@ -255,7 +258,7 @@ class TestEachUninjectedTileIsReadOnce:
                     seq = driver._seed(driver.slot(cell), r, k, i, 0)
                     draws = [
                         driver.tile_window(spec, cell, m, x100, seq, background=world)
-                        for m in driver.grid(cell.kind)
+                        for m in driver.grid(cell.kind, background)
                     ]
                     want += 1 + sum(
                         not (

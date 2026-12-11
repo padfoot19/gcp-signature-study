@@ -957,8 +957,11 @@ def period_step_design(
 
     The design is the same at every stage, so its records' digest never changes; a stage owes a
     prefix of its task table. Its tiles carry the lock plan's background
-    (:func:`model_failure`: a lock's plan always states one). It names both halves' floors, so it
-    reads both halves, each sized to its own floor (amendment 2026-12-09, first entry). The gate
+    (:func:`model_failure`: a lock's plan always states one), so its ``grid_range`` and every
+    sizing step run under it end §6.9.4's per-cell arm where that background leaves §4.2's bar,
+    0.29/0.99 at 1% (``period.cell_top``; amendment 2026-12-11, second entry). It names both
+    halves' floors, so it reads both halves, each sized to its own floor (amendment 2026-12-09,
+    first entry). The gate
     geometry's nulls' table is 2,000 long; the unthinned geometry's 250, its nulls' first stage and
     no second (amendment 2026-12-10, fifth entry). Its tiles' §5.1 feature is computed in the lock's
     form (:data:`~gcpsig.controls.runners.battery_lockin.FEATURE_FORM`; amendment 2026-12-10, sixth

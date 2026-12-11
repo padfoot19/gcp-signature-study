@@ -38,10 +38,15 @@ shared shadows' and its masks its own.
 of 2026-11-26). Each power cell's magnitude is the one at which the median, over
 :data:`SIZING_REPLICATES` replicates, of the all-egg statistic on the half read equals that half's
 floor (a design run's :data:`KEEP_FLOOR`, on the sign-keeping half). Each sizing replicate evaluates
-every cell at the :data:`GRID_POINTS` points of its range (:data:`GRID_RANGE`, log-spaced) on one
+every cell at the :data:`GRID_POINTS` points of its range (:func:`grid_range`, log-spaced) on one
 draw of its tiles, the event draws the same at every magnitude, and the magnitude is read off the
 medians by log-log interpolation between the bracketing points. A cell whose median stays below the
-floor at the top of its range is unreachable, and its power is measured there (§9.4).
+floor at the top of its range is unreachable, and its power is measured there (§9.4). §6.9.4's
+per-cell arm's range ends where §4.2's bar, read on a tile's whole null share, the arm and the
+design's cell background together, takes out the tile: (bar − b_cell)/(1 − b_cell), from the
+design's own background (:func:`cell_top`; amendment 2026-12-11, second entry). That is 0.29/0.99,
+about 0.2929, at the lock plan's 1%, and the bar itself, 0.30, for a design run, which has no
+background.
 
 **The lines, fixed here before any replicate.**
 
@@ -108,6 +113,8 @@ References
 entry (the
   admission) and first entry (the halves) (``docs/drafts/amendments_2026-12-09_D.md``,
   branch ``s1-amend-drafts-final``).
+- Amendment 2026-12-11, second entry (the per-cell arm's period top read on the tile's whole null
+  share); its basis, ``docs/alternatives_diagnostics.md`` 2026-12-11.
 """
 
 from __future__ import annotations
@@ -150,7 +157,7 @@ from gcpsig.paths.polynomial_feature import (
     feature_form_echo,
     require_feature_form,
 )
-from gcpsig.paths.window import Window
+from gcpsig.paths.window import NULL_FRACTION_BAR, Window
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised import period_rule as pr
 
@@ -176,16 +183,22 @@ B_TIMING: Final[int] = 10_000
 SIZING_REPLICATES: Final[int] = 100
 SIZING_BASE: Final[int] = 1_000_000
 GRID_POINTS: Final[int] = 12
-#: Each kind's sizing range, log-spaced: the central calibration's upper bounds, but §6.9.4's
-#: per-cell arm's, which ends at §4.2's bar: beyond 0.30 of its cells null the archive run admits no
-#: tile of the arm (``gcpsig.paths.window.NULL_FRACTION_BAR``; amendment 2026-12-09, fifth entry;
-#: the range ended at 0.95). The outage arm's stands: a silent egg delivers no cell, so it never
-#: moves a tile toward the bar, and this reading matches no baseline.
+#: Each kind's sizing range, log-spaced, as a design run reads it, with no background: the central
+#: calibration's upper bounds, but §6.9.4's per-cell arm's, which ends at §4.2's bar
+#: (``gcpsig.paths.window.NULL_FRACTION_BAR``; amendment 2026-12-09, fifth entry; the range ended
+#: at 0.95). The bar is read on a tile's whole null share, the arm and the design's cell background
+#: together, so a step reads its ranges from its design's background (:func:`grid_range`), never from
+#: this table alone: the arm's top is then :func:`cell_top`'s, (bar − b_cell)/(1 − b_cell), where
+#: 1 − (1 − m)(1 − b_cell) reaches the bar, 0.29/0.99 at the lock plan's 1% (amendment 2026-12-11,
+#: second entry; it was 0.30 under every background until then, where the archive run keeps almost
+#: no tile of the arm: ``docs/alternatives_diagnostics.md`` 2026-12-11). Without a background the
+#: top is the bar, as here. The outage arm's stands: a silent egg delivers no cell, so it never moves
+#: a tile toward the bar, and this reading matches no baseline.
 GRID_RANGE: Final[Mapping[str, tuple[float, float]]] = {
     "family": (1e-3, 4.0),
     "population": (2e-4, 1.0),
     "category": (1e-6, 0.5),
-    "missing_cell": (1e-3, 0.30),
+    "missing_cell": (1e-3, float(NULL_FRACTION_BAR)),
     "missing_outage": (5e-3, 0.95),
 }
 POWER_REPLICATES: Final[int] = 250
@@ -748,9 +761,52 @@ def run_missing(
     }
 
 
-def grid(kind: str) -> list[float]:
-    """Return a kind's sizing grid: :data:`GRID_POINTS` log-spaced points of its range."""
-    lo, hi = GRID_RANGE[kind]
+def cell_top(background: cal.Background | None) -> float:
+    """Return §6.9.4's per-cell arm's period top under ``background``: the most §4.2's bar admits.
+
+    Under the arm at rate m and the background's cell rate b_cell, a tile's cells are null with
+    probability 1 − (1 − m)(1 − b_cell). §4.2's bar takes out a tile with more than
+    ``NULL_FRACTION_BAR`` of its cells null, so the largest m it admits is (bar − b_cell)/(1 − b_cell),
+    where the tile's expected null share is the bar (amendment 2026-12-11, second entry): 0.29/0.99,
+    about 0.2929, at the lock plan's 1%. Without a background, a design run's, it is the bar, 0.30,
+    to the bit, as amendment 2026-12-09 (fifth entry) set it. The background's outage rate does not
+    enter: a silent egg delivers no cell, so it never moves a tile toward the bar.
+    """
+    bar = float(NULL_FRACTION_BAR)
+    b_cell = 0.0 if background is None else background.cell
+    return (bar - b_cell) / (1.0 - b_cell)
+
+
+def grid_range(background: cal.Background | None) -> dict[str, tuple[float, float]]:
+    """Return each kind's sizing range under ``background``, the design's.
+
+    :data:`GRID_RANGE`, but the per-cell arm's top, which is :func:`cell_top`'s (amendment
+    2026-12-11, second entry). A design run's ``None`` gives :data:`GRID_RANGE` itself.
+
+    Raises
+    ------
+    ValueError
+        If the background's cell rate leaves the per-cell arm no range: its top at or below the
+        range's bottom.
+    """
+    low, _ = GRID_RANGE["missing_cell"]
+    top = cell_top(background)
+    if not top > low:
+        raise ValueError(
+            f"the background {background!r} leaves §6.9.4's per-cell arm no range below §4.2's "
+            f"bar: its top {top!r} is not above {low!r}"
+        )
+    return {**GRID_RANGE, "missing_cell": (low, top)}
+
+
+def grid(kind: str, background: cal.Background | None) -> list[float]:
+    """Return a kind's sizing grid: :data:`GRID_POINTS` log-spaced points of its range.
+
+    The range is the one ``background``, the design's, gives (:func:`grid_range`): a design run's
+    ``None`` reads :data:`GRID_RANGE`; under a background the per-cell arm ends at :func:`cell_top`
+    (amendment 2026-12-11, second entry).
+    """
+    lo, hi = grid_range(background)[kind]
     return [float(v) for v in np.geomspace(lo, hi, GRID_POINTS)]
 
 
@@ -766,7 +822,9 @@ def run_sizing(
     One draw of every tile serves every point (the event draws do not depend on the magnitude),
     every cell (the shadows are shared) and every half (amendment 2026-12-09, first entry). Every
     tile carries the design's background, and each block keeps the positions the archive run would
-    (:func:`kept_block`), as the power cells'.
+    (:func:`kept_block`), as the power cells'. Each cell's points are its grid under that background
+    (:func:`grid`), so the per-cell arm's top is the one the background leaves below §4.2's bar
+    (amendment 2026-12-11, second entry).
 
     An event tile drawn the same, byte for byte, as at the cell's previous grid point is read once
     (:func:`same_window`): a cell injects only its events' tiles, so an event it does not inject (a
@@ -799,7 +857,7 @@ def run_sizing(
         ]
         for cell in CELLS["power"]:
             last: list[tuple[Window, Tile]] = []
-            for g, m in enumerate(grid(cell.kind)):
+            for g, m in enumerate(grid(cell.kind, background)):
                 drawn = [
                     tile_window(
                         spec, cell, m, x100, _seed(slot(cell), r, k, i, 0), background=world
@@ -879,11 +937,22 @@ def sizing_values(record: Mapping[str, Any], half: pr.Half = HALF) -> Mapping[st
     return values
 
 
-def compose_sizing(records: Sequence[Mapping[str, Any]], *, half: pr.Half = HALF) -> dict[str, Any]:
-    """Return each power cell's sized magnitude on ``half`` from the sizing records' medians."""
+def compose_sizing(
+    records: Sequence[Mapping[str, Any]],
+    *,
+    half: pr.Half = HALF,
+    background: cal.Background | None,
+) -> dict[str, Any]:
+    """Return each power cell's sized magnitude on ``half`` from the sizing records' medians.
+
+    ``background`` is the design's (:func:`background_of`), the one its records were drawn under:
+    each cell's points are its grid under it (:func:`grid`), so a cell the medians do not bring to
+    the floor is unreachable at the top its records were drawn to (amendment 2026-12-11, second
+    entry). It has no default, so no caller reads a range its records were not drawn on.
+    """
     out: dict[str, Any] = {}
     for cell in CELLS["power"]:
-        points = grid(cell.kind)
+        points = grid(cell.kind, background)
         columns = list(zip(*(sizing_values(r, half)[cell.name] for r in records), strict=True))
         medians = [
             float(statistics.median(v for v in col if v is not None))
@@ -991,7 +1060,15 @@ def design_record(
     design without them runs at the provisional ones and carries no such key. ``background`` is
     the central plan's (its model choice 4, the owner's decision of 2026-12-09), which every tile
     then carries; a design without one is a design run's, whose tiles carry none, and carries no
-    such key (:func:`background_of`).
+    such key (:func:`background_of`). ``grid_range`` states the ranges the sizing is drawn on under
+    that background (:func:`grid_range`): the per-cell arm's top is :func:`cell_top`'s (amendment
+    2026-12-11, second entry), and a design run's is :data:`GRID_RANGE`, as it was.
+
+    Raises
+    ------
+    ValueError
+        If the background leaves the per-cell arm no range (:func:`grid_range`), or the feature
+        form is not one of the two.
     """
     record = {
         "seed": seed,
@@ -1007,7 +1084,9 @@ def design_record(
         "n_boot": N_BOOT,
         "b_timing": B_TIMING,
         "grid_points": GRID_POINTS,
-        "grid_range": dict(GRID_RANGE),
+        # The ranges the design's tasks are drawn on, under its background (amendment 2026-12-11,
+        # second entry): a design run's, with none, states GRID_RANGE as it always has.
+        "grid_range": grid_range(background),
         "sizing_replicates": sizing_replicates,
         "power_replicates": power_replicates,
         "null_replicates": null_replicates,
@@ -1410,8 +1489,11 @@ def main() -> int:
             sys.exit(f"refused: {refused}")
         halves = halves_of(design)
         # Each half sized to its own floor on the one draw (amendment 2026-12-09, first entry); a
-        # one-half design's sizing is written as the design runs wrote it.
-        by_half = {h: compose_sizing(docs, half=h) for h in halves}
+        # one-half design's sizing is written as the design runs wrote it. Each cell's points are
+        # its grid under the design's background, the one its records were drawn on (amendment
+        # 2026-12-11, second entry).
+        background = background_of(design)
+        by_half = {h: compose_sizing(docs, half=h, background=background) for h in halves}
         stamp = {"commit": commit, "design_sha256": design_digest(design)}
         out = (
             {**stamp, "cells": by_half[HALF]}
