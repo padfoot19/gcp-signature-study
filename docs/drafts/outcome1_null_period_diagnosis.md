@@ -151,3 +151,21 @@ before any arm's rate is read. Free queue.
   - **No fix is chosen here.** It names a mechanism. A fix (for example, a permutation that
     moves shared tiles together, or shadows that no two events share) is a separate design,
     measured on its own, and the protocol text is the owner's decision.
+
+## 5. Changes after the pilot (dated)
+
+**2026-12-11: D1's statistic is gated by host. Owner's decision, made after the tier-B pilot and before any of the 400 is read.**
+
+- **What the pilot showed (Vanda 1738649, replicates 0–2).** Arm AA's five p's and `test_b_p` equal the stored records exactly. The statistic misses D1's relative 10⁻¹² in the `whole` and `even` parts: 1.1 × 10⁻⁸ (r0), 3.1 × 10⁻¹⁰ (r1) and 4.5 × 10⁻¹⁰ (r2). Absolute, at most 2.7 × 10⁻¹⁶; the `odd` part agrees to 1.7 × 10⁻¹⁵.
+- **The mechanism, diagnosed before the check was changed.**
+  - **The machine.** Those three stored records were written on Atlas (cnode-33-43-36); the pilot ran on Vanda's IN nodes.
+  - **Why only the even part.** Even-word coordinates have a nonzero null mean, so their MMD² is a small difference of large kernel averages, and a different summation order moves it by about one ulp of the kernel's scale.
+  - **The control held.** Replicates 3–5, whose stored records Vanda's IN nodes wrote, reproduced with offset 0 (1738775).
+- **Lever 1 is not the cause.** As §2 prescribes for a D1 failure, replicate 0 was repeated on `d93510a1`'s `src/` (1738982): every field is byte-identical to the branch's run, with the same offsets against the Atlas record.
+- **The rule now.**
+  - All five p's equal the stored record's exactly on every replicate.
+  - The statistic is held to a relative 10⁻¹² where the stored record and the diagnosis record were both written on Vanda IN nodes (`host` matching `IN-\d+`).
+  - Elsewhere, Atlas's three and CN-159's 99 (a node of unknown CPU type), the statistic's offset is reported per replicate with its host pair, not gated.
+  - A missing statistic fails D1 on every host.
+  - The tolerance itself is unchanged, and so are D2, R1–R3 and S1–S3.
+- **Tier A's A1 (2026-12-11) is not affected and was not revisited.** Arm AA rejected 66 of 1,000 (0.066), below the interval's lower edge of 0.068, so tier A is reported as failed and no arm of it was read (Vanda 1738779, composed 1738854).
