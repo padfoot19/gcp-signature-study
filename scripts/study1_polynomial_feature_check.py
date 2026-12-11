@@ -30,11 +30,32 @@ period floors, §6.8.3's routing, §9.1–§9.2's event-set replicate at every c
 §6.8.3's generator batteries (i), (iii), (iv) and Outcome 8's (v), §6.8.6's central arm, §10's
 directional cells (§7.6), and §6.8.4's XOR ablation (one task, its 20 simulations a substrate).
 Their upstream values, which §9 sets at lock-in, are the drivers' provisional ones: c = 0.5,
-N = 30, §9.2's provisional threshold and period floors, the recorded ρ*. §9.4's two harnesses read
-their design runs' plans and sizings (the central 2026-11-22 run's, ``battery_nulls``, and the
-period 2026-11-28 run's, ``s1_period_battery``), at this check's seed, and §6.8.7's period reading
-reads the calendar's 465 events as its pilot did (its M of 467 waits on the owner's decision on the
-period geometry).
+N = 30, §9.2's provisional threshold and period floors, the recorded ρ*. §9.4's central harness
+reads its design run's plan and sizing (the 2026-11-22 run's, ``battery_nulls``), at this check's
+seed, and §6.8.7's period reading reads the calendar's 465 events as its pilot did (its M of 467
+waits on the owner's decision on the period geometry).
+
+**§9.4's period harness reads inputs this code wrote** (:data:`PERIOD_DIR`). The check's first run
+(Vanda job 1736497, at ``5f68cdcf``) read the 2026-11-28 period design run's plan and sizing, and
+recorded none of the harness's 20 tasks: the code had moved under them. That plan differs from
+what ``study1_period_battery_calibration``'s plan step writes now, on its own inputs, in one leaf,
+``grid_range["missing_cell"]``'s top, 0.95 where amendment 2026-12-09 (fifth entry) ends the
+per-cell arm at §4.2's bar, 0.30, so ``read_design`` refuses it. Its sizing names that plan by its
+digest, and sized the per-cell arm on that range, to 0.95, where the admission (amendment
+2026-12-09, fourth entry) takes out every tile of the cell. So the check writes its own: the plan
+through that driver's own plan step (``period-plan``), from the central plan the 2026-11-28 design
+was written from (:data:`PERIOD_CENTRAL_PLAN_SHA256`) and the pinned calendar, at that driver's
+seed, the design's; and the sizing through that driver's own ``task --part size`` and ``size`` steps
+on it (the job's). Each is refused, at the plan step and before a replicate draws anything, unless
+this code wrote the two for each other (:func:`current_period_inputs`).
+
+**A run may run some harnesses** (``plan --harness``), and its summary reads the others' records
+from an earlier run's directory (``summary --earlier``), only reading it. Each harness then names
+the run its records came from, the inputs it read there, the commits its records name, and whether
+the code that computed them is the summary's commit's (:func:`code_check`): the driver's
+definitions its task path reaches, and the blobs of every module they import, transitively, under
+``src/`` and ``scripts/``, and of ``configs/`` (strictly); and the same, of the modules they import
+by name alone (a first reading).
 
 **Seed.** :data:`SEED`, 2026121002, fixed in code before any replicate: a dated measurement's own
 (CLAUDE.md; amendment 2026-10-08). No task draws a lock-in run's stream: each harness reads it
@@ -42,30 +63,40 @@ through its own slot (:data:`SLOT`).
 
 Steps::
 
+    period-plan --out OUT --central-plan P --calendar CAL
+                (writes OUT/period_battery/plan.json through the period battery's own plan step)
     plan    --out OUT --calendar CAL --battery-plan P --battery-sized DIR
-            --period-battery-plan P --period-battery-sized F   (records each input by sha256)
-    count   --out OUT
+            --period-battery-plan P --period-battery-sized F [--harness NAME]...
+            (records each input by sha256, and the harnesses the run runs)
+    count   --out OUT                  (the run's task count)
+    indices --out OUT                  (the run's task indices, in the table's order)
     task    --out OUT --index K        (writes OUT/records/task_KKKK.json, once)
-    summary --out OUT                  (writes OUT/summary.json)
+    summary --out OUT [--earlier DIR]...   (writes OUT/summary.json)
 
 References
 ----------
 Amendment 2026-12-10 ([G-2]), drafted in ``docs/drafts/amendments_2026-12-10_G.md`` at
 ``743930ee`` on ``s1-amend-drafts-final``. ``docs/phase2_diagnostics.md`` 2026-12-10, the map and its
-measured difference; the check's own entry is that file's, dated by its run.
+measured difference; the check's own entry is that file's, dated by its run. Amendment 2026-12-09,
+fourth and fifth entries (the admission; the per-cell arm's top at §4.2's bar), which the
+2026-11-28 period plan and sizing predate.
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
+import copy
 import dataclasses
 import enum
 import hashlib
 import json
 import math
+import modulefinder
 import re
 import statistics
+import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -120,6 +151,15 @@ PLAN_FILE: Final[str] = "plan.json"
 RECORDS: Final[str] = "records"
 SUMMARY_FILE: Final[str] = "summary.json"
 KIND: Final[str] = "polynomial feature check, amendment 2026-12-10 [G-2]"
+#: The check's own §9.4 period inputs, under its output directory: the plan the period battery's
+#: own plan step writes, and the sizing its own sizing steps compose on it (the module docstring).
+PERIOD_DIR: Final[str] = "period_battery"
+#: The central calibration's plan the 2026-11-28 period design was written from (that design's
+#: ``central_plan_sha256``: the 2026-11-22 resize plan, ``~/battery_resize/plan.json`` on Vanda).
+#: The check's period plan is written from it, so its geometry and tiles are that design's.
+PERIOD_CENTRAL_PLAN_SHA256: Final[str] = (
+    "41a61b5ff2d61acca84bb9d36efec122e329f31fa6177c28f8e53bc2280f80ed"
+)
 
 #: Each harness's slot in the check's seed: no two harnesses, and no lock-in run, share a stream.
 SLOT: Final[dict[str, int]] = {
@@ -209,6 +249,37 @@ def battery_magnitudes(directory: Path) -> dict[str, Any]:
         doc = json.loads(path.read_text(encoding="utf-8"))
         out[f"{doc['geometry']}|{cal.Cell.parse(doc['cell']).name}"] = doc
     return out
+
+
+def current_period_inputs(design: Mapping[str, Any], sized: Mapping[str, Any]) -> None:
+    """Refuse a §9.4 period plan and sizing this code did not write for each other.
+
+    The plan must be one ``study1_period_battery_calibration``'s plan step writes now (its
+    ``read_design``). The sizing must name that plan by its digest, as that driver's ``size`` step
+    writes it (``design_sha256``, :func:`~study1_period_battery_calibration.design_digest`), and
+    hold a magnitude for every power cell the plan names, on each half it reads, as ``run_task``
+    reads them (``sized_magnitudes``). ``configure`` sets the period driver's cells from the plan,
+    as every step of that driver does before it reads one.
+
+    The 2026-11-28 design run's pair fails the first: its plan's per-cell top is 0.95, which the
+    plan step no longer writes. A plan written now beside that sizing fails the second: the sizing
+    names the old plan.
+
+    Raises
+    ------
+    ValueError
+        If the plan is not one this code writes, the sizing names another plan, or it lacks a power
+        cell's magnitude on a half the plan reads.
+    """
+    pbc.read_design(design)
+    if sized.get("design_sha256") != pbc.design_digest(design):
+        raise ValueError(
+            f"the sizing names the plan {sized.get('design_sha256')!r}, not this one "
+            f"({pbc.design_digest(design)}): it was not composed under it"
+        )
+    pbc.configure(design)
+    for half in pbc.halves_of(design):
+        pbc.sized_magnitudes(sized, half)
 
 
 # ---------------------------------------------------------------------------
@@ -415,12 +486,16 @@ def run_battery_central(r: int, form: str, inputs: Inputs) -> dict[str, Any]:
 
 
 def run_battery_period(r: int, form: str, inputs: Inputs) -> dict[str, Any]:
-    """§9.4's battery on the period rule's tiles: a shared replicate, every power cell and the null."""
-    design = dict(
-        _cached("period_plan", lambda: json.loads(inputs.period_battery_plan.read_bytes()))
-    )
-    design |= {"seed": SEED + SLOT["battery_period"], "feature_form": form}
+    """§9.4's battery on the period rule's tiles: a shared replicate, every power cell and the null.
+
+    The plan and sizing are the check's own (:data:`PERIOD_DIR`), refused before anything is drawn
+    unless this code wrote them for each other (:func:`current_period_inputs`). The replicate draws
+    at this check's slot and in ``form``; ``read_design`` reads both keys as the plan's.
+    """
+    stored = _cached("period_plan", lambda: json.loads(inputs.period_battery_plan.read_bytes()))
     sized = _cached("period_sized", lambda: json.loads(inputs.period_battery_sized.read_bytes()))
+    current_period_inputs(stored, sized)
+    design = dict(stored) | {"seed": SEED + SLOT["battery_period"], "feature_form": form}
     pbc.configure(design)
     return pbc.run_task(pbc.Task("shared", r), design, sized)
 
@@ -845,6 +920,268 @@ def summarise(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# The code a harness's records were computed by
+# ---------------------------------------------------------------------------
+
+#: This driver, as the repository holds it.
+DRIVER: Final[str] = "scripts/study1_polynomial_feature_check.py"
+#: The task path every harness's record is computed through besides its runner: the replicate's
+#: two runs and their instruments.
+TASK_PATH: Final[str] = "run_one"
+#: Where every runner meets the others, so a walk from one runner stops there.
+_WALK_STOPS: Final[frozenset[str]] = frozenset({"HARNESSES", "_BY_NAME", "task_table"})
+#: Read by the code as data, so every harness's: ``start_state`` holds it clean with ``src/``.
+DATA_DIRS: Final[tuple[str, ...]] = ("configs",)
+
+
+class _Reads(ast.NodeVisitor):
+    """The names a definition reads, and the check's inputs it reads, its annotations aside.
+
+    An annotation is not run (``from __future__ import annotations``), so a type a runner only
+    names in its signature does not join its code.
+    """
+
+    def __init__(self) -> None:
+        self.names: set[str] = set()
+        self.inputs: set[str] = set()
+
+    def visit_Name(self, node: ast.Name) -> None:
+        self.names.add(node.id)
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if isinstance(node.value, ast.Name) and node.value.id == "inputs":
+            self.inputs.add(node.attr)
+        self.generic_visit(node)
+
+    def visit_arg(self, node: ast.arg) -> None:
+        """Read nothing: a parameter's annotation is not run."""
+
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        for item in (*node.decorator_list, node.args, *node.body):
+            self.visit(item)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self.visit_FunctionDef(node)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        self.visit(node.target)
+        if node.value is not None:
+            self.visit(node.value)
+
+
+def _without_docstrings(node: ast.AST) -> ast.AST:
+    """Return a copy of ``node`` with every function's and class's docstring dropped."""
+    out = copy.deepcopy(node)
+    for n in ast.walk(out):
+        if (
+            isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            and n.body
+            and isinstance(n.body[0], ast.Expr)
+            and isinstance(n.body[0].value, ast.Constant)
+            and isinstance(n.body[0].value.value, str)
+        ):
+            n.body = n.body[1:] or [ast.Pass()]
+    return out
+
+
+@dataclass(frozen=True)
+class Reached:
+    """What one harness's task path reaches in one revision of this driver.
+
+    ``definitions`` maps each top-level name it reaches to its code (``ast.dump``, docstrings
+    dropped) or, for an imported name, its import; ``modules`` are the imports reached, each as
+    ``(module, name)``, ``name`` ``None`` for ``import module``; ``inputs`` are the check's inputs it
+    reads (:class:`Inputs`' fields).
+    """
+
+    definitions: dict[str, str]
+    modules: tuple[tuple[str, str | None], ...]
+    inputs: frozenset[str]
+
+
+def reached(source: str, runner: str) -> Reached:
+    """Return what ``runner``'s task path reaches in ``source``, a revision of this driver.
+
+    From the runner and :data:`TASK_PATH`, every top-level definition a reached definition names,
+    to the task table (:data:`_WALK_STOPS`). A local that shares a top-level name is followed too,
+    which can only add code to the comparison.
+    """
+    tree = ast.parse(source)
+    defs: dict[str, ast.AST] = {}
+    imports: dict[str, tuple[str, str | None]] = {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defs[node.name] = node
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                for n in ast.walk(target):
+                    if isinstance(n, ast.Name):
+                        defs[n.id] = node
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                imports[alias.asname or alias.name.partition(".")[0]] = (alias.name, None)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            for alias in node.names:
+                imports[alias.asname or alias.name] = (node.module, alias.name)
+    found: dict[str, str] = {}
+    inputs: set[str] = set()
+    stack = [TASK_PATH, runner]
+    while stack:
+        name = stack.pop()
+        if name in found or name in _WALK_STOPS:
+            continue
+        if name in imports:
+            module, attr = imports[name]
+            found[name] = f"import {module}" if attr is None else f"from {module} import {attr}"
+        elif name in defs:
+            definition = defs[name]
+            found[name] = ast.dump(_without_docstrings(definition))
+            reads = _Reads()
+            reads.visit(definition)
+            inputs |= reads.inputs
+            stack.extend(sorted(reads.names))
+    modules = tuple(sorted({imports[n] for n in found if n in imports}, key=repr))
+    return Reached(found, modules, frozenset(inputs))
+
+
+def import_closure(tree: Path, modules: Sequence[tuple[str, str | None]]) -> list[str]:
+    """Return the files under ``tree``'s ``src/`` and ``scripts/`` that ``modules`` import, transitively.
+
+    Static, by :mod:`modulefinder` on those two directories alone, as the drivers put them on the
+    path; a module outside them (the standard library, NumPy, iisignature) is not followed. An
+    import computed from a string at run time is not seen.
+    """
+    root = tree.resolve()
+    finder = modulefinder.ModuleFinder(path=[str(root / "src"), str(root / "scripts")])
+    for module, name in modules:
+        try:
+            finder.import_hook(module, None, None if name is None else [name])
+        except ImportError:
+            continue  # not the repository's
+    files: set[str] = set()
+    for found in finder.modules.values():
+        path = getattr(found, "__file__", None)
+        if path and Path(path).resolve().is_relative_to(root):
+            files.add(Path(path).resolve().relative_to(root).as_posix())
+    return sorted(files)
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    ).stdout
+
+
+def _blobs(repo: Path, commit: str, paths: Sequence[str]) -> dict[str, str]:
+    """Return each file's blob at ``commit``, for ``paths`` and every file under them."""
+    listing = _git(repo, "ls-tree", "-r", "--full-tree", commit, "--", *paths)
+    out: dict[str, str] = {}
+    for line in listing.splitlines():
+        meta, path = line.split("\t", 1)
+        out[path] = meta.split()[2]
+    return out
+
+
+def module_files(tree: Path, modules: Sequence[tuple[str, str | None]]) -> list[str]:
+    """Return the files under ``tree``'s ``src/`` and ``scripts/`` that define ``modules`` themselves.
+
+    ``(module, name)`` is ``module.name``'s file where that is a module (``from package import
+    module``), else ``module``'s; a module outside the two directories has none.
+    """
+    root = tree.resolve()
+    files: set[str] = set()
+    for module, name in modules:
+        for dotted in (*(() if name is None else (f"{module}.{name}",)), module):
+            hit = next(
+                (
+                    p
+                    for base in ("src", "scripts")
+                    for p in (
+                        (root / base / Path(*dotted.split("."))).with_suffix(".py"),
+                        root / base / Path(*dotted.split(".")) / "__init__.py",
+                    )
+                    if p.is_file()
+                ),
+                None,
+            )
+            if hit is not None:
+                files.add(hit.relative_to(root).as_posix())
+                break
+    return sorted(files)
+
+
+def code_check(
+    repo: Path, runner: str, commits: Sequence[str], head: str, *, tree: Path | None = None
+) -> dict[str, Any]:
+    """Return whether records naming ``commits`` were computed by ``head``'s code for ``runner``.
+
+    Two readings, each commit against ``head``:
+
+    - ``unchanged``, the strict one: the definitions of this driver that the runner's task path
+      reaches (:func:`reached`) are equal at the two, docstrings aside, and so is the blob of every
+      file their imports reach (:func:`import_closure`, on ``tree``, ``head``'s checkout, by default
+      ``repo``) and of every file under :data:`DATA_DIRS`. The closure is static and takes in
+      whatever a module imports, whether the harness calls it or not, so it bounds the code that
+      ran from above.
+    - ``direct_unchanged``, a first reading: those definitions, and the blobs of the modules they
+      import by name (:func:`module_files`) and of :data:`DATA_DIRS`. It does not follow those
+      modules' own imports, which carry most of a harness's code, so it can read unchanged where
+      code the harness ran changed: the strict reading is the one that bounds it.
+
+    The closure is taken at ``head`` alone: a module either side stopped importing is named by the
+    change to the file that imported it. A commit the repository does not hold reads as changed.
+    """
+    checkout = repo if tree is None else tree
+    here = reached(_git(repo, "show", f"{head}:{DRIVER}"), runner)
+    direct = [*module_files(checkout, here.modules), *DATA_DIRS]
+    closure = [*import_closure(checkout, here.modules), *DATA_DIRS]
+    now = _blobs(repo, head, sorted({*direct, *closure}))
+    direct_now = _blobs(repo, head, direct)
+    by_commit: dict[str, Any] = {}
+    for commit in sorted(set(commits)):
+        if commit == head:
+            by_commit[commit] = {"unchanged": True, "direct_unchanged": True, "same_commit": True}
+            continue
+        try:
+            then = reached(_git(repo, "show", f"{commit}:{DRIVER}"), runner)
+            old = _blobs(repo, commit, sorted({*direct, *closure}))
+        except subprocess.CalledProcessError:
+            by_commit[commit] = {
+                "unchanged": False,
+                "direct_unchanged": False,
+                "unknown_commit": True,
+            }
+            continue
+        definitions = sorted(
+            name
+            for name in set(here.definitions) | set(then.definitions)
+            if here.definitions.get(name) != then.definitions.get(name)
+        )
+        files = sorted(p for p in set(now) | set(old) if now.get(p) != old.get(p))
+        direct_files = [
+            p for p in files if p in direct_now or not p.startswith(("src/", "scripts/"))
+        ]
+        by_commit[commit] = {
+            "unchanged": not definitions and not files,
+            "direct_unchanged": not definitions and not direct_files,
+            "driver_definitions_differing": definitions,
+            "direct_files_differing": direct_files,
+            "files_differing": files,
+        }
+    some = bool(by_commit)
+    return {
+        "head": head,
+        "driver_definitions": len(here.definitions),
+        "direct_files": sorted(direct_now),
+        "files": len(now),
+        "unchanged": some and all(v["unchanged"] for v in by_commit.values()),
+        "direct_unchanged": some and all(v["direct_unchanged"] for v in by_commit.values()),
+        "by_commit": by_commit,
+    }
+
+
+# ---------------------------------------------------------------------------
 # The steps
 # ---------------------------------------------------------------------------
 
@@ -865,8 +1202,75 @@ def _plan(out: Path) -> dict[str, Any]:
     return doc
 
 
+def harnesses_of(doc: Mapping[str, Any]) -> tuple[str, ...]:
+    """Return the harnesses a plan's run runs, in the table's order: all, if it names none.
+
+    The first run's plan (2026-12-11) names none, and ran every harness.
+
+    Raises
+    ------
+    ValueError
+        If the plan names no harness, or one this check does not have.
+    """
+    names = doc.get("harnesses")
+    if names is None:
+        return tuple(_BY_NAME)
+    unknown = sorted(set(names) - set(_BY_NAME))
+    if unknown or not names:
+        raise ValueError(f"the plan's harnesses {names!r} are not this check's")
+    return tuple(h.name for h in HARNESSES if h.name in set(names))
+
+
+def run_indices(doc: Mapping[str, Any]) -> list[int]:
+    """Return the task-table indices a plan's run runs."""
+    mine = set(harnesses_of(doc))
+    return [i for i, (name, _) in enumerate(task_table()) if name in mine]
+
+
+def cmd_period_plan(args: argparse.Namespace) -> int:
+    """Write §9.4's period plan into ``OUT/period_battery`` through that harness's own plan step.
+
+    The step is ``study1_period_battery_calibration.py plan``, run as a process of its own, on the
+    central plan the 2026-11-28 design was written from (:data:`PERIOD_CENTRAL_PLAN_SHA256`,
+    refused otherwise before the step runs) and the calendar, which the step refuses unless it is
+    the pinned one. Its seed and counts are that driver's own, the design's.
+
+    Raises
+    ------
+    ValueError
+        If the central plan is not that design's.
+    subprocess.CalledProcessError
+        If the plan step refuses (it writes nothing then).
+    """
+    if _sha256(args.central_plan) != PERIOD_CENTRAL_PLAN_SHA256:
+        raise ValueError(f"{args.central_plan} is not the central plan the 2026-11-28 design read")
+    out = args.out / PERIOD_DIR / PLAN_FILE
+    out.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path(pbc.__file__).resolve()),
+            "plan",
+            "--central-plan",
+            str(args.central_plan),
+            "--calendar",
+            str(args.calendar),
+            "--out",
+            str(out),
+        ],
+        check=True,
+    )
+    print(f"period plan {_sha256(out)} -> {out}")
+    return 0
+
+
 def cmd_plan(args: argparse.Namespace) -> int:
-    """Write the plan: each input's path and sha256, the calendar held to the main set's."""
+    """Write the plan: each input's path and sha256, the calendar held to the main set's.
+
+    The period plan and sizing are refused unless this code wrote them for each other
+    (:func:`current_period_inputs`). ``--harness`` names the harnesses the run runs, every one by
+    default; the plan records them.
+    """
     paths = {
         "calendar": args.calendar,
         "battery_plan": args.battery_plan,
@@ -876,28 +1280,47 @@ def cmd_plan(args: argparse.Namespace) -> int:
     }
     if _sha256(args.calendar) != MAIN_SET_CALENDAR_SHA256:
         raise ValueError(f"{args.calendar} is not the pinned calendar")
-    doc = {
+    current_period_inputs(
+        json.loads(args.period_battery_plan.read_bytes()),
+        json.loads(args.period_battery_sized.read_bytes()),
+    )
+    chosen = set(_BY_NAME if args.harness is None else args.harness)
+    doc: dict[str, Any] = {
         "kind": KIND,
         "seed": SEED,
         "replicates": REPLICATES,
         "c_phi": C_PHI,
-        "tasks": len(task_table()),
+        "harnesses": [h.name for h in HARNESSES if h.name in chosen],
         "inputs": {
             k: {"path": str(Path(v).resolve()), "sha256": _sha256(Path(v))}
             for k, v in paths.items()
         },
     }
+    doc["tasks"] = len(run_indices(doc))
     args.out.mkdir(parents=True, exist_ok=True)
     with open(args.out / PLAN_FILE, "x", encoding="utf-8") as handle:
         json.dump(doc, handle, indent=2)
-    print(f"planned {doc['tasks']} tasks at seed {SEED}")
+    print(f"planned {doc['tasks']} tasks of {', '.join(doc['harnesses'])} at seed {SEED}")
     return 0
 
 
 def cmd_task(args: argparse.Namespace) -> int:
-    """Run one task in both forms and write its record once."""
+    """Run one task in both forms and write its record once.
+
+    Raises
+    ------
+    ValueError
+        If the task is not in the table, or is a harness's the plan's run does not run.
+    """
     commit = start_state(Path(__file__))
-    inputs = _inputs(_plan(args.out))
+    doc = _plan(args.out)
+    inputs = _inputs(doc)
+    table = task_table()
+    if not 0 <= args.index < len(table):
+        raise ValueError(f"--index {args.index} is outside the {len(table)} tasks")
+    name = table[args.index][0]
+    if name not in harnesses_of(doc):
+        raise ValueError(f"task {args.index} is {name}'s, which this run's plan does not run")
     path = args.out / RECORDS / f"task_{args.index:04d}.json"
     if path.exists():
         print(f"task {args.index}: recorded already")
@@ -919,21 +1342,90 @@ def cmd_task(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_summary(args: argparse.Namespace) -> int:
-    """Compose every record written into ``summary.json`` and print each harness's line."""
-    _plan(args.out)
-    rows = [
-        json.loads(p.read_text(encoding="utf-8"))
-        for p in sorted((args.out / RECORDS).glob("task_*.json"))
-    ]
+def compose_runs(
+    runs: Sequence[tuple[Path, Mapping[str, Any]]], head: str, *, repo: Path | None = None
+) -> dict[str, Any]:
+    """Compose the check from its runs' records: each harness's from the first run that runs it.
+
+    ``runs`` are each run's directory and plan, this run's first. A harness's records are read from
+    the first run whose plan runs it (:func:`harnesses_of`), and from no other, so a run's records
+    of a harness a later run re-ran are not read. Each harness names that run, the inputs it read
+    there, its records and the commits they name, and whether its code at those commits is
+    ``head``'s (:func:`code_check`). Nothing is written.
+    """
+    root = Path(__file__).resolve().parents[1] if repo is None else repo
+    source: dict[str, tuple[Path, Mapping[str, Any]]] = {}
+    for directory, doc in runs:
+        for name in harnesses_of(doc):
+            source.setdefault(name, (directory, doc))
+    rows: list[dict[str, Any]] = []
+    files: dict[str, list[str]] = {}
+    for name, (directory, _doc) in source.items():
+        for p in sorted((directory / RECORDS).glob("task_*.json")):
+            row = json.loads(p.read_text(encoding="utf-8"))
+            if row.get("harness") == name:
+                rows.append(row)
+                files.setdefault(name, []).append(p.name)
     summary = summarise(rows)
+    driver_at_head = _git(root, "show", f"{head}:{DRIVER}")
+    for h in HARNESSES:
+        directory, doc = source[h.name]
+        commits = sorted(
+            {
+                str((r.get("provenance") or {}).get("git_head"))
+                for r in rows
+                if r["harness"] == h.name
+            }
+        )
+        read = reached(driver_at_head, h.run.__name__).inputs
+        summary["harnesses"][h.name] |= {
+            "run": {
+                "directory": str(directory.resolve()),
+                "plan_sha256": _sha256(directory / PLAN_FILE),
+                "inputs": {k: doc["inputs"][k] for k in sorted(read)},
+                "records": files.get(h.name, []),
+                "commits": commits,
+            },
+            "code": code_check(root, h.run.__name__, commits, head),
+        }
+    summary["commit"] = head
+    summary["runs"] = [
+        {
+            "directory": str(directory.resolve()),
+            "plan_sha256": _sha256(directory / PLAN_FILE),
+            "harnesses": list(harnesses_of(doc)),
+            "read_for": [n for n, (d, _) in source.items() if d == directory],
+        }
+        for directory, doc in runs
+    ]
+    summary["every_harness_code_unchanged"] = all(
+        v["code"]["unchanged"] for v in summary["harnesses"].values()
+    )
+    summary["every_harness_direct_code_unchanged"] = all(
+        v["code"]["direct_unchanged"] for v in summary["harnesses"].values()
+    )
+    return summary
+
+
+def cmd_summary(args: argparse.Namespace) -> int:
+    """Compose this run's records, and an earlier run's for the harnesses this one does not run.
+
+    Writes ``summary.json`` into this run's directory only; an earlier run's is read, never
+    written. The commit is this checkout's, which must be clean (``start_state``): the code check
+    reads it.
+    """
+    head = start_state(Path(__file__))
+    runs = [(args.out, _plan(args.out)), *((d, _plan(d)) for d in args.earlier)]
+    summary = compose_runs(runs, head)
     with open(args.out / SUMMARY_FILE, "w", encoding="utf-8") as handle:
         json.dump(summary, handle, indent=2)
     for name, h in summary["harnesses"].items():
         print(
-            f"{name}: {h['tasks']} tasks, verdicts equal {h['verdicts_equal']}, "
-            f"max rel {h['max_relative_difference']}, p unequal {h['p_values_unequal']}"
-            f"/{h['p_values']}, {h['features']['vectors']} vectors"
+            f"{name}: {h['tasks']} tasks from {h['run']['directory']}, verdicts equal "
+            f"{h['verdicts_equal']}, max rel {h['max_relative_difference']}, p unequal "
+            f"{h['p_values_unequal']}/{h['p_values']}, {h['features']['vectors']} vectors, "
+            f"code unchanged at {head[:12]} {h['code']['unchanged']} (direct "
+            f"{h['code']['direct_unchanged']})"
         )
     return 0
 
@@ -942,6 +1434,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run one step."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     steps = parser.add_subparsers(dest="step", required=True)
+    pp = steps.add_parser("period-plan")
+    pp.add_argument("--out", type=Path, required=True)
+    pp.add_argument("--central-plan", type=Path, required=True)
+    pp.add_argument("--calendar", type=Path, required=True)
     p = steps.add_parser("plan")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--calendar", type=Path, required=True)
@@ -949,18 +1445,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--battery-sized", type=Path, required=True)
     p.add_argument("--period-battery-plan", type=Path, required=True)
     p.add_argument("--period-battery-sized", type=Path, required=True)
+    p.add_argument("--harness", action="append", choices=[h.name for h in HARNESSES])
     c = steps.add_parser("count")
     c.add_argument("--out", type=Path, required=True)
+    i = steps.add_parser("indices")
+    i.add_argument("--out", type=Path, required=True)
     t = steps.add_parser("task")
     t.add_argument("--out", type=Path, required=True)
     t.add_argument("--index", type=int, required=True)
     s = steps.add_parser("summary")
     s.add_argument("--out", type=Path, required=True)
+    s.add_argument("--earlier", type=Path, action="append", default=[])
     args = parser.parse_args(argv)
+    if args.step == "period-plan":
+        return cmd_period_plan(args)
     if args.step == "plan":
         return cmd_plan(args)
     if args.step == "count":
         print(_plan(args.out)["tasks"])
+        return 0
+    if args.step == "indices":
+        print(" ".join(str(k) for k in run_indices(_plan(args.out))))
         return 0
     if args.step == "task":
         return cmd_task(args)
