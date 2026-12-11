@@ -49,7 +49,8 @@
 #   directory (~/battery_nulls, 2026-11-22); PERIOD_CENTRAL_PLAN the central plan the 2026-11-28
 #   period design was written from (~/battery_resize/plan.json, sha256 41a61b5f..., which
 #   `period-plan` requires).
-#   The 2026-12-11 rerun of §9.4's period harness alone, beside the first run's 181 records:
+#   The 2026-12-11 rerun of §9.4's period harness alone, beside the first run's 181 records, at
+#   346803c1 (its tree on Vanda by `vanda_gate.sh --keep-tree`):
 #   OUT=/scratch/e1353371/s1_polynomial_feature_check/2026-12-11b; mkdir -p "$OUT"
 #   qsub -v REPO=$T,VENV=$HOME/gcpsig-gates/.venv,OUTDIR=$OUT,CALENDAR=..,BATTERY_PLAN=..,\
 #     BATTERY_SIZED=..,PERIOD_CENTRAL_PLAN=..,HARNESS=battery_period,\
@@ -75,7 +76,7 @@ set -euo pipefail
 HARNESS="${HARNESS:-}"
 EARLIER="${EARLIER:-}"
 PAR="${PAR:-50}"
-PRECOMMIT_SHA="bb5c0a9d"
+PRECOMMIT_SHA="346803c1"
 DRIVER=scripts/study1_polynomial_feature_check.py
 PB=scripts/study1_period_battery_calibration.py
 # The scripts the driver imports, and theirs: the harnesses' drivers and the measurement's Worst.
