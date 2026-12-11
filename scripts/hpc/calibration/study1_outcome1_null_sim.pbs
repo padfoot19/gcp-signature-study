@@ -42,15 +42,16 @@
 #   R=$HOME/gcpsig-o1diag-a
 #   J=$R/scripts/hpc/calibration/study1_outcome1_null_sim.pbs
 #   OUT=$HOME/s1_o1_null_sim && mkdir -p "$OUT/logs" && cd "$OUT/logs"
-#   cp $HOME/s1_outcome1_joint/plan.json $OUT/plan.json && sha256sum $OUT/plan.json   # a81edbc1...
+#   P=$HOME/s1_outcome1_joint/plan.json   # the joint run's plan, read in place and never written;
+#                                         # file sha256 a81edbc1..., the driver's digest f3c6c023...
 #   PK=$OUT/packers/<sha>   # pack_multinode.pbs, pack_shard.sh, pack_parallel.sh copied from R
-#   V=REPO=$R,OUTDIR=$OUT,PLAN=$OUT/plan.json,CAL_VENV=$HOME/gcpsig-gates/.venv
+#   V=REPO=$R,OUTDIR=$OUT,PLAN=$P,CAL_VENV=$HOME/gcpsig-gates/.venv
 #   PY() { (cd $R && PYTHONPATH=$R/src $HOME/gcpsig-gates/.venv/bin/python "$@"); }
 #   1. the covariance:
 #   qsub -q auto_free -l select=1:ncpus=1:mem=6gb -l walltime=04:00:00 -N s1o1aCov \
 #        -v STEP=covariance,$V "$J"
 #   2. the pilot, replicates 0-3 (one 4-core chunk), after the covariance:
-#   PY scripts/study1_outcome1_null_sim.py packs --plan $OUT/plan.json --out $OUT --packs 1 \
+#   PY scripts/study1_outcome1_null_sim.py packs --plan $P --out $OUT --packs 1 \
 #      --first 4 > $OUT/packs_pilot.txt
 #   qsub -q auto_free -l select=1:ncpus=4:mem=8gb -l place=free -l walltime=04:00:00 -N s1o1aPilot \
 #        -W depend=afterok:<covariance job id> \
