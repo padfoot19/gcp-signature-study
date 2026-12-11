@@ -67,6 +67,14 @@
 #   reads (2026-12-11, not measured): about 12.1 h a replicate, stage 1 about 4,800 core-hours of
 #   work, about 61 h a pack, 4,850 core-hours reserved at 20 cores a pack. Its memory is not
 #   scaled down: the request stands on the measured 2.23 GiB.
+#   MEASURED 2026-12-11, the compute cut's lever 1 (docs/phase2_diagnostics.md 2026-12-10, second
+#   entry; Vanda 1732289): one replicate on the calendar's 23,235 tiles took 11.0 h at 8ed661db's
+#   code and 7.09 h with the batched feature, on one Vanda node at once, its record byte-equal but
+#   for provenance: 1.55x. Carried to Atlas by assumption (not measured there): the pilot's 15.7 h
+#   becomes about 10.1 h at 23,235 tiles, about 7.8 h at 17,958; stage 1 about 3,100 core-hours of
+#   work, about 39 h a pack (5 rounds), about 3,150 reserved at 20 cores a pack. A half's stage 2
+#   about 13,300 core-hours, both halves about 26,600. Budget the upper bound until the stage-1
+#   packs time it: the pre-change figures above stand as that bound.
 # WALLTIME: a task cannot be split; 48 h covers one at twice the estimate. A pack: 240 h for 5
 #   rounds. A walltime kill loses only the tasks running, and a resubmitted pack skips the rest.
 #

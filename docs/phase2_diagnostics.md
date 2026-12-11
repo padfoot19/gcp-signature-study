@@ -1229,6 +1229,20 @@ the change the draw is about 98% of what the feature and the draw cost together.
 
 **Production scale.** One §6.8.6 period replicate, one §9.4 period shared task and one §9.4 sizing task, each run at `8ed661db` and at this branch on one Vanda node at once, with every record compared (`scripts/hpc/bench/study1_compute_cut_ab_vanda.pbs`). The result is recorded below when the job ends.
 
+**Production scale, the result** (Vanda 1732289, node CN-153, batch_cpu; 2026-12-10 18:19 to 2026-12-11 06:38 +08; iisignature 0.24, numpy 2.4.6; old `8ed661db`, new `71d25ce6`; calendar sha256 `6fac79fc…`, the pinned main-set calendar; read by the orchestrator on 2026-12-11).
+- **Bytes.** Five files were compared: both plans, the §6.8.6 replicate's record, the §9.4 shared task's record and the sizing task's record. The plans are byte-equal. The three records differ only in provenance: the commit, `git_head`, peak RSS, start time and wall time. `differ_beyond_provenance` is **0**. So the byte-identical claim of rows 28–30 holds at production scale.
+- **Wall time on one node, both runs at once:**
+
+  | task | at `8ed661db` | with the change | ratio |
+  |---|---|---|---|
+  | §6.8.6 period replicate (`gvper`, `uniform_0000`) | 39,631 s (11.0 h) | 25,519 s (7.09 h) | 1.55 |
+  | §9.4 period shared task (`shared_r0000`) | 12,156 s | 8,834 s | 1.38 |
+  | §9.4 period sizing task (`size_r0000`; rows 28 and 30 together) | 32,095 s | 23,136 s | 1.39 |
+
+- **Peak memory is unchanged.** It was 2.01 vs 2.02 GB for the replicate, 1.36 vs 1.36 for the shared task, and 2.84 vs 3.08 for the sizing task's own process.
+- **Per call** (`percall.json`, 20 tiles a row, every row byte-equal): the batched feature is 1.43× faster at (τ, L) = (3, 5), 1.05× at (3, 6), 1.09× at (15, 5) and 2.95× at (3, 4). A 65-egg tile reads in 8.9 ms, 7.4 ms of it the features.
+- **What it does not establish.** The pair ran on one Vanda node. The §6.8.6 job's packs are priced on Atlas, where the pre-R pilot read 15.7 h a replicate at `8ed661db`'s code (`docs/phase6_diagnostics.md` 2026-12-05). The 1.55 ratio is carried there by assumption, not measured on Atlas.
+
 **What this does not establish.** Other iisignature versions, which the pin refuses first. Other numpy builds for the lift: its cumulative sum is numpy's `cumsum` on the same values as before, the stacked form adding only a leading axis, and the tests run on numpy 2.4.6.
 
 ## 2026-12-10 (third entry) — amendment [G-2]'s check: each in-memory harness through its own entry point, 20 replicates computed both ways
