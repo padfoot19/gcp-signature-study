@@ -254,7 +254,13 @@ _RUNS_AGAIN = frozenset(
         # The diagnosis of the joint run's period-rule null excess, tier B (the owner's choice of
         # 2026-12-11), written to these rules from the start.
         "study1_outcome1_null_diag.pbs",
+        # Its tier A, the signature-free simulation (the same choice), kept to screen candidate
+        # fixes later, and written to these rules from the start.
+        "study1_outcome1_null_sim.pbs",
         "study1_period_reading_pilot.pbs",
+        # [G-2]'s polynomial feature check (amendment 2026-12-10, sixth entry), run again for the
+        # §9.4 period harness on 2026-12-11 and meeting these rules as it stands.
+        "study1_polynomial_feature_check_vanda.pbs",
         # §9.5's sizing reach probe (2026-12-07), a dated pre-R measurement, written to these rules
         # from the start.
         "study1_e_sizing_probe.pbs",
