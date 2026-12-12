@@ -40,7 +40,7 @@ from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.alternatives import stratified
 from gcpsig.alternatives.device_family import FAMILIES
-from gcpsig.alternatives.event_category import CATEGORIES
+from gcpsig.alternatives.event_category import CATEGORIES, SECOND_RATER_LIMIT
 from gcpsig.mmd.statistic import linear_mmd_squared
 from gcpsig.network.phase5_run import Phase5Config
 from gcpsig.paths.features import phi_weight
@@ -1484,17 +1484,30 @@ class TestTheCoding:
         κ = (2/3 − 1/3) / (1 − 1/3) = 1/2. On the tuning set, events 1 and 2: p_o = 1/2; first's
         B1 D1, second's B1 S1: p_e = 1/4, κ = (1/2 − 1/4) / (3/4) = 1/3."""
         got = br.kappa_entry(self.FIRST, self.SECOND, [1, 2])
-        assert set(got) == {"tuning_set", "all_coded"}
+        assert set(got) == {"tuning_set", "all_coded", "second_rater"}
         tuning, every = got["tuning_set"], got["all_coded"]
         assert (tuning["events"], tuning["undefined"]) == (2, None)
         assert math.isclose(tuning["kappa"], 1 / 3, rel_tol=1e-12)
         assert (every["events"], every["undefined"]) == (3, None)
         assert math.isclose(every["kappa"], 0.5, rel_tol=1e-12)
 
+    def test_kappa_states_the_second_rater_s_model_and_limit_beside_it(self) -> None:
+        """§6.9.3 (amendment 2026-12-05, third entry): the report names the second rater's model,
+        ``claude-opus-5-5``, and states its limit beside κ, whatever κ reads; the limit's words are
+        held to §6.9.3's own in ``tests/alternatives/test_event_category.py``."""
+        one = dict.fromkeys((1, 2), "diffuse_onset")
+        for first, second in ((self.FIRST, self.SECOND), (one, one)):
+            assert br.kappa_entry(first, second, [1])["second_rater"] == {
+                "model": "claude-opus-5-5",
+                "limit": SECOND_RATER_LIMIT,
+            }
+
     def test_kappa_undefined_is_reported_with_its_reason(self) -> None:
         one = dict.fromkeys((1, 2), "diffuse_onset")
         got = br.kappa_entry(one, one, [1])
-        assert all(got[k]["kappa"] is None and got[k]["undefined"] for k in got)
+        assert all(
+            got[k]["kappa"] is None and got[k]["undefined"] for k in got if k != "second_rater"
+        )
         # A tuning-set event no rater coded leaves §9.4's κ undefined; the whole sheet's is read.
         uncoded = br.kappa_entry(self.FIRST, self.SECOND, [1, 4])
         assert uncoded["tuning_set"]["kappa"] is None and uncoded["tuning_set"]["undefined"]

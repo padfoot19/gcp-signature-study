@@ -30,28 +30,20 @@ import json
 from pathlib import Path
 
 from gcpsig.acquisition.registry import load_event_registry
-from gcpsig.alternatives.event_category import coding_sheet_rows, write_coding_sheet
-from gcpsig.eventset.plan import SampleSet, plan_event_windows
-
-#: The T at which an event's set is read; every T gives the same sets (§4.3, amendment 2026-11-14).
-SET_T = 900
+from gcpsig.alternatives.event_category import coding_sheet_rows, sheet_sets, write_coding_sheet
 
 
 def sheets(registry_path: Path) -> tuple[list[dict[str, str]], dict[int, str]]:
     """Return the sheet's rows and the key: each planned event to its set.
 
-    Every event the plan places, an event whose window an earlier one reads included
-    (:meth:`gcpsig.eventset.plan.EventWindowPlan.event_ids`): the sheets code events, not
-    windows. §9.4's κ reads a window two events register identically once, by the first in
-    registry order (the owner's decision of 2026-12-09, item 3 (a)), so the copy's codes are on
-    the sheet and read in no κ (:func:`gcpsig.alternatives.battery_run.tuning_event_ids`).
+    The events are :func:`gcpsig.alternatives.event_category.sheet_sets`', which the lock
+    (``scripts/study1_event_category_lock.py``) holds each rater's frozen codes to: every event the
+    plan places, an event whose window an earlier one reads included.
     """
     registry = load_event_registry(registry_path)
-    plan = plan_event_windows(registry)
-    sets: tuple[SampleSet, ...] = ("tuning", "main")
-    key = {e: s for s in sets for e in plan.event_ids(s, SET_T)}
+    key: dict[int, str] = dict(sheet_sets(registry))
     rows = coding_sheet_rows(e for e in registry.events if e.id in key)
-    return rows, dict(sorted(key.items()))
+    return rows, key
 
 
 def main() -> None:

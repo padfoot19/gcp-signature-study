@@ -10039,10 +10039,28 @@ commitments:
       cannot be established and that a disagreement resolves to unclassifiable.
 
       '
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+    - gcpsig.alternatives.event_category_lock.build_lock
+    - gcpsig.alternatives.event_category_lock.read_frozen
+    - gcpsig.alternatives.event_category_lock.sealing_commits
+    - gcpsig.alternatives.event_category_lock.parse_procedure_tables
+    - gcpsig.alternatives.event_category_lock.prompt_section
+    - gcpsig.alternatives.event_category_lock.LockRefusedError
+    - gcpsig.alternatives.event_category.SECOND_RATER_MODEL
+    - gcpsig.alternatives.event_category.SECOND_RATER_LIMIT
+    - gcpsig.alternatives.event_category.sheet_sets
+    - gcpsig.alternatives.battery_run.kappa_entry
+    exercised_by:
+    - tests/alternatives/test_event_category_lock_driver.py
+    - tests/alternatives/test_event_category_lock.py
+    - tests/alternatives/test_event_category.py
+    - tests/alternatives/test_battery_run.py
+    - tests/alternatives/test_battery_run_driver.py
+    wired_into:
+    - scripts/study1_event_category_lock.py
+    - scripts/study1_battery_run.py
+    - src/gcpsig/alternatives/battery_run.py
     note: 'FILED 2026-12-05 with the amendment, before the model rater coded any event. Operational today:
       the prompt and procedure are committed (docs/auxiliary/event_category_model_rater.md), and its
       "Sealed codes" table is where each stage''s hash is committed before rater A submits. No code
@@ -10054,6 +10072,45 @@ commitments:
       (first recorded as 0.494, on all 42; corrected 2026-12-12), below 0.6, so §10 demotes §6.9.3 at K
       (docs/alternatives_diagnostics.md 2026-12-10). The sheet builder owed here must carry round 2''s tuning codes, the ones that kappa
       is read on.
+
+      BUILT 2026-12-12 (branch s1-event-category-lock, cut from s1-rater-a-main-freeze 1d455d82): both
+      owed pieces. (1) scripts/study1_event_category_lock.py (event_category_lock.build_lock) builds
+      the three files section 11 freezes from the four frozen JSON files: each rater''s tuning round 2
+      (the round kappa is read on) and main round 1. Before anything is written it reads the procedure
+      file and the rubric as committed at HEAD, parses the two tables (Sealed codes; Rater A''s
+      submissions, frozen), and checks each file: its bytes'' SHA-256 is the table''s; rater, stage,
+      round and rubric SHA-256 are the expected; B''s model is claude-opus-5-5 (SECOND_RATER_MODEL);
+      every category is one of the four; every B rule is its category''s (rubric section 4); its events
+      are the plan''s for its stage (event_category.sheet_sets, which the sheet builder now calls too)
+      and as many as the table states; no JSON key repeats. It also checks the sealing: each file''s
+      commit is the one that first added its hash to the procedure file (git pickaxe), each of B''s is
+      authored before A submitted the same stage (the table''s UTC time), and the prompt section at
+      each of B''s commits is HEAD''s. Each failure raises its own LockRefusedError subclass. It writes,
+      once and mode 444: event_category_first.csv and event_category_second.csv (the blank sheet with
+      each rater''s category, B''s rule, A''s rule_matched blank, and justification),
+      event_category_locked.csv (reconcile: event_id, category, rater_A, rater_B, agreed,
+      resolved_to_unclassifiable_by_default), and event_category_provenance.json (each input''s path,
+      SHA-256, table note, commit and author date; the procedure, prompt-section and rubric SHA-256s;
+      the registry''s; B''s model and the limit). The three CSVs must read back as written through
+      read_coding_sheet, and the locked file pass battery_run.coding_failure against the two sheets,
+      or everything written is removed. It prints the three SHA-256s under the manifest''s keys and
+      never writes the manifest. (2) The limit beside kappa: battery_run.kappa_entry''s record states
+      second_rater {model, limit} beside tuning_set and all_coded (SCHEMA_VERSION 11 -> 12), the limit
+      being section 6.9.3''s two sentences word for word (SECOND_RATER_LIMIT, held to the text by
+      tests/alternatives/test_event_category.py). Tested through main on a scratch repository whose
+      procedure file is the real one with its four rows repointed, every guard through the entry point
+      and each call site mutated (29 mutations, all killed). DRY RUN 2026-12-12 on the four real files
+      and the pinned registry, into a scratch directory, nothing written to data/: 510 rows in each
+      file; reconciled, tuning 19 diffuse_onset, 9 scheduled_low_broadcast, 1 broadcast_synchronous
+      and 13 unclassifiable (29 of 42 alike), main 199, 122, 13 and 134 (335 of 468 alike), as
+      docs/alternatives_diagnostics.md recorded them on 2026-12-10 and 2026-12-12; kappa_entry on the
+      sheets read back 0.516 on the 41 tuning windows and 0.555 on all 510; the commits found were
+      ae293acc and 01229922 (B''s seals) and fe5266fa and 6cf6080c (A''s freezes), and the prompt
+      section''s SHA-256 a68f11b4... at each seal and at HEAD. The CSVs depend only on the frozen
+      files and the registry; the dry run printed event_category a1822d37..., event_category_first
+      8dda30fd... and event_category_second b88b7c2e.... Not yet run into data/auxiliary: the
+      manifest''s three keys stay null until the owner runs it and commits them
+      (s1-auxiliary-data-freeze).
 
       '
   - id: s1-auxiliary-data-freeze
@@ -10104,6 +10161,11 @@ commitments:
       pinned in configs/auxiliary_manifest.yaml (docs/auxiliary/egghosts_provenance.md, "The
       locked file"). The raster and the egg-host file are frozen; the event-category coding and the
       two raters' sheets are not, so this entry stays absent.
+      2026-12-12 (branch s1-event-category-lock): the coding and the two sheets have their builder,
+      scripts/study1_event_category_lock.py (s1-event-category-model-rater), which checks the four
+      frozen JSON files against the hashes committed in docs/auxiliary/event_category_model_rater.md,
+      writes the three files once, read-only, and prints the manifest's three lines. Not run into
+      data/auxiliary: the three keys stay null, so this entry stays absent.
 
   - id: s1-phase1-integrity-gate
     study: 1
