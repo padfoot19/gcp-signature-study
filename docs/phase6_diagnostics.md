@@ -6248,3 +6248,55 @@ Neither is a re-cut. Any change to a cut or a region would be a separate, dated 
 - It is not a test of the hypothesis.
 
 **Decides.** Nothing. Every rate is reported and none gates. The period rule's null figure goes to the owner as an observation under diagnosis.
+
+## 2026-12-12 — the period rule's null excess, tier B read: D1 and D2 hold; with no seconds shared between schedules the rule holds its level (0.055 at 0.05), and both shared shadows and overlapping events add to the excess (+0.035 and +0.0425); each kind alone reads near 0.05; the harness predates the read-once rule
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic data only. The one input from outside the harness is the pinned 465-event calendar (`calendar.json`, sha256 `6fac79fc…`), which comes from the event registry, not from any RNG value. This is the dated measurement of `docs/drafts/outcome1_null_period_diagnosis.md`, whose arms, validity checks, readings and statements (D, R, S) were fixed before any replicate.
+
+**Why.** The joint Outcome-1 run's null cell (this file, 2026-12-11) read the period rule rejecting in 37 of 400 at 0.05 (0.0925), with non-uniform p's (KS p = 0.0008). It was the first reading of the rule with shadows that events share and events that overlap. The owner chose this diagnosis on 2026-12-11.
+
+**What ran.**
+- **Code.** Records written by `6dc50216`'s driver (`scripts/study1_outcome1_null_diag.py`) from a clone of its own on Vanda (`~/gcpsig-o1diag-b`). The compose ran `2061f0f9`, whose D1 reads statistics by host (the owner's rule of 2026-12-11, §5 of the design note), from a second clone (`~/gcpsig-o1diag-b-compose`). The result records `compose_dirty: false`.
+- **Seed:** 2026121141, fixed in code before any replicate. It keys every fresh archive and the bootstraps. The replicates' own archives are the joint run's, at its seed 2026120741 and plan `f3c6c023…`.
+- **Jobs.** The pilot: Vanda `1738649` (replicates 0–2). The D1 control: `1738775` (replicates 3–5, whose stored records Vanda wrote). The lever-1 check: `1738982` (§5 of the design note). The 400 pass: Vanda `1742472`, the 394 replicates those two did not record, 10 × 5 cores × 8 GB on `auto_free`, 2026-12-12 11:14–17:16 SGT, exit 0, every task exit 0. The compose: Vanda `1743459`, 2 cores on `auto_free`, 17:29–17:30 SGT, exit 0.
+- **Output.** On Vanda, `~/s1_o1_null_diag/` (records, logs, `result.json`). A copy of the result is kept outside the repository at `~/.claude/jobs/orchestrator/tmp/o1diag/tierB_result_400.json`, sha256 `0a4fb9995a23df7a868d00be6411c2eacccbba960a11de962745322ad23c366f`. It is copied into no repository path.
+- **Cost.** A replicate took a median 2,403 s (1,813–2,757) and 1.08 GB; about 270 core-hours in all, on the free queue. Reading the archives is nearly all of it: about 200 s for events and 1,000 s for shadows, per source. The four arms' tests take 5 s each.
+
+**Validity, read first.** Both hold.
+- **D1.** Arm AA reproduces the stored record of all 400 replicates: every p (`whole`, `even`, `odd`, `maxt`, `test_b_p`) exactly. The statistic is gated on the 298 replicates whose stored and diagnosis records were both written on Vanda IN nodes, with offset 0 on every one. On the 99 CN/IN pairs it is reported with offset 0; on the 3 cnode/IN pairs, the Atlas records, the largest offset is 1.1 × 10⁻⁸ relative and 2.7 × 10⁻¹⁶ absolute, as the pilot showed. 0 failures.
+- **D2.** Every record holds all four arms with all five p's and the statistics. 0 failures.
+
+**Result (R1).** Rejection shares of 400, with 95% Wilson intervals. X is where events are read, Y where shadows are read: A the replicate's archive, F an archive of the schedule's own.
+
+| arm | sharing kept | whole, 0.05 | whole, 0.01 | pair, 0.05 | Test B, 0.05 | whole p's: KS p, mean |
+|---|---|---|---|---|---|---|
+| AA | both kinds (the joint run as it ran) | 37, **0.0925** [0.068, 0.125] | 11, 0.0275 | 39, 0.0975 | 41, 0.1025 | 0.0008, 0.452 |
+| AF | events' overlap only | 23, **0.0575** [0.039, 0.085] | 5, 0.0125 | 27, 0.0675 | 31, 0.0775 | 0.17, 0.484 |
+| FA | shadows' sharing only | 20, **0.050** [0.033, 0.076] | 3, 0.0075 | 22, 0.055 | 21, 0.0525 | 0.14, 0.472 |
+| FF | none between schedules | 22, **0.055** [0.037, 0.082] | 5, 0.0125 | 23, 0.0575 | 22, 0.055 | 0.36, 0.495 |
+
+**R2.** Paired differences of the whole at 0.05, with paired bootstrap 95% intervals (10,000 resamples):
+- r_AA − r_AF (the shadows' sharing, with events as they are): **+0.035** [0.0075, 0.0625].
+- r_AA − r_FA (the events' overlap, with shadows as they are): **+0.0425** [0.0075, 0.075].
+- r_AF − r_FF: +0.0025 [−0.030, 0.035]. r_FA − r_FF: −0.005 [−0.025, 0.015].
+
+**R3.** The whole statistic's standardised excess over its own permutation null, mean over replicates with a bootstrap 95% interval: AA **0.228** [0.110, 0.352]; AF 0.091 [−0.015, 0.199]; FA 0.071 [−0.024, 0.171]; FF 0.020 [−0.076, 0.123]. Positive in AA and near 0 in FF, as the hypothesis predicts.
+
+**The statements, as fixed.**
+- **S1:** "Shared shadows add to the excess." r_AA − r_AF's interval lies above 0.
+- **S2:** "Overlapping events add to the excess." r_AA − r_FA's interval lies above 0.
+- **S3:** "With no seconds shared between schedules the rule holds its level." r_FF's interval contains 0.05.
+
+**Beside the statements (observations; the reading rule states nothing more).**
+- **Neither kind alone moves the rate.** AF and FA read 0.0575 and 0.050, and their differences from FF are near 0. The excess appears only in AA.
+- **What the arms cannot separate.** AA is the only arm in which one event's tile can also be another event's shadow, since only there are events and shadows read from one archive. The arms do not tell that cross-kind sharing apart from the two kinds acting together.
+- **The harness predates the read-once rule.** The joint run's period harness (the parity tree's `run_set` with `scripts/study1_period_rule.py`'s estimator, at `8050923b`) does not apply §5.3's read-once rule (amendment 2026-12-09, seventh entry; `gcpsig.supervised.period_rule.read_once`, first committed in `6340c323` that day, which is not in `8050923b`'s history). Production's rule takes out every position one of whose six tiles is a tile already read, identical 900 s, before any trial value; on the pinned registry it takes out 5,359 of the main set's 23,317 positions. It keeps tiles that only partly overlap. So this diagnosis, and the joint run's null figure, read a sharing that production's rule has since partly removed. How much of the excess survives read-once is not measured.
+
+**What it supersedes.** Nothing. The joint run's null-cell figure stands as that harness's reading.
+
+**What it cannot tell.**
+- It reads the harness's period rule on a synthetic Gaussian archive, without read-once. The rule's registered level checks are §6.8.1 and §6.8.2, on the archive's clone, after registration.
+- No fix is chosen here. A fix is a separate design, measured on its own, and the protocol text is the owner's.
+- Tier A, the signature-free companion, failed its validity check A1 (2026-12-11, §5 of the design note) and was not read.
+
+**Decides.** Nothing. The readings go to the owner, who decides the response.

@@ -78,6 +78,8 @@ Usage::
 References
 ----------
 - ``docs/drafts/outcome1_null_period_diagnosis.md`` (the design: arms, fresh reads, D, R, S, seed).
+- ``docs/phase6_diagnostics.md`` 2026-12-12 (the 400 pass read: D1 and D2 hold; S1, S2 and S3 as
+  fixed; the harness predates §5.3's read-once rule).
 - ``docs/drafts/outcome1_joint_reach_design.md`` Part 1.3 (the sharing the joint run's null cell
   read) and ``scripts/study1_outcome1_joint.py`` (the archive, the source, the plan, the records).
 - ``scripts/study1_parity_tree.py`` ``run_set`` (how the period rule is read) and

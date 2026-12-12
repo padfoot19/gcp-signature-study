@@ -267,6 +267,17 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Limits the record states.* A synthetic Gaussian archive. R1 is conditional on §6.8.1, §6.8.2, §6.8.5, §9.1 and §7.7. The floors and c are provisional.
 - *Status.* V1–V4 hold. Outcome 1 is reached in 0.5375 (window) and 0.70 (spread) at the claim, 0.21 and 0.33 at ρ*, and 0 of 400 null replicates. The phases are positively dependent in every effect cell. An observation outside the reading rule: the null cell's period rule rejects 0.0925 at 0.05, in the first reading of it with shared shadows. It is under diagnosis (`docs/drafts/outcome1_null_period_diagnosis.md`), and nothing is amended.
 
+**R38. The period rule's null excess, diagnosed: four arms on the joint run's archives.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-12-12. Design: `docs/drafts/outcome1_null_period_diagnosis.md`, whose arms, checks and statements were fixed before any replicate.
+- *Driver.* `scripts/study1_outcome1_null_diag.py`. Records at `6dc50216`, composed at `2061f0f9`. Vanda `1738649` (pilot) and `1742472` (400 pass), composed by `1743459`.
+- *Steers.* The owner's response to R37's null-cell figure. Nothing amended.
+- *World.* R37's archives, replicates 0–399, with each schedule's events and shadows read either from the replicate's archive or from an archive of the schedule's own (arms AA, AF, FA, FF).
+- *Production code.* None of the period rule's: the harness's stand-ins, as in R37.
+- *Varied.* Which sharing between schedules is kept.
+- *Not varied.* Everything R37 holds fixed; the read-once rule is absent throughout.
+- *Limits the record states.* The harness predates §5.3's read-once rule (amendment 2026-12-09, seventh entry), so it reads sharing production's rule partly removes. A synthetic Gaussian archive.
+- *Status.* D1 and D2 hold. With nothing shared the rule holds its level (FF 0.055 at 0.05). Both kinds of sharing add to the excess (+0.035, +0.0425), and neither alone moves the rate (AF 0.0575, FA 0.050).
+
 **R28. §9.4's battery calibration at the tuning set's geometry and the main set's.**
 - *Record.* `docs/alternatives_diagnostics.md` 2026-11-21; pilots 2026-11-20.
 - *Driver.* `scripts/study1_battery_calibration.py` (`c818bd8`; three tasks re-run at `00b4395`). Vanda, 24 cells at three geometries, 2,000 null and 500 power replicates each.
