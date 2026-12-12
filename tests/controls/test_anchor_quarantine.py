@@ -246,6 +246,9 @@ _CALIBRATION_SCRIPTS = frozenset(
         # Its tier A, the signature-free simulation (the same note): `wilson_ci` only, on a
         # Gaussian model of null tile features; it reads no anchor value and no archive file.
         "study1_outcome1_null_sim.py",
+        # GCP's netvar on the joint run's archives (2026-12-12): through the joint run's plants,
+        # multiples of rho_w; synthetic, it reads no archive file.
+        "study1_outcome1_template.py",
         "study1_shuffled_event_study.py",  # through phase4_scan_run; a synthetic null, reads no anchor value
         "study1_population_power_diagnosis.py",  # through phase4_scan_run; synthetic, reads no anchor value
         "study1_shuffled_event_mechanism.py",  # through phase4_scan_run; synthetic, reads no anchor value
