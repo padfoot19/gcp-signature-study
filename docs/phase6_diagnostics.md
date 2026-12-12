@@ -6343,3 +6343,49 @@ Neither is a re-cut. Any change to a cut or a region would be a separate, dated 
 **What it cannot tell.** The same as the joint run's: a Gaussian archive, ideal devices, one roster, the effect in every event, two shapes at two sizes. And the GCP statistic is exactly matched to a variance-excess plant, so its power here is an upper bound for a correctly guessed template, not a description of the GCP's analysis on real data. The period rule's readings inside Outcome 1 predate §5.3's read-once rule (this file, 2026-12-12).
 
 **Decides.** Nothing.
+
+## 2026-12-12 (third entry) — the period rule's null excess under §5.3's read-once rule (arm AA_RO): D1–D3 hold; with production's read-once pass in front of it the rule rejects in 27 of 400 at 0.05 (0.0675 [0.047, 0.096]), so it holds its level as fixed; read-once lowers the rate by 0.025 [0.0025, 0.0475] from the same archives without it
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic data only. The one input from outside the harness is the pinned 465-event calendar (`calendar.json`, sha256 `6fac79fc…`), which comes from the event registry, not from any RNG value. This is the dated measurement of Part 6 of `docs/drafts/outcome1_null_period_diagnosis.md`, committed in `8770f284` before any replicate, which fixed the arm, the checks D1–D3, the readings and the statement S4.
+
+**Why.** Tier B (this file, 2026-12-12, first entry) found that the joint Outcome-1 run's period harness predates §5.3's read-once rule (amendment 2026-12-09, seventh entry), so the null-cell excess it diagnosed (0.0925 at 0.05) was read on sharing that production's rule partly removes. The owner asked on 2026-12-12 for the arm that measures how much of it survives read-once.
+
+**What ran.**
+- **Code.** `scripts/study1_outcome1_null_diag.py` with `--arms read_once`, at `cc8e4cfd` (the job's pin), run and composed from `262d9750` (the pin's job-file commit) in a clone of its own on Vanda (`~/gcpsig-o1diag-ro`). The result records `compose_dirty: false`. Merged into integration as `cdd6747f`.
+- **The arm.** AA_RO is tier B's arm AA, events and shadows read from the replicate's own archive, with production's `gcpsig.supervised.period_rule.read_once` applied to the period rule's positions before the statistic. It is called as `period_floors.read_once_positions` calls it, on the joint plan's period schedules (`schedule_tile_starts`, the shadows moved by the plan's weeks, then `positions_in_span`). Each tile is read once and summed twice, over every position for AA and over the kept ones for AA_RO. AA_RO weights each block by its kept tiles, drops a block the pass empties, and draws its permutations on the kept blocks under AA's seed.
+- **Seed:** 2026121141, fixed in code before any replicate; the bootstrap under `SeedSequence([2026121141, 24])`, 10,000 resamples. The archives are the joint run's, at its seed 2026120741 and plan `f3c6c023…`.
+- **Jobs.** The pilot: Vanda `1743807` (replicates 0–2), composed by `1743993`. The 400 pass: Vanda `1743994`, the 397 replicates the pilot did not record, 10 × 5 cores × 8 GB on `auto_free`, 2026-12-12 18:46–22:02 SGT, exit 0, every task exit 0. The compose: Vanda `1743996`, 2 cores on `auto_free`, exit 0.
+- **Output.** On Vanda, `~/s1_o1_null_diag_ro/` (records, logs, `result.json`). A copy of the result is kept outside the repository at `~/.claude/jobs/orchestrator/tmp/o1diag/ro_result_400.json`, sha256 `613028fb2d766eb611947e49572942d7c7e17b90a998601d028ab0af61963fb9`. It is copied into no repository path.
+- **Cost.** A replicate took a median 1,204 s (906–1,505) and 1.1 GB: about 134 core-hours in all, on the free queue. The archive reads are nearly all of it (194 s for events, 967 s for shadows, on average); the pass takes 33 s and each test 4–5 s.
+
+**Validity, read first.** All three hold.
+- **D1.** Arm AA reproduces the joint run's stored record of all 400 replicates, every p exactly. The statistic is gated on the 269 replicates whose stored and diagnosis records were both written on Vanda IN nodes, with offset 0 on every one. On the 128 CN/IN, IN/CN and CN/CN pairs it is reported with offset 0; on the 3 cnode/IN pairs, the Atlas records, the largest offset is 1.1 × 10⁻⁸ relative and 2.7 × 10⁻¹⁶ absolute, as in tier B. AA therefore reads tier B's AA again: 37 of 400 at 0.05.
+- **D2.** Every record holds both arms with every p and the statistics. 0 failures.
+- **D3.** The pass made again at compose on the plan gives the counts fixed in the design: 464 blocks and 23,235 positions, all in the set; 5,277 taken out (1,324 for an event tile, 3,953 for shadow tiles only); 17,958 kept in 414 blocks; 50 blocks emptied. Every record names the same pass (kept masks' sha256 `cf81bb65…`). These are the pinned calendar's counts; the amendment's 5,359 of 23,317 with 52 emptied also hold #66's and #81's 82 positions, which the calendar step rejected (`docs/phase3_diagnostics.md` 2026-12-09, third entry). Recorded, not gated: 4 positions taken out because two blocks read them first, 274 because their own block did; 44 pairs of positions overlap partly, in 3,705 tile pairs and 1,667,473 shared seconds, and are kept.
+
+**Result (R1).** Rejection shares of 400, with 95% Wilson intervals.
+
+| arm | whole, 0.05 | whole, 0.01 | pair, 0.05 | Test B, 0.05 | whole p's: KS p, mean |
+|---|---|---|---|---|---|
+| AA (no read-once; tier B's AA again) | 37, **0.0925** [0.068, 0.125] | 11, 0.0275 [0.015, 0.049] | 39, 0.0975 | 41, 0.1025 | 0.0008, 0.452 |
+| AA_RO (production's read-once) | 27, **0.0675** [0.047, 0.096] | 6, 0.015 [0.007, 0.032] | 28, 0.070 [0.049, 0.099] | 28, 0.070 [0.049, 0.099] | 0.25, 0.478 |
+
+**The paired difference.** r_AA − r_AA_RO of the whole at 0.05: **+0.025** [0.0025, 0.0475], paired bootstrap.
+
+**R3.** The whole statistic's standardised excess over its own permutation null, mean over replicates with a bootstrap 95% interval: AA **0.228** [0.108, 0.351]; AA_RO **0.078** [−0.024, 0.184].
+
+**The statement, as fixed.**
+- **S4:** "With the read-once rule the period rule holds its level." r_AA_RO's Wilson interval (whole, 0.05), [0.047, 0.096], contains 0.05.
+
+**Beside the statement (observations; the reading rule states nothing more).**
+- **The point estimate is still above 0.05.** 0.0675 sits between tier B's FF (0.055, nothing shared between schedules) and AA (0.0925). At the point estimates read-once removes about three fifths of the excess over 0.05 (0.025 of 0.0425), and R3 falls by about two thirds. The interval leaves room for a residual excess of up to about 0.046; 400 replicates cannot tell it from none.
+- **What read-once keeps.** The pass takes out identical tiles only. The 44 partly overlapping pairs stay, read from one archive as they are; this arm does not separate their part of whatever excess remains.
+- **The joint run's period figures predate read-once.** Its null cell is AA, and its power cells were read by the same harness, without the pass. Under read-once, which takes out 23% of the positions and empties 50 of 464 blocks, the period rule's power on that design is not measured.
+
+**What it supersedes.** Nothing. Tier B's readings stand as the harness's without read-once, and the joint run's null figure as that run's.
+
+**What it cannot tell.**
+- It reads the harness's period rule, the tree's estimator, on a synthetic Gaussian archive, with production's read-once pass in front of it. The rule's registered level checks are §6.8.1 and §6.8.2, on the archive's clone, after registration.
+- No fix is chosen here, and no protocol text moves; both are the owner's.
+
+**Decides.** Nothing. The reading goes to the owner, who decides the period rule's response.

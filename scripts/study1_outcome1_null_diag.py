@@ -102,7 +102,8 @@ References
   entry) and ``docs/phase3_diagnostics.md`` 2026-12-09 (second and third entries: the pass's counts
   on the pinned registry and on the pinned calendar).
 - ``docs/phase6_diagnostics.md`` 2026-12-12 (the 400 pass read: D1 and D2 hold; S1, S2 and S3 as
-  fixed; the harness predates §5.3's read-once rule).
+  fixed; the harness predates §5.3's read-once rule) and 2026-12-12, third entry (the read-once
+  arm's 400 pass read: D1-D3 hold; S4 as fixed, AA_RO 0.0675 at 0.05).
 - ``docs/drafts/outcome1_joint_reach_design.md`` Part 1.3 (the sharing the joint run's null cell
   read) and ``scripts/study1_outcome1_joint.py`` (the archive, the source, the plan, the records).
 - ``scripts/study1_parity_tree.py`` ``run_set`` (how the period rule is read) and

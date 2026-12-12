@@ -289,6 +289,17 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Limits the record states.* The statistic matches the plant exactly, so its power is an upper bound for a template.
 - *Status.* V1–V3 hold. Spread: 1.000 at both sizes. Window: 0.6175 at 0.05 and 0.305 at 0.01 at the claim, against Phase 4's 0.600 at 0.01.
 
+**R40. The period rule's null excess under §5.3's read-once rule: arm AA_RO on the joint run's archives.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-12-12 (third entry). Design: Part 6 of `docs/drafts/outcome1_null_period_diagnosis.md` (`8770f284`), fixed before any replicate.
+- *Driver.* `scripts/study1_outcome1_null_diag.py --arms read_once`, pinned at `cc8e4cfd`, run from `262d9750`. Vanda `1743807` (pilot) and `1743994` (400 pass), composed by `1743996`.
+- *Steers.* The owner's response to R37's null-cell figure, after R38. Nothing amended.
+- *World.* R37's archives, replicates 0–399, events and shadows read from the replicate's archive (R38's arm AA), with and without production's read-once pass on the plan's schedules.
+- *Production code.* `gcpsig.supervised.period_rule.read_once`, called as `period_floors.read_once_positions` calls it. The period statistic is still the harness's stand-in, as in R37.
+- *Varied.* Whether the read-once pass runs before the statistic.
+- *Not varied.* Everything R37 holds fixed; the partial overlaps, which the pass keeps.
+- *Limits the record states.* A synthetic Gaussian archive; the partial overlaps are not separated; the joint run's power cells were read without the pass, so the period rule's power under read-once on that design is unmeasured.
+- *Status.* D1–D3 hold. Under read-once the rule rejects in 0.0675 [0.047, 0.096] at 0.05, so S4 ("holds its level") as fixed; the pass lowers the rate by 0.025 [0.0025, 0.0475]. The point estimate stays above 0.05.
+
 **R28. §9.4's battery calibration at the tuning set's geometry and the main set's.**
 - *Record.* `docs/alternatives_diagnostics.md` 2026-11-21; pilots 2026-11-20.
 - *Driver.* `scripts/study1_battery_calibration.py` (`c818bd8`; three tasks re-run at `00b4395`). Vanda, 24 cells at three geometries, 2,000 null and 500 power replicates each.
