@@ -131,7 +131,8 @@ def by_event(calendar: Sequence[EventWindow]) -> dict[int, list[EventWindow]]:
 
 def _sec(t: Any, origin: datetime) -> int:
     """Return whole seconds from ``origin`` to the timestamp ``t``."""
-    return round((t - origin).total_seconds())
+    seconds: float = (t - origin).total_seconds()
+    return round(seconds)
 
 
 def effect_segments(
