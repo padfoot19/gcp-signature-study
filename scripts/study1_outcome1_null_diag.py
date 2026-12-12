@@ -82,22 +82,41 @@ with its bootstrap (:data:`_TAG_BOOT_RO`), R3 for both, the counts, and S4: "Wit
 the period rule holds its level" only if r_AA_RO's Wilson interval (whole, 0.05) contains 0.05, "An
 excess remains under read-once" if it lies above 0.05. Nothing else is stated.
 
+**The planted cells under read-once** (``--arms planted_read_once``; the design note's Part 7, fixed
+2026-12-12 before any of its replicates). A power reading: arms ``AA`` and ``AA_RO`` as above in
+each of the joint run's four planted cells (:data:`PLANTED_CELLS`), their archives the joint run's
+own (``JointSource`` with ``joint.plants``), the shadows read once a replicate for every cell, each
+cell's permutations under its own ``int_seed(5, ci, 1)`` (:func:`run_planted_arms`). At compose the
+read-once period fields (:data:`REPLACED_FIELDS`) replace the stored ones in each planted cell of
+the joint run's records, everything else kept, and ``joint.classify_cells`` reads the tree's
+verdict and Outcome 1 (:func:`recombine`); a field the stored record lacks is filled twice, failing
+and passing (:data:`FILLS`), and a replicate whose two readings differ is short. P1: arm AA
+reproduces the stored period reading of every planted cell by D1's host rule. P2: the
+recombination is exact, fed the stored fields and fed arm AA's, and the stored classification's
+counts are the joint run's composed result (:data:`JOINT_RESULT_SHA256`). P3: the pass is D3's, its
+kept masks :data:`P3_KEPT_SHA256`. P4: every record holds every planted cell's both arms. Read
+(:func:`read_planted`): the period rule's rejection shares, the tree's verdict share, R2 and
+Outcome 1, each without and with read-once, and their paired differences with the bootstrap
+:data:`_TAG_BOOT_PLANTED`. It states nothing and decides nothing.
+
 Seed 2026121141, fixed here before any replicate (amendment 2026-10-08), spread by
 ``SeedSequence([SEED, tag, …])``: :data:`_TAG_FRESH_Z` and :data:`_TAG_FRESH_EPS` key the fresh
-archives, :data:`_TAG_BOOT` the bootstrap, :data:`_TAG_BOOT_RO` the read-once run's.
+archives, :data:`_TAG_BOOT` the bootstrap, :data:`_TAG_BOOT_RO` the read-once run's,
+:data:`_TAG_BOOT_PLANTED` the planted run's.
 
 Usage::
 
     count --plan plan.json
     packs --plan plan.json --records DIR --packs N [--first K]
-    task --plan plan.json --joint-records DIR --index r --out DIR [--arms read_once]
+    task --plan plan.json --joint-records DIR --index r --out DIR
+        [--arms read_once|planted_read_once]
     compose --plan plan.json --joint-records DIR --records DIR --out result.json [--first K]
-        [--arms read_once]
+        [--arms read_once|planted_read_once] [--joint-result result.json]
 
 References
 ----------
 - ``docs/drafts/outcome1_null_period_diagnosis.md`` (the design: arms, fresh reads, D, R, S, seed;
-  Part 6, the read-once arm, D3 and S4).
+  Part 6, the read-once arm, D3 and S4; Part 7, the planted cells under read-once, P1-P4).
 - ``docs/pre_registration.md`` §5.3, item 2 ("A tile is read once"; amendment 2026-12-09, seventh
   entry) and ``docs/phase3_diagnostics.md`` 2026-12-09 (second and third entries: the pass's counts
   on the pinned registry and on the pinned calendar).
@@ -115,6 +134,7 @@ References
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -221,8 +241,15 @@ _TAG_BOOT: Final[int] = 23
 _TAG_BOOT_RO: Final[int] = 24
 #: The read-once arm: arm AA with §5.3's read-once rule applied to the period rule's positions.
 RO_ARM: Final[str] = "AA_RO"
-#: The arms a run writes, by its arm set: tier B's four (Part 2) and the read-once run's two (Part 6).
-ARM_SETS: Final[Mapping[str, tuple[str, ...]]] = {"four": ARM_NAMES, "read_once": ("AA", RO_ARM)}
+#: The planted run's arm set (the design note's Part 7): arms AA and AA_RO in each planted cell.
+PLANTED: Final[str] = "planted_read_once"
+#: The arms a run writes, by its arm set: tier B's four (Part 2), the read-once run's two (Part 6),
+#: and the planted run's two in each of its cells (Part 7).
+ARM_SETS: Final[Mapping[str, tuple[str, ...]]] = {
+    "four": ARM_NAMES,
+    "read_once": ("AA", RO_ARM),
+    PLANTED: ("AA", RO_ARM),
+}
 #: D3's counts of the read-once pass on the joint plan, fixed in the design note's Part 6 before the
 #: pilot: the pinned calendar's (``docs/phase3_diagnostics.md`` 2026-12-09, third entry, §9.2's floors'
 #: calendar: 464 blocks and 23,235 positions before the rule, 414 and 17,958 after, 50 left as
@@ -240,6 +267,25 @@ D3_EXPECTED: Final[Mapping[str, int]] = {
 #: S4's statements (the design note's Part 6), on r_AA_RO's Wilson interval at 0.05.
 S4_HOLDS: Final[str] = "With the read-once rule the period rule holds its level"
 S4_EXCESS: Final[str] = "An excess remains under read-once"
+#: The joint run's planted cells, in its ``CELLS`` order.
+PLANTED_CELLS: Final[tuple[str, ...]] = tuple(c for c in joint.CELL_NAMES if c != joint.NULL)
+#: The planted run's bootstrap (Part 7): a tag of its own, clear of 21-24 and 41001-41005.
+_TAG_BOOT_PLANTED: Final[int] = 25
+#: P3: the kept masks' sha256 of Part 6's pass, as its 400 pass's result names it (Vanda 1743994,
+#: composed 1743996, ``D.D3.pass.kept_sha256``).
+P3_KEPT_SHA256: Final[str] = "cf81bb65a3e2180ff6922db6b7596bcb7fb2610831ca4ae162f21fbce06b39cd"
+#: P2 (c): the joint run's composed result (Vanda 1738399), by its sha256.
+JOINT_RESULT_SHA256: Final[str] = "2830bfa4b7e1f2fd3cb3109555e967fd799b92fed098ae6e3249f1457a0dc7cb"
+#: The period fields the read-once reading replaces in a stored row (Part 7); the rest is kept.
+REPLACED_FIELDS: Final[tuple[str, ...]] = ("p", "statistic", "groups", "test_b_p")
+#: The two fills of a field the stored record lacks (Part 7), each Test D p (``None``: 1/(B + 1)),
+#: the period gate's verdict and the period locus.
+FILLS: Final[Mapping[str, Mapping[str, Any]]] = {
+    "lower": {"p": 1.0, "gate": "triggered", "locus": "neither"},
+    "upper": {"p": None, "gate": "survived", "locus": "correlation"},
+}
+#: The tree's shares the planted run reads, by the joint run's classified rows (Part 7).
+TREE_SHARES: Final[tuple[str, ...]] = ("verdict", "R2", "R1")
 #: A fresh read's kind, in its key.
 KIND_EVENT: Final[int] = 0
 KIND_SHADOW: Final[int] = 1
@@ -763,6 +809,96 @@ def run_read_once_arms(raw: Mapping[str, Any], rep: int) -> tuple[dict[str, Any]
     return arms, {"seconds": seconds, "reads": reads}
 
 
+def run_planted_arms(raw: Mapping[str, Any], rep: int) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return replicate ``rep``'s arms AA and AA_RO in each planted cell, and the steps' seconds and reads.
+
+    The design note's Part 7. The archive is the joint run's own: its ``JointSource`` on the plan,
+    with the cells' plants (``joint.plants``), so a cell's events are ``source.event`` at its index
+    in ``CELLS`` and the shadows ``source.shadow``, in the null archive, as ``ptree.run_set`` reads
+    them. The read-once pass (:func:`read_once_pass`) is made once, on the schedules alone; the
+    shadows are read once and their features computed once for every cell, and each cell's events
+    once (:func:`schedule_stats_read_once`). In each cell AA and AA_RO read as
+    :func:`run_read_once_arms` reads them, on the cell's own permutation seed, ``int_seed(5, ci,
+    1)`` as ``run_set`` derives it.
+
+    Raises
+    ------
+    RuntimeError
+        If the pass's blocks are not the plan's period schedules, in order.
+    """
+    plan = joint.tree_plan(raw)
+    geometry = joint.read_geometry(raw)
+    source = joint.JointSource(geometry, plan.geometry, rep, joint.plants(joint.plan_calendar(raw)))
+    rows = geometry.period_events
+    pplan = replace(
+        plan,
+        schedules=tuple(plan.schedules[e] for e in rows),
+        extents=tuple(plan.extents[e] for e in rows),
+    )
+    clock = time.process_time()
+    seconds: dict[str, float] = {}
+
+    def lap(key: str) -> None:
+        nonlocal clock
+        now = time.process_time()
+        seconds[key] = now - clock
+        clock = now
+
+    passed = read_once_pass(raw)
+    if passed.event_ids != tuple(s.event_id for s in pplan.schedules):
+        raise RuntimeError("the read-once pass's blocks are not the plan's period schedules")
+    lap("read_once_pass")
+
+    def shadow_of(j: int) -> Callable[[int, int], F32]:
+        def draw(e: int, k: int) -> F32:
+            return source.shadow(j, rows[e], k)
+
+        return draw
+
+    def event_of(ci: int) -> Callable[[int, int], F32]:
+        def draw(e: int, k: int) -> F32:
+            return source.event(ci, rows[e], k)
+
+        return draw
+
+    shadows = [
+        schedule_stats_read_once(pplan, shadow_of(j), passed.kept) for j in range(ptree.SHADOWS)
+    ]
+    lap("archive_shadows")
+    n_perm = plan.geometry.B
+    ro_plan = kept_plan(pplan, passed.kept)
+    # As run_read_once_arms: with no block emptied every block is read, by AA's own path.
+    keep = np.asarray([k.any() for k in passed.kept], dtype=bool)
+    cells: dict[str, Any] = {}
+    seeds: dict[str, int] = {}
+    for name in PLANTED_CELLS:
+        ci = source.index(name)
+        seed = int(source.seq(5, ci, 1).generate_state(1, dtype=np.uint32)[0])
+        events = schedule_stats_read_once(pplan, event_of(ci), passed.kept)
+        lap(f"events_{name}")
+        cells[name] = {
+            "AA": read_arm(events[0], [s[0] for s in shadows], pplan, seed=seed, n_perm=n_perm),
+            RO_ARM: read_arm(
+                events[1],
+                [s[1] for s in shadows],
+                ro_plan,
+                seed=seed,
+                n_perm=n_perm,
+                keep=None if keep.all() else keep,
+            ),
+        }
+        lap(f"tests_{name}")
+        seeds[name] = seed
+    reads = {
+        "permutation_seeds": seeds,
+        "period_schedules": len(rows),
+        "archive_max_miss": source.max_miss,
+        "archive_seconds_read": source.seconds_read,
+        "read_once": passed.record(),
+    }
+    return cells, {"seconds": seconds, "reads": reads}
+
+
 # ---------------------------------------------------------------------------
 # D1: arm AA against the joint run's stored record
 # ---------------------------------------------------------------------------
@@ -791,14 +927,16 @@ def _offset(a: object, b: object) -> float:
     return 0.0 if a == b else abs(a - b) / max(abs(a), abs(b))
 
 
-def stored_period(joint_records: Path, raw: Mapping[str, Any], rep: int) -> Row:
-    """Return the joint run's stored period reading of replicate ``rep``'s null cell.
+def stored_period(
+    joint_records: Path, raw: Mapping[str, Any], rep: int, cell: str = joint.NULL
+) -> Row:
+    """Return the joint run's stored period reading of replicate ``rep``'s ``cell``, the null's by default.
 
     Raises
     ------
     ValueError
         If the record is missing, was written under another plan, or does not hold the replicate's
-        null-cell period reading.
+        period reading of the cell.
     """
     path = joint_records / f"{joint.task_name('p3', rep)}.json"
     if not path.exists():
@@ -810,11 +948,11 @@ def stored_period(joint_records: Path, raw: Mapping[str, Any], rep: int) -> Row:
     if doc.get("kind") != "p3" or not isinstance(row, dict) or row.get("replicate") != rep:
         raise ValueError(f"{path.name} does not hold replicate {rep}'s Phase 3")
     try:
-        period = row["cells"][joint.NULL]["period"]
+        period = row["cells"][cell]["period"]
     except (KeyError, TypeError) as missing:
-        raise ValueError(f"{path.name} holds no null-cell period reading") from missing
+        raise ValueError(f"{path.name} holds no {cell}-cell period reading") from missing
     if not isinstance(period, dict):
-        raise ValueError(f"{path.name} holds no null-cell period reading")
+        raise ValueError(f"{path.name} holds no {cell}-cell period reading")
     return period
 
 
@@ -883,6 +1021,8 @@ def run_task(
         raise ValueError(f"replicate {rep} is outside the plan's {n}")
     if arm_set not in ARM_SETS:
         raise ValueError(f"an arm set is one of {sorted(ARM_SETS)}; got {arm_set!r}")
+    if arm_set == PLANTED:
+        return run_planted_task(raw, joint_records, rep, out)
     path = out / record_name(rep)
     if path.exists():
         return None
@@ -904,6 +1044,65 @@ def run_task(
         **({} if arm_set == "four" else {"arm_set": arm_set}),
         "arms": arms,
         "d1": {"held": not misses, "misses": misses, "largest_statistic_offset": largest},
+        **steps,
+        "provenance": run_provenance(
+            started=started, wall_s=time.perf_counter() - clock, workers=1, git_head=commit
+        ),
+    }
+    for d in _drivers():
+        unmoved(commit, d)
+    out.mkdir(parents=True, exist_ok=True)
+    write_exclusive(path, json.dumps(record).encode("utf-8"))
+    return path
+
+
+def run_planted_task(
+    raw: Mapping[str, Any], joint_records: Path, rep: int, out: Path
+) -> Path | None:
+    """Run replicate ``rep``'s planted cells (Part 7) and write its record once; ``None`` if recorded.
+
+    As :func:`run_task`: the joint run's stored readings of every planted cell are read first, so a
+    replicate it does not hold computes nothing. The record names its arm set and holds each
+    planted cell's arms (:func:`run_planted_arms`), each cell's arm AA against its stored reading
+    by :func:`d1_misses` (P1's strict check, as the task's ``d1`` is; compose reads P1 by host),
+    each step's process seconds, the reads (the pass's counts and kept masks' digest, each cell's
+    permutation seed), the seed and the provenance.
+
+    Raises
+    ------
+    ValueError
+        If ``rep`` is off the plan, or the joint run's record of it is not this plan's or holds no
+        planted cell's period reading (:func:`stored_period`).
+    RuntimeError
+        If the code to run is not one clean commit, or moved while the task ran.
+    """
+    n = int(raw["replicates"])
+    if not 0 <= rep < n:
+        raise ValueError(f"replicate {rep} is outside the plan's {n}")
+    path = out / record_name(rep)
+    if path.exists():
+        return None
+    commits = {start_state(d) for d in _drivers()}
+    if len(commits) != 1:
+        raise RuntimeError(f"the drivers name commits {sorted(commits)}")
+    (commit,) = commits
+    stored = {name: stored_period(joint_records, raw, rep, name) for name in PLANTED_CELLS}
+    started = datetime.now(timezone.utc)
+    clock = time.perf_counter()
+    cells, steps = run_planted_arms(raw, rep)
+    p1: dict[str, Any] = {}
+    for name in PLANTED_CELLS:
+        misses, largest = d1_misses(cells[name]["AA"], stored[name])
+        p1[name] = {"held": not misses, "misses": misses, "largest_statistic_offset": largest}
+    record = {
+        "measurement": "study1_outcome1_null_diag",
+        "plan_sha256": joint.digest(raw),
+        "seed": SEED,
+        "joint_seed": joint.SEED,
+        "replicate": rep,
+        "arm_set": PLANTED,
+        "cells": cells,
+        "p1": p1,
         **steps,
         "provenance": run_provenance(
             started=started, wall_s=time.perf_counter() - clock, workers=1, git_head=commit
@@ -1353,11 +1552,13 @@ def compose(
     raw: Mapping[str, Any],
     first: int | None = None,
     arm_set: str = "four",
+    joint_result: Path | None = None,
 ) -> dict[str, Any]:
     """Read the records by the rule fixed above: the D checks first, then the readings if all hold.
 
     Tier B's four arms: D2 and D1, then R1-R3 and S1-S3. The read-once run's two: D2 (over its
-    arms), D1 and D3, then :func:`read_read_once`'s readings and S4.
+    arms), D1 and D3, then :func:`read_read_once`'s readings and S4. The planted run's:
+    :func:`compose_planted`, the only one to read ``joint_result``.
 
     Raises
     ------
@@ -1368,6 +1569,8 @@ def compose(
     """
     if arm_set not in ARM_SETS:
         raise ValueError(f"an arm set is one of {sorted(ARM_SETS)}; got {arm_set!r}")
+    if arm_set == PLANTED:
+        return compose_planted(records, joint_records, raw, first, joint_result)
     joint.check_plan(raw)
     docs, upto, commit = read_docs(records, raw, first, arm_set)
     compose_commit, compose_dirty = source_state(also=(Path(__file__),))
@@ -1396,6 +1599,485 @@ def compose(
         return {**doc, "status": "failed", "failed": failed}
     reading = read_arms(ordered) if arm_set == "four" else read_read_once(ordered)
     return {**doc, "status": "read", **reading}
+
+
+# ---------------------------------------------------------------------------
+# The planted cells under read-once: the recombination and its reading (Part 7)
+# ---------------------------------------------------------------------------
+
+
+def replaced_period(stored: Row, reading: Row) -> dict[str, Any]:
+    """Return a stored period reading with :data:`REPLACED_FIELDS` taken from ``reading``.
+
+    The rest (the period's ``phase5`` and ``test_c_auc``) is kept as stored. Each replaced field
+    must be on both sides, ``p`` and ``statistic`` naming the same parts and ``groups`` as many.
+
+    Raises
+    ------
+    ValueError
+        If a replaced field is missing on either side, or its parts or length differ.
+    """
+    for key in REPLACED_FIELDS:
+        if key not in stored or key not in reading:
+            raise ValueError(f"the period field {key!r} is not on both sides")
+    for key in ("p", "statistic"):
+        a, b = stored[key], reading[key]
+        if not isinstance(a, Mapping) or not isinstance(b, Mapping) or set(a) != set(b):
+            raise ValueError(f"the period field {key!r} names other parts on the two sides")
+    if len(stored["groups"]) != len(reading["groups"]):
+        raise ValueError("the period groups are of two lengths")
+    out = copy.deepcopy(dict(stored))
+    for key in REPLACED_FIELDS:
+        out[key] = copy.deepcopy(reading[key])
+    return out
+
+
+def filled(cell: Row, fill: str, n_perm: int, labels: Sequence[str]) -> dict[str, Any]:
+    """Return a planted cell's row with each step the joint run did not compute filled.
+
+    Part 7: Test D's p's where the record holds no Test D (its central p's too, at each of
+    ``labels``, §6.4's perturbations) or no period p's at a perturbation, the period gate at each
+    part, and the period locus, each at :data:`FILLS`' ``fill`` (a Test D p of ``None`` there is
+    1/(B + 1)). Every field the record holds is kept.
+
+    Raises
+    ------
+    ValueError
+        If ``fill`` is not one of :data:`FILLS`.
+    """
+    if fill not in FILLS:
+        raise ValueError(f"a fill is one of {sorted(FILLS)}; got {fill!r}")
+    values = FILLS[fill]
+    p = 1.0 / (n_perm + 1.0) if values["p"] is None else float(values["p"])
+    out = copy.deepcopy(dict(cell))
+    if out["test_d"] is None:
+        out["test_d"] = {
+            label: {"central": p, "period": dict.fromkeys(ptree.PARTS, p)} for label in labels
+        }
+    else:
+        for moved in out["test_d"].values():
+            if moved["period"] is None:
+                moved["period"] = dict.fromkeys(ptree.PARTS, p)
+    if "period" not in out["gate"]:
+        out["gate"]["period"] = {part: {"verdict": values["gate"]} for part in ptree.PARTS}
+    if "period" not in out["locus"]:
+        out["locus"]["period"] = {"locus": values["locus"]}
+    return out
+
+
+def recombine(
+    p3: Sequence[Row], readings: Sequence[Mapping[str, Row]], fill: str, n_perm: int
+) -> list[dict[str, Any]]:
+    """Return the stored Phase-3 rows with each planted cell's period fields replaced and filled.
+
+    ``readings[i]`` holds replicate i's period reading of each planted cell, whose
+    :data:`REPLACED_FIELDS` replace the stored ones (:func:`replaced_period`); each planted cell's
+    missing steps are then filled at ``fill`` (:func:`filled`). The null cell, every other field
+    and the rows' order are kept, so ``joint.classify_cells`` reads the rows as it reads the stored
+    ones.
+
+    Raises
+    ------
+    ValueError
+        If there is not one reading a row, or a reading does not fit its stored one.
+    """
+    if len(readings) != len(p3):
+        raise ValueError(f"{len(readings)} readings for {len(p3)} rows")
+    labels = tuple(stage2.perturbations())
+    rows: list[dict[str, Any]] = []
+    for row, reading in zip(p3, readings, strict=True):
+        cells = dict(row["cells"])
+        for name in PLANTED_CELLS:
+            cell = copy.deepcopy(dict(cells[name]))
+            cell["period"] = replaced_period(cell["period"], reading[name])
+            cells[name] = filled(cell, fill, n_perm, labels)
+        rows.append({**row, "cells": cells})
+    return rows
+
+
+def _classify(rows: Sequence[Row], p4: Sequence[Row]) -> dict[str, list[dict[str, Any]]]:
+    """Return ``joint.classify_cells``' reading, a field it asks for and no row holds a ``ValueError``."""
+    try:
+        return joint.classify_cells(rows, p4)
+    except KeyError as missing:
+        raise ValueError(f"the reading asked for a field no row holds: {missing!r}") from missing
+
+
+def classification_misses(
+    want: Mapping[str, Sequence[Row]],
+    got: Mapping[str, Sequence[Row]],
+    cells: Sequence[str],
+    label: str,
+) -> list[str]:
+    """Return every replicate and cell whose classified row differs, with the fields that do."""
+    out = []
+    for name in cells:
+        for r, (a, b) in enumerate(zip(want[name], got[name], strict=True)):
+            if a != b:
+                keys = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+                out.append(f"{label} r{r} {name}: {', '.join(keys)}")
+    return out
+
+
+def check_p1(
+    docs: Mapping[int, Row], upto: int, joint_records: Path, raw: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Return P1: each planted cell's arm AA against the joint run's stored period reading of it.
+
+    D1's rule (:data:`D1_RULE`) cell by cell: :func:`d1_reading`, the statistic gated only where
+    both records' hosts are Vanda IN nodes (:data:`STRICT_HOST`), and reported elsewhere with its
+    host pair. The record's own ``p1`` field, the task's strict check, is not read.
+    """
+    checked, failures = 0, []
+    reported: list[dict[str, Any]] = []
+    classes: dict[str, dict[str, Any]] = {}
+    for r in range(upto):
+        doc = docs.get(r)
+        cells = doc.get("cells") if doc is not None else None
+        if doc is None or not isinstance(cells, Mapping):
+            failures.append(f"r{r}: no cells")
+            continue
+        hosts = (stored_host(joint_records, r), _mapping(doc, "provenance").get("host"))
+        pair = "/".join(host_class(h) for h in hosts)
+        strict = pair == "IN/IN"
+        for name in PLANTED_CELLS:
+            arm = _mapping(cells, name).get("AA")
+            if not isinstance(arm, Mapping):
+                failures.append(f"r{r} {name}: no arm AA")
+                continue
+            try:
+                stored = stored_period(joint_records, raw, r, name)
+            except ValueError as refused:
+                failures.append(f"r{r} {name}: {refused}")
+                continue
+            checked += 1
+            gated, offsets = d1_reading(arm, stored, strict=strict)
+            tally = classes.setdefault(
+                pair,
+                {"gated": strict, "count": 0, "largest_relative": 0.0, "largest_absolute": 0.0},
+            )
+            tally["count"] += 1
+            for kind in ("relative", "absolute"):
+                tally[f"largest_{kind}"] = max(tally[f"largest_{kind}"], _largest(offsets, kind))
+            if not strict:
+                reported.append(
+                    {
+                        "replicate": r,
+                        "cell": name,
+                        "stored_host": hosts[0],
+                        "diagnosis_host": hosts[1],
+                        "host_class": pair,
+                        "offsets": offsets,
+                    }
+                )
+            if gated:
+                failures.append(f"r{r} {name} ({pair}): {', '.join(gated)}")
+    n_strict = sum(t["count"] for t in classes.values() if t["gated"])
+    return {
+        "rule": D1_RULE,
+        "statistic_rtol": D1_RTOL,
+        "checked": checked,
+        "statistic_gated": n_strict,
+        "statistic_reported": checked - n_strict,
+        "by_host_class": dict(sorted(classes.items())),
+        "reported": reported,
+        "failures": failures[:20],
+        "n_failures": len(failures),
+        "held": checked == upto * len(PLANTED_CELLS) and not failures,
+    }
+
+
+def check_p2(
+    docs: Mapping[int, Row],
+    upto: int,
+    p3: Sequence[Row],
+    p4: Sequence[Row],
+    raw: Mapping[str, Any],
+    joint_result: Path | None,
+    *,
+    pilot: bool,
+) -> dict[str, Any]:
+    """Return P2: the recombination (:func:`recombine`) is exact.
+
+    (a) Fed the stored period fields, both fills' rows read by ``joint.classify_cells`` give every
+    replicate's every cell exactly as the stored rows do. (b) The same, fed each planted cell's arm
+    AA. (c) Not at a pilot: the stored classification's R1 and R2 counts and R5, by
+    ``joint.read_cells``, are the joint run's composed result's, the file named by its sha256
+    (:data:`JOINT_RESULT_SHA256`).
+    """
+    n_perm = int(raw["geometry"]["B"])
+    failures: list[str] = []
+    if [int(row["replicate"]) for row in p3] != list(range(upto)):
+        failures.append("the joint run's rows are not replicates 0 to the last read, in order")
+        return {"failures": failures, "n_failures": 1, "held": False}
+    stored = joint.classify_cells(p3, p4)
+    fields = [{name: row["cells"][name]["period"] for name in PLANTED_CELLS} for row in p3]
+    aa: list[Mapping[str, Row]] = []
+    for r in range(upto):
+        held = _mapping(docs.get(r) or {}, "cells")
+        arms: dict[str, Row] = {}
+        for name in PLANTED_CELLS:
+            arm = _mapping(held, name).get("AA")
+            if isinstance(arm, Mapping):
+                arms[name] = arm
+        if len(arms) != len(PLANTED_CELLS):
+            failures.append(f"(b) r{r}: no arm AA in every planted cell")
+            break
+        aa.append(arms)
+    fed: list[tuple[str, Sequence[Mapping[str, Row]] | None, tuple[str, ...]]] = [
+        ("(a)", fields, joint.CELL_NAMES),
+        ("(b)", aa if len(aa) == upto else None, PLANTED_CELLS),
+    ]
+    for label, readings, names in fed:
+        if readings is None:
+            continue
+        for fill in FILLS:
+            try:
+                again = _classify(recombine(p3, readings, fill, n_perm), p4)
+            except ValueError as refused:
+                failures.append(f"{label} {fill}: {refused}")
+                continue
+            failures += classification_misses(stored, again, names, f"{label} {fill}")
+    counts: dict[str, Any] = {"read": not pilot}
+    if not pilot:
+        if joint_result is None:
+            failures.append("(c) no joint result to read")
+        else:
+            blob = joint_result.read_bytes()
+            sha = hashlib.sha256(blob).hexdigest()
+            counts["sha256"] = sha
+            if sha != JOINT_RESULT_SHA256:
+                failures.append(f"(c) the joint result is {sha}, not {JOINT_RESULT_SHA256}")
+            else:
+                theirs = json.loads(blob)["cells"]
+                ours = joint.read_cells(stored)
+                for name in joint.CELL_NAMES:
+                    for key in ("R1", "R2"):
+                        if ours[name][key]["count"] != theirs[name][key]["count"]:
+                            failures.append(f"(c) {name} {key}: {ours[name][key]['count']}")
+                    if ours[name]["R5"] != theirs[name]["R5"]:
+                        failures.append(f"(c) {name} R5: {ours[name]['R5']}")
+    return {
+        "counts": counts,
+        "failures": failures[:20],
+        "n_failures": len(failures),
+        "held": not failures,
+    }
+
+
+def check_p3(docs: Mapping[int, Row], upto: int, raw: Mapping[str, Any]) -> dict[str, Any]:
+    """Return P3: the pass is D3's (:func:`check_d3`), its kept masks :data:`P3_KEPT_SHA256`."""
+    d3 = check_d3(docs, upto, raw)
+    sha = d3["pass"]["kept_sha256"]
+    extra = [] if sha == P3_KEPT_SHA256 else [f"the pass's kept masks are {sha}"]
+    n_failures = int(d3["n_failures"]) + len(extra)
+    return {
+        **d3,
+        "kept_sha256_expected": P3_KEPT_SHA256,
+        "failures": (extra + list(d3["failures"]))[:20],
+        "n_failures": n_failures,
+        "held": n_failures == 0,
+    }
+
+
+def check_p4(docs: Mapping[int, Row], upto: int) -> dict[str, Any]:
+    """Return P4: every replicate recorded, each planted cell holding both arms whole (:func:`arm_faults`)."""
+    names = ARM_SETS[PLANTED]
+    failures = []
+    for r in range(upto):
+        doc = docs.get(r)
+        if doc is None:
+            failures.append(f"r{r}: no record")
+            continue
+        cells = doc.get("cells")
+        if not isinstance(cells, Mapping) or set(cells) != set(PLANTED_CELLS):
+            failures.append(f"r{r}: cells {sorted(cells) if isinstance(cells, Mapping) else cells}")
+            continue
+        for name in PLANTED_CELLS:
+            arms = cells[name]
+            if not isinstance(arms, Mapping) or set(arms) != set(names):
+                failures.append(
+                    f"r{r} {name}: arms {sorted(arms) if isinstance(arms, Mapping) else arms}"
+                )
+                continue
+            for arm in names:
+                faults = arm_faults(arms[arm])
+                if faults:
+                    failures.append(f"r{r} {name} {arm}: {', '.join(faults)}")
+    return {"failures": failures[:20], "n_failures": len(failures), "held": not failures}
+
+
+def _period_flags(docs: Sequence[Row], cell: str, arm: str) -> dict[str, F64]:
+    """Return one arm's rejections in one cell, by reading and level, replicate by replicate."""
+    readings = [d["cells"][cell][arm] for d in docs]
+    values = {
+        "whole": np.asarray([float(a["p"]["whole"]) for a in readings]),
+        "pair": np.asarray([float(a["pair"]) for a in readings]),
+        "test_b": np.asarray([float(a["test_b_p"]) for a in readings]),
+    }
+    return {
+        f"{key}.{level}": (v < level).astype(np.float64)
+        for key, v in values.items()
+        for level in LEVELS
+    }
+
+
+def _tree_flags(rows: Sequence[Row]) -> dict[str, F64]:
+    """Return the tree's shares' indicators from ``joint.classify_cells``' rows of one cell.
+
+    ``verdict``, a positive §7.2 verdict (``stage2.POSITIVE``); ``R2``, every Phase-3/5 conjunct
+    met (the row's ``candidate``); ``R1``, Outcome 1.
+    """
+    return {
+        "verdict": np.asarray([r["verdict"] in stage2.POSITIVE for r in rows], dtype=np.float64),
+        "R2": np.asarray([bool(r["candidate"]) for r in rows], dtype=np.float64),
+        "R1": np.asarray([r["outcome"] == "outcome_1" for r in rows], dtype=np.float64),
+    }
+
+
+def _paired(a: F64, b: F64, idx: npt.NDArray[np.int64]) -> dict[str, Any]:
+    """Return a − b's share difference and its paired bootstrap 95% interval on ``idx``."""
+    return {
+        "delta": float(a.mean() - b.mean()),
+        "bootstrap": _interval(a[idx].mean(axis=1) - b[idx].mean(axis=1)),
+    }
+
+
+def _beside(rows: Sequence[Row], p3: Sequence[Row], cell: str) -> dict[str, Any]:
+    """Return a cell's base outcomes, first failing conjuncts and Test-A rejections by carrier.
+
+    The carrier is ``ptree.classify``'s: the central rule where its p is no larger than the period
+    rule's pair, the combination twice the smaller (``period.combined``) under 0.05.
+    """
+    outcomes: dict[str, int] = {}
+    for r in rows:
+        outcomes[r["outcome"]] = outcomes.get(r["outcome"], 0) + 1
+    carriers = {"central": 0, "period": 0}
+    for row in p3:
+        c = row["cells"][cell]
+        p_c, p_p = float(c["central"]["p"]), ptree.period_p(c["period"], ptree.CANDIDATE)
+        if period.combined(p_c, p_p) < ptree.ALPHA:
+            carriers["central" if p_c <= p_p else "period"] += 1
+    return {
+        "outcomes": dict(sorted(outcomes.items())),
+        "first_failing": {k: sum(r["failing"] == k for r in rows) for k in joint.CONJUNCTS},
+        "test_a_rejections_by_carrier": carriers,
+    }
+
+
+def read_planted(
+    docs: Sequence[Row], p3: Sequence[Row], p4: Sequence[Row], raw: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Return the planted run's readings (Part 7), in replicate order, cell by cell.
+
+    Without read-once: arm AA's period rule, and the tree read by ``joint.classify_cells`` on the
+    stored rows. With it: arm AA_RO's, and the tree on the rows :func:`recombine` gives from AA_RO
+    at each fill; a replicate whose two fills differ in a tree share is short. The paired
+    differences, without − with, share one bootstrap draw (:data:`_TAG_BOOT_PLANTED`).
+    """
+    n = len(docs)
+    n_perm = int(raw["geometry"]["B"])
+    stored = _classify(p3, p4)
+    ro = [{name: d["cells"][name][RO_ARM] for name in PLANTED_CELLS} for d in docs]
+    rows = {fill: recombine(p3, ro, fill, n_perm) for fill in FILLS}
+    with_ro = {fill: _classify(rows[fill], p4) for fill in FILLS}
+    idx = bootstrap_indices(n, _TAG_BOOT_PLANTED)
+    cells: dict[str, Any] = {}
+    for name in PLANTED_CELLS:
+        flags = {arm: _period_flags(docs, name, arm) for arm in ARM_SETS[PLANTED]}
+        without = _tree_flags(stored[name])
+        with_fill = {fill: _tree_flags(with_ro[fill][name]) for fill in FILLS}
+        short = np.zeros(n, dtype=bool)
+        for key in TREE_SHARES:
+            short |= with_fill["lower"][key] != with_fill["upper"][key]
+        differences: dict[str, Any] = {
+            f"period.{key}": _paired(flags["AA"][key], flags[RO_ARM][key], idx)
+            for key in flags["AA"]
+        }
+        for key in TREE_SHARES:
+            for fill in FILLS:
+                differences[f"{key}.{fill}"] = _paired(without[key], with_fill[fill][key], idx)
+        cells[name] = {
+            "period": {
+                arm: {key: _rate(int(v.sum()), n) for key, v in arm_flags.items()}
+                for arm, arm_flags in flags.items()
+            },
+            "tree": {
+                "without": {key: _rate(int(v.sum()), n) for key, v in without.items()},
+                "with": {
+                    fill: {key: _rate(int(v.sum()), n) for key, v in with_fill[fill].items()}
+                    for fill in FILLS
+                },
+                "short": int(short.sum()),
+            },
+            "differences": differences,
+            "beside": {
+                "without": _beside(stored[name], p3, name),
+                "with": _beside(with_ro["lower"][name], rows["lower"], name),
+            },
+        }
+    return {
+        "bootstrap": {
+            "seed": [SEED, _TAG_BOOT_PLANTED],
+            "resamples": BOOTSTRAP,
+            "difference": "without - with",
+        },
+        "cells": cells,
+    }
+
+
+def compose_planted(
+    records: Path,
+    joint_records: Path,
+    raw: Mapping[str, Any],
+    first: int | None = None,
+    joint_result: Path | None = None,
+) -> dict[str, Any]:
+    """Read the planted run's records by Part 7's rule: P1-P4 first, then the readings if all hold.
+
+    The joint run's records are read by its own ``read_records`` and refused unless its
+    ``check_task_code`` passes. A pilot (``first``) reads the checks only, P2 without (c), and no
+    share.
+
+    Raises
+    ------
+    ValueError
+        If the plan is not the joint run's driver's, the records are not this plan's, seed's and
+        arm set's or name more than one commit (:func:`read_docs`), or the joint run's records are
+        incomplete or not its task code's.
+    """
+    joint.check_plan(raw)
+    docs, upto, commit = read_docs(records, raw, first, PLANTED)
+    p3, p4, joint_commit = joint.read_records(joint_records, raw, first)
+    joint.check_task_code(joint_commit)
+    compose_commit, compose_dirty = source_state(also=(Path(__file__),))
+    checks = {
+        "P1": check_p1(docs, upto, joint_records, raw),
+        "P2": check_p2(docs, upto, p3, p4, raw, joint_result, pilot=first is not None),
+        "P3": check_p3(docs, upto, raw),
+        "P4": check_p4(docs, upto),
+    }
+    ordered = [docs[r] for r in sorted(docs)]
+    doc: dict[str, Any] = {
+        "measurement": "study1_outcome1_null_diag",
+        "arm_set": PLANTED,
+        "commit": commit,
+        "compose_commit": compose_commit,
+        "compose_dirty": compose_dirty,
+        "joint_commit": joint_commit,
+        "plan_sha256": joint.digest(raw),
+        "seed": SEED,
+        "replicates": upto,
+        "pilot": first is not None,
+        "cost": cost(ordered) if ordered else None,
+        "P": checks,
+    }
+    failed = [k for k, check in checks.items() if not check["held"]]
+    if failed:
+        return {**doc, "status": "failed", "failed": failed}
+    if first is not None:
+        return {**doc, "status": "checked"}
+    return {**doc, "status": "read", **read_planted(ordered, p3, p4, raw)}
 
 
 # ---------------------------------------------------------------------------
@@ -1442,6 +2124,7 @@ def main() -> int:
     m.add_argument("--out", type=Path, required=True)
     m.add_argument("--first", type=int, default=None)
     m.add_argument("--arms", choices=sorted(ARM_SETS), default="four")
+    m.add_argument("--joint-result", type=Path, default=None)
     args = parser.parse_args()
 
     raw = json.loads(args.plan.read_text(encoding="utf-8"))
@@ -1462,7 +2145,9 @@ def main() -> int:
         if args.out.exists():
             sys.exit(f"refused before reading: {args.out} already exists")
         try:
-            doc = compose(args.records, args.joint_records, raw, args.first, args.arms)
+            doc = compose(
+                args.records, args.joint_records, raw, args.first, args.arms, args.joint_result
+            )
         except ValueError as refused:
             sys.exit(f"refused: {refused}")
         write_exclusive(args.out, json.dumps(doc, indent=1).encode("utf-8"))
