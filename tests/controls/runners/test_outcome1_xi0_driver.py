@@ -319,12 +319,16 @@ def test_the_default_paths_are_the_task_code_s_byte_for_byte(
     stub_c: None,
     default3: dict[str, Any],
     default4: tuple[dict[str, Any], dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A change detector, labelled as one: the five cells' Phase 3 and Phase 4 by the default paths
     against the same functions at ``TASK_CODE``, which wrote every stored record. It establishes
     that the field, the selector and the switch, each off, change nothing those records hold; it
     says nothing of whether the records are right."""
     old = _task_code_driver(tmp_path)
+    # Its parity tree is whichever module the import system holds now, which another test file may
+    # have loaded afresh: Test C is stood in for there too.
+    monkeypatch.setattr(old.ptree, "run_test_c_on_features", _auc)
     assert json.dumps(_drop_seconds(default3)) == json.dumps(_drop_seconds(old.run_phase3(raw, 1)))
     (new4, new_scores), (old4, old_scores) = default4, old.run_phase4(raw, 0)
     assert json.dumps(_drop_seconds(new4)) == json.dumps(_drop_seconds(old4))
