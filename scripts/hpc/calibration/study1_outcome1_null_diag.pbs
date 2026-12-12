@@ -43,8 +43,8 @@
 # pilot and 400 pass (run from a clone at 6dc50216, the commit their records name); 3feca81f, the D1
 # rule of 2026-12-11, changes compose's reading only, not a task's path, so tier B's compose ran from
 # a second clone at 2061f0f9 and read those records (it takes their one commit, and records its own
-# as compose_commit). The read-once run (ARMS=read_once, 2026-12-12) pins the commit that added its
-# arm; tier B's path through the driver is unchanged by it.
+# as compose_commit). The read-once run (ARMS=read_once, 2026-12-12) pins cc8e4cfd, the commit that
+# added its arm; tier B's path through the driver is unchanged by it.
 # ENVIRONMENT: CAL_VENV (default ~/gcpsig-gates/.venv, built from the lock); gcpsig is imported from
 #   this clone either way (PYTHONPATH, then checked). On a free-queue node git comes from its module,
 #   which pack_shard.sh loads (LOAD_MODULES) and this file tries too.
@@ -90,7 +90,7 @@ set -euo pipefail
 : "${JOINT:?JOINT not set (the joint run directory, holding plan.json and records/)}"
 : "${STEP:?STEP not set (run or compose)}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-gates/.venv}"
-PRECOMMIT_SHA="3feca81f"
+PRECOMMIT_SHA="cc8e4cfd"
 SCRIPT=scripts/study1_outcome1_null_diag.py
 # The drivers it imports, transitively: the joint run's harness and the parity tree's, with the
 # tree's stage-2, period-rule, parity-rule and engine modules. Guarded with SCRIPT, as src/ is.
