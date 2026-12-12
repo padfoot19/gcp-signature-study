@@ -20,6 +20,12 @@
 #     R1-R3 and S1-S3 only if both hold) to OUTDIR/result.json; FIRST=K reads the first K only. D1 is
 #     the owner's of 2026-12-11 (the driver's D1_RULE): the p's exact everywhere, the statistic gated
 #     at 1e-12 only where both records name a Vanda IN node, reported elsewhere.
+#   ARMS=read_once (both steps; the design note's Part 6, 2026-12-12): the read-once run, arms AA and
+#     AA_RO (AA with production's read-once rule, gcpsig.supervised.period_rule.read_once, applied
+#     to the period rule's positions before the statistic), to an OUTDIR of its own. Its compose adds
+#     D3 (the pass's counts on the plan are the note's, and every record names that pass) and reads
+#     R1 for both arms, r_AA - r_AA_RO with its bootstrap, R3 and S4. Unset, tier B's four arms, as
+#     they ran.
 # INPUTS, read-only: the joint run's plan (JOINT/plan.json, its digest f3c6c023..., pinned in the
 #   driver) and its Phase-3 records (JOINT/records/p3_r*.json). Nothing is written under JOINT.
 # SEED: 2026121141, fixed in code before any replicate (study1_outcome1_null_diag.SEED) and recorded in
@@ -33,11 +39,12 @@
 #
 # PRECOMMIT_SHA is the commit holding the driver; the job refuses any other src/, driver or module it
 # imports, committed or in the working tree, and an untracked file under them. Run it from a clone
-# checked out at the commit that set it. Nothing is fetched at run time. It was ecf61967 for the
-# pilot and the 400 pass (run from a clone at 6dc50216, the commit their records name); 3feca81f, the D1
-# rule of 2026-12-11, changes compose's reading only, not a task's path, so compose runs from a
-# second clone at this file's commit and reads those records (it takes their one commit, and
-# records its own as compose_commit).
+# checked out at the commit that set it. Nothing is fetched at run time. It was ecf61967 for tier B's
+# pilot and 400 pass (run from a clone at 6dc50216, the commit their records name); 3feca81f, the D1
+# rule of 2026-12-11, changes compose's reading only, not a task's path, so tier B's compose ran from
+# a second clone at 2061f0f9 and read those records (it takes their one commit, and records its own
+# as compose_commit). The read-once run (ARMS=read_once, 2026-12-12) pins the commit that added its
+# arm; tier B's path through the driver is unchanged by it.
 # ENVIRONMENT: CAL_VENV (default ~/gcpsig-gates/.venv, built from the lock); gcpsig is imported from
 #   this clone either way (PYTHONPATH, then checked). On a free-queue node git comes from its module,
 #   which pack_shard.sh loads (LOAD_MODULES) and this file tries too.
@@ -52,7 +59,8 @@
 #   mkdir -p $PK && cp $R/scripts/hpc/{pack_multinode.pbs,pack_shard.sh,pack_parallel.sh} $PK/
 #   PY() { (cd $R && PYTHONPATH=$R/src $HOME/gcpsig-gates/.venv/bin/python "$@"); }
 #   V="PACKER=$PK/pack_parallel.sh,SHARD=$PK/pack_shard.sh,TASK_SCRIPT=$J,LOAD_MODULES=git/2.45.1-GCCcore-13.3.0"
-#   V="$V,PASS_VARS=STEP REPO OUTDIR JOINT CAL_VENV,STEP=run,REPO=$R,OUTDIR=$OUT,JOINT=$JOINT"
+#   V="$V,PASS_VARS=STEP REPO OUTDIR JOINT CAL_VENV ARMS,STEP=run,REPO=$R,OUTDIR=$OUT,JOINT=$JOINT"
+#   (the read-once run: R=$HOME/gcpsig-o1diag-ro, OUT=$HOME/s1_o1_null_diag_ro, and V="$V,ARMS=read_once")
 #   V="$V,CAL_VENV=$HOME/gcpsig-gates/.venv"
 #   1. the pilot, replicates 0-2 (one chunk of 3 cores):
 #   PY $S packs --plan $JOINT/plan.json --records $OUT/records --packs 1 --first 3 > $OUT/packs_pilot.txt
@@ -66,6 +74,8 @@
 #   qsub -q auto_free -l select=1:ncpus=1:mem=8gb -l walltime=02:00:00 -N s1o1diagC \
 #        -v STEP=compose,REPO=$C,OUTDIR=$OUT,JOINT=$JOINT,CAL_VENV=$HOME/gcpsig-gates/.venv \
 #        $C/scripts/hpc/calibration/study1_outcome1_null_diag.pbs
+#   (the read-once run composes from its own clone, the one its tasks ran from, adding ARMS=read_once
+#   to -v; a pilot also FIRST=3 and RESULT=$OUT/result_pilot.json)
 #   Read: result.json (D1, D2, then R1-R3 and S1-S3, and the cost) and each task's /usr/bin/time -v
 #   lines in the pack logs. Record them in docs/phase6_diagnostics.md, dated, with the seed.
 # ===========================================================================
@@ -133,18 +143,21 @@ fi
 if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
   echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
 fi
+# The arm set (the design note's Part 6): unset, tier B's four arms; ARMS=read_once, arms AA and AA_RO.
+ARMS_ARGS=()
+if [ -n "${ARMS:-}" ]; then ARMS_ARGS=(--arms "$ARMS"); fi
 case "$STEP" in
   run)
     : "${PBS_ARRAY_INDEX:?the run step is one task: PBS_ARRAY_INDEX is its replicate (pack_parallel sets it)}"
     /usr/bin/time -v "$PY" "$SCRIPT" task --plan "$JOINT/plan.json" --joint-records "$JOINT/records" \
-      --index "$PBS_ARRAY_INDEX" --out "$OUTDIR/records" 2>&1 | tee -a "$LOG"
+      --index "$PBS_ARRAY_INDEX" --out "$OUTDIR/records" "${ARMS_ARGS[@]}" 2>&1 | tee -a "$LOG"
     ;;
   compose)
     FIRST_ARGS=()
     if [ -n "${FIRST:-}" ]; then FIRST_ARGS=(--first "$FIRST"); fi
     "$PY" "$SCRIPT" compose --plan "$JOINT/plan.json" --joint-records "$JOINT/records" \
-      --records "$OUTDIR/records" --out "${RESULT:-$OUTDIR/result.json}" "${FIRST_ARGS[@]}" 2>&1 \
-      | tee -a "$LOG"
+      --records "$OUTDIR/records" --out "${RESULT:-$OUTDIR/result.json}" "${FIRST_ARGS[@]}" \
+      "${ARMS_ARGS[@]}" 2>&1 | tee -a "$LOG"
     ;;
   *)
     echo "FATAL: STEP must be run or compose; got $STEP" | tee -a "$LOG"; exit 2

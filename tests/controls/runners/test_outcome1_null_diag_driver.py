@@ -23,6 +23,7 @@ Oracles, by part:
 from __future__ import annotations
 
 import ast
+import hashlib
 import importlib.util
 import json
 import math
@@ -852,7 +853,8 @@ def test_a_task_writes_its_record_once_with_d1_its_seed_and_its_commit(
     arms = {a: _arm(0.2) for a in diag.ARM_NAMES}
     called: list[int] = []
 
-    def run_arms(plan: Any, rep: int) -> tuple[dict[str, Any], dict[str, Any]]:
+    def run_arms(plan: Any, rep: int, arm_set: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        assert arm_set == "four"
         called.append(rep)
         return arms, {"seconds": {"test_AA": 1.0}, "reads": {"fresh_max_miss": 0.0}}
 
@@ -870,6 +872,7 @@ def test_a_task_writes_its_record_once_with_d1_its_seed_and_its_commit(
     assert doc["d1"] == {"held": True, "misses": [], "largest_statistic_offset": 0.0}
     assert doc["provenance"]["git_head"] == "c0ffee" and set(moved) == {"c0ffee"}
     assert doc["seconds"] == {"test_AA": 1.0} and doc["plan_sha256"] == joint.digest(raw)
+    assert "arm_set" not in doc  # tier B's record is as it was
     assert len(moved) == len(diag._drivers()) == 8
     # A stored record that misses is recorded as such.
     _held(tmp_path, raw, 3, {**stored, "test_b_p": _one_ulp(stored["test_b_p"])})
@@ -1119,3 +1122,505 @@ def test_a_clone_with_an_untracked_module_under_src_runs_nothing(clone: _Clone) 
 def test_a_step_without_what_it_needs_runs_nothing(clone: _Clone, env: dict[str, str]) -> None:
     code, calls = clone.run(**env)
     assert code != 0 and calls == []
+
+
+@pytest.mark.parametrize("step", ["run", "compose"])
+def test_the_read_once_arm_set_reaches_the_driver(clone: _Clone, step: str) -> None:
+    """``ARMS`` is passed on as ``--arms`` to the task and to compose; unset, neither names it
+    (the two cases above), so tier B's calls are as they were."""
+    env = {"STEP": step, "ARMS": "read_once"} | ({"PBS_ARRAY_INDEX": "7"} if step == "run" else {})
+    code, calls = clone.run(**env)
+    assert code == 0 and len(calls) == 1
+    assert calls[0][1] == ("task" if step == "run" else "compose")
+    assert calls[0][-2:] == ["--arms", "read_once"]
+
+
+# --------------------------------------------------------------------------------------
+# (g) The read-once arm (the design note's Part 6)
+# --------------------------------------------------------------------------------------
+
+#: A calendar where §5.3's read-once rule takes positions out, worked by hand (days from the main
+#: set's start, s = day 50.5 at 12:00):
+#:
+#: - 11 (1,800 s from s) and 12 (2,700 s from s) register from one instant, so 12's first two tiles
+#:   are 11's two: both of 12's positions there go for an event tile; its third (s + 1,800) is kept.
+#: - 13 (900 s at day 64.5, 12:00) blocks week +2 of 11 and 12, so both take weeks (-1, +1, -2, -3,
+#:   +3); 13 takes (-1, +1, +2, -3, +3), and three of them (days 57.5, 71.5 and 43.5, 12:00) are
+#:   11's shadow tiles: its one position goes for shadow tiles alone and its block is emptied.
+#: - 14 (1,800 s at day 120.25) shares nothing and keeps both positions.
+#:
+#: So of 8 positions in 4 blocks, 3 are taken out (2 for an event tile, 1 for shadows alone), 5 are
+#: kept in 3 blocks, 1 block is emptied; kept tiles only abut (900 s apart), so none partly overlap.
+SHARED_CALENDAR = [
+    _w(11, 50.5, 1_800),
+    _w(12, 50.5, 2_700),
+    _w(13, 64.5, 900),
+    _w(14, 120.25, 1_800),
+]
+SHARED_COUNTS = {
+    "blocks": 4,
+    "positions": 8,
+    "in_set": 8,
+    "taken_out": 3,
+    "kept": 5,
+    "kept_blocks": 3,
+    "emptied": 1,
+}
+
+
+@pytest.fixture(scope="module")
+def shared_raw(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The joint driver's plan on :data:`SHARED_CALENDAR`, 380 days, three replicates, B = 199."""
+    calendar = tmp_path_factory.mktemp("shared") / "calendar.json"
+    calendar.write_text("{}", encoding="utf-8")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(joint, "load_main_set_calendar", lambda path: list(SHARED_CALENDAR))
+        mp.setattr(joint, "load_calendar", lambda path: (list(SHARED_CALENDAR), []))
+        plan: dict[str, Any] = joint.plan_json(calendar, replicates=3, n_days=N_DAYS)
+    plan["geometry"]["B"] = 199
+    normalised: dict[str, Any] = json.loads(json.dumps(plan))
+    return normalised
+
+
+@pytest.fixture(scope="module")
+def shared_arms(shared_raw: dict[str, Any]) -> dict[str, Any]:
+    """Replicate :data:`REP`'s read-once arms on the shared plan."""
+    out, steps = diag.run_arms(shared_raw, REP, "read_once")
+    return {"arms": out, "steps": steps}
+
+
+def test_the_pass_is_worked_by_hand_and_is_production_s_calendar_caller_s(
+    shared_raw: dict[str, Any],
+) -> None:
+    """Oracles: the counts and masks worked by hand on :data:`SHARED_CALENDAR`; and production's
+    calendar caller, ``period_floors.read_once_positions``, block by block."""
+    from gcpsig.controls.runners.period_floors import read_once_positions
+
+    passed = diag.read_once_pass(shared_raw)
+    counts = passed.counts()
+    assert {k: counts[k] for k in SHARED_COUNTS} == SHARED_COUNTS
+    assert counts["taken_out_for_an_event_tile"] == 2
+    assert counts["taken_out_for_shadow_tiles_only"] == 1
+    assert counts["partial_overlap_pairs"] == 0
+    assert passed.event_ids == (11, 12, 13, 14)
+    by_hand = [[True, True], [False, False, True], [False], [True, True]]
+    assert [k.tolist() for k in passed.kept] == by_hand
+    kept, left = read_once_positions(SHARED_CALENDAR, rejected=[])
+    assert left == {13: "tiles_read_once"}
+    assert {e: m.tolist() for e, m in kept.items()} == {
+        e: m for e, m in zip(passed.event_ids, by_hand, strict=True) if any(m)
+    }
+    record = passed.record()
+    assert record["emptied_events"] == [13] and record["kept_sha256"] == passed.digest()
+
+
+def test_the_pass_refuses_a_plan_whose_tiles_are_elsewhere(shared_raw: dict[str, Any]) -> None:
+    """The pass's positions must be the harness's tiles: a block moved by one second in the plan's
+    absolute geometry is refused; the mirror, the plan as built, is read (above)."""
+    moved = json.loads(json.dumps(shared_raw))
+    first, n = moved["absolute"]["blocks"][2][0]
+    moved["absolute"]["blocks"][2][0] = [first + 1, n]
+    with pytest.raises(ValueError):
+        diag.read_once_pass(moved)
+
+
+def test_the_one_read_s_full_sums_are_the_harness_s_byte_for_byte(
+    shared_raw: dict[str, Any],
+) -> None:
+    """Oracle: ``ptree.schedule_stats``, the harness's own sums, on the same draws."""
+    plan = joint.tree_plan(shared_raw)
+    geometry = joint.read_geometry(shared_raw)
+    source = joint.JointSource(
+        geometry, plan.geometry, REP, joint.plants(joint.plan_calendar(shared_raw))
+    )
+    rows = geometry.period_events
+    pplan = replace(plan, schedules=tuple(plan.schedules[e] for e in rows))
+    kept = diag.read_once_pass(shared_raw).kept
+
+    def draw(e: int, k: int) -> np.ndarray:
+        out: np.ndarray = source.shadow(2, rows[e], k)
+        return out
+
+    full, ro = diag.schedule_stats_read_once(pplan, draw, kept)
+    want = ptree.schedule_stats(pplan, draw)
+    for field in ("sums", "squares", "means"):
+        assert np.array_equal(getattr(full, field), getattr(want, field)), field
+    assert full.triples == want.triples == []
+    # The kept half differs exactly where a position was taken out (blocks 12 and 13).
+    same = [bool(np.array_equal(a, b)) for a, b in zip(ro.sums, full.sums, strict=True)]
+    assert same == [True, False, False, True]
+    assert np.array_equal(ro.sums[2], np.zeros_like(ro.sums[2])) and ro.squares[2].sum() == 0.0
+    with pytest.raises(ValueError):
+        diag.schedule_stats_read_once(pplan, draw, [k[:-1] for k in kept])
+
+
+def _harness_reading_of_kept_tiles(
+    raw: Mapping[str, Any], kept: Sequence[np.ndarray]
+) -> dict[str, Any]:
+    """The harness's own period reading of the kept tiles alone, built here.
+
+    Each kept tile is made a block of its own (``period.Block``, one tile) and drawn as the slice
+    of its block's archive read that holds it with its margins, so ``ptree.schedule_stats`` and
+    ``ptree.period_groups`` read exactly the kept tiles, weighed by their count; a block with
+    none is left out by ``keep``. Read by tier B's own ``read_arm``.
+    """
+    plan = joint.tree_plan(raw)
+    geometry = joint.read_geometry(raw)
+    source = joint.JointSource(geometry, plan.geometry, REP, joint.plants(joint.plan_calendar(raw)))
+    rows = geometry.period_events
+    tile, margin = joint.TILE, joint.MARGIN
+    where: list[list[tuple[int, int]]] = []
+    schedules = []
+    for e, mask in zip(rows, kept, strict=True):
+        schedule = plan.schedules[e]
+        places = [(k, t) for k, b in enumerate(schedule.blocks) for t in range(b.tiles)]
+        mine = [place for place, keep in zip(places, mask, strict=True) if keep]
+        where.append(mine)
+        one = diag.period.Block(1, 0, (0, tile))
+        # An emptied block reads one stand-in tile of zeros, which ``keep`` then leaves out.
+        schedules.append(replace(schedule, blocks=tuple(one for _ in mine) or (one,)))
+    tplan = replace(plan, schedules=tuple(schedules))
+
+    def sliced(read: Any) -> Any:
+        def draw(e: int, i: int) -> np.ndarray:
+            if not where[e]:
+                return np.zeros((tile + 2 * margin, N), dtype=np.float32)
+            k, t = where[e][i]
+            out: np.ndarray = read(e, k)[tile * t : tile * t + tile + 2 * margin]
+            return out
+
+        return draw
+
+    shadows = [
+        ptree.schedule_stats(tplan, sliced(lambda e, k, j=j: source.shadow(j, rows[e], k)))
+        for j in range(ptree.SHADOWS)
+    ]
+    events = ptree.schedule_stats(tplan, sliced(lambda e, k: source.event(0, rows[e], k)))
+    seed = int(source.seq(5, source.index(joint.NULL), 1).generate_state(1, dtype=np.uint32)[0])
+    keep = np.asarray([bool(m.any()) for m in kept])
+    out: dict[str, Any] = diag.read_arm(
+        events, shadows, tplan, seed=seed, n_perm=plan.geometry.B, keep=keep
+    )
+    return out
+
+
+def test_arm_aa_ro_is_the_harness_s_reading_of_the_kept_tiles(
+    shared_raw: dict[str, Any], shared_arms: dict[str, Any]
+) -> None:
+    """Oracle: the harness's own sums and groups on a plan of the kept tiles alone, each a block of
+    its own (:func:`_harness_reading_of_kept_tiles`), the masks production's ``read_once`` gives.
+    And arm AA of this run is tier B's arm AA, byte for byte."""
+    kept = diag.read_once_pass(shared_raw).kept
+    want = _harness_reading_of_kept_tiles(shared_raw, kept)
+    ro = shared_arms["arms"][diag.RO_ARM]
+    assert ro["p"] == want["p"] and ro["test_b_p"] == want["test_b_p"]
+    for part in diag.STAT_PARTS:
+        assert ro["statistic"][part] == pytest.approx(want["statistic"][part], rel=1e-10)
+    assert ro["null_whole"]["B"] == 199
+    tier_b, _ = diag.run_arms(shared_raw, REP)
+    assert shared_arms["arms"]["AA"] == tier_b["AA"]
+    # The rule changed the reading here: AA_RO is not AA.
+    assert ro["statistic"]["whole"] != tier_b["AA"]["statistic"]["whole"]
+    assert shared_arms["steps"]["reads"]["read_once"] == diag.read_once_pass(shared_raw).record()
+
+
+def test_read_once_reaches_the_statistic_through_its_call_site(
+    monkeypatch: pytest.MonkeyPatch, shared_raw: dict[str, Any], shared_arms: dict[str, Any]
+) -> None:
+    """The call site, reverted (testing_instructions §2.5): production's ``read_once`` is replaced
+    by one that keeps every position in the set, through the run's real entry point. AA_RO then
+    reads every tile and equals AA, so the masks the statistic reads are the ones that call
+    returns; the spy shows it is called once, on the plan's blocks in registry order."""
+    calls: list[tuple[int, ...]] = []
+    real = diag.pr.read_once
+
+    def keep_all(ids: Any, schedules: Any, in_set: Any) -> Any:
+        calls.append(tuple(ids))
+        once = real(ids, schedules, in_set)
+        return diag.pr.ReadOnce(tuple(np.asarray(m, dtype=bool) for m in in_set), (), once.overlaps)
+
+    monkeypatch.setattr(diag.pr, "read_once", keep_all)
+    arms, steps = diag.run_arms(shared_raw, REP, "read_once")
+    assert calls == [(11, 12, 13, 14)]
+    assert arms[diag.RO_ARM] == arms["AA"] == shared_arms["arms"]["AA"]
+    assert steps["reads"]["read_once"]["taken_out"] == 0
+    assert shared_arms["arms"][diag.RO_ARM] != shared_arms["arms"]["AA"]
+
+
+def test_aa_ro_equals_aa_when_nothing_is_shared(raw: dict[str, Any]) -> None:
+    """On :data:`CALENDAR` no two tiles are identical (1 and 2 overlap only in part, and so do their
+    shadows), so the pass takes nothing out and AA_RO is AA exactly."""
+    passed = diag.read_once_pass(raw)
+    counts = passed.counts()
+    assert counts["taken_out"] == 0 and counts["emptied"] == 0
+    assert counts["kept"] == counts["positions"] > 0
+    assert counts["partial_overlap_pairs"] > 0  # sharing in part is kept, as the rule keeps it
+    arms, _ = diag.run_arms(raw, REP, "read_once")
+    assert arms[diag.RO_ARM] == arms["AA"]
+
+
+def test_an_unknown_arm_set_is_refused(raw: dict[str, Any], tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        diag.run_arms(raw, REP, "three")
+    with pytest.raises(ValueError):
+        diag.run_task(raw, tmp_path, REP, tmp_path / "out", "three")
+    with pytest.raises(ValueError):
+        diag.compose(tmp_path, tmp_path, raw, arm_set="three")
+
+
+def test_kept_plan_weighs_each_block_by_its_kept_tiles(shared_raw: dict[str, Any]) -> None:
+    plan = joint.tree_plan(shared_raw)
+    pplan = replace(plan, schedules=tuple(plan.schedules[e] for e in (0, 1, 2, 3)))
+    kept = diag.read_once_pass(shared_raw).kept
+    thinned = diag.kept_plan(pplan, kept)
+    assert [s.n_tiles for s in pplan.schedules] == [2, 3, 1, 2]
+    assert [s.n_tiles for s in thinned.schedules] == [2, 1, 0, 2]
+    with pytest.raises(ValueError):
+        diag.kept_plan(pplan, [np.ones(5, dtype=bool), *kept[1:]])
+
+
+# --- the read-once run's records, constructed ------------------------------------------------
+
+
+def _ro_raw(n: int) -> dict[str, Any]:
+    """A plan ``joint.check_plan`` accepts, with ``n`` replicates and no schedule: its pass is
+    empty, so every count is 0."""
+    raw = _small_raw(n)
+    raw["calendar"] = []
+    raw["absolute"] = {"blocks": [], "central": [], "shadow_weeks": [], "baseline_weeks": []}
+    return raw
+
+
+_ZERO_COUNTS = dict.fromkeys(SHARED_COUNTS, 0)
+
+
+def _write_ro(
+    tmp: Path,
+    whole: Mapping[str, Sequence[float]],
+    *,
+    raw: Mapping[str, Any] | None = None,
+    read_once: Mapping[int, Any] | None = None,
+) -> tuple[dict[str, Any], Path, Path]:
+    """Write a read-once run's records (arms AA and AA_RO), and the joint run's stored ones."""
+    n = len(whole["AA"])
+    rows = [{a: _arm(whole[a][r]) for a in ("AA", diag.RO_ARM)} for r in range(n)]
+    plan = dict(raw) if raw is not None else _ro_raw(n)
+    plan["replicates"] = n
+    _, records, joint_records = _write(tmp, rows)
+    pass_record = diag.read_once_pass(plan).record()
+    for r in range(n):
+        path = records / diag.record_name(r)
+        doc = json.loads(path.read_text())
+        doc["plan_sha256"] = joint.digest(plan)
+        doc["arm_set"] = "read_once"
+        doc["reads"] = {"read_once": (read_once or {}).get(r, pass_record)}
+        path.write_text(json.dumps(doc))
+        held_path = joint_records / f"p3_r{r:04d}.json"
+        held = json.loads(held_path.read_text())
+        held["plan_sha256"] = joint.digest(plan)
+        held_path.write_text(json.dumps(held))
+    return plan, records, joint_records
+
+
+def _compose_ro(tmp: Path, whole: Mapping[str, Sequence[float]], **kw: Any) -> dict[str, Any]:
+    raw, records, joint_records = _write_ro(tmp, whole, **kw)
+    doc: dict[str, Any] = diag.compose(records, joint_records, raw, arm_set="read_once")
+    return doc
+
+
+@pytest.fixture
+def zero_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D3's expected counts, for the empty plan of :func:`_ro_raw`."""
+    monkeypatch.setattr(diag, "D3_EXPECTED", dict(_ZERO_COUNTS))
+
+
+def test_clean_read_once_records_are_read(tmp_path: Path, zero_counts: None) -> None:
+    n = 4
+    doc = _compose_ro(tmp_path, {"AA": [0.01, 0.5, 0.5, 0.5], diag.RO_ARM: [0.5] * n})
+    assert doc["status"] == "read" and doc["arm_set"] == "read_once"
+    assert set(doc["D"]) == {"D1", "D2", "D3"} and all(d["held"] for d in doc["D"].values())
+    assert set(doc["R1"]) == {"AA", diag.RO_ARM} and set(doc["R3"]) == {"AA", diag.RO_ARM}
+    assert doc["difference"][f"AA-{diag.RO_ARM}"]["delta"] == 0.25
+    assert doc["D"]["D3"]["pass"]["kept_sha256"] == hashlib.sha256().hexdigest()
+    assert "S1" not in doc and "R2" not in doc and doc["S4"] == diag.S4_HOLDS
+
+
+@pytest.mark.parametrize("key", list(SHARED_COUNTS))
+def test_d3_fails_on_a_wrong_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """Oracle: the design's count, one off on each gated key, against the pass on the plan; the
+    records are the pass's own, so only the count can fail it."""
+    monkeypatch.setattr(diag, "D3_EXPECTED", {**_ZERO_COUNTS, key: 1})
+    doc = _compose_ro(tmp_path, {"AA": [0.5, 0.5], diag.RO_ARM: [0.5, 0.5]})
+    assert doc["status"] == "failed" and doc["failed"] == ["D3"]
+    assert doc["D"]["D3"]["n_failures"] == 1 and "R1" not in doc
+
+
+@pytest.mark.parametrize("fault", ["count", "digest", "missing"])
+def test_d3_fails_a_record_that_names_another_pass(
+    tmp_path: Path, zero_counts: None, fault: str
+) -> None:
+    """A record whose pass is not the plan's (a count or the masks' digest off, or none) fails D3."""
+    other = diag.read_once_pass(_ro_raw(2)).record()
+    if fault == "count":
+        other = {**other, "taken_out": 1}
+    elif fault == "digest":
+        other = {**other, "kept_sha256": "0" * 64}
+    else:
+        other = None
+    doc = _compose_ro(tmp_path, {"AA": [0.5, 0.5], diag.RO_ARM: [0.5, 0.5]}, read_once={1: other})
+    assert doc["status"] == "failed" and doc["failed"] == ["D3"]
+    assert doc["D"]["D3"]["failures"] == ["r1: the record's pass is not the plan's"]
+
+
+def test_d3_reads_the_real_pass_at_its_hand_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shared_raw: dict[str, Any]
+) -> None:
+    """On :data:`SHARED_CALENDAR`'s plan, with the counts worked by hand as the design's, D3 holds;
+    one hand count off, it fails."""
+    monkeypatch.setattr(diag, "D3_EXPECTED", dict(SHARED_COUNTS))
+    whole = {"AA": [0.5, 0.5, 0.5], diag.RO_ARM: [0.5, 0.5, 0.5]}
+    good = tmp_path / "good"
+    good.mkdir()
+    assert _compose_ro(good, whole, raw=shared_raw)["D"]["D3"]["held"]
+    monkeypatch.setattr(diag, "D3_EXPECTED", {**SHARED_COUNTS, "taken_out": 2})
+    bad = tmp_path / "bad"
+    bad.mkdir()
+    assert _compose_ro(bad, whole, raw=shared_raw)["failed"] == ["D3"]
+
+
+def test_d2_and_d1_read_the_read_once_arms(tmp_path: Path, zero_counts: None) -> None:
+    raw, records, joint_records = _write_ro(tmp_path, {"AA": [0.5] * 3, diag.RO_ARM: [0.5] * 3})
+    path = records / diag.record_name(2)
+    doc = json.loads(path.read_text())
+    del doc["arms"][diag.RO_ARM]["null_whole"]
+    path.write_text(json.dumps(doc))
+    out = diag.compose(records, joint_records, raw, arm_set="read_once")
+    assert out["failed"] == ["D2"] and out["D"]["D2"]["failures"] == ["r2 AA_RO: null_whole"]
+    held = joint_records / "p3_r0000.json"
+    stored = json.loads(held.read_text())
+    stored["row"]["cells"]["null"]["period"]["p"]["whole"] = 0.25
+    held.write_text(json.dumps(stored))
+    out = diag.compose(records, joint_records, raw, arm_set="read_once")
+    assert out["failed"] == ["D1", "D2"]
+
+
+def test_a_record_of_the_other_arm_set_is_refused(tmp_path: Path, zero_counts: None) -> None:
+    """A tier-B record read as a read-once run's, or a read-once record as tier B's, is refused."""
+    raw, records, joint_records = _write_ro(tmp_path, {"AA": [0.5] * 2, diag.RO_ARM: [0.5] * 2})
+    with pytest.raises(ValueError):
+        diag.compose(records, joint_records, raw)
+    path = records / diag.record_name(1)
+    doc = json.loads(path.read_text())
+    del doc["arm_set"]
+    path.write_text(json.dumps(doc))
+    with pytest.raises(ValueError):
+        diag.compose(records, joint_records, raw, arm_set="read_once")
+
+
+def test_s4_reads_r_aa_ro_s_wilson_interval_against_the_level(
+    tmp_path: Path, zero_counts: None
+) -> None:
+    """Oracle: Wilson's score interval from its formula (:func:`_wilson`), at the counts where it
+    leaves 0.05 from either side, n = 400."""
+    n = 400
+    below, above = _s3_counts(n)
+    cases = {
+        below: None,
+        below + 1: diag.S4_HOLDS,
+        20: diag.S4_HOLDS,
+        above - 1: diag.S4_HOLDS,
+        above: diag.S4_EXCESS,
+    }
+    for i, (k, want) in enumerate(cases.items()):
+        tmp = tmp_path / str(i)
+        tmp.mkdir()
+        doc = _compose_ro(tmp, {"AA": _rejecting(n, 37), diag.RO_ARM: _rejecting(n, k)})
+        wilson = doc["R1"][diag.RO_ARM]["whole"]["0.05"]["wilson"]
+        assert wilson == pytest.approx(list(_wilson(k, n)), rel=1e-12)
+        assert doc["S4"] == want, k
+    assert diag.s4([0.05, 0.2]) == diag.S4_HOLDS and diag.s4([0.01, 0.05]) == diag.S4_HOLDS
+    tiny = 2.0**-40
+    assert diag.s4([0.05 + tiny, 0.2]) == diag.S4_EXCESS and diag.s4([0.0, 0.05 - tiny]) is None
+
+
+def test_the_read_once_difference_is_paired_on_its_own_tag(
+    tmp_path: Path, zero_counts: None
+) -> None:
+    """Oracle: the resamples drawn here from ``SeedSequence([2026121141, 24])``, and the paired
+    difference and R3's mean computed from them by hand; arms rejecting on the same replicates
+    differ by exactly 0 in every resample."""
+    n = 50
+    rng = np.random.default_rng(7)
+    aa = [float(v) for v in rng.uniform(0, 0.2, n)]
+    ro = [0.5 if i % 3 == 0 else p for i, p in enumerate(aa)]
+    doc = _compose_ro(tmp_path, {"AA": aa, diag.RO_ARM: ro})
+    idx = np.random.default_rng(np.random.SeedSequence([2026121141, 24])).integers(
+        0, n, size=(10_000, n)
+    )
+    assert np.array_equal(diag.bootstrap_indices(n, diag._TAG_BOOT_RO), idx)
+    a = (np.asarray(aa) < 0.05).astype(float)
+    r = (np.asarray(ro) < 0.05).astype(float)
+    diff = doc["difference"][f"AA-{diag.RO_ARM}"]
+    assert diff["delta"] == pytest.approx(a.mean() - r.mean(), abs=1e-15)
+    want = np.quantile(a[idx].mean(axis=1) - r[idx].mean(axis=1), [0.025, 0.975])
+    assert diff["bootstrap"] == [float(v) for v in want]
+    assert doc["difference"]["resamples"] == 10_000 and doc["difference"]["level"] == 0.05
+    same = tmp_path / "same"
+    same.mkdir()
+    paired = _compose_ro(same, {"AA": aa, diag.RO_ARM: aa})
+    assert paired["difference"][f"AA-{diag.RO_ARM}"]["bootstrap"] == [0.0, 0.0]
+
+
+def test_a_read_once_task_names_its_arm_set_and_its_pass(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    raw = _ro_raw(3)
+    arms = {a: _arm(0.2) for a in ("AA", diag.RO_ARM)}
+    passed = {"read_once": {"taken_out": 0}}
+
+    def run_arms(plan: Any, rep: int, arm_set: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        assert arm_set == "read_once"
+        return arms, {"seconds": {"test_AA_RO": 1.0}, "reads": passed}
+
+    monkeypatch.setattr(diag, "start_state", lambda d: "c0ffee")
+    monkeypatch.setattr(diag, "unmoved", lambda commit, d: None)
+    monkeypatch.setattr(diag, "run_arms", run_arms)
+    joint_records = _held(tmp_path, raw, 1, json.loads(json.dumps(arms["AA"])))
+    out = tmp_path / "records"
+    assert diag.run_task(raw, joint_records, 1, out, "read_once") == out / "r0001.json"
+    doc = json.loads((out / "r0001.json").read_text())
+    assert doc["arm_set"] == "read_once" and doc["arms"] == arms and doc["reads"] == passed
+    assert doc["d1"]["held"] is True
+
+
+def _part6() -> str:
+    text = (_ROOT / "docs" / "drafts" / "outcome1_null_period_diagnosis.md").read_text("utf-8")
+    start = text.index("## 6. The read-once arm")
+    end = text.find("\n## ", start + 1)
+    return text[start : end if end != -1 else len(text)]
+
+
+def test_d3_s_counts_and_s4_s_wording_are_the_design_note_s() -> None:
+    """Oracle: the design note's Part 6, read as written (testing_instructions §2.8): its D3
+    bullet's counts, and S4's two statements, verbatim."""
+    part = _part6()
+    d3 = re.search(r"\*\*D3 \(new\)\.\*\*.*?Its counts must equal those above: (.*?)\.", part, re.S)
+    assert d3 is not None
+    pairs = [item.split(" ", 1) for item in d3.group(1).split(", ")]
+    named = {
+        "blocks": "blocks",
+        "positions": "positions",
+        "in the set": "in_set",
+        "taken out": "taken_out",
+        "kept": "kept",
+        "blocks kept": "kept_blocks",
+        "emptied": "emptied",
+    }
+    read = {named[label]: int(number.replace(",", "")) for number, label in pairs}
+    assert read == dict(diag.D3_EXPECTED)
+    s4 = re.search(r"\*\*S4\.\*\* '(.*?)' only if .*? '(.*?)' if it lies above 0\.05\.", part)
+    assert s4 is not None and (s4.group(1), s4.group(2)) == (diag.S4_HOLDS, diag.S4_EXCESS)
+    assert "SeedSequence([2026121141, 24])" in part
+    assert diag._TAG_BOOT_RO == 24
