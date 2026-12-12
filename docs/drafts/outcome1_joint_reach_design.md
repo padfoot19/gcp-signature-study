@@ -7,7 +7,7 @@ owner chose the 400-replicate pass, the joint driver's 3-replicate pilot on Atla
 draws. Branch `s1-outcome1-reach`, from `main` at `d17d4f41`.
 
 **Numbering.** "§" always names a section of the pre-registration. This note's own sections are
-"Part 0" to "Part 9".
+"Part 0" to "Part 10".
 
 **The question.** Outcome 1 (§7.4) needs Phase 3, Phase 4 and Phase 5 to agree on one event set.
 Their rates under a true effect have been measured, but never on the same replicate:
@@ -691,6 +691,208 @@ offsets of this kind.
 clone of its own at `f93dd7fa` or later, made beside the pass's clone. The pass's clone is never
 moved while a task can run: a task whose HEAD moves fails its end check, and the guard refuses the
 pack's next task.
+
+## Part 10 — The ξ₀ field cell with read-once (2026-12-12, fixed before any replicate)
+
+**Why.** The owner approved this measurement on 2026-12-12 ("proceed with your recommendation"):
+Outcome 1's power with the effect at ξ₀ spread over each event's registered period, with §5.3's
+read-once rule (amendment 2026-12-09, seventh entry) in the period reading. ξ₀ = 4.26 × 10⁻⁵ is
+the GCP's directly measured inter-RNG pair correlation over registered event periods
+(`gcpsig.controls.anchor.GCP_ANCHOR_XI0`, Bancel 2015's reduced set). It is 12.7 times smaller
+than ρ_w(30, 900) = 5.43 × 10⁻⁴. This is a dated measurement. It moves no cut, floor, rule,
+construction or protocol text, and it decides nothing.
+
+### 10.1 The cell
+
+- **`field_xi0`**: ρ(t) = ξ₀ at every second of the union of the calendar's registered windows (each
+  row `[start, end)`), and 0 at every other second. The netvar excess is a = (N − 1)ξ₀ =
+  1.2354 × 10⁻³ at N = 30, planted as the other cells are planted: Z_c = √(1 + a) · Z₀, with the eggs
+  derived by Matheron's rule (Part 1.1).
+- **A field, not a budget.** Where two events' windows overlap, ρ is ξ₀ once; it is not added.
+  That is 1,347,120 of the 19,609,445 registered seconds (6.9%, Part 1.3). The `spread` shape adds
+  there, because it spends a per-event budget (J4); a field is a property of a second. On every
+  second covered by one event, the cell is `spread` with the per-event multiple ξ₀ / ρ_w(30, S_e),
+  where S_e is the event's registered seconds.
+- **The multiples on the calendar** (S_e as `spread` reads it, the sum over the event's windows):
+  - minimum 0.020 (a 60-s event);
+  - tenth percentile 0.157;
+  - median 0.384;
+  - ninetieth percentile 0.769;
+  - maximum 2.34 (802,920 s);
+  - mean 0.476.
+  Over the 465 events the field's per-event total is 0.475 of the claim's. For comparison, a
+  1-hour event reads 0.157× and a 24-hour event 0.769×.
+- **For comparison only, not read:** the GCP's own statistic, netvar, at this plant, by the first-order
+  route of `scripts/study1_outcome1_template.py` (`analytic`). Each event reads ξ₀ on its whole
+  period, so its mean Z is (N − 1)ξ₀ √(S/2), with S its period's seconds.
+  - Over all 465 events the mean Stouffer is **3.42**, with null SD 1.035 (the events that share
+    seconds).
+  - Over Phase 4's 429 headline events it is 3.16, with null SD 1.003.
+  - The analytic power at 0.05 is 0.957 and 0.934. At 0.01 it is 0.856 and 0.797.
+
+### 10.2 Keys: adding the cell moves no other cell's draws
+
+- **Outside the plan.** The cell sits outside `CELLS`, in `EXTRA_CELLS`. So the plan (`plan.json`,
+  digest `f3c6c023…`) is the joint run's, unchanged, and so are `check_plan` and every default path.
+- **Draws by key.** Its index is 5, the next after the five cells, and it is keyed by the joint run's
+  own scheme (seed 2026120741):
+  - Each 300-s block's Z₀ and ε are keyed by (replicate, block) alone, so the cell reads the same
+    archive and the same ε as the five cells.
+  - Phase 4's keep mask and the central baselines' weeks are keyed by the replicate alone, so they
+    are the same too.
+  - Only the tree's test seeds carry the cell's index, as each cell's carry its own:
+    `SeedSequence([SEED, 5, replicate, test, 5, …])`, with `test` the tree's tag for the test and 5
+    the cell's index.
+- **A selector.** A run reads only the cells it names. A selected cell's shared reads (shadows,
+  baselines, moved shadows) are drawn again from the same keys, so they hold the same values; this
+  costs time, not draws. The default reads the five cells, by the path every stored record ran.
+- **Phase 4 for the field alone.** The field's archive is planted and refitted exactly, as each
+  planted cell's is. M3's shortcut is not computed, since it needs the null corpus's fit and is not
+  part of any verdict (R6 of Part 4 is the five cells').
+
+### 10.3 Read-once, applied to the field cell's whole period reading
+
+- **The pass.** Production's `gcpsig.supervised.period_rule.read_once` is called as Part 6 of
+  `docs/drafts/outcome1_null_period_diagnosis.md` calls it, through that driver's own
+  `read_once_pass`. It reads the plan's period schedules alone, before any trial value. On the plan
+  it takes out 5,277 of 23,235 positions and empties 50 of the 464 blocks; the kept masks' sha256 is
+  `cf81bb65…`.
+- **Where it applies.** §5.3, item 2, takes a position out of the whole block, so no reading of the
+  period rule reads it. The field cell's period side therefore reads each block's kept tiles only, in
+  all six schedules. That covers:
+  - Test A's period statistic and its p's (whole, even, odd, max-t, and the pair);
+  - Test B;
+  - the period Phase 5;
+  - the period Test C;
+  - Test D's moved period readings;
+  - the period gate and the period locus.
+  A block is weighed by its kept tiles. A block the pass empties leaves the rule, so 414 blocks are
+  read. The central rule, its baselines and Phase 4 are not the rule's to change, and they read as
+  before.
+- **One read, summed twice.** Every tile's features are computed once, from one archive read. Over
+  every tile they also give the period rule's Test A (whole, even, odd, max-t, pair) and Test B as
+  the harness read them before the rule, on the same permutation seed. Those are recorded beside the
+  read-once reading, so the rule's effect at ξ₀ is paired by archive and by tile.
+- **The code.** The read-once period reading is `run_set` (the parity tree's) with its period side
+  read from the kept tiles. With every position kept it is `run_set` byte for byte, and a test holds
+  it there.
+- **Test C's null pool.** The central pool is the joint run's null cell's central AUCs (its stored
+  records, all 400 replicates). The period pool must be read under the same rule as the field. So
+  the null cell's period reading is read in this run on every replicate, with read-once and without:
+  Test A, Test B, and, under read-once, Test C's AUC, each on the joint run's null-cell seeds. A
+  field row is not a null row, so no AUC of its own is left out.
+- **Floors.** The floors are the joint run's provisional ones at c = 0.5 (J14). They were measured
+  without the rule, and they are not re-measured here (**uncertain**).
+
+### 10.4 Validity checks, read first
+
+A run that fails one is reported as failed, not read.
+
+- **X1: the existing cells are unchanged.** This is checked on replicates 0–2, the pilot's, and on
+  replicate 3, a control whose stored records Vanda's IN nodes wrote.
+  - Each of the five cells is read alone by the selector. The period reading is the one the field
+    cell reads, with every position kept.
+  - Phase 4 is read by its default path, five cells.
+  - The comparison is against the joint run's stored records. Every p, string and integer must be
+    exactly equal. Every other number (statistics, AUCs, effect sizes, shares, t's) must be within a
+    relative 10⁻¹² where both records were written on Vanda IN nodes; elsewhere it is reported, not
+    gated. This is the host rule of the null diagnosis's D1, its §5.
+  - On every replicate of the pass, the null cell's period Test A and Test B over every tile, read in
+    the field task, must reproduce the joint run's stored null-cell period reading, by the same rule.
+- **X2: the plant is ξ₀.**
+  - At compose, the field plant is built as the tasks build it and evaluated at every second of the
+    5,844 days. The union of the calendar's windows is computed independently there, by a sort and
+    merge of its rows. ρ = a/(N − 1) must be within a relative 10⁻¹² of ξ₀ at every second of the
+    union, and exactly 0 at every other second.
+  - Every field record, Phase 3's and Phase 4's, must name that plant by its digest (its edges and
+    levels), so what was read is what was checked.
+  - Phase 4's touched blocks must be the 300-s blocks that meet the union.
+  - The derived eggs must sum to the network z to 10⁻⁹ at every second read (V2's rule).
+- **X3: the read-once pass is the plan's.** At compose the pass is made again by the same call. Its
+  counts must be the ones above:
+  - 464 blocks, 23,235 positions, 23,235 in the set;
+  - 5,277 taken out, 17,958 kept;
+  - 414 blocks kept and 50 emptied.
+  Its kept sha256 must be `cf81bb65…`, and every field record must name that same pass.
+- **X4: every record is complete.** Each field record must hold every part's p's.
+  - Phase 3: the field cell's central and period readings (Test A's p's, Test B, Phase 5, the Test C
+    AUCs), Test D wherever it runs, the gates and loci wherever they apply, the period rule's Test A
+    and Test B over every tile beside the read-once ones, and the null cell's period reading both
+    ways.
+  - Phase 4: the field cell's exact reading, over 834 shifts and 429 headline events.
+- **X5: read-once is applied as the reviewed arm applied it.** On every replicate, the null cell's
+  period Test A and Test B under read-once, read in the field task, must reproduce the read-once
+  diagnosis's stored arm AA_RO (Vanda 1743994, `~/s1_o1_null_diag_ro`). The p's must be exactly
+  equal, and the statistic is read by X1's host rule.
+
+### 10.5 What is reported, per replicate set (400, with 95% Wilson intervals)
+
+- **R1.** Outcome 1's share. This is production's `assemble_base_outcome` on the field cell's
+  candidate-reading verdict, Test D, gate, locus, Phase-5 zone, and Phase 4's p < 0.01 on its own
+  archive (Part 4's R1).
+- **R2.** The share meeting every Phase-3/5 conjunct, and beside it the share with a positive §7.2
+  verdict.
+- **R3.** Phase 4's share at §6.6's 0.01, and the rule (full or central) that carried it.
+- **R4.** R2 · R3, and Δ = R1 − R2 · R3 with a paired bootstrap 95% interval (10,000 resamples).
+- **R5.** The base-outcome distribution, and Outcome 1's losses by the first conjunct that fails, in
+  §7.7's order.
+- **R6: the period rule.**
+  - Test A's whole, its pair and Test B, at 0.05 and at 0.01, both under read-once and over every
+    tile.
+  - At 0.05, the paired table for each (rejected under both, under read-once only, over every tile
+    only, under neither), and the paired difference (read-once minus every tile) with a paired
+    bootstrap 95% interval.
+  - Beside them: the central rule's Test A, and Test A's combined p (the candidate reading), each at
+    0.05 and at 0.01.
+- **Beside the readings, not read.** The joint run's recorded R1 at `spread_1` (0.700) and
+  `spread_star` (0.3275); and 10.1's analytic netvar.
+
+**Statements fixed now.** Nothing else is stated.
+
+- **S1**, as Part 4's: "most" only if R1's interval lies above 0.5; "fewer than half" only if it lies
+  below; otherwise "about half".
+- **S2**, as Part 4's: "positively dependent" only if Δ's interval lies above 0; "negatively" only if
+  it lies below; otherwise "no dependence resolved".
+- **S3**: "read-once lowers the period rule's rejection at ξ₀" only if the paired difference's
+  interval (Test A's whole at 0.05) lies below 0; "raises it" only if it lies above 0; otherwise "no
+  change resolved".
+
+**Choices left to the build, stated.**
+
+- A rejection at a level is p < level.
+- The bootstrap draws one set of replicate indices for Δ and for every paired difference.
+- **Seed: 2026121241**, fixed in code before any replicate, for the bootstraps only
+  (`SeedSequence([2026121241, tag])`). Every archive draw is the joint run's, at seed 2026120741.
+
+### 10.6 Replicates, cost and the pilot
+
+- **The 400 pass.** 400 replicates, every one of the joint run's.
+  - Priced from the joint 400 pass's mean step times for one cell, a replicate costs about 0.7 h
+    when nothing rejects: the shared reads (about 1,550 s), the two cells' events (about 650 s), and
+    the tests and Test C (about 400 s).
+  - When the period rule moves Test D and carries the verdict, add about 3 h: Test D's moved
+    shadows and events (about 5,500 s) and the period gate (about 5,000 s).
+  - Phase 4 costs about 0.7 h (one planted refit).
+  - So a replicate costs about 1.4–4 core-h.
+- **The pilot.** Replicates 0–2 of the field cell, and the X1 tasks on replicates 0–3, on `auto_free`.
+  It checks X1–X5 on those replicates and measures each task's time and memory. It reads no rate.
+- **The gate on the pass.** The 400 pass is submitted only if X1–X5 hold on the pilot and the pilot
+  prices the pass at no more than 2,400 core-h.
+- **The build.** `scripts/study1_outcome1_joint.py` gains the cell, the selector and the read-once
+  switch, each off by default, so its plan, records and default paths are unchanged. The run itself
+  (its tasks, records, X1–X5 and the reading above) is a driver of its own,
+  `scripts/study1_outcome1_xi0.py`, which imports the joint run's driver and the null diagnosis's
+  pass. Records go to `~/s1_o1_xi0/` on Vanda; the joint run's and the read-once diagnosis's
+  records are read, never written.
+
+### 10.7 What it cannot tell
+
+- **Synthetic, not production.** It reads a synthetic Gaussian archive with ideal devices, as Part 6
+  says, through the tree's stand-ins for the gate and Test C.
+- **ξ₀ is an average.** It is a time average over Bancel's events. Here it is spread evenly over
+  every registered second, which is the field model's simplest form. Bancel's Test 3 measures
+  minutes-long fluctuations about it, and this cell does not model them.
+- **The floors predate read-once** (10.3).
 
 ## Appendix: the probe's records
 
