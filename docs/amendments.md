@@ -15618,3 +15618,28 @@ The other measurements below that read the period rule are re-run where the lock
 - `docs/alternatives_diagnostics.md` 2026-11-27 — **unaffected**. It found the arm unreachable up to 0.95 without the background, so it is unreachable below 0.2929 as well. The lock-in run measures it again under the background.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-11.
+
+## 2026-12-12 — §6.6: Phase 4's stated power against a correlational effect is the joint Outcome-1 run's on the registered calendar, 0.780 spread and 0.600 in the central window at the claim, in place of 0.748 and 0.525 on the 409 events of the 2026-09-19 power calendar; the volatility figures are not re-measured
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** the joint Outcome-1 run's reading (`docs/phase6_diagnostics.md` 2026-12-11), whose "What it supersedes" part marks §6.6's two correlational figures superseded on the 465-event calendar and leaves the sentence to the owner.
+- **Decided:** by the owner on 2026-12-12: "update 6.6's stated power", then the wording as drafted: "yes".
+- **What it moves.** A disclosure only. §6.6 decides at p < 0.01 on the min-p with no effect-size conjunct, so no cut, rule or verdict reads the stated power.
+
+**Sections affected:**
+- `pre_registration.md` §6.6, the passage beginning "**Power at GCP scale**". The old figures and their construction are kept in a dated note in place.
+- **Cascade into `proposal_v2.tex`:** §5.1, its Phase 4 paragraph, the sentence beginning "At the GCP's reported effect size the test has power". The PDF is rebuilt in the same commit.
+- Appendix A states no Phase-4 power. `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+- §6.6 states R3 of the joint run at the claim, 0.780 [0.737, 0.818] spread and 0.600 [0.551, 0.647] in §5.3's centred 900-s window, with 0.5225 and 0.340 at ρ\* and 3 rejections in 400 with no effect planted.
+- It states the construction: the registered calendar (465 events, 429 headline, 5,844 days, 834 whole-week shifts), synthetic Gaussian archives with thirty eggs every second and no gap, and the corpus and norm refitted on each planted archive.
+- The volatility figures, 0.598 and 0.388, and the eight-cell average 0.342 stay as measured on 409 events, said to be not re-measured.
+
+**Chosen over:** leaving the sentence as written, with the diagnostics entry as the record.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-12-11 — **basis**.
+- `docs/phase4_diagnostics.md` 2026-10-09 — **superseded** for its correlational cells at 1×, as §6.6's stated power. Its volatility cells and its eight-cell average stand as stated, not re-measured.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-12.
