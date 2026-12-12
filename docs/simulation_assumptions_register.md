@@ -278,6 +278,17 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Limits the record states.* The harness predates §5.3's read-once rule (amendment 2026-12-09, seventh entry), so it reads sharing production's rule partly removes. A synthetic Gaussian archive.
 - *Status.* D1 and D2 hold. With nothing shared the rule holds its level (FF 0.055 at 0.05). Both kinds of sharing add to the excess (+0.035, +0.0425), and neither alone moves the rate (AF 0.0575, FA 0.050).
 
+**R39. The GCP's network-variance statistic on the joint run's archives.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-12-12 (second entry).
+- *Driver.* `scripts/study1_outcome1_template.py` (`a2104792`). Vanda `1743605`/`1743606` (pilot), `1743610` (400 pass), composed by `1743611`.
+- *Steers.* How a correctly guessed template compares with the project's tests. Nothing amended.
+- *World.* R37's archives and cells, regenerated exactly; the statistic read over each event's whole registered period.
+- *Production code.* The reproduction module's per-event conversion and Stouffer; the joint run's decisions through its own readers.
+- *Varied.* Nothing beyond R37's cells.
+- *Not varied.* Everything R37 holds fixed.
+- *Limits the record states.* The statistic matches the plant exactly, so its power is an upper bound for a template.
+- *Status.* V1–V3 hold. Spread: 1.000 at both sizes. Window: 0.6175 at 0.05 and 0.305 at 0.01 at the claim, against Phase 4's 0.600 at 0.01.
+
 **R28. §9.4's battery calibration at the tuning set's geometry and the main set's.**
 - *Record.* `docs/alternatives_diagnostics.md` 2026-11-21; pilots 2026-11-20.
 - *Driver.* `scripts/study1_battery_calibration.py` (`c818bd8`; three tasks re-run at `00b4395`). Vanda, 24 cells at three geometries, 2,000 null and 500 power replicates each.

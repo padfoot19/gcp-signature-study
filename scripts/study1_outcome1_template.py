@@ -79,6 +79,8 @@ Usage::
 
 References
 ----------
+- ``docs/phase6_diagnostics.md`` 2026-12-12 (second entry) (this run's 400 pass read: V1-V3 hold;
+  the readings per cell beside the joint run's).
 - ``docs/phase6_diagnostics.md`` 2026-12-11 (the joint Outcome-1 run's 400 pass: its cells,
   archive, V2 and the R1-R3 counts :data:`JOINT_COUNTS` holds) and
   ``docs/drafts/outcome1_joint_reach_design.md`` (the archive-keyed source, B1: any second can be
