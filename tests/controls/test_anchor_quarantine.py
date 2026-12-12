@@ -238,6 +238,14 @@ _CALIBRATION_SCRIPTS = frozenset(
         # The joint Outcome-1 run itself (2026-12-07): the probe's plants and the parity tree's
         # set, on a synthetic archive and the pinned calendar; it reads no archive file.
         "study1_outcome1_joint.py",
+        # The diagnosis of that run's null-cell period excess, tier B (2026-12-11,
+        # docs/drafts/outcome1_null_period_diagnosis.md): `_c_weights` and `wilson_ci` from
+        # event_set_calibration, on the joint run's synthetic archives and fresh ones from the
+        # same generator; it reads no anchor value and no archive file.
+        "study1_outcome1_null_diag.py",
+        # Its tier A, the signature-free simulation (the same note): `wilson_ci` only, on a
+        # Gaussian model of null tile features; it reads no anchor value and no archive file.
+        "study1_outcome1_null_sim.py",
         "study1_shuffled_event_study.py",  # through phase4_scan_run; a synthetic null, reads no anchor value
         "study1_population_power_diagnosis.py",  # through phase4_scan_run; synthetic, reads no anchor value
         "study1_shuffled_event_mechanism.py",  # through phase4_scan_run; synthetic, reads no anchor value
