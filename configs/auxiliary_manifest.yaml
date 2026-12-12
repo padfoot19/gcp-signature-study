@@ -21,6 +21,12 @@
 # "The locked file").
 egghosts: 1c180fd07c18616c9de8757fc2d9c40fc88c3f017b4684c40fdbfcfcd01249fb
 raster: c5cfb61df2b783ef320e54c9ec2cccec9b023c245210e6b2d7d187e61f35ec96
-event_category: null
-event_category_first: null
-event_category_second: null
+#
+# The event-category coding's three, frozen 2026-12-12 at the owner's word: built by
+# scripts/study1_event_category_lock.py at 38176f05 from the four frozen rater files the
+# procedure file's tables hash (rater A, the owner, first; rater B, the model, second; tuning
+# round 2 and the main set, 510 events), checked against those hashes and the seal order before
+# writing (docs/auxiliary/event_category_model_rater.md, "The locked files").
+event_category: a1822d37dd44c40bd2953b50910ab2faf648ebf7113bd5816282dd1d19177ece
+event_category_first: 8dda30fd5075013dc4cc3dad66720070cb954fd89c6a7b1e154a643dd99e1a21
+event_category_second: b88b7c2e59920f1db72dcf12232608bab9a064c7ddf0e6e824fd9b2019c1fb26

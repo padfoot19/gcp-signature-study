@@ -85,3 +85,36 @@
 **How the main set was frozen (2026-12-12).** The `submitted` document was read once through the artifact database, and the frozen file was written from that read's own record in the session transcript, with no codes retyped by hand. Before writing, the script checked that the document is version 3 of `submitted/u_fqzJdHVcJKJnRskgZKNyWA`, that the main field carries round 1, rubric `da296b45…` and 468 codes, each in one of the four categories, and that the page's two tuning fields still equal the two frozen tuning files. B's main file was opened only after this row was committed.
 
 **κ by round.** §9.4's κ reads the 41 tuning windows once each: #44 is read through #43 (amendment 2026-12-08, sixteenth entry). Tuning, round 1: **0.358**, 24 of 42 alike, as recorded before that rule. Read once, it is 0.366, 24 of 41 alike. Both are below 0.6, so the rubric is sharpened and both raters recode once (`docs/alternatives_diagnostics.md` 2026-12-07). Round 2 runs under the rubric at `da296b45…` (`docs/amendments.md` 2026-12-07): both raters recode the 42 tuning events once, rater A from blank codes and without B's round-1 codes, and B sealed before A submits. Tuning, round 2 (final): **0.516** (175/339), 29 of 41 alike. It was first recorded as 0.494 (38/77), on all 42 events, and corrected on 2026-12-12. It is still below 0.6, so §10 demotes §6.9.3 to exploratory, and no further recode is allowed (`docs/alternatives_diagnostics.md` 2026-12-10). The main set is still coded, under the rubric at `da296b45…`, and the sheets carry round 2's tuning codes.
+
+## The locked files (frozen 2026-12-12)
+
+The owner gave the word on 2026-12-12. `scripts/study1_event_category_lock.py` ran at `38176f05` on the pinned registry (`data/registry/pred_formal_2026-09-26.html`, sha256 `ee5479c1…7820`). Before writing anything it checked each of the four frozen files against its hash in the tables above, and each of rater B's seal commits against the time rater A submitted the same stage. It then wrote the files below once, read-only, and read them back as the battery reads them. The locked coding passes `battery_run.coding_failure` against the two sheets. A read-only copy of each is at `/home/prayas/gcpsig-sealed/auxiliary/`.
+
+| §11 key | file | SHA-256 | rows |
+|---|---|---|---|
+| `event_category` | `data/auxiliary/event_category_locked.csv` | `a1822d37dd44c40bd2953b50910ab2faf648ebf7113bd5816282dd1d19177ece` | 510 |
+| `event_category_first` | `data/auxiliary/event_category_first.csv` (rater A, the owner) | `8dda30fd5075013dc4cc3dad66720070cb954fd89c6a7b1e154a643dd99e1a21` | 510 |
+| `event_category_second` | `data/auxiliary/event_category_second.csv` (rater B, `claude-opus-5-5`) | `b88b7c2e59920f1db72dcf12232608bab9a064c7ddf0e6e824fd9b2019c1fb26` | 510 |
+| (provenance, not a §11 key) | `data/auxiliary/event_category_provenance.json` | `4d8017ea29b59f733487607d4de564149803d72b362eebb7ab9b0f11ef18dace` | |
+
+The three hashes are pinned in `configs/auxiliary_manifest.yaml`.
+
+**What §11 records for the event categories** (its table's row: raters and dates, and for the model rater its model, its prompt and its sealed codes' SHA-256). Each item is in the provenance file, and here:
+- **Raters.** Rater A is the owner, the first rater. A recorded no rule number, so `rule_matched` is blank on A's sheet. Rater B is `claude-opus-5-5`, the second rater, run as a fresh agent on the prompt above. Its limit is stated beside κ in the battery record (`battery_run.kappa_entry`, `second_rater`).
+- **Codes read.** Tuning round 2, the final round on which κ is read, and the main set's round 1, for 510 events. Round 1's tuning files are not read.
+- **Dates and hashes:**
+  - rater A's tuning codes were submitted 2026-12-10 14:34:11 UTC and frozen in `fe5266fa`;
+  - rater A's main-set codes were submitted 2026-12-12 07:04:16 UTC and frozen in `6cf6080c`;
+  - rater B's tuning round 2 was sealed in `ae293acc`, authored 2026-12-06 16:29:56 UTC;
+  - rater B's main set was sealed in `01229922`, authored 2026-12-10 15:40:35 UTC.
+  The files' SHA-256s are those in the two tables above.
+- **Prompt and rubric.** The prompt section's SHA-256 is `a68f11b40ae8a849b8023f35eef784aea7e21a68c788094bae053512a1a460ae`, the same at both of B's seal commits as at the build. The rubric is `configs/event_category_rubric.md`, sha256 `da296b45621f8b5a8c0925f6da09b32a730d0b40124445a9b7d445a0d44c1cf4`.
+- **Counts.**
+
+  | set | events | coded alike | diffuse_onset | scheduled_low_broadcast | broadcast_synchronous | unclassifiable |
+  |---|---|---|---|---|---|---|
+  | tuning | 42 | 29 | 19 | 9 | 1 | 13 |
+  | main | 468 | 335 | 199 | 122 | 13 | 134 |
+  | all | 510 | 364 | 218 | 131 | 14 | 147 |
+
+  κ is in `docs/alternatives_diagnostics.md` 2026-12-10 (corrected) and 2026-12-12.

@@ -10124,10 +10124,19 @@ commitments:
       event categories, the device-family map, the event-category rubric) is captured, hashed and
       frozen, never re-fetched, with its retrieval URL, version or DOI, access date and SHA-256
       recorded; the analysis reads only the frozen copies.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+    - gcpsig.alternatives.auxiliary.read_manifest
+    - gcpsig.alternatives.auxiliary.check
+    - gcpsig.alternatives.auxiliary.demotions
+    - gcpsig.alternatives.auxiliary.DATASETS
+    exercised_by:
+    - tests/alternatives/test_auxiliary.py
+    - tests/alternatives/test_battery_run_driver.py
+    - tests/controls/runners/test_battery_lockin_driver.py
+    wired_into:
+    - scripts/study1_battery_run.py
+    - scripts/study1_battery_lockin.py
     note: >
       FILED by the §11 reconciliation (2026-10-08). The raster is frozen: provenance in
       docs/auxiliary/gpw_v4_2015_unwpp_provenance.md, SHA-256 c5cfb61d...5ec96, re-verified
@@ -10166,6 +10175,18 @@ commitments:
       frozen JSON files against the hashes committed in docs/auxiliary/event_category_model_rater.md,
       writes the three files once, read-only, and prints the manifest's three lines. Not run into
       data/auxiliary: the three keys stay null, so this entry stays absent.
+      FROZEN 2026-12-12 at the owner's word (branch s1-event-category-manifest): the lock ran at
+      38176f05 and wrote data/auxiliary/event_category_locked.csv (a1822d37...7ece) and the two
+      raters' sheets (first 8dda30fd...1a21, second b88b7c2e...fb26), 510 events each, with
+      the provenance §11 asks for (raters and dates; the model rater's model, prompt and sealed
+      hashes) in event_category_provenance.json and docs/auxiliary/event_category_model_rater.md
+      ("The locked files"). The three are pinned in configs/auxiliary_manifest.yaml. Every key
+      of the manifest now holds a frozen SHA-256: the raster, the egg-host file, the locked coding
+      and the two sheets. The device-family map and the rubric are committed configs, as §11's table
+      has them. The battery's archive run reads each dataset only through auxiliary.check against
+      the manifest, and demotes the tests whose dataset fails it (auxiliary.demotions). So the
+      entry is implemented. What remains is §11's own act at R: the manifest committed in R, and
+      the commit hash appended at OSF lock.
 
   - id: s1-phase1-integrity-gate
     study: 1
