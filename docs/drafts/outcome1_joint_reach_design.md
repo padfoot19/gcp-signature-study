@@ -894,6 +894,41 @@ A run that fails one is reported as failed, not read.
   minutes-long fluctuations about it, and this cell does not model them.
 - **The floors predate read-once** (10.3).
 
+### 10.8 The build and its checks before the pilot (2026-12-13)
+
+- **Commits.** `b8fbf5e9` fixed 10.1–10.7. `0d372d20` built the cell, the selector and the switch in
+  the joint driver, with the run's driver `scripts/study1_outcome1_xi0.py`. `7ceec880` added the
+  Vanda job (`scripts/hpc/calibration/study1_outcome1_xi0.pbs`, pinned at `0d372d20`) and the tests.
+  `f0564e86` made one test-only fix (below). The pilot's clone is at `f0564e86`, and its `src/` and
+  drivers are `0d372d20`'s.
+- **Tests** (`tests/controls/runners/test_outcome1_xi0_driver.py`):
+  - The field plant is checked against Bancel's ξ₀, typed in, and against the calendar marked
+    second by second.
+  - The five cells' draws are unmoved.
+  - The default paths are byte for byte the code at `TASK_CODE` (`d93510a1`), which wrote every
+    stored record.
+  - A cell read alone reads as it does among the five.
+  - The read-once reading equals `run_set` byte for byte with every position kept, through every
+    branch (Test A's level set to 1 to force Test D and both gates).
+  - The kept tiles are read as the harness reads a plan of them alone, each tile a block of its own.
+  - The null cell's reading equals the reviewed arms AA_RO and AA.
+  - Read-once is checked at its real call site.
+  - Each of X1–X5 fails through `compose` on a fault of its own.
+- **Mutants.** Three were planted at call sites: the task's kept masks replaced by every position,
+  `read_tiles` ignoring the mask, and the field's overlap merge removed. Each was killed (pytest exit
+  1) and restored.
+- **Gate.** Vanda 1745151 at the job's commit failed one test, 2,017 passed. The default-path test
+  had loaded `TASK_CODE`'s driver, which imported whichever parity-tree module the import system then
+  held. Under xdist another test file had loaded that module afresh, so Test C's stand-in did not
+  reach it. The fix (`f0564e86`) changes the test only. Vanda 1745167 then passed 2,018, exit 0.
+  `ruff format --check`, `ruff check` and `mypy src tests` (with both scripts) are clean.
+- **X2 and X3 on the real plan, on the workstation** (no replicate read):
+  - The field plant is exactly ξ₀ at every one of the union's 19,609,445 registered seconds, and 0
+    at every other second of the keys' range.
+  - It touches 65,399 blocks, the same blocks as `spread_1`.
+  - The read-once pass takes out 5,277 positions, keeps 17,958, empties 50 blocks, and has kept
+    sha256 `cf81bb65…`.
+
 ## Appendix: the probe's records
 
 The probe ran on the workstation, `-n 0`, single-threaded BLAS, seed 2026120740, on 2026-12-07.
@@ -1073,3 +1108,38 @@ class), an `int()` around a rounded second, two unused imports and formatting. T
     "finished": "2026-12-07T01:35:21.157159+00:00"
   }
   ```
+
+### 10.9 The pilot read, and X5 restated before the pass (2026-12-13)
+
+- **The pilot.** Vanda 1745183 (replicates 0–2 of the field cell, and X1's replicates 0–3), 10 × 3
+  cores on `auto_free`, every one of its 30 tasks exit 0, composed by 1745184 (exit 0).
+  `result_pilot.json`, sha256 `b7deb9dc82aa2b9b72483af415dc6fec6e0c828541e671d9f1c0ffb58ea56734`.
+  A field replicate's Phase 3 took a median 11,731 s (2,240–12,138; 3.2 GB), most of it the period
+  gate (5,453 s) and Test D (4,496 s), and its Phase 4 a median 2,076 s (1.8 GB): about 1,250–1,800
+  core-hours for the 400.
+- **X1 held.** 27 cell-replicates, every p exact. The statistics are gated on replicate 3, whose
+  stored records Vanda IN nodes wrote, with offset 0 in every cell and in Phase 4. Replicates 0–2
+  were stored on Atlas: their statistics are reported, the largest relative offset 1.1 × 10⁻³ (a
+  statistic near 0), every p equal.
+- **X2, X3 and X4 held**, as 10.8 found X2 and X3 on the workstation.
+- **X5 failed as written.** On all three replicates the null cell's read-once p's (whole, even,
+  odd, maxt) and Test B's p equal the stored arm AA_RO's exactly, and the odd part's statistic agrees
+  to 2 × 10⁻¹⁵. The whole and even statistics differ by at most 6.2 × 10⁻¹⁰ relative, against X1's
+  1 × 10⁻¹².
+- **The mechanism, diagnosed before any change.** The offsets sit in the even groups (2, 4, 6, 8),
+  whose values are small beside their terms: the largest relative offset is on a group of
+  2.1 × 10⁻⁸ when the largest group is 7.0 × 10⁻⁷. In absolute terms no group or statistic differs by
+  more than 4.4 × 10⁻¹⁶. The two readings are different code on the same tiles: this run's
+  `read_tiles` and `kept_plan` leave the 50 emptied schedules out of the arrays, and the diagnosis's
+  `schedule_stats_read_once` keeps them at weight 0 and drops them through `keep`. Arrays of
+  another length are summed in another order, so their roundings differ by an ulp, and a group that
+  is a small difference of larger terms carries that ulp as a large relative offset. The p's being
+  exact on every part shows the same tiles, the same weights and the same permutations. X1's
+  relative rule was written for the same code run twice, where IN/IN gives 0. It does not fit a
+  comparison between two implementations.
+- **X5 as the pass's compose reads it, restated here before the pass is submitted.** The p's
+  (whole, even, odd, maxt) and Test B's p equal AA_RO's exactly, as before. Each statistic and each
+  group agrees within **1 × 10⁻¹⁴ absolute**, about 20 times the largest offset the pilot shows and
+  six orders of magnitude below the smallest group value it shows (2.1 × 10⁻⁸). The relative offsets are
+  reported beside it. Nothing else in 10.4–10.7 changes. The compose that reads the pass runs this
+  rule from a commit of its own; the pass's tasks run `0d372d20`'s code, unchanged.
