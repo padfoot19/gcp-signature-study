@@ -15,9 +15,14 @@ mechanism: §7.7's rule 2 needs §6.9.2 with it.
 
 The real verdict needs the two raters' codings, frozen before the main set is read; the statistic
 runs on any coding it is given. :func:`coding_sheet_rows` and :func:`write_coding_sheet` give each
-rater the same sheet: the registry's description, windows, recipe and statistic for every event,
-and nothing else (no set, no Include column, no result). :func:`read_coding_sheet` reads a
-returned one.
+rater the same sheet: the registry's description, windows, recipe and statistic for every event
+:func:`sheet_sets` lists, and nothing else (no set, no Include column, no result).
+:func:`read_coding_sheet` reads a returned one.
+
+- *The raters.* The protocol owner, and a language model (:data:`SECOND_RATER_MODEL`) run as a
+  fresh agent (amendment 2026-12-05, third entry). The second rater's limit is stated beside κ
+  wherever κ is reported (:data:`SECOND_RATER_LIMIT`). The locked coding and the two returned
+  sheets are built from the raters' frozen codes by :mod:`gcpsig.alternatives.event_category_lock`.
 
 References
 ----------
@@ -25,6 +30,7 @@ References
 - Cohen (1960), *A coefficient of agreement for nominal scales*, Educational and Psychological
   Measurement 20(1).
 - ``configs/event_category_rubric.md`` (the rubric the raters code against).
+- ``docs/auxiliary/event_category_model_rater.md`` (the second rater's procedure and prompt).
 """
 
 from __future__ import annotations
@@ -39,7 +45,7 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
-from gcpsig.acquisition.registry import EventRecord
+from gcpsig.acquisition.registry import EventRecord, EventRegistry
 from gcpsig.alternatives.stratified import ALPHA as STRATIFIED_ALPHA
 from gcpsig.alternatives.stratified import (
     MIN_EVENTS,
@@ -49,6 +55,7 @@ from gcpsig.alternatives.stratified import (
     StratumContrast,
     run_stratified_test,
 )
+from gcpsig.eventset.plan import SampleSet, plan_event_windows
 
 F64 = npt.NDArray[np.float64]
 
@@ -77,6 +84,22 @@ SHEET_READ: Final[tuple[str, ...]] = (
     "statistic",
 )
 SHEET_WRITE: Final[tuple[str, ...]] = ("category", "rule_matched", "justification")
+#: The T at which a coding sheet reads each event's set; every T gives the same sets (§4.3,
+#: amendment 2026-11-14).
+SHEET_SET_T: Final[int] = 900
+#: The second rater's model, as §6.9.3 names it (amendment 2026-12-05, third entry). The lock
+#: refuses a second rater's file that names another (:mod:`gcpsig.alternatives.event_category_lock`),
+#: and the battery record names it beside κ (:func:`gcpsig.alternatives.battery_run.kappa_entry`).
+SECOND_RATER_MODEL: Final[str] = "claude-opus-5-5"
+#: The second rater's limit, which §6.9.3 has the report state beside κ: its two sentences of
+#: §6.9.3, word for word, the backticks round ``unclassifiable`` dropped. "This test" is §6.9.3 and
+#: "the owner" the first rater. The lock records it with the locked file, and the battery record
+#: states it in κ's entry.
+SECOND_RATER_LIMIT: Final[str] = (
+    "Its blindness to outcomes cannot be established, since the text it was trained on may "
+    "include GCP's published results. A disagreement resolves to unclassifiable, so it can take "
+    "an event out of this test but cannot place one in a category the owner did not also choose."
+)
 
 
 def _checked(coding: Mapping[int, str], who: str) -> None:
@@ -171,6 +194,21 @@ def tuning_kappa(
     if missing:
         raise ValueError(f"tuning events uncoded: {missing[:5]}")
     return cohens_kappa({e: first[e] for e in tuning}, {e: second[e] for e in tuning})
+
+
+def sheet_sets(registry: EventRegistry) -> dict[int, SampleSet]:
+    """Return every event a coding sheet lists, to its set, in registry-number order.
+
+    Every event the plan places in either set at :data:`SHEET_SET_T`, an event whose window an
+    earlier one reads included (:meth:`gcpsig.eventset.plan.EventWindowPlan.event_ids`): the sheets
+    code events, not windows. §9.4's κ reads a window two events register identically once, by
+    the first in registry order (the owner's decision of 2026-12-09, item 3 (a)), so the copy's
+    codes are on the sheet and read in no κ (:func:`gcpsig.alternatives.battery_run.
+    tuning_event_ids`). 510 on the pinned registry, 42 tuning and 468 main.
+    """
+    plan = plan_event_windows(registry)
+    sets: tuple[SampleSet, ...] = ("tuning", "main")
+    return dict(sorted({e: s for s in sets for e in plan.event_ids(s, SHEET_SET_T)}.items()))
 
 
 def coding_sheet_rows(events: Iterable[EventRecord]) -> list[dict[str, str]]:

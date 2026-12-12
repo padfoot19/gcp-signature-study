@@ -9,11 +9,16 @@ Oracles, by part:
 - **The split**: each category's rows picked out by hand from a contrast whose rows name their
   event.
 - **The verdict**: the shared statistic's, under §6.9.3's control id.
+- **The second rater and its limit**: §6.9.3's own text in ``docs/pre_registration.md``, read from
+  the document.
+- **The sheets' events**: the registry fixture's dates against the tuning set's span,
+  1998-08-01 to 1999-12-31 (``gcpsig.config.TUNING_SET``).
 """
 
 from __future__ import annotations
 
 import importlib.util
+import re
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
@@ -22,8 +27,10 @@ import numpy as np
 import pytest
 from sklearn.metrics import cohen_kappa_score
 
-from gcpsig.acquisition.registry import EventRecord
+from gcpsig.acquisition.registry import EventRecord, load_event_registry
 from gcpsig.alternatives import event_category as ec
+
+_REPO = Path(__file__).resolve().parents[2]
 
 B, D, S, U = "broadcast_synchronous", "diffuse_onset", "scheduled_low_broadcast", "unclassifiable"
 
@@ -310,3 +317,38 @@ def test_the_pinned_registry_gives_a_sheet_of_its_510_planned_events() -> None:
     assert sorted(set(key.values())) == ["main", "tuning"]
     assert sum(v == "tuning" for v in key.values()) == 42
     assert sum(";" in r["windows_utc"] for r in rows) == 15
+
+
+def _section_6_9_3() -> str:
+    text = (_REPO / "docs" / "pre_registration.md").read_text(encoding="utf-8")
+    start = text.index("#### 6.9.3 ")
+    return text[start : text.index("#### 6.9.4 ", start)]
+
+
+def test_the_second_rater_is_the_model_section_6_9_3_names() -> None:
+    assert f"a language model, Claude (`{ec.SECOND_RATER_MODEL}`)" in _section_6_9_3()
+
+
+def test_the_limit_stated_beside_kappa_is_section_6_9_3_s_own_two_sentences() -> None:
+    """§6.9.3 has the report state the limit beside κ: that the second rater's blindness to
+    outcomes cannot be established, and that a disagreement resolves to unclassifiable. Each of the
+    statement's two sentences is §6.9.3's, read with the text's backticks dropped; the second
+    stops where §6.9.3 goes on to say the report states it."""
+    section = _section_6_9_3().replace("`", "")
+    sentences = re.split(r"(?<=\.) ", ec.SECOND_RATER_LIMIT)
+    assert len(sentences) == 2
+    assert sentences[0].startswith("Its blindness to outcomes cannot be established")
+    assert sentences[1].startswith("A disagreement resolves to unclassifiable")
+    for sentence in sentences:
+        assert sentence.removesuffix(".") in section
+
+
+def test_the_sheets_list_every_planned_event_by_the_set_its_date_falls_in() -> None:
+    """The fixture's events 1 to 18 are dated 1998, inside the tuning set; 48 on are 2000 or
+    later. Every one is planned, so every one is on the sheet."""
+    registry = load_event_registry(_REPO / "tests" / "fixtures" / "registry_sample.html")
+    assert [e.id for e in registry.events] == [1, 2, 10, 17, 18, 48, 51, 149, 210, 251, 340]
+    assert ec.sheet_sets(registry) == {
+        **dict.fromkeys((1, 2, 10, 17, 18), "tuning"),
+        **dict.fromkeys((48, 51, 149, 210, 251, 340), "main"),
+    }

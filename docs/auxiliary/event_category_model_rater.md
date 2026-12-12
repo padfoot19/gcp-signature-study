@@ -26,6 +26,7 @@
 5. **After both.**
    - κ on the tuning events, from the two frozen sheets, as the battery runner reads it (`kappa_entry`; the owner's decision of 2026-12-05, `docs/preregistration_design_notes.md` 2026-12-05, fourth entry).
    - The locked file `data/auxiliary/event_category_locked.csv` is built from A's submission and B's sealed file, with a disagreement resolving to `unclassifiable` (§6.9.3).
+     It is built by `scripts/study1_event_category_lock.py` (`gcpsig.alternatives.event_category_lock`), together with the two raters' returned sheets and a provenance file. The script first checks each frozen file against its hash in the tables below and checks the seal order. It writes each file once, read-only, and prints the three hashes for §11's manifest.
    - B's sheet is frozen beside A's, under §11's manifest.
 
 ## The limit, and what bounds it

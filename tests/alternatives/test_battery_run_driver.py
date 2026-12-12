@@ -90,6 +90,9 @@ from tests.test_registered import _document, _written
 pytestmark = pytest.mark.usefixtures("iisignature_only")
 
 REASON = "unit test of the battery's archive driver"
+#: What the record states beside κ: the model §6.9.3 names, and the limit in §6.9.3's own words
+#: (held to the text in ``tests/alternatives/test_event_category.py``).
+SECOND_RATER = {"model": "claude-opus-5-5", "limit": ec.SECOND_RATER_LIMIT}
 _SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "study1_battery_run.py"
 HOLD = {
     "verdict": "/runs/p1/phase1_reproduction.json",
@@ -1143,6 +1146,8 @@ class TestTheRecord:
             kappa = doc["inputs"]["kappa"]
             assert kappa["all_coded"] == {"events": 14, "kappa": want, "undefined": None}
             assert kappa["tuning_set"]["events"] == 0 and kappa["tuning_set"]["kappa"] is None
+            # §6.9.3: the second rater's model, and its limit beside κ.
+            assert kappa["second_rater"] == SECOND_RATER
 
     def test_the_entries_read_k_s_surviving_tests_and_level(
         self, e2e: dict[str, Any], world: dict[str, Any]
@@ -1238,7 +1243,7 @@ class TestTheRecord:
             }
             assert (provenance["root_seed"], provenance["exploratory_reason"]) == (RNG_SEED, REASON)
             assert set(doc["not_run"]) == {"§6.9.7", "§6.9.8"}
-            assert (doc["schema_version"], doc["control_id"]) == (11, br.CONTROL_ID)
+            assert (doc["schema_version"], doc["control_id"]) == (12, br.CONTROL_ID)
 
 
 # --------------------------------------------------------------------- guards before reading
@@ -1711,7 +1716,7 @@ class TestTheGuardsAfterTheArchive:
         assert refused.value.code not in (0, None, 3)
         assert not (out / br.RECORD_FILE).exists()
 
-    def test_the_record_states_section_9_4_s_kappa_beside_the_whole_sheet_s(
+    def test_the_record_states_section_9_4_s_kappa_beside_the_whole_sheet_s_and_the_limit(
         self,
         prepared_once: Any,
         world: dict[str, Any],
@@ -1730,7 +1735,10 @@ class TestTheGuardsAfterTheArchive:
         event 2 and event 11 through event 5, through the reader the driver calls. κ reads
         neither copy, and each is stated with whether each rater coded it as they coded the event
         reading its window: by hand from the sheets, which code e as CATEGORIES[e % 3] but for the
-        second rater's event 2, so 8 and 2 alike for the first rater only, 11 and 5 for both."""
+        second rater's event 2, so 8 and 2 alike for the first rater only, 11 and 5 for both.
+
+        Beside them, the second rater's model and its limit, which §6.9.3 has the report state
+        beside κ (amendment 2026-12-05, third entry; :data:`SECOND_RATER`)."""
         seen: list[Any] = []
         tuning = [1, 2, 3, 4, 5, 6, 7]
         copies = [{"event": 8, "read_by": 2}, {"event": 11, "read_by": 5}]
@@ -1763,6 +1771,7 @@ class TestTheGuardsAfterTheArchive:
                 ],
             },
             "all_coded": {"events": 14, "kappa": whole, "undefined": None},
+            "second_rater": SECOND_RATER,
         }
 
     def test_beside_a_phase5_with_no_carrier_section_6_9_9_reads_no_window_and_the_rest_run(

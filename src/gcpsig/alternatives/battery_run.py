@@ -54,7 +54,8 @@ reads every event ``unclassifiable``, §6.9.3's default, and §6.9.5 reports no 
 locked coding is read where it and the two raters' sheets pass, and fails §6.9.3's own checks
 (:func:`coding_failure`) where it is not their reconciliation or leaves out an event the run reads.
 κ is reported from the sheets on the tuning-set events, §9.4's, each window read once, and on every
-event they code, each labelled (:func:`kappa_entry`).
+event they code, each labelled, with the second rater's model and its limit beside them
+(:func:`kappa_entry`).
 
 References
 ----------
@@ -96,6 +97,8 @@ from gcpsig.alternatives.attribution import Coordinate, MaskFamily
 from gcpsig.alternatives.device_family import FAMILIES
 from gcpsig.alternatives.egghosts import EggSite
 from gcpsig.alternatives.event_category import (
+    SECOND_RATER_LIMIT,
+    SECOND_RATER_MODEL,
     UNCLASSIFIABLE,
     cohens_kappa,
     reconcile,
@@ -186,8 +189,11 @@ B_SPECTRAL: Final[int] = 10_000
 #: bootstrap interval at L = 4 and L = 6 beside the verdict's L = 5, deciding nothing
 #: (``depth_facets``, :func:`gcpsig.alternatives.battery_eval.depth_facets`), where a
 #: period-carried one states why it has none.
+#: 12 since 2026-12-12 (registry ``s1-event-category-model-rater``): ``inputs.kappa`` names the
+#: second rater's model and states its limit beside κ (``second_rater``, :func:`kappa_entry`), as
+#: §6.9.3 has the report do (amendment 2026-12-05, third entry).
 RECORD_FILE: Final[str] = "battery_record.json"
-SCHEMA_VERSION: Final[int] = 11
+SCHEMA_VERSION: Final[int] = 12
 #: What the evaluation records that answers the calibration's question, a strong confirmation at α,
 #: and not the archive's: §7.7's rules, and the fraction read under them. The base outcome, and so
 #: the attribution and whether the fraction is estimable, is the composer's.
@@ -1006,6 +1012,16 @@ def kappa_entry(
     window (``None`` where that rater left either uncoded). Two raters who coded the copy
     differently move no κ: it is stated, and decides nothing.
 
+    ``second_rater`` names the second rater's model (:data:`gcpsig.alternatives.event_category.
+    SECOND_RATER_MODEL`) and states its limit (:data:`~gcpsig.alternatives.event_category.
+    SECOND_RATER_LIMIT`): its blindness to outcomes cannot be established, and a disagreement
+    resolves to ``unclassifiable``. §6.9.3 has the report state this limit beside κ (amendment
+    2026-12-05, third entry), so it is stated wherever κ is, the same words whatever the sheets
+    hold. The model is the one §6.9.3 names, which the lock held the second rater's frozen files
+    to before it wrote the sheet this record's hash check passed
+    (:mod:`gcpsig.alternatives.event_category_lock`), so the record needs no input of its own to
+    name it. Until 2026-12-12 the record stated neither.
+
     Round 8, S2: until 2026-12-08 the record stated only the second, as "κ", so a record could
     read κ < 0.6 beside a §6.9.3 verdict §10 let stand on the lock's κ.
     """
@@ -1037,6 +1053,7 @@ def kappa_entry(
     return {
         "tuning_set": tuning_set,
         "all_coded": entry(len(first), lambda: cohens_kappa(first, second)),
+        "second_rater": {"model": SECOND_RATER_MODEL, "limit": SECOND_RATER_LIMIT},
     }
 
 
