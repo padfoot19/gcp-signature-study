@@ -38,6 +38,11 @@
 # PRECOMMIT_SHA is the commit holding the driver; the job refuses any other src/, driver or module it
 # imports, committed or in the working tree, and an untracked file under them. Run it from a clone
 # checked out at the commit that set it. Nothing is fetched at run time.
+# 2026-12-13: the COMPOSE pin. The 400 pass's tasks run 0d372d20's code, from a clone at f0564e86
+# whose job file pins 0d372d20. The compose reads X5 by the rule restated in the design note's
+# Part 10.9 (1f5bc665), so this commit pins 1f5bc665 and runs from a clone of its own
+# (~/gcpsig-o1-xi0-compose). The result records both: `commit`, the records' (0d372d20), and
+# `compose_commit`, its own.
 # ENVIRONMENT: CAL_VENV (default ~/gcpsig-gates/.venv, built from the lock); gcpsig is imported from
 #   this clone either way (PYTHONPATH, then checked). On a free-queue node git comes from its module,
 #   which pack_shard.sh loads (LOAD_MODULES) and this file tries too.
@@ -82,7 +87,7 @@ set -euo pipefail
 : "${JOINT:?JOINT not set (the joint run directory, holding plan.json and records/)}"
 : "${STEP:?STEP not set (run or compose)}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-gates/.venv}"
-PRECOMMIT_SHA="0d372d20"
+PRECOMMIT_SHA="1f5bc665"
 SCRIPT=scripts/study1_outcome1_xi0.py
 # The drivers it imports, transitively: the joint run's harness, the null diagnosis's read-once
 # pass and host rule, and the parity tree's, with the tree's stage-2, period-rule, parity-rule and
