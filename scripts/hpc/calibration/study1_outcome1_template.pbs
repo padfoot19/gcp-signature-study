@@ -76,7 +76,7 @@ set -euo pipefail
 : "${JOINT:?JOINT not set (the joint run directory, holding plan.json and records/)}"
 : "${STEP:?STEP not set (run or compose)}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-gates/.venv}"
-PRECOMMIT_SHA="0000000"
+PRECOMMIT_SHA="f21bdb1d"
 SCRIPT=scripts/study1_outcome1_template.py
 # The drivers it imports, transitively: the joint run's harness and the parity tree's, with the
 # tree's stage-2, period-rule, parity-rule and engine modules. Guarded with SCRIPT, as src/ is.
