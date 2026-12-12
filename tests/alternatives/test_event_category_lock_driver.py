@@ -32,6 +32,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -563,7 +564,12 @@ def test_the_seal_order_reads_the_author_date_a_rebase_keeps(
     world = _world(tmp_path)
     late = "2026-12-13T00:00:00+00:00"
     _git(world.repo, "commit", "-q", "--amend", "--no-edit", authored=None, committed=late)
-    assert _git(world.repo, "log", "-1", "--format=%aI %cI") == f"{SEALED_BEFORE} {late}"
+    # Read as instants: git 2.34 writes UTC as +00:00, later gits as Z (Vanda, 2026-12-12).
+    shown = _git(world.repo, "log", "-1", "--format=%aI %cI").split()
+    assert [datetime.fromisoformat(d) for d in shown] == [
+        datetime.fromisoformat(SEALED_BEFORE),
+        datetime.fromisoformat(late),
+    ]
     assert _run(world, monkeypatch) == (0, None)
 
 
