@@ -169,3 +169,48 @@ before any arm's rate is read. Free queue.
   - A missing statistic fails D1 on every host.
   - The tolerance itself is unchanged, and so are D2, R1–R3 and S1–S3.
 - **Tier A's A1 (2026-12-11) is not affected and was not revisited.** Arm AA rejected 66 of 1,000 (0.066), below the interval's lower edge of 0.068, so tier A is reported as failed and no arm of it was read (Vanda 1738779, composed 1738854).
+
+## 6. The read-once arm (2026-12-12, fixed before any replicate)
+
+**Why.** Tier B (§2, read in `docs/phase6_diagnostics.md` 2026-12-12) read the joint run's period harness as it ran (the parity tree's `run_set` with `scripts/study1_period_rule.py`'s estimator, pinned `8050923b`). That harness predates §5.3's read-once rule (amendment 2026-12-09, seventh entry; `docs/pre_registration.md` §5.3, item 2, "**A tile is read once**"). This arm asks whether the period rule, as the protocol now defines it, holds its level in this null cell. The owner approved the measurement on 2026-12-12. Like §2 it is a dated measurement: it moves no cut, floor, rule, construction or protocol text, and decides nothing.
+
+**The arm.** **AA_RO**: arm AA (events and shadows both read from the replicate's own archive, exactly as tier B's AA) with production's read-once rule applied to the period rule's positions before the statistic. Arm AA is computed again alongside, from the same archive reads. The replicates are the joint run's 400 (plan `f3c6c023…`, archives at its seed 2026120741), the null cell only, the period rule's Test A and Test B only, paired by replicate with tier B and with the joint run's stored records.
+
+**How read-once is applied.**
+- **Production's call, reused.** The pass is `gcpsig.supervised.period_rule.read_once` itself, called as its calendar caller `gcpsig.controls.runners.period_floors.read_once_positions` calls it. For each of the plan's period schedules (`Geometry.period_events`): the event's tile starts by production's `schedule_tile_starts` on its calendar windows; each of its five shadows moved by the plan's week (`moved`); the positions read are those whose every tile lies in the main set (`positions_in_span`). Registry order and time order are `read_once`'s own. It reads the schedules alone, before any trial value.
+- **The harness's positions.** The driver refuses an event whose tile starts are not where the plan's absolute geometry reads its tiles, so a position of the pass is the harness's tile, block by block.
+- **What the statistic reads.** Each tile's features are computed once, from one archive read. AA sums them all, as `ptree.schedule_stats` does. AA_RO sums each block's kept positions only, in all six schedules. A block is weighed by its kept tiles, as production's `block_sums` counts the tiles it reads. A block the pass empties leaves the rule. AA_RO's permutations are `draw_choices` on the blocks it keeps, under AA's seed (`int_seed(5, ci, 1)`), so the two arms are paired by archive and by tile, not by permutation. Tiles that only partly overlap are kept, as the rule keeps them.
+- **The data rules.** Production's other position rules, §4.2's null bar and the sub-path admission, read trial values. On this synthetic archive no trial is missing and every tile passes both, so read-once is the only production rule that takes a position out here.
+
+**The geometry, and why D3's counts are not the registry's.** The joint plan's geometry is the pinned calendar's (`calendar.json`, sha256 `6fac79fc…`), not the pinned registry's.
+- The calendar holds 465 events. Its calendar step rejected #66, #81 and #116, whose windows still count as registered time (they are in the occupancy the plan's shadow weeks were admitted against), but which are not events of the plan.
+- The registry's count (`docs/phase3_diagnostics.md` 2026-12-09, second entry: 5,359 of 23,317 positions, 52 blocks emptied) reads #66's and #81's blocks too. Both are among its 52 emptied blocks, so all of their 82 positions are among its 5,359.
+- #223 has fewer than five admissible weeks in both and leaves the rule in both. Every day is held in both.
+- So on the plan: **464 blocks and 23,235 positions, all in the main set; 5,277 taken out (5,359 − 82); 17,958 kept in 414 blocks; 50 blocks emptied (the 52 less #66 and #81).** The same figures are on record for the calendar, from `period_floors.read_once_tiles` (`docs/phase3_diagnostics.md` 2026-12-09, third entry, "§9.2's floors' calendar": 414 events and 17,958 tiles after the rule, 464 and 23,235 before, 50 left as `tiles_read_once`).
+- **Checked before the pilot**, on the workstation, reading the joint plan (`plan.json`, digest `f3c6c023…`) and the pinned calendar only. The pass on the plan's schedules gives exactly these counts. Its kept masks are identical, block by block, to `period_floors.read_once_positions` on the pinned calendar with its rejected windows. The plan's shadow weeks are production's `shadow_weeks` on the calendar's occupancy. Beside the gated counts: 1,324 positions go for a shared event tile and 3,953 for shadow tiles only; 4 were read first by two blocks and 274 by an earlier position of their own block; 44 pairs of blocks keep partly overlapping tiles, 3,705 tile pairs sharing 1,667,473 seconds. The kept masks' sha256, as the driver digests them, is `cf81bb65…`.
+
+**Validity checks, read first.** A run that fails one is reported as failed, not read.
+- **D1**, as tier B's (§2, with §5's rule), unchanged: arm AA reproduces the joint run's stored record of every replicate, every p and `test_b_p` exactly, the statistic to a relative 10⁻¹² where both records were written on Vanda IN nodes and reported elsewhere.
+- **D2**, as tier B's, for the arms this run writes: every replicate's record holds AA and AA_RO, each with its five p's, the pair, the statistics and the permutation summary.
+- **D3 (new).** The read-once pass on the joint plan's schedules is production's. At compose the pass is made again by the same call on the plan. Its counts must equal those above: 464 blocks, 23,235 positions, 23,235 in the set, 5,277 taken out, 17,958 kept, 414 blocks kept, 50 emptied. Every record must name that same pass: its counts, its kept masks' sha256 and its emptied blocks. The other counts are recorded, not gated.
+
+**What is reported, per arm (AA and AA_RO).**
+- **R1** as tier B's: the rejection share of Test A's whole, its pair reading and Test B, at 0.05 and at 0.01, each with a 95% Wilson interval; the KS distance of the whole's p's from uniform, with its p, and their mean.
+- **The paired difference** r_AA − r_AA_RO of the whole at 0.05, with a paired bootstrap 95% interval over replicates (10,000 resamples).
+- **R3**, the whole statistic's standardised excess over its own permutation null, for AA_RO, with AA's beside it: the mean over replicates with a bootstrap interval, on the same resamples.
+- **The read-once counts**, as D3 records them.
+- **Seed:** 2026121141, the bootstrap under a tag of its own, `SeedSequence([2026121141, 24])`, clear of tier B's 21–23 and tier A's 41001–41005.
+
+**The statement.**
+- **S4.** 'With the read-once rule the period rule holds its level' only if r_AA_RO's Wilson interval (whole, 0.05) contains 0.05. 'An excess remains under read-once' if it lies above 0.05.
+
+Nothing else is stated.
+
+**Choices left to the build, stated.** As in tier B: a rejection at a level is p < level; R3's SD is the B draws' sample SD; one bootstrap draw serves the difference and both R3 means. S4 states nothing if r_AA_RO's interval lies wholly below 0.05, since no wording is fixed for it.
+
+**Replicates and cost.** 400. A 3-replicate pilot comes first (replicates 0–2, `auto_free`). It checks D1, D2 and D3 and measures each task's time and memory; it reads no arm's rate. Priced from tier B's records, a replicate costs the archive reads (about 200 s for events and 1,000 s for shadows), two tests of about 5 s and the pass (about 30 s on the workstation): about 1,250 s, so about 140 core-h for 400. The 400 pass is submitted only if the pilot prices it at no more than 400 core-h.
+
+**What it cannot tell.**
+- **Synthetic, not production.** It reads the harness's period rule, the tree's estimator, on a synthetic Gaussian archive, with production's read-once pass in front of it. The registered checks of the rule's level are §6.8.1 and §6.8.2 on the archive's clone, after registration.
+- **The partial overlaps.** The rule keeps them, and so does this arm, reading their shared seconds from the archive as they are. It does not separate their part of any excess that remains.
+- **No fix is chosen here.**
