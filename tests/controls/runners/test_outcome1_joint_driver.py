@@ -39,9 +39,10 @@ import pytest
 
 from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.controls.phase4_control_run import MAIN_SET_START
-from gcpsig.controls.phase4_knn_archives import feature_span, monomial_block_sums
+from gcpsig.controls.phase4_knn_archives import monomial_block_sums
 from gcpsig.controls.runners._verdict import blobs_at
 from gcpsig.eventset.matching import Occupancy
+from gcpsig.paths.polynomial_feature import feature_span
 from gcpsig.paths.window import centred_window_start
 from gcpsig.supervised import period_rule as pr
 from tests._system_path import SYSTEM_PATH

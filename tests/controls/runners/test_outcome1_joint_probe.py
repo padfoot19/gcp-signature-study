@@ -32,7 +32,8 @@ from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.anomaly.scan import STRIDE_SECONDS
 from gcpsig.controls.anchor import GCP_ANCHOR_Z0
 from gcpsig.controls.phase4_fields import ControlGrid
-from gcpsig.controls.phase4_knn_archives import CHUNK_DAYS, feature_span, monomial_block_sums
+from gcpsig.controls.phase4_knn_archives import CHUNK_DAYS, monomial_block_sums
+from gcpsig.paths.polynomial_feature import feature_span
 from gcpsig.paths.window import centred_window_start
 
 _ROOT = Path(__file__).parents[3]
