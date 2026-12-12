@@ -10050,8 +10050,9 @@ commitments:
       file, recording B''s model, prompt and hash under §11, and what puts the limit beside kappa in the
       §6.9.3 report, are both owed. Absent until they are built. 2026-12-10: the tuning stage is done,
       in two rounds (B sealed 58e10773 and ae293acc, A frozen by hash in the procedure file). The final
-      kappa is 38/77 = 0.494, below 0.6, so §10 demotes §6.9.3 at K (docs/alternatives_diagnostics.md
-      2026-12-10). The sheet builder owed here must carry round 2''s tuning codes, the ones that kappa
+      kappa, read once a window as §9.4 reads it (41 events, #44 through #43), is 175/339 = 0.516
+      (first recorded as 0.494, on all 42; corrected 2026-12-12), below 0.6, so §10 demotes §6.9.3 at K
+      (docs/alternatives_diagnostics.md 2026-12-10). The sheet builder owed here must carry round 2''s tuning codes, the ones that kappa
       is read on.
 
       '

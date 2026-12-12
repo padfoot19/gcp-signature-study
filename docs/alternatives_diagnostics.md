@@ -1367,7 +1367,14 @@ The per-event codes stay in the two sealed files and are not tabulated here unti
 
 **What it moves.** §9.4 and §10 decide it: κ < 0.6, so the rubric is sharpened and both raters recode the tuning events once before lock. If κ is still below 0.6 after that, §6.9.3 is demoted to exploratory, and Outcome 9 routes per §7.7 / §10. §10 records the contingency in `docs/amendments.md`, together with the sharpening, which the owner decides. B's round 2 runs under the same recorded prompt with the sharpened rubric (`docs/auxiliary/event_category_model_rater.md`) and is sealed before A submits round 2.
 
-## 2026-12-10 — §6.9.3's inter-rater κ on the 42 tuning events, round 2 (final): 0.494, 29 of 42 alike, still below §9.4's 0.6; §10 demotes §6.9.3 to exploratory
+## 2026-12-10 — §6.9.3's inter-rater κ, round 2 (final): §9.4's κ, on the 41 tuning windows read once, is 0.516, 29 of 41 alike (corrected 2026-12-12; first recorded as 0.494, on all 42 events), still below §9.4's 0.6; §10 demotes §6.9.3 to exploratory
+
+**Correction (2026-12-12).** This entry first gave κ on all 42 tuning events, 38/77 = 0.494, as §9.4's κ. It is not. §9.4's κ reads a window two events register identically once (amendment 2026-12-08, sixteenth entry; the owner's decision of 2026-12-09, item 3 (a)). #44 registers #43's window and is read through it, so κ reads 41 events. Read by the lock's own path, on the pinned registry (`data/registry/pred_formal_2026-09-26.html`, sha256 `ee5479c1…`), §9.4's κ is **175/339 = 0.516**, 29 of 41 alike (p_o = 0.707):
+- `battery_run.tuning_event_ids` gives the 41 events, and `tuning_read_once` gives #44 read by #43;
+- `event_category.tuning_kappa` gives the κ exactly;
+- `battery_run.kappa_entry` states it as the battery record will. It also gives κ on everything both raters coded, tuning and main set together, 510 events: 0.555 (2026-12-12 entry below).
+
+The first computation passed the frozen files' 42 event ids as the tuning set instead of reading them from `tuning_event_ids`, so neither call applied the read-once rule. Each rater coded #44 as they coded #43 (A `scheduled_low_broadcast`, B `broadcast_synchronous`), so the shared window is one disagreement, counted once. **The verdict does not move:** 0.516 is below 3/5, so §10 demotes §6.9.3. The table, the reconciled counts, the 13 disagreements and the per-event table below are the whole tuning sheet's, 42 events, and stand as recorded. Read the same way, round 1's κ is 402/1099 = 0.366, 24 of 41 alike. The 2026-12-07 entry recorded 0.358 on 42 events, before the read-once rule existed, and amendment 2026-12-08's cascade lists that entry as unmeasured. 0.366 is also below 0.6, so the recode it triggered stands.
 
 **Status of analysis at time of measurement:** none on the archive. Both codings read registry metadata only (rubric §2). This is the one recode §9.4 and §10 allow (amendment 2026-12-07, first entry); its κ is the final κ.
 
@@ -1384,7 +1391,7 @@ The per-event codes stay in the two sealed files and are not tabulated here unti
   - the frozen file holds the page's `submitted` document's `tuning2` field, version 2. The same document's round-1 field equals the frozen round-1 file, code for code.
 - **The same 42 event ids** for both raters. κ was computed by `gcpsig.alternatives.event_category.tuning_kappa`, exact, and by the battery runner's `kappa_entry`, at integration `d2ac413d`. The same code reproduces round 1's κ from its two frozen files (421/1177 = 0.358).
 
-**Result.** κ = 38/77 = **0.494**: 29 of 42 events coded alike (p_o = 0.690). Round 1 read 0.358 with 24 alike. κ is below 3/5, compared exactly as the lock compares it (`battery_lockin.KAPPA_FLOOR_EXACT`).
+**Result.** *(As first recorded: κ on all 42 events, not §9.4's κ; see the correction above.)* κ = 38/77 = **0.494**: 29 of 42 events coded alike (p_o = 0.690). Round 1 read 0.358 with 24 alike. κ is below 3/5, compared exactly as the lock compares it (`battery_lockin.KAPPA_FLOOR_EXACT`).
 
 | A \ B | broadcast_synchronous | diffuse_onset | scheduled_low_broadcast | unclassifiable | A's total |
 |---|---|---|---|---|---|
@@ -1452,6 +1459,50 @@ Round 1's classes did not carry over unchanged. The sporting moment (5) and the 
 | 44 | New Year Hi - Lo | BS | SL | SL | BS |
 
 **What it moves.** §9.4 and §10 decide it, with no choice left: the rubric was sharpened and the events recoded once, and κ remains below 0.6, so **§6.9.3 is demoted to exploratory**, and Outcome 9 routes per §7.7 / §10. §10 allows no second recode, so the rubric stays at `da296b45…`, and this κ is the one reported. The demotion takes effect at K by the path built for it. The battery's lock-in verdict reads the final κ from the two raters' frozen sheets and demotes §6.9.3 (`battery_lockin`, `KAPPA_FLOOR_EXACT`). §9.4's joint false-positive rate is then read over the tests still primary. The K step records the demotion in `lock_in_demotions.json`, and `gcpsig.supervised.demotion_drafts` drafts its `docs/amendments.md` entry for the owner to commit. The main set is still coded under this rubric (amendment 2026-12-07): §6.9.3 is reported as exploratory, its categories still locked, and a disagreement still reads `unclassifiable`. The sheets the lock reads must carry round 2's tuning codes, since their κ is the one §10 reads; the sheet builder is still owed (registry `s1-event-category-model-rater`).
+
+## 2026-12-12 — §6.9.3's main-set double coding: 335 of 468 events coded alike (κ 0.560, deciding nothing); reconciled, 199 diffuse_onset, 122 scheduled_low_broadcast, 13 broadcast_synchronous and 134 unclassifiable
+
+**Status of analysis at time of measurement:** none on the archive. Both codings read registry metadata only (rubric §2). §6.9.3 is already exploratory (2026-12-10 entry): this records the coding the exploratory test will read. κ on the main set decides nothing. §9.4's κ is the tuning set's.
+
+**What was read.**
+- **Rater B, the model:**
+  - `/home/prayas/gcpsig-sealed/event_coding/rater_b_main_round1.json`, sha256 `c4858fa3657b4d548df6e77cb553ae6b4f1ae63779475aa9b7b22f6e3a8c573a`;
+  - sealed in commit `01229922` (2026-12-10), and the file's hash still matches;
+  - it names model `claude-opus-5-5`, stage main, round 1, and rubric `da296b45…`, which is the committed rubric's;
+  - every code's rule agrees with its category (rules 1 to 4, 45, 216, 174 and 33 codes);
+  - every code carries a justification;
+  - it stayed unopened until rater A's main set was frozen and its hash committed (`6cf6080c`).
+- **Rater A, the owner:**
+  - submitted the main set on the coding page at 2026-12-12 07:04:16 UTC, under rubric `da296b45…`;
+  - frozen read-only at `/home/prayas/gcpsig-sealed/event_coding/rater_a_main_round1.json`, sha256 `bf14607ccabfa39631c48e6c1469a9e4fb0a91c61a4ec3a5518b52fbbd5b42b3`;
+  - the frozen file was written from the database read's own transcript record, with no code retyped;
+  - the page's two tuning fields still equal the two frozen tuning files.
+- **The same 468 event ids** for both raters: 45 to 513, except 508. Computed with `event_category.cohens_kappa` and `reconcile`, and `battery_run.kappa_entry`, at integration `bcab00e5`, on the pinned registry (`ee5479c1…`).
+
+**Result.** κ = 26393/47141 = **0.560**: 335 of 468 coded alike (p_o = 0.716). Over everything both raters coded, round 2's 42 tuning events with the 468, `kappa_entry`'s `all_coded` κ is 0.555, on 510 events. §9.4's κ on the 41 tuning windows is 0.516 (2026-12-10 entry, corrected). None of these decides anything now: §6.9.3 is demoted on the tuning κ.
+
+| A \ B | broadcast_synchronous | diffuse_onset | scheduled_low_broadcast | unclassifiable | A's total |
+|---|---|---|---|---|---|
+| broadcast_synchronous | 13 | 17 | 51 | 15 | 96 |
+| diffuse_onset | 0 | 199 | 1 | 7 | 207 |
+| scheduled_low_broadcast | 32 | 0 | 122 | 10 | 164 |
+| unclassifiable | 0 | 0 | 0 | 1 | 1 |
+| B's total | 45 | 216 | 174 | 33 | 468 |
+
+Reconciled by §6.9.3's rule, a disagreement to `unclassifiable`, the 468 read **199 diffuse_onset, 122 scheduled_low_broadcast, 13 broadcast_synchronous and 134 unclassifiable**.
+
+**What it means for the exploratory test.** `broadcast_synchronous` holds 13 events, below the 30 events a stratum must hold (`stratified.MIN_EVENTS`, §6.9.3's provisional minimum). So the category whose excess the broadcast mechanism predicts has too few events for its contrast to be read. The `diffuse_onset` and `scheduled_low_broadcast` strata clear the minimum. This is a count of codes, read on no trial value. What the exploratory run does with a stratum under the minimum is the code's, as built and tested, not decided here.
+
+**Where the 133 disagreements sit.** Classed from B's one-line justifications and A's codes (A left no note on the main set). They are the tuning set's classes again:
+1. **Rolling New Year windows, 30** (A `scheduled_low_broadcast`, B `broadcast_synchronous`). Every New Year window in the main set, 30 of them. B cites rule 1's rolling-observance clause, as it did at tuning. Two more events split the same way: Live Earth (244) and the 2011 royal wedding (376).
+2. **A scheduled event with a live audience mainly in one country, or no single mass-broadcast moment, 51** (A `broadcast_synchronous`, B `scheduled_low_broadcast`). Examples: elections, inaugurations, national funerals; organised meditations and observances; multi-day visits. B read each as failing rule 1(b)'s global audience, or rule 1's single broadcast moment.
+3. **Unscheduled news, 17** (A `broadcast_synchronous`, B `diffuse_onset`). Deaths, falls of governments and surprise announcements, which B read as news spreading over hours with no scheduled moment.
+4. **B unclassifiable, 32** where A chose a category (15 BS, 10 SL, 7 DO). In 8, B found no world event matching the title (for example 66, 83, 199, 224, 355, 386). In the rest, B judged the window to bracket no identifiable moment, or to sit between rules.
+5. **One other** (342, the 2010 Oval Office address ending the Iraq combat mission): A `diffuse_onset`, B `scheduled_low_broadcast`.
+
+Both raters coded #185 (International Day of Peace with a hurricane in Haiti) `unclassifiable`.
+
+**Event 471 ("Portal Activation", 2013-11-23).** B's run disclosed one search result showing a GCP statistic for this event (`docs/auxiliary/event_category_model_rater.md`, the main-set run). Both raters coded it `scheduled_low_broadcast`, so it enters that stratum by agreement. A coded it on the page before B's file was opened, and B's code cannot have reached A. Whether its disclosure is the whole treatment is the owner's call, open on 2026-12-12. The battery checks that the locked coding equals the two sheets reconciled (`battery_run.coding_failure`), so a code other than the agreed one would fail that check unless the rule were amended.
 
 ## 2026-12-08 — The central battery's network stratum against Test A's statistic: bit-identical on one machine; across OpenBLAS kernels and thread counts at most 2.2 ε of the estimator's terms, which sets the tie's tolerance at 1e-12 of them
 
