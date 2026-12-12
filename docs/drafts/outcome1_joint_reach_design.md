@@ -1143,3 +1143,10 @@ class), an `int()` around a rounded second, two unused imports and formatting. T
   six orders of magnitude below the smallest group value it shows (2.1 × 10⁻⁸). The relative offsets are
   reported beside it. Nothing else in 10.4–10.7 changes. The compose that reads the pass runs this
   rule from a commit of its own; the pass's tasks run `0d372d20`'s code, unchanged.
+- **The pilot composed again under the restated X5** (Vanda 1746035, from `~/gcpsig-o1-xi0-compose`
+  at `72126513`, whose job file pins compose at `1f5bc665`; the records' commit `f0564e86`): X1–X5
+  hold, status `pilot`. X5's largest offsets are 4.4 × 10⁻¹⁶ absolute on a statistic and on a group
+  (6.2 × 10⁻¹⁰ relative, reported). `result_pilot_x5restated.json`, sha256
+  `eba7e90bb036df07b54885cdf27ab640c168e329f2eb93108a17c8eae1a771d4`. The affected-test gate at
+  `1f5bc665`: Vanda, 2,019 passed. The 400 pass is Vanda 1746019 (794 tasks, 10 × 12 cores × 72 GB,
+  48 h, `auto_free`), submitted without its compose.
