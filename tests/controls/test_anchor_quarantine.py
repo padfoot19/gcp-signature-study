@@ -249,6 +249,11 @@ _CALIBRATION_SCRIPTS = frozenset(
         # GCP's netvar on the joint run's archives (2026-12-12): through the joint run's plants,
         # multiples of rho_w; synthetic, it reads no archive file.
         "study1_outcome1_template.py",
+        # Outcome 1 at xi0 on the joint run's archives, read-once in the period reading
+        # (2026-12-12, the joint design note's Part 10): the joint run's field plant, xi0 at every
+        # registered second, and GCP_ANCHOR_XI0 for its X2 check; synthetic, it reads no archive
+        # file.
+        "study1_outcome1_xi0.py",
         "study1_shuffled_event_study.py",  # through phase4_scan_run; a synthetic null, reads no anchor value
         "study1_population_power_diagnosis.py",  # through phase4_scan_run; synthetic, reads no anchor value
         "study1_shuffled_event_mechanism.py",  # through phase4_scan_run; synthetic, reads no anchor value
