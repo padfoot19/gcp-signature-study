@@ -135,6 +135,10 @@ PLANT_RTOL: Final[float] = 1e-12
 _PLANT_CHUNK: Final[int] = 10_000_000
 #: The host rule's tolerance on a statistic, where both records were written on Vanda IN nodes.
 STAT_RTOL: Final[float] = diag.D1_RTOL
+#: X5's bound on a statistic and on a group, absolute (design note Part 10.9, restated 2026-12-13
+#: before the pass, after the pilot's offsets were diagnosed as summation order between two
+#: implementations: at most 4.4e-16 absolute, while X1's relative 1e-12 read them at 6.2e-10).
+X5_ATOL: Final[float] = 1e-14
 #: The record fields read exactly wherever they sit: the p's.
 _P_KEYS: Final[frozenset[str]] = frozenset({"p", "p_full", "p_central", "test_b_p"})
 #: A Phase-4 row's fields X1 reads besides its cells.
@@ -773,32 +777,68 @@ def check_x4(p3: Sequence[Row], p4: Sequence[Row]) -> dict[str, Any]:
 
 
 def check_x5(raw: Mapping[str, Any], p3: Sequence[Row], ro_records: Path) -> dict[str, Any]:
-    """Return X5: the null cell's read-once period reading against the stored arm AA_RO, by X1's rule.
+    """Return X5: the null cell's read-once period reading against the stored arm AA_RO.
+
+    The rule is the design note's Part 10.9, restated on 2026-12-13 before the pass: the p's
+    (whole, even, odd, maxt) and Test B's p must equal AA_RO's exactly; each statistic and each
+    group must agree within :data:`X5_ATOL`, absolute. The two are different code on the same tiles
+    (this run's ``read_tiles`` and ``kept_plan``; the diagnosis's ``schedule_stats_read_once``), so
+    their sums round in different orders, and a group that is a small difference of larger terms
+    carries an ulp as a large relative offset. The relative offsets are reported beside it.
 
     Raises
     ------
     ValueError
         If a stored read-once record is missing, of another plan, or not that run's replicate.
     """
-    failures, largest, gated_n = [], 0.0, 0
+    failures: list[str] = []
+    largest = {"statistic_relative": 0.0, "statistic_absolute": 0.0, "group_absolute": 0.0}
     for doc in p3:
         rep = int(doc["replicate"])
         stored = _stored(ro_records, diag.record_name(rep), raw)
         if stored.get("arm_set") != "read_once" or stored.get("replicate") != rep:
             raise ValueError(f"{diag.record_name(rep)} is not the read-once run's replicate {rep}")
-        gated = strict(doc, stored)
-        gated_n += gated
         arm = ((doc["row"].get("period_only") or {}).get(joint.NULL) or {}).get("read_once") or {}
-        misses, parts = diag.d1_reading(arm, stored["arms"][diag.RO_ARM], strict=gated)
+        ro = stored["arms"][diag.RO_ARM]
+        misses, parts = diag.d1_reading(arm, ro, strict=False)
         failures += [f"r{rep}: {m}" for m in misses]
-        largest = max(largest, diag._largest(parts, "relative"))
+        for part, off in parts.items():
+            a = off["absolute"]
+            if a is not None and a > X5_ATOL:
+                failures.append(f"r{rep}: statistic.{part} off by {a:.3g}")
+        largest["statistic_relative"] = max(
+            largest["statistic_relative"], diag._largest(parts, "relative")
+        )
+        largest["statistic_absolute"] = max(
+            largest["statistic_absolute"], diag._largest(parts, "absolute")
+        )
+        mine, theirs = arm.get("groups"), ro.get("groups")
+        if (
+            not isinstance(mine, Sequence)
+            or not isinstance(theirs, Sequence)
+            or len(mine) != len(theirs)
+        ):
+            failures.append(f"r{rep}: groups missing or of another length")
+            continue
+        for g, (a, b) in enumerate(zip(mine, theirs, strict=True)):
+            if not (
+                isinstance(a, (int, float))
+                and isinstance(b, (int, float))
+                and math.isfinite(a)
+                and math.isfinite(b)
+            ):
+                failures.append(f"r{rep}: group {g} not a number")
+                continue
+            largest["group_absolute"] = max(largest["group_absolute"], abs(a - b))
+            if abs(a - b) > X5_ATOL:
+                failures.append(f"r{rep}: group {g} off by {abs(a - b):.3g}")
     return {
         "checked": len(p3),
-        "gated": gated_n,
         "failures": failures[:50],
         "n_failures": len(failures),
-        "largest_statistic_offset": largest,
-        "statistic_rtol": STAT_RTOL,
+        "largest": largest,
+        "atol": X5_ATOL,
+        "rule": "p's and Test B's p exact; statistics and groups within atol, absolute (Part 10.9)",
         "held": not failures,
     }
 

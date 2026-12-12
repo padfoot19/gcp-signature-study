@@ -866,6 +866,28 @@ def test_each_check_fails_the_run_on_a_fault_of_its_own(
     assert doc["status"] == "failed" and doc["failed"] == [check] and "reading" not in doc
 
 
+def test_x5_reads_an_ulp_as_the_pilot_showed_it_and_fails_past_its_bound(records: _Records) -> None:
+    """Oracle: Part 10.9's restated rule, worked by hand. The pilot's offsets: a group of 1e-7 off by
+    4.4e-16 absolute (4.4e-9 relative, which X1's 1e-12 would fail) and a statistic off by the same
+    hold. 2e-14 absolute, twice the bound, fails on a group and on a statistic alike."""
+    path = ("arms", "AA_RO")
+    _fault(records, "ro", "r0001", (*path, "groups", 4), 1.0e-7 + 4.4e-16)
+    _fault(records, "ro", "r0002", (*path, "statistic", "even"), 5.0e-7 + 4.4e-16)
+    doc = records.compose()
+    assert doc["status"] == "read", doc.get("failed")
+    x5 = doc["X"]["X5"]
+    assert x5["held"] and x5["largest"]["group_absolute"] == pytest.approx(4.4e-16, rel=0.05)
+    assert x5["largest"]["statistic_relative"] > 1e-12
+    _fault(records, "ro", "r0001", (*path, "groups", 4), 1.0e-7 + 2e-14)
+    assert records.compose()["failed"] == ["X5"]
+    _fault(records, "ro", "r0001", (*path, "groups", 4), 1.0e-7)
+    _fault(records, "ro", "r0002", (*path, "statistic", "even"), 5.0e-7 + 2e-14)
+    assert records.compose()["failed"] == ["X5"]
+    _fault(records, "ro", "r0002", (*path, "statistic", "even"), 5.0e-7)
+    _fault(records, "ro", "r0003", (*path, "groups"), [1.0e-7] * 9)
+    assert records.compose()["failed"] == ["X5"]
+
+
 def test_the_host_rule_gates_a_statistic_only_between_in_nodes(records: _Records) -> None:
     """Oracle: the null diagnosis's rule (its §5): a statistic off by a relative 2⁻³⁰ fails where
     both records name IN nodes and is reported elsewhere; off by 2⁻⁴⁵ (≈ 2.8e-14, under 1e-12)
