@@ -14,6 +14,7 @@ from a coverage payload written here (``docs/testing_instructions.md`` §2.8).
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -241,6 +242,51 @@ def test_a_test_file_that_times_out_is_not_recorded_as_covering_nothing(tmp_path
     assert _covmap_cli(toy, out, "--merge").returncode == 0
     covmap = json.loads((out / "covmap.json").read_text(encoding="utf-8"))
     assert covmap.get("src/gcpsig/m.py:17") == ["tests/test_toy.py"]  # measured on the resume
+
+
+def test_a_shard_whose_coverage_cannot_run_measures_nothing_and_fails(tmp_path: Path) -> None:
+    """``python -m coverage`` exits 1 without coverage, which ``measure`` read as failed tests.
+
+    Atlas's campaign of 2026-12-11 ran an environment without coverage (the login profile swapped
+    it in): every file was stored as covering nothing and the shard exited 0. A package named ``coverage`` that cannot be imported,
+    first on ``PYTHONPATH``, stands in for the missing one.
+    """
+    shim = tmp_path / "shim" / "coverage"
+    shim.mkdir(parents=True)
+    (shim / "__init__.py").write_text("raise ImportError('no coverage here')\n", encoding="utf-8")
+    env = dict(os.environ, PYTHONPATH=str(shim.parent))
+    # The shim does what a missing coverage does: the measuring command exits 1.
+    gone = subprocess.run(
+        [sys.executable, "-m", "coverage", "--version"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert gone.returncode == 1
+    toy = _toy_repo(tmp_path, {"m.py": _MODULE}, _TEST)
+    out = tmp_path / "cov"
+    script = str(REPO / "scripts" / "mutation" / "covmap.py")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            script,
+            "--repo",
+            str(toy),
+            "--out",
+            str(out),
+            "--shard",
+            "0",
+            "--of",
+            "1",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert proc.returncode == 2
+    assert not (out / "shard0.lines.json").exists()  # nothing a resume would skip
 
 
 #: A driver script as the project writes one: imports the package, and is loaded by its test by

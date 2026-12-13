@@ -295,6 +295,27 @@ def main() -> int:
         print(f"  file keys : {len(file_map)}")
         return 0
 
+    # `python -m coverage` exits 1 when coverage cannot be imported, and 1 is also pytest's
+    # "tests failed", which `measure` accepts: every file was then stored as covering nothing,
+    # and the shard exited 0. Atlas's campaign of 2026-12-11 ran an environment without coverage
+    # (the login profile swapped it in) and met exactly this. So the measuring command is run once,
+    # as `measure` runs it, first.
+    probe = subprocess.run(
+        [sys.executable, "-m", "coverage", "--version"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env=_env(repo),
+        check=False,
+    )
+    if probe.returncode != 0:
+        print(
+            f"REFUSING to measure: `{sys.executable} -m coverage` does not run here "
+            f"(exit {probe.returncode}): {probe.stderr.strip()[-300:]}",
+            file=sys.stderr,
+        )
+        return 2
+
     files = test_files(repo)
     mine = [f for i, f in enumerate(files) if i % args.of == args.shard]
     dest = out_dir / f"shard{args.shard}.lines.json"
