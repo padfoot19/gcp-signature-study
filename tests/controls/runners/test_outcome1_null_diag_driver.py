@@ -1255,14 +1255,15 @@ def test_the_one_read_s_full_sums_are_the_harness_s_byte_for_byte(
 
 
 def _harness_reading_of_kept_tiles(
-    raw: Mapping[str, Any], kept: Sequence[np.ndarray]
+    raw: Mapping[str, Any], kept: Sequence[np.ndarray], cell: str = "null"
 ) -> dict[str, Any]:
-    """The harness's own period reading of the kept tiles alone, built here.
+    """The harness's own period reading of the kept tiles alone, built here, in one cell.
 
     Each kept tile is made a block of its own (``period.Block``, one tile) and drawn as the slice
     of its block's archive read that holds it with its margins, so ``ptree.schedule_stats`` and
     ``ptree.period_groups`` read exactly the kept tiles, weighed by their count; a block with
-    none is left out by ``keep``. Read by tier B's own ``read_arm``.
+    none is left out by ``keep``. Read by tier B's own ``read_arm``, the events in ``cell``'s
+    archive on its permutation seed.
     """
     plan = joint.tree_plan(raw)
     geometry = joint.read_geometry(raw)
@@ -1295,8 +1296,9 @@ def _harness_reading_of_kept_tiles(
         ptree.schedule_stats(tplan, sliced(lambda e, k, j=j: source.shadow(j, rows[e], k)))
         for j in range(ptree.SHADOWS)
     ]
-    events = ptree.schedule_stats(tplan, sliced(lambda e, k: source.event(0, rows[e], k)))
-    seed = int(source.seq(5, source.index(joint.NULL), 1).generate_state(1, dtype=np.uint32)[0])
+    ci = source.index(cell)
+    events = ptree.schedule_stats(tplan, sliced(lambda e, k: source.event(ci, rows[e], k)))
+    seed = int(source.seq(5, ci, 1).generate_state(1, dtype=np.uint32)[0])
     keep = np.asarray([bool(m.any()) for m in kept])
     out: dict[str, Any] = diag.read_arm(
         events, shadows, tplan, seed=seed, n_perm=plan.geometry.B, keep=keep
@@ -1624,3 +1626,756 @@ def test_d3_s_counts_and_s4_s_wording_are_the_design_note_s() -> None:
     assert s4 is not None and (s4.group(1), s4.group(2)) == (diag.S4_HOLDS, diag.S4_EXCESS)
     assert "SeedSequence([2026121141, 24])" in part
     assert diag._TAG_BOOT_RO == 24
+
+
+# --------------------------------------------------------------------------------------
+# (h) The planted cells under read-once (the design note's Part 7)
+# --------------------------------------------------------------------------------------
+
+#: :data:`SHARED_CALENDAR`'s four events in 2000, where read-once takes positions out, and two in
+#: 2001 (15 and 16), so that each gate's calendar-year subset leaves events in: the joint run's
+#: own Phase 3 refuses a calendar of one year once a gate runs.
+PLANTED_CALENDAR = [*SHARED_CALENDAR, _w(15, 367.4, 1_800), _w(16, 371.6, 900)]
+PLANTED = ("window_1", "spread_1", "window_star", "spread_star")
+
+
+@pytest.fixture(scope="module")
+def planted_raw(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The joint driver's plan on :data:`PLANTED_CALENDAR`, 380 days, two replicates, B = 199."""
+    calendar = tmp_path_factory.mktemp("planted") / "calendar.json"
+    calendar.write_text("{}", encoding="utf-8")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(joint, "load_main_set_calendar", lambda path: list(PLANTED_CALENDAR))
+        mp.setattr(joint, "load_calendar", lambda path: (list(PLANTED_CALENDAR), []))
+        plan: dict[str, Any] = joint.plan_json(calendar, replicates=2, n_days=N_DAYS)
+    plan["geometry"]["B"] = 199
+    normalised: dict[str, Any] = json.loads(json.dumps(plan))
+    return normalised
+
+
+@pytest.fixture(scope="module")
+def planted_arms(planted_raw: dict[str, Any]) -> dict[int, tuple[dict[str, Any], dict[str, Any]]]:
+    """Each replicate's planted run (``run_planted_arms``) on the planted plan."""
+    return {r: diag.run_planted_arms(planted_raw, r) for r in range(2)}
+
+
+@pytest.fixture(scope="module")
+def planted_joint(planted_raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """The joint run's own Phase 3 of both replicates (``joint.run_phase3``), as JSON stores it.
+
+    Test C's classifier is stood in for, as the joint run's own Phase-3 test does: it reads
+    nothing the period rule reads, and the stand-in's AUC moves with the data, so the null pools
+    are not degenerate.
+    """
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(
+            ptree,
+            "run_test_c_on_features",
+            lambda x, y, **kw: SimpleNamespace(full_signature_auc=0.5 + 0.01 * float(x[0, 0] > 0)),
+        )
+        rows = [json.loads(json.dumps(joint.run_phase3(planted_raw, r))) for r in range(2)]
+    return rows
+
+
+def test_the_planted_cells_are_the_joint_run_s_four() -> None:
+    """Oracle: the joint run's ``CELLS``, the null first and the four planted after it (Part 7)."""
+    assert diag.PLANTED_CELLS == PLANTED == joint.CELL_NAMES[1:]
+    assert joint.CELL_NAMES[0] == joint.NULL
+    assert diag.ARM_SETS[diag.PLANTED] == ("AA", diag.RO_ARM)
+
+
+@pytest.mark.slow
+def test_arm_aa_of_each_planted_cell_is_the_joint_run_s_period_reading(
+    planted_raw: dict[str, Any],
+    planted_joint: list[dict[str, Any]],
+    planted_arms: dict[int, tuple[dict[str, Any], dict[str, Any]]],
+) -> None:
+    """Oracle: ``joint.run_phase3``, the joint run's own Phase 3 (``run_set`` through
+    ``JointSource`` with the cells' plants), every planted cell's period reading byte for byte at
+    each replicate; and each cell's permutation seed drawn here from ``[SEED, 5, r, 5, ci, 1]``.
+    The mirror: AA_RO misses the stored reading in every cell, so P1 is not vacuous here."""
+    for r, row in enumerate(planted_joint):
+        cells, steps = planted_arms[r]
+        assert set(cells) == set(PLANTED)
+        for name in PLANTED:
+            stored = row["cells"][name]["period"]
+            aa = cells[name]["AA"]
+            assert aa["p"] == stored["p"] and aa["statistic"] == stored["statistic"]
+            assert aa["groups"] == stored["groups"] and aa["test_b_p"] == stored["test_b_p"]
+            assert diag.d1_misses(aa, stored) == ([], 0.0)
+            misses, _ = diag.d1_misses(cells[name][diag.RO_ARM], stored)
+            assert "statistic.whole" in misses
+            ci = joint.CELL_NAMES.index(name)
+            seq = np.random.SeedSequence([joint.SEED, 5, r, 5, ci, 1])
+            assert steps["reads"]["permutation_seeds"][name] == int(seq.generate_state(1)[0])
+        assert steps["reads"]["read_once"] == diag.read_once_pass(planted_raw).record()
+    # The plants reach the events: two cells of one replicate read differently.
+    assert planted_arms[0][0]["window_1"]["AA"] != planted_arms[0][0]["spread_1"]["AA"]
+
+
+@pytest.mark.parametrize("name", ["window_1", "spread_star"])
+def test_arm_aa_ro_of_a_planted_cell_is_the_harness_s_reading_of_its_kept_tiles(
+    planted_raw: dict[str, Any],
+    planted_arms: dict[int, tuple[dict[str, Any], dict[str, Any]]],
+    name: str,
+) -> None:
+    """Oracle: the harness's own sums on a plan of the kept tiles alone, each a block of its own
+    (:func:`_harness_reading_of_kept_tiles`), read in the cell's archive on its seed."""
+    kept = diag.read_once_pass(planted_raw).kept
+    assert sum(int(m.sum()) for m in kept) < sum(m.size for m in kept)  # the rule takes some out
+    want = _harness_reading_of_kept_tiles(planted_raw, kept, name)
+    ro = planted_arms[REP][0][name][diag.RO_ARM]
+    assert ro["p"] == want["p"] and ro["test_b_p"] == want["test_b_p"]
+    for part in diag.STAT_PARTS:
+        assert ro["statistic"][part] == pytest.approx(want["statistic"][part], rel=1e-10)
+
+
+def test_read_once_reaches_every_planted_cell_through_its_call_site(
+    monkeypatch: pytest.MonkeyPatch,
+    planted_raw: dict[str, Any],
+    planted_arms: dict[int, tuple[dict[str, Any], dict[str, Any]]],
+) -> None:
+    """The call site, reverted (testing_instructions §2.5), through the run's real entry point:
+    production's ``read_once`` replaced by one that keeps every position. AA_RO then equals AA in
+    every cell; the spy shows the pass is made once a replicate, on the plan's blocks in order."""
+    calls: list[tuple[int, ...]] = []
+    real = diag.pr.read_once
+
+    def keep_all(ids: Any, schedules: Any, in_set: Any) -> Any:
+        calls.append(tuple(ids))
+        once = real(ids, schedules, in_set)
+        return diag.pr.ReadOnce(tuple(np.asarray(m, dtype=bool) for m in in_set), (), once.overlaps)
+
+    monkeypatch.setattr(diag.pr, "read_once", keep_all)
+    cells, steps = diag.run_planted_arms(planted_raw, REP)
+    assert calls == [(11, 12, 13, 14, 15, 16)]
+    assert steps["reads"]["read_once"]["taken_out"] == 0
+    for name in PLANTED:
+        assert cells[name][diag.RO_ARM] == cells[name]["AA"] == planted_arms[REP][0][name]["AA"]
+        assert planted_arms[REP][0][name][diag.RO_ARM] != planted_arms[REP][0][name]["AA"]
+
+
+# --- hand-built records ---------------------------------------------------------------------
+
+_B = 199
+
+
+def _hand_period(even: float, odd: float, whole: float, *, p5: float = 0.5) -> dict[str, Any]:
+    """A stored period reading: its p's, statistics above every floor, Test B null, Phase 5's p."""
+    return {
+        "p": {"whole": whole, "even": even, "odd": odd, "maxt": min(1.0, 2 * min(even, odd))},
+        "statistic": {"whole": 1.0, "even": 1.0, "odd": 1.0},
+        "groups": [0.1] * 10,
+        "test_b_p": 0.5,
+        "phase5": {"p": p5, "statistic": 1.0},
+        "test_c_auc": 0.5,
+    }
+
+
+#: The period rule's p's that carry a rejection (pair 0.0004), and that carry none.
+_CARRIES = {"even": 0.0002, "odd": 0.9, "whole": 0.0002}
+_NONE = {"even": 0.9, "odd": 0.9, "whole": 0.9}
+
+
+def _hand_cell(kind: str) -> dict[str, Any]:
+    """A cell's stored Phase-3 row, the fields ``ptree.classify`` reads, by kind.
+
+    ``none``: nothing rejects, and the joint run computed no Test D, gate or locus; its period's
+    Phase 5 is small, so a later period rejection would meet it. ``central``: the central rule
+    rejects and carries (p 0.0004) and meets every Phase-3/5 conjunct; Test D holds no period p's.
+    ``period``: the period rule's pair carries (0.0004) and meets every conjunct, its Test D, gate
+    and locus held.
+    """
+    central = {
+        "p": 0.0004 if kind == "central" else 0.9,
+        "statistic": 1.0,
+        "test_b_p": 0.5,
+        "phase5": {"p": 0.001 if kind == "central" else 0.5, "statistic": 1.0},
+        "test_c_auc": 0.5,
+    }
+    if kind == "none":
+        return {
+            "central": central,
+            "period": _hand_period(**_NONE, p5=0.0005),
+            "test_d": None,
+            "gate": {},
+            "locus": {},
+        }
+    if kind == "central":
+        return {
+            "central": central,
+            "period": _hand_period(**_NONE),
+            "test_d": {label: {"central": 0.001, "period": None} for label in _LABELS},
+            "gate": {"central": {"verdict": "survived"}},
+            "locus": {"central": {"locus": "correlation"}},
+        }
+    moved = {"whole": 0.001, "even": 0.001, "odd": 0.9}
+    return {
+        "central": central,
+        "period": _hand_period(**_CARRIES, p5=0.0005),
+        "test_d": {label: {"central": 0.9, "period": dict(moved)} for label in _LABELS},
+        "gate": {"period": {part: {"verdict": "survived"} for part in ("whole", "even", "odd")}},
+        "locus": {"period": {"locus": "correlation"}},
+    }
+
+
+_LABELS = ("start-60s", "start+60s", "duration*0.75", "duration*1.25")
+
+
+def _as_arm(period: Mapping[str, Any]) -> dict[str, Any]:
+    """An arm's reading carrying a stored period reading's p's, statistics, groups and Test B."""
+    p = dict(period["p"])
+    return {
+        "p": p,
+        "pair": diag.parity.pair(p["even"], p["odd"]),
+        "test_b_p": period["test_b_p"],
+        "statistic": dict(period["statistic"]),
+        "groups": list(period["groups"]),
+        "null_whole": {"mean": 0.0, "sd": 1.0, "B": _B},
+    }
+
+
+def _p4_cell(p: float, name: str) -> dict[str, Any]:
+    exact = {"p": p, "p_full": p, "p_central": 0.5, "n_shifts": 834}
+    return {"exact": exact} | ({} if name == joint.NULL else {"shortcut": dict(exact)})
+
+
+@pytest.fixture
+def held(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The empty plan's pass for P3, and no real commit for the joint run's task-code check (which
+    the joint driver's own tests drive)."""
+    monkeypatch.setattr(diag, "D3_EXPECTED", dict(_ZERO_COUNTS))
+    monkeypatch.setattr(diag, "P3_KEPT_SHA256", hashlib.sha256().hexdigest())
+    monkeypatch.setattr(joint, "check_task_code", lambda commit: None)
+
+
+def _joint_result(p3: Sequence[Mapping[str, Any]], p4: Sequence[Mapping[str, Any]]) -> bytes:
+    """The joint run's composed result's cells, by its own ``classify_cells`` and ``read_cells``."""
+    return json.dumps({"cells": joint.read_cells(joint.classify_cells(p3, p4))}).encode()
+
+
+def _hand_world(
+    tmp: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stored: Sequence[Mapping[str, str]],
+    ro: Sequence[Mapping[str, Mapping[str, float]]],
+    *,
+    enriched: bool = True,
+) -> tuple[dict[str, Any], Path, Path, Path]:
+    """Write the joint run's records and the planted run's, replicate by replicate.
+
+    ``stored[r]`` gives each planted cell's kind (:func:`_hand_cell`, ``none`` where unnamed; the
+    null cell is ``none``); arm AA carries the stored period reading and AA_RO the p's ``ro[r]``
+    gives it, its other fields the stored ones. Every cell's Phase 4 enriches (p 0.002) if
+    ``enriched``. The joint run's result is written from its own composing code, and the driver
+    pinned to its sha256 (P2 (c)).
+    """
+    n = len(stored)
+    raw = _ro_raw(n)
+    raw["geometry"] = {"B": _B}
+    digest = joint.digest(raw)
+    records, joint_records = tmp / "records", tmp / "joint"
+    records.mkdir()
+    joint_records.mkdir()
+    pass_record = diag.read_once_pass(raw).record()
+    p3s, p4s = [], []
+    for r in range(n):
+        cells = {name: _hand_cell(stored[r].get(name, "none")) for name in joint.CELL_NAMES}
+        p3 = {"replicate": r, "family": "plain", "cells": cells}
+        p4 = {
+            "replicate": r,
+            "cells": {name: _p4_cell(0.002 if enriched else 0.4, name) for name in cells},
+        }
+        for kind, row in (("p3", p3), ("p4", p4)):
+            doc = {
+                "kind": kind,
+                "plan_sha256": digest,
+                "seed": joint.SEED,
+                "row": row,
+                "provenance": {"git_head": "a" * 40, "host": "IN-004"},
+            }
+            (joint_records / f"{kind}_r{r:04d}.json").write_text(json.dumps(doc))
+        p3s.append(p3)
+        p4s.append(p4)
+        arms = {}
+        for name in PLANTED:
+            period = cells[name]["period"]
+            moved = {**period, "p": {**period["p"], **ro[r].get(name, {})}}
+            if name in ro[r]:
+                p = moved["p"]
+                p["maxt"] = min(1.0, 2 * min(p["even"], p["odd"]))
+            arms[name] = {"AA": _as_arm(period), diag.RO_ARM: _as_arm(moved)}
+        doc = {
+            "measurement": "study1_outcome1_null_diag",
+            "plan_sha256": digest,
+            "seed": diag.SEED,
+            "joint_seed": joint.SEED,
+            "replicate": r,
+            "arm_set": diag.PLANTED,
+            "cells": arms,
+            "seconds": {"archive_shadows": 2.0},
+            "reads": {"read_once": pass_record},
+            "provenance": {
+                "git_head": "c0ffee",
+                "host": "IN-003",
+                "wall_s": 3.0,
+                "peak_rss_self_gb": 1.0,
+            },
+        }
+        (records / diag.record_name(r)).write_text(json.dumps(doc))
+    result = tmp / "joint_result.json"
+    result.write_bytes(_joint_result(p3s, p4s))
+    monkeypatch.setattr(
+        diag, "JOINT_RESULT_SHA256", hashlib.sha256(result.read_bytes()).hexdigest()
+    )
+    return raw, records, joint_records, result
+
+
+#: Four replicates worked by hand. r0: every planted cell central-carried, read-once moving
+#: nothing. r1: spread_1 period-carried, and read-once takes its rejection away. r2: window_star
+#: rejects nowhere, and read-once makes its period rule carry one where the joint run computed no
+#: Test D, gate or locus: short. r3: nothing anywhere.
+_STORED = [dict.fromkeys(PLANTED, "central"), {"spread_1": "period"}, {}, {}]
+_RO = [{}, {"spread_1": _NONE}, {"window_star": _CARRIES}, {}]
+
+
+def test_clean_planted_records_are_read_with_each_share_without_and_with_read_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: None
+) -> None:
+    """Oracle: the shares counted by hand on :data:`_STORED` and :data:`_RO` (n = 4)."""
+    raw, records, joint_records, result = _hand_world(tmp_path, monkeypatch, _STORED, _RO)
+    doc = diag.compose(records, joint_records, raw, arm_set=diag.PLANTED, joint_result=result)
+    assert doc["status"] == "read", doc["P"]
+    assert all(doc["P"][k]["held"] for k in ("P1", "P2", "P3", "P4"))
+    assert doc["P"]["P1"]["checked"] == 16 and doc["P"]["P2"]["counts"]["read"] is True
+    cells = doc["cells"]
+
+    def counts(cell: str, *path: str) -> int:
+        node: Any = cells[cell]
+        for key in path:
+            node = node[key]
+        out: int = node["count"]
+        return out
+
+    # spread_1: r0 central, r1 period-carried; read-once takes r1's away.
+    assert counts("spread_1", "period", "AA", "whole.0.05") == 1
+    assert counts("spread_1", "period", diag.RO_ARM, "whole.0.05") == 0
+    assert counts("spread_1", "period", "AA", "pair.0.01") == 1
+    for share in ("verdict", "R2", "R1"):
+        assert counts("spread_1", "tree", "without", share) == 2
+        for fill in ("lower", "upper"):
+            assert counts("spread_1", "tree", "with", fill, share) == 1
+    assert cells["spread_1"]["tree"]["short"] == 0
+    assert cells["spread_1"]["differences"]["R1.lower"]["delta"] == 0.25
+    assert cells["spread_1"]["beside"]["without"]["test_a_rejections_by_carrier"] == {
+        "central": 1,
+        "period": 1,
+    }
+    assert cells["spread_1"]["beside"]["with"]["test_a_rejections_by_carrier"] == {
+        "central": 1,
+        "period": 0,
+    }
+    # window_star: r0 central; read-once makes r2's period rule carry where no step was computed.
+    assert counts("window_star", "period", diag.RO_ARM, "whole.0.05") == 1
+    assert counts("window_star", "tree", "without", "R1") == 1
+    assert counts("window_star", "tree", "with", "lower", "R1") == 1
+    assert counts("window_star", "tree", "with", "upper", "R1") == 2
+    assert counts("window_star", "tree", "with", "lower", "verdict") == 1
+    assert counts("window_star", "tree", "with", "upper", "verdict") == 2
+    assert cells["window_star"]["tree"]["short"] == 1
+    assert cells["window_star"]["beside"]["with"]["first_failing"]["verdict"] == 3
+    assert cells["window_star"]["differences"]["R1.upper"]["delta"] == -0.25
+    assert cells["window_star"]["differences"]["R1.lower"]["delta"] == 0.0
+    # window_1 and spread_star: read-once moves nothing.
+    for cell in ("window_1", "spread_star"):
+        assert cells[cell]["differences"]["R1.lower"] == {"delta": 0.0, "bootstrap": [0.0, 0.0]}
+        assert counts(cell, "tree", "with", "lower", "R1") == 1
+
+
+def test_without_enrichment_outcome_1_is_lost_at_phase_4(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: None
+) -> None:
+    """The kept Phase-4 rows are read: with no cell enriched, R2 is as above and R1 is 0."""
+    raw, records, joint_records, result = _hand_world(
+        tmp_path, monkeypatch, _STORED, _RO, enriched=False
+    )
+    doc = diag.compose(records, joint_records, raw, arm_set=diag.PLANTED, joint_result=result)
+    assert doc["status"] == "read"
+    s = doc["cells"]["spread_1"]["tree"]
+    assert s["without"]["R2"]["count"] == 2 and s["without"]["R1"]["count"] == 0
+    assert doc["cells"]["spread_1"]["beside"]["without"]["first_failing"]["phase4"] == 2
+
+
+def test_a_pilot_reads_the_checks_and_no_share(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: None
+) -> None:
+    raw, records, joint_records, _ = _hand_world(tmp_path, monkeypatch, _STORED, _RO)
+    doc = diag.compose(records, joint_records, raw, first=3, arm_set=diag.PLANTED)
+    assert doc["status"] == "checked" and doc["pilot"] is True and doc["replicates"] == 3
+    assert "cells" not in doc and doc["P"]["P2"]["counts"] == {"read": False}
+    # At the 400 the joint run's result is read, and without it P2 fails.
+    doc = diag.compose(records, joint_records, raw, arm_set=diag.PLANTED)
+    assert doc["status"] == "failed" and doc["failed"] == ["P2"]
+
+
+def test_p2_fails_when_a_fill_overwrites_a_field_the_record_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: None
+) -> None:
+    """A fill that overwrites the period gate the joint run computed (r1's spread_1) changes that
+    replicate's stored classification: P2 (a) fails at its lower fill, nowhere else."""
+    raw, records, joint_records, result = _hand_world(tmp_path, monkeypatch, _STORED, _RO)
+    real = diag.filled
+
+    def overwrite(cell: Any, fill: str, n_perm: int, labels: Any) -> dict[str, Any]:
+        out: dict[str, Any] = real(
+            {**cell, "gate": {k: v for k, v in cell["gate"].items() if k != "period"}},
+            fill,
+            n_perm,
+            labels,
+        )
+        return out
+
+    monkeypatch.setattr(diag, "filled", overwrite)
+    doc = diag.compose(records, joint_records, raw, arm_set=diag.PLANTED, joint_result=result)
+    assert doc["status"] == "failed" and doc["failed"] == ["P2"]
+    failures = doc["P"]["P2"]["failures"]
+    assert "(a) lower r1 spread_1: candidate, failing, outcome" in failures
+    assert all(f.startswith(("(a) lower", "(b) lower")) for f in failures)
+
+
+def test_p2_fails_when_arm_aa_reads_a_cell_otherwise_than_its_stored_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: None
+) -> None:
+    """Arm AA carrying r1's spread_1 reading in its window_1 (a cell mix-up) moves window_1's
+    classification against the stored one: P2 (b) fails there, and P1 with it."""
+    raw, records, joint_records, result = _hand_world(tmp_path, monkeypatch, _STORED, _RO)
+    path = records / diag.record_name(1)
+    doc = json.loads(path.read_text())
+    doc["cells"]["window_1"]["AA"] = doc["cells"]["spread_1"]["AA"]
+    path.write_text(json.dumps(doc))
+    out = diag.compose(records, joint_records, raw, arm_set=diag.PLANTED, joint_result=result)
+    assert out["status"] == "failed" and out["failed"] == ["P1", "P2"]
+    p2 = out["P"]["P2"]["failures"]
+    assert p2 and all(f.startswith("(b)") and " r1 window_1: " in f for f in p2)
+
+
+def test_p2_c_reads_the_joint_run_s_composed_counts_by_its_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: None
+) -> None:
+    """A result whose R1 count is off (the digest pinned to it), and one of another digest, fail."""
+    raw, records, joint_records, result = _hand_world(tmp_path, monkeypatch, _STORED, _RO)
+    theirs = json.loads(result.read_bytes())
+    theirs["cells"]["spread_1"]["R1"]["count"] += 1
+    off = tmp_path / "off.json"
+    off.write_bytes(json.dumps(theirs).encode())
+    monkeypatch.setattr(diag, "JOINT_RESULT_SHA256", hashlib.sha256(off.read_bytes()).hexdigest())
+    doc = diag.compose(records, joint_records, raw, arm_set=diag.PLANTED, joint_result=off)
+    assert doc["failed"] == ["P2"] and doc["P"]["P2"]["failures"] == ["(c) spread_1 R1: 2"]
+    doc = diag.compose(records, joint_records, raw, arm_set=diag.PLANTED, joint_result=result)
+    assert doc["failed"] == ["P2"] and doc["P"]["P2"]["failures"][0].startswith("(c) the joint")
+
+
+def test_p1_gates_the_statistic_only_where_in_nodes_wrote_both_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: None
+) -> None:
+    """D1's host rule, cell by cell: a statistic (1 + 2⁻³⁰) off in one planted cell fails P1 on an
+    IN/IN pair and is reported, P1 holding, on a CN/IN one; a p off fails it on either."""
+    raw, records, joint_records, result = _hand_world(tmp_path, monkeypatch, _STORED, _RO)
+    path = records / diag.record_name(2)
+    doc = json.loads(path.read_text())
+    doc["cells"]["window_star"]["AA"]["statistic"]["even"] *= 1 + 2.0**-30
+    path.write_text(json.dumps(doc))
+    out = diag.compose(records, joint_records, raw, arm_set=diag.PLANTED, joint_result=result)
+    assert out["failed"] == ["P1"]
+    assert out["P"]["P1"]["failures"] == ["r2 window_star (IN/IN): statistic.even"]
+    doc["provenance"]["host"] = "CN-159"
+    path.write_text(json.dumps(doc))
+    out = diag.compose(records, joint_records, raw, arm_set=diag.PLANTED, joint_result=result)
+    assert out["status"] == "read" and out["P"]["P1"]["statistic_reported"] == 4
+    (reported,) = [x for x in out["P"]["P1"]["reported"] if x["cell"] == "window_star"]
+    assert reported["replicate"] == 2 and reported["host_class"] == "IN/CN"
+    assert reported["offsets"]["even"]["relative"] == pytest.approx(2.0**-30 / (1 + 2.0**-30))
+    doc["cells"]["window_star"]["AA"]["p"]["odd"] = 0.5
+    doc["cells"]["window_star"]["AA"]["pair"] = 1.0
+    path.write_text(json.dumps(doc))
+    out = diag.compose(records, joint_records, raw, arm_set=diag.PLANTED, joint_result=result)
+    assert "P1" in out["failed"] and "r2 window_star (IN/CN): p.odd" in out["P"]["P1"]["failures"]
+
+
+def test_p3_fails_on_a_pass_whose_kept_masks_are_not_part_6_s(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: None
+) -> None:
+    raw, records, joint_records, result = _hand_world(tmp_path, monkeypatch, _STORED, _RO)
+    monkeypatch.setattr(diag, "P3_KEPT_SHA256", "0" * 64)
+    doc = diag.compose(records, joint_records, raw, arm_set=diag.PLANTED, joint_result=result)
+    assert doc["failed"] == ["P3"] and doc["P"]["P3"]["n_failures"] == 1
+
+
+@pytest.mark.parametrize("fault", ["no_cell", "no_arm", "no_sd"])
+def test_p4_refuses_a_record_short_of_a_cell_or_an_arm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: None, fault: str
+) -> None:
+    raw, records, joint_records, result = _hand_world(tmp_path, monkeypatch, _STORED, _RO)
+    path = records / diag.record_name(3)
+    doc = json.loads(path.read_text())
+    if fault == "no_cell":
+        del doc["cells"]["spread_star"]
+    elif fault == "no_arm":
+        del doc["cells"]["spread_star"][diag.RO_ARM]
+    else:
+        doc["cells"]["spread_star"][diag.RO_ARM]["null_whole"]["sd"] = 0.0
+    path.write_text(json.dumps(doc))
+    out = diag.compose(records, joint_records, raw, arm_set=diag.PLANTED, joint_result=result)
+    assert out["status"] == "failed" and "P4" in out["failed"] and "cells" not in out
+
+
+def test_the_planted_differences_are_paired_on_their_own_tag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: None
+) -> None:
+    """Oracle: the resamples drawn here from ``SeedSequence([2026121141, 25])``, and spread_1's
+    R1 difference (r1 lost under read-once) recomputed from them by hand."""
+    raw, records, joint_records, result = _hand_world(tmp_path, monkeypatch, _STORED, _RO)
+    doc = diag.compose(records, joint_records, raw, arm_set=diag.PLANTED, joint_result=result)
+    idx = np.random.default_rng(np.random.SeedSequence([2026121141, 25])).integers(
+        0, 4, size=(10_000, 4)
+    )
+    assert np.array_equal(diag.bootstrap_indices(4, diag._TAG_BOOT_PLANTED), idx)
+    without, with_ro = np.array([1.0, 1.0, 0.0, 0.0]), np.array([1.0, 0.0, 0.0, 0.0])
+    want = np.quantile(without[idx].mean(axis=1) - with_ro[idx].mean(axis=1), [0.025, 0.975])
+    got = doc["cells"]["spread_1"]["differences"]["R1.lower"]
+    assert got["bootstrap"] == [float(v) for v in want] and got["delta"] == 0.25
+    assert doc["bootstrap"] == {
+        "seed": [2026121141, 25],
+        "resamples": 10_000,
+        "difference": "without - with",
+    }
+
+
+def test_replaced_period_takes_the_four_fields_and_keeps_the_rest() -> None:
+    """Oracle: Part 7's list, the replaced fields from the reading and the period's Phase 5 and
+    Test C as stored; a reading of other parts is refused."""
+    stored = _hand_period(**_NONE, p5=0.0005)
+    reading = _as_arm(_hand_period(**_CARRIES))
+    reading["statistic"] = {"whole": 3.0, "even": 2.0, "odd": 1.0}
+    reading["groups"] = [0.3] * 10
+    out = diag.replaced_period(stored, reading)
+    assert diag.REPLACED_FIELDS == ("p", "statistic", "groups", "test_b_p")
+    for key in diag.REPLACED_FIELDS:
+        assert out[key] == reading[key]
+    assert out["phase5"] == stored["phase5"] and out["test_c_auc"] == stored["test_c_auc"]
+    assert set(out) == set(stored) and stored["p"] == _hand_period(**_NONE)["p"]  # not moved
+    with pytest.raises(ValueError):
+        diag.replaced_period(stored, {**reading, "p": {"whole": 0.1}})
+    with pytest.raises(ValueError):
+        diag.replaced_period(stored, {k: v for k, v in reading.items() if k != "test_b_p"})
+    with pytest.raises(ValueError):
+        diag.replaced_period(stored, {**reading, "groups": [0.3] * 9})
+
+
+@pytest.mark.parametrize("fill", ["lower", "upper"])
+def test_a_fill_fills_only_what_the_record_lacks(fill: str) -> None:
+    """Oracle: Part 7's fills, worked by hand: Test D's p's 1 or 1/(B + 1), the gate ``triggered``
+    or ``survived``, the locus ``neither`` or ``correlation``; a field held is kept."""
+    p, gate, locus = (
+        (1.0, "triggered", "neither") if fill == "lower" else (1 / 200, "survived", "correlation")
+    )
+    none = diag.filled(_hand_cell("none"), fill, _B, _LABELS)
+    assert none["test_d"] == {
+        label: {"central": p, "period": {"whole": p, "even": p, "odd": p}} for label in _LABELS
+    }
+    assert none["gate"] == {
+        "period": {part: {"verdict": gate} for part in ("whole", "even", "odd")}
+    }
+    assert none["locus"] == {"period": {"locus": locus}}
+    central = diag.filled(_hand_cell("central"), fill, _B, _LABELS)
+    assert all(
+        v == {"central": 0.001, "period": {"whole": p, "even": p, "odd": p}}
+        for v in central["test_d"].values()
+    )
+    assert central["gate"]["central"] == {"verdict": "survived"}
+    period_cell = _hand_cell("period")
+    assert diag.filled(period_cell, fill, _B, _LABELS) == period_cell
+    with pytest.raises(ValueError):
+        diag.filled(period_cell, "middle", _B, _LABELS)
+
+
+def _part7() -> str:
+    text = (_ROOT / "docs" / "drafts" / "outcome1_null_period_diagnosis.md").read_text("utf-8")
+    start = text.index("## 7. The planted cells under read-once")
+    end = text.find("\n## ", start + 1)
+    return text[start : end if end != -1 else len(text)]
+
+
+def test_the_planted_run_s_constants_are_part_7_s() -> None:
+    """Oracle: the design note's Part 7, read as written (testing_instructions §2.8)."""
+    part = _part7()
+    assert "fixed before any replicate" in part.split("\n")[0]
+    assert "`SeedSequence([2026121141, 25])`" in part and diag._TAG_BOOT_PLANTED == 25
+    assert "10,000 resamples" in part and diag.BOOTSTRAP == 10_000
+    replaced = re.search(r"replaced by arm AA_RO's: (.*?)\.\n", part)
+    assert replaced is not None
+    named = re.findall(r"`(\w+)`", replaced.group(1))
+    assert tuple(named) == diag.REPLACED_FIELDS
+    lower = re.search(
+        r"\*\*lower\*\* \(the figure\): Test D's p's 1 .*?gate `(\w+)` .*?locus `(\w+)`", part
+    )
+    upper = re.search(
+        r"\*\*upper\*\*: the p's 1/\(B \+ 1\), the gate `(\w+)`, the locus `(\w+)`", part
+    )
+    assert lower is not None and upper is not None
+    assert (lower.group(1), lower.group(2)) == (
+        diag.FILLS["lower"]["gate"],
+        diag.FILLS["lower"]["locus"],
+    )
+    assert (upper.group(1), upper.group(2)) == (
+        diag.FILLS["upper"]["gate"],
+        diag.FILLS["upper"]["locus"],
+    )
+    assert diag.FILLS["lower"]["p"] == 1.0 and diag.FILLS["upper"]["p"] is None
+    assert f"`{diag.P3_KEPT_SHA256[:8]}…`" in part and f"`{diag.JOINT_RESULT_SHA256[:8]}…`" in part
+    assert len(diag.P3_KEPT_SHA256) == len(diag.JOINT_RESULT_SHA256) == 64
+    assert "no more than 700 core-h" in part
+    assert all(f"`{c}`" in part.split("\n\n")[2] for c in PLANTED)
+
+
+def test_a_planted_task_writes_its_record_once_with_p1_for_every_cell(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Through ``run_task``, the task's real entry point with the planted arm set."""
+    raw = _ro_raw(3)
+    arms = {name: {"AA": _arm(0.2), diag.RO_ARM: _arm(0.4)} for name in PLANTED}
+    called: list[int] = []
+
+    def run(plan: Any, rep: int) -> tuple[dict[str, Any], dict[str, Any]]:
+        called.append(rep)
+        return arms, {"seconds": {"archive_shadows": 1.0}, "reads": {"read_once": {"taken_out": 0}}}
+
+    monkeypatch.setattr(diag, "start_state", lambda d: "c0ffee")
+    monkeypatch.setattr(diag, "unmoved", lambda commit, d: None)
+    monkeypatch.setattr(diag, "run_planted_arms", run)
+    stored = {name: json.loads(json.dumps(arms[name]["AA"])) for name in PLANTED}
+    stored["spread_star"]["test_b_p"] = _one_ulp(stored["spread_star"]["test_b_p"])
+    held = tmp_path / "joint"
+    held.mkdir()
+    doc = {
+        "kind": "p3",
+        "plan_sha256": joint.digest(raw),
+        "row": {"replicate": 1, "cells": {name: {"period": stored[name]} for name in PLANTED}},
+    }
+    (held / "p3_r0001.json").write_text(json.dumps(doc))
+    out = tmp_path / "records"
+    assert diag.run_task(raw, held, 1, out, diag.PLANTED) == out / "r0001.json"
+    assert diag.run_task(raw, held, 1, out, diag.PLANTED) is None
+    record = json.loads((out / "r0001.json").read_text())
+    assert record["arm_set"] == diag.PLANTED and record["cells"] == arms
+    assert record["seed"] == 2026121141 and record["replicate"] == 1
+    assert record["reads"] == {"read_once": {"taken_out": 0}}
+    assert {k: v["held"] for k, v in record["p1"].items()} == {
+        "window_1": True,
+        "spread_1": True,
+        "window_star": True,
+        "spread_star": False,
+    }
+    assert record["p1"]["spread_star"]["misses"] == ["test_b_p"]
+    # A replicate the joint run did not record, or a record short of a planted cell, computes nothing.
+    with pytest.raises(ValueError):
+        diag.run_task(raw, held, 2, out, diag.PLANTED)
+    del doc["row"]["cells"]["window_star"]
+    doc["row"]["replicate"] = 0
+    (held / "p3_r0000.json").write_text(json.dumps(doc))
+    with pytest.raises(ValueError):
+        diag.run_task(raw, held, 0, out, diag.PLANTED)
+    assert called == [1]
+
+
+@pytest.mark.slow
+def test_the_recombination_reproduces_the_joint_run_s_own_records(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    planted_raw: dict[str, Any],
+    planted_joint: list[dict[str, Any]],
+    planted_arms: dict[int, tuple[dict[str, Any], dict[str, Any]]],
+) -> None:
+    """P2 on records the joint run's own Phase 3 wrote (:func:`planted_joint`) and the planted
+    run's own tasks: compose holds P1-P4 and reads. The records hold computed steps (a Test D with
+    period p's and a period gate), so the fills meet held fields in the real format; on this
+    six-event plan no cell reaches a positive verdict, so the decision paths are the hand-built
+    set's (:data:`_STORED`), not this test's."""
+    passed = diag.read_once_pass(planted_raw)
+    monkeypatch.setattr(diag, "D3_EXPECTED", {k: passed.counts()[k] for k in SHARED_COUNTS})
+    monkeypatch.setattr(diag, "P3_KEPT_SHA256", passed.digest())
+    monkeypatch.setattr(joint, "check_task_code", lambda commit: None)
+    digest = joint.digest(planted_raw)
+    records, held = tmp_path / "records", tmp_path / "joint"
+    records.mkdir()
+    held.mkdir()
+    p4s = []
+    for r, row in enumerate(planted_joint):
+        p4 = {"replicate": r, "cells": {n: _p4_cell(0.002, n) for n in joint.CELL_NAMES}}
+        p4s.append(p4)
+        for kind, body in (("p3", {**row, "replicate": r}), ("p4", p4)):
+            doc = {
+                "kind": kind,
+                "plan_sha256": digest,
+                "row": body,
+                "provenance": {"git_head": "a" * 40, "host": "IN-004"},
+            }
+            (held / f"{kind}_r{r:04d}.json").write_text(json.dumps(doc))
+        cells, steps = planted_arms[r]
+        doc = {
+            "plan_sha256": digest,
+            "seed": diag.SEED,
+            "replicate": r,
+            "arm_set": diag.PLANTED,
+            "cells": cells,
+            **steps,
+            "provenance": {
+                "git_head": "c0ffee",
+                "host": "IN-003",
+                "wall_s": 3.0,
+                "peak_rss_self_gb": 1.0,
+            },
+        }
+        (records / diag.record_name(r)).write_text(json.dumps(doc))
+    p3s = [{**row, "replicate": r} for r, row in enumerate(planted_joint)]
+    stored = joint.classify_cells(p3s, p4s)
+    assert any(
+        row["cells"][name]["test_d"] is not None
+        and any(v["period"] is not None for v in row["cells"][name]["test_d"].values())
+        and "period" in row["cells"][name]["gate"]
+        for row in p3s
+        for name in PLANTED
+    )
+    assert {r["outcome"] for name in PLANTED for r in stored[name]} == {"none"}
+    result = tmp_path / "result.json"
+    result.write_bytes(_joint_result(p3s, p4s))
+    monkeypatch.setattr(
+        diag, "JOINT_RESULT_SHA256", hashlib.sha256(result.read_bytes()).hexdigest()
+    )
+    out = diag.compose(records, held, planted_raw, arm_set=diag.PLANTED, joint_result=result)
+    assert out["status"] == "read", out["P"]
+    assert out["P"]["P1"]["checked"] == 8 and out["P"]["P2"]["n_failures"] == 0
+    assert set(out["cells"]) == set(PLANTED)
+
+
+@pytest.mark.parametrize("step", ["run", "compose"])
+def test_the_planted_arm_set_reaches_the_driver_with_the_joint_result(
+    clone: _Clone, step: str
+) -> None:
+    """``ARMS=planted_read_once`` is passed on as ``--arms`` to the task, and to compose with the
+    joint run's result; tier B's and the read-once run's calls are as they were (above)."""
+    env = {"STEP": step, "ARMS": "planted_read_once"} | (
+        {"PBS_ARRAY_INDEX": "7"} if step == "run" else {}
+    )
+    code, calls = clone.run(**env)
+    assert code == 0 and len(calls) == 1
+    if step == "run":
+        assert calls[0][1] == "task" and calls[0][-2:] == ["--arms", "planted_read_once"]
+    else:
+        assert calls[0][1] == "compose"
+        assert calls[0][-4:] == [
+            "--arms",
+            "planted_read_once",
+            "--joint-result",
+            str(clone.tmp / "joint" / "result.json"),
+        ]

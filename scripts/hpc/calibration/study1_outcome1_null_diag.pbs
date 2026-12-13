@@ -26,8 +26,17 @@
 #     D3 (the pass's counts on the plan are the note's, and every record names that pass) and reads
 #     R1 for both arms, r_AA - r_AA_RO with its bootstrap, R3 and S4. Unset, tier B's four arms, as
 #     they ran.
+#   ARMS=planted_read_once (both steps; the design note's Part 7, 2026-12-12): the planted cells under
+#     read-once, a power reading that decides nothing. A task reads arms AA and AA_RO in each of the
+#     joint run's four planted cells, on its own archives (JointSource, joint.plants), to an OUTDIR of
+#     its own. Compose also reads the joint run's records (JOINT/records, by joint.read_records and
+#     check_task_code) and, at the 400, its composed result (JOINT/result.json, by its sha256): P1-P4
+#     first, then the period rule's shares and the tree's verdict, R2 and Outcome 1, without and with
+#     read-once. A pilot (FIRST) reads the checks only.
 # INPUTS, read-only: the joint run's plan (JOINT/plan.json, its digest f3c6c023..., pinned in the
-#   driver) and its Phase-3 records (JOINT/records/p3_r*.json). Nothing is written under JOINT.
+#   driver) and its Phase-3 records (JOINT/records/p3_r*.json); the planted run's compose also its
+#   Phase-4 records and result.json (sha256 2830bfa4..., pinned in the driver). Nothing is written
+#   under JOINT.
 # SEED: 2026121141, fixed in code before any replicate (study1_outcome1_null_diag.SEED) and recorded in
 #   every record and the result; the joint run's permutation seeds are its own (2026120741).
 # COST, measured by the pilot (Vanda 1738649 and 1738775, 2026-12-11; the design note's Part 2 had
@@ -44,7 +53,9 @@
 # rule of 2026-12-11, changes compose's reading only, not a task's path, so tier B's compose ran from
 # a second clone at 2061f0f9 and read those records (it takes their one commit, and records its own
 # as compose_commit). The read-once run (ARMS=read_once, 2026-12-12) pins cc8e4cfd, the commit that
-# added its arm; tier B's path through the driver is unchanged by it.
+# added its arm; tier B's path through the driver is unchanged by it. The planted run
+# (ARMS=planted_read_once, 2026-12-12) pins the PRECOMMIT_SHA below, the commit that added its arm
+# set; tier B's and the read-once run's task paths are unchanged by it.
 # ENVIRONMENT: CAL_VENV (default ~/gcpsig-gates/.venv, built from the lock); gcpsig is imported from
 #   this clone either way (PYTHONPATH, then checked). On a free-queue node git comes from its module,
 #   which pack_shard.sh loads (LOAD_MODULES) and this file tries too.
@@ -60,7 +71,8 @@
 #   PY() { (cd $R && PYTHONPATH=$R/src $HOME/gcpsig-gates/.venv/bin/python "$@"); }
 #   V="PACKER=$PK/pack_parallel.sh,SHARD=$PK/pack_shard.sh,TASK_SCRIPT=$J,LOAD_MODULES=git/2.45.1-GCCcore-13.3.0"
 #   V="$V,PASS_VARS=STEP REPO OUTDIR JOINT CAL_VENV ARMS,STEP=run,REPO=$R,OUTDIR=$OUT,JOINT=$JOINT"
-#   (the read-once run: R=$HOME/gcpsig-o1diag-ro, OUT=$HOME/s1_o1_null_diag_ro, and V="$V,ARMS=read_once")
+#   (the read-once run: R=$HOME/gcpsig-o1diag-ro, OUT=$HOME/s1_o1_null_diag_ro, and V="$V,ARMS=read_once";
+#   the planted run: R=$HOME/gcpsig-o1-ro-power, OUT=$HOME/s1_o1_ro_power, and V="$V,ARMS=planted_read_once")
 #   V="$V,CAL_VENV=$HOME/gcpsig-gates/.venv"
 #   1. the pilot, replicates 0-2 (one chunk of 3 cores):
 #   PY $S packs --plan $JOINT/plan.json --records $OUT/records --packs 1 --first 3 > $OUT/packs_pilot.txt
@@ -90,7 +102,7 @@ set -euo pipefail
 : "${JOINT:?JOINT not set (the joint run directory, holding plan.json and records/)}"
 : "${STEP:?STEP not set (run or compose)}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-gates/.venv}"
-PRECOMMIT_SHA="cc8e4cfd"
+PRECOMMIT_SHA="90ae8683"
 SCRIPT=scripts/study1_outcome1_null_diag.py
 # The drivers it imports, transitively: the joint run's harness and the parity tree's, with the
 # tree's stage-2, period-rule, parity-rule and engine modules. Guarded with SCRIPT, as src/ is.
@@ -143,9 +155,13 @@ fi
 if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
   echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
 fi
-# The arm set (the design note's Part 6): unset, tier B's four arms; ARMS=read_once, arms AA and AA_RO.
+# The arm set (the design note's Part 6): unset, tier B's four arms; ARMS=read_once, arms AA and AA_RO;
+# ARMS=planted_read_once (Part 7), arms AA and AA_RO in each planted cell, whose compose also reads the
+# joint run's composed result.
 ARMS_ARGS=()
 if [ -n "${ARMS:-}" ]; then ARMS_ARGS=(--arms "$ARMS"); fi
+RESULT_ARGS=()
+if [ "${ARMS:-}" = planted_read_once ]; then RESULT_ARGS=(--joint-result "$JOINT/result.json"); fi
 case "$STEP" in
   run)
     : "${PBS_ARRAY_INDEX:?the run step is one task: PBS_ARRAY_INDEX is its replicate (pack_parallel sets it)}"
@@ -157,7 +173,7 @@ case "$STEP" in
     if [ -n "${FIRST:-}" ]; then FIRST_ARGS=(--first "$FIRST"); fi
     "$PY" "$SCRIPT" compose --plan "$JOINT/plan.json" --joint-records "$JOINT/records" \
       --records "$OUTDIR/records" --out "${RESULT:-$OUTDIR/result.json}" "${FIRST_ARGS[@]}" \
-      "${ARMS_ARGS[@]}" 2>&1 | tee -a "$LOG"
+      "${ARMS_ARGS[@]}" "${RESULT_ARGS[@]}" 2>&1 | tee -a "$LOG"
     ;;
   *)
     echo "FATAL: STEP must be run or compose; got $STEP" | tee -a "$LOG"; exit 2
