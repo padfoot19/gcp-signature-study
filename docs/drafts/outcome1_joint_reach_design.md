@@ -1176,3 +1176,10 @@ class), an `int()` around a rounded second, two unused imports and formatting. T
   - So the field cell's replicates 3–399 carry Atlas's builds, and their Test C AUCs can sit about
     10⁻³ from what Vanda would write. The result reports each record's host. No rule in 10.4–10.7
     and no check changes.
+  - **The pass started on Atlas** at 10:40 ([0]), 10:58 ([1]) and 11:17 ([2]) SGT, on
+    cnode-33-43-25 and cnode-33-43-23; [3] was still queued at 11:30. No record of the pass
+    existed then.
+- **The owner accepted the restated X5 (2026-12-13, about 11:35 SGT),** before any of the pass's
+  records existed: p's (whole, even, odd, maxt) and Test B's p exact; each statistic and each group
+  within 1 × 10⁻¹⁴ absolute; relative offsets reported. The compose that reads the pass runs it,
+  from `1f5bc665`.
