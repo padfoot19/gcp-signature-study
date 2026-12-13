@@ -6389,3 +6389,70 @@ Neither is a re-cut. Any change to a cut or a region would be a separate, dated 
 - No fix is chosen here, and no protocol text moves; both are the owner's.
 
 **Decides.** Nothing. The reading goes to the owner, who decides the period rule's response.
+
+## 2026-12-13 — the period rule's power, and Outcome 1's, in the joint run's four planted cells under §5.3's read-once rule: P1–P4 hold; read-once lowers the period rule's rejection share in every cell (by 0.04–0.09 at 0.05); the window cells' verdict and Outcome 1 do not move, and the spread cells' do: Outcome 1 0.70 → 0.6625 at the claim and 0.3275 → 0.2475 at ρ*
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic data only. The one input from outside the harness is the pinned 465-event calendar (`calendar.json`, sha256 `6fac79fc…`), which comes from the event registry, not from any RNG value. This is the dated measurement of Part 7 of `docs/drafts/outcome1_null_period_diagnosis.md`, committed in `b828960e` before any replicate, which fixed the cells, the recombination with the stored records, the lower and upper fills, the checks P1–P4 and the readings. It states nothing beyond the figures.
+
+**Why.** The third entry of 2026-12-12 found that the period rule holds its level with production's read-once pass in front of it, and noted that the joint run's power cells had been read without the pass. The owner decided on 2026-12-12 to change nothing in the period rule and to measure its power with read-once in place. This is that measurement for the joint run's four planted cells. The ξ₀ cell, the second half of the decision, is a separate run (`docs/drafts/outcome1_joint_reach_design.md` Part 10).
+
+**What ran.**
+- **Code.** `scripts/study1_outcome1_null_diag.py` with `--arms planted_read_once` (`90ae8683`), run and composed from `28402b25` (the job's pin) in a clone of its own on Vanda (`~/gcpsig-o1-ro-power`). The result records `compose_dirty: false`. Merged into integration as `1f2a9fbd`.
+- **The arms.** In each planted cell, AA reads the period rule over every position and AA_RO over the positions production's `read_once` keeps, from the replicate's own regenerated archive (`joint.Archive(r)`, the joint run's plants and permutation seeds). The pass is made once a replicate on the plan's schedules, the same for every cell. For the tree and Outcome 1, each planted cell's stored period `p`, `statistic`, `groups` and `test_b_p` are replaced by AA_RO's, and the rows are read by the joint run's own `classify_cells`. Everything else is as stored.
+- **Seed:** 2026121141, fixed in code before any replicate; the bootstrap under `SeedSequence([2026121141, 25])`, 10,000 resamples, one draw for every difference. The archives are the joint run's, at its seed 2026120741 and plan `f3c6c023…`.
+- **Jobs.** The pilot: Vanda `1745110` (replicates 0–2), composed by `1745114`. The 400 pass: Vanda `1746007`, the 397 replicates the pilot did not record, 10 × 5 cores × 8 GB on `auto_free`, 2026-12-13 04:10–08:49 SGT, exit 0, every task exit 0. The compose: Vanda `1746008`, 2 cores on `auto_free`, exit 0.
+- **Output.** On Vanda, `~/s1_o1_ro_power/` (records, logs, `result.json`). A copy of the result is kept outside the repository at `~/.claude/jobs/o1ropower/result.json`, sha256 `27c9563ebe260dde82447c19867867e3e7af60dc60a7dfe848dcdb6dd2999ea3`. It is copied into no repository path.
+- **Cost.** A replicate took a median 1,939 s (1,468–2,201) and 1.16 GB: about 215 core-hours in all, on the free queue. The shadows are about half of it (1,009 s on average), each cell's events 203 s, the pass 34 s and each cell's tests 10 s.
+
+**Validity, read first.** All four hold.
+- **P1.** Arm AA reproduces the joint run's stored period reading of all 1,600 cell-replicates, every p and `test_b_p` exactly. The statistic is gated on the 1,192 whose stored and diagnosis records were both written on Vanda IN nodes, with offset 0 on every one. It is reported elsewhere: offset 0 on the 396 CN/IN pairs; on the 12 cnode/IN pairs, the Atlas records, at most 8.0 × 10⁻¹⁰ relative and 5.0 × 10⁻¹⁶ absolute.
+- **P2.** The recombination is exact: fed the stored period fields, and fed arm AA's, both readings reproduce `classify_cells` on the stored records in every field of every cell, and the stored counts are the joint run's composed result (sha256 `2830bfa4…`). 0 failures.
+- **P3.** The pass is the plan's, as the third entry's D3: 464 blocks, 23,235 positions, 5,277 taken out, 17,958 kept in 414 blocks, 50 emptied, kept masks' sha256 `cf81bb65…`, the same in every record.
+- **P4.** Every record holds every planted cell's both arms. 0 failures.
+- **Short replicates: 0 in every cell.** The lower and upper fills of the fields the stored records lack give the same tree and Outcome-1 reading on every replicate, so the figures below are not bounds but values.
+
+**Result: the period rule.** Rejection shares of 400, without read-once (AA) and with it (AA_RO); the whole at 0.05 with its 95% Wilson interval.
+
+| cell | arm | whole, 0.05 | whole, 0.01 | pair, 0.05 | pair, 0.01 | Test B, 0.05 | Test B, 0.01 |
+|---|---|---|---|---|---|---|---|
+| `window_1` | without | 64, **0.16** [0.127, 0.199] | 0.06 | 0.1825 | 0.08 | 0.2025 | 0.075 |
+| `window_1` | with | 42, **0.105** [0.079, 0.139] | 0.04 | 0.1425 | 0.045 | 0.1275 | 0.0325 |
+| `spread_1` | without | 395, **0.9875** [0.971, 0.995] | 0.925 | 0.995 | 0.98 | 0.9925 | 0.9575 |
+| `spread_1` | with | 379, **0.9475** [0.921, 0.965] | 0.8375 | 0.9775 | 0.9275 | 0.97 | 0.8975 |
+| `window_star` | without | 48, **0.12** [0.092, 0.156] | 0.0475 | 0.1475 | 0.0625 | 0.1575 | 0.06 |
+| `window_star` | with | 30, **0.075** [0.053, 0.105] | 0.0275 | 0.095 | 0.0325 | 0.1 | 0.03 |
+| `spread_star` | without | 345, **0.8625** [0.825, 0.893] | 0.6325 | 0.925 | 0.8025 | 0.9075 | 0.745 |
+| `spread_star` | with | 308, **0.77** [0.726, 0.809] | 0.4225 | 0.845 | 0.63 | 0.805 | 0.5825 |
+
+**The paired differences, without − with**, paired bootstrap 95% intervals:
+
+| cell | whole, 0.05 | whole, 0.01 | pair, 0.05 | pair, 0.01 | Test B, 0.05 | Test B, 0.01 |
+|---|---|---|---|---|---|---|
+| `window_1` | +0.055 [+0.025, +0.085] | +0.02 [+0, +0.04] | +0.04 [+0.01, +0.07] | +0.035 [+0.0125, +0.06] | +0.075 [+0.0425, +0.1075] | +0.0425 [+0.0225, +0.065] |
+| `spread_1` | +0.04 [+0.0225, +0.06] | +0.0875 [+0.06, +0.1175] | +0.0175 [+0.005, +0.03] | +0.0525 [+0.0325, +0.075] | +0.0225 [+0.01, +0.0375] | +0.06 [+0.0375, +0.085] |
+| `window_star` | +0.045 [+0.0175, +0.0725] | +0.02 [+0.0025, +0.0375] | +0.0525 [+0.025, +0.08] | +0.03 [+0.0125, +0.05] | +0.0575 [+0.03, +0.085] | +0.03 [+0.0125, +0.05] |
+| `spread_star` | +0.0925 [+0.06, +0.1275] | +0.21 [+0.1675, +0.255] | +0.08 [+0.0525, +0.1075] | +0.1725 [+0.1325, +0.2125] | +0.1025 [+0.0725, +0.135] | +0.1625 [+0.1225, +0.2025] |
+
+**Result: the Phase 3/5 tree and Outcome 1.** The share with a positive §7.2 verdict, the joint run's R2 (every Phase-3/5 conjunct of Outcome 1) and R1 (Outcome 1), without read-once (the stored records) and with it (the recombination, lower reading; the upper is identical), each with its paired difference.
+
+| cell | verdict without | verdict with | difference | R2 without | R2 with | difference | Outcome 1 (R1) without | with | difference |
+|---|---|---|---|---|---|---|---|---|---|
+| `window_1` | 333, **0.8325** [0.793, 0.866] | 335, **0.8375** [0.798, 0.870] | -0.005 [-0.0125, +0] | 323, **0.8075** [0.766, 0.843] | 325, **0.8125** [0.771, 0.848] | -0.005 [-0.0125, +0] | 215, **0.5375** [0.489, 0.586] | 215, **0.5375** [0.489, 0.586] | +0 [+0, +0] |
+| `spread_1` | 373, **0.9325** [0.904, 0.953] | 342, **0.855** [0.817, 0.886] | +0.0775 [+0.0525, +0.105] | 349, **0.8725** [0.836, 0.902] | 324, **0.81** [0.769, 0.845] | +0.0625 [+0.0375, +0.0875] | 280, **0.7** [0.653, 0.743] | 265, **0.6625** [0.615, 0.707] | +0.0375 [+0.02, +0.0575] |
+| `window_star` | 172, **0.43** [0.382, 0.479] | 171, **0.4275** [0.380, 0.476] | +0.0025 [+0, +0.0075] | 161, **0.4025** [0.356, 0.451] | 161, **0.4025** [0.356, 0.451] | +0 [+0, +0] | 85, **0.2125** [0.175, 0.255] | 85, **0.2125** [0.175, 0.255] | +0 [+0, +0] |
+| `spread_star` | 251, **0.6275** [0.579, 0.673] | 186, **0.465** [0.417, 0.514] | +0.1625 [+0.125, +0.2025] | 203, **0.5075** [0.459, 0.556] | 151, **0.3775** [0.331, 0.426] | +0.13 [+0.0975, +0.165] | 131, **0.3275** [0.283, 0.375] | 99, **0.2475** [0.208, 0.292] | +0.08 [+0.0525, +0.1075] |
+
+**Beside the figures (observations; the reading rule states nothing).**
+- **The period rule loses power in every cell and at every level.** At 0.05 the whole's share falls by 0.055 and 0.045 in the window cells, 0.04 at `spread_1` and 0.0925 at `spread_star`; at 0.01, by 0.0875 at `spread_1` and 0.21 at `spread_star`. Every interval excludes 0 except the whole at 0.01 in `window_1`, whose lower end is 0. In the null cell, at the same level, read-once lowered the rate by 0.025 (the third entry of 2026-12-12).
+- **The window cells' tree and Outcome 1 do not move.** Their Test A is carried by the central rule (385 and 386 of 400 at `window_1`, 293 and 297 at `window_star`), so the period rule rarely decides their verdict. The verdict moves by −0.005 and +0.0025, R2 by −0.005 and 0, and Outcome 1 by 0 in both.
+- **The spread cells' do.** There the period rule carries nearly every Test-A rejection (397 → 386 at `spread_1`, 356 → 304 at `spread_star`). The verdict falls by 0.0775 at the claim and 0.1625 at ρ*, R2 by 0.0625 and 0.13, and Outcome 1 by 0.0375 (0.70 → 0.6625) and 0.08 (0.3275 → 0.2475).
+- **Where the replicates go.** At `spread_star`, the replicates with no outcome rise from 134 to 203; the first failing conjunct is the verdict in 214 against 149, and Phase 4 in 52 against 72 (base outcomes and first failing conjuncts in §7.7's order are in the result).
+
+**What it supersedes.** Nothing. The joint run's figures stand as that run's, read without the pass. These are the same cells read with it, in Test A and Test B.
+
+**What it cannot tell.**
+- **Read-once stands in front of Test A and Test B only.** Test D's period p's, the period gate and locus, and the period's Phase 5 and Test C are the joint run's, read without the pass. Production would read them on the kept positions too. So the Outcome-1 figures are Outcome 1 with read-once in the period rule's Test A and Test B.
+- **The floors are the joint run's**, set without read-once.
+- It reads the harness's estimator on a synthetic Gaussian archive, at the two planted sizes and two shapes of the joint run.
+
+**Decides.** Nothing. The figures go to the owner.
