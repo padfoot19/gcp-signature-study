@@ -43,12 +43,15 @@
 # MEMORY: 128 GB, 4 GB a core. The ctlrest campaign (Atlas 1031066) ran 16 one-core tasks in
 # 64 GB, after 32 GB ran cr5's mutants out of memory, and peaked at 22 GB.
 # WALLTIME: 168 h, cpu_parallel's maximum (resources_max.walltime; read 2026-12-11).
-# COST: charged 0. The owner's decision of 2026-12-10 puts the campaign on Vanda's free queue
-# (`-q auto_free`, no `-P`), which charges no project. Its priced range is about 6,000-15,000
-# core-hours (the re-priced compute estimate of 2026-12-10, scaled from three rounds' whole-surface
-# campaigns at 2,432, 2,016 and 1,696). At 32 cores that is about 188-469 hours of wall-clock,
-# 7.8-19.5 days: more than one 168 h job even at the low end, so two to three submissions. The
-# free queue's price is waiting: its nodes are shared, and a job may queue.
+# COST: as written, charged 0: the owner's decision of 2026-12-10 put the campaign on Vanda's free
+# queue (`-q auto_free`, no `-P`). The owner moved the end campaign to the charged queue on
+# 2026-12-12 (batch_cpu, CFP05-SF-180), and it ran there as a chain of separate jobs, one a stage
+# (scripts/hpc/mutation/campaign_split_vanda.sh, which evaluates this file's definitions and
+# stage functions up to its packed-task marker): coverage 32 cores, merge 4, mutants 64. The
+# figure this header gave, about 6,000-15,000 core-hours, was the whole-surface scale of the
+# compute estimate of 2026-12-10. The end campaign's 2,194 mutants (the 33 slots' deciding
+# functions and their callees) were priced on 2026-12-12 at about 213 core-hours for the mutant
+# stage, about 4,100 if every selection ran to its time limit, and about 450 for the whole chain.
 # ENVIRONMENT: the clone's own .venv (VENV's default), built from the lock with the dev extra (the
 # campaign runs pytest). Vanda's free-queue nodes have no git on PATH: the module puts one there
 # before the first git call, and the packed tasks inherit it.
@@ -220,9 +223,11 @@ for k, bucket in enumerate(buckets):
     (out / "shards" / f"shard_{k}.jsonl").write_text(text, encoding="utf-8")
 print("shards", n, "sizes", sorted({len(b) for b in buckets}))
 PY
+  # The self-check runs its probe serially: the end campaign's, 238 paths, took 4 h 52 min on
+  # Vanda (job 1744974, 2026-12-12), so the mutants' 7,200 s would stop it short (2026-12-13).
   echo "=== harness self-check, on the campaign's own mutants list"
   "$PY" scripts/mutation/run_slice.py --repo "$REPO" --mutants "$MUTANTS" \
-    --covmap "$OUTDIR/cov/covmap.json" --out /dev/null --selfcheck --timeout 7200 \
+    --covmap "$OUTDIR/cov/covmap.json" --out /dev/null --selfcheck --timeout 28800 \
     --workdir "$s/selfcheck" || return 1
   "$PY" - "$REPO" "$s/copy" <<'PY' || return 1
 import shutil

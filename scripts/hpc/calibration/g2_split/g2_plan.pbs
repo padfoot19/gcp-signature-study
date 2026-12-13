@@ -1,0 +1,17 @@
+#!/bin/bash
+# [G-2] split, step 1 (2026-12-12): the period battery's plan, by the check driver's own
+# period-plan step, exactly as the check job writes it. Then the job counts the sizing tasks.
+#PBS -q auto_free
+#PBS -l select=1:ncpus=2:mem=16gb
+#PBS -l walltime=03:00:00
+#PBS -j oe
+#PBS -N s1polyplan
+source "$SPLIT/g2_guard.sh"
+echo "plan on $(hostname) $(date -Is) commit $(git rev-parse HEAD)" | tee -a "$SPLIT/split.log"
+if [ ! -f "$PDIR/plan.json" ]; then
+  "$PY" "$DRIVER" period-plan --out "$OUTDIR" --central-plan "$PERIOD_CENTRAL_PLAN" \
+    --calendar "$CALENDAR" > "$OUTDIR/logs/period_plan.log" 2>&1
+fi
+n=$("$PY" "$PB" count --plan "$PDIR/plan.json" --part size)
+echo "plan sha256 $(sha256sum "$PDIR/plan.json" | cut -c1-64) (expected 28c9b621...); sizing tasks $n; $(date -Is)" | tee -a "$SPLIT/split.log"
+[ "$n" = 100 ] || { echo "FATAL: $n sizing tasks; the pack file deals 0-99"; exit 3; }
