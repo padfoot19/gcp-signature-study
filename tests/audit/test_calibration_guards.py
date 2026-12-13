@@ -257,6 +257,9 @@ _RUNS_AGAIN = frozenset(
         # Its tier A, the signature-free simulation (the same choice), kept to screen candidate
         # fixes later, and written to these rules from the start.
         "study1_outcome1_null_sim.pbs",
+        # The comparison with the GCP's own statistic on the joint run's cells (2026-12-12), a dated
+        # measurement, written to these rules from the start.
+        "study1_outcome1_template.pbs",
         "study1_period_reading_pilot.pbs",
         # [G-2]'s polynomial feature check (amendment 2026-12-10, sixth entry), run again for the
         # §9.4 period harness on 2026-12-11 and meeting these rules as it stands.
