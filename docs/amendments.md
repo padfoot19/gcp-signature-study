@@ -15643,3 +15643,28 @@ The other measurements below that read the period rule are re-run where the lock
 - `docs/phase4_diagnostics.md` 2026-10-09 — **superseded** for its correlational cells at 1×, as §6.6's stated power. Its volatility cells and its eight-cell average stand as stated, not re-measured.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-12.
+
+## 2026-12-13 — proposal §2.3 and three rows of §5.2's objections table describe the method the protocol locks: a fixed map of 3-second sub-path signatures, a permutation null whose level is checked, window robustness read by Test D, and the level decomposition within §7.8-A5's limits; no rule changes
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** a check of proposal §2.3 against the amendments since, at the owner's request (2026-12-13). §2.3 was unchanged since the proposal's first commit (`7ec9af3d`). It described the construction before amendment 2026-07-11, the whole-path signature compared through the signature kernel, and no amendment's "Sections affected" named it.
+- **Decided:** by the owner on 2026-12-13: option (a), then the wording as drafted, with all three rows: "yes, apply the §2.3 wording with all three rows".
+- **What it moves.** Text only. No rule, cut, verdict or count reads §2.3 or the table.
+
+**Sections affected:**
+- **Cascade into `proposal_v2.tex`:** §2.3, rewritten whole; and §5.2, the table's "How we address it" cells for "Event-window cherry-picking", "Cumulative $Z$ inflation" and "Choice of test statistic". The PDF is rebuilt in the same commit.
+- `pre_registration.md`: no cascade. §5.1, §5.3, §6.1, §6.4, §7.6, §7.7 and §7.8 (A5, D1, D2) already state what §2.3 now says. Appendix A is not affected. `proposal_study2.tex` is not affected; this is Study 1.
+
+**What §2.3 said, and what the protocol says.**
+- "Encodes the complete geometric structure … a universal nonlinearity": the feature is the mean of signatures truncated at L = 5 over 3-second sub-paths (§5.1, amendment 2026-07-11), each coordinate a polynomial of degree ≤ 5 in three one-second steps; truncation gives up universality (§7.8-D1); lags of 3 s or more do not reach it (§7.8-A5).
+- "No event-window tuning … all scales simultaneously": the scale is locked at 3 s because the whole-window construction had no power; windows are fixed by §5.3.
+- "Exact finite-sample p-values": valid only under exchangeability (§7.8-D2), which the null controls check; the read-once rule (amendment 2026-12-09, seventh entry) answers a measured excess.
+- "A window shift of a few minutes changes the signature only slightly": the feature is additive over seconds; robustness is Test D's to read (§6.1, §6.4).
+- "Levels 3+ … multi-step sequential patterns": lags 1 and 2 only at the headline scale (§7.8-A5).
+- The table's "reparameterisation-invariant signature" contradicts §5.1's time augmentation, which is there to break that invariance.
+
+**Chosen over:** (b) keeping §2.3 as general motivation with one paragraph pointing to §5.1, §7.8 and Test D; (c) leaving it as written.
+
+**Measurements affected:** none. §2.3 and the table state no measured figure.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-13.
