@@ -1150,3 +1150,29 @@ class), an `int()` around a rounded second, two unused imports and formatting. T
   `eba7e90bb036df07b54885cdf27ab640c168e329f2eb93108a17c8eae1a771d4`. The affected-test gate at
   `1f5bc665`: Vanda, 2,019 passed. The 400 pass is Vanda 1746019 (794 tasks, 10 × 12 cores × 72 GB,
   48 h, `auto_free`), submitted without its compose.
+- **The pass moved to Atlas (2026-12-13), at the owner's request.** Vanda 1746019 waited about
+  6 hours on `auto_free` ("Insufficient amount of resource: node_pool") and was deleted while
+  queued: no task started, and `records/` still holds the pilot's 30. The same 794 tasks run on
+  Atlas as 1057655[0–3], one array of four packs on the parallel queue, each 24 cores × 128 GB,
+  96 h. The pack file (sha256 `60142fff…`) is the driver's `packs --packs 4` over the pilot's
+  records, the same index set as Vanda's `packs_400.txt`. The clone is `~/gcpsig-o1-xi0` at
+  `f0564e86`, the pilot's commit. The records come back to Vanda's `records/` for the compose.
+  - **The environment.** Atlas cannot install the lock (glibc 2.17: pyarrow and libcst do not
+    build). The tasks run Atlas's micromamba env `~/gcpsig-mm`, the one the joint run's pilot used
+    (Part 9), behind a `--system-site-packages` venv that adds `~/p4ctl-extra` (pyyaml, bs4,
+    soupsieve, pinned to `uv.lock`) on a `.pth`. Its versions are the lock's: numpy 2.4.6,
+    scipy 1.17.1, scikit-learn 1.8.0, pandas 3.0.3, pyarrow 24.0.0 and iisignature 0.24. They are
+    conda-forge builds (OpenBLAS 0.3.34), on Python 3.11.16 against Vanda's 3.11.15.
+  - **What that changes, measured before submitting, on records already stored.**
+    - The null cell's period reading: the joint run's replicates 0–2 (written on Atlas,
+      cnode-33-43-36) against this pilot's (Vanda IN). Every p is equal; statistics differ by at
+      most 2.7 × 10⁻¹⁶ absolute and groups by 2.2 × 10⁻¹⁶. That is X5's quantity, inside its
+      1 × 10⁻¹⁴ by about 37 times, and X1's every-tile reading, whose p's must be exact.
+    - Vanda's CN and IN nodes are bit-identical on that reading: offset 0 on all 128 replicates
+      with one record on each (the read-once run's arm AA against the joint run's stored record).
+    - On the other Phase-3 fields of the same 15 cell-replicates, every p is equal, and one
+      statistic moves beyond the last digits: Test C's AUC, by up to 1.1 × 10⁻³ relative (central)
+      and 7.2 × 10⁻⁴ (period). The next largest is 1.1 × 10⁻⁷ relative, on a period group.
+  - So the field cell's replicates 3–399 carry Atlas's builds, and their Test C AUCs can sit about
+    10⁻³ from what Vanda would write. The result reports each record's host. No rule in 10.4–10.7
+    and no check changes.
