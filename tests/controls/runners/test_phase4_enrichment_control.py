@@ -1169,6 +1169,32 @@ class TestComposition:
     def test_a_failure_outranks_a_missing_part(self) -> None:
         assert _compose(arms=_arms(failing="era_1"), fidelity=None).type_i.passed is False
 
+    def test_a_verdict_with_nothing_failed_or_missing_records_no_failure_reason(self) -> None:
+        """Oracle: what the field is for, the reasons a verdict failed or is incomplete; a
+        complete, passing one has none. Whether a reason is recorded is pinned, never its words
+        (``CLAUDE.md``'s message rule)."""
+        result = _compose()
+        assert result.passed is True and result.failure_reason is None
+
+    @pytest.mark.parametrize(
+        "over",
+        [
+            {"arms": _arms(failing="null_substrate")},
+            {"knn": _knn(failing=STRUCTURED_MODELS[0].label)},
+            {"fidelity": dataclasses.replace(_FIDELITY, pooled_q=50.0, passed=False)},
+            {"positive": _positive(passed=False)},
+            {"knn": []},
+        ],
+        ids=["an_a_arm", "an_a_iii_model", "a_iv_fidelity", "b_shortfall", "a_incomplete"],
+    )
+    def test_each_failure_alone_records_a_failure_reason(self, over: dict[str, Any]) -> None:
+        """Oracle: as above; each case fails, or leaves incomplete, exactly one part, so the
+        record states a reason exactly when that part's own is stated (end mutation campaign,
+        batch C, ``phase4_enrichment_control.py`` 1307 to 1319: each reason could be dropped, or
+        stated on a passing verdict, with every test green)."""
+        result = _compose(**over)
+        assert result.passed is False and result.failure_reason is not None
+
     @pytest.mark.parametrize(
         "over",
         [

@@ -40,6 +40,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
 import pytest
 from scipy.stats import norm
@@ -514,6 +515,46 @@ class TestTheNullTrialBar:
         ]
 
 
+def _moving_sum_case(seed: int, *, n_days: int) -> tuple[float, float, float]:
+    """One event over grid windows ``a..b`` on day 0, a random subset scored, every other window of
+    the ``n_days`` field scored: the recorded ``event_sd``, ``||sum_S c_w||^2`` over the event's
+    scored windows S, and the same over all of ``a..b`` (the event on fully scored windows)."""
+    rng = np.random.default_rng(seed)
+    a, b = 40, 40 + int(rng.integers(3, 30))
+    scored_in = np.flatnonzero(rng.random(b - a + 1) < 0.6) + a
+    if scored_in.size == 0:
+        scored_in = np.array([a])
+    n = n_days * WINDOWS_PER_DAY
+    keep = np.ones(n, dtype=bool)
+    keep[a : b + 1] = False
+    keep[scored_in] = True
+    # the central rule needs its window scored, or the aggregate refuses the event set
+    mid = ((a + 2) * STRIDE_SECONDS + b * STRIDE_SECONDS + 1) // 2
+    keep[round((mid - WINDOW_SECONDS / 2) / STRIDE_SECONDS)] = True
+    scored_in = np.flatnonzero(keep[a : b + 1]) + a
+    idx = np.flatnonzero(keep)
+    starts = pd.to_datetime(
+        [START + timedelta(seconds=int(i) * STRIDE_SECONDS) for i in idx], utc=True
+    )
+    scores = pd.DataFrame({"window_start": starts, "score": rng.standard_normal(idx.size)})
+    # [s, t) overlapping exactly windows a..b: s = (a + 2) strides, t = b strides + 1 s
+    event = EventWindow(
+        1,
+        _ts(START + timedelta(seconds=(a + 2) * STRIDE_SECONDS)),
+        _ts(START + timedelta(seconds=b * STRIDE_SECONDS + 1)),
+    )
+    res = aggregate_enrichment(_field(scores, n_days), [event])
+    per = WINDOW_SECONDS // STRIDE_SECONDS
+
+    def norm2(windows: npt.NDArray[np.int64]) -> float:
+        coef = np.zeros(n + per)
+        for w in windows:
+            coef[w : w + per] += 1.0 / math.sqrt(per)
+        return float(coef @ coef)
+
+    return float(res.full.event_sd[0]), norm2(scored_in), norm2(np.arange(a, b + 1))
+
+
 class TestStandardisation:
     """z_e is the event's sum over its scored windows divided by its null standard deviation."""
 
@@ -525,36 +566,20 @@ class TestStandardisation:
         windows ``a..b``, a random subset of them scored, and the variance read back from the
         ``event_sd`` the implementation divided by. Gaps of one stride leave lag-2 pairs across them,
         the case a per-run shortcut would drop."""
-        rng = np.random.default_rng(seed)
-        a, b = 40, 40 + int(rng.integers(3, 30))
-        scored_in = np.flatnonzero(rng.random(b - a + 1) < 0.6) + a
-        if scored_in.size == 0:
-            scored_in = np.array([a])
-        n = 2 * WINDOWS_PER_DAY
-        keep = np.ones(n, dtype=bool)
-        keep[a : b + 1] = False
-        keep[scored_in] = True
-        # the central rule needs its window scored, or the aggregate refuses the event set
-        mid = ((a + 2) * STRIDE_SECONDS + b * STRIDE_SECONDS + 1) // 2
-        keep[round((mid - WINDOW_SECONDS / 2) / STRIDE_SECONDS)] = True
-        scored_in = np.flatnonzero(keep[a : b + 1]) + a
-        idx = np.flatnonzero(keep)
-        starts = pd.to_datetime(
-            [START + timedelta(seconds=int(i) * STRIDE_SECONDS) for i in idx], utc=True
-        )
-        scores = pd.DataFrame({"window_start": starts, "score": rng.standard_normal(idx.size)})
-        # [s, t) overlapping exactly windows a..b: s = (a + 2) strides, t = b strides + 1 s
-        event = EventWindow(
-            1,
-            _ts(START + timedelta(seconds=(a + 2) * STRIDE_SECONDS)),
-            _ts(START + timedelta(seconds=b * STRIDE_SECONDS + 1)),
-        )
-        res = aggregate_enrichment(_field(scores, 2), [event])
-        per = WINDOW_SECONDS // STRIDE_SECONDS
-        coef = np.zeros(n + per)
-        for w in scored_in:
-            coef[w : w + per] += 1.0 / math.sqrt(per)
-        assert res.full.event_sd[0] ** 2 == pytest.approx(float(coef @ coef), rel=1e-13)
+        sd, want, _ = _moving_sum_case(seed, n_days=2)
+        assert sd**2 == pytest.approx(want, rel=1e-13)
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_the_recorded_sd_is_the_event_s_own_time_s(self, seed: int) -> None:
+        """The same identity on a 14-day field: two weeks, so the null holds a shift. Every window
+        is scored but the event's own gaps, so at the shift the event lands on fully scored
+        windows and its sd is another number (asserted). The recorded ``event_sd`` is the one
+        ``z_e`` was divided by, at the events' own times (§6.6), not a shift's; on two days there is
+        one week, no shift, and the two cannot differ (end mutation campaign, batch C,
+        ``enrichment.py`` 1111)."""
+        sd, want, every = _moving_sum_case(seed, n_days=14)
+        assert want != pytest.approx(every, rel=1e-6)  # the shift's sd is another number
+        assert sd**2 == pytest.approx(want, rel=1e-13)
 
     def test_lag_correlations_are_the_shared_seconds(self) -> None:
         """Oracle: the §6.6 text — "the seconds that overlapping windows share"."""
