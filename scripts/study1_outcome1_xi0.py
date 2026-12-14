@@ -63,7 +63,8 @@ References
   entry), §6.6, §7.2, §7.4, §7.7.
 - ``docs/drafts/outcome1_null_period_diagnosis.md`` Part 5 (the host rule X1 and X5 read) and
   Part 6 (the read-once pass and arm AA_RO); ``docs/phase6_diagnostics.md`` 2026-12-11 (the
-  joint run's 400 pass) and 2026-12-12, third entry (arm AA_RO's).
+  joint run's 400 pass) and 2026-12-12, third entry (arm AA_RO's); 2026-12-14 (this run's 400
+  pass read: X1-X5 hold; Outcome 1 0.0075, read-once lowers the period rule's Test A by 0.09).
 - ``src/gcpsig/controls/anchor.py`` (``GCP_ANCHOR_XI0``: Bancel 2015's measured ξ₀).
 - Wilson, E. B. (1927). Probable inference, the law of succession, and statistical inference.
   *JASA* 22, 209-212 (the intervals, via ``wilson_ci``).

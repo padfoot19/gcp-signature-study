@@ -311,6 +311,17 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Limits the record states.* A synthetic Gaussian archive; read-once in Test A and Test B only; 0 replicates short, so the missing-field fill does not move a figure.
 - *Status.* P1–P4 hold. The period rule's share falls in every cell (0.04–0.0925 at 0.05). Outcome 1: unchanged in the window cells (0.5375, 0.2125); 0.70 → 0.6625 at the claim spread and 0.3275 → 0.2475 at ρ* spread.
 
+**R42. Outcome 1's power with the effect at ξ₀ spread over every registered second, the period rule under §5.3's read-once rule.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-12-14. Design: Part 10 of `docs/drafts/outcome1_joint_reach_design.md` (`b8fbf5e9`), fixed before any replicate; X5 restated before the pass (Part 10.9, `4d343ba8`) and accepted by the owner before any record of it existed (`5344b709`).
+- *Driver.* `scripts/study1_outcome1_xi0.py` with the joint driver's field cell (`0d372d20`), run from `f0564e86`, composed from `72126513` (pin `1f5bc665`). Vanda `1745183` (pilot), Atlas `1057655[0–2]` and `1058184[0–3]` (400 pass), composed by Vanda `1753914`.
+- *Steers.* Nothing directly: the second half of the owner's 2026-12-12 decision to measure the period rule's power under read-once. Nothing amended.
+- *World.* R37's archives, replicates 0–399, with a field cell: ρ = ξ₀ = 4.26 × 10⁻⁵ at every second of the union of the 465 events' registered windows, once where windows overlap, 0 elsewhere; read-once over the field cell's whole period reading, the period rule's Test A and Test B also read over every tile on the same seeds.
+- *Production code.* `gcpsig.supervised.period_rule.read_once`, as R40; `assemble_base_outcome` for Outcome 1. The period statistic, gate and Test C are the harness's stand-ins, as in R37.
+- *Varied.* Nothing across arms but read-once in the period rule's Test A and Test B (paired).
+- *Not varied.* Everything R37 holds fixed; the floors (the joint run's, without read-once); ξ₀ constant in time.
+- *Limits the record states.* A synthetic Gaussian archive; ξ₀ spread evenly, without Bancel's fluctuations about it; floors predate read-once; 794 of 824 records written on Atlas nodes (X1's reported offsets up to 1.1 × 10⁻³ relative, every p equal).
+- *Status.* X1–X5 hold. Outcome 1 0.0075 [0.003, 0.022] (S1 "fewer than half"); Phase 4 at 0.01 0.15; Δ "no dependence resolved"; the period rule's Test A whole at 0.05 0.2925 with read-once against 0.3825 over every tile, −0.09 [−0.125, −0.055] (S3 "read-once lowers"). 378 of 400 fail first at the §7.2 verdict.
+
 **R28. §9.4's battery calibration at the tuning set's geometry and the main set's.**
 - *Record.* `docs/alternatives_diagnostics.md` 2026-11-21; pilots 2026-11-20.
 - *Driver.* `scripts/study1_battery_calibration.py` (`c818bd8`; three tasks re-run at `00b4395`). Vanda, 24 cells at three geometries, 2,000 null and 500 power replicates each.

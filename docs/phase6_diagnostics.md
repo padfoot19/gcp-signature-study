@@ -6456,3 +6456,70 @@ Neither is a re-cut. Any change to a cut or a region would be a separate, dated 
 - It reads the harness's estimator on a synthetic Gaussian archive, at the two planted sizes and two shapes of the joint run.
 
 **Decides.** Nothing. The figures go to the owner.
+
+## 2026-12-14 — Outcome 1's power with the effect at ξ₀ spread over every registered second, the period rule under §5.3's read-once rule: X1–X5 hold; Outcome 1 is reached in 3 of 400 (0.0075 [0.003, 0.022]), "fewer than half"; Phase 4 rejects at 0.01 in 0.15; the period rule's Test A rejects at 0.05 in 0.2925 with read-once and 0.3825 over every tile, so read-once lowers it (−0.09 [−0.125, −0.055])
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic data only. The inputs from outside the harness are the pinned 465-event calendar (`calendar.json`, sha256 `6fac79fc…`), which comes from the event registry, not from any RNG value, and ξ₀ = 4.26 × 10⁻⁵ (`gcpsig.controls.anchor.GCP_ANCHOR_XI0`, Bancel 2015's published value). This is the dated measurement of Part 10 of `docs/drafts/outcome1_joint_reach_design.md`, committed before any replicate (Part 10, `b8fbf5e9`), which fixed the cell, read-once's reach, the checks X1–X5, the readings R1–R6 and the statements S1–S3. X5 was restated before the 400 pass from the pilot's reading (Part 10.9, `4d343ba8`), and the owner accepted the restatement on 2026-12-13 before any record of the pass existed (`5344b709`). It states nothing beyond the figures.
+
+**Why.** The owner decided on 2026-12-12 to change nothing in the period rule and to measure its power with read-once in place. The joint run's four planted cells were the first half (the entry of 2026-12-13). This is the second: Outcome 1's power with the effect at the GCP's own measured size, ξ₀, spread over every registered second, the field cell `field_xi0` of Part 10.1.
+
+**What ran.**
+- **Code.** `scripts/study1_outcome1_xi0.py` and the joint driver's cell, selector and read-once switch (`0d372d20`), run from a clone at `f0564e86` whose job file pins it. Composed from a clone at `72126513`, whose job file pins `1f5bc665` (X5 as restated); the result records `compose_dirty: false`. Merged into integration as `2da8fa0e`.
+- **The cell.** ρ(t) = ξ₀ at every second of the union of the calendar's registered windows and 0 elsewhere, planted as the joint run's cells are (Part 10.1). Read-once is applied to the field cell's whole period reading: Test A, Test B, Phase 5, Test C, Test D's moved readings, the gate and the locus (Part 10.3). Every tile's features also give the period rule's Test A and Test B over every tile, recorded beside the read-once reading on the same seeds, so the rule's effect is paired by archive.
+- **Seed:** 2026121241, fixed in code before any replicate, for the bootstraps only (`SeedSequence([2026121241, tag])`, 10,000 resamples, one draw for Δ and for every paired difference). The archives are the joint run's, at seed 2026120741 and plan `f3c6c023…`.
+- **Jobs.**
+  - The pilot: Vanda `1745183` (replicates 0–2 and X1 on 0–3), composed by `1745184` and composed again under the restated X5 by `1746035`.
+  - The 400 pass, moved to Atlas at the owner's request (Vanda `1746019` was deleted while queued, before it started): Atlas `1057655[0–2]`, 3 × 24 cores, 2026-12-13 10:40–2026-12-14 06:51 SGT; the fourth pack, never started, split as `1058184[0–3]`, 4 × 12 cores, 2026-12-14 11:52–20:07 SGT. Every job and every one of the 794 tasks exited 0.
+  - The 794 records were copied Atlas → workstation → Vanda `~/s1_o1_xi0/records`, every sha256 equal on arrival, beside the pilot's 30.
+  - The compose: Vanda `1753914`, one core on `auto_free`, exit 0.
+- **Output.** On Vanda, `~/s1_o1_xi0/` (records, logs, `result.json`). A copy of the result is kept outside the repository at `~/.claude/jobs/o1xi0/result/result_400.json`, sha256 `22d874aeae0a5a93442a341bd2a6f5f14392e0dd3a69032ba3170571448d0b82`. It is copied into no repository path.
+- **Cost.** A Phase-3 task took a median 2,778 s (1,965–16,644) at a peak of 3.3 GB, a Phase-4 task a median 9,531 s (1,543–12,740) at 1.8 GB: about 1,370 core-hours of task time by the medians. Atlas reserved 1,706 core-hours (24 × 57.9 h and 12 × 26.5 h).
+
+**Validity, read first.** All five hold.
+- **X1.** The existing cells are unchanged: 424 readings checked on replicates 0–3, 0 failures, every p, string and integer equal. The host rule gates the statistic on replicate 3's IN/IN pairs, offset 0 on every one. On replicates 0–2, whose records were written on an Atlas node and an IN node, it is reported: at most 1.1 × 10⁻³ relative on the Phase-3 cells and 1.7 × 10⁻¹⁵ on Phase 4, the size of the Test C AUC difference measured between the two environments before the pass (Part 10.9's addendum). On every replicate of the pass, the null cell's period reading over every tile reproduces the joint run's stored one, the statistic within 3.3 × 10⁻⁷ relative at most, reported where the hosts differ.
+- **X2.** The plant is ξ₀: 19,609,445 registered seconds in 487 merged rows, ρ within 10⁻¹² of ξ₀ at every one (largest offset 0) and 0 at every other second; 65,399 touched blocks; the eggs sum to the network z within 4.0 × 10⁻¹⁵.
+- **X3.** The pass is the plan's: 464 blocks, 23,235 positions, 5,277 taken out, 17,958 kept in 414 blocks, 50 emptied, kept masks' sha256 `cf81bb65…`.
+- **X4.** Every record is complete: 800 checked, 0 failures.
+- **X5**, as restated: on all 400 replicates the null cell's period Test A and Test B under read-once reproduce the read-once diagnosis's arm AA_RO (Vanda 1743994). Every p and Test B's p are exact; the statistic within 8.3 × 10⁻¹⁶ and the groups within 6.7 × 10⁻¹⁶ absolute (atol 10⁻¹⁴).
+
+**Result.** Shares of 400, with 95% Wilson intervals.
+
+| reading | count | share |
+|---|---|---|
+| **R1: Outcome 1** | 3 | **0.0075** [0.003, 0.022] |
+| R2: every Phase-3/5 conjunct of Outcome 1 | 5 | 0.0125 [0.005, 0.029] |
+| R2: a positive §7.2 verdict | 22 | 0.055 [0.037, 0.082] |
+| R3: Phase 4 rejects at 0.01 | 60 | 0.15 [0.118, 0.188]; the full rule carried 59, the central 1 |
+| R4: R2 · R3 = 0.0019; Δ = R1 − R2 · R3 | | 0.0056, paired bootstrap [−0.0007, 0.0134] |
+
+- **R5, base outcomes:** none 358; Outcome 3, 20; undetermined 11; Outcome 1, 3; Outcome 12, 3; §7.5, 3; Outcome 4, 2. **The first conjunct that fails**, in §7.7's order: the verdict in 378, the locus in 14, Phase 5 in 3, Phase 4 in 2, the gate in none.
+- **R6, the period rule**, with read-once and over every tile:
+
+| | 0.05, read-once | 0.05, every tile | 0.01, read-once | 0.01, every tile | paired difference at 0.05 (read-once − every tile) |
+|---|---|---|---|---|---|
+| Test A, whole | 117, **0.2925** [0.250, 0.339] | 153, **0.3825** [0.336, 0.431] | 0.0875 | 0.1675 | **−0.09** [−0.125, −0.055] |
+| Test A, pair | 0.36 | 0.47 | 0.17 | 0.2575 | −0.11 [−0.1475, −0.0725] |
+| Test B | 0.31 | 0.425 | 0.1525 | 0.23 | −0.115 [−0.1525, −0.08] |
+
+  Beside them: the central rule's Test A rejects in 0.045 at 0.05 and 0.0075 at 0.01; Test A's combined p (the candidate reading) in 0.2675 at 0.05 and 0.12 at 0.01.
+
+**Statements, as fixed.**
+- **S1:** Outcome 1 at ξ₀ spread over every registered second is reached in **fewer than half** of replicates (R1's interval lies below 0.5).
+- **S2:** **no dependence resolved** between Phase 3/5 and Phase 4 (Δ's interval contains 0).
+- **S3:** **read-once lowers the period rule's rejection at ξ₀** (the paired difference for Test A's whole at 0.05 lies below 0).
+
+**Beside the figures (observations; the reading rule states nothing).**
+- **The verdict is where Outcome 1 is lost.** 378 of the 400 replicates fail at the §7.2 verdict, before any other conjunct; a positive verdict is reached in 0.055.
+- **Phase 4's rejections are the full rule's** (59 of 60), as the field is spread over whole periods.
+- **For comparison only, not read** (Part 10.1, computed before the run): the GCP's own statistic, netvar, at this plant reads a mean Stouffer of 3.42 over the 465 events, with an analytic power of 0.957 at 0.05 and 0.856 at 0.01 (0.934 and 0.797 over Phase 4's 429 headline events).
+- **For comparison only, not read:** the joint run's Outcome 1 at the claim's size spread is 0.70 without read-once and 0.6625 with it in Test A and Test B (2026-12-13), and 0.3275 and 0.2475 at ρ*. The field's per-event total is 0.475 of the claim's (Part 10.1), with per-event multiples from 0.020 to 2.34 and a median of 0.384.
+
+**What it supersedes.** Nothing.
+
+**What it cannot tell** (Part 10.7, and the run's own).
+- **Synthetic, not production.** A synthetic Gaussian archive with ideal devices, read through the tree's stand-ins for the gate and Test C, and the harness's period statistic (R37).
+- **ξ₀ is an average.** It is a time average over Bancel's events, spread here evenly over every registered second, the field model's simplest form. Bancel's minutes-long fluctuations about it are not modelled.
+- **The floors predate read-once.** They are the joint run's provisional ones at c = 0.5, measured without the rule.
+- **Two environments.** 794 of the 824 records were written on Atlas nodes. The X1 offsets above are the measured size of that difference; every p was equal wherever both were compared.
+
+**Decides.** Nothing. The figures go to the owner.
