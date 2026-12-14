@@ -78,6 +78,7 @@ from gcpsig.acquisition.validate import (
     PHASE1_TARGET_Z,
     RecipeKind,
     composite_z,
+    evaluate_event,
     reproduce_stouffer_z,
 )
 
@@ -1327,7 +1328,12 @@ class TestThePipelineCheck:
     def test_an_event_whose_trials_are_all_masked_is_left_out_with_that_reason(
         self, tmp_path: Path
     ) -> None:
-        """The day is held, so this is not an absent day: the values are unusable."""
+        """The day is held, so this is not an absent day: the values are unusable.
+
+        The reason in words is the evaluation's own (``LeftOutEvent.why``'s docstring), which tells
+        a masked window from an absent one (review S8). Oracle: ``evaluate_event`` run here on the
+        same archive and event, as check 2 runs it; equality pins where the words come from, not
+        what they say."""
         start = _DAY + timedelta(hours=1)
         rows = _trial_rows(start, np.full((30, 3), np.nan))
         _write_year(tmp_path, 2003, rows)
@@ -1342,6 +1348,8 @@ class TestThePipelineCheck:
             tmp_path, registry, table, record, days_not_held=NO_DAYS_NOT_HELD
         )
         assert _reasons(check) == [(1, LeaveOutReason.NO_USABLE_STATISTIC)]
+        own = evaluate_event(event, tmp_path, exclude_out_of_bound=True).excluded_reason
+        assert own is not None and check.left_out[0].why == own
         assert check.compared == () and not check.passed
         # One event the first two reasons leave: the floor is one, and none was compared.
         assert (check.n_eligible, check.floor) == (1, 1)

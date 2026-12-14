@@ -6,9 +6,11 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import numpy as np
@@ -844,16 +846,38 @@ class TestTheImportManifest:
         assert manifest["driver"] is None, "pytest's __main__ in .venv/ is not a driver"
         assert isinstance(manifest["clean"], bool)
 
-    def test_a_manifest_naming_no_driver_is_not_tied(self) -> None:
+    def test_a_manifest_naming_no_driver_is_not_tied(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Review round 4, K3, on the manifest a process records: pytest's, whose ``__main__`` is
         no driver of the repository's, as a script outside it or untracked in it is not. Every
         module it lists is held at its own blob here, so only the driver can refuse it; with a
-        driver named and hashed at R, the same modules are tied (the mirror)."""
+        driver named and hashed at R, the same modules are tied (the mirror).
+
+        The repository is built here (:func:`_git_repo`), and a ``gcpsig`` module is imported from
+        it, so the manifest lists a module in any copy of the project. It read the project's own
+        manifest until 2026-12-14, which in a copy that is not a git checkout (a mutation run's)
+        is empty, and an empty manifest is refused before its driver is read: the test passed
+        there with the driver check reversed (end mutation campaign, batch B's adjudication).
+        Oracle for the listed blob: ``git hash-object`` in that repository."""
         from gcpsig.controls.runners._verdict import import_manifest, import_tie_failures
 
-        recorded = {**import_manifest(), "clean": True}
+        root = tmp_path / "a"
+        code = _git_repo(root)
+        module = ModuleType("gcpsig._manifest_fixture")
+        module.__file__ = str(code / "mod.py")
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+        recorded = {**import_manifest(code), "clean": True}
         assert recorded["driver"] is None
         blobs = dict(recorded["files"])
+        expected = subprocess.run(
+            ["git", "hash-object", "src/pkg/mod.py"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        assert blobs == {"src/pkg/mod.py": expected}
         assert len(import_tie_failures("x", {"import_manifest": recorded}, blobs)) == 1
         script, blob = "scripts/study1_e_calibration.py", "a" * 40
         driven = {**recorded, "driver": script, "files": {**blobs, script: blob}}
@@ -886,6 +910,53 @@ class TestTheImportManifest:
         outside.write_bytes((root / rel).read_bytes())
         untied = import_manifest(scripts=[root / rel, outside])
         assert untied["clean"] is False and untied["files"] == manifest["files"]
+
+    def test_a_script_it_is_given_is_read_for_cleanliness(self, tmp_path: Path) -> None:
+        """Review round 10, I2: each script it is given is "read for cleanliness with the driver"
+        (its docstring), so a tracked harness with an uncommitted change leaves the manifest not
+        clean while ``src/`` is clean, and the tie refuses it as it refuses a dirty tree. The
+        repository is built here, so the test reads the same in a copy of the project that is not
+        a git checkout. Oracle: ``git status`` and ``git hash-object`` in that repository. Mirror:
+        the same script, committed, reads clean."""
+        from gcpsig.controls.runners._verdict import import_manifest, import_tie_failures
+
+        root = tmp_path / "a"
+        code = _git_repo(root)
+        harness = root / "scripts" / "harness.py"
+        harness.parent.mkdir()
+        harness.write_text("print(1)\n")
+        subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "h"],
+            cwd=root,
+            check=True,
+        )
+        assert import_manifest(code, scripts=[harness])["clean"] is True
+        harness.write_text("print(2)\n")
+        assert _verdict.source_state(code)[1] is False, "src/ alone is clean"
+        manifest = import_manifest(code, scripts=[harness])
+        expected = subprocess.run(
+            ["git", "hash-object", "scripts/harness.py"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        assert manifest["files"] == {"scripts/harness.py": expected}
+        assert manifest["clean"] is False
+        envelope = {"import_manifest": {**manifest, "driver": "scripts/harness.py"}}
+        assert len(import_tie_failures("x", envelope, dict(manifest["files"]))) == 1
+
+    @pytest.mark.parametrize("files", [["scripts/d.py"], "scripts/d.py"], ids=["list", "str"])
+    def test_files_that_are_not_a_mapping_are_refused_not_raised(self, files: object) -> None:
+        """A malformed envelope whose ``files`` is a list or a string, holding the driver's path,
+        records no manifest: the tie returns its one refusal ("at most one failure, the first that
+        applies"), and the gate, which reads every verdict by it, reads the next. Raising would
+        take the gate down on one malformed file. Oracle: the docstring."""
+        from gcpsig.controls.runners._verdict import import_tie_failures
+
+        envelope = {"import_manifest": {"files": files, "driver": "scripts/d.py", "clean": True}}
+        assert len(import_tie_failures("x", envelope, {})) == 1
 
     def test_the_writer_records_it(self, tmp_path: Path) -> None:
         path = tmp_path / "v.json"
