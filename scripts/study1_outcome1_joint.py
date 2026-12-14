@@ -77,6 +77,17 @@ whose driver differs from that one only in what compose does: V3, the check that
 whose commit holds any other ``src/`` or driver (:func:`check_task_code`), and the composing
 commit the result names beside the records'.
 
+**The field cell, the selector and the read-once switch** (2026-12-12, the design note's Part
+10; each off by default, so the plan, its digest, every default path and every stored record are
+unchanged). :data:`FIELD` plants ξ₀ (``GCP_ANCHOR_XI0``) at every registered second, once where
+events overlap (:func:`field_segments`), outside :data:`CELLS` at index 5, so it reads the same
+archive, ε, keep mask and baselines and no other cell's draws move. ``run_phase3`` and
+``run_phase4`` read only the cells they are given (:func:`selected`). ``run_phase3``'s ``kept``
+reads the period side from the tiles §5.3's read-once rule keeps (:func:`run_set_read_once`,
+``run_set``'s own steps with the period side read from the kept tiles, and the period rule's Test A
+and Test B over every tile beside it, from the same read). The run that reads the field is
+``scripts/study1_outcome1_xi0.py``.
+
 Seed 2026120741, fixed here before any replicate (amendment 2026-10-08), spread by
 ``SeedSequence([SEED, tag, …])``; the bootstrap's is ``[SEED, 6, cell]``.
 
@@ -91,7 +102,8 @@ Usage::
 References
 ----------
 - ``docs/drafts/outcome1_joint_reach_design.md`` (the design, cells, cost and reading rule; Part
-  9.5, V3's change of 2026-12-09 and the pilot's offsets that prompted it).
+  9.5, V3's change of 2026-12-09 and the pilot's offsets that prompted it; Part 10, the field cell
+  and the read-once switch).
 - ``docs/pre_registration.md`` §5.3, §6.1-§6.7, §6.8.6, §7.2, §7.4, §7.6, §7.7, §9.2.
 - ``scripts/study1_parity_tree.py`` (R35: Phase 3/5, the gate, the locus, the classification) and
   ``scripts/study1_outcome1_joint_probe.py`` (the plant's segments and Matheron's derivation).
@@ -108,9 +120,10 @@ import math
 import re
 import sys
 import time
-from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Final
 
@@ -121,6 +134,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import study1_outcome1_joint_probe as probe
+import study1_parity_rule as parity
 import study1_parity_tree as ptree
 import study1_period_rule as period
 import study1_period_tree as stage2
@@ -128,6 +142,7 @@ import study1_tree_power as tree
 
 from gcpsig.anomaly.enrichment import EventWindow, aggregate_event_arms
 from gcpsig.anomaly.scan import STRIDE_SECONDS
+from gcpsig.controls.anchor import GCP_ANCHOR_XI0
 from gcpsig.controls.phase4_control_run import (
     MAIN_SET_DAYS,
     MAIN_SET_START,
@@ -157,6 +172,7 @@ from gcpsig.supervised import period_rule as pr
 F32 = npt.NDArray[np.float32]
 F64 = npt.NDArray[np.float64]
 I64 = npt.NDArray[np.int64]
+Mask = npt.NDArray[np.bool_]
 Row = Mapping[str, Any]
 
 #: Fixed here before any replicate, and recorded with the result (amendment 2026-10-08).
@@ -181,6 +197,16 @@ CELLS: Final[tuple[tuple[str, str, float], ...]] = (
 )
 CELL_NAMES: Final[tuple[str, ...]] = tuple(c[0] for c in CELLS)
 NULL: Final[str] = "null"
+#: The field cell (the design note's Part 10, 2026-12-12): ξ₀, the GCP's measured pair correlation,
+#: at every registered second, once where events overlap. It lies outside :data:`CELLS`, so the
+#: plan, its digest and every default path are the joint run's; a run reads it only by naming it
+#: (:func:`selected`). Its index, 5, the next after the five, keys its tree seeds by the joint
+#: run's own scheme, and every other draw (Z₀, ε, the keep mask, the baselines) is keyed by the
+#: replicate and the block alone, so adding it moves no other cell's draws.
+FIELD: Final[str] = "field_xi0"
+EXTRA_CELLS: Final[tuple[tuple[str, str, float], ...]] = ((FIELD, "field", 1.0),)
+ALL_CELLS: Final[tuple[tuple[str, str, float], ...]] = CELLS + EXTRA_CELLS
+ALL_CELL_NAMES: Final[tuple[str, ...]] = tuple(c[0] for c in ALL_CELLS)
 REPLICATES: Final[int] = 400
 BASELINES_PER_EVENT: Final[int] = 10
 #: §6.6's decision level.
@@ -314,6 +340,13 @@ class Plant:
             touched.update(range(max(a, 0) // STRIDE, min((b - 1) // STRIDE, n_blocks - 1) + 1))
         return np.asarray(sorted(touched), dtype=np.int64)
 
+    def digest(self) -> str:
+        """Return a sha256 of the plant's pieces, its edges and their levels, as a record names it."""
+        h = hashlib.sha256()
+        h.update(np.ascontiguousarray(self.edges, dtype=np.int64).tobytes())
+        h.update(np.ascontiguousarray(self.level, dtype=np.float64).tobytes())
+        return h.hexdigest()
+
 
 def network_z(archive: Archive, plant: Plant, first: int, n: int) -> tuple[F64, F64]:
     """Return the cell's network z, Z_c = √(1 + a) · Z₀, and its excess, at ``n`` seconds from ``first``."""
@@ -338,16 +371,62 @@ def egg_trial_sums(archive: Archive, plant: Plant, first: int, n: int) -> tuple[
     return np.asarray(100.0 + math.sqrt(50.0) * z, dtype=np.float32), miss
 
 
-def plants(calendar: Sequence[EventWindow]) -> tuple[Plant, ...]:
-    """Return each cell's plant, in :data:`CELLS`' order (the null cell's plants nothing)."""
-    return tuple(
-        Plant(
-            []
-            if shape == "null"
-            else probe.effect_segments(calendar, shape, multiple, MAIN_SET_START)
-        )
-        for _, shape, multiple in CELLS
-    )
+def field_segments(
+    calendar: Sequence[EventWindow], multiple: float
+) -> list[tuple[int, int, float]]:
+    """Return the field's segments: the excess (N − 1) · multiple · ξ₀ on the windows' union.
+
+    Each calendar row ``[start, end)`` in seconds from the main set's start, as the probe's
+    ``effect_segments`` reads it; rows that overlap or abut are merged, so the excess is the field's
+    once at every registered second, however many events register it (the design note's Part 10.1),
+    where the budget shapes add.
+    """
+    rows = sorted((_sec(w.start), _sec(w.end)) for w in calendar)
+    merged: list[list[int]] = []
+    for a, b in rows:
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    level = (N_EGGS - 1) * multiple * GCP_ANCHOR_XI0
+    return [(a, b, level) for a, b in merged]
+
+
+def plants(
+    calendar: Sequence[EventWindow], cells: Sequence[tuple[str, str, float]] = CELLS
+) -> tuple[Plant, ...]:
+    """Return each cell's plant, in ``cells``' order (the null cell's plants nothing).
+
+    By default the five of :data:`CELLS`, as every stored record's tasks built them;
+    :data:`ALL_CELLS` adds the field.
+    """
+    out = []
+    for _, shape, multiple in cells:
+        if shape == "null":
+            segments: list[tuple[int, int, float]] = []
+        elif shape == "field":
+            segments = field_segments(calendar, multiple)
+        else:
+            segments = probe.effect_segments(calendar, shape, multiple, MAIN_SET_START)
+        out.append(Plant(segments))
+    return tuple(out)
+
+
+def selected(cells: Sequence[str] | None) -> tuple[str, ...]:
+    """Return the cells a run reads, in :data:`ALL_CELLS`' order: the five when none are named.
+
+    Raises
+    ------
+    ValueError
+        If a cell is not one of :data:`ALL_CELLS`, is named twice, or none is named.
+    """
+    if cells is None:
+        return CELL_NAMES
+    names = list(cells)
+    unknown = sorted(set(names) - set(ALL_CELL_NAMES))
+    if unknown or len(set(names)) != len(names) or not names:
+        raise ValueError(f"a selection names each of {list(ALL_CELL_NAMES)} once; got {names}")
+    return tuple(n for n in ALL_CELL_NAMES if n in names)
 
 
 # ---------------------------------------------------------------------------
@@ -521,8 +600,8 @@ class JointSource:
         return sums
 
     def index(self, name: str) -> int:
-        """Return the cell's place in :data:`CELLS`."""
-        return CELL_NAMES.index(name)
+        """Return the cell's place in :data:`ALL_CELLS`: the five's in :data:`CELLS`, then the field."""
+        return ALL_CELL_NAMES.index(name)
 
     def seq(self, *parts: int) -> np.random.SeedSequence:
         """Return ``SeedSequence([SEED, 5, replicate, *parts])``."""
@@ -606,8 +685,16 @@ def keep_mask(rep: int, n_windows: int) -> npt.NDArray[np.bool_]:
     return mask
 
 
-def run_phase4(raw: Mapping[str, Any], rep: int) -> tuple[dict[str, Any], dict[str, F64]]:
-    """Run one replicate's Phase 4: the null once, each planted cell exactly and by the shortcut."""
+def run_phase4(
+    raw: Mapping[str, Any], rep: int, cells: Sequence[str] | None = None
+) -> tuple[dict[str, Any], dict[str, F64]]:
+    """Run one replicate's Phase 4: the null once, each planted cell exactly and by the shortcut.
+
+    ``cells`` selects the cells read (:func:`run_phase4_selected`); by default the five, by the
+    path every stored record ran.
+    """
+    if cells is not None:
+        return run_phase4_selected(raw, rep, selected(cells))
     calendar = plan_calendar(raw)
     headline = aggregate_event_arms(calendar).headline
     g = grid(raw)
@@ -622,7 +709,7 @@ def run_phase4(raw: Mapping[str, Any], rep: int) -> tuple[dict[str, Any], dict[s
     laps("fit_and_score_null")
     mu0, w0, corpus0 = whitener(window_z(null, holdout))
     laps("shortcut_corpus")
-    cells: dict[str, Any] = {NULL: {"exact": probe._p(g, scores0, keep, headline)}}
+    by_cell: dict[str, Any] = {NULL: {"exact": probe._p(g, scores0, keep, headline)}}
     laps("aggregate")
     scores = {NULL: scores0}
     for (name, shape, _), plant in zip(CELLS, plants(calendar), strict=True):
@@ -639,7 +726,7 @@ def run_phase4(raw: Mapping[str, Any], rep: int) -> tuple[dict[str, Any], dict[s
         laps("shortcut")
         exact = archive_scores(planted, keep)
         laps("exact")
-        cells[name] = {
+        by_cell[name] = {
             "exact": probe._p(g, exact, keep, headline),
             "shortcut": probe._p(g, short, keep, headline),
             "touched_blocks": int(touched.size),
@@ -649,7 +736,7 @@ def run_phase4(raw: Mapping[str, Any], rep: int) -> tuple[dict[str, Any], dict[s
         scores[name] = exact
     row = {
         "replicate": rep,
-        "cells": cells,
+        "cells": by_cell,
         "n_windows": g.n_windows,
         "n_scored": int(keep.sum()),
         "n_holdout": int(holdout.size),
@@ -659,13 +746,85 @@ def run_phase4(raw: Mapping[str, Any], rep: int) -> tuple[dict[str, Any], dict[s
     return row, scores
 
 
+def run_phase4_selected(
+    raw: Mapping[str, Any], rep: int, names: Sequence[str]
+) -> tuple[dict[str, Any], dict[str, F64]]:
+    """Run one replicate's Phase 4 on the cells ``names`` holds (:func:`selected`'s).
+
+    :func:`run_phase4`'s steps, on its keys: each planted cell's archive planted and refitted
+    exactly. The null is scored, and M3's shortcut read, only where the null is selected, since
+    the shortcut re-scores against the null's corpus. The row names each cell's plant by digest.
+    """
+    calendar = plan_calendar(raw)
+    headline = aggregate_event_arms(calendar).headline
+    g = grid(raw)
+    laps = probe._Laps()
+    archive = Archive(rep)
+    null = null_coordinates(archive, g.n_windows)
+    laps("generate_null")
+    keep = keep_mask(rep, g.n_windows)
+    n_fit = g.n_windows - (BLOCKS_PER_WINDOW - 1)
+    holdout = np.flatnonzero(~keep[:n_fit]).astype(np.int64)
+    cells: dict[str, Any] = {}
+    scores: dict[str, F64] = {}
+    scored = NULL in names
+    if scored:
+        scores0 = archive_scores(null, keep)
+        laps("fit_and_score_null")
+        mu0, w0, corpus0 = whitener(window_z(null, holdout))
+        laps("shortcut_corpus")
+        cells[NULL] = {"exact": probe._p(g, scores0, keep, headline)}
+        laps("aggregate")
+        scores[NULL] = scores0
+    cell_plants = plants(calendar, ALL_CELLS)
+    for (name, shape, _), plant in zip(ALL_CELLS, cell_plants, strict=True):
+        if shape == "null" or name not in names:
+            continue
+        planted, touched = planted_coordinates(archive, plant, null)
+        laps("plant")
+        windows = np.unique(
+            np.concatenate([touched - o for o in range(BLOCKS_PER_WINDOW)]).clip(0, g.n_windows - 1)
+        )
+        rescore = windows[keep[windows]]
+        cell: dict[str, Any] = {}
+        if scored:
+            short = scores0.copy()
+            short[rescore] = knn_scores((window_z(planted, rescore) - mu0) @ w0, corpus0)
+            laps("shortcut")
+        exact = archive_scores(planted, keep)
+        laps("exact")
+        cell["exact"] = probe._p(g, exact, keep, headline)
+        if scored:
+            cell["shortcut"] = probe._p(g, short, keep, headline)
+        cell |= {"touched_blocks": int(touched.size), "rescored_windows": int(rescore.size)}
+        laps("aggregate")
+        cells[name] = cell
+        scores[name] = exact
+    row = {
+        "replicate": rep,
+        "cells": cells,
+        "n_windows": g.n_windows,
+        "n_scored": int(keep.sum()),
+        "n_holdout": int(holdout.size),
+        "headline_events": len({w.event_id for w in headline}),
+        "seconds": laps.laps,
+        "plants": {
+            n: p.digest() for (n, _, _), p in zip(ALL_CELLS, cell_plants, strict=True) if n in names
+        },
+    }
+    return row, scores
+
+
 # ---------------------------------------------------------------------------
 # Phase 3
 # ---------------------------------------------------------------------------
 
 
-def tree_plan(raw: Mapping[str, Any]) -> stage2.Plan:
-    """Return the tree's plan: the calendar's schedules, every replicate holding every cell."""
+def tree_plan(raw: Mapping[str, Any], cells: Sequence[str] = CELL_NAMES) -> stage2.Plan:
+    """Return the tree's plan: the calendar's schedules, every replicate holding ``cells``.
+
+    By default the five cells, as every stored record's set held them.
+    """
     schedules = tuple(
         period.Schedule(
             event_id=int(x["event_id"]),
@@ -687,20 +846,428 @@ def tree_plan(raw: Mapping[str, Any]) -> stage2.Plan:
         stage="tree",
         schedules=schedules,
         extents=tuple(tuple((int(a), int(b)) for a, b in ev) for ev in raw["extents"]),
-        sets=tuple(CELL_NAMES for _ in range(int(raw["replicates"]))),
+        sets=tuple(tuple(cells) for _ in range(int(raw["replicates"]))),
         floors=dict(raw["floors"]),
         geometry=tree.Geometry(**raw["geometry"]),
     )
 
 
-def run_phase3(raw: Mapping[str, Any], rep: int) -> dict[str, Any]:
-    """Run one replicate's Phase 3, Phase 5, gate and locus: the tree's set, read from the archive."""
-    plan = tree_plan(raw)
-    source = JointSource(read_geometry(raw), plan.geometry, rep, plants(plan_calendar(raw)))
-    row = ptree.run_set(plan, "plain", rep, source=source)
+def run_phase3(
+    raw: Mapping[str, Any],
+    rep: int,
+    cells: Sequence[str] | None = None,
+    kept: Sequence[Mask] | None = None,
+    period_only: Sequence[str] = (),
+) -> dict[str, Any]:
+    """Run one replicate's Phase 3, Phase 5, gate and locus: the tree's set, read from the archive.
+
+    By default the five cells by the parity tree's ``run_set``, the path every stored record ran.
+    ``cells`` selects the cells read (:func:`selected`; the field among them), and the row then names
+    each one's plant by its digest. ``kept``, the read-once switch (the design note's Part 10.3),
+    reads the period rule's side from the tiles it keeps, one mask a period schedule
+    (:func:`run_set_read_once`), with each ``period_only`` cell's period reading beside them.
+
+    Raises
+    ------
+    ValueError
+        If a selection is not :func:`selected`'s, or ``period_only`` is named without ``kept``.
+    """
+    names = selected(cells)
+    plan = tree_plan(raw, names)
+    calendar = plan_calendar(raw)
+    cell_plants = plants(calendar) if cells is None else plants(calendar, ALL_CELLS)
+    source = JointSource(read_geometry(raw), plan.geometry, rep, cell_plants)
+    if kept is None:
+        if period_only:
+            raise ValueError("a period-only cell is read by the read-once reading alone")
+        row = ptree.run_set(plan, "plain", rep, source=source)
+    else:
+        row = run_set_read_once(plan, rep, source, kept, cells=names, period_only=period_only)
     row["replicate"] = row.pop("set")
     row["derivation"] = {"max_miss": source.max_miss, "seconds_read": source.seconds_read}
+    if cells is not None:
+        row["plants"] = {n: cell_plants[source.index(n)].digest() for n in (*names, *period_only)}
     return row
+
+
+# ---------------------------------------------------------------------------
+# The read-once switch (the design note's Part 10.3)
+# ---------------------------------------------------------------------------
+
+
+def kept_plan(pplan: stage2.Plan, kept: Sequence[Mask], live: Sequence[int]) -> stage2.Plan:
+    """Return the period plan's ``live`` schedules, each block holding the tiles ``kept`` keeps of it.
+
+    ``ptree.period_groups`` and the readings after it weigh a schedule by its tiles
+    (``n_tiles``); here that is its kept count, as production's ``block_sums`` counts the tiles it
+    reads. A schedule the pass empties is not ``live`` and leaves the rule.
+    """
+    schedules = []
+    for e in live:
+        schedule = pplan.schedules[e]
+        mask = np.asarray(kept[e], dtype=bool)
+        edges = np.cumsum([0, *(b.tiles for b in schedule.blocks)])
+        schedules.append(
+            replace(
+                schedule,
+                blocks=tuple(
+                    replace(b, tiles=int(mask[a:z].sum()))
+                    for b, (a, z) in zip(schedule.blocks, pairwise(edges), strict=True)
+                ),
+            )
+        )
+    return replace(pplan, schedules=tuple(schedules), extents=tuple(pplan.extents[e] for e in live))
+
+
+def read_tiles(
+    pplan: stage2.Plan,
+    draw: Callable[[int, int], F32],
+    kept: Sequence[Mask],
+    live: Sequence[int],
+    *,
+    offset: int = 0,
+    duration: int = TILE,
+    with_triples: bool = False,
+    drop_egg: int | None = None,
+    every_tile: bool = False,
+) -> tuple[stage2.ScheduleStats, stage2.ScheduleStats | None]:
+    """Return the ``live`` schedules' kept tiles' stats and, with ``every_tile``, every tile's.
+
+    One read: each block is drawn once and its tiles' features computed once, by
+    ``ptree.schedule_stats``' own steps (``tile_windows``, the egg dropped, ``window_features``).
+    The kept stats sum the rows ``kept[e]`` holds, over the ``live`` schedules in their order, with
+    their squares by group, triples and mean over the kept count. With ``every_tile`` every
+    schedule is read, and ``ptree.schedule_stats``' sums over every tile come back beside them;
+    otherwise only the live schedules are read. A schedule whose every tile is kept reads its rows
+    as they are, so with nothing taken out both are ``ptree.schedule_stats``' byte for byte.
+    """
+    dim = ptree.SLICES[-1][1]
+    groups = len(ptree.SLICES)
+    n = len(pplan.schedules)
+    where = {e: i for i, e in enumerate(live)}
+    if list(live) != sorted(where) or len(where) != len(live):
+        raise ValueError("the live schedules are each named once, in the plan's order")
+    k_sums, k_squares = np.zeros((len(live), dim)), np.zeros((len(live), groups))
+    counts = np.zeros(len(live))
+    k_triples: list[F64] = []
+    a_sums, a_squares = np.zeros((n, dim)), np.zeros((n, groups))
+    a_triples: list[F64] = []
+    for e in range(n) if every_tile else live:
+        schedule = pplan.schedules[e]
+        rows, tris = [], []
+        for k, block in enumerate(schedule.blocks):
+            windows = stage2.tile_windows(draw(e, k), block.tiles, offset, duration)
+            if drop_egg is not None:
+                windows = np.ascontiguousarray(np.delete(windows, drop_egg, axis=2))
+            features, tri = tree.window_features(windows, pplan.geometry, with_triples=with_triples)
+            rows.append(features)
+            if tri is not None:
+                tris.append(tri)
+        stacked = np.concatenate(rows)
+        triples = np.concatenate(tris) if tris else None
+        if every_tile:
+            a_sums[e] = stacked.sum(axis=0)
+            a_squares[e] = period.level_squares(stacked[:, ptree.ORDER], ptree.SLICES)
+            if triples is not None:
+                a_triples.append(triples)
+        if e in where:
+            i = where[e]
+            mask = np.asarray(kept[e], dtype=bool)
+            read = stacked if mask.all() else stacked[mask]
+            k_sums[i] = read.sum(axis=0)
+            k_squares[i] = period.level_squares(read[:, ptree.ORDER], ptree.SLICES)
+            counts[i] = read.shape[0]
+            if triples is not None:
+                k_triples.append(triples if mask.all() else triples[mask])
+    kept_stats = stage2.ScheduleStats(k_sums, k_squares, k_sums / counts[:, None], k_triples)
+    if not every_tile:
+        return kept_stats, None
+    tiles = np.asarray([s.n_tiles for s in pplan.schedules], dtype=np.float64)
+    return kept_stats, stage2.ScheduleStats(a_sums, a_squares, a_sums / tiles[:, None], a_triples)
+
+
+def _test_c(x: F64, y: F64, **kw: Any) -> Any:
+    """Return production's Test C on features, looked up on the parity tree at call time.
+
+    ``run_set`` calls the name its module imported, so a stand-in for it (the tests') reaches both
+    readings only if this one reads that same name.
+    """
+    return vars(ptree)["run_test_c_on_features"](x, y, **kw)
+
+
+def run_set_read_once(
+    plan: stage2.Plan,
+    rep: int,
+    source: JointSource,
+    kept: Sequence[Mask],
+    *,
+    cells: Sequence[str],
+    period_only: Sequence[str] = (),
+) -> dict[str, Any]:
+    """Return ``ptree.run_set``'s set with §5.3's read-once rule in the period reading.
+
+    ``run_set``'s own steps, in its order and on its seeds, with one change: the period side reads
+    each period schedule's tiles that ``kept`` keeps (one mask a schedule of the source's
+    ``period_events``, over its tiles in order), from one read (:func:`read_tiles`), weighs a
+    schedule by its kept count and leaves out one with none (:func:`kept_plan`). That covers Test
+    A's period statistic and its p's, Test B, the period Phase 5 and Test C, Test D's moved
+    period readings, the period gate and the period locus; the central rule, its baselines and
+    every seed are ``run_set``'s. With every position kept it is ``run_set``'s set byte for byte.
+
+    Beside the cells: ``every_tile``, each cell's period Test A and Test B over every tile from
+    the same features and seed, the harness's reading before the rule; and ``period_only``, a
+    cell's period reading alone, read-once (with its Test C AUC, which Test C's null pool reads)
+    and over every tile.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §5.3, item 2 ("A tile is read once"; amendment 2026-12-09,
+      seventh entry).
+    - ``docs/drafts/outcome1_joint_reach_design.md`` Part 10.3 (where the rule applies, the one
+      read, Test C's pool) and ``docs/drafts/outcome1_null_period_diagnosis.md`` Part 6 (arm AA_RO,
+      the rule on Test A and Test B, which X5 reads this against).
+
+    Raises
+    ------
+    ValueError
+        If ``kept`` is not one mask over each period schedule's tiles, or a period-only cell is
+        also a cell.
+    """
+    src = source
+    geometry = plan.geometry
+    depth = geometry.depth
+    clock = time.process_time()
+    seconds: dict[str, float] = {}
+
+    def lap(key: str) -> None:
+        nonlocal clock
+        now = time.process_time()
+        seconds[key] = seconds.get(key, 0.0) + now - clock
+        clock = now
+
+    def int_seed(*parts: int) -> int:
+        return int(src.seq(*parts).generate_state(1, dtype=np.uint32)[0])
+
+    if set(cells) & set(period_only):
+        raise ValueError(f"{sorted(set(cells) & set(period_only))} named both ways")
+    rows = tuple(range(len(plan.schedules))) if src.period_events is None else src.period_events
+    pplan = replace(
+        plan,
+        schedules=tuple(plan.schedules[e] for e in rows),
+        extents=tuple(plan.extents[e] for e in rows),
+    )
+    if len(kept) != len(rows) or any(
+        np.asarray(m).shape != (s.n_tiles,) for m, s in zip(kept, pplan.schedules, strict=True)
+    ):
+        raise ValueError("read-once keeps one mask over each period schedule's tiles")
+    live = tuple(i for i, m in enumerate(kept) if np.asarray(m, dtype=bool).any())
+    rplan = kept_plan(pplan, kept, live)
+
+    def pstats(
+        draw: Callable[[int, int], F32], *, every_tile: bool = False, **kw: Any
+    ) -> tuple[stage2.ScheduleStats, stage2.ScheduleStats | None]:
+        return read_tiles(pplan, draw, kept, live, every_tile=every_tile, **kw)
+
+    def kept_only(draw: Callable[[int, int], F32], **kw: Any) -> stage2.ScheduleStats:
+        return pstats(draw, **kw)[0]
+
+    def every(stats: stage2.ScheduleStats | None) -> stage2.ScheduleStats:
+        if stats is None:
+            raise RuntimeError("a read for every tile came back without it")
+        return stats
+
+    y_c, y_c_tri = src.baselines(0, TILE, src.seq(3), with_triples=True)
+    assert y_c_tri is not None
+    lap("central_baselines")
+
+    def shadow_draw(j: int) -> Callable[[int, int], F32]:
+        def draw_shadow(e: int, k: int) -> F32:
+            return src.shadow(j, rows[e], k)
+
+        return draw_shadow
+
+    both = [
+        pstats(shadow_draw(j), with_triples=True, every_tile=True) for j in range(ptree.SHADOWS)
+    ]
+    shadows = [b[0] for b in both]
+    shadows_all = [every(b[1]) for b in both]
+    lap("shadows")
+    labels = stage2.perturbations()
+    moved_baselines: dict[str, F64] = {}
+    moved_shadows: dict[str, list[stage2.ScheduleStats]] = {}
+
+    def baselines_moved(label: str) -> F64:
+        if label not in moved_baselines:
+            offset, duration = labels[label]
+            moved_baselines[label] = src.baselines(
+                offset,
+                duration,
+                src.seq(4, list(labels).index(label)),
+                with_triples=False,
+            )[0]
+        return moved_baselines[label]
+
+    def shadows_moved(label: str) -> list[stage2.ScheduleStats]:
+        if label not in moved_shadows:
+            offset, duration = labels[label]
+            moved_shadows[label] = [
+                kept_only(shadow_draw(j), offset=offset, duration=duration)
+                for j in range(ptree.SHADOWS)
+            ]
+        return moved_shadows[label]
+
+    def every_tile_reading(events_all: stage2.ScheduleStats, ci: int) -> dict[str, Any]:
+        obs, perm = ptree.period_groups(
+            events_all, shadows_all, pplan, seed=int_seed(5, ci, 1), n_perm=geometry.B
+        )
+        assert perm is not None
+        return ptree.period_reading(obs, perm)
+
+    cells_out: dict[str, Any] = {}
+    every_out: dict[str, Any] = {}
+    for name in cells:
+        ci = src.index(name)
+
+        def draw(e: int, k: int, ci: int = ci) -> F32:
+            return src.event(ci, e, k)
+
+        def pdraw(e: int, k: int, ci: int = ci) -> F32:
+            return src.event(ci, rows[e], k)
+
+        events, events_all = pstats(pdraw, with_triples=True, every_tile=True)
+        x_c, x_c_tri, _ = stage2.central_stats(plan, draw, with_triples=True)
+        assert x_c_tri is not None
+        lap("events")
+        central = stage2.central_a_b(x_c, y_c, plan, int_seed(5, ci, 0))
+        obs, perm = ptree.period_groups(
+            events, shadows, rplan, seed=int_seed(5, ci, 1), n_perm=geometry.B
+        )
+        assert perm is not None
+        per = ptree.period_reading(obs, perm)
+        every_out[name] = every_tile_reading(every(events_all), ci)
+        central["phase5"] = stage2.central_phase5(x_c_tri, y_c_tri, plan, int_seed(5, ci, 2))
+        per["phase5"] = stage2.period_phase5(events, shadows, rplan, int_seed(5, ci, 3))
+        lap("tests")
+        central["test_c_auc"] = float(
+            _test_c(x_c, y_c, depth=depth, seed=int_seed(7, ci, 0)).full_signature_auc
+        )
+        xp, yp, groups = stage2.schedule_rows(events, shadows)
+        per["test_c_auc"] = float(
+            _test_c(
+                xp,
+                yp,
+                depth=depth,
+                seed=int_seed(7, ci, 1),
+                groups=(np.arange(xp.shape[0]), groups),
+            ).full_signature_auc
+        )
+        lap("test_c")
+        row: dict[str, Any] = {"central": central, "period": per}
+        p_c = float(central["p"])
+        by_reading = {
+            "whole": float(per["p"]["whole"]),
+            "pair": parity.pair(float(per["p"]["even"]), float(per["p"]["odd"])),
+        }
+        # The period rule carries a reading's rejection where its p there is the smaller.
+        carries = {
+            r: period.combined(p_c, p) < ptree.ALPHA and p < p_c for r, p in by_reading.items()
+        }
+        moves_period = any(period.combined(p_c, p) < ptree.ALPHA for p in by_reading.values())
+        row |= {"test_d": None, "gate": {}, "locus": {}}
+        if p_c < ptree.ALPHA or moves_period:
+            row["test_d"] = {}
+            for label, (offset, duration) in labels.items():
+                x_d, _, _ = stage2.central_stats(plan, draw, offset=offset, duration=duration)
+                moved: dict[str, Any] = {
+                    "central": stage2.central_a_b(
+                        x_d, baselines_moved(label), plan, int_seed(8, ci, 0)
+                    )["p"],
+                    "period": None,
+                }
+                if moves_period:
+                    ev_d = kept_only(pdraw, offset=offset, duration=duration)
+                    o, pm = ptree.period_groups(
+                        ev_d,
+                        shadows_moved(label),
+                        rplan,
+                        seed=int_seed(8, ci, 1),
+                        n_perm=geometry.B,
+                    )
+                    assert pm is not None
+                    at = parity.read_parity(o, pm)["p"]
+                    moved["period"] = {part: float(at[part]) for part in ptree.PARTS}
+                row["test_d"][label] = moved
+            lap("test_d")
+        years = [schedule.year for schedule in plan.schedules]
+        if p_c < ptree.ALPHA:
+            _, _, sums = stage2.central_stats(plan, draw)
+            report = tree.gate(
+                x_c,
+                y_c,
+                sums,
+                years=years,
+                geometry=geometry,
+                rng=np.random.default_rng(src.seq(6, ci, 0)),
+                floor=ptree.CENTRAL_FLOORS["test_a"],
+            )
+            row["gate"]["central"] = stage2.gate_row(report)
+            row["locus"]["central"] = stage2.locus_row(x_c, y_c, plan, int_seed(9, ci, 0), TILE)
+            lap("gate_central")
+        if any(carries.values()):
+            without = [kept_only(pdraw, drop_egg=egg) for egg in range(N_EGGS)]
+            reports = ptree.period_gate(
+                rplan,
+                events,
+                shadows,
+                without,
+                floors={
+                    "whole": ptree.STAGE_2A_FLOORS["test_a"],
+                    "even": plan.floors["test_a_even"],
+                    "odd": plan.floors["test_a_odd"],
+                },
+                rng=np.random.default_rng(src.seq(6, ci, 1)),
+            )
+            row["gate"]["period"] = {part: stage2.gate_row(r) for part, r in reports.items()}
+            row["locus"]["period"] = stage2.locus_row(xp, yp, rplan, int_seed(9, ci, 1), TILE)
+            lap("gate_period")
+        cells_out[name] = row
+    only: dict[str, Any] = {}
+    for name in period_only:
+        ci = src.index(name)
+
+        def pdraw_only(e: int, k: int, ci: int = ci) -> F32:
+            return src.event(ci, rows[e], k)
+
+        events, events_all = pstats(pdraw_only, every_tile=True)
+        lap("events")
+        obs, perm = ptree.period_groups(
+            events, shadows, rplan, seed=int_seed(5, ci, 1), n_perm=geometry.B
+        )
+        assert perm is not None
+        ro = ptree.period_reading(obs, perm)
+        reading = every_tile_reading(every(events_all), ci)
+        lap("tests")
+        xp, yp, groups = stage2.schedule_rows(events, shadows)
+        ro["test_c_auc"] = float(
+            _test_c(
+                xp,
+                yp,
+                depth=depth,
+                seed=int_seed(7, ci, 1),
+                groups=(np.arange(xp.shape[0]), groups),
+            ).full_signature_auc
+        )
+        lap("test_c")
+        only[name] = {"read_once": ro, "every_tile": reading}
+    return {
+        "family": "plain",
+        "set": rep,
+        "cells": cells_out,
+        "seconds": seconds,
+        "every_tile": every_out,
+        "period_only": only,
+        "read_once_schedules": {"period": len(rows), "kept": len(live)},
+    }
 
 
 # ---------------------------------------------------------------------------
