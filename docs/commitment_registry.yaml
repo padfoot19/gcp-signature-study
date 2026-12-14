@@ -3665,7 +3665,7 @@ commitments:
       point on 20 replicates computed both ways, every verdict a record states equal, the largest
       relative differences recorded in docs/*_diagnostics.md; a harness whose check fails computes
       the feature through iisignature.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.paths.polynomial_feature.polynomial_features
       - gcpsig.paths.polynomial_feature.polynomial_feature
@@ -3687,7 +3687,21 @@ commitments:
       - tests/controls/runners/test_polynomial_feature_harnesses.py
       - tests/controls/runners/test_polynomial_feature_check_driver.py
       - tests/controls/runners/test_measurement_feature_pins.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/controls/runners/event_set_calibration.py
+      - src/gcpsig/controls/runners/genuineness_validation.py
+      - src/gcpsig/controls/runners/genuineness_validation_period.py
+      - src/gcpsig/controls/runners/period_reading.py
+      - src/gcpsig/controls/runners/period_floors.py
+      - src/gcpsig/controls/runners/generator_routing.py
+      - src/gcpsig/controls/runners/directional_cells_trigger.py
+      - src/gcpsig/controls/runners/level_locus_verification.py
+      - src/gcpsig/controls/runners/xor_ablation.py
+      - src/gcpsig/alternatives/battery_eval.py
+      - src/gcpsig/alternatives/device_family.py
+      - src/gcpsig/alternatives/period_battery.py
+      - src/gcpsig/controls/runners/aggregator.py
+      - src/gcpsig/controls/runners/battery_lockin.py
     note: >
       FILED 2026-12-10 with amendment 2026-12-10 (sixth entry), applied after its text. Built:
       builder B's phase 1 (merged into integration b8d5787d), the map in
@@ -3756,6 +3770,18 @@ commitments:
       already unmeasured (2026-12-05 under amendments 2026-12-10, sixth entry, and 2026-12-08,
       twenty-ninth entry; 2026-12-06 under the twenty-ninth), so no re-derivation is owed, and a new
       pilot is a new dated measurement.
+      2026-12-14: THE CHECK READ, IMPLEMENTED (docs/phase2_diagnostics.md 2026-12-14). All
+      eleven harnesses agree through their own entry points: 201 tasks (20 a harness, the XOR
+      ablation's one), every leaf that is not a float equal, 0 of 3,227 p-values apart, the
+      feature within 4.9e-15 level-scale relative on 90.5 million vectors; the largest float
+      differences are Test C AUCs (0.43% on §9.2's floors, 0.30% on a routing fold). Ten
+      harnesses ran in Vanda 1736497 at 5f68cdcf; §9.4's period battery, refused there on a stale
+      plan, ran in Vanda 1748330 at d4db29da on a plan the check writes itself. No harness fails,
+      so every DEFAULT_FEATURE_FORM stays the polynomial form, and the fourteen modules named
+      above are wired. §6.8.6's period arm, §6.8.7's period reading and §9.2's floors ran before
+      250ed269 (period geometry); the owner kept their records on 2026-12-11, since that commit
+      changed which events they read, not the feature arithmetic, which is unchanged under
+      src/gcpsig/paths/ at both commits and at the tip.
 
   - id: s1-path-lift-single-implementation
     study: 1
