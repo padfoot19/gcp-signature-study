@@ -1362,6 +1362,27 @@ class TestTheReproduction:
         assert run(*prepared.argv(error_list=arm)) == 1
         assert not (prepared.out / VERDICT_FILE).exists()
 
+    @pytest.mark.parametrize("which", ["the_arms", "the_primarys"])
+    def test_a_record_listing_no_raw_file_is_refused_not_raised(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None, which: str
+    ) -> None:
+        """The two cleanings are compared day by day by their raw files' sha256 (review round 11,
+        O-S3), so a record that lists none cannot be compared. ``read_clean_record`` does not read
+        that field, so a record edited by hand reaches the comparison, which refuses it with the
+        ``ValueError`` its Raises section documents: one of the driver's refusals, so the step
+        exits 1 before §11 is computed and writes no verdict. Another type would escape the driver
+        as a traceback. Either record, since the comparison reads both. Oracle: ``_same_fetch``'s
+        Raises section and the driver's ``_REFUSED``. Mirror: both records as cleaned reach the
+        reproduction (:meth:`test_the_mirror_of_the_error_list_archive_reaches_the_reproduction`).
+        """
+        _stub(monkeypatch, "reproduce_published_result")
+        record = (prepared.error_list if which == "the_arms" else prepared.archive) / CLEAN_RECORD
+        doc = json.loads(record.read_text())
+        del doc["raw_sha256"]
+        record.write_text(json.dumps(doc))
+        assert run(*prepared.argv()) == 1
+        assert not (prepared.out / VERDICT_FILE).exists()
+
     def test_the_reproduction_takes_the_error_list_archive(
         self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
     ) -> None:
@@ -1415,6 +1436,32 @@ class TestTheReproduction:
         assert run(*prepared.argv()) == 0
         _stub(monkeypatch, "reproduce_published_result")
         assert run(*prepared.argv()) == 1
+
+    @pytest.mark.parametrize("out", ["made_by_the_job", "nested_and_new"])
+    def test_an_out_directory_holding_no_verdict_reaches_the_reproduction(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        prepared: Prepared,
+        settled: None,
+        tmp_path: Path,
+        out: str,
+    ) -> None:
+        """``reproduce`` refuses a verdict already written, not the directory it is written under.
+        The Phase-1 job makes ``$OUTDIR/logs`` before every step and then runs this one with
+        ``--out "$OUTDIR"`` (``scripts/hpc/phase1/study1_phase1_run.pbs``), so the directory
+        exists whenever the job runs it; and ``--out`` may name a directory whose parent is new.
+        Each reaches §11's computation. Oracle: ``reproduce``'s Raises section (``FileExistsError``
+        only for a written verdict) and the job file. Mirror: a written verdict is refused before
+        the reproduction (:meth:`test_a_verdict_is_written_once`)."""
+        _stub(monkeypatch, "reproduce_published_result")
+        given = prepared
+        if out == "made_by_the_job":
+            (prepared.out / "logs").mkdir(parents=True)
+        else:
+            given = replace(prepared, out=tmp_path / "nested" / "out")
+            assert not given.out.parent.exists()
+        with pytest.raises(ReachedError):
+            run(*given.argv())
 
     def test_the_verdict_reports_each_events_coverage(
         self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None

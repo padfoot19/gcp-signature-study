@@ -31,7 +31,7 @@ from typing import Any
 
 import pytest
 
-from gcpsig.audit.post_lock_freeze import REGISTERED_REL
+from gcpsig.audit.post_lock_freeze import CALIBRATION_RECORD_REL, REGISTERED_REL
 from gcpsig.controls.runners import aggregator
 from gcpsig.controls.runners._verdict import VERDICT_SCHEMA_VERSION, read_verdict_directory
 from gcpsig.controls.runners.aggregator import (
@@ -50,6 +50,7 @@ from gcpsig.controls.runners.lock_record import (
 from tests.audit.rprime_history import (
     CONFIG,
     DRIVER,
+    FIX_ENTRY,
     FIXED,
     UNTOUCHED,
     History,
@@ -243,6 +244,61 @@ class TestAFixUnderConfigs:
         assert reading.changed["hit.json"] == (FIXED,)
 
 
+class TestASecondFailure:
+    """ "A second such failure needs its own new registration commit, under the same rule, with R′
+    in R's place" (the seventh entry). With R, R′ and R″ recorded, the carry-over to R″ reads K′,
+    the calibration commit made from R′, whose lock record names the verdicts written for it; K's
+    record, made from R, no longer counts. The route's other tests record R and R′ alone, where K
+    is the calibration commit either way.
+
+    The history: R, H1, K (naming ``keep``, written at H1 with R's code), F, R′ (a fix to
+    ``FIXED``), H2, K′ (naming ``late``, written at H2 with R′'s code), the commit at which check 2
+    fails again, R″ (a second fix to ``FIXED``, K′'s two files removed), and the header recording
+    all three. Neither verdict imports ``FIXED``, so each passes its tie against R″, and only the
+    record read decides which carries over."""
+
+    def test_k_prime_s_record_is_read_and_k_s_is_not(self, tmp_path: Path) -> None:
+        history = History(tmp_path / "repo").register()
+        early, late = tmp_path / "early", tmp_path / "late"
+        early.mkdir()
+        late.mkdir()
+        keep = _envelope(history, "keep", at=history.h1, code=history.r, module=UNTOUCHED)
+        (early / "keep.json").write_text(keep, encoding="utf-8")
+        history.to_failure(
+            record=lock_record_text(build_lock_record(early, registration=history.r))
+        )
+        r_prime = history.make_r_prime()
+        history.record_r_prime()
+        written = _envelope(history, "late", at=history.h2, code=r_prime, module=UNTOUCHED)
+        (late / "late.json").write_text(written, encoding="utf-8")
+        history.calibrate(record=lock_record_text(build_lock_record(late, registration=r_prime)))
+        history.commit("check 2 fails again")
+        second = "2027-02-15"
+        r_double = history.make_r_prime(
+            fix={FIXED: "B = 3\n"},
+            declared=(FIXED,),
+            heading=second,
+            remove=(REGISTERED_REL, CALIBRATION_RECORD_REL),
+        )
+        history.record((history.r, None), (r_prime, FIX_ENTRY), (r_double, f"amendment {second}"))
+
+        def reading(directory: Path) -> tuple[CarryOver | None, list[str]]:
+            return carry_over_reading(
+                read_verdict_directory(directory),
+                r_double,
+                prereg_text=history.prereg_text(),
+                repo=history.root,
+            )
+
+        assert reading(late) == (
+            CarryOver(previous_registration=r_prime, carried={"late.json": True}, changed={}),
+            [],
+        )
+        refused, failures = reading(early)
+        assert refused is not None and refused.carried == {"keep.json": False}
+        assert len(failures) == 1
+
+
 # ------------------------------------------------------------------- through the gate (§2.5)
 
 
@@ -322,6 +378,43 @@ class TestTheGate:
         }[defect]
         assert len(findings) == len(expected)
         assert all(any(e in f for f in findings) for e in expected)
+        assert not verdict.lock_in_permitted
+
+    def test_a_registration_commit_git_cannot_read_is_refused_not_raised(
+        self, world: World, at_the_gate: Path
+    ) -> None:
+        """The header records R and then a hash no commit of the repository has: the reading is
+        ``None`` with its one refusal (``carry_over_reading``'s Returns: "``None`` if R or R′
+        cannot be read"), and the gate refuses lock-in rather than raising out of the composition.
+        Oracle: that Returns section."""
+        world.rerun_hit()
+        h = world.history
+        h.record((h.r, None), ("e" * 40, FIX_ENTRY))
+        verdict = aggregate_verdicts(world.verdicts, at_the_gate)
+        assert verdict.carry_over is None
+        assert len(_carry_over_findings(verdict)) == 1
+        assert not verdict.lock_in_permitted
+
+    @pytest.mark.parametrize("unread", ["fix_changed_paths", "files_at"])
+    def test_a_comparison_git_cannot_make_is_refused_not_raised(
+        self,
+        world: World,
+        at_the_gate: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        unread: str,
+    ) -> None:
+        """Where git cannot list the files the fix changes, or R's files under ``configs/``, the
+        comparison is one refusal and the reading goes on without it: every refusal is returned,
+        prefixed "carry-over: " (``carry_over_reading``'s Returns), and the gate refuses lock-in
+        rather than raising out of the composition. Each git read is stood in by its ``None``, the
+        value it returns when git fails (a transient failure on a resolved commit). Mirror: with
+        both read, the same world has no carry-over finding
+        (:meth:`test_the_gate_reports_the_reading`)."""
+        world.rerun_hit()
+        monkeypatch.setattr(aggregator, unread, lambda *_a, **_k: None)
+        verdict = aggregate_verdicts(world.verdicts, at_the_gate)
+        assert verdict.carry_over is not None
+        assert len(_carry_over_findings(verdict)) == 1
         assert not verdict.lock_in_permitted
 
 

@@ -1375,6 +1375,36 @@ class TestTheComposeStep:
             drv.main(setup.real_compose_args())
         assert not (setup.out / VERDICT_FILE).exists()
 
+    def test_a_fit_record_naming_no_phase1_verdict_is_a_value_error(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The refusal above, where it is the writer's: a fit record naming no Phase-1 verdict
+        passes the composition (which reads the cleaning, not the verdict) and is refused by
+        ``write_run_verdict`` with the ``ValueError`` its Raises section documents. The driver
+        exits on any of its refusals alike, so the type is read where the driver calls the
+        library, by a wrapper that records what the real function raised. Oracle:
+        ``write_run_verdict``'s Raises section."""
+        raised: list[type[BaseException]] = []
+        write = drv.write_run_verdict
+
+        def recorded(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return write(*args, **kwargs)
+            except BaseException as exc:
+                raised.append(type(exc))
+                raise
+
+        monkeypatch.setattr(drv, "write_run_verdict", recorded)
+        _run_clone(setup)
+        assert drv.main(setup.fit_args()) == 0
+        for index in range(3):
+            assert drv.main(setup.scan_args(index)) == 0
+        _edit(run_dir(setup.out) / FIT_RECORD, lambda d: d.update(phase1_verdict_seen=None))
+        with pytest.raises(SystemExit):
+            drv.main(setup.real_compose_args())
+        assert raised == [ValueError]
+        assert not (setup.out / VERDICT_FILE).exists()
+
     def test_a_real_verdict_that_does_not_read_exits_after_writing(
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch
     ) -> None:
