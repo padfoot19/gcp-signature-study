@@ -259,6 +259,26 @@ class TestAReplicate:
         with pytest.raises(ValueError):
             _replicate(raw, tmp_path, 5)
 
+    def test_a_clone_refused_before_it_writes_raises_the_clone_s_error(
+        self, tmp_path: Path
+    ) -> None:
+        """Oracle: the Raises clause, ``ValueError`` "as the clone ... raise", and ``CLAUDE.md``: an
+        exception's type is behaviour. A raw directory with no daily file in the span is refused
+        by the clone before it makes its directory, and the clean-up of the directories the
+        replicate never made must not put ``FileNotFoundError`` in its place (end mutation
+        campaign, batch C, ``pseudorandom_substrate.py`` 250 and 251)."""
+        empty = tmp_path / "raw"
+        empty.mkdir()
+        with pytest.raises(ValueError):
+            ps.pseudorandom_replicate(
+                empty,
+                tmp_path / "work",
+                EventRegistry(events=()),
+                replicate=0,
+                c_phi=1.0,
+                n_permutations=10_000,
+            )
+
 
 def _stream(n_below: int, n: int = 200, seed: int = 0) -> np.ndarray:
     """A stream with exactly ``n_below`` values under 0.05, the rest uniform above it."""

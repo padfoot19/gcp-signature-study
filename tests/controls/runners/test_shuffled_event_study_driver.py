@@ -441,3 +441,96 @@ class TestTheLockInReaderIsTheStudy:
             "read_once": [taken.record()],
             "partial_overlaps": [overlap.record()],
         }
+
+    def test_an_event_short_of_five_shadow_weeks_is_read_centrally_and_counted(self) -> None:
+        """§5.3 as amended 2026-11-25, and the module's rule: an event with fewer than five
+        admissible shadow weeks leaves the period rule, is read on the central rule only and is
+        counted, never refused; the Raises clause refuses only blocks that disagree with the
+        placement. ``_small()``'s placements never leave an event out (its blocks' ``left`` is
+        empty), so the reader's check of ``left`` could refuse every such event with every test
+        green (end mutation campaign, batch C, ``shuffled_event.py`` 572).
+
+        The archive holds two bands of days. 1 January to 15 March is 74 days, so an event there
+        has at least six candidate weeks inside it within the six-week reach. 1 to 21 May is three
+        weeks, 47 days after the first band, beyond the reach, so an event there has at most two.
+        Oracle: that geometry, read off the placement's dates: the events placed in May, and only
+        they, are read centrally. At these seeds the draw places one of the three there."""
+        from gcpsig.config import TUNING_SET
+        from gcpsig.controls.runners import shuffled_event as se
+        from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+
+        may = (date(1999, 5, 1), date(1999, 5, 21))
+        held = [
+            first + timedelta(days=k)
+            for first, last in ((date(1999, 1, 1), date(1999, 3, 15)), may)
+            for k in range((last - first).days + 1)
+        ]
+        archive = driver.SyntheticArchive(driver.archive_index(dict.fromkeys(held, FIVE), []), (9,))
+        registry, planned = _small()
+
+        def seed_of(code: int) -> np.random.SeedSequence:
+            seq: np.random.SeedSequence = driver._seq(11, 0, 0, code)
+            return seq
+
+        placement = se.draw_placement(
+            registry,
+            planned,
+            index=archive.index,
+            first_day=TUNING_SET[0],
+            last_day=TUNING_SET[1],
+            tau=SUBPATH_TAU_HEADLINE,
+            rng=np.random.default_rng(seed_of(se.PLACE)),
+        )
+        in_may = sum(may[0] <= e.t_window.t_start.date() <= may[1] for e in placement.events)
+        assert 0 < in_may < len(placement.events)  # the read meets both kinds of event
+        got = se.read_placement(
+            registry,
+            planned,
+            index=archive.index,
+            processed_dir=None,
+            seed_of=seed_of,
+            c_phi=driver.C_PHI,
+            n_permutations=driver.B,
+            exploratory_reason=driver.REASON,
+            null_table=_table(),
+            window_of=archive.window,
+        )
+        assert (got.n_events, got.central_only, got.n_blocks) == (3, in_may, 3 - in_may)
+
+    @pytest.mark.parametrize("disagreement", ["weeks", "left"])
+    def test_blocks_that_disagree_with_the_placement_are_refused(
+        self, index: Any, monkeypatch: pytest.MonkeyPatch, disagreement: str
+    ) -> None:
+        """Oracle: the Raises clause, ``RuntimeError`` "if the period rule's blocks are not the
+        placement's own events and shadow weeks": either disagreement alone refuses. The two
+        derivations, the placement's shadow weeks and the period rule's, agree when both producers
+        are right, so the real blocks are handed on with one disagreement: the first block's weeks
+        reversed, or the first block's event said to have left for fewer than five weeks, which
+        the placement gave five (end mutation campaign, batch C, ``shuffled_event.py`` 571)."""
+        from dataclasses import replace
+
+        from gcpsig.controls.runners import shuffled_event as se
+        from gcpsig.supervised.phase3.period import prepare_period_blocks as real
+
+        def wrong(*a: Any, **kw: Any) -> Any:
+            b = real(*a, **kw)
+            if disagreement == "weeks":
+                return replace(b, weeks=(tuple(reversed(b.weeks[0])), *b.weeks[1:]))
+            return replace(b, left={**b.left, b.event_ids[0]: "fewer_than_five_weeks"})
+
+        monkeypatch.setattr(se, "prepare_period_blocks", wrong)
+        registry, planned = _small()
+        archive = driver.SyntheticArchive(index, (9,))
+        with pytest.raises(RuntimeError):
+            se.read_placement(
+                registry,
+                planned,
+                index=archive.index,
+                processed_dir=None,
+                seed_of=lambda code: driver._seq(11, 0, 3, code),
+                c_phi=driver.C_PHI,
+                n_permutations=driver.B,
+                exploratory_reason=driver.REASON,
+                null_table=_table(),
+                window_of=archive.window,
+            )

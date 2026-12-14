@@ -107,6 +107,56 @@ class TestTheSplitIsTheWhole:
             ec.era_check_verdict(p, plan=PLAN, c_phi=0.5)
 
 
+#: One epoch holding the replicate floor's p-values, so the epoch check, which refuses a short
+#: stream without a reason with the same type as the B floor, is met and cannot answer for it.
+_ONE = (ec.MergedEpoch(("e1",), 12),)
+_AT_THE_FLOOR = {
+    _ONE[0].label: [
+        (i + 0.5) / ec.ERA_CHECK_REPLICATE_FLOOR for i in range(ec.ERA_CHECK_REPLICATE_FLOOR)
+    ]
+}
+
+
+class TestTheComposerRefusesTheConfiguration:
+    """``era_check_verdict`` is the call ``scripts/study1_era_check.py``'s compose step makes, and
+    ``era_freeze.era_verdict_failures`` re-derives every stored decision through it; neither calls
+    ``run_era_check``. The configuration refusals were reached only through ``run_era_check``, where
+    ``epoch_replicate_p`` checks B and c again, so the composer's own refusal could be deleted
+    with every test green (end mutation campaign, batch C, ``era_check.py`` 454, 457 and 637;
+    ``docs/testing_instructions.md`` §2.5)."""
+
+    def test_b_below_the_floor_is_refused_without_a_reason(self) -> None:
+        """Oracle: ``CLAUDE.md``, "Do not use B < 10,000 for any pre-registered permutation test",
+        and ``run_era_check``'s Raises clause (``ProtocolViolationError`` for B below the floor
+        without a reason), which ``era_check_verdict``'s adopts. The mirror: the same p-values at
+        B = 10,000 compose the registered verdict, so the refusal is the floor's, not the input's."""
+        from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError
+
+        with pytest.raises(ProtocolViolationError):
+            ec.era_check_verdict(_AT_THE_FLOOR, plan=_ONE, c_phi=1.0, B=1_000)
+        assert ec.era_check_verdict(_AT_THE_FLOOR, plan=_ONE, c_phi=1.0, B=B_PREREG).registered
+
+    @pytest.mark.parametrize("c_phi", [0.0, -1.0, float("inf")])
+    def test_a_c_that_is_not_positive_and_finite_is_refused_even_with_a_reason(
+        self, c_phi: float
+    ) -> None:
+        """Oracle: ``run_era_check``'s docstring, c "is always positive and finite: at c = 0 every
+        p-value is 1 and the check adopts the match from no information". With a reason, so the
+        registered-grid check (``require_prereg_c``, the same type without one) is not what
+        answers; three p-values, which the reason admits."""
+        with pytest.raises(ValueError):
+            ec.era_check_verdict(
+                {_ONE[0].label: [0.3, 0.6, 0.9]}, plan=_ONE, c_phi=c_phi, exploratory_reason=REASON
+            )
+
+    def test_a_positive_finite_c_off_the_grid_is_composed_with_a_reason(self) -> None:
+        """The mirror: a guard refusing every c would pass the test above."""
+        got = ec.era_check_verdict(
+            {_ONE[0].label: [0.3, 0.6, 0.9]}, plan=_ONE, c_phi=0.7, exploratory_reason=REASON
+        )
+        assert got.registered is False and got.config_echo["c_phi"] == 0.7
+
+
 class TestTheSeed:
     @pytest.mark.parametrize("label", ["e00", "e01+e02"])
     @pytest.mark.parametrize("replicate", [0, 1, 199])
