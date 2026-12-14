@@ -85,6 +85,23 @@ class TestTheExcess:
             "deterministic_cross": 1,
         }
 
+    def test_an_event_of_several_windows_reads_its_mean_r2_over_them(self) -> None:
+        """The period carrier's case: an event read in two windows (its kept tiles,
+        :func:`mf.period_excesses`), where the central carrier has one. By hand from §6.9.9's
+        definition (amendment 2026-12-03), every pair at r = 0.6 and 0.2 in the event windows and
+        0.1 and 0.3 in the baselines: (0.36 + 0.04)/2 − (0.01 + 0.09)/2 = 0.15 (end mutation
+        campaign, ``mask_family.py:199``: no fixture had two event windows)."""
+        fams = (PEAR, PEAR, PEAR)
+        every = {(0, 1): 1.0, (0, 2): 1.0, (1, 2): 1.0}
+
+        def every_pair_at(r: float) -> mf.PairWindow:
+            return _window((1, 2, 3), fams, {pair: r * v for pair, v in every.items()})
+
+        event = (every_pair_at(0.6), every_pair_at(0.2))
+        got = mf.block_excess(mf.EventBlock(1, event, (every_pair_at(0.1), every_pair_at(0.3))))
+        off = ~np.eye(3, dtype=bool)
+        np.testing.assert_allclose(got.excess[off], 0.15, rtol=1e-14)
+
     def test_a_window_where_an_egg_changed_device_is_not_read_for_its_pairs(self) -> None:
         block = _hand_block()
         changed = _window((1, 2), (PEAR, MIND), {(0, 1): 0.9})
@@ -278,6 +295,29 @@ class TestTheExactReading:
         )
         b = got.p_value * 98 - 1
         assert b == pytest.approx(round(b), abs=1e-9) and 0 <= round(b) <= 97
+
+    def test_every_relabelling_tying_gives_p_exactly_one(self) -> None:
+        """Two events whose eggs share one family each (all PEAR at one, all Mindsong at the
+        other): every relabelling within an event reproduces its labels, so every T* is T and
+        Good's (1 + #{T* ≥ T})/(B + 1) is (1 + B)/(B + 1) = 1 exactly. A loop that drew B − 1 or
+        B + 1 relabellings over the same denominator reads 20/21 or 22/21 (end mutation campaign,
+        ``mask_family.py:372``)."""
+        pear = _window((1, 2, 3), (PEAR,) * 3, {(0, 1): 0.5, (0, 2): 0.4, (1, 2): 0.3})
+        pear_base = _window((1, 2, 3), (PEAR,) * 3, {(0, 1): 0.1, (0, 2): 0.2, (1, 2): 0.1})
+        mind = _window((4, 5, 6), (MIND,) * 3, {(0, 1): 0.2, (0, 2): 0.1, (1, 2): 0.3})
+        mind_base = _window((4, 5, 6), (MIND,) * 3, {(0, 1): 0.3, (0, 2): 0.1, (1, 2): 0.2})
+        got = mf.run_mask_family_test(
+            [
+                mf.block_excess(mf.EventBlock(1, (pear,), (pear_base,))),
+                mf.block_excess(mf.EventBlock(2, (mind,), (mind_base,))),
+            ],
+            seed=6,
+            n_permutations=20,
+            exploratory_reason=REASON,
+            n_boot=10,
+        )
+        assert (got.n_permutations, got.p_value) == (20, 1.0)
+        assert not got.magnitude_fires and got.verdict is MaskFamily.NOT_SUPPORTED
 
     def test_it_fires_at_p_equal_to_alpha(self) -> None:
         """B = 19 and a strong effect: no relabelling reaches T, so p = 1/20 = 0.05 exactly."""
@@ -572,6 +612,20 @@ class TestTheWindows:
             )
         )
         assert len(got) == 1 and np.array_equal(got[0].excess, want.excess, equal_nan=True)
+        # The comparison above is the module against itself. §6.9.9's excess computed apart: each
+        # tile's Pearson r by numpy on the raw trial sums (z-scoring an egg leaves r unchanged),
+        # squared and averaged over the two kept tiles, less the same over their four shadows.
+        # Agreement measured at 7.6e-15 relative (end mutation campaign, ``mask_family.py:199``).
+
+        def r2(t: datetime) -> np.ndarray:
+            sums = window_of(t, 900).trial_sums.astype(np.float64)
+            return np.asarray(np.corrcoef(sums, rowvar=False) ** 2, dtype=np.float64)
+
+        by_hand = np.mean([r2(t) for t in tiles], axis=0) - np.mean(
+            [r2(t) for t in shadows], axis=0
+        )
+        off = ~np.eye(4, dtype=bool)
+        np.testing.assert_allclose(got[0].excess[off], by_hand[off], rtol=1e-12, atol=1e-16)
 
     def test_the_carrier_picks_the_reading_and_nothing_else_is_read(
         self, monkeypatch: pytest.MonkeyPatch

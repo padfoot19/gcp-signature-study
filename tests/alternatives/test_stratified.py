@@ -18,6 +18,7 @@ Oracles, by part:
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
 import numpy as np
@@ -26,7 +27,8 @@ import pytest
 
 from gcpsig.alternatives import stratified as st
 from gcpsig.mmd.statistic import linear_mmd_squared
-from gcpsig.paths.features import phi_weight
+from gcpsig.paths.features import phi_weight, window_feature
+from gcpsig.paths.window import Window
 
 F64 = npt.NDArray[np.float64]
 
@@ -385,6 +387,47 @@ def test_a_stratum_carrying_a_large_effect_reads_consistent_and_strata_carrying_
     assert (got.control_id, got.n_boot, got.min_events) == ("§6.9.3", 400, 30)
 
 
+def test_an_interval_with_an_endpoint_at_zero_contains_it_and_reads_not_supported() -> None:
+    """§6.9.1's rule (shared by §6.9.3): a pair is ``consistent`` where its interval *excludes*
+    zero, and an endpoint at zero does not. The degenerate input that reaches the boundary exactly
+    is tied replicates: two families at the same events whose eggs all report the expected value
+    every second. Each window's z-series is then zero, so its §5.1 lift is the same time-only
+    path and every row of both strata is one vector (production's own feature of such a window,
+    not zero: the lift's time channels move). Oracle: the two strata then hold the same sums on
+    every resample, so their replicates are equal float for float, every difference is exactly 0
+    and the interval is (0.0, 0.0), holding zero at both ends (end mutation campaign,
+    ``stratified.py:616``, both clauses)."""
+    flat = Window(
+        t_start=datetime(2005, 1, 1, tzinfo=UTC),
+        duration_seconds=60,
+        egg_ids=(1, 2, 3),
+        trial_sums=np.full((60, 3), 100.0, dtype=np.float32),
+        valid_mask=np.ones((60, 3), dtype=bool),
+    )
+    # At a locked depth (§6.1), which the feature refuses to leave: 4 + 16 + 64 + 256 coordinates.
+    row = window_feature(flat, tau=3, depth=4)
+    assert row.shape == (340,) and np.any(row != 0.0)
+    events = list(range(30))
+    alike = [
+        st.StratumContrast(
+            name=name,
+            event_ids=tuple(events),
+            baseline_event_ids=tuple(e for e in events for _ in range(2)),
+            events=np.tile(row, (30, 1)),
+            baselines=np.tile(row, (60, 1)),
+        )
+        for name in ("a", "b")
+    ]
+    got = st.run_stratified_test(
+        alike, events, control_id="§6.9.1", depth=4, c_phi=C, seed=1, n_boot=50
+    )
+    assert got.contributing_events == {"a": 30, "b": 30} and got.unreadable == {}
+    (pair,) = got.pairs
+    assert (pair.delta, pair.interval) == (0.0, (0.0, 0.0))
+    assert (pair.excludes_zero, pair.status) == (False, "not_supported")
+    assert (got.verdict, got.rejected) == ("not_supported", False)
+
+
 def test_a_stratum_under_the_minimum_has_no_interval_and_makes_the_test_underpowered() -> None:
     rng = np.random.default_rng(6)
     events = list(range(100))
@@ -523,6 +566,37 @@ class TestAStratumWhoseBootstrapCannotBeRead:
         assert fixed.unreadable == {}
         assert fixed.mmd2_interval["thin"] is not None
         assert all(p.status != "underpowered" for p in fixed.pairs)
+
+    def test_one_short_resample_is_enough_to_read_a_stratum_under_the_minimum(self) -> None:
+        """The amendment's "any" resample, at its floor: one short resample in twenty. The seed is
+        chosen so that exactly one of production's resamples draws neither of the two events
+        holding thin's baselines, which the test counts by hand on those draws; the reading is
+        then the same as for many (the test above): thin is named with its count of one and each
+        pair it is in is ``underpowered``. A rule that needed two short resamples would read thin
+        and, its one short replicate not finite, refuse the whole test (end mutation campaign,
+        ``stratified.py:586``)."""
+        rng = np.random.default_rng(12)
+        events = list(range(40))
+        a, b = _stratum(rng, "a", events), _stratum(rng, "b", events)
+        thin = st.StratumContrast(
+            name="thin",
+            event_ids=tuple(events),
+            baseline_event_ids=(0, 0, 0, 1, 1, 1),
+            events=rng.standard_normal((40, DIM)),
+            baselines=rng.standard_normal((6, DIM)),
+        )
+        counts = st.bootstrap_counts(40, 20, 5)
+        assert int(np.count_nonzero(counts[:, :2].sum(axis=1) == 0)) == 1
+        got = st.run_stratified_test(
+            [a, b, thin], events, control_id="§6.9.1", depth=DEPTH, c_phi=C, seed=5, n_boot=20
+        )
+        assert got.unreadable == {"thin": 1}
+        by_pair = {(p.first, p.second): p for p in got.pairs}
+        for first in ("a", "b"):
+            pair = by_pair[first, "thin"]
+            assert (pair.status, pair.interval, pair.excludes_zero) == ("underpowered", None, None)
+        assert by_pair["a", "b"].interval is not None
+        assert got.mmd2_interval["thin"] is None and got.verdict == "underpowered"
 
     def test_a_replicate_not_finite_for_another_reason_is_refused_and_not_read_as_unreadable(
         self,
