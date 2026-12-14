@@ -119,7 +119,16 @@ def test_below_the_floor_the_interval_is_withheld() -> None:
 
 @pytest.mark.parametrize(
     ("interval", "above"),
-    [((0.01, 0.2), True), ((-0.01, 0.2), False), ((-0.3, -0.1), False), ((0.0, 0.1), False)],
+    [
+        ((0.01, 0.2), True),
+        ((-0.01, 0.2), False),
+        ((-0.3, -0.1), False),
+        ((0.0, 0.1), False),
+        # A point interval [a, a] is an interval, two finite values in order: it lies wholly above
+        # 0 exactly when a > 0. The bootstrap gives one where every event row is the same.
+        ((0.25, 0.25), True),
+        ((-0.25, -0.25), False),
+    ],
 )
 def test_the_interval_is_read_on_the_side_the_p_tests(
     interval: tuple[float, float], above: bool

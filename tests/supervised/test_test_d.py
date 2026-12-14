@@ -608,9 +608,11 @@ class TestTheCriterionReadsTheFourSmallest:
             window_robust(values)
 
     @pytest.mark.parametrize("label", ROBUSTNESS_LABELS)
-    @pytest.mark.parametrize("p_value", [float("nan"), -0.1, 1.7])
+    @pytest.mark.parametrize("p_value", [float("nan"), -0.1, 1.0 + 2**-20, 1.7])
     def test_a_p_value_outside_0_1_is_refused(self, label: str, p_value: float) -> None:
-        """A NaN compares false with every cut, so it would read as fragile and say nothing."""
+        """A NaN compares false with every cut, so it would read as fragile and say nothing.
+        ``1 + 2**-20`` is the exactly representable step past 1: a p-value is a probability, and
+        the docstring refuses one outside [0, 1], so no margin above 1 is read as fragile."""
         with pytest.raises(ValueError):
             window_robust(_p_values(**{label: p_value}))
 
