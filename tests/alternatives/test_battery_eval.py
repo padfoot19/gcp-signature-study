@@ -98,6 +98,39 @@ class TestSection694sP:
         assert record["levels"]["0.0125"]["timing_archive"] == "not_supported"
 
 
+def test_the_fallback_level_reads_the_registered_bootstrap_through_evaluate_central(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§7.7's α/4 entry for §6.9.1 and §6.9.3 is the verdict read at the fallback level on the
+    reading the verdict reads. Oracle: ``docs/pre_registration.md`` §6.9, "What §6.9.1 and §6.9.3
+    read" (amendment 2026-12-08, twenty-fourth entry): the paired bootstrap with matched
+    baselines and no tie correction, typed here as ``("matched", False)`` rather than read from
+    :data:`be.READINGS`. A pass-through spy on the real test records each call made at α/4 and
+    the verdict it returned, which is what ``levels["0.0125"]`` must carry (end mutation
+    campaign, ``battery_eval.py:594``: mutants sending the α/4 calls to the corrected bootstrap
+    survived, no fixture's verdict moving). A transcription check on the arguments, with the
+    record read off the same calls; it does not show the two readings' verdicts differ here."""
+    import gcpsig.alternatives.device_family as df
+    import gcpsig.alternatives.event_category as ec
+    from gcpsig.alternatives.stratified import run_stratified_test as real
+
+    calls: list[dict[str, Any]] = []
+
+    def spy(*args: Any, **kw: Any) -> Any:
+        result = real(*args, **kw)
+        calls.append({**kw, "verdict": result.verdict})
+        return result
+
+    monkeypatch.setattr(be, "run_stratified_test", spy)
+    record = _evaluate(_data(gap=True), lambda d: 1.0)
+    fallback = [call for call in calls if call.get("alpha") == 0.0125]
+    assert [call["control_id"] for call in fallback] == [df.CONTROL_ID, ec.CONTROL_ID]
+    for call in fallback:
+        assert call["baselines"] == "matched" and call["tie_corrected"] is False
+    assert record["levels"]["0.0125"]["device_family"] == fallback[0]["verdict"]
+    assert record["levels"]["0.0125"]["event_category"] == fallback[1]["verdict"]
+
+
 def test_a_target_s_reader_runs_on_that_stratum_only() -> None:
     seen: list[str] = []
 

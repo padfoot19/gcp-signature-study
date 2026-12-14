@@ -11,6 +11,8 @@ Oracles, by part:
   requiring it can be asserted".
 - **A base Outcome 8**: §6.9.9's two-tier rule, which alone attributes it (§7.7's scope paragraph,
   amendment 2026-11-20, second entry).
+- **The residual's reading at zero**: an exact line through zero at the least-exposed unit, whose
+  residual interval is (0.0, 0.0) by arithmetic, read against §6.9.2's "excludes zero".
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from itertools import product
 import pytest
 
 from gcpsig.alternatives import attribution as at
+from gcpsig.alternatives import population_density as pd_
 from gcpsig.alternatives.attribution import BatteryVerdicts, Coordinate, MaskFamily
 from gcpsig.supervised.outcome import BaseOutcome
 
@@ -293,3 +296,40 @@ def test_an_outcome_the_battery_does_not_modify_and_a_verdict_no_test_returns_ar
         BatteryVerdicts("not_supported", n, n, n)  # type: ignore[arg-type]
     with pytest.raises(TypeError):
         BatteryVerdicts(n, n, n, n, "not_supported")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+def test_a_residual_interval_ending_at_zero_shows_no_residual_on_either_side(sign: float) -> None:
+    """§7.7's reading of the residual (amendment 2026-12-06, fifth entry): *opposite sign* needs the
+    interval wholly on the other side of zero from Δ̄, and an endpoint at zero is not clear of it,
+    as §6.9.2's "excludes zero" reads. Oracle, by arithmetic: three units at x = 0, 1, 2 with
+    Δ = ±x lie exactly on a line through zero at the least-exposed unit, so β̂ = ±1, every residual
+    eᵢ is 0, HC3's variance is 0, Δ̄ = ±1 and r = Δ̄ − β̂·(x̄ − x_min) = 0: the residual's interval is
+    (0.0, 0.0), on neither side. An exact fit is the degenerate input that reaches the boundary
+    (every residual exactly 0); §6.9.2's test accepts it, and the suite's exact-line fits already
+    drive it. Through the production path: §6.9.2's test labels the residual
+    (:func:`pd_.residual_fraction`), the record carries it (:func:`pd_.residual_entry`), and an
+    Outcome-9 attribution re-reads it (:func:`at.attributable_fraction`). Δ̄ > 0 reaches the
+    first clause of *opposite sign* at its boundary, Δ̄ < 0 the second (end mutation campaign,
+    ``attribution.py:427``)."""
+    units = (0, 1, 2)
+    effects = {u: pd_.EggEffect(u, sign * u, 40, 80) for u in units}
+    result = pd_.run_population_density_test(
+        effects, {100.0: {u: float(u) for u in units}}, min_eggs=3
+    )
+    assert result.verdict == "consistent" and result.residual is not None
+    residual = result.residual
+    assert (residual.delta_bar, residual.beta) == (sign, sign)
+    assert (residual.residual, residual.residual_interval) == (0.0, (0.0, 0.0))
+    assert residual.reading is at.Residual.NO_RESIDUAL_SHOWN
+    nine = at.attribute(
+        BaseOutcome.STRONG_CONFIRMATION,
+        BatteryVerdicts(C.NOT_SUPPORTED, C.CONSISTENT, C.CONSISTENT, C.NOT_SUPPORTED),
+    )
+    assert nine.outcome == 9
+    entry = at.attributable_fraction(nine, pd_.residual_entry(result))
+    assert (entry["reading"], entry["section_7_5"], entry["report"]) == (
+        "no_residual_shown",
+        None,
+        at.REPORT_NO_RESIDUAL_SHOWN,
+    )

@@ -311,6 +311,27 @@ class TestTheTimingReading:
         assert got.rejected and got.joint_p < 0.05 and got.per_metric_p[0] < 0.05
         assert got.verdict.startswith("consistent")
 
+    def test_each_metric_s_p_is_reported_in_its_own_slot(self) -> None:
+        """§6.9.4's Reporting: a p for each metric, each on its own coordinate. Oracle: Phipson &
+        Smyth's (1 + #{T* ≥ T})/(B + 1) on a set built so each p is known exactly. No trial
+        missing and no churn: coordinates 0 and 2 are zero on every tile of every schedule, so
+        every draw ties the observed and their p is (1 + B)/(B + 1) = 1. The out-of-bound rate
+        (coordinate 1) is 1 on the event schedule's tiles and 0 on the shadows': only the observed
+        draw puts every 1 on the event side, a draw reaching it must pick schedule 0 in all twelve
+        blocks (6⁻¹² a draw), so its p is 1/(B + 1). The joint p is the second's too, so a slot
+        holding the joint p, or another metric's, reads wrong (end mutation campaign,
+        ``period_battery.py:926``)."""
+        vectors = []
+        for b in range(12):
+            v = np.zeros((6, 1 + b % 3, 3))
+            v[0, :, 1] = 1.0
+            vectors.append(v)
+        got = pb.run_period_timing_test(
+            vectors, n_permutations=199, seed=11, exploratory_reason=REASON
+        )
+        assert got.per_metric_p == (1.0, 1 / 200, 1.0)
+        assert got.joint_p == 1 / 200
+
     def test_its_means_are_the_tile_weighted_means(self) -> None:
         v = _vectors(5, seed=8)
         got = pb.run_period_timing_test(v, n_permutations=19, seed=1, exploratory_reason=REASON)

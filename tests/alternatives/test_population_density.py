@@ -307,6 +307,22 @@ def test_the_verdict_follows_section_6_9_2_s_three_clauses() -> None:
     ).verdict == ("consistent")
 
 
+def test_a_slope_interval_with_an_endpoint_at_zero_contains_it_and_reads_not_supported() -> None:
+    """§6.9.2's rule: ``consistent`` where the slope's 95% interval *excludes* zero, and an
+    endpoint at zero does not. The degenerate input that reaches the boundary exactly: eggs that
+    report the expected value every second, whose mean squared z is 0 at the events and the
+    baselines alike, so every Δ is exactly 0. Oracle: twenty units at Δ = 0 lie on the line
+    Δ = 0, so β̂ = 0 with every residual 0, HC3's variance 0, and the interval is exactly
+    (0.0, 0.0): it holds zero at both ends (end mutation campaign, ``population_density.py:676``,
+    both clauses)."""
+    effects = {egg: pd_.EggEffect(egg, 0.0, 40, 80) for egg in range(1, 21)}
+    population = {egg: 3.0 + 0.1 * egg for egg in range(1, 21)}
+    result = pd_.run_population_density_test(effects, {100.0: population})
+    assert result.slope is not None and result.slope.n_eggs == 20
+    assert (result.slope.beta, result.slope.interval) == (0.0, (0.0, 0.0))
+    assert (result.verdict, result.rejected) == ("not_supported", False)
+
+
 def test_eggs_with_too_few_events_or_no_regressor_are_left_out_and_named() -> None:
     effects, population = _effects(0.0, 26)
     effects[0] = pd_.EggEffect(0, 9.0, 29, 400)  # one event short
