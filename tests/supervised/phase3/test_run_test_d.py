@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from itertools import pairwise
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -29,6 +30,7 @@ from gcpsig.eventset.index import build_archive_index
 from gcpsig.eventset.matching import match_contrast
 from gcpsig.eventset.plan import plan_event_windows
 from gcpsig.supervised.phase3 import run as run_module
+from gcpsig.supervised.phase3.driver import _NULL_STRATUM_CONTRAST
 from gcpsig.supervised.phase3.features import contrast_features
 from gcpsig.supervised.phase3.run import Phase3Config, matching_rng, run_headline_test_d
 from gcpsig.supervised.test_a import run_test_a_on_features
@@ -213,3 +215,49 @@ def test_a_contrast_off_the_headline_t_is_refused(archive: Path) -> None:
             last_day=LAST,
             config=CONFIG,
         )
+
+
+def test_each_perturbation_draws_from_its_own_matching_stream(
+    archive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test D's i-th perturbation matches its baselines on contrast k = 1 + i's stream, as the
+    record states the run (:data:`gcpsig.supervised.phase3.record.STREAMS`: "k = 0 the headline
+    contrast, 1 + i Test D's i-th perturbation", i the perturbation's place in
+    ``PERTURBATION_LABELS``), at the headline's T = 900 and tau_s = 3; no perturbation shares the
+    headline's k = 0 or the null stratum's (the driver's ``_NULL_STRATUM_CONTRAST``, after Test D's
+    twelve).
+
+    Read off the factory ``run_headline_test_d`` hands Test D, each stream as a perturbation's
+    factory is built, keyed by that perturbation's label. Test D itself is a stand-in here that
+    builds the factory once for each label, as ``run_test_d`` does, so the twelve matchings are not
+    run a second time (the test above runs them through the real ``run_test_d``)."""
+    streams: dict[str | None, list[tuple[int, int, int]]] = {}
+    building: list[str | None] = []
+    real_rng = run_module.matching_rng
+
+    def rng_spy(
+        config: Phase3Config, duration_seconds: int, tau: int, contrast: int = 0
+    ) -> np.random.Generator:
+        streams.setdefault(building[-1], []).append((duration_seconds, tau, contrast))
+        return real_rng(config, duration_seconds, tau, contrast)
+
+    def test_d_stand_in(*_args: Any, baseline_factory_for: Any, **_kwargs: Any) -> None:
+        for label in (None, *PERTURBATION_LABELS):
+            building.append(label)
+            baseline_factory_for(label)
+
+    monkeypatch.setattr(run_module, "matching_rng", rng_spy)
+    monkeypatch.setattr(run_module, "run_test_d", test_d_stand_in)
+    run_headline_test_d(
+        archive,
+        [],
+        headline=SimpleNamespace(),  # type: ignore[arg-type]
+        index=build_archive_index(archive, FIRST, LAST),
+        registry=_registry(),
+        first_day=FIRST,
+        last_day=LAST,
+        config=CONFIG,
+    )
+    assert streams == {label: [(900, 3, 1 + i)] for i, label in enumerate(PERTURBATION_LABELS)}
+    drawn = {k for drawn in streams.values() for _, _, k in drawn}
+    assert drawn.isdisjoint({0, _NULL_STRATUM_CONTRAST})

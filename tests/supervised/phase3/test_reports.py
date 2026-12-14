@@ -123,6 +123,60 @@ class TestTheSignedShift:
         flat = rp.signed_shift(_netvar_rows(same, 900), _netvar_rows(np.tile(same, 2), 900), **kw)
         assert flat.direction == "indeterminate"
 
+    @pytest.mark.parametrize(
+        ("odd", "rest", "small_tail"), [(1.0, 101.0, "p_deficit"), (199.0, 99.0, "p_excess")]
+    )
+    def test_s_at_zero_is_neither_direction_whichever_tail_is_small(
+        self, odd: float, rest: float, small_tail: str
+    ) -> None:
+        """§7.4 Outcome 8's rule, as ``shift_direction`` quotes it: "Deficit when S < 0 and its p is
+        below alpha, excess when S > 0 and its p is, else indeterminate". S = 0 is neither, however
+        small one tail's p. Oracle: S is exactly 0 by construction. Every netvar is an integer, so
+        each mean is exact: two event windows at 100, against 99 baselines at ``rest`` and one at
+        ``odd``, whose mean is 10,000/100 = 100. A permuted S has the sign of its two windows' sum
+        less 200, so only a pair holding the odd baseline (about 2 draws in 102), or the two 100s
+        (exactly 0), lands on the other side of 0: that tail's p is near 0.02, and is asserted
+        below 0.05 first, so the case reaches the rule's boundary."""
+        baselines = np.r_[np.full(99, rest), odd]
+        out = rp.signed_shift(
+            _netvar_rows(np.full(2, 100.0), 900),
+            _netvar_rows(baselines, 900),
+            T_seconds=900,
+            B=999,
+            seed=5,
+            exploratory_reason="unit test",
+        )
+        assert out.statistic == 0.0 and getattr(out, small_tail) < rp.ARMS_ALPHA
+        assert out.direction == "indeterminate"
+
+    def test_one_window_a_side_is_read(self) -> None:
+        """The one refusal the docstring states is a group with no window; with one window a side
+        the label permutation is still defined, and S is read. Oracle: S = x̄ − ȳ on dyadic netvars,
+        each mean exact (3.5 / 4 = 0.875)."""
+        one, four = np.array([1.5]), np.array([1.0, 0.5, 1.25, 0.75])
+        kw: dict[str, Any] = {"T_seconds": 900, "B": 99, "seed": 2, "exploratory_reason": "t"}
+        events_one = rp.signed_shift(_netvar_rows(one, 900), _netvar_rows(four, 900), **kw)
+        assert (events_one.n_events, events_one.n_baselines) == (1, 4)
+        assert events_one.statistic == 1.5 - 0.875
+        baselines_one = rp.signed_shift(_netvar_rows(four, 900), _netvar_rows(one, 900), **kw)
+        assert (baselines_one.n_events, baselines_one.n_baselines) == (4, 1)
+        assert baselines_one.statistic == 0.875 - 1.5
+
+    @pytest.mark.parametrize(("n", "m"), [(0, 4), (4, 0)])
+    def test_a_side_with_no_window_is_a_value_error(self, n: int, m: int) -> None:
+        """The docstring's refusal, by its type: ``ValueError`` if either group has no window (the
+        record step's ``except ValueError`` reads it as a clean refusal). Without the guard an
+        empty side divides by its zero count."""
+        with pytest.raises(ValueError):
+            rp.signed_shift(
+                _netvar_rows(np.ones(n), 900),
+                _netvar_rows(np.ones(m), 900),
+                T_seconds=900,
+                B=99,
+                seed=0,
+                exploratory_reason="unit test",
+            )
+
     def test_b_below_the_floor_needs_its_reason(self) -> None:
         rows = _netvar_rows(np.ones(4), 900)
         with pytest.raises(ProtocolViolationError):

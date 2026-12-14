@@ -26,6 +26,7 @@ import dataclasses
 import hashlib
 import importlib.util
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -1094,7 +1095,29 @@ class TestTheLagReading:
         assert lag["read"] is True and lag["reading"] == reading and lag["rule"] == "central"
         assert lag["gamma1_z"] == pytest.approx(gammas[1] / 0.1)
         assert lag["contrast"] == pytest.approx(gammas[2] - gammas[1] / 2)
+        # d's z, d / SE(d): Var(γ̂₂ − γ̂₁/2) = 0.01 + 0.01/4 on the diagonal covariance.
+        se_d = math.sqrt(0.01 + 0.01 / 4)
+        assert lag["contrast_se"] == pytest.approx(se_d)
+        assert lag["contrast_z"] == pytest.approx((gammas[2] - gammas[1] / 2) / se_d)
         assert lag["lag_excess"]["0"] == gammas[0]
+
+    def test_a_zero_variance_reports_no_z(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§7.8-C2 reports γ̂₁ and d with their z beside the reading; with a zero variance there is
+        no z to report, and the report is still composed, stating none. Oracle: a covariance of
+        zeros gives SE(γ̂₁) = SE(d) = 0, and a z is a ratio over its SE. The reading is the rule's
+        own on it: γ̂₁ = 1 > 1.96 · 0 and d = 0.5 > 1.96 · 0, so FLAT."""
+        _rejecting(
+            world,
+            monkeypatch,
+            lag_excess={0: 0.0, 1: 1.0, 2: 1.0},
+            lag_covariance=[[0.0] * 3 for _ in range(3)],
+        )
+        lag = mso.compose_outcome_report(world.inputs())["lag_reading"]
+        assert lag["read"] is True and lag["reading"] == "flat"
+        assert (lag["gamma1_se"], lag["contrast_se"]) == (0.0, 0.0)
+        assert lag["gamma1_z"] is None and lag["contrast_z"] is None
 
     def test_it_is_not_read_without_a_test_a_rejection(self, world: World) -> None:
         lag = mso.compose_outcome_report(world.inputs())["lag_reading"]
@@ -2751,6 +2774,13 @@ _PHASE3_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
         p_value=0.01
     ),
     "a_carrying_p_not_a_probability": lambda d: _curve_point(d, "start+60s").update(p_value=1.5),
+    # One step past 1, exactly representable: still not a probability. The record reads
+    # window_robust = False, so a criterion that read this p as a fragile one would agree with the
+    # record, and only §6.4's refusal of a p outside [0, 1] (window_robust's docstring) leaves the
+    # record unread.
+    "a_carrying_p_one_step_past_1": lambda d: _curve_point(d, "start-60s").update(
+        p_value=1.0 + 2**-20
+    ),
     # §6.4's twelve under each rule, each once.
     "a_curve_short_a_perturbation": lambda d: d["test_d"]["curve"].pop(),
     "a_curve_perturbation_twice": lambda d: d["test_d"]["curve"].append(
@@ -3299,6 +3329,7 @@ class TestTheArmsGuardsThroughTheDriver:
             ("the_headline_cell_off_the_central_p", 1),
             ("window_robust_off_the_carrying_four", 1),
             ("a_carrying_p_not_a_probability", 1),
+            ("a_carrying_p_one_step_past_1", 1),
             ("a_curve_short_a_perturbation", 1),
             ("a_period_test_d_short_a_perturbation", 1),
             ("an_arm_without_its_test_c", 1),
@@ -3498,6 +3529,11 @@ _PHASE5_ACCEPTED: dict[str, Callable[[dict[str, Any]], Any]] = {
     "an_interval_read_above_zero": lambda d: _carried(
         d["primary"], 2500 / (_REGISTERED_B + 1), interval=[1.0, 2.0]
     ),
+    # The mirror of the upper end spelled as a bool: a point interval, two finite values in order,
+    # lies wholly above 0 when its one value does (§7.1), and is read.
+    "a_point_interval_read_above_zero": lambda d: _carried(
+        d["primary"], 2500 / (_REGISTERED_B + 1), interval=[1.0, 1.0]
+    ),
     # The mirrors of the amendment of 2026-12-06 (sixth entry): an arm refused at a window, eggs
     # left out of a window and of a tile, and a window with no D², each as the driver writes it.
     "an_arm_refused_at_a_window": lambda d: _refused_5(d),
@@ -3654,6 +3690,13 @@ def _refused_5_without_removed(d: dict[str, Any]) -> None:
     d["refused"][_OOB].pop("removed")
 
 
+def _interval_out_of_order(arm: dict[str, Any]) -> None:
+    """Carry ``arm`` at p ≥ 0.20 with its zone recorded for [2.0, 2.0], then write its interval, in
+    the reading and the carrier alike, as [2.0, 1.0]: its upper end below its lower."""
+    _carried(arm, 2500 / (_REGISTERED_B + 1), interval=[2.0, 2.0])
+    _mirrored(arm, {"interval": [2.0, 1.0]})
+
+
 #: One change each to the Phase-5 record, every one a single audit's.
 _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_dry_run": lambda d: d.update(synthetic_stand_in=True),
@@ -3731,6 +3774,14 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "an_interval_end_as_a_bool": lambda d: _carried(
         d["primary"], 2500 / (_REGISTERED_B + 1), interval=[True, 2.0]
     ),
+    # The interval's upper end, read as the lower is (interval_above_zero's refusal of an interval
+    # that is not two finite values in order, §7.1): spelled as a bool beside a zone recorded for
+    # [1.0, 1.0], and below the lower end beside a zone recorded for [2.0, 2.0]. Each zone is the
+    # one a read of the lower end alone would give, so only reading the upper end refuses it.
+    "the_upper_interval_end_as_a_bool": lambda d: _carried(
+        d["primary"], 2500 / (_REGISTERED_B + 1), interval=[1.0, True]
+    ),
+    "an_interval_out_of_order": lambda d: _interval_out_of_order(d["primary"]),
     # The amendment of 2026-12-06 (sixth entry): D²'s windows left out, the eggs left out, and an
     # arm refused, each malformed in one place.
     "d2_windows_left_out_leaving_one": lambda d: d["primary"]["central"]["second_moment"].update(
@@ -8949,6 +9000,25 @@ class TestAPhase5ReadingNotRun:
             assert row["headline_p"] == q
             assert phase5["arms_nonlinear_reading"][row["arm"]]["read"] is False
         assert script.main(world.argv()) == 0
+
+    def test_each_arm_s_d2_not_run_is_stated_under_the_arms_with_its_own_reason(
+        self, world: World, phase5_one_match: dict[str, Any]
+    ) -> None:
+        """§6.7 (amendment 2026-12-07, second entry): a central reading not run "is recorded as not
+        run, with its reason". With every arm's central reading not run, §8's arms' D² and 1/IPR
+        block holds each of §8's arms, not run with the record's own reason for it, and not the
+        primary, whose not-run D² is stated once beside it. Oracle: the driver's record
+        (``phase5_one_match``), its arms read from it, and ``p5.ARMS``."""
+        doc = _with_phase5(world, phase5_one_match)
+        assert sorted(doc["arms"]) == sorted(p5.ARMS)
+        phase5 = mso.compose_outcome_report(world.inputs())["phase5"]
+        assert phase5["arms_second_moment_and_diagnostics"] == {
+            name: {"not_run": mso.NOT_RUN_PHASE5_CENTRAL + arm["central"]["not_run"]}
+            for name, arm in doc["arms"].items()
+        }
+        assert phase5["second_moment_and_diagnostics"] == {
+            "not_run": mso.NOT_RUN_PHASE5_CENTRAL + doc["primary"]["central"]["not_run"]
+        }
 
     def test_a_period_reading_not_run_is_read_by_the_central_reading_alone(
         self, world: World, phase5_no_block: dict[str, Any]

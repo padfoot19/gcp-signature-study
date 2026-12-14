@@ -363,6 +363,87 @@ class TestTwoWindowRules:
         assert reading.carrier == "period"
         assert zone_test_a_two_rules(reading) is zone
 
+    @pytest.mark.parametrize(
+        ("keep", "zone"),
+        [
+            (5e-6, Zone.CLEAN_REJECTION),
+            (4.528e-6, Zone.MARGINAL),  # at the keeping half's floor: "exceeds" is strict
+        ],
+    )
+    def test_test_bs_effect_conjunct_is_strict_at_the_carrying_floor(
+        self,
+        central: TestAResult,
+        contrasts: dict[int, ContrastFeatures],
+        keep: float,
+        zone: Zone,
+    ) -> None:
+        """§6.2: Test B's effect conjunct is Test A's carrying statistic against its floor, and
+        §7.1's "exceeds" is strict, as Test A's own zone reads it above (an equal statistic is not
+        above). The period rule carries, its family-wise p 0.001 under 0.005, so the conjunct
+        alone separates a clean rejection from a marginal one."""
+        test_b = headline_test_b(contrasts[900], CONFIG, c_phi=0.5)
+        period = _period(pair=0.002, keep=keep, b_p=0.001)
+        reading = read_test_a(replace(central, p_value=0.9), (-1e-5, 1e-3), period, CONFIG)
+        assert reading.carrier == "period" and reading.floor == 4.528e-6
+        assert zone_test_b_two_rules(reading, test_b, period, CONFIG) is zone
+
+    @staticmethod
+    def _identical_events(row: np.ndarray, baselines: np.ndarray) -> ContrastFeatures:
+        """A headline contrast whose event rows are all ``row``, at depth 6."""
+        n_e = 10
+        empty = np.zeros((0, DIM6))
+        return ContrastFeatures(
+            duration_seconds=900,
+            tau=3,
+            arm="primary",
+            event_ids=tuple(range(n_e)),
+            baseline_event_ids=tuple(i % n_e for i in range(len(baselines))),
+            events=np.tile(row, (n_e, 1)),
+            baselines=baselines,
+            echo_event_rows=(),
+            echo_baseline_rows=(),
+            echo_events=empty,
+            echo_baselines=empty,
+        )
+
+    @pytest.mark.parametrize("side", ["above", "below"])
+    def test_a_point_interval_from_identical_event_rows_is_read(
+        self, central: TestAResult, side: str
+    ) -> None:
+        """§7.1 reads whether the interval lies wholly above 0; a point interval [a, a] does
+        exactly when a > 0, and is read, not refused. The event bootstrap gives one where every
+        event row is the same: every resample is then the same multiset, and its tie correction,
+        ``tr(Σ̂)/n``, is 0. Every value here is dyadic and small (integer baselines, 32 of them, and
+        c = 0.5), so every sum the bootstrap forms is exact and the two ends are equal bit for bit,
+        whatever order a BLAS kernel sums in.
+
+        Oracle: the unbiased linear MMD² of n identical rows x against Y, by its definition,
+        ``‖x‖² + (‖ΣY‖² − Σ‖Y_j‖²)/(m(m − 1)) − 2⟨x, Ȳ⟩ = ‖x − Ȳ‖² − Σ‖Y_j − Ȳ‖²/(m(m − 1))``, on
+        the φ-weighted rows. With x = Ȳ it is the negative second term ("below"); with x far from
+        Ȳ it is positive ("above"). The zone is then §7.1's at p ≥ 0.20: the tension cell above 0,
+        a clean null below it."""
+        rng = np.random.default_rng(4)
+        baselines = rng.integers(-1, 2, size=(32, DIM6)).astype(np.float64)
+        if side == "above":
+            row = np.zeros(DIM6)
+            row[:4] = (4.0, 2.0, 1.0, 0.5)
+        else:
+            row = baselines.mean(axis=0)  # a multiple of 1/32: exact
+        contrast = self._identical_events(row, baselines)
+        config = replace(CONFIG, bootstrap_resamples=400)
+        lo, hi = effect_interval(contrast, config)
+        x, y = (phi_weight(a, c=0.5, depth=5) for a in contrast.at_depth(5))
+        m, y_bar = len(y), y.mean(axis=0)
+        mmd2 = float(np.sum((x[0] - y_bar) ** 2) - np.sum((y - y_bar) ** 2) / (m * (m - 1)))
+        assert lo == hi and lo == pytest.approx(mmd2, rel=1e-12, abs=1e-12)
+        assert (lo > 0.0) is (side == "above")
+        reading = read_test_a(
+            replace(central, p_value=0.5, mmd_squared=lo), (lo, hi), _period(pair=0.9), CONFIG
+        )
+        assert reading.carrier == "central" and reading.p == 1.0
+        expected = Zone.POWER_ESTIMATION_TENSION if side == "above" else Zone.CLEAN_NULL
+        assert zone_test_a_two_rules(reading) is expected
+
     def test_a_null_the_period_rule_carries_reads_its_own_interval(
         self, central: TestAResult
     ) -> None:
