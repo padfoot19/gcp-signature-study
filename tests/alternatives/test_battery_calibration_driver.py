@@ -41,6 +41,13 @@ _PATH = Path(__file__).parents[2] / "scripts" / "study1_battery_calibration.py"
 
 
 def _load() -> ModuleType:
+    # One module object per process, whoever loads it first (as the ranges and lock-in tests do).
+    # ``tests/controls/runners/test_polynomial_feature_harnesses.py`` imports this file's ``bc``, so
+    # a loader that replaced the registered module left ``bc`` unregistered, and a fork pool, which
+    # pickles ``bc._worker_value`` by name, refused it: the end mutation campaign ran the
+    # controls/runners tests first and scored eight mutants killed by that PicklingError (2026-12-14).
+    if "study1_battery_calibration" in sys.modules:
+        return sys.modules["study1_battery_calibration"]
     spec = importlib.util.spec_from_file_location("study1_battery_calibration", _PATH)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
