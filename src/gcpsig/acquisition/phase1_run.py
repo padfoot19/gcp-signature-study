@@ -20,8 +20,8 @@ protocol does not yet allow:
   Lock-in clause: "Registration comes first because the archive is read only after it (§11). The
   calibration then runs: the pseudorandom clone is built from the tuning set's files, which are
   read only after registration." R is read from the pre-registration's header as committed at
-  the step's commit, as the post-lock freeze reads it
-  (:func:`gcpsig.audit.post_lock_freeze.registration_commit`); the step's commit must contain R,
+  the step's commit (:func:`gcpsig.audit.post_lock_freeze.committed_prereg`), not from the working
+  tree, which the post-lock freeze check reads; the step's commit must contain R,
   and ``src/`` and the driver must be R's.
 - **The main set** (2000-01-01 to 2015-12-31) after the calibration commit K. The Lock-in clause:
   "Before any main-set file is read:", whose first item is "K's hash and the manifest are filed on

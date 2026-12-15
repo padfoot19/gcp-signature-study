@@ -346,8 +346,8 @@ def _recipe_1_chi2(
     trial_sums
         Shape ``(n_seconds, n_eggs)``. ``NaN`` marks missing or excluded
         trials (rotten or — when ``exclude_out_of_bound`` is on — out-of-
-        bound). The per-second Stouffer Z divides by the count of valid
-        eggs at that second; seconds with zero valid eggs contribute
+        bound). The per-second Stouffer Z divides by the square root of the
+        count of valid eggs at that second; seconds with zero valid eggs contribute
         nothing to chi² *and* are not counted in the df.
     sign_per_second
         Optional shape ``(n_seconds,)`` array of ``+1`` / ``−1`` for

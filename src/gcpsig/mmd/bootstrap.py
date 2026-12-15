@@ -46,9 +46,10 @@ from gcpsig.mmd.statistic import _off_diagonal_sum
 #: n = 4 against a nominal 2.5%, one-directionally toward asserting an effect — so the stratum
 #: reports its point estimate and an *underpowered* note instead. The seven-way scheme §6.9.5
 #: permits is exactly where strata this small arise. That measurement read the per-replicate
-#: correction this module made until 2026-12-09; the floor stands until it is re-measured under
-#: the constant one, and any change to it is an amendment of its own (amendment 2026-12-08,
-#: thirteenth entry, item 3).
+#: correction this module made until 2026-12-09. Re-measured under the constant one, on §9's null
+#: windows: 6.3–6.9% at n = 4 and 1.6–2.2% at n = 8, across the c grid
+#: (``docs/phase3_diagnostics.md`` 2026-12-09). The floor stays 8, and any change to it is an
+#: amendment of its own (amendment 2026-12-08, thirteenth entry, item 3).
 MIN_N_FOR_CI: Final[int] = 8
 
 
@@ -83,8 +84,8 @@ def event_bootstrap_interval(
     toward asserting an effect. Correcting gave 10.0% / 2.0% / 2.0%, which is what set the
     n ≥ 8 floor: at n = 4 a 10% residual remained and no interval was honest enough to report.
     Those corrected rates were measured under the per-replicate correction of 2026-09-07, which
-    left (2n − 1)/n² of the shift; the constant leaves none, and the floor is owed a
-    re-measurement under it (:data:`MIN_N_FOR_CI`).
+    left (2n − 1)/n² of the shift; the constant leaves none. Re-measured under it, on §9's null
+    windows, the rates are 6.3–6.9% / 1.6–2.2% / 0.5–0.6% (:data:`MIN_N_FOR_CI`).
 
     Resampling **both** arms was measured and rejected (20.7% / 12.7% / 7.0%): ties inflate
     the ``K_yy`` term as well as ``K_xx``, and both push MMD² up, so the errors compound
