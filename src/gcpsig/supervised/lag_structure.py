@@ -95,6 +95,10 @@ LAG_DECAY_THRESHOLD: Final[float] = 0.5
 #: contrast (amendment 2026-10-01, sixth entry).
 LAG_RESOLUTION_Z: Final[float] = 1.96
 
+#: How far below zero the contrast's variance may round, as a share of its terms' size
+#: (:func:`_contrast_variance`). Nothing is decided at it: rounding is near 1e-16 of the terms.
+_VARIANCE_ROUNDING: Final[float] = 1e-9
+
 
 class LagStructure(str, Enum):
     """The three readings of the persistent part's lag structure."""
@@ -130,11 +134,24 @@ def lag_readout_contrast(
         As :func:`classify_lag_readout`.
     """
     excess, cov = _require_lag_readout(lag_excess, covariance)
-    weights = np.zeros(len(excess), dtype=np.float64)
-    weights[1], weights[2] = -LAG_DECAY_THRESHOLD, 1.0
     contrast = excess[2] - LAG_DECAY_THRESHOLD * excess[1]
+    return float(contrast), math.sqrt(_contrast_variance(cov))
+
+
+def _contrast_variance(cov: npt.NDArray[np.float64]) -> float:
+    """Return the variance of ``d = γ̂_2 − γ̂_1/2`` under ``cov``, refusing one below zero.
+
+    A covariance matrix gives no negative variance, but the sum can round below zero where the two
+    lags move together, by at most a few ulps of its terms. That reads as zero. A value further
+    below is a matrix that is no covariance, and reading it as zero would make the contrast certain.
+    """
+    weights = np.zeros(cov.shape[0], dtype=np.float64)
+    weights[1], weights[2] = -LAG_DECAY_THRESHOLD, 1.0
     variance = float(weights @ cov @ weights)
-    return float(contrast), math.sqrt(max(variance, 0.0))
+    terms = float(np.abs(weights) @ np.abs(cov) @ np.abs(weights))
+    if variance < -_VARIANCE_ROUNDING * terms:
+        raise ValueError(f"the lag contrast's variance is negative: {variance}")
+    return max(variance, 0.0)
 
 
 def classify_lag_structure(result: TestBResult) -> LagStructure:
@@ -158,7 +175,8 @@ def classify_lag_structure(result: TestBResult) -> LagStructure:
     ValueError
         If ``result`` carries no lag readout, carries fewer than three lags, or carries a
         non-finite excess or covariance — refused rather than read as ``UNRESOLVED``, since a
-        comparison against ``nan`` is false and would pass as a verdict.
+        comparison against ``nan`` is false and would pass as a verdict. Or if a variance is
+        negative (:func:`classify_lag_readout`).
     """
     return classify_lag_readout(result.lag_excess, result.lag_excess_covariance)
 
@@ -177,11 +195,12 @@ def classify_lag_readout(
     ------
     ValueError
         If the readout is empty, carries fewer than three lags, its lags are not ``0 … n − 1``,
-        the covariance is not ``n × n``, or any value is not finite.
+        the covariance is not ``n × n``, any value is not finite, or a variance is negative: one
+        of the covariance's diagonal, or the contrast's (:func:`_contrast_variance`).
     """
     excess, cov = _require_lag_readout(lag_excess, covariance)
     gamma1 = excess[1]
-    se1 = math.sqrt(max(float(cov[1, 1]), 0.0))
+    se1 = math.sqrt(float(cov[1, 1]))
     if not gamma1 > LAG_RESOLUTION_Z * se1:
         return LagStructure.UNRESOLVED
     contrast, se = lag_readout_contrast(lag_excess, covariance)
@@ -214,4 +233,7 @@ def _require_lag_readout(
     excess = np.asarray([lag_excess[k] for k in range(n_lags)], dtype=np.float64)
     if not (np.isfinite(excess).all() and np.isfinite(cov).all()):
         raise ValueError("lag readout is not finite")
+    if np.any(np.diag(cov) < 0.0):
+        raise ValueError(f"the lag covariance has a negative variance: {np.diag(cov)}")
+    _contrast_variance(cov)
     return excess, cov

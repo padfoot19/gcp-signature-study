@@ -1929,7 +1929,8 @@ def derive_generator_battery(
     Raises
     ------
     ValueError
-        On an unknown generator, or power lists that are empty or of different lengths.
+        On an unknown generator, power lists that are empty or of different lengths, or a power
+        outside [0, 1]. The gate reads a refusal as a curve it cannot read.
     """
     if generator not in GENERATOR_INJECTION:
         raise ValueError(f"generator must be 'i', 'iii' or 'iv'; got {generator!r}")
@@ -1937,6 +1938,10 @@ def derive_generator_battery(
         raise ValueError(
             f"need equal, non-empty power lists; got {len(test_a_powers)} and {len(phase5_powers)}"
         )
+    positive = [] if phase5_positive_power is None else [phase5_positive_power]
+    for powers in (test_a_powers, phase5_powers, positive, phase5_d2_powers or []):
+        if not all(0.0 <= power <= 1.0 for power in powers):
+            raise ValueError(f"a power must lie in [0, 1]; got {list(powers)}")
     phase5_max = float(max(phase5_powers))
     phase5_detects = _harness_informative(phase5_powers, alpha, n_replicates)
     if generator == "iii":

@@ -248,6 +248,25 @@ class TestRefusals:
         with pytest.raises(ValueError):
             predicate(_result(l2=0.46, l5=0.05, persistence=float("nan")))
 
+    @pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+    @pytest.mark.parametrize("which", ["total", "level 2", "level 5", "odd", "persistence"])
+    def test_rejects_a_quantity_that_is_not_finite(self, which: str, bad: float) -> None:
+        """Until 2026-12-15 a NaN total or share read ``neither``, and an infinite total was read
+        as a positive one, through the rule and each region predicate alike. Mirror: the same
+        result, finite, reads ``correlation``."""
+        clean = _result(l2=0.46, l5=0.05)
+        assert classify_level_locus(clean) is LevelLocus.CORRELATION
+        broken = {
+            "total": dataclasses.replace(clean, total_mmd_squared=bad),
+            "level 2": dataclasses.replace(clean, level_share={**clean.level_share, 2: bad}),
+            "level 5": dataclasses.replace(clean, level_share={**clean.level_share, 5: bad}),
+            "odd": dataclasses.replace(clean, odd_share=bad),
+            "persistence": dataclasses.replace(clean, persistence_share=bad),
+        }[which]
+        for read in (classify_level_locus, in_correlation_region, in_directional_region):
+            with pytest.raises(ValueError):
+                read(broken)
+
     def test_the_refusal_is_not_a_rejection_of_everything(self) -> None:
         """Mirror case (§2.6): a result at the defined point classifies rather than raising."""
         classify_level_locus(_result(l2=0.46, l5=0.05))
@@ -689,19 +708,38 @@ _RATE_ROWS: dict[str, list[list[Any]]] = {
 }
 
 
+def _is_finite(result: TestBResult) -> bool:
+    """Whether every quantity §7.6 reads off ``result`` is a finite number."""
+    read = (result.total_mmd_squared, result.odd_share, result.persistence_share)
+    return all(math.isfinite(v) for v in (*read, *result.level_share.values()))
+
+
+def _as_before(old: Callable[[Any], object], result: TestBResult) -> Outcome:
+    """The old function's outcome, but a ``ValueError`` where it read a quantity not finite.
+
+    The one change since the refactor (2026-12-15, the owner's decision): the old functions read a
+    NaN total as ``neither`` and an infinite one as positive.
+    """
+    outcome = _outcome(old, result)
+    if outcome[0] == "returned" and not _is_finite(result):
+        return ("raised", ValueError, None)
+    return outcome
+
+
 class TestTheRuleIsOneCopy:
     """The 2026-12-05 refactor: §7.6's rule moved into LocusQuantities, its behaviour unchanged.
 
     Oracle: the pre-refactor functions (``_old_*`` above), copied from 46a23cc. Each entry point's
     outcome on one input — its value with its exact type, or the type of its exception — must be
-    the old one's. A refusal is compared by type, not message.
+    the old one's, except that a quantity that is not finite is refused since 2026-12-15
+    (:func:`_as_before`). A refusal is compared by type, not message.
     """
 
     @pytest.mark.parametrize("case", sorted(_BOUNDARY_CASES))
     def test_every_cut_s_boundary_reads_as_it_did(self, case: str) -> None:
         result = _BOUNDARY_CASES[case]
         for name, old, new in _PAIRS:
-            assert _same(_outcome(new, result), _outcome(old, result)), name
+            assert _same(_outcome(new, result), _as_before(old, result)), name
 
     def test_the_boundary_cases_reach_every_reading_and_refusal(self) -> None:
         """Not saturated: the hand-built cases give each locus, and both kinds of refusal."""
@@ -714,7 +752,7 @@ class TestTheRuleIsOneCopy:
         for result in _random_results(20_000, seed=20261205):
             for name, old, new in _PAIRS:
                 outcome = _outcome(new, result)
-                assert _same(outcome, _outcome(old, result)), (name, result)
+                assert _same(outcome, _as_before(old, result)), (name, result)
                 seen[name].add(outcome[2] if outcome[0] == "returned" else outcome[1])
         # Not saturated: every reading and the refusal occur, at every entry point.
         assert seen["classify_level_locus"] == {*LevelLocus, ValueError}

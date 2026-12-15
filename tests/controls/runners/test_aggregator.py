@@ -3940,6 +3940,25 @@ class TestTheGeneratorBatteries:
             6,
         }
 
+    @pytest.mark.parametrize("where", ["curve", "positive control"])
+    def test_a_recorded_power_above_one_demotes_the_separation_set(
+        self, verdict_dir: Path, config_path: Path, where: str
+    ) -> None:
+        """A power of 1.7 is no power, so the curve cannot be read: the gate demotes as for any
+        curve it cannot read, and does not raise. Until 2026-12-15 it passed for one that reaches
+        the target. Mirror: the same record with that power at 1.0 demotes nothing."""
+        for power, demoted in ((1.0, set[int]()), (1.7, {1, 4, 6})):
+            result = _generator_result("iii")
+            if where == "curve":
+                result["curve"]["points"][-1]["test_a_power"] = power
+            else:
+                result["phase5_positive_control"]["points"][0]["phase5_joint_power"] = power
+            _write(verdict_dir / "generator_iii.json", _envelope(GENERATOR_III_CONTROL_ID, result))
+            verdict = aggregate_verdicts(verdict_dir, config_path)
+            assert {o for o, keys in verdict.demoted_by.items() if self._SEPARATION in keys} == (
+                demoted
+            )
+
     @pytest.mark.parametrize(
         ("profile", "stored"),
         [

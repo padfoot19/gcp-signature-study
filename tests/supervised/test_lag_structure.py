@@ -145,6 +145,40 @@ class TestRefusals:
         with pytest.raises(ValueError):
             classify_lag_structure(_result((0.0, 1.0, 0.9), 0.01 * np.eye(2)))
 
+    @pytest.mark.parametrize("lag", [0, 1, 2])
+    def test_a_negative_variance_at_any_lag(self, lag: int) -> None:
+        """Read as zero until 2026-12-15, so the excess or the contrast was certain. The same
+        readout reads ``flat`` on 0.01·I."""
+        assert classify_lag_structure(_result((0.0, 1.0, 1.0))) is LagStructure.FLAT
+        cov = 0.01 * np.eye(3)
+        cov[lag, lag] = -0.01
+        for read in (classify_lag_structure, lag_contrast):
+            with pytest.raises(ValueError):
+                read(_result((0.0, 1.0, 1.0), cov))
+
+    @pytest.mark.parametrize("gamma1", [1.0, 0.0])
+    def test_a_covariance_that_gives_the_contrast_a_negative_variance(self, gamma1: float) -> None:
+        """No matrix of covariances has |c₁₂| > √(c₁₁c₂₂). By hand at 0.01 on the diagonal and
+        c₁₂ = 0.02: Var(d) = 0.01 + 0.25·0.01 − 0.02 = −0.0075. Refused whether or not γ̂₁ is
+        resolved, the second case being read before the contrast is."""
+        cov = 0.01 * np.eye(3)
+        cov[1, 2] = cov[2, 1] = 0.02
+        for read in (classify_lag_structure, lag_contrast):
+            with pytest.raises(ValueError):
+                read(_result((0.0, gamma1, 1.0), cov))
+
+    def test_a_contrast_variance_that_rounds_below_zero_reads_as_zero(self) -> None:
+        """Two lags that move together exactly, lag 2 at half lag 1, leave d without variance:
+        C = v·vᵀ with v = (0, 2a, a), Var(d) = (a − 2a/2)² = 0. One ulp on c₁₂ puts it just below
+        zero, which is rounding and not a refusal. The case is asserted to lie below zero first."""
+        a = 0.1
+        cov = np.outer([0.0, 2 * a, a], [0.0, 2 * a, a])
+        cov[1, 2] = cov[2, 1] = np.nextafter(cov[1, 2], 1.0)
+        weights = np.array([0.0, -0.5, 1.0])
+        assert -1e-15 < float(weights @ cov @ weights) < 0.0
+        contrast, se = lag_contrast(_result((0.0, 1.0, 1.0), cov))
+        assert (contrast, se) == (0.5, 0.0)
+
 
 def _features(series: list[npt.NDArray[np.float64]]) -> npt.NDArray[np.float64]:
     return np.vstack([subpath_expected_signature(z, tau=3, depth=5) for z in series])

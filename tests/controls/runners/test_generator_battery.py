@@ -352,6 +352,31 @@ class TestDeriveGeneratorBattery:
         with pytest.raises(ValueError):
             self._derive("iii", [0.1, 0.2], [0.1])
 
+    @pytest.mark.parametrize("bad", [1.7, -0.2, float("nan"), float("inf")])
+    @pytest.mark.parametrize("generator", ["i", "iii", "iv"])
+    def test_a_power_outside_0_1_is_refused_wherever_it_is_given(
+        self, generator: str, bad: float
+    ) -> None:
+        """Until 2026-12-15 (iii) took a Test-A power of 1.7 as one that reaches the target.
+        Mirror: 0 and 1 are powers."""
+        kw: dict[str, Any] = {
+            "alpha": _ALPHA,
+            "monotonic_tolerance": MONOTONE_TOLERANCE,
+            "n_replicates": 900,
+        }
+        good = [0.0, 1.0]
+        derive_generator_battery(
+            generator, good, good, phase5_positive_power=1.0, phase5_d2_powers=good, **kw
+        )
+        for a, p5, extra in (
+            ([0.5, bad], good, {}),
+            (good, [0.5, bad], {}),
+            (good, good, {"phase5_positive_power": bad}),
+            (good, good, {"phase5_d2_powers": [0.5, bad]}),
+        ):
+            with pytest.raises(ValueError):
+                derive_generator_battery(generator, a, p5, **extra, **kw)
+
 
 def _fake_curve(**kwargs: Any) -> BracketCurveResult:
     grid = kwargs["grid"]

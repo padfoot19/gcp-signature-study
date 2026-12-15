@@ -238,6 +238,15 @@ def _require_readable(result: TestBResult) -> None:
         raise ValueError(
             "result carries no sign-flip or persistence split — its features are not the §5.1 lift"
         )
+    read = {
+        "total MMD²": result.total_mmd_squared,
+        "odd share": result.odd_share,
+        "persistence share": result.persistence_share,
+        **{f"level-{n} share": share for n, share in result.level_share.items()},
+    }
+    unreadable = [name for name, value in read.items() if not math.isfinite(value)]
+    if unreadable:
+        raise ValueError(f"§7.6 reads finite quantities; not finite: {', '.join(unreadable)}")
 
 
 def in_level_share_region(result: TestBResult) -> bool:
@@ -307,7 +316,9 @@ def classify_level_locus(result: TestBResult) -> LevelLocus:
     ------
     ValueError
         If ``result`` is not at depth 5, c = 0.5 and τ_s = 3 — the only point the cuts are defined
-        at — or carries no sign-flip or persistence split (features that are not the §5.1 lift).
+        at — or carries no sign-flip or persistence split (features that are not the §5.1 lift), or
+        any quantity the rule reads is not finite: a NaN total is not positive, so it would read
+        ``NEITHER``, a result.
     """
     _require_readable(result)
     return LocusQuantities.of(result).locus()
