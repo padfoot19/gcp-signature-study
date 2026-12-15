@@ -4905,3 +4905,33 @@ slow, but its contents are unchanged.
 - **What those entries do change is what a floor would cascade into.** §8's out-of-bound and error-list arms re-run Phase 4's test as the headline reads it (amendment 2026-11-26, second entry), so a floor would carry into both arms. The Phase-4 control re-run owed since the fold (amendment 2026-11-15) would run under it.
 
 **A slip in the design note.** The design note's 2026-11-15 paragraph lists "the seed (2026111301)" among what did not change. Stage 2's seed is 2026111302, as its measurement section and the driver's `SEED2` fix it; 2026111301 is stage 1's. The records were drawn from 2026111302. The note carries a dated correction.
+
+## 2026-12-15 — the §6.8.5 control's owed re-run started before R, on Atlas, with the files it imports frozen
+
+**Why now.** The re-run owed since 2015 was folded into the main set (amendment 2026-11-15) is the longest of the runs before lock-in. The owner had it started on 2026-12-15, before the registration commit R, under Atlas's `gcp_gdelt_probe`. It reads no archive file. The Lock-in clause ties a verdict to R by the git blobs of the modules it imported and of its driver, from a clean tree, not by date.
+
+**What that requires.** The 31 `gcpsig` modules the two drivers import, and the drivers, stay byte for byte as they were at the run's commit until R. `tests/audit/test_phase4_control_freeze.py` checks it. If one of them has to change, the control runs again, which is the owner's decision. The verdict itself is composed at R, from these records.
+
+**Two changes made first, in the run's commit.**
+- The repository address sent with downloads was in `acquisition/_gcp_format.py`, which the control imports. It moved to `acquisition/download.py`, which the control does not, so it can still be set before R.
+- A task's end check (`_verdict.unmoved`) asks git again, up to three times over about four minutes, when git gives no answer. One late answer had discarded six finished tasks of another run on 2026-12-07. An answer that the code moved is still final, and so is no answer at the last try. No computed value depends on it.
+
+**Run.**
+- **Code.** Commit `4eab5aa5`, clone `~/gcpsig-p4r`. The three job files are copies with only `PRECOMMIT_SHA` filled in, in `~/s1_phase4_control_r/jobs/`. The committed ones still wait for R, for a run that must be made again. No full test suite has run on `4eab5aa5`. The last full pass is `46bbc4ef`, and of the frozen files only `_gcp_format.py` and `_verdict.py` changed after it, as above.
+- **Environment.** Python 3.11.16 (micromamba `~/gcpsig-mm`), NumPy 2.4.6, SciPy 1.17.1, scikit-learn 1.8.0, pandas 3.0.3.
+- **Check before submitting.** Two kNN archives and four null replicates on a 20-day grid gave the same p-values and the same field files, byte for byte, on the Atlas login node and the laptop.
+- **Calendar.** Built from the pinned registry snapshot: 465 events, sha256 `6fac79fc…`, the pinned file.
+
+| step | job | size |
+|---|---|---|
+| stage 1, 75 tasks | `1059486[]` | 20 cores, 48 GB each |
+| emit and fit fidelity replicates 0–2 | `1059487` | 12 cores, 48 GB |
+| scan them, blocks 0–17 | `1059488[]`, after `1059487` succeeds | 12 cores, 48 GB each |
+| fit the second-order response | `1059489`, after stage 1 ends | 12 cores, 8 GB |
+| stage 2, tasks 0–5 | `1059490[]`, after `1059489` succeeds | 20 cores, 48 GB each |
+| stage 2, task 7 | `1059491`, after `1059489` succeeds | 20 cores, 48 GB |
+| stage 2, task 6 (`all_1`) | `1059492`, after `1059489` succeeds | 12 cores, 64 GB, 4 workers |
+
+**Still to submit by hand.** The recall replicate (`study1_phase4_recall_run.pbs`, emit and fit, then blocks 18–23). Its archive, the other three and the kNN fields would together come near the 126 GB free on `/hpctmp`, so it waits until replicates 0–2 are scanned and their archives can be cleared.
+
+**Expected cost.** 13,200–15,200 core-hours, from the 2026-10-16 run scaled to 5,844 days. Nothing has run yet, and there is no result to read.
