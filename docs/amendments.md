@@ -15668,3 +15668,26 @@ The other measurements below that read the period rule are re-run where the lock
 **Measurements affected:** none. §2.3 and the table state no measured figure.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-13.
+
+## 2026-12-15 — Appendix A: the row "Battery injection sizing" gives the period halves' sizing rule beside the central reading's, as §9.4 has read since amendment 2026-12-09; no rule changes
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** a check of Appendix A against §9.4 during the pre-lock wrap-up (2026-12-15). The row gave one sizing target, the §9.2 threshold. §9.4 sizes "a half's on that half's statistic against its own floor (§9.2)".
+- **Decided:** by the owner on 2026-12-15, the sentence as drafted: "add it".
+- **What it moves.** Text only. The calibration already sizes each half on its own floor, and no cut, count, search range or verdict changes.
+
+**Sections affected:**
+- `pre_registration.md` Appendix A, the row "Battery injection sizing".
+- `pre_registration.md` §9.4 and §6.9 already state the rule and are not changed.
+- `proposal_v2.tex`: no cascade. Its §5.3 battery item already reads "each sized on its own". `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In the row, after "reaches the §9.2 threshold, within 3%, through the mechanism alone", add:
+> ; on each half of the period rule, that half's own statistic reaches its own §9.2 floor instead
+
+**Why.** Amendment 2026-12-09 (its first entry) had each half of the period rule sized on its own statistic against its own floor. It changed three Appendix A rows, "Battery power target", "Joint false-positive target" and "Battery minimums ladder", and did not name this one. Appendix A is the table an implementer transcribes, so the row read alone would have sized a period half on the central reading's threshold.
+
+**Chosen over:** leaving the row as a summary and relying on §9.4.
+
+**Measurements affected:** none. The row states no measured figure, and the sentence changes no sizing already run.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-15.
