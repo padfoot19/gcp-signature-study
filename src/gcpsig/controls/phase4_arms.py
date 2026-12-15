@@ -178,6 +178,7 @@ from gcpsig.controls.phase4_run import (
     _run_field,
     _sha256,
     _span_failures,
+    aggregate_failures,
     grid_count_failures,
     main_set_grid,
     plan_from_record,
@@ -186,6 +187,7 @@ from gcpsig.controls.phase4_run import (
     read_phase4_verdict,
     require_clone_verdict,
     run_dir,
+    whole_weeks,
 )
 from gcpsig.controls.phase4_scan_run import (
     FIT_RECORD,
@@ -1450,13 +1452,11 @@ class Phase4ArmReading:
 
 
 def _rule_failures(enrichment: Mapping[str, Any]) -> list[str]:
+    """Each rule's ``T`` and ``M``, which the arm's reading reports; its p is the headline's check."""
     failures = []
     for rule in ("full", "central"):
         entry = enrichment.get(rule)
         entry = entry if isinstance(entry, dict) else {}
-        p = _number(entry.get("p_value"))
-        if p is None or not 0.0 < p <= 1.0:
-            failures.append(f"the {rule} rule reports no p: {entry.get('p_value')!r}")
         if _number(entry.get("statistic")) is None or not _count(entry.get("n_events")):
             failures.append(
                 f"the {rule} rule reports no statistic or event count: "
@@ -1477,8 +1477,11 @@ def arm_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
       (:func:`~gcpsig.controls.phase4_run.grid_count_failures`: scored, held out, both unscored
       outside the holdout and the end positions sum to the headline's grid positions, and the
       headline scored the windows the scan did);
-    - §6.6's min-p and each rule's p, ``T`` and ``M`` are read, and ``significant`` is the min-p's
-      against 0.01; Q is a number, reported against 18.42, with its empty-day count;
+    - its §6.6 result is audited as the headline's is
+      (:func:`~gcpsig.controls.phase4_run.aggregate_failures`: each rule's p, the min-p between the
+      smaller of them and twice it, and the main set's 835 weeks and 834 shifts); until 2026-12-15
+      the arm read the three p's alone. Each rule's ``T`` and ``M`` are read, and ``significant``
+      is the min-p's against 0.01; Q is a number, reported against 18.42, with its empty-day count;
     - it names the primary verdict it was composed beside, by sha256, at its own commit, and states
       that §6.6's sensitivity arms were not re-run.
     """
@@ -1515,11 +1518,14 @@ def arm_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
         failures.append("the verdict has no §6.6 result")
         return failures
     failures.extend(grid_count_failures(echo, enrichment))
+    failures.extend(aggregate_failures("arm", enrichment, weeks=whole_weeks(main_set_grid())))
     failures.extend(_rule_failures(enrichment))
     p = _number(enrichment.get("p_value"))
-    if p is None or not 0.0 < p <= 1.0:
-        failures.append(f"the min-p {enrichment.get('p_value')!r} is not a probability")
-    elif enrichment.get("significant") is not (p < AGGREGATE_P_THRESHOLD):
+    if (
+        p is not None
+        and 0.0 < p <= 1.0
+        and enrichment.get("significant") is not (p < AGGREGATE_P_THRESHOLD)
+    ):
         failures.append(
             f"p = {p!r} against {AGGREGATE_P_THRESHOLD} is significant: "
             f"{p < AGGREGATE_P_THRESHOLD}; the verdict reads {enrichment.get('significant')!r}"

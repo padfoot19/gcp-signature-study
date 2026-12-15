@@ -1349,6 +1349,18 @@ def _arm_envelope(arms_setup: Arms, arm: str = OOB) -> dict[str, Any]:
     return arms_setup.run(arm)
 
 
+def _min_p_at(d: dict[str, Any], times: float) -> None:
+    """Set the arm's min-p to ``times`` the smaller rule's p, every other number consistent.
+
+    Both rules' p are set to 0.2 first, so each multiple is itself a probability and
+    ``significant`` is right for it: only §6.6's bound, the smaller rule's p to twice it, is broken.
+    """
+    enrichment = d["result"]["enrichment"]
+    for rule in ("full", "central"):
+        enrichment[rule]["p_value"] = 0.2
+    enrichment.update(p_value=times * 0.2, significant=False)
+
+
 #: Every audit of an arm's verdict, as an edit that breaks it (:func:`arm_verdict_failures`).
 #: The composer's tests run them through :func:`compose_outcome_report`.
 AUDIT_EDITS: list[Any] = [
@@ -1391,6 +1403,11 @@ AUDIT_EDITS: list[Any] = [
         lambda d: d["result"]["enrichment"]["central"].update(n_events=-1),
         id="central_m",
     ),
+    pytest.param(lambda d: _min_p_at(d, 0.5), id="min_p_under_the_smaller_rule"),
+    pytest.param(lambda d: _min_p_at(d, 2.5), id="min_p_over_twice_the_smaller_rule"),
+    pytest.param(lambda d: d["result"]["enrichment"].update(n_weeks=834), id="weeks"),
+    pytest.param(lambda d: d["result"]["enrichment"].update(n_shifts=835), id="shifts"),
+    pytest.param(lambda d: d["result"]["enrichment"].pop("n_shifts"), id="no_shifts"),
     pytest.param(lambda d: d["result"].update(structure_q=None), id="q"),
     pytest.param(lambda d: d["result"].update(structure_q_band=18.0), id="band"),
     pytest.param(lambda d: d["result"].update(structure_empty_days=-1), id="empty_days"),
@@ -1408,6 +1425,14 @@ class TestTheVerdictAudit:
 
     def test_the_arms_own_verdict_passes(self, arms_setup: Arms) -> None:
         assert arm_verdict_failures(_arm_envelope(arms_setup)) == []
+
+    @pytest.mark.parametrize("times", [1.0, 1.5, 2.0])
+    def test_a_min_p_within_the_rules_bound_passes(self, arms_setup: Arms, times: float) -> None:
+        """The mirror of the two ``min_p_…_the_smaller_rule`` edits: from the smaller rule's p to
+        twice it, both ends included, the arm reads (§6.6)."""
+        envelope = _arm_envelope(arms_setup)
+        _min_p_at(envelope, times)
+        assert arm_verdict_failures(envelope) == []
 
     @pytest.mark.parametrize("change", AUDIT_EDITS)
     def test_each_audit_refuses(
