@@ -434,7 +434,7 @@ class TestAgainstTheLivePages:
 
     @staticmethod
     def _fetch(url: str) -> bytes:
-        request = urllib.request.Request(url, headers={"User-Agent": "gcpsig-test"})
+        request = urllib.request.Request(url, headers={"User-Agent": "research-client/1.0"})
         with urllib.request.urlopen(request, timeout=60) as response:
             body: bytes = response.read()
         return body
