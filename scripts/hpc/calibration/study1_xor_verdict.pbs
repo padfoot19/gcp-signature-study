@@ -14,8 +14,13 @@
 # queue's minimum is 12 cores; the other 11 idle.
 # MEMORY: 0.69 GB peak for 24 edge-run workers together (1012970); 12 GB is ample.
 #
-# SUBMIT (clone at the pinned commit)
-#   OUT=/hpctmp/$USER/s1_xor_verdict && mkdir -p "$OUT" && cd "$OUT" && \
+# PRECOMMIT_SHA is R's, set by editing this file at R: the lock-in gate refuses a verdict whose
+# source files are not R's (the import tie, amendment 2026-11-13, third entry). Until then the job
+# refuses to run. It was bb28a2a for the recorded run of 2026-10-01 (docs/phase6_diagnostics.md,
+# second entry).
+#
+# SUBMIT (after R, from a clone pinned at R)
+#   OUT=/hpctmp/$USER/s1_xor_verdict_r && mkdir -p "$OUT" && cd "$OUT" && \
 #   qsub -v REPO=$HOME/gcpsig-xorverdict,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
 #        $HOME/gcpsig-xorverdict/scripts/hpc/calibration/study1_xor_verdict.pbs
 # ===========================================================================
@@ -29,7 +34,10 @@ set -euo pipefail
 : "${REPO:?REPO not set (pass via qsub -v)}"
 : "${OUTDIR:?OUTDIR not set}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
-PRECOMMIT_SHA="bb28a2a"
+PRECOMMIT_SHA="set-at-R"
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file"; exit 3
+fi
 SCRIPT=scripts/study1_xor_verdict.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1

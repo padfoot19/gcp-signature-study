@@ -50,13 +50,16 @@ machine — recorded, with what it does and does not establish, in
 `docs/phase6_diagnostics.md`. The BLAS *label* differs between the two
 (`scipy-openblas` vs `blas`); the numbers do not.
 
-Submit with (`PBS` names the job; **the §9 lock-in job is owed**, and the wrapper refuses
+**The §9 lock-in run is `scripts/hpc/lockin/study1_event_set_calibration.pbs`**, on Vanda, one step a
+job, submitted after R by the commands in its header.
+
+To submit any other §9 job to Atlas (`PBS` names it; the wrapper refuses the lock-in job, and
 `study1_calibration.pbs`, the record of job 989811, whose counts are under today's floors and
 which writes no verdicts — review, chunk 4, S2):
 
 ```bash
-PBS=<lock-in job> CAL_VENV=$HOME/gcpsig-mm DRY_RUN=1 ./scripts/hpc/calibration/run_calibration.sh  # checks only
-PBS=<lock-in job> CAL_VENV=$HOME/gcpsig-mm ./scripts/hpc/calibration/run_calibration.sh            # submit
+PBS=<job> CAL_VENV=$HOME/gcpsig-mm DRY_RUN=1 ./scripts/hpc/calibration/run_calibration.sh  # checks only
+PBS=<job> CAL_VENV=$HOME/gcpsig-mm ./scripts/hpc/calibration/run_calibration.sh            # submit
 ```
 
 `CAL_VENV`, not `VENV`: the login profile exports `VENV=$HOME/gcpsig-env` for the

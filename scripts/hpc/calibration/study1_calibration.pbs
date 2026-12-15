@@ -6,7 +6,8 @@
 # on 2026-08-22, kept as the record of what ran. Its counts (100 and 200) are under today's floors
 # (800 and 1,900), it writes no verdicts and runs no (iii)/(iv) battery, and its stage 8 is the
 # retired §9.2(e) generator-(i) arm, so the lock-in gate refuses everything it produces.
-# `run_calibration.sh` refuses to submit it. The §9 lock-in job is owed.
+# `run_calibration.sh` refuses to submit it. The §9 lock-in job is
+# scripts/hpc/lockin/study1_event_set_calibration.pbs.
 #
 # WHY THIS RUN EXISTS
 # -------------------

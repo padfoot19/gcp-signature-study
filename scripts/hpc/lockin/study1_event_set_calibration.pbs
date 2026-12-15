@@ -1,0 +1,146 @@
+#!/bin/bash
+# ===========================================================================
+# §9's event-set calibration at lock-in: c, the thresholds and Outcome 8's control (NUS Vanda)
+#
+# WHY: configs/registered.yaml takes c (§9.1), Test A's threshold, the Phase-5 floor and Test C's AUC
+#   floor (§9.2) from the event-set verdict, and every other lock-in job reads its c. The lock-in
+#   gate blocks without it, and demotes Outcome 8 without the set-level §6.8(v) verdict beside it.
+#   Until 2026-12-15 the only job that ran this driver was the record of job 989811
+#   (scripts/hpc/calibration/study1_calibration.pbs), whose counts are under today's floors and
+#   which writes no verdict.
+# WHAT: scripts/study1_event_set_calibration.py at its defaults, which are the registered
+#   construction: M = 467 events at 10:1 baselines, N = 30, T = 900 s, tau_s = 3, depth 5,
+#   B = 10,000, RNG_SEED, the six-point c grid, each stage at its replicate floor. STEP is one of:
+#   calibrate : `--stage all`. Pass 1's curve at c = 1 (11 points x 800, with Phase 5), the selection
+#               (1,900 replicates an arm, two arms), the final curve at the selected c (11 x 800),
+#               the threshold (200) and the Phase-5 floor (400). If pass 1 has no rho*, or no c is
+#               admissible, that is a finding: the driver exits non-zero, the verdict recording it is
+#               written, and the step exits with the driver's status. No later step runs then.
+#   testc     : Test C's AUC floor, 15 nested cross-validations one after another, on one core.
+#   o8        : generator (v) at set level, 7 points x 900 at the selected c and 2 x 900 at c = 1.
+#   write     : both verdicts, OUTDIR/verdicts/event_set.json and outcome8_set.json. It refuses
+#               without o8's stage, which the driver would only mention.
+# ORDER: the first lock-in job after the registration commit R, since the others take its c. It reads
+#   no archive file. testc and o8 need calibrate's stages and can run at the same time.
+# RESUMABLE by stage: a stage whose checkpoint is in OUTDIR is skipped, so a killed step is submitted
+#   again as it was. The driver skips a checkpoint whatever commit made it and refuses the mixture
+#   only when the verdict is written, so this job refuses one of another commit at the start.
+# COST, priced at the 100 core-s a replicate of study1_generator_battery.pbs (the same engine on
+#   Vanda, with Phase 5, through iisignature; the polynomial form used since 2026-12-10 is faster,
+#   1.5 times on this harness, docs/phase2_diagnostics.md 2026-12-14) and bounded at its 334 s:
+#     calibrate 22,000 x 100 s = 611 core-h, 8.5 h on 72 workers; the bound 2,041 core-h, 28 h
+#     o8        8,100 x 100 s = 225 core-h, 3.1 h;                the bound 752 core-h, 10.4 h
+#     testc     1,912 s on one Atlas core (the 2026-08-24 run's testc_floor.json)
+# MEMORY: 96 GB for 72 workers, as study1_generator_battery.pbs, whose engine this is: 0.81 GB a
+#   process at its peak, 58 GB on 72.
+# WALLTIME: three to four times the priced figure: 24 h for calibrate, 12 h for o8. o8's covers its
+#   slow bound; calibrate's does not, and a kill there loses the stage it was in and no other. Vanda
+#   debits ncpus x the requested walltime at the start (1,728 and 864 core-h).
+#
+# PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30 lesson).
+# Until then the job refuses to run.
+#
+# SUBMIT (after R, from a clone pinned at R; one job a step)
+#   J=$HOME/gcpsig-eventset/scripts/hpc/lockin/study1_event_set_calibration.pbs
+#   OUT=$HOME/s1_event_set_calibration && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-eventset,OUTDIR=$OUT
+#   C=$(qsub -v STEP=calibrate,$V "$J")
+#   T=$(qsub -W depend=afterok:$C -l select=1:ncpus=1:mem=8gb -l walltime=04:00:00 -v STEP=testc,$V "$J")
+#   O=$(qsub -W depend=afterok:$C -l walltime=12:00:00 -v STEP=o8,$V "$J")
+#   qsub -W depend=afterok:$T:$O -l select=1:ncpus=1:mem=8gb -l walltime=00:30:00 -v STEP=write,$V "$J"
+# ===========================================================================
+#PBS -P CFP05-SF-180
+#PBS -l select=1:ncpus=72:mem=96gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1eventset
+set -euo pipefail
+
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STEP:?STEP not set (calibrate, testc, o8 or write)}"
+case "$STEP" in
+  calibrate|testc|o8|write) ;;
+  *) echo "FATAL: STEP must be calibrate, testc, o8 or write; got $STEP"; exit 2 ;;
+esac
+CAL_VENV="${CAL_VENV:-$REPO/.venv}"
+PRECOMMIT_SHA="set-at-R"
+SCRIPT=scripts/study1_event_set_calibration.py
+WORKERS="${WORKERS:-72}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/event_set_${STEP}.log"
+
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
+fi
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+
+{
+  echo "=== §9 event-set calibration, step $STEP ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  workers : $WORKERS"
+} | tee -a "$LOG"
+
+# The code that runs must be R's: src/ and the driver unchanged since it, nothing uncommitted, and
+# no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+# Every stage in OUTDIR is this commit's (RESUMABLE, above).
+HEAD_SHA="$(git rev-parse HEAD)"
+for stage in "$OUTDIR"/*.json; do
+  [ -e "$stage" ] || continue
+  if ! grep -q "\"git_commit\": \"$HEAD_SHA\"" "$stage"; then
+    echo "FATAL: $stage is not a stage of $HEAD_SHA; use an empty OUTDIR" | tee -a "$LOG"; exit 3
+  fi
+done
+
+run_stage () {
+  /usr/bin/time -v "$PY" "$SCRIPT" --stage "$1" --out-dir "$OUTDIR" --workers "$2" 2>&1 | tee -a "$LOG"
+}
+case "$STEP" in
+  calibrate)
+    STATUS=0
+    run_stage all "$WORKERS" || STATUS=$?
+    if [ "$STATUS" -ne 0 ]; then
+      # A calibration that found no rho* or no admissible c is recorded for the gate. After any
+      # other failure a stage is missing, and the writer refuses and writes nothing.
+      echo "the calibration exited $STATUS; writing its record if it is a finding" | tee -a "$LOG"
+      run_stage write-verdicts 1 || true
+      exit "$STATUS"
+    fi
+    ;;
+  testc) run_stage testc-floor 1 ;;
+  o8) run_stage o8-verdict "$WORKERS" ;;
+  write)
+    if [ ! -f "$OUTDIR/o8_verdict.json" ]; then
+      echo "FATAL: no o8_verdict.json in $OUTDIR; run STEP=o8 first" | tee -a "$LOG"; exit 2
+    fi
+    run_stage write-verdicts 1
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"

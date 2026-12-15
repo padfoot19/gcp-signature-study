@@ -10,14 +10,22 @@
 # WHAT: scripts/study1_phase4_scan_run.py for replicate 3, in two steps chosen by STEP:
 #   STEP=emitfit (one job): emit replicate 3 over the main set with the plants (the calendar gives
 #     the aligned placement; ~1 h, ~19 GB), then fit its production scorer once (~4.7 h).
-#   STEP=scan (array -J 15-19): the replicate's five blocks of twelve 92-day chunks, as in the
+#   STEP=scan (array -J 18-23): the replicate's six blocks of up to twelve 92-day chunks, as in the
 #     fidelity replicates' job (~9-10 h each).
 # Archives and chunks go where the fidelity replicates' do (rep03 beside rep00-rep02), so the
 # control's composition reads all four together.
 # MEMORY: 48 GB (one production fit peaked at 10.4 GB; scan workers 0.4-1.1 GB).
 # WALLTIME: emitfit 48 h against ~6 h, scan 72 h against ~10 h.
 #
-# RE-RUN of 2026-10-10 (amendment 2026-10-10, both entries): the recall replicate plants at the
+# THE RE-RUN OWED since amendment 2026-11-15 folded 2015 into the main set (5,844 days): six blocks a
+# replicate, so this one's are 18-23 where the two runs below, on 5,479 days, had 15-19. It runs after
+# the registration commit R, on a clone pinned at R, beside the fidelity replicates'
+# (study1_phase4_scan_run.pbs), which are re-run too, so no directory is linked: PRECOMMIT_SHA is R's,
+# set by editing this file at R, and until then the job refuses to run.
+#   OUT, ARCHIVES and V as study1_phase4_scan_run.pbs's, REPO the same clone, calendar.json in OUT
+#   qsub -v STEP=emitfit,$V "$J"; then, once fitted, qsub -J 18-23 -v STEP=scan,$V "$J"
+#
+# RE-RUN of 2026-10-10, at PRECOMMIT_SHA="2c84993" (amendment 2026-10-10, both entries): the recall replicate plants at the
 # events' own windows, so it is re-emitted and re-scanned on the re-registered calendar. The fidelity
 # replicates (rep00-rep02) carry no calendar and are reused: the new scan directory links them.
 #   OUT=$HOME/s1_phase4_control_v2 && S=/hpctmp/$USER/s1_phase4_scan_v2 && mkdir -p "$S" && \
@@ -48,7 +56,10 @@ set -euo pipefail
 : "${ARCHIVES:?ARCHIVES not set}"
 : "${STEP:?STEP not set (emitfit or scan)}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
-PRECOMMIT_SHA="2c84993"
+PRECOMMIT_SHA="set-at-R"
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file"; exit 3
+fi
 SCRIPT=scripts/study1_phase4_scan_run.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
@@ -93,8 +104,11 @@ case "$STEP" in
     ;;
   scan)
     : "${PBS_ARRAY_INDEX:?the scan step is an array subjob}"
-    if [ "$PBS_ARRAY_INDEX" -lt 15 ] || [ "$PBS_ARRAY_INDEX" -gt 19 ]; then
-      echo "FATAL: the recall replicate's blocks are 15-19; got $PBS_ARRAY_INDEX" | tee -a "$LOG"; exit 2
+    # Which replicate a block is comes from the script's own table. Its indices were typed here until
+    # 2026-12-15, and the fold of 2015 had moved them.
+    REP=$("$PY" "$SCRIPT" blocks | awk -v i="$PBS_ARRAY_INDEX" '$1 == i && $2 == "rep" { print $3 }')
+    if [ "$REP" != 3 ]; then
+      echo "FATAL: index $PBS_ARRAY_INDEX is replicate '${REP:-none}', not the recall replicate, 3" | tee -a "$LOG"; exit 2
     fi
     "$PY" "$SCRIPT" scan --index "$PBS_ARRAY_INDEX" --archive-root "$ARCHIVES" \
       --scan-dir "$SCAN_DIR" --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"

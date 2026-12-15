@@ -72,6 +72,23 @@ _BEFORE_PROVENANCE = frozenset(
 #: rather than pinned. A re-run should adopt the full pattern.
 _BEFORE_DIFF_GUARD = frozenset({"study1_calibration.pbs", "study1_level_share_tail.pbs"})
 
+#: The jobs here that run again after the registration commit R, for a verdict the lock-in gate reads:
+#: the gate refuses one whose source files are not R's (the import tie, amendment 2026-11-13, third
+#: entry). Until R each carries ``set-at-R``, as the jobs in ``scripts/hpc/lockin/`` do, and refuses
+#: to run; they stay in this folder because the amendments log names them here. Until 2026-12-15 they
+#: kept the pins of their last runs, which the code had moved past.
+#: ``tests/audit/test_lockin_reruns.py`` runs each one.
+SET_AT_R = frozenset(
+    {
+        "study1_genuineness_validation.pbs",
+        "study1_mask_family_validation_vanda.pbs",
+        "study1_phase4_control_run.pbs",
+        "study1_phase4_recall_run.pbs",
+        "study1_phase4_scan_run.pbs",
+        "study1_xor_verdict.pbs",
+    }
+)
+
 _CONTROL = {"\\", ";", "||", "|", "&&", "then", "do", ")", "2>/dev/null", ">/dev/null"}
 
 
@@ -169,6 +186,7 @@ def _runs(code: str) -> set[str]:
 def test_the_gate_sees_every_job() -> None:
     assert len(_JOBS) >= 25, _JOBS
     assert _BEFORE_PROVENANCE <= set(_JOBS) and _BEFORE_DIFF_GUARD <= set(_JOBS)
+    assert SET_AT_R <= set(_JOBS)
 
 
 @pytest.mark.parametrize("name", _JOBS)
@@ -185,6 +203,10 @@ def test_the_pinned_commit_is_required_and_is_in_the_history(name: str) -> None:
     code = _code(name)
     m = re.search(r'git merge-base --is-ancestor "\$\{?(\w+)\}?" HEAD', code)
     assert m, f"{name} does not require HEAD to contain a pinned commit"
+    waits = re.findall(rf'^\s*{m.group(1)}="set-at-R"\s*$', code, re.M)
+    if name in SET_AT_R and waits:
+        return  # no commit yet: test_lockin_reruns.py runs the refusal
+    assert not waits, f"{name} waits for R but is not in SET_AT_R"
     # Every assignment, including one per `case` branch (the aggregation job pins two).
     pins = re.findall(rf'^\s*{m.group(1)}="(?:\$\{{{m.group(1)}:-)?([0-9a-f]{{7,40}})', code, re.M)
     assert pins, f"{name}: {m.group(1)} is not pinned to a commit"
@@ -299,16 +321,21 @@ def test_a_driver_that_runs_again_creates_its_out_dir_before_its_log(name: str) 
     assert made != -1 and (first_tee == -1 or made < first_tee), name
 
 
-@pytest.mark.parametrize("job", [None, "study1_calibration.pbs"])
+@pytest.mark.parametrize(
+    "job",
+    [None, "calibration/study1_calibration.pbs", "lockin/study1_event_set_calibration.pbs"],
+)
 def test_the_submit_wrapper_refuses_the_record_job(job: str | None) -> None:
     """``run_calibration.sh`` submitted the 2026-08-22 record, which the lock-in gate refuses.
 
     Its counts are under today's floors and it writes no verdicts (review, chunk 4, S2). The
-    wrapper now needs a named job and refuses that one, before any check or ``qsub``.
+    wrapper now needs a named job and refuses that one, before any check or ``qsub``. It refuses the
+    lock-in job too, which needs a ``STEP`` this wrapper does not pass and would fail once queued.
     """
     env = {"PATH": SYSTEM_PATH, "DRY_RUN": "1"}
     if job is not None:
-        env["PBS"] = str(_CAL / job)
+        assert (_CAL.parent / job).exists()
+        env["PBS"] = str(_CAL.parent / job)
     done = subprocess.run(
         ["bash", str(_CAL / "run_calibration.sh")],
         env=env,

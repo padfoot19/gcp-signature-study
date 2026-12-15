@@ -19,12 +19,12 @@
 # to about 200 core-hours, 17 h on 12 cores; both, about 440 in all, 37 h. Walltime is near-free and
 # a kill loses the run.
 # MEMORY: about 440 MB peak a worker, so 5.3 GB on 12; 8 GB is ample.
-# BEFORE SUBMITTING: set PRECOMMIT_SHA below to the commit the run reads, which holds this file's
-# code. The job refuses to run if src/ or the driver differs from it. Pinned at 62b9da0, the build
-# of the two-stage count (it was 3be88d0, whose runner read 190 of 200 and wrote a verdict the gate
-# now refuses); re-pin at R.
+# PRECOMMIT_SHA is R's, set by editing this file at R. Until then the job refuses to run, and after
+# it the job refuses a src/ or a driver that differs from R's. It was 62b9da0, the build of the
+# two-stage count, until 2026-12-15, and no run was made at it.
 #
-# SUBMIT (clone at the pinned commit; EVENT_SET is the §9 event-set verdict)
+# SUBMIT (after R, from a clone pinned at R; EVENT_SET is the §9 event-set verdict, written by
+# scripts/hpc/lockin/study1_event_set_calibration.pbs)
 #   OUT=/hpctmp/$USER/s1_genuineness && mkdir -p "$OUT" && cd "$OUT" && \
 #   qsub -v REPO=$HOME/gcpsig-genuineness,OUTDIR=$OUT,EVENT_SET=/path/event_set.json,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
 #        $HOME/gcpsig-genuineness/scripts/hpc/calibration/study1_genuineness_validation.pbs
@@ -40,7 +40,10 @@ set -euo pipefail
 : "${OUTDIR:?OUTDIR not set}"
 : "${EVENT_SET:?EVENT_SET not set}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
-PRECOMMIT_SHA="62b9da0"
+PRECOMMIT_SHA="set-at-R"
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file"; exit 3
+fi
 SCRIPT=scripts/study1_genuineness_validation.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1

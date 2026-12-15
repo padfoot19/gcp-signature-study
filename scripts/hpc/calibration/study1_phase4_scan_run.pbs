@@ -10,22 +10,28 @@
 #   STEP=emitfit (one job): emit replicates 0-2 side by side (30 eggs, diurnal composition, the
 #     binomial null over the main set; ~2 h, ~15 GB each), then fit each replicate's production
 #     scorer once, side by side (~158k holdout windows at ~0.54 s: ~24 h).
-#   STEP=scan (array -J 0-14): one block of twelve 92-day chunks per subjob over NCPUS workers,
+#   STEP=scan (array -J 0-17): one block of up to twelve 92-day chunks per subjob over NCPUS workers,
 #     each chunk saved as it finishes (~9 h a chunk at ~1.3 s a window). A resubmitted block scans
 #     only its missing chunks.
-# The recall replicate (3) is not run here: its generator-(ii) plant magnitude is not yet settled.
+# The recall replicate (3) is not run here but in study1_phase4_recall_run.pbs.
 # MEMORY: 48 GB. Workers hold one fit and a window's read; the stage-1 records measured 0.4-1.1 GB
 #   per worker on the same nodes (fifth entry). The fit's peak at the full corpus is unmeasured;
 #   the emitfit job's resources_used.mem is its measurement.
 # WALLTIME: emitfit 96 h against ~26 h, scan 72 h against ~9 h; a walltime kill loses the step.
 #
-# SUBMIT (after the clone is at the pinned commit)
-#   OUT=$HOME/s1_phase4_control && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
-#   V=REPO=$HOME/gcpsig-p4scan,OUTDIR=$OUT,ARCHIVES=/hpctmp/$USER/p4scan,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
-#   J=$HOME/gcpsig-p4scan/scripts/hpc/calibration/study1_phase4_scan_run.pbs
+# THE RE-RUN OWED since amendment 2026-11-15 folded 2015 into the main set (5,844 days): 64 chunks a
+# replicate, six blocks, so -J 0-17 where the first run, on 5,479 days, had -J 0-14. It runs after
+# the registration commit R, on a clone pinned at R, into an empty scan directory and ARCHIVES:
+# PRECOMMIT_SHA is R's, set by editing this file at R, and until then the job refuses to run. It was
+# 18425fd for the first run. The costs above are the first run's; expect about a tenth more.
+#
+# SUBMIT (after R, from a clone pinned at R)
+#   OUT=$HOME/s1_phase4_control_r && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-p4r,OUTDIR=$OUT,ARCHIVES=/hpctmp/$USER/p4scan_r,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   J=$HOME/gcpsig-p4r/scripts/hpc/calibration/study1_phase4_scan_run.pbs
 #   qsub -v STEP=emitfit,$V "$J"
 #   ... once `status` shows every replicate fitted ...
-#   qsub -J 0-14 -v STEP=scan,$V "$J"
+#   qsub -J 0-17 -v STEP=scan,$V "$J"
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
 #PBS -q parallel
@@ -39,7 +45,10 @@ set -euo pipefail
 : "${ARCHIVES:?ARCHIVES not set}"
 : "${STEP:?STEP not set (emitfit or scan)}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
-PRECOMMIT_SHA="18425fd"
+PRECOMMIT_SHA="set-at-R"
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file"; exit 3
+fi
 SCRIPT=scripts/study1_phase4_scan_run.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
@@ -83,12 +92,14 @@ case "$STEP" in
     ;;
   scan)
     : "${PBS_ARRAY_INDEX:?the scan step is an array subjob}"
-    # (a-iv)'s blocks only. The pinned script refuses an index of 15 or more, but HEAD's has 20
-    # blocks, 15-19 the recall replicate's, which study1_phase4_recall_run.pbs runs and checks;
-    # a re-pin would have let this driver run them (the scripts/ round, chunk 3, lens 8).
-    if [ "$PBS_ARRAY_INDEX" -lt 0 ] || [ "$PBS_ARRAY_INDEX" -gt 14 ]; then
-      echo "FATAL: (a-iv)'s blocks are 0-14; got $PBS_ARRAY_INDEX" | tee -a "$LOG"; exit 2
-    fi
+    # (a-iv)'s blocks only: the recall replicate's are study1_phase4_recall_run.pbs's (the scripts/
+    # round, chunk 3, lens 8). Which replicate a block is comes from the script's own table. Its
+    # indices were typed here until 2026-12-15, and the fold of 2015 had moved them.
+    REP=$("$PY" "$SCRIPT" blocks | awk -v i="$PBS_ARRAY_INDEX" '$1 == i && $2 == "rep" { print $3 }')
+    case "$REP" in
+      0|1|2) ;;
+      *) echo "FATAL: index $PBS_ARRAY_INDEX is replicate '${REP:-none}', not (a-iv)'s 0-2" | tee -a "$LOG"; exit 2 ;;
+    esac
     "$PY" "$SCRIPT" scan --index "$PBS_ARRAY_INDEX" --archive-root "$ARCHIVES" \
       --scan-dir "$SCAN_DIR" --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
     ;;

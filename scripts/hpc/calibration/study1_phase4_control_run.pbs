@@ -10,8 +10,20 @@
 # the calendar the 465-event file (sha256 6fac79fc...). The code reads both from config and its
 # pins, so a run at a commit after that amendment runs on them. THE RE-RUN ON THEM IS OWED, with
 # every kNN archive generated again (FIELDS from the earlier runs are of the 5,479-day span and
-# are not read); its PRECOMMIT_SHA, clone and commands are written here when it is staged. The
-# sizes and costs below are the 5,479-day runs'; expect about a tenth more.
+# are not read). It runs after the registration commit R: PRECOMMIT_SHA is R's, set by editing this
+# file at R, and until then the job refuses to run. The sizes and costs below are the 5,479-day
+# runs'; expect about a tenth more. Its commands, on Vanda, from a clone pinned at R:
+#   OUT=$HOME/s1_phase4_control_r && mkdir -p "$OUT/records" "$OUT/logs" && cd $HOME/gcpsig-p4r && \
+#   PYTHONPATH=src .venv/bin/python scripts/study1_phase4_control_sizing.py calendar \
+#     --html <registry snapshot> --out "$OUT/calendar.json" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-p4r,OUTDIR=$OUT,FIELDS=/scratch/$USER/s1_phase4_knn_fields_r
+#   J=$HOME/gcpsig-p4r/scripts/hpc/calibration/study1_phase4_control_run.pbs
+#   qsub -J 0-74 -v STAGE=1,$V "$J"
+#   (once the response task is recorded, in $HOME/gcpsig-p4r: PYTHONPATH=src .venv/bin/python \
+#     scripts/study1_phase4_control_run.py fit-response --calendar $OUT/calendar.json --out $OUT/records)
+#   qsub -J 0-5 -v STAGE=2,$V "$J"; qsub -v STAGE=2,INDEX=7,$V "$J"
+#   qsub -l select=1:ncpus=12:mem=64gb -v STAGE=2,INDEX=6,WORKERS=4,$V "$J"
+# The real-scan replicates are study1_phase4_scan_run.pbs's and study1_phase4_recall_run.pbs's.
 # WHAT: one subjob = one task of scripts/study1_phase4_control_run.py's table (`plan --stage S`
 # prints it): a block of replicates over a fork pool of NCPUS workers, one JSON record in
 # $OUTDIR/records. A task already recorded is skipped, so a failed array is resubmitted as is.
@@ -50,8 +62,8 @@
 # the first git call.
 #
 # RE-RUN of 2026-10-10 (the amended §6.6 and the re-registered calendar; amendment 2026-10-10, both
-# entries), at PRECOMMIT_SHA="2c84993" (the pin below is the 2026-10-21 re-run's: at it the Type-I
-# arms draw streams 101 and 110-116, not this run's; the scripts/ round, lens 8, L8). The calendar
+# entries), at PRECOMMIT_SHA="2c84993" (since the 2026-10-21 re-run the Type-I arms draw streams 101
+# and 110-116, not this run's; the scripts/ round, lens 8, L8). The calendar
 # is the 445-event file (sha256 8eda165f...) that
 # `scripts/study1_phase4_control_sizing.py calendar` writes from the pinned snapshot:
 #   OUT=$HOME/s1_phase4_control_v2 && mkdir -p "$OUT/records" "$OUT/logs" && cd "$OUT/logs" && \
@@ -63,8 +75,8 @@
 #   qsub -l select=1:ncpus=12:mem=64gb -v STAGE=2,INDEX=6,WORKERS=4,$V "$J"
 #
 # RE-RUN of 2026-10-21 (amendment 2026-10-21): the eight Type-I tasks only, on the fresh streams
-# (TYPE_I_STREAMS, 101 and 110-116), at the pin below. Stage-1 index 1 is the null arm, stage-2
-# indices 0-6 the structured arms (6 is all_1). Every other record is the 2026-10-10 re-run's,
+# (TYPE_I_STREAMS, 101 and 110-116), at PRECOMMIT_SHA="14e3bac". Stage-1 index 1 is the null arm,
+# stage-2 indices 0-6 the structured arms (6 is all_1). Every other record is the 2026-10-10 re-run's,
 # copied in, and stage-2 index 7, the ToD-matched placement, is not re-run:
 #   OUT=$HOME/s1_phase4_control_v3 && mkdir -p "$OUT/records" "$OUT/logs" && \
 #   cp $HOME/s1_phase4_control_v2/calendar.json "$OUT/" && \
@@ -98,11 +110,14 @@ set -euo pipefail
 : "${STAGE:?STAGE not set (1 or 2)}"
 IDX="${PBS_ARRAY_INDEX:-${INDEX:-}}"
 : "${IDX:?neither an array subjob nor INDEX set}"
+PRECOMMIT_SHA="set-at-R"
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file"; exit 3
+fi
 module load git/2.45.1-GCCcore-13.3.0
 command -v git > /dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
 WORKERS="${WORKERS:-${NCPUS:-20}}"
 CAL_VENV="${CAL_VENV:-$REPO/.venv}"
-PRECOMMIT_SHA="14e3bac"
 SCRIPT=scripts/study1_phase4_control_run.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1

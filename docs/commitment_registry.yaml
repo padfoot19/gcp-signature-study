@@ -1454,8 +1454,9 @@ commitments:
       the registered run and demotes. The echo carries the count, so a verdict counted by 190 of
       200 is refused by the config audit. The recorded design measurement (2026-10-30, 200 of 200)
       would pass the first stage; it ran at M = 450 and is not this verdict. The job file
-      (scripts/hpc/calibration/study1_genuineness_validation.pbs) is re-pinned to the build and
-      budgets a run-on arm's ~200 more core-hours. NOT YET RUN.
+      (scripts/hpc/calibration/study1_genuineness_validation.pbs) budgets a run-on arm's ~200 more
+      core-hours, and waits for R since 2026-12-15 (PRECOMMIT_SHA "set-at-R"; it was pinned at the
+      build, 62b9da0). NOT YET RUN.
   - id: s1-genuineness-gate-validation-period
     study: 1
     source: >
@@ -2646,7 +2647,8 @@ commitments:
       unless the Lock-in clause allows the tuning set's files (require_contact, Contact.TUNING).
       compose_null_control writes the verdict to pseudorandom.json, the file the gate reads, and
       it is read back as the gate re-derives it. Both drivers keep their records through one store
-      (controls.runners.null_control_records). The driver's tests run it to a verdict the gate
+      (controls.runners.null_control_records), where a record names its run's plan by digest since
+      2026-12-15 and another plan's is neither resumed nor composed. The driver's tests run it to a verdict the gate
       permits with the replicate planted at its call site, check the replicate's arguments against
       production's, and read two replicates through the real one on synthetic raw days, each equal
       to the replicate called directly (tests/controls/runners/test_pseudorandom_control_driver.py).
@@ -11547,7 +11549,10 @@ commitments:
       jobs 989811/990058/990257). The lock-in gate reads §9.1 from the event-set verdict since
       2026-09-25 (chunk 2 round 1): its selection must be at the registered grid and geometry,
       at >= 1,900 replicates, at pass 1's rho* (rounds 3-4). The event-set engine still has no
-      verdict writer (carried to chunk 4), so lock-in is refused until it has one. The legacy
+      verdict writer (carried to chunk 4), so lock-in is refused until it has one [BUILT in chunk 4:
+      the driver's write-verdicts stage. Its lock-in job, scripts/hpc/lockin/
+      study1_event_set_calibration.pbs, was written on 2026-12-15 (one step a job, pinned at R;
+      tests/controls/runners/test_event_set_calibration_job.py). NOT YET RUN]. The legacy
       per-small-set sweep gates nothing.
       The Type-I admission test is `<=`; the text said "below" until the 2026-09-24 amendment,
       which adopted `<=` at the owner's decision (the selected c = 0.5 sits at exactly 0.0500 of
@@ -14207,7 +14212,12 @@ commitments:
       score-level blocks and the kNN cross-check run through phase4_control_run.run_task, and the
       real-scan parts through phase4_scan_run (scan_fidelity, diurnality_from_field,
       recall_placements, scan_recall); the PBS jobs scripts/hpc/calibration/
-      study1_phase4_control_run.pbs and study1_phase4_scan_run.pbs drive both. The "still owed"
+      study1_phase4_control_run.pbs, study1_phase4_scan_run.pbs and study1_phase4_recall_run.pbs
+      drive both. Since 2026-12-15 the three wait for R (PRECOMMIT_SHA "set-at-R"), and the two
+      real-scan jobs read which replicate a block is from the script's own table: they typed the
+      5,479-day main set's indices (0-14, 15-19), where the 5,844-day one has six blocks a
+      replicate (0-17, 18-23), so the owed re-run would have refused most of replicate 2 and left
+      most of replicate 3 unscanned (tests/audit/test_lockin_reruns.py). The "still owed"
       items below are built: the response regression at production scale
       (phase4_control_run.fit_response), the emitter's diurnal network composition
       (phase4_fields.diurnal_offline_mask) and the Atlas drivers. run_phase4_enrichment_control
@@ -14533,6 +14543,8 @@ commitments:
       - scripts/study1_phase4_arms.py
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-15: an arm's §6.6 result is audited as the headline's is (phase4_run.aggregate_failures:
+      the min-p against its rules' p-values, the 835 weeks and 834 shifts); it read the three p's alone.
       BUILT 2026-12-05, and not run: it runs after the primary Phase-4 run, from the clone pinned
       at R (scripts/hpc/phase4/study1_phase4_arms.pbs refuses to run until PRECOMMIT_SHA is set
       there). gcpsig.controls.phase4_arms and scripts/study1_phase4_arms.py, in the primary run's
@@ -14934,7 +14946,8 @@ commitments:
       the controls/runners/ chunk-4 round handed the tie to the owner at lock-in, recorded only in its
       write-up. aggregator._audit_git_commits accepts any non-empty string ("5c56720", "deadbeef").
       The production §6.8.4 verdict (Atlas 1014059) was computed at 5c56720; its driver now refuses
-      at HEAD (study1_xor_verdict.pbs pins src/ to bb28a2a), and its record says it "is re-run at the
+      at HEAD (study1_xor_verdict.pbs pinned src/ to bb28a2a; it waits for R since 2026-12-15,
+      PRECOMMIT_SHA "set-at-R"), and its record says it "is re-run at the
       lock-in commit" if the runner's code changes (docs/phase6_diagnostics.md 2026-10-01, second
       entry), which nothing enforces. That verdict's only copy was
       /hpctmp/e1353371/s1_xor_verdict/verdicts/xor_ablation.json on Atlas, which purges; since

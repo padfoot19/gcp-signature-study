@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # ===========================================================================
-# Submit the §9 event-set calibration re-run to Atlas.
+# Submit a §9 event-set calibration job to Atlas.
+#
+# Not the lock-in job: scripts/hpc/lockin/study1_event_set_calibration.pbs runs on Vanda one step a
+# job, is submitted by the commands in its own header, and is refused here (below).
 #
 # Run this from the LOGIN node, in the cluster clone. It performs the deploy
 # checks here — where they cost seconds and the message is read immediately —
@@ -12,7 +15,7 @@
 #   PBS=<job> ./scripts/hpc/calibration/run_calibration.sh              # submit
 #   PBS=<job> DRY_RUN=1 ./scripts/hpc/calibration/run_calibration.sh    # checks only
 #
-# PBS is required: the §9 lock-in job is owed, and the 2026-08-22 record is refused (below).
+# PBS is required, and the 2026-08-22 record is refused (below).
 # Env overrides: OUTDIR CAL_VENV WORKERS WALLTIME NCPUS MEM PROJECT
 # ===========================================================================
 set -euo pipefail
@@ -36,11 +39,16 @@ fail () { echo "ERROR: $*" >&2; exit 1; }
 # selection counts at 100 and 200 against the resolution rule's 800 and 1,900, never runs
 # `write-verdicts` or the (iii)/(iv) battery, and runs the §9.2(e) generator-(i) arm retired on
 # 2026-09-28. Every record it produces is refused at lock-in. The §9 lock-in job that replaces it
-# is owed at the Atlas-runs step after controls/runners/ chunk 4, sized by measurement: at today's
-# floors it is about 17 times the 2026-08-22 run's replicates.
+# is scripts/hpc/lockin/study1_event_set_calibration.pbs (2026-12-15). This script passes no STEP and
+# asks for Atlas's parallel queue, so that job would fail only once it had queued.
+LOCKIN_JOB=scripts/hpc/lockin/study1_event_set_calibration.pbs
 PBS="${PBS:-}"
-[ -n "$PBS" ] || fail "no job named (PBS=...). The §9 lock-in job is owed; see the comment above."
+[ -n "$PBS" ] || fail "no job named (PBS=...). The §9 lock-in job is $LOCKIN_JOB; its header has
+       the commands that submit it."
 case "$(basename "$PBS")" in
+  study1_event_set_calibration.pbs)
+    fail "the §9 lock-in job runs on Vanda, one STEP a job: submit it by the commands in its header
+       ($LOCKIN_JOB)." ;;
   study1_calibration.pbs)
     fail "study1_calibration.pbs is the 2026-08-22 record (job 989811), and the lock-in gate refuses
        every record it produces (review, chunk 4, S2). Name the lock-in job instead." ;;
