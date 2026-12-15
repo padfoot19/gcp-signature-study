@@ -451,3 +451,30 @@ When scoring, score as equivalent what round 8 named: `tod_amplitude` on normal 
 - the round's lines elsewhere 94–100 %.
 
 No `src/` defect was found: every gap was in the tests. **The campaign is adjudicated.** Each chunk's vacuity and linear lenses follow.
+
+**`endcamp`, the end-of-review campaign (2026-12-10 to 2026-12-15).** Study 1's one campaign over the deciding functions of the 33 verdict slots (`docs/commitment_registry.yaml`, `coverage.verdict_surface`) and their callees: 2,194 mutants at `9c36b411`. The scripts that ran it are `campaign_vanda.pbs` and `campaign_split_vanda.sh`, one directory up.
+
+- **Where it ran.** On Vanda: coverage `1744645`, merge, self-check and baseline `1748229`, mutants `1748230` (10 h 47 m on 64 cores). An earlier start on Atlas, and a first merge on Vanda that filled the disk (`1746004`), were superseded; no result of theirs is used.
+- **The tree has no `.git`.** The harness runs a copy, so tests that call git fail in it. 97 were deselected for the campaign (`end_campaign_pytest.args`), and 103 for the replays at `33103226` (`end_campaign_pytest_33103226.args`). Deselecting can only lose a kill, never make one.
+- **As scored:** 1,843 killed, 284 survived, 29 timed out at 2 h, 22 errors, 16 with no covering test.
+- **Eight of those kills were false.** `test_polynomial_feature_harnesses.py` and `test_battery_calibration_background.py` each loaded the battery-calibration script and replaced the other's module, so a fork pool could not pickle its worker, in the order the harness runs the files but not in the suite's. One test then failed on unmutated code. Found because seven of the timeouts' re-runs refused at their control. Fixed in `c25a49a2`. Every other kill's test covers the line it killed, checked against the coverage map.
+- **Adjudicated in five batches:** the 300 survivors and no-test mutants (A to D), then the 25 still undecided after the 29 timeouts, the 22 errors and the 8 false kills were run again (E).
+- **82 were gaps in the tests; none was a defect in `src/`.** 48 could change a verdict and 34 only a record. 75 are closed, each shown to fail with its mutant and pass without it. 7 are declined: 6 would need an assertion on message text, and 1 (`phase4_anomaly_scan.py:597`) needs a continuous statistic exactly at its threshold (`ctlrest`'s `floor`).
+- **The replays at `33103226`:** all 73 gaps batches A to D closed, and 18 mutants that only git-dependent tests had killed, are killed by tests that need no `.git` (Vanda `1753827`, 91 of 91). Batch E's two, and a nineteenth of the second kind, were replayed by hand.
+
+| `endcamp` outcome at `a76405fb` | count |
+|---|---|
+| killed by the campaign at `9c36b411`, false kills taken out | 1,835 |
+| killed when run again, by tests batches A to D added | 9 |
+| killed by new tests that need no `.git` (a git-dependent test alone killed them before) | 19 |
+| closed by new tests | 75 |
+| killed in the suite, not in the harness: by a git-dependent test (4) or an audit that reads source (2) | 6 |
+| detected: the mutant breaks an import or a test's collection | 22 |
+| detected: the mutant loops for ever | 3 |
+| not a gap, with a reason each | 218 |
+| declined, with a reason each | 7 |
+| **total** | **2,194** |
+
+The 218: invariance 99, message 67, unreachable 18, default 17, arbitrary 9, other 8 (a recorded field nothing reads, or the demotions file's JSON format). **89.6 %** of the decided mutants are killed (1,944 of 2,169), from 86.6 % as run, the false kills taken out (1,835 of 2,119). `endcamp/adjudication.tsv` has a row for each of the 359 the campaign did not kill, or killed falsely.
+
+**What it does not show.** A kill is one of the three conditions for pinning a slot; the others are an independent oracle and a degenerate-input battery (`docs/verdict_surface_audit_2026-11-09.md`). Mutation cannot see a guard that was never written.
