@@ -104,6 +104,7 @@ if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
 fi
 cd "$REPO"
 module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || module load git/2.45.1-GCCcore-13.3.0 2>/dev/null || true  # Vanda's free-queue nodes
 command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
 PY="$CAL_VENV/bin/python"
 {

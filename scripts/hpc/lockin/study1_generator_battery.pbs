@@ -91,6 +91,7 @@ cd "$REPO"
 # Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
 # `module` in a subshell and loses its PATH.
 module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || module load git/2.45.1-GCCcore-13.3.0 2>/dev/null || true  # Vanda's free-queue nodes
 command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
 PY="$CAL_VENV/bin/python"
 

@@ -72,6 +72,7 @@ elif [ -n "${CODING_LOCKED:-}" ] || [ -n "${CODING_FIRST:-}" ] || [ -n "${CODING
 fi
 cd "$REPO"
 module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || module load git/2.45.1-GCCcore-13.3.0 2>/dev/null || true  # Vanda's free-queue nodes
 command -v git >/dev/null || { echo "FATAL: no git on this node"; exit 3; }
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
