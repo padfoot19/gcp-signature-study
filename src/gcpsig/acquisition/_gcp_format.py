@@ -4,12 +4,13 @@ This module began as format facts only. It now also holds the project-level valu
 acquisition package needs in one cycle-free place.
 
 *Scope widened deliberately, and recorded 2026-09-09 (review finding L8).* This module
-began as format facts only. It now also holds `PROJECT_URL` (the contact route sent to
-every host), `ARCHIVE_START`/`ARCHIVE_END` (§4.1's analysed span) and
-`DAILY_FILENAME_TEMPLATE` — none a GCP format fact. They live here because this file
-imports nothing from `gcpsig`, so every consumer can reach them without a cycle, which is
+began as format facts only. It now also holds `ARCHIVE_START`/`ARCHIVE_END` (§4.1's analysed
+span) and `DAILY_FILENAME_TEMPLATE` — neither a GCP format fact. They live here because this
+file imports nothing from `gcpsig`, so every consumer can reach them without a cycle, which is
 the same argument `DAILY_FILENAME_RE`'s own comment makes. Saying so beats a docstring that
-describes half its contents.
+describes half its contents. (`PROJECT_URL` was here too until 2026-12-15, and moved to
+`download.py`, its one reader: the lock-in ties each calibration to the files it imported, and
+a new repository address must not undo one that never downloads anything.)
 
 The GCP archive stores one CSV per UTC day, named ``basketdata-YYYY-MM-DD.csv``.
 Every line begins with a record-type integer (column 1); the meaning of the
@@ -146,17 +147,6 @@ GMTIME_PLACEHOLDER: Final[str] = "gmtime"
 #: up, through the copy R3's fix did not cover. The twelve test sites that assert the
 #: produced name all re-type the literal rather than deriving it, so none could notice.
 DAILY_FILENAME_TEMPLATE: Final[str] = "basketdata-{day}.csv.gz"
-
-#: Project contact URL, sent to every external host this package fetches from.
-#:
-#: One home because it was three and they disagreed (review finding R3, 2026-09-09):
-#: `download.py` carried ``gcpsig/``, `study2/gdelt/acquisition/fetch.py` carried
-#: ``padfoot19/`` and `pyproject.toml` still carried ``<TBD>``. ``git remote -v`` says
-#: ``padfoot19``, so the copy in this package was the wrong one — Study 2 corrected the org
-#: and the correction never travelled back. This is the only contact route offered to a host
-#: the project is under a documented politeness obligation to, and an org that is not the
-#: remote is not a contact route.
-PROJECT_URL: Final[str] = "https://github.com/padfoot19/gcp-signature-reanalysis"
 
 #: Grammar of a GCP daily archive filename, ``basketdata-YYYY-MM-DD.csv[.gz]``.
 #:

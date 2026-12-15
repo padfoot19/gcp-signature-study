@@ -31,13 +31,13 @@ from gcpsig.acquisition._gcp_format import (
     HEADER_LINE_COUNT,
     OUT_OF_BOUND_HIGH,
     OUT_OF_BOUND_LOW,
-    PROJECT_URL,
     RECORD_TRIAL,
     SECONDS_PER_DAY,
     TRIAL_SIZE,
     TRIAL_THEORETICAL_MEAN,
     TRIAL_THEORETICAL_VARIANCE,
 )
+from gcpsig.acquisition.download import PROJECT_URL
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "basketdata-1998-08-21.csv"
 

@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+from gcpsig.controls.runners import _verdict
 from gcpsig.controls.runners._verdict import start_state, unmoved
 from tests.test_registered import _document, _written
 
@@ -82,6 +83,70 @@ class TestTheStartCheckReadsConfigs:
         (tmp_path / "a" / "configs" / "event_window_overrides.json").write_text('{"2": {}}\n')
         with pytest.raises(RuntimeError):
             unmoved(head, driver, code_root=code)
+
+
+class TestTheEndCheckAsksAgain:
+    """A slow disk at the end of a task is not moved code.
+
+    On 2026-12-07 six tasks on one Atlas node computed their replicates and were refused, because
+    ``git status`` gave no answer within its 30 s. Oracles: the incident's shape, ``git status``
+    silent in a real repository whose code did not move; and its mirrors, a git that never answers
+    and code that did move, which are still refused.
+    """
+
+    @staticmethod
+    def _silent(monkeypatch: pytest.MonkeyPatch, times: int) -> list[str]:
+        """Make the next ``times`` ``git status`` calls give no answer; return the calls made."""
+        real, asked = _verdict._git, list[str]()
+
+        def git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str] | None:
+            if args[0] == "status":
+                asked.append(args[0])
+                if len(asked) <= times:
+                    return None
+            return real(args, cwd)
+
+        monkeypatch.setattr(_verdict, "_git", git)
+        monkeypatch.setattr(
+            _verdict, "_GIT_RETRY_WAITS", tuple(0.0 for _ in _verdict._GIT_RETRY_WAITS)
+        )
+        return asked
+
+    def test_the_waits_are_real_and_bounded(self) -> None:
+        """Spread over minutes, as a loaded disk needs, and short of any job's walltime."""
+        assert 60 <= sum(_verdict._GIT_RETRY_WAITS) <= 600
+
+    def test_one_late_answer_keeps_the_record(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        code, driver = _repo(tmp_path / "a")
+        head = start_state(driver, code_root=code)
+        asked = self._silent(monkeypatch, 1)
+        unmoved(head, driver, code_root=code)
+        assert len(asked) == 2
+
+    def test_a_git_that_never_answers_refuses_the_record(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        code, driver = _repo(tmp_path / "a")
+        head = start_state(driver, code_root=code)
+        asked = self._silent(monkeypatch, 1000)
+        with pytest.raises(RuntimeError):
+            unmoved(head, driver, code_root=code)
+        assert len(asked) == 1 + len(_verdict._GIT_RETRY_WAITS)
+
+    @pytest.mark.parametrize("silent", [0, 1])
+    def test_moved_code_is_refused_once_git_says_so(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, silent: int
+    ) -> None:
+        """An answer is believed the first time, so asking again never turns a refusal around."""
+        code, driver = _repo(tmp_path / "a")
+        head = start_state(driver, code_root=code)
+        (code / "mod.py").write_text("x = 4\n")
+        asked = self._silent(monkeypatch, silent)
+        with pytest.raises(RuntimeError):
+            unmoved(head, driver, code_root=code)
+        assert len(asked) == silent + 1
 
 
 # ---------------------------------------------------------------------------------------------

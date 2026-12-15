@@ -48,6 +48,7 @@ import resource
 import statistics
 import subprocess
 import sys
+import time
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, is_dataclass
@@ -410,6 +411,9 @@ _CODE_ROOT: Final[Path] = Path(__file__).resolve().parent
 #: (``docs/phase6_diagnostics.md`` 2026-11-10 and 2026-11-12).
 _GIT_TIMEOUT_SECONDS: Final[float] = 30.0
 
+#: How long :func:`unmoved` waits, in seconds, before each further try when git gave no answer.
+_GIT_RETRY_WAITS: Final[tuple[float, ...]] = (15.0, 60.0, 180.0)
+
 
 def _resolve_git_commit(repo_root: Path) -> str:
     """Return the HEAD commit hash of the repo containing ``repo_root``.
@@ -770,14 +774,25 @@ def unmoved(commit: str, driver: Path, *, code_root: Path | None = None) -> None
     when it was written. The §6.8.5 drivers checked at start only and stamped the write-time commit
     (the ``scripts/`` round, chunk 3, lens 5, R1).
 
+    Git answered at the start, so no answer now is a slow disk rather than moved code, and it is
+    asked again after each of :data:`_GIT_RETRY_WAITS`. Until 2026-12-15 one late answer discarded
+    the whole task: six on one Atlas node on 2026-12-07, at about 50 minutes each, where a kNN task
+    of the §6.8.5 control is about 170 core-hours. Git that answers is believed the first time, and
+    git that never does is still refused.
+
     Raises
     ------
     RuntimeError
         If the commit, or the cleanliness of ``src/``, the driver and ``configs/``, is not what it
-        was at start.
+        was at start, or git cannot say after the last try.
     """
     root: dict[str, Path] = {} if code_root is None else {"code_root": code_root}
     now = source_state(also=_run_paths(driver), **root)
+    for wait in _GIT_RETRY_WAITS:
+        if now[0] != GIT_COMMIT_UNAVAILABLE and now[1] is not None:
+            break
+        time.sleep(wait)
+        now = source_state(also=_run_paths(driver), **root)
     if now != (commit, False):
         raise RuntimeError(
             f"HEAD or src/ moved while the task ran ({commit} -> {now}); the record would not name "

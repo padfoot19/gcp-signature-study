@@ -50,7 +50,6 @@ from gcpsig.acquisition._gcp_format import (
     ARCHIVE_START,
     DAILY_FILENAME_TEMPLATE,
     GZIP_MAGIC,
-    PROJECT_URL,
 )
 
 logger = logging.getLogger(__name__)
@@ -152,6 +151,20 @@ DEFAULT_BACKOFF_SECONDS: Final[float] = 1.0
 #: 1 KB still excludes only truncated or aborted downloads — so this was a wrong
 #: number inside a right argument.
 DEFAULT_MIN_SIZE_BYTES: Final[int] = 1024
+
+#: Project contact URL, sent to every external host this package fetches from.
+#:
+#: One home because it was three and they disagreed (review finding R3, 2026-09-09):
+#: this module carried ``gcpsig/``, `study2/gdelt/acquisition/fetch.py` carried
+#: ``padfoot19/`` and `pyproject.toml` still carried ``<TBD>``. ``git remote -v`` says
+#: ``padfoot19``, so the copy here was the wrong one — Study 2 corrected the org
+#: and the correction never travelled back. This is the only contact route offered to a host
+#: the project is under a documented politeness obligation to, and an org that is not the
+#: remote is not a contact route.
+#:
+#: It sat in `_gcp_format.py` until 2026-12-15. This module is its one reader, and calibrations that
+#: download nothing import that file, so a new address there would have undone them at lock-in.
+PROJECT_URL: Final[str] = "https://github.com/padfoot19/gcp-signature-reanalysis"
 
 #: Default User-Agent identifying the project, following GCP's documented
 #: expectation that bulk users be identifiable — recorded in

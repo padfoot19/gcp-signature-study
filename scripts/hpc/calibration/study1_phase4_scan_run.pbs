@@ -20,9 +20,11 @@
 # WALLTIME: emitfit 96 h against ~26 h, scan 72 h against ~9 h; a walltime kill loses the step.
 #
 # THE RE-RUN OWED since amendment 2026-11-15 folded 2015 into the main set (5,844 days): 64 chunks a
-# replicate, six blocks, so -J 0-17 where the first run, on 5,479 days, had -J 0-14. It runs after
-# the registration commit R, on a clone pinned at R, into an empty scan directory and ARCHIVES:
-# PRECOMMIT_SHA is R's, set by editing this file at R, and until then the job refuses to run. It was
+# replicate, six blocks, so -J 0-17 where the first run, on 5,479 days, had -J 0-14. It goes into an
+# empty scan directory and ARCHIVES. The owner had it run before the registration commit R, on
+# 2026-12-15, from a copy of this file with the pin filled in (study1_phase4_control_run.pbs says
+# why that counts, and what it freezes). This file still waits for R, for a run that must be made
+# again: PRECOMMIT_SHA is R's, set by editing it at R, and until then it refuses to run. It was
 # 18425fd for the first run. The costs above are the first run's; expect about a tenth more.
 #
 # SUBMIT (after R, from a clone pinned at R)
