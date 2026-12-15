@@ -164,7 +164,11 @@ DEFAULT_MIN_SIZE_BYTES: Final[int] = 1024
 #:
 #: It sat in `_gcp_format.py` until 2026-12-15. This module is its one reader, and calibrations that
 #: download nothing import that file, so a new address there would have undone them at lock-in.
-PROJECT_URL: Final[str] = "https://github.com/padfoot19/gcp-signature-reanalysis"
+#:
+#: The address is Study 1's own repository, made on 2026-12-15; the two studies' shared one,
+#: ``gcp-signature-reanalysis``, stays private. GCP sees it on every request, by the owner's choice
+#: the same day.
+PROJECT_URL: Final[str] = "https://github.com/padfoot19/gcp-signature-study"
 
 #: Default User-Agent identifying the project, following GCP's documented
 #: expectation that bulk users be identifiable — recorded in
