@@ -604,7 +604,12 @@ E1_SURFACE_CEILING: Final[int] = 0
 #:
 #: **Lowered 25 → 24 on 2026-11-15**: that slot left with its rule, when amendment 2026-11-15
 #: folded 2015 into the main set and removed §7.3. A removal, not a pin.
-VERDICT_PIN_CEILING: Final[int] = 24
+#:
+#: **Lowered 24 → 3 on 2026-12-15**: 21 pins after the end mutation campaign and a degenerate-input
+#: check of every decider (``docs/verdict_surface_audit_2026-11-09.md``, Pins, 2026-12-15). The three
+#: left, ``level-locus``, ``lag-reading`` and ``control-synthetic-injection``, each read a result
+#: from a value that is none.
+VERDICT_PIN_CEILING: Final[int] = 3
 
 
 def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:

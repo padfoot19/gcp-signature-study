@@ -154,3 +154,72 @@ era check's epochs are archive-gated. A pin says the rule is shown correct and g
 not say the rule runs on the archive.
 
 **The ceiling is 24.**
+
+## Pins, 2026-12-15
+
+The end mutation campaign covered the deciding functions of all 33 slots
+(`scripts/hpc/mutation/campaigns/README.md`, `endcamp`). The owner asked for the 24 unpinned slots to
+be pinned, and for the input checks that six of them lacked. **21 are pinned here. Three are not.**
+
+**Built since the audit.** Each commitment the table above names as absent or deferred is now
+`implemented` in the registry: the battery, the §7.7 overlay, the signed shift, §11's tolerance, the
+pseudorandom clone, the shuffled-event control and Test C's p and interval.
+
+**Method.**
+1. *Mutation.* Every mutant in a slot's deciding functions was killed, or adjudicated with a reason in
+   `scripts/hpc/mutation/campaigns/endcamp/adjudication.tsv`. No gap that could move a verdict is
+   open but one, declined (phase4-enrichment, below).
+2. *Oracle.* The tests that read each verdict were read for the source of their expected values.
+3. *Degenerate inputs.* Each decider was called with values that are not finite, out of range,
+   reversed, empty or of the wrong type. Mutation cannot find this fault: a guard that was never
+   written has no mutant.
+
+**What the probes found.** Nine slots' deciders read a result from a value that is none. No production
+route is known to make any of these values, so no recorded result changes. Six were fixed on
+2026-12-15 (`bd19fbe4`, `599f2e81`), each check shown to matter by removing it and seeing a test fail:
+zone-test-c, outcome8-direction, attribution-rule, battery-device-family, battery-event-category and
+battery-population.
+
+**Not pinned.** The other three have their oracle and their kills and fail the third criterion. They
+were found after the owner's approval, which named the six, so their source is unchanged:
+
+| slot | what its decider reads | what is missing |
+|---|---|---|
+| level-locus | `classify_level_locus` reads a NaN total or level share as `neither`, and an infinite total as if it were a number | a refusal of a total or share that is not finite. The main-set composer refuses one in a record, and Test B refuses features that are not finite |
+| lag-reading | `classify_lag_readout` takes a negative variance as zero, so the reading is as certain as it can be | a refusal of a covariance with a negative variance |
+| control-synthetic-injection | `derive_generator_battery("iii", …)` takes Test A powers of 1.7 and −0.2 | a refusal of a power outside [0, 1]; its Phase-5 powers, and both of (i)'s and (iv)'s, are refused already |
+
+**Per slot.** The last column counts the mutants in the deciding functions: killed / detected (the
+mutant breaks an import or never ends) / not a gap, each with its reason.
+
+| slot | deciding functions | oracle | degenerate inputs | mutants |
+|---|---|---|---|---|
+| zone-test-a | `combination.zone_of`, `phase3.run.zone_test_a_two_rules`, `effect_interval`, `mmd.bootstrap.interval_above_zero` | `test_combination.py` (§7.1's zone table, typed), `TestZones`, `TestTwoWindowRules`, `test_bootstrap.py` | `TestWhatIsNotAnInputIsRefused`; a withheld, reversed or NaN interval refused | 27 / 0 / 2 |
+| zone-test-b | `zone_of`, `zone_test_b_two_rules`, `carrying_family_wise_p`, `TestBResult.max_statistic_p_value` | as zone-test-a; `test_test_b_family_wise.py` (hand counts on small permutation tables) | as zone-test-a; a table that cannot be a permutation table refused | 12 / 0 / 0 |
+| zone-test-c | `zone_of`, `read_test_c_two_rules`, `label_permutation_p`, `permutation_shift_interval`, `label_permutation_aucs`, `compose_label_permutation` | `TestThePermutationShiftInterval` (the amendment's definition, and the measurement driver's own construction), `TestTheLabelPermutationP`, `TestTestCTwoRules` | **new 2026-12-15:** an AUC outside [0, 1] refused, directly and through the block composer; non-finite, empty, gapped and repeated blocks refused | 75 / 0 / 21 |
+| zone-phase5-joint-rbf | `zone_of`, `main_set_outcome._zone_of_arm`, `outcome.phase5_resolution` | `TestPhase5Reading` (§7.4's preamble and §7.1's table, typed from the text) | its refusals: not a zone, not finite, not a probability, wrong type; `TestPhase5PsOnThePermutationLattice` | 20 / 1 / 1 |
+| combined-verdict | `combination.combined_verdict`, `zone_for_combination` | `test_combination.py` (§7.2's table over every cell) | `TestWhatIsNotAnInputIsRefused`: a string zone or a flag that is not a bool | 8 / 0 / 0 |
+| test-d-robustness | `test_d.window_robust`, `run_test_d`, `phase3.run.run_headline_test_d` | `TestTheCriterionReadsTheFourSmallest` (§6.4's criterion), `TestWhereTheEffectSitsInTheWindow` | a missing perturbation, a p outside [0, 1], a headline the unperturbed run does not reproduce refused | 25 / 0 / 5 |
+| named-outcome | `outcome.assemble_base_outcome`, `assemble_reported_outcome`, `main_set_outcome.compose_outcome_report` | `test_outcome.py` (§7.4 quoted in each test), `TestTheOutcome`, `TestExhaustiveEnumeration` | `TestInputsOfTheWrongType`, `TestRefusals`, `TestThePhase3Guards`, `TestThePhase5Guards` | 38 / 0 / 0 |
+| outcome8-direction | `phase3.reports.shift_direction`, `signed_shift`, `window_netvar`, `signed_shift_seed` | `test_reports.py::TestTheSignedShift` (S and both p by hand on one stream; §7.4's rule at S = 0), `TestTheSignedShift` in `test_main_set_outcome.py` | **new 2026-12-15:** an S not finite or a p outside [0, 1] refused, directly and through `signed_shift`; the record's audit lists such a p as a failure | 60 / 0 / 6 |
+| attribution-rule | `attribution.attribute`, `residual_reading`, `fraction_estimable`, `attributable_fraction`, `per_test_alpha`; `outcome.gate_standing`, `attributed_standing` | `test_attribution.py` (§7.7's signature table typed as data, every pattern), `test_attributable_fraction.py`, `TestTheBatteryAttribution` | **new 2026-12-15:** a NaN, infinite or reversed interval and a mean not finite refused, directly and through the record's reader; an outcome or verdict off the sets refused | 71 / 1 / 2 |
+| phase4-enrichment | `enrichment.aggregate_enrichment`; `phase4_anomaly_scan.check_phase4_inputs`, `compose_phase4_anomaly_scan`; `phase4_run.compose_run` | `TestAgainstTheBruteForceTranscription` (§6.6 read loop by loop), `TestHeadlineDecides`, `TestOutcomeFiveCriterion` | `TestGuards`, `TestStoredRanks`, `TestARealRunReadsTheRegisteredInputs`; an unscored window is NaN by design | 85 / 0 / 6, and 1 declined: a continuous T exactly at its null bar |
+| phase1-integrity | `reproduction.check_published_record`, `check_pipeline_against_published`, `Phase1Reproduction.reproduced`; `validate.composite_z`, `evaluate_event`; `phase1_run.reproduce` | `test_reproduction.py` (§11 quoted), `TestTheSnapshotIsPinned`, `TestRecipeConstantsAreLiterallyTheRecipePages` | a value not finite refused; a composite not finite is not reproduced; `TestCheck2sThreeReasons`, `TestCompositionDoesNotSaturate` | 112 / 0 / 12, and 3 declined: message text |
+| control-pseudorandom-phase5 | `null_control_verdict.compose_null_control`, `pseudorandom_substrate.pseudorandom_replicate` | `TestTheArm` (the exact binomial), `TestAReplicate` (the period rule's own combination) | under 200 replicates, streams of unequal length and a p outside [0, 1] refused; each gating stream probed | 15 / 1 / 3 |
+| control-shuffled-phase5 | `compose_null_control`, `shuffled_event.read_placement` | `TestTheComposition` (planted streams), `test_shuffled_event.py` (the owner's rules of 2026-11-28, written out per event) | as above; `test_a_placement_the_rules_cannot_make_is_refused` | 19 / 1 / 7 |
+| control-pseudorandom | as its Phase-5 arm, with `null_control_verdict_failures` and `aggregator._check_blocking_gates` | as its Phase-5 arm; `TestTheTypeIRateConjunct` (the exact binomial, re-derived at the gate), `TestBlockingGates` | `TestTheFloorAndTheRange`, `TestRefusalSyntheticStandIn`, a tampered verdict | 56 / 1 / 7 |
+| control-shuffled-event | as its Phase-5 arm, with `null_control_verdict_failures` and `_check_blocking_gates` | as its Phase-5 arm; `TestTheTypeIRateConjunct`, `TestBlockingGates` | `TestTheFloorAndTheRange`, a tampered verdict | 60 / 1 / 11 |
+| battery-device-family | `stratified.compose_stratified`, `decide`, `_paired_bootstrap`; `device_family.family_contrasts`; `battery_eval.evaluate_central`, `evaluate_period`; `period_battery.run_period_stratified_test` | `test_stratified.py` (§6.9.1's clauses by hand; the bootstrap laid out row by row and by full enumeration), `test_device_family.py` | **new 2026-12-15:** an observed statistic not finite, or absent from a stratum that is read, refused, directly and through `run_stratified_test`; `TestAStratumWhoseBootstrapCannotBeRead` | 111 / 0 / 19 |
+| battery-event-category | as battery-device-family, with `event_category.kappa_from_counts`, `cohens_kappa`, `reconcile`, `category_contrasts` | `test_event_category.py` (Cohen's table by hand, scikit-learn's κ, the 42-event tables at exactly 3/5) | **new 2026-12-15:** counts no table gives refused; codings that cannot be compared refused | 105 / 0 / 20 |
+| battery-population | `population_density.run_population_density_test`, `ols_slope`, `site_effects_from_squares`, `window_mean_squares`; `period_battery.site_effects` | `test_population_density.py` (scipy's slope, the HC3 sandwich in matrix form, Δ by hand, §6.9.2's three clauses) | **new 2026-12-15:** an effect not finite and a level outside (0, 1) refused through the verdict's entry; a constant regressor and leverage one read `underpowered` | 128 / 0 / 7 |
+| battery-timing-archive | `timing_archive.run_timing_archive_test`, `data_handling_feature`; `period_battery.run_period_timing_test` | `test_timing_archive.py`, `TestRosterDenominator` (§6.9.4 item 1), `TestTheTimingReading` | `TestDegenerateWindowShapes`, `TestZeroExposureArm`, `TestChurnAtItsShortestWindows`; a NaN metric refused | 120 / 0 / 8 |
+| battery-mask-family | `mask_family.run_mask_family_test`, `magnitude_statistic`, `block_excess`, `pair_class`; `battery_run.mask_family_entry` | `test_mask_family.py` (excess and class means by hand), `TestTheStatisticUnderRelabelling`, `TestTheExactReading` (every relabelling) | `TestTheGuards`; an infinite excess refused; a pair not read is NaN by design | 59 / 2 / 11 |
+| lock-in-permitted | `aggregator.aggregate_verdicts`, `_check_blocking_gates`; `_verdict.import_manifest`, `import_tie_failures`; `lock_in_demotions_bytes` | `test_aggregator.py` (§10's map, row by row), `TestTheImportTie` (blobs read from git), `test_lock_in_demotions.py` | `TestStructuralErrors`, `TestRunIntegrity`, `TestValuesEqualTypeMismatch`, `TestTheCampaignsReadersOnMalformedRecords` | 85 / 0 / 21 |
+
+Slots share functions (`zone_of`, `compose_stratified`, `_check_blocking_gates`), so a shared mutant
+counts in each slot it decides.
+
+**Pinned is not wired, and is not run.** A pin says the rule is shown correct and guarded. It does not
+say the rule has read the archive: nothing has before lock-in.
+
+**The ceiling is 3.**
