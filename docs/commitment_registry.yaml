@@ -820,10 +820,10 @@ coverage:
       # (replication-disposition, §7.3's stands / downgraded / reopened, stood here from
       # 2026-11-13 to 2026-11-15, when the rule was removed with the replication set.)
       # --- §7.6 / §7.7 interpretation.
-      - {id: level-locus,              source: "7.6", alphabet: 3, pinned: false}
+      - {id: level-locus,              source: "7.6", alphabet: 3, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins, 2026-12-15"}
       # §7.8-C2's lag reading: a confirmatory reported label from {flat, decaying, unresolved}
       # (amendment 2026-10-01, second entry; the owner's decision on review finding K8).
-      - {id: lag-reading,              source: "7.8", alphabet: 3, pinned: false}
+      - {id: lag-reading,              source: "7.8", alphabet: 3, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins, 2026-12-15"}
       - {id: attribution-rule,         source: "7.7", alphabet: 5, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins, 2026-12-15"}
       # --- phase gates that emit a verdict of their own.
       - {id: phase4-enrichment,        source: "6.6", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins, 2026-12-15"}
@@ -847,7 +847,7 @@ coverage:
       # set-level power gate; amendment 2026-09-25, fourth entry), §9.1 and §9.2.
       - {id: control-pseudorandom,        source: "6.8", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins, 2026-12-15"}
       - {id: control-shuffled-event,      source: "6.8", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins, 2026-12-15"}
-      - {id: control-synthetic-injection, source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-synthetic-injection, source: "6.8", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins, 2026-12-15"}
       - {id: gate-phi-selection,       source: "9.1", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
       - {id: gate-effect-size,         source: "9.2", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
       # --- a pre-headline selection: §7.8-D2's era check, whose verdict chooses the §4.5 match
@@ -911,14 +911,15 @@ coverage:
     # removed §7.3, with combination.final_verdict and the assembly's replication input. Nothing
     # moves a reported verdict on a second sample any more, so there is nothing to pin. A slot
     # removed with its rule, as gate-block-length was; it is not a pin.
-    # ------------------------------------------------------------ lowered 24 -> 3, 2026-12-15
-    # 21 pins, after the end mutation campaign (2,194 mutants over the deciding functions of all 33
-    # slots) and a degenerate-input check of each decider, which found nine slots reading a result
-    # from a value that is none. Six were given the missing refusals at the owner's approval and are
-    # pinned; level-locus, lag-reading and control-synthetic-injection lack theirs and are not
+    # ------------------------------------------------------------ lowered 24 -> 0, 2026-12-15
+    # The last 24 pins, after the end mutation campaign (2,194 mutants over the deciding functions of
+    # all 33 slots) and a degenerate-input check of each decider, which found nine slots reading a
+    # result from a value that is none. Each was given the missing refusal, at the owner's approval
+    # (six, then three more the same day), before it was pinned
     # (docs/verdict_surface_audit_2026-11-09.md, Pins, 2026-12-15;
-    # scripts/hpc/mutation/campaigns/endcamp/adjudication.tsv).
-    remaining: 3
+    # scripts/hpc/mutation/campaigns/endcamp/adjudication.tsv). A pin does not say the rule has read
+    # the archive.
+    remaining: 0
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding

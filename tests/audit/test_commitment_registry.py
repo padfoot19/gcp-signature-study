@@ -508,12 +508,14 @@ def _ceiling_clear_of_the_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
     These tests exercise the partition, the section labels and the verdict block on a synthetic
     registry declaring one or two commitment-bearing sections. They were written while the live ceiling sat far above 1; since
     it reached 0 (2026-10-08, every commitment-bearing section reconciled) the ceiling check, which
-    is not what they test, adds a violation of its own. The ceiling keeps its own tests, which
-    read the live value.
+    is not what they test, adds a violation of its own. The verdict ceiling reached 0 on 2026-12-15
+    and does the same to the verdict block's one unpinned slot. Each ceiling keeps its own tests,
+    which read the live value.
     """
     import gcpsig.audit.commitments as commitments
 
     monkeypatch.setattr(commitments, "E1_SURFACE_CEILING", 10)
+    monkeypatch.setattr(commitments, "VERDICT_PIN_CEILING", 10)
 
 
 @pytest.mark.usefixtures("_ceiling_clear_of_the_fixture")
