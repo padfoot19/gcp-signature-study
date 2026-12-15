@@ -199,6 +199,23 @@ class TestTheScanBlocks:
         assert taken["study1_phase4_recall_run.pbs"] == {i for i, r in replicate.items() if r == 3}
 
     @pytest.mark.parametrize(
+        ("index", "code", "replicates"),
+        [(None, 0, ["0", "1", "2"]), ("0", 0, ["0"]), ("2", 0, ["2"]), ("3", 2, None)],
+    )
+    def test_emitting_as_an_array_takes_one_replicate_a_subjob(
+        self, host: Host, index: str | None, code: int, replicates: list[str] | None
+    ) -> None:
+        """Without an index the step does (a-iv)'s three; with one, that one; and never the recall
+        replicate, whose plants need the calendar this job does not pass."""
+        env = {"STEP": "emitfit", "ARCHIVES": "archives"}
+        if index is not None:
+            env["PBS_ARRAY_INDEX"] = index
+        status, calls = host.run("study1_phase4_scan_run.pbs", pin=host.sha, **env)
+        done = {c[1]: c[c.index("--replicates") + 1 :] for c in calls if "--replicates" in c}
+        expected = {} if replicates is None else {"emit": replicates, "fit": replicates}
+        assert (status, done) == (code, expected)
+
+    @pytest.mark.parametrize(
         ("name", "replicates"),
         [("study1_phase4_scan_run.pbs", {0, 1, 2}), ("study1_phase4_recall_run.pbs", {3})],
     )

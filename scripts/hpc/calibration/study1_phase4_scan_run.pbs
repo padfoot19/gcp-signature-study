@@ -10,6 +10,7 @@
 #   STEP=emitfit (one job): emit replicates 0-2 side by side (30 eggs, diurnal composition, the
 #     binomial null over the main set; ~2 h, ~15 GB each), then fit each replicate's production
 #     scorer once, side by side (~158k holdout windows at ~0.54 s: ~24 h).
+#     Or -J 0-2 at 1 core and 18 GB, a replicate a subjob, where wide jobs queue (2026-12-15).
 #   STEP=scan (array -J 0-17): one block of up to twelve 92-day chunks per subjob over NCPUS workers,
 #     each chunk saved as it finishes (~9 h a chunk at ~1.3 s a window). A resubmitted block scans
 #     only its missing chunks.
@@ -51,6 +52,8 @@ PRECOMMIT_SHA="set-at-R"
 if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
   echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file"; exit 3
 fi
+command -v git > /dev/null || module load git/2.45.1-GCCcore-13.3.0  # Vanda's free-queue nodes
+command -v git > /dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
 SCRIPT=scripts/study1_phase4_scan_run.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
@@ -88,8 +91,16 @@ if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__f
 fi
 case "$STEP" in
   emitfit)
-    "$PY" "$SCRIPT" emit --archive-root "$ARCHIVES" --replicates 0 1 2 2>&1 | tee -a "$LOG"
-    "$PY" "$SCRIPT" fit --archive-root "$ARCHIVES" --scan-dir "$SCAN_DIR" --replicates 0 1 2 \
+    # As an array (-J 0-2) each subjob does its own replicate, one process on one core.
+    REPS=(0 1 2)
+    if [ -n "${PBS_ARRAY_INDEX:-}" ]; then
+      case "$PBS_ARRAY_INDEX" in
+        0|1|2) REPS=("$PBS_ARRAY_INDEX") ;;
+        *) echo "FATAL: replicate $PBS_ARRAY_INDEX is not (a-iv)'s 0-2" | tee -a "$LOG"; exit 2 ;;
+      esac
+    fi
+    "$PY" "$SCRIPT" emit --archive-root "$ARCHIVES" --replicates "${REPS[@]}" 2>&1 | tee -a "$LOG"
+    "$PY" "$SCRIPT" fit --archive-root "$ARCHIVES" --scan-dir "$SCAN_DIR" --replicates "${REPS[@]}" \
       2>&1 | tee -a "$LOG"
     ;;
   scan)
