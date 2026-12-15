@@ -10060,8 +10060,10 @@ commitments:
     wired_into: []
     note: >
       FILED by the §11 reconciliation (2026-10-08). Lock-time and publication-time by design: the
-      justfile is absent pre-lock (CLAUDE.md's "Common recipes" status), the repository URL is
-      "<URL TBD>", and the lock-in hash shares s1-calibration-lock-record's lock-in commit. A curated
+      justfile is absent pre-lock (CLAUDE.md's "Common recipes" status), the repository
+      (https://github.com/padfoot19/gcp-signature-study, named in §11 since 2026-12-15) is private
+      and empty until Study 2 is split out, and the lock-in hash shares s1-calibration-lock-record's
+      lock-in commit. The licence is MIT (LICENSE, 2026-12-15). A curated
       Study-1 public subset exists outside this repository and is not the release.
 
   - id: s1-event-category-model-rater

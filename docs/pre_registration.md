@@ -1164,7 +1164,7 @@ Each test's power is measured on each of Test A's three readings, the central wi
 
 ## 11. Reproducibility
 
-- All code, configurations, and intermediate results released as an open-source repository at `<URL TBD>` under a permissive licence.
+- All code, configurations, and intermediate results released as an open-source repository at https://github.com/padfoot19/gcp-signature-study under a permissive licence.
 - A single command (`just reproduce-all`) regenerates every figure and table in the final paper from the raw GCP archive. Compute is provisioned for accuracy and bounded only by available institutional compute; reproduction is not tied to any particular machine (amended 2026-07-22, see `amendments.md`).
 - The reproducibility seed `gcpsig.config.RNG_SEED` is fixed and committed. Every test, control and calibration whose result the lock-in gate or a §7.4 outcome reads draws its randomness from it, and the lock-in gate audits the seed each verdict echoes. A dated measurement recorded in `docs/*_diagnostics.md` (a verification or a design measurement) carries its own seed, fixed in code before any replicate and recorded with the result. *(Amendment 2026-10-08: this read "all randomness flows through it", which the dated measurements' own fixed seeds made literally false; the owner's decision on the §11 reconciliation.)* A design measurement may draw a control's random streams only to reproduce that control's records. A control that gates a design chosen on a measurement draws streams that measurement did not read, fixed in code before any replicate; its verdict echoes them, and the lock-in gate audits them with the seed. *(Amendment 2026-10-21: the §6.8.5 control's (a-i) and (a-ii) arms drew the streams the §6.6 design measurements had drawn, so the verdict of 2026-10-16 re-read the replicates the adopted test was chosen on; the owner's decision on the `scripts/` round's finding K1.)*
 - The git commit hash at the moment of OSF lock-in is recorded at the top of this document.
@@ -1392,4 +1392,4 @@ _Constants marked provisional are subject to §9.4 verification at the main set'
 
 ---
 
-**End of pre-registration. Lock-in commit hash:** `<TBD at OSF registration>`
+**End of pre-registration.** The registration commit's hash is recorded at the top of this document.
