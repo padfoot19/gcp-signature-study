@@ -457,6 +457,72 @@ def _git_repo(root: Path) -> Path:
     return code
 
 
+#: A driver as the project's are: a script that writes a verdict by the production writer.
+_DRIVER_SCRIPT = """\
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from gcpsig.controls.runners._verdict import write_verdict
+
+
+@dataclass(frozen=True)
+class Result:
+    passed: bool = True
+
+
+write_verdict(Result(), Path(sys.argv[1]), control_id="x")
+"""
+
+
+def _writer_repository(root: Path) -> tuple[str, ...]:
+    """Build a repository at ``root`` holding the writer itself under ``src/`` and a driver under
+    ``scripts/``, both committed; return the paths of the modules a driver imports by it.
+
+    The modules are this process's own files, so the code the driver runs is the code under test:
+    the writer and the three packages above it, which are all of ``gcpsig`` that importing it
+    reads (a further import there fails the driver's run, and its path belongs in this list)."""
+    source = Path(_verdict.__file__).resolve().parents[3]
+    modules = (
+        "gcpsig/__init__.py",
+        "gcpsig/controls/__init__.py",
+        "gcpsig/controls/runners/__init__.py",
+        "gcpsig/controls/runners/_verdict.py",
+    )
+    for rel in modules:
+        copy = root / "src" / rel
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes((source / rel).read_bytes())
+    (root / "scripts").mkdir()
+    (root / "scripts" / "driver.py").write_text(_DRIVER_SCRIPT)
+    # As the project's own does: the bytecode a run writes beside its modules is not dirt.
+    (root / ".gitignore").write_text("__pycache__/\n")
+    _git_repo(root)
+    return tuple(f"src/{rel}" for rel in modules)
+
+
+def _verdict_of(root: Path, script: str, out: Path) -> dict[str, Any]:
+    """Run ``script`` of the repository at ``root`` in a process of its own, importing that
+    repository's ``gcpsig``, and return the verdict it wrote to ``out``."""
+    subprocess.run(
+        [sys.executable, str(root / script), str(out)],
+        cwd=root,
+        env={**os.environ, "PYTHONPATH": str(root / "src")},
+        capture_output=True,
+        check=True,
+    )
+    return _verdict.read_verdict_envelope(out)
+
+
+def _in_repo(root: Path, *args: str) -> str:
+    """What git prints for ``args`` in the repository at ``root``."""
+    ident = ["-c", "user.name=t", "-c", "user.email=t@t"]
+    done = subprocess.run(
+        ["git", *ident, *args], cwd=root, capture_output=True, text=True, check=True
+    )
+    return done.stdout.strip()
+
+
 class TestTheCommitReadIsGivenTime:
     """A commit read that takes longer than five seconds is still read.
 
@@ -946,6 +1012,85 @@ class TestTheImportManifest:
         assert manifest["clean"] is False
         envelope = {"import_manifest": {**manifest, "driver": "scripts/harness.py"}}
         assert len(import_tie_failures("x", envelope, dict(manifest["files"]))) == 1
+
+    def test_a_driver_s_verdict_lists_its_modules_and_itself_and_ties(self, tmp_path: Path) -> None:
+        """The Lock-in clause's tie (amendment 2026-11-13, third entry) on the verdict a tracked
+        driver writes, as every driver writes one: a process of its own, the production writer, and
+        the manifest it records by itself. ``files`` is every imported ``gcpsig`` module, the
+        package ``gcpsig`` itself among them, and the driver, each at its blob; the tree is clean;
+        and the gate's rule, read at the commit, has no failure.
+
+        The repository is built here, so the test reads the same in a copy of the project that is
+        not a git checkout, where the tests on the project's own manifest cannot run; and no test
+        above reads a driver that is recorded, pytest's ``__main__`` being none (end mutation
+        campaign, batch E). Oracle: ``git hash-object`` in that repository on the four modules the
+        writer is made of and the script."""
+        from gcpsig.controls.runners._verdict import blobs_at, import_tie_failures
+
+        root = tmp_path / "a"
+        modules = _writer_repository(root)
+        envelope = _verdict_of(root, "scripts/driver.py", tmp_path / "v.json")
+        manifest = envelope["import_manifest"]
+        listed = (*modules, "scripts/driver.py")
+        expected = _in_repo(root, "hash-object", *listed).split()
+        assert manifest["files"] == dict(zip(listed, expected, strict=True))
+        assert manifest["driver"] == "scripts/driver.py"
+        assert manifest["clean"] is True
+        assert envelope["git_commit"] == _in_repo(root, "rev-parse", "HEAD")
+        blobs = blobs_at(envelope["git_commit"], root)
+        assert blobs is not None
+        assert import_tie_failures("x", envelope, blobs) == []
+
+    def test_a_driver_that_is_not_its_commit_s_is_refused_though_its_blob_is_r_s(
+        self, tmp_path: Path
+    ) -> None:
+        """The manifest's ``clean`` is "whether ``src/`` and the driver match their commit" (its
+        docstring), and the tie refuses a verdict from a tree that was not. The driver is changed
+        after R and its file put back to R's bytes without a commit, so every blob recorded is R's
+        and the verdict names a commit whose driver is another: only the driver's own dirt can
+        refuse it. Oracle: ``git status`` there, which names the driver alone. Mirror: the same
+        bytes committed are tied."""
+        from gcpsig.controls.runners._verdict import blobs_at, import_tie_failures
+
+        root = tmp_path / "a"
+        _writer_repository(root)
+        registration = _in_repo(root, "rev-parse", "HEAD")
+        driver = root / "scripts" / "driver.py"
+        at_r = driver.read_bytes()
+        driver.write_bytes(at_r + b"# changed after R\n")
+        _in_repo(root, "commit", "-q", "-a", "-m", "changed")
+        driver.write_bytes(at_r)
+        assert _in_repo(root, "status", "--porcelain") == "M scripts/driver.py"
+        envelope = _verdict_of(root, "scripts/driver.py", tmp_path / "dirty.json")
+        manifest = envelope["import_manifest"]
+        blobs = blobs_at(registration, root)
+        assert blobs is not None
+        assert manifest["driver"] == "scripts/driver.py"
+        assert all(blobs[path] == blob for path, blob in manifest["files"].items())
+        assert manifest["clean"] is False
+        assert len(import_tie_failures("x", envelope, blobs)) == 1
+        _in_repo(root, "commit", "-q", "-a", "-m", "put back")
+        tied = _verdict_of(root, "scripts/driver.py", tmp_path / "clean.json")
+        assert import_tie_failures("x", tied, blobs) == []
+
+    def test_a_script_git_does_not_track_is_no_driver(self, tmp_path: Path) -> None:
+        """The manifest's ``driver`` is "``None`` for a driver outside the repository or untracked
+        in it, which the tie refuses" (its docstring): an untracked copy of the driver, run from
+        the same clean ``src/``, is neither named nor listed. Oracle: ``git ls-files`` there, which
+        does not name it."""
+        from gcpsig.controls.runners._verdict import blobs_at, import_tie_failures
+
+        root = tmp_path / "a"
+        modules = _writer_repository(root)
+        (root / "scripts" / "untracked.py").write_text(_DRIVER_SCRIPT)
+        assert _in_repo(root, "ls-files", "scripts") == "scripts/driver.py"
+        envelope = _verdict_of(root, "scripts/untracked.py", tmp_path / "v.json")
+        manifest = envelope["import_manifest"]
+        assert manifest["driver"] is None
+        assert set(manifest["files"]) == set(modules)
+        blobs = blobs_at(envelope["git_commit"], root)
+        assert blobs is not None
+        assert len(import_tie_failures("x", envelope, blobs)) == 1
 
     @pytest.mark.parametrize("files", [["scripts/d.py"], "scripts/d.py"], ids=["list", "str"])
     def test_files_that_are_not_a_mapping_are_refused_not_raised(self, files: object) -> None:
