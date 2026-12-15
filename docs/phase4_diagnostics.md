@@ -4906,7 +4906,7 @@ slow, but its contents are unchanged.
 
 **A slip in the design note.** The design note's 2026-11-15 paragraph lists "the seed (2026111301)" among what did not change. Stage 2's seed is 2026111302, as its measurement section and the driver's `SEED2` fix it; 2026111301 is stage 1's. The records were drawn from 2026111302. The note carries a dated correction.
 
-## 2026-12-15 — the §6.8.5 control's owed re-run started before R, on Atlas, with the files it imports frozen
+## 2026-12-15 — the §6.8.5 control's owed re-run started before R, on Atlas and Vanda, with the files it imports frozen
 
 **Why now.** The re-run owed since 2015 was folded into the main set (amendment 2026-11-15) is the longest of the runs before lock-in. The owner had it started on 2026-12-15, before the registration commit R, under Atlas's `gcp_gdelt_probe`. It reads no archive file. The Lock-in clause ties a verdict to R by the git blobs of the modules it imported and of its driver, from a clean tree, not by date.
 
@@ -4922,16 +4922,23 @@ slow, but its contents are unchanged.
 - **Check before submitting.** Two kNN archives and four null replicates on a 20-day grid gave the same p-values and the same field files, byte for byte, on the Atlas login node and the laptop.
 - **Calendar.** Built from the pinned registry snapshot: 465 events, sha256 `6fac79fc…`, the pinned file.
 
-| step | job | size |
-|---|---|---|
-| stage 1, 75 tasks | `1059486[]` | 20 cores, 48 GB each |
-| emit and fit fidelity replicates 0–2 | `1059487` | 12 cores, 48 GB |
-| scan them, blocks 0–17 | `1059488[]`, after `1059487` succeeds | 12 cores, 48 GB each |
-| fit the second-order response | `1059489`, after stage 1 ends | 12 cores, 8 GB |
-| stage 2, tasks 0–5 | `1059490[]`, after `1059489` succeeds | 20 cores, 48 GB each |
-| stage 2, task 7 | `1059491`, after `1059489` succeeds | 20 cores, 48 GB |
-| stage 2, task 6 (`all_1`) | `1059492`, after `1059489` succeeds | 12 cores, 64 GB, 4 workers |
+**Split over two clusters the same evening.** Submitted whole to Atlas at 20 cores and 48 GB a task, nothing started: at most one 12-core, 18 GB slot was free there. The 2026-10-10 run's 75 stage-1 tasks had used 12.9 GB at the median and 13.5 GB at most of their 48. Two changes, neither touching a computed value (every replicate draws from its own stream, whatever the worker count):
+- Atlas's tasks ask for 12 cores and 18 GB. One started within 20 seconds.
+- The rest went to Vanda's free queue, which charges no project and runs 32 one-core jobs a user at once. The owner had chosen that queue for this run on 2026-12-10. The Atlas jobs they replace (tasks 0–4 and 43–74 of `1059486[]`, and `1059487` to `1059492`) were deleted. Task 0 had run for under an hour and written no record.
 
-**Still to submit by hand.** The recall replicate (`study1_phase4_recall_run.pbs`, emit and fit, then blocks 18–23). Its archive, the other three and the kNN fields would together come near the 126 GB free on `/hpctmp`, so it waits until replicates 0–2 are scanned and their archives can be cleared.
+Vanda's clone is `~/gcpsig-p4r` at `4eab5aa5`, in its own environment built from the lock (Python 3.11.15, the same NumPy, SciPy, scikit-learn and pandas). The small check above gave the same bytes there. Its job files are `146b39b6`'s, with the pin filled in and Atlas's project and queue lines removed. Records are in `~/s1_phase4_control_r/` on both clusters, and the fields, archives and scans on Vanda's `/scratch/e1353371/`. The records are brought together before the verdict is composed.
 
-**Expected cost.** 13,200–15,200 core-hours, from the 2026-10-16 run scaled to 5,844 days. Nothing has run yet, and there is no result to read.
+| step | where | job | size |
+|---|---|---|---|
+| stage 1, kNN tasks 5–42 | Atlas | `1059486[]` | 12 cores, 18 GB |
+| stage 1, kNN tasks 43–74 | Vanda | `1761014[]` | 1 core, 4 GB |
+| stage 1, tasks 1–4 | Vanda | `1761013[]` | 1 core, 4 GB |
+| stage 1, task 0 (the designed response) | Vanda | `1761049` | 12 cores, 18 GB |
+| fit the response | Vanda | `1761050`, after `1761049` | 2 cores |
+| stage 2, tasks 0–5 and 7 | Vanda | `1761051[]` and `1761052`, after the fit | 12 cores, 18 GB |
+| stage 2, task 6 (`all_1`) | Vanda | `1761053`, after the fit | 4 cores, 56 GB |
+| emit and fit fidelity replicates 0–2 | Vanda | `1761011[]` | 1 core, 18 GB each |
+| emit and fit the recall replicate | Vanda | `1761012` | 1 core, 18 GB |
+| scan blocks 0–17, and 18–23 | Vanda | `1761015[]`, `1761016[]`, after their fits | 12 cores, 18 GB |
+
+**Expected cost.** Scaled from the 2026-10-16 run to 5,844 days, 13,200–15,200 core-hours in all. Only Atlas's share, a little over half the kNN tasks, is charged (`gcp_gdelt_probe`). No record has been written yet, and there is no result to read.

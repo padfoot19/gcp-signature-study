@@ -14261,7 +14261,7 @@ commitments:
       again (their fields are ranks over the whole span), stage 2, the recall replicate and three
       fidelity scans, about 14,000 core-hours scaled from the last run.
       STARTED 2026-12-15, before R, by the owner's decision (docs/phase4_diagnostics.md 2026-12-15):
-      Atlas 1059486[] to 1059492 at 4eab5aa5, with the recall replicate still to submit. It counts
+      at 4eab5aa5, split between Atlas (1059486[]) and Vanda's free queue (1761011[] on). It counts
       only if the 31 modules and two drivers it imports are R's byte for byte, which
       tests/audit/test_phase4_control_freeze.py holds; the verdict is composed at R.
       TYPE-I ARMS RE-RUN 2026-10-21 (amendment 2026-10-21; docs/phase4_diagnostics.md 2026-10-21,
