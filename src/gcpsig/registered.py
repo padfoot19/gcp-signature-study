@@ -660,8 +660,8 @@ NOT_REGISTERED: Final[dict[str, str]] = {
         "battery.surviving_tests"
     ),
     "Battery injection sizing": (
-        "QUESTION: the sizing rule; whether the sized magnitudes are among §9.4's 'selected values' "
-        "is open, and they are not held"
+        "the sizing rule; no analysis reads the sized magnitudes, so §9.4's verdict states them and "
+        "K does not hold them (amendment 2026-12-15, second entry)"
     ),
     "Battery calibration geometry": "the calibration's input, not an output",
     "Battery minimums ladder": (

@@ -15691,3 +15691,26 @@ The other measurements below that read the period rule are re-run where the lock
 **Measurements affected:** none. The row states no measured figure, and the sentence changes no sizing already run.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-15.
+
+## 2026-12-15 (second entry) — §9.4: `configs/registered.yaml` holds the four battery values the analysis reads or reports; the sized injection magnitudes, the measured powers and §6.9.3's κ stay in §9.4's verdict file, which the calibration lock record names; no rule changes
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read.
+- **Found by:** an open question in the code (`gcpsig.registered.NOT_REGISTERED`): whether the battery's sized injection magnitudes are among the values §9.4 has written to `configs/registered.yaml`. Reading the file's key table for it showed that the measured powers and κ are not held either.
+- **Decided:** by the owner on 2026-12-15: first that the magnitudes stay out of the file ("leave the injection sizes out of the registered file"), then this wording, as drafted, for all three.
+- **What it moves.** Text only. The code already writes these four battery values to `registered.yaml` and no others, and no cut, count or verdict changes.
+
+**Sections affected:**
+- `pre_registration.md` §9.4, its opening paragraph's last sentence.
+- `pre_registration.md`, the Lock-in clause: not changed. It already has the lock record name every lock-in verdict file by its SHA-256, and the verdict files deposited on OSF. Appendix A is not affected.
+- `proposal_v2.tex`: no cascade. It says the selected values are written to the file and the verdicts pinned by SHA-256, which stays true. `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** In §9.4, "All selected values and verifications are written to `configs/registered.yaml` and committed; failures trigger §10." becomes:
+> The values the analysis reads or reports from this calibration are written to `configs/registered.yaml` and committed: the battery's minimums, whether the Bonferroni fallback is adopted, the surviving tests and their joint false-positive rate. The sized injection magnitudes, each test's measured power and §6.9.3's κ are not written there, because no analysis reads them from it. §9.4's verdict file states them; the calibration lock record names that file by its SHA-256, and the file is deposited on OSF (Lock-in clause). Failures trigger §10.
+
+**Why.** The sentence promised more than the file holds. A magnitude, a power and κ decide which tests survive and at what minimums, and the file holds that outcome. No later step reads the three from it, and §9.4's verdict file states them, fixed by its SHA-256 at K, before any main-set file is read.
+
+**Chosen over:** adding the sized magnitudes to `registered.yaml`, as values that nothing would read and the gate would have to hold to their producer.
+
+**Measurements affected:** none. No measured figure changes, and none is read differently.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-15.

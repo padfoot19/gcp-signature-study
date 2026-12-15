@@ -12079,8 +12079,9 @@ commitments:
       docs/pre_registration.md §9's preamble ("The selected values are written into
       configs/registered.yaml and committed to the repository as the calibration commit K"), §9.2
       ("Deliverables, locked in configs/registered.yaml at calibration", (a) to (e); the period
-      readings' floors, amendment 2026-11-25), §9.4 ("All selected values and verifications are
-      written to configs/registered.yaml"), §10's Test B row ("K registers Bonferroni", amendment
+      readings' floors, amendment 2026-11-25), §9.4 ("The values the analysis reads or reports
+      from this calibration are written to configs/registered.yaml", amendment 2026-12-15, second
+      entry), §10's Test B row ("K registers Bonferroni", amendment
       2026-11-14, third entry) and the Lock-in clause (K, amendment 2026-11-13, third entry)
     statement: >
       configs/registered.yaml holds every value §9 calibrates and K locks, each taken from the
