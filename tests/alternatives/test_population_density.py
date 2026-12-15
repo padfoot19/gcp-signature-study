@@ -346,6 +346,16 @@ def test_one_effect_that_is_not_finite_is_refused_and_not_read_as_a_verdict(bad:
             fit(broken, y)
 
 
+@pytest.mark.parametrize("alpha", [math.nan, -0.1, 0.0, 1.0, 1.7])
+def test_a_level_off_0_1_is_refused(alpha: float) -> None:
+    """Level 1.7 reversed the interval, whose ends then each lay past zero, until 2026-12-15.
+    Through the verdict's entry, on units it reads ``not_supported`` at the registered level."""
+    effects, population = _effects(0.0, 30)
+    assert pd_.run_population_density_test(effects, {100.0: population}).verdict == "not_supported"
+    with pytest.raises(ValueError):
+        pd_.run_population_density_test(effects, {100.0: population}, alpha=alpha)
+
+
 def test_eggs_with_too_few_events_or_no_regressor_are_left_out_and_named() -> None:
     effects, population = _effects(0.0, 26)
     effects[0] = pd_.EggEffect(0, 9.0, 29, 400)  # one event short

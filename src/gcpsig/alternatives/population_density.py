@@ -425,11 +425,15 @@ def ols_slope(x: F64, y: F64, *, alpha: float = ALPHA, interval: SlopeInterval =
     Raises
     ------
     ValueError
-        If there are fewer than three points, or ``x`` and ``y`` differ in length.
+        If there are fewer than three points, ``x`` and ``y`` differ in length, a value of
+        either is not finite, or ``alpha`` is not in (0, 1): above 1 the quantile is negative
+        and the interval reversed.
     SlopeUndefinedError
         If ``x`` does not vary, or for HC3 a point has leverage one, where its variance is
         undefined.
     """
+    if not 0.0 < alpha < 1.0:
+        raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
     fit = _least_squares(x, y)
     n = x.size
     beta, spread = fit.beta, fit.spread
@@ -495,7 +499,8 @@ def residual_fraction(x: F64, y: F64) -> ResidualFraction:
     Raises
     ------
     ValueError
-        If there are fewer than three points, or ``x`` and ``y`` differ in length.
+        If there are fewer than three points, ``x`` and ``y`` differ in length, or a value of
+        either is not finite.
     SlopeUndefinedError
         If ``x`` does not vary, or a point has leverage one, where HC3's variance is undefined.
 
@@ -656,7 +661,8 @@ def run_population_density_test(
     Raises
     ------
     ValueError
-        If ``log_population`` lacks the verdict's radius.
+        If ``log_population`` lacks the verdict's radius, a contributing unit's Δ is not finite,
+        or ``alpha`` is not in (0, 1).
     """
     if radius_km not in log_population:
         raise ValueError(f"no regressor at the verdict's radius of {radius_km} km")
