@@ -45,6 +45,7 @@ from pathlib import Path
 import pytest
 
 from tests._system_path import SYSTEM_PATH
+from tests.audit.commit_map import commit_here, read_map
 
 _ROOT = Path(__file__).resolve().parents[2]
 _CAL = _ROOT / "scripts" / "hpc" / "calibration"
@@ -218,9 +219,11 @@ def test_the_pinned_commit_is_required_and_is_in_the_history(name: str) -> None:
     ).stdout.strip()
     if shallow != "false":
         pytest.skip("a shallow checkout has no history to check the pin against")
+    rows = read_map()  # a job keeps the pin it ran at, often a hash from before the split
     for sha in pins:
+        here = commit_here(sha, rows)
         rc = subprocess.run(
-            ["git", "-C", str(_ROOT), "merge-base", "--is-ancestor", sha, "HEAD"],
+            ["git", "-C", str(_ROOT), "merge-base", "--is-ancestor", here, "HEAD"],
             capture_output=True,
             check=False,
         ).returncode

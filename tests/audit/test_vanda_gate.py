@@ -141,7 +141,7 @@ class _World:
 
     @property
     def clone(self) -> Path:
-        return self.remote / "gcpsig-gates"
+        return self.remote / "gcpsig-study-gates"
 
     def git(self, cwd: Path, *args: str) -> str:
         done = subprocess.run(

@@ -48,3 +48,10 @@ docs/*.log
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
 .claude/RESUME.md
+
+# Papers this repository may not redistribute (docs/papers/README.md)
+docs/papers/alden_2025_phi_signature_mmd.pdf
+docs/papers/chevyrev_oberhauser_2022_signature_moments.pdf
+docs/papers/may_spottiswoode_2011_identifying_source_of_psi.pdf
+docs/papers/morrill_2021_generalised_signature_method.pdf
+docs/papers/shao_2023_sigmahaknn.pdf

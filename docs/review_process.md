@@ -293,7 +293,7 @@ reach, computed by `scripts/hpc/gate/affected_tests.py`:
   2026-11-20 push; §2.5 of `docs/testing_instructions.md`).
 
 ```
-sel=$(python <integration worktree>/scripts/hpc/gate/affected_tests.py --repo "$PWD" --base s1-integrate-split --args)
+sel=$(python <integration worktree>/scripts/hpc/gate/affected_tests.py --repo "$PWD" --base main --args)
 # exit 3 and FULL: the change touches shared test setup, so the full suite runs instead
 scripts/hpc/gate/vanda_gate.sh --wait --worktree -- -m "not network" $sel
 ```

@@ -223,6 +223,12 @@ mentions an event.
   *Refreshed 2026-11-08:* `origin/main` is at `2e05cd0` with one commit on `main` unpushed
   (`996d0fe`). `pre_registration.md` is still DRAFT and `configs/registered.yaml` is still
   absent, so no external registry witnesses anything yet.
+  *Refreshed 2026-12-15:* Study 1 was split into a repository of its own by removing Study 2's files
+  from every commit. Author and commit dates are as they were, but every later hash changed and GitHub
+  receives the whole history at once, so **the new repository's push times witness nothing before the
+  split**. The server-side times this item relies on belong to the original commits, in the undivided
+  private repository, which is kept. `docs/commit_map.tsv` ties each commit this file names to the one
+  here.
 - **Not a guarantee about future conduct.** It says what was impossible until now, not what
   discipline will hold once data becomes available.
   *Refreshed 2026-11-08:* the data became available again at a date that can only be bracketed,

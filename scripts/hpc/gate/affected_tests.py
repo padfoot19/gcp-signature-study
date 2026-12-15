@@ -23,7 +23,7 @@ USAGE
     affected_tests.py [--repo DIR] [--base REF] [--args]
 
     REPO defaults to the current directory, and BASE to the merge base of HEAD and
-    ``s1-integrate-split``. The change is BASE against REPO's working tree, untracked files
+    ``main``. The change is BASE against REPO's working tree, untracked files
     included. Prints one test path per line, relative to REPO (``--args``: one line,
     space-separated, for ``vanda_gate.sh --worktree -- -m "not network" $(...)``). The reasons go to
     stderr. Exits 0 with a selection, 3 for FULL, 2 on a usage error.
@@ -219,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     repo = a.repo.resolve()
     try:
-        base = a.base or _git(repo, "merge-base", "HEAD", "s1-integrate-split").strip()
+        base = a.base or _git(repo, "merge-base", "HEAD", "main").strip()
         changed = changed_files(repo, base)
     except subprocess.CalledProcessError as err:
         print(f"affected_tests: git failed: {err.stderr.strip()}", file=sys.stderr)

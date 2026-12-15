@@ -4,6 +4,17 @@ Project-specific context for Claude Code working on the **GCP Signature Reanalys
 
 ---
 
+## This repository holds Study 1 only
+
+Study 2's code and own documents were split out on 2026-12-15 and stay in the private, undivided
+repository. Where this file names `gcpsig.study2`, `proposal_study2.tex` or a `docs/study2_*` file,
+that is where it is. Nothing here may import Study 2.
+
+Every commit hash changed in the split. One written before it, in any document, job file or commit
+message, is looked up in `docs/commit_map.tsv`.
+
+---
+
 ## What this project is
 
 A signature-method reanalysis of the Global Consciousness Project (GCP) data archive (1998–2015), using **truncated path signatures**, signature-MMD two-sample testing, level-by-level MMD decomposition, and unsupervised anomaly detection.

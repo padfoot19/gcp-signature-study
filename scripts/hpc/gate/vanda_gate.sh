@@ -25,8 +25,8 @@
 # personal-e1353371 to CFP05-SF-180 the same evening, at the owner's instruction: the personal
 # budget refused a move into batch_cpu ("Required budget is not available").
 #
-# How: the commits since origin/main go in a bundle (Vanda's clone ~/gcpsig-gates came from GitHub,
-# so it has origin/main), are fetched into that clone, and the commit is checked out in a fresh
+# How: the commits since origin/main go in a bundle (Vanda's clone ~/gcpsig-study-gates holds
+# origin/main), are fetched into that clone, and the commit is checked out in a fresh
 # worktree under ~/gate/runs with the clone's data/ linked in. A clone whose origin/main is behind
 # the local one lacks the bundle's basis: it fetches origin, and if the basis is still missing the
 # launch is refused (exit 6; a bundle that does not verify with it present, 7). The clone's .venv
@@ -34,7 +34,7 @@
 # launch uploads to a staging directory of its own under ~/gate/incoming, removed on every exit
 # path, so two launches at one commit cannot take each other's arguments. Runs older than 14 days
 # are removed. Environment: VANDA_HOST (default e1353371@vanda.nus.edu.sg), VANDA_GATE_CLONE
-# (default gcpsig-gates, under the remote home), GATE_RESULTS (local results root, default
+# (default gcpsig-study-gates, under the remote home), GATE_RESULTS (local results root, default
 # ~/.cache/gcpsig-gate).
 #
 # The body is one function, called on the last line: bash reads a script as it runs it, so an edit
@@ -44,7 +44,7 @@ main() {
 set -euo pipefail
 
 HOST=${VANDA_HOST:-e1353371@vanda.nus.edu.sg}
-CLONE=${VANDA_GATE_CLONE:-gcpsig-gates}
+CLONE=${VANDA_GATE_CLONE:-gcpsig-study-gates}
 RESULTS=${GATE_RESULTS:-$HOME/.cache/gcpsig-gate}
 # 28 cores: on 2026-12-06 the free pool's largest online node had 30 spare and the next two 28, and
 # a 36-core request waited ("Insufficient amount of resource: node_pool").
