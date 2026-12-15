@@ -14,8 +14,13 @@
 #     (REGISTRY) and the two raters' returned sheets (FIRST_RATER, SECOND_RATER), to OUTDIR/lock.json.
 #   STEP=owed (one job, light): what is owed now, written to OUTDIR/owed.txt, one harness command a
 #     line; empty when nothing is.
-#   STEP=run (one job a node; resubmit until owed is empty): every line of OUTDIR/owed.txt, WORKERS at
-#     a time, each with this clone's venv. A task already recorded is skipped by its harness.
+#   STEP=run (one job, or an array of TASKS subjobs; resubmit until owed is empty): the lines of
+#     OUTDIR/owed.txt, WORKERS at a time, each with this clone's venv. A round's lines do not read one
+#     another, so an array shares them out: subjob k of TASKS runs the lines whose place n, from 0, has
+#     n mod TASKS = k, and OUTDIR/logs/battery_run_<k>.txt holds them. Without TASKS one job runs every
+#     line; an array without TASKS is refused, since each subjob would run every line. Leave owed alone
+#     until every subjob has ended: a subjob reads owed.txt when it starts. A share that did not finish
+#     is owed again in the next round. A task already recorded is skipped by its harness.
 #   STEP=compose (one job, light): the verdict OUTDIR/battery.json, written once; refused while anything
 #     is owed. Beside it, OUTDIR/battery_deposit/: decide's inputs (the records it read and lock.json),
 #     each file named by its sha256, which the verdict names. BOTH go into the verdict directory K is
@@ -46,6 +51,8 @@
 #   qsub -l select=1:ncpus=1:mem=8gb -l walltime=01:00:00 -v STEP=plan,$V,EVENT_SET_VERDICT=..,PERIOD_FLOORS_VERDICT=..,MASK_FAMILY_VERDICT=..,CENTRAL_PLAN=..,CALENDAR=..,REGISTRY=..,FIRST_RATER=..,SECOND_RATER=.. "$J"
 #   qsub -l select=1:ncpus=1:mem=8gb -l walltime=01:00:00 -v STEP=owed,$V "$J"
 #   qsub -v STEP=run,$V "$J"            # then owed again, until it is empty
+#   or, on the free queue, that round in one-core subjobs (32 run at a time; memory from the pilot):
+#   qsub -q auto_free -P personal-e1353371 -J 0-319 -l select=1:ncpus=1:mem=8gb -l walltime=72:00:00 -v STEP=run,TASKS=320,WORKERS=1,$V "$J"
 #   qsub -l select=1:ncpus=1:mem=16gb -l walltime=02:00:00 -v STEP=compose,$V "$J"
 # ===========================================================================
 #PBS -P CFP05-SF-180
@@ -60,7 +67,7 @@ set -euo pipefail
 CAL_VENV="${CAL_VENV:-$REPO/.venv}"
 PRECOMMIT_SHA="set-at-R"
 SCRIPT=scripts/study1_battery_lockin.py
-WORKERS="${WORKERS:-50}"
+WORKERS="${WORKERS:-${NCPUS:-50}}"
 WORK="${WORK:-/scratch/$USER/s1_pseudorandom_work}"
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
@@ -74,6 +81,7 @@ if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
 fi
 cd "$REPO"
 module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || module load git/2.45.1-GCCcore-13.3.0 2>/dev/null || true  # Vanda's free-queue nodes
 command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
 PY="$CAL_VENV/bin/python"
 {
@@ -109,10 +117,16 @@ case "$STEP" in
     ;;
   run)
     [ -f "$OUTDIR/owed.txt" ] || { echo "FATAL: no owed.txt: run STEP=owed first" | tee -a "$LOG"; exit 2; }
-    LINES="$OUTDIR/owed.txt"
-    if [ -n "${PILOT:-}" ]; then head -n "$PILOT" "$OUTDIR/owed.txt" > "$OUTDIR/owed_pilot.txt"; LINES="$OUTDIR/owed_pilot.txt"; fi
-    echo "running $(wc -l < "$LINES") owed commands, $WORKERS at a time" | tee -a "$LOG"
-    sed "s|^python |$PY |" "$LINES" | /usr/bin/time -v xargs -P "$WORKERS" -I{} bash -c "{}" 2>&1 | tee -a "$LOG"
+    TASK="${TASK:-${PBS_ARRAY_INDEX:-}}"
+    if [ -z "${TASKS:-}" ] && [ -z "$TASK" ]; then TASKS=1; TASK=0; fi
+    if ! [[ "${TASKS:-}" =~ ^[1-9][0-9]*$ && "$TASK" =~ ^(0|[1-9][0-9]*)$ ]] || [ "$TASK" -ge "$TASKS" ]; then
+      echo "FATAL: an array names TASKS, its number of subjobs, and its indices run 0 to TASKS-1; got TASKS=${TASKS:-unset}, index ${TASK:-unset}" | tee -a "$LOG"; exit 2
+    fi
+    SHARE="$OUTDIR/logs/battery_run_$(printf %02d "$TASK").txt"
+    if [ -n "${PILOT:-}" ]; then head -n "$PILOT" "$OUTDIR/owed.txt"; else cat "$OUTDIR/owed.txt"; fi \
+      | awk -v tasks="$TASKS" -v task="$TASK" '(NR - 1) % tasks == task' > "$SHARE"
+    echo "running $(wc -l < "$SHARE") owed commands (share $TASK of $TASKS), $WORKERS at a time" | tee -a "$LOG"
+    sed "s|^python |$PY |" "$SHARE" | /usr/bin/time -v xargs -P "$WORKERS" -I{} bash -c "{}" 2>&1 | tee -a "$LOG"
     ;;
   compose)
     "$PY" "$SCRIPT" compose --out "$OUTDIR" --notes "§9.4 battery at lock, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
