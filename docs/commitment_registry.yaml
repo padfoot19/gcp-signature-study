@@ -10464,9 +10464,10 @@ commitments:
       contact order holds it and it runs in a draft. Its record (phase1_check_published.json) is
       written once whether the check passes or fails, says whether the header named R when it ran
       (before_registration), and is read back by read_check_published, which re-derives each
-      check's passed from its figures. Its checks are a tuple (PUBLISHED_CHECKS), so the
-      renumbering check of round 11's B4, still in amendment drafting, is one more entry; B4 is
-      not built. NOT YET RUN on the pages: running it is the step the protocol names before R. (c)
+      check's passed from its figures. Its checks are a tuple (PUBLISHED_CHECKS). The
+      renumbering check of round 11's B4 is built, inside check_published_record
+      (same_event_reading, amendment 2026-12-08, fifth entry). RUN 2026-12-15, before R: passed on GCP's page as served that day,
+      byte for byte the pinned snapshot (docs/phase1_diagnostics.md 2026-12-15). (c)
       below is closed: K's lock record (schema version 3, 4 since 2026-12-10) carries
       published_snapshot_sha256, the correspondence's pin (phase1_run.published_snapshot_pin),
       beside registry_snapshot_sha256,

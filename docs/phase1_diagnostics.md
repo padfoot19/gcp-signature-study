@@ -2107,3 +2107,30 @@ Only R*'s rival clause separates row 345. That row, "Internat Peace Day" (2010-0
 **What this does not establish.**
 - **How the rule behaves on a later snapshot of either page.** A new clerical error could make a correct pair agree on one only with an unclaimed rival. The rule would then fail check 1, which is the loud direction.
 - **That the committed correspondence is right.** The rule shows the correspondence is consistent with both pages' titles and dates. The correspondence was made by hand on 2026-11-13 from GCP's event pages.
+
+## 2026-12-15 — before registration: §11's check 1 passes on GCP's results page as served today, which is the pinned snapshot byte for byte; GCP's error list is the locked one
+
+**Why.** §11 has check 1 run before this protocol is registered, and the error list is compared with GCP's live page at lock-in. The owner gave the go-ahead on 2026-12-15 to contact GCP's site for both.
+
+**What was fetched.** Three pages, one request each, with the generic client name `research-client/1.0`. No daily archive file and no RNG data was requested.
+- `https://global-mind.org/results.html`, 2026-12-15 09:07 UTC: 200, 164,422 bytes, sha256 `e13d7abe3365296fc58679c2b7cf8635618e35f25e4632b91883fee2bd1cb064`. This is the snapshot of 2026-11-13 that `configs/published_results_correspondence.json` pins. Kept at `data/references/gcp_results_2026-12-15/results.html`, not committed (GCP's page).
+- `https://global-mind.org/rotteneggs/` and `https://global-mind.org/errors.html`, by the two live tests of `tests/acquisition/test_rotten_list.py`.
+
+**Check 1.** `scripts/study1_phase1_run.py check-published` at `f89ca145`, on today's results page and the pinned registry snapshot `data/registry/pred_formal_2026-09-26.html` (sha256 `ee5479c1…`).
+
+| | required | found |
+|---|---|---|
+| published values | 500 | 500: 498 registry events and 2 with no registry row |
+| ΣZ/√n | 7.310 within 0.002 | 7.3119 |
+| recipe's χ² composite | either composition may return the total | 7.3460, does not |
+| the same event, on title and date | no failure | none; 479 pairs agree on both, 19 on one |
+| differences not named by the correspondence | none | none |
+
+**Passed.** The composition is ΣZ/√n. The record says it ran before registration: `results/phase1_check_published_2026-12-15/phase1_check_published.json`, sha256 `82a6954303546a6b9d87c07d6f0e829819c215d291963419261e264542aafbb0`, not committed.
+
+**The error list.** Both live tests passed. The list's page is `configs/rotten_eggs_source.txt` byte for byte (sha256 `d02c214d…`), and every passage the exclusions quote from `errors.html` is still on it.
+
+**What this does not establish.**
+- **Why the 500 values compose to 7.3119 and not 7.310.** The margin inside the band is 0.0001, as on 2026-11-13; that entry's caveat stands.
+- **That the live registry page is still the pinned one.** `pred_formal.html` was not fetched.
+- **Anything about the pipeline.** That is §11's check 2, which runs after K.
