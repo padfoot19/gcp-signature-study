@@ -229,6 +229,60 @@ class TestTheTuningArchive:
             assert status == 1 and seen.indexes == [] and seen.reads == []
 
 
+class TestARecordIsItsPlans:
+    """A record names the plan it was read under, and the run refuses another plan's.
+
+    A dry run takes the provisional c at the same commit as a real one, so with its ``plan.json``
+    deleted and a real plan written in its place the commit alone cannot tell the two apart. Until
+    2026-12-15 the real run resumed past the dry run's placements and composed them as its own.
+    Oracle: the sequence, driven through ``plan``, ``run`` and ``compose``; the mirror is the same
+    run resumed and composed under its own plan.
+    """
+
+    def test_a_dry_runs_records_are_not_resumed_or_composed_by_a_real_plan(
+        self,
+        driver: ModuleType,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        verdict_dir: Path,
+        seen: Seen,
+    ) -> None:
+        out = tmp_path / "run"
+        assert _plan(driver, tmp_path, "--synthetic-stand-in", "--provisional") == 0
+        _run_all(driver, out)
+        assert len(seen.reads) == 200
+        (out / driver.PLAN_FILE).unlink()
+        assert _real_plan(driver, tmp_path, monkeypatch, verdict_dir / "event_set.json") == 0
+        assert _main(driver, "run", "--out", str(out)) == 1
+        assert _main(driver, "compose", "--out", str(out)) == 1
+        assert len(seen.reads) == 200 and not (out / driver.VERDICT_FILE).exists()
+
+    def test_a_record_that_names_no_plan_is_refused(
+        self, driver: ModuleType, tmp_path: Path
+    ) -> None:
+        """A record written before 2026-12-15 has no digest: nothing says which plan it is of."""
+        out = tmp_path / "run"
+        assert _plan(driver, tmp_path, "--synthetic-stand-in", "--provisional") == 0
+        _run_all(driver, out)
+        path = driver.record_path(out, 7)
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        assert doc.pop("plan_sha256") == driver._sha256(out / driver.PLAN_FILE)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        assert _main(driver, "run", "--out", str(out)) == 1
+        assert _main(driver, "compose", "--out", str(out)) == 1
+
+    def test_a_run_resumes_and_composes_its_own(
+        self, driver: ModuleType, tmp_path: Path, seen: Seen
+    ) -> None:
+        out = tmp_path / "run"
+        assert _plan(driver, tmp_path, "--synthetic-stand-in", "--provisional") == 0
+        assert _main(driver, "run", "--out", str(out), "--pilot", "3") == 0
+        assert _main(driver, "run", "--out", str(out)) == 0
+        assert [r["replicate"] for r in seen.reads] == list(range(200))
+        assert _main(driver, "compose", "--out", str(out)) == 0
+        assert (out / driver.VERDICT_FILE).exists()
+
+
 class TestTheRealRun:
     def test_its_verdict_in_the_gates_directory_permits_lock_in(
         self,

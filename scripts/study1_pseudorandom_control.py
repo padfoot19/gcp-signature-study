@@ -24,8 +24,8 @@ Steps
   draws with an ``--exploratory-reason``. The gate refuses a dry run's verdict.
 - ``run --task K --tasks N --out DIR``: the replicates r with r mod N = K not yet recorded, each
   read by ``pseudorandom_replicate`` and written once to ``DIR/replicates/<r>.json`` as
-  ``{"git_commit", "contact", "record"}`` (:mod:`gcpsig.controls.runners.null_control_records`).
-  Resumable. ``--pilot M`` reads only the first M of them, for a timing pilot. Each replicate's
+  ``{"git_commit", "plan_sha256", "contact", "record"}``
+  (:mod:`gcpsig.controls.runners.null_control_records`). Resumable. ``--pilot M`` reads only the first M of them, for a timing pilot. Each replicate's
   clone and its cleaned copy are written under a directory of their own in ``--work`` (the
   system's temporary directory by default) and removed when the replicate is read.
 - ``compose --out DIR``: every replicate's record at this commit, composed by
@@ -127,7 +127,7 @@ _REPO = Path(__file__).resolve().parents[1]
 #: tuning archive, so §7.8-D3's quarantine keeps it off the anchor
 #: (``tests/controls/test_anchor_quarantine.py``). A test pins it to the calibration's own id.
 EVENT_SET_CONTROL_ID = "§6.8.7+§9.1+§9.2 (event-set)"
-PLAN_FILE = "plan.json"
+PLAN_FILE = store.PLAN_FILE
 #: The file the gate reads §6.8.1 from (``tests/controls/runners/test_aggregator.py``'s directory).
 VERDICT_FILE = "pseudorandom.json"
 RECORDS = "replicates"

@@ -132,7 +132,7 @@ from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 
-PLAN_FILE = "plan.json"
+PLAN_FILE = store.PLAN_FILE
 #: ``size``'s exit while another round is owed.
 PENDING = 4
 PROBE = ec.PROBE_KIND

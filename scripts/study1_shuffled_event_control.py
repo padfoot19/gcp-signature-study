@@ -115,7 +115,7 @@ _REPO = Path(__file__).resolve().parents[1]
 #: tuning archive, so §7.8-D3's quarantine keeps it off the anchor
 #: (``tests/controls/test_anchor_quarantine.py``). A test pins it to the calibration's own id.
 EVENT_SET_CONTROL_ID = "§6.8.7+§9.1+§9.2 (event-set)"
-PLAN_FILE = "plan.json"
+PLAN_FILE = store.PLAN_FILE
 VERDICT_FILE = "shuffled_event.json"
 RECORDS = "placements"
 #: §6.8's floor, the count Appendix A registers.

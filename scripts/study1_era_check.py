@@ -165,7 +165,7 @@ from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError, require_pre
 from gcpsig.registered import DEFAULT_REGISTERED_PATH, load_registered
 
 _REPO = Path(__file__).resolve().parents[1]
-PLAN_FILE = "plan.json"
+PLAN_FILE = store.PLAN_FILE
 ROSTERS_FILE = "rosters.json"
 CUT_FILE = "cut.json"
 FREEZE_FILE = "freeze.json"
@@ -619,9 +619,9 @@ def cmd_place(args: argparse.Namespace) -> int:
 
 
 def _group_digest(out: Path, label: str, replicates: int) -> str:
-    return ef.group_digest(
-        [store.record_path(out, _placement_dir(label), r).read_bytes() for r in range(replicates)]
-    )
+    """Return the digest of a group's placements, the same wherever they were drawn."""
+    directory = _placement_dir(label)
+    return ef.group_digest([store.bytes_without_plan(out, directory, r) for r in range(replicates)])
 
 
 def cmd_merge(args: argparse.Namespace) -> int:

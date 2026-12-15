@@ -206,9 +206,14 @@ class World:
         return loaded
 
     def as_real(self) -> None:
-        """Turn the dry plan and freeze into a real run's, to reach the real branches' guards."""
+        """Turn the dry plan, its records and its freeze into a real run's, to reach the real
+        branches' guards. Each record names its plan, so it is stamped with the real one's digest."""
         plan = self.doc(drv.PLAN_FILE)
         (self.out / drv.PLAN_FILE).write_text(json.dumps({**plan, "kind": ef.REAL}))
+        for path in self.out.glob("*/*/*.json"):
+            record = json.loads(path.read_text())
+            record["plan_sha256"] = store.plan_sha256(self.out)
+            path.write_text(json.dumps(record) + "\n")
         if (self.out / drv.FREEZE_FILE).exists():
             freeze = self.doc(drv.FREEZE_FILE)
             (self.out / drv.FREEZE_FILE).write_bytes(ef.freeze_bytes({**freeze, "kind": ef.REAL}))

@@ -182,6 +182,28 @@ def _contact_seen(out: Path) -> bool:
     return bool(doc["contact"]) and doc["contact"]["registration_commit"] == R
 
 
+class TestARecordIsItsPlans:
+    """As §6.8.2's (``test_shuffled_event_control_driver.py``): the two drivers share the store."""
+
+    def test_a_dry_runs_records_are_not_resumed_or_composed_by_a_real_plan(
+        self,
+        driver: ModuleType,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        verdict_dir: Path,
+        reads: list[dict[str, Any]],
+    ) -> None:
+        out = tmp_path / "run"
+        assert _plan(driver, tmp_path, "--synthetic-stand-in", "--provisional") == 0
+        _run_all(driver, out)
+        assert len(reads) == 200
+        (out / driver.PLAN_FILE).unlink()
+        assert _real_plan(driver, tmp_path, monkeypatch, verdict_dir / "event_set.json") == 0
+        assert _run(driver, out) == 1
+        assert _main(driver, "compose", "--out", str(out)) == 1
+        assert len(reads) == 200 and not (out / driver.VERDICT_FILE).exists()
+
+
 class TestAWindowTwoEventsRegisterIsReadOnce:
     """§4.2 as the owner decided on 2026-12-08 (item 25 (a), amendment 2026-12-08, sixteenth entry):
     "A window two events register identically is read once ... in the null controls of §6.8.1 and
