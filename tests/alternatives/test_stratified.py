@@ -623,6 +623,63 @@ class TestAStratumWhoseBootstrapCannotBeRead:
         assert clean.unreadable == {} and clean.pairs[0].interval is not None
 
 
+class TestAnObservedStatisticThatIsNoNumber:
+    """The verdict reads each pair's interval, which comes from the replicates alone, so a stratum
+    whose observed MMD² is NaN read ``consistent``, or any other verdict, beside a Δ of NaN until
+    2026-12-15. A statistic that does not exist is ``None``, which only a stratum that is not read
+    can have."""
+
+    def _compose(
+        self, observed: dict[str, float | None], *, contributing: int = 40
+    ) -> st.StratifiedResult:
+        rng = np.random.default_rng(1215)
+        return st.compose_stratified(
+            ["a", "b"],
+            {"a": contributing, "b": 40},
+            observed,
+            {"a": 1.0 + 0.01 * rng.standard_normal(200), "b": 0.01 * rng.standard_normal(200)},
+            short_resamples={"a": 0, "b": 0},
+            control_id="§6.9.1",
+            min_events=30,
+            n_boot=200,
+            depth=DEPTH,
+            c_phi=C,
+            baselines="matched",
+            tie_corrected=False,
+            resampled="events",
+        )
+
+    @pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf, None])
+    def test_a_stratum_that_is_read_needs_a_finite_one(self, bad: float | None) -> None:
+        assert self._compose({"a": 1.0, "b": 0.0}).verdict == "consistent"
+        with pytest.raises(ValueError):
+            self._compose({"a": bad, "b": 0.0})
+        with pytest.raises(ValueError):
+            self._compose({"a": 1.0, "b": bad})
+
+    def test_a_stratum_under_the_minimum_may_have_none_but_not_a_nan(self) -> None:
+        got = self._compose({"a": None, "b": 0.0}, contributing=1)
+        assert (got.verdict, got.pairs[0].delta) == ("underpowered", None)
+        with pytest.raises(ValueError):
+            self._compose({"a": np.nan, "b": 0.0}, contributing=1)
+
+    def test_the_test_itself_refuses_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Through :func:`st.run_stratified_test`, which hands each stratum's statistic over."""
+        rng = np.random.default_rng(14)
+        events = list(range(40))
+        strata = [_stratum(rng, "a", events), _stratum(rng, "b", events)]
+
+        def run() -> st.StratifiedResult:
+            return st.run_stratified_test(
+                strata, events, control_id="x", depth=DEPTH, c_phi=C, seed=1, n_boot=50
+            )
+
+        assert run().pairs[0].delta is not None
+        monkeypatch.setattr(st, "stratum_mmd2", lambda *_a, **_k: float("nan"))
+        with pytest.raises(ValueError):
+            run()
+
+
 def test_the_reading_of_the_bootstrap_is_recorded_with_the_result() -> None:
     rng = np.random.default_rng(8)
     events = list(range(64))

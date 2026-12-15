@@ -926,13 +926,32 @@ class TestTheLabelPermutationP:
         assert label_permutation_p(observed, np.asarray(perms)) == p
 
     @pytest.mark.parametrize(
-        ("observed", "perms"), [(0.6, []), (float("nan"), [0.5]), (0.6, [0.5, float("nan")])]
+        ("observed", "perms"),
+        [
+            (0.6, []),
+            (float("nan"), [0.5]),
+            (0.6, [0.5, float("nan")]),
+            # Finite and no AUC: until 2026-12-15 an observed 1.7 read p = 1/(B + 1).
+            (1.7, [0.5]),
+            (-0.1, [0.5]),
+            (0.6, [0.5, 1.7]),
+            (0.6, [0.5, -0.1]),
+        ],
     )
     def test_p_without_finite_input_is_refused(self, observed: float, perms: list[float]) -> None:
         from gcpsig.supervised.test_c import label_permutation_p
 
         with pytest.raises(ValueError):
             label_permutation_p(observed, np.asarray(perms, dtype=float))
+
+    @pytest.mark.parametrize(("observed", "p"), [(0.0, 1.0), (1.0, 2 / 4)])
+    def test_an_auc_at_either_end_of_its_range_is_read(self, observed: float, p: float) -> None:
+        from gcpsig.supervised.test_c import label_permutation_p, permutation_shift_interval
+
+        null = np.asarray([0.0, 0.5, 1.0])
+        assert label_permutation_p(observed, null) == p
+        lo, hi = permutation_shift_interval(observed, null)
+        assert lo < observed < hi
 
 
 class TestThePermutationShiftInterval:
@@ -1005,6 +1024,10 @@ class TestThePermutationShiftInterval:
             (0.6, [], 0.95),
             (float("nan"), [0.5], 0.95),
             (0.6, [0.5, float("inf")], 0.95),
+            (1.7, [0.5], 0.95),
+            (-0.1, [0.5], 0.95),
+            (0.6, [0.5, 1.7], 0.95),
+            (0.6, [0.5, -0.1], 0.95),
             (0.6, [0.5, 0.6], 0.0),
             (0.6, [0.5, 0.6], 1.0),
         ],

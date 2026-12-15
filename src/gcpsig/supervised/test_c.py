@@ -764,6 +764,12 @@ def label_permutation_aucs(
     return aucs
 
 
+def _require_aucs(observed_auc: float, permuted: npt.NDArray[np.float64]) -> None:
+    """Refuse an observed or permuted AUC outside [0, 1], where every AUC lies; NaN is outside."""
+    if not 0.0 <= observed_auc <= 1.0 or not np.all((permuted >= 0.0) & (permuted <= 1.0)):
+        raise ValueError("the observed and permuted AUCs must lie in [0, 1]")
+
+
 def permutation_shift_interval(
     observed_auc: float, permuted_aucs: npt.NDArray[np.floating], *, level: float = 0.95
 ) -> tuple[float, float]:
@@ -783,8 +789,8 @@ def permutation_shift_interval(
     Raises
     ------
     ValueError
-        If there is no permuted AUC, the observed or any permuted AUC is not finite, or ``level``
-        is not in (0, 1).
+        If there is no permuted AUC, the observed or any permuted AUC is not in [0, 1], or
+        ``level`` is not in (0, 1).
 
     References
     ----------
@@ -797,8 +803,7 @@ def permutation_shift_interval(
     perm = np.asarray(permuted_aucs, dtype=np.float64)
     if perm.ndim != 1 or perm.size == 0:
         raise ValueError("a permutation-shift interval needs at least one permuted AUC")
-    if not np.isfinite(observed_auc) or not np.all(np.isfinite(perm)):
-        raise ValueError("the observed and permuted AUCs must be finite")
+    _require_aucs(observed_auc, perm)
     if not 0.0 < level < 1.0:
         raise ValueError(f"level must lie in (0, 1); got {level}")
     q_lo, q_hi = np.quantile(perm, [(1.0 - level) / 2.0, (1.0 + level) / 2.0])
@@ -811,11 +816,10 @@ def label_permutation_p(observed_auc: float, permuted_aucs: npt.NDArray[np.float
     Raises
     ------
     ValueError
-        If there is no permuted AUC, or the observed or any permuted AUC is not finite.
+        If there is no permuted AUC, or the observed or any permuted AUC is not in [0, 1].
     """
     perm = np.asarray(permuted_aucs, dtype=np.float64)
     if perm.ndim != 1 or perm.size == 0:
         raise ValueError("a label-permutation p needs at least one permuted AUC")
-    if not np.isfinite(observed_auc) or not np.all(np.isfinite(perm)):
-        raise ValueError("the observed and permuted AUCs must be finite")
+    _require_aucs(observed_auc, perm)
     return float((1 + int(np.count_nonzero(perm >= observed_auc))) / (perm.size + 1))

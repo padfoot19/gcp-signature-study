@@ -149,6 +149,41 @@ class TestTheSignedShift:
         assert out.statistic == 0.0 and getattr(out, small_tail) < rp.ARMS_ALPHA
         assert out.direction == "indeterminate"
 
+    @pytest.mark.parametrize(
+        ("statistic", "p_excess", "p_deficit"),
+        [
+            (float("nan"), 0.5, 0.5),
+            (float("inf"), 0.01, 1.0),
+            (float("-inf"), 1.0, 0.01),
+            (1.0, float("nan"), 0.5),
+            (1.0, 0.5, float("nan")),
+            (1.0, -0.1, 0.5),
+            (1.0, 1.5, 0.5),
+            (-1.0, 0.5, -0.1),
+            (-1.0, 0.5, 1.5),
+        ],
+    )
+    def test_a_statistic_or_p_that_is_none_is_refused_and_not_read_as_a_direction(
+        self, statistic: float, p_excess: float, p_deficit: float
+    ) -> None:
+        """Until 2026-12-15 a NaN read ``indeterminate`` and p = −0.1 read ``excess``."""
+        with pytest.raises(ValueError):
+            rp.shift_direction(statistic, p_excess, p_deficit)
+
+    def test_the_direction_at_the_ends_of_a_p_s_range(self) -> None:
+        assert rp.shift_direction(1.0, 0.0, 1.0) == "excess"
+        assert rp.shift_direction(-1.0, 1.0, 0.0) == "deficit"
+        assert rp.shift_direction(1.0, 1.0, 0.0) == "indeterminate"
+
+    def test_a_window_whose_netvar_is_no_number_is_refused(self) -> None:
+        """Through :func:`rp.signed_shift`: one NaN row makes S NaN. Mirror: without it S is read."""
+        kw: dict[str, Any] = {"T_seconds": 900, "B": 99, "seed": 2, "exploratory_reason": "t"}
+        events, baselines = np.array([1.5, 1.25]), np.array([1.0, 0.5, 1.25, 0.75])
+        rp.signed_shift(_netvar_rows(events, 900), _netvar_rows(baselines, 900), **kw)
+        broken = np.array([1.5, np.nan])
+        with pytest.raises(ValueError):
+            rp.signed_shift(_netvar_rows(broken, 900), _netvar_rows(baselines, 900), **kw)
+
     def test_one_window_a_side_is_read(self) -> None:
         """The one refusal the docstring states is a group with no window; with one window a side
         the label permutation is still defined, and S is read. Oracle: S = x̄ − ȳ on dyadic netvars,

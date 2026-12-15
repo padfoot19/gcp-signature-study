@@ -372,13 +372,17 @@ def _least_squares(x: F64, y: F64) -> _Fit:
     Raises
     ------
     ValueError
-        If there are fewer than three points, or ``x`` and ``y`` differ in length.
+        If there are fewer than three points, ``x`` and ``y`` differ in length, or a value of
+        either is not finite. One such value makes every number of the fit NaN, and an interval
+        of NaN excludes nothing, so §6.9.2 read ``not_supported`` from it until 2026-12-15.
     SlopeUndefinedError
         If ``x`` does not vary.
     """
     n = x.size
     if n < 3 or y.size != n:
         raise ValueError(f"a slope's interval needs three points or more; got {n}")
+    if not (np.isfinite(x).all() and np.isfinite(y).all()):
+        raise ValueError("a slope's points must all be finite")
     centred = x - x.mean()
     spread = float(centred @ centred)
     if spread == 0.0:

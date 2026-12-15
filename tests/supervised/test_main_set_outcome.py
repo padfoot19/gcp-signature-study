@@ -1375,6 +1375,8 @@ _SIGNED_SHIFT_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
         statistic=float("nan"), direction="indeterminate"
     ),
     "a_p_not_finite": lambda d: d["signed_shift"].update(p_deficit=float("inf")),
+    # A p outside [0, 1] beside an excess that does not read it: one failure, not a raise.
+    "a_p_outside_its_range": lambda d: d["signed_shift"].update(p_deficit=1.5),
     "the_statistic_as_text": lambda d: _as_text(d["signed_shift"], "statistic"),
     "a_p_as_text": lambda d: _as_text(d["signed_shift"], "p_excess"),
     # True reads as 1.0, the deficit's p the excess cannot use, so only the parse sees it.
@@ -1536,6 +1538,7 @@ class TestTheSignedShift:
             ("s_from_another_b", 1),
             ("an_excess_recorded_as_a_deficit", 1),
             ("a_statistic_not_finite", 1),
+            ("a_p_outside_its_range", 1),
             ("a_p_as_text", 1),
             ("unchanged", 0),
         ],

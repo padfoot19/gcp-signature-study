@@ -69,6 +69,7 @@ References
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import combinations
@@ -577,9 +578,15 @@ def compose_stratified(
     ------
     ValueError
         If a stratum that is read has a replicate that is not finite though no resample left it
-        an arm of fewer than two rows: not the case the amendment reads, and not read as it.
+        an arm of fewer than two rows: not the case the amendment reads, and not read as it. If a
+        stratum's observed statistic is not finite (one that does not exist is ``None``), or a
+        stratum that is read has none.
     """
     percentiles = interval_percentiles(alpha)
+    for name in names:
+        value = observed[name]
+        if value is not None and not math.isfinite(value):
+            raise ValueError(f"{name}'s observed statistic is not finite: {value}")
     unreadable = {
         name: int(short_resamples[name])
         for name in names
@@ -600,6 +607,8 @@ def compose_stratified(
                 f"{name}'s replicates are not all finite, and no resample left it an arm of "
                 "fewer than two rows"
             )
+        if observed[name] is None:
+            raise ValueError(f"{name} is read, and has no observed statistic")
         own[name] = (
             float(np.percentile(draws, percentiles[0])),
             float(np.percentile(draws, percentiles[1])),

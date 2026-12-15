@@ -71,6 +71,7 @@ References
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -416,12 +417,22 @@ def residual_reading(interval: tuple[float, float], delta_bar: float) -> Residua
     The one derivation of the reading: the estimator labels its residual with it, and a reader of
     the record re-derives it from the numbers the record states (:func:`attributable_fraction`).
 
+    Raises
+    ------
+    ValueError
+        If an endpoint or Δ̄ is not finite, or the endpoints are reversed: every comparison with a
+        NaN is false, so such an interval would read ``no_residual_shown``, a result.
+
     References
     ----------
     - ``docs/pre_registration.md`` §7.7, "Estimability, the residual and the fraction".
     - ``docs/amendments.md`` 2026-12-06, fifth entry.
     """
     low, high = interval
+    if not (math.isfinite(low) and math.isfinite(high) and low <= high):
+        raise ValueError(f"not an interval: ({low}, {high})")
+    if not math.isfinite(delta_bar):
+        raise ValueError(f"the mean effect must be finite; got {delta_bar}")
     if (delta_bar > 0.0 and low > 0.0) or (delta_bar < 0.0 and high < 0.0):
         return Residual.SUBSTANTIAL
     if (delta_bar > 0.0 and high < 0.0) or (delta_bar < 0.0 and low > 0.0):

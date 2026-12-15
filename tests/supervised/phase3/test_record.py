@@ -106,6 +106,19 @@ class TestComposing:
             _blocks(contrast, aucs), contrast=contrast, observed_auc=0.62, config=CONFIG
         )
 
+    def test_a_value_that_is_no_auc_is_refused_from_either_side(self) -> None:
+        """Through the composer the archive's blocks go through: an observed or a block's AUC
+        outside [0, 1]. Mirror: the same blocks unchanged are read."""
+        contrast, aucs = _contrast(), np.linspace(0.40, 0.70, 30)
+        kw: dict[str, Any] = {"contrast": contrast, "config": CONFIG}
+        rec.compose_label_permutation(_blocks(contrast, aucs), observed_auc=0.62, **kw)
+        with pytest.raises(ValueError):
+            rec.compose_label_permutation(_blocks(contrast, aucs), observed_auc=1.7, **kw)
+        broken = aucs.copy()
+        broken[17] = 1.7
+        with pytest.raises(ValueError):
+            rec.compose_label_permutation(_blocks(contrast, broken), observed_auc=0.62, **kw)
+
     def test_another_contrast_a_gap_a_repeat_or_a_short_block_is_refused(self) -> None:
         contrast, aucs = _contrast(), np.linspace(0.4, 0.7, 30)
         blocks = _blocks(contrast, aucs)

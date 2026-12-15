@@ -1474,7 +1474,7 @@ def signed_shift_failures(reading: Phase3RecordReading, *, config: Phase3Config)
     :func:`~gcpsig.supervised.phase3.reports.shift_direction`. The report states S's numbers and
     its direction side by side (:func:`signed_shift_reading`), so it re-applies the rule through
     its one copy and refuses a record whose direction its own numbers do not give; a statistic or
-    p that is not finite gives one failure in place of that comparison.
+    p that is not finite, or a p outside [0, 1], gives one failure in place of that comparison.
     """
     shift, zone = reading.signed_shift, reading.test_a_zone
     rejects = zone in TEST_A_REJECTING_ZONES
@@ -1511,6 +1511,9 @@ def signed_shift_failures(reading: Phase3RecordReading, *, config: Phase3Config)
     unreadable = [name for name, value in numbers.items() if not math.isfinite(value)]
     if unreadable:
         return [*failures, f"the signed shift's {', '.join(unreadable)} not finite"]
+    outside = [n for n in ("p_excess", "p_deficit") if not 0.0 <= numbers[n] <= 1.0]
+    if outside:
+        return [*failures, f"the signed shift's {', '.join(outside)} outside [0, 1]"]
     read = shift_direction(shift.statistic, shift.p_excess, shift.p_deficit)
     if read != shift.direction:
         failures.append(

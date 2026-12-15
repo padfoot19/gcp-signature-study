@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -321,6 +322,28 @@ def test_a_slope_interval_with_an_endpoint_at_zero_contains_it_and_reads_not_sup
     assert result.slope is not None and result.slope.n_eggs == 20
     assert (result.slope.beta, result.slope.interval) == (0.0, (0.0, 0.0))
     assert (result.verdict, result.rejected) == ("not_supported", False)
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_one_effect_that_is_not_finite_is_refused_and_not_read_as_a_verdict(bad: float) -> None:
+    """One unit's Δ not finite makes the slope and its interval NaN, and an interval of NaN excludes
+    nothing: until 2026-12-15 the test read ``not_supported`` from effects that read ``consistent``
+    without it. Oracle: the same thirty units, asserted ``consistent`` first, so the refusal is the
+    one value's. The slope and §7.7's residual refuse it too, in either argument."""
+    effects, population = _effects(0.05, 30)
+    assert pd_.run_population_density_test(effects, {100.0: population}).verdict == "consistent"
+    effects[4] = replace(effects[4], delta=bad)
+    with pytest.raises(ValueError):
+        pd_.run_population_density_test(effects, {100.0: population})
+    x = np.arange(5.0)
+    y = np.array([0.0, 1.0, 1.5, 3.5, 4.0])
+    broken = np.array([0.0, 1.0, bad, 3.5, 4.0])
+    for fit in (pd_.ols_slope, pd_.residual_fraction):
+        fit(x, y)
+        with pytest.raises(ValueError):
+            fit(x, broken)
+        with pytest.raises(ValueError):
+            fit(broken, y)
 
 
 def test_eggs_with_too_few_events_or_no_regressor_are_left_out_and_named() -> None:

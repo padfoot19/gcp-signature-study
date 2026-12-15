@@ -141,8 +141,15 @@ def kappa_from_counts(n: int, agreements: int, chance: int) -> Fraction:
     Raises
     ------
     ValueError
-        If ``chance`` is n², both raters putting every event in one category, where κ is undefined.
+        If no table gives the counts (``agreements`` outside 0 to n, or ``chance`` outside 0 to
+        n²), or if ``chance`` is n², both raters putting every event in one category or there
+        being no event, where κ is undefined.
     """
+    if not 0 <= agreements <= n or not 0 <= chance <= n * n:
+        raise ValueError(
+            f"no table of {n} events has {agreements} agreements and {chance} as its sum of "
+            "products"
+        )
     if chance == n * n:
         raise ValueError("both raters put every event in one category: κ is undefined")
     return Fraction(n * agreements - chance, n * n - chance)

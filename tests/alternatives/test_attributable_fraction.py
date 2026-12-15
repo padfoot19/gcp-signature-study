@@ -730,3 +730,33 @@ class TestTheReader:
         assert at.residual_reading((2**-30, 1.0), -1.0) is Residual.OPPOSITE_SIGN
         assert at.residual_reading((2**-30, 1.0), 0.0) is Residual.NO_RESIDUAL_SHOWN
         assert at.residual_reading((-1.0, -(2**-30)), 0.0) is Residual.NO_RESIDUAL_SHOWN
+
+    @pytest.mark.parametrize(
+        ("interval", "delta_bar"),
+        [
+            ((float("nan"), 1.0), 1.0),
+            ((1.0, float("nan")), 1.0),
+            ((1.0, float("inf")), 1.0),
+            ((float("-inf"), 1.0), 1.0),
+            ((1.0, -1.0), 1.0),
+            ((0.5, 1.0), float("nan")),
+            ((0.5, 1.0), float("inf")),
+        ],
+    )
+    def test_numbers_that_are_no_interval_or_no_mean_are_refused_and_not_read(
+        self, interval: tuple[float, float], delta_bar: float
+    ) -> None:
+        """A NaN endpoint fails every comparison, so it read ``no_residual_shown``, and a reversed
+        interval ``substantial``, until 2026-12-15. Through the record's reader too, which
+        re-derives the reading: whichever of the three readings the record states beside those
+        numbers, it is refused."""
+        with pytest.raises(ValueError):
+            at.residual_reading(interval, delta_bar)
+        block = {**self._block(), "residual_interval": list(interval), "delta_bar": delta_bar}
+        for stated in ("substantial", "opposite_sign", "no_residual_shown"):
+            with pytest.raises(ValueError):
+                at.attributable_fraction(self.NINE, {**block, "reading": stated})
+
+    def test_an_interval_of_one_point_is_read(self) -> None:
+        """The refusal's edge: equal endpoints are an interval (a fit with no residual has one)."""
+        assert at.residual_reading((0.5, 0.5), 1.0) is Residual.SUBSTANTIAL

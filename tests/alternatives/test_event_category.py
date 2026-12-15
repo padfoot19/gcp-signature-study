@@ -148,6 +148,27 @@ def test_kappa_from_counts_is_the_ratio_of_counts_and_refuses_one_category() -> 
         ec.kappa_from_counts(10, 10, 100)
 
 
+@pytest.mark.parametrize(
+    ("n", "agreements", "chance"),
+    [(0, 0, 0), (-5, 3, 10), (10, -1, 50), (10, 11, 50), (10, 7, -1), (10, 7, 101)],
+)
+def test_kappa_from_counts_refuses_counts_no_table_gives(
+    n: int, agreements: int, chance: int
+) -> None:
+    """Σ n₁n₂ lies in 0 to n², and the agreements in 0 to n. Until 2026-12-15 (10, 11, 50) read
+    κ = 6/5 and (10, 7, 101) read 31, both above §10's floor of 0.6."""
+    with pytest.raises(ValueError):
+        ec.kappa_from_counts(n, agreements, chance)
+
+
+def test_kappa_from_counts_reads_each_edge_of_what_a_table_gives() -> None:
+    # By hand, n = 10. All alike, five in each of two categories: Σ = 50, (100 − 50)/50 = 1. None
+    # alike, the same margins crossed: (0 − 50)/50 = −1. No category shared by both: Σ = 0, κ = 0.
+    assert ec.kappa_from_counts(10, 10, 50) == 1
+    assert ec.kappa_from_counts(10, 0, 50) == -1
+    assert ec.kappa_from_counts(10, 0, 0) == 0
+
+
 def test_the_exact_floor_is_the_decimal_appendix_a_writes() -> None:
     """Appendix A's inter-rater κ floor, 0.6, read as the decimal it is written as: 3/5. The float
     0.6 is below it, so the float is not the floor the comparison reads."""

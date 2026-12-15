@@ -52,6 +52,7 @@ References
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
@@ -336,7 +337,16 @@ def shift_direction(
     indeterminate (§7.4 Outcome 8, binding consequence (iii)). The rule's one copy:
     :func:`signed_shift` reads its direction here, and the outcome report re-reads the record's
     (:func:`gcpsig.supervised.main_set_outcome.signed_shift_failures`).
+
+    Raises
+    ------
+    ValueError
+        If S is not finite or a p is outside [0, 1]: a NaN would read ``indeterminate``, a result.
     """
+    if not math.isfinite(statistic):
+        raise ValueError(f"S must be finite; got {statistic}")
+    if not (0.0 <= p_excess <= 1.0 and 0.0 <= p_deficit <= 1.0):
+        raise ValueError(f"S's p-values must lie in [0, 1]; got {p_excess} and {p_deficit}")
     if statistic < 0 and p_deficit < alpha:
         return "deficit"
     if statistic > 0 and p_excess < alpha:
