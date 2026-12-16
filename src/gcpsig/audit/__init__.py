@@ -15,6 +15,9 @@
   hold, which the two gates above accept unread there and nowhere else (2026-12-06).
 - :mod:`.scripts_gate` — does every script under ``scripts/`` import, guard its work under
   ``__main__``, and type-check no worse than recorded (the ``scripts/`` round's gate, 2026-10-21)?
+- :mod:`.binding_quotes` — is every quotation of the pre-registration, in the registry and in the
+  code's docstrings, still in it (2026-10-22; lost in the repository split and restored
+  2026-12-16)?
 
 *This list named only two of the four submodules until 2026-09-08, and the two it omitted are
 the CI gates — so a docstring that reads as a contents page for the package left out its main
