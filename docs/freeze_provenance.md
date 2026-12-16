@@ -91,6 +91,13 @@ that the project was blind to everything.
 > that remains, with this record as its support.
 >
 > Recorded beside the claim and not over it, per this file's own rule.
+>
+> *Refreshed 2026-12-16:* **real daily files were first fetched on 2026-12-16 at 09:27 UTC**, after
+> the registration commit R and the OSF registration (08:56 UTC). They are the tuning set's alone,
+> 1998-08-01 to 1999-12-31, which the Lock-in clause allows after R
+> (`docs/phase1_diagnostics.md` 2026-12-16). "RNG contact was not made" therefore holds for
+> everything fixed up to R, and after it only for the main set, 2000 to 2015, which is not
+> requested before K.
 
 ---
 

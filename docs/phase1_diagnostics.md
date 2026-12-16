@@ -2134,3 +2134,48 @@ Only R*'s rival clause separates row 345. That row, "Internat Peace Day" (2010-0
 - **Why the 500 values compose to 7.3119 and not 7.310.** The margin inside the band is 0.0001, as on 2026-11-13; that entry's caveat stands.
 - **That the live registry page is still the pinned one.** `pred_formal.html` was not fetched.
 - **Anything about the pipeline.** That is §11's check 2, which runs after K.
+
+## 2026-12-16 — after registration: the tuning set is fetched and cleaned, 514 of its 518 days, with the four absent days §4.1's record lists
+
+**Why.** The Lock-in clause lets the tuning set's files be read after the registration commit R. §6.8.1's pseudorandom control and §6.8.2's shuffled-event control read them; no analysis value is fitted to them. The owner gave the go-ahead on 2026-12-16, at GCP's documented 125 KB/s. This is the project's first fetch of real daily files.
+
+**Where it ran.** NUS Vanda, in a clone at `fea3f11b`, which descends from R (`0ff8ad6b`), has R's `src/` and scripts, and records R's hash in the pre-registration's header. Before the fetch the driver's `status` step read the tuning set as allowed and the main set as not.
+
+**The fetch.** `scripts/study1_phase1_run.py fetch --span tuning` on the login node, 09:27 to 11:07 UTC, one run. The User-Agent was the module's default, which names the repository's address.
+
+| | days |
+|---|---|
+| in the span, 1998-08-01 to 1999-12-31 | 518 |
+| fetched | 514 (702,801,990 bytes) |
+| absent (404) | 4: 1998-08-01 to 04, each listed in `docs/archive_days_not_held.csv` |
+| failed | 0 |
+
+- This matches what was seen on 2026-11-07, 149 files for 1998 and 365 for 1999.
+- The manifest's sha256 is `617dc726dc2fbc1920e08e3fe075820a22c0a0eed5ac9caf56047493959e76b3`. It holds each file's own sha256.
+- 1998-08-21 as served, uncompressed, is `tests/fixtures/basketdata-1998-08-21.csv` byte for byte (sha256 `383b891a…`).
+
+**The cleaning.** Vanda job `1768667`, one core, 6 min 47 s, 0.5 GB peak, under GCP's error list alone (`configs/rotten_eggs.json`, sha256 `45df8b2b…`). The job file's only edit, made in the cluster clone and not committed, sets `PRECOMMIT_SHA` to R. Its record, `phase1_clean_record.json` (sha256 `7c39aeff3bc8357066f96c5eb74f510698be1bebb95dc9991d253700c31b2ffc`), is complete and reads back through `read_clean_record`.
+
+| | count | accounted for by |
+|---|---|---|
+| days removed | 4 | 1998-08-05 to 08, the days GCP's procedure removes |
+| days kept | 510 | 514 less those 4 |
+| short days | 3 | 1998-08-14 (30 s missing), 1998-09-06 (79,200 s) and 1998-10-20 (22,080 s) |
+| seconds kept | 43,962,690 | 510 whole days less those 101,310 s |
+| egg-seconds under the error list | 2,073,600 | 24 egg-days: egg 1005 on 8 days, 106 on 1, 1025 on 13, 1026 on 2 |
+| out-of-bound trials | 18 served, 13 kept | §4.1's disclosure; the other 5 are the error list's |
+| out-of-support trials, leap seconds | 0 | |
+
+The error list names 66 egg-days in this span. Egg 1026 has a column in the served files on only 2 of its 44, so the count is 24.
+
+**GCP's list of short days does not match the served files.** `gcpdata.html` names 1998-08-11, 08-25, 08-31 and 09-06. The first three are served with all 86,400 seconds, and 08-14 and 10-20 are short and not named. The cleaning counts a day's own seconds and does not read that list (`BAD_DAYS_SHORT`), so nothing it wrote depends on it. A comment in `src/gcpsig/acquisition/download.py` says those four files are smaller than 1998-08-21's 579,380 bytes. Three are; 1998-08-11's is 586,340. The comment is left as it is, since `src/` does not change between R and K, and the 1 KB size floor it explains is unaffected.
+
+**A failed first submission.** Job `1768621` was refused after 14 s with every day "not requested": Vanda's compute nodes do not mount `/Project_Storage`, where the files had been fetched. It wrote nothing. The raw files were copied to the home directory, each matched to the manifest's sha256, and the job was submitted again from there. The master copy stays in project storage.
+
+**What was looked at.** Counts, sizes, hashes, row counts, headers, and which eggs have a cell on a day. No trial value was printed, plotted or summarised beyond the cleaning record's own counts.
+
+**What this does not establish.**
+- **That either control passes.** Both wait for the event-set calibration's verdict.
+- **Anything about the main set.** No file of 2000 or later has been requested.
+- **That the two controls can run at another commit.** They accept this cleaning only at `fea3f11b`, so they run in a clone at that commit, or the set is cleaned again.
+
