@@ -1,11 +1,11 @@
 # Pre-Registration: Signature-Based Reanalysis of the Global Consciousness Project Data
 
-**Status:** Final, as submitted to OSF for registration
+**Status:** Registered on OSF
 **Version:** 1.0
 **Date:** 2026-12-16
-**OSF DOI:** _assigned by OSF on registration; recorded here in the commit after R_
+**OSF DOI:** 10.17605/OSF.IO/Z8UCJ
 **Companion proposal:** `docs/proposal_v2.pdf` (binding specification)
-**Companion code:** https://github.com/padfoot19/gcp-signature-study. This document's own commit is the registration commit R; its hash is filed with the OSF registration and recorded here in the commit after it, since a commit cannot contain its own hash. The calibration commit K is filed on OSF before any main-set file is read (Lock-in clause).
+**Companion code:** https://github.com/padfoot19/gcp-signature-study. The registration commit R is `0ff8ad6ba30a9ffdba5a7b8c8bbab646f9c24409`. The calibration commit K is filed on OSF before any main-set file is read (Lock-in clause).
 
 ---
 

@@ -229,6 +229,13 @@ mentions an event.
   split**. The server-side times this item relies on belong to the original commits, in the undivided
   private repository, which is kept. `docs/commit_map.tsv` ties each commit this file names to the one
   here.
+  *Refreshed 2026-12-16:* `pre_registration.md` is **registered on OSF** (DOI 10.17605/OSF.IO/Z8UCJ,
+  public, registered 2026-12-16 08:56 UTC), so an independent registry now witnesses it. The
+  registration holds `pre_registration.md`, `amendments.md` and `proposal_v2.pdf`, each
+  byte-identical to the registration commit R, `0ff8ad6ba30a9ffdba5a7b8c8bbab646f9c24409`, and states R's hash.
+  OSF witnesses those three files and that hash as of that time. It does not witness when anything in
+  them was written, nor the code R names, which is in a private repository until release.
+  `configs/registered.yaml` is still absent, as it must be until the calibration commit K.
 - **Not a guarantee about future conduct.** It says what was impossible until now, not what
   discipline will hold once data becomes available.
   *Refreshed 2026-11-08:* the data became available again at a date that can only be bracketed,
@@ -259,6 +266,7 @@ mentions an event.
    **Open as of 2026-08-01.** Note that it is the only item here that raises the *ceiling*
    on what this file can claim; items 1 and 2 protect the evidence that already exists,
    whereas this one adds a witness the author cannot influence at all.
+   **Done for Study 1 on 2026-12-16:** DOI 10.17605/OSF.IO/Z8UCJ (§4 says what it witnesses).
 
 **Triggers for refreshing the dated status claims in §4** (per "How this file is
 maintained", above): a push; an OSF or other external timestamp; a change in archive
