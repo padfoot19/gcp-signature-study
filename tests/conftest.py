@@ -23,6 +23,7 @@ repository split).
 from __future__ import annotations
 
 import contextlib
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -175,3 +176,29 @@ def fixtures_dir() -> Path:
 def sample_day_csv(fixtures_dir: Path) -> Path:
     """Path to the committed 1998-08-21 GCP daily CSV fixture."""
     return fixtures_dir / "basketdata-1998-08-21.csv"
+
+
+def header_without_r(text: str) -> str:
+    """Return a pre-registration's text with no commit hash in its header, as before R is recorded."""
+    header, rule, body = text.partition("\n---")
+    return re.sub(r"`[0-9a-f]{7,40}`", "_not recorded_", header) + rule + body
+
+
+@pytest.fixture
+def gate_before_r(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The lock-in gate reads the real pre-registration with no registration commit R recorded.
+
+    From the commit that records R on, the gate ties every verdict to R by its import manifest, so
+    it refuses a verdict a test made up. A test of any other rule of the gate takes this fixture,
+    and reads the same before that commit and after it (the rehearsal of 2026-12-16: 215 tests
+    failed on a header recording R). The tie has tests of its own, which state their R.
+    """
+    from gcpsig.controls.runners import aggregator
+
+    draft = tmp_path_factory.mktemp("before_r") / "pre_registration.md"
+    draft.write_text(
+        header_without_r(aggregator._PREREG_PATH.read_text(encoding="utf-8")), encoding="utf-8"
+    )
+    monkeypatch.setattr(aggregator, "_PREREG_PATH", draft)

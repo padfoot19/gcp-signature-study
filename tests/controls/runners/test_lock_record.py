@@ -41,6 +41,10 @@ from gcpsig.controls.runners.lock_record import (
 )
 from tests.controls.runners import test_aggregator as _aggregator_suite
 
+# The gate is read on the pre-registration with no R recorded, whatever its header says today
+# (``tests/conftest.py``, ``gate_before_r``): the verdicts here are made up, and tied to no commit.
+pytestmark = pytest.mark.usefixtures("gate_before_r")
+
 verdict_dir = _aggregator_suite.verdict_dir
 
 R = "a" * 40

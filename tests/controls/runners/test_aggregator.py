@@ -97,6 +97,10 @@ from tests.controls.runners.cells_records import envelope_of
 from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
 from tests.controls.runners.floors_records import passing_envelope as passing_floors_envelope
 
+# The gate is read on the pre-registration with no R recorded, whatever its header says today
+# (``tests/conftest.py``, ``gate_before_r``): the verdicts here are made up, and tied to no commit.
+pytestmark = pytest.mark.usefixtures("gate_before_r")
+
 _REFUSAL_PREFIX = f"{SEVERITY_REFUSAL}:"
 #: Stands for "delete the field" in a parametrize table.
 _MISSING_FIELD = object()

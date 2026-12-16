@@ -54,7 +54,7 @@ from tests.controls.runners.test_shuffled_event_study_driver import _event
 # to it (``tests/conftest.py``, ``iisignature_only``). The gate's all-pass directory is built with
 # the pin suspended (:func:`verdict_dir`, below): its in-memory calibrations compute in the
 # polynomial form, as at the lock.
-pytestmark = pytest.mark.usefixtures("iisignature_only")
+pytestmark = pytest.mark.usefixtures("iisignature_only", "gate_before_r")
 
 
 @pytest.fixture

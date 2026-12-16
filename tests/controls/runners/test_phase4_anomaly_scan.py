@@ -1312,6 +1312,8 @@ def _phase4_findings(verdict: LockInVerdict) -> list[str]:
     return [r for r in verdict.lock_in_failure_reasons if PHASE4_ANOMALY_SCAN_CONTROL_ID in r]
 
 
+# The gate is read with no R recorded (``tests/conftest.py``, ``gate_before_r``).
+@pytest.mark.usefixtures("gate_before_r")
 class TestAggregatorIntegration:
     """The verdict the runner writes, read by the lock-in aggregator — both sides of the seam.
 

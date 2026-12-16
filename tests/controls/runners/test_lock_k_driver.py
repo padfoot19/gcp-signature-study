@@ -38,6 +38,7 @@ from gcpsig.controls.runners.lock_record import load_lock_record
 from gcpsig.controls.runners.registered_writer import compose_registered
 from gcpsig.registered import PROVISIONAL_MINIMUMS as PROVISIONAL
 from gcpsig.registered import Battery, BatteryMinimums, load_registered
+from tests.conftest import header_without_r
 from tests.controls.runners import battery_records, mask_family_records
 from tests.controls.runners import test_aggregator as _aggregator_suite
 from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
@@ -291,10 +292,21 @@ class TestTheDriverRunsGitReadOnly:
 @pytest.fixture
 def tied(verdict_dir: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     """The all-pass directory tied to this repository's HEAD, which stands for R, the committed
-    header read as recording it."""
+    header read as recording it.
+
+    HEAD stands for R after K is committed too, so K's two files are then read as not yet there;
+    every other freeze failure is the real one. ``TestRAndTheFreeze`` holds the refusal of a K
+    already committed, on a scratch repository."""
     head, manifest = _aggregator_suite._tied_manifest()
     _aggregator_suite._tie_every_verdict(verdict_dir, manifest)
     monkeypatch.setattr(driver, "committed_registration", lambda _repo, commit="HEAD": head)
+    real_freeze = driver.freeze_failures
+    k_is_there = {f"{rel} is already committed" for rel in driver.K_FILES}
+    monkeypatch.setattr(
+        driver,
+        "freeze_failures",
+        lambda repo, r: [f for f in real_freeze(repo, r) if f not in k_is_there],
+    )
     stand_in_the_start(monkeypatch, head)
     return head
 
@@ -414,18 +426,29 @@ class TestTheWholeStep:
         assert (out / "calibration_lock_record.yaml").read_text(encoding="utf-8") == "kept\n"
         assert not (out / "registered.yaml").exists()
 
-    def test_a_draft_pre_registration_refuses(
-        self, verdict_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    def test_a_pre_registration_recording_no_r_refuses(
+        self,
+        verdict_dir: Path,
+        scratch: tuple[Path, str],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The real one: until it records R, K cannot come."""
+        """The real one, its recorded hash taken out: until it records R, K cannot come."""
         stand_in_unbuilt_producers(monkeypatch)
         stand_in_the_start(monkeypatch)
+        repo, _ = scratch
+        real = (_ROOT / "docs" / "pre_registration.md").read_text(encoding="utf-8")
+        _write(repo, "docs/pre_registration.md", header_without_r(real))
+        _commit(repo, "the pre-registration, no R recorded")
         out = tmp_path / "configs"
         out.mkdir()
         code = driver.main(
-            ["--verdicts", str(verdict_dir), "--repo", str(_ROOT), "--out-dir", str(out)]
+            ["--verdicts", str(verdict_dir), "--repo", str(repo), "--out-dir", str(out)]
         )
         assert code == 2 and list(out.iterdir()) == []
+        with pytest.raises(driver.KRefused) as refused:
+            driver.resolve_registration(repo)
+        assert refused.value.cause == "unregistered"
 
 
 class TestTheEpochCountThroughTheStep:

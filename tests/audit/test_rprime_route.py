@@ -24,6 +24,7 @@ through its real entry point (``docs/testing_instructions.md`` §2.5): :func:`ch
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -93,8 +94,13 @@ class TestTheHeaderChain:
         assert registration_chain(header()) == ()
         assert registration_commit(header()) is None
 
-    def test_the_real_header_is_a_draft(self) -> None:
-        assert registration_chain(_REAL_PREREG.read_text(encoding="utf-8")) == ()
+    def test_the_real_header_s_hashes_are_the_chain(self) -> None:
+        """Each commit hash in the real header is a registration commit's: none until R is
+        recorded in the commit after it, then R, then each R′."""
+        header_text = _REAL_PREREG.read_text(encoding="utf-8").split("\n---", 1)[0]
+        assert registration_chain(_REAL_PREREG.read_text(encoding="utf-8")) == tuple(
+            re.findall(r"`([0-9a-f]{7,40})`", header_text)
+        )
 
     def test_the_committed_header_is_read(self, history: History) -> None:
         history.route()

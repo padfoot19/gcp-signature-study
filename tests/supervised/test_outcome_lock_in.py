@@ -61,6 +61,10 @@ from gcpsig.supervised.outcome import (
 )
 from tests.controls.runners import test_aggregator as _aggregator_suite
 
+# The gate is read on the pre-registration with no R recorded, whatever its header says today
+# (``tests/conftest.py``, ``gate_before_r``): the verdicts here are made up, and tied to no commit.
+pytestmark = pytest.mark.usefixtures("gate_before_r")
+
 # The aggregator suite's all-pass fixture, reused so the gate read here is the gate it tests.
 verdict_dir = _aggregator_suite.verdict_dir
 config_path = _aggregator_suite.config_path

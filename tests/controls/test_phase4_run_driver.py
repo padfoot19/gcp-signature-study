@@ -94,6 +94,10 @@ from tests._system_path import SYSTEM_PATH
 from tests.acquisition.phase1_days import clean_whole_span, write_phase1_verdict
 from tests.controls.gcp_days import write_gcp_day
 
+# The gate is read on the pre-registration with no R recorded, whatever its header says today
+# (``tests/conftest.py``, ``gate_before_r``): the verdicts here are made up, and tied to no commit.
+pytestmark = pytest.mark.usefixtures("gate_before_r")
+
 UTC = timezone.utc
 FIRST = date(2000, 9, 15)
 DAYS = 9

@@ -23,7 +23,6 @@ from gcpsig.audit.post_lock_freeze import (
     check_freeze,
     commit_chain_failures,
     frozen_regions,
-    registration_commit,
 )
 
 _REAL = Path(__file__).resolve().parents[2] / "docs" / "pre_registration.md"
@@ -120,8 +119,9 @@ def _replace(repo: Path, rel: str, old: str, new: str) -> None:
 
 
 class TestTheLiveRepository:
-    def test_it_is_dormant_before_registration(self) -> None:
-        assert registration_commit(_REAL.read_text(encoding="utf-8")) is None
+    def test_nothing_frozen_has_changed_without_its_entry(self) -> None:
+        """Dormant until the header records R, in the commit after it; from then on this is the
+        freeze check itself, read on this repository."""
         assert check_freeze() == []
 
     def test_the_real_document_s_frozen_regions_are_found(self) -> None:

@@ -82,6 +82,10 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     write_phase4_enrichment_control_verdict,
 )
 
+# The gate is read on the pre-registration with no R recorded, whatever its header says today
+# (``tests/conftest.py``, ``gate_before_r``): the verdicts here are made up, and tied to no commit.
+pytestmark = pytest.mark.usefixtures("gate_before_r")
+
 UTC = timezone.utc
 GRID = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 150)
 RESPONSE = StructureResponse(

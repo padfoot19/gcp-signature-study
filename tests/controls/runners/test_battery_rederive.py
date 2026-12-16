@@ -46,6 +46,10 @@ from tests.controls.runners import mask_family_records
 from tests.controls.runners import test_aggregator as _aggregator_suite
 from tests.controls.runners.test_aggregator import _refusals
 
+# The gate is read on the pre-registration with no R recorded, whatever its header says today
+# (``tests/conftest.py``, ``gate_before_r``): the verdicts here are made up, and tied to no commit.
+pytestmark = pytest.mark.usefixtures("gate_before_r")
+
 verdict_dir = _aggregator_suite.verdict_dir
 config_path = _aggregator_suite.config_path
 
