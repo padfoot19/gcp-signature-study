@@ -550,7 +550,7 @@ coverage:
                  #   §3.2 scores computed before labels merge (new guard)          s1-structural-blinding
                  #   §3.2 enforced at every CI run                                 gates.yml's blinding step
                  #   §3.2 Phase 3 not blinded; static accident guards (scope)      (disclosures, no code)
-                 #   §3.3 no main-set analysis before registration                 s1-main-set-after-registration (absent)
+                 #   §3.3 no main-set analysis before registration                 s1-main-set-after-registration
                  #   §3.3 pre-registration work restricted to Phases 1, 2, 6, tuning  s1-main-set-after-registration
                  #   §3.4 confirmatory = §2 tests + §7.4 outcomes; rest exploratory, labelled   s1-confirmatory-boundary (absent)
                  #   §3.4 joint patterns between outcomes → §7.5                   s1-mixed-unanticipated-reporting
@@ -3406,10 +3406,15 @@ commitments:
       pre_registration.md §7.4 (named outcomes, with its precedence ordering) is NORMATIVE
       OVER the decision tree in the proposal, and §7.7's attribution rules are likewise
       normative.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.supervised.outcome.assemble_base_outcome
+      - gcpsig.alternatives.attribution.attribute
+    exercised_by:
+      - tests/supervised/test_outcome.py
+      - tests/alternatives/test_attribution.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
       A PRECEDENCE rule, not a computation, and registered because it tells an implementer
       what NOT to build: the proposal carries a decision-tree figure mapping locked analyses
@@ -3424,6 +3429,9 @@ commitments:
       tree's favour: docs/amendments.md 2026-09-18 (third entry) wrote Outcome 4 as the tree's
       "partial" leaf, the only cell the tree ever gave it. Status left absent because the §7.7
       attribution half (the §6.9 battery rules) is still unbuilt.
+      UPDATE 2026-12-16: implemented. The §7.7 half is gcpsig.alternatives.attribution.attribute
+      (s1-battery-attribution-rules), transcribed from §7.7's five rules, and
+      gcpsig.supervised.main_set_outcome composes both halves.
 
   - id: s1-test-c-calibrated-interval
     study: 1
@@ -10061,8 +10069,9 @@ commitments:
     note: >
       FILED by the §11 reconciliation (2026-10-08). Lock-time and publication-time by design: the
       justfile is absent pre-lock (CLAUDE.md's "Common recipes" status), the repository
-      (https://github.com/padfoot19/gcp-signature-study, named in §11 since 2026-12-15) is private
-      and empty until Study 2 is split out, and the lock-in hash shares s1-calibration-lock-record's
+      (https://github.com/padfoot19/gcp-signature-study, named in §11 since 2026-12-15) is private:
+      it has held Study 1 since the split of 2026-12-15 and is made public at release; and the
+      lock-in hash shares s1-calibration-lock-record's
       lock-in commit. The licence is MIT (LICENSE, 2026-12-15). A curated
       Study-1 public subset exists outside this repository and is not the release.
 
@@ -13489,10 +13498,17 @@ commitments:
       No analysis runs on the main set before OSF registration; work before it is restricted to
       Phase 1, Phase 2, Phase 6 controls on synthetic data and on the pseudorandom clone, and
       calibration on the tuning set.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.acquisition.phase1_run.contact_failures
+      - gcpsig.acquisition.phase1_run.require_contact
+      - gcpsig.acquisition.phase1_run.require_reproduced
+    exercised_by:
+      - tests/acquisition/test_phase1_run.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
+      - scripts/study1_pseudorandom_control.py
+      - scripts/study1_shuffled_event_control.py
     note: >
       Amendment 2026-11-10 (fifth entry): the third item read "on synthetic and pseudorandom
       data". The clone is built from the tuning span's real files, so where the archive is first
@@ -13509,6 +13525,14 @@ commitments:
       (docs/freeze_provenance.md §2). The Phase-4 controls read the main set's event CALENDAR
       (registry metadata, the 2026-09-26 snapshot) over synthetic archives; that is Phase-6
       control work on synthetic data, not a main-set analysis, and no RNG outcome was read.
+
+
+      UPDATE 2026-12-16: implemented; the paragraph above is as of 2026-10-08. Each commit is named
+      (amendment 2026-11-13, third entry): R, then K. contact_failures refuses a step that would
+      fetch or read a tuning-set file before R, or a main-set file before K, and the real
+      Phase-3, Phase-4, Phase-5 and battery runs are held until a Phase-1 verdict reads "reproduced"
+      (require_reproduced), which only a run on the main set gives. The daily files have been
+      served again since 2026-11-07, so this order is what keeps them unread, not the outage.
 
   - id: s1-calibration-failure-record
     study: 1
