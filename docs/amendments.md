@@ -15736,3 +15736,26 @@ The other measurements below that read the period rule are re-run where the lock
 **Measurements affected:** none. κ = 0.516 is quoted from its record and not changed.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-16.
+
+## 2026-12-16 (second entry) — §6.8.7: Bancel & Nelson 2008 is cited by its published issue and pages, 22(3), 309–333; no rule changes
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read, and the document is registered with this entry in it.
+- **Found by:** a comparison of the two binding documents' references before the OSF submission (2026-12-16): they gave the paper two issue numbers.
+- **Decided:** by the owner on 2026-12-16.
+- **What it moves.** One citation. No number, rule, count or cut changes.
+
+**Sections affected:**
+- `pre_registration.md` §6.8.7, its "Role" paragraph.
+- `proposal_v2.tex`: no cascade. Its reference list already gives 22(3). `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** "JSE 22(4) 481–500" becomes "JSE 22(3), 309–333". The publisher's PDF heads its first page "Journal of Scientific Exploration, Vol. 22, No. 3, pp. 309–333, 2008". `docs/references/bancel_anchor_provenance.md` carried the same error and is corrected with it. The comment in `src/gcpsig/controls/anchor.py` still has the old issue and pages: §6.8.5's running control imports that file, and its verdict is tied to the file's bytes.
+
+**Page numbers.** The pages cited for this paper in the documents (9, 10 and 17 among them) are those of the 2008-03-14 preprint the project read, whose pages run from 1, as `docs/references/bancel_anchor_provenance.md` states. They are unchanged.
+
+**Why.** A reader who followed the registered citation would not have found the paper.
+
+**Chosen over:** an amendment after registration.
+
+**Measurements affected:** none. The anchor values were read from the preprint itself, and none depends on the citation.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-16.

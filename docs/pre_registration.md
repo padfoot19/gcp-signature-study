@@ -452,7 +452,7 @@ where ES is the Test-A headline effect size (MMD²_{≤5}; L = 5, T = 900 s, lin
 
 #### 6.8.7 GCP-scale effect-size anchor: the two-quantity bracket (amendment 2026-07-10)
 
-**Role.** Defines what "GCP scale" means for every calibration in this document — the §6.8.3 power gate, the §9.1 φ-selection, the §9.2 effect-size threshold, the §9.4 injection sizing, and the anchor-gated floors of §6.3, §6.7, §7.2 and §6.8.6. Sources: Bancel & Nelson (2008, JSE 22(4) 481–500) and Bancel (2015, *Evidence for Psi* chapter); verbatim extracts, page references, in-hand-copy SHA-256 hashes and the claim-by-claim verification in `docs/references/bancel_anchor_provenance.md`.
+**Role.** Defines what "GCP scale" means for every calibration in this document — the §6.8.3 power gate, the §9.1 φ-selection, the §9.2 effect-size threshold, the §9.4 injection sizing, and the anchor-gated floors of §6.3, §6.7, §7.2 and §6.8.6. Sources: Bancel & Nelson (2008, JSE 22(3), 309–333) and Bancel (2015, *Evidence for Psi* chapter); verbatim extracts, page references, in-hand-copy SHA-256 hashes and the claim-by-claim verification in `docs/references/bancel_anchor_provenance.md`.
 
 **The event z-score, as the GCP defines it** (standard-analysis recipe — 1-second network variance, 84% of events per Bancel 2015, 186/236 in the 2008 recipe table). Per-second Stouffer Z over the active RNGs; χ²_E = Σ_t Z_t² over the registered period with ν = T₀ = the registered duration in seconds; Z_E = the normal score of χ²_E's signed one-tailed p (2008 Eqs. 4.1–4.2 plus §4 prose, p. 10; the across-events aggregate is Eq. 4.3). The correlation decomposition (2008 Eq. 4.10, Var[z] ≈ 1): χ²_E − T₀ ≈ (N−1)·T₀·r̄ with r̄ the mean pairwise Pearson correlation over unique pairs, hence
 

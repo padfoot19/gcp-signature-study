@@ -31,7 +31,8 @@ Recorded 2026-07-09 from user-supplied copies. Page numbers throughout this docu
 ## 2. Formal citations (published versions)
 
 - Bancel, P., & Nelson, R. (2008). The GCP Event Experiment: Design, Analytical Methods,
-  Results. *Journal of Scientific Exploration*, 22(4), 481–500.
+  Results. *Journal of Scientific Exploration*, 22(3), 309–333. *(Corrected 2026-12-16 from
+  "22(4), 481–500", against the first page of the publisher's PDF.)*
   — In-hand version: the 3/14/2008 preprint above. **Equation and page numbering used here
   was verified against the in-hand preprint** and may differ from the published pagination.
 - Bancel, P. A. (2015). An Analysis of the Global Consciousness Project. In D. Broderick &
