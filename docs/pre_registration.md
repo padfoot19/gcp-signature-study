@@ -1,11 +1,11 @@
 # Pre-Registration: Signature-Based Reanalysis of the Global Consciousness Project Data
 
-**Status:** DRAFT — not yet submitted to OSF
-**Version:** 0.1
-**Date:** _to be filled at submission_
-**OSF DOI:** _to be filled on OSF registration_
+**Status:** Final, as submitted to OSF for registration
+**Version:** 1.0
+**Date:** 2026-12-16
+**OSF DOI:** _assigned by OSF on registration; recorded here in the commit after R_
 **Companion proposal:** `docs/proposal_v2.pdf` (binding specification)
-**Companion code:** _GitHub repo URL and the registration commit R to be recorded at registration; the calibration commit K is filed on OSF before any main-set file is read (Lock-in clause)_
+**Companion code:** https://github.com/padfoot19/gcp-signature-study. This document's own commit is the registration commit R; its hash is filed with the OSF registration and recorded here in the commit after it, since a commit cannot contain its own hash. The calibration commit K is filed on OSF before any main-set file is read (Lock-in clause).
 
 ---
 
@@ -712,7 +712,8 @@ Inconclusive cell is currently unreachable), and this convention is written now 
 correctly rather than corrected later. *(Annotated 2026-10-07, fifth entry: Test D compares
 §7.1's p bands and consults no CI by design since the 2026-10-07 third entry; since amendment
 2026-11-18 its criterion reads four perturbations' p against 0.05, and still no CI; the interval's
-consumer is §7.1's zoning of Tests A and B and Phase 5's joint-RBF, and it is still unbuilt. The
+consumer is §7.1's zoning of Tests A and B and Phase 5's joint-RBF, and it was unbuilt on that date. It
+is built now, and so are §6.9.1 and §6.9.3 (amendment 2026-12-16). The
 §7.1 and `proposal_v2.tex` rows quoted above now read each test's effect measure against its own
 null value; for an MMD², which this convention covers, that value is still zero.)* Building it is a `supervised/` matter and is out of scope
 here.)* *(Amended 2026-09-02: "restricted to each stratum" did not say which arm, and the implementation restricted events only, contrasting every stratum against the whole baseline pool. That makes this section's own premise (a) false — the weekend stratum was compared against a pool roughly five-sevenths weekday — and it discarded §4.5's per-event matching at the API boundary. Measured on a substrate with a weekday/weekend difference in both arms and no event effect at all, over 5 trials against a true contrast of zero: pooled −0.0158, stratified +0.0016.)* Stratification scheme (seven-way by weekday, or weekday/weekend binary) and any adjustment for event-category composition may be chosen during analysis and are reported; no pre-committed sharp null. The weekday/weekend contrast is the headline descriptive comparison.
@@ -884,7 +885,7 @@ Two consequences of removing it are stated here. No result of Study 1 is checked
 
 ### 7.4 Named outcomes
 
-The following are the recognised outcomes (per proposal §7.2, as extended in this draft). The primary tests must place the result in **exactly one** named outcome for it to be reported as such; otherwise §7.5 applies. **Precedence (2026-07-08):** where a joint pattern satisfies more than one named outcome as written, the outcome with the more specific — **strictly larger** — satisfied conjunct set takes precedence; §7.5 applies only where no such precedence resolves the overlap (the satisfied conjunct sets are incomparable). This outcome-level precedence is distinct from the §7.7 attribution-rule precedence-ordering. **Normative status (2026-07-08):** where this §7.4 (with the precedence rule) and the proposal_v2.tex §8 decision tree differ in outcome routing, **§7.4 governs** — the pre-registration is the binding tightening of the proposal; a visible erratum remark is added to the proposal, whose science is unchanged. Modifiers from §6.9 (alternative-mechanism battery, per the §7.7 interpretation rules) and from within-phase sub-tests apply on top of the truth-table-cell outcomes per §7.7.
+The following are the recognised outcomes (per proposal §7.2, as extended in this document). The primary tests must place the result in **exactly one** named outcome for it to be reported as such; otherwise §7.5 applies. **Precedence (2026-07-08):** where a joint pattern satisfies more than one named outcome as written, the outcome with the more specific — **strictly larger** — satisfied conjunct set takes precedence; §7.5 applies only where no such precedence resolves the overlap (the satisfied conjunct sets are incomparable). This outcome-level precedence is distinct from the §7.7 attribution-rule precedence-ordering. **Normative status (2026-07-08):** where this §7.4 (with the precedence rule) and the proposal_v2.tex §8 decision tree differ in outcome routing, **§7.4 governs** — the pre-registration is the binding tightening of the proposal; a visible erratum remark is added to the proposal, whose science is unchanged. Modifiers from §6.9 (alternative-mechanism battery, per the §7.7 interpretation rules) and from within-phase sub-tests apply on top of the truth-table-cell outcomes per §7.7.
 
 **How Phase 5 is read (amendment 2026-11-10, sixth entry).** In the outcomes below, Phase 5's verdict is the §7.1 zone of its joint-RBF test (§6.7), read on its permutation p and its effect-size floor. Where an outcome says Phase 5 *rejects*, *confirms* or is *relational* (Outcomes 1, 4 and 8), that test is in the **clean-rejection** zone. Where it says the Phase 5 pairwise tests are *null* (Outcome 6), it is in the **clean-null** zone. In the marginal or indeterminate zone, or the §7.1 tension cell, Phase 5 gives no verdict: a correlation-localised rejection is then reported as Outcome 4's paragraph states for one with no Phase-5 verdict, and a Test A in the null zone is read by the other outcomes' own conditions, not as Outcome 8. Phase 5's zone reads the floor of the reading that carries it (§6.7): §6.7's floor where the central reading carries, and the period reading's own floor (§9.2) where that reading carries. Where §6.7's floor cannot exist (§6.8, "Replicate counts"), a Phase 5 the central reading carries has no clean-rejection zone. The period reading's floor always exists at lock, since §9.2 refuses lock-in without it, so a Phase 5 the period reading carries keeps its clean-rejection zone. *(Amendment 2026-12-08, seventeenth entry: this read "One floor serves every use, §6.7's; where it cannot exist (§6.8, "Replicate counts"), Phase 5 has no clean-rejection zone." Amendment 2026-11-25 gave the period reading its own floor and did not reach this paragraph.)* Phase 5's zone, p and joint-RBF MMD² are reported whichever zone it is. *(Until this amendment no sentence said which zones those words name. Under the complete null the tree names an event-linked positive outcome in 1.6% of replicates on this reading, and in 4.5% if a marginal Phase 5 counted as a rejection (`docs/phase6_diagnostics.md` 2026-10-10, whose headline was fixed on this reading before any replicate ran). The clean-null reading has a cost for Outcome 6: on an effect carried by individual-egg variance Phase 5's p is close to uniform, so about a fifth of such rejections have no Phase-5 verdict and go to §7.5. The owner's decision.)*
 
@@ -1181,22 +1182,24 @@ Each test's power is measured on each of Test A's three readings, the central wi
 | Egg-host metadata | `data/auxiliary/egghosts_locked.csv` | GCP egghosts table; retrieval URL + date recorded | SHA-256 committed |
 | Population count | `data/auxiliary/gpw_v4_population_count_adjusted_to_2015_unwpp_country_totals_rev11_2015_2pt5_min.tif` | CIESIN/SEDAC GPW v4.11 UN WPP-adjusted, 2015, 2.5 arc-min; DOI 10.7927/H4PN93PB recorded | SHA-256 committed |
 | Event categories | `data/auxiliary/event_category_locked.csv` | double-coded from registry (§6.9.3); raters + date recorded, and for the model rater its model, its prompt and its sealed codes' SHA-256 (amendment 2026-12-05, third entry) | SHA-256 committed; κ reported |
-| Device-family map | `configs/device_family_mapping.yaml` | fixed enumeration mapping (§6.9.1) | committed at lock-in *(pre-lock: not yet present — status below)* |
-| Event-category rubric | `configs/event_category_rubric.md` | fixed coding rubric (§6.9.3) | committed at lock-in *(pre-lock: in preparation — status below)* |
+| Device-family map | `configs/device_family_mapping.yaml` | fixed enumeration mapping (§6.9.1) | committed at registration |
+| Event-category rubric | `configs/event_category_rubric.md` | fixed coding rubric (§6.9.3) | committed at registration |
 
-- Locked auxiliary datasets are **frozen at lock-in** and never re-fetched; analysis reads only the committed copies. The retrieval URL, version/DOI, access date, and SHA-256 of each are recorded in the repository, and the commit hash is appended at OSF lock.
+- Locked auxiliary datasets are **frozen at lock-in** and never re-fetched; analysis reads a copy only if its SHA-256 is the committed one (`configs/auxiliary_manifest.yaml`); the files under `data/` are not in git. The retrieval URL, version/DOI, access date, and SHA-256 of each are recorded in the repository, and the commit hash is appended at OSF lock.
 - The §6.9.8 distance-decay event-origin coding is **exploratory and not locked** (per §6.9.8); it is recorded for reproducibility but carries no lock-in guarantee.
 - Any locked dataset that cannot be obtained or fails its hash at reproduction triggers the §10 auxiliary-data contingency.
 
-**Current build status (pre-lock, 2026-07-07).** The rows above are lock-in artifacts; in DRAFT several are not yet materialised, which is expected and not a gap:
+**Status at registration (2026-12-16).** Every file in the table is in place, and nothing in it was read from the archive:
 
-- `data/auxiliary/egghosts_locked.csv` — **not yet present**: built by `gcpsig.alternatives.egghosts` from the egghosts snapshot of 2026-11-20 and the mapping below, once the owner has reviewed the mapping. It reads no archive file *(updated 2026-11-20, amendment third entry: "parsed from the GCP egghosts table at lock-in; archive-gated")*.
-- `configs/device_family_mapping.yaml` — **a draft** (2026-11-20) for the owner's review, each judgement quoting the table text it rests on *(updated 2026-11-20: "not yet present")*.
-- `configs/event_category_rubric.md` — **in preparation** (a DRAFT is being written for review — see the design notes and the §6.9.3/§9.4 coding protocol; not yet wired into any run).
-- `data/auxiliary/event_category_locked.csv` — **not yet present** (produced by the §6.9.3 double-coding before main-set unblinding).
-- `configs/registered.yaml` — **correctly absent**: it is the calibration artifact written by §9 and committed as the calibration commit K, after registration, with K's hash filed on OSF (Lock-in clause; amendment 2026-11-13, third entry, where this said "committed at OSF lock").
-- `data/auxiliary/gpw_v4_population_count_adjusted_to_2015_unwpp_country_totals_rev11_2015_2pt5_min.tif` — frozen (provenance `docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`, SHA-256-pinned; the 2026-06-15 amendment; re-verified 2026-10-08 by `scripts/verify_gpw_raster.py`). *(Amendment 2026-10-08: this and the table above named `data/auxiliary/gpw_v4_2015_count_2pt5min.tif`, which no file carries.)*
-- `configs/event_window_overrides.json` — **present** and committed (the §5.2 registry-parse override table).
+- `data/auxiliary/egghosts_locked.csv` — frozen 2026-12-09. Built by `gcpsig.alternatives.egghosts` from the egghosts snapshot of 2026-11-20 and the mapping below (`docs/auxiliary/egghosts_provenance.md`).
+- `configs/device_family_mapping.yaml` — committed. The owner reviewed it row by row on 2026-12-08 and 2026-12-09, and each judgement quotes the table text it rests on.
+- `configs/event_category_rubric.md` — committed, in the version of 2026-12-07 that both raters coded the final round under.
+- `data/auxiliary/event_category_locked.csv` — frozen 2026-12-12, from the two raters' sheets (§6.9.3; `docs/auxiliary/event_category_model_rater.md`). The raters' κ on the tuning windows is 0.516, below §9.4's 0.6, so §10 demotes §6.9.3 to exploratory; the calibration commit K records it.
+- `data/auxiliary/gpw_v4_population_count_adjusted_to_2015_unwpp_country_totals_rev11_2015_2pt5_min.tif` — frozen 2026-06-15 (`docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`; re-verified 2026-10-08 by `scripts/verify_gpw_raster.py`).
+- `configs/event_window_overrides.json` — committed (the §5.2 registry-parse override table).
+- `configs/registered.yaml` — absent, as it must be. It is written by §9 and committed as the calibration commit K, after registration, with K's hash filed on OSF (Lock-in clause).
+
+*(Amendment 2026-12-16: this note was headed "Current build status (pre-lock, 2026-07-07)" and still called the first four files absent, a draft or in preparation.)*
 
 ---
 

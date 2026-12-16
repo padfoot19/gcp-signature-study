@@ -583,19 +583,19 @@ def test_a_post_lock_entry_must_say_what_the_unamended_protocol_would_have_produ
     assert check_all(after, _prereg(tmp_path, _DRAFT_HEADER)) == []
 
 
-def test_the_real_header_reads_as_a_draft_and_switches_on_when_dated() -> None:
+def test_the_real_header_s_date_switches_the_check_on(tmp_path: Path) -> None:
     """Read against the real pre-registration, not a fixture in the pattern's own shape (§2.8).
 
-    The header is a draft today. Filling its date line the way lock-in will must make the
-    post-lock check live, or the check would stay off for the whole post-lock period.
+    The registration commit dated the header, which makes the post-lock check live. The same
+    document with its draft date line reads as a draft, as it did until then.
     """
-    assert lock_date() is None
     text = PREREG_PATH.read_text(encoding="utf-8")
-    assert "**Date:** _to be filled at submission_" in text
-    dated = text.replace("**Date:** _to be filled at submission_", "**Date:** 2099-06-01", 1)
-    import tempfile
-
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "pre_registration.md"
-        path.write_text(dated, encoding="utf-8")
-        assert lock_date(path) == "2099-06-01"
+    (dated,) = re.findall(r"^\*\*Date:\*\* (.*)$", text.split("\n---", 1)[0], re.MULTILINE)
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", dated)
+    assert lock_date() == dated
+    draft = tmp_path / "pre_registration.md"
+    draft.write_text(
+        text.replace(f"**Date:** {dated}", "**Date:** _to be filled at submission_", 1),
+        encoding="utf-8",
+    )
+    assert lock_date(draft) is None

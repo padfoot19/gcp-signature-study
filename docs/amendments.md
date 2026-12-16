@@ -15714,3 +15714,25 @@ The other measurements below that read the period rule are re-run where the lock
 **Measurements affected:** none. No measured figure changes, and none is read differently.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-15.
+
+## 2026-12-16 — §11: the note on the locked files says what is in place at registration, in place of a status of 2026-07-07; §6.9.5 and §7.4 each lose an outdated phrase; no rule changes
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read, and the document is registered with this entry in it.
+- **Found by:** a read of the document for statements that were no longer true, made while preparing the registration commit (2026-12-16).
+- **Decided:** by the owner on 2026-12-16, the wording as drafted.
+- **What it moves.** Text only. No file, hash, rule, count or cut changes.
+
+**Sections affected:**
+- `pre_registration.md` §11: two cells of the auxiliary table, the sentence on which copies the analysis reads, and the status note under it.
+- `pre_registration.md` §6.9.5, the bootstrap convention's annotation of 2026-10-07; and §7.4, its first sentence ("this draft" becomes "this document").
+- `proposal_v2.tex`: no cascade. It gives no build status for these files. `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.** The note called the egg-host file and the event-category coding "not yet present", the device mapping "a draft" and the rubric "in preparation". The four were finished between 2026-12-07 and 2026-12-12: the two data files are frozen by their SHA-256 in `configs/auxiliary_manifest.yaml`, and the mapping and the rubric are committed. The note now says so, with each file's date. §11 also said the analysis "reads only the committed copies"; the files under `data/` are not committed, and what the code checks is each copy's SHA-256 against the committed one. §6.9.5 said the effect-size interval "is still unbuilt"; `event_bootstrap_interval` and `rbf_event_bootstrap_interval` are built, and §7.1's zoning reads them.
+
+**Why.** A registered document is read as true on its date. Left alone, §11 would have told a reader that four locked inputs did not exist when the study was registered.
+
+**Chosen over:** registering the note as it stood, with its date of 2026-07-07 as the only sign that it was old.
+
+**Measurements affected:** none. κ = 0.516 is quoted from its record and not changed.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-16.
